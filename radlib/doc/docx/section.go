@@ -71,20 +71,33 @@ type PageBorders struct {
 	// FromPage measures each Border.Space from the page's edge (Word's
 	// default when it adds borders); otherwise from the text.
 	FromPage bool
-	// Pages says which pages of the section have the borders: "" all,
-	// "first" the first only, "notFirst" all but the first.
-	Pages string
+	// Pages says which pages of the section have the borders.
+	Pages BorderPages
 }
+
+// BorderPages says which pages of a section have its page borders: ""
+// all, "first" or "notFirst".
+//
+// Experimental: new in 0.6.
+type BorderPages string
+
+// Pages with borders.
+//
+// Experimental: new in 0.6.
+const (
+	PagesAll      BorderPages = ""         // every page
+	PagesFirst    BorderPages = "first"    // the first only
+	PagesNotFirst BorderPages = "notFirst" // all but the first
+)
 
 // Border is one line of a page border.
 //
 // Experimental: new in 0.6.
 type Border struct {
-	// Style is the line's Word name: "single", "double", "dotted",
-	// "dashed", "thick", "dotDash", "wave", "triple" and the other line
-	// styles of ST_Border; "" means no line. Write leaves out a line with
-	// another value (the picture borders are not supported).
-	Style string
+	// Style is the kind of line; BorderNone means no line. Write leaves
+	// out a line with a value that has no constant (the picture borders
+	// are not supported).
+	Style BorderStyle
 	// Width is the line's width in points, 0.25 to 12; 0 means 0.5.
 	Width float64
 	// Color is RRGGBB hex, "" for automatic.
@@ -93,6 +106,44 @@ type Border struct {
 	// PageBorders.FromPage) in points, 0 to 31.
 	Space float64
 }
+
+// BorderStyle is a page border's kind of line, by its Word name in
+// ST_Border: "single", "double", "dotted", "dashed", "wave" and so on.
+//
+// Experimental: new in 0.6.
+type BorderStyle string
+
+// Line styles.
+//
+// Experimental: new in 0.6.
+const (
+	BorderNone                   BorderStyle = ""                       // no line
+	BorderSingle                 BorderStyle = "single"                 // one line
+	BorderThick                  BorderStyle = "thick"                  // one thick line
+	BorderDouble                 BorderStyle = "double"                 // two lines
+	BorderDotted                 BorderStyle = "dotted"                 // dots
+	BorderDashed                 BorderStyle = "dashed"                 // dashes
+	BorderDotDash                BorderStyle = "dotDash"                // dots and dashes
+	BorderDotDotDash             BorderStyle = "dotDotDash"             // two dots and a dash
+	BorderTriple                 BorderStyle = "triple"                 // three lines
+	BorderThinThickSmallGap      BorderStyle = "thinThickSmallGap"      // a thin and a thick line, small gap
+	BorderThickThinSmallGap      BorderStyle = "thickThinSmallGap"      // a thick and a thin line, small gap
+	BorderThinThickThinSmallGap  BorderStyle = "thinThickThinSmallGap"  // a thick line between thin ones, small gaps
+	BorderThinThickMediumGap     BorderStyle = "thinThickMediumGap"     // a thin and a thick line, medium gap
+	BorderThickThinMediumGap     BorderStyle = "thickThinMediumGap"     // a thick and a thin line, medium gap
+	BorderThinThickThinMediumGap BorderStyle = "thinThickThinMediumGap" // a thick line between thin ones, medium gaps
+	BorderThinThickLargeGap      BorderStyle = "thinThickLargeGap"      // a thin and a thick line, large gap
+	BorderThickThinLargeGap      BorderStyle = "thickThinLargeGap"      // a thick and a thin line, large gap
+	BorderThinThickThinLargeGap  BorderStyle = "thinThickThinLargeGap"  // a thick line between thin ones, large gaps
+	BorderWave                   BorderStyle = "wave"                   // a wavy line
+	BorderDoubleWave             BorderStyle = "doubleWave"             // two wavy lines
+	BorderDashSmallGap           BorderStyle = "dashSmallGap"           // dashes with small gaps
+	BorderDashDotStroked         BorderStyle = "dashDotStroked"         // a line of slanted strokes
+	BorderThreeDEmboss           BorderStyle = "threeDEmboss"           // raised in relief
+	BorderThreeDEngrave          BorderStyle = "threeDEngrave"          // cut in relief
+	BorderOutset                 BorderStyle = "outset"                 // raised
+	BorderInset                  BorderStyle = "inset"                  // sunken
+)
 
 // HeaderFooter holds the three kinds of header (or footer) a section can
 // show. Read resolves Word's inheritance (a section without its own
@@ -572,14 +623,32 @@ func (d *Document) usesEvenOdd() bool {
 const maxColumns = 45
 
 // borderStyles are the line styles of ST_Border; the others are pictures.
-var borderStyles = map[string]bool{
-	"single": true, "thick": true, "double": true, "dotted": true, "dashed": true,
-	"dotDash": true, "dotDotDash": true, "triple": true,
-	"thinThickSmallGap": true, "thickThinSmallGap": true, "thinThickThinSmallGap": true,
-	"thinThickMediumGap": true, "thickThinMediumGap": true, "thinThickThinMediumGap": true,
-	"thinThickLargeGap": true, "thickThinLargeGap": true, "thinThickThinLargeGap": true,
-	"wave": true, "doubleWave": true, "dashSmallGap": true, "dashDotStroked": true,
-	"threeDEmboss": true, "threeDEngrave": true, "outset": true, "inset": true,
+var borderStyles = map[BorderStyle]bool{
+	BorderSingle:                 true,
+	BorderThick:                  true,
+	BorderDouble:                 true,
+	BorderDotted:                 true,
+	BorderDashed:                 true,
+	BorderDotDash:                true,
+	BorderDotDotDash:             true,
+	BorderTriple:                 true,
+	BorderThinThickSmallGap:      true,
+	BorderThickThinSmallGap:      true,
+	BorderThinThickThinSmallGap:  true,
+	BorderThinThickMediumGap:     true,
+	BorderThickThinMediumGap:     true,
+	BorderThinThickThinMediumGap: true,
+	BorderThinThickLargeGap:      true,
+	BorderThickThinLargeGap:      true,
+	BorderThinThickThinLargeGap:  true,
+	BorderWave:                   true,
+	BorderDoubleWave:             true,
+	BorderDashSmallGap:           true,
+	BorderDashDotStroked:         true,
+	BorderThreeDEmboss:           true,
+	BorderThreeDEngrave:          true,
+	BorderOutset:                 true,
+	BorderInset:                  true,
 }
 
 // clampPt returns v within lo and hi; NaN gives lo.
@@ -731,9 +800,9 @@ func writeBorders(b *bytes.Buffer, p PageBorders) {
 	}
 	b.WriteString("<w:pgBorders")
 	switch p.Pages {
-	case "first":
+	case PagesFirst:
 		b.WriteString(` w:display="firstPage"`)
-	case "notFirst":
+	case PagesNotFirst:
 		b.WriteString(` w:display="notFirstPage"`)
 	}
 	if p.FromPage {
@@ -749,10 +818,10 @@ func readBorders(e *elem) PageBorders {
 	}
 	line := func(name string) Border {
 		k := e.child(name)
-		if k == nil || !borderStyles[k.attr("val")] {
+		if k == nil || !borderStyles[BorderStyle(k.attr("val"))] {
 			return Border{}
 		}
-		br := Border{Style: k.attr("val")}
+		br := Border{Style: BorderStyle(k.attr("val"))}
 		if v, err := strconv.ParseFloat(k.attr("sz"), 64); err == nil && v > 0 {
 			br.Width = clampPt(v/8, 0.25, 12)
 		}
@@ -771,9 +840,9 @@ func readBorders(e *elem) PageBorders {
 	p.FromPage = e.attr("offsetFrom") == "page"
 	switch e.attr("display") {
 	case "firstPage":
-		p.Pages = "first"
+		p.Pages = PagesFirst
 	case "notFirstPage":
-		p.Pages = "notFirst"
+		p.Pages = PagesNotFirst
 	}
 	return p
 }

@@ -212,22 +212,82 @@ type BoxPosition struct {
 	// X and Y are the box's top-left corner, in points from the origin
 	// that HFrom and VFrom name.
 	X, Y float64
-	// HFrom is what X is measured from: "" the column, "margin" or
-	// "page". VFrom is what Y is measured from: "" the anchoring
-	// paragraph, "margin" or "page".
-	HFrom, VFrom string
-	// HAlign ("left", "center" or "right") and VAlign ("top", "center" or
-	// "bottom") align the box within HFrom and VFrom; when set, X or Y is
-	// not used. Word aligns vertically only within the margin or page, so
-	// VAlign with an empty VFrom means "margin".
-	HAlign, VAlign string
-	// Wrap is how text goes around the box: "" on both sides,
-	// "topAndBottom" above and below only, or "none" (the box lies in
-	// front of the text, or behind it with Behind).
-	Wrap string
+	// HFrom is what X is measured from: OriginDefault is the column.
+	// VFrom is what Y is measured from: OriginDefault is the anchoring
+	// paragraph.
+	HFrom, VFrom BoxOrigin
+	// HAlign and VAlign align the box within HFrom and VFrom; when set,
+	// X or Y is not used. Word aligns vertically only within the margin
+	// or page, so VAlign with VFrom OriginDefault means OriginMargin.
+	HAlign BoxHAlign
+	VAlign BoxVAlign
+	// Wrap is how text goes around the box.
+	Wrap BoxWrap
 	// Behind puts the box behind the text rather than in front of it.
 	Behind bool
 }
+
+// BoxOrigin is what a floating text box's position is measured from: ""
+// (the column or the anchoring paragraph), "margin" or "page".
+//
+// Experimental: new in 0.6.
+type BoxOrigin string
+
+// Origins of a box's position.
+//
+// Experimental: new in 0.6.
+const (
+	OriginDefault BoxOrigin = ""       // the column for X, the anchoring paragraph for Y
+	OriginMargin  BoxOrigin = "margin" // the page's margin
+	OriginPage    BoxOrigin = "page"   // the page's edge
+)
+
+// BoxHAlign is a floating text box's horizontal alignment: "" (placed by
+// X), "left", "center" or "right".
+//
+// Experimental: new in 0.6.
+type BoxHAlign string
+
+// Horizontal alignments of a box.
+//
+// Experimental: new in 0.6.
+const (
+	HAlignNone   BoxHAlign = ""       // placed by X
+	HAlignLeft   BoxHAlign = "left"   // at the left
+	HAlignCenter BoxHAlign = "center" // in the middle
+	HAlignRight  BoxHAlign = "right"  // at the right
+)
+
+// BoxVAlign is a floating text box's vertical alignment: "" (placed by
+// Y), "top", "center" or "bottom".
+//
+// Experimental: new in 0.6.
+type BoxVAlign string
+
+// Vertical alignments of a box.
+//
+// Experimental: new in 0.6.
+const (
+	VAlignNone   BoxVAlign = ""       // placed by Y
+	VAlignTop    BoxVAlign = "top"    // at the top
+	VAlignCenter BoxVAlign = "center" // in the middle
+	VAlignBottom BoxVAlign = "bottom" // at the bottom
+)
+
+// BoxWrap is how text goes around a floating text box: "" on both sides,
+// "topAndBottom" or "none".
+//
+// Experimental: new in 0.6.
+type BoxWrap string
+
+// Ways text goes around a box.
+//
+// Experimental: new in 0.6.
+const (
+	WrapBothSides    BoxWrap = ""             // on both sides of the box
+	WrapTopAndBottom BoxWrap = "topAndBottom" // above and below only
+	WrapNone         BoxWrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 
 // Comment is a reviewer comment.
 //

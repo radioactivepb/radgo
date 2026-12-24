@@ -119,7 +119,13 @@ Sales rose **12%** this quarter.
 - [func FieldNames() []string](<#FieldNames>)
 - [type Block](<#Block>)
 - [type Border](<#Border>)
+- [type BorderPages](<#BorderPages>)
+- [type BorderStyle](<#BorderStyle>)
+- [type BoxHAlign](<#BoxHAlign>)
+- [type BoxOrigin](<#BoxOrigin>)
 - [type BoxPosition](<#BoxPosition>)
+- [type BoxVAlign](<#BoxVAlign>)
+- [type BoxWrap](<#BoxWrap>)
 - [type Column](<#Column>)
 - [type Columns](<#Columns>)
 - [type Comment](<#Comment>)
@@ -211,11 +217,10 @@ Experimental: new in 0.6.
 
 ```go
 type Border struct {
-    // Style is the line's Word name: "single", "double", "dotted",
-    // "dashed", "thick", "dotDash", "wave", "triple" and the other line
-    // styles of ST_Border; "" means no line. Write leaves out a line with
-    // another value (the picture borders are not supported).
-    Style string
+    // Style is the kind of line; BorderNone means no line. Write leaves
+    // out a line with a value that has no constant (the picture borders
+    // are not supported).
+    Style BorderStyle
     // Width is the line's width in points, 0.25 to 12; 0 means 0.5.
     Width float64
     // Color is RRGGBB hex, "" for automatic.
@@ -224,6 +229,122 @@ type Border struct {
     // PageBorders.FromPage) in points, 0 to 31.
     Space float64
 }
+```
+
+<a name="BorderPages"></a>
+## type BorderPages
+
+BorderPages says which pages of a section have its page borders: "" all, "first" or "notFirst".
+
+Experimental: new in 0.6.
+
+```go
+type BorderPages string
+```
+
+<a name="PagesAll"></a>Pages with borders.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    PagesAll      BorderPages = ""         // every page
+    PagesFirst    BorderPages = "first"    // the first only
+    PagesNotFirst BorderPages = "notFirst" // all but the first
+)
+```
+
+<a name="BorderStyle"></a>
+## type BorderStyle
+
+BorderStyle is a page border's kind of line, by its Word name in ST\_Border: "single", "double", "dotted", "dashed", "wave" and so on.
+
+Experimental: new in 0.6.
+
+```go
+type BorderStyle string
+```
+
+<a name="BorderNone"></a>Line styles.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    BorderNone                   BorderStyle = ""                       // no line
+    BorderSingle                 BorderStyle = "single"                 // one line
+    BorderThick                  BorderStyle = "thick"                  // one thick line
+    BorderDouble                 BorderStyle = "double"                 // two lines
+    BorderDotted                 BorderStyle = "dotted"                 // dots
+    BorderDashed                 BorderStyle = "dashed"                 // dashes
+    BorderDotDash                BorderStyle = "dotDash"                // dots and dashes
+    BorderDotDotDash             BorderStyle = "dotDotDash"             // two dots and a dash
+    BorderTriple                 BorderStyle = "triple"                 // three lines
+    BorderThinThickSmallGap      BorderStyle = "thinThickSmallGap"      // a thin and a thick line, small gap
+    BorderThickThinSmallGap      BorderStyle = "thickThinSmallGap"      // a thick and a thin line, small gap
+    BorderThinThickThinSmallGap  BorderStyle = "thinThickThinSmallGap"  // a thick line between thin ones, small gaps
+    BorderThinThickMediumGap     BorderStyle = "thinThickMediumGap"     // a thin and a thick line, medium gap
+    BorderThickThinMediumGap     BorderStyle = "thickThinMediumGap"     // a thick and a thin line, medium gap
+    BorderThinThickThinMediumGap BorderStyle = "thinThickThinMediumGap" // a thick line between thin ones, medium gaps
+    BorderThinThickLargeGap      BorderStyle = "thinThickLargeGap"      // a thin and a thick line, large gap
+    BorderThickThinLargeGap      BorderStyle = "thickThinLargeGap"      // a thick and a thin line, large gap
+    BorderThinThickThinLargeGap  BorderStyle = "thinThickThinLargeGap"  // a thick line between thin ones, large gaps
+    BorderWave                   BorderStyle = "wave"                   // a wavy line
+    BorderDoubleWave             BorderStyle = "doubleWave"             // two wavy lines
+    BorderDashSmallGap           BorderStyle = "dashSmallGap"           // dashes with small gaps
+    BorderDashDotStroked         BorderStyle = "dashDotStroked"         // a line of slanted strokes
+    BorderThreeDEmboss           BorderStyle = "threeDEmboss"           // raised in relief
+    BorderThreeDEngrave          BorderStyle = "threeDEngrave"          // cut in relief
+    BorderOutset                 BorderStyle = "outset"                 // raised
+    BorderInset                  BorderStyle = "inset"                  // sunken
+)
+```
+
+<a name="BoxHAlign"></a>
+## type BoxHAlign
+
+BoxHAlign is a floating text box's horizontal alignment: "" (placed by X), "left", "center" or "right".
+
+Experimental: new in 0.6.
+
+```go
+type BoxHAlign string
+```
+
+<a name="HAlignNone"></a>Horizontal alignments of a box.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    HAlignNone   BoxHAlign = ""       // placed by X
+    HAlignLeft   BoxHAlign = "left"   // at the left
+    HAlignCenter BoxHAlign = "center" // in the middle
+    HAlignRight  BoxHAlign = "right"  // at the right
+)
+```
+
+<a name="BoxOrigin"></a>
+## type BoxOrigin
+
+BoxOrigin is what a floating text box's position is measured from: "" (the column or the anchoring paragraph), "margin" or "page".
+
+Experimental: new in 0.6.
+
+```go
+type BoxOrigin string
+```
+
+<a name="OriginDefault"></a>Origins of a box's position.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    OriginDefault BoxOrigin = ""       // the column for X, the anchoring paragraph for Y
+    OriginMargin  BoxOrigin = "margin" // the page's margin
+    OriginPage    BoxOrigin = "page"   // the page's edge
+)
 ```
 
 <a name="BoxPosition"></a>
@@ -238,22 +359,67 @@ type BoxPosition struct {
     // X and Y are the box's top-left corner, in points from the origin
     // that HFrom and VFrom name.
     X, Y float64
-    // HFrom is what X is measured from: "" the column, "margin" or
-    // "page". VFrom is what Y is measured from: "" the anchoring
-    // paragraph, "margin" or "page".
-    HFrom, VFrom string
-    // HAlign ("left", "center" or "right") and VAlign ("top", "center" or
-    // "bottom") align the box within HFrom and VFrom; when set, X or Y is
-    // not used. Word aligns vertically only within the margin or page, so
-    // VAlign with an empty VFrom means "margin".
-    HAlign, VAlign string
-    // Wrap is how text goes around the box: "" on both sides,
-    // "topAndBottom" above and below only, or "none" (the box lies in
-    // front of the text, or behind it with Behind).
-    Wrap string
+    // HFrom is what X is measured from: OriginDefault is the column.
+    // VFrom is what Y is measured from: OriginDefault is the anchoring
+    // paragraph.
+    HFrom, VFrom BoxOrigin
+    // HAlign and VAlign align the box within HFrom and VFrom; when set,
+    // X or Y is not used. Word aligns vertically only within the margin
+    // or page, so VAlign with VFrom OriginDefault means OriginMargin.
+    HAlign BoxHAlign
+    VAlign BoxVAlign
+    // Wrap is how text goes around the box.
+    Wrap BoxWrap
     // Behind puts the box behind the text rather than in front of it.
     Behind bool
 }
+```
+
+<a name="BoxVAlign"></a>
+## type BoxVAlign
+
+BoxVAlign is a floating text box's vertical alignment: "" (placed by Y), "top", "center" or "bottom".
+
+Experimental: new in 0.6.
+
+```go
+type BoxVAlign string
+```
+
+<a name="VAlignNone"></a>Vertical alignments of a box.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    VAlignNone   BoxVAlign = ""       // placed by Y
+    VAlignTop    BoxVAlign = "top"    // at the top
+    VAlignCenter BoxVAlign = "center" // in the middle
+    VAlignBottom BoxVAlign = "bottom" // at the bottom
+)
+```
+
+<a name="BoxWrap"></a>
+## type BoxWrap
+
+BoxWrap is how text goes around a floating text box: "" on both sides, "topAndBottom" or "none".
+
+Experimental: new in 0.6.
+
+```go
+type BoxWrap string
+```
+
+<a name="WrapBothSides"></a>Ways text goes around a box.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    WrapBothSides    BoxWrap = ""             // on both sides of the box
+    WrapTopAndBottom BoxWrap = "topAndBottom" // above and below only
+    WrapNone         BoxWrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 ```
 
 <a name="Column"></a>
@@ -656,9 +822,8 @@ type PageBorders struct {
     // FromPage measures each Border.Space from the page's edge (Word's
     // default when it adds borders); otherwise from the text.
     FromPage bool
-    // Pages says which pages of the section have the borders: "" all,
-    // "first" the first only, "notFirst" all but the first.
-    Pages string
+    // Pages says which pages of the section have the borders.
+    Pages BorderPages
 }
 ```
 

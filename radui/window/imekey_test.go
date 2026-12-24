@@ -3,7 +3,9 @@ package window
 import "testing"
 
 // TestIMEKeyEnds: a key after a dead key puts no control character in the
-// committed text (#376).
+// committed text (#376). The dead key cases with a control character are
+// what macOS 27 gave for real key presses on the US layout; made-up NSEvents
+// do not carry the dead key on to the next one, so no test opens a window.
 func TestIMEKeyEnds(t *testing.T) {
 	for _, c := range []struct {
 		name, marked, commit string

@@ -168,8 +168,7 @@ func (r *run) scan(ctx context.Context, side Side) (*scanned, error) {
 				it.blocked = true
 				if err := t.checkName(n.name); err != nil && !isHeld(n.err) {
 					// Windows lists files named "aux" or "a." that other
-					// systems or programs made, but does not open them. It
-					// does open "nul.txt", unless somebody holds it.
+					// systems or programs made, but does not open them.
 					it.rule = true
 					r.skip(side, p, err)
 				} else if n.err != nil && !errors.Is(n.err, fs.ErrNotExist) {

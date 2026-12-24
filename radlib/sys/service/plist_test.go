@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,5 +157,66 @@ func TestLaunchdExit(t *testing.T) {
 		if got := launchdExit(st); got != want {
 			t.Errorf("launchdExit(%d) = %d, want %d", st, got, want)
 		}
+	}
+}
+
+func TestLaunchdSockets(t *testing.T) {
+	c := Config{Name: "org.example.S", Exec: []string{"/usr/local/bin/s"}, Env: []string{"A=1"}, RestartDelay: DefaultRestartDelay,
+		Listen: []Listen{
+			{Network: "tcp", Address: ":8080"},
+			{Network: "tcp4", Address: ":8081"},
+			{Network: "udp", Address: "[::1]:53"},
+			{Name: "ctl", Network: "unix", Address: "/tmp/s.sock"},
+		}}
+	if err := validate(&c, "darwin"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := marshalJob(&c, "/Users/u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job struct {
+		Env     map[string]string           `plist:"EnvironmentVariables"`
+		Sockets map[string][]map[string]any `plist:"Sockets"`
+	}
+	if _, err := plist.Unmarshal(b, &job); err != nil {
+		t.Fatal(err)
+	}
+	if job.Env[launchdSocketsEnv] != "org.example.S:ctl" || job.Env["A"] != "1" {
+		t.Errorf("env %v", job.Env)
+	}
+	got := fmt.Sprint(job.Sockets)
+	want := "map[ctl:[map[SockFamily:Unix SockPathMode:438 SockPathName:/tmp/s.sock SockType:stream]] " +
+		"org.example.S:[map[SockServiceName:8080 SockType:stream] map[SockFamily:IPv4 SockServiceName:8081 SockType:stream] " +
+		"map[SockFamily:IPv6 SockNodeName:::1 SockServiceName:53 SockType:dgram]]]"
+	if got != want {
+		t.Errorf("sockets\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestLaunchdListenChecks(t *testing.T) {
+	base := func() Config {
+		return Config{Name: "x", Exec: []string{"/x"}, Listen: []Listen{{Network: "tcp", Address: ":1"}}}
+	}
+	for field, change := range map[string]func(*Config){
+		"Listen[0].Address": func(c *Config) { c.Listen[0] = Listen{Network: "unix", Address: "@abstract"} },
+		"Listen[1].Address": func(c *Config) {
+			c.Listen = append(c.Listen, Listen{Network: "unix", Address: "/" + strings.Repeat("a", 103)})
+		},
+		"Env[0]":             func(c *Config) { c.Env = []string{launchdSocketsEnv + "=x"} },
+		`Launchd["Sockets"]`: func(c *Config) { c.Launchd = map[string]any{"Sockets": map[string]any{}} },
+	} {
+		c := base()
+		change(&c)
+		var ce *ConfigError
+		if err := validate(&c, "darwin"); !errors.As(err, &ce) || ce.Field != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	// A caller's own Sockets key stays allowed without Listen.
+	c := base()
+	c.Listen, c.Launchd = nil, map[string]any{"Sockets": map[string]any{}}
+	if err := validate(&c, "darwin"); err != nil {
+		t.Errorf("Launchd Sockets without Listen: %v", err)
 	}
 }

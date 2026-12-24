@@ -1,0 +1,107 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+const testSID = "S-1-5-21-1-2-3-1001"
+
+func TestLogonTaskXML(t *testing.T) {
+	c := Config{Name: "org.example.Sync", Description: `Keeps <things> & "stuff"`,
+		Exec: []string{`C:\Program Files\Sync\sync.exe`}, Args: []string{"--dir", `C:\My Files\`, "a&b"}, WorkingDir: `C:\Temp`}
+	x, err := logonTaskXML(&c, testSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<Source>` + taskMarker + `</Source>`,
+		`<LogonTrigger><Enabled>true</Enabled><UserId>` + testSID + `</UserId></LogonTrigger>`,
+		`<LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>`,
+		`<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>`,
+		`<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`,
+		`<Command>C:\Program Files\Sync\sync.exe</Command>`,
+		`--dir &#34;C:\My Files\\&#34; a&amp;b`,
+		`&lt;things&gt; &amp;`,
+	} {
+		if !strings.Contains(x, want) {
+			t.Errorf("no %s in\n%s", want, x)
+		}
+	}
+	// The Task Scheduler hands the XML back with a UTF-16 declaration.
+	r, err := parseTaskXML(`<?xml version="1.0" encoding="UTF-16"?>` + "\r\n" + x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := append(append([]string(nil), c.Exec...), c.Args...)
+	if !r.own || !r.autoStart || r.key != taskEventKey(words) {
+		t.Errorf("read back %+v", r)
+	}
+	c.Start = StartManual
+	x, err = logonTaskXML(&c, testSID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err = parseTaskXML(x); err != nil || r.autoStart || !r.own {
+		t.Errorf("StartManual reads back %+v, %v", r, err)
+	}
+}
+
+func TestParseForeignTask(t *testing.T) {
+	r, err := parseTaskXML(`<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="` + taskNamespace + `">` +
+		`<RegistrationInfo><Author>someone</Author></RegistrationInfo><Data>zz</Data>` +
+		`<Triggers><LogonTrigger/></Triggers></Task>`)
+	if err != nil || r.own || !r.autoStart || r.key != "" {
+		t.Errorf("foreign task reads %+v, %v", r, err)
+	}
+}
+
+func TestTaskEventKey(t *testing.T) {
+	a := taskEventKey([]string{`C:\Apps\Sync.exe`, "--service"})
+	if b := taskEventKey([]string{`c:/apps/sync.EXE`, "--service"}); b != a {
+		t.Error("the program path's case and slashes changed the key")
+	}
+	for _, words := range [][]string{{`C:\Apps\Sync.exe`}, {`C:\Apps\Sync.exe`, "--Service"}, {`C:\Apps\Sync.exe`, "--", "service"}} {
+		if taskEventKey(words) == a {
+			t.Errorf("%q has the same key", words)
+		}
+	}
+}
+
+func TestCheckTaskConfig(t *testing.T) {
+	if err := checkTaskConfig(&Config{}); err != nil {
+		t.Errorf("defaults: %v", err)
+	}
+	for name, c := range map[string]Config{
+		"Env":     {Env: []string{"A=1"}},
+		"Listen":  {Listen: []Listen{{Network: "tcp", Address: ":1"}}},
+		"Restart": {Restart: RestartAlways},
+	} {
+		if err := checkTaskConfig(&c); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	var ce *ConfigError
+	if err := checkTaskConfig(&Config{WorkingDir: `C:\%TEMP%`}); !errors.As(err, &ce) {
+		t.Errorf("WorkingDir with %%: %v", err)
+	}
+}
+
+func TestRunRequests(t *testing.T) {
+	stop := make(chan struct{}, 1)
+	reload := make(chan struct{}, 1)
+	reloaded := make(chan struct{})
+	o := &RunOptions{OnReload: func() { reloaded <- struct{}{} }, StopTimeout: DefaultStopTimeout}
+	err := runRequests(func(ctx context.Context, n *Notifier) error {
+		reload <- struct{}{}
+		<-reloaded
+		stop <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}, o, &Notifier{}, nil, nil, stop, reload)
+	if err != nil {
+		t.Errorf("run = %v, want a clean stop", err)
+	}
+}

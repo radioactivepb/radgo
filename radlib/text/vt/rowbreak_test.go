@@ -194,7 +194,9 @@ func allRows(s *vt.Screen) string {
 	for n := s.FirstLine(); n <= s.LastLine(); n++ {
 		var b strings.Builder
 		for _, c := range s.AbsLine(n) {
-			b.WriteString(s.CellText(c))
+			if c.Width > 0 {
+				b.WriteString(s.CellText(c))
+			}
 		}
 		all = append(all, strings.TrimRight(b.String(), " "))
 	}
@@ -260,5 +262,68 @@ func TestJobOutputAtPromptStaysWhole(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A pasted command can end in a line break: the row it goes to is empty, and
+// the shell's too.
+func TestBashLineEndsInEmptyRow(t *testing.T) {
+	s := vt.NewScreen(70, 20, &vt.Options{Scrollback: 100})
+	s.PtySized(70)
+	const cmd = "$ echo one two three four five six\r\n\r"
+	s.Write([]byte("out1\r\nout2\r\nout3\r\n\x1b[?2004h" + cmd))
+	s.SetShellEditing(true)
+	for _, c := range []struct{ cols, up int }{{20, 1}, {70, 2}, {12, 1}, {70, 3}} {
+		s.Resize(c.cols, 20)
+		s.PtySized(c.cols)
+		s.Write([]byte("\r\x1b[K\r" + strings.Repeat("\x1b[A\x1b[K\r", c.up) + cmd))
+	}
+	if got := allRows(s); !strings.HasPrefix(got, "out1\nout2\nout3\n$ echo one two three four five six\n") {
+		t.Errorf("got\n%s", got)
+	}
+}
+
+// The text of a job's rows is not lost when its progress display goes on
+// between two sizes, when the rows have left the screen or when a wide
+// character is at the edge.
+func TestJobRowsCutTwice(t *testing.T) {
+	const answer = "\r\x1b[K\r$ "
+	for _, c := range []struct {
+		name, job string
+		steps     []any // a size or output
+		limit     int
+	}{
+		{"output between two sizes", "Downloading a long name END1", []any{[2]int{25, 8}, "\r 11%", [2]int{18, 8}, answer}, 100},
+		{"rows in the history", "Downloading a long name END1", []any{[2]int{20, 1}, answer}, 100},
+		{"output before the answer", "Downloading a long name END1", []any{[2]int{20, 4}, "\r\nx1\r\nx2\r\nx3\r\nx4\r\nx5\r\n", answer}, 100},
+		{"little history", "Downloading a long name END1", []any{[2]int{20, 8}, answer}, 5},
+		{"no history", "Downloading a long name END1", []any{[2]int{20, 8}, answer}, 0},
+		{"wide characters", "日本日本日本日本日本日本", []any{[2]int{11, 8}, answer}, 100},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := vt.NewScreen(40, 8, &vt.Options{Scrollback: c.limit})
+			s.PtySized(40)
+			s.Write([]byte("\x1b[?2004h$ " + c.job + "\r\n\r 10%"))
+			s.SetShellEditing(true)
+			for _, st := range c.steps {
+				switch st := st.(type) {
+				case string:
+					s.Write([]byte(st))
+				case [2]int:
+					s.Resize(st[0], st[1])
+					s.PtySized(st[0])
+				}
+			}
+			for n := s.FirstLine(); n <= s.LastLine(); n++ {
+				l := s.AbsLine(n)
+				if l[len(l)-1].Width == 2 || l[0].Width == 0 {
+					t.Errorf("row %d has half of a wide character", n)
+				}
+			}
+			all := strings.NewReplacer("\n", "", " ", "").Replace(allRows(s))
+			if want := strings.ReplaceAll(c.job, " ", ""); !strings.Contains(all, want) {
+				t.Errorf("no %q in\n%s", c.job, allRows(s))
+			}
+		})
 	}
 }

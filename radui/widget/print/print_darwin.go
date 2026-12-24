@@ -3,7 +3,6 @@
 package print
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +26,8 @@ import (
 // so the app goes on meanwhile. AppKit tells their end to a delegate
 // whose methods are radlib's stub (darwin.DefineClass): the call is
 // recorded and handed to macJob.ended from package window's loop, with
-// no call from C into Go.
+// no call from C into Go. print_preview_darwin.go has the panel's page
+// preview.
 
 const (
 	macDelegateClass = "RaduiPrintDelegate"
@@ -48,6 +48,7 @@ const (
 	panelPageRange   = 1 << 1
 	panelPaperSize   = 1 << 2
 	panelOrientation = 1 << 3
+	panelPreview     = 1 << 17
 
 	orientPortrait  = 0 // NSPaperOrientation
 	orientLandscape = 1
@@ -128,6 +129,8 @@ type macJob struct {
 	delegate darwin.ID // retained
 	unhandle func()
 	panel    darwin.ID // retained NSPrintPanel
+	preview  macPreview
+	follows  bool      // the preview is to follow the paper; set by openPanel
 	doc      darwin.ID // retained PDFDocument
 	op       darwin.ID // retained NSPrintOperation that runOp is to run
 	unhold   func()    // undoes mainloop's Hold for the running operation
@@ -142,8 +145,9 @@ type macJob struct {
 	answer chan uint64
 }
 
-// run shows the print panel, has j.write make the document once the
-// user has chosen, and prints it with the panel's settings.
+// run shows the print panel, with a preview of the document that j.write
+// makes, and prints the document for the paper the user has chosen with
+// the panel's settings.
 func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	m := &macJob{answer: make(chan uint64, 1)}
 	if opt != nil {
@@ -168,25 +172,44 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 
+	var setup *Setup // what the panel starts with
 	var sheet bool
-	if derr := loop.Do(ctx, func() { sheet, err = m.openPanel() }); derr != nil {
+	if derr := loop.Do(ctx, func() { setup, sheet, err = m.prepare() }); derr != nil {
 		return nil, loopErr(derr)
 	}
 	if err != nil {
-		return nil, err // nothing to release: openPanel has done it
+		return nil, err // nothing to release: prepare has done it
 	}
 	defer m.leave(loop)
-	setup, err := m.choose(ctx, loop, sheet)
+	// The document is made here, not on the main thread.
+	docs := &layouts{job: j}
+	if j.fixed || sheet { // else the preview could not follow the paper
+		doc, err := docs.at(setup)
+		if err == nil {
+			m.preview.doc, _, err = loadPDF(doc)
+		} else {
+			err = fmt.Errorf("print: %w", err)
+		}
+		if err != nil && j.fixed {
+			return nil, err // the same whatever the user chooses
+		}
+	}
+	if derr := loop.Do(ctx, func() { sheet, err = m.openPanel(!j.fixed) }); derr != nil {
+		return nil, loopErr(derr)
+	}
 	if err != nil {
 		return nil, err
 	}
-	// The document is made here, not on the main thread.
-	var doc bytes.Buffer
-	if err := j.write(setup, &doc); err != nil {
+	setup, err = m.choose(ctx, loop, sheet, docs, setup)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := docs.at(setup)
+	if err != nil {
 		return nil, fmt.Errorf("print: %w", err)
 	}
-	size, err := m.load(doc.Bytes())
-	if err != nil {
+	var size darwin.Size
+	if m.doc, size, err = loadPDF(doc); err != nil {
 		return nil, err
 	}
 	if err := m.sheetGone(ctx, loop); err != nil {
@@ -221,22 +244,28 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 }
 
 // choose waits for the user's answer to the panel and returns the
-// choices. sheet is whether the panel is open as one.
-func (m *macJob) choose(ctx context.Context, loop *mainloop.Loop, sheet bool) (*Setup, error) {
+// choices. sheet is whether the panel is open as one. Meanwhile the
+// preview, which shows the document for setup, follows the paper.
+func (m *macJob) choose(ctx context.Context, loop *mainloop.Loop, sheet bool, docs *layouts, setup *Setup) (*Setup, error) {
 	if !sheet {
 		if err := loop.DoModal(ctx, func() { m.runPanel(ctx) }); err != nil {
 			return nil, loopErr(err)
 		}
 	}
-	code, err := m.wait(ctx, loop)
+	var code uint64
+	var err error
+	if m.follows {
+		code, err = m.follow(ctx, loop, docs, docs.paper(setup))
+	} else {
+		code, err = m.wait(ctx, loop)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if code != modalOK {
 		return nil, ErrCancelled
 	}
-	var setup *Setup
-	if err := loop.Do(ctx, func() { setup = m.prefs().setup() }); err != nil {
+	if err := loop.Do(ctx, func() { setup = m.prefs(m.info).setup() }); err != nil {
 		return nil, loopErr(err)
 	}
 	return setup, nil
@@ -254,18 +283,26 @@ func loopErr(err error) error {
 // wait waits for the answer to the panel or the operation. ctx's error
 // wins over an answer that raced with it, as Widget's doc promises.
 func (m *macJob) wait(ctx context.Context, loop *mainloop.Loop) (uint64, error) {
+	v, _, err := m.waitTick(ctx, loop, nil)
+	return v, err
+}
+
+// waitTick is wait that also ends, with ticked set, when tick does.
+func (m *macJob) waitTick(ctx context.Context, loop *mainloop.Loop, tick <-chan time.Time) (v uint64, ticked bool, err error) {
 	select {
 	case v := <-m.answer:
-		return v, ctx.Err()
+		return v, false, ctx.Err()
+	case <-tick:
+		return 0, true, nil
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		return 0, false, ctx.Err()
 	case <-loop.Done():
 		// The app may have waited for the job before it closed.
 		select {
 		case v := <-m.answer:
-			return v, ctx.Err()
+			return v, false, ctx.Err()
 		default:
-			return 0, ErrCancelled
+			return 0, false, ErrCancelled
 		}
 	}
 }
@@ -314,17 +351,16 @@ func endSheets(win darwin.ID, depth int) {
 	win.Send("endSheet:returnCode:", s, 0) // NSModalResponseCancel
 }
 
-// openPanel makes the job's objects and opens the panel as a sheet on
-// the parent window, and reports whether it did. Without a window it
-// leaves that to runPanel.
-func (m *macJob) openPanel() (sheet bool, err error) {
+// prepare makes the job's objects. It returns what the panel will start
+// with, and whether it can open as a sheet.
+func (m *macJob) prepare() (setup *Setup, sheet bool, err error) {
 	cls, err := darwin.DefineClass(macDelegateClass, "NSObject", nil, macDelegateMethods)
 	if err != nil {
-		return false, fmt.Errorf("print: %w", err)
+		return nil, false, fmt.Errorf("print: %w", err)
 	}
 	for _, d := range macDelegateMethods {
 		if err := darwin.SetReply(d.Sel, darwin.Reply{Record: true}); err != nil {
-			return false, fmt.Errorf("print: %w", err)
+			return nil, false, fmt.Errorf("print: %w", err)
 		}
 	}
 	m.delegate = cls.Send("alloc").Send("init")
@@ -334,22 +370,47 @@ func (m *macJob) openPanel() (sheet bool, err error) {
 	m.panel = darwin.Class("NSPrintPanel").Send("printPanel").Retain()
 	if m.info == 0 || m.panel == 0 {
 		m.release()
-		return false, fmt.Errorf("%w: AppKit gave no print panel", ErrUnavailable)
+		return nil, false, fmt.Errorf("%w: AppKit gave no print panel", ErrUnavailable)
 	}
-	m.panel.Send("setOptions:", uint64(panelCopies|panelPageRange|panelPaperSize|panelOrientation))
 	if t := m.o.Strings.Print; t != "" { // else AppKit's own, translated
 		m.panel.Send("setDefaultButtonTitle:", darwin.String(strings.Replace(t, "_", "", 1)))
 	}
-	const begin = "beginSheetWithPrintInfo:modalForWindow:delegate:didEndSelector:contextInfo:"
+	return m.prefs(m.info).setup(), m.panelWindow() != 0, nil
+}
+
+const selBeginPanel = "beginSheetWithPrintInfo:modalForWindow:delegate:didEndSelector:contextInfo:"
+
+// panelWindow is the window the panel can be a sheet on, or 0.
+func (m *macJob) panelWindow() darwin.ID {
 	win := windowNumbered(m.o.Parent)
 	// A window that has a sheet already would keep this one waiting
 	// behind it.
 	if win == 0 || !win.SendBool("isVisible") || win.Send("attachedSheet") != 0 ||
-		!m.panel.SendBool("respondsToSelector:", darwin.Sel(begin)) {
+		!m.panel.SendBool("respondsToSelector:", darwin.Sel(selBeginPanel)) {
+		return 0
+	}
+	return win
+}
+
+// openPanel opens the panel as a sheet on the parent window, and reports
+// whether it did. Without a window it leaves that to runPanel. relay says
+// that the document depends on the paper.
+func (m *macJob) openPanel(relay bool) (sheet bool, err error) {
+	opts := uint64(panelCopies | panelPageRange | panelPaperSize | panelOrientation)
+	win := m.panelWindow()
+	if (win != 0 || !relay) && m.startPreview(relay) {
+		opts |= panelPreview
+		m.follows = relay
+	} else {
+		m.endPreview()
+	}
+	m.panel.Send("setOptions:", opts)
+	if win == 0 {
 		return false, nil
 	}
+	defer setAside(m.preview.op)()
 	m.open = true
-	m.panel.Send(begin, m.info, win, m.delegate, darwin.Sel(selPanelEnded), uintptr(0))
+	m.panel.Send(selBeginPanel, m.info, win, m.delegate, darwin.Sel(selPanelEnded), uintptr(0))
 	return true, nil
 }
 
@@ -358,7 +419,10 @@ func (m *macJob) openPanel() (sheet bool, err error) {
 func (m *macJob) runPanel(ctx context.Context) {
 	stop := abortModalWhen(ctx)
 	defer stop()
-	m.answer <- m.panel.SendUint("runModalWithPrintInfo:", m.info)
+	defer setAside(m.preview.op)()
+	code := m.panel.SendUint("runModalWithPrintInfo:", m.info)
+	m.endPreview()
+	m.answer <- code
 }
 
 // abortModalWhen ends the main thread's modal loop once ctx has ended,
@@ -414,6 +478,7 @@ func (m *macJob) ended(c darwin.Call) bool {
 		v &= 0xff // a BOOL
 	}
 	m.open = false
+	m.endPreview()
 	if m.unhold != nil {
 		m.unhold()
 		m.unhold = nil
@@ -428,6 +493,8 @@ func (m *macJob) ended(c darwin.Call) bool {
 
 // release gives the job's objects back.
 func (m *macJob) release() {
+	m.endPreview()
+	notCurrent(m.op)
 	if m.unhandle != nil {
 		m.unhandle()
 		m.unhandle = nil
@@ -438,39 +505,41 @@ func (m *macJob) release() {
 	}
 }
 
-// load makes the PDFDocument from doc and returns the size of paper that
-// takes all its pages, upright. The caller's goroutine does this, as it
-// takes long for a long document; the main thread has no use for m.doc
-// until startJob.
-func (m *macJob) load(doc []byte) (darwin.Size, error) {
-	var most darwin.Size
-	if len(doc) == 0 {
-		return most, errors.New("print: the document is empty")
+// loadPDF makes a retained PDFDocument from data and returns the size of
+// paper that takes all its pages, upright. The caller's goroutine does
+// this, as it takes long for a long document; the main thread does not
+// know the document yet.
+func loadPDF(data []byte) (doc darwin.ID, most darwin.Size, err error) {
+	if len(data) == 0 {
+		return 0, most, errors.New("print: the document is empty")
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	data := darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&doc[0]), len(doc))
-	m.doc = darwin.Class("PDFDocument").Send("alloc").Send("initWithData:", data)
+	d := darwin.Class("NSData").Send("dataWithBytes:length:", unsafe.Pointer(&data[0]), len(data))
+	doc = darwin.Class("PDFDocument").Send("alloc").Send("initWithData:", d)
+	n := doc.SendUint("pageCount")
 	switch {
-	case m.doc == 0:
-		return most, errors.New("print: macOS cannot read the PDF")
-	case m.doc.SendBool("isLocked"):
-		return most, errors.New("print: the PDF needs a password")
-	case !m.doc.SendBool("allowsPrinting"):
-		return most, errors.New("print: the PDF does not allow printing")
+	case doc == 0:
+		err = errors.New("print: macOS cannot read the PDF")
+	case doc.SendBool("isLocked"):
+		err = errors.New("print: the PDF needs a password")
+	case !doc.SendBool("allowsPrinting"):
+		err = errors.New("print: the PDF does not allow printing")
+	case n == 0:
+		err = errors.New("print: the PDF has no pages")
 	}
-	n := m.doc.SendUint("pageCount")
-	if n == 0 {
-		return most, errors.New("print: the PDF has no pages")
+	if err != nil {
+		doc.Release()
+		return 0, most, err
 	}
 	for i := range n {
 		pool := darwin.PoolPush()
-		r := m.doc.Send("pageAtIndex:", i).SendRect("boundsForBox:", cropBox)
+		r := doc.Send("pageAtIndex:", i).SendRect("boundsForBox:", cropBox)
 		darwin.PoolPop(pool)
 		most.W = max(most.W, min(r.Size.W, r.Size.H))
 		most.H = max(most.H, max(r.Size.W, r.Size.H))
 	}
-	return most, nil
+	return doc, most, nil
 }
 
 // startJob prints the document, whose pages take paper of size, with the
@@ -479,12 +548,8 @@ func (m *macJob) load(doc []byte) (darwin.Size, error) {
 func (m *macJob) startJob(size darwin.Size) (sheet bool, err error) {
 	m.panel.Release()
 	m.panel = 0
-	// The pages bring their own margins.
-	for _, s := range []string{"setLeftMargin:", "setRightMargin:", "setTopMargin:", "setBottomMargin:"} {
-		m.info.Send(s, 0.0)
-	}
-	m.info.Send("setHorizontallyCentered:", true)
-	m.info.Send("setVerticallyCentered:", true)
+	m.dropMargins()
+	defer setAside(0)()
 	if beforeRun != nil {
 		if err := beforeRun(m.info); err != nil {
 			return false, err
@@ -506,6 +571,7 @@ func (m *macJob) startJob(size darwin.Size) (sheet bool, err error) {
 	sheet = win != 0 && win.SendBool("isVisible") && win.Send("attachedSheet") == 0
 	if checkRun != nil {
 		if err := checkRun(op, sheet); err != nil {
+			notCurrent(op)
 			return false, err
 		}
 	}
@@ -523,9 +589,20 @@ func (m *macJob) startJob(size darwin.Size) (sheet bool, err error) {
 	return true, nil
 }
 
+// dropMargins clears the margins of the job's settings: the pages bring
+// their own.
+func (m *macJob) dropMargins() {
+	for _, s := range []string{"setLeftMargin:", "setRightMargin:", "setTopMargin:", "setBottomMargin:"} {
+		m.info.Send(s, 0.0)
+	}
+	m.info.Send("setHorizontallyCentered:", true)
+	m.info.Send("setVerticallyCentered:", true)
+}
+
 // runOp runs the operation on its own and returns when it is done. The
 // app stands still meanwhile.
 func (m *macJob) runOp() {
+	defer setAside(m.op)()
 	var ok uint64
 	if m.op.SendBool("runOperation") {
 		ok = 1
@@ -605,9 +682,8 @@ func (m *macJob) setPrefs(p macPrefs) {
 	info.Send("updateFromPMPrintSettings")
 }
 
-// prefs reads the user's choices from the job's NSPrintInfo.
-func (m *macJob) prefs() macPrefs {
-	info := m.info
+// prefs reads the user's choices from info, an NSPrintInfo.
+func (m *macJob) prefs(info darwin.ID) macPrefs {
 	d := info.Send("dictionary")
 	num := func(key string) darwin.ID {
 		if k := darwin.Global(key); k != 0 {

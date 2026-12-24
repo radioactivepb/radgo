@@ -38,3 +38,6 @@ func claim(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// removeFile is os.Remove: an open file can be removed here.
+func removeFile(path string) error { return os.Remove(path) }

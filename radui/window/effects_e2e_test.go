@@ -127,6 +127,11 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 			}
 		}
 	}
+	if fxBlurNeedsFocus && !fxActive(front) {
+		run(300 * time.Millisecond) // it has to be on the screen for this
+		fxClick(t, front)
+		run(300 * time.Millisecond)
+	}
 	canSee := screenshot.HasPermission()
 	if !canSee {
 		t.Log("NOT CHECKED: no permission to look at the screen; only the settings are")
@@ -149,7 +154,7 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 			return fxMeasure(shot.Image, image.Rect(int(x0*s), int(60*s), int(x1*s), int((fxH-30)*s)))
 		}
 		panel, rest = part(20, fxPanel-20), part(fxPanel+30, fxW-20)
-		t.Logf("%s: panel %+v, rest %+v, focused %v", what, panel, rest, front.Focused())
+		t.Logf("%s: panel %+v, rest %+v, focused %v, active %v", what, panel, rest, front.Focused(), fxActive(front))
 		return panel, rest
 	}
 	check := func(ok bool, what string) {
@@ -186,7 +191,7 @@ func effectsE2E(t *testing.T, custom bool) (saved []*image.RGBA) {
 	switch {
 	case !can:
 		t.Log("NOT CHECKED: this desktop has no blur now (SetBlur returned false)")
-	case fxBlurNeedsFocus && !front.Focused():
+	case fxBlurNeedsFocus && !fxActive(front):
 		t.Log("NOT CHECKED: Windows draws the blur only behind the active window, and this one is not")
 	default:
 		check(blurred.contrast < clear.contrast/3, "the stripes are not blurred")

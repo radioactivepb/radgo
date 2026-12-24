@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/image/exif"
+	"git.radon.win/radon/radgo/radlib/image/tiff"
 )
 
 func itermPNG(w, h int) []byte {
@@ -58,9 +63,9 @@ func TestItermSize(t *testing.T) {
 		{"inline=1;width=10;height=2", 20, 20, 40, 40, 6, 1},
 		{"inline=1;width=2;height=9", 20, 20, 20, 20, 4, 0},
 		{"inline=1;width=10;height=2;preserveAspectRatio=0", 20, 20, 100, 40, 12, 1},
-		// Never wider than the screen.
-		{"inline=1", 400, 100, 200, 50, 19, 2},
-		{"inline=1;width=30;height=2;preserveAspectRatio=0", 20, 20, 200, 40, 19, 1},
+		// Never wider than what is right of the cursor.
+		{"inline=1", 360, 100, 180, 50, 19, 2},
+		{"inline=1;width=30;height=2;preserveAspectRatio=0", 20, 20, 180, 40, 19, 1},
 		{"inline=1;doNotMoveCursor=1", 25, 30, 25, 30, 2, 0},
 		// Sizes that mean nothing.
 		{"inline=1;width=0;height=x", 25, 30, 25, 30, 5, 1},
@@ -97,7 +102,6 @@ func TestItermNotShown(t *testing.T) {
 		"cut GIF":      itermSeq("inline=1", []byte("GIF89a")),
 		"bad base64":   "\x1b]1337;File=inline=1:!!!!\a",
 		"no data":      "\x1b]1337;File=inline=1\a",
-		"too tall":     itermSeq("inline=1;width=1;height=1001;preserveAspectRatio=0", pic),
 		"end alone":    "\x1b]1337;FileEnd\a",
 		"part alone":   "\x1b]1337;FilePart=AAAA\a\x1b]1337;FileEnd\a",
 	} {
@@ -184,8 +188,21 @@ func TestItermLongOSC(t *testing.T) {
 		t.Error("a file over maxOSC was not shown")
 	}
 	s.Write([]byte("\x1b]1337;SetUserVar=" + strings.Repeat("A", maxOSC+100)))
-	if n := len(s.parser.osc); n > maxOSC {
+	if n := cap(s.parser.osc); n != 0 {
 		t.Errorf("%d bytes held of another OSC", n)
+	}
+	s.Write([]byte("AAA\ax"))
+	if s.Cell(2, 0).Rune != 'x' && s.Cell(0, 0).Rune != 'x' {
+		t.Errorf("after it: %q", text(s))
+	}
+	// A file that never ends is let go of too.
+	s.Write([]byte("\x1b]1337;File=inline=1:"))
+	chunk := bytes.Repeat([]byte("A"), 1<<20)
+	for range maxStr>>20 + 2 {
+		s.Write(chunk)
+	}
+	if n := cap(s.parser.osc); n != 0 {
+		t.Errorf("%d bytes held of a file that is too long", n)
 	}
 	s.Write([]byte("\a"))
 	if cap(s.parser.osc) > keepOSC {
@@ -215,6 +232,19 @@ func TestItermFormats(t *testing.T) {
 	if err := gif.EncodeAll(&small, &gif.GIF{Image: []*image.Paletted{part, img}, Delay: []int{1, 1}, Config: image.Config{ColorModel: img.Palette, Width: 32, Height: 16}}); err != nil {
 		t.Fatal(err)
 	}
+	var tif, lzw bytes.Buffer
+	rgba := image.NewNRGBA(img.Rect)
+	draw.Draw(rgba, rgba.Rect, img, image.Point{}, draw.Src)
+	if err := tiff.Encode(&tif, rgba, nil); err != nil {
+		t.Fatal(err)
+	}
+	tiff.Encode(&lzw, rgba, &tiff.Options{Compression: tiff.CompressionLZW})
+	if s := itermScreen(nil); true {
+		s.Write([]byte(itermSeq("inline=1", lzw.Bytes())))
+		if len(s.Images(0)) != 0 {
+			t.Error("a compressed TIFF was shown")
+		}
+	}
 	red := func(c color.RGBA) bool { return c.R > 200 && c.B < 50 && c.A == 255 }
 	blue := func(c color.RGBA) bool { return c.B > 200 && c.R < 50 && c.A == 255 }
 	clear := func(c color.RGBA) bool { return c == color.RGBA{} }
@@ -227,6 +257,7 @@ func TestItermFormats(t *testing.T) {
 		{"JPEG", j.Bytes(), 32, 16, red, blue},
 		{"JPEG upside down", withOrientation(j.Bytes(), 3), 32, 16, blue, red},
 		{"JPEG on its side", withOrientation(j.Bytes(), 6), 16, 32, red, blue},
+		{"TIFF", tif.Bytes(), 32, 16, red, blue},
 		{"GIF", g.Bytes(), 32, 16, red, blue},
 		{"GIF with a smaller first picture", small.Bytes(), 32, 16, clear, blue},
 	} {
@@ -254,13 +285,8 @@ func TestItermLimits(t *testing.T) {
 	binary.LittleEndian.PutUint16(hugeGIF[6:], 60000)
 	binary.LittleEndian.PutUint16(hugeGIF[8:], 60000)
 	jpeg.Encode(&j, image.NewGray(image.Rect(0, 0, 600, 600)), nil)
-	scans := append(bytes.Clone(j.Bytes()), bytes.Repeat([]byte{0xff, 0xda}, maxJPEGScans)...)
-	for name, data := range map[string][]byte{"PNG": big, "GIF": hugeGIF, "JPEG": j.Bytes(), "scans": scans} {
-		opt := &Options{MaxImageBytes: 1 << 20}
-		if name == "scans" {
-			opt = nil
-		}
-		s := itermScreen(opt)
+	for name, data := range map[string][]byte{"PNG": big, "GIF": hugeGIF, "JPEG": j.Bytes()} {
+		s := itermScreen(&Options{MaxImageBytes: 1 << 20})
 		s.Write([]byte(itermSeq("inline=1", data)))
 		if n := len(s.Images(0)); n != 0 {
 			t.Errorf("%s: shown", name)
@@ -310,11 +336,209 @@ func TestItermOthers(t *testing.T) {
 	}
 }
 
+// Pictures of more rows than a placement can have are made smaller.
+func TestItermTall(t *testing.T) {
+	s := itermScreen(nil)
+	s.Write([]byte(itermSeq("inline=1;width=2;height=2000;preserveAspectRatio=0", itermPNG(20, 20)) + itermSeq("inline=1;height=4000", itermPNG(1, 200))))
+	var got []string
+	for _, p := range s.gfx.placements {
+		got = append(got, fmt.Sprintf("%dx%d", p.W, p.H))
+	}
+	if want := []string{"20x20000", "100x20000"}; !slices.Equal(got, want) {
+		t.Errorf("shown as %v, want %v", got, want)
+	}
+}
+
+// When there is no work left to scroll for a picture, the one it would
+// replace stays.
+func TestItermKeepsOld(t *testing.T) {
+	s := itermScreen(nil)
+	now := time.Now()
+	s.gfx.work.now = func() time.Time { return now }
+	s.Write([]byte("\x1b[H" + itermSeq("inline=1", itermPNG(20, 20))))
+	in := []byte("\x1b[H" + itermSeq("inline=1;width=1;height=1000;preserveAspectRatio=0", itermPNG(20, 20)))
+	s.addWork(s.workLimit() + int64(len(in))*workPerByte - s.scrollWork(500))
+	s.Write(in)
+	if v := s.Images(0); len(v) != 1 || v[0].H != 20 {
+		t.Errorf("%d images", len(v))
+	}
+}
+
+// jpegScans returns a JPEG of w by h with its data n times.
+func jpegScans(w, h, n int) []byte {
+	var b bytes.Buffer
+	jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), nil)
+	raw := b.Bytes()
+	sos := bytes.LastIndex(raw, []byte{0xff, 0xda, 0, 12})
+	out := bytes.Clone(raw[:sos])
+	for range n {
+		out = append(out, raw[sos:len(raw)-2]...)
+	}
+	return append(out, 0xff, 0xd9)
+}
+
+// progressiveJPEG returns a grey one whose n scans after the first refine
+// all of the other coefficients, which are 0, with comps components.
+func progressiveJPEG(w, h, n, comps int) []byte {
+	out := []byte{0xff, 0xd8, 0xff, 0xdb, 0, 67, 0}
+	out = append(out, bytes.Repeat([]byte{1}, 64)...)
+	out = append(out, 0xff, 0xc2, 0, byte(8+3*comps), 8, byte(h>>8), byte(h), byte(w>>8), byte(w), byte(comps))
+	for i := range comps {
+		out = append(out, byte(i+1), 0x11, 0)
+	}
+	// One code of one bit each: a DC difference of 0, and for AC a run of
+	// 16384 blocks and more.
+	for _, t := range [][2]byte{{0x00, 0x00}, {0x10, 0xe0}} {
+		out = append(out, 0xff, 0xc4, 0, 20, t[0], 1)
+		out = append(append(out, make([]byte, 15)...), t[1])
+	}
+	if comps == 4 { // only with Adobe's marker, here for CMYK
+		out = append(out, "\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00\x00"...)
+	}
+	blocks := ((w + 7) / 8) * ((h + 7) / 8)
+	out = append(out, 0xff, 0xda, 0, byte(6+2*comps), byte(comps))
+	for i := range comps {
+		out = append(out, byte(i+1), 0)
+	}
+	out = append(append(out, 0, 0, 0), make([]byte, blocks*comps/8+1)...)
+	for range n {
+		out = append(out, 0xff, 0xda, 0, 8, 1, 1, 0, 1, 63, 0x10)
+		out = append(out, make([]byte, blocks/16384*2+3)...)
+	}
+	return append(out, 0xff, 0xd9)
+}
+
+// A JPEG can go over its picture any number of times. These took 23 and
+// over 3 seconds, and the ones that are just allowed must not take long either.
+func TestItermJPEGTime(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		data []byte
+		show int
+	}{
+		{"baseline, 100 scans", jpegScans(4096, 4096, 100), 0},
+		{"baseline, most scans", jpegScans(4096, 4096, maxJPEGScans), 1},
+		{"progressive, 100 scans", progressiveJPEG(4096, 4096, 99, 1), 0},
+		{"progressive, most scans", progressiveJPEG(4096, 4096, maxProgressiveScans-1, 1), 0},
+		{"progressive, 9 scans", progressiveJPEG(4096, 4096, 8, 1), 1},
+		{"progressive, most scans of a smaller one", progressiveJPEG(2048, 2048, maxProgressiveScans-1, 1), 1},
+	} {
+		s := itermScreen(nil)
+		in := []byte(itermSeq("inline=1", tt.data))
+		start := time.Now()
+		s.Write(in)
+		d := time.Since(start)
+		t.Logf("%s: %d KB, %v", tt.name, len(in)>>10, d)
+		limit := 10 * time.Second
+		if tt.show == 0 {
+			limit = 3 * time.Second
+		}
+		if n := len(s.Images(0)); n != tt.show || d > limit {
+			t.Errorf("%s: %d images in %v", tt.name, n, d)
+		}
+	}
+}
+
+// Decoding a JPEG takes at most four times the limit, whatever it holds.
+func TestItermJPEGMemory(t *testing.T) {
+	const limit = 4 << 20 // one megapixel
+	shown := 0
+	for _, side := range []int{300, 500, 700, 860, 1000, 1024} {
+		for _, comps := range []int{1, 3, 4} {
+			for _, turn := range []uint16{1, 6} {
+				for _, progressive := range []bool{false, true} {
+					data := jpegScans(side, side, 1)
+					if progressive {
+						data = progressiveJPEG(side, side, 1, comps)
+					}
+					data = withOrientation(data, turn)
+					s := itermScreen(&Options{MaxImageBytes: limit})
+					var a, b runtime.MemStats
+					runtime.ReadMemStats(&a)
+					pix, _ := s.decodePicture(data)
+					runtime.ReadMemStats(&b)
+					if pix != nil {
+						shown++
+					}
+					if n := b.TotalAlloc - a.TotalAlloc; n > 4*limit+256<<10 {
+						t.Errorf("%d pixels a side, %d components, orientation %d, progressive %v: %d KB", side, comps, turn, progressive, n>>10)
+					}
+				}
+			}
+		}
+	}
+	if shown < 50 {
+		t.Errorf("only %d of 72 shown", shown)
+	}
+}
+
+// Scans are counted in the picture only, not in what comes after it, as in
+// a photo with a film.
+func TestItermJPEGTail(t *testing.T) {
+	tail := bytes.Repeat([]byte{0xff, 0xda, 0, 1}, 200)
+	s := itermScreen(nil)
+	s.Write([]byte(itermSeq("inline=1", append(jpegScans(16, 16, 1), tail...))))
+	if len(s.Images(0)) != 1 {
+		t.Error("not shown")
+	}
+	for name, data := range map[string][]byte{
+		"baseline":    jpegScans(40, 24, 3),
+		"progressive": progressiveJPEG(40, 24, 2, 3),
+		"restarts":    bytes.ReplaceAll(jpegScans(40, 24, 3), []byte{0xff, 0xda}, []byte{0xff, 0xd0, 0xff, 0, 0xff, 0xff, 0xff, 0xda}),
+	} {
+		if _, err := jpeg.Decode(bytes.NewReader(data)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if c := measureJPEG(data); c.scans != 3 || c.progressive != (name == "progressive") {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+}
+
+// The work of a JPEG, a GIF and a TIFF is paid for too.
+func TestItermWorkFormats(t *testing.T) {
+	var g, tif bytes.Buffer
+	img := image.NewPaletted(image.Rect(0, 0, 1000, 1000), color.Palette{color.Black, color.White})
+	gif.Encode(&g, img, nil)
+	tiff.Encode(&tif, img, nil)
+	for name, data := range map[string][]byte{"JPEG": jpegScans(1000, 1000, 1), "GIF": g.Bytes(), "TIFF": tif.Bytes()} {
+		s := itermScreen(nil)
+		if _, err := s.decodePicture(data); err != nil || s.gfx.work.debt < 4e6 {
+			t.Errorf("%s: %v, %d counted", name, err, s.gfx.work.debt)
+		}
+	}
+}
+
+func TestTurnRGBA(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 5, 3))
+	for i := range src.Pix {
+		src.Pix[i] = uint8(i) | 3 // the fourth is alpha
+		if i%4 == 3 {
+			src.Pix[i] = 255
+		}
+	}
+	for o := range 10 {
+		want := exif.Orient(src, o)
+		got := turnRGBA(src, o)
+		if got.Rect != want.Bounds() {
+			t.Fatalf("%d: %v, want %v", o, got.Rect, want.Bounds())
+		}
+		for y := range got.Rect.Dy() {
+			for x := range got.Rect.Dx() {
+				if a, b := got.RGBAAt(x, y), color.RGBAModel.Convert(want.At(x, y)); a != b {
+					t.Fatalf("%d: %v at %d,%d, want %v", o, a, x, y, b)
+				}
+			}
+		}
+	}
+}
+
 func FuzzItermFile(f *testing.F) {
 	var g, j bytes.Buffer
 	gif.Encode(&g, image.NewPaletted(image.Rect(0, 0, 8, 8), color.Palette{color.Black, color.White}), nil)
 	jpeg.Encode(&j, image.NewGray(image.Rect(0, 0, 8, 8)), nil)
 	f.Add("inline=1", itermPNG(3, 3), 5)
+	f.Add("inline=1", progressiveJPEG(20, 9, 2, 3), 7)
 	f.Add("inline=1;width=3;height=200%", g.Bytes(), 1)
 	f.Add("inline=1;width=99999999999px;height=1;preserveAspectRatio=0", j.Bytes(), 4)
 	f.Fuzz(func(t *testing.T, args string, data []byte, n int) {

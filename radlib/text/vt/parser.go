@@ -366,10 +366,12 @@ func (ps *parser) stringByte(b byte) {
 				// each user of the string cleans it for its own needs.
 				return
 			}
-			if len(ps.osc) < maxOSC || len(ps.osc) < maxStr && bytes.HasPrefix(ps.osc, itermFilePrefix) {
+			switch {
+			case ps.oscOver:
+			case len(ps.osc) < maxOSC || len(ps.osc) < maxStr && bytes.HasPrefix(ps.osc, itermFilePrefix):
 				ps.osc = append(ps.osc, b)
-			} else {
-				ps.oscOver = true
+			default:
+				ps.oscOver, ps.osc = true, nil
 			}
 		case stDCS, stAPC:
 			if len(ps.str) < ps.maxStr {

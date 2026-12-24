@@ -50,9 +50,12 @@ type Workbook struct {
 	stylesPart string
 	// personsPart names the authors of threaded comments.
 	personsPart string
-	tails       *tailCache
-	noImages    bool
-	maxPart     int64 // MaxPartSize with defaults applied
+	// The parts that describe pictures in cells.
+	metadataPart, valueRelPart, richValuePart, structurePart string
+
+	tails    *tailCache
+	noImages bool
+	maxPart  int64 // MaxPartSize with defaults applied
 }
 
 // Sheet is a worksheet of a workbook.
@@ -143,8 +146,18 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	var sstErr error
 	for _, rel := range rels {
 		relByID[rel.ID] = rel
-		if !rel.External && rel.HasType("/person") && wb.personsPart == "" {
-			wb.personsPart = rel.Target
+		if !rel.External {
+			for _, p := range []struct {
+				typ  string
+				part *string
+			}{
+				{"/person", &wb.personsPart}, {"/sheetMetadata", &wb.metadataPart}, {"/richValueRel", &wb.valueRelPart},
+				{"/rdRichValue", &wb.richValuePart}, {"/rdRichValueStructure", &wb.structurePart},
+			} {
+				if rel.HasType(p.typ) && *p.part == "" {
+					*p.part = rel.Target
+				}
+			}
 		}
 		if rel.External && rel.HasType("/sharedStrings") {
 			sstErr = fmt.Errorf("%w: shared strings outside the file", ErrFormat)

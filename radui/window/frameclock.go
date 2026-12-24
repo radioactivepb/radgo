@@ -1,0 +1,131 @@
+package window
+
+import (
+	"sync"
+	"time"
+)
+
+// frameClock counts the refreshes of the screen, for a backend that isn't
+// told when to draw. It runs only while windows wait for their next frame.
+type frameClock struct {
+	// refresh waits for the next refresh. It reports false if there is
+	// none to wait for, as when the screen is off.
+	refresh func() bool
+	wake    func() // called after a refresh that somebody waits for
+
+	mu      sync.Mutex
+	ticks   uint64
+	running bool
+	asked   bool      // since the last refresh
+	dead    time.Time // until then there is no use in trying again
+}
+
+const (
+	// A refresh that comes sooner than this isn't one, unless the clock has
+	// just been started. The fastest screens have 1000 a second.
+	shortRefresh = 900 * time.Microsecond
+	// The clock goes on for some refreshes after the last window asked, so
+	// that it isn't started anew for each frame of an animation.
+	idleRefreshes = 5
+	deadPause     = time.Second
+)
+
+// ask has the clock wake the backend after the next refresh.
+func (c *frameClock) ask() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked = true
+	if !c.running && c.refresh != nil && !time.Now().Before(c.dead) {
+		c.running = true
+		go c.run()
+	}
+}
+
+// now returns how many refreshes there were, and whether the clock runs.
+func (c *frameClock) now() (ticks uint64, running bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ticks, c.running
+}
+
+func (c *frameClock) run() {
+	short, idle := 0, 0
+	for {
+		begin := time.Now()
+		ok := c.refresh()
+		if time.Since(begin) < shortRefresh {
+			short++
+		} else {
+			short = 0
+		}
+		c.mu.Lock()
+		asked := c.asked
+		c.asked = false
+		if asked {
+			idle = 0
+		} else {
+			idle++
+		}
+		c.ticks++
+		switch {
+		case !ok || short > 1:
+			c.ticks-- // this was none
+			c.dead = time.Now().Add(deadPause)
+			c.running = false
+		case idle >= idleRefreshes:
+			c.running = false
+		}
+		running := c.running
+		c.mu.Unlock()
+		if asked {
+			c.wake()
+		}
+		if !running {
+			return
+		}
+	}
+}
+
+// framePace says when a window may draw its next frame.
+type framePace struct {
+	waiting  bool
+	interval time.Duration // between refreshes of the window's screen
+	tick     uint64        // the refresh that the last frame was drawn after
+	begun    time.Time     // when that was
+	shown    time.Time     // when that frame was presented
+}
+
+// wait has the next frame wait for its time. It is called when one was
+// presented.
+func (p *framePace) wait(c *frameClock) {
+	if !p.waiting {
+		now := time.Now()
+		p.waiting, p.shown = true, now
+		if ticks, running := c.now(); !running || now.Sub(p.begun) > 2*p.interval {
+			// The first frame after a rest: refreshes before it don't count.
+			p.tick, p.begun = ticks, now.Add(-p.interval)
+		}
+	}
+	c.ask()
+}
+
+// due reports whether the next frame may be drawn, and ends the wait then.
+// Otherwise left is how long it takes at most.
+func (p *framePace) due(c *frameClock, now time.Time) (left time.Duration, due bool) {
+	ticks, running := c.now()
+	// The clock can be that of a faster screen than the window's.
+	due = ticks != p.tick && now.Sub(p.begun) >= p.interval*6/10
+	if !due {
+		// Without a clock, and if it stops, the time has to do.
+		left = p.shown.Add(p.interval).Sub(now)
+		if running {
+			left += p.interval
+		}
+		due = left <= 0
+	}
+	if due {
+		p.waiting, p.tick, p.begun = false, ticks, now
+		return 0, true
+	}
+	return left, false
+}

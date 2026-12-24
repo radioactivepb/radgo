@@ -130,6 +130,7 @@ func lz7Inputs() [][]byte {
 }
 
 func TestLZ7RoundTrip(t *testing.T) {
+	t.Parallel()
 	for i, in := range lz7Inputs() {
 		c := lz7Compress(in)
 		out, err := lz7Decompress([]byte("x"), c, len(in))
@@ -426,6 +427,7 @@ func TestContainer2007Limit(t *testing.T) {
 // TestContainer2007Corrupt changes bytes of a file: every change of the
 // data is found, and nothing panics.
 func TestContainer2007Corrupt(t *testing.T) {
+	t.Parallel()
 	secs := sections2007()
 	good := build2007(secs)
 	readAll := func(b []byte) error {
@@ -455,12 +457,16 @@ func TestContainer2007Corrupt(t *testing.T) {
 			t.Errorf("byte %#x changed: %v", at, err)
 		}
 	}
-	for at := 0; at < len(good); at += 7 {
+	step, cuts := 7, 300
+	if testing.Short() {
+		step, cuts = 97, 20
+	}
+	for at := 0; at < len(good); at += step {
 		b := bytes.Clone(good)
 		b[at] ^= 0xFF
 		_ = readAll(b)
 	}
-	for n := 0; n <= sm; n += 1 + len(good)/300 { // what follows the data of the last page is filling
+	for n := 0; n <= sm; n += 1 + len(good)/cuts { // what follows the data of the last page is filling
 		if err := readAll(good[:n]); err == nil {
 			t.Errorf("cut to %d bytes: no error", n)
 		}

@@ -361,6 +361,7 @@ func TestConcurrentWrites(t *testing.T) {
 // Many entities: the object map is split into sections and handles
 // need more bytes.
 func TestLargeDrawing(t *testing.T) {
+	t.Parallel()
 	n := 300000
 	if quick() {
 		n = 20000

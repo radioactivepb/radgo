@@ -99,7 +99,8 @@
 // the macOS adapter it also adds the rows of a list, tree or table that
 // are up to a page out of view, with the state Offscreen: VoiceOver's
 // cursor goes from row to row, and would stop at the last one in view. A
-// List whose rows are widgets has only those in view.
+// tree or table also has its first and last row, where that cursor can
+// jump to. A List whose rows are widgets has only those in view.
 //
 // # Opening and the context
 //

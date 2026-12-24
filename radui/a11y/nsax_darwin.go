@@ -81,7 +81,9 @@ type axElem struct {
 	// of its rows and column headers, and count and cols of how many it
 	// has (setRows).
 	rows, visible, selected, heads []darwin.ID
+	places                         []int // of rows, from 0
 	count, cols                    int
+	filler                         darwin.ID // stands for the rows not in the tree, 0 for none
 	// by, below and index are what a row was told of its place: the row
 	// it is under, the rows under it, and its place from 0.
 	by    darwin.ID
@@ -578,6 +580,11 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 		e.obj.Send("setAccessibilityChildren:", darwin.ID(0))
 		a.dropCell(e)
 	}
+	if e.filler != 0 {
+		e.obj.Send("setAccessibilityRows:", darwin.ID(0))
+		e.filler.Send("setAccessibilityParent:", darwin.ID(0))
+		e.filler.Release()
+	}
 	// AppKit or an assistive technology may keep the element, which leads
 	// nowhere now.
 	e.obj.Send("setAccessibilityParent:", darwin.ID(0))
@@ -723,10 +730,12 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 // children are its rows and column headers, and the rows how they are
 // nested. An outline or table that names no rows is "empty" to VoiceOver,
 // whatever its children are (#246). The tree has nodes only for the rows
-// in view and some around them, which know their place among all.
+// in view and some around them. The other rows are all one element
+// (allRows), for VoiceOver goes to the row at AXIndex+1 of AXRows: with
+// rows missing before that place it skipped some (#249).
 func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 	var rows, visible, selected, heads []darwin.ID
-	var places []int
+	var places []int // of rows, from 0
 	count := 0
 	var elems []*axElem
 	var levels []int
@@ -735,7 +744,10 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		switch n := w.tree.Nodes[id]; n.Role {
 		case RoleColumnHeader:
 			heads = append(heads, k)
-		case RoleTreeItem, RoleTableRow:
+		case RoleTreeItem, RoleTableRow, RoleHeading:
+			if n.Role == RoleHeading && n.Row == 0 {
+				continue // no section header among the rows
+			}
 			place := len(rows)
 			if n.Row > 0 {
 				place = n.Row - 1
@@ -756,14 +768,22 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 			*old = now
 		}
 	}
-	set(e.obj, "setAccessibilityRows:", &e.rows, rows)
+	cols := 1
+	if n.Grid != nil {
+		count, cols = max(count, n.Grid.Rows), n.Grid.Cols
+	}
+	if count != e.count || !slices.Equal(places, e.places) || !slices.Equal(rows, e.rows) {
+		if count > len(rows) && e.filler == 0 {
+			e.filler = darwin.Class("NSAccessibilityElement").Send("alloc").Send("init")
+			e.filler.Send("setAccessibilityRole:", darwin.String("AXRow"))
+			e.filler.Send("setAccessibilityParent:", e.obj)
+		}
+		e.obj.Send("setAccessibilityRows:", nsArray(allRows(rows, places, count, e.filler)))
+		e.rows, e.places = rows, places
+	}
 	set(e.obj, "setAccessibilityVisibleRows:", &e.visible, visible)
 	set(e.obj, "setAccessibilitySelectedRows:", &e.selected, selected)
 	set(e.obj, "setAccessibilityColumnHeaderUIElements:", &e.heads, heads)
-	cols := 1
-	if n.Grid != nil {
-		count, cols = n.Grid.Rows, n.Grid.Cols
-	}
 	if count != e.count || cols != e.cols {
 		e.obj.Send("setAccessibilityRowCount:", count)
 		e.obj.Send("setAccessibilityColumnCount:", cols)
@@ -1231,11 +1251,10 @@ func number(v float64) darwin.ID {
 }
 
 func nsArray(ids []darwin.ID) darwin.ID {
-	arr := darwin.Class("NSMutableArray").Send("array")
-	for _, id := range ids {
-		arr.Send("addObject:", id)
+	if len(ids) == 0 {
+		return darwin.Class("NSArray").Send("array")
 	}
-	return arr
+	return darwin.Class("NSArray").Send("arrayWithObjects:count:", unsafe.Pointer(&ids[0]), len(ids))
 }
 
 // post sends an NSAccessibility notification about obj.

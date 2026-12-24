@@ -43,8 +43,8 @@ func TestAccessRowsOutOfView(t *testing.T) {
 	}
 	r.accMore, r.accCells, r.accTree = true, true, nil
 	in, out, last := count()
-	if out != 2*in {
-		t.Errorf("%d rows in view and %d not, want a page more on each side", in, out)
+	if out != 2*in+2 || last.Row != 1000 {
+		t.Errorf("%d rows in view and %d not, the last %d; want a page more on each side, and the ends", in, out, last.Row)
 	}
 	r.HandleAccess(a11y.Request{Node: last.Children[0], Kind: a11y.ScrollIntoView})
 	n := r.AccessTree("w").Nodes[last.ID]

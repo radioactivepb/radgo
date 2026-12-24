@@ -91,6 +91,18 @@ func TestHasTreeRows(t *testing.T) {
 	}
 }
 
+func TestAllRows(t *testing.T) {
+	if got := allRows([]int{1, 4, 5}, []int{0, 3, 4}, 6, 9); !slices.Equal(got, []int{1, 9, 9, 4, 5, 9}) {
+		t.Errorf("%v", got)
+	}
+	if got := allRows([]int{1, 2}, []int{0, 1}, 2, 9); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("all there: %v", got)
+	}
+	if got := allRows([]int{1, 2}, []int{7, 8}, maxAllRows+1, 9); len(got) != 2 {
+		t.Errorf("too many: %d", len(got))
+	}
+}
+
 func TestRowParents(t *testing.T) {
 	for _, c := range []struct{ levels, want []int }{
 		{nil, []int{}},

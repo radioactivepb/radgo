@@ -569,6 +569,9 @@ func (l *Library) Funcs(names ...string) ([]Func, error) {
 	}
 	for _, f := range fs {
 		if !f.Found() {
+			if err := l.p.Err(); err != nil {
+				return nil, err // Close has cleared the memory since
+			}
 			return nil, fmt.Errorf("chelper: %s has no function %s", l.name, f.Name)
 		}
 	}

@@ -48,9 +48,11 @@ type Workbook struct {
 	// formats; tails caches each sheet's conditional formats and
 	// validations.
 	stylesPart string
-	tails      *tailCache
-	noImages   bool
-	maxPart    int64 // MaxPartSize with defaults applied
+	// personsPart names the authors of threaded comments.
+	personsPart string
+	tails       *tailCache
+	noImages    bool
+	maxPart     int64 // MaxPartSize with defaults applied
 }
 
 // Sheet is a worksheet of a workbook.
@@ -141,6 +143,9 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	var sstErr error
 	for _, rel := range rels {
 		relByID[rel.ID] = rel
+		if !rel.External && rel.HasType("/person") && wb.personsPart == "" {
+			wb.personsPart = rel.Target
+		}
 		if rel.External && rel.HasType("/sharedStrings") {
 			sstErr = fmt.Errorf("%w: shared strings outside the file", ErrFormat)
 		}

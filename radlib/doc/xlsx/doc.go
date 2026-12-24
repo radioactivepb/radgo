@@ -55,8 +55,12 @@
 // AddComment adds notes, written with the VML drawing Excel needs to show
 // them. (Experimental: new in 0.3.)
 //
+// Sheet.Threads reads the threaded comments of Excel 365, with their
+// replies and resolved state, and SheetWriter.AddThread writes them.
+// (Experimental: new in 0.5.)
+//
 // Not supported: charts, pivot tables, shapes, pictures inside groups,
-// threaded comment replies, the Excel 2010 rule extensions (their icon
+// mentions in threaded comments, the Excel 2010 rule extensions (their icon
 // sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 //
 // # Status

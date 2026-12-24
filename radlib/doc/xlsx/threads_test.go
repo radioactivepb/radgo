@@ -1,0 +1,132 @@
+package xlsx
+
+import (
+	"bytes"
+	"io"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+)
+
+func testThreads() []Thread {
+	at := func(m int) time.Time { return time.Date(2026, 12, 20, 9, m, 30, 0, time.UTC) }
+	return []Thread{
+		{Col: 1, Row: 1, Posts: []Post{{Author: "Ann <A>", Date: at(0), Text: "Is \"this\" right & final?"}, {Author: "Bo", Date: at(5), Text: "Yes.\nSecond line."}}},
+		{Col: 0, Row: 4, Done: true, Posts: []Post{{Author: "Bo", Text: "Done with _x0041_ and \x01."}}},
+	}
+}
+
+func threadsWorkbook(t testing.TB) []byte {
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, _ := w.NewSheet("Threads")
+	s.WriteRow("a", "b")
+	s.WriteRow("c", 2)
+	for _, th := range testThreads() {
+		if err := s.AddThread(th); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddComment(Comment{Col: 3, Row: 0, Author: "Cy", Text: "A note."}); err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := w.NewSheet("Plain")
+	s2.WriteRow("x")
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestThreads(t *testing.T) {
+	data := threadsWorkbook(t)
+	keep(t, "threads.xlsx", data)
+	wb := openBytes(t, data)
+	got, err := wb.Sheets[0].Threads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, testThreads()) {
+		t.Errorf("threads %+v", got)
+	}
+	if other, err := wb.Sheets[1].Threads(); err != nil || other != nil {
+		t.Errorf("second sheet: %v %v", other, err)
+	}
+	// Each thread has a note that holds all of it, for programs without
+	// threaded comments.
+	notes, err := wb.Sheets[0].Comments()
+	if err != nil || len(notes) != 3 {
+		t.Fatalf("notes %v %v", notes, err)
+	}
+	for _, n := range notes {
+		if n.Row == 1 && (!strings.HasPrefix(n.Author, "tc={") || !strings.HasSuffix(n.Text, "Reply:\n    Yes.\nSecond line.")) {
+			t.Errorf("note %+v", n)
+		}
+	}
+	part := partOf(t, data, "xl/threadedComments/threadedComment1.xml")
+	inOrder(t, part, `<threadedComment ref="B2" dT="2026-12-20T09:00:30.00" personId="{`, `" id="{`, `<threadedComment ref="B2"`, `parentId="{`, `<threadedComment ref="A5" personId=`, `done="1"`)
+	persons := partOf(t, data, "xl/persons/person.xml")
+	if strings.Count(persons, "<person ") != 2 || !strings.Contains(persons, `displayName="Ann &lt;A&gt;"`) {
+		t.Errorf("persons %s", persons)
+	}
+	types := partOf(t, data, "[Content_Types].xml")
+	for _, ct := range []string{ctThreads, ctPersons} {
+		if !strings.Contains(types, ct) {
+			t.Errorf("no content type %s", ct)
+		}
+	}
+	if !strings.Contains(partOf(t, data, "xl/_rels/workbook.xml.rels"), relPersons) || !strings.Contains(partOf(t, data, "xl/worksheets/_rels/sheet1.xml.rels"), relThreads) {
+		t.Error("relationships missing")
+	}
+	// The same workbook again is the same.
+	again := threadsWorkbook(t)
+	if partOf(t, again, "xl/threadedComments/threadedComment1.xml") != part {
+		t.Error("IDs differ between runs")
+	}
+}
+
+func TestAddThreadErrors(t *testing.T) {
+	w := NewWriter(io.Discard, nil)
+	s, _ := w.NewSheet("S")
+	ok := Post{Author: "a", Text: "t"}
+	for _, th := range []Thread{
+		{},
+		{Posts: []Post{{Text: "t"}}},
+		{Posts: []Post{{Author: "a"}}},
+		{Posts: []Post{{Author: strings.Repeat("a", 256), Text: "t"}}},
+		{Posts: []Post{{Author: "a", Text: strings.Repeat("t", 32768)}}},
+		{Col: -1, Posts: []Post{ok}},
+	} {
+		if err := s.AddThread(th); err == nil {
+			t.Errorf("accepted %+v", th)
+		}
+	}
+	// A long thread's note is cut to what a comment holds.
+	long := Post{Author: "a", Text: strings.Repeat("\U0001F600", 16000)}
+	if err := s.AddThread(Thread{Posts: []Post{long, long, long}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := utf16Len(s.comments[0].Text); n > 32767 || n < 32000 {
+		t.Errorf("note of %d characters", n)
+	}
+	// One comment or thread to a cell.
+	if s.AddThread(Thread{Posts: []Post{ok}}) == nil || s.AddComment(Comment{}) == nil {
+		t.Error("two on a cell")
+	}
+}
+
+func TestThreadsLibreOffice(t *testing.T) {
+	re := soffice.Convert(t, "threads.xlsx", threadsWorkbook(t), "xlsx")
+	notes, err := openBytes(t, re).Sheets[0].Comments()
+	if err != nil || len(notes) != 3 {
+		t.Fatalf("notes after LibreOffice: %v %v", notes, err)
+	}
+	for _, n := range notes {
+		if n.Row == 1 && !strings.Contains(n.Text, "Second line.") {
+			t.Errorf("note %q", n.Text)
+		}
+	}
+}

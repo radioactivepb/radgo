@@ -42,7 +42,9 @@ Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell compar
 
 Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
 
-Not supported: charts, pivot tables, shapes, pictures inside groups, threaded comment replies, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
+Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.5.)
+
+Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in threaded comments, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
@@ -140,6 +142,7 @@ func main() {
 - [type Marker](<#Marker>)
 - [type Operator](<#Operator>)
 - [type Options](<#Options>)
+- [type Post](<#Post>)
 - [type Range](<#Range>)
   - [func ParseRange(s string) (Range, error)](<#ParseRange>)
   - [func (r Range) Contains(col, row int) bool](<#Range.Contains>)
@@ -160,11 +163,13 @@ func main() {
   - [func (s \*Sheet) Images() ([]Image, error)](<#Sheet.Images>)
   - [func (s \*Sheet) ReadAll() ([][]string, error)](<#Sheet.ReadAll>)
   - [func (s \*Sheet) Rows() (\*Rows, error)](<#Sheet.Rows>)
+  - [func (s \*Sheet) Threads() ([]Thread, error)](<#Sheet.Threads>)
   - [func (s \*Sheet) Validations() ([]Validation, error)](<#Sheet.Validations>)
 - [type SheetWriter](<#SheetWriter>)
   - [func (s \*SheetWriter) AddComment(c Comment) error](<#SheetWriter.AddComment>)
   - [func (s \*SheetWriter) AddConditionalFormat(cf ConditionalFormat) error](<#SheetWriter.AddConditionalFormat>)
   - [func (s \*SheetWriter) AddImage(img Image) error](<#SheetWriter.AddImage>)
+  - [func (s \*SheetWriter) AddThread(t Thread) error](<#SheetWriter.AddThread>)
   - [func (s \*SheetWriter) AddValidation(v Validation) error](<#SheetWriter.AddValidation>)
   - [func (s \*SheetWriter) AutoFilter(r Range)](<#SheetWriter.AutoFilter>)
   - [func (s \*SheetWriter) AutoFit()](<#SheetWriter.AutoFit>)
@@ -179,6 +184,7 @@ func main() {
   - [func (s \*SheetWriter) WriteStyledRow(style \*Style, values ...any) error](<#SheetWriter.WriteStyledRow>)
 - [type Style](<#Style>)
 - [type Styled](<#Styled>)
+- [type Thread](<#Thread>)
 - [type Threshold](<#Threshold>)
 - [type ThresholdType](<#ThresholdType>)
 - [type TimePeriod](<#TimePeriod>)
@@ -661,6 +667,24 @@ type Options struct {
 }
 ```
 
+<a name="Post"></a>
+## type Post
+
+Post is one message of a Thread.
+
+Experimental: new in 0.5.
+
+```go
+type Post struct {
+    // Author is the name shown with the message.
+    Author string
+    // Date is when it was written; zero when not recorded.
+    Date time.Time
+    // Text is the message, plain text; mentions read as their names.
+    Text string
+}
+```
+
 <a name="Range"></a>
 ## type Range
 
@@ -1017,6 +1041,17 @@ D3 "44" formula="A3+A2"
 </p>
 </details>
 
+<a name="Sheet.Threads"></a>
+### func (\*Sheet) Threads
+
+```go
+func (s *Sheet) Threads() ([]Thread, error)
+```
+
+Threads returns the sheet's threaded comments, in the order of their first messages in the file. Excel saves a plain note with each thread, which Comments returns too (its author starts with "tc="). The parts are read on each call, with the limits of Comments: past 65,536 messages, 1 MiB of text in one, or Options.MaxPartSize bytes of text in all, Threads returns an error wrapping ErrTooLarge and the threads read before it.
+
+Experimental: new in 0.5.
+
 <a name="Sheet.Validations"></a>
 ### func (\*Sheet) Validations
 
@@ -1183,6 +1218,17 @@ B1 Ann Checked
 </p>
 </details>
 
+<a name="SheetWriter.AddThread"></a>
+### func (\*SheetWriter) AddThread
+
+```go
+func (s *SheetWriter) AddThread(t Thread) error
+```
+
+AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding all its messages.
+
+Experimental: new in 0.5.
+
 <a name="SheetWriter.AddValidation"></a>
 ### func (\*SheetWriter) AddValidation
 
@@ -1324,6 +1370,23 @@ Styled is a value with a style, for WriteRow.
 type Styled struct {
     Value any
     Style *Style
+}
+```
+
+<a name="Thread"></a>
+## type Thread
+
+Thread is a threaded comment on a cell: what Excel 365 calls a comment, with replies (the older kind, Comment, it calls a note). [MS\-XLSX] describes the parts that hold them.
+
+Experimental: new in 0.5.
+
+```go
+type Thread struct {
+    Col, Row int // 0-based
+    // Posts are the comment and the replies to it, oldest first.
+    Posts []Post
+    // Done marks the thread as resolved.
+    Done bool
 }
 ```
 

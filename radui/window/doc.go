@@ -90,6 +90,13 @@
 // compositor only; the Windows (FlashWindowEx) and macOS
 // (requestUserAttention:) code is built and vetted but untested.
 //
+// A SuspendEvent, and Window.Suspended, say when nothing of a window can
+// be seen (minimized, covered, on another workspace, screen locked), so
+// that an app can stop its animations and blinking. It is a hint that
+// covers less on some platforms; SuspendEvent has the list. Experimental:
+// checked on Wayland against a fake compositor and on X11 against a fake
+// server, and untested on Windows and macOS.
+//
 // # Owned and modal windows
 //
 // Options.Owner opens a window that belongs to another top-level

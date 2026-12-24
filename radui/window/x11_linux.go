@@ -715,6 +715,7 @@ func (ww *x11Window) readState() {
 	}
 	ww.maximized = mh && mv
 	ww.w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscr})
+	ww.w.setSuspended(ww.hidden)
 }
 
 func (ww *x11Window) framebuffer() (*gfx.Surface, error) {

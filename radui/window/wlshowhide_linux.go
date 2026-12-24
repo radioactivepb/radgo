@@ -38,7 +38,7 @@ func (ww *wlWindow) hide() {
 	ww.surface.Attach(nil, 0, 0)
 	ww.surface.Commit()
 	ww.hidden, ww.configured = true, false
-	ww.maximized, ww.fullscreen, ww.tiled, ww.activated = false, false, false, false
+	ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.suspended = false, false, false, false, false
 	// A frame callback of an unmapped surface may never come.
 	ww.frameWait = false
 	ww.frameGen++

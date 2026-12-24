@@ -354,6 +354,7 @@ type wlWindow struct {
 	// a title bar for us.
 	csd                                     bool
 	maximized, fullscreen, tiled, activated bool
+	suspended                               bool
 	hover, press                            decoPart
 	inContent                               bool
 	grab                                    int          // buttons held that went down over the content
@@ -446,7 +447,7 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	}
 	ww.top.OnConfigure = func(width, height int32, states []uint32) {
 		ww.pendW, ww.pendH = int(width), int(height)
-		ww.maximized, ww.fullscreen, ww.tiled, ww.activated = false, false, false, false
+		ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.suspended = false, false, false, false, false
 		for _, st := range states {
 			switch st {
 			case wayland.StateMaximized:
@@ -455,6 +456,8 @@ func (ww *wlWindow) makeToplevel(title string) error {
 				ww.fullscreen = true
 			case wayland.StateActivated:
 				ww.activated = true
+			case wayland.StateSuspended:
+				ww.suspended = true
 			case wayland.StateTiledLeft, wayland.StateTiledRight, wayland.StateTiledTop, wayland.StateTiledBot:
 				ww.tiled = true
 			}
@@ -541,6 +544,7 @@ func (ww *wlWindow) applyConfigure() {
 	}
 	w.wantFrame() // decorations may need redrawing too
 	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
+	w.setSuspended(ww.suspended)
 	ww.sendMinSize()
 	ww.sendMaxSize()
 	m := ww.marginW()

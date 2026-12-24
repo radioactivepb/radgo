@@ -865,6 +865,10 @@ type cocoaWindow struct {
 	grab      bool
 	dismissed bool
 
+	// seenVisible: the window has been on screen since it opened or was
+	// shown (macSuspended).
+	seenVisible bool
+
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
 	// sourceMemo is the input source to select again when a password
@@ -971,6 +975,7 @@ func (cw *cocoaWindow) sync() {
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
 	cw.followMinimize(w.state.Minimized) // cocoaowned_darwin.go
+	cw.syncSuspended()
 	cw.checkScreen()
 }
 

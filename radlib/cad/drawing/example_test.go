@@ -116,8 +116,46 @@ func ExampleDrawing_EnsureLayer() {
 	d.EnsureLayer("TEXT", drawing.Color{G: 255})
 	d.EnsureLayer("TEXT", drawing.Color{B: 255}) // exists: kept as it was
 	d.EnsureLayer("text", drawing.Color{B: 255}) // names are compared exactly
-	fmt.Println(d.Layers)
-	// Output: [{TEXT {0 255 0}} {text {0 0 255}}]
+	for _, l := range d.Layers {
+		fmt.Println(l.Name, l.Color)
+	}
+	// Output:
+	// TEXT {0 255 0}
+	// text {0 0 255}
+}
+
+// A layer that gives its entities a 0.50 mm weight and a dashed line, in a
+// file and back. The entity takes all three from its layer.
+func ExampleLayer() {
+	d := &drawing.Drawing{
+		Linetypes: []drawing.Linetype{{Name: "DASHED", Pattern: []float64{5, -3}}},
+		Layers: []drawing.Layer{
+			{Name: "WALLS", ACI: 1, Lineweight: 50, Linetype: "DASHED"},
+			{Name: "NOTES", ACI: 3, NoPlot: true},
+		},
+	}
+	byLayer := drawing.Style{Layer: "WALLS", ACI: drawing.ACIByLayer, Lineweight: drawing.LineweightByLayer}
+	d.Entities = append(d.Entities, &drawing.Line{Style: byLayer, P2: drawing.Point{X: 100}})
+
+	var buf bytes.Buffer
+	if err := dxf.Write(&buf, d, nil); err != nil {
+		fmt.Println(err)
+		return
+	}
+	back, err := dxf.Read(&buf, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, l := range back.Layers {
+		fmt.Printf("%s: ACI %d, weight %d, linetype %q, plots %v\n", l.Name, l.ACI, l.Lineweight, l.Linetype, !l.NoPlot)
+	}
+	fmt.Println(back.Entities[0].EntityStyle().Lineweight == drawing.LineweightByLayer)
+	// Output:
+	// 0: ACI 7, weight 0, linetype "", plots true
+	// WALLS: ACI 1, weight 50, linetype "DASHED", plots true
+	// NOTES: ACI 3, weight 0, linetype "", plots false
+	// true
 }
 
 func ExampleUnits_PerPoint() {

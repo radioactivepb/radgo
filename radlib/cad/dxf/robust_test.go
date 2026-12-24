@@ -331,7 +331,7 @@ func FuzzWrite(f *testing.F) {
 		st := drawing.Style{Layer: name, Linetype: name, ACI: int(k) * 3, Lineweight: int(k) * 7}
 		d := &drawing.Drawing{
 			Units: drawing.Units(k % 4), Min: pt, Max: drawing.Point{X: c, Y: a},
-			Layers:     []drawing.Layer{{Name: name}},
+			Layers:     []drawing.Layer{{Name: name, ACI: int(k) * 3, Lineweight: int(k) * 7, Linetype: name, Off: k&1 != 0, Frozen: k&4 != 0, Locked: k&8 != 0, TrueColor: k&16 != 0}},
 			Linetypes:  []drawing.Linetype{{Name: name, Description: val, Pattern: []float64{a, b}}},
 			TextStyles: []drawing.TextStyle{{Name: name, FontFile: val, Family: val}},
 			Entities: []drawing.Entity{

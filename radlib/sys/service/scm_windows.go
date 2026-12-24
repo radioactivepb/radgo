@@ -97,11 +97,11 @@ func ownService(name string) bool {
 }
 
 func install(ctx context.Context, c *Config) error {
-	if c.Scope != System {
-		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if c.Scope == User {
+		return installTask(ctx, c)
 	}
 	if len(c.Listen) > 0 {
-		return fmt.Errorf("%w (Config.Listen is systemd only)", ErrUnsupported)
+		return fmt.Errorf("%w (Config.Listen is for systemd and launchd)", ErrUnsupported)
 	}
 	account, _ := windowsAccount(c.Account, c.Name)
 	if !c.AllowWritableExec {
@@ -261,8 +261,8 @@ func registerEventSource(name string) error {
 }
 
 func uninstall(ctx context.Context, scope Scope, name string) error {
-	if scope != System {
-		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if scope == User {
+		return uninstallTask(ctx, name)
 	}
 	m, err := openSCM(scManagerConnect)
 	if err != nil {
@@ -293,8 +293,8 @@ func uninstall(ctx context.Context, scope Scope, name string) error {
 }
 
 func start(ctx context.Context, scope Scope, name string) error {
-	if scope != System {
-		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if scope == User {
+		return startTask(ctx, name)
 	}
 	m, err := openSCM(scManagerConnect)
 	if err != nil {
@@ -331,8 +331,8 @@ func start(ctx context.Context, scope Scope, name string) error {
 }
 
 func stop(ctx context.Context, scope Scope, name string) error {
-	if scope != System {
-		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if scope == User {
+		return stopTask(ctx, name)
 	}
 	m, err := openSCM(scManagerConnect)
 	if err != nil {
@@ -348,8 +348,8 @@ func stop(ctx context.Context, scope Scope, name string) error {
 }
 
 func reload(ctx context.Context, scope Scope, name string) error {
-	if scope != System {
-		return fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if scope == User {
+		return reloadTask(ctx, name)
 	}
 	m, err := openSCM(scManagerConnect)
 	if err != nil {
@@ -455,8 +455,8 @@ func exitCode(st *serviceStatus) uint32 {
 }
 
 func query(ctx context.Context, scope Scope, name string) (Info, error) {
-	if scope != System {
-		return Info{}, fmt.Errorf("%w (Windows has no per-user services; use sys/autostart)", ErrUnsupported)
+	if scope == User {
+		return queryTask(name)
 	}
 	m, err := openSCM(scManagerConnect)
 	if err != nil {

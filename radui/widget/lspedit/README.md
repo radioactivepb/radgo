@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/widget/lspedit"
 ```
 
-Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, colours by meaning (semantic tokens), completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes.
+Package lspedit gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, colours by meaning (semantic tokens), completion with snippets, hover text, signature help, go to definition, find references, rename, formatting, quick fixes, folding, inlay hints, code lenses and a list of the file's symbols.
 
 A Workspace runs one server for many editors and starts it again after a crash:
 
@@ -46,9 +46,30 @@ Edits from the server (rename, quick fixes, workspace/applyEdit) change open doc
 
 Names get the colour of what the server says they are (a parameter, a constant, a type) over the syntax highlighter's colours, which show at once and stay where the server says nothing. The Binding asks when the document opens, a quarter of a second after the last edit and when the server wants it, one request at a time; it gets only what changed from servers that can give that, and only the lines in view from those that give no more, when the server refuses the whole (gopls does for files over 100,000 bytes) or takes too long over it, or when that is over lsp.Options.MaxSemanticTokens. Until the answer the colours move along with the text. They come from the highlighter's theme; when that changes, call the editor's Restyle, as for the highlighter. Options.SemanticStyle gives other looks, and Options.NoSemanticTokens turns this off. Older versions of gopls give tokens only with lsp.Options.InitializationOptions set to map[string]any\{"semanticTokens": true\}.
 
+### Folding, hints, lenses and symbols
+
+These are asked for as semantic tokens are: when the document opens, a quarter of a second after the last edit and when the server wants it, and an answer about a text that has changed since is dropped. A server that cannot give one of them is not asked, and nothing is said.
+
+Folding ranges are on unless Options.NoFolding is set. A closed fold hides whole lines, so a range's last line stays in view when it has more than the server folded, such as "\} else \{" or a closing brace.
+
+Inlay hints and code lenses change what the editor looks like, so a program asks for them with Options.InlayHints and Options.CodeLenses. Hints are asked for the lines in view and some around them. A click on a lens has the server run its command; a command that the server does not run goes to Options.OnCommand. gopls gives hints and most lenses only when its settings ask for them (lsp.Options.Settings, section "gopls"), such as
+
+```
+map[string]any{
+	"hints":      map[string]bool{"parameterNames": true, "assignVariableTypes": true},
+	"codelenses": map[string]bool{"test": true},
+}
+```
+
+The Go to Symbol action (Primary\+Shift\+O) lists the file's symbols; Binding.Symbols and Binding.GoToSymbol are for a program's own list.
+
+### Snippets and pulled diagnostics
+
+A Workspace, and so Servers, tells its server that snippets are taken (lsp.Options.Snippets), and a snippet completion then has places to fill in with Tab (CodeEditor.InsertSnippet); Options.NoSnippets inserts it as plain text instead. It also says that diagnostics are pulled (lsp.Options.PullDiagnostics), so that a server that offers that is asked after each pause in typing; diagnostics the server sends on its own show as before. gopls offers it with the setting "pullDiagnostics". To turn either off, clear the field in ServersOptions.Configure or in NewWorkspace's start. A program that makes its own Client for Attach sets the two fields itself.
+
 ### Status
 
-Experimental: new in 0.3, checked against gopls and clangd only. The API may change in a minor release.
+Experimental: new in 0.3, checked against gopls and clangd only. The API may change in a minor release. Folding, inlay hints, code lenses, snippets, pulled diagnostics and symbols are new in 0.6.
 
 ## Index
 
@@ -61,6 +82,8 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
   - [func (b \*Binding) Detach()](<#Binding.Detach>)
   - [func (b \*Binding) Document() \*lsp.Document](<#Binding.Document>)
   - [func (b \*Binding) Editor() \*widget.CodeEditor](<#Binding.Editor>)
+  - [func (b \*Binding) GoToSymbol(s Symbol) bool](<#Binding.GoToSymbol>)
+  - [func (b \*Binding) Symbols(done func([]Symbol, error))](<#Binding.Symbols>)
   - [func (b \*Binding) Workspace() \*Workspace](<#Binding.Workspace>)
 - [type Options](<#Options>)
 - [type Servers](<#Servers>)
@@ -70,6 +93,7 @@ Experimental: new in 0.3, checked against gopls and clangd only. The API may cha
 - [type ServersOptions](<#ServersOptions>)
 - [type Status](<#Status>)
   - [func (s Status) String() string](<#Status.String>)
+- [type Symbol](<#Symbol>)
 - [type Workspace](<#Workspace>)
   - [func NewWorkspace(r \*widget.Root, start func(ctx context.Context, opt \*lsp.Options) (\*lsp.Client, error), opt \*WorkspaceOptions) \*Workspace](<#NewWorkspace>)
   - [func (w \*Workspace) Attach(ed \*widget.CodeEditor, uri lsp.URI, languageID string, opt \*Options) (\*Binding, error)](<#Workspace.Attach>)
@@ -138,7 +162,9 @@ type Binding struct {
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
 ```
 
-Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, semantic tokens its tokens (CodeEditor.SetTokens), completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
+Attach opens uri, whose text is ed's buffer, with the server c, and binds them: diagnostics become ed's "lsp" gutter marks and wavy underlines, semantic tokens its tokens (CodeEditor.SetTokens), folding ranges its folds, and, where Options ask for them, inlay hints and code lenses show. Completion, hover and signature help work as the user types and points, and Actions offers the commands. Ctrl\+click (Command\+click on macOS) goes to a definition. languageID is the LSP language identifier, such as "go".
+
+For snippet completions and pulled diagnostics, set lsp.Options.Snippets and lsp.Options.PullDiagnostics when making c (a Workspace and Servers do). Without the latter only the diagnostics the server sends on its own show.
 
 Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
 
@@ -149,7 +175,7 @@ Attach must be called on r's UI goroutine; answers from the server come back to 
 func (b *Binding) Actions() []*widget.Action
 ```
 
-Actions returns the binding's commands, made once: Go to Definition (F12), Find References (Shift\+F12), Rename Symbol (F2), Format Document (Shift\+Alt\+F) and Quick Fix (Primary\+.). Add them to a menu or the Root's actions; they act at the editor's caret.
+Actions returns the binding's commands, made once: Go to Definition (F12), Find References (Shift\+F12), Rename Symbol (F2), Format Document (Shift\+Alt\+F), Quick Fix (Primary\+.) and Go to Symbol in File (Primary\+Shift\+O, a list of the file's symbols to search). Add them to a menu or the Root's actions; they act at the editor's caret.
 
 <a name="Binding.Detach"></a>
 ### func (\*Binding) Detach
@@ -158,7 +184,7 @@ Actions returns the binding's commands, made once: Go to Definition (F12), Find 
 func (b *Binding) Detach()
 ```
 
-Detach closes the document, clears the marks and infos, and puts back the editor's hooks as they were before Attach.
+Detach closes the document, clears the marks, infos, fold ranges, inlay hints and code lenses the binding set, and puts back the editor's hooks as they were before Attach.
 
 <a name="Binding.Document"></a>
 ### func (\*Binding) Document
@@ -177,6 +203,28 @@ func (b *Binding) Editor() *widget.CodeEditor
 ```
 
 Editor returns the bound editor.
+
+<a name="Binding.GoToSymbol"></a>
+### func (\*Binding) GoToSymbol
+
+```go
+func (b *Binding) GoToSymbol(s Symbol) bool
+```
+
+GoToSymbol selects the name of s, a symbol that Symbols gave, and gives the editor the keyboard. It reports false, and does nothing, when the symbol can no longer be placed: the binding is detached, its server has started again, or too much has been edited since.
+
+Experimental: new in 0.6.
+
+<a name="Binding.Symbols"></a>
+### func (\*Binding) Symbols
+
+```go
+func (b *Binding) Symbols(done func([]Symbol, error))
+```
+
+Symbols asks the server for the symbols of the file and calls done with them on the UI goroutine, in the server's order with those inside a symbol after it (a tree, flattened). The error matches lsp.ErrUnsupported when the server cannot list symbols, and lsp.ErrClosed while it is not running. done is not called when the binding is detached, or its server stops, before the answer.
+
+Experimental: new in 0.6.
 
 <a name="Binding.Workspace"></a>
 ### func (\*Binding) Workspace
@@ -229,6 +277,46 @@ type Options struct {
     //
     // Experimental: new in 0.4.
     SemanticStyle func(typ string, mods []string) widget.TextStyle
+
+    // NoFolding leaves the editor's fold ranges to the program. Otherwise
+    // a server that has folding ranges sets them
+    // (CodeEditor.SetFoldRanges), so that blocks, comments and imports
+    // can be folded away in the gutter.
+    //
+    // Experimental: new in 0.6.
+    NoFolding bool
+    // NoSnippets inserts a snippet completion as plain text, without its
+    // tab stops. Snippets come from a server that was told the program
+    // takes them (lsp.Options.Snippets), as a Workspace and Servers do.
+    //
+    // Experimental: new in 0.6.
+    NoSnippets bool
+    // InlayHints shows the server's inlay hints, such as the names of
+    // arguments and inferred types (CodeEditor.SetInlayHints). Many
+    // servers give none until a setting asks for them
+    // (lsp.Options.Settings); gopls wants "hints".
+    //
+    // Experimental: new in 0.6.
+    InlayHints bool
+    // CodeLenses shows the server's code lenses, the commands above lines
+    // of code, such as "run test" (CodeEditor.SetCodeLenses). A click runs
+    // a command the server can run; its edits come back through
+    // workspace/applyEdit, under the same limits as other edits.
+    //
+    // Experimental: new in 0.6.
+    CodeLenses bool
+    // OnCommand gets the command of a clicked code lens, or of a chosen
+    // completion, that the server does not run itself (it is not in
+    // lsp.ServerCapabilities.ExecuteCommands): one the program is expected
+    // to know. Nil shows such a lens as plain text. It runs on the UI
+    // goroutine.
+    //
+    // The name and the arguments are the server's choice, and can come
+    // from the file that is open: do only commands you know, and check
+    // their arguments, before running a program or changing a file.
+    //
+    // Experimental: new in 0.6.
+    OnCommand func(cmd lsp.Command)
 }
 ```
 
@@ -307,8 +395,9 @@ type ServersOptions struct {
     Allow func(command, root string) bool
     // Configure, if set, changes a server's options before each start:
     // InitializationOptions, Settings, ClientName, OnMessage and so on.
-    // Leave OnApplyEdit alone. It runs off the UI goroutine, and for
-    // several servers at once.
+    // Snippets and PullDiagnostics are set already, as the bindings handle
+    // both; clear them to turn them off. Leave OnApplyEdit alone. It runs
+    // off the UI goroutine, and for several servers at once.
     Configure func(command, root string, opt *lsp.Options)
 }
 ```
@@ -348,6 +437,34 @@ func (s Status) String() string
 
 String returns the status in words, such as "ready".
 
+<a name="Symbol"></a>
+## type Symbol
+
+Symbol is a symbol of a binding's file, such as a type or a function (Binding.Symbols).
+
+Experimental: new in 0.6.
+
+```go
+type Symbol struct {
+    Name string
+    // Detail says more, such as a signature. It may be empty.
+    Detail     string
+    Kind       lsp.SymbolKind
+    Deprecated bool
+    // Container names the symbols around this one, such as "point" for
+    // a field of it, outermost first with dots between; empty at the top.
+    // A very long one is cut.
+    Container string
+    // Depth is how many symbols are around this one.
+    Depth int
+    // Start and End are byte offsets of the symbol's name in the text as
+    // it was when the list was made. Binding.GoToSymbol follows the edits
+    // made since.
+    Start, End int
+    // contains filtered or unexported fields
+}
+```
+
 <a name="Workspace"></a>
 ## type Workspace
 
@@ -366,7 +483,7 @@ type Workspace struct {
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace
 ```
 
-NewWorkspace starts a server with start, off the UI goroutine. start gets the Options the workspace needs (OnApplyEdit), fills in its own fields, such as RootURI and ClientName, and returns lsp.Start (or lsp.NewClient) with them. It is called again for each restart.
+NewWorkspace starts a server with start, off the UI goroutine. start gets the Options the workspace needs (OnApplyEdit) with Snippets and PullDiagnostics set, as the bindings handle both, fills in its own fields, such as RootURI and ClientName, and returns lsp.Start (or lsp.NewClient) with them. It may clear those two to turn them off. It is called again for each restart.
 
 <a name="Workspace.Attach"></a>
 ### func (\*Workspace) Attach

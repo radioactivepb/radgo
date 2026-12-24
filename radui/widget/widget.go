@@ -97,6 +97,9 @@ type Base struct {
 	shift gfx.Point
 
 	aid uint32 // accessibility id, from the root
+	// accItem is the DocView list item whose node may speak for this
+	// widget, its marker or its first paragraph (docItem.merged).
+	accItem *docItem
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
 	formLabel string
@@ -137,6 +140,11 @@ func (b *Base) SetLabel(s string) {
 
 // Root returns the Root the widget is attached to, or nil.
 func (b *Base) Root() *Root { return b.root }
+
+// keyLost reports whether the key release the widget is handling is not
+// the user's: the window lost the keyboard with the key down. It ends the
+// press, but is no click.
+func (b *Base) keyLost() bool { return b.root != nil && b.root.keyLost }
 
 // Theme returns the theme the widget paints with: its own (SetTheme,
 // SetThemeFunc), else its parent's, else the Root's. A layer opened for

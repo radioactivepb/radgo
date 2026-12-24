@@ -48,6 +48,7 @@ type winFakeRenderer struct {
 	repaintErr, finishErr              error
 	gone                               bool // Repaint has no last frame
 	missed                             bool // Windows leaves frames out
+	translucent                        bool // what new windows are to be
 	notReady                           atomic.Bool
 	refused                            chan struct{} // Ready has said no
 	displays                           []*winFakeDisplay
@@ -151,7 +152,7 @@ func (d *winFakeDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render
 	if d.closes > 0 {
 		d.r.t.Error("NewWindow on a closed display")
 	}
-	if o != (render.WindowOptions{}) {
+	if o != (render.WindowOptions{Translucent: d.r.translucent}) {
 		d.r.t.Errorf("window options %+v", o)
 	}
 	d.news++
@@ -793,6 +794,31 @@ func TestWinRenderFractionalScale(t *testing.T) {
 	}
 	if odd == 0 {
 		t.Error("the framebuffer always has the window's size")
+	}
+}
+
+// A Renderer's window made for an opaque window is made again for a
+// translucent one, and what that has grown by shows what is behind it.
+func TestWinRenderTranslucent(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.frame()
+	f.r.translucent = true
+	f.w.SetTranslucent(true)
+	f.frame()
+	if n, c := f.r.made(), f.ww.fx.translucent; n != 2 || !c {
+		t.Errorf("%d windows made, the desktop knows: %v", n, c)
+	}
+	if e := f.r.window().ends; e[len(e)-1].damage != nil {
+		t.Error("the first translucent frame isn't shown in full")
+	}
+	w, _ := f.w.FramebufferSize()
+	f.setSize(w+40, 200)
+	f.pixel(f.w, w+20, 20, gfx.RGB(0, 0, 0))
+	f.frame()
+	f.w.SetTranslucent(false) // that needs no other one
+	f.frame()
+	if n, c := f.r.made(), f.ww.fx.translucent; n != 2 || c {
+		t.Errorf("%d windows made after SetTranslucent(false), translucent %v", n, c)
 	}
 }
 

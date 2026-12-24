@@ -67,6 +67,9 @@ the COM objects inside the app.
   picture of any other size scaled, and so blurred.
 - Windows leaves out frames while the screen is locked and doesn't say when
   that ends. The window then repeats the last one every second.
+- See-through windows work as with the CPU renderer: Windows takes the alpha
+  of a chain of this kind once `DwmSetClientAlpha` has told it to
+  (`radui/window/wineffects_windows.go`).
 - `check.go` looks at each frame before the card gets it. Direct3D passes
   over most mistakes without a word.
 - Popups stay on the CPU: they are layered windows, which need the picture in

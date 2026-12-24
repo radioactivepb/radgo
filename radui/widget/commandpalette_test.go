@@ -444,3 +444,19 @@ func TestPaletteShortenedCommandsNoPanic(t *testing.T) {
 	r.Layout()
 	r.Frame() // paints every row
 }
+
+func TestPalettePlaceholder(t *testing.T) {
+	var ran []string
+	r, p := showPalette(t, paletteCmds(&ran))
+	def := p.field.Placeholder
+	p.Close()
+	p.Placeholder = "Go to symbol"
+	r.ShowCommandPalette(p)
+	if p.field.Placeholder != "Go to symbol" {
+		t.Errorf("placeholder %q", p.field.Placeholder)
+	}
+	p.stringsChanged() // a change of language keeps it
+	if p.field.Placeholder != "Go to symbol" || def == "" {
+		t.Errorf("placeholder %q, default %q", p.field.Placeholder, def)
+	}
+}

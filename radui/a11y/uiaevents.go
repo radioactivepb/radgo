@@ -231,6 +231,12 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			{n.Value != nil && o.Value != nil && !sameFloat(n.Value.Now, o.Value.Now), uiaRangeValueValuePropertyID, propNow(n.Value)},
 			{n.Text != nil && o.Text != nil && n.Text.Value != o.Text.Value && n.Role != RolePassword && patternsOf(n).has(uiValue), uiaValueValuePropertyID, pStr(eventText(textOf(n)))},
 		}
+		if pos, size, ok := placeInList(n); ok {
+			was, wasSize, _ := placeInList(o)
+			props = append(props,
+				propChange{pos != was, uiaPositionInSetPropertyID, pI4(count32(pos))},
+				propChange{size != wasSize, uiaSizeOfSetPropertyID, pI4(count32(size))})
+		}
 		h, v := axes(n.Scroll)
 		oh, ov := axes(o.Scroll)
 		if n.Scroll != nil && o.Scroll != nil {

@@ -552,7 +552,9 @@ func (c *Chip) Event(e Event) bool {
 			} else if !e.Pressed && c.keyDown {
 				c.keyDown = false
 				c.Invalidate()
-				c.activate()
+				if !c.keyLost() {
+					c.activate()
+				}
 			}
 			return true
 		case window.KeyDelete, window.KeyBackspace:

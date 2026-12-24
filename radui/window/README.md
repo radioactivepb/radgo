@@ -73,7 +73,7 @@ Options.ToolWindow makes an owned window a tool window, such as a floating panel
 
 Window.SetCursor takes a Cursor for each of the CSS cursor shapes, and CursorByName finds one by its CSS name (experimental, new in 0.6, except for the shapes up to CursorHidden). Where the platform has no such shape it shows a near one: an edge's two\-sided arrow for a one\-sided one, the hand for CursorGrab, the plain arrow for zooming.
 
-Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15. The theme cursors are checked against a fake compositor only; the new shapes on Windows and macOS are untested.
+Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15, and one\-sided diagonal resizing shows the two\-sided arrow. Its cursors for help, waiting (one for CursorWait and CursorProgress), moving and scrolling, and cells are not documented by Apple: where a macOS lacks them the plain arrow, the open hand and the crosshair stand in. The shapes were looked at on KDE Plasma and on macOS; the theme cursors are checked against a fake compositor only, and the new shapes on Windows are untested.
 
 ### Pointer lock and custom cursors
 
@@ -87,7 +87,7 @@ With Options.PreferSystemTitleBar the app draws its bar only where the desktop h
 
 ### Translucent windows
 
-A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can. All of this is for Wayland so far. Experimental: checked against a fake compositor and with KWin 5.27 without a screen.
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11.
 
 ### Clipboard
 
@@ -1010,7 +1010,7 @@ const (
 <a name="ButtonEvent"></a>
 ## type ButtonEvent
 
-ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On macOS a release that got lost (another program's or the system's own loop took it) is reported at the next move or press, at a position far outside the window. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
+ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On Windows it reports it at a position far outside the window, so that it is no click. On macOS a release that got lost (another program's or the system's own loop took it) is reported there too, at the next move or press. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
 
 ```go
 type ButtonEvent struct {
@@ -1811,6 +1811,8 @@ String returns a short name such as "A", "F5" or "Enter".
 
 KeyEvent reports a key press, release or auto\-repeat. Keys still down when the window loses focus are reported released before the FocusEvent, and a release whose press happened before the window had focus is not reported.
 
+A release reported because the focus went ends the press and should not act on it: package widget's buttons don't click then.
+
 ```go
 type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
@@ -1831,6 +1833,7 @@ type KeyEvent struct {
     //
     // Experimental: new in 0.6.
     Layout KeyLayout
+    // contains filtered or unexported fields
 }
 ```
 
@@ -2135,6 +2138,8 @@ The zero Options make a 640 by 480 window with no title and no size limits.
 
 Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical. Where the compositor suggests a largest size, usually the screen without its panels, a window opens no larger than that, unless its smallest size is; SetSize can still ask for more.
 
+On Windows a window without an Owner or Positioned opens no larger than the work area of its monitor, frame included, and no MinWidth or MinHeight keeps a window larger than that.
+
 ```go
 type Options struct {
     // Title is the window's title; it can be changed with SetTitle.
@@ -2303,9 +2308,10 @@ type Options struct {
     // Translucent says that the app wants what is behind the window to
     // show through, where it leaves the background partly transparent. On
     // a window without it, such pixels come out dark when a Renderer draws
-    // them. The CPU renderer on Wayland goes by the pixels alone. It
-    // changes nothing on X11, macOS and Windows. SetTranslucent changes it
-    // later, and SetBlur blurs what shows through.
+    // them. The CPU renderer on Wayland goes by the pixels alone; macOS
+    // and Windows go by this option alone. It changes nothing on X11.
+    // SetTranslucent changes it later, and SetBlur blurs what shows
+    // through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -3795,9 +3801,9 @@ func (w *Window) SetBlur(on bool) bool
 
 SetBlur asks the desktop to blur what is behind the window, from the next frame on, or to stop. It shows where the app leaves the content partly transparent, so the window should be translucent (Options.Translucent, SetTranslucent).
 
-It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, is the desktop's choice.
+It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, and whether it tints, is the desktop's choice.
 
-It works on Wayland, on desktops with ext\-background\-effect\-v1 or KDE's own protocol. Elsewhere, for a popup and for a closed window, it does nothing and returns false.
+On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive or battery saver is on, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
 
 Experimental: new in 0.6.
 
@@ -4017,7 +4023,7 @@ SetTranslucent says from the next frame on whether what is behind the window is 
 
 After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
 
-It changes something only on Wayland. It does nothing for a popup, which is always translucent, and for a closed window.
+On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before. It changes nothing on X11. It does nothing for a popup, which is always translucent, and for a closed window.
 
 Experimental: new in 0.6.
 
@@ -4037,7 +4043,7 @@ Show puts a window hidden with Hide back on the screen. It does not ask for the 
 func (w *Window) ShowFileDialog(d FileDialog) int
 ```
 
-ShowFileDialog opens the desktop's own file dialog for the window and returns at once (on macOS, once the user has answered). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs.
+ShowFileDialog opens the desktop's own file dialog for the window and returns at once (on macOS, once the user has answered). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs. On Windows the app shows one dialog at a time: another opens once the one before is answered.
 
 <a name="Window.Size"></a>
 ### func (\*Window) Size

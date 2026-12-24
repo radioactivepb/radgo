@@ -144,6 +144,7 @@ type ListOf[T comparable] struct {
 
 	items []T
 	label func(T) string
+	sets  int           // counts the calls of SetItems, InsertItems and RemoveItems
 	bound bindSlot[[]T] // BindItems
 }
 
@@ -181,16 +182,13 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T] {
 	}
 	// An OnMove of the embedded List may set the items in yet another
 	// order (SetItems): the moved items are selected where they are then.
-	l.List.followHook = func(rows []int, start int) func() (int, bool) {
-		if l.List.OnMove == nil {
-			// Nothing runs that could set them. Comparing anyway would
-			// panic on items such as slices in a ListOf[any].
-			return nil
-		}
-		was := slices.Clone(l.items) // moveHook has moved them
+	l.List.followHook = func(rows []int, _, start int) func() (int, bool) {
+		was, sets := slices.Clone(l.items), l.sets // moveHook has moved them
 		return func() (int, bool) {
-			if slices.Equal(l.items, was) {
-				return 0, false // by row
+			if l.sets == sets {
+				// By row. Comparing the items to find out would panic on
+				// some, such as slices in a ListOf[any].
+				return 0, false
 			}
 			now := rowsNow(was, l.items)
 			at := make([]int, len(rows))
@@ -278,6 +276,7 @@ func (l *ListOf[T]) SetItems(items []T) {
 	anc, hasAnc := at(l.List.anchor)
 
 	was := l.items
+	l.sets++
 	l.items = append([]T(nil), items...)
 	clear(l.List.selected)
 	clear(seen)
@@ -368,6 +367,7 @@ func (l *ListOf[T]) InsertItems(at int, items ...T) {
 		return
 	}
 	at = min(max(at, 0), len(l.items))
+	l.sets++
 	l.items = slices.Insert(l.items, at, items...)
 	l.List.InsertRows(at, len(items))
 }
@@ -384,6 +384,7 @@ func (l *ListOf[T]) RemoveItems(at, n int) {
 	if n <= 0 {
 		return
 	}
+	l.sets++
 	l.items = slices.Delete(l.items, at, at+n)
 	l.List.RemoveRows(at, n)
 }

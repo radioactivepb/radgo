@@ -54,7 +54,9 @@ type RowState struct {
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place. A Tree instead keeps the
 // selection on the moved nodes, wherever Refresh or SetRoots found
-// them, unless the move gave them new values (paths, say).
+// them. If the move gave them new values (paths, say), it selects the
+// new nodes with the same labels, or none when it cannot tell which
+// they are; OnMove can select them itself.
 //
 // With OnDragStart set, rows can be dragged to other widgets and out to
 // other applications; OnDragOver and OnDrop make the list a drop
@@ -157,10 +159,10 @@ type List struct {
 	moveHook     func(rows []int, to int) // the wrapper reorders its data
 	movedHook    func(rows []int, to int) // runs after the selection follows the move
 	// followHook, of a wrapper that knows what each row shows, is called
-	// before OnMove with the moved rows and the row the move puts the
-	// first on. What it returns runs after OnMove: done says it saw to
+	// before OnMove with the moved rows, the gap they go to and the row
+	// that puts the first on. What it returns runs after OnMove: done says it saw to
 	// the selection, and show is the row to scroll to, or -1.
-	followHook func(rows []int, start int) func() (show int, done bool)
+	followHook func(rows []int, to, start int) func() (show int, done bool)
 	accessHook func(i int, n *a11y.Node) // adds to row i's accessible node
 	// accKeys starts a new walk of the rows for the accessibility tree
 	// and returns row i's key in it, and accRow is the row a key given out
@@ -200,6 +202,8 @@ type List struct {
 	// clickRow is the row of the press being handled, or -1: OnSelect
 	// may move or remove it before the press clicks or activates it.
 	clickRow int
+	// clickLost is how many rows SetCount took away on balance since.
+	clickLost int
 }
 
 // NewList returns a list of n rows labeled by label.
@@ -230,9 +234,7 @@ func (l *List) SetCount(n int) {
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
 	}
-	if n < l.count {
-		l.clickRow = -1 // which rows went is not known
-	}
+	l.clickLost += l.count - n
 	l.resize(n)
 }
 
@@ -773,11 +775,13 @@ func (l *List) Event(e Event) bool {
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
-				l.clickRow = i
+				l.clickRow, l.clickLost = i, 0
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 				// OnSelect may have moved or removed the row (#324).
 				i, l.clickRow = l.clickRow, -1
-				if i < 0 {
+				if i < 0 || i >= l.count || l.clickLost > 0 {
+					// Gone, or SetCount left fewer rows, and which ones
+					// went is not known.
 					return e.Button != window.ButtonRight
 				}
 			}
@@ -1032,7 +1036,7 @@ func (l *List) move(rows []int, to int) {
 	}
 	var follow func() (int, bool)
 	if l.followHook != nil {
-		follow = l.followHook(rows, start)
+		follow = l.followHook(rows, to, start)
 	}
 	if l.OnMove != nil {
 		l.OnMove(rows, to)

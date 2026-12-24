@@ -446,7 +446,10 @@ func (pl *planner) families(held, spared map[*step]bool) (*families, error) {
 		if len(list) <= others[st.Side][st.base] {
 			return false
 		}
-		onward[list[0]], again[st.Side][st.base] = f, list[1:]
+		if slices.Contains(f.takes, st) {
+			onward[list[0]] = f
+		} // else it is an edited copy, which is paired like other files
+		again[st.Side][st.base] = list[1:]
 		f.onward[st.Side.other()] = true
 		return true
 	}

@@ -56,6 +56,7 @@ type target struct {
 	texture device.Texture  // a layer has none until something is drawn
 	box     image.Rectangle // device pixels; the first is the texture's
 	filled  bool            // it holds something, so it isn't to be cleared
+	drawn   image.Rectangle // around what has been drawn on it
 }
 
 type layer struct {
@@ -65,7 +66,7 @@ type layer struct {
 	path  *clip           // what it is put on the canvas through
 	out   image.Rectangle // the part that is put there
 	steps []gfx.FilterStep
-	grown int // how far this filter layer and those around it reach
+	grown int // how far this filter layer and those around it reach on a Surface
 	depth int // of the stack after its Save
 }
 
@@ -280,9 +281,11 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 	if steps, reach := f.Steps(); len(steps) > 0 && !l.box.Empty() {
 		l.steps = steps
 		l.grown += reach
+		// Content as far out as the steps read can show in the clip,
+		// which for large blurs is farther than reach, as that has a cap.
 		// On a canvas as large as textures can be, there isn't room for
-		// all of the reach. Content farther out is then missing.
-		l.box = cut(l.out.Inset(-reach), l.out, c.p.dev.Info().MaxTexture)
+		// all of it, and content farther out is then missing.
+		l.box = cut(l.out.Inset(-farthest(steps)), l.out, c.p.dev.Info().MaxTexture)
 		c.st.clip = l.box
 	}
 	c.layers = append(c.layers, l)
@@ -292,6 +295,15 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 func (c *Canvas) putLayer(l *layer) {
 	if l.out.Empty() || c.f == nil || !c.ready() {
 		return
+	}
+	if len(l.steps) > 0 && !unbounded(l.mode) {
+		// Filters cost by the pixel, so run them only where they can make
+		// something of what was drawn.
+		if r, ok := reached(l.steps, l.drawn); ok {
+			if l.out = l.out.Intersect(r); l.out.Empty() {
+				return
+			}
+		}
 	}
 	if l.texture == nil && len(l.steps) == 0 && !unbounded(l.mode) {
 		return // it is transparent
@@ -713,6 +725,9 @@ func (c *Canvas) open(t *target) {
 func (c *Canvas) clear(t *target, col uint32) {
 	if c.open(t); c.err != nil {
 		return
+	}
+	if t.drawn = t.box; col == 0 {
+		t.drawn = image.Rectangle{}
 	}
 	clear(c.pass.Draws)
 	c.pass.Draws = c.pass.Draws[:0]

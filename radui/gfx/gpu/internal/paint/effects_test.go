@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
@@ -29,6 +30,7 @@ func (g *gen) picture(w, h, n int) *gfx.Surface {
 func TestEffects(t *testing.T) {
 	const w, h = 160, 120
 	d := open(t)
+	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -40,9 +42,9 @@ func TestEffects(t *testing.T) {
 	whole := gfx.Rect{W: w, H: h}
 	// Colour matrices can make much of a level's difference in what they
 	// are given, so chains with them and blurs, or filters in filters,
-	// have a count of their own.
-	names := [...]string{"blurs of full size", "large blurs", "colour filters", "mixed chains"}
-	limits := [...]int{3, 4, 1, 4}
+	// have a count of their own, in which a few pixels may be off by more.
+	names := [...]string{"blurs of full size", "large blurs", "colour filters", "mixed chains", "shadows"}
+	limits := [...]int{3, 4, 1, 4, 3}
 	var most, bad, total [len(names)]int
 	for seed := range seeds {
 		g := newGen(seed, w, h)
@@ -112,12 +114,14 @@ func TestEffects(t *testing.T) {
 				continue
 			}
 			blurs++
-			if scale, _ := gfx.BlurKernel(s.Sigma); scale > 1 {
+			if f, _ := blurcore.Kernel(s.Sigma, false); f > 1 {
 				large = true
 			}
 		}
 		class := 0
 		switch {
+		case kind == 0:
+			class = 4
 		case matrices > 0 && (blurs > 0 || kind == 3):
 			class = 3
 		case matrices > 0:
@@ -139,19 +143,23 @@ func TestEffects(t *testing.T) {
 	}
 	for i, name := range names {
 		t.Logf("%s: %d of %d pixels are off by more than %d, the worst by %d", name, bad[i], total[i], limits[i], most[i])
-		if bad[i] > total[i]/1000 {
+		rare := 0 // of plain blurs and shadows none may be off
+		if i == 2 || i == 3 {
+			rare = total[i] / 1000
+		}
+		if bad[i] > rare {
 			t.Errorf("%s: too many", name)
 		}
 	}
 }
 
 // Large blurs are made of blocks, which begin at the same places under any
-// clip: a part that is repainted gets the pixels of the whole, or is a
-// level off where the blocks of a blur in a blur reach a little beyond
-// what is drawn for them.
+// clip, and a filter layer holds all that its blurs read: a part that is
+// repainted gets the pixels of the whole.
 func TestEffectDamage(t *testing.T) {
-	const w, h = 320, 240
+	const w, h = 260, 200
 	d := open(t)
+	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	a, b := newCanvas(t, p, w, h), newCanvas(t, p, w, h)
@@ -199,11 +207,7 @@ func TestEffectDamage(t *testing.T) {
 				}
 			}
 			end(t, b)
-			limit := 0
-			if i == 2 {
-				limit = 1
-			}
-			if n, worst := difference(read(t, b), read(t, a), limit); n > 0 {
+			if n, worst := difference(read(t, b), read(t, a), 0); n > 0 {
 				t.Errorf("sigma %v, effect %d: %d pixels, %s", sigma, i, n, worst)
 			}
 		}
@@ -215,6 +219,7 @@ func TestEffectDamage(t *testing.T) {
 func TestEffectEdges(t *testing.T) {
 	const w, h = 90, 70
 	d := open(t)
+	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -416,12 +421,33 @@ func BenchmarkEffects(b *testing.B) {
 	defer c.Close()
 	dialog := new(gfx.Path).RoundRect(gfx.Rect{X: 1120, Y: 580, W: 1600, H: 1000}, 16)
 	panel := new(gfx.Path).RoundRect(gfx.Rect{X: 200, Y: 200, W: 1200, H: 800}, 16)
+	card := new(gfx.Path).RoundRect(gfx.Rect{W: 300, H: 160}, 12)
 	for _, x := range []struct {
 		name string
 		draw func()
 	}{
 		{"nothing", func() {}},
+		{"dialog shadow 40, first", func() {
+			forgetShadows(p)
+			c.DrawShadow(dialog, gfx.Pt(0, 12), 40, gfx.RGBA(0, 0, 0, 120))
+		}},
 		{"dialog shadow 40", func() { c.DrawShadow(dialog, gfx.Pt(0, 12), 40, gfx.RGBA(0, 0, 0, 120)) }},
+		{"100 card shadows", func() {
+			for i := range 100 {
+				c.Save()
+				c.Translate(float64(20+i%10*380), float64(20+i/10*210))
+				c.DrawShadow(card, gfx.Pt(0, 6), 18, gfx.RGBA(0, 0, 0, 120))
+				c.Restore()
+			}
+		}},
+		{"toast filter", func() {
+			c.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.DropShadow(gfx.Pt(0, 4), 12, gfx.RGBA(0, 0, 0, 120))})
+			c.FillRect(gfx.Rect{X: 1700, Y: 1900, W: 400, H: 80}, gfx.RGB(250, 250, 250))
+			c.Restore()
+		}},
+		{"window blur 7.9", func() {
+			c.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: w, H: h}), gfx.Filter{gfx.Blur(7.9)})
+		}},
 		{"backdrop blur 20", func() { c.BackdropFilter(panel, gfx.Filter{gfx.Blur(20)}) }},
 		{"drop shadow filter", func() {
 			c.Save()

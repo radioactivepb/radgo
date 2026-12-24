@@ -1,40 +1,10 @@
 package gfx
 
 import (
+	"bytes"
 	"math"
 	"testing"
 )
-
-func TestBlurKernel(t *testing.T) {
-	longest := 0
-	for sigma := 0.001; sigma < 600; sigma *= 1.003 {
-		scale, k := BlurKernel(sigma)
-		if scale != 1 && scale != 2 && scale != 4 && scale != 8 || len(k)%2 != 1 {
-			t.Fatalf("sigma %v: scale %d, %d weights", sigma, scale, len(k))
-		}
-		sum := 0.0
-		for i, w := range k {
-			sum += float64(w)
-			if math.Abs(float64(w-k[len(k)-1-i])) > 1e-9 {
-				t.Fatalf("sigma %v: not symmetric", sigma)
-			}
-		}
-		if math.Abs(sum-1) > 1e-5 {
-			t.Fatalf("sigma %v: the weights add up to %v", sigma, sum)
-		}
-		longest = max(longest, len(k))
-	}
-	// A backend pays for each of them.
-	if longest > 191 {
-		t.Errorf("%d weights", longest)
-	}
-	if _, k := BlurKernel(0); k != nil {
-		t.Error("weights without a blur")
-	}
-	if _, k := BlurKernel(math.NaN()); k != nil {
-		t.Error("weights for NaN")
-	}
-}
 
 func TestSteps(t *testing.T) {
 	f := Filter{Blur(0), Invert(1), Blur(4), DropShadow(Pt(2.5, -3.4), 6, Transparent), Sepia(math.NaN())}
@@ -47,5 +17,26 @@ func TestSteps(t *testing.T) {
 	}
 	if want := steps[1].Pad + steps[2].Pad + 4; reach != want {
 		t.Errorf("reach %d, want %d", reach, want)
+	}
+}
+
+// A sigma whose square is zero blurs nothing, and makes no weights of 0/0.
+func TestTinyBlur(t *testing.T) {
+	const tiny = 1e-200
+	if steps, _ := (Filter{Blur(tiny), DropShadow(Pt(1, 1), tiny, Color{})}).Steps(); len(steps) != 1 || steps[0].Sigma != 0 {
+		t.Errorf("%+v", steps)
+	}
+	draw := func(blur float64) []byte {
+		s := NewSurface(20, 20)
+		p := new(Path).Circle(9, 9, 5)
+		s.Fill(p, RGB(200, 0, 0))
+		s.DrawShadow(p, Pt(3, 3), blur, RGB(0, 0, 200))
+		s.Blur(s.Bounds(), blur)
+		s.BackdropFilter(p, Filter{Blur(blur), DropShadow(Pt(1, 1), blur, RGB(0, 200, 0))})
+		m := BlurMask(RasterizeMask(p, Identity, 0), blur)
+		return append(s.Pix, m.Pix...)
+	}
+	if !bytes.Equal(draw(tiny), draw(0)) {
+		t.Error("a tiny blur changes pixels")
 	}
 }

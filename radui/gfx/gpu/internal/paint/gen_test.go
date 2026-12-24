@@ -252,14 +252,14 @@ func (g *gen) mode() gfx.BlendMode {
 // sigma returns the standard deviation of a blur: mostly small ones, and
 // sometimes none, hardly any, or the most.
 func (g *gen) sigma() float64 {
-	switch g.IntN(10) {
-	case 0:
+	switch g.IntN(20) {
+	case 0, 1:
 		return 0
-	case 1:
+	case 2, 3:
 		return 1e-3
-	case 2:
+	case 4:
 		return gfx.MaxBlurSigma
-	case 3, 4:
+	case 5, 6, 7, 8:
 		return g.Float64() * 50
 	}
 	return g.Float64() * 8

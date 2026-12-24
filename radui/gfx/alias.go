@@ -315,16 +315,6 @@ var Transparent = gfx.Transparent
 // It calls [gfx.Blur].
 func Blur(sigma float64) FilterFunc { return gfx.Blur(sigma) }
 
-// BlurKernel tells how a Surface blurs colour pixels with a Gaussian of
-// standard deviation sigma, so that another backend can do the same: it
-// averages blocks of scale x scale pixels (1, 2, 4 or 8), convolves them
-// with weights along the rows and then along the columns, and scales the
-// result back up bilinearly. The weights are symmetric, of odd number,
-// and add up to 1. They are nil when sigma is not positive.
-//
-// It calls [gfx.BlurKernel].
-func BlurKernel(sigma float64) (scale int, weights []float32) { return gfx.BlurKernel(sigma) }
-
 // BlurMask returns m blurred with a Gaussian of standard deviation sigma
 // (in pixels), grown to hold the spread. It returns m itself when sigma
 // is not positive.

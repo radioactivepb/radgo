@@ -193,20 +193,47 @@ uvec4 grid(uint p) {
 	return (t[0] * (256 - wx) + t[1] * wx) * (256 - wy) + (t[2] * (256 - wx) + t[3] * wx) * wy + 32768 >> 16;
 }
 
+uvec4 unpack(uint c) { return uvec4(c >> 16, c >> 8, c, c >> 24) & 255u; }
+
+// A shadow's shape is blurred in blocks of f x f pixels; image holds those
+// from "from" to "to". block returns one.
+uint block(ivec2 i, ivec2 from, ivec2 to) {
+	if (any(lessThan(i, from)) || any(greaterThanEqual(i, to))) return 0;
+	return fetch(image, i - from).a;
+}
+
+// blurred returns the coverage of the shadow at the pixel: the blocks
+// around it, scaled back up as blurPix does.
+uint blurred(uint p) {
+	int f = int(words[p + 1]);
+	ivec2 at = device(p) - ivec2(words[p + 2], words[p + 3]); // from where the blocks begin
+	ivec2 from = ivec2(words[p + 4], words[p + 5]), to = ivec2(words[p + 6], words[p + 7]);
+	if (f == 1) return block(at, from, to);
+	// f is even: the pixel is between the middles of block i and the next.
+	ivec2 s = at - f / 2, i = s >> findMSB(f);
+	uvec2 w = uvec2(2 * (s - i * f) + 1) * uint(128 / f);
+	uint top = block(i, from, to) * (256 - w.x) + block(i + ivec2(1, 0), from, to) * w.x;
+	uint bottom = block(i + ivec2(0, 1), from, to) * (256 - w.x) + block(i + 1, from, to) * w.x;
+	return top * (256 - w.y) + bottom * w.y + 32768 >> 16;
+}
+
 void main() {
 	uvec4 c;
+	uint k = coverage(), a = opacity();
 	switch (flags >> 2 & 7u) {
-	case 0: c = uvec4(data.z >> 16, data.z >> 8, data.z, data.z >> 24) & 255u; break;
+	case 0: c = unpack(data.z); break;
 	case 1: c = fetch(image, halves(data.z) + at); break;
 	case 2: c = linear(data.z); break;
 	case 3: c = radial(data.z); break;
 	case 4: c = conic(data.z); break;
 	case 5: c = sampled(data.z); break;
-	default: c = grid(data.z);
+	case 6: c = grid(data.z); break;
+	default: // a colour, covered as far as the shadow is
+		c = unpack(words[data.z + 8]);
+		k = scale(uvec4(k), blurred(data.z)).x;
 	}
 	// Under source-over the opacity is part of the coverage. In other
 	// modes a shape is a layer, faded afterwards.
-	uint k = coverage(), a = opacity();
 	c = (flags & 32u) != 0 ? scale(scale(c, k), a) : scale(c, scale(uvec4(k), a).x);
 	frag = vec4(c) / 255;
 }

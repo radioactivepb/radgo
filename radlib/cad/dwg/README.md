@@ -25,7 +25,7 @@ fromDXF, err := dxf.ReadFile("a.dxf", nil)
 
 Read is for the files Write produces. Files from other programs read where they hold only what Write stores, and polylines as LWPOLYLINE, the form AutoCAD gives them; anything else in model space (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an error wrapping ErrUnsupported. Its default limits ([ReadOptions](<#ReadOptions>)) are safe for untrusted input; a negative limit, which means no limit, is not.
 
-Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities, which DWG gives fixed type codes, rather than as LWPOLYLINE; Read takes both. Colours are colour indexes in R2000; R2004 has true colours too ([drawing.Style] and [drawing.Layer], TrueColor). In both, strings are ASCII, with other characters written as \\U\+XXXX escapes (a surrogate pair of them beyond U\+FFFF), as cad/dxf does for R2000. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
+Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND entities in R2000, and as LWPOLYLINE, as AutoCAD does, in R2004; Read takes both. Colours are colour indexes in R2000; R2004 has true colours too ([drawing.Style] and [drawing.Layer], TrueColor). In both, strings are ASCII, with other characters written as \\U\+XXXX escapes (a surrogate pair of them beyond U\+FFFF), as cad/dxf does for R2000. Output is deterministic: the same drawing gives the same bytes, dated 2000\-01\-01.
 
 Experimental: see Status below.
 
@@ -35,9 +35,9 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. It has not opened a file yet whose layers have a weight, a linetype or a state of their own. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Read is tested on files Write produced only.
+Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. It has not opened a file yet whose layers have a weight, a linetype or a state of their own. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
 
-All of that is about R2000, the default. No AutoCAD has opened an R2004 file yet, and Read has seen none that AutoCAD wrote: it is written from the spec alone, which leaves some of it open ("Open in R2004" in PROVENANCE.md). The most doubtful is how layer colours are stored. An R2004 file is for tests until AutoCAD has opened one. R2007 and later are not implemented.
+All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). No AutoCAD has opened a written R2004 file yet, so such a file is for tests until one has. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later are not implemented.
 
 ### Lineweights
 
@@ -177,15 +177,17 @@ The result follows what cad/dxf's Read returns for the same drawing written as D
 
 A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in any case) reads as NoPlot, whatever the file says.
 
-Write makes no LWPOLYLINE, but AutoCAD stores its polylines so. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; its elevation, thickness and normal must be the plain ones. The flag for closed is not in the spec's list but taken from its example (see PROVENANCE.md, "Open in R2004"), and no LWPOLYLINE of AutoCAD has been read yet.
+AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; its elevation, thickness and normal must be the plain ones.
 
-The true colours of an R2004 file set TrueColor and Color, as those of a DXF file do. No R2004 file of AutoCAD has been read yet, and how it marks layer colours is a guess (see PROVENANCE.md, "Open in R2004"), so do not rely on the layer colours of one.
+The true colours of an R2004 file set TrueColor and Color, as those of a DXF file do.
+
+Read has read four R2004 files that AutoCAD 2004 saved: lines, layers with every setting, each entity Write stores with sheets and text styles, and 3,301 entities. Beside the DXF files they were made from, AutoCAD had worked out again the extents, where aligned text starts, how wide fitted text is, the index beside an entity's true colour and the font file of a bold style.
 
 Two values read without an error although cad/dxf's Read keeps them: an entity colour index outside 0 to 256 reads as ByLayer, and a lineweight code that is not one of the standard lineweights or ByLayer, ByBlock or Default reads as the default lineweight (the zero Style.Lineweight).
 
 Read returns an error wrapping ErrUnsupported for another DWG version, and for any entity or field in model space that Write does not produce and the drawing model cannot hold, such as an INSERT, MTEXT or a 3D entity, a pattern\-filled or associative hatch, a rational spline, a curve\-fit polyline, a polyline whose width changes or that has an elevation, an entity with thickness or a non\-default extrusion, a hatch with a gradient, an encrypted file, or relative handle references in an R2000 file. Files from other programs commonly hold some of these. It returns an error wrapping ErrFormat for a malformed file (including a NaN or infinite coordinate, size, angle, knot or dash, which cad/dxf's Read refuses too, and an object of an R2004 file that two blocks or polylines, or one twice, list as their own), one wrapping ErrTooLarge past a limit, or the error from r. Read never panics on bad input. The memory it uses is bounded by a multiple of the file size and the ReadOptions limits: for a file Write wrote (20,000 circles, or lines, text and circles), Read allocates in total about 12 times the file size at the default limits when r's size is known (a regular \*os.File, \*bytes.Reader, \*strings.Reader or \*bytes.Buffer) and about 15 to 17 times when it is not, and the heap peaks at about 5 to 9 times it. Those are measured figures, and an entity mix with more small objects can cost more (up to about 23 times in total). A crafted object map adds no more than an honest file of the same size costs (about 9 times the file size; see TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc). Those are figures for R2000. An LWPOLYLINE takes the least space for its points: a crafted R2000 file of equal ones can cost up to about 50 times its size, up to MaxVertices.
 
-R2004 files are compressed: 20,000 circles cost about 14 times the file size. What a crafted file can cost goes by what its pages decompress to: Read allocates in total up to about 30 times that, plus 2 MB (measured with files of each entity and table that Write makes; circles, layers and knots cost the most, 26 to 28 times). The pages decompress to 64 times the file size plus 4 MiB at most, and never to more than MaxFileSize, so for untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps Read under about 250 MB.
+R2004 files are compressed: 20,000 circles cost about 40 times the file size. What a crafted file can cost goes by what its pages decompress to: Read allocates in total up to about 30 times that, plus 2 MB (measured with files of each entity and table that Write makes; circles, layers and knots cost the most, 26 to 28 times). The pages decompress to 64 times the file size plus 4 MiB at most, and never to more than MaxFileSize, so for untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps Read under about 250 MB.
 
 The header, entity and object CRCs are checked (the spec gives their seeds), and every checksum of an R2004 file's pages; the object map CRCs, and the class section CRC of R2000, are not, because the spec does not give theirs (see PROVENANCE.md).
 
@@ -258,7 +260,7 @@ Write writes d to out as a DWG file. The file holds the drawing's entities in mo
 
 Write does not modify d. It builds the whole file in memory and writes it to out in one call, so nothing is written when it returns an encoding error.
 
-R2004 stores the true colours of entities and layers, and R2000 the nearest index or the one that is set. An entity with index 7 gets no true colour, as in cad/dxf. A layer with a true colour stores no index: it reads back with the nearest one. No AutoCAD has opened an R2004 file yet, so use R2000 for drawings that others need.
+R2004 stores the true colours of entities and layers, and R2000 the nearest index or the one that is set. An entity with index 7 gets no true colour, as in cad/dxf. A layer with a true colour stores no index: it reads back with the nearest one. No AutoCAD has opened a written R2004 file yet, so use R2000 for drawings that others need.
 
 Strings are stored as ASCII bytes (neither version has Unicode strings): other characters are written as the \\U\+XXXX escapes DXF readers use (a surrogate pair of them for a character beyond U\+FFFF), and control characters as spaces. Table names (layers, linetypes, text styles) are matched case\-insensitively after this escaping.
 
@@ -273,7 +275,7 @@ Write and WriteFile are safe for concurrent use with different arguments.
 <details><summary>Example (R2004)</summary>
 <p>
 
-R2004 files hold true colours. No AutoCAD has opened one yet.
+R2004 files hold true colours. No AutoCAD has opened a written one yet.
 
 ```go
 package main
@@ -427,9 +429,9 @@ type Version string
 ```go
 const (
     R2000 Version = "AC1015"
-    // R2004 is Experimental even beside the rest of this package: it is
-    // written from the specification alone, and no AutoCAD has opened
-    // such a file yet.
+    // R2004 is Experimental even beside the rest of this package: it
+    // follows drawings that AutoCAD 2004 saved, but no AutoCAD has opened
+    // one that [Write] made yet.
     R2004 Version = "AC1018"
 )
 ```

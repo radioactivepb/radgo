@@ -559,7 +559,7 @@ func (c *CodeEditor) tipAt(p gfx.Point) string {
 	}
 	ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
 	if h, ok := c.hintUnder(p); ok {
-		return h.h.Tooltip
+		return h.tip
 	}
 	if p.X < c.gutterW() {
 		for _, s := range c.markSets {

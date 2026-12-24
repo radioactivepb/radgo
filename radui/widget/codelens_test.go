@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -364,5 +365,39 @@ func TestCodeEditorViewRandom(t *testing.T) {
 				checkRoundTripCarets(t, c)
 			}
 		}
+	}
+}
+
+// A lens goes with its line when that is deleted, and stays when only
+// text in it, or the break before it, is.
+func TestCodeEditorLensDeleted(t *testing.T) {
+	set := func() *CodeEditor {
+		c, _, _ := newTestCode(t, "a\nbbb\nccc\n")
+		c.SetCodeLenses([]CodeLens{{Line: 1, Title: "B"}, {Line: 2, Title: "C"}})
+		return c
+	}
+	for _, tt := range []struct {
+		a, b int
+		s    string
+		want string
+	}{
+		{2, 6, "", "C1"},     // all of line 1
+		{1, 5, "", "C1"},     // with the break before it
+		{0, 4, "", "C1"},     // from the line before into it
+		{2, 5, "", "B1C2"},   // its text only
+		{1, 2, "", "B0C1"},   // joined to the line before
+		{2, 2, "\n", "B2C3"}, // moved down
+		{5, 6, "", "B1C1"},   // the next line joined to it
+	} {
+		c := set()
+		c.Replace(tt.a, tt.b, tt.s)
+		got := ""
+		for _, l := range c.CodeLenses() {
+			got += fmt.Sprint(l.Title, l.Line)
+		}
+		if got != tt.want {
+			t.Errorf("Replace(%d, %d, %q): lenses %s, want %s", tt.a, tt.b, tt.s, got, tt.want)
+		}
+		checkFolded(t, c)
 	}
 }

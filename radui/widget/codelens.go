@@ -29,7 +29,7 @@ const (
 // (CodeEditor.SetCodeLenses), such as the number of uses of what the line
 // declares, or a command to run a test.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type CodeLens struct {
 	// Line is the zero-based line it is above.
 	Line int
@@ -53,14 +53,15 @@ type codeLens struct {
 // SetCodeLenses replaces the code lenses; nil or none removes them. A
 // line with lenses gets a row above it, where they stand side by side in
 // the order given, from the line's indentation. They stay with their
-// lines as the text is edited, until replaced, and SetText removes them.
+// lines as the text is edited, until replaced; those of a deleted line go
+// with it, and SetText removes them all.
 // The view keeps its place as rows come and go above it.
 //
 // Lenses on lines outside the text and those with no Title are dropped,
 // as are those past the 100 000th; a line shows its first 32. Assistive
 // technology finds those in view as buttons.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) SetCodeLenses(lenses []CodeLens) {
 	c.flush()
 	n := c.buf.LineCount()
@@ -96,7 +97,7 @@ func (c *CodeEditor) SetCodeLenses(lenses []CodeLens) {
 // CodeLenses returns the lenses with their Line where it is now, moved by
 // the edits since SetCodeLenses, in line order.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) CodeLenses() []CodeLens {
 	c.flush()
 	var out []CodeLens
@@ -108,10 +109,20 @@ func (c *CodeEditor) CodeLenses() []CodeLens {
 	return out
 }
 
-// adjustLenses moves the lenses through a change to the buffer.
+// adjustLenses moves the lenses through a change to the buffer. Those of
+// a line that is deleted go with it: on the next line, "Run test" would
+// run another test than the one below it.
 func (c *CodeEditor) adjustLenses(ch buffer.Change) {
+	gone := false
 	for _, l := range c.lenses {
+		if ch.RemovedLines > 0 && l.off >= ch.Off && l.off < ch.Off+ch.Removed {
+			l.off, gone = -1, true
+			continue
+		}
 		l.off = codeAdjust(l.off, ch, true)
+	}
+	if gone {
+		c.lenses = slices.DeleteFunc(c.lenses, func(l *codeLens) bool { return l.off < 0 })
 	}
 }
 

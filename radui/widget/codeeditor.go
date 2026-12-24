@@ -1097,6 +1097,9 @@ func (c *CodeEditor) tab(out bool) {
 		// Keep the edited lines selected, whole.
 		c.anchor.Set(c.buf.LineStart(la))
 		c.caret.Set(c.buf.LineEnd(lb))
+		if withBreak && c.lineHidden(lb) {
+			c.caret.Set(c.buf.LineStart(lb + 1)) // past the fold, which stays closed
+		}
 	}
 	c.edited()
 }
@@ -1907,6 +1910,13 @@ func (c *CodeEditor) event(e Event) bool {
 			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
 			return true // consumed: the caret and the view stay
 		}
+		if e.Kind == PointerDown && e.Button == window.ButtonLeft {
+			if ln, ok := c.foldHit(e.Pos); ok {
+				c.dragUnit = 0
+				c.ToggleFold(ln)
+				return true // the view stays, also with the caret out of it
+			}
+		}
 		if c.pointer(e) {
 			if e.Kind != PointerUp {
 				c.sync(true)
@@ -2080,13 +2090,6 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 	case PointerDown:
 		if e.Pos.X < c.gutterW() && c.gutterClick(e) {
 			return true
-		}
-		if e.Button == window.ButtonLeft {
-			if ln, ok := c.foldHit(e.Pos); ok {
-				c.dragUnit = 0
-				c.ToggleFold(ln)
-				return true
-			}
 		}
 		if e.Pos.X < c.gutterW() && !c.HideLineNumbers && e.Button == window.ButtonLeft {
 			// A click on a line number selects the line.

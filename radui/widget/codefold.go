@@ -25,7 +25,7 @@ const codeEllipsis = "…"
 // FoldKind says what a FoldRange holds. The editor keeps it for the
 // program; it does not change how the range looks or folds.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type FoldKind uint8
 
 // FoldKind values.
@@ -40,7 +40,7 @@ const (
 // (CodeEditor.SetFoldRanges): folded, its first line stays and the
 // lines after it, through the last, are hidden.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type FoldRange struct {
 	// Start and End are zero-based lines, the first and last of the
 	// range.
@@ -74,7 +74,7 @@ type codeFold struct {
 // search, GoToLine, undo, typing) opens the fold, and the arrow keys step
 // over one.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) SetFoldRanges(ranges []FoldRange) {
 	c.flush()
 	n := c.buf.LineCount()
@@ -125,7 +125,7 @@ func (c *CodeEditor) foldLines(i int) (first, last int, ok bool) {
 // FoldRanges returns the ranges set with SetFoldRanges where they are
 // now, moved by the edits since, in order of their first line.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) FoldRanges() []FoldRange {
 	c.flush()
 	var out []FoldRange
@@ -140,7 +140,7 @@ func (c *CodeEditor) FoldRanges() []FoldRange {
 // Folded returns the first lines of the closed folds, in order. Keep
 // them to open a file again as it was left (SetFolded).
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) Folded() []int {
 	c.flush()
 	var out []int
@@ -156,7 +156,7 @@ func (c *CodeEditor) Folded() []int {
 // them, and opens all others. Set the ranges first. A caret in a fold
 // that closes moves to the end of its first line.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) SetFolded(lines []int) {
 	c.flush()
 	want := make(map[int]bool, min(len(lines), codeFoldLimit))
@@ -213,7 +213,7 @@ func (c *CodeEditor) foldStarting(line int) int {
 // one that starts there, if one does. A caret in the hidden lines moves
 // to the end of the fold's first line. It reports whether it closed one.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) Fold(line int) bool {
 	c.flush()
 	i := c.foldAt(line, false)
@@ -230,7 +230,7 @@ func (c *CodeEditor) Fold(line int) bool {
 // Unfold opens the closed folds that start on line or hide it. It
 // reports whether it opened any.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) Unfold(line int) bool {
 	c.flush()
 	var open []int
@@ -257,7 +257,7 @@ func (c *CodeEditor) Unfold(line int) bool {
 // the innermost open range holding it (Fold). It reports whether it did
 // either.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) ToggleFold(line int) bool {
 	c.flush()
 	if i := c.foldStarting(line); i >= 0 && c.folds[i].closed {
@@ -268,7 +268,7 @@ func (c *CodeEditor) ToggleFold(line int) bool {
 
 // FoldAll closes every range.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) FoldAll() {
 	c.flush()
 	c.refold(-1, func() {
@@ -281,7 +281,7 @@ func (c *CodeEditor) FoldAll() {
 
 // UnfoldAll opens every range.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) UnfoldAll() {
 	c.flush()
 	c.refold(-1, func() {
@@ -367,13 +367,26 @@ func (c *CodeEditor) leaveFolds() {
 }
 
 // refold changes the folds with f and leaves line at (-1 for the top line
-// in view) where it is on screen. The caret ends in sight.
+// in view) where it is on screen. The caret ends in sight. Info boxes
+// close if the text moves: a language server sends the ranges again after
+// every edit, and that must not take the signature being shown away.
 func (c *CodeEditor) refold(at int, f func()) {
+	var old []codeSpan
+	if v := c.view(); v != nil {
+		old = slices.Clone(v.spans)
+	}
+	column := len(c.folds) > 0
 	c.keepPlace(at, func() {
 		f()
 		c.recountFolds()
 		c.showCaret()
-		c.closeInfos(false)
+		var now []codeSpan
+		if v := c.view(); v != nil {
+			now = v.spans
+		}
+		if !slices.Equal(old, now) || column != (len(c.folds) > 0) {
+			c.closeInfos(false)
+		}
 		if c.comp != nil && c.lineHidden(c.buf.LineOf(c.comp.word)) {
 			c.CloseCompletions()
 		}
@@ -384,7 +397,8 @@ func (c *CodeEditor) refold(at int, f func()) {
 
 // keepPlace changes what rows there are with f, and scrolls so that line
 // at (-1 for the top line in view) stays where it is on screen, unless
-// the text is at its top.
+// the text is at its top. A wheel glide goes on, to the place it was
+// going to.
 func (c *CodeEditor) keepPlace(at int, f func()) {
 	shown := c.Theme() != nil && !c.rect.Empty()
 	var delta float64
@@ -394,13 +408,18 @@ func (c *CodeEditor) keepPlace(at int, f func()) {
 		}
 		delta = c.lineTop(at) - c.s.off.Y
 	}
+	target, was := c.s.target, c.s.off.Y
 	f()
 	if shown {
 		c.scrollRange()
 		if y := c.s.off.Y; y > 0 {
 			p := gfx.Point{X: c.s.off.X, Y: c.lineTop(min(at, c.buf.LineCount()-1)) - delta}
-			c.s.target = p
+			to := p
+			if c.s.stopAnim != nil {
+				to = gfx.Point{X: target.X, Y: target.Y + p.Y - was}
+			}
 			c.s.setOffset(p)
+			c.s.target = c.s.snap(to)
 		}
 		c.placeCompletions()
 	}
@@ -560,7 +579,7 @@ func (c *CodeEditor) foldHit(p gfx.Point) (ln int, ok bool) {
 		return 0, false
 	}
 	if gw := c.gutterW(); p.X < gw {
-		return ln, p.X >= gw-1-c.foldColW()-2 && p.X < gw-1 && c.foldStarting(ln) >= 0
+		return ln, p.X >= max(gw-1-c.foldColW()-2, c.markerX()+c.markerW()) && p.X < gw-1 && c.foldStarting(ln) >= 0
 	}
 	if !c.closedAt(ln) {
 		return 0, false

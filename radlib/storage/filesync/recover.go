@@ -201,17 +201,6 @@ func (pl *planner) writtenLate() error {
 	return nil
 }
 
-// recordOf returns the record of what st is to put back. Its folder may have
-// been renamed since, but not in the state.
-func (x *executor) recordOf(st *step) (p string, rec *record, err error) {
-	for _, p = range []string{st.Path, st.restore.path} {
-		if rec, err = x.recorded(p); err != nil || rec != nil {
-			break
-		}
-	}
-	return p, rec, err
-}
-
 // superseded reports whether what st is to put back is an old version, and
 // the new one was in place and recorded. If that is not there any more, the
 // user removed it. The old version must not take its place: it would pass
@@ -220,7 +209,7 @@ func (x *executor) superseded(st *step) (bool, error) {
 	if st.src.kind != kindFile || st.restore.hash == (digest{}) {
 		return false, nil
 	}
-	_, rec, err := x.recordOf(st)
+	rec, err := x.recorded(st.Path)
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash == st.restore.hash {
 		return false, err
 	}
@@ -239,7 +228,12 @@ func (x *executor) superseded(st *step) (bool, error) {
 // What is aside may also be a new version that was on its way in. Then n,
 // what has the name, still is the file of the last sync.
 func (x *executor) forgetHeld(st *step, h digest, n node) error {
-	p, rec, err := x.recordOf(st)
+	p := st.Path
+	rec, err := x.recorded(p)
+	if err == nil && rec == nil {
+		p = st.restore.path // the state has the folder's old name or spelling
+		rec, err = x.recorded(p)
+	}
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash != h && rec.hash != st.restore.hash {
 		return err
 	}

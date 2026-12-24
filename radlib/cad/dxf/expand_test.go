@@ -37,12 +37,12 @@ func file(tables, blocks, entities string) string {
 
 func readExpanded(t *testing.T, s string) (*drawing.Drawing, map[string]int) {
 	t.Helper()
-	var r ReadReport
-	d, err := Read(strings.NewReader(s), &ReadOptions{Expand: true, Report: &r})
+	var r map[string]int
+	d, err := Read(strings.NewReader(s), &ReadOptions{Expand: true, Skipped: &r})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return d, r.LeftOut
+	return d, r
 }
 
 // show writes entities in short, with their numbers rounded.
@@ -165,6 +165,17 @@ func TestExpand(t *testing.T) {
 			"hatch ( 0 0 ) ( 4 0 1 ) ( 4 4 ) ( 0 4 ); hatch ( 6 0 -1 ) ( 4 0 -1 )", "map[HATCH:3]"},
 		{"left out", "0 BLOCK|2 door|0 RAY|0 XLINE|0 VIEWPORT|0 ENDBLK", "0 INSERT|2 door|70 3|44 1|0 RAY|0 3DSOLID|1 data|0 SPLINE|71 3|11 0|0 VIEWPORT|69 1", "", "map[3DSOLID:1 RAY:4 SPLINE:1 XLINE:3]"},
 		{"sheets are no blocks", "0 BLOCK|2 *Paper_Space0|0 LINE|11 1|0 INSERT|2 x|0 ENDBLK", "0 INSERT|2 *Paper_Space0", "", "map[INSERT:1]"},
+		{"groups after the last subclass", block, "0 LINE|100 AcDbEntity|100 AcDbLine|8 WALL|11 1|0 INSERT|100 AcDbEntity|100 AcDbBlockReference|8 WALL|2 door|" +
+			"0 LINE|100 AcDbEntity|100 AcDbLine|8 WALL|67 1|0 RAY|100 AcDbEntity|100 AcDbRay|8 WALL|60 1|0 RAY|100 AcDbEntity|8 WALL|100 AcDbRay|60 1",
+			"line 0 0 1 0 on WALL; line 0 0 2 0 on WALL", "map[RAY:1]"},
+		{"MTEXT of attributes that don't show", block, "0 INSERT|2 door|0 ATTRIB|40 1|1 seen|70 0|0 ATTRIB|40 1|1 no|70 1|0 MTEXT|40 1|1 no|0 ATTRIB|40 1|60 1|1 no|0 MTEXT|40 1|1 no|0 ATTRIB|40 1|1 also|0 SEQEND|" +
+			"0 INSERT|2 door|0 MTEXT|40 1|1 free|0 INSERT|2 door|67 1|0 ATTRIB|40 1|1 no|0 MTEXT|40 1|1 no|0 SEQEND",
+			`line 0 0 2 0; text "seen" 0 0 1 0; text "also" 0 0 1 0; line 0 0 2 0; text "free" 0 -1 1 0`, ""},
+		{"attributes of a tilted insert", block, "0 INSERT|2 door|210 1|230 0|0 ATTRIB|40 1|1 flat|0 ATTRIB|40 1|1 tilted|210 1|230 0|0 SEQEND", `text "flat" 0 0 1 0`, "map[ATTRIB:1 INSERT:1]"},
+		{"tilted dimension", "0 BLOCK|2 *D1|0 LINE|11 5|0 ENDBLK", "0 DIMENSION|2 *D1|210 1|230 0|0 ARC_DIMENSION|2 *D2", "line 0 0 5 0", "map[DIMENSION:1]"},
+		{"hidden vertex", "", "0 POLYLINE|0 VERTEX|10 0|0 VERTEX|10 1|20 1|60 1|0 VERTEX|10 2|0 SEQEND", "poly ( 0 0 ) ( 1 1 ) ( 2 0 )", ""},
+		{"names like a sheet's", "0 BLOCK|2 $Model_Space_Plan|0 LINE|11 1|0 ENDBLK", "0 INSERT|2 $MODEL_SPACE_PLAN", "line 0 0 1 0", ""},
+		{"escaped braces", "", "0 MTEXT|40 1|1 \\U+007Bz\\U+007D \\U+D83D\\U+DE00\\U+zz", `text "{z} 😀\\U+zz" 0 -1 1 0`, ""},
 		{"itself", "0 BLOCK|2 A|0 LINE|11 1|0 INSERT|2 A|0 ENDBLK", "0 INSERT|2 A", "line 0 0 1 0", "map[INSERT:1]"},
 	} {
 		d, left := readExpanded(t, file(tables, c.blocks, c.entities))
@@ -189,15 +200,15 @@ func TestExpand(t *testing.T) {
 func TestExpandOffByDefault(t *testing.T) {
 	s := file("", "0 BLOCK|2 B|10 x|0 LINE|10 bad|0 ENDBLK",
 		"0 LINE|11 1|0 INSERT|2 B|10 bad|0 ATTRIB|1 x|0 SEQEND|0 RAY|0 RAY|67 1|0 POLYLINE|0 VERTEX|0 SEQEND|0 HATCH|91 1|92 1|0 HATCH|70 0|91 1|92 2|93 3|10 0|10 1|10 2")
-	var r ReadReport
-	d, err := Read(strings.NewReader(s), &ReadOptions{Report: &r})
+	var r map[string]int
+	d, err := Read(strings.NewReader(s), &ReadOptions{Skipped: &r})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := show(d.Entities); got != "line 0 0 1 0; hatch ( 0 0 ) ( 1 0 ) ( 2 0 )" {
 		t.Error(got)
 	}
-	if got := fmt.Sprint(r.LeftOut); got != "map[ATTRIB:1 HATCH:1 INSERT:1 POLYLINE:1 RAY:1]" {
+	if got := fmt.Sprint(r); got != "map[ATTRIB:1 HATCH:1 INSERT:1 POLYLINE:1 RAY:1]" {
 		t.Error(got)
 	}
 	plain, err := Read(strings.NewReader(s), nil)
@@ -205,8 +216,8 @@ func TestExpandOffByDefault(t *testing.T) {
 		t.Errorf("the report changes the drawing: %v", err)
 	}
 	// A report is set anew.
-	if _, err := Read(strings.NewReader(file("", "", "0 LINE|11 1")), &ReadOptions{Report: &r}); err != nil || r.LeftOut != nil {
-		t.Errorf("%v, %v", r.LeftOut, err)
+	if _, err := Read(strings.NewReader(file("", "", "0 LINE|11 1")), &ReadOptions{Skipped: &r}); err != nil || r != nil {
+		t.Errorf("%v, %v", r, err)
 	}
 }
 
@@ -232,6 +243,11 @@ func TestExpandLimits(t *testing.T) {
 		{"attributes", "", "0 INSERT|2 B" + strings.Repeat("|0 ATTRIB|1 x|40 1", 20), ReadOptions{MaxEntities: 10}, false},
 		{"lines of text", "", "0 MTEXT|40 1|1 " + strings.Repeat("a\\P", 100), ReadOptions{MaxEntities: 10}, false},
 		{"vertices", "", "0 POLYLINE" + strings.Repeat("|0 VERTEX|10 1", 20), ReadOptions{MaxVertices: 10}, false},
+		{"missing blocks in an array", "0 BLOCK|2 B" + strings.Repeat("|0 INSERT|2 none", 500) + "|0 ENDBLK", "0 INSERT|2 B|70 1000000", ReadOptions{MaxEntities: 1e5}, false},
+		{"empty blocks in an array", "0 BLOCK|2 E|0 ENDBLK|0 BLOCK|2 B" + strings.Repeat("|0 INSERT|2 E", 500) + "|0 ENDBLK", "0 INSERT|2 B|70 90000", ReadOptions{MaxEntities: 1e5}, false},
+		{"nothing left of the copies", "0 BLOCK|2 B" + strings.Repeat("|0 LINE|10 1e308", 500) + "|0 ENDBLK", "0 INSERT|2 B|41 10|70 90000", ReadOptions{MaxEntities: 1e5}, false},
+		{"long names", "0 BLOCK|2 B|0 LINE|8 " + strings.Repeat("é", 30000) + "|0 ENDBLK", "0 INSERT|2 B|70 90000", ReadOptions{MaxEntities: 1e5}, false},
+		{"blocks", strings.Repeat("0 BLOCK|2 B|0 ENDBLK|", 20) + "0 X", "", ReadOptions{MaxEntities: 10}, false},
 		{"leader", "", "0 LEADER" + strings.Repeat("|10 1", 20), ReadOptions{MaxVertices: 10}, false},
 		{"copies of vertices", "0 BLOCK|2 B|0 LEADER|10 1|10 2|10 3|0 ENDBLK", "0 INSERT|2 B|70 100", ReadOptions{MaxVertices: 50}, false},
 	} {
@@ -277,8 +293,8 @@ func FuzzReadExpand(f *testing.F) {
 		"0 INSERT|2 B|8 W|66 1|50 30|70 2|44 3|0 ATTRIB|1 x|40 1|0 MTEXT|40 1|1 a\\Pb|0 SEQEND|0 DIMENSION|2 B|12 4")))
 	f.Add([]byte(file("", "", "0 MTEXT|40 1|41 5|1 {\\H2x;a b c}|101 Embedded Object|43 5|0 POLYLINE|40 1|0 VERTEX|10 1|42 1|0 VERTEX|10 2|0 SEQEND|0 SOLID|10 1|11 2|12 3|0 3DFACE|11 1|0 HATCH|70 1|91 1|92 1|72 2|40 1|51 90|72 1|10 1|11 0|97 0")))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		var r ReadReport
-		o := ReadOptions{MaxEntities: 1000, MaxVertices: 10000, Expand: true, Report: &r}
+		var r map[string]int
+		o := ReadOptions{MaxEntities: 1000, MaxVertices: 10000, Expand: true, Skipped: &r}
 		d, err := Read(bytes.NewReader(b), &o)
 		if err != nil {
 			return
@@ -286,7 +302,7 @@ func FuzzReadExpand(f *testing.F) {
 		if len(d.Entities) > 1000 {
 			t.Fatal(len(d.Entities), "entities")
 		}
-		for k, n := range r.LeftOut {
+		for k, n := range r {
 			if n <= 0 {
 				t.Fatal(k, n)
 			}

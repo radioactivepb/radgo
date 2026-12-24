@@ -22,10 +22,16 @@ type expansion struct {
 
 	poly *oldPolyline // the POLYLINE whose VERTEX records follow
 	// owner is the INSERT whose ATTRIB records follow, and attrib where the
-	// items of the last of them start.
+	// item of the last of them is.
 	owner  *expand.Insert
 	attrib int
 }
+
+// Values of expansion.attrib that are no index.
+const (
+	noAttrib      = -1 // none yet
+	droppedAttrib = -2 // one that does not show, or cannot be kept
+)
 
 func newExpansion() *expansion {
 	return &expansion{blocks: map[string]*expand.Block{}, styles: map[string]expand.Style{}}
@@ -49,8 +55,16 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 			return err
 		}
 	}
-	owner := x.owner
-	if kind != "ATTRIB" && kind != "MTEXT" {
+	owner, attrib := x.owner, x.attrib
+	switch kind {
+	case "ATTRIB":
+		x.attrib = droppedAttrib // until it is kept
+	case "MTEXT":
+		// One right after an ATTRIB belongs to it.
+		if x.attrib = noAttrib; attrib == noAttrib {
+			owner, x.owner = nil, nil
+		}
+	default:
 		x.owner = nil
 	}
 	b := &x.top
@@ -66,20 +80,23 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 			return nil
 		}
 	}
-	if p.flags.paper || !drawn(kind) && kind != "VERTEX" {
+	if kind == "VERTEX" { // whether it shows is up to the POLYLINE
+		return p.vertex(rec)
+	}
+	if !drawn(kind) {
 		return nil
 	}
-	if p.flags.hidden {
+	if p.flags.paper || p.flags.hidden {
 		switch kind {
 		case "POLYLINE": // and its vertices
 			x.poly = &oldPolyline{hidden: true}
 		case "INSERT": // and its attributes
-			x.owner, x.attrib = &expand.Insert{}, 0
+			x.owner, x.attrib = &expand.Insert{}, noAttrib
 		}
 		return nil
 	}
 	if !expanded(kind) {
-		b.LeftOut.Add(p.leftOut.ID(kind), 1)
+		b.LeftOut.Add(p.leftOut.ID(typeName(kind)))
 		return nil
 	}
 	for i, g := range rec {
@@ -89,25 +106,26 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 		}
 	}
 
-	if kind == "VERTEX" {
-		return p.vertex(rec)
+	own := rec
+	if !modeled(kind) {
+		own = common(rec)
 	}
-	st, ok, err := p.style(common(rec))
+	st, ok, err := p.style(own)
 	if err != nil || !ok {
 		return err
 	}
-	if kind == "MTEXT" && owner != nil && len(owner.Attribs) > x.attrib {
+	if kind == "MTEXT" && owner != nil {
 		// The text of an attribute of several lines, whose ATTRIB holds
 		// only the first.
+		if attrib == droppedAttrib {
+			return nil
+		}
 		t, err := p.mtext(st, rec)
 		if err != nil || t == nil {
 			return err
 		}
-		owner.Attribs = append(owner.Attribs[:x.attrib], expand.Item{Kind: "ATTRIB", MText: t})
+		owner.Attribs[attrib] = expand.Item{Kind: "ATTRIB", MText: t}
 		return nil
-	}
-	if kind == "MTEXT" {
-		x.owner = nil
 	}
 
 	var items []expand.Item
@@ -119,14 +137,9 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 			return err
 		}
 		if kind == "INSERT" { // with or without group 66
-			x.owner, x.attrib = &expand.Insert{}, 0
-			if in != nil {
-				x.owner = in
-			}
+			x.owner, x.attrib = in, noAttrib
 		}
-		if in != nil {
-			items = append(items, expand.Item{Insert: in})
-		}
+		items = append(items, expand.Item{Insert: in})
 	case "ATTRIB", "ATTDEF":
 		it, shows, err := p.attribute(kind, section == "BLOCKS", st, rec)
 		if err != nil || !shows {
@@ -136,7 +149,7 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 			if it.Entity == nil && it.MText == nil {
 				break
 			}
-			it.Kind = kind
+			it.Kind = typeName(kind)
 			x.attrib = len(owner.Attribs)
 			owner.Attribs = append(owner.Attribs, it)
 			return p.store(1)
@@ -214,12 +227,15 @@ func (p *parser) expandable(section, kind string, rec []pair) error {
 }
 
 // common returns the groups all entities have, without those of their
-// type, which use some of the codes for other things.
+// type, which use some of the codes for other things. Some programs write
+// all groups after the last subclass marker: then it returns the whole
+// record.
 func common(rec []pair) []pair {
-	classes := 0
+	classes, layer := 0, false
 	for i, g := range rec {
+		layer = layer || g.code == 8
 		if g.code == 100 {
-			if classes++; classes == 2 {
+			if classes++; classes == 2 && layer {
 				return rec[:i]
 			}
 		}
@@ -239,10 +255,10 @@ func (p *parser) store(n int) error {
 // left out if that is nothing.
 func (p *parser) keep(b *expand.Block, kind string, items []expand.Item) error {
 	if len(items) == 0 {
-		b.LeftOut.Add(p.leftOut.ID(kind), 1)
+		b.LeftOut.Add(p.leftOut.ID(typeName(kind)))
 	}
 	for i := range items {
-		items[i].Kind = kind
+		items[i].Kind = typeName(kind)
 	}
 	b.Items = append(b.Items, items...)
 	return p.store(len(items))
@@ -259,13 +275,12 @@ func (p *parser) block(rec []pair) error {
 			break
 		}
 	}
-	if err := p.take(1); err != nil {
+	if err := p.store(1); err != nil {
 		return err
 	}
-	for _, s := range []string{"*MODEL_SPACE", "*PAPER_SPACE", "$MODEL_SPACE", "$PAPER_SPACE"} {
-		if strings.HasPrefix(name, s) {
-			return nil
-		}
+	switch strings.TrimRight(name, "0123456789") { // *Paper_Space0
+	case "*MODEL_SPACE", "*PAPER_SPACE", "$MODEL_SPACE", "$PAPER_SPACE":
+		return nil
 	}
 	if name == "" || p.x.blocks[name] != nil {
 		return nil
@@ -282,11 +297,12 @@ func (p *parser) block(rec []pair) error {
 	return nil
 }
 
-// insert reads an INSERT, or another entity that shows a block. It returns
-// nil for one in a tilted plane.
+// insert reads an INSERT, or another entity that shows a block. One in a
+// tilted plane gets no valid matrix: its block is then left out, but its
+// attributes have planes of their own.
 func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Insert, error) {
 	o, ok, err := p.extrusion(rec)
-	if err != nil || !ok || o.kind == ocsTilted {
+	if err != nil {
 		return nil, err
 	}
 	in := &expand.Insert{Style: st, Cols: 1, Rows: 1}
@@ -294,6 +310,13 @@ func (p *parser) insert(kind string, st drawing.Style, rec []pair) (*expand.Inse
 		if g.code == 2 {
 			in.Block = p.text(g.val)
 			break
+		}
+	}
+	tilted := !ok || o.kind == ocsTilted
+	switch kind {
+	case "INSERT", "ACAD_TABLE":
+		if tilted {
+			return in, nil
 		}
 	}
 	switch kind {
@@ -461,7 +484,7 @@ func (p *parser) mtext(st drawing.Style, rec []pair) (*expand.MText, error) {
 		return nil, nil // the lines go up or down
 	}
 	t.M = frame(x, across(x, &o), drawing.Point{X: f[10], Y: f[20]})
-	t.Value = controlCodes(p.text(raw.String()))
+	t.Value = controlCodes(p.decode(raw.String()))
 	if inner != nil {
 		f, err := p.fields(inner, 43, 71, 72)
 		if err != nil {
@@ -569,7 +592,7 @@ func (p *parser) polyline(b *expand.Block, st drawing.Style, rec []pair) error {
 	flags := int(f[70])
 	if !ok || flags&(mesh|polyface) != 0 {
 		p.x.poly = &oldPolyline{hidden: true}
-		b.LeftOut.Add(p.leftOut.ID("POLYLINE"), 1)
+		b.LeftOut.Add(p.leftOut.ID("POLYLINE"))
 		return nil
 	}
 	p.x.poly = &oldPolyline{b: b, pl: &drawing.Polyline{Style: st, Closed: flags&closed != 0},

@@ -15,9 +15,10 @@
 // # Limits
 //
 // A few hundred bytes of nested blocks can stand for more entities than
-// any memory holds. An [Expander] counts every entity, every placed copy
-// of a block and every vertex, and stops with an error at its limits, so
-// the time is bounded by them, too. A block that holds itself, at any
+// any memory holds. An [Expander] counts every entity and every vertex,
+// and as steps every copy of a block and all it looks at in one, also what
+// gives no entity, and stops with an error at its limits. So the time is
+// bounded by them, too. A block that holds itself, at any
 // depth, is left out where it does, and so is one nested deeper than
 // [MaxDepth].
 //
@@ -91,23 +92,39 @@ type Expander struct {
 	Blocks map[string]*Block         // by upper-case name
 	Layers map[string]*drawing.Layer // by upper-case name
 	Styles map[string]Style          // by upper-case name
-	// MaxEntities limits the entities returned, the lines laid out from
-	// MText and the copies of blocks placed, each on its own.
+	// MaxEntities limits the entities returned and the lines laid out from
+	// MText, each on its own. The steps may be four times as many.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points and knots of the
 	// copies made.
 	MaxVertices int
 	LeftOut     *Tally
 
-	out    []drawing.Entity
-	placed int // copies of blocks
-	lines  int // of MText
+	out   []drawing.Entity
+	steps int // see step
+	lines int // of MText
 }
 
 // context is what a placed block takes from its insert.
 type context struct {
 	style drawing.Style // of the insert, resolved
-	hide  string        // the frozen layer that hides the insert, or ""
+	// hide is the frozen layer that hides the insert, or "". Layer 0 is "0"
+	// here.
+	hide string
+}
+
+// step counts work in a placed block: 1, and more for names longer than
+// CAD programs write them, which take time to look up.
+func (x *Expander) step(names ...string) error {
+	n := 1
+	for _, s := range names {
+		n += len(s) / 256
+	}
+	if x.steps/4 >= x.MaxEntities {
+		return ErrEntities
+	}
+	x.steps += n
+	return nil
 }
 
 // Run returns the entities of top, with everything it inserts, in order.
@@ -125,6 +142,11 @@ func (x *Expander) block(b *Block, m Matrix, c *context, depth int) error {
 	}
 	b.active = true
 	defer func() { b.active = false }()
+	for range b.LeftOut {
+		if err := x.step(); err != nil {
+			return err
+		}
+	}
 	x.LeftOut.addAll(b.LeftOut)
 	return x.items(b.Items, m, c, depth)
 }
@@ -132,6 +154,17 @@ func (x *Expander) block(b *Block, m Matrix, c *context, depth int) error {
 func (x *Expander) items(items []Item, m Matrix, c *context, depth int) error {
 	for i := range items {
 		it := &items[i]
+		if c != nil {
+			var err error
+			if it.Insert != nil {
+				err = x.step(it.Insert.Style.Layer, it.Insert.Block, c.style.Layer, c.hide)
+			} else {
+				err = x.step(it.Entity.EntityStyle().Layer, c.style.Layer, c.hide)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if it.Insert != nil {
 			if err := x.insert(it, m, c, depth); err != nil {
 				return err
@@ -170,6 +203,9 @@ func (x *Expander) insert(it *Item, m Matrix, c *context, depth int) error {
 	if next.hide == "" {
 		if l := x.layer(next.style.Layer); l != nil && l.Frozen {
 			next.hide = next.style.Layer
+			if next.hide == "" {
+				next.hide = "0"
+			}
 		}
 	}
 	b := x.Blocks[strings.ToUpper(in.Block)]
@@ -180,10 +216,9 @@ func (x *Expander) insert(it *Item, m Matrix, c *context, depth int) error {
 		base := in.M.Mul(Translate(b.Base.Scale(-1)))
 		for r := 0; r < max(in.Rows, 1); r++ {
 			for k := 0; k < max(in.Cols, 1); k++ {
-				if x.placed >= x.MaxEntities {
-					return ErrEntities
+				if err := x.step(); err != nil {
+					return err
 				}
-				x.placed++
 				at := in.Row.Scale(float64(r)).Add(in.Col.Scale(float64(k)))
 				if err := x.block(b, m.Mul(Translate(at)).Mul(base), next, depth+1); err != nil {
 					return err
@@ -268,7 +303,7 @@ func (x *Expander) resolve(st drawing.Style, c *context) drawing.Style {
 	}
 	// from is the insert's looks as an entity on st.Layer has to say them.
 	from := *p
-	if !strings.EqualFold(st.Layer, p.Layer) {
+	if !sameLayer(st.Layer, p.Layer) {
 		x.explicit(&from)
 	}
 	if st.ACI == drawing.ACIByBlock && !st.TrueColor {
@@ -280,11 +315,24 @@ func (x *Expander) resolve(st drawing.Style, c *context) drawing.Style {
 	if strings.EqualFold(st.Linetype, "ByBlock") {
 		st.Linetype = from.Linetype
 	}
-	if c.hide != "" && !strings.EqualFold(st.Layer, c.hide) {
+	if c.hide != "" && !sameLayer(st.Layer, c.hide) {
 		x.explicit(&st)
-		st.Layer = c.hide
+		if st.Layer = c.hide; c.hide == "0" {
+			st.Layer = ""
+		}
 	}
 	return st
+}
+
+// sameLayer compares layer names, of which "" is another one of layer 0.
+func sameLayer(a, b string) bool {
+	if a == "" {
+		a = "0"
+	}
+	if b == "" {
+		b = "0"
+	}
+	return strings.EqualFold(a, b)
 }
 
 // explicit replaces what st leaves to its layer by the layer's settings.
@@ -320,12 +368,15 @@ const maxKinds = 256
 type Tally struct {
 	names  []string
 	index  map[string]int
-	counts Counts
+	counts []int
 }
 
-// Counts are the counts of a block, by the numbers a [Tally] gives the
-// types.
-type Counts []int
+// Counts are the counts of a block. The types are by their numbers in a
+// [Tally].
+type Counts []Count
+
+// Count is how many entities of a type there are.
+type Count struct{ ID, N int }
 
 // ID returns the number of a type, for [Counts.Add]. A file has the same
 // few types over and over; past maxKinds they all are Other.
@@ -350,7 +401,7 @@ func (t *Tally) ID(kind string) int {
 // Add counts one entity.
 func (t *Tally) Add(kind string) {
 	if t != nil {
-		t.counts.Add(t.ID(kind), 1)
+		t.add(t.ID(kind), 1)
 	}
 }
 
@@ -358,10 +409,8 @@ func (t *Tally) addAll(c Counts) {
 	if t == nil {
 		return
 	}
-	for i, n := range c {
-		if n > 0 {
-			t.counts.Add(i, n)
-		}
+	for _, k := range c {
+		t.add(k.ID, k.N)
 	}
 }
 
@@ -379,13 +428,21 @@ func (t *Tally) Map() map[string]int {
 	return m
 }
 
-// Add adds n to the count of type id, up to the largest int.
-func (c *Counts) Add(id, n int) {
-	for len(*c) <= id {
-		*c = append(*c, 0)
+// add adds n to the count of type id, up to the largest int.
+func (t *Tally) add(id, n int) {
+	for len(t.counts) <= id {
+		t.counts = append(t.counts, 0)
 	}
-	if (*c)[id] > math.MaxInt-n {
-		n = math.MaxInt - (*c)[id]
+	t.counts[id] += min(n, math.MaxInt-t.counts[id])
+}
+
+// Add counts one entity of type id.
+func (c *Counts) Add(id int) {
+	for i := range *c {
+		if (*c)[i].ID == id {
+			(*c)[i].N++
+			return
+		}
 	}
-	(*c)[id] += n
+	*c = append(*c, Count{id, 1})
 }

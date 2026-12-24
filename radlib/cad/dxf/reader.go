@@ -72,29 +72,24 @@ type ReadOptions struct {
 	// drawing then no longer says what was a block or a dimension.
 	//
 	// Every copy of a block counts, with all in it, against MaxEntities
-	// and MaxVertices, and MaxEntities also limits the entities in block
-	// definitions and the number of copies.
+	// and MaxVertices. MaxEntities also limits the block definitions with
+	// their entities, and the work: a file whose copies hold more than
+	// four times as many things to look at is ErrTooLarge even if they
+	// give no entity.
 	//
 	// Experimental: new in 0.6.
 	Expand bool
-	// Report, if not nil, is set to what Read left out of the drawing. It
-	// is only complete when Read returns no error.
+	// Skipped, if not nil, is set to how many model space entities are not
+	// in the drawing, by the DXF name of their type, such as "INSERT" or
+	// "3DSOLID"; to nil if there are none. It is set only when Read returns
+	// a drawing. DIMENSION stands for all kinds of dimension. With Expand,
+	// entities in blocks count once for each copy of the block, and what
+	// CAD programs do not show either (invisible entities, attribute
+	// definitions in blocks) does not count. A file with more than 256
+	// types has the rest under "other".
 	//
 	// Experimental: new in 0.6.
-	Report *ReadReport
-}
-
-// ReadReport tells what [Read] left out.
-//
-// Experimental: new in 0.6.
-type ReadReport struct {
-	// LeftOut counts the model space entities that are not in the drawing,
-	// by their type in the file, such as "INSERT" or "3DSOLID"; nil means
-	// none. With [ReadOptions].Expand, entities in blocks count once for
-	// each copy of the block, and what CAD programs do not show either
-	// (invisible entities, attribute definitions in blocks) does not count.
-	// A file with more than 256 types has the rest under "other".
-	LeftOut map[string]int
+	Skipped *map[string]int
 }
 
 // ReadFile reads the DXF file at path, as [Read] does.
@@ -218,8 +213,9 @@ func recordLimit(maxVertices int) int {
 // Invisible entities are skipped. Left out are, among others, XLINE and
 // RAY, which have no end, MULTILEADER, MLINE, images, solids and
 // everything whose plane is tilted from world XY where the projection
-// cannot be kept, such as inserts and text. [ReadOptions].Report counts
-// what was left out, with and without Expand.
+// cannot be kept, such as inserts and text. [ReadOptions].Skipped counts
+// what was left out, with and without Expand. $ATTMODE, which hides or shows
+// all attributes, is not looked at.
 //
 // Read streams r; it returns a *SyntaxError for malformed input, an
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
@@ -234,18 +230,14 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	if o.Expand {
 		p.x = newExpansion()
 	}
-	if o.Report != nil {
-		*o.Report = ReadReport{}
-	}
-	err := p.run()
-	if err == nil {
-		err = p.finish()
-	}
-	if o.Report != nil {
-		o.Report.LeftOut = p.leftOut.Map()
-	}
-	if err != nil {
+	if err := p.run(); err != nil {
 		return nil, err
+	}
+	if err := p.finish(); err != nil {
+		return nil, err
+	}
+	if o.Skipped != nil {
+		*o.Skipped = p.leftOut.Map()
 	}
 	return p.d, nil
 }
@@ -370,7 +362,7 @@ func (p *parser) record(keep bool) ([]pair, error) {
 	var gs []pair
 	limit := recordLimit(p.o.MaxVertices)
 	p.flags = recordFlags{}
-	classes := 0
+	classes, layer := 0, false
 	for {
 		g, err := p.next()
 		if err == io.EOF {
@@ -386,7 +378,9 @@ func (p *parser) record(keep bool) ([]pair, error) {
 		switch {
 		case g.code == 100:
 			classes++
-		case classes > 1: // past the groups all entities have
+		case classes > 1 && layer: // past the groups all entities have
+		case g.code == 8:
+			layer = classes <= 1
 		case g.code == 67:
 			p.flags.paper = strings.TrimSpace(g.val) == "1"
 		case g.code == 60:
@@ -592,37 +586,34 @@ func (p *parser) float(g pair) (float64, error) {
 	return f, nil
 }
 
-// text decodes a string value.
+// text decodes a string value and expands its \U+XXXX.
 func (p *parser) text(v string) string {
-	if p.ver >= "AC1021" || p.enc == nil {
-		v = strings.ToValidUTF8(v, "�")
-	} else if !isASCII(v) {
-		v = p.enc.DecodeString([]byte(v))
-	}
+	v = p.decode(v)
 	if !strings.Contains(v, `\U+`) {
 		return v
 	}
 	var b strings.Builder
 	for i := 0; i < len(v); {
-		if strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
-			if n, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil {
-				i += 7
-				if n >= 0xD800 && n < 0xDC00 && strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
-					// the first half of a surrogate pair, as written for
-					// characters beyond the BMP
-					if lo, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil && lo >= 0xDC00 && lo < 0xE000 {
-						n = 0x10000 + (n-0xD800)<<10 + (lo - 0xDC00)
-						i += 7
-					}
-				}
-				b.WriteRune(rune(n))
-				continue
-			}
+		if r, n := expand.UnicodeEscape(v[i:]); n > 0 {
+			b.WriteRune(r)
+			i += n
+			continue
 		}
 		b.WriteByte(v[i])
 		i++
 	}
 	return b.String()
+}
+
+// decode decodes a string value from the file's code page.
+func (p *parser) decode(v string) string {
+	if p.ver >= "AC1021" || p.enc == nil {
+		return strings.ToValidUTF8(v, "�")
+	}
+	if !isASCII(v) {
+		return p.enc.DecodeString([]byte(v))
+	}
+	return v
 }
 
 func isASCII(s string) bool {
@@ -946,13 +937,22 @@ func (p *parser) entity(kind string, rec []pair) error {
 	case e != nil:
 		p.d.Entities = append(p.d.Entities, e)
 	case model && drawn(kind):
-		p.leftOut.Add(kind)
+		p.leftOut.Add(typeName(kind))
 	}
 	return nil
 }
 
 func (p *parser) tooMany() error {
 	return fmt.Errorf("%w: more than %d entities", ErrTooLarge, p.o.MaxEntities)
+}
+
+// typeName is the name under which a kind is counted.
+func typeName(kind string) string {
+	switch kind {
+	case "ARC_DIMENSION", "LARGE_RADIAL_DIMENSION":
+		return "DIMENSION"
+	}
+	return kind
 }
 
 // drawn reports whether kind is an entity that shows something, and not a

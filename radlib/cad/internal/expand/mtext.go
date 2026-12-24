@@ -15,7 +15,8 @@ import (
 type MText struct {
 	Style     drawing.Style
 	TextStyle string
-	// Value is the text with its formatting codes, decoded to UTF-8.
+	// Value is the text with its formatting codes, \U+XXXX among them, in
+	// UTF-8.
 	Value string
 	// M maps the text's own coordinates, x along the lines and y up with
 	// the insertion point at the origin, to those of the holder.
@@ -289,6 +290,7 @@ func parse(s string, first look) ([]glyph, []look) {
 	cur := first
 	var stack []look
 	const maxStack = 1024
+	semicolon := strings.LastIndexByte(s, ';')
 	deeper := 0 // braces open beyond maxStack
 	gs := make([]glyph, 0, len(s))
 	put := func(r rune) {
@@ -336,13 +338,24 @@ func parse(s string, first look) ([]glyph, []look) {
 					put(r)
 					i += len("+nXXXX")
 				}
+			case 'U':
+				r, n := UnicodeEscape(s[i-2:])
+				if n == 0 {
+					put('\\')
+					i--
+					break
+				}
+				if r >= ' ' {
+					put(r)
+				}
+				i += n - 2
 			case 'S':
 				i += stacked(s[i:], gs, put)
 			case 'A', 'C', 'c', 'F', 'f', 'H', 'p', 'Q', 'T', 'W':
-				end := strings.IndexByte(s[i:], ';')
-				if end < 0 {
+				if i > semicolon {
 					break // no value: leave out the letter only
 				}
+				end := strings.IndexByte(s[i:], ';')
 				cur.set(c, s[i:i+end])
 				i += end + 1
 			default: // not a code
@@ -511,4 +524,29 @@ func stacked(s string, before []glyph, put func(rune)) int {
 		}
 	}
 	return len(s)
+}
+
+// UnicodeEscape decodes the \U+XXXX that s begins with, and returns the
+// character and its length in s, or 0 if there is none. Two that are the
+// halves of a surrogate pair, as written for characters beyond the BMP,
+// are one.
+func UnicodeEscape(s string) (rune, int) {
+	const size = len(`\U+XXXX`)
+	unit := func(s string) (rune, bool) {
+		if len(s) < size || !strings.HasPrefix(s, `\U+`) {
+			return 0, false
+		}
+		n, err := strconv.ParseUint(s[3:size], 16, 32)
+		return rune(n), err == nil
+	}
+	r, ok := unit(s)
+	if !ok {
+		return 0, 0
+	}
+	if r >= 0xD800 && r < 0xDC00 {
+		if lo, ok := unit(s[size:]); ok && lo >= 0xDC00 && lo < 0xE000 {
+			return 0x10000 + (r-0xD800)<<10 + (lo - 0xDC00), 2 * size
+		}
+	}
+	return r, size
 }

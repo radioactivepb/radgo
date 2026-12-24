@@ -460,10 +460,12 @@ valid.
 - Units
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-textunit:
   Character 0, Format 1, Word 2, Line 3, Paragraph 4, Page 5, Document 6):
-  Character (grapheme cluster), Word, Line (from `Text.Lines`; hard line
+  Character (grapheme cluster), Word (with the spaces after it, as in Word
+  and the browsers), Line (from `Text.Lines`; hard line
   breaks when `Lines` is empty), Document. Format is the stretch between
   places where a run of `Text.Runs` starts or ends (a line break stays
-  with the text it ends), and falls to Word without runs, Paragraph
+  with the text it ends, and a link is never split: Narrator says "link"
+  for each unit), and falls to Word without runs, Paragraph
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
@@ -476,7 +478,9 @@ valid.
 - `FindText`: NULL range with `S_OK` when not found.
 - `GetAttributeValue`, for a text with `Runs`: FontWeight,
   IsItalic, StrikethroughStyle, FontName (only `monospace`, for code),
-  StyleId (headings, lists, quotes) and AnnotationTypes (spelling
+  StyleId (headings, lists, quotes; a text whose element is itself a
+  heading only says it by HeadingLevel, or Narrator reads the level
+  twice) and AnnotationTypes (spelling
   error). A range with more than one value answers
   `UiaGetReservedMixedAttributeValue`; line breaks count only in a range
   of nothing else. `FindAttribute` searches the same attributes.

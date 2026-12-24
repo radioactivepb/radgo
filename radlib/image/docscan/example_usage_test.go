@@ -35,3 +35,38 @@ func ExampleProcess() {
 	// true
 	// page found: false true
 }
+
+// A sheet that runs out of the photo on the right: FindSheet says so, and
+// the visible part can still be straightened.
+func ExampleFindSheet() {
+	img := image.NewGray(image.Rect(0, 0, 600, 500))
+	for y := 0; y < 500; y++ {
+		for x := 0; x < 600; x++ {
+			v := 200 // a light desk
+			if x >= 150 && y >= 80 && y < 420 {
+				v = 240 // paper
+			}
+			img.SetGray(x, y, color.Gray{uint8(v - x/6)}) // darker to the right
+		}
+	}
+	_, ok := docscan.FindPage(img)
+	fmt.Println("whole sheet:", ok)
+	s, ok := docscan.FindSheet(img)
+	fmt.Println("sheet:", ok)
+	for i, side := range []string{"top", "right", "bottom", "left"} {
+		if s.Cut[i] {
+			fmt.Println("cut:", side)
+		}
+	}
+	res, err := docscan.Process(img, &docscan.Options{Corners: &s.Corners})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("wide:", res.Gray.Rect.Dx() > res.Gray.Rect.Dy())
+	// Output:
+	// whole sheet: false
+	// sheet: true
+	// cut: right
+	// wide: true
+}

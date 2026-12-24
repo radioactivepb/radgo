@@ -31,6 +31,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
 - sys/tray, widget/tray (#390): a click in a menu that `SetMenu` replaced while it showed does what the user chose. It did nothing, "Quit" included.
 - font/fontconfig: an edit lands at the same value as in fontconfig when a `<match>` has several `<test>`s on one property (the first one places it), after an earlier `assign` in the same rule, and after a test with another `target` than its rule's (#182).
+- font/sfnt: `Font.SubsetInstance`'s error for a glyph the font does not have wraps `ErrMalformed`, as `SubsetRenumbered`'s does, besides `ErrNoGlyph`, and reads the same.
+- font/sysfont: `Index.MatchText` no longer looks for characters that need no glyph (controls, line breaks, invalid UTF-8, default ignorables such as ZWJ and variation selectors), so that "A\n" finds a font.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.

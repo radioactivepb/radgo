@@ -37,7 +37,11 @@ func (d *Display) line(b *Bar, cols int) string {
 			mark = "done"
 		}
 		parts = append(parts, mark, label, counts(b))
-		if el := d.now().Sub(b.start); el >= time.Second {
+		end := b.endAt // the line may be written later (holding)
+		if end.IsZero() {
+			end = d.now()
+		}
+		if el := end.Sub(b.start); el >= time.Second {
 			parts = append(parts, "in "+duration(el))
 		}
 	default:

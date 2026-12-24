@@ -230,9 +230,9 @@ func (c *Canvas) sendOff() bool {
 
 // borrow is Painter.borrow for a texture that the frame needs.
 func (c *Canvas) borrow(w, h int) (device.Texture, error) {
-	t, err := c.p.borrow(w, h)
+	t, err := c.p.borrow(c, w, h)
 	if err != nil && c.sendOff() {
-		t, err = c.p.borrow(w, h)
+		t, err = c.p.borrow(c, w, h)
 	}
 	return t, err
 }
@@ -271,7 +271,7 @@ func (c *Canvas) resetState() {
 
 func (c *Canvas) release(t *target) {
 	if t.texture != nil {
-		c.p.giveBack(t.texture)
+		c.p.giveBack(c, t.texture)
 		t.texture = nil
 	}
 }
@@ -684,7 +684,7 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 
 func (c *Canvas) done(b brush) {
 	if b.spare != nil {
-		c.p.giveBack(b.spare)
+		c.p.giveBack(c, b.spare)
 	}
 }
 
@@ -756,7 +756,7 @@ func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.
 		c.fail(err)
 		return
 	}
-	defer c.p.giveBack(below)
+	defer c.p.giveBack(c, below)
 	c.pass = nil
 	from := box.Sub(t.box.Min)
 	c.f.Copy(below, image.Point{}, t.texture, from)

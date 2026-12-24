@@ -98,6 +98,9 @@ func (d *Device) prepare(f *frame) error {
 func aligned(n int) int { return max(256, (n+255)&^255) }
 
 func (d *Device) send(f *frame, end func(r *recorder)) error {
+	for _, t := range f.textures {
+		t.old = t.use // prepare may have let others submit
+	}
 	b := f.b
 	r := &recorder{d: d, f: f, b: b}
 	at := 0

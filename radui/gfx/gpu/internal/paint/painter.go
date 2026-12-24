@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"image"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -26,8 +27,9 @@ type Painter struct {
 
 	mu       sync.Mutex
 	pictures map[pictureKey]*picture
-	size     int // of the pictures
-	shadows  int // bytes of the shadows that are with them
+	size     int                // of the pictures
+	shadows  int                // bytes of the shadows that are with them
+	places   map[place]*picture // the large ones; see largePicture
 	spare    []spare
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
@@ -62,6 +64,8 @@ type picture struct {
 	by      *Canvas         // whose frame makes it and isn't submitted yet
 	once    bool            // it goes when that frame is sent off
 	full    image.Rectangle // of a shadow: see paintShadow
+	key     pictureKey
+	tiles   []uint64 // of a large one; it never changes
 }
 
 const (
@@ -71,7 +75,8 @@ const (
 
 type spare struct {
 	texture device.Texture
-	used    uint64 // clock
+	used    uint64  // clock
+	by      *Canvas // that gave it back
 }
 
 // New returns a painter that keeps pictures of up to limit bytes in all.
@@ -83,7 +88,7 @@ func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(),
 		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
-		pictures: map[pictureKey]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
+		pictures: map[pictureKey]*picture{}, places: map[place]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
 }
@@ -262,7 +267,7 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 		if x.by = nil; !ok || x.once {
 			// Another frame may use it, and have uploaded it for itself.
 			if t := p.forget(k); t != nil {
-				p.dead = append(p.dead, spare{t, p.clock})
+				p.dead = append(p.dead, spare{texture: t, used: p.clock})
 			}
 		}
 	}
@@ -279,6 +284,9 @@ func (p *Painter) forget(k pictureKey) device.Texture {
 		p.size -= x.size
 	}
 	delete(p.pictures, k)
+	if x.tiles != nil {
+		maps.DeleteFunc(p.places, func(_ place, y *picture) bool { return x == y })
+	}
 	if x.page != nil {
 		return nil
 	}
@@ -303,10 +311,21 @@ func (p *Painter) Close() {
 	p.spare = nil
 }
 
-// picture returns a texture with the pixels of s, and where they are in
-// it. It uploads them in c's frame if the card doesn't have them.
-func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Point, error) {
-	k := pictureKey{hash: p.hash(s.Pix, s.Stride, s.W*4, s.H), w: s.W, h: s.H}
+// picture returns a texture that has the pixels of the part of s, which
+// isn't empty, and where the first pixel of all of s is in it. It uploads s
+// in c's frame if the card doesn't have it.
+func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (device.Texture, image.Point, error) {
+	k := pictureKey{w: s.W, h: s.H}
+	var tiles []uint64
+	if s.W*s.H >= largePicture {
+		if x := p.placed(c, s, part); x != nil {
+			return x.texture, x.at, nil
+		}
+		tiles = p.tiles(s, tilesOf(image.Rect(0, 0, s.W, s.H)))
+		k.hash = hashWords(p.seed, tiles)
+	} else {
+		k.hash = p.hash(s.Pix, s.Stride, s.W*4, s.H)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	x := p.pictures[k]
@@ -329,6 +348,7 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Poin
 			}
 			x = &picture{texture: t, size: max(s.W*s.H*4, leastSize), by: c, once: once}
 		}
+		x.key, x.tiles = k, tiles
 		p.pictures[k] = x
 		c.pictured = append(c.pictured, k)
 		p.size += x.size
@@ -342,6 +362,12 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Poin
 	}
 	if x.used = p.clock; x.page != nil {
 		x.page.used = p.clock
+	}
+	if tiles != nil {
+		if len(p.places) >= mostPlaces {
+			clear(p.places)
+		}
+		p.places[placeOf(s)] = x
 	}
 	return x.texture, x.at, nil
 }
@@ -394,7 +420,7 @@ func uploadPicture(f *device.Frame, t device.Texture, at image.Point, s *gfx.Sur
 }
 
 // borrow returns a target of at least w x h pixels, with anything in it.
-func (p *Painter) borrow(w, h int) (device.Texture, error) {
+func (p *Painter) borrow(c *Canvas, w, h int) (device.Texture, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// Whole steps, so that a layer that grows a little finds the old one.
@@ -405,6 +431,11 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 	for i, s := range p.spare {
 		z := s.texture.Size()
 		if z.X < w || z.Y < h || z.X*z.Y > 4*w*h {
+			continue
+		}
+		// The frame of another canvas that used it and isn't at its end can
+		// be sent off after a part of this one that is, or before.
+		if began, open := p.open[s.by]; open && s.by != c && s.used >= began {
 			continue
 		}
 		if best < 0 || z.X*z.Y < area(p.spare[best].texture) {
@@ -421,12 +452,13 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 
 func area(t device.Texture) int { return t.Size().X * t.Size().Y }
 
-// giveBack takes a borrowed texture. The frame that used it can borrow it
-// again, and so can others: whoever borrows writes before reading.
-func (p *Painter) giveBack(t device.Texture) {
+// giveBack takes a texture that c has borrowed. The frame that used it can
+// borrow it again, and so can others when that has ended: whoever borrows
+// writes before reading.
+func (p *Painter) giveBack(c *Canvas, t device.Texture) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.spare = append(p.spare, spare{t, p.clock})
+	p.spare = append(p.spare, spare{t, p.clock, c})
 }
 
 // table returns the colours of a gradient as they go into the paints, or

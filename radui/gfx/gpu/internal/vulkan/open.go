@@ -65,8 +65,7 @@ type Device struct {
 	serial    uint64   // of the last submitted frame
 	mark      uint64   // see texture.mark
 	dying     []dead
-	wake      func() // see Ready
-	waking    bool   // a goroutine will call wake
+	wake      map[any]func() // see Ready; a goroutine will call them unless it is nil
 }
 
 var _ device.Device = (*Device)(nil)

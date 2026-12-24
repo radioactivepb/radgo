@@ -33,7 +33,7 @@ const (
 // (CodeEditor.SetInlayHints). It is not part of the text: the caret steps
 // over it, and copying, searching and column numbers leave it out.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type InlayHint struct {
 	// Offset is the byte offset in the text where the hint shows.
 	Offset int
@@ -68,7 +68,7 @@ type codeInsert struct {
 	at, n   int
 	cells   int // columns it takes
 	leading bool
-	hint    int // index in c.hints
+	tip     string // the hint's Tooltip
 }
 
 func codeHintOrder(a, b codeHint) int {
@@ -113,7 +113,7 @@ func codeHintText(s string) string {
 // are those past the 100 000th, and a line shows its first 64. Lines
 // longer than a few kilobytes, which are laid out in pieces, show none.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) SetInlayHints(hints []InlayHint) {
 	c.flush()
 	c.hints, c.hintCols = nil, 0
@@ -147,7 +147,7 @@ func (c *CodeEditor) SetInlayHints(hints []InlayHint) {
 // InlayHints returns the hints where they are now, moved by the edits
 // since SetInlayHints, in order.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 func (c *CodeEditor) InlayHints() []InlayHint {
 	c.flush()
 	var out []InlayHint
@@ -239,9 +239,12 @@ func (c *CodeEditor) adjustHints(ch buffer.Change) {
 	}
 	end := ch.Off + ch.Removed
 	order, gone := false, false
-	prev := 0
-	pushed := -1 // the offset where a hint of the text before was, last
-	for i := range c.hints {
+	// Those before the change stay. A replacement of many matches makes a
+	// change for each, so this loop is kept short.
+	first := sort.Search(len(c.hints), func(i int) bool { return c.hints[i].off >= ch.Off })
+	prev := first - 1 // the last hint kept
+	pushed := -1      // the offset where a hint of the text before was, last
+	for i := first; i < len(c.hints); i++ {
 		h := &c.hints[i]
 		if h.off > ch.Off && h.off < end {
 			h.off, gone = -1, true
@@ -252,8 +255,10 @@ func (c *CodeEditor) adjustHints(ch buffer.Change) {
 		}
 		// A Leading hint behind one of the text before goes with it.
 		h.off = codeAdjust(h.off, ch, !h.h.Leading || h.off == pushed)
-		order = order || h.off < prev || h.off == prev && i > 0 && codeHintOrder(c.hints[i-1], *h) > 0
-		prev = h.off
+		if prev >= 0 && h.off <= c.hints[prev].off {
+			order = order || codeHintOrder(c.hints[prev], *h) > 0
+		}
+		prev = i
 	}
 	if gone {
 		c.hints = slices.DeleteFunc(c.hints, func(h codeHint) bool { return h.off < 0 })
@@ -286,7 +291,7 @@ func (c *CodeEditor) withHints(i int, disp string, tabs []codeTab, styles []Text
 			o += shift
 		}
 		s := h.padded()
-		ins = append(ins, codeInsert{at: src.toDisp(o), n: len(s), cells: h.cells(), leading: h.h.Leading, hint: k})
+		ins = append(ins, codeInsert{at: src.toDisp(o), n: len(s), cells: h.cells(), leading: h.h.Leading, tip: h.h.Tooltip})
 		texts = append(texts, s)
 	}
 	var b strings.Builder
@@ -302,7 +307,7 @@ func (c *CodeEditor) withHints(i int, disp string, tabs []codeTab, styles []Text
 	out := make([]TextStyle, 0, len(styles)+len(ins)*2)
 	k, added := 0, 0
 	hint := func() {
-		h := &c.hints[ins[k].hint]
+		h := &c.hints[first+k]
 		a := ins[k].at + added
 		if h.h.PaddingLeft {
 			a++
@@ -439,28 +444,24 @@ func (r *codeRow) hintAt(d int) (codeInsert, bool) {
 }
 
 // hintUnder returns the hint drawn at p, in the editor's coordinates.
-func (c *CodeEditor) hintUnder(p gfx.Point) (*codeHint, bool) {
+func (c *CodeEditor) hintUnder(p gfx.Point) (codeInsert, bool) {
 	if len(c.hints) == 0 || c.Theme() == nil || p.X < c.gutterW() {
-		return nil, false
+		return codeInsert{}, false
 	}
 	ox, oy := c.origin()
 	ln, ok := c.rowAt(p.Y - oy)
 	if !ok {
-		return nil, false
+		return codeInsert{}, false
 	}
 	r := c.row(ln)
 	if r.ins == nil {
-		return nil, false
+		return codeInsert{}, false
 	}
 	d, ok := r.clusterAt(p.X-ox, c.lineH()/2)
 	if !ok {
-		return nil, false
+		return codeInsert{}, false
 	}
-	in, ok := r.hintAt(d)
-	if !ok || in.hint >= len(c.hints) {
-		return nil, false
-	}
-	return &c.hints[in.hint], true
+	return r.hintAt(d)
 }
 
 // --- columns ---

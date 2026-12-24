@@ -6384,7 +6384,7 @@ func (c *CodeEditor) CodeLenses() []CodeLens
 
 CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
@@ -6538,7 +6538,7 @@ func (c *CodeEditor) Fold(line int) bool
 
 Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.FoldAll"></a>
 ### func (\*CodeEditor) FoldAll
@@ -6549,7 +6549,7 @@ func (c *CodeEditor) FoldAll()
 
 FoldAll closes every range.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.FoldRanges"></a>
 ### func (\*CodeEditor) FoldRanges
@@ -6560,7 +6560,7 @@ func (c *CodeEditor) FoldRanges() []FoldRange
 
 FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.Folded"></a>
 ### func (\*CodeEditor) Folded
@@ -6571,7 +6571,7 @@ func (c *CodeEditor) Folded() []int
 
 Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded).
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.GoToLine"></a>
 ### func (\*CodeEditor) GoToLine
@@ -6627,7 +6627,7 @@ func (c *CodeEditor) InlayHints() []InlayHint
 
 InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
@@ -6836,11 +6836,11 @@ Selection returns the selected byte range; start equals end for a bare caret.
 func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
 ```
 
-SetCodeLenses replaces the code lenses; nil or none removes them. A line with lenses gets a row above it, where they stand side by side in the order given, from the line's indentation. They stay with their lines as the text is edited, until replaced, and SetText removes them. The view keeps its place as rows come and go above it.
+SetCodeLenses replaces the code lenses; nil or none removes them. A line with lenses gets a row above it, where they stand side by side in the order given, from the line's indentation. They stay with their lines as the text is edited, until replaced; those of a deleted line go with it, and SetText removes them all. The view keeps its place as rows come and go above it.
 
 Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetDecorations"></a>
 ### func (\*CodeEditor) SetDecorations
@@ -6947,7 +6947,7 @@ A range that starts on the line where a closed one did stays closed, so a langua
 
 The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetFolded"></a>
 ### func (\*CodeEditor) SetFolded
@@ -6958,7 +6958,7 @@ func (c *CodeEditor) SetFolded(lines []int)
 
 SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. Set the ranges first. A caret in a fold that closes moves to the end of its first line.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetGutterMarks"></a>
 ### func (\*CodeEditor) SetGutterMarks
@@ -6982,7 +6982,7 @@ SetInlayHints replaces the inlay hints; nil or none removes them. They move with
 
 Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
@@ -7148,7 +7148,7 @@ func (c *CodeEditor) ToggleFold(line int) bool
 
 ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.ToggleLinePrefix"></a>
 ### func (\*CodeEditor) ToggleLinePrefix
@@ -7188,7 +7188,7 @@ func (c *CodeEditor) Unfold(line int) bool
 
 Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.UnfoldAll"></a>
 ### func (\*CodeEditor) UnfoldAll
@@ -7199,7 +7199,7 @@ func (c *CodeEditor) UnfoldAll()
 
 UnfoldAll opens every range.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
@@ -7215,7 +7215,7 @@ WrapSelection is TextArea.WrapSelection for a code editor.
 
 CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type CodeLens struct {
@@ -10725,7 +10725,7 @@ type FocusEvent struct{ Focused bool }
 
 FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type FoldKind uint8
@@ -10747,7 +10747,7 @@ const (
 
 FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type FoldRange struct {
@@ -12253,7 +12253,7 @@ type InfoOptions struct {
 
 InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type InlayHint struct {

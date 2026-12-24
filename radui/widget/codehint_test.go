@@ -61,7 +61,7 @@ func TestCodeEditorHintGeometry(t *testing.T) {
 		if got := c.OffsetAt(gfx.Point{X: x - wr.X, Y: before[0].Y - wr.Y + 2}); got != 9 {
 			t.Fatalf("x %v: offset %d, want 9", x, got)
 		}
-		if h, ok := c.hintUnder(gfx.Point{X: x - wr.X, Y: before[0].Y - wr.Y + 2}); !ok || h.off != 9 {
+		if h, ok := c.hintUnder(gfx.Point{X: x - wr.X, Y: before[0].Y - wr.Y + 2}); !ok || h.tip != "first" {
 			t.Fatalf("x %v: no hint", x)
 		}
 		if _, ok := c.textAt(gfx.Point{X: x - wr.X, Y: before[0].Y - wr.Y + 2}); ok {
@@ -297,5 +297,39 @@ func TestCodeEditorHintCompose(t *testing.T) {
 	r.Frame()
 	if got := c.row(0).lay.Text; got != "aPkkb" {
 		t.Fatalf("composing after a parameter name: %q", got)
+	}
+}
+
+// A hint that goes with deleted text does not mix up those of the lines
+// after it, which are not laid out again.
+func TestCodeEditorHintDeleted(t *testing.T) {
+	c, r, h := newTestCode(t, "aaaa bbbb\ncccc dddd\neeee ffff\n")
+	c.SetInlayHints([]InlayHint{{Offset: 2, Text: "one", Tooltip: "1"}, {Offset: 12, Text: "two", Tooltip: "2"}, {Offset: 22, Text: "three", Tooltip: "3"}})
+	frame := func() {
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		r.Paint(h.Framebuffer())
+	}
+	frame()
+	c.Replace(1, 4, "")
+	frame()
+	if got := len(c.InlayHints()); got != 2 {
+		t.Fatalf("%d hints left, want 2", got)
+	}
+	for ln, want := range map[int]string{1: "2", 2: "3"} {
+		rc, wr := c.OffsetRect(c.buf.LineStart(ln)+2), c.WindowRect()
+		p := gfx.Point{X: rc.X - wr.X - c.cellW()*1.5, Y: rc.Y - wr.Y + 3}
+		if got := c.tipAt(p); got != want {
+			t.Errorf("line %d: tip %q, want %q", ln, got, want)
+		}
+	}
+	// Two hints brought together by a deletion that takes one between
+	// them are in the order of codeHintOrder.
+	c.SetText("abcdefgh")
+	c.SetInlayHints([]InlayHint{{Offset: 2, Text: "n:", Leading: true}, {Offset: 4, Text: "gone"}, {Offset: 6, Text: "T"}})
+	c.Replace(2, 6, "")
+	if got := c.InlayHints(); len(got) != 2 || got[0].Text != "T" || got[1].Text != "n:" {
+		t.Errorf("hints %+v", got)
 	}
 }

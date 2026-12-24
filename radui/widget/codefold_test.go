@@ -482,3 +482,99 @@ func TestCodeEditorFoldRandom(t *testing.T) {
 		}
 	}
 }
+
+// foldMany returns an editor of 100 functions that can be folded.
+func foldMany(t testing.TB) (*CodeEditor, *Root) {
+	t.Helper()
+	c, r, _ := newTestCode(t, strings.Repeat("func f() {\n\tx\n}\n", 100))
+	var fs []FoldRange
+	for i := 0; i < 100; i++ {
+		fs = append(fs, FoldRange{Start: i * 3, End: i*3 + 1})
+	}
+	c.SetFoldRanges(fs)
+	return c, r
+}
+
+// Folding with the pointer leaves the view where it is, also when the
+// caret is somewhere else.
+func TestCodeEditorFoldClickStays(t *testing.T) {
+	c, r := foldMany(t)
+	c.ScrollTo(gfx.Point{Y: 1500})
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	was := c.Offset()
+	ln := c.lineAtY(100)
+	for c.foldStarting(ln) < 0 {
+		ln++
+	}
+	_, oy := c.origin()
+	wr := c.WindowRect()
+	y := wr.Y + oy + c.lineTop(ln) + c.lineH()/2
+	click(r, wr.X+c.gutterW()-1-c.foldColW()/2, y)
+	if got := c.Folded(); !slices.Equal(got, []int{ln}) || c.Offset() != was {
+		t.Fatalf("folded %v at %v, want %d at %v", got, c.Offset(), ln, was)
+	}
+	m := c.foldMark(ln)
+	click(r, wr.X+m.X+m.W/2, y)
+	if got := c.Folded(); len(got) != 0 || c.Offset() != was {
+		t.Fatalf("folded %v at %v after a click on the mark, want none at %v", got, c.Offset(), was)
+	}
+}
+
+// A language server sends ranges and lenses again after each edit, at any
+// time: that neither closes the signature being shown nor stops a wheel
+// glide.
+func TestCodeEditorFoldRefresh(t *testing.T) {
+	c, r, _ := newTestCode(t, foldSrc)
+	c.SetFoldRanges(foldRanges)
+	c.Fold(9)
+	c.Select(20, 20)
+	c.ShowInfo("signature", 20, NewLabel("f(a, b)"), nil)
+	typeText(r, "x")
+	c.SetFoldRanges(foldRanges)
+	if !c.InfoShown("signature") {
+		t.Error("the same ranges again closed the info")
+	}
+	c.UnfoldAll()
+	if c.InfoShown("signature") {
+		t.Error("the info stayed as the text moved")
+	}
+
+	c, _ = foldMany(t)
+	c.ScrollTo(gfx.Point{Y: 300})
+	c.s.scrollBy(gfx.Point{Y: 200}, true)
+	want := c.s.target
+	c.SetFoldRanges(c.FoldRanges())
+	if c.s.target != want {
+		t.Errorf("ranges: glide to %v, want %v", c.s.target, want)
+	}
+	c.SetCodeLenses([]CodeLens{{Line: 1, Title: "above the view"}})
+	want.Y += c.lensH()
+	if c.s.target != want || c.s.stopAnim == nil {
+		t.Errorf("lenses: glide to %v, want %v", c.s.target, want)
+	}
+}
+
+// Tab with a folded function selected by its line number indents all of
+// it and leaves it folded.
+func TestCodeEditorFoldTab(t *testing.T) {
+	c, r, _ := newTestCode(t, foldSrc)
+	c.SetFoldRanges(foldRanges)
+	c.Fold(2)
+	a, b := c.lineBounds(c.buf.LineStart(2))
+	c.Select(a, b)
+	for i := 0; i < 2; i++ {
+		press(r, window.KeyTab, 0)
+	}
+	if got := c.Folded(); !slices.Equal(got, []int{2}) {
+		t.Errorf("folded %v", got)
+	}
+	unit := strings.Repeat(c.indentUnit(), 2)
+	for ln, want := range map[int]string{2: unit + "func one() {", 6: unit + "\t}", 7: "}"} {
+		if got := c.lineText(ln); got != want {
+			t.Errorf("line %d %q, want %q", ln, got, want)
+		}
+	}
+	checkFolded(t, c)
+}

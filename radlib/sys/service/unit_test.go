@@ -61,9 +61,9 @@ func TestServiceUnitGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "full.service", serviceUnit(&f, 255))
-	golden(t, "full.socket", socketUnit(&f))
+	golden(t, "full.socket", socketUnit(&f, true))
 	both := Config{Name: "b", Exec: []string{"/b"}, Listen: []Listen{{Network: "tcp", Address: ":8080"}, {Network: "udp", Address: "[::1]:53"}}}
-	golden(t, "both.socket", socketUnit(&both))
+	golden(t, "both.socket", socketUnit(&both, false))
 	for _, tt := range []struct {
 		l    Listen
 		want string

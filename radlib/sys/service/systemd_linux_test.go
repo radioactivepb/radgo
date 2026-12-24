@@ -23,6 +23,7 @@ type fakeSystemd struct {
 	mu      sync.Mutex
 	calls   []string
 	units   map[string]*fakeUnit
+	badUnit string // a unit systemd refuses to load: StopUnit fails
 	nextJob int
 	deny    bool   // answer every Manager call with AccessDenied
 	fail    string // job result for StartUnit and ReloadUnit, "" means "done"
@@ -124,6 +125,12 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 			return job("RestartUnit", a[0].(string), func(u *fakeUnit) { u.active = "active" })
 		}),
 		"StopUnit": m("ss", "o", func(a []any) ([]any, error) {
+			f.mu.Lock()
+			bad := a[0] == f.badUnit
+			f.mu.Unlock()
+			if bad {
+				return nil, &dbus.CallError{Name: "org.freedesktop.systemd1.NoSuchUnit", Message: "Unit not loaded."}
+			}
 			return job("StopUnit", a[0].(string), func(u *fakeUnit) { u.active, u.pid, u.code, u.status = "inactive", 0, 1, 0 })
 		}),
 		"LoadUnit": m("s", "o", func(a []any) ([]any, error) {
@@ -152,6 +159,14 @@ func startFakeSystemd(t *testing.T, env string) *fakeSystemd {
 				"CanReload": prop("b", func(u *fakeUnit) any {
 					b, _ := os.ReadFile(u.frag)
 					return strings.Contains(string(b), "\nExecReload=") || strings.Contains(string(b), "\nType=notify-reload\n")
+				}),
+				"PartOf": prop("as", func(u *fakeUnit) any {
+					b, _ := os.ReadFile(u.frag)
+					if _, v, ok := strings.Cut(string(b), "\nPartOf="); ok {
+						v, _, _ = strings.Cut(v, "\n")
+						return []string{v}
+					}
+					return []string{}
 				}),
 				"ActiveState":   prop("s", func(u *fakeUnit) any { return u.active }),
 				"SubState":      prop("s", func(u *fakeUnit) any { return u.sub }),
@@ -392,6 +407,33 @@ func TestSystemdReload(t *testing.T) {
 	}
 }
 
+// A unit file from an earlier release that systemd refuses to load can
+// still be uninstalled; the same answer for a unit that runs is an error.
+func TestSystemdUninstallRefusedUnit(t *testing.T) {
+	f := systemdTest(t, testutil.SessionBusEnv)
+	ctx := context.Background()
+	if err := Install(ctx, Config{Name: "x", Exec: []string{"/usr/bin/true"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.badUnit = "x.service"
+	f.unit("x.service").active = "active"
+	f.mu.Unlock()
+	if err := Uninstall(ctx, User, "x"); err == nil {
+		t.Error("Uninstall of a running unit that cannot be stopped succeeded")
+	}
+	f.mu.Lock()
+	f.unit("x.service").active = "inactive"
+	f.mu.Unlock()
+	if err := Uninstall(ctx, User, "x"); err != nil {
+		t.Errorf("Uninstall of a refused unit: %v", err)
+	}
+	dir, _ := userUnitDirEnv()
+	if _, err := os.Stat(filepath.Join(dir, "x.service")); !os.IsNotExist(err) {
+		t.Errorf("unit file left: %v", err)
+	}
+}
+
 func TestSystemdStartFails(t *testing.T) {
 	f := systemdTest(t, testutil.SessionBusEnv)
 	ctx := context.Background()
@@ -467,14 +509,47 @@ func TestSystemdSocket(t *testing.T) {
 	if got := f.takeCalls(); !strings.HasSuffix(got, "RestartUnit sock.socket") {
 		t.Errorf("reinstall with the socket up: %s", got)
 	}
-	// Start with the service down opens the socket again: it may be left
-	// listening on nothing by a reinstall.
+	if err := Start(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); got != "StartUnit sock.service" {
+		t.Errorf("Start with the socket up: %s", got)
+	}
+	// Only an address changed while the service runs ties the socket to
+	// the service, until an Install with the service stopped.
+	partOf := func(what string, want bool) {
+		t.Helper()
+		if err := Install(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "sock.socket"))
+		if got := strings.Contains(string(b), "\nPartOf=sock.service\n"); err != nil || got != want {
+			t.Errorf("%s: PartOf %v, want %v (%v)", what, got, want, err)
+		}
+	}
+	partOf("unchanged", false)
+	c.Description = "new"
+	partOf("other text changed", false)
+	c.Listen[0].Address = "/run/user/1/sock2"
+	partOf("address changed", true)
+	partOf("installed again before a restart", true)
+	// The program ends by itself: Start opens the socket again, which may
+	// be left listening on nothing.
+	f.mu.Lock()
+	f.unit("sock.service").active = "inactive"
+	f.mu.Unlock()
+	f.takeCalls()
 	if err := Start(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.takeCalls(); got != "RestartUnit sock.socket, StartUnit sock.service" {
-		t.Errorf("Start with the socket up: %s", got)
+		t.Errorf("Start after a changed address: %s", got)
 	}
+	f.mu.Lock()
+	f.unit("sock.service").active = "inactive"
+	f.mu.Unlock()
+	partOf("stopped", false)
+	f.takeCalls()
 	if err := Uninstall(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
 	}

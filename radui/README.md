@@ -1046,7 +1046,11 @@ drew.
 
 The bundled test fonts in `text/testdata` and `internal/testfont/testdata`
 are small subsets of DejaVu Sans and Inter, with their licences beside
-them.
+them. `internal/termscene` adds two of Noto Color Emoji; it draws what a
+terminal draws (dense text, emoji, box drawing, images, a translucent
+window, panels with shadows) on any `gfx.Canvas`, for tests that compare
+two canvases. `go test ./radui/internal/termscene -out folder` writes its
+pictures.
 
 ## Regenerating data
 

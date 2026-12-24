@@ -188,6 +188,7 @@ func main() {
 - [type DragEndKind](<#DragEndKind>)
   - [func (k DragEndKind) String() string](<#DragEndKind.String>)
 - [type DropEvent](<#DropEvent>)
+  - [func (e DropEvent) MoveFailed()](<#DropEvent.MoveFailed>)
   - [func (e DropEvent) Target() \*Window](<#DropEvent.Target>)
 - [type DropKind](<#DropKind>)
 - [type Event](<#Event>)
@@ -1111,6 +1112,17 @@ type DropEvent struct {
     // contains filtered or unexported fields
 }
 ```
+
+<a name="DropEvent.MoveFailed"></a>
+### func (DropEvent) MoveFailed
+
+```go
+func (e DropEvent) MoveFailed()
+```
+
+MoveFailed says, while the app handles a DropDrop whose Action is DragMove, that it could not take what was dropped after all, so the source keeps it. It does nothing for any other event, or later.
+
+Experimental: new in 0.5.
 
 <a name="DropEvent.Target"></a>
 ### func (DropEvent) Target
@@ -2616,7 +2628,7 @@ The window takes a copy: the source keeps what was dragged, also when the user a
 func (w *Window) AcceptDropMove(mime string)
 ```
 
-AcceptDropMove is AcceptDrop for an app that also lets the user move what is dragged into it. When DropEvent.Action of the DropDrop is DragMove, the source may delete its own copy, so the app must keep the data; of a text/uri\-list it must move the files themselves, not only read their paths. The source is told of a move once the app has handled the DropDrop, that is at the next Poll, so the files are still there until then; AcceptDrop("") while handling it says that the move failed, and the source keeps them. The user chooses between a copy and a move in the way of the desktop, usually with Shift or Ctrl.
+AcceptDropMove is AcceptDrop for an app that also lets the user move what is dragged into it. When DropEvent.Action of the DropDrop is DragMove, the source may delete its own copy, so the app must keep the data; of a text/uri\-list it must move the files themselves, not only read their paths. The source is told of a move once the app has handled the DropDrop, that is at the next Poll, so the files are still there until then; DropEvent.MoveFailed says that the move failed, and the source keeps them. The user chooses between a copy and a move in the way of the desktop, usually with Shift or Ctrl.
 
 Only Wayland and X11 know such moves so far. On Windows and macOS it is the same as AcceptDrop.
 

@@ -80,7 +80,7 @@ func TestWaylandDropActions(t *testing.T) {
 								t.Errorf("%s: the source was told before the app had the move", tc.name)
 							}
 							if tc.name == "move refused" {
-								w.AcceptDrop("")
+								de.MoveFailed()
 							}
 						}
 						ev = de
@@ -164,6 +164,22 @@ func TestLateDropLost(t *testing.T) {
 	a.finishDrops(nil)
 	if !slices.Equal(got, []bool{true}) {
 		t.Errorf("after the app handled it: %v", got)
+	}
+	// Closing windows while the app handles the drop tells nothing yet.
+	w2, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drop()
+	for range a.PollTimeout(0) {
+		w2.Close()
+		if got != nil {
+			t.Error("told when another window closed")
+		}
+	}
+	a.finishDrops(nil)
+	if !slices.Equal(got, []bool{true}) {
+		t.Errorf("after the app closed another window: %v", got)
 	}
 	drop()
 	a.finishDrops(nil)

@@ -456,9 +456,11 @@ func detach(w Widget, r *Root) {
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
 	// A theme change does not reach a widget out of the tree, so it lets
-	// go of the theme's fonts now.
+	// go of the theme's fonts now, but for a long text's (keepText).
 	b.themeIn, b.themeOut = nil, nil
-	releaseFonts(w)
+	if !r.keepText(w) {
+		releaseFonts(w)
+	}
 	if h, ok := w.(detachHooker); ok {
 		h.detachHook()
 	}

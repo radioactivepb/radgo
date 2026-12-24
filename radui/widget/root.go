@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -291,6 +292,7 @@ type Root struct {
 	ptrWin    *window.Window
 	mainFocus bool
 	theme     *Theme
+	kept      map[weak.Pointer[editor]]struct{} // removed, with their layouts (keepText)
 	text      *text.Renderer
 	content   Widget
 	layers    []*Layer
@@ -581,6 +583,7 @@ func (r *Root) Theme() *Theme { return r.theme }
 // SetTheme switches themes and repaints everything.
 func (r *Root) SetTheme(t *Theme) {
 	r.theme = t
+	r.dropKept()
 	r.relayoutAll()
 	if r.OnThemeChange != nil {
 		r.OnThemeChange(t)
@@ -1795,6 +1798,7 @@ func (r *Root) frameClosed() {
 	clear(r.anims)
 	r.timers, r.anims = nil, nil
 	r.dirty, r.needLayout, r.damaged = false, false, nil
+	r.dropKept()
 }
 
 // now is the time for timers and animations: the clock tests set, or

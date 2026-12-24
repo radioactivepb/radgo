@@ -209,3 +209,105 @@ func TestEditorKeepsLayoutForSameFonts352(t *testing.T) {
 		t.Errorf("other fonts: %d paragraphs kept, want none", len(area.ed.pcache.m))
 	}
 }
+
+// A long text taken out of the tree and put back, as a Dock does with
+// the panels of the tabs not picked, is not laid out again: a megabyte
+// takes a second. It still lets go of the fonts of a theme no longer
+// shown, wherever it is by then.
+func TestRemovedTextKeepsLayout352(t *testing.T) {
+	fonts := &countedFonts{t: t}
+	area := NewTextArea()
+	area.SetText("first\nsecond")
+	rich := NewRichEditor(nil)
+	if err := rich.SetMarkdown("# Title\n\nSome **bold** text"); err != nil {
+		t.Fatal(err)
+	}
+	col := Column(area, rich)
+	r := NewRoot(newTestHost(400, 300), fonts.theme(Light))
+	r.SetContent(col)
+	frame := func(r *Root) {
+		t.Helper()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	frame(r)
+	line := func() *text.Layout { return area.ed.lay.paras[1].lay }
+	title := func() *text.Layout { return rich.area.ed.lay.paras[0].lay }
+	l, h := line(), title()
+	col.SetChildren()
+	frame(r)
+	col.SetChildren(area, rich)
+	frame(r)
+	if line() != l {
+		t.Error("a TextArea put back was laid out again")
+	}
+	if title() != h {
+		t.Error("a RichEditor put back was laid out again")
+	}
+	col.SetChildren()
+	r.SetTheme(r.Theme().WithScheme(Dark)) // the same fonts
+	col.SetChildren(area, rich)
+	frame(r)
+	if line() != l {
+		t.Error("a TextArea put back in other colours was laid out again")
+	}
+	l, h = nil, nil
+
+	// Out of the tree when the fonts change.
+	col.SetChildren()
+	r.SetTheme(fonts.theme(Dark))
+	frame(r)
+	fonts.want(3, "removed, then SetTheme")
+	if n := len(r.kept); n != 0 {
+		t.Errorf("the Root still knows %d removed texts", n)
+	}
+	col.SetChildren(area, rich)
+	frame(r)
+
+	// Moved to a window with a theme of its own, on a tab not selected.
+	col.SetChildren()
+	tabs := NewTabs().AddTab("Empty", NewSpacer()).AddTab("Texts", Column(area, rich))
+	r2 := NewRoot(newTestHost(400, 300), fonts.theme(Light))
+	r2.SetContent(tabs)
+	frame(r2)
+	r.SetTheme(r2.Theme())
+	frame(r)
+	fonts.want(3, "moved to another Root")
+
+	// Under a theme of its own, which no Root tells it of.
+	own := Column(area)
+	own.SetTheme(fonts.theme(Dark))
+	col.SetChildren(own)
+	frame(r)
+	own.SetChildren()
+	own.SetTheme(nil)
+	frame(r)
+	fonts.want(3, "removed from a widget with its own theme")
+	runtime.KeepAlive(area)
+	runtime.KeepAlive(rich)
+	runtime.KeepAlive(r2)
+}
+
+// The Root of a closed window hears of no more themes, so a text removed
+// from it keeps no fonts.
+func TestClosedRootDropsRemovedText352(t *testing.T) {
+	area := NewTextArea()
+	area.SetText("text")
+	col := Column(area)
+	h := &closableHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(h, testTheme(t, Light))
+	r.SetContent(col)
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	col.SetChildren()
+	if area.ed.pcache.face == nil {
+		t.Fatal("the removed text was not kept")
+	}
+	h.closed.Store(true)
+	r.frameClosed()
+	if area.ed.pcache.face != nil || area.ed.lay != nil {
+		t.Error("the text still holds its layout")
+	}
+}

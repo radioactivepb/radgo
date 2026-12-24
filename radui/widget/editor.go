@@ -258,7 +258,11 @@ func clusterStart(s string, i int) int {
 }
 
 func (ed *editor) face() *text.Face {
-	t := ed.owner.Theme()
+	return ed.faceIn(ed.owner.Theme())
+}
+
+// faceIn is the face the text has in theme t, nil without one.
+func (ed *editor) faceIn(t *Theme) *text.Face {
 	if t == nil {
 		return nil
 	}

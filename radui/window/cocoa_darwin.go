@@ -1459,7 +1459,7 @@ func (cw *cocoaWindow) close() {
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	if wasKey {
-		cw.keyToOwner()
+		cw.passKey()
 	}
 	cw.win.Release()
 	cw.view.Release()

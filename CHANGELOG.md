@@ -14,11 +14,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## 0.6.0 (unreleased)
-
-### RadUI
-- widget/dock (#96, Experimental): panels move between the docks of an app's windows. Docks given the same `dock.Group` (new `Options.Group`) accept each other's panels by drag and drop and by "Move to <window title>" in the group menu; a closed window's borrowed panels go back home; each `Layout` names only the panels its dock holds, and `SetLayout` puts them back in whichever order the windows are restored. widget: new `Root.AfterClose` runs a function once the window has closed. Example: `radui/examples/dockwindows`. Tried with real windows under Xvfb only; not on real desktops.
-
 ## Unreleased (0.5)
 
 ### RadLib

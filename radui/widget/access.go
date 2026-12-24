@@ -456,7 +456,9 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		z := r.zoom() // the request is in the host's logical pixels
 		req.X, req.Y = req.X/z, req.Y/z
 	}
+	below := len(r.layers)
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
+		r.accessOpened(w, below)
 		return
 	}
 	switch {
@@ -473,6 +475,22 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		}
 	case req.Kind == a11y.ScrollIntoView:
 		r.accessReveal(w, key)
+	}
+}
+
+// accessOpened has the focus go to w when the popup closes that a request
+// to w opened, if any: a layer of w's above the first below ones. A click
+// focuses w before it opens the popup, and so do the keys, but a request
+// moves no focus, which would end where it was before, or nowhere (#249).
+func (r *Root) accessOpened(w Widget, below int) {
+	if !canFocus(w, r) {
+		return
+	}
+	for _, l := range r.layers[min(below, len(r.layers)):] {
+		if l.Owner == w && !l.passive && !l.Overlay {
+			l.prevFocus = w
+			return // a layer above it goes back into it
+		}
 	}
 }
 

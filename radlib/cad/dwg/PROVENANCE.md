@@ -574,6 +574,7 @@ follows the spec alone.
 | Item | Code | Source |
 |---|---|---|
 | INSERT, MINSERT, ATTRIB, ATTDEF, 3D POLYLINE and VERTEX, SOLID, TRACE, 3DFACE, POINT, the DIMENSIONs, LEADER, MTEXT, ACAD_TABLE, HATCH edges: the fields | expand.go | Their items in §20.4 (the page is at each function), but for the rows below |
+| MTEXT: the scale of the background is a BD, where §20.4.46 p. 149 has a BL. | expand.go `mtext` | Drawings with a background, of 2007 to 2018: only so does the text end where its object does |
 | How they show: scales, arrays, ByBlock, layer 0, lines of MTEXT | cad/internal/expand | Autodesk's public DXF Reference; as cad/dxf |
 | INSERT, MINSERT, ACAD_TABLE from R2004 on: the count of attributes | expand.go `insert` | Only there if the bit "has ATTRIBs" is set; the spec has it always |
 | LEADER from R2010 on | expand.go `entity` | No box height and width, which the spec has in all versions |

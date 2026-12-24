@@ -442,7 +442,11 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if b.desk != nil {
 		b.desk.styleWindow(ww)
 	}
-	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
+	show := int32(win32.SW_SHOWNORMAL)
+	if o.Maximized {
+		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
+	}
+	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size

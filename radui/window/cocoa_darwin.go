@@ -931,6 +931,11 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
+	if o.Maximized {
+		// Before the window is on the screen, so it is not seen growing.
+		// AppKit keeps the frame it has now to go back to.
+		win.Send("zoom:", darwin.ID(0))
+	}
 	if startsDown(o) { // its owner is minimized: shown when it is restored
 		w.hidden, w.hiddenByOwner = true, true
 	} else {

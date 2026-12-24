@@ -112,7 +112,7 @@ type step struct {
 	// follows is the Copy or Replace, one of needs, that brings what this
 	// Replace removes to its new place. See moves.
 	follows *step
-	moved   []moved // Delete: what the state remembers of moves from there
+	family  *family // Delete, Replace: what the state remembers of moves of the file
 
 	equal [2]*item // a hidden step: files found to be equal, now first recorded
 

@@ -56,6 +56,7 @@ type world struct {
 	strict    bool
 	remounted bool // a folder may lack the marker of the last sync
 	hook      func(side Side, op string, paths ...string) error
+	hidden    map[heldAt]bool // what cutSync cannot read
 }
 
 func newWorld(t testing.TB, seed int64) *world {

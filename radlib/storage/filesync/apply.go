@@ -658,7 +658,7 @@ func (x *executor) finished(st *step) {
 	if st.kept != nil {
 		x.batch.delKept = append(x.batch.delKept, *st.kept)
 	}
-	x.batch.delMoved = append(x.batch.delMoved, st.moved...)
+	x.batch.delMoved = append(x.batch.delMoved, st.family.took()...)
 	if !st.hidden {
 		x.prog.Side, x.prog.Path = st.Side, st.Path
 		x.res.Done = append(x.res.Done, st.Action)

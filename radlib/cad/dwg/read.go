@@ -461,10 +461,7 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	if len(b) < 0x19 {
 		return nil, formatErr("file too short")
 	}
-	if err := checkVersion(b); err != nil {
-		return nil, err
-	}
-	f.ver = Version(b[:6])
+	f.ver = Version(b[:6]) // Read has checked it
 	f.longSizes = f.ver >= r2018 || f.ver >= r2010 && b[0x0B] > 3
 	var header, classes, omap []byte
 	var err error

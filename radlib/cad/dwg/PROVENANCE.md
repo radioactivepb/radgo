@@ -422,7 +422,7 @@ reader that follows the spec, but AutoCAD has not confirmed it:
 ### Drawings of AutoCAD 2010 and later
 
 On 2026-12-24 `Read` was tried on 77 public drawings in the formats AC1024 (12),
-AC1027 (30) and AC1032 (35), each with AutoCAD's own mark in it; 45 have a DXF
+AC1027 (30) and AC1032 (35), each of which names AutoCAD as what saved it; 45 have a DXF
 file beside them. The files are not in the repository. `TestNewerSamples` checks them when
 DWG_SAMPLES_NEWER names their directory: the object map, every CRC, and every object of a type
 this package knows, in all blocks, which must end exactly where its data,
@@ -471,8 +471,8 @@ those versions, and `Read` treats them there as before.
 The tests build files of these versions with the writer (wide_write.go), which
 follows the same reading of the format; `Write` does not make them, and no
 AutoCAD has opened one. R2007 (AC1021) shares the strings, the handles and most
-fields; those are written for it too, but its container is not, so `Read`
-refuses it and nothing of it has been tried.
+fields. Those are there for it too, and `TestNewerObjects` reads such objects back,
+but its container is not, so `Read` refuses it. No real R2007 file has been tried.
 
 ## Not settled
 

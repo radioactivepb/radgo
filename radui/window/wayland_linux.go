@@ -93,7 +93,7 @@ type wlBackend struct {
 
 	effects wlEffects // blur (wleffects_linux.go)
 
-	renderers map[*render.Renderer]render.Display // by display; nil ones don't work here
+	renderers renderDisplays[render.Display]
 
 	session wlSession // wlsession_linux.go
 }
@@ -289,11 +289,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
-	for _, d := range b.renderers {
-		if d != nil {
-			d.Close()
-		}
-	}
+	b.renderers.close()
 	b.closeSession()
 	b.closeTouch()
 	b.closePointerLock()
@@ -920,7 +916,11 @@ func (ww *wlWindow) close() {
 	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
 	if ww.w.renderer != nil {
-		b.dropRenderer(ww.w.renderer)
+		var left []*Window
+		for _, x := range b.windows {
+			left = append(left, x.w)
+		}
+		b.renderers.drop(ww.w.renderer, left)
 	}
 	b.conn.Roundtrip()
 }
@@ -1504,7 +1504,7 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 func closeFD(fd int) { _ = fdClose(fd) }
 
 func (ww *wlWindow) pending() bool {
-	return ww.early != nil || ww.frameWait || ww.gpu.wanted && ww.startRender() && !ww.renderReady()
+	return ww.early != nil || ww.frameWait || ww.gpu.wanted && ww.startRender() && !renderReady(ww)
 }
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns

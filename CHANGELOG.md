@@ -82,6 +82,8 @@ Branch `v0.6`.
 - window (#279, Experimental): `Options.Translucent`, `Window.SetTranslucent` and `Window.SetBlur` now work on macOS and Windows too. macOS blurs with its material for the area under a window, also while the window is inactive, and a translucent window without blur has no shadow there. Windows blurs with acrylic from Windows 11 22H2 on, and shows a plain colour instead while the window is inactive or battery saver is on. An app that already set `Translucent` becomes see-through there wherever it leaves its background partly transparent.
 - window (#283, macOS), **behaviour change**: `CursorMove` shows macOS's four-way arrow, not an open hand, and `CursorWait` the arrow with the beach ball, not the plain arrow. `CursorHelp`, `CursorProgress`, `CursorAllScroll` and `CursorCell` show macOS's own cursors as well.
 - widget/dock (#96): a linked Dock taken out of its window gives the panels it borrowed back and leaves its Group, so none is left in a Dock nobody sees.
+- gfx/gpu (#263, Experimental): the GPU renderer works on Windows, with Direct3D 11, for apps that turn it on. Popups are drawn by the CPU there.
+- window (Windows, #400): frames follow the compositor's clock instead of a timer, so animations run at the screen's full rate, also after a window moved to another screen. While a window is resized each size is drawn at once, so the content keeps up with the edge.
 
 ## Unreleased (0.5.1)
 

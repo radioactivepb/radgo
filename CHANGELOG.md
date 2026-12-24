@@ -29,6 +29,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal (#364): with Num Lock on, the keypad types in vim, less and other programs that turn on application keypad mode. Its digits moved the cursor there. The operators and Enter are plain too, as in xterm and foot; without Num Lock they send the application codes. A Mac's keypad, which has no Num Lock, always types.
 - widget/terminal (#365): where Shift makes the keypad navigate while Num Lock is on, as on Windows, it is the plain navigation key (Down, not Shift+Down, which less ignores and vim takes for a page). Without Num Lock, Shift+Down stays Shift+Down.
 - tests (#355): GitHub CI runs the Wayland end-to-end tests under headless sway. On a compositor without a virtual pointer (KWin) the clipboard and pointer lock tests skip instead of failing, and the X11 monitor test skips on Xwayland.
+- widget/terminal (#311): a selection up to the end of a line no longer loses its last character when the window gets so narrow that the line's text ends at the right edge.
 
 ## 0.5.0 (2026-12-24)
 

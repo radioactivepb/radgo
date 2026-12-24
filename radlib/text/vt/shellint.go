@@ -224,6 +224,7 @@ type promptDraw struct {
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
 	heldTrack []*Pos
+	heldPos   []heldPos // what was on them
 	// copyFrom to copyTo are lines of the history just above at that
 	// are probably the last drawing's: see dropCopy.
 	copyFrom, copyTo int64
@@ -427,7 +428,7 @@ func (s *Screen) restoreCut() {
 		return
 	}
 	at := st.at + int64(end)
-	s.putBack(at, st.rows[:end], nil)
+	s.putBack(at, st.rows[:end], nil, nil)
 	s.dropHistory(st.at, at, nil)
 }
 

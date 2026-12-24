@@ -83,33 +83,68 @@ type Ticket interface {
 	Wait(timeout time.Duration) bool
 }
 
-// Shader names a program that draws instances.
+// Shader names a program that draws instances. All of them use the type
+// [Instance], so that they can share a stream, and round to 8 bits as
+// gfx.Surface does.
 type Shader uint8
 
 const (
-	// Fill draws rectangles in one colour, solid or through coverage from
-	// the texture in slot 0. Its instances are of type [FillInstance].
-	Fill Shader = iota
+	// Paint draws rectangles in a colour, gradient or image.
+	Paint Shader = iota
+	// Composite puts a part of the texture [Image] on one of [Below] and
+	// draws the result, for blend modes and clips that the card can't
+	// blend. The gfx.BlendMode is in bits 16 to 20 of the flags.
+	Composite
 	NumShaders
 )
 
-// FillInstance is one rectangle for [Fill].
-type FillInstance struct {
-	X0, Y0, X1, Y1 int16  // device pixels
-	U, V           uint16 // where the coverage of (X0, Y0) is
-	Flags          uint32
-	Color          uint32 // premultiplied; blue in the lowest byte
-	_              uint32
+// The slots of the textures that shaders use.
+const (
+	Atlas = iota // coverage
+	Image
+	Below // what the target holds
+)
+
+// Instance is one rectangle to draw.
+type Instance struct {
+	X0, Y0, X1, Y1 int16 // pixels of the target
+	// Coverage says where the coverage of (X0, Y0) is: x and y in the
+	// texture [Atlas], see [At], or the number of a byte in the paints,
+	// from which on one row of the rectangle follows the other.
+	Coverage uint32
+	Flags    uint32
+	// Paint is the colour (premultiplied, blue in the lowest byte), the
+	// place in [Image] of (X0, Y0), or the number of the paint's first
+	// word in the paints.
+	Paint uint32
+	More  uint32 // for Composite: the place in Below
 }
 
-// InstanceSize is the size of every shader's instances, so that they can
-// share a stream. What doesn't fit goes into the paints.
+// InstanceSize is the size of an Instance.
 const InstanceSize = 24
 
-var _ [InstanceSize]byte = [unsafe.Sizeof(FillInstance{})]byte{}
+var _ [InstanceSize]byte = [unsafe.Sizeof(Instance{})]byte{}
 
-// HasCoverage is the flag of a [FillInstance] that uses the texture.
-const HasCoverage = 1
+// At packs a place in a texture.
+func At(x, y int) uint32 { return uint32(x)&0xffff | uint32(y)<<16 }
+
+// The flags of an [Instance]. Bits 8 to 15 are 255 minus the opacity.
+const (
+	AtlasCoverage uint32 = 1 // without these two all pixels are covered
+	BytesCoverage uint32 = 2
+
+	Solid  uint32 = 0 << 2
+	Blit   uint32 = 1 << 2 // the image's own pixels
+	Linear uint32 = 2 << 2 // these are described in package paint
+	Radial uint32 = 3 << 2
+	Conic  uint32 = 4 << 2
+	Sample uint32 = 5 << 2
+	Grid   uint32 = 6 << 2
+
+	// Layered scales the colour by the coverage and then by the opacity,
+	// not by their product: the two round differently.
+	Layered uint32 = 1 << 5
+)
 
 // Factor is what a colour is multiplied by when it is blended.
 type Factor uint8

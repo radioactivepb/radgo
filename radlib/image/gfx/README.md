@@ -100,6 +100,8 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type GradientTable](<#GradientTable>)
+  - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
@@ -142,8 +144,8 @@ func main() {
 - [type Rasterizer](<#Rasterizer>)
   - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
   - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
-  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.Runs>)
-  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))](<#Rasterizer.StrokeRuns>)
+  - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.Runs>)
+  - [func (z \*Rasterizer) StrokeRuns(p \*Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.StrokeRuns>)
 - [type Rect](<#Rect>)
   - [func RectFrom(r image.Rectangle) Rect](<#RectFrom>)
   - [func (r Rect) Contains(p Point) bool](<#Rect.Contains>)
@@ -700,6 +702,42 @@ func Sepia(a float64) FilterFunc
 
 Sepia is CSS sepia(): 1 is fully sepia.
 
+<a name="GradientTable"></a>
+## type GradientTable
+
+GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
+
+Experimental: new in 0.5.
+
+```go
+type GradientTable struct {
+    // Colors are the colours, with blue in the lowest byte, then green,
+    // red and alpha.
+    Colors [1024]uint32
+    // Fine is nil unless the gradient is dithered. Then the colour is that
+    // of this table: blue, green, red and alpha in 1/256 levels, to which
+    // the pixel's threshold is added. The thresholds repeat every four
+    // pixels; for the first four rows and columns of a surface they are
+    //
+    //	  8 136  40 168
+    //	200  72 232 104
+    //	 56 184  24 152
+    //	248 120 216  88
+    Fine *[1024][4]uint16
+}
+```
+
+<a name="NewGradientTable"></a>
+### func NewGradientTable
+
+```go
+func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable
+```
+
+NewGradientTable returns the colours of a gradient with these fields. It returns nil when there are no stops, as such a gradient paints nothing.
+
+Experimental: new in 0.5.
+
 <a name="Join"></a>
 ## type Join
 
@@ -1197,7 +1235,7 @@ RasterizeClip is RasterizeMaskClip writing into dst, reusing dst and the Rasteri
 ### func (\*Rasterizer) Runs
 
 ```go
-func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
 ```
 
 Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as it is found instead of painting it. It is for canvases that paint elsewhere, such as on a GPU, and treat the inside of a shape and its edges differently.
@@ -1205,6 +1243,8 @@ Runs rasterizes a fill of p as a Surface does, but calls f with the coverage as 
 m, tol and p's fill rule are as in RasterizeMask. bounds are the pixels of the whole target and clip the part to paint, such as the damaged area. The coverages are exactly those with which a Surface that has these bounds fills p under this clip rectangle, so a pixel does not depend on clip. Under other bounds, and from RasterizeClip, it can differ by float rounding when p reaches out of them: by a level, or more for coordinates in the trillions. Without antialiasing a Surface fills the pixels with a coverage of 128 or more. There is no limit on the size of p; scratch memory grows with the width of its part inside bounds times the height of its part inside clip.
 
 Each call of f describes the pixels x0 to x1\-1 of row y. A nil cov means that p covers all of them fully; otherwise cov holds the coverage of each, from 1 to 254. Runs are as long as they can be and come top to bottom and left to right; pixels without coverage are left out. cov is valid only until f returns, and f must neither change it nor use z.
+
+The result is false if p has no area at all, not even outside of clip, such as a path of moves. A Surface then paints nothing, also in the blend modes that clear what a shape doesn't cover.
 
 Runs allocates nothing once z's buffers have grown.
 
@@ -1253,7 +1293,7 @@ func main() {
 ### func (\*Rasterizer) StrokeRuns
 
 ```go
-func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8))
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool
 ```
 
 StrokeRuns is Runs for the outline that Surface.Stroke paints along p with style st. Unlike Runs it allocates, to build the outline.

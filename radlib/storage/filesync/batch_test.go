@@ -865,12 +865,17 @@ func TestLocalFlush(t *testing.T) {
 
 // BenchmarkFirstSync copies 1000 small files, flushed one by one and in
 // batches.
-func BenchmarkFirstSync(b *testing.B) { benchmarkSync(b, false) }
+func BenchmarkFirstSync(b *testing.B) { benchmarkSync(b, 1) }
 
 // BenchmarkSecondSync is the sync after that, which reads the files once more.
-func BenchmarkSecondSync(b *testing.B) { benchmarkSync(b, true) }
+func BenchmarkSecondSync(b *testing.B) { benchmarkSync(b, 2) }
 
-func benchmarkSync(b *testing.B, second bool) {
+// BenchmarkThirdSync is any later one. Nothing has changed, and it reads no
+// files.
+func BenchmarkThirdSync(b *testing.B) { benchmarkSync(b, 3) }
+
+// benchmarkSync measures the n-th sync of two folders.
+func benchmarkSync(b *testing.B, n int) {
 	const files = 1000
 	for _, batch := range []int{1, 0} {
 		b.Run(fmt.Sprintf("batch=%d", cmp.Or(batch, batchFiles)), func(b *testing.B) {
@@ -899,10 +904,12 @@ func benchmarkSync(b *testing.B, second bool) {
 					b.Fatal(err)
 				}
 				s.maxBatch = batch
-				if second {
+				for i := range n - 1 {
 					if _, err := s.Sync(ctx); err != nil {
 						b.Fatal(err)
 					}
+					now := time.Now().Add(time.Duration(i+1) * time.Hour)
+					s.now = func() time.Time { return now }
 				}
 				b.StartTimer()
 				if _, err := s.Sync(ctx); err != nil {

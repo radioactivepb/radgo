@@ -81,9 +81,23 @@ func lstatIn(r *os.Root, name string) (fs.FileInfo, error) {
 // warmers is how many files a virus scanner is given at once.
 const warmers = 8
 
+// checked is how fast a few files open together that no virus scanner has to
+// check any more, with much to spare.
+const checked = 3 * time.Millisecond
+
 // warm opens the files for a moment, so that a virus scanner checks many of
-// them at the same time. That takes about an eighth of the time.
+// them at the same time. That takes about an eighth of the time. If the first
+// ones open at once, there is nothing to gain from the others.
 func (l *local) warm(files []string) {
+	first := files[:min(warmers, len(files))]
+	start := time.Now()
+	l.openAll(first)
+	if time.Since(start) >= checked {
+		l.openAll(files[len(first):])
+	}
+}
+
+func (l *local) openAll(files []string) {
 	next := make(chan string)
 	var wg sync.WaitGroup
 	for range min(warmers, len(files)) {

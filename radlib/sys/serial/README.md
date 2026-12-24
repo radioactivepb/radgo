@@ -367,7 +367,7 @@ func (p *Port) Read(b []byte) (int, error)
 
 Read reads up to len(b) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
 
-When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost when the driver reports the abort, a missing device or a failed device (ERROR\_OPERATION\_ABORTED, ERROR\_DEVICE\_NOT\_CONNECTED, ERROR\_GEN\_FAILURE, ERROR\_BAD\_COMMAND), or the driver's own error otherwise, such as ERROR\_ACCESS\_DENIED from some drivers. Either way, Close the port and Open it again.
+When the device goes away (a USB adapter unplugged), the platforms differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the same tty hang\-up and should do the same, but has not been run. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost when the driver reports the abort, a missing device or a failed device (ERROR\_OPERATION\_ABORTED, ERROR\_DEVICE\_NOT\_CONNECTED, ERROR\_GEN\_FAILURE, ERROR\_BAD\_COMMAND, ERROR\_ACCESS\_DENIED), or the driver's own error otherwise. Either way, Close the port and Open it again.
 
 <a name="Port.ResetInputBuffer"></a>
 ### func (\*Port) ResetInputBuffer

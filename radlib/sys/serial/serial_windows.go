@@ -330,14 +330,17 @@ func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 // caused is os.ErrClosed. An abort with the port still open, and the codes
 // drivers give once the device has gone, match ErrPortLost (with the
 // system's error wrapped too), since the port is still open but will not
-// work again. Other errors are returned as they are.
+// work again. ERROR_ACCESS_DENIED is one of those codes: the handle was
+// opened for reading and writing, so on it the code does not mean missing
+// rights. Open does not come through here, so a port that another program
+// holds is not reported as lost. Other errors are returned as they are.
 func (s *sysPort) aborted(err error) error {
 	switch err {
 	case errorOperationAborted:
 		if s.isClosed() {
 			return os.ErrClosed
 		}
-	case errorDeviceNotConnected, errorGenFailure, errorBadCommand:
+	case errorDeviceNotConnected, errorGenFailure, errorBadCommand, syscall.ERROR_ACCESS_DENIED:
 	default:
 		return err
 	}

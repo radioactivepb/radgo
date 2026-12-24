@@ -386,6 +386,8 @@ func (s *Screen) osc(data []byte) {
 		s.osc22(data[i+1:])
 	case "1337":
 		s.osc1337(data[i+1:])
+	case "66":
+		s.oscTextSize(data[i+1:])
 	}
 }
 

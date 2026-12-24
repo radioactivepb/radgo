@@ -1882,6 +1882,8 @@ The zero Options make a 640 by 480 window with no title and no size limits.
 
 Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical.
 
+On Windows a window without an Owner or Positioned opens no larger than the work area of its monitor, frame included, and no MinWidth or MinHeight keeps a window larger than that.
+
 ```go
 type Options struct {
     // Title is the window's title; it can be changed with SetTitle.

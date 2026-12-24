@@ -434,6 +434,9 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 	}
+	if owner == 0 && !o.Positioned {
+		ww.fitToWork()
+	}
 	if o.CustomTitleBar {
 		// The first WM_NCCALCSIZE came before ww handled messages.
 		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
@@ -449,6 +452,23 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	ww.sync()
 	w.wantFrame()
 	return ww, nil
+}
+
+// fitToWork keeps a new window that Windows placed inside the work area.
+func (ww *winWindow) fitToWork() {
+	r, err := win32.GetWindowRect(ww.hwnd)
+	if err != nil {
+		return
+	}
+	// The monitor Windows chose holds the top left; most of a window that
+	// is too large may lie on the one next to it.
+	mi, err := win32.GetMonitorInfo(win32.MonitorFromPoint(win32.Point{X: r.Left, Y: r.Top}, win32.MONITOR_DEFAULTTONEAREST))
+	if err != nil {
+		return
+	}
+	if f := fitWork(r, mi.Work); f != r {
+		_ = win32.SetWindowPos(ww.hwnd, 0, f.Left, f.Top, f.Width(), f.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+	}
 }
 
 // refreshRate paces frames at the window's monitor refresh rate.
@@ -562,7 +582,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			return 0, true
 		}
 	case win32.WM_GETMINMAXINFO:
-		ww.minMax(win32.FromLParam[win32.MinMaxInfo](lp))
+		ww.minMax(h, win32.FromLParam[win32.MinMaxInfo](lp))
 		return 0, true
 	case win32.WM_DPICHANGED:
 		s := float64(win32.HIWORD(wp)) / 96
@@ -777,8 +797,9 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 	}
 }
 
-// minMax applies the size limits, in logical units, to the frame.
-func (ww *winWindow) minMax(mm *win32.MinMaxInfo) {
+// minMax applies the size limits, in logical units, to the frame. h is
+// the window's handle, which ww may not have yet.
+func (ww *winWindow) minMax(h win32.HWND, mm *win32.MinMaxInfo) {
 	o, s := ww.opts, ww.w.scale
 	frame := func(cw, ch int) (int32, int32) {
 		r := win32.Rect{Right: int32(scaled(cw, s)), Bottom: int32(scaled(ch, s))}
@@ -788,6 +809,9 @@ func (ww *winWindow) minMax(mm *win32.MinMaxInfo) {
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		x, y := frame(max(o.MinWidth, 1), max(o.MinHeight, 1))
 		mm.MinTrackSize = win32.Point{X: x, Y: y}
+		if mi, err := win32.GetMonitorInfo(win32.MonitorFromWindow(h, win32.MONITOR_DEFAULTTONEAREST)); err == nil {
+			mm.MinTrackSize = limitMin(mm.MinTrackSize, mi.Work)
+		}
 	}
 	if o.MaxWidth > 0 || o.MaxHeight > 0 {
 		mw, mh := o.MaxWidth, o.MaxHeight

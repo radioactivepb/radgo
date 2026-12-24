@@ -105,3 +105,22 @@ func ExampleRasterizer_Runs() {
 	// 1 2 101 []
 	// 1 101 102 [128]
 }
+
+// Src clears the rest of the clip, so a clip and Clear replace the pixels of
+// a rectangle.
+func ExampleBlendMode() {
+	c := gfx.NewSurface(3, 1)
+	c.Clear(gfx.RGB(255, 0, 0))
+	c.Save()
+	c.ClipRect(gfx.Rect{W: 1, H: 1})
+	c.Clear(gfx.RGBA(0, 0, 255, 128))
+	c.Restore()
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+
+	c.SetBlendMode(gfx.Src)
+	c.FillRect(gfx.Rect{W: 1, H: 1}, gfx.RGBA(0, 0, 255, 128))
+	fmt.Println(c.Pixel(0, 0), c.Pixel(1, 0), c.Pixel(2, 0))
+	// Output:
+	// #0000ff80 #ff0000 #ff0000
+	// #0000ff80 #00000000 #00000000
+}

@@ -33,7 +33,7 @@ func (s Size) Landscape() Size { return Size{s.Height, s.Width} }
 type Info struct {
 	Title, Author, Subject, Keywords string
 	Creator                          string    // the application that made the content
-	Producer                         string    // the library that wrote the PDF; default "radlib-go doc/pdf"
+	Producer                         string    // the library that wrote the PDF; default "radgo doc/pdf"
 	Created                          time.Time // zero means now
 }
 
@@ -83,7 +83,7 @@ func NewWriter(w io.Writer, opt *WriterOptions) *Writer {
 		pw.opt = *opt
 	}
 	if pw.opt.Info.Producer == "" {
-		pw.opt.Info.Producer = "radlib-go doc/pdf"
+		pw.opt.Info.Producer = "radgo doc/pdf"
 	}
 	if pw.opt.Info.Created.IsZero() {
 		pw.opt.Info.Created = time.Now()

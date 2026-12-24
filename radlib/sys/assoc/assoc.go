@@ -12,7 +12,9 @@
 // On Linux and the BSDs it follows the freedesktop.org specifications: a
 // desktop entry in ~/.local/share/applications lists the types, a
 // shared-mime-info package defines new file types by extension, and
-// mimeapps.list records the user's defaults. On macOS the types are
+// mimeapps.list records the user's defaults. That file has no lock: it is
+// read, edited and renamed into place, so a change another program makes
+// to it in between is lost (the file stays whole). On macOS the types are
 // declared in the app bundle's Info.plist (see app/pack), and
 // RegisterContext makes the bundle the default through Launch Services.
 //

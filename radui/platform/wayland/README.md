@@ -46,7 +46,7 @@ A protocol this package has no bindings for can be bound with the wire layer: a 
 
 ### Errors and concurrency
 
-A request returns an error only when it could not be written (a closed or broken socket, or a message over 64 KiB); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object (such as Compositor.CreateSurface) return the new object registered on the connection; destructor requests (Destroy, Release) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
+A request returns an error only when it could not be written (a closed or broken socket, or a request over the 4096 bytes a compositor takes); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object (such as Compositor.CreateSurface) return the new object registered on the connection; destructor requests (Destroy, Release) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
 
 A Conn is not safe for concurrent use. Create objects, send requests and dispatch on one goroutine. Only Conn.Wake, which makes a waiting DispatchTimeout return, and Proxy.Send may be called from other goroutines. Objects belong to the Conn that made them; closing the Conn invalidates all of them.
 
@@ -99,6 +99,18 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ReadKeymap(fd int, size uint32) (string, error)](<#ReadKeymap>)
+- [type Activation](<#Activation>)
+  - [func (a \*Activation) Activate(token string, s \*Surface) error](<#Activation.Activate>)
+  - [func (a \*Activation) Destroy() error](<#Activation.Destroy>)
+  - [func (\*Activation) Dispatch(uint16, \*Decoder) error](<#Activation.Dispatch>)
+  - [func (a \*Activation) GetActivationToken() (\*ActivationToken, error)](<#Activation.GetActivationToken>)
+- [type ActivationToken](<#ActivationToken>)
+  - [func (t \*ActivationToken) Commit() error](<#ActivationToken.Commit>)
+  - [func (t \*ActivationToken) Destroy() error](<#ActivationToken.Destroy>)
+  - [func (t \*ActivationToken) Dispatch(op uint16, m \*Decoder) error](<#ActivationToken.Dispatch>)
+  - [func (t \*ActivationToken) SetAppID(appID string) error](<#ActivationToken.SetAppID>)
+  - [func (t \*ActivationToken) SetSerial(serial uint32, seat \*Seat) error](<#ActivationToken.SetSerial>)
+  - [func (t \*ActivationToken) SetSurface(s \*Surface) error](<#ActivationToken.SetSurface>)
 - [type Buffer](<#Buffer>)
   - [func (b \*Buffer) Destroy() error](<#Buffer.Destroy>)
   - [func (b \*Buffer) Dispatch(op uint16, m \*Decoder) error](<#Buffer.Dispatch>)
@@ -158,6 +170,11 @@ func main() {
   - [func (d \*DecorationManager) Destroy() error](<#DecorationManager.Destroy>)
   - [func (\*DecorationManager) Dispatch(uint16, \*Decoder) error](<#DecorationManager.Dispatch>)
   - [func (d \*DecorationManager) GetToplevelDecoration(t \*Toplevel) (\*ToplevelDecoration, error)](<#DecorationManager.GetToplevelDecoration>)
+- [type Dialog](<#Dialog>)
+  - [func (d \*Dialog) Destroy() error](<#Dialog.Destroy>)
+  - [func (\*Dialog) Dispatch(uint16, \*Decoder) error](<#Dialog.Dispatch>)
+  - [func (d \*Dialog) SetModal() error](<#Dialog.SetModal>)
+  - [func (d \*Dialog) UnsetModal() error](<#Dialog.UnsetModal>)
 - [type Display](<#Display>)
   - [func Dial() (\*Display, error)](<#Dial>)
   - [func NewConn(uc \*net.UnixConn) \*Display](<#NewConn>)
@@ -390,6 +407,10 @@ func main() {
   - [func (w \*WmBase) Destroy() error](<#WmBase.Destroy>)
   - [func (w \*WmBase) Dispatch(op uint16, m \*Decoder) error](<#WmBase.Dispatch>)
   - [func (w \*WmBase) GetXdgSurface(s \*Surface) (\*XdgSurface, error)](<#WmBase.GetXdgSurface>)
+- [type WmDialog](<#WmDialog>)
+  - [func (m \*WmDialog) Destroy() error](<#WmDialog.Destroy>)
+  - [func (\*WmDialog) Dispatch(uint16, \*Decoder) error](<#WmDialog.Dispatch>)
+  - [func (m \*WmDialog) GetDialog(t \*Toplevel) (\*Dialog, error)](<#WmDialog.GetDialog>)
 - [type XdgOutput](<#XdgOutput>)
   - [func (x \*XdgOutput) Destroy() error](<#XdgOutput.Destroy>)
   - [func (x \*XdgOutput) Dispatch(op uint16, m \*Decoder) error](<#XdgOutput.Dispatch>)
@@ -715,6 +736,120 @@ func ReadKeymap(fd int, size uint32) (string, error)
 ```
 
 ReadKeymap reads the keymap text from a keymap fd from OnKeymap (without the trailing NUL) and closes the fd. size is the size the compositor gave; when the file is shorter, ReadKeymap reads up to its end. The file is read rather than mapped, so a short file, or one that shrinks while it is read, cannot fault the process.
+
+<a name="Activation"></a>
+## type Activation
+
+Activation is xdg\_activation\_v1. It passes focus between surfaces with a token: an app asks for a token, hands it to the surface that should get focus (its own, or another client's through XDG\_ACTIVATION\_TOKEN), and that surface calls Activate. A token made without an input serial usually can't raise a window; compositors then mark the window as wanting attention instead.
+
+```go
+type Activation struct{ Proxy }
+```
+
+<a name="Activation.Activate"></a>
+### func (\*Activation) Activate
+
+```go
+func (a *Activation) Activate(token string, s *Surface) error
+```
+
+Activate asks the compositor to give focus to s, with a token from ActivationToken.OnDone or from XDG\_ACTIVATION\_TOKEN. The compositor may ignore it, or only mark s as wanting attention.
+
+<a name="Activation.Destroy"></a>
+### func (\*Activation) Destroy
+
+```go
+func (a *Activation) Destroy() error
+```
+
+Destroy destroys the activation object. Tokens already made stay valid.
+
+<a name="Activation.Dispatch"></a>
+### func (\*Activation) Dispatch
+
+```go
+func (*Activation) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the Activation (Object).
+
+<a name="Activation.GetActivationToken"></a>
+### func (\*Activation) GetActivationToken
+
+```go
+func (a *Activation) GetActivationToken() (*ActivationToken, error)
+```
+
+GetActivationToken creates a token object. Set what is known with its Set methods, then Commit; the token arrives in ActivationToken.OnDone.
+
+<a name="ActivationToken"></a>
+## type ActivationToken
+
+ActivationToken is xdg\_activation\_token\_v1. Each token object can be committed only once.
+
+```go
+type ActivationToken struct {
+    Proxy
+    // Token is the token from the done event, "" until it arrives.
+    Token string
+    // OnDone gives the token after Commit.
+    OnDone func(token string)
+}
+```
+
+<a name="ActivationToken.Commit"></a>
+### func (\*ActivationToken) Commit
+
+```go
+func (t *ActivationToken) Commit() error
+```
+
+Commit asks for the token. It may be sent once per token object.
+
+<a name="ActivationToken.Destroy"></a>
+### func (\*ActivationToken) Destroy
+
+```go
+func (t *ActivationToken) Destroy() error
+```
+
+Destroy destroys the token object. The token string stays valid.
+
+<a name="ActivationToken.Dispatch"></a>
+### func (\*ActivationToken) Dispatch
+
+```go
+func (t *ActivationToken) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the ActivationToken (Object).
+
+<a name="ActivationToken.SetAppID"></a>
+### func (\*ActivationToken) SetAppID
+
+```go
+func (t *ActivationToken) SetAppID(appID string) error
+```
+
+SetAppID names the application that will be activated, when known.
+
+<a name="ActivationToken.SetSerial"></a>
+### func (\*ActivationToken) SetSerial
+
+```go
+func (t *ActivationToken) SetSerial(serial uint32, seat *Seat) error
+```
+
+SetSerial gives the serial of the input event that caused the request and the seat it came from. Without one, the compositor will likely not move focus.
+
+<a name="ActivationToken.SetSurface"></a>
+### func (\*ActivationToken) SetSurface
+
+```go
+func (t *ActivationToken) SetSurface(s *Surface) error
+```
+
+SetSurface gives the surface asking for the token; compositors usually require it to have focus.
 
 <a name="Buffer"></a>
 ## type Buffer
@@ -1295,6 +1430,51 @@ func (d *DecorationManager) GetToplevelDecoration(t *Toplevel) (*ToplevelDecorat
 ```
 
 GetToplevelDecoration creates the decoration object for a toplevel. It must be called before the toplevel's surface has a buffer attached.
+
+<a name="Dialog"></a>
+## type Dialog
+
+Dialog is xdg\_dialog\_v1, the dialog hints of one toplevel.
+
+```go
+type Dialog struct{ Proxy }
+```
+
+<a name="Dialog.Destroy"></a>
+### func (\*Dialog) Destroy
+
+```go
+func (d *Dialog) Destroy() error
+```
+
+Destroy removes the dialog hints from the toplevel, modal included.
+
+<a name="Dialog.Dispatch"></a>
+### func (\*Dialog) Dispatch
+
+```go
+func (*Dialog) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the Dialog (Object). It has no events.
+
+<a name="Dialog.SetModal"></a>
+### func (\*Dialog) SetModal
+
+```go
+func (d *Dialog) SetModal() error
+```
+
+SetModal asks the compositor to treat the toplevel as modal to its parent: the parent may not take input while it is open. The toplevel should have a parent (Toplevel.SetParent); without one the compositor may make it modal to the whole app or ignore it.
+
+<a name="Dialog.UnsetModal"></a>
+### func (\*Dialog) UnsetModal
+
+```go
+func (d *Dialog) UnsetModal() error
+```
+
+UnsetModal undoes SetModal.
 
 <a name="Display"></a>
 ## type Display
@@ -3858,6 +4038,42 @@ func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error)
 ```
 
 GetXdgSurface assigns the xdg\_surface role to s.
+
+<a name="WmDialog"></a>
+## type WmDialog
+
+WmDialog is xdg\_wm\_dialog\_v1 (staging/xdg\-dialog): it marks toplevels as dialogs, so the compositor can place them over their parent and keep the parent from being used while a modal dialog is open. Set the parent with Toplevel.SetParent; this protocol only adds the dialog and modal hints.
+
+```go
+type WmDialog struct{ Proxy }
+```
+
+<a name="WmDialog.Destroy"></a>
+### func (\*WmDialog) Destroy
+
+```go
+func (m *WmDialog) Destroy() error
+```
+
+Destroy destroys the manager. Dialog objects made from it stay valid.
+
+<a name="WmDialog.Dispatch"></a>
+### func (\*WmDialog) Dispatch
+
+```go
+func (*WmDialog) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the WmDialog (Object). It has no events.
+
+<a name="WmDialog.GetDialog"></a>
+### func (\*WmDialog) GetDialog
+
+```go
+func (m *WmDialog) GetDialog(t *Toplevel) (*Dialog, error)
+```
+
+GetDialog makes t a dialog and returns its xdg\_dialog\_v1 object. A toplevel can have only one: a second one is a protocol error (already\_used). Destroy the Dialog before t.
 
 <a name="XdgOutput"></a>
 ## type XdgOutput

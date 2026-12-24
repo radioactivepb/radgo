@@ -15,6 +15,7 @@ import (
 const (
 	preRoll = 3840    // how much sound a decoder needs to be right: 80 ms
 	maxGap  = 1 << 20 // the most samples to fill in: about 22 s
+	maxSeek = 1 << 48 // later frames, over 180 years, are taken as this one
 )
 
 // track gets the packets of a track and says where their samples belong.
@@ -38,8 +39,16 @@ type track struct {
 	start   int64  // its place, by its time
 	timed   int64  // its duration in the container's time, or -1
 	missing int64  // samples that an unreadable packet has
-	ahead   bool   // the current packet is the next one, after a seek
+
+	// ahead says that next was called already: what it gave is to be given
+	// again.
+	ahead       bool
+	aheadLinked bool
+	aheadErr    error
 }
+
+// errNext stands for the start of another stream in an Ogg file.
+var errNext = errors.New("opus: the next stream begins")
 
 // link is one of the streams that follow each other in a chained file.
 type link struct {
@@ -110,7 +119,7 @@ func (l *link) place(pts int64) int64 {
 func (t *track) next() (linked bool, err error) {
 	if t.ahead {
 		t.ahead = false
-		return false, nil
+		return t.aheadLinked, t.aheadErr
 	}
 	for {
 		p, err := t.dm.ReadPacket()
@@ -121,10 +130,12 @@ func (t *track) next() (linked bool, err error) {
 			}
 			continue
 		}
-		if err == io.EOF {
+		switch {
+		case err == io.EOF:
 			return false, err
-		}
-		if err != nil {
+		case err != nil && oggin.IsTooLarge(err):
+			return false, fmt.Errorf("%w: %w", ErrTooLarge, err)
+		case err != nil:
 			return false, fmt.Errorf("opus: %w", err)
 		}
 		if p.Track != t.link().id {
@@ -138,6 +149,15 @@ func (t *track) next() (linked bool, err error) {
 		t.take(&p)
 		return linked, nil
 	}
+}
+
+// peek calls next, which gives the same again. The packet before is lost.
+func (t *track) peek() error {
+	if !t.ahead {
+		t.aheadLinked, t.aheadErr = t.next()
+		t.ahead = true
+	}
+	return t.aheadErr
 }
 
 // take makes p the current packet.
@@ -158,29 +178,37 @@ func (t *track) take(p *media.Packet) {
 	}
 }
 
-// other looks whether the packet of another track is that of a link that
-// follows, or that was seen before.
+// other looks whether the packet of another track is that of a stream that
+// follows. The tracks that were there from the start play at the same time.
 func (t *track) other(id int) (linked bool, err error) {
-	if !t.chained {
+	if !t.exact {
 		return false, nil
 	}
-	for i := range t.links {
+	// A stream has a higher number than those before it.
+	for i := len(t.links) - 1; i >= 0 && t.links[i].id >= id; i-- {
 		if t.links[i].id == id {
 			t.enter(i)
 			return true, nil
 		}
 	}
 	tracks := t.dm.Tracks()
-	for i := t.known; i < len(tracks); i++ {
-		if tr := &tracks[i]; tr.ID == id && tr.Codec == media.CodecOpus {
-			h, err := parseHead(tr.CodecPrivate)
-			if err != nil {
-				return false, err
-			}
-			t.known = len(tracks)
-			t.add(tr, h)
-			return true, nil
+	for i := len(tracks) - 1; i >= t.known && tracks[i].ID >= id; i-- {
+		if tracks[i].ID != id {
+			continue
 		}
+		if !t.chained {
+			return false, errNext
+		}
+		if tracks[i].Codec != media.CodecOpus {
+			return false, nil
+		}
+		h, err := parseHead(tracks[i].CodecPrivate)
+		if err != nil {
+			return false, err
+		}
+		t.known = len(tracks)
+		t.add(&tracks[i], h)
+		return true, nil
 	}
 	return false, nil
 }
@@ -206,13 +234,19 @@ func (t *track) gap() int64 {
 }
 
 // used returns how many of the size samples of the current packet are to be
-// used: at the end of a stream the container says so.
+// used: at the end of a stream the container says so. Outside of Ogg only the
+// last packet counts, since some programs make the first one shorter by what
+// is to be dropped at the start.
 func (t *track) used(size int64) int64 {
 	l := t.link()
 	if whole := media.FromDuration(media.ToDuration(size, SampleRate), l.scale); t.timed < 0 || t.timed >= whole {
 		return size
 	}
-	return min(l.samples(t.timed), size)
+	n := min(l.samples(t.timed), size)
+	if !t.exact && t.peek() != io.EOF {
+		return size
+	}
+	return n
 }
 
 // seek is SeekFrame.
@@ -223,11 +257,9 @@ func (t *track) seek(frame int64) error {
 	}
 	if !t.links[0].started {
 		// The time of the first packet is needed.
-		_, err := t.next()
-		if err != nil && !errors.Is(err, errDamaged) && err != io.EOF {
+		if err := t.peek(); err != nil && !errors.Is(err, errDamaged) && err != io.EOF {
 			return err
 		}
-		t.ahead = err == nil
 	}
 	cur := len(t.links) - 1
 	for t.links[cur].base > frame {
@@ -259,18 +291,26 @@ func (t *track) seek(frame int64) error {
 		t.want = frame
 		t.enter(cur)
 		t.ahead = false
-		linked, err := t.next()
-		if err != nil && err != io.EOF && !errors.Is(err, errDamaged) {
+		first := goal-back <= 0
+		links, known := len(t.links), t.known
+		err = t.peek()
+		if err != nil && err != io.EOF && err != errNext && !errors.Is(err, errDamaged) {
 			return err
 		}
-		if err == nil && !linked && t.start <= goal {
-			t.ahead = true
+		if err == nil && !t.aheadLinked && (first || t.start <= goal) {
 			t.at = max(t.start, 0)
+			if first {
+				t.at = 0
+			}
 			return nil
 		}
-		if goal-back <= 0 {
-			t.ahead = err == nil
+		if first {
 			return nil
+		}
+		if len(t.links) > links {
+			// Where that one begins is not known before the end of the
+			// one before it was read.
+			t.links, t.known = t.links[:links], known
 		}
 	}
 }

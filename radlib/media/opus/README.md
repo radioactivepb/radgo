@@ -48,11 +48,13 @@ Opus does not store samples but a spectrum with rounding errors, so loud music c
 
 The header can have an output gain, which the format wants every player to apply; Options.IgnoreGain leaves it out. The gains in the tags (R128\_TRACK\_GAIN and R128\_ALBUM\_GAIN) come on top of it. They are not applied: media/tags reads them.
 
-### Start, end and several streams
+### Start and end
 
 What the encoder adds at the start and the end is cut, so the samples line up with those that were encoded and albums play without gaps. This needs what the container says about it: Matroska and MP4 files round the end to their own unit of time, often a millisecond.
 
-An Ogg file can have streams one behind another, as broadcasts have. They play as one if they have the same channels; if not, the stream ends with ErrUnsupported there. Length is that of the first stream only, since the others are found on the way. SeekFrame counts from the start of the first and reaches the streams that were read already.
+### Radio stations and other chained files
+
+In a chained Ogg file one stream follows another. Radio stations begin a new one with each song. A Reader ends with io.EOF where the second begins, unless Options.Chained is set.
 
 ### Channels
 
@@ -66,7 +68,7 @@ A Decoder does not know what is missing; the program calls Conceal for it. The c
 
 ### Untrusted input
 
-The size of a packet limits what it can claim: it has 120 ms at most, and a Decoder keeps about 100 KB for each stream. A Reader keeps one packet and its sound, and what the reader of the container keeps. A file cannot have more than 255 channels. One byte can give 120 ms of silence, though, and a jump in the times of up to 2^20 samples, about 22 seconds, is filled in for each packet however small. So a program that stores what it decodes needs its own limit. Random bytes decode to noise, in rare cases far over full scale, but never to NaN or infinity.
+The size of a packet limits what it can claim: it has 120 ms at most, and a Decoder keeps about 100 KB for each stream. A Reader keeps one packet and its sound, and what the reader of the container keeps. A file cannot have more than 255 channels. One byte can give 120 ms of silence, though, and a jump in the times of up to 2^20 samples, about 22 seconds, is filled in for each packet however small. So a program that stores what it decodes needs its own limit. An Ogg file with more than 32 MiB of headers is refused with ErrTooLarge. Random bytes decode to noise, in rare cases far over full scale, but never to NaN or infinity.
 
 ### Status
 
@@ -192,6 +194,9 @@ var (
     // a matrix. It is also the error when the channels change in mid
     // stream. It matches media.ErrUnsupported and errors.ErrUnsupported.
     ErrUnsupported = errs.Kind("opus: unsupported feature", media.ErrUnsupported)
+    // ErrTooLarge means that an Ogg file has more than 32 MiB without
+    // sound, such as headers without end. It matches media.ErrTooLarge.
+    ErrTooLarge = errs.Kind("opus: too large", media.ErrTooLarge)
 )
 ```
 
@@ -305,6 +310,14 @@ type Options struct {
     // header of the stream that every player should apply. Most files have
     // none.
     IgnoreGain bool
+
+    // Chained makes the Reader go on with the next Opus stream of a chained
+    // Ogg file, such as the next song of a radio station, instead of
+    // returning io.EOF. A stream with other channels ends it with an error
+    // that matches ErrUnsupported. Such a Reader has no Length. SeekFrame
+    // works: it counts from the start of the first stream, and decodes what
+    // lies before a stream that was not read yet.
+    Chained bool
 }
 ```
 
@@ -335,7 +348,7 @@ NewReader reads the headers of an Ogg Opus file (.opus) and returns a Reader for
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for the track with the number id of a container: matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. The track must have media.CodecOpus. d must be at its start, and other packets that the Reader comes across are lost, so d should have no other reader. SeekFrame works if d is a media.Seeker whose input can seek.
+NewTrackReader returns a Reader for the track of a container with the Track.ID id, or for its first Opus track if id is 0. The container can be a matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. d must be at its start, and other packets that the Reader comes across are lost, so d should have no other reader. SeekFrame works if d is a media.Seeker whose input can seek.
 
 <details><summary>Example</summary>
 <p>
@@ -408,7 +421,7 @@ Format describes the samples: 48 kHz, whatever the rate of the source was. BitsP
 func (r *Reader) Length() int64
 ```
 
-Length returns the length of the stream in frames, or \-1 if it is not known: the input cannot seek, or the container does not say. In a file of several streams one behind another it is the length of the first one.
+Length returns the length of the stream in frames, or \-1 if it is not known: the input cannot seek, the container does not say, or Options.Chained is set.
 
 <a name="Reader.ReadFloat32"></a>
 ### func (\*Reader) ReadFloat32

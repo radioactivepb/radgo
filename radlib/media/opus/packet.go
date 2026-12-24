@@ -138,6 +138,16 @@ func (p *packet) parse(b []byte, delimited bool) (rest []byte, ok bool) {
 	return b[pad:], true
 }
 
+// sounds reports whether any frame has more than a pause.
+func (p *packet) sounds() bool {
+	for _, f := range p.frames[:p.n] {
+		if len(f) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // frameSize reads the size of a frame.
 func frameSize(b []byte) (size int, rest []byte, ok bool) {
 	if len(b) == 0 {

@@ -10,32 +10,62 @@ type multi struct {
 	channels int
 	mapping  []uint8
 	gain     float32
-	streams  []*stream
+	coupled  int          // the first streams, which have two channels
+	streams  []*stream    // nil until there is something to decode
+	spare    [2][]*stream // of 1 and 2 channels, from a multi before
 	packets  []packet
 	out      []float32 // of one stream
 }
 
-func newMulti(h *head) *multi {
+// newMulti returns a decoder for h. It takes over the memory of last, which
+// is not used any more and can be nil: a small file can have thousands of
+// headers.
+func newMulti(h *head, last *multi) *multi {
 	m := &multi{
 		channels: h.channels,
 		mapping:  h.mapping,
 		gain:     h.gain,
-		packets:  make([]packet, h.streams),
+		coupled:  h.coupled,
+		streams:  make([]*stream, h.streams),
 	}
-	for i := range h.streams {
-		channels := 1
-		if i < h.coupled {
-			channels = 2
+	if last != nil {
+		m.out = last.out
+		m.packets = last.packets
+		m.spare = last.spare
+		for _, s := range last.streams {
+			if s != nil {
+				m.spare[s.channels-1] = append(m.spare[s.channels-1], s)
+			}
 		}
-		m.streams = append(m.streams, newStream(channels))
 	}
+	if cap(m.packets) < h.streams {
+		m.packets = make([]packet, h.streams)
+	}
+	m.packets = m.packets[:h.streams]
 	return m
 }
 
 func (m *multi) reset() {
 	for _, s := range m.streams {
-		s.reset()
+		if s != nil {
+			s.reset()
+		}
 	}
+}
+
+// stream returns the decoder of stream i, which has 1 or 2 channels.
+func (m *multi) stream(i, channels int) *stream {
+	if m.streams[i] == nil {
+		spare := &m.spare[channels-1]
+		if n := len(*spare); n > 0 {
+			m.streams[i] = (*spare)[n-1]
+			m.streams[i].reset()
+			*spare = (*spare)[:n-1]
+		} else {
+			m.streams[i] = newStream(channels)
+		}
+	}
+	return m.streams[i]
 }
 
 // parse takes a packet apart and returns the number of samples it has for
@@ -59,9 +89,13 @@ func (m *multi) parse(b []byte) int {
 // are silent.
 func (m *multi) decode(dst []float32) bool {
 	good := true
-	m.each(dst, func(i int, s *stream, out []float32) {
+	m.each(dst, func(i, channels int, out []float32) bool {
 		p := &m.packets[i]
-		n := p.size * s.channels
+		if m.streams[i] == nil && !p.sounds() {
+			return false
+		}
+		s := m.stream(i, channels)
+		n := p.size * channels
 		for _, f := range p.frames[:p.n] {
 			if !s.decode(p, f, out[:n]) {
 				good = false
@@ -70,40 +104,61 @@ func (m *multi) decode(dst []float32) bool {
 			}
 			out = out[n:]
 		}
+		return true
 	})
 	return good
 }
 
 // conceal fills dst with something like what was there before.
 func (m *multi) conceal(dst []float32) {
-	m.each(dst, func(_ int, s *stream, out []float32) {
-		s.conceal(len(out)/s.channels, out)
+	m.each(dst, func(i, channels int, out []float32) bool {
+		if m.streams[i] == nil {
+			return false
+		}
+		m.streams[i].conceal(len(out)/channels, out)
+		return true
 	})
 }
 
 // each lets f fill the output of each stream and puts it in the channels of
-// dst.
-func (m *multi) each(dst []float32, f func(i int, s *stream, out []float32)) {
+// dst. f returns false for silence. Streams that no channel uses are left
+// out: a header can have 255 of them.
+func (m *multi) each(dst []float32, f func(i, channels int, out []float32) bool) {
 	clear(dst)
 	size := len(dst) / m.channels
+	var used [256]bool
+	for _, v := range m.mapping {
+		used[v] = true
+	}
 	first := 0 // the number of the stream's first channel
-	for i, s := range m.streams {
-		n := size * s.channels
-		if cap(m.out) < n {
-			m.out = make([]float32, n)
+	for i := range m.streams {
+		channels := 1
+		if i < m.coupled {
+			channels = 2
 		}
-		out := m.out[:n]
-		f(i, s, out)
-		for ch, v := range m.mapping {
-			from := int(v) - first
-			if v == silentChannel || from < 0 || from >= s.channels {
-				continue
+		if from := first; used[from] || channels == 2 && used[from+1] {
+			n := size * channels
+			if cap(m.out) < n {
+				m.out = make([]float32, n)
 			}
-			for k := range size {
-				dst[k*m.channels+ch] = out[k*s.channels+from] * m.gain
+			if out := m.out[:n]; f(i, channels, out) {
+				m.put(dst, out, from, channels)
 			}
 		}
-		first += s.channels
+		first += channels
+	}
+}
+
+// put copies the output of a stream with the channels from first on to dst.
+func (m *multi) put(dst, out []float32, first, channels int) {
+	for ch, v := range m.mapping {
+		from := int(v) - first
+		if v == silentChannel || from < 0 || from >= channels {
+			continue
+		}
+		for k := range len(out) / channels {
+			dst[k*m.channels+ch] = out[k*channels+from] * m.gain
+		}
 	}
 }
 
@@ -131,7 +186,7 @@ func NewDecoder(channels int) (*Decoder, error) {
 	}
 	return &Decoder{m: newMulti(&head{
 		channels: channels, gain: 1, streams: 1, coupled: channels - 1, mapping: orders[channels],
-	})}, nil
+	}, nil)}, nil
 }
 
 // Decode decodes a packet to dst, with the channels interleaved, and returns

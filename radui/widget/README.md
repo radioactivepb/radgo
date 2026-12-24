@@ -66,7 +66,7 @@ A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new s
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
 
-Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
+Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. With Num Lock off the keypad's keys are Home, the arrows, Delete and so on to every widget: a press nothing used under its own name (KeyKP7) is sent again as that key (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
@@ -91,6 +91,8 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 ### Dialog windows
 
 Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In\-window dialogs stay the default.
+
+On macOS, set Root.DialogSheets as well to show those windows as sheets, attached under the title bar of the window they belong to (window.Options.Sheet). It is off by default, and ignored on other platforms. A sheet has no title bar, so the dialog needs a Cancel button or OnCancel (Escape, Command\-W); it cannot be moved or resized by the user. ShowDialog then uses a sheet in a fullscreen window too. A window shows one sheet at a time: a second dialog of the same Root waits, unseen, until the first closes (the input still goes to the one on the screen), and a dialog shown from a sheet is a sheet on it.
 
 The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Real Linux desktops are untested (see window's "Owned and modal windows").
 
@@ -441,6 +443,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) CaretRect() gfx.Rect](<#CodeEditor.CaretRect>)
   - [func (c \*CodeEditor) CloseCompletions()](<#CodeEditor.CloseCompletions>)
   - [func (c \*CodeEditor) CloseInfo(name string)](<#CodeEditor.CloseInfo>)
+  - [func (c \*CodeEditor) CodeLenses() []CodeLens](<#CodeEditor.CodeLenses>)
   - [func (c \*CodeEditor) Complete()](<#CodeEditor.Complete>)
   - [func (c \*CodeEditor) CompletionsShown() bool](<#CodeEditor.CompletionsShown>)
   - [func (c \*CodeEditor) Copy()](<#CodeEditor.Copy>)
@@ -449,14 +452,21 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Decorations(set string) []CodeDecoration](<#CodeEditor.Decorations>)
   - [func (c \*CodeEditor) Drop(mime string, data []byte, pos gfx.Point)](<#CodeEditor.Drop>)
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
+  - [func (c \*CodeEditor) EndSnippet()](<#CodeEditor.EndSnippet>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
+  - [func (c \*CodeEditor) Fold(line int) bool](<#CodeEditor.Fold>)
+  - [func (c \*CodeEditor) FoldAll()](<#CodeEditor.FoldAll>)
+  - [func (c \*CodeEditor) FoldRanges() []FoldRange](<#CodeEditor.FoldRanges>)
+  - [func (c \*CodeEditor) Folded() []int](<#CodeEditor.Folded>)
   - [func (c \*CodeEditor) GoToLine(line int)](<#CodeEditor.GoToLine>)
   - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
   - [func (c \*CodeEditor) IndentLines()](<#CodeEditor.IndentLines>)
   - [func (c \*CodeEditor) InfoShown(name string) bool](<#CodeEditor.InfoShown>)
+  - [func (c \*CodeEditor) InlayHints() []InlayHint](<#CodeEditor.InlayHints>)
   - [func (c \*CodeEditor) InsertLink(label, url string)](<#CodeEditor.InsertLink>)
+  - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
@@ -478,8 +488,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SelectAll()](<#CodeEditor.SelectAll>)
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
+  - [func (c \*CodeEditor) SetCodeLenses(lenses []CodeLens)](<#CodeEditor.SetCodeLenses>)
   - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
+  - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
+  - [func (c \*CodeEditor) SetFolded(lines []int)](<#CodeEditor.SetFolded>)
   - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
+  - [func (c \*CodeEditor) SetInlayHints(hints []InlayHint)](<#CodeEditor.SetInlayHints>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
@@ -487,14 +501,19 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) ShowCompletions(offset int, items []CompletionItem)](<#CodeEditor.ShowCompletions>)
   - [func (c \*CodeEditor) ShowGoToLine()](<#CodeEditor.ShowGoToLine>)
   - [func (c \*CodeEditor) ShowInfo(name string, offset int, w Widget, opt \*InfoOptions)](<#CodeEditor.ShowInfo>)
+  - [func (c \*CodeEditor) SnippetActive() bool](<#CodeEditor.SnippetActive>)
   - [func (c \*CodeEditor) Styler() TextStyler](<#CodeEditor.Styler>)
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
+  - [func (c \*CodeEditor) ToggleFold(line int) bool](<#CodeEditor.ToggleFold>)
   - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
   - [func (c \*CodeEditor) Tokens() []CodeToken](<#CodeEditor.Tokens>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
+  - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
+  - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
+- [type CodeLens](<#CodeLens>)
 - [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
@@ -584,6 +603,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (d \*Dialog) Access(c \*AccessContext)](<#Dialog.Access>)
   - [func (d \*Dialog) AddButton(label string, kind ButtonKind, fn func() bool) \*Button](<#Dialog.AddButton>)
   - [func (d \*Dialog) AddCancelButton(label string, fn func()) \*Button](<#Dialog.AddCancelButton>)
+  - [func (d \*Dialog) Arrange()](<#Dialog.Arrange>)
   - [func (d \*Dialog) Close()](<#Dialog.Close>)
   - [func (d \*Dialog) Event(e Event) bool](<#Dialog.Event>)
   - [func (d \*Dialog) Measure(c Constraints) Size](<#Dialog.Measure>)
@@ -744,6 +764,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FocusWithinWatcher](<#FocusWithinWatcher>)
+- [type FoldKind](<#FoldKind>)
+- [type FoldRange](<#FoldRange>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
 - [type FrameInfo](<#FrameInfo>)
@@ -830,6 +853,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*ImageCache) Remove(src any)](<#ImageCache.Remove>)
 - [type ImageCacheOptions](<#ImageCacheOptions>)
 - [type InfoOptions](<#InfoOptions>)
+- [type InlayHint](<#InlayHint>)
 - [type InlineImage](<#InlineImage>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
@@ -840,6 +864,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Interceptor](<#Interceptor>)
 - [type Justify](<#Justify>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e \*KeyEvent) NavKey() window.Key](<#KeyEvent.NavKey>)
   - [func (e \*KeyEvent) Shortcut(mods window.Mods, key window.Key) bool](<#KeyEvent.Shortcut>)
 - [type Keymap](<#Keymap>)
   - [func NewKeymap(actions ...\*Action) \*Keymap](<#NewKeymap>)
@@ -1122,6 +1147,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Actions() []\*Action](<#Root.Actions>)
   - [func (r \*Root) AddActions(actions ...\*Action)](<#Root.AddActions>)
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
+  - [func (r \*Root) AfterClose(fn func()) (stop func())](<#Root.AfterClose>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
@@ -1314,6 +1340,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*Slider) PaintsHover() bool](<#Slider.PaintsHover>)
   - [func (s \*Slider) SetValue(v float64)](<#Slider.SetValue>)
   - [func (s \*Slider) Value() float64](<#Slider.Value>)
+- [type Snippet](<#Snippet>)
+- [type SnippetStop](<#SnippetStop>)
 - [type Spacer](<#Spacer>)
   - [func NewSpacer() \*Spacer](<#NewSpacer>)
   - [func (s \*Spacer) Measure(c Constraints) Size](<#Spacer.Measure>)
@@ -2753,7 +2781,7 @@ WithTooltip sets w's tooltip and returns it.
 
 Access connects the roots of one app to the platform's accessibility service. It owns an a11y.Adapter, gives each root a window number, answers a11y.Options.Native for macOS, posts the adapter's requests and activity changes to the app's queue as events that Root.Step and Run handle, and sends each root's tree when it changed and an assistive technology listens.
 
-Make one with OpenAccess or StartAccess, add roots with Add, and call Close when done; whoever made the Access closes it (RunWith does not close an Access it was given). Use it on the UI goroutine, the one that polls the app; only Err may be called from any goroutine. The adapter's own callbacks never call into Access: they only post events.
+Make one with OpenAccess or StartAccess, add roots with Add, and call Close when done; whoever made the Access closes it (RunWith does not close an Access it was given). When the accessibility bus goes away (a11y.Adapter.Done, Linux), no more trees are built or sent; Access does not reconnect, and Err stays nil. Use it on the UI goroutine, the one that polls the app; only Err may be called from any goroutine. The adapter's own callbacks never call into Access: they only post events.
 
 A nil \*Access, which OpenAccess returns when it fails, is an Access without accessibility: Add and Close do nothing and Err returns nil.
 
@@ -4807,7 +4835,7 @@ danger.SetThemeFunc(func(t *widget.Theme) *widget.Theme {
 })
 ```
 
-f runs again only when the inherited theme changes; it must not modify its argument. nil removes the override.
+f runs again only when the inherited theme changes, or once the widget has left its tree and joined one again; it must not modify its argument. nil removes the override.
 
 <a name="Base.ShowPopover"></a>
 ### func (\*Base) ShowPopover
@@ -5294,7 +5322,7 @@ ThemeChanged drops the cached segment layouts.
 <a name="Button"></a>
 ## type Button
 
-Button runs OnClick when clicked, or activated with Space or Enter while focused (on the key's release). A disabled button does nothing. Make one with NewButton, NewPrimaryButton or NewIconButton: a Button literal is not focusable.
+Button runs OnClick when clicked, or activated with Space or Enter while focused (on the key's release, unless the window lost the keyboard first). A disabled button does nothing. Make one with NewButton, NewPrimaryButton or NewIconButton: a Button literal is not focusable.
 
 ```go
 type Button struct {
@@ -6136,9 +6164,13 @@ It has a line\-number gutter, a highlight on the caret's line, tab stops every T
 
 Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlighter over radlib\-go's text/highlight. A styler that is also a LazyStyler, as that Highlighter is, is asked only for the lines in view and styles the lines up to them between frames. The Highlighter keeps its own copy of the text, fed by the editor's changes, so a highlighted file is held in memory twice.
 
-What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
+What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. A completion can be a snippet with tab stops to fill in (InsertSnippet). The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are; a whole value it sets back keeps the lines of every "…" it still has.
+
+Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
+
+Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
@@ -6372,6 +6404,17 @@ func (c *CodeEditor) CloseInfo(name string)
 
 CloseInfo closes the info of the given name, if it shows.
 
+<a name="CodeEditor.CodeLenses"></a>
+### func (\*CodeEditor) CodeLenses
+
+```go
+func (c *CodeEditor) CodeLenses() []CodeLens
+```
+
+CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6444,6 +6487,17 @@ func (c *CodeEditor) EditMenu() []*MenuItem
 
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All, as the editor's context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
 
+<a name="CodeEditor.EndSnippet"></a>
+### func (\*CodeEditor) EndSnippet
+
+```go
+func (c *CodeEditor) EndSnippet()
+```
+
+EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
+
+Experimental: may change in any release.
+
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
 
@@ -6515,6 +6569,50 @@ match at {0 4}
 </p>
 </details>
 
+<a name="CodeEditor.Fold"></a>
+### func (\*CodeEditor) Fold
+
+```go
+func (c *CodeEditor) Fold(line int) bool
+```
+
+Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.FoldAll"></a>
+### func (\*CodeEditor) FoldAll
+
+```go
+func (c *CodeEditor) FoldAll()
+```
+
+FoldAll closes every range.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.FoldRanges"></a>
+### func (\*CodeEditor) FoldRanges
+
+```go
+func (c *CodeEditor) FoldRanges() []FoldRange
+```
+
+FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.Folded"></a>
+### func (\*CodeEditor) Folded
+
+```go
+func (c *CodeEditor) Folded() []int
+```
+
+Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded).
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.GoToLine"></a>
 ### func (\*CodeEditor) GoToLine
 
@@ -6560,6 +6658,17 @@ func (c *CodeEditor) InfoShown(name string) bool
 
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
+<a name="CodeEditor.InlayHints"></a>
+### func (\*CodeEditor) InlayHints
+
+```go
+func (c *CodeEditor) InlayHints() []InlayHint
+```
+
+InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6568,6 +6677,23 @@ func (c *CodeEditor) InsertLink(label, url string)
 ```
 
 InsertLink is TextArea.InsertLink for a code editor.
+
+<a name="CodeEditor.InsertSnippet"></a>
+### func (\*CodeEditor) InsertSnippet
+
+```go
+func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
+```
+
+InsertSnippet replaces bytes [start, end) of the text with s, as one undo step, puts the caret in the first tab stop with its text selected, and starts snippet mode. Later lines of s.Text take the indentation of the line it is inserted on, and their leading tabs become the editor's indent unit (tabs, with UseTabs).
+
+In snippet mode the stops are boxed, and inlay hints inside the snippet are not shown. Tab goes to the next stop and Shift\+Tab to the one before; typing in a stop changes its mirrors in the same undo step, and text being composed by an input method shows in them once committed. (A stop with mirrors takes one undo step for each key, not one for a run of typing.) The mode ends on Escape, when the last stop is reached, when the caret or selection leaves the snippet, and on an edit or undo that changes the snippet's text outside the current stop. Edits outside the snippet, such as an import added at the top of the file by OnCompleted, keep the mode. While a completion list shows, Escape closes it and Enter takes the highlighted item. Tab goes to the next stop when the list opened by itself; it takes the item after Ctrl\+Space, or once the arrows have moved the highlight.
+
+Inside snippet mode, a snippet with two or more stops starts the mode afresh with its own stops; one with fewer, put inside the current stop, is plain text there and the mode goes on.
+
+start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
+
+Experimental: may change in any release.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -6630,7 +6756,7 @@ OffsetAt returns the text offset nearest p, a point in the editor's coordinates 
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
-OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
+OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root). For an offset in folded lines it is the fold's "…".
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6760,6 +6886,19 @@ func (c *CodeEditor) Selection() (start, end int)
 
 Selection returns the selected byte range; start equals end for a bare caret.
 
+<a name="CodeEditor.SetCodeLenses"></a>
+### func (\*CodeEditor) SetCodeLenses
+
+```go
+func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
+```
+
+SetCodeLenses replaces the code lenses; nil or none removes them. A line with lenses gets a row above it, where they stand side by side in the order given, from the line's indentation. They stay with their lines as the text is edited, until replaced; those of a deleted line go with it, and SetText removes them all. The view keeps its place as rows come and go above it.
+
+Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.SetDecorations"></a>
 ### func (\*CodeEditor) SetDecorations
 
@@ -6852,6 +6991,32 @@ func main() {
 </p>
 </details>
 
+<a name="CodeEditor.SetFoldRanges"></a>
+### func (\*CodeEditor) SetFoldRanges
+
+```go
+func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
+```
+
+SetFoldRanges replaces the ranges that can be folded. With any set, the gutter has a column of chevrons at the first line of each: a click on one folds or unfolds it, as do Ctrl\+Shift\+[ and Ctrl\+Shift\+] at the caret (Command\+Shift\+[ and ], or Command\+Option\+[ and ], on macOS). A closed fold shows "…" after its first line, and a click on that opens it. Nil or none removes them all, and the column.
+
+A range that starts on the line where a closed one did stays closed, so a language server can send the ranges again after each edit. Ranges outside the text are dropped or cut to it, as are ranges of less than two lines, all but the longest of those that start on one line, and those past the 100 000th. Ranges follow edits until replaced, and SetText removes them.
+
+The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.SetFolded"></a>
+### func (\*CodeEditor) SetFolded
+
+```go
+func (c *CodeEditor) SetFolded(lines []int)
+```
+
+SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. Set the ranges first. A caret in a fold that closes moves to the end of its first line.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.SetGutterMarks"></a>
 ### func (\*CodeEditor) SetGutterMarks
 
@@ -6862,6 +7027,19 @@ func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
 SetGutterMarks replaces the gutter marks of the set called set with marks; nil or none removes the set. Sets keep apart marks that come from different places, such as "breakpoints", "diagnostics" and "changes", so each can be replaced on its own.
 
 A mark stays with its line's text as lines are inserted or removed above it; when its line is removed it moves to the line where the removal was. Marks on lines past the end are dropped, as are marks past the 100 000th in one set; a Tip is cut to 4 KiB. SetText removes every set. A breakpoint or diagnostic shows in the marker column (MarkerColumn) or, without it, colours the line number; where several are on a line the first kind of GutterBreakpoint, GutterError, GutterWarning and GutterInfo shows.
+
+<a name="CodeEditor.SetInlayHints"></a>
+### func (\*CodeEditor) SetInlayHints
+
+```go
+func (c *CodeEditor) SetInlayHints(hints []InlayHint)
+```
+
+SetInlayHints replaces the inlay hints; nil or none removes them. They move with the text as it is edited, until replaced, and SetText removes them. A hint whose surroundings are deleted goes with them.
+
+Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
+
+Experimental: new in 0.6.
 
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
@@ -6916,7 +7094,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
 
 ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), with the offset OnComplete was given. The editor moves that offset and the item ranges through the edits made since the last ask. A client drops answers to earlier asks, and calls Complete again to replace a list the server marked incomplete.
 
-The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. Items past the 5000th are dropped.
+The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. While a snippet's stops are being filled in, Tab goes to the next stop instead of taking from a list that opened by itself; after Ctrl\+Space, or once the arrows have moved the highlight, Tab takes the item. Items past the 5000th are dropped.
 
 <details><summary>Example</summary>
 <p>
@@ -6982,6 +7160,17 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOption
 
 ShowInfo shows w in a small layer at the text at offset (InfoOptions say on which side; nil means the defaults), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in more cases.
 
+<a name="CodeEditor.SnippetActive"></a>
+### func (\*CodeEditor) SnippetActive
+
+```go
+func (c *CodeEditor) SnippetActive() bool
+```
+
+SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
+
+Experimental: may change in any release.
+
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
 
@@ -7018,6 +7207,17 @@ func (c *CodeEditor) ThemeChanged()
 
 ThemeChanged drops the cached line layouts (ThemeChanger).
 
+<a name="CodeEditor.ToggleFold"></a>
+### func (\*CodeEditor) ToggleFold
+
+```go
+func (c *CodeEditor) ToggleFold(line int) bool
+```
+
+ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.ToggleLinePrefix"></a>
 ### func (\*CodeEditor) ToggleLinePrefix
 
@@ -7047,6 +7247,28 @@ func (c *CodeEditor) Undo()
 
 Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
 
+<a name="CodeEditor.Unfold"></a>
+### func (\*CodeEditor) Unfold
+
+```go
+func (c *CodeEditor) Unfold(line int) bool
+```
+
+Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
+
+Experimental: new in 0.6.
+
+<a name="CodeEditor.UnfoldAll"></a>
+### func (\*CodeEditor) UnfoldAll
+
+```go
+func (c *CodeEditor) UnfoldAll()
+```
+
+UnfoldAll opens every range.
+
+Experimental: new in 0.6.
+
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
 
@@ -7055,6 +7277,26 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
 WrapSelection is TextArea.WrapSelection for a code editor.
+
+<a name="CodeLens"></a>
+## type CodeLens
+
+CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
+
+Experimental: new in 0.6.
+
+```go
+type CodeLens struct {
+    // Line is the zero-based line it is above.
+    Line int
+    // Title is what it says. Line breaks show as spaces, and more than
+    // 256 bytes are cut.
+    Title string
+    // OnClick, if set, is called when the lens is clicked, on the UI
+    // goroutine; nil makes it text that cannot be clicked.
+    OnClick func()
+}
+```
 
 <a name="CodeToken"></a>
 ## type CodeToken
@@ -7582,6 +7824,12 @@ type CommandPalette struct {
     // closed (a command ran, Escape, a click outside, Close), before the
     // chosen command's Run.
     OnClose func()
+    // Placeholder is what the empty search field shows, for a list that
+    // is not of commands, such as "Go to symbol". Empty means the Root's
+    // Strings.CommandPlaceholder. Set it before the palette is shown.
+    //
+    // Experimental: new in 0.6.
+    Placeholder string
     // contains filtered or unexported fields
 }
 ```
@@ -7699,8 +7947,14 @@ type CompletionItem struct {
     // signature.
     Detail string
     // Text, if set, is inserted in place of Label. It is inserted as it
-    // is: snippet placeholders are not expanded.
+    // is: snippet placeholders are not expanded (see Snippet).
     Text string
+    // Snippet, if set, is inserted in place of Text and Label, with its
+    // tab stops, as InsertSnippet does: a language server's snippet,
+    // parsed.
+    //
+    // Experimental: may change in any release.
+    Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
     Filter string
@@ -8002,6 +8256,8 @@ type Detacher interface {
 
 Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content), add its buttons with AddButton and AddCancelButton, which close it themselves, and show it with Root.ShowDialog. Root.Alert, Confirm and Prompt build and show common dialogs.
 
+A dialog taller than its window keeps the title and the buttons in view and scrolls the body: with the wheel, the arrow keys, Page Up and Page Down, and by moving the focus to a widget in it. A body that scrolls by itself (a ScrollView, a List, a Column with a growing one) is made lower instead, until it is only a few lines high, and so is an Image that grows.
+
 ```go
 type Dialog struct {
     Base
@@ -8098,6 +8354,15 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button
 ```
 
 AddCancelButton adds a button labelled label after the dialog's other buttons and returns it; "" labels it with the Root's Strings.Cancel ("Cancel" in English) when shown. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
+
+<a name="Dialog.Arrange"></a>
+### func (\*Dialog) Arrange
+
+```go
+func (d *Dialog) Arrange()
+```
+
+Arrange fits the title, the body and the buttons into the panel (Widget).
 
 <a name="Dialog.Close"></a>
 ### func (\*Dialog) Close
@@ -8665,6 +8930,8 @@ String returns "inherit", "ltr" or "rtl".
 DocView shows a document of Blocks, styled from the theme: headings, paragraphs with rich text and links, quotes, bulleted, numbered and task lists, code blocks, tables, rules and images. It is the rendering half of a Markdown preview, and fits any markup that converts to Blocks. Put it in a ScrollView for long documents.
 
 Set the hooks before SetBlocks (or call Rebuild after changing LoadImage, Highlight or Custom); OnLink and OnTask may change at any time.
+
+Screen readers get a list as a list of items. An item and its first paragraph are one node, read with the marker ("bullet, first item") and saying its place in the list; links, a nested list and further blocks are under it, and a task's checkbox keeps a node of its own.
 
 Make one with NewDocView; the zero DocView is not usable.
 
@@ -10546,6 +10813,59 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 type FocusEvent struct{ Focused bool }
 ```
 
+<a name="FocusWithinWatcher"></a>
+## type FocusWithinWatcher
+
+FocusWithinWatcher is implemented by widgets that act when the keyboard focus comes into them or leaves them, such as a panel that slides away when the focus leaves it. A FocusEvent tells only the focused widget itself; this tells the widgets around it.
+
+FocusWithinChanged(true) is called when the focus came to the widget or one inside it, and FocusWithinChanged(false) when it then left, for another widget or for none (a click on something that cannot take the focus). Both are called at the Root's next Frame, not during the move, so a handler may change the tree; a widget that got and lost the focus between two frames is told false only. A menu, popover or dialog that takes the focus above the widget does not count as leaving it: the widget hears of it only if the focus is elsewhere once that layer is gone. Removing the focused widget from the tree does not count either, until the focus moves again, and a widget that is itself removed is told nothing. A window that loses the desktop's focus keeps its focused widget, so nothing is called.
+
+Experimental: new in 0.6.
+
+```go
+type FocusWithinWatcher interface {
+    FocusWithinChanged(within bool)
+}
+```
+
+<a name="FoldKind"></a>
+## type FoldKind
+
+FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
+
+Experimental: new in 0.6.
+
+```go
+type FoldKind uint8
+```
+
+<a name="FoldCode"></a>FoldKind values.
+
+```go
+const (
+    FoldCode    FoldKind = iota // a block of code, or anything else
+    FoldComment                 // a comment
+    FoldImports                 // imports or includes
+    FoldRegion                  // a region marked in the source
+)
+```
+
+<a name="FoldRange"></a>
+## type FoldRange
+
+FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
+
+Experimental: new in 0.6.
+
+```go
+type FoldRange struct {
+    // Start and End are zero-based lines, the first and last of the
+    // range.
+    Start, End int
+    Kind       FoldKind
+}
+```
+
 <a name="FontStyle"></a>
 ## type FontStyle
 
@@ -10562,8 +10882,12 @@ const (
     Regular FontStyle = iota
     Bold
     Mono
-    Italic     // the regular family's italic, or upright where it has none
-    BoldItalic // the bold family's italic, or bold
+    // Italic and BoldItalic are the regular and bold families' italics. A
+    // NewTheme slants the upright letters where the system's family has
+    // none (text.Font.SyntheticSlant); a theme of NewThemeFonts, which is
+    // given no italic fonts, draws them upright.
+    Italic
+    BoldItalic
 )
 ```
 
@@ -10625,6 +10949,8 @@ type GestureEvent struct {
 ## type Grid
 
 Grid lays its children out in rows of Cols cells, filled row by row. Each column is as wide as its widest child and each row as tall as its tallest; ColGrow shares spare width between the columns. Children fill their cell's width and sit in its height by AlignSelf (centered by default). Hidden children take no cell.
+
+When the columns are wider than the grid may be, those with a ColGrow weight give way first, so that text in them wraps, and then the widest of the others.
 
 The zero Grid is usable: one column, with the theme's spacing.
 
@@ -12036,6 +12362,35 @@ type InfoOptions struct {
 }
 ```
 
+<a name="InlayHint"></a>
+## type InlayHint
+
+InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHint struct {
+    // Offset is the byte offset in the text where the hint shows.
+    Offset int
+    // Text is what it says. Tabs and line breaks show as spaces, and
+    // more than 256 bytes are cut.
+    Text string
+    // PaddingLeft and PaddingRight leave a space before and after it.
+    PaddingLeft, PaddingRight bool
+    // Leading says the hint belongs to the text after it, as the name of
+    // a parameter does: the caret at Offset is drawn after it, and what
+    // is typed there stays after it. Otherwise it belongs to the text
+    // before it, as an inferred type does: the caret is drawn before it,
+    // and what is typed there pushes it along. Where both kinds are at
+    // one offset, those of the text before show first, and the caret and
+    // what is typed come before all of them.
+    Leading bool
+    // Tooltip, if set, shows when the pointer rests on the hint.
+    Tooltip string
+}
+```
+
 <a name="InlineImage"></a>
 ## type InlineImage
 
@@ -12156,7 +12511,7 @@ const (
 <a name="KeyEvent"></a>
 ## type KeyEvent
 
-KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it.
+KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it. A keypad press that navigates (NavKey) and that nothing used is sent a second time, with the navigation key.
 
 ```go
 type KeyEvent struct {
@@ -12170,8 +12525,24 @@ type KeyEvent struct {
     Pressed bool
     Repeat  bool
     Mods    window.Mods
+    // Layout is what the key means on the active layout beyond Key, as in
+    // window.KeyEvent.
+    //
+    // Experimental: new in 0.6.
+    Layout window.KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (\*KeyEvent) NavKey
+
+```go
+func (e *KeyEvent) NavKey() window.Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Shortcut"></a>
 ### func (\*KeyEvent) Shortcut
@@ -12591,7 +12962,7 @@ type LazyStyler interface {
 <a name="List"></a>
 ## type List
 
-List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled).
+List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled). Set Text also with Row: type\-ahead goes by it, and on macOS VoiceOver names a row by it that is out of view, which it otherwise calls by its number.
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
@@ -12780,7 +13151,7 @@ func main() {
 func (l *List) Access(c *AccessContext)
 ```
 
-Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets.
+Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets, on macOS each in a virtual list item.
 
 <a name="List.AccessRequest"></a>
 ### func (\*List) AccessRequest
@@ -15929,6 +16300,18 @@ type Root struct {
     // the window is fullscreen, or the dialog's window does not open.
     // The zero value keeps in-window dialogs. Experimental.
     DialogWindows bool
+    // DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+    // and so every ShowDialog while DialogWindows is on) as macOS
+    // sheets, attached under the window's title bar
+    // (window.Options.Sheet). A sheet has no title bar and no close
+    // button: give the dialog a Cancel button or OnCancel, which Escape
+    // runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+    // It has no effect on other platforms, and none on dialogs drawn
+    // inside the window. Dialogs shown from a sheet are sheets on it.
+    // Off by default.
+    //
+    // Experimental: new in 0.6, and not yet tried by hand on a Mac.
+    DialogSheets bool
 
     // Transitions plays the built-in transitions: Tabs fade between
     // pages, an Expander slides open and closed, and toasts slide in.
@@ -15948,6 +16331,14 @@ type Root struct {
     // actions registered with AddActions, then Tab moves focus, the
     // Menu key and Shift+F10 open the focused widget's context menu,
     // Escape dismisses a layer).
+    //
+    // A keypad key keeps its own Key (KeyKP7) here and in every widget
+    // and shortcut first. When none of them used a press that navigates
+    // (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+    // with the navigation key: to the focused widget and its ancestors,
+    // then OnKey and the shortcuts. So OnKey can see one press twice, and
+    // widgets get the release under both names too. macOS's keypad has no
+    // Num Lock, so there this never happens.
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.
@@ -16071,6 +16462,17 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func())
 ```
 
 After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
+
+<a name="Root.AfterClose"></a>
+### func (\*Root) AfterClose
+
+```go
+func (r *Root) AfterClose(fn func()) (stop func())
+```
+
+AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
+
+Experimental: new in 0.6.
 
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert
@@ -16571,7 +16973,7 @@ func (r *Root) Push(l *Layer)
 
 Push shows l above the content and every layer already shown. The Root takes l.Widget into its tree, and on a platform with popups opens it as one when Root.NativePopups allows (see Layer). Pop removes it.
 
-A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
+A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
 <a name="Root.ReducedMotion"></a>
 ### func (\*Root) ReducedMotion
@@ -16696,6 +17098,8 @@ func (r *Root) SetFocus(w Widget)
 SetFocus moves keyboard focus to w (nil clears it). If the field that had the focus was composing with an input method, the composed text is committed into it and its OnChange is called before SetFocus returns; inside an event handler (see Handle) that happens when the handler returns instead. Clearing the focus while a layer has the keyboard is on purpose: Pop of that layer then leaves the focus cleared.
 
 Every ScrollView around w scrolls to show it. A press of a pointer button or finger moves the focus without scrolling.
+
+A w that is hidden or disabled, itself or through an ancestor, gets no input, so the focus stays where it is: show or enable it first.
 
 <a name="Root.SetFollowSystem"></a>
 ### func (\*Root) SetFollowSystem
@@ -16872,9 +17276,11 @@ ShowDialog shows d centered over the content and focuses its first focusable wid
 func (r *Root) ShowDialogWindow(d *Dialog) error
 ```
 
-ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; content taller than that is cut off at the bottom, as dialogs do not scroll. d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
+ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; the body of a dialog taller than that scrolls, as in a dialog that is taller than r's window (see Dialog). d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
+
+With DialogSheets on, the window is a sheet on macOS: it has no title bar, cannot be moved or resized by the user (it still grows with its content), and a second dialog of r waits until the first closes.
 
 Experimental: dialog windows are new in 0.3, tried by hand only on Windows 11 and macOS; see "Dialog windows" in the package doc.
 
@@ -17156,7 +17562,7 @@ Window returns the window the Root draws into, or nil when its Host is not a \*w
 func (r *Root) WindowFocused() bool
 ```
 
-WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then.
+WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then. It is already false while a widget gets the release of a key that was down when the window lost the keyboard: that release ends the press, and a widget that acts on a release (a button) should not act on it.
 
 <a name="Root.ZoomIn"></a>
 ### func (\*Root) ZoomIn
@@ -18755,6 +19161,49 @@ func (s *Slider) Value() float64
 ```
 
 Value returns the value.
+
+<a name="Snippet"></a>
+## type Snippet
+
+Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
+
+Experimental: may change in any release.
+
+```go
+type Snippet struct {
+    // Text is the text to insert, placeholders and all. Its line breaks
+    // may be "\n", "\r\n" or "\r"; the document's own are inserted.
+    Text string
+    // Stops are the tab stops in the order they are visited. The last
+    // one is where the caret ends up; a snippet with one stop only puts
+    // the caret there, and one with none leaves it after the text.
+    Stops []SnippetStop
+}
+```
+
+<a name="SnippetStop"></a>
+## type SnippetStop
+
+SnippetStop is one tab stop of a Snippet.
+
+Experimental: may change in any release.
+
+```go
+type SnippetStop struct {
+    // Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+    // is a bare caret position. More than one means mirrors: the first
+    // is selected, and what is typed in it shows in the others too. They
+    // should hold the same text. A range may lie inside another stop's
+    // range (a nested placeholder). A range outside Text, one that ends
+    // before it starts and one that overlaps an earlier one in any other
+    // way than nesting in another stop's are ignored.
+    Ranges [][2]int
+    // Choices, if set, are offered in the completion list when the stop
+    // is reached; the one chosen replaces the stop's text. The last stop
+    // offers none: the mode has ended there.
+    Choices []string
+}
+```
 
 <a name="Spacer"></a>
 ## type Spacer
@@ -23274,7 +23723,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorations change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 
@@ -24855,7 +25304,7 @@ type WidgetInfo struct {
 func Inspect(w Widget) WidgetInfo
 ```
 
-Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors.
+Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors. A widget whose content its parent's node says, the marker and first paragraph of a DocView list item, has no node of its own.
 
 <a name="Wizard"></a>
 ## type Wizard

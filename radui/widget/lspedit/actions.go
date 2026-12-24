@@ -16,7 +16,8 @@ import (
 
 // Actions returns the binding's commands, made once: Go to Definition
 // (F12), Find References (Shift+F12), Rename Symbol (F2), Format
-// Document (Shift+Alt+F) and Quick Fix (Primary+.). Add them to a menu
+// Document (Shift+Alt+F), Quick Fix (Primary+.) and Go to Symbol in File
+// (Primary+Shift+O, a list of the file's symbols to search). Add them to a menu
 // or the Root's actions; they act at the editor's caret.
 func (b *Binding) Actions() []*widget.Action {
 	if b.actions != nil {
@@ -38,6 +39,7 @@ func (b *Binding) Actions() []*widget.Action {
 		mk("lsp.rename", "Rename Symbol", "F2", func() { b.rename(caret()) }),
 		mk("lsp.format", "Format Document", "Shift+Alt+F", b.format),
 		mk("lsp.quickfix", "Quick Fix", "Primary+.", b.quickFix),
+		mk("lsp.symbols", "Go to Symbol in File", "Primary+Shift+O", b.showSymbols),
 	}
 	return b.actions
 }

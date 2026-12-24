@@ -4,6 +4,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -44,6 +45,9 @@ type AccessContext struct {
 	// of its own for them and the name is not read twice.
 	labelsChild bool
 	nested      []nestedNode // virtual nodes under other virtual nodes
+	// rowOf is the virtual node that a child widget goes under, for the
+	// widgets that are a list's rows. The others go under Node.
+	rowOf map[Widget]*a11y.Node
 }
 
 // nestedNode is a virtual node under another one: a table's cell, under
@@ -289,6 +293,12 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	if b.hidden {
 		return 0
 	}
+	if b.accItem != nil && b.accItem.merged(w) {
+		if b.acc != nil {
+			r.accessDrop(t, w) // it had a node of its own before
+		}
+		return 0
+	}
 	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
 		parent.Children = append(parent.Children, c.top...)
 		c.seen = r.accBuild
@@ -369,8 +379,17 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 			continue
 		}
 		nc.kids = append(nc.kids, ch)
-		if f := r.accessWalk(t, into, ch, childAt, clip, disabled); f != 0 && nc.focus == 0 {
+		under := into
+		if row := c.rowOf[ch]; row != nil {
+			under = row
+		}
+		if f := r.accessWalk(t, under, ch, childAt, clip, disabled); f != 0 && nc.focus == 0 {
 			nc.focus = f
+		}
+	}
+	for _, row := range c.rowOf {
+		if row.Name == "" && len(row.Children) == 0 {
+			row.Name = strconv.Itoa(row.Row) // its widget has nothing to say
 		}
 	}
 	if n.Role != a11y.RoleNone {
@@ -669,6 +688,9 @@ func (s *Separator) Access(c *AccessContext) {
 
 // Access describes the ScrollView to assistive technology (Accessible).
 func (s *ScrollView) Access(c *AccessContext) {
+	if s.plain {
+		return // around the body of a dialog that fits: not there
+	}
 	c.Node.Role = a11y.RoleScrollView
 	c.Node.Scroll = s.s.access(0)
 }
@@ -910,7 +932,7 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 
 // Access describes the List to assistive technology (Accessible). Rows drawn
 // by the list itself become virtual list items; rows that are widgets
-// are exposed as those widgets.
+// are exposed as those widgets, on macOS each in a virtual list item.
 func (l *List) Access(c *AccessContext) {
 	if t := l.table; t != nil {
 		// The rows of a table: the table node holds the header.
@@ -926,12 +948,15 @@ func (l *List) Access(c *AccessContext) {
 		c.Node.States |= a11y.MultiSelect
 	}
 	c.Node.Scroll = l.s.access(l.accStep())
-	if l.Row != nil {
+	if l.Row != nil && !c.root.accMore {
 		return
 	}
 	l.accessRows(c, a11y.RoleListItem, func(i int) string {
 		if l.Text != nil {
 			return l.Text(i)
+		}
+		if c.root.accMore && l.rows[i] == nil {
+			return strconv.Itoa(i + 1) // so that VoiceOver has a text to stop on
 		}
 		return ""
 	}, l.accessHook)
@@ -945,13 +970,22 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 	first, last := l.visible()
 	from, to := first, last // the rows in view
 	var ends []int          // other rows to have, where VoiceOver's cursor can jump to
-	if c.root.accMore && l.Row == nil {
+	// The rows of a list that run something when picked, as a menu's do,
+	// don't say how many they are: VoiceOver gets a list for them then,
+	// not a table.
+	total := l.count
+	if l.leftPickOnly {
+		total = 0
+	}
+	if c.root.accMore {
 		// A page more on each side, for a screen reader's cursor to go
 		// on to.
 		page := min(last-first, accMaxMore)
 		first, last = max(first-page, 0), min(last+page, l.count)
-		if role != a11y.RoleListItem { // a list's rows are read in turn
-			ends = []int{0, l.count - 1}
+		if !l.leftPickOnly && l.count > 0 {
+			// The cursor's row too, or the focus would leave it, and take
+			// VoiceOver along, when that has gone far enough from it.
+			ends = []int{0, max(0, min(l.cursor, l.count-1)), l.count - 1}
 		}
 	}
 	key := func(i int) int { return i }
@@ -974,7 +1008,13 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n := c.Virtual(k, b)
 		n.Role = role
 		n.Name = name(i)
-		n.Row, n.Rows = i+1, l.count
+		n.Row, n.Rows = i+1, total
+		if w := l.rows[i]; w != nil && c.root.accMore {
+			if c.rowOf == nil {
+				c.rowOf = map[Widget]*a11y.Node{}
+			}
+			c.rowOf[w] = n
+		}
 		if i != sticky && (i < from || i >= to) {
 			n.States |= a11y.Offscreen
 		}
@@ -998,19 +1038,28 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			cells(i, k, n, b)
 		}
 	}
-	if len(ends) > 0 && first > 0 {
-		row(ends[0])
+	if sticky >= 0 && l.rows[sticky] != nil && c.root.accMore {
+		ends = append(ends, sticky) // its widget needs the row
+		slices.Sort(ends)
+	}
+	ends = slices.Compact(ends)
+	for _, i := range ends {
+		if i < first {
+			row(i)
+		}
 	}
 	for i := first; i < last; i++ {
 		row(i)
 	}
-	if len(ends) > 0 && last < l.count {
-		row(ends[1])
+	for _, i := range ends {
+		if i >= last {
+			row(i)
+		}
 	}
 	if sticky >= 0 && (sticky < first || sticky >= last) && !slices.Contains(ends, sticky) {
 		n := c.Virtual(key(sticky), sr)
 		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
-		n.Row, n.Rows = sticky+1, l.count
+		n.Row, n.Rows = sticky+1, total
 	}
 }
 

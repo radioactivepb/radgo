@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -76,6 +77,47 @@ func TestSubstituteWorkBudgetBytes(t *testing.T) {
 		t.Errorf("Substitute = %d names, want %d", len(got), maxValues)
 	}
 	timed(t, "Rendering", 300*time.Millisecond, func() { c.Rendering(Pattern{Families: []string{"x"}}, "") })
+}
+
+// One rule that alternates tests and edits over long lists, or an alias
+// with many families and <test>s, is many rules' work: the budget ends it.
+func TestWorkBudgetWithinRule(t *testing.T) {
+	const all = `<test name="family" qual="all" compare="not_contains"><string>zz</string></test>`
+	var b strings.Builder
+	b.WriteString(head + `<match><edit name="family" mode="assign">`)
+	for i := range maxValues {
+		fmt.Fprintf(&b, "<string>%04d%s</string>", i, strings.Repeat("a", 996))
+	}
+	b.WriteString("</edit>" + strings.Repeat(all+`<edit name="weight"><int>1</int></edit>`, 20_000))
+	b.WriteString(`<edit name="family" mode="prepend_first"><string>Late</string></edit></match></fontconfig>`)
+	alias := head + `<alias>` + strings.Repeat("<family>x</family>", 20_000) + strings.Repeat(all, 20_000) +
+		`<prefer><family>Y</family></prefer></alias></fontconfig>`
+	for _, data := range []string{b.String(), alias} {
+		c, err := Parse("rule.conf", []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		timed(t, "Substitute", 300*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+		if len(got) == 0 || got[0] == "Late" {
+			t.Errorf("Substitute = %d names: a rule past the work budget went on", len(got))
+		}
+	}
+}
+
+// An edit with more values than a property holds was copied whole by
+// every rule that ran it, but charged for maxValues (12 s for this one).
+func TestSubstituteWideEdit(t *testing.T) {
+	c, err := Parse("wide.conf", []byte(head+`<alias>`+strings.Repeat("<family>x</family>", 60_000)+
+		`<default>`+strings.Repeat("<family>y</family>", 190_000)+`</default></alias></fontconfig>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	timed(t, "Substitute", 500*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+	if !slices.Equal(got, []string{"x", "y"}) {
+		t.Errorf("Substitute = %d names, want x, y", len(got))
+	}
 }
 
 // Including one directory over and over listed it every time (89 s for

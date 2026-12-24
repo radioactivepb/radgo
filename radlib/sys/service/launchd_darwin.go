@@ -151,9 +151,6 @@ func loaded(ctx context.Context, dom, name string) (bool, error) {
 func notFound(code int) bool { return code == 3 || code == 113 }
 
 func install(ctx context.Context, c *Config) error {
-	if len(c.Listen) > 0 {
-		return fmt.Errorf("%w (Config.Listen is systemd only)", ErrUnsupported)
-	}
 	if err := notOnUserAsRoot(c.Scope); err != nil {
 		return err
 	}
@@ -193,7 +190,33 @@ func install(ctx context.Context, c *Config) error {
 	if err := writeDefinition(path, b, c.Scope); err != nil {
 		return err
 	}
+	// As with a systemd socket unit, the sockets of a job that starts on
+	// demand listen from here on. Any other job waits for Start or the
+	// next login or boot, as Install does not start the program.
+	if loadsAtInstall(c) {
+		return bootstrap(ctx, domain(ctx, c.Scope), c.Name, path)
+	}
 	return nil
+}
+
+// bootstrap loads the job; one that is loaded already keeps the
+// definition it has.
+func bootstrap(ctx context.Context, dom, name, path string) error {
+	ok, err := loaded(ctx, dom, name)
+	if err != nil || ok {
+		return err
+	}
+	_, _, err = runLaunchctl(ctx, "bootstrap", dom, path)
+	var le *launchctlError
+	if errors.As(err, &le) && (le.code == 37 || le.code == 5) {
+		// EALREADY, or EIO, which macOS also gives for a job that is
+		// already loaded, and for one the user switched off in Login
+		// Items: only the first is fine.
+		if now, lerr := loaded(ctx, dom, name); lerr == nil && now {
+			err = nil
+		}
+	}
+	return err
 }
 
 func uninstall(ctx context.Context, scope Scope, name string) error {
@@ -270,24 +293,8 @@ func start(ctx context.Context, scope Scope, name string) error {
 		return ErrNotInstalled
 	}
 	dom := domain(ctx, scope)
-	ok, err := loaded(ctx, dom, name)
-	if err != nil {
+	if err := bootstrap(ctx, dom, name, path); err != nil {
 		return err
-	}
-	if !ok {
-		_, _, err := runLaunchctl(ctx, "bootstrap", dom, path)
-		var le *launchctlError
-		if errors.As(err, &le) && (le.code == 37 || le.code == 5) {
-			// EALREADY, or EIO, which macOS also gives for a job that is
-			// already loaded, and for one the user switched off in Login
-			// Items: only the first is fine.
-			if now, lerr := loaded(ctx, dom, name); lerr == nil && now {
-				err = nil
-			}
-		}
-		if err != nil {
-			return err
-		}
 	}
 	if _, _, err := runLaunchctl(ctx, "kickstart", dom+"/"+name); err != nil {
 		return err

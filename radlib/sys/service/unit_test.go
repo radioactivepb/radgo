@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -60,9 +61,9 @@ func TestServiceUnitGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "full.service", serviceUnit(&f, 255))
-	golden(t, "full.socket", socketUnit(&f))
+	golden(t, "full.socket", socketUnit(&f, true))
 	both := Config{Name: "b", Exec: []string{"/b"}, Listen: []Listen{{Network: "tcp", Address: ":8080"}, {Network: "udp", Address: "[::1]:53"}}}
-	golden(t, "both.socket", socketUnit(&both))
+	golden(t, "both.socket", socketUnit(&both, false))
 	for _, tt := range []struct {
 		l    Listen
 		want string
@@ -309,4 +310,45 @@ func FuzzServiceUnit(f *testing.F) {
 // is not special.
 func splitExecNoDollar(t *testing.T, v string) []string {
 	return splitExec(t, strings.ReplaceAll(v, "$", "$$"))
+}
+
+func TestValuesSystemdRefuses(t *testing.T) {
+	base := func() Config { return Config{Name: "x", Exec: []string{"/opt/x/x"}} }
+	for field, change := range map[string]func(*Config){
+		"Exec[0]":    func(c *Config) { c.Exec[0] = "/opt/Bob's/x" },
+		"WorkingDir": func(c *Config) { c.WorkingDir = "/opt/x/../y" },
+	} {
+		c := base()
+		change(&c)
+		var ce *ConfigError
+		if err := checkUnitConfig(&c); !errors.As(err, &ce) || ce.Field != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	for _, p := range []string{`/opt/a"b/x`, `/opt/a\b/x`, "/opt/x/x/"} {
+		c := base()
+		c.Exec[0] = p
+		if checkUnitConfig(&c) == nil {
+			t.Errorf("Exec %q accepted", p)
+		}
+	}
+	// No variable expands in the program's path; one does in an argument.
+	c := base()
+	c.Exec[0], c.Args = "/opt/a$b/x", []string{"x$y"}
+	if u := serviceUnit(&c, 0); !strings.Contains(u, "\nExecStart=\"/opt/a$b/x\" \"x$$y\"\n") {
+		t.Errorf("ExecStart in\n%s", u)
+	}
+}
+
+func TestNoncharacters(t *testing.T) {
+	for _, s := range []string{"x\ufffe", "x\uffff", "\ufdd0", "\ufdef", "\U0001fffe"} {
+		if checkText("Description", s, 100) == nil {
+			t.Errorf("%+q accepted", s)
+		}
+	}
+	for _, s := range []string{"\ufffd", "\ufdf0", "\ufdcf"} {
+		if err := checkText("Description", s, 100); err != nil {
+			t.Errorf("%+q: %v", s, err)
+		}
+	}
 }

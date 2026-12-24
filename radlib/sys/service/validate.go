@@ -43,8 +43,8 @@ func checkName(field, s string) error {
 }
 
 // checkText checks a string that is written into a definition: valid
-// UTF-8, no NUL, no control characters and no Unicode line or paragraph
-// separators.
+// UTF-8, no NUL, no control characters, no Unicode line or paragraph
+// separators and no noncharacters.
 func checkText(field, s string, max int) error {
 	if len(s) > max {
 		return cfgErr(field, "longer than "+strconv.Itoa(max)+" bytes")
@@ -55,6 +55,11 @@ func checkText(field, s string, max int) error {
 	for _, r := range s {
 		if isControl(r) {
 			return cfgErr(field, "holds a control character or line break")
+		}
+		// U+FDD0 to U+FDEF and the last two of each plane: systemd
+		// refuses them, and XML some of them.
+		if r&0xFFFE == 0xFFFE || r >= 0xFDD0 && r <= 0xFDEF {
+			return cfgErr(field, "holds a Unicode noncharacter")
 		}
 	}
 	return nil
@@ -196,6 +201,11 @@ func validate(c *Config, goos string) error {
 			return err
 		}
 	}
+	if goos == "darwin" && len(c.Listen) > 0 {
+		if err := checkLaunchdListen(c); err != nil {
+			return err
+		}
+	}
 	for k := range c.Launchd {
 		if err := checkText("Launchd["+strconv.Quote(k)+"]", k, maxName); err != nil {
 			return err
@@ -203,6 +213,31 @@ func validate(c *Config, goos string) error {
 		if k == "" || launchdReserved[k] {
 			return cfgErr("Launchd["+strconv.Quote(k)+"]", "key is set by the package")
 		}
+	}
+	return nil
+}
+
+// checkLaunchdListen checks what launchd adds to the rules for Listen.
+func checkLaunchdListen(c *Config) error {
+	for i, l := range c.Listen {
+		if l.Network != "unix" && l.Network != "unixgram" {
+			continue
+		}
+		f := "Listen[" + strconv.Itoa(i) + "].Address"
+		if strings.HasPrefix(l.Address, "@") {
+			return cfgErr(f, "macOS has no abstract sockets")
+		}
+		if len(l.Address) > maxDarwinSocketPath {
+			return cfgErr(f, "longer than 103 bytes, the macOS limit for a socket path")
+		}
+	}
+	for i, e := range c.Env {
+		if k, _, _ := strings.Cut(e, "="); k == launchdSocketsEnv {
+			return cfgErr("Env["+strconv.Itoa(i)+"]", "key is set by the package for Listen")
+		}
+	}
+	if _, ok := c.Launchd["Sockets"]; ok {
+		return cfgErr(`Launchd["Sockets"]`, "key is set by the package for Listen")
 	}
 	return nil
 }

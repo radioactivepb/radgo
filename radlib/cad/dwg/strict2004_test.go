@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math"
+	"slices"
 )
 
 // numberSequence is the sequence of §4.1 p. 23, 0x100 bytes of it.
@@ -65,13 +66,37 @@ var fileSections = []struct {
 	{"AcDb:Header", 0x7400, 2, 0, 11},
 }
 
-// checkContainer checks every byte of the container of an R2004 file (§4). It
-// returns the data of the sections.
-func checkContainer(b []byte) (map[string][]byte, error) {
+// versionBytes are what a version has in the file header (observed): the
+// maintenance version of the file, and the version and maintenance version of
+// AutoCAD, in two places before R2018.
+var versionBytes = map[Version]struct {
+	file          byte
+	first, second [2]byte
+}{
+	R2004: {0, [2]byte{25, 0}, [2]byte{}}, // AC1018 in §27 p. 259
+	r2007: {1, [2]byte{27, 1}, [2]byte{27, 1}},
+	r2010: {6, [2]byte{29, 6}, [2]byte{29, 6}},
+	r2013: {8, [2]byte{31, 8}, [2]byte{31, 8}},
+	r2018: {0, [2]byte{33, 0}, [2]byte{}},
+}
+
+// checkContainer checks every byte of the container (§4) of a file of
+// version ver. It returns the data of the sections.
+func checkContainer(b []byte, ver Version) (map[string][]byte, error) {
 	bad := func(format string, a ...any) (map[string][]byte, error) {
 		return nil, fmt.Errorf("container: "+format, a...)
 	}
 	seq := numberSequence()
+	fileSections := fileSections
+	if ver >= r2007 { // no file dependency list (observed)
+		fileSections = slices.Delete(slices.Clone(fileSections), 1, 2)
+		for i := range fileSections {
+			if s := &fileSections[i]; s.stream > 3 {
+				s.stream--
+			}
+		}
+	}
+	vb := versionBytes[ver]
 	if len(b) < 0x100+0x6C {
 		return bad("%d bytes", len(b))
 	}
@@ -82,13 +107,13 @@ func checkContainer(b []byte) (map[string][]byte, error) {
 		want []byte
 		what string
 	}{
-		{0x00, []byte("AC1018"), "version"},
+		{0x00, []byte(ver), "version"},
 		{0x06, make([]byte, 5), "zeros"},
-		{0x0B, []byte{0}, "maintenance version"},
+		{0x0B, []byte{vb.file}, "maintenance version"},
 		{0x0C, []byte{3}, "byte 0x00, 0x01 or 0x03"}, // observed
-		{0x11, []byte{25, 0}, "application version"}, // AC1018 in §27 p. 259
-		{0x13, []byte{30, 0}, "code page"},           // the page of the R14 dump, §9 p. 80
-		{0x15, make([]byte, 3), "zeros"},
+		{0x11, vb.first[:], "application version"},
+		{0x13, []byte{30, 0}, "code page"}, // the page of the R14 dump, §9 p. 80
+		{0x15, []byte{0, vb.second[0], vb.second[1]}, "application version again"},
 		{0x18, make([]byte, 4), "security flags"},
 		{0x1C, make([]byte, 4), "unknown long"},
 		{0x24, make([]byte, 4), "VBA project address"},
@@ -353,19 +378,13 @@ func numbers(vs ...any) (p []byte) {
 	return p
 }
 
-// checkSections checks the sections of an R2004 file b that Read does not
-// need, and what Write fixes in the header and the classes. The objects are
-// decoded already.
+// checkSections checks the sections of a file of R2004 or later that Read
+// does not need. The objects are decoded already.
 func (f *rdFile) checkSections(secs map[string][]byte) error {
-	seed := uint32(0)
-	count := map[string]int32{}
-	for h, o := range f.objs {
-		seed = max(seed, uint32(h)+1)
-		count[map[int]string{500: "ACDBDICTIONARYWDFLT", 0x50: "ACDBPLACEHOLDER", 0x52: "LAYOUT"}[o.typ]]++
-	}
+	seed := f.seed()
 	type rs = uint16
 	type rl = uint32
-	for name, want := range map[string][]byte{
+	want := map[string][]byte{
 		// §17 p. 95: no features, no files.
 		"AcDb:FileDepList": make([]byte, 8),
 		// §18.1 p. 97.
@@ -383,7 +402,26 @@ func (f *rdFile) checkSections(secs map[string][]byte) error {
 		"AcDb:AuxHeader": numbers(uint8(0xFF), uint8(0x77), uint8(1), rs(25), rs(0), rl(1), rl(0xFFFFFFFF), rs(1), rs(0), rl(0),
 			rs(25), rs(0), rs(25), rs(0), rs(0x206), rs(0x23F0), rs(0x206), rs(0x23F0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
 			rl(testDay), rl(0), rl(testDay), rl(0), rl(seed), rl(0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(1), rl(0), rl(0), rl(0), rl(0)),
-	} {
+	}
+	if f.ver >= r2007 { // all observed
+		delete(want, "AcDb:FileDepList")
+		want["AcDb:RevHistory"] = numbers(rl(0), rl(0), rl(1), rl(0))
+		// The strings are UTF-16.
+		want["AcDb:SummaryInfo"] = append(bytes.Repeat([]byte{1, 0, 0, 0}, 8), numbers(rl(0), rl(0), rl(testDay), rl(0), rl(testDay), rl(0), rs(0), rl(0), rl(0))...)
+		if f.ver >= r2010 { // wider numbers, no offset
+			type rll = uint64
+			want["AcDb:ObjFreeSpace"] = numbers(rll(0), rll(len(f.omap)), rl(testDay), rl(0), uint8(4),
+				rll(0x32), rll(0), rll(0x64), rll(0), rll(0x200), rll(0), rll(0xFFFFFFFF), rll(0))
+		}
+		app := numbers(rs(versionBytes[f.ver].first[0]), rs(versionBytes[f.ver].first[1]))
+		if f.ver == r2018 {
+			app = append(app, 0, 0) // the maintenance version is a long
+		}
+		want["AcDb:AuxHeader"] = slices.Concat(numbers(uint8(0xFF), uint8(0x77), uint8(1)), app, numbers(rl(1), rl(0xFFFFFFFF), rs(1), rs(0), rl(0)),
+			app, app, numbers(rs(5), rs(0x893), rs(5), rs(0x893), rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
+				rl(testDay), rl(0), rl(testDay), rl(0), rl(seed), rl(0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(1), rl(0), rl(0), rl(0), rl(0)))
+	}
+	for name, want := range want {
 		if got := secs[name]; !bytes.Equal(got, want) {
 			return fmt.Errorf("%s:\n got % x\nwant % x", name, got, want)
 		}
@@ -392,7 +430,30 @@ func (f *rdFile) checkSections(secs map[string][]byte) error {
 	if o := secs["AcDb:AcDbObjects"]; !bytes.Equal(o, f.b) || !bytes.Equal(o[:4], []byte{0xCA, 0x0D, 0, 0}) {
 		return fmt.Errorf("objects start with % x", o[:4])
 	}
+	if c := secs["AcDb:Classes"]; !zeros(c[len(c)-8:]) { // §10.1 p. 84
+		return fmt.Errorf("after the classes: % x", c[len(c)-8:])
+	}
+	if want := len(want) + 6; len(secs) != want {
+		return fmt.Errorf("%d sections, want %d", len(secs), want)
+	}
+	return nil
+}
 
+// seed is HANDSEED: one more than the highest handle.
+func (f *rdFile) seed() (seed uint32) {
+	for h := range f.objs {
+		seed = max(seed, uint32(h)+1)
+	}
+	return seed
+}
+
+// checkR2004Vars checks what Write fixes in the header and the classes of an
+// R2004 file.
+func (f *rdFile) checkR2004Vars(secs map[string][]byte) error {
+	count := map[string]int32{}
+	for _, o := range f.objs {
+		count[map[int]string{500: "ACDBDICTIONARYWDFLT", 0x50: "ACDBPLACEHOLDER", 0x52: "LAYOUT"}[o.typ]]++
+	}
 	// §10.2 pp. 84-85. The names are AutoCAD's (PROVENANCE.md, "Observed").
 	c := secs["AcDb:Classes"]
 	fields := []field{fBS(502), fRC(0), fRC(0), fB(true)}
@@ -405,11 +466,8 @@ func (f *rdFile) checkSections(secs map[string][]byte) error {
 	if err := f.checkFields("classes", c[20:len(c)-26], fields); err != nil {
 		return err
 	}
-	if !zeros(c[len(c)-8:]) { // §10.1 p. 84
-		return fmt.Errorf("after the classes: % x", c[len(c)-8:])
-	}
 	h := secs["AcDb:Header"]
-	return f.checkFields("header", h[20:len(h)-18], headerFields(uint64(seed)))
+	return f.checkFields("header", h[20:len(h)-18], headerFields(uint64(f.seed())))
 }
 
 // field reads a field and checks it.

@@ -277,7 +277,7 @@ func newSeenFile(t *testing.T, ver Version, polyline bool) *seenFile {
 			Style: drawing.Style{Layer: "L"}, Closed: true, Vertices: make([]drawing.Vertex, 3)}}}
 		switch {
 		case ver >= r2007:
-			b, err := buildNewer(d, ver, true)
+			b, err := buildWith(d, ver, true)
 			if err != nil {
 				t.Fatal(err)
 			}

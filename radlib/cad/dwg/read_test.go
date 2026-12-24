@@ -83,9 +83,6 @@ func mustWrite(t testing.TB, d *drawing.Drawing) []byte {
 
 func mustWriteAs(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	t.Helper()
-	if v >= r2007 {
-		return mustBuild(t, d, v)
-	}
 	var buf bytes.Buffer
 	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		t.Fatal(err)
@@ -225,7 +222,7 @@ func TestReadFile(t *testing.T) {
 // angles), which cad/dxf leaves out. DXF strings are shorter, so the
 // long text is left out too.
 func TestReadMatchesDXF(t *testing.T) {
-	for _, v := range []Version{R2000, R2004} {
+	for _, v := range []Version{R2000, R2004, R2007, R2010, R2013, R2018} {
 		t.Run(string(v), func(t *testing.T) { testReadMatchesDXF(t, v) })
 	}
 }

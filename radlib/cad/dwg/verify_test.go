@@ -395,7 +395,21 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		if f.exact {
 			return nil
 		}
-		return fmt.Errorf("unexpected object type")
+		switch f.classes[typ].dxf {
+		case "MATERIAL":
+			if err := o.material(); err != nil {
+				return err
+			}
+		case "VISUALSTYLE":
+			if err := o.visualStyle(); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unexpected object type")
+		}
+		if f.objs[o.owner].typ != typeDictionary {
+			return fmt.Errorf("owner %X", o.owner)
+		}
 	}
 	return o.done()
 }

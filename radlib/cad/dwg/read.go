@@ -1392,10 +1392,9 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	if wide {
 		f.viewVars(r, hs)
-	} else {
-		for i := 0; i < 4; i++ {
-			r.bs()
-		}
+	}
+	for i := 0; i < 4 && (!wide || f.strict); i++ {
+		hs.bs() // unknown; from R2007 on after the handles
 	}
 	if err := cmp.Or(r.err, hs.err); err != nil {
 		return nil, formatErr("header variables: %v", err)

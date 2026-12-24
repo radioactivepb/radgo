@@ -141,7 +141,9 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	b := a.another()
 	real := openCard
 	defer func() { openCard = real }()
+	asked := make(chan struct{}) // the card must not have failed before b asks
 	crash := func(vulkan.Options) (*vulkan.Device, error) {
+		<-asked
 		return nil, fmt.Errorf("vulkan: %w: killed", chelper.ErrEnded)
 	}
 	fails := func() {
@@ -151,6 +153,7 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 				t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
 			}
 		}
+		close(asked)
 		for _, f := range []*fixture{a, b} {
 			f.wait()
 			if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {

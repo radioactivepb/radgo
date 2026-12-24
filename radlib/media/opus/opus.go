@@ -54,18 +54,18 @@
 // (R128_TRACK_GAIN and R128_ALBUM_GAIN) come on top of it. They are not
 // applied: media/tags reads them.
 //
-// # Start, end and several streams
+// # Start and end
 //
 // What the encoder adds at the start and the end is cut, so the samples line
 // up with those that were encoded and albums play without gaps. This needs
 // what the container says about it: Matroska and MP4 files round the end to
 // their own unit of time, often a millisecond.
 //
-// An Ogg file can have streams one behind another, as broadcasts have. They
-// play as one if they have the same channels; if not, the stream ends with
-// ErrUnsupported there. Length is that of the first stream only, since the
-// others are found on the way. SeekFrame counts from the start of the first
-// and reaches the streams that were read already.
+// # Radio stations and other chained files
+//
+// In a chained Ogg file one stream follows another. Radio stations begin a
+// new one with each song. A Reader ends with io.EOF where the second begins,
+// unless Options.Chained is set.
 //
 // # Channels
 //
@@ -79,10 +79,10 @@
 // When a page of an Ogg file or a packet is damaged or missing, a read
 // returns an error that matches audio.ErrDamaged, and the reads after it go
 // on. In the place of what is lost, a Reader puts a continuation of the last
-// sound that fades out within half a second, as long as the gap
-// is by the times of the container. The RFC leaves open how to do that, so
-// here the output differs from other decoders. In Matroska and MP4 a gap is
-// no damage: an encoder may leave out packets in a pause.
+// sound that fades out within half a second, as long as the gap is by the
+// times of the container. The RFC leaves open how to do that, so here the
+// output differs from other decoders. In Matroska and MP4 a gap is no damage:
+// an encoder may leave out packets in a pause.
 //
 // A Decoder does not know what is missing; the program calls Conceal for it.
 // The copies of lost packets that an encoder can put into the next one
@@ -96,7 +96,8 @@
 // more than 255 channels. One byte can give 120 ms of silence, though, and a
 // jump in the times of up to 2^20 samples, about 22 seconds, is filled in for
 // each packet however small. So a program that stores what it decodes needs
-// its own limit. Random bytes decode to noise, in rare cases far over full
+// its own limit. An Ogg file with more than 32 MiB of headers is refused with
+// ErrTooLarge. Random bytes decode to noise, in rare cases far over full
 // scale, but never to NaN or infinity.
 //
 // # Status
@@ -125,6 +126,9 @@ var (
 	// a matrix. It is also the error when the channels change in mid
 	// stream. It matches media.ErrUnsupported and errors.ErrUnsupported.
 	ErrUnsupported = errs.Kind("opus: unsupported feature", media.ErrUnsupported)
+	// ErrTooLarge means that an Ogg file has more than 32 MiB without
+	// sound, such as headers without end. It matches media.ErrTooLarge.
+	ErrTooLarge = errs.Kind("opus: too large", media.ErrTooLarge)
 
 	errChange      = fmt.Errorf("%w: the channels change", ErrUnsupported)
 	errNotSeekable = errs.Kind("opus: input is not seekable", audio.ErrNotSeekable)
@@ -140,6 +144,14 @@ type Options struct {
 	// header of the stream that every player should apply. Most files have
 	// none.
 	IgnoreGain bool
+
+	// Chained makes the Reader go on with the next Opus stream of a chained
+	// Ogg file, such as the next song of a radio station, instead of
+	// returning io.EOF. A stream with other channels ends it with an error
+	// that matches ErrUnsupported. Such a Reader has no Length. SeekFrame
+	// works: it counts from the start of the first stream, and decodes what
+	// lies before a stream that was not read yet.
+	Chained bool
 }
 
 // Reader decodes an Opus stream. It implements audio.Decoder. Make one with
@@ -166,56 +178,60 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	d, err := oggin.NewReader(r)
 	switch {
 	case err == nil:
-	case oggin.IsFormat(err), oggin.IsTooLarge(err):
+	case oggin.IsTooLarge(err):
+		return nil, fmt.Errorf("%w: %w", ErrTooLarge, err)
+	case oggin.IsFormat(err):
 		return nil, fmt.Errorf("%w: %w", ErrFormat, err)
 	default:
 		return nil, fmt.Errorf("opus: %w", err)
 	}
-	for _, t := range d.Tracks() {
-		if t.Codec == media.CodecOpus {
-			d, err := NewTrackReader(d, t.ID, opt)
-			if err == nil {
-				d.t.chained = true
-				d.t.known = len(d.t.dm.Tracks())
-			}
-			return d, err
-		}
-	}
-	return nil, fmt.Errorf("%w: an Ogg file without an Opus stream", ErrFormat)
+	return NewTrackReader(d, 0, opt)
 }
 
-// NewTrackReader returns a Reader for the track with the number id of a
-// container: matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. The
-// track must have media.CodecOpus. d must be at its start, and other packets
-// that the Reader comes across are lost, so d should have no other reader.
-// SeekFrame works if d is a media.Seeker whose input can seek.
+// NewTrackReader returns a Reader for the track of a container with the
+// Track.ID id, or for its first Opus track if id is 0. The container can be a
+// matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. d must be at its
+// start, and other packets that the Reader comes across are lost, so d should
+// have no other reader. SeekFrame works if d is a media.Seeker whose input can
+// seek.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
-	for _, t := range d.Tracks() {
-		if t.ID != id {
-			continue
+	var t *media.Track
+	tracks := d.Tracks()
+	for i := range tracks {
+		if x := &tracks[i]; id == 0 && x.Codec == media.CodecOpus || id != 0 && x.ID == id {
+			t = x
+			break
 		}
-		if t.Codec != media.CodecOpus {
-			return nil, fmt.Errorf("%w: the track has the codec %q", ErrFormat, t.Codec)
-		}
-		r := &Reader{t: track{dm: d}}
-		if opt != nil {
-			r.opt = *opt
-		}
-		h, err := parseHead(t.CodecPrivate)
-		if err != nil {
-			return nil, err
-		}
-		r.t.add(&t, h)
-		r.use(h)
-		r.format = audio.Format{SampleRate: SampleRate, Channels: h.channels, Layout: h.layout}
-		return r, nil
 	}
-	return nil, fmt.Errorf("%w: no track %d", ErrFormat, id)
+	switch {
+	case t == nil && id == 0:
+		return nil, fmt.Errorf("%w: no Opus track", ErrFormat)
+	case t == nil:
+		return nil, fmt.Errorf("%w: no track %d", ErrFormat, id)
+	case t.Codec != media.CodecOpus:
+		return nil, fmt.Errorf("%w: the track has the codec %q", ErrFormat, t.Codec)
+	}
+	h, err := parseHead(t.CodecPrivate)
+	if err != nil {
+		return nil, err
+	}
+	r := &Reader{t: track{dm: d, known: len(tracks)}}
+	if opt != nil {
+		r.opt = *opt
+	}
+	r.t.chained = r.opt.Chained
+	r.format = audio.Format{SampleRate: SampleRate, Channels: h.channels, Layout: h.layout}
+	r.t.add(t, h)
+	r.use(h)
+	if r.t.exact && r.t.length > 0 {
+		r.t.peek() // the length counts from the first packet; an error comes again
+	}
+	return r, nil
 }
 
 // use makes a decoder for the stream with the header h.
 func (r *Reader) use(h *head) {
-	r.m = newMulti(h)
+	r.m = newMulti(h, r.m)
 	if r.opt.IgnoreGain {
 		r.m.gain = 1
 	}
@@ -226,9 +242,14 @@ func (r *Reader) use(h *head) {
 func (r *Reader) Format() audio.Format { return r.format }
 
 // Length returns the length of the stream in frames, or -1 if it is not
-// known: the input cannot seek, or the container does not say. In a file of
-// several streams one behind another it is the length of the first one.
-func (r *Reader) Length() int64 { return r.t.length }
+// known: the input cannot seek, the container does not say, or Options.Chained
+// is set.
+func (r *Reader) Length() int64 {
+	if r.opt.Chained {
+		return -1
+	}
+	return r.t.length
+}
 
 // ReadFloat32 implements audio.Source. Samples can be a little outside of -1
 // to 1. A read that gives an error that matches audio.ErrDamaged can be
@@ -270,6 +291,9 @@ func (r *Reader) next() error {
 		if err != nil {
 			if errors.Is(err, errDamaged) {
 				r.lost = r.t.missing
+			}
+			if err == errNext {
+				err = io.EOF
 			}
 			return err
 		}
@@ -324,7 +348,7 @@ func (r *Reader) give(pcm []float32, n int64) {
 // frame, as the format wants it, so that the samples from there on are nearly
 // the same as without the seek.
 func (r *Reader) SeekFrame(frame int64) error {
-	frame = max(frame, 0)
+	frame = min(max(frame, 0), maxSeek)
 	err := r.t.seek(frame)
 	if h := r.t.link().head; err == nil && (h.channels != r.format.Channels || h.layout != r.format.Layout) {
 		err = errChange

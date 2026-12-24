@@ -8,8 +8,10 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -146,7 +148,6 @@ func TestSeek(t *testing.T) {
 		"ogg":      open(t, a),
 		"new":      open(t, a),
 		"matroska": webm,
-		"chain":    open(t, append(bytes.Clone(a), a...)),
 	} {
 		var all []float32
 		if name != "new" {
@@ -156,7 +157,7 @@ func TestSeek(t *testing.T) {
 		}
 		frames := len(all) / 2
 		rnd := rand.New(rand.NewPCG(1, 2))
-		at := []int{0, 1, 311, 312, 313, 3839, 3840, 3841, 57599, frames - 1, frames, 57600, 57601, 0, frames + 1, 1 << 30}
+		at := []int{0, 1, 311, 312, 313, 3839, 3840, 3841, 57599, frames - 1, frames, 57600, 57601, 0, frames + 1, math.MaxInt32}
 		for range 20 {
 			at = append(at, rnd.IntN(frames))
 		}
@@ -173,6 +174,41 @@ func TestSeek(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestSeekFar goes behind the end, also where the length is not known.
+func TestSeekFar(t *testing.T) {
+	tr, ps := packets(t, file(t, "a.opus"))
+	tr.Duration = 0
+	long := &seekDemuxer{demuxer{tr, ps}, ps}
+	r, err := NewTrackReader(long, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []int64{57600, 1 << 40, math.MaxInt64} {
+		for _, r := range []*Reader{r, open(t, file(t, "a.opus"))} {
+			if err := r.SeekFrame(f); err != nil {
+				t.Fatal(err)
+			}
+			if n, err := r.ReadFloat32(make([]float32, 10)); n != 0 || err != io.EOF {
+				t.Errorf("SeekFrame(%d): %d samples and %v", f, n, err)
+			}
+		}
+	}
+}
+
+// seekDemuxer is a demuxer that can seek.
+type seekDemuxer struct {
+	demuxer
+	all []media.Packet
+}
+
+func (d *seekDemuxer) Seek(track int, at time.Duration) error {
+	d.packets = d.all
+	for len(d.packets) > 1 && media.ToDuration(d.packets[1].PTS, d.track.Timescale) <= at {
+		d.packets = d.packets[1:]
+	}
+	return nil
 }
 
 func TestNotSeekable(t *testing.T) {
@@ -264,19 +300,39 @@ func TestChain(t *testing.T) {
 	a, s := file(t, "a.opus"), file(t, "surround.opus")
 	one, _ := readAll(t, open(t, a))
 	for _, seekable := range []bool{true, false} {
-		var src io.Reader = bytes.NewReader(append(bytes.Clone(a), a...))
-		if !seekable {
-			src = io.MultiReader(src)
-		}
-		r, err := NewReader(src, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, _ := readAll(t, r); len(got) != 2*len(one) || !slices.Equal(got[len(one):], one) {
-			t.Errorf("%d samples from two streams, want %d", len(got), 2*len(one))
+		for _, chained := range []bool{true, false} {
+			var src io.Reader = bytes.NewReader(append(bytes.Clone(a), a...))
+			if !seekable {
+				src = io.MultiReader(src)
+			}
+			r, err := NewReader(src, &Options{Chained: chained})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Concat(one, one)
+			if !chained {
+				want = one
+			}
+			if n := r.Length(); chained && n != -1 || !chained && seekable && n != int64(len(one)/2) {
+				t.Errorf("Length is %d", n)
+			}
+			if got, _ := readAll(t, r); !slices.Equal(got, want) {
+				t.Errorf("chained %v: %d samples from two streams, want %d", chained, len(got), len(want))
+			}
+			if !chained && seekable {
+				if err := r.SeekFrame(1 << 40); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := readAll(t, r); len(got) != 0 {
+					t.Errorf("%d samples from behind the end", len(got))
+				}
+			}
 		}
 	}
-	r := open(t, append(bytes.Clone(a), s...))
+	r, err := NewReader(bytes.NewReader(append(bytes.Clone(a), s...)), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := make([]float32, 2*len(one))
 	n, err := audio.ReadFull(r, got)
 	if n != len(one) || !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
@@ -287,6 +343,168 @@ func TestChain(t *testing.T) {
 	}
 	if n, _ := audio.ReadFull(r, got[:100]); n != 100 {
 		t.Error("SeekFrame does not go back after the change")
+	}
+}
+
+// write makes an Ogg file of the packets, the times of which are shift
+// samples later.
+func write(t testing.TB, tr media.Track, ps []media.Packet, shift int64, duration float64) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := ogg.NewWriter(&b)
+	w.PageDuration = duration
+	id, err := w.AddTrack(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		p.Track = id
+		p.PTS += shift
+		if err := w.WritePacket(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestChainSeek goes to and fro in a file of four streams. A seek that comes
+// to a stream not read yet once gave it a wrong place.
+func TestChainSeek(t *testing.T) {
+	a := file(t, "a.opus")
+	tr, ps := packets(t, a)
+	short := write(t, tr, ps[:20], 0, 0.1)
+	b := slices.Concat(a, short, a, short)
+	read := func() *Reader {
+		r, err := NewReader(bytes.NewReader(b), &Options{Chained: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	all, _ := readAll(t, read())
+	frames := len(all) / 2
+	if min := 2*57600 + 2*18000; frames < min {
+		t.Fatalf("%d frames, want at least %d", frames, min)
+	}
+	rnd := rand.New(rand.NewPCG(5, 6))
+	for range 6 {
+		r := read()
+		for range 8 {
+			f := rnd.IntN(frames - 5000)
+			if err := r.SeekFrame(int64(f)); err != nil {
+				t.Fatal(err)
+			}
+			got := make([]float32, 9600)
+			if n, err := audio.ReadFull(r, got); n != len(got) || snr(all[2*f:][:n], got) < 30 {
+				t.Fatalf("other samples after SeekFrame(%d): %d of them, %v", f, n, err)
+			}
+		}
+	}
+}
+
+// TestBroadcast has a recording that begins in the middle of a stream.
+func TestBroadcast(t *testing.T) {
+	tr, ps := packets(t, file(t, "a.opus"))
+	r := open(t, write(t, tr, ps, 3600*48000, 1))
+	n := r.Length()
+	got, _ := readAll(t, r)
+	if n != 57600 || int64(len(got)/2) != n || r.Length() != n {
+		t.Errorf("Length is %d, then %d, and there are %d frames", n, r.Length(), len(got)/2)
+	}
+}
+
+// TestShortPackets has a first packet that is shorter by the samples to be
+// dropped, as GStreamer writes it to MP4 files, and a last one that is
+// shorter by the padding.
+func TestShortPackets(t *testing.T) {
+	b := file(t, "a.opus")
+	want, _ := readAll(t, open(t, b))
+	tr, ps := packets(t, b)
+	ps[0].Duration -= tr.CodecDelay
+	for i := range ps[1:] {
+		ps[1+i].PTS -= tr.CodecDelay
+	}
+	r, err := NewTrackReader(&demuxer{tr, ps}, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, damaged := readAll(t, r); !slices.Equal(got, want) || damaged != 0 {
+		t.Errorf("%d samples and %d errors, want %d", len(got), damaged, len(want))
+	}
+}
+
+// TestManyHeaders has a small file with 1000 streams, each of which says
+// that it has 255 parts.
+func TestManyHeaders(t *testing.T) {
+	head := append([]byte("OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\xff\xff\x00"), 0)
+	tr := media.Track{Kind: media.KindAudio, Codec: media.CodecOpus, SampleRate: 48000, Channels: 1, Timescale: 48000, CodecPrivate: head}
+	packet := bytes.Repeat([]byte{0xf8, 0}, 254) // 20 ms without sound, 254 times
+	packet = append(packet, 0xf8)
+	var b []byte
+	for range 1000 {
+		b = append(b, write(t, tr, []media.Packet{{Data: packet, Duration: 960}}, 0, 1)...)
+	}
+	r, err := NewReader(bytes.NewReader(b), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, damaged := readAll(t, r)
+	runtime.ReadMemStats(&after)
+	if len(got) != 1000*960 || damaged != 0 {
+		t.Errorf("%d samples and %d errors", len(got), damaged)
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 50<<20 {
+		t.Errorf("%d MB for a file of %d KB", n>>20, len(b)>>10)
+	}
+}
+
+// endless is an Ogg stream whose comment header never ends.
+type endless struct {
+	buf  bytes.Buffer
+	seq  uint32
+	read int
+}
+
+func (e *endless) Read(p []byte) (int, error) {
+	if e.buf.Len() == 0 {
+		pg := &ogg.Page{Serial: 7, Sequence: e.seq}
+		if e.seq == 0 {
+			pg.Data = []byte("OpusHead\x01\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00")
+			pg.Flags, pg.Segments = ogg.FlagBOS, []byte{byte(len(pg.Data))}
+		} else {
+			pg.Segments, pg.Data = bytes.Repeat([]byte{255}, 255), make([]byte, 255*255)
+			if e.seq > 1 {
+				pg.Flags = ogg.FlagContinued
+			}
+		}
+		if err := ogg.NewPageWriter(&e.buf).WritePage(pg); err != nil {
+			return 0, err
+		}
+		e.seq++
+	}
+	n, _ := e.buf.Read(p)
+	e.read += n
+	return n, nil
+}
+
+func TestEndlessHeader(t *testing.T) {
+	e := &endless{}
+	if _, err := NewReader(e, nil); !errors.Is(err, ErrTooLarge) || !errors.Is(err, media.ErrTooLarge) || e.read > 33<<20 {
+		t.Errorf("%v after %d bytes", err, e.read)
+	}
+	e = &endless{}
+	r, err := NewReader(io.MultiReader(bytes.NewReader(file(t, "a.opus")), e), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := audio.ReadFull(r, make([]float32, 200000))
+	if n != 2*57600 || !errors.Is(err, ErrTooLarge) || e.read > 33<<20 {
+		t.Errorf("chained: %d samples, %v after %d bytes", n, err, e.read)
 	}
 }
 
@@ -475,7 +693,7 @@ func TestNotOpus(t *testing.T) {
 		}
 	}
 	d := &demuxer{track: media.Track{ID: 1, Codec: media.CodecMP3}}
-	for id := range 2 {
+	for id := range 3 {
 		if _, err := NewTrackReader(d, id, nil); !errors.Is(err, ErrFormat) {
 			t.Errorf("track %d gives %v", id, err)
 		}
@@ -611,7 +829,7 @@ func FuzzReader(f *testing.F) {
 		f.Add(append(bytes.Clone(b[:3000]), b...), int64(0))
 	}
 	f.Fuzz(func(t *testing.T, b []byte, frame int64) {
-		r, err := NewReader(bytes.NewReader(b), nil)
+		r, err := NewReader(bytes.NewReader(b), &Options{Chained: frame%2 == 0})
 		if err != nil {
 			return
 		}

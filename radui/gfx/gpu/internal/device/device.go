@@ -66,8 +66,9 @@ type Device interface {
 	NewFrame() (*Frame, error)
 	// Ready reports whether NewFrame would return without waiting. If it
 	// wouldn't and wake isn't nil, wake is called once from another
-	// goroutine when it is time to ask again.
-	Ready(wake func()) (bool, error)
+	// goroutine when it is time to ask again. A later call by the same
+	// caller, which can be of any comparable type, replaces the function.
+	Ready(caller any, wake func()) (bool, error)
 	// Submit sends the frame off without waiting for the card. The frame
 	// belongs to the device from then on, also after an error. Frames are
 	// drawn in the order they were submitted.

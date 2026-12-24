@@ -285,9 +285,9 @@ func (d *Device) await(n int) (bool, error) {
 
 // Ready reports whether NewFrame would return without waiting for the
 // card. If it wouldn't and wake isn't nil, wake is called once from
-// another goroutine when it is time to ask again. A later call replaces
-// the function.
-func (d *Device) Ready(wake func()) (bool, error) {
+// another goroutine when it is time to ask again. A later call by the same
+// caller, which can be of any comparable type, replaces the function.
+func (d *Device) Ready(caller any, wake func()) (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
@@ -301,15 +301,18 @@ func (d *Device) Ready(wake func()) (bool, error) {
 	if len(d.flying) < maxFlying {
 		return true, nil
 	}
-	d.wake = wake
-	if wake != nil && !d.waking {
-		d.waking = true
+	if wake == nil {
+		return false, nil
+	}
+	if d.wake == nil { // else a goroutine watches
+		d.wake = map[any]func(){}
 		go d.watch(d.flying[0].ticket)
 	}
+	d.wake[caller] = wake
 	return false, nil
 }
 
-// watch calls d.wake when t is done, or after a second: whoever asks again
+// watch calls those in d.wake when t is done, or after a second: whoever asks again
 // then also finds out that a card hangs.
 func (d *Device) watch(t *ticket) {
 	if t.Done() {
@@ -319,10 +322,10 @@ func (d *Device) watch(t *ticket) {
 	}
 	d.mu.Lock()
 	wake := d.wake
-	d.wake, d.waking = nil, false
+	d.wake = nil
 	d.mu.Unlock()
-	if wake != nil {
-		wake()
+	for _, f := range wake {
+		f()
 	}
 }
 

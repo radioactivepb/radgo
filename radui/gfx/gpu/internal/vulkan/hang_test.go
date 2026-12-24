@@ -102,7 +102,7 @@ func TestBusy(t *testing.T) {
 	d.lim.slot = 200 * time.Millisecond
 	real, no := d.dv.WaitForFences, fakes(t, d, "fakeTimeout")[0]
 	for range maxFlying {
-		if ok, err := d.Ready(nil); !ok || err != nil {
+		if ok, err := d.Ready(nil, nil); !ok || err != nil {
 			t.Fatalf("Ready = %v, %v with %d frames in flight", ok, err, len(d.flying))
 		}
 		d.dv.WaitForFences = no // no frame finishes
@@ -111,9 +111,11 @@ func TestBusy(t *testing.T) {
 		submit(t, d, f)
 	}
 	d.dv.WaitForFences = no
-	woken := make(chan bool, 1)
-	if ok, err := d.Ready(func() { woken <- true }); ok || err != nil {
-		t.Fatalf("Ready = %v, %v with all frames in flight", ok, err)
+	woken := make(chan int, 4)
+	for i, caller := range []int{1, 2, 1} { // the third call replaces the first
+		if ok, err := d.Ready(caller, func() { woken <- i }); ok || err != nil {
+			t.Fatalf("Ready = %v, %v with all frames in flight", ok, err)
+		}
 	}
 	start := time.Now()
 	_, err := d.NewFrame()
@@ -128,13 +130,19 @@ func TestBusy(t *testing.T) {
 		t.Errorf("NewTexture = %v after %v", err, took)
 	}
 	d.dv.AllocateMemory = alloc
-	select {
-	case <-woken:
-	case <-time.After(5 * time.Second):
-		t.Error("nobody said when to ask again")
+	for sum := 0; sum < 1+2; {
+		select {
+		case i := <-woken:
+			if i == 0 {
+				t.Error("a function that was replaced is called")
+			}
+			sum += i
+		case <-time.After(5 * time.Second):
+			t.Fatal("not everybody is told when to ask again")
+		}
 	}
 	d.dv.WaitForFences = real
-	if ok, err := d.Ready(nil); !ok || err != nil {
+	if ok, err := d.Ready(nil, nil); !ok || err != nil {
 		t.Errorf("Ready = %v, %v when the frames are done", ok, err)
 	}
 	d.Drop(newFrame(t, d))

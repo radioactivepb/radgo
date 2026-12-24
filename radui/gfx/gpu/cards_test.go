@@ -1,0 +1,214 @@
+//go:build linux && (amd64 || arm64)
+
+package gpu
+
+import (
+	"errors"
+	"image"
+	"math/rand/v2"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
+	"git.radon.win/radon/radgo/radui/internal/render"
+)
+
+// another returns a fixture for another connection of the same Renderer.
+func (f *fixture) another() *fixture {
+	g := &fixture{t: f.t, sc: &testScreen{t: f.t, ring: f.sc.ring}, woken: make(chan struct{}, 16)}
+	g.d = &display{cards: f.d.cards, show: g.sc, wake: func() {
+		select {
+		case g.woken <- struct{}{}:
+		default:
+		}
+	}}
+	return g
+}
+
+// The displays of a Renderer, one for each window.App, share the card. It
+// closes with the last one.
+func TestDisplaysShareCard(t *testing.T) {
+	a := newFixture(t, 1)
+	b, c, d := a.another(), a.another(), a.another()
+	// All ask while it is being opened, and one of them gives up.
+	for _, f := range []*fixture{a, b, c} {
+		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+			t.Fatalf("NewWindow = %v, %v", w, err)
+		}
+	}
+	c.d.Close()
+	x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
+	z := d.window(render.WindowOptions{}) // comes later
+	if x.engine != y.engine || x.engine != z.engine || len(helpers(t)) != 1 || a.d.opens() != 1 {
+		t.Fatalf("%d helpers, opened %d times", len(helpers(t)), a.d.opens())
+	}
+	e := x.engine
+	if e.users != 6 { // three displays and their windows
+		t.Errorf("%d users", e.users)
+	}
+	x.Close()
+	a.d.Close()
+	y.Close()
+	b.d.Close()
+	if e.users != 2 || e.card.Err() != nil {
+		t.Errorf("%d users, %v", e.users, e.card.Err())
+	}
+	begin(t, z, image.Pt(8, 8), image.Rect(0, 0, 8, 8)).Clear(gfx.RGB(1, 2, 3))
+	end(t, z, nil, nil)
+	z.Close()
+	d.d.Close()
+	gone(t)
+	if len(a.d.cards.slots) != 1 || a.d.cards.slots[1].engine != nil || a.d.cards.slots[1].opens != 0 {
+		t.Errorf("slots %v", a.d.cards.slots)
+	}
+
+	// Later on it is opened again.
+	g := a.another()
+	g.window(render.WindowOptions{}).Close()
+	g.d.Close()
+	gone(t)
+}
+
+// A lost card is opened once for all displays, and too many losses count
+// for all.
+func TestDisplaysLoseCard(t *testing.T) {
+	a := newFixture(t, 1)
+	b := a.another()
+	defer b.d.Close()
+	for i := range reopenings + 1 {
+		x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
+		if x.engine != y.engine || a.d.opens() != i+1 {
+			t.Fatalf("opened %d times, want %d", a.d.opens(), i+1)
+		}
+		kill(t, x.card)
+		x.Close()
+		y.Close()
+	}
+	for _, f := range []*fixture{a, b, a.another()} {
+		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
+			t.Errorf("NewWindow: %v", err)
+		}
+	}
+	// After a good while it may be tried again.
+	a.d.cards.slots[1].opened = time.Now().Add(-2 * goodWhile)
+	g := a.another()
+	g.window(render.WindowOptions{}).Close()
+	g.d.Close()
+}
+
+// All that wait learn that the card can't be opened.
+func TestDisplaysNoCard(t *testing.T) {
+	a := newFixture(t, 1)
+	b := a.another()
+	old := openCard
+	defer func() { openCard = old }()
+	failed := errors.New("no card today")
+	let := make(chan bool)
+	openCard = func(vulkan.Options) (*vulkan.Device, error) { <-let; return nil, failed }
+	for _, f := range []*fixture{a, b} {
+		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+			t.Fatalf("NewWindow = %v, %v", w, err)
+		}
+	}
+	close(let)
+	for _, f := range []*fixture{a, b} {
+		f.wait()
+		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
+			t.Errorf("NewWindow: %v", err)
+		}
+	}
+	b.d.Close()
+}
+
+// Windows on several goroutines draw with the same card at the same time,
+// also the same pictures.
+func TestDisplaysAtOnce(t *testing.T) {
+	const w, h, frames = 120, 90, 25
+	a := newFixture(t, 2)
+	shared := []*gfx.Surface{pattern(300, 260, 1), pattern(20, 20, 2), pattern(64, 9, 3)}
+	draw := func(c gfx.Canvas, seed uint64) {
+		r := rand.New(rand.NewPCG(seed, 5))
+		c.Clear(gfx.RGB(uint8(seed), 100, 200))
+		for range 12 {
+			s := shared[r.IntN(len(shared))]
+			c.DrawImage(s, gfx.Rect{X: float64(r.IntN(100) - 50), Y: float64(r.IntN(100) - 50), W: float64(s.W), H: float64(s.H)})
+			c.SaveLayer(0.5, gfx.SrcOver)
+			c.FillRect(gfx.Rect{X: float64(r.IntN(w)), W: 20, H: 20}, gfx.RGB(uint8(r.IntN(256)), 9, 9))
+			c.Restore()
+		}
+		c.DrawShadow(new(gfx.Path).RoundRect(gfx.Rect{X: 30, Y: 30, W: 40, H: 30}, 5), gfx.Pt(1, 2), 6, gfx.RGB(0, 0, 0))
+	}
+	var wait sync.WaitGroup
+	for g := range uint64(4) {
+		f := a.another()
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			defer f.d.Close()
+			s := f.late()
+			if s == nil {
+				return
+			}
+			defer s.Close()
+			for i := range uint64(frames) {
+				size := image.Pt(w, h)
+				for until := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+					ok, err := s.Ready(size)
+					if ok {
+						break
+					}
+					if err != nil || time.Now().After(until) {
+						t.Errorf("Ready: %v", err)
+						return
+					}
+				}
+				c, err := s.Begin(size, image.Rectangle{Max: size})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				draw(c, g*100+i)
+				if err := s.End(nil, nil); err != nil {
+					t.Error(err)
+					return
+				}
+				want := gfx.NewSurface(w, h)
+				draw(want, g*100+i)
+				got := f.last().read()
+				for k := range want.Pix {
+					if d := int(got.Pix[k]) - int(want.Pix[k]); d > 3 || d < -3 {
+						t.Errorf("window %d, frame %d: byte %d is %d, want %d", g, i, k, got.Pix[k], want.Pix[k])
+						return
+					}
+				}
+			}
+		}()
+	}
+	wait.Wait()
+	if n := a.d.cards.slots[1].opens; n > 1 {
+		t.Errorf("opened %d times", n)
+	}
+}
+
+// late is window for a goroutine that isn't the test's.
+func (f *fixture) late() *surface {
+	for {
+		w, err := f.d.NewWindow(nil, render.WindowOptions{})
+		if err != nil {
+			f.t.Error(err)
+			return nil
+		}
+		if w != nil {
+			return w.(*surface)
+		}
+		select {
+		case <-f.woken:
+		case <-time.After(30 * time.Second):
+			f.t.Error("the card wasn't opened")
+			return nil
+		}
+	}
+}

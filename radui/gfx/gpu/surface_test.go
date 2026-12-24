@@ -237,6 +237,16 @@ func (s *testScreen) NewChain(card present.Card, _ *wayland.Surface, translucent
 	return c, nil
 }
 
+// opens returns how often the display's card was opened.
+func (d *display) opens() int {
+	d.cards.mu.Lock()
+	defer d.cards.mu.Unlock()
+	if s := d.cards.slots[d.number]; s != nil {
+		return s.opens
+	}
+	return 0
+}
+
 type fixture struct {
 	t     *testing.T
 	d     *display
@@ -248,7 +258,7 @@ func newFixture(t *testing.T, ring int) *fixture {
 	t.Helper()
 	software(t)
 	f := &fixture{t: t, sc: &testScreen{t: t, ring: ring}, woken: make(chan struct{}, 16)}
-	f.d = &display{cacheBytes: 16 << 20, show: f.sc, wake: func() {
+	f.d = &display{cards: newCards(16 << 20), show: f.sc, wake: func() {
 		select {
 		case f.woken <- struct{}{}:
 		default:
@@ -267,7 +277,7 @@ func (f *fixture) window(o render.WindowOptions) *surface {
 	for {
 		w, err := f.d.NewWindow(nil, o)
 		if err != nil {
-			if need == "" && f.d.engine == nil && f.d.opens == 1 {
+			if need == "" && f.d.engine == nil && f.d.opens() == 1 {
 				f.t.Skip(err)
 			}
 			f.t.Fatal(err)
@@ -674,8 +684,8 @@ func TestDisplayOpening(t *testing.T) {
 	if f.d.Card() == "" {
 		t.Error("no name of the card")
 	}
-	if f.d.opens != 1 {
-		t.Errorf("opened %d times", f.d.opens)
+	if f.d.opens() != 1 {
+		t.Errorf("opened %d times", f.d.opens())
 	}
 	s.Close()
 	f.d.Close()
@@ -769,7 +779,11 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 		t.Fatalf("NewWindow = %v, %v", w, err)
 	}
 	f.d.Close()
-	f.wait()
+	for opening := true; opening; time.Sleep(time.Millisecond) {
+		f.d.cards.mu.Lock()
+		opening = f.d.cards.slots[1].opening != nil
+		f.d.cards.mu.Unlock()
+	}
 	gone(t)
 }
 
@@ -797,8 +811,8 @@ func TestDisplayLostCard(t *testing.T) {
 	size, at := image.Pt(16, 16), image.Rect(0, 0, 16, 16)
 	for i := range reopenings + 1 {
 		s := f.window(render.WindowOptions{})
-		if f.d.opens != i+1 {
-			t.Fatalf("opened %d times, want %d", f.d.opens, i+1)
+		if f.d.opens() != i+1 {
+			t.Fatalf("opened %d times, want %d", f.d.opens(), i+1)
 		}
 		c := begin(t, s, size, at)
 		c.Clear(gfx.RGB(uint8(i), 2, 3))
@@ -826,8 +840,8 @@ func TestDisplayLostCard(t *testing.T) {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}
-	if f.d.opens != reopenings+1 {
-		t.Errorf("opened %d times", f.d.opens)
+	if f.d.opens() != reopenings+1 {
+		t.Errorf("opened %d times", f.d.opens())
 	}
 }
 
@@ -914,7 +928,7 @@ func TestDisplayNoDriver(t *testing.T) {
 	t.Setenv("VK_ICD_FILENAMES", "/nonexistent/driver.json")
 	woken := make(chan struct{}, 4)
 	sc := &testScreen{t: t, ring: 1}
-	d := &display{cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}
+	d := &display{cards: newCards(1 << 20), show: sc, wake: func() { woken <- struct{}{} }}
 	w, err := d.NewWindow(nil, render.WindowOptions{})
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while opening", w, err)
@@ -925,8 +939,8 @@ func TestDisplayNoDriver(t *testing.T) {
 		t.Fatal("not woken")
 	}
 	refused(t, d, "")
-	if len(sc.chains) != 0 || d.opens != 1 {
-		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens)
+	if len(sc.chains) != 0 || d.opens() != 1 {
+		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens())
 	}
 	gone(t)
 }

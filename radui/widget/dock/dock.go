@@ -61,7 +61,10 @@ type Panel struct {
 // way, so it can hold splits. A tinted area shows where it goes. Moves
 // are also commands in the group's menu (the "⋯" button at the end of
 // its header, also Shift+F10 or the Menu key on a tab), and F6 and
-// Shift+F6 move the focus between the groups and the center.
+// Shift+F6 move the focus between the groups and the center. With
+// Options.AutoHide panels can also be unpinned to strips along the
+// sides, from which they slide out (the package documentation says
+// more).
 type Dock struct {
 	widget.Base
 	// OnChange is called after the user changed the layout (a move, a
@@ -78,13 +81,21 @@ type Dock struct {
 
 	tree   widget.Widget        // the built widgets of m.root
 	groups map[*node]*groupView // the groups as built
-	splits map[*node]*widget.Panes
+	splits map[*node]*splitView
 	ind    *indicator
 	focus  int // the group F6 moved to last
 	// With Options.Documents: the document used last, and the widget of
 	// an empty center without Options.Center.
 	active string
 	blank  widget.Widget
+
+	// Auto-hide: the strips as built (stripSides' order; nil when
+	// empty), the panel that is out (nil: none), and how far out it
+	// is, from 0 to 1, while slideStop can stop its way there.
+	strips    [3]*strip
+	fly       *flyout
+	slide     float64
+	slideStop func()
 
 	floats  map[*floatWin]*floatView // the floating windows as shown
 	pending bool                     // a float waits for its window to open
@@ -132,6 +143,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d.m = newModel(ids, d.opt.Center != nil || d.opt.Documents)
 	d.m.noFloat = d.opt.NoFloat
 	d.m.tabbed = d.opt.Documents
+	d.m.autoHide = d.opt.AutoHide
 	for _, p := range panels {
 		if p.Document && d.opt.Documents {
 			d.m.docs[p.ID] = true
@@ -166,6 +178,7 @@ func cloneLayout(l Layout) Layout {
 func cloneNode(n Node) Node {
 	out := n
 	out.Panels = slices.Clone(n.Panels)
+	out.Unpinned = slices.Clone(n.Unpinned)
 	out.Children = make([]Node, len(n.Children))
 	for i := range n.Children {
 		out.Children[i] = cloneNode(n.Children[i])
@@ -205,7 +218,7 @@ func (d *Dock) SetLayout(l Layout) error {
 	if err := d.m.apply(&l, d.lim); err != nil {
 		return err
 	}
-	d.rebuild()
+	d.rebuildTree(true)
 	return nil
 }
 
@@ -213,21 +226,25 @@ func (d *Dock) SetLayout(l Layout) error {
 func (d *Dock) ResetLayout() {
 	def := cloneLayout(d.def)
 	if err := d.m.apply(&def, d.lim); err == nil {
-		d.rebuild()
+		d.rebuildTree(true)
 	}
 }
 
 // Panel returns the panel with ID id, or nil.
 func (d *Dock) Panel(id string) *Panel { return d.panels[id] }
 
-// Shown reports whether panel id is open: docked or floating.
+// Shown reports whether panel id is open: docked, auto-hidden or
+// floating.
 func (d *Dock) Shown(id string) bool { return d.m.shown(id) }
 
 // Show opens panel id where it was last, or selects its tab when it is
 // open, and reports whether it is open now: not for an unknown panel.
 // Where its last place would take the layout over the Options' limits, it
 // is docked as a tab; it stays closed only when there is no group to join
-// either.
+// either. An auto-hidden panel slides out and takes the keyboard focus,
+// when the Dock is in a Root, as it goes away once the focus is
+// elsewhere: do not show one unasked while the user types or a dialog is
+// open.
 func (d *Dock) Show(id string) bool {
 	if d.panels[id] == nil {
 		return false
@@ -239,6 +256,10 @@ func (d *Dock) Show(id string) bool {
 	g := d.m.group(id)
 	if g == nil {
 		return false
+	}
+	if g.hid(id) {
+		d.reveal(id)
+		return true
 	}
 	if f := d.m.floatOf(g); f != nil {
 		f.active = id
@@ -293,9 +314,16 @@ func (d *Dock) SetTitle(id, title string) {
 	}
 	p.Title = title
 	for _, g := range d.groups {
-		if i := slices.Index(g.n.panels, id); i >= 0 && i < g.tabs.Len() {
+		if i := slices.Index(g.ids, id); i >= 0 && i < g.tabs.Len() {
 			g.tabs.SetTitle(i, title)
 		}
+	}
+	if t := d.stripTab(id); t != nil {
+		t.s.Relayout()
+		t.Invalidate()
+	}
+	if d.fly != nil {
+		d.fly.Invalidate()
 	}
 	for _, fv := range d.floats {
 		fv.setTitle(d)
@@ -331,12 +359,20 @@ func (d *Dock) syncSizes() {
 	for _, fv := range d.floats {
 		fv.record()
 	}
-	for n, p := range d.splits {
-		if len(n.kids) != p.Len() {
+	for _, sp := range d.splits {
+		if len(sp.kids) != sp.p.Len() {
 			continue
 		}
-		for i, s := range p.Sizes() {
-			n.kids[i].size = s
+		sizes := sp.p.Sizes()
+		scale := sp.scale(sizes)
+		for i, s := range sizes {
+			switch {
+			case i == sp.forced:
+			case sp.kids[i].fill:
+				sp.kids[i].size = s * scale
+			default:
+				sp.kids[i].size = s
+			}
 		}
 	}
 }
@@ -346,7 +382,7 @@ func (d *Dock) syncSizes() {
 type keptFocus struct {
 	r         *widget.Root
 	focus     widget.Widget
-	headerOf  string // the panel whose group's header had it, or ""
+	headerOf  string // the panel whose group's header, strip tab or flyout's header had it, or ""
 	contentOf string // the panel whose content had it, or ""
 	inCenter  bool   // Options.Center had it
 	frameOf   string // the panel naming the frame inside the window that it was in, or ""
@@ -366,6 +402,10 @@ func (d *Dock) keepFocus(r *widget.Root) keptFocus {
 		}
 		if g := d.focusedGroup(r); g != nil {
 			k.headerOf = g.n.sel
+		} else if t, ok := k.focus.(*stripTab); ok && t.s.d == d {
+			k.headerOf = t.id
+		} else if f := d.fly; f != nil && isIn(k.focus, f) && k.contentOf != f.id {
+			k.headerOf = f.id
 		}
 		if fr := d.frameOf(k.focus); fr != nil {
 			k.frameOf = fr.fv.f.title()
@@ -377,7 +417,8 @@ func (d *Dock) keepFocus(r *widget.Root) keptFocus {
 // restoreFocus puts a window's focus back after a rebuild took it: on a
 // widget that is in the window's new tree too (a panel's content, the
 // center), or on the header of the group that now holds the panel whose
-// header had it. With documents, one on a content or placeholder that
+// header had it, or on the strip tab of the panel that is auto-hidden now
+// and whose content or header had it. With documents, one on a content or placeholder that
 // another panel now covers goes to that group's header. The focus of a
 // frame that is gone (on its title bar, say) goes to the header of the
 // panel that named it, or when that closed to the first area, so that the
@@ -388,6 +429,9 @@ func (d *Dock) restoreFocus(k keptFocus) {
 		return
 	}
 	if k.headerOf != "" {
+		if d.focusStripTab(r, k.headerOf) {
+			return
+		}
 		if g := d.groups[d.m.group(k.headerOf)]; g != nil && g.Root() == r {
 			r.SetFocus(g.tabs)
 			return
@@ -395,6 +439,9 @@ func (d *Dock) restoreFocus(k keptFocus) {
 	}
 	if k.focus.WidgetBase().Root() == r {
 		r.SetFocus(k.focus)
+		return
+	}
+	if k.contentOf != "" && d.focusStripTab(r, k.contentOf) {
 		return
 	}
 	if d.opt.Documents {
@@ -419,7 +466,10 @@ func (d *Dock) restoreFocus(k keptFocus) {
 
 // rebuild makes the widgets for the model's trees again: Panes for the
 // splits, a groupView for each group, and the center.
-func (d *Dock) rebuild() {
+func (d *Dock) rebuild() { d.rebuildTree(false) }
+
+// rebuildTree is rebuild; away also puts the flyout away.
+func (d *Dock) rebuildTree(away bool) {
 	kept := []keptFocus{d.keepFocus(d.Root())}
 	for _, fv := range d.floats {
 		if fv.root != nil {
@@ -432,17 +482,22 @@ func (d *Dock) rebuild() {
 		}
 	}()
 	d.dockNoFloat()
+	if f := d.fly; f != nil && (away || !d.m.hidden(f.id) || d.m.group(f.id).edge != f.side) {
+		d.dropFlyout() // put away, pinned, closed or on another strip
+	}
 	d.groups = map[*node]*groupView{}
-	d.splits = map[*node]*widget.Panes{}
+	d.splits = map[*node]*splitView{}
 	d.tree = d.build(d.m.root)
+	d.buildStrips()
 	d.setChildren()
 	d.Relayout()
 	d.syncFloats()
 }
 
 // setChildren puts the docked tree in the Dock, above it the floating
-// panels drawn inside the window in their stacking order, and on top the
-// drop indicator.
+// panels drawn inside the window in their stacking order, then the
+// flyout, which the user asked for last, the strips it slides out from
+// under, and on top the drop indicator.
 func (d *Dock) setChildren() {
 	var kids []widget.Widget
 	if d.tree != nil {
@@ -453,7 +508,48 @@ func (d *Dock) setChildren() {
 			kids = append(kids, fv.frame)
 		}
 	}
+	if d.fly != nil {
+		kids = append(kids, d.fly)
+	}
+	for _, s := range d.strips {
+		if s != nil {
+			kids = append(kids, s)
+		}
+	}
 	d.SetChildren(append(kids, d.ind)...)
+}
+
+// splitView is a split as built: its Panes, the areas that have one (an
+// area whose panels are all auto-hidden has none), the pane made Fill
+// because none of them was (-1: none), and whether an area left out is
+// a Fill one.
+type splitView struct {
+	p          *widget.Panes
+	kids       []*node
+	forced     int
+	fillHidden bool
+}
+
+// scale returns what the Fill areas' sizes, which are shares, are
+// multiplied by when they are taken from the Panes. Moving a divider
+// turns the shares of a Panes into pixels; beside a hidden Fill area the
+// shown ones must keep their total, or pinning it would give it next to
+// nothing.
+func (sp *splitView) scale(sizes []float64) float64 {
+	if !sp.fillHidden {
+		return 1
+	}
+	var was, now float64
+	for i, s := range sizes {
+		if k := sp.kids[i]; i != sp.forced && k.fill {
+			was += k.share()
+			now += s
+		}
+	}
+	if was == 0 || now == 0 {
+		return 1
+	}
+	return was / now
 }
 
 // paneMin is the smallest a docked area can be made, in logical pixels.
@@ -464,25 +560,46 @@ func (d *Dock) build(n *node) widget.Widget {
 		if n.center && len(n.panels) == 0 {
 			return d.placeholder()
 		}
-		if len(n.panels) == 0 {
+		if len(n.pinned()) == 0 {
 			return nil
 		}
 		g := newGroupView(d, n)
 		d.groups[n] = g
 		return g
 	}
+	sp := &splitView{forced: -1}
 	panes := make([]widget.Pane, 0, len(n.kids))
+	fill, center := false, -1
 	for _, k := range n.kids {
 		w := d.build(k)
 		if w == nil {
-			w = widget.NewSpacer()
+			sp.fillHidden = sp.fillHidden || k.fill
+			continue
 		}
+		if firstLeafCenter(k) {
+			center = len(panes)
+		}
+		fill = fill || k.fill
 		panes = append(panes, widget.Pane{Widget: w, Size: k.size, Fill: k.fill, Min: paneMin})
+		sp.kids = append(sp.kids, k)
 	}
-	p := widget.NewPanes(n.axis, panes...)
-	p.OnChange = d.changed
-	d.splits[n] = p
-	return p
+	switch len(panes) {
+	case 0:
+		return nil
+	case 1:
+		return panes[0].Widget
+	}
+	if !fill {
+		sp.forced = len(panes) - 1
+		if center >= 0 {
+			sp.forced = center
+		}
+		panes[sp.forced].Fill, panes[sp.forced].Size = true, 0
+	}
+	sp.p = widget.NewPanes(n.axis, panes...)
+	sp.p.OnChange = d.changed
+	d.splits[n] = sp
+	return sp.p
 }
 
 // Measure takes the room it is given (widget.Widget).
@@ -490,17 +607,37 @@ func (d *Dock) Measure(c widget.Constraints) widget.Size {
 	return c.Clamp(widget.Size{W: c.MaxW, H: c.MaxH})
 }
 
-// Arrange gives the tree and the drop indicator the whole dock, and the
-// floating panels inside the window their places in it (widget.Widget).
+// Arrange gives the strips their sides, the tree the room between them,
+// the flyout its part of that, the floating panels inside the window
+// their places in it and the drop indicator the whole dock
+// (widget.Widget).
 func (d *Dock) Arrange() {
 	b := d.Bounds()
+	content := d.contentRect()
+	if d.tree != nil {
+		d.tree.WidgetBase().SetRect(content)
+	}
 	for _, k := range d.Children() {
 		if fr, ok := k.(*floatFrame); ok {
 			fr.SetRect(d.frameRect(fr.fv.f))
-			continue
 		}
-		k.WidgetBase().SetRect(gfx.Rect{W: b.W, H: b.H})
 	}
+	if d.fly != nil {
+		d.fly.SetRect(d.flyRect(content))
+	}
+	th := d.stripSize()
+	for _, s := range d.strips {
+		switch {
+		case s == nil:
+		case s.side == Bottom:
+			s.SetRect(gfx.Rect{X: content.X, Y: b.H - th, W: content.W, H: th})
+		case d.left(s.side):
+			s.SetRect(gfx.Rect{W: th, H: b.H})
+		default:
+			s.SetRect(gfx.Rect{X: b.W - th, W: th, H: b.H})
+		}
+	}
+	d.ind.SetRect(gfx.Rect{W: b.W, H: b.H})
 	// A float waiting for the window opens at once when the window is
 	// shown; while it is hidden a run waits with the backoff of
 	// openFloats (one waiting on this Root already stands).
@@ -511,6 +648,26 @@ func (d *Dock) Arrange() {
 			d.retryFloats(max(d.retry, retryMin))
 		}
 	}
+}
+
+// contentRect returns the room the strips leave.
+func (d *Dock) contentRect() gfx.Rect {
+	b := d.Bounds()
+	th := d.stripSize()
+	for _, s := range d.strips {
+		switch {
+		case s == nil:
+		case s.side == Bottom:
+			b.H -= th
+		default:
+			b.W -= th
+			if d.left(s.side) {
+				b.X += th
+			}
+		}
+	}
+	b.W, b.H = max(0, b.W), max(0, b.H)
+	return b
 }
 
 // Paint draws nothing of its own (widget.Widget).
@@ -562,11 +719,19 @@ func (d *Dock) roots() []*node {
 	return out
 }
 
-// areas returns the stops of F6 under roots in tree order: each group
-// (its tab bar takes the focus), and the center when it can take the
-// focus.
+// areas returns the stops of F6 under roots: each group (its tab bar
+// takes the focus), and the center when it can take the focus, in tree
+// order. Around the docked tree go the auto-hide strips, the start's
+// before it and the end's and the bottom's after.
 func (d *Dock) areas(roots []*node) []area {
 	var out []area
+	strip := func(root *node, ss ...*strip) {
+		for _, s := range ss {
+			if root == d.m.root && s != nil {
+				out = append(out, area{s, s.tabs[0]})
+			}
+		}
+	}
 	each := func(n *node) bool {
 		switch {
 		case !n.leaf():
@@ -582,7 +747,9 @@ func (d *Dock) areas(roots []*node) []area {
 		return true
 	}
 	for _, root := range roots {
+		strip(root, d.strips[0])
 		walk(root, each)
+		strip(root, d.strips[1:]...)
 	}
 	return out
 }
@@ -596,6 +763,12 @@ func (d *Dock) cycleFocus(r *widget.Root, roots []*node, back bool) bool {
 	}
 	cur := -1
 	if f := r.Focus(); f != nil {
+		if d.fly != nil && isIn(f, d.fly) {
+			// The flyout counts as its strip.
+			if t := d.stripTab(d.fly.id); t != nil {
+				f = t
+			}
+		}
 		for i, a := range as {
 			if isIn(f, a.in) {
 				cur = i
@@ -671,7 +844,29 @@ func (d *Dock) closeByUser(id string) {
 		d.removeByUser(p)
 		return
 	}
+	side := Tab // the strip it is closed from
+	if d.m.hidden(id) {
+		side = d.m.group(id).edge
+	}
 	d.userMove(func() bool { return d.m.close(id) }, fmt.Sprintf(d.str("%s closed"), p.Title))
+	if r := d.Root(); side != Tab && r != nil && r.Focus() == nil {
+		d.focusAfterClose(side)
+	}
+}
+
+// focusAfterClose gives the focus, which a panel closed from side's
+// strip or flyout took with it, to the strip, else to the first area.
+func (d *Dock) focusAfterClose(side Side) {
+	r := d.Root()
+	for i, s := range d.strips {
+		if s != nil && stripSides[i] == side {
+			r.SetFocus(s.tabs[0])
+			return
+		}
+	}
+	if as := d.areas(d.roots()); len(as) > 0 {
+		r.SetFocus(as[0].to)
+	}
 }
 
 // str returns s; a hook for translated strings.

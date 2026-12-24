@@ -2,7 +2,9 @@
 // and Outline on the left, an editor in the center, Terminal and
 // Problems at the bottom. Drag a tab to move a panel, drag it out of
 // the window (or pick Float in the group's "⋯" menu) to float it, and
-// drag it back to dock it. Ctrl+S (Cmd+S on a Mac) saves: the status
+// drag it back to dock it. Auto-hide, in the same menu, unpins a panel
+// to a strip along the window's side; click its title there to slide it
+// out, and the pin to put it back. Ctrl+S (Cmd+S on a Mac) saves: the status
 // line says "Saved", from the main window or a floating one, except
 // while the Terminal panel's terminal has the focus (on Linux and
 // Windows it sends Ctrl+S to the shell; click a tab first). The layout
@@ -87,11 +89,11 @@ func build(r *widget.Root, saved *dock.Layout, startShell, documents bool) *app 
 		}
 	}
 
-	opt := &dock.Options{Center: editor}
+	opt := &dock.Options{Center: editor, AutoHide: true}
 	if documents {
 		fileList.OnActivate = func(i int) { a.openFile(files[i]) }
 		opt = &dock.Options{Center: widget.NewLabel("Double-click a file, or press Enter on it, to open it."),
-			Documents: true, NewPanel: a.documentFor}
+			Documents: true, NewPanel: a.documentFor, AutoHide: true}
 	}
 	a.dock = dock.New([]*dock.Panel{
 		{ID: "files", Title: "Files", Content: fileList},

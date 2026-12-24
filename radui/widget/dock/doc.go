@@ -107,6 +107,35 @@
 //	}
 //	d.Show(path)
 //
+// # Auto-hide
+//
+// With Options.AutoHide, a panel or a whole group can be unpinned
+// (Auto-hide and Auto-hide group in the group menu, Dock.AutoHide and
+// Dock.AutoHideGroup from code) to a narrow strip on the start, end or
+// bottom side of the dock, whichever it is nearest; on the side strips
+// the titles are turned. Clicking a title on a strip, or Space or Enter
+// on it, slides the panel out over the content, as wide or high as it
+// was docked, without moving anything else. It goes away when the focus
+// leaves it (a click elsewhere, Tab past its last widget, F6), on
+// Escape, and on a second click on its title. It slides only where the
+// Root plays transitions (widget.Root.Transitions) and motion is not
+// reduced (widget.Root.ReducedMotion), else it appears at once.
+//
+// Pin, the pushpin in the panel's header or the menu's item, puts it
+// back in its group, at its tab and size; Pin group does so for every
+// panel of the group. By keyboard, F6 also stops at each strip, the
+// arrow keys move along it, and the Menu key or Shift+F10 opens a
+// panel's menu. Screen readers see each strip as a toolbar of buttons
+// that are expanded while their panel is out.
+//
+// A Layout keeps the unpinned panels in their groups (Node.Unpinned and
+// Node.Edge), so pinning puts them back after a restart too. A panel
+// that floats and is docked again, or is closed and shown again, goes
+// back to its strip while the app runs.
+//
+// Without Options.AutoHide nothing of this shows, and a Layout's
+// unpinned panels are docked.
+//
 // # Status
 //
 // Experimental: new in 0.3 (radgo #42), documents in 0.6 (radgo #96);

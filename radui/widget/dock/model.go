@@ -23,6 +23,11 @@ type node struct {
 	center bool
 	size   float64 // along parent.axis: logical pixels, or a weight for fill
 	fill   bool
+	// unpinned are the panels of a docked group that are on an
+	// auto-hide strip, in tab order, and edge the strip's side; edge is
+	// zero when there are none (autohide.go).
+	unpinned []string
+	edge     Side
 }
 
 func (n *node) leaf() bool { return len(n.kids) == 0 }
@@ -118,6 +123,7 @@ type place struct {
 	center     bool               // it was docked in the center area (Options.Documents)
 	win        widget.SavedWindow // the floating window, when float and alone
 	inside     FloatRect          // and its place inside the window
+	edge       Side               // the strip it was on; zero when it was pinned
 }
 
 // maxSize caps a node's size, so a damaged layout cannot ask for an
@@ -125,10 +131,11 @@ type place struct {
 const maxSize = 1 << 20
 
 type model struct {
-	ids     []string // every panel, in the order New got them
-	known   map[string]bool
-	center  bool // the dock has a center area
-	noFloat bool // floating groups are docked instead
+	ids      []string // every panel, in the order New got them
+	known    map[string]bool
+	center   bool // the dock has a center area
+	noFloat  bool // floating groups are docked instead
+	autoHide bool // panels may be unpinned; else they are pinned
 	// The center area takes panels (Options.Documents): its node may
 	// hold them, or be split, and docs are the panels that live there.
 	tabbed bool
@@ -244,6 +251,9 @@ func (m *model) placeOf(id string, batch []string) place {
 		return place{}
 	}
 	p := place{center: m.inCenter(g)}
+	if g.hid(id) {
+		p.edge = g.edge
+	}
 	if f := m.floatOf(g); f != nil {
 		p.float, p.win, p.inside = true, f.win, f.inside
 	}
@@ -322,6 +332,7 @@ func (m *model) remove(id string) place {
 	p := m.placeOf(id, nil)
 	i := slices.Index(g.panels, id)
 	g.panels = slices.Delete(g.panels, i, i+1)
+	g.unpinned = slices.DeleteFunc(g.unpinned, func(q string) bool { return q == id })
 	if g.sel == id && len(g.panels) > 0 {
 		g.sel = g.panels[min(i, len(g.panels)-1)]
 	}
@@ -551,6 +562,9 @@ type target struct {
 	// inside splits a group of the center area within the area; else a
 	// split of the area's own node goes beside the whole area.
 	inside bool
+	// strip, for Tab, puts the panels on that side's strip with those of
+	// group that are auto-hidden there, leaving the shown tab alone.
+	strip Side
 }
 
 // drop moves panels ids (shown or closed; in tab order) to t, selecting
@@ -584,6 +598,21 @@ func (m *model) fits(ids []string, sel string, t target) bool {
 
 // place is drop without the limits.
 func (m *model) place(ids []string, sel string, t target) bool {
+	if t.strip == Tab || t.group == nil {
+		return m.placePinned(ids, sel, t)
+	}
+	shown := t.group.sel
+	moved := m.placePinned(ids, sel, t)
+	for _, id := range ids {
+		if m.unpin(id, t.strip) {
+			m.group(id).sel, moved = shown, true
+		}
+	}
+	m.normalize()
+	return moved
+}
+
+func (m *model) placePinned(ids []string, sel string, t target) bool {
 	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !m.known[id] })
 	if len(ids) == 0 {
 		return false
@@ -741,7 +770,11 @@ func (m *model) move(id, next string, side Side) bool {
 	if next == id && side == Tab {
 		return false
 	}
-	return m.drop([]string{id}, id, target{group: g, side: side, index: slices.Index(g.panels, next) + 1, inside: m.inCenter(g)})
+	t := target{group: g, side: side, index: slices.Index(g.panels, next) + 1, inside: m.inCenter(g)}
+	if side == Tab && g.hid(next) {
+		t.strip = g.edge // it joins next there
+	}
+	return m.drop([]string{id}, id, t)
 }
 
 // close closes panel id, keeping where it was for show.
@@ -834,10 +867,30 @@ func (m *model) redock(id string) bool {
 // beside p.with, beside p.beside (docked or in a floating window, as it
 // was), in a new floating window, in the center area for a document or a
 // panel that was there, where the default layout puts it, or at the
-// dock's End. Where that would go over m.lim, a floating panel is docked
-// instead, and a docked one becomes a tab of a group there is. It reports
-// false, leaving id in no group, when there is no such group.
+// dock's End; on p.edge's strip when it was on one. Where that would go
+// over m.lim, a floating panel is docked instead, and a docked one
+// becomes a tab of a group there is. It reports false, leaving id in no
+// group, when there is no such group.
 func (m *model) restore(id string, p place) bool {
+	// A panel that goes back to a strip leaves the shown tab alone.
+	shown := map[*node]string{}
+	walk(m.root, func(n *node) bool {
+		shown[n] = n.sel
+		return true
+	})
+	if !m.restorePinned(id, p) {
+		return false
+	}
+	if p.edge != Tab && m.unpin(id, p.edge) {
+		if g := m.group(id); shown[g] != "" {
+			g.sel = shown[g]
+		}
+	}
+	m.normalize()
+	return true
+}
+
+func (m *model) restorePinned(id string, p place) bool {
 	was, old := m.measure(), m.save()
 	m.putBack(id, p)
 	if !m.outgrown(was) {
@@ -882,7 +935,7 @@ func (m *model) asTab(id string, g *node) bool {
 	return true
 }
 
-// putBack is restore without the limits.
+// putBack is restore without the limits and the strips.
 func (m *model) putBack(id string, p place) {
 	defer m.normalize()
 	if g := m.group(p.with); p.with != "" && g != nil && (m.floatOf(g) != nil) == p.float && (!p.center || m.inCenter(g)) {
@@ -1019,13 +1072,23 @@ func (m *model) placeDefault(id string) bool {
 	}
 	for _, q := range dg.Panels {
 		if g := m.dockedLeaf(q); q != id && g != nil {
+			shown := g.sel
 			m.insertTab(id, g, len(g.panels))
+			if dg.hid(id) && m.unpin(id, dg.Edge) {
+				g.sel = shown
+			}
 			return true
 		}
 	}
 	m.edge(id, End, 0)
+	if dg.hid(id) {
+		m.unpin(id, dg.Edge)
+	}
 	return true
 }
+
+// hid reports whether n's Layout puts panel id on a strip.
+func (n *Node) hid(id string) bool { return slices.Contains(n.Unpinned, id) }
 
 func walkLayout(n *Node, fn func(*Node) bool) bool {
 	if !fn(n) {
@@ -1074,6 +1137,10 @@ func (m *model) normalize() {
 		}
 	}
 	m.floats = slices.DeleteFunc(m.floats, func(f *floatWin) bool {
+		walk(f.root, func(n *node) bool {
+			n.unpinned, n.edge = nil, 0
+			return true
+		})
 		r := m.norm(f.root)
 		if r == nil {
 			return true
@@ -1082,14 +1149,27 @@ func (m *model) normalize() {
 		f.root = r
 		return false
 	})
+	m.fixEdges()
 }
 
+// fixSel makes g's selection one of its panels, and a pinned one when it
+// has any.
 func fixSel(g *node) {
-	if len(g.panels) > 0 && !slices.Contains(g.panels, g.sel) {
-		g.sel = g.panels[0]
-	}
 	if len(g.panels) == 0 {
 		g.sel = ""
+		return
+	}
+	if slices.Contains(g.panels, g.sel) && !g.hid(g.sel) {
+		return
+	}
+	for _, p := range g.panels {
+		if !g.hid(p) {
+			g.sel = p
+			return
+		}
+	}
+	if !slices.Contains(g.panels, g.sel) {
+		g.sel = g.panels[0]
 	}
 }
 
@@ -1102,9 +1182,11 @@ func (m *model) norm(n *node) *node {
 		if len(n.panels) == 0 && !n.center {
 			return nil
 		}
+		m.tidyUnpinned(n)
 		fixSel(n)
 		return n
 	}
+	n.unpinned, n.edge = nil, 0
 	var kids []*node
 	for _, k := range n.kids {
 		k = m.norm(k)
@@ -1314,7 +1396,7 @@ func (m *model) save() *saved {
 	}
 	keep := func(n *node) bool {
 		c := *n
-		c.kids, c.panels = slices.Clone(n.kids), slices.Clone(n.panels)
+		c.kids, c.panels, c.unpinned = slices.Clone(n.kids), slices.Clone(n.panels), slices.Clone(n.unpinned)
 		s.nodes[n] = c
 		return true
 	}
@@ -1331,7 +1413,7 @@ func (m *model) load(s *saved) {
 	m.root, m.floats = s.root, slices.Clone(s.floats)
 	m.closed, m.last, m.home = maps.Clone(s.closed), maps.Clone(s.last), maps.Clone(s.home)
 	for n, c := range s.nodes {
-		c.kids, c.panels = slices.Clone(c.kids), slices.Clone(c.panels)
+		c.kids, c.panels, c.unpinned = slices.Clone(c.kids), slices.Clone(c.panels), slices.Clone(c.unpinned)
 		*n = c
 	}
 	for f, c := range s.wins {
@@ -1364,6 +1446,16 @@ func (m *model) conv(n *Node, seen map[string]bool, parent *node) *node {
 		}
 	}
 	out.sel = n.Selected
+	if m.autoHide {
+		for _, id := range out.panels {
+			if n.hid(id) {
+				out.unpinned = append(out.unpinned, id)
+			}
+		}
+		if len(out.unpinned) > 0 {
+			out.edge = n.Edge
+		}
+	}
 	fixSel(out)
 	return out
 }
@@ -1396,6 +1488,10 @@ func export(n *node) Node {
 		out.Panels = slices.Clone(n.panels)
 	}
 	out.Selected = n.sel
+	if len(n.unpinned) > 0 {
+		out.Unpinned = slices.Clone(n.unpinned)
+		out.Edge = n.edge
+	}
 	return out
 }
 

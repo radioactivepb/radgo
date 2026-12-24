@@ -758,7 +758,7 @@ func TestDocumentsShares(t *testing.T) {
 	d.Move("e", "c", End)
 	checkLay(t, d, "V(H([f] CH([a] V([b] H([c] [e])))) [t])")
 	h.Frame()
-	d.splits[d.m.centerNode()].SetSizes([]float64{300, 300})
+	d.splits[d.m.centerNode()].p.SetSizes([]float64{300, 300})
 	d.RemovePanel("b")
 	checkLay(t, d, "V(H([f] CH([a] [c] [e])) [t])")
 	a, c, e := groupRect(t, d, h, "a").W, groupRect(t, d, h, "c").W, groupRect(t, d, h, "e").W

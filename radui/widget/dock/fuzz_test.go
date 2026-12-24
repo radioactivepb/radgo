@@ -28,6 +28,7 @@ func checkModel(t *testing.T, m *model) {
 			centers++
 		}
 		if n.leaf() {
+			checkUnpinned(t, m, n)
 			if len(n.panels) == 0 && !n.center && parent != nil {
 				t.Fatalf("empty group in %s", str(m))
 			}
@@ -38,6 +39,9 @@ func checkModel(t *testing.T, m *model) {
 				t.Fatalf("bad selection %q in %s", n.sel, str(m))
 			}
 			return
+		}
+		if len(n.unpinned) > 0 || n.edge != 0 {
+			t.Fatalf("an auto-hidden split in %s", str(m))
 		}
 		if len(n.kids) < 2 {
 			t.Fatalf("split with %d areas in %s", len(n.kids), str(m))
@@ -79,6 +83,35 @@ func checkModel(t *testing.T, m *model) {
 	}
 }
 
+// checkUnpinned fails t unless group n's auto-hidden panels are its
+// own, in tab order, on a strip, and its selection is not one of them
+// while another is pinned.
+func checkUnpinned(t *testing.T, m *model, n *node) {
+	t.Helper()
+	var in []string
+	for _, p := range n.panels {
+		if n.hid(p) {
+			in = append(in, p)
+		}
+	}
+	if !reflect.DeepEqual(in, n.unpinned) {
+		t.Fatalf("unpinned %v of %v in %s", n.unpinned, n.panels, str(m))
+	}
+	switch {
+	case len(n.unpinned) == 0:
+		if n.edge != 0 {
+			t.Fatalf("an edge with nothing hidden in %s", str(m))
+		}
+		return
+	case !m.autoHide || m.inCenter(n) || m.floatOf(n) != nil || slices.ContainsFunc(n.unpinned, func(id string) bool { return m.docs[id] }):
+		t.Fatalf("auto-hidden where it cannot be in %s", str(m))
+	case n.edge != Start && n.edge != End && n.edge != Bottom:
+		t.Fatalf("edge %v in %s", n.edge, str(m))
+	case n.hid(n.sel) && len(n.pinned()) > 0:
+		t.Fatalf("selected %s is hidden in %s", n.sel, str(m))
+	}
+}
+
 func slicesContains(s []string, v string) bool {
 	for _, x := range s {
 		if x == v {
@@ -106,6 +139,8 @@ func fuzzSeeds(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add([]byte("[[floating]]\n[floating.group]\npanels = [\"a\"]\n[floating.inside]\nx = nan\ny = -inf\nwidth = 1e999\nheight = 4.0\n"))
+	f.Add([]byte("[root]\naxis = 0\n[[root.children]]\npanels = [\"a\", \"b\"]\nunpinned = [\"b\", \"zz\", \"b\"]\n[[root.children]]\ncenter = true\n[[root.children]]\npanels = [\"c\"]\nunpinned = [\"c\"]\nedge = 4\n"))
+	f.Add([]byte("[root]\npanels = [\"a\"]\nunpinned = [\"a\"]\nedge = 3\n"))
 	f.Add([]byte("[root]\n[[root.children]]\npanels = [\"a\"]\n[[root.children]]\npanels = [\"b\"]\nsize = 1e999\n"))
 	// The forms of Options.Documents: panels in the center, and a split
 	// center.
@@ -125,10 +160,14 @@ func FuzzApply(f *testing.F) {
 		if toml.Unmarshal(data, &l) != nil {
 			return
 		}
-		for _, cfg := range []struct{ center, documents bool }{{true, false}, {false, false}, {true, true}} {
+		for _, cfg := range []struct{ center, documents, autoHide bool }{
+			{false, false, false}, {true, false, false}, {true, true, false},
+			{false, false, true}, {true, false, true}, {true, true, true},
+		} {
 			lim := (&Options{Documents: cfg.documents}).limits()
 			newM := func() *model {
 				m := newModel(slices.Clone(ids5), cfg.center)
+				m.autoHide = cfg.autoHide
 				if cfg.documents {
 					m.tabbed, m.lim = true, lim
 					m.docs["d"], m.docs["e"] = true, true
@@ -176,19 +215,22 @@ func FuzzApply(f *testing.F) {
 	})
 }
 
-// FuzzMoves: any sequence of moves, closes, shows, floats and redocks
-// keeps the model in normal form and within its limits.
+// FuzzMoves: any sequence of moves, closes, shows, floats, redocks,
+// auto-hides and pins keeps the model in normal form and within its
+// limits, and its Layout reads back to itself.
 func FuzzMoves(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 	f.Add([]byte{5, 0, 0, 6, 1, 1, 7, 2, 2, 8, 3, 3, 9, 4, 4})
+	f.Add([]byte{10, 0, 0, 11, 2, 0, 2, 0, 0, 3, 0, 0, 4, 2, 0, 5, 2, 0, 0, 1, 0, 12, 2, 0})
 	f.Fuzz(func(t *testing.T, ops []byte) {
 		m := mk(t, "H([a b] C V([c] [d]))")
 		m.lim = limits{depth: 3, nodes: 6 + len(ops)%4, floats: 1 + len(ops)%3}
+		m.autoHide = true
 		for i := 0; i+2 < len(ops); i += 3 {
 			id := ids5[int(ops[i+1])%5]
 			next := ids5[int(ops[i+2])%5]
 			side := Side(ops[i+2] / 5 % 5)
-			switch ops[i] % 10 {
+			switch ops[i] % 13 {
 			case 0:
 				m.move(id, next, side)
 			case 1:
@@ -219,16 +261,28 @@ func FuzzMoves(f *testing.F) {
 				if f := m.floatOf(m.group(next)); f != nil && side != Tab {
 					m.drop([]string{id}, id, target{group: m.group(next), side: side})
 				}
+			case 10:
+				m.hide([]string{id})
+			case 11:
+				m.hide(append([]string{id}, m.groupIDs(id)...))
+			case 12:
+				m.pin([]string{id})
 			}
 			checkModel(t, m)
-			// Over the limits only for a panel with no docked group to
-			// join.
 			l := m.layout()
-			if err := check(&l, m.lim); err != nil && len(m.groups()) > 2 {
+			if err := check(&l, m.lim); err != nil {
 				t.Fatalf("%v: %s", err, str(m))
-			} else if err != nil {
-				return
 			}
+		}
+		l := m.layout()
+		// Read back, it is the same, the auto-hidden panels included.
+		m2 := newModel(ids5, true)
+		m2.autoHide = true
+		if err := m2.apply(&l, m.lim); err != nil {
+			t.Fatal(err)
+		}
+		if out := m2.layout(); !reflect.DeepEqual(l, out) {
+			t.Fatalf("round trip of %s gave %s", str(m), str(m2))
 		}
 	})
 }

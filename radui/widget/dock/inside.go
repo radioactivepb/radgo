@@ -71,6 +71,25 @@ func clampRect(r FloatRect, w, h float64) FloatRect {
 	return r
 }
 
+// frameArea returns the room of the floating panels, which is the dock
+// without its auto-hide strips, in the coordinates of a FloatRect.
+func (d *Dock) frameArea() FloatRect {
+	b, c := d.Bounds(), d.contentRect()
+	if d.Direction() == widget.DirRTL {
+		c.X = b.W - c.X - c.W
+	}
+	return FloatRect{X: c.X, Y: c.Y, Width: c.W, Height: c.H}
+}
+
+// clampFrame returns r moved and sized to lie inside frameArea.
+func (d *Dock) clampFrame(r FloatRect) FloatRect {
+	a := d.frameArea()
+	r.X, r.Y = r.X-a.X, r.Y-a.Y
+	r = clampRect(r, a.Width, a.Height)
+	r.X, r.Y = r.X+a.X, r.Y+a.Y
+	return r
+}
+
 // insideHost reports whether floating panels are shown inside the window
 // of the Dock's Root r.
 func (d *Dock) insideHost(r *widget.Root) bool {
@@ -124,8 +143,8 @@ func (d *Dock) newInside(ids []string, g *node) FloatRect {
 			return r
 		}
 	}
-	gv := d.groups[g]
-	if gv == nil || gv.Root() == nil || gv.Root() != d.Root() {
+	gv := d.shownView(ids, g)
+	if gv == nil || gv.WidgetBase().Root() == nil || gv.WidgetBase().Root() != d.Root() {
 		return FloatRect{}
 	}
 	b, r := d.Bounds(), rectIn(gv, d)
@@ -136,20 +155,19 @@ func (d *Dock) newInside(ids []string, g *node) FloatRect {
 	if d.Direction() == widget.DirRTL {
 		x = b.W - r.X - r.W
 	}
-	return clampRect(FloatRect{
+	return d.clampFrame(FloatRect{
 		X: x + floatOffset, Y: r.Y + floatOffset,
 		Width: min(r.W, b.W*0.6), Height: min(r.H, b.H*0.6),
-	}, b.W, b.H)
+	})
 }
 
 // shownInside returns where floating window f is shown: its place, inside
-// the Dock.
+// the Dock and clear of the auto-hide strips.
 func (d *Dock) shownInside(f *floatWin) FloatRect {
-	b := d.Bounds()
-	if b.Empty() {
+	if d.Bounds().Empty() {
 		return f.inside
 	}
-	return clampRect(f.inside, b.W, b.H)
+	return d.clampFrame(f.inside)
 }
 
 // frameRect returns the frame's rectangle in the Dock.
@@ -265,11 +283,10 @@ func (d *Dock) tabFocus(back bool) bool {
 // place moves and resizes floating window f, keeping it inside the Dock,
 // and reports whether what is shown changed.
 func (d *Dock) place(f *floatWin, p FloatRect) bool {
-	b := d.Bounds()
-	if b.Empty() {
+	if d.Bounds().Empty() {
 		return false
 	}
-	p = clampRect(p, b.W, b.H)
+	p = d.clampFrame(p)
 	if p == d.shownInside(f) {
 		return false
 	}
@@ -304,16 +321,16 @@ func (d *Dock) frameItems(f *floatWin) []*widget.MenuItem {
 	rtl := d.Direction() == widget.DirRTL
 	move := func(label, said string, left, top, centre bool) *widget.MenuItem {
 		return &widget.MenuItem{Label: d.str(label), Action: func() {
-			b, p := d.Bounds(), d.shownInside(f)
+			a, p := d.frameArea(), d.shownInside(f)
 			if centre {
-				p.X, p.Y = (b.W-p.Width)/2, (b.H-p.Height)/2
+				p.X, p.Y = a.X+(a.Width-p.Width)/2, a.Y+(a.Height-p.Height)/2
 			} else {
-				p.X, p.Y = 0, 0
+				p.X, p.Y = a.X, a.Y
 				if left == rtl { // the end side
-					p.X = b.W - p.Width
+					p.X = a.X + a.Width - p.Width
 				}
 				if !top {
-					p.Y = b.H - p.Height
+					p.Y = a.Y + a.Height - p.Height
 				}
 			}
 			d.userPlace(f, p, fmt.Sprintf(d.str("%s moved to %s"), name, d.str(said)))
@@ -694,9 +711,9 @@ func (s *floatSizer) Cursor() window.Cursor {
 // end side and the bottom, and reports whether it changed.
 func (s *floatSizer) resize(from FloatRect, dw, dh float64) bool {
 	d := s.fr.d
-	b := d.Bounds()
-	from.Width = max(insideMinW, min(from.Width+dw, b.W-from.X))
-	from.Height = max(insideMinH, min(from.Height+dh, b.H-from.Y))
+	a := d.frameArea()
+	from.Width = max(insideMinW, min(from.Width+dw, a.X+a.Width-from.X))
+	from.Height = max(insideMinH, min(from.Height+dh, a.Y+a.Height-from.Y))
 	return d.place(s.fr.fv.f, from)
 }
 

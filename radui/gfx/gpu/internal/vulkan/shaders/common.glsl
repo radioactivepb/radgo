@@ -3,9 +3,14 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 layout(std430, set = 0, binding = 1) readonly buffer Words { uint words[]; };
-layout(set = 0, binding = 2) uniform texture2D atlas; // coverage
-layout(set = 0, binding = 3) uniform texture2D image;
-layout(set = 0, binding = 4) uniform texture2D below; // what is on the target
+// The pages of coverage are textures of their own: an array would need an
+// index that may differ between instances, which not every card can do.
+layout(set = 0, binding = 2) uniform texture2D atlas0;
+layout(set = 0, binding = 3) uniform texture2D atlas1;
+layout(set = 0, binding = 4) uniform texture2D atlas2;
+layout(set = 0, binding = 5) uniform texture2D atlas3;
+layout(set = 0, binding = 6) uniform texture2D image;
+layout(set = 0, binding = 7) uniform texture2D below; // what is on the target
 layout(location = 0) flat in ivec2 corner;
 layout(location = 1) flat in int width;
 layout(location = 2) flat in uvec4 data; // coverage, flags, paint, more
@@ -23,10 +28,22 @@ uvec4 scale(uvec4 v, uint k) {
 	return t + (t >> 8) >> 8;
 }
 
+// page returns the coverage at p in the atlas's page that the flags number.
+uint page(ivec2 p) {
+	float v;
+	switch (flags >> 6 & 3u) {
+	case 0: v = texelFetch(atlas0, p, 0).r; break;
+	case 1: v = texelFetch(atlas1, p, 0).r; break;
+	case 2: v = texelFetch(atlas2, p, 0).r; break;
+	default: v = texelFetch(atlas3, p, 0).r;
+	}
+	return uint(v * 255 + 0.5);
+}
+
 uint coverage() {
 	switch (flags & 3u) {
 	case 1:
-		return uint(texelFetch(atlas, halves(data.x) + at, 0).r * 255 + 0.5);
+		return page(halves(data.x) + at);
 	case 2:
 		uint i = data.x + uint(at.y * width + at.x);
 		return words[i >> 2] >> (i & 3u) * 8 & 255u;

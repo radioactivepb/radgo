@@ -14,7 +14,7 @@ import (
 )
 
 // Painter holds what the canvases of a device share: copies of the
-// pictures that they draw, and textures for layers. Its methods, and
+// pictures and masks that they draw, and textures for layers. Its methods, and
 // canvases, can be used from several goroutines, one canvas from one at a
 // time.
 type Painter struct {
@@ -31,13 +31,14 @@ type Painter struct {
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
 	dead     []device.Texture   // to be freed when no frame is open
-	clock    uint64             // counts frames
+	clock    uint64             // counts frames, and what is sent off in them
 
 	coverage atlas
 	colours  atlas
 	masks    map[maskKey]*picture // in coverage
-	// Masks that were seen once, see again.
+	// Masks and small pictures that were seen once, see again.
 	seen, seenBefore map[maskKey]struct{}
+	turned           uint64 // clock when seen was last begun
 }
 
 // Surface.Pix is open to everyone, so only the contents tell whether the
@@ -55,6 +56,7 @@ type picture struct {
 	size    int         // in bytes; 0 on a page
 	used    uint64      // clock; open frames that began later don't have it
 	by      *Canvas     // whose frame uploads it and isn't submitted yet
+	once    bool        // it goes when that frame is sent off
 }
 
 type spare struct {
@@ -63,13 +65,14 @@ type spare struct {
 }
 
 // New returns a painter that keeps pictures of up to limit bytes in all.
-// A frame can go beyond it with the pictures that it needs. Small ones go on
-// pages that count as a whole; with a limit below twice the size of a page
-// they have textures of their own. The pages for masks, up to 16 MiB, are extra.
+// A frame can go beyond it with the pictures that it needs. Small ones that
+// are seen again go on pages, which count as a whole; with a limit below
+// twice the size of a page they keep textures of their own. The pages for
+// masks, up to 16 MiB, are extra.
 func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(),
-		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: 4}, colours: atlas{format: device.BGRA8, most: 2},
+		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
 		pictures: map[pictureKey]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
@@ -89,16 +92,36 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	delete(p.open, c)
 	p.settle(c, ok)
 	if len(p.open) == 0 {
-		for _, t := range p.dead {
-			t.Free()
-		}
-		p.dead = nil
+		p.bury()
+		p.unstick(&p.coverage)
+		p.unstick(&p.colours)
 	}
 	const frames = 60
 	p.freeSpares(p.clock - min(p.clock, frames))
 	if p.size > p.limit {
 		p.evict(p.limit * 3 / 4) // less, so that this doesn't happen in every frame
 	}
+}
+
+// flushed notes that c has sent off what it drew so far, in the middle of
+// its frame. What that used can go like what older frames used.
+func (p *Painter) flushed(c *Canvas, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.settle(c, ok)
+	p.clock++
+	p.open[c] = p.clock
+	if len(p.open) == 1 {
+		p.bury()
+	}
+}
+
+// bury frees the textures that waited for the frames that could use them.
+func (p *Painter) bury() {
+	for _, t := range p.dead {
+		t.Free()
+	}
+	p.dead = nil
 }
 
 // unused returns the clock before which nothing was used by an open frame.
@@ -171,12 +194,14 @@ func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Tex
 			p.drop(&p.coverage, g)
 		}
 	}
+	// No new pages in their place for a while.
+	p.coverage.after, p.colours.after = p.clock+retryFrames, p.clock+retryFrames
 	return p.dev.NewTexture(f, w, h, target)
 }
 
 // settle notes that c's uploads are on their way, or that they are lost.
 func (p *Painter) settle(c *Canvas, ok bool) {
-	// Only the masks that c added are looked at: there can be many.
+	// Only what c added is looked at: there can be much more.
 	for _, k := range c.added {
 		if x := p.masks[k]; x != nil && x.by == c {
 			if x.by = nil; !ok {
@@ -185,17 +210,19 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 		}
 	}
 	c.added = c.added[:0]
-	for k, x := range p.pictures {
-		if x.by != c {
+	for _, k := range c.pictured {
+		x := p.pictures[k]
+		if x == nil || x.by != c {
 			continue
 		}
-		if x.by = nil; !ok {
-			// Another frame may have uploaded it for itself.
+		if x.by = nil; !ok || x.once {
+			// Another frame may use it, and have uploaded it for itself.
 			if t := p.forget(k); t != nil {
 				p.dead = append(p.dead, t)
 			}
 		}
 	}
+	c.pictured = c.pictured[:0]
 }
 
 // forget drops a picture and returns the texture that is to be freed, or
@@ -231,23 +258,19 @@ func (p *Painter) Close() {
 // picture returns a texture with the pixels of s, and where they are in
 // it. It uploads them in c's frame if the card doesn't have them.
 func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Point, error) {
-	k := pictureKey{w: s.W, h: s.H}
-	if n := s.W * 4; s.Stride == n {
-		k.hash = maphash.Bytes(p.seed, s.Pix[:n*s.H])
-	} else {
-		var h maphash.Hash
-		h.SetSeed(p.seed)
-		for y := range s.H {
-			h.Write(s.Pix[y*s.Stride:][:n])
-		}
-		k.hash = h.Sum64()
-	}
+	k := pictureKey{hash: p.hash(s.Pix, s.Stride, s.W*4, s.H), w: s.W, h: s.H}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	x := p.pictures[k]
 	if x == nil {
+		once := false
 		if s.W <= maxPicture && s.H <= maxPicture {
-			if g, at := p.room(&p.colours, s.W, s.H); g != nil {
+			// As with masks, only what is seen again goes on a page: an
+			// animation mustn't push out the icons. Until then it has a
+			// texture that goes with the frame.
+			if !p.again(maskKey{hash: k.hash, w: int32(s.W), h: int32(s.H)}) {
+				once = true
+			} else if g, at := p.room(&p.colours, s.W, s.H); g != nil {
 				x = &picture{texture: g.texture, page: g, at: at, by: c}
 			}
 		}
@@ -257,9 +280,10 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Poin
 				return nil, image.Point{}, err
 			}
 			const least = 64 << 10 // a card gives out no less
-			x = &picture{texture: t, size: max(s.W*s.H*4, least), by: c}
+			x = &picture{texture: t, size: max(s.W*s.H*4, least), by: c, once: once}
 		}
 		p.pictures[k] = x
+		c.pictured = append(c.pictured, k)
 		p.size += x.size
 		uploadPicture(c.f, x.texture, x.at, s, true)
 	} else if x.by != nil && x.by != c {

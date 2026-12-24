@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"cmp"
 	"hash/maphash"
 	"image"
 	"slices"
@@ -11,7 +12,8 @@ import (
 
 // Small masks and pictures share large textures, the pages of an atlas, so
 // that a page of text or a row of icons is one draw. A page is filled in
-// shelves and emptied as a whole.
+// shelves and emptied as a whole. The pages are only a help: without memory
+// for them everything is drawn all the same.
 
 const (
 	pageSide = 2048 // or less if the card's textures can't be that large
@@ -19,19 +21,32 @@ const (
 	maxMask    = 256 // the longest side of a mask in the atlas
 	maxPicture = 128 // and of a picture
 
-	// How many of the latest masks that were seen once are remembered.
-	seenMasks = 4096
+	// Masks and small pictures that were seen once are remembered for so
+	// many frames, and as long again, but no more than so many of them.
+	seenFrames = 60
+	seenMost   = 32768
+
+	// After the card had no memory for a page, or had to give one up, no
+	// page is asked for during so many frames.
+	retryFrames = 60
+	// An atlas that can't take more has a page emptied at most this often.
+	unstickFrames = 30
 )
 
 type atlas struct {
 	format device.Format
 	most   int // pages
 	pages  []*page
-	full   uint64 // clock when the card had no memory for a page
+	after  uint64 // clock before which no new page is asked for
+
+	refused bool   // there was no room, and every page was in use
+	unstuck uint64 // clock when a page was last emptied for that
 }
 
 type page struct {
 	texture device.Texture
+	slot    int    // of a coverage page: which of the shaders' textures it is
+	born    uint64 // clock when it was last empty
 	used    uint64 // clock, as picture.used
 	shelves []shelf
 	height  int // that the shelves take
@@ -83,10 +98,14 @@ func (p *Painter) room(a *atlas, w, h int) (*page, image.Point) {
 	// Pages of pictures count towards the limit. They stay within half of
 	// it, as one that eviction takes away in every frame is no help.
 	colours := a == &p.colours
-	if len(a.pages) < a.most && a.full != p.clock && (!colours || (len(a.pages)+1)*p.pageBytes(a) <= p.limit/2) {
-		t, err := p.newTexture(a.format, p.side, p.side, false)
+	if len(a.pages) < a.most && p.clock >= a.after && (!colours || (len(a.pages)+1)*p.pageBytes(a) <= p.limit/2) {
+		// Not newTexture: a page mustn't cost pictures their place.
+		t, err := p.dev.NewTexture(a.format, p.side, p.side, false)
 		if err == nil {
-			g := &page{texture: t}
+			g := &page{texture: t, born: p.clock}
+			for slices.ContainsFunc(a.pages, func(x *page) bool { return x.slot == g.slot }) {
+				g.slot++
+			}
 			a.pages = append(a.pages, g)
 			if colours {
 				p.size += p.pageBytes(a)
@@ -94,7 +113,7 @@ func (p *Painter) room(a *atlas, w, h int) (*page, image.Point) {
 			at, _ := g.place(w, h, p.side)
 			return g, at
 		}
-		a.full = p.clock // don't ask again for every glyph
+		a.after = p.clock + retryFrames
 	}
 	// Empty the page that was used longest ago, unless an open frame can
 	// use it: its draws are yet to be carried out.
@@ -105,6 +124,7 @@ func (p *Painter) room(a *atlas, w, h int) (*page, image.Point) {
 		}
 	}
 	if old == nil || old.used >= p.unused() {
+		a.refused = a.refused || old != nil
 		return nil, image.Point{}
 	}
 	p.empty(old)
@@ -124,7 +144,19 @@ func (p *Painter) empty(g *page) {
 			delete(p.pictures, k)
 		}
 	}
-	g.shelves, g.height = g.shelves[:0], 0
+	g.shelves, g.height, g.born = g.shelves[:0], 0, p.clock
+}
+
+// unstick empties the oldest page of a if there was no room lately: what is
+// drawn in every frame can hold every page for ever, with little on them
+// that is still wanted. No frame may be open. It isn't done often, so that
+// what can't all fit isn't uploaded again in every frame.
+func (p *Painter) unstick(a *atlas) {
+	if !a.refused || len(a.pages) == 0 || p.clock < a.unstuck+unstickFrames {
+		return
+	}
+	a.refused, a.unstuck = false, p.clock
+	p.empty(slices.MinFunc(a.pages, func(x, y *page) int { return cmp.Compare(x.born, y.born) }))
 }
 
 // drop frees a page of a.
@@ -145,40 +177,43 @@ type maskKey struct {
 	lcd  bool
 }
 
-// mask returns where the coverage of m is in the atlas, which it uploads in
-// c's frame if need be. A mask that is new is only noted: what is drawn
-// once, such as a large shadow, mustn't push out glyphs. lcd says that the
-// three coverages of each pixel are wanted.
-func (p *Painter) mask(c *Canvas, m *gfx.Mask, lcd bool) (device.Texture, image.Point, bool) {
+// hash returns a hash of h rows of n bytes of pix.
+func (p *Painter) hash(pix []byte, stride, n, h int) uint64 {
+	if stride == n {
+		return maphash.Bytes(p.seed, pix[:n*h])
+	}
+	var m maphash.Hash
+	m.SetSeed(p.seed)
+	for y := range h {
+		m.Write(pix[y*stride:][:n])
+	}
+	return m.Sum64()
+}
+
+// mask returns the page that has the coverage of m, and where it is there,
+// which it uploads in c's frame if need be. A mask that is new is only
+// noted: what is drawn once, such as a large shadow, mustn't push out
+// glyphs. It returns nil if m isn't in the atlas.
+func (p *Painter) mask(c *Canvas, m *gfx.Mask) (*page, image.Point) {
 	if m.W > maxMask || m.H > maxMask {
-		return nil, image.Point{}, false
+		return nil, image.Point{}
 	}
 	n := m.W
-	if lcd {
+	if m.LCD {
 		n *= 3
 	}
-	k := maskKey{w: int32(m.W), h: int32(m.H), lcd: lcd}
-	if m.Stride == n {
-		k.hash = maphash.Bytes(p.seed, m.Pix[:n*m.H])
-	} else {
-		var h maphash.Hash
-		h.SetSeed(p.seed)
-		for y := range m.H {
-			h.Write(m.Pix[y*m.Stride:][:n])
-		}
-		k.hash = h.Sum64()
-	}
+	k := maskKey{hash: p.hash(m.Pix, m.Stride, n, m.H), w: int32(m.W), h: int32(m.H), lcd: m.LCD}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	x := p.masks[k]
 	upload := false
 	if x == nil {
 		if !p.again(k) {
-			return nil, image.Point{}, false
+			return nil, image.Point{}
 		}
 		g, at := p.room(&p.coverage, n, m.H)
 		if g == nil {
-			return nil, image.Point{}, false
+			return nil, image.Point{}
 		}
 		x = &picture{texture: g.texture, page: g, at: at, by: c}
 		p.masks[k] = x
@@ -196,21 +231,23 @@ func (p *Painter) mask(c *Canvas, m *gfx.Mask, lcd bool) (device.Texture, image.
 			copy(dst[y*n:], m.Pix[y*m.Stride:][:n])
 		}
 	}
-	return x.texture, x.at, true
+	return x.page, x.at
 }
 
 // again reports whether k was seen lately, and notes that it was. Two sets
-// take turns, so that there is no more than so much to remember.
+// take turns: the older one is forgotten after some frames, or when the
+// newer one is full.
 func (p *Painter) again(k maskKey) bool {
+	if p.clock-p.turned >= seenFrames || len(p.seen) >= seenMost {
+		p.seen, p.seenBefore = p.seenBefore, p.seen
+		clear(p.seen)
+		p.turned = p.clock
+	}
 	if _, ok := p.seen[k]; ok {
 		return true
 	}
 	if _, ok := p.seenBefore[k]; ok {
 		return true
-	}
-	if len(p.seen) >= seenMasks {
-		p.seen, p.seenBefore = p.seenBefore, p.seen
-		clear(p.seen)
 	}
 	p.seen[k] = struct{}{}
 	return false

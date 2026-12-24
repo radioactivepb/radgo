@@ -36,12 +36,16 @@ type Canvas struct {
 	tables   map[uint64]uint32 // where the frame has gradients' tables
 	uploaded map[*picture]bool // again, see Painter.picture
 	added    []maskKey         // to the atlas, by this frame
+	pictured []pictureKey      // added by this frame
+	draws    int               // in the device's frame
+	solid    bool              // the last draw has only solid colours, source-over
 
 	// For use again.
 	ras          gfx.Rasterizer
 	shape, inner shape
 	rest         shape
 	build        builder
+	mean         gfx.Mask // of an LCD mask that is drawn in grey
 	path         gfx.Path
 	words        []uint32
 }
@@ -172,7 +176,7 @@ func (c *Canvas) settle() {
 
 // forget drops what belongs to one device.Frame.
 func (c *Canvas) forget() {
-	c.pass = nil
+	c.pass, c.draws = nil, 0
 	clear(c.tables)
 	clear(c.uploaded)
 }
@@ -183,9 +187,7 @@ func (c *Canvas) flush() {
 		return
 	}
 	_, err := c.p.dev.Submit(c.f)
-	c.p.mu.Lock()
-	c.p.settle(c, err == nil)
-	c.p.mu.Unlock()
+	c.p.flushed(c, err == nil)
 	c.forget()
 	var f *device.Frame
 	if err == nil {
@@ -196,6 +198,27 @@ func (c *Canvas) flush() {
 	if c.f = f; f == nil {
 		c.f = &device.Frame{} // End only looks at the error
 	}
+}
+
+// sendOff is for when the card has no memory for a texture that the frame
+// needs: it sends off what is drawn so far, so that what that used can go.
+// It reports whether to try again. Nothing that is in the frame only for
+// what comes next, such as a paint, is of use after that.
+func (c *Canvas) sendOff() bool {
+	if c.err != nil || c.p.dev.Err() != nil {
+		return false
+	}
+	c.flush()
+	return c.err == nil
+}
+
+// borrow is Painter.borrow for a texture that the frame needs.
+func (c *Canvas) borrow(w, h int) (device.Texture, error) {
+	t, err := c.p.borrow(w, h)
+	if err != nil && c.sendOff() {
+		t, err = c.p.borrow(w, h)
+	}
+	return t, err
 }
 
 func (c *Canvas) fail(err error) {
@@ -213,8 +236,10 @@ func (c *Canvas) ready() bool {
 		}
 		panic("gpu: drawing outside of a frame")
 	}
-	const most = 32 << 20
-	if c.f.Paints.Len() > most || c.f.Instances.Len() > most || c.f.Texels.Len() > 4*most {
+	// The software driver maps memory for every draw, and a process has no
+	// more than some 65,000 mappings.
+	const most, mostDraws = 32 << 20, 16000
+	if c.f.Paints.Len() > most || c.f.Instances.Len() > most || c.f.Texels.Len() > 4*most || c.draws > mostDraws {
 		c.flush()
 	}
 	return c.err == nil
@@ -293,7 +318,7 @@ func (c *Canvas) putLayer(l *layer) {
 	if l.out.Empty() || c.f == nil || !c.ready() {
 		return
 	}
-	if l.texture == nil && len(l.filter) == 0 && !unbounded(l.mode) {
+	if !l.filled && len(l.filter) == 0 && !unbounded(l.mode) {
 		return // it is transparent
 	}
 	c.open(&l.target)
@@ -520,26 +545,31 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	if x0 >= -most && y0 >= -most && x0 < x1 && y0 < y1 {
 		o := image.Rect(int(x0), int(y0), int(x1), int(y1))
 		if b := o.Intersect(c.st.clip); !b.Empty() {
-			if col, ok := paint.(gfx.Color); ok && m.LCD && c.LCDText() {
+			if col, ok := paint.(gfx.Color); ok && m.LCD && c.colourText() {
 				c.drawLCD(m, o.Min, b, col)
 				return
 			}
-			s := &c.shape
-			s.form, s.box = tableForm, b
-			switch {
-			case !m.LCD && c.st.path == nil && c.fromAtlas(s, m, b.Min.Sub(o.Min)):
-			case m.LCD:
-				s.stride = b.Dx()
-				s.cov = grey(s.cov, m, b.Sub(o.Min))
-				s.pix = s.cov
-			default:
-				s.stride = m.Stride
-				s.pix = m.Pix[(b.Min.Y-o.Min.Y)*m.Stride+b.Min.X-o.Min.X:]
+			s, from := &c.shape, b.Min.Sub(o.Min)
+			if m.LCD {
+				// The mean of the three coverages, as a Surface takes it
+				// where it can't have colour. The atlas needs all of it.
+				r := image.Rect(0, 0, m.W, m.H)
+				if m.W > maxMask || m.H > maxMask {
+					r, from = b.Sub(o.Min), image.Point{}
+				}
+				s.cov = grey(s.cov, m, r)
+				c.mean = gfx.Mask{Pix: s.cov, Stride: r.Dx(), W: r.Dx(), H: r.Dy()}
+				m = &c.mean
+			}
+			s.form, s.box, s.stride = tableForm, b, m.Stride
+			s.pix = m.Pix[from.Y*m.Stride+from.X:]
+			if c.st.path == nil {
+				s.mask, s.from = m, from
 			}
 		}
 	}
 	c.fill(&c.shape, paint)
-	c.shape.pix = nil // it is the caller's
+	c.shape.pix, c.shape.mask = nil, nil // they are the caller's
 }
 
 // grey returns the part r of an LCD mask as an ordinary one, in dst if it
@@ -579,6 +609,9 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 			return
 		}
 		t := c.target()
+		// Its texture comes first: making it can send off the frame, and
+		// with it what the brush has put there.
+		c.alloc(t)
 		b, ok := brush(t, s.box)
 		if !ok || c.err != nil {
 			return
@@ -599,6 +632,7 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 	l := target{box: box}
 	defer c.release(&l)
 	if !s.box.Empty() {
+		c.alloc(&l) // first, as above
 		if b, ok := brush(&l, s.box); ok && c.err == nil {
 			c.draw(&l, s, b, device.Paint, device.Over)
 			c.done(b)
@@ -680,7 +714,7 @@ func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.
 		return
 	}
 	c.open(t) // so that there is something to copy
-	below, err := c.p.borrow(box.Dx(), box.Dy())
+	below, err := c.borrow(box.Dx(), box.Dy())
 	if err != nil {
 		c.fail(err)
 		return
@@ -694,18 +728,23 @@ func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.
 	c.draw(t, s, b, device.Composite, device.Replace)
 }
 
-// open makes sure that a pass on t is open.
-func (c *Canvas) open(t *target) {
-	if c.err != nil || c.pass != nil && c.pass.Target == t.texture {
+// alloc gets a texture for a layer that has none.
+func (c *Canvas) alloc(t *target) {
+	if t.texture != nil || c.err != nil {
 		return
 	}
-	if t.texture == nil {
-		x, err := c.p.borrow(t.box.Dx(), t.box.Dy())
-		if err != nil {
-			c.fail(err)
-			return
-		}
-		t.texture = x
+	x, err := c.borrow(t.box.Dx(), t.box.Dy())
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	t.texture = x
+}
+
+// open makes sure that a pass on t is open.
+func (c *Canvas) open(t *target) {
+	if c.alloc(t); c.err != nil || c.pass != nil && c.pass.Target == t.texture {
+		return
 	}
 	load := device.Keep
 	if !t.filled {

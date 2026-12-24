@@ -11,29 +11,24 @@ import (
 // blends by the three, which the shader gives it beside the colour.
 var lcdBlend = device.Blend{Src: device.One, Dst: device.OneMinusSrc1Color}
 
-// LCDText reports whether DrawMask would draw an LCD mask with a color in
-// colour right now, and not in grey: the card can, the canvas is Opaque,
-// and the drawing is straight onto it, source-over.
-func (c *Canvas) LCDText() bool {
-	return c.Opaque && len(c.layers) == 0 && c.st.mode == gfx.SrcOver && c.p.dev.Info().DualSource
-}
+// LCDText reports whether the canvas wants LCD masks: it is Opaque and the
+// card can blend by three coverages. In layers and other blend modes
+// DrawMask then draws them in grey, the mean of the three, as a Surface does
+// where it isn't opaque. Otherwise all of them would be drawn so, and masks
+// that are grey to begin with are sharper than that.
+func (c *Canvas) LCDText() bool { return c.Opaque && c.p.dev.Info().DualSource }
 
-// fromAtlas makes s, the part of m from from on, one that is read from the
-// atlas, if m is there.
-func (c *Canvas) fromAtlas(s *shape, m *gfx.Mask, from image.Point) bool {
-	t, at, ok := c.p.mask(c, m, false)
-	if ok {
-		at = at.Add(from)
-		s.form, s.atlas, s.first = atlasForm, t, device.At(at.X, at.Y)
-	}
-	return ok
+// colourText reports whether DrawMask draws an LCD mask with a color in
+// colour right now: only straight onto the canvas, source-over.
+func (c *Canvas) colourText() bool {
+	return c.LCDText() && len(c.layers) == 0 && c.st.mode == gfx.SrcOver
 }
 
 // drawLCD draws the part b of an LCD mask whose first pixel is at o, as a
 // Surface does where it is opaque.
 func (c *Canvas) drawLCD(m *gfx.Mask, o image.Point, b image.Rectangle, col gfx.Color) {
 	s := &c.shape
-	br := brush{flags: device.Solid, word: premultiplied(col)}
+	br := brush{flags: device.Solid | device.ThreeCoverages, word: premultiplied(col)}
 	from := b.Min.Sub(o)
 	if path := c.st.path; path != nil {
 		if b = b.Intersect(path.box); b.Empty() {
@@ -43,18 +38,12 @@ func (c *Canvas) drawLCD(m *gfx.Mask, o image.Point, b image.Rectangle, col gfx.
 		s.cutLCD(m, from, b, path, 255-c.st.fade)
 	} else {
 		br.flags |= uint32(c.st.fade) << 8
-		t, at, ok := c.p.mask(c, m, true)
-		if ok {
-			at = at.Add(image.Pt(3*from.X, from.Y))
-			s.form, s.atlas, s.first = atlasForm, t, device.At(at.X, at.Y)
-		} else {
-			s.form, s.stride = lcdForm, m.Stride
-			s.pix = m.Pix[from.Y*m.Stride+3*from.X:]
-		}
+		s.form, s.stride = lcdForm, m.Stride
+		s.pix, s.mask, s.from = m.Pix[from.Y*m.Stride+3*from.X:], m, from
 	}
 	s.box = b
 	c.draw(&c.base, s, br, device.PaintLCD, lcdBlend)
-	s.pix = nil // it is the caller's
+	s.pix, s.mask = nil, nil // they are the caller's
 }
 
 // cutLCD makes s the part b of m, which begins at from in it, with each

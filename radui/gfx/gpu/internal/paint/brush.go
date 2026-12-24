@@ -174,7 +174,7 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 		return brush{}, false
 	}
 	if m.B == 0 && m.C == 0 {
-		x, origin, err := c.p.picture(c, img)
+		x, origin, err := c.picture(img)
 		if err != nil {
 			c.fail(err)
 			return brush{}, true
@@ -199,7 +199,7 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if !ok1 || !ok2 {
 		return brush{}, false
 	}
-	x, origin, err := c.p.picture(c, img)
+	x, origin, err := c.picture(img)
 	if err != nil {
 		c.fail(err)
 		return brush{}, true
@@ -207,6 +207,15 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(img.W, img.H), device.At(origin.X, origin.Y),
 		u[0], u[1], u[2], u[3], u[4], u[5], v[0], v[1], v[2], v[3], v[4], v[5])
 	return brush{flags: device.Sample, word: uint32(w), image: x}, true
+}
+
+// picture is Painter.picture for a picture that the frame needs.
+func (c *Canvas) picture(img *gfx.Surface) (device.Texture, image.Point, error) {
+	x, at, err := c.p.picture(c, img)
+	if err != nil && c.sendOff() {
+		x, at, err = c.p.picture(c, img)
+	}
+	return x, at, err
 }
 
 // texels adds what Grid needs for the pixels from from to to of one axis,
@@ -262,7 +271,7 @@ func (c *Canvas) byCPU(t *target, box image.Rectangle, draw func(s *gfx.Surface,
 // upload returns a brush with the pixels of s, whose first one is the
 // device's pixel at.
 func (c *Canvas) upload(t *target, s *gfx.Surface, at image.Point) (brush, bool) {
-	x, err := c.p.borrow(s.W, s.H)
+	x, err := c.borrow(s.W, s.H)
 	if err != nil {
 		c.fail(err)
 		return brush{}, false

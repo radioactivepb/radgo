@@ -2116,7 +2116,7 @@ func (r *Root) Frame() error {
 	for i := 0; i < 3; i++ {
 		r.Layout()
 		r.followAnchors()
-		if r.hoverMoved {
+		if r.hoverMoved && !r.touchHeld() {
 			r.updateHover() // widgets scrolled under a still pointer
 		}
 		if !r.needLayout {

@@ -426,7 +426,7 @@ func (l *List) scrolled() {
 // the others.
 func (l *List) hoverScrolled() {
 	r := l.root
-	if r == nil || !l.hovered || r.capture != nil || r.drag != nil && !r.drag.out {
+	if r == nil || !l.hovered || r.capture != nil || r.touchHeld() || r.drag != nil && !r.drag.out {
 		return
 	}
 	wr := l.WindowRect()

@@ -16,7 +16,7 @@ if inst, _ := install.Find(app.ID); inst == nil && askUser() {
 }
 ```
 
-On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's $APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path. If the user's mimeapps.list cannot be written (on NixOS it may be a link into the read\-only store), the install completes and Installation.DefaultsErr says so.
+On Linux the AppImage, or the program and its Files for a tarball, goes to \~/.local/share/\<ID\>, with a desktop file in \~/.local/share/applications, PNG icons in the hicolor theme, and optionally a link in \~/.local/bin. An AppImage counts only when it is the one this process runs from: a program started from an AppImage terminal inherits that terminal's \$APPIMAGE, which Install ignores. The downloaded AppImage is moved unless Options.KeepSource is set. File types and URL schemes are registered through sys/assoc with the installed path. If the user's mimeapps.list cannot be written (on NixOS it may be a link into the read\-only store), the install completes and Installation.DefaultsErr says so.
 
 On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDATA%\\Programs\\\<Name\>\\\<Name\>.exe, with Options.Files beside it. A Start Menu shortcut, and with Options.DesktopShortcut one on the Desktop, is written by the shell's own IShellLinkW and carries the App.ID as its AppUserModelID, so it matches sys/notify's toasts and gives sys/nowplaying's media controls the program's name, when they get App.ID as their DesktopEntry. The "Installed apps" entry is a key under HKEY\_CURRENT\_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\\<ID\> whose Uninstall runs the program with UninstallArg (Options.UninstallArgs changes them); the program checks IsUninstall early in main and calls Uninstall. The icon shown is the program's own icon resource (app/build); App.Icon is not used. A running program cannot be deleted, so Uninstall renames the running copy to %TEMP%\\radlib\-uninstall\-\<hex\>.exe, where it stays until Temp is cleaned or a later Install or Uninstall, of any program that uses this package, removes it. Reinstalling over a running copy moves it aside as app/update does. Programs under Program Files or WindowsApps are left alone (ErrManaged).
 
@@ -318,7 +318,9 @@ type Options struct {
     // (Linux: ~/.local/share/<ID>; Windows:
     // %LOCALAPPDATA%\Programs\<Name>). It must be absolute and must not
     // be a root, the home folder, a standard folder (Documents,
-    // ~/.config, ...) or a folder that holds one.
+    // ~/.config, ...) or a folder that holds one. On Windows it, and the
+    // default folder, must be on a local drive: where the default is on a
+    // share, set Dir.
     Dir string
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.

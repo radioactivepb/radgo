@@ -289,14 +289,16 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 	s.Save()
 	defer s.Restore()
 	s.ClipRect(frame[0])
-	s.Scale(sc, sc)
 	bg := gfx.RGB(38, 38, 40)
 	fg := gfx.RGB(150, 150, 150)
 	if ww.activated {
 		bg, fg = gfx.RGB(52, 52, 56), gfx.RGB(225, 225, 225)
 	}
-	s.FillRect(gfx.Rect{X: m, Y: m, W: gw, H: t}, bg)
-	s.FillRect(gfx.Rect{X: m, Y: m + t - 1, W: gw, H: 1}, gfx.RGB(20, 20, 22))
+	// In whole pixels, as wide as the content and down to it: a part of a
+	// pixel would let the desktop show through (#353).
+	s.FillRect(gfx.Rect{X: float64(mp), Y: float64(mp), W: float64(fw), H: float64(tp)}, bg)
+	s.FillRect(gfx.Rect{X: float64(mp), Y: float64(mp+tp) - sc, W: float64(fw), H: sc}, gfx.RGB(20, 20, 22))
+	s.Scale(sc, sc)
 
 	ww.drawTitle(s, m, t, gw, fg)
 

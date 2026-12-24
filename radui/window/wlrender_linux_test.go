@@ -24,7 +24,8 @@ import (
 // compositor.
 
 // renderWl is what the fake compositor does beyond wlFake: it configures
-// popups, answers frame callbacks and releases replaced buffers.
+// popups, answers frame callbacks and releases replaced buffers. It ends
+// the connection over a popup whose parent has no buffer.
 type renderWl struct {
 	mu      sync.Mutex
 	opts    renderWlOptions
@@ -79,6 +80,10 @@ func (f *renderWl) hook(s *wlFake, iface string, id uint32, op uint16, a []byte)
 		s.mu.Unlock()
 	case iface == "xdg_surface" && op == 2: // get_popup(id, parent, positioner)
 		s.bind(u(0), "xdg_popup")
+		if f.shown[f.xsurfs[u(1)]] == 0 { // as Mutter does (#353)
+			s.send(1, 0, id, uint32(3), "Invalid popup parent window")
+			return true
+		}
 		f.popups[f.xsurfs[id]] = [2]uint32{u(0), id}
 		f.popupOf[f.xsurfs[id]] = f.sizes[u(2)]
 		return true

@@ -13,7 +13,7 @@ func (cw *cocoaWindow) hide() {
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))
 	if wasKey {
-		cw.keyToOwner()
+		cw.passKey()
 	}
 }
 

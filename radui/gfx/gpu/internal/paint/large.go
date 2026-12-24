@@ -5,6 +5,9 @@ import (
 	"hash/maphash"
 	"image"
 	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -40,24 +43,61 @@ func tilesOf(part image.Rectangle) image.Rectangle {
 	return image.Rect(part.Min.X/tileW, part.Min.Y/tileH, (part.Max.X+tileW-1)/tileW, (part.Max.Y+tileH-1)/tileH)
 }
 
-// tiles returns the hashes of the tiles numbered in n, row by row. Memory is
-// read from front to back, which is much faster than tile by tile.
+// Reading a picture that fills a 4K window takes one core longer than the
+// rest of the frame. Several get more out of the memory, up to about this
+// many.
+const (
+	mostReaders = 4
+	readerShare = 1 << 18 // pixels that are worth another reader
+)
+
+// tiles returns the hashes of the tiles numbered in n, row by row. The rows
+// of a large part are shared out among several goroutines.
 func (p *Painter) tiles(s *gfx.Surface, n image.Rectangle) []uint64 {
-	all := make([]uint64, 0, n.Dx()*n.Dy())
-	rows := make([]uint64, n.Dx()*tileH) // of pixels: those of a tile are together
-	for ty := n.Min.Y; ty < n.Max.Y; ty++ {
-		high := min(tileH, s.H-ty*tileH)
-		for y := range high {
-			row := s.Pix[(ty*tileH+y)*s.Stride:][:4*s.W]
-			for tx := n.Min.X; tx < n.Max.X; tx++ {
-				rows[(tx-n.Min.X)*tileH+y] = maphash.Bytes(p.seed, row[4*tx*tileW:min(4*(tx+1)*tileW, len(row))])
+	all := make([]uint64, n.Dx()*n.Dy())
+	if len(all) == 0 {
+		return all
+	}
+	// A Surface with too few pixels panics here, where the app can recover.
+	_ = s.Pix[(min(n.Max.Y*tileH, s.H)-1)*s.Stride+4*s.W-1]
+	readers := min(len(all)*tileW*tileH/readerShare+1, mostReaders, n.Dy(), runtime.GOMAXPROCS(0))
+	var next atomic.Int32
+	read := func() {
+		rows := make([]uint64, n.Dx()*tileH)
+		for {
+			i := int(next.Add(1)) - 1
+			if i >= n.Dy() {
+				return
 			}
-		}
-		for tx := range n.Dx() {
-			all = append(all, hashWords(p.seed, rows[tx*tileH:][:high]))
+			p.tileRow(all[i*n.Dx():][:n.Dx()], rows, s, n.Min.X, n.Min.Y+i)
 		}
 	}
+	var wg sync.WaitGroup
+	for range readers - 1 {
+		wg.Add(1)
+		go func() { defer wg.Done(); read() }()
+	}
+	read()
+	wg.Wait()
 	return all
+}
+
+// tileRow sets to to the hashes of the tiles from tx on in the row ty of
+// tiles. Memory is read from front to back, which is much faster than tile by
+// tile. The slice rows is for the hashes of the rows of pixels, those of a
+// tile together.
+func (p *Painter) tileRow(to, rows []uint64, s *gfx.Surface, tx, ty int) {
+	high := min(tileH, s.H-ty*tileH)
+	for y := range high {
+		row := s.Pix[(ty*tileH+y)*s.Stride:][:4*s.W]
+		for i := range to {
+			at := 4 * (tx + i) * tileW
+			rows[i*tileH+y] = maphash.Bytes(p.seed, row[at:min(at+4*tileW, len(row))])
+		}
+	}
+	for i := range to {
+		to[i] = hashWords(p.seed, rows[i*tileH:][:high])
+	}
 }
 
 func hashWords(seed maphash.Seed, words []uint64) uint64 {

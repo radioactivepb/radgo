@@ -48,8 +48,14 @@ func TestDocumentListIsNoTable300(t *testing.T) {
 	if listTable(tr, tr.Nodes[2]) {
 		t.Error("a document's list is a table")
 	}
+	if !documentList(tr, tr.Nodes[2]) {
+		t.Error("a document's list is not marked as one")
+	}
 	tr.Nodes[3].Text, tr.Nodes[4].Text = nil, nil
 	if !listTable(tr, tr.Nodes[2]) {
 		t.Error("a list of rows is no table")
+	}
+	if documentList(tr, tr.Nodes[2]) {
+		t.Error("a list of rows is marked as a document's")
 	}
 }

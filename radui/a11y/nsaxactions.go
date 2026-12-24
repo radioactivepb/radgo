@@ -99,6 +99,17 @@ func listTable(t *Tree, n *Node) bool {
 	})
 }
 
+// documentList reports whether n is a list of a document, whose items
+// have their own text, not a widget's rows. macOS gets it with the
+// AXContentList subrole, as WebKit gives an HTML list: VoiceOver said
+// nothing of a list without it (#300).
+func documentList(t *Tree, n *Node) bool {
+	return n.Role == RoleList && slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
+	})
+}
+
 // tableRow returns the node that macOS is to show for n, a child of a
 // table, or of a list or tree shown with rows: a row in place of an item
 // or a section's header, else n.

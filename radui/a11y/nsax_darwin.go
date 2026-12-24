@@ -991,6 +991,9 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	}
 	var static bool
 	p.role, p.subrole, static = axRole(n)
+	if documentList(w.tree, n) {
+		p.subrole = "AXContentList"
+	}
 	checked := func() {
 		p.valueKind = valNumber
 		switch {

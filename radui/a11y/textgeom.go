@@ -81,6 +81,13 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), del, ins
 }
 
+// addsLine reports whether the change from ov to nv puts in a line break,
+// as a terminal's output does and a typed letter does not.
+func addsLine(ov, nv string) bool {
+	p, s := commonEnds(ov, nv)
+	return strings.Contains(nv[p:len(nv)-s], "\n")
+}
+
 // addsRows reports whether ins has more rows than del, not counting
 // empty rows at their ends, or replaces only blanks.
 func addsRows(del, ins string) bool {

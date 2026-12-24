@@ -72,7 +72,8 @@ type Adapter struct {
 // prompt after it often come as two updates 1 ms apart: Orca would find
 // the caret behind the prompt and leave the output out (radgo #259). It
 // is counted from the first change, so output that goes on is told of
-// this often, and is too short to be noticed.
+// this often, and is too short to be noticed. Only a change with a line
+// break waits: typed letters are told of one by one, as Orca echoes them.
 const terminalHold = 50 * time.Millisecond
 
 type heldText struct {
@@ -777,10 +778,10 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		}
 		if n.Text != nil && o.Text != nil {
 			h := heldText{win, id}
-			if n.Role == RoleTerminal && (o.Text.Value != n.Text.Value || a.held[h] != nil) {
+			if n.Role == RoleTerminal && (a.held[h] != nil || addsLine(o.Text.Value, n.Text.Value)) {
 				a.holdText(h, o.Text)
 			} else {
-				a.textEvents(path, o.Text, n.Text, false)
+				a.textEvents(path, o.Text, n.Text, n.Role == RoleTerminal)
 			}
 		}
 	}

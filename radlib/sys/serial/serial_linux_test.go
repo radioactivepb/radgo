@@ -342,3 +342,39 @@ func TestWriteDrainAtHangup(t *testing.T) {
 		t.Fatalf("Drain after hang-up: %v, want EIO", err)
 	}
 }
+
+// After a hang-up every method but Read, which ends the stream with
+// io.EOF, reports a lost port and keeps the system's error. While the
+// device is there, a request it does not take is not a lost port: a pty
+// has no modem lines.
+func TestPortLostAtHangup(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	calls := portCalls(p)
+	calls["Write"] = func() error { _, err := p.Write([]byte("x")); return err }
+	calls["Drain"] = p.Drain
+	for name, f := range calls {
+		if err := f(); errors.Is(err, ErrPortLost) {
+			t.Errorf("%s before the hang-up: %v", name, err)
+		}
+	}
+	m.Close()
+	for name, f := range calls {
+		if err := f(); !errors.Is(err, ErrPortLost) || !errors.Is(err, syscall.EIO) {
+			t.Errorf("%s after the hang-up: %v, want ErrPortLost and EIO", name, err)
+		}
+	}
+	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
+		t.Errorf("Read after the hang-up: n=%d err=%v, want io.EOF", n, err)
+	}
+	p.Close()
+	for name, f := range calls {
+		if err := f(); !errors.Is(err, os.ErrClosed) || errors.Is(err, ErrPortLost) {
+			t.Errorf("%s after Close: %v, want os.ErrClosed", name, err)
+		}
+	}
+}

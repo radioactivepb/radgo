@@ -84,7 +84,7 @@ func (m *measurer) more() bool {
 		}
 		var xs, xe float64
 		if gi < len(gs) {
-			xs = base + gs[gi].X
+			xs = base + gs[gi].X - gs[gi].lean // as the upright font measures
 			xe = xs
 			if gi > 0 && gs[gi-1].Font == gs[gi].Font {
 				p := &gs[gi-1]

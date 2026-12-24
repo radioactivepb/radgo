@@ -99,6 +99,8 @@
 //     give the answer exact arithmetic on the float64 inputs would give,
 //     for every finite input. A floating-point filter with Shewchuk's
 //     error bounds decides the common case; math/big decides the rest.
+//     Which hits [CubicBez.IntersectCubic] returns is exact, too (see
+//     there for coordinates of extremely different sizes).
 //  2. Constructions are rounded. A computed point (an intersection, a
 //     point on a curve, a centroid) is the float64 result of a
 //     documented formula and can be off by a few units in the last place
@@ -172,5 +174,7 @@
 // random and fuzzed input. Hashes of fixed sets of results are compared
 // across platforms.
 // The predicates are not yet compared with Shewchuk's predicates.c.
-// Cubic-cubic intersection is planned and not in the API yet; see DESIGN.md.
+// [CubicBez.IntersectCubic] is checked against a search that shares no
+// code with it, on random and on nearly equal curves, and each hit with
+// 600-bit Newton steps.
 package geom

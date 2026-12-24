@@ -107,6 +107,10 @@ const (
 	errorBadCommand         = syscall.Errno(22)
 	errorGenFailure         = syscall.Errno(31)
 	errorDeviceNotConnected = syscall.Errno(1167)
+	errorDevNotExist        = syscall.Errno(55)
+	errorNoSuchDevice       = syscall.Errno(433)
+	errorDeviceRemoved      = syscall.Errno(1617)
+	errorIODevice           = syscall.Errno(1117)
 
 	drainPoll  = 5 * time.Millisecond // how often Drain looks at the queue
 	drainStall = time.Second          // queue not shrinking this long: ErrDrainStalled
@@ -326,20 +330,85 @@ func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 	return n, nil
 }
 
-// aborted sorts out how an I/O operation failed. An abort that Close
+// deviceGone reports whether code says by itself that the device behind an
+// open handle has gone. ERROR_FILE_NOT_FOUND is what older Windows
+// versions give for a device that no longer exists.
+func deviceGone(code syscall.Errno) bool {
+	switch code {
+	case errorDeviceNotConnected, errorDevNotExist, errorNoSuchDevice, errorDeviceRemoved, syscall.ERROR_FILE_NOT_FOUND:
+		return true
+	}
+	return false
+}
+
+// mayBeGone reports whether code is one that drivers give once the device
+// has gone, but that can also mean they refused one request:
+// ERROR_GEN_FAILURE, for example, is also what usbser gives when a
+// connected device does not take a line setting. ERROR_ACCESS_DENIED does
+// not mean missing rights here, since the handle was opened for reading
+// and writing; it is what a handle gives whose device is being deleted.
+func mayBeGone(code syscall.Errno) bool {
+	switch code {
+	case errorOperationAborted, errorGenFailure, errorBadCommand, errorIODevice, syscall.ERROR_ACCESS_DENIED:
+		return true
+	}
+	return false
+}
+
+// aborted sorts out how a Read, Write or Drain failed. An abort that Close
 // caused is os.ErrClosed. An abort with the port still open, and the codes
 // drivers give once the device has gone, match ErrPortLost (with the
 // system's error wrapped too), since the port is still open but will not
-// work again. Other errors are returned as they are.
+// work again. These operations ask nothing of the device that it could
+// refuse, so the codes of mayBeGone count too, except ERROR_IO_DEVICE,
+// which can be a passing fault and is left to lost. Open does not come through
+// here, so a port that another program holds is not reported as lost.
+// Other errors are returned as they are.
 func (s *sysPort) aborted(err error) error {
-	switch err {
-	case errorOperationAborted:
-		if s.isClosed() {
-			return os.ErrClosed
-		}
-	case errorDeviceNotConnected, errorGenFailure, errorBadCommand:
-	default:
+	code, ok := err.(syscall.Errno)
+	switch {
+	case !ok || code == errorIODevice || !deviceGone(code) && !mayBeGone(code):
 		return err
+	case code == errorOperationAborted && s.isClosed():
+		return os.ErrClosed
+	}
+	return fmt.Errorf("%w: %w", ErrPortLost, err)
+}
+
+// lost sorts out how any other operation on the open port failed, as
+// aborted does for Read, Write and Drain. Those ask the device for
+// something, and it can refuse while it is still there. So for the codes
+// of mayBeGone, lost asks the driver for the port's status, which every
+// driver has: only if that fails like a lost port too is the port lost.
+func (s *sysPort) lost(err error) error {
+	return s.lostErr(err, func() error {
+		if err := s.begin(); err != nil {
+			return err
+		}
+		defer s.end()
+		var errs uint32
+		var st comStat
+		return call(procClearCommError, uintptr(s.h), uintptr(unsafe.Pointer(&errs)), uintptr(unsafe.Pointer(&st)))
+	})
+}
+
+// lostErr is lost with the status request as a parameter, for the tests.
+// An err that is not a bare code (what aborted returned, errWritePurged,
+// os.ErrClosed, ErrUnsupported) is already sorted out.
+func (s *sysPort) lostErr(err error, status func() error) error {
+	code, ok := err.(syscall.Errno)
+	if !ok || !mayBeGone(code) {
+		return s.aborted(err)
+	}
+	if code == errorOperationAborted && s.isClosed() {
+		return os.ErrClosed
+	}
+	again, ok := status().(syscall.Errno)
+	if !ok || !deviceGone(again) && !mayBeGone(again) {
+		return err
+	}
+	if again == errorOperationAborted && s.isClosed() {
+		return err // Close cancelled the status request
 	}
 	return fmt.Errorf("%w: %w", ErrPortLost, err)
 }

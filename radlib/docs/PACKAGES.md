@@ -121,14 +121,16 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`intl/reltime`](../intl/reltime) | formats relative times for a locale as ECMA-402 Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR 48.2 dateFields. |
 | [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums, triangulation and an R-tree spatial index for hit testing and culling over many shapes. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
-| [`media/audio`](../media/audio) | holds what the audio decoders (media/wav, media/flac, media/mp3) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
+| [`media/audio`](../media/audio) | holds what the audio decoders (media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
 | [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
 | [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp3`](../media/mp3) | decodes MP3 audio: Layer III of MPEG-1 (ISO 11172-3), MPEG-2 (ISO 13818-3) and the unofficial MPEG-2.5, from .mp3 files and from tracks of Matroska and MP4 files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
+| [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
+| [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav). |
 | [`net/altsvc`](../net/altsvc) | parses the Alt-Svc header field (RFC 7838) and keeps the alternative services a client has learned, such as an HTTP/3 endpoint for an origin first reached over HTTP/1.1 or HTTP/2. |
 | [`net/bloburl`](../net/bloburl) | is a blob URL store (W3C File API 8): it mints "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them. |
@@ -209,7 +211,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
 | [`sys/shellenv`](../sys/shellenv) | reads the environment the user's login shell would give, so that a GUI program finds the same commands as a terminal. |
-| [`sys/sound`](../sys/sound) | plays sound on the computer's output device, with no C code: the samples of any audio.Source, such as an MP3, FLAC or WAV decoder, or samples the program writes itself. |
+| [`sys/sound`](../sys/sound) | plays sound on the computer's output device, with no C code: the samples of any audio.Source, such as an MP3, Opus, Vorbis, FLAC or WAV decoder, or samples the program writes itself. |
 | [`sys/sysinfo`](../sys/sysinfo) | reports system-wide statistics (CPU model, cores and usage, memory and swap, load, uptime, disk and network counters, temperatures and fans) and the identity of the operating system and machine: for About dialogs, crash reports, status widgets and system monitors. |
 | [`sys/term`](../sys/term) | controls the terminal a command-line program runs in: whether a file is a terminal, raw and cbreak modes with restore, the terminal's size and its changes, escape-sequence processing in the Windows console, how many colours to use, and reading a password without echo. |
 | [`sys/term/lineedit`](../sys/term/lineedit) | reads a line from a terminal with editing, history and completion, as GNU readline does. |

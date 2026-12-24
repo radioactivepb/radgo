@@ -31,6 +31,9 @@ const opticalStep = 0.25
 
 // atSize returns f as text of size logical pixels is drawn with it.
 func (f *Font) atSize(size float64) *Font {
+	if f.upright != nil {
+		return f.upright.atSize(size).oblique()
+	}
 	if !f.sized {
 		return f
 	}

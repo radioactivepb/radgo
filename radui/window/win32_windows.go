@@ -140,6 +140,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
+// GetMessageTime is when the message being handled was posted, in
+// milliseconds since the system started; radlib has no wrapper.
+var procGetMessageTime = win32.NewDLL("user32.dll").Proc("GetMessageTime")
+
 type winBackend struct {
 	app     *App
 	inst    win32.HINSTANCE
@@ -149,6 +153,7 @@ type winBackend struct {
 	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
+	clock   msClock // of scroll events
 
 	focus    *winWindow
 	keysDown []keyDown
@@ -178,8 +183,9 @@ type winBackend struct {
 }
 
 type keyDown struct {
-	code uint32
-	key  Key
+	code   uint32
+	key    Key
+	layout KeyLayout // at the press
 }
 
 // msgWindow handles the message-only window's messages.
@@ -377,6 +383,8 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	custom     bool                 // the app draws the title bar (wintitlebar_windows.go)
+	bare       bool                 // no decorations
 	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
@@ -386,6 +394,7 @@ type winWindow struct {
 	savedPlace win32.WindowPlacement
 	destroyed  bool
 	sizeMove   bool // inside a size/move modal loop
+	ownerDown  bool // hidden by Windows while its owner is minimized
 
 	// Input methods (ime_windows.go), UI thread only.
 	ime   imeGate        // whether the input method is attached
@@ -401,7 +410,7 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
+	ww := &winWindow{b: b, w: w, opts: o, custom: w.customTitle, bare: w.undecorated, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)
 	if ownerDPI > 0 {
@@ -434,7 +443,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 	}
-	if o.CustomTitleBar {
+	if ww.custom || ww.bare {
 		// The first WM_NCCALCSIZE came before ww handled messages.
 		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
 	}
@@ -442,7 +451,11 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if b.desk != nil {
 		b.desk.styleWindow(ww)
 	}
-	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
+	show := int32(win32.SW_SHOWNORMAL)
+	if o.Maximized {
+		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
+	}
+	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
 	w.width, w.height = 0, 0 // so sync reports the first size
@@ -490,6 +503,7 @@ func (ww *winWindow) syncState() {
 		Fullscreen: ww.fullscreen,
 		Minimized:  win32.IsIconic(ww.hwnd),
 	})
+	ww.w.setSuspended(win32.IsIconic(ww.hwnd) || ww.ownerDown)
 }
 
 // pos converts client pixels to logical coordinates.
@@ -545,6 +559,12 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.sync()
 		b.modalTick() // so the app draws the new size before it is painted
 		return 0, true
+	case wmShowWindow:
+		if down := winOwnerDown(ww.ownerDown, lp); down != ww.ownerDown {
+			ww.ownerDown = down
+			w.setSuspended(down || win32.IsIconic(h))
+		}
+		return 0, false // DefWindowProc hides or shows it
 	case win32.WM_ENTERSIZEMOVE:
 		if !ww.sizeMove {
 			ww.sizeMove = true
@@ -680,7 +700,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		p := win32.ScreenToClient(h, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
 		x, y := ww.pos(p.X, p.Y)
 		v := float64(d) / win32.WHEEL_DELTA
-		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods()}
+		t, _, _ := procGetMessageTime.Call() // of the message being handled
+		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods(), Time: b.clock.at(uint32(t))}
 		if msg == win32.WM_MOUSEWHEEL {
 			ev.DY = -v // the wheel turned away from the user scrolls up
 		} else {
@@ -861,29 +882,7 @@ func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	if c, ok := b.cursors[ww.cursor]; ok {
 		return c
 	}
-	id := uint16(win32.IDC_ARROW)
-	switch ww.cursor {
-	case CursorText:
-		id = win32.IDC_IBEAM
-	case CursorPointer:
-		id = win32.IDC_HAND
-	case CursorCrosshair:
-		id = win32.IDC_CROSS
-	case CursorMove:
-		id = win32.IDC_SIZEALL
-	case CursorWait:
-		id = win32.IDC_WAIT
-	case CursorNotAllowed:
-		id = win32.IDC_NO
-	case CursorResizeEW:
-		id = win32.IDC_SIZEWE
-	case CursorResizeNS:
-		id = win32.IDC_SIZENS
-	case CursorResizeNESW:
-		id = win32.IDC_SIZENESW
-	case CursorResizeNWSE:
-		id = win32.IDC_SIZENWSE
-	}
+	id := cursorTable[resolveCursor(ww.cursor, func(c Cursor) bool { return cursorTable[c].idc != 0 })].idc
 	c, _ := win32.LoadCursor(0, win32.MakeIntResource(id))
 	b.cursors[ww.cursor] = c
 	return c
@@ -1075,10 +1074,12 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 	key := winKey(vk, scan, ext)
 	mods := b.mods() | winKeypadShift(vk, key)
 	repeat := pressed && lp&(1<<30) != 0
+	var layout KeyLayout
 	if !pressed {
 		found := false
 		for i, k := range b.keysDown {
 			if k.code == code {
+				layout = k.layout
 				b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
 				found = true
 				break
@@ -1088,18 +1089,28 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 			return
 		}
 		if vk == win32.VK_SNAPSHOT {
-			b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: true, Mods: b.mods()})
+			b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: true, Mods: b.mods(),
+				Layout: KeyLayout{Position: scanPosition(code)}})
 		}
-	} else if !repeat {
-		b.keysDown = append(b.keysDown, keyDown{code, key})
+	} else {
+		// Read at presses only: TranslateMessage has just used up a dead
+		// key pressed before, which would otherwise change the answer.
+		layout = winLayout(win32.GetKeyboardLayout(0), vk, code, key, mods)
+		if !repeat {
+			b.keysDown = append(b.keysDown, keyDown{code, key, layout})
+		}
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
+	if !pressed {
+		layout.Typed, layout.Consumed = 0, 0
+	}
+	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods, Layout: layout})
 	// Both Shift keys up at once only report one release; check the other.
 	if !pressed && vk == win32.VK_SHIFT {
 		for _, k := range b.keysDown {
 			if (k.key == KeyLeftShift || k.key == KeyRightShift) && win32.GetKeyState(win32.VK_SHIFT) >= 0 {
 				b.keysDown = removeKey(b.keysDown, k.code)
-				b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false, Mods: b.mods()})
+				b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false, Mods: b.mods(),
+					Layout: KeyLayout{Position: k.layout.Position}})
 				break
 			}
 		}
@@ -1131,7 +1142,8 @@ func (b *winBackend) releaseKeys(ww *winWindow) {
 	for len(b.keysDown) > 0 {
 		k := b.keysDown[len(b.keysDown)-1]
 		b.keysDown = b.keysDown[:len(b.keysDown)-1]
-		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false})
+		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false,
+			Layout: KeyLayout{Position: k.layout.Position, Plain: k.layout.Plain, Shifted: k.layout.Shifted}})
 	}
 	b.surr = 0
 }

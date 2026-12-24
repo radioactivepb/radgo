@@ -2,6 +2,12 @@
 
 package window
 
+import (
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
+
 // macKeys maps macOS virtual key codes (kVK_*) to keys by position, for
 // keys whose meaning does not depend on the layout, and as the fallback
 // for character keys.
@@ -83,4 +89,27 @@ func keyFromChar(c byte) Key {
 		return KeyGrave
 	}
 	return KeyUnknown
+}
+
+// macLayout is the KeyLayout of a key in the current layout.
+func macLayout(code uint16, held Mods, pressed bool) KeyLayout {
+	return layoutOf(macKeys[code], held, pressed, func(m Mods, _ bool) rune {
+		var flags uint64
+		if m&ModShift != 0 {
+			flags |= darwin.FlagShift
+		}
+		if m&ModAlt != 0 {
+			flags |= darwin.FlagOption
+		}
+		if m&ModCapsLock != 0 {
+			flags |= darwin.FlagCapsLock
+		}
+		var t darwin.KeyTranslator // its own: the app's holds a pending dead key
+		s, _ := t.Translate(code, flags)
+		r, n := utf8.DecodeRuneInString(s)
+		if t.Composing() || n != len(s) || funcKeyText(s) {
+			return 0
+		}
+		return r
+	})
 }

@@ -16,11 +16,11 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dxf.Write(w, &d, nil)
 ```
 
-[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and the sheets, and skips what it does not model (blocks, inserts, dimensions, what is drawn on a sheet itself, other objects). Most drawings made in CAD programs keep much in such entities: with [ReadOptions](<#ReadOptions>).Expand, Read turns them into the types above, and [ReadOptions](<#ReadOptions>).Report tells what it left out.
+[Read](<#Read>) reads the same entity types back from any ASCII DXF file, along with the layer, linetype and text style tables and the drawing units and extents, and the sheets, and skips what it does not model (blocks, inserts, dimensions, what is drawn on a sheet itself, other objects). Most drawings made in CAD programs keep much in such entities: with [ReadOptions](<#ReadOptions>).Expand, Read turns them into the types above, and [ReadOptions](<#ReadOptions>).Skipped tells what it left out.
 
 ```
-var left dxf.ReadReport
-d, err := dxf.ReadFile("plan.dxf", &dxf.ReadOptions{Expand: true, Report: &left})
+var left map[string]int
+d, err := dxf.ReadFile("plan.dxf", &dxf.ReadOptions{Expand: true, Skipped: &left})
 ```
 
 It is bounded by [ReadOptions](<#ReadOptions>) limits, so with its default limits it is safe on untrusted input; a negative limit, which means no limit, is not.
@@ -87,7 +87,6 @@ func main() {
 - [func WriteFile(path string, d \*drawing.Drawing, opt \*WriteOptions) error](<#WriteFile>)
 - [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
-- [type ReadReport](<#ReadReport>)
 - [type SyntaxError](<#SyntaxError>)
   - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Version](<#Version>)
@@ -168,7 +167,7 @@ With [ReadOptions](<#ReadOptions>).Expand, Read also takes the following, in the
 - ATTDEF outside of blocks: its tag, as CAD programs show it.
 - HATCH with a boundary of lines and circular arcs, if it is solid. A hatch with a pattern, which without Expand reads as if it were solid, is left out.
 
-Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything whose plane is tilted from world XY where the projection cannot be kept, such as inserts and text. [ReadOptions](<#ReadOptions>).Report counts what was left out, with and without Expand.
+Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything whose plane is tilted from world XY where the projection cannot be kept, such as inserts and text. [ReadOptions](<#ReadOptions>).Skipped counts what was left out, with and without Expand. \$ATTMODE, which hides or shows all attributes, is not looked at.
 
 Read streams r; it returns a \*SyntaxError for malformed input, an error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported for a binary DXF file, or the error from r.
 
@@ -246,35 +245,24 @@ type ReadOptions struct {
     // drawing then no longer says what was a block or a dimension.
     //
     // Every copy of a block counts, with all in it, against MaxEntities
-    // and MaxVertices, and MaxEntities also limits the entities in block
-    // definitions and the number of copies.
+    // and MaxVertices. MaxEntities also limits the block definitions with
+    // their entities, and the work: a file whose copies hold more than
+    // four times as many things to look at is ErrTooLarge even if they
+    // give no entity.
     //
     // Experimental: new in 0.6.
     Expand bool
-    // Report, if not nil, is set to what Read left out of the drawing. It
-    // is only complete when Read returns no error.
+    // Skipped, if not nil, is set to how many model space entities are not
+    // in the drawing, by the DXF name of their type, such as "INSERT" or
+    // "3DSOLID"; to nil if there are none. It is set only when Read returns
+    // a drawing. DIMENSION stands for all kinds of dimension. With Expand,
+    // entities in blocks count once for each copy of the block, and what
+    // CAD programs do not show either (invisible entities, attribute
+    // definitions in blocks) does not count. A file with more than 256
+    // types has the rest under "other".
     //
     // Experimental: new in 0.6.
-    Report *ReadReport
-}
-```
-
-<a name="ReadReport"></a>
-## type ReadReport
-
-ReadReport tells what [Read](<#Read>) left out.
-
-Experimental: new in 0.6.
-
-```go
-type ReadReport struct {
-    // LeftOut counts the model space entities that are not in the drawing,
-    // by their type in the file, such as "INSERT" or "3DSOLID"; nil means
-    // none. With [ReadOptions].Expand, entities in blocks count once for
-    // each copy of the block, and what CAD programs do not show either
-    // (invisible entities, attribute definitions in blocks) does not count.
-    // A file with more than 256 types has the rest under "other".
-    LeftOut map[string]int
+    Skipped *map[string]int
 }
 ```
 
@@ -322,7 +310,7 @@ const (
 ```
 
 <a name="ParseVersion"></a>
-### func [ParseVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/dxf/writer.go#L50>)
+### func ParseVersion
 
 ```go
 func ParseVersion(name string) (Version, error)

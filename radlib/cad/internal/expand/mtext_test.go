@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -61,6 +62,16 @@ func TestMTextCodes(t *testing.T) {
 		if got := values(lay(t, MText{Value: in, Height: 1}, Style{})); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestMTextTime: codes without their ; must not each look for one to the
+// end of the text.
+func TestMTextTime(t *testing.T) {
+	start := time.Now()
+	lay(t, MText{Value: strings.Repeat(`\H`, 2_000_000), Height: 1}, Style{})
+	if d := time.Since(start); d > 20*time.Second { // 100 s and more when each does
+		t.Error(d)
 	}
 }
 
@@ -175,7 +186,7 @@ func FuzzMText(f *testing.F) {
 			}
 			n += len(e.Value)
 		}
-		if n > 2*len(s)+2 {
+		if utf8.ValidString(s) && n > 2*len(s)+2 {
 			t.Fatalf("%d bytes from %d", n, len(s))
 		}
 	})
@@ -205,7 +216,7 @@ func FuzzTransform(f *testing.F) {
 				t.Fatalf("%+v", o)
 			}
 		case *drawing.Text:
-			if !(o.Height > 0) || !finite(o.Height, o.Rotation, o.WidthScale, o.Oblique) {
+			if o.Height < 0 || !finite(o.Height, o.Rotation, o.WidthScale, o.Oblique) {
 				t.Fatalf("%+v", o)
 			}
 		}

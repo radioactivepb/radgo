@@ -237,6 +237,7 @@ func TestLooks(t *testing.T) {
 	layers := map[string]*drawing.Layer{
 		"WALL": {Name: "Wall", ACI: 3, Color: drawing.ACIColor(3), Lineweight: 35, Linetype: "DASHED"},
 		"TRUE": {Name: "True", Color: red, TrueColor: true},
+		"0":    {Name: "0", ACI: 7, Color: drawing.ACIColor(7)},
 		"ICE":  {Name: "Ice", ACI: 5, Color: drawing.ACIColor(5), Frozen: true},
 	}
 	own := drawing.Style{Layer: "Wall", ACI: 1, Color: red, Lineweight: 50, Linetype: "DOT"}
@@ -273,6 +274,13 @@ func TestLooks(t *testing.T) {
 				t.Errorf("%s, %d:\n got %+v\nwant %+v", c.name, i, got, c.want)
 			}
 		}
+	}
+	// Layer 0 can be the frozen one.
+	z := Expander{MaxEntities: 10, MaxVertices: 10, Blocks: map[string]*Block{"B": {Items: []Item{line(on(byLayer, "Wall")), line(byLayer)}}},
+		Layers: map[string]*drawing.Layer{"WALL": layers["WALL"], "0": {Name: "0", Frozen: true}}}
+	hidden, err := z.Run(&Block{Items: []Item{put("b", byLayer, Identity)}})
+	if err != nil || hidden[0].EntityStyle().Layer != "" || hidden[0].EntityStyle().ACI != 3 || *hidden[1].EntityStyle() != byLayer {
+		t.Errorf("on a frozen layer 0: %+v, %v", hidden[0], err)
 	}
 	// Nested: layer 0 and ByBlock go up through two inserts, and what an
 	// outer frozen insert hides stays hidden.
@@ -320,7 +328,7 @@ func TestLimits(t *testing.T) {
 	}
 	// 100 levels of ten inserts each, of a line, of nothing, and of only
 	// something left out.
-	for name, leaf := range map[string]*Block{"line": {Items: []Item{line(st)}}, "empty": {}, "left out": {LeftOut: Counts{1}}} {
+	for name, leaf := range map[string]*Block{"line": {Items: []Item{line(st)}}, "empty": {}, "left out": {LeftOut: Counts{{0, 1}}}} {
 		blocks := map[string]*Block{"0": leaf}
 		for i := 1; i <= 100; i++ {
 			b := &Block{}
@@ -387,7 +395,7 @@ func TestLimits(t *testing.T) {
 	id := leftOut.ID("RAY")
 	twice := put("B", st, Identity)
 	twice.Insert.Cols = 2
-	x := Expander{MaxEntities: 99, MaxVertices: 99, LeftOut: &leftOut, Blocks: map[string]*Block{"B": {LeftOut: append(make(Counts, id), 3)}}}
+	x := Expander{MaxEntities: 99, MaxVertices: 99, LeftOut: &leftOut, Blocks: map[string]*Block{"B": {LeftOut: Counts{{id, 3}}}}}
 	if _, err := x.Run(&Block{Items: []Item{put("none", st, Identity), put("B", st, Matrix{A: 1}), twice}}); err != nil {
 		t.Error(err)
 	}
@@ -409,9 +417,15 @@ func TestTally(t *testing.T) {
 		t.Errorf("%d types, T0 %d, other %d", len(m), m["T0"], m[Other])
 	}
 	var c Counts
-	c.Add(0, math.MaxInt)
-	if c.Add(0, 5); c[0] != math.MaxInt {
-		t.Error("overflow", c)
+	for _, id := range []int{7, 3, 7} {
+		c.Add(id)
+	}
+	if fmt.Sprint(c) != "[{7 2} {3 1}]" {
+		t.Error(c)
+	}
+	a.addAll(Counts{{0, math.MaxInt}})
+	if m := a.Map(); m["T0"] != math.MaxInt {
+		t.Error("overflow", m["T0"])
 	}
 	(*Tally)(nil).Add("X")
 }

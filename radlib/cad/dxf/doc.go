@@ -18,10 +18,10 @@
 // inserts, dimensions, what is drawn on a sheet itself, other objects).
 // Most drawings made in CAD programs keep much in such entities: with
 // [ReadOptions].Expand, Read turns them into the types above, and
-// [ReadOptions].Report tells what it left out.
+// [ReadOptions].Skipped tells what it left out.
 //
-//	var left dxf.ReadReport
-//	d, err := dxf.ReadFile("plan.dxf", &dxf.ReadOptions{Expand: true, Report: &left})
+//	var left map[string]int
+//	d, err := dxf.ReadFile("plan.dxf", &dxf.ReadOptions{Expand: true, Skipped: &left})
 //
 // It is bounded by [ReadOptions] limits, so with its default limits it is
 // safe on untrusted input; a negative limit, which means no limit, is not.

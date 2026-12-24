@@ -14,7 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.5)
+## 0.5.0 (2026-12-24)
+
+Release notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md).
 
 ### RadLib
 - cad/dxf (#356, Experimental): `Write` stores a polyline's constant width, `Style.LineWidth`, and `Read` gives it back, as `cad/dwg` does. A width was written as 0 before, so a wide line came out thin. A polyline with a negative width is now `ErrInvalid`. Files without widths are byte for byte the same.

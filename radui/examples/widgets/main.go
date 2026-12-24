@@ -4,6 +4,7 @@
 //
 //	-dir rtl     lay the gallery out right to left (mirrored), as for Arabic or Hebrew
 //	-dir locale  right to left when the locale (LANG, LC_ALL) is written right to left
+//	-gpu         draw with the graphics card, where that works
 //
 // View > Right to left switches the direction while it runs.
 package main
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/icon"
@@ -31,10 +33,15 @@ import (
 
 func main() {
 	dir := flag.String("dir", "ltr", "layout direction: ltr, rtl, or locale (right to left for an Arabic, Hebrew, Persian or Urdu locale)")
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
 	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(gpu.Options{})
+	}
 	app := window.NewApp()
 	defer app.Close()
-	w, err := app.NewWindow(window.Options{Title: "radui-go widgets", AppID: "win.radon.radui.widgets", Width: 820, Height: 600, MinWidth: 480, MinHeight: 360})
+	w, err := app.NewWindow(window.Options{Title: "radui-go widgets", AppID: "win.radon.radui.widgets", Width: 820, Height: 600, MinWidth: 480, MinHeight: 360, Renderer: card})
 	if err != nil {
 		log.Fatal(err)
 	}

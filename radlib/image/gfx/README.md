@@ -88,6 +88,7 @@ func main() {
 - [type ConicGradient](<#ConicGradient>)
 - [type FillRule](<#FillRule>)
 - [type Filter](<#Filter>)
+  - [func (f Filter) Steps() ([]FilterStep, int)](<#Filter.Steps>)
 - [type FilterFunc](<#FilterFunc>)
   - [func Blur(sigma float64) FilterFunc](<#Blur>)
   - [func Brightness(a float64) FilterFunc](<#Brightness>)
@@ -100,6 +101,7 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type FilterStep](<#FilterStep>)
 - [type GradientTable](<#GradientTable>)
   - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
 - [type Join](<#Join>)
@@ -142,6 +144,7 @@ func main() {
 - [type RadialGradient](<#RadialGradient>)
   - [func Radial(c Point, r float64, stops ...Stop) RadialGradient](<#Radial>)
 - [type Rasterizer](<#Rasterizer>)
+  - [func (z \*Rasterizer) PathBounds(p \*Path, m Affine, tol float64) (image.Rectangle, bool)](<#Rasterizer.PathBounds>)
   - [func (z \*Rasterizer) Rasterize(dst \*Mask, p \*Path, m Affine, tol float64) \*Mask](<#Rasterizer.Rasterize>)
   - [func (z \*Rasterizer) RasterizeClip(dst \*Mask, p \*Path, m Affine, tol float64, clip image.Rectangle) \*Mask](<#Rasterizer.RasterizeClip>)
   - [func (z \*Rasterizer) Runs(p \*Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool](<#Rasterizer.Runs>)
@@ -592,6 +595,17 @@ Filter is a chain of filter functions applied in order, as in CSS's filter and b
 type Filter []FilterFunc
 ```
 
+<a name="Filter.Steps"></a>
+### func (Filter) Steps
+
+```go
+func (f Filter) Steps() ([]FilterStep, int)
+```
+
+Steps returns the steps of f that do something, in order, and how far in device pixels the filter can move content, at most MaxFilterReach. It is for running filters on another backend.
+
+Experimental: new in 0.5.
+
 <a name="FilterFunc"></a>
 ## type FilterFunc
 
@@ -701,6 +715,24 @@ func Sepia(a float64) FilterFunc
 ```
 
 Sepia is CSS sepia(): 1 is fully sepia.
+
+<a name="FilterStep"></a>
+## type FilterStep
+
+FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+
+Experimental: new in 0.5.
+
+```go
+type FilterStep struct {
+    Matrix *[20]float64 // as for ColorMatrix, or nil
+    Sigma  float64      // of a blur or a shadow
+    Pad    int          // the mirrored border that BackdropFilter adds for that blur
+    Shadow bool
+    Offset image.Point // of the shadow, in whole pixels
+    Color  Color       // of the shadow
+}
+```
 
 <a name="GradientTable"></a>
 ## type GradientTable
@@ -1212,6 +1244,17 @@ true
 
 </p>
 </details>
+
+<a name="Rasterizer.PathBounds"></a>
+### func (\*Rasterizer) PathBounds
+
+```go
+func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle, bool)
+```
+
+PathBounds returns the device pixels around p under m, flattened as Runs does it: the box that Surface.BackdropFilter works on. It is false for a path with no lines.
+
+Experimental: new in 0.5.
 
 <a name="Rasterizer.Rasterize"></a>
 ### func (\*Rasterizer) Rasterize

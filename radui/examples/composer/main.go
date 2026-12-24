@@ -6,6 +6,7 @@
 // "- " is formatted as it is typed. Primary+F finds and replaces in the
 // message. Misspelled words are underlined when a Hunspell dictionary is
 // found: the installed en_US, or the .aff and .dic files -dict names.
+// -gpu draws with the graphics card, where that works.
 package main
 
 import (
@@ -20,6 +21,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/text/spell"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/spellcheck"
 	"git.radon.win/radon/radgo/radui/window"
@@ -27,13 +29,18 @@ import (
 
 func main() {
 	dict := flag.String("dict", "", "Hunspell dictionary, such as folder/en_US.dic (default: the installed en_US)")
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
 	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(gpu.Options{})
+	}
 	d, err := openDict(*dict)
 	if err != nil {
 		log.Printf("no spell checking: %v", err)
 	}
 	err = widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Composer", Width: 560, Height: 480},
+		Window: window.Options{Title: "Composer", Width: 560, Height: 480, Renderer: card},
 	}, func(r *widget.Root) widget.Widget { return build(r, d) })
 	if err != nil {
 		log.Fatal(err)

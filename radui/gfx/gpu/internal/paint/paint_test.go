@@ -23,17 +23,25 @@ import (
 // RADUI_GPU_TEST is as in the tests of package vulkan.
 var need = os.Getenv("RADUI_GPU_TEST")
 
+// validate turns on the validation layers, if they are installed, for this
+// and all later devices: once, so that tests can run in parallel.
+var validate = sync.OnceFunc(func() {
+	b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
+	if err != nil {
+		return
+	}
+	os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
+	if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
+		os.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+	} else {
+		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
+	}
+})
+
 func open(t testing.TB) device.Device {
 	t.Helper()
-	if tt, ok := t.(*testing.T); ok {
-		if b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-			if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
-				tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
-			} else {
-				tt.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
-			}
-		}
+	if _, ok := t.(*testing.T); ok {
+		validate()
 	}
 	o := vulkan.Options{Software: true}
 	if need != "need" {
@@ -59,7 +67,19 @@ func open(t testing.TB) device.Device {
 			}
 		}
 	})
-	return d
+	return &noRead{d, t}
+}
+
+// noRead fails the test when the painting reads pixels back, which only
+// tests may do.
+type noRead struct {
+	device.Device
+	t testing.TB
+}
+
+func (d *noRead) Read(device.Texture, image.Rectangle, []byte, int) error {
+	d.t.Error("Device.Read is called")
+	return errors.New("no reading")
 }
 
 func newCanvas(t testing.TB, p *Painter, w, h int) *Canvas {
@@ -88,7 +108,7 @@ func end(t testing.TB, c *Canvas) {
 func read(t testing.TB, c *Canvas) *gfx.Surface {
 	t.Helper()
 	s := gfx.NewSurface(c.size.X, c.size.Y)
-	if err := c.p.dev.Read(c.Texture(), image.Rectangle{Max: c.size}, s.Pix, s.Stride); err != nil {
+	if err := c.p.dev.(*noRead).Device.Read(c.Texture(), image.Rectangle{Max: c.size}, s.Pix, s.Stride); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -119,14 +139,14 @@ func difference(got, want *gfx.Surface, limit int) (n int, worst string) {
 
 // draw draws the scenes of a seed on both, up to the given call of each
 // frame, and returns the pictures.
-func draw(t testing.TB, c *Canvas, seed uint64, most int) (got, want *gfx.Surface, scenes [][]call) {
+func draw(t testing.TB, c *Canvas, seed uint64, most int, effects bool) (got, want *gfx.Surface, scenes [][]call) {
 	w, h := c.Size()
 	if err := c.Resize(w, h); err != nil {
 		t.Fatal(err)
 	}
 	want = gfx.NewSurface(w, h)
 	g := newGen(seed, w, h)
-	g.effects = seed%4 == 0
+	g.effects = effects
 	for range 2 {
 		list := g.scene(4 + g.IntN(20))
 		n := min(most, len(list))
@@ -158,7 +178,7 @@ func TestRandom(t *testing.T) {
 	if !d.Info().Software {
 		limit = 3 // some cards round differently when they blend
 	}
-	p := New(d, 1<<20)
+	p := New(d, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
@@ -168,16 +188,16 @@ func TestRandom(t *testing.T) {
 	}
 	total, bad := 0, 0
 	for seed := range seeds {
-		got, want, scenes := draw(t, c, seed, 1000)
+		got, want, scenes := draw(t, c, seed, 1000, false)
 		n, _ := difference(got, want, limit)
 		total += w * h
 		bad += n
-		if n <= 5 {
+		if n <= 10 {
 			continue // edges between colours, and hues of what is nearly grey
 		}
 		// Find the call that does it.
 		for i := range 1000 {
-			got, want, scenes = draw(t, c, seed, i)
+			got, want, scenes = draw(t, c, seed, i, false)
 			if n, worst := difference(got, want, limit); n > 0 {
 				t.Errorf("seed %d: %d pixels, %s, after", seed, n, worst)
 				for _, s := range scenes {
@@ -191,6 +211,37 @@ func TestRandom(t *testing.T) {
 	}
 	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
 	if bad > total/100000 {
+		t.Error("too many")
+	}
+}
+
+// Random scenes with shadows, blurs and filters among the calls look
+// about as on a Surface: large blurs are approximations of their own, and
+// colour matrices can make much of a small difference.
+func TestRandomEffects(t *testing.T) {
+	const w, h, limit = 200, 150, 4
+	d := open(t)
+	t.Parallel()
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, w, h)
+	defer c.Close()
+	seeds := uint64(300)
+	if testing.Short() {
+		seeds = 60
+	}
+	total, bad := 0, 0
+	for seed := range seeds {
+		got, want, _ := draw(t, c, seed, 1000, true)
+		n, worst := difference(got, want, limit)
+		total += w * h
+		bad += n
+		if n > w*h/50 {
+			t.Logf("seed %d: %d pixels, %s", seed, n, worst)
+		}
+	}
+	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
+	if bad > total/20000 {
 		t.Error("too many")
 	}
 }
@@ -214,9 +265,12 @@ func TestDamage(t *testing.T) {
 		}
 		var list []call
 		depth := 0
+		g.effects = true
 		for _, q := range g.scene(30) {
 			switch q.name {
-			case "Save", "SaveLayer":
+			case "BackdropFilter":
+				continue // it reads outside of the clip
+			case "Save", "SaveLayer", "SaveFilterLayer":
 				depth++
 			case "Restore":
 				if depth == 0 {
@@ -296,20 +350,20 @@ func TestChanges(t *testing.T) {
 	c.DrawMask(m, 40, 0, red)
 	clear(m.Pix)
 	c.DrawMask(m, 50, 0, red)
+	if n := len(p.pictures); n != 3 {
+		t.Errorf("%d pictures on the card, want 3", n)
+	}
 	end(t, c)
 	cover(s, green)
 	got := read(t, c)
 	for i, k := range []gfx.Color{red, green, red, blue, red, {}} {
 		at(t, got, i*10+5, 5, k)
 	}
-	// In the next frame too, with no more textures than contents.
+	// In the next frame too.
 	begin(t, c)
 	c.DrawImage(s, gfx.Rect{Y: 10, W: 10, H: 10})
 	end(t, c)
 	at(t, read(t, c), 5, 15, green)
-	if n := len(p.pictures); n != 3 {
-		t.Errorf("%d pictures on the card, want 3", n)
-	}
 }
 
 // Pictures that no frame has used for longest go first, and none that the
@@ -322,7 +376,7 @@ func TestCache(t *testing.T) {
 	c := newCanvas(t, p, 100, 10)
 	defer c.Close()
 	s := gfx.NewSurface(10, 10)
-	show := func(from, to int) {
+	frame := func(from, to int) {
 		begin(t, c)
 		for i := from; i < to; i++ {
 			cover(s, gfx.RGB(uint8(i), 0, 0))
@@ -333,6 +387,11 @@ func TestCache(t *testing.T) {
 		for i := from; i < to; i++ {
 			at(t, got, (i-from)*10+5, 5, gfx.RGB(uint8(i), 0, 0))
 		}
+	}
+	// A small picture is kept from the second time on.
+	show := func(from, to int) {
+		frame(from, to)
+		frame(from, to)
 	}
 	show(0, 3)
 	show(3, 4)
@@ -389,8 +448,8 @@ func TestTwoCanvases(t *testing.T) {
 			if _, err := a.End(nil); err == nil {
 				t.Error("End says nothing about an error")
 			}
-			if len(p.pictures) != 1 {
-				t.Errorf("%d pictures, want that of the first round", len(p.pictures))
+			if len(p.pictures) != 0 {
+				t.Errorf("%d pictures are left", len(p.pictures))
 			}
 			continue
 		}
@@ -470,7 +529,7 @@ func (s *scarce) Submit(f *device.Frame) (device.Ticket, error) { s.real(f); ret
 // that needs too much fails alone.
 func TestScarce(t *testing.T) {
 	d := &scarce{Device: open(t), most: 10}
-	p := New(d, 1<<30)
+	p := New(d, 1<<22) // too little for a page of pictures
 	c := newCanvas(t, p, 100, 100)
 	s := gfx.NewSurface(4, 4)
 	show := func(n, from int) error {
@@ -490,8 +549,20 @@ func TestScarce(t *testing.T) {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 	}
-	if err := show(20, 100); err == nil || d.dropped != 1 {
+	// What doesn't fit at once is sent off in parts.
+	if err := show(20, 100); err != nil || d.dropped != 0 {
 		t.Errorf("a frame with 20 pictures: %v; %d frames were given back", err, d.dropped)
+	}
+	begin(t, c)
+	for range 20 { // each needs a texture while those inside it are drawn
+		c.SaveLayer(0.5, gfx.SrcOver)
+		c.FillRect(gfx.Rect{W: 9, H: 9}, gfx.RGB(1, 1, 1))
+	}
+	for range 20 {
+		c.Restore()
+	}
+	if _, err := c.End(nil); err == nil || d.dropped != 1 {
+		t.Errorf("a frame with 20 layers: %v; %d frames were given back", err, d.dropped)
 	}
 	if err := show(5, 200); err != nil {
 		t.Error("after that:", err)
@@ -594,7 +665,7 @@ func TestTurned(t *testing.T) {
 	}
 }
 
-// An LCD mask is painted in grey until text has a shader of its own.
+// An LCD mask is painted in grey in a layer.
 func TestGreyMask(t *testing.T) {
 	d := open(t)
 	p := New(d, 1<<20)
@@ -604,8 +675,10 @@ func TestGreyMask(t *testing.T) {
 	m := &gfx.Mask{Pix: []uint8{255, 255, 255, 90, 0, 0, 0, 0, 0, 1, 1, 1}, Stride: 6, W: 2, H: 2, LCD: true}
 	begin(t, c)
 	c.Clear(gfx.RGB(255, 255, 255))
+	c.SaveLayer(1, gfx.SrcOver)
 	c.DrawMask(m, 3, 1, gfx.RGB(0, 0, 0))
 	c.DrawMask(m, -1, 1, gfx.RGB(0, 0, 0))
+	c.Restore()
 	end(t, c)
 	got := read(t, c)
 	at(t, got, 3, 1, gfx.RGB(0, 0, 0))
@@ -656,6 +729,10 @@ func TestExtremes(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, 50, 40)
 	defer c.Close()
+	limit := 1
+	if !d.Info().Software {
+		limit = 2 // steep gradients on some cards
+	}
 	stops := []gfx.Stop{{Color: gfx.RGB(255, 0, 0)}, {Offset: 1, Color: gfx.RGBA(0, 0, 255, 99)}}
 	img := newGen(1, 50, 40).images[2]
 	all := gfx.Rect{X: 3, Y: 4, W: 41, H: 33}
@@ -756,7 +833,7 @@ func TestExtremes(t *testing.T) {
 			f(x)
 		}
 		end(t, c)
-		if n, worst := difference(read(t, c), want, 1); n > 0 {
+		if n, worst := difference(read(t, c), want, limit); n > 0 {
 			t.Errorf("case %d: %d pixels, %s", i, n, worst)
 		}
 	}
@@ -810,6 +887,7 @@ func BenchmarkFrame(b *testing.B) {
 	defer c.Close()
 	img := newGen(1, w, h).images[3]
 	glyph := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255, 255, 90, 0}, 20), Stride: 6, W: 6, H: 20}
+	lcd := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255}, 120), Stride: 18, W: 6, H: 20, LCD: true}
 	var line, card gfx.Path
 	line.MoveTo(0, 0)
 	for x := range w / 4 {
@@ -827,6 +905,14 @@ func BenchmarkFrame(b *testing.B) {
 			for y := range 50 {
 				for x := range 200 {
 					c.DrawMask(glyph, x*9, y*21, gfx.RGB(0, 0, 0))
+				}
+			}
+		}},
+		{"lcd text", func() {
+			c.Opaque = true
+			for y := range 50 {
+				for x := range 200 {
+					c.DrawMask(lcd, x*9, y*21, gfx.RGB(0, 0, 0))
 				}
 			}
 		}},

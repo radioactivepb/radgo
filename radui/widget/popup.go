@@ -223,11 +223,15 @@ func (r *Root) framePopups() error {
 		if l.win == nil || !l.pdirty || l.win.FramePending() {
 			continue
 		}
-		fb := l.win.Framebuffer()
-		if fb == nil {
+		var c gfx.Canvas
+		if fc := beginFrame(l.win); fc != nil {
+			c = fc
+		} else if fb := l.win.Framebuffer(); fb != nil {
+			c = fb
+		} else {
 			continue
 		}
-		r.onScreen(fb, func() { r.paintPopup(l, fb) })
+		r.onScreen(c, func() { r.paintPopup(l, c) })
 		l.pdirty = false
 		r.paints++
 		if err := l.win.Present(); err != nil {

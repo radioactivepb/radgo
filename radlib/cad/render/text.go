@@ -2,6 +2,7 @@ package render
 
 import (
 	"math"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -26,14 +27,21 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	if !(wide > 0) {
 		wide = 1
 	}
+	d := e.Align.Sub(e.Insert)
+	if e.HAlign == alignAligned && d.Len() > 0 {
+		h = 1 // it follows from the points
+	}
 	if !(h > 0) || !(width > 0) || bad(h, wide, turn) || badPoint(e.Insert) || badPoint(e.Align) || !(math.Abs(e.Oblique) <= 360) {
 		return place{}, false
 	}
 	start := e.Insert
 	along, up := 0.0, 0.0 // from the start to Align, with capitals 1 high
-	switch e.HAlign {
+	ha, va := e.HAlign, e.VAlign
+	if ha < 0 || ha > drawing.AlignFit {
+		ha = drawing.AlignLeft
+	}
+	switch ha {
 	case alignAligned, drawing.AlignFit:
-		d := e.Align.Sub(e.Insert)
 		if long := d.Len(); long > 0 {
 			turn = math.Atan2(d.Y, d.X)
 			if e.HAlign == drawing.AlignFit {
@@ -43,7 +51,7 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 			}
 		}
 	default:
-		if e.HAlign == drawing.AlignLeft && e.VAlign == drawing.VAlignBaseline {
+		if ha == drawing.AlignLeft && (va <= drawing.VAlignBaseline || va > drawing.VAlignTop) {
 			break
 		}
 		start = e.Align
@@ -73,7 +81,7 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 }
 
 func (p *plotter) text(e *drawing.Text) {
-	if e.Value == "" {
+	if strings.TrimSpace(e.Value) == "" || p.check() {
 		return
 	}
 	k, ok := p.st.look(&e.Style)
@@ -160,8 +168,9 @@ func (p *plotter) text(e *drawing.Text) {
 				}
 			}
 			if l.g.stroke {
+				p.pen.loop = part[0].a == part[len(part)-1].d
 				gen(func(s *seg) bool { p.solid(s); return true })
-				p.pen.lift(part[0].a == part[len(part)-1].d)
+				p.pen.lift()
 			} else {
 				p.loop(gen)
 			}

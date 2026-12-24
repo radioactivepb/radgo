@@ -36,34 +36,47 @@ type plotter struct {
 
 	dashed int // dashes drawn so far
 	ticks  int
-	err    error // of ctx
+	err    error // of ctx or the canvas
 	pts    []drawing.Point
 	pts2   []drawing.Point
 }
 
 func newPlotter(ctx context.Context, d *drawing.Drawing, o *Options) *plotter {
-	return &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o)}
+	p := &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o)}
+	p.pen.end = p.check
+	return p
 }
 
-// stop reports whether ctx has ended. It is called for each piece of work.
-func (p *plotter) stop() bool {
-	if p.ticks++; p.ticks&1023 == 0 && p.err == nil {
+// check reports whether ctx has ended or the canvas has failed. It is called
+// before all that can take long.
+func (p *plotter) check() bool {
+	if p.err == nil {
 		p.err = p.ctx.Err()
+	}
+	if w, ok := p.pen.c.(*svgWriter); ok && p.err == nil {
+		p.err = w.err
+	}
+	return p.err != nil
+}
+
+// stop is check for each small piece of work.
+func (p *plotter) stop() bool {
+	if p.ticks++; p.ticks&1023 == 0 {
+		return p.check()
 	}
 	return p.err != nil
 }
 
 // all goes through the entities.
 func (p *plotter) all() error {
-	if err := p.ctx.Err(); err != nil {
-		return err
-	}
-	for _, e := range p.d.Entities {
-		if p.stop() {
-			return p.err
+	for i, e := range p.d.Entities {
+		if i == 0 && p.check() || p.stop() {
+			break
 		}
 		p.entity(e)
 	}
+	p.pen.flush()
+	p.check()
 	return p.err
 }
 
@@ -86,10 +99,11 @@ func (p *plotter) entity(e drawing.Entity) {
 			a, b := p.at(e.P1), p.at(e.P2)
 			if w := p.pen.brush.width; p.measure == nil && a.Dist(b) < w/2 {
 				p.dot(a, drawing.Point{X: 1}, w) // plotted as a dot
+				p.pen.lift()
 				return
 			}
 			p.unit(func(f func(*seg) bool) { f(&seg{a: a, d: b}) }, false)
-			p.pen.lift(false)
+			p.pen.lift()
 		}
 	case *drawing.Circle:
 		if e != nil && e.Radius > 0 {
@@ -126,7 +140,7 @@ func (p *plotter) entity(e drawing.Entity) {
 	case *drawing.Spline:
 		if e != nil && goodSpline(e) && p.start(&e.Style, 0) {
 			p.unit(func(f func(*seg) bool) { p.spline(e, f) }, false)
-			p.pen.lift(false)
+			p.pen.lift()
 		}
 	case *drawing.Hatch:
 		if e != nil {
@@ -160,7 +174,7 @@ func (p *plotter) start(st *drawing.Style, wide float64) bool {
 	}
 	switch {
 	case wide > 0:
-		b.width = max(p.minWidth, min(wide*p.scale, 1<<20))
+		b.width = max(p.minWidth, min(wide*p.scale, 1<<40))
 	case k.lt == nil && b.width*p.dev > 1.5:
 		b.round = true
 	}
@@ -184,12 +198,16 @@ func (p *plotter) polyline(e *drawing.Polyline) {
 	}
 	a := e.Vertices[0]
 	pa, badA := p.at(a.P), badPoint(a.P)
+	first, long, broken := pa, false, badA
+	p.pen.loop = e.Closed
 	for i := 1; i <= last; i++ {
 		if p.stop() {
 			return
 		}
 		b := e.Vertices[i%n]
 		pb, badB := p.at(b.P), badPoint(b.P)
+		long = long || pa != pb
+		broken = broken || badB
 		switch {
 		case badA || badB || pa == pb:
 		case p.straight(pa, pb, a.Bulge):
@@ -203,11 +221,15 @@ func (p *plotter) polyline(e *drawing.Polyline) {
 			p.unit(func(f func(*seg) bool) { p.bulge(pa, pb, bulge, f) }, false)
 		}
 		a, pa, badA = b, pb, badB
-		if p.pen.n > 1<<16 {
-			p.pen.flush()
+	}
+	if !long && !broken { // all in one place: a dot, as for a line
+		if p.measure != nil {
+			p.solid(&seg{a: first, d: first})
+		} else {
+			p.dot(first, drawing.Point{X: 1}, p.pen.brush.width)
 		}
 	}
-	p.pen.lift(e.Closed)
+	p.pen.lift()
 }
 
 // straight reports whether the arc from a to b can't be told from a line.
@@ -248,6 +270,7 @@ func (p *plotter) ellipse(st *drawing.Style, c, m, n drawing.Point, t0, sweep fl
 		return
 	}
 	full := sweep >= 2*math.Pi-1e-9
+	p.pen.loop = full
 	p.unit(func(f func(*seg) bool) {
 		if !full {
 			p.arc(c, m, n, t0, sweep, nil, nil, f)
@@ -256,7 +279,7 @@ func (p *plotter) ellipse(st *drawing.Style, c, m, n drawing.Point, t0, sweep fl
 		a := c.Add(m)
 		p.arc(c, m, n, 0, 2*math.Pi, &a, &a, f)
 	}, full)
-	p.pen.lift(full)
+	p.pen.lift()
 }
 
 // arc calls f with Bézier curves for the points c + m·cos t + n·sin t.
@@ -437,42 +460,66 @@ func (p *plotter) halve(s *seg, room rect, t0, t1 float64, depth int, f func(t *
 // dash draws the dashes of a piece that starts at from along its line, and
 // returns where it ends.
 func (p *plotter) dash(s *seg, from float64) float64 {
+	var tab lengths
+	long := s.length(&tab)
+	if !(long > 0) {
+		return from
+	}
 	if !s.curve {
-		long := s.length(nil)
-		if t0, t1, ok := s.clip(p.reach); ok && long > 0 {
-			p.dashPart(s, from, from+t0*long, from+t1*long, func(v float64) float64 { return (v - from) / long })
+		if t0, t1, ok := s.clip(p.reach); ok {
+			p.dashPart(s, &tab, from, t0, t1)
 		}
 		return from + long
 	}
-	var tab lengths
-	long := s.length(&tab)
-	if long > 0 {
-		// Smaller parts than for a solid line, not to go through dashes that
-		// can't be seen.
-		w, h := p.reach.size()
-		p.halve(s, p.reach.grow(max(w, h)/4), 0, 1, 0, func(_ *seg, t0, t1 float64) {
-			p.dashPart(s, from, from+tab.to(t0), from+tab.to(t1), func(v float64) float64 { return tab.at(v - from) })
-		})
-	}
+	// Smaller parts than for a solid line, not to go through dashes that
+	// can't be seen.
+	w, h := p.reach.size()
+	p.halve(s, p.reach.grow(max(w, h)/4), 0, 1, 0, func(_ *seg, t0, t1 float64) {
+		p.dashPart(s, &tab, from, t0, t1)
+	})
 	return from + long
 }
 
-// dashPart draws the dashes between the lengths a and b, which are on s. t
-// returns the parameter of s at a length.
-func (p *plotter) dashPart(s *seg, from, a, b float64, t func(float64) float64) {
-	p.fit.each(a, b, func(x, y float64) bool {
+// dashPart draws the dashes of s, which starts at from along its line, from
+// t0 to t1. tab has its lengths.
+func (p *plotter) dashPart(s *seg, tab *lengths, from, t0, t1 float64) {
+	if p.dashed >= maxDashes {
+		c := s.part(t0, t1)
+		p.pen.seg(&c)
+		return
+	}
+	long := tab[len(tab)-1]
+	// Lengths that differ by rounding only are the same, or a corner at the
+	// end of s would be missed.
+	tiny := 1e-9 * p.fit.length
+	t := func(v float64) float64 {
+		switch {
+		case v <= tiny:
+			return 0
+		case v >= long-tiny:
+			return 1
+		}
+		return tab.at(v)
+	}
+	a, b := tab.to(t0), tab.to(t1)
+	atEnd := t1 == 1 && from+long >= p.fit.length-tiny
+	p.fit.each(from+a, from+b, func(x, y float64) bool {
 		p.dashed++
+		x, y = x-from, y-from
 		if y-x < p.minWidth { // a dot; one on the joint of two pieces belongs to the second
 			mid := (x + y) / 2
-			if mid < a || mid >= b && (mid < p.fit.length || b < p.fit.length) {
-				return true
+			if mid >= a && (mid < b || atEnd) {
+				size := p.minWidth
+				if x == y {
+					size = p.pen.brush.width
+				}
+				u := t(mid)
+				p.dot(s.at(u), s.dir(u), size)
 			}
-			u := t(mid)
-			p.dot(s.at(u), s.dir(u), p.pen.brush.width)
 			return !p.stop()
 		}
 		x, y = max(x, a), min(y, b)
-		if x < y {
+		if y-x > tiny {
 			c := s.part(t(x), t(y))
 			p.pen.seg(&c)
 		}
@@ -480,22 +527,20 @@ func (p *plotter) dashPart(s *seg, from, a, b float64, t func(float64) float64) 
 	})
 }
 
-// dot draws a dot as long as the line is wide.
-func (p *plotter) dot(at, dir drawing.Point, width float64) {
+// dot draws a dot this long.
+func (p *plotter) dot(at, dir drawing.Point, long float64) {
 	if !(rect{at, at}).meets(p.reach) {
 		return
 	}
 	if p.pen.brush.round {
-		width *= 0.02 // its caps make the rest
+		long *= 0.02 // its caps make the rest
 	}
 	n := dir.Len()
 	if !(n > 0) || bad(n) {
 		dir, n = drawing.Point{X: 1}, 1
 	}
-	d := dir.Scale(width / 2 / n)
-	p.pen.lift(false)
+	d := dir.Scale(long / 2 / n)
 	p.pen.seg(&seg{a: at.Sub(d), d: at.Add(d)})
-	p.pen.lift(false)
 }
 
 func (p *plotter) hatch(e *drawing.Hatch) {
@@ -561,20 +606,28 @@ func (p *plotter) loop(gen func(func(*seg) bool)) {
 		return
 	}
 	if box.within(p.room) {
-		gen(func(s *seg) bool { p.pen.seg(s); return true })
-		p.pen.lift(true)
+		p.outline(gen)
 		return
 	}
 	// Too large to give to the canvas: cut it to the view.
 	p.pts = p.pts[:0]
 	gen(func(s *seg) bool { p.flatten(s, 0); return true })
 	pts := cut(p.pts, &p.pts2, p.reach)
-	for i := range pts {
-		if i > 0 {
-			p.pen.seg(&seg{a: pts[i-1], d: pts[i]})
+	p.outline(func(f func(*seg) bool) {
+		for i := range pts {
+			if i > 0 {
+				f(&seg{a: pts[i-1], d: pts[i]})
+			}
 		}
-	}
-	p.pen.lift(true)
+	})
+}
+
+// outline gives the pen a closed outline to fill.
+func (p *plotter) outline(gen func(func(*seg) bool)) {
+	p.pen.lift()
+	p.pen.loop = true
+	gen(func(s *seg) bool { p.pen.seg(s); return true })
+	p.pen.lift()
 }
 
 // flatten appends the ends of lines that follow s, coarse where s can't be
@@ -586,6 +639,16 @@ func (p *plotter) flatten(s *seg, depth int) {
 			a, b := s.split(0.5)
 			p.flatten(&a, depth+1)
 			p.flatten(&b, depth+1)
+			return
+		}
+	}
+	// Of points beyond one side of the view only the first and the last
+	// matter, and there can be very many.
+	if n := len(p.pts); n >= 2 {
+		x, y, z := p.pts[n-2], p.pts[n-1], s.d
+		r := p.reach
+		if max(x.X, y.X, z.X) < r.min.X || min(x.X, y.X, z.X) > r.max.X || max(x.Y, y.Y, z.Y) < r.min.Y || min(x.Y, y.Y, z.Y) > r.max.Y {
+			p.pts[n-1] = z
 			return
 		}
 	}
@@ -601,24 +664,32 @@ type brush struct {
 	round bool
 }
 
+// batch is how many pieces the pen collects before it paints.
+const batch = 4096
+
 // pen collects neighbouring entities of one look into one path, as painting
-// one is much faster than painting many.
+// one is much faster than painting many. It paints a long line in parts.
 type pen struct {
 	c     target
+	end   func() bool // reports that nothing more is to be painted
 	brush brush
 	path  gfx.Path
 	n     int // pieces in path
 
-	down        bool // in the middle of a line
-	broken      bool // the line has a gap
-	first, last drawing.Point
-	start       seg // the first piece of the line
-	pieces      int // of the line
+	loop bool // the next line, or this one, is closed
+	down bool // in the middle of a line
+	last drawing.Point
+
+	broken bool // the line has a gap
+	// head has the pieces of a closed line up to its first gap. They are
+	// drawn last, after those that lead to them, so that the first corner is
+	// like the others and nothing is drawn twice, which would make it bolder.
+	head []seg
 }
 
 // set changes the brush between entities.
 func (p *pen) set(b brush) {
-	if b != p.brush || p.n > 2048 {
+	if b != p.brush || p.n >= batch/2 {
 		p.flush()
 		p.brush = b
 	}
@@ -626,15 +697,47 @@ func (p *pen) set(b brush) {
 
 // seg draws a piece, joined to the last if it starts where that ended.
 func (p *pen) seg(s *seg) {
-	if !p.down || p.last != s.a {
-		if p.down {
-			p.broken = true
-		} else {
-			p.first, p.broken, p.pieces, p.start = s.a, false, 0, *s
-		}
-		p.path.MoveTo(s.a.X, s.a.Y)
-		p.down = true
+	first := !p.down
+	if first {
+		p.down, p.broken, p.head = true, false, p.head[:0]
 	}
+	joined := !first && p.last == s.a
+	if p.loop && !p.brush.fill && !p.broken {
+		if first || joined && len(p.head) < batch {
+			p.head = append(p.head, *s)
+			p.last = s.d
+			return
+		}
+		p.broken = true
+		if joined { // too long to keep: only half of a piece is
+			a, b := p.head[0].split(0.5)
+			p.path.MoveTo(b.a.X, b.a.Y)
+			p.add(&b)
+			for i := range p.head[1:] {
+				p.add(&p.head[1+i])
+			}
+			p.head = append(p.head[:0], a)
+		}
+	}
+	if p.n >= batch && !p.brush.fill {
+		if joined { // not at the corner, which would be lost
+			a, b := s.split(0.5)
+			p.add(&a)
+			p.flush()
+			p.path.MoveTo(b.a.X, b.a.Y)
+			p.add(&b)
+			return
+		}
+		p.flush()
+	}
+	if !joined {
+		p.path.MoveTo(s.a.X, s.a.Y)
+	}
+	p.add(s)
+}
+
+// add appends s to the path, which is where s starts.
+func (p *pen) add(s *seg) {
 	if s.curve {
 		p.path.CubicTo(s.b.X, s.b.Y, s.c.X, s.c.Y, s.d.X, s.d.Y)
 	} else {
@@ -642,25 +745,29 @@ func (p *pen) seg(s *seg) {
 	}
 	p.last = s.d
 	p.n++
-	p.pieces++
 }
 
-// lift ends a line, joining its ends if it is closed and they are there.
-func (p *pen) lift(closed bool) {
+// lift ends a line.
+func (p *pen) lift() {
 	switch {
-	case !p.down || !closed:
+	case !p.down || !p.loop:
 	case p.brush.fill:
 		p.path.Close()
-	case p.last != p.first || p.pieces < 2:
-	case !p.broken:
-		p.path.Close()
+	case p.broken:
+		for i := range p.head {
+			p.seg(&p.head[i])
+		}
 	default:
-		// Parts in between are out of the view, so there is no way round. The
-		// first piece once more makes the corner.
-		s := p.start
-		p.seg(&s)
+		start := p.head[0].a
+		p.path.MoveTo(start.X, start.Y)
+		for i := range p.head {
+			p.add(&p.head[i])
+		}
+		if p.last == start && len(p.head) > 1 {
+			p.path.Close()
+		}
 	}
-	p.down = false
+	p.down, p.loop = false, false
 }
 
 // flush paints what was collected.
@@ -668,20 +775,18 @@ func (p *pen) flush() {
 	if p.n == 0 {
 		return
 	}
-	p.path.Rule = p.brush.rule
-	if p.brush.fill {
-		p.c.Fill(&p.path, p.brush.color)
-	} else {
-		st := gfx.StrokeStyle{Width: p.brush.width}
-		if p.brush.round {
-			st.Join, st.Cap = gfx.RoundJoin, gfx.RoundCap
+	if !p.end() {
+		p.path.Rule = p.brush.rule
+		if p.brush.fill {
+			p.c.Fill(&p.path, p.brush.color)
+		} else {
+			st := gfx.StrokeStyle{Width: p.brush.width}
+			if p.brush.round {
+				st.Join, st.Cap = gfx.RoundJoin, gfx.RoundCap
+			}
+			p.c.Stroke(&p.path, st, p.brush.color)
 		}
-		p.c.Stroke(&p.path, st, p.brush.color)
 	}
 	p.path.Reset()
 	p.n = 0
-	if p.down { // in the middle of a long line
-		p.path.MoveTo(p.last.X, p.last.Y)
-		p.broken = true
-	}
 }

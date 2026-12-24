@@ -50,7 +50,8 @@
 //     and in one like it if not, so its width can differ from that in the CAD
 //     program. Capitals are as high as the text. Styles with an SHX font get
 //     the package's stroke font, which has ASCII and a few signs; other
-//     characters come from an installed font. See [Fonts]. Text less than one
+//     characters come from an installed font. See [Fonts]. A text with no
+//     height isn't drawn, unless it is fitted to two points. Text less than one
 //     and a half pixels high is a grey bar.
 //
 // # Untrusted drawings
@@ -60,7 +61,8 @@
 // and vertices, and not with their size: what is out of the view is cut off,
 // and after some four million dashes the rest of the lines are solid. Still,
 // a drawing of millions of large entities takes a while, so set a deadline on
-// ctx, which is looked at all the time. An SVG grows with the drawing; bound
+// ctx, which ends the drawing between two entities, and within long ones,
+// though not while the canvas paints one large shape. An SVG grows with the drawing; bound
 // it in the writer. One far point is enough to make the rest tiny in a
 // picture that shows all.
 //

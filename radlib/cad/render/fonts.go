@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -152,7 +153,22 @@ func (f *face) glyph(g sfnt.GlyphID) *glyph {
 		}
 	}
 	end()
+	if f.out.Area() > 0 {
+		// Outlines of CFF fonts go round the other way than TrueType ones,
+		// and would cut holes in those that they overlap.
+		x.reverse()
+	}
 	return x
+}
+
+// reverse turns the outlines of g round.
+func (g *glyph) reverse() {
+	for _, l := range g.lines {
+		slices.Reverse(l)
+		for i, s := range l {
+			l[i] = seg{s.d, s.c, s.b, s.a, s.curve}
+		}
+	}
 }
 
 // letter is a glyph in its place in a line of text whose capitals are 1 high.
@@ -230,11 +246,11 @@ func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, out *[
 	var in *face
 	plain := true
 	for i, r := range s {
-		g := f.faceFor(r, main, bold)
 		if joins(r) && i > start {
-			g = in // marks stay with their letter
+			plain = false // it stays with its letter, which is to be shaped with it
+			continue
 		}
-		p := plainRune(r)
+		g, p := f.faceFor(r, main, bold), plainRune(r)
 		if i > start && (g != in || p != plain && r != ' ') {
 			parts = append(parts, part{s[start:i], in, plain})
 			start = i

@@ -14,11 +14,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.6)
-
-### RadUI
-- window, widget (#96, Experimental): a modal dialog window can be a macOS sheet on its owner's title bar: `window.Options.Sheet`, or `widget.Root.DialogSheets` for dialog windows. Off by default and ignored on other platforms. A sheet has no close button and cannot be moved or resized by the user, a window shows one at a time, and with it a fullscreen window gets a sheet instead of an in-window dialog. Not yet tried by hand on a Mac.
-
 ## Unreleased (0.5)
 
 ### RadLib

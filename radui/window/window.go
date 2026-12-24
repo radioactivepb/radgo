@@ -131,6 +131,24 @@ type Options struct {
 	//
 	// Experimental: new in 0.3.
 	Positioned bool
+	// Renderer draws the window and its popups; nil is the CPU renderer,
+	// which also draws whenever this one can't (see Window.RendererInfo).
+	// Package gfx/gpu has one that uses the graphics card. It works on
+	// Wayland, for apps that use package widget or draw their frames with
+	// Window.BeginFrame, and is ignored elsewhere. All windows should share
+	// one. A window with an Owner uses the owner's unless it is given
+	// another one or CPURenderer.
+	//
+	// Experimental: new in 0.5.
+	Renderer Renderer
+	// Translucent says that the app wants what is behind the window to
+	// show through, where it leaves the background partly transparent. A
+	// Renderer needs to know that when the window opens; on a window
+	// without it, such pixels come out dark. The CPU renderer on Wayland
+	// goes by the pixels alone.
+	//
+	// Experimental: new in 0.5.
+	Translucent bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -238,6 +256,12 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	}
 	w.be = wb
 	w.noTouchEmu = o.NoTouchEmulation
+	w.translucent = o.Translucent
+	if o.Renderer == nil && o.Owner != nil {
+		w.renderer = o.Owner.renderer
+	} else if o.Renderer != nil && o.Renderer.WindowRenderer() != nil {
+		w.renderer = o.Renderer
+	}
 	a.windows = append(a.windows, w)
 	if o.Owner != nil {
 		o.Owner.owned = append(o.Owner.owned, w)
@@ -435,6 +459,9 @@ type Window struct {
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
 	cursor     Cursor     // set with SetCursor
+
+	renderer    Renderer // Options.Renderer, or that of a popup's parent
+	translucent bool     // Options.Translucent, and always for a popup
 }
 
 // Size returns the window's content size in logical units.
@@ -534,6 +561,11 @@ func (w *Window) SetCursor(c Cursor) {
 // redraw everything you need. It stays valid until Present. A surface
 // still held when the window closes, or when a resize replaces its
 // memory, is emptied to 0x0 first, so drawing into it does nothing.
+//
+// In a window with a Renderer it is for a frame that the CPU draws all the
+// same, and the window changes to the CPU renderer for that. To have the
+// Renderer draw, call BeginFrame first and Framebuffer only when that
+// returns nil, as a widget.Root does.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)

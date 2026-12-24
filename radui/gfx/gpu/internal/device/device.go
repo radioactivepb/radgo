@@ -4,10 +4,15 @@
 package device
 
 import (
+	"errors"
 	"image"
 	"time"
 	"unsafe"
 )
+
+// ErrBusy means that the card is still at work on as many frames as may be
+// in flight. The device goes on; [Device.Ready] says when to try again.
+var ErrBusy = errors.New("device: the card is busy with earlier frames")
 
 // Format is a texture's pixel format.
 type Format uint8
@@ -56,8 +61,13 @@ type Device interface {
 	// NewTexture makes a texture. Only a target can be drawn on.
 	NewTexture(f Format, w, h int, target bool) (Texture, error)
 	// NewFrame returns an empty frame for this device. It waits if the
-	// card is several frames behind.
+	// card is several frames behind, and returns [ErrBusy] when that takes
+	// seconds.
 	NewFrame() (*Frame, error)
+	// Ready reports whether NewFrame would return without waiting. If it
+	// wouldn't and wake isn't nil, wake is called once from another
+	// goroutine when it is time to ask again.
+	Ready(wake func()) (bool, error)
 	// Submit sends the frame off without waiting for the card. The frame
 	// belongs to the device from then on, also after an error. Frames are
 	// drawn in the order they were submitted.
@@ -95,21 +105,36 @@ const (
 	// draws the result, for blend modes and clips that the card can't
 	// blend. The gfx.BlendMode is in bits 16 to 20 of the flags.
 	Composite
+	// PaintLCD is Paint for a Solid colour whose coverage can differ between
+	// the colour channels: with the flag [ThreeCoverages] it is three bytes a
+	// pixel, red first, in the texture or the paints. Its second output, for
+	// [OneMinusSrc1Color], is how much of the target each channel covers, so
+	// it needs Info.DualSource. With one coverage it draws as Paint does
+	// under [Over], so both can be in one draw.
+	PaintLCD
+	// Effects runs one pass of a blur, shadow or colour filter on the
+	// texture [Image], as the paint's words say.
+	Effects
 	NumShaders
 )
 
+// Pages is how many textures of coverage a draw can read from.
+const Pages = 4
+
 // The slots of the textures that shaders use.
 const (
-	Atlas = iota // coverage
-	Image
-	Below // what the target holds
+	// Atlas is the first of the Pages slots for coverage. The bits of an
+	// instance's flags from [AtlasPage] on say which of them it reads.
+	Atlas = 0
+	Image = Atlas + Pages
+	Below = Image + 1 // what the target holds
 )
 
 // Instance is one rectangle to draw.
 type Instance struct {
 	X0, Y0, X1, Y1 int16 // pixels of the target
-	// Coverage says where the coverage of (X0, Y0) is: x and y in the
-	// texture [Atlas], see [At], or the number of a byte in the paints,
+	// Coverage says where the coverage of (X0, Y0) is: x and y in one of the
+	// textures from [Atlas] on, see [At], or the number of a byte in the paints,
 	// from which on one row of the rectangle follows the other.
 	Coverage uint32
 	Flags    uint32
@@ -140,10 +165,16 @@ const (
 	Conic  uint32 = 4 << 2
 	Sample uint32 = 5 << 2
 	Grid   uint32 = 6 << 2
+	// A colour, covered as far as a blurred shape in the image is.
+	Blurred uint32 = 7 << 2
 
 	// Layered scales the colour by the coverage and then by the opacity,
 	// not by their product: the two round differently.
 	Layered uint32 = 1 << 5
+	// AtlasPage is the shift of the two bits that number the atlas's page.
+	AtlasPage = 6
+	// ThreeCoverages is for PaintLCD, see there.
+	ThreeCoverages uint32 = 1 << 21
 )
 
 // Factor is what a colour is multiplied by when it is blended.
@@ -156,6 +187,9 @@ const (
 	OneMinusSrcAlpha
 	DstAlpha
 	OneMinusDstAlpha
+	// OneMinusSrc1Color is by the shader's second output, channel by
+	// channel.
+	OneMinusSrc1Color
 	NumFactors
 )
 
@@ -169,7 +203,7 @@ var (
 )
 
 // Slots is how many textures a draw can use.
-const Slots = 4
+const Slots = Pages + 2
 
 // Draw draws instances.
 type Draw struct {

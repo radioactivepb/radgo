@@ -38,6 +38,10 @@ type brush struct {
 // Sample: the size of the image and its place in the texture; the
 // transforms to its x and y, less half a pixel for smooth sampling.
 //
+// Blurred: the size of the blocks of a shadow's blurred shape; the device
+// pixel where they are counted from; the first and last of those that the
+// image holds (see paintShadow); the colour.
+//
 // Grid is different: the target's pixel that the first column and row are
 // for; how many columns there are; the image's place in the texture; and
 // two words for each column and then for each row: the numbers of two
@@ -174,16 +178,16 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 		return brush{}, false
 	}
 	if m.B == 0 && m.C == 0 {
-		x, err := c.p.picture(c, img)
+		x, origin, err := c.picture(img)
 		if err != nil {
 			c.fail(err)
 			return brush{}, true
 		}
 		by := image.Pt(whole(m.E), whole(m.F))
 		if m == gfx.Translate(float64(by.X), float64(by.Y)) && box.Add(by).In(image.Rect(0, 0, img.W, img.H)) {
-			return brush{flags: device.Blit, image: x, at: t.box.Min.Add(by)}, true
+			return brush{flags: device.Blit, image: x, at: t.box.Min.Add(by).Add(origin)}, true
 		}
-		c.words = append(c.words[:0], device.At(box.Min.X-t.box.Min.X, box.Min.Y-t.box.Min.Y), uint32(box.Dx()), 0)
+		c.words = append(c.words[:0], device.At(box.Min.X-t.box.Min.X, box.Min.Y-t.box.Min.Y), uint32(box.Dx()), device.At(origin.X, origin.Y))
 		c.words = texels(c.words, m.A, m.E, box.Min.X, box.Max.X, img.W, kind&tileX != 0, kind)
 		c.words = texels(c.words, m.D, m.F, box.Min.Y, box.Max.Y, img.H, kind&tileY != 0, kind)
 		w := device.Add(&c.f.Paints, c.words...)
@@ -199,14 +203,23 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if !ok1 || !ok2 {
 		return brush{}, false
 	}
-	x, err := c.p.picture(c, img)
+	x, origin, err := c.picture(img)
 	if err != nil {
 		c.fail(err)
 		return brush{}, true
 	}
-	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(img.W, img.H), 0,
+	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(img.W, img.H), device.At(origin.X, origin.Y),
 		u[0], u[1], u[2], u[3], u[4], u[5], v[0], v[1], v[2], v[3], v[4], v[5])
 	return brush{flags: device.Sample, word: uint32(w), image: x}, true
+}
+
+// picture is Painter.picture for a picture that the frame needs.
+func (c *Canvas) picture(img *gfx.Surface) (device.Texture, image.Point, error) {
+	x, at, err := c.p.picture(c, img)
+	if err != nil && c.sendOff() {
+		x, at, err = c.p.picture(c, img)
+	}
+	return x, at, err
 }
 
 // texels adds what Grid needs for the pixels from from to to of one axis,
@@ -262,13 +275,13 @@ func (c *Canvas) byCPU(t *target, box image.Rectangle, draw func(s *gfx.Surface,
 // upload returns a brush with the pixels of s, whose first one is the
 // device's pixel at.
 func (c *Canvas) upload(t *target, s *gfx.Surface, at image.Point) (brush, bool) {
-	x, err := c.p.borrow(s.W, s.H)
+	x, err := c.borrow(s.W, s.H)
 	if err != nil {
 		c.fail(err)
 		return brush{}, false
 	}
 	c.pass = nil
-	uploadPicture(c.f, x, s, false)
+	uploadPicture(c.f, x, image.Point{}, s, false)
 	return brush{flags: device.Blit, image: x, at: t.box.Min.Sub(at), spare: x}, true
 }
 

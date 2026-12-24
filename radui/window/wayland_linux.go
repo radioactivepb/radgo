@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
@@ -86,6 +87,8 @@ type wlBackend struct {
 	cursorScale int
 
 	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
+
+	renderers map[*render.Renderer]render.Display // by display; nil ones don't work here
 }
 
 type scrollAccum struct {
@@ -231,6 +234,13 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	// What says that a Renderer has a buffer again may have been read
+	// already, by a Roundtrip or by another window's BeginFrame: then
+	// nothing more will come to end the wait.
+	b.pollRender()
+	if len(b.app.queue) > 0 || b.app.frameDue() {
+		timeout = 0
+	}
 	for {
 		t := timeout
 		if timeout > 0 {
@@ -249,6 +259,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		}
 		b.app.takePosted()
 		b.tickRepeat()
+		b.pollRender()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
@@ -261,6 +272,11 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
+	for _, d := range b.renderers {
+		if d != nil {
+			d.Close()
+		}
+	}
 	b.closeTouch()
 	b.closePointerLock()
 	if b.cursorDev != nil {
@@ -320,6 +336,7 @@ type wlWindow struct {
 	buffers   []*shmBuffer
 	cur       *shmBuffer
 	frameWait bool
+	gpu       wlRender // with a Renderer (wlrender_linux.go)
 	cursor    Cursor
 	plock     wlWinLock         // the window's pointer lock (wlpointerlock_linux.go)
 	exported  *wayland.Exported // xdg-foreign export, made on first use
@@ -603,6 +620,8 @@ func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 }
 
 func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
+	// Also with a buffer in hand: the Renderer may have come since.
+	ww.stopRender()
 	if ww.cur != nil {
 		return ww.cur.view, nil
 	}
@@ -673,6 +692,10 @@ func (ww *wlWindow) framebufferAge() int {
 // present shows the current buffer. damage, in logical content
 // coordinates, limits what the compositor copies; nil means all of it.
 func (ww *wlWindow) present(damage []gfx.Rect) error {
+	ww.gpu.wanted, ww.gpu.asked = ww.gpu.asked, false
+	if ww.gpu.canvas != nil {
+		return ww.presentRender(damage)
+	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -684,9 +707,10 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 		sb.frame = 0
 		return nil
 	}
-	if ww.remapped {
+	if ww.remapped || ww.gpu.fresh {
 		damage = nil
 	}
+	ww.gpu.fresh = false
 	if ww.csd {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -698,6 +722,18 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	} else {
 		sb.hasDec = false
 	}
+	if err := ww.surface.Attach(sb.buf, 0, 0); err != nil {
+		return err
+	}
+	ww.presents++
+	sb.frame, sb.busy = ww.presents, true
+	v := sb.viewAt
+	return ww.commitFrame(damage, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]), sb.w, sb.h)
+}
+
+// commitFrame shows the buffer that was attached, of bw x bh pixels with
+// the content at at. damage is as for present.
+func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh int) error {
 	s := ww.surface
 	if ww.viewport != nil && ww.scale120 > 0 {
 		if ww.bufferScale != 1 {
@@ -712,29 +748,17 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 			ww.bufferScale = bs
 		}
 	}
-	if err := s.Attach(sb.buf, 0, 0); err != nil {
-		return err
-	}
 	switch {
 	case s.Version() >= 4 && damage != nil:
-		// Buffer pixels, rounded outwards, clipped to the content.
-		sc := ww.w.scale
-		for _, d := range damage {
-			x0 := max(0, int(math.Floor(d.X*sc)))
-			y0 := max(0, int(math.Floor(d.Y*sc)))
-			x1 := min(sb.viewAt[2], int(math.Ceil((d.X+d.W)*sc)))
-			y1 := min(sb.viewAt[3], int(math.Ceil((d.Y+d.H)*sc)))
-			if x1 > x0 && y1 > y0 {
-				s.DamageBuffer(int32(sb.viewAt[0]+x0), int32(sb.viewAt[1]+y0), int32(x1-x0), int32(y1-y0))
-			}
+		for _, r := range deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()}) {
+			r = r.Add(at.Min)
+			s.DamageBuffer(int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy()))
 		}
 	case s.Version() >= 4:
-		s.DamageBuffer(0, 0, int32(sb.w), int32(sb.h))
+		s.DamageBuffer(0, 0, int32(bw), int32(bh))
 	default:
 		s.Damage(0, 0, math.MaxInt32, math.MaxInt32)
 	}
-	ww.presents++
-	sb.frame = ww.presents
 	if !ww.frameWait {
 		cb, err := s.Frame()
 		if err != nil {
@@ -750,7 +774,6 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 			ww.w.frameReady = true
 		}
 	}
-	sb.busy = true
 	if err := s.Commit(); err != nil {
 		return err
 	}
@@ -795,6 +818,7 @@ func (ww *wlWindow) close() {
 		b.ptrFocus = nil
 	}
 	ww.dropLock() // before the surface it names
+	ww.stopRender()
 	b.dndClosed(ww)
 	if ww.exported != nil {
 		ww.exported.Destroy()
@@ -832,6 +856,9 @@ func (ww *wlWindow) close() {
 	ww.buffers, ww.cur = nil, nil
 	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
+	if ww.w.renderer != nil {
+		b.dropRenderer(ww.w.renderer)
+	}
 	b.conn.Roundtrip()
 }
 
@@ -1330,7 +1357,9 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 
 func closeFD(fd int) { _ = fdClose(fd) }
 
-func (ww *wlWindow) pending() bool { return ww.frameWait }
+func (ww *wlWindow) pending() bool {
+	return ww.frameWait || ww.gpu.wanted && ww.startRender() && !ww.renderReady()
+}
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns
 // "wayland:HANDLE" for the desktop portal.

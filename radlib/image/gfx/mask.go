@@ -209,6 +209,22 @@ func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rec
 	return z.r.runs(z.polys, p.Rule, bounds, clip, f)
 }
 
+// PathBounds returns the device pixels around p under m, flattened as
+// Runs does it: the box that Surface.BackdropFilter works on. It is false
+// for a path with no lines.
+//
+// Experimental: new in 0.5.
+func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle, bool) {
+	if p == nil || p.Empty() {
+		return image.Rectangle{}, false
+	}
+	if !(tol > 0) { // NaN too, as in Surface.tol
+		tol = DefaultTolerance
+	}
+	z.polys = p.flattenInto(z.polys, m, tol)
+	return polyBounds(z.polys)
+}
+
 // StrokeRuns is Runs for the outline that Surface.Stroke paints along p
 // with style st. Unlike Runs it allocates, to build the outline.
 //

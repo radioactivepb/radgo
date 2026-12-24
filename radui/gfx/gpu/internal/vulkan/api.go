@@ -17,6 +17,7 @@ type instanceAPI struct {
 	GetPhysicalDeviceProperties, GetPhysicalDeviceProperties2,
 	GetPhysicalDeviceFeatures2, GetPhysicalDeviceQueueFamilyProperties,
 	GetPhysicalDeviceMemoryProperties, GetPhysicalDeviceExternalSemaphoreProperties,
+	GetPhysicalDeviceFormatProperties2, GetPhysicalDeviceImageFormatProperties2,
 	CreateDevice, GetDeviceProcAddr fn
 }
 
@@ -33,7 +34,8 @@ type deviceAPI struct {
 	CmdBeginRendering, CmdEndRendering, CmdBindPipeline, CmdSetViewport,
 	CmdSetScissor, CmdPushConstants, CmdDraw, QueueSubmit,
 
-	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR fn
+	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR, GetImageSubresourceLayout,
+	GetMemoryFdKHR, GetImageDrmFormatModifierPropertiesEXT fn
 }
 
 // functions sets every field of the struct at api with get, whose
@@ -73,12 +75,12 @@ const (
 
 	memoryDeviceLocal, memoryHostVisible, memoryHostCoherent, memoryHostCached = 1, 2, 4, 8
 
-	stageTop, stageVertex, stageFragment, stageColorOutput, stageTransfer, stageHost = 1, 8, 0x80, 0x400, 0x1000, 0x4000
+	stageTop, stageVertex, stageFragment, stageColorOutput, stageTransfer, stageHost, stageBottom = 1, 8, 0x80, 0x400, 0x1000, 0x4000, 0x2000
 
 	accessShaderRead, accessColorRead, accessColorWrite     = 0x20, 0x80, 0x100
 	accessTransferRead, accessTransferWrite, accessHostRead = 0x800, 0x1000, 0x2000
 
-	layoutUndefined, layoutColor, layoutShaderRead, layoutTransferSrc, layoutTransferDst = 0, 2, 5, 6, 7
+	layoutUndefined, layoutGeneral, layoutColor, layoutShaderRead, layoutTransferSrc, layoutTransferDst = 0, 1, 2, 5, 6, 7
 
 	descriptorSampledImage, descriptorStorageBuffer = 2, 7
 
@@ -86,6 +88,9 @@ const (
 
 	aspectColor    = 1
 	familyIgnored  = 1<<32 - 1
+	familyForeign  = 1<<32 - 3
+	dmaBuf         = 0x200 // VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
+	tilingModifier = 1000158000
 	syncFD         = 0x10 // VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT
 	exportable     = 1    // VK_EXTERNAL_SEMAPHORE_FEATURE_EXPORTABLE_BIT
 	pushDescriptor = 1    // VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR

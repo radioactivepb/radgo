@@ -98,6 +98,7 @@ func main() {
   - [func Opacity(a float64) FilterFunc](<#Opacity>)
   - [func Saturate(s float64) FilterFunc](<#Saturate>)
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
+- [type FilterStep](<#FilterStep>)
 - [type GradientTable](<#GradientTable>)
   - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
 - [type Join](<#Join>)
@@ -577,6 +578,17 @@ func Sepia(a float64) FilterFunc
 Sepia is CSS sepia(): 1 is fully sepia.
 
 It calls [gfx.Sepia](<#Sepia>).
+
+<a name="FilterStep"></a>
+## type FilterStep
+
+FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+
+It is an alias of [gfx.FilterStep](<#FilterStep>).
+
+```go
+type FilterStep = gfx.FilterStep
+```
 
 <a name="GradientTable"></a>
 ## type GradientTable

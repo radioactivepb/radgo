@@ -34,7 +34,7 @@ func TestClipboardE2E(t *testing.T) {
 	present(w)
 	ptr, err := wltest.NewPointer(1024, 768)
 	if err != nil {
-		t.Fatal(err)
+		t.Skip(err) // no virtual pointer, as on KWin
 	}
 	defer ptr.Close()
 	pollFor := func(app *App, d time.Duration, done func(Event) bool) bool {

@@ -639,7 +639,8 @@ type Plan struct {
     // A file that was moved, so that its content stays, does not count.
     Deletes [2]int
     // Replaces is how many files on each side would be replaced, indexed
-    // by A and B.
+    // by A and B. Unlike Deletes, and unlike what Options.MaxReplaces
+    // limits, it counts a file whose content moves to another name.
     Replaces [2]int
     // Stop is why Apply will refuse the plan while AllowDeletes is false,
     // or nil.

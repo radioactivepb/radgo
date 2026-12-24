@@ -1,5 +1,5 @@
 # Release gates for radgo (one Go module, git.radon.win/radon/radgo, with
-# two trees: radlib/ and radui/), on every push to main, v0.4, v0.5 and cutover/**
+# two trees: radlib/ and radui/), on every push to main, v0.6 and cutover/**
 # and every pull request: gofmt, CGO_ENABLED=0 build, cross-platform vet,
 # 386 tests, the API compatibility check and govulncheck. RadLib adds the
 # live sys/ffi tests; RadUI adds the eight-target desktop build (radui-go
@@ -70,7 +70,7 @@ on:
   # the root (not radlib/archive, a Go package) holds old reviews, notes
   # and logs that nothing builds or reads.
   push:
-    branches: [main, "v0.4", "v0.5", "cutover/**"] # not v0.4-<topic>
+    branches: [main, "v0.6", "cutover/**"] # not v0.6-<topic>
     paths-ignore:
       - "*.md"
       - LICENSE
@@ -210,10 +210,10 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./radlib/... ./internal/...
-      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64)
         run: |
           set -e
-          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radlib/... ./internal/...
           done
@@ -323,10 +323,10 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./radui/...
-      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, darwin/amd64, windows/amd64)
         run: |
           set -e
-          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./radui/...
           done

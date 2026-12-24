@@ -50,7 +50,6 @@ func (d *Document) Write(w io.Writer) error {
 		// images, as the page size did before sections.
 		dw.textW = dw.sectionTextWidth(last)
 	}
-	dw.fullW = dw.textW
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
 	p.AddRel("", opc.RelExtendedProps, "docProps/app.xml", false)
@@ -186,9 +185,9 @@ type docWriter struct {
 	bookmarks map[string]bool
 	bmID      int
 	// textW is the width tables and images are sized to where they are
-	// written; fullW is the page's text width, which headers and footers
-	// keep whatever columns the section that writes them has.
-	textW, fullW float64
+	// written. picW, when over 0, is the limit for pictures outside tables
+	// and text boxes instead: a section's widest column.
+	textW, picW float64
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
 	hfParts []hfPart
@@ -222,10 +221,10 @@ func twips(pt float64) int { return int(math.Round(pt * 20)) }
 
 func esc(s string) string { return opc.Escape(s) }
 
-// body writes the body's blocks. In a section with columns, tables,
-// images and text boxes are sized to the widest column (which column a
-// block lands in is not known); elsewhere to the last section's text
-// width, as before columns.
+// body writes the body's blocks. In a section with columns, tables and text
+// boxes are sized to the narrowest column and pictures to the widest (which
+// column a block lands in is not known); elsewhere to the last section's
+// text width, as before columns.
 func (dw *docWriter) body(b *bytes.Buffer, blocks []Block, last *Section) {
 	full := dw.textW
 	for len(blocks) > 0 {
@@ -237,10 +236,11 @@ func (dw *docWriter) body(b *bytes.Buffer, blocks []Block, last *Section) {
 			}
 		}
 		if sec != nil && sec.Columns.multi() {
-			dw.textW = sec.Columns.width(dw.sectionTextWidth(sec))
+			w := dw.sectionTextWidth(sec)
+			dw.textW, dw.picW = sec.Columns.width(w), sec.Columns.widest(w)
 		}
 		dw.blocks(b, blocks[:n])
-		dw.textW = full
+		dw.textW, dw.picW = full, 0
 		blocks = blocks[n:]
 	}
 }
@@ -607,7 +607,11 @@ func (dw *docWriter) image(b *bytes.Buffer, img *Image, rpr string) {
 			w, h = 144, 144
 		}
 	}
-	if maxW := dw.textW; w > maxW && maxW > 0 {
+	maxW := dw.textW
+	if dw.picW > 0 && dw.tbDepth == 0 && dw.tblDepth == 0 && dw.part == "word/document.xml" {
+		maxW = dw.picW
+	}
+	if w > maxW && maxW > 0 {
 		h, w = h*maxW/w, maxW
 	}
 	cx, cy := int64(w*emuPerPoint), int64(h*emuPerPoint)

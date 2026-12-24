@@ -45,13 +45,17 @@ func signedPt(v float64) float64 {
 // textBox writes a run holding a text box; rpr are the run's properties.
 func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 	width, height := t.Width, t.Height
+	ins := t.margins()
+	left, top := float64(ins[0])/emuPerPoint, float64(ins[1])/emuPerPoint
+	right, bottom := float64(ins[2])/emuPerPoint, float64(ins[3])/emuPerPoint
 	if !(width > 0) {
 		width = dw.textW
 		if !(width > 0) {
 			width = 216
 		}
 	}
-	width = clampPt(width, 2*boxInset+1, maxBoxSize)
+	width = clampPt(width, min(left+right, 2*boxInset)+1, maxBoxSize)
+	textW := max(width-left-right, 1)
 	// Only a floating box is set to grow with its text: LibreOffice draws
 	// the text of a growing box in a line outside the box. A box in the
 	// line with no height gets an estimated one.
@@ -59,7 +63,7 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 
 	var content bytes.Buffer
 	saved, savedMarks := dw.textW, dw.noMarks
-	dw.textW, dw.noMarks = width-2*boxInset, true
+	dw.textW, dw.noMarks = textW, true
 	dw.tbDepth++
 	dw.blocks(&content, t.Blocks)
 	dw.tbDepth--
@@ -71,9 +75,9 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 	}
 	if !(height > 0) {
 		// For a growing box this is only the size it starts with.
-		height = textHeight(t.Blocks, width-2*boxInset, 0) + 2*boxInsetV
+		height = textHeight(t.Blocks, textW, 0) + top + bottom
 	}
-	height = clampPt(height, 2*boxInsetV+1, maxBoxSize)
+	height = clampPt(height, min(top+bottom, 2*boxInsetV)+1, maxBoxSize)
 
 	cx, cy := int64(width*emuPerPoint), int64(height*emuPerPoint)
 	dw.drawingID++
@@ -152,7 +156,8 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 		`<wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="%d" cy="%d"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>%s<a:ln w="6350">%s</a:ln></wps:spPr>`+
 		`<wps:txbx><w:txbxContent>`, cx, cy, fill, line)
 	b.Write(content.Bytes())
-	fmt.Fprintf(b, `</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="square" lIns="91440" tIns="45720" rIns="91440" bIns="45720" anchor="t" anchorCtr="0">%s</wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`, fit)
+	fmt.Fprintf(b, `</w:txbxContent></wps:txbx><wps:bodyPr rot="0" vert="horz" wrap="square" lIns="%d" tIns="%d" rIns="%d" bIns="%d" anchor="t" anchorCtr="0">%s</wps:bodyPr></wps:wsp></a:graphicData></a:graphic>`,
+		ins[0], ins[1], ins[2], ins[3], fit)
 	if f == nil {
 		b.WriteString("</wp:inline>")
 	} else {
@@ -262,17 +267,28 @@ func emuAttr(e *elem, name string) float64 {
 	return min(v/emuPerPoint, maxBoxSize)
 }
 
-// keepTextArea grows a box whose insets are smaller than the ones Write
-// gives every box, so that its text has the room it had. A size of 0 (the
-// default) stays.
-func (t *TextBox) keepTextArea(left, top, right, bottom float64) {
-	grow := func(size *float64, by float64) {
-		if *size > 0 {
-			*size = min(*size+by, maxBoxSize)
-		}
+// defaultInsets are Word's text margins, left, top, right and bottom, in
+// EMU.
+var defaultInsets = [4]int64{91440, 45720, 91440, 45720} // boxInset, boxInsetV
+
+// margins returns the box's text margins in EMU.
+func (t *TextBox) margins() [4]int64 {
+	if t.insets != nil {
+		return *t.insets
 	}
-	grow(&t.Width, max(0, boxInset-left)+max(0, boxInset-right))
-	grow(&t.Height, max(0, boxInsetV-top)+max(0, boxInsetV-bottom))
+	return defaultInsets
+}
+
+// keepMargins records a file's text margins, in points, for Write. Word's
+// defaults are not recorded, so such a box equals one made by hand.
+func (t *TextBox) keepMargins(left, top, right, bottom float64) {
+	var in [4]int64
+	for i, v := range [4]float64{left, top, right, bottom} {
+		in[i] = int64(math.Round(clampPt(v, 0, maxBoxSize) * emuPerPoint))
+	}
+	if in != defaultInsets {
+		t.insets = &in
+	}
 }
 
 // boxShape returns the first shape below e that holds a text box: a group
@@ -308,7 +324,7 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		}
 		return def
 	}
-	t.keepTextArea(inset("lIns", boxInset), inset("tIns", boxInsetV), inset("rIns", boxInset), inset("bIns", boxInsetV))
+	t.keepMargins(inset("lIns", boxInset), inset("tIns", boxInsetV), inset("rIns", boxInset), inset("bIns", boxInsetV))
 	if sp := wsp.child("spPr"); sp != nil {
 		// A shape's style refers to the theme for what spPr leaves out.
 		styled := func(ref string) bool {
@@ -476,7 +492,7 @@ func vmlBox(e *elem) TextBox {
 			insets[i] = clampPt(parseCSSLength(v), 0, maxBoxSize)
 		}
 	}
-	t.keepTextArea(insets[0], insets[1], insets[2], insets[3])
+	t.keepMargins(insets[0], insets[1], insets[2], insets[3])
 	off := func(v string) bool { return v == "f" || v == "false" }
 	// VML shapes are white with a black line unless they say otherwise,
 	// in an attribute or in a child element.

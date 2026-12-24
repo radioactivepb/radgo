@@ -32,7 +32,8 @@
 // its own, a helper of a few hundred bytes of machine code that the app
 // starts through the system's program loader. The two share memory. If a
 // driver crashes, the helper dies and the window goes on with the CPU
-// renderer. The helper ends when the last window closes, or with the app.
+// renderer. After some seconds it goes back to the card by itself, unless
+// that is lost again and again in a short time. The helper ends when the last window closes, or with the app.
 // It protects from drivers that crash or hang, not from hostile ones: it
 // runs with the rights of the user, as the app does.
 //

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 
@@ -92,7 +93,9 @@ func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulka
 	s.opening, o.err = nil, err
 	alone := false
 	if err != nil {
-		s.opens-- // it wasn't lost
+		if !passing(err) {
+			s.opens-- // it wasn't lost
+		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
 		s.card = o.card
@@ -112,6 +115,11 @@ func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulka
 		f()
 	}
 }
+
+// passing reports whether a card that couldn't be opened because of err may
+// open the next time: its driver crashed or hung. That counts as a loss.
+// What a card or driver lacks it will lack again.
+func passing(err error) bool { return errors.Is(err, chelper.ErrEnded) }
 
 // opened returns the card if it is open by now, or nil.
 func (c *cards) opened(o *opening) (*openedCard, error) {

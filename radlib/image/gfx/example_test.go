@@ -87,3 +87,21 @@ func ExampleRasterizer() {
 	// true
 	// 20 24 40 20 255
 }
+
+// Runs gives the edges of a shape as coverage and its inside as plain
+// stretches of pixels.
+func ExampleRasterizer_Runs() {
+	var z gfx.Rasterizer
+	p := gfx.NewPath().Rect(gfx.Rect{X: 1.5, Y: 0, W: 100, H: 2})
+	window := image.Rect(0, 0, 1000, 1000)
+	z.Runs(p, gfx.Identity, 0, window, window, func(y, x0, x1 int, cov []uint8) {
+		fmt.Println(y, x0, x1, cov)
+	})
+	// Output:
+	// 0 1 2 [128]
+	// 0 2 101 []
+	// 0 101 102 [128]
+	// 1 1 2 [128]
+	// 1 2 101 []
+	// 1 101 102 [128]
+}

@@ -278,12 +278,29 @@ func (d *Dictionary) Words(text string, yield func(word string, start int) bool)
 }
 
 // Misspellings returns the misspelled words of a text. Words made only
-// of digits and punctuation are skipped.
+// of digits and punctuation are skipped, and so are words in a script
+// that no word of the loaded dictionary uses, such as Japanese with an
+// English dictionary; Check still reports those as wrong, and Remove
+// marks them again. Where Japanese, Chinese, Korean, Thai and other
+// letters written without spaces join a word the dictionary can check,
+// only that part is looked at. Add brings no new script in.
 func (d *Dictionary) Misspellings(text string) []Misspelling {
 	var out []Misspelling
 	d.Words(text, func(w string, start int) bool {
-		if strings.IndexFunc(w, unicode.IsLetter) >= 0 && !d.Check(w) {
-			out = append(out, Misspelling{Start: start, End: start + len(w), Word: w})
+		if strings.IndexFunc(w, unicode.IsLetter) < 0 || d.Check(w) {
+			return true
+		}
+		parts := d.ownParts(w)
+		if parts == nil {
+			if !d.foreign(w) {
+				out = append(out, Misspelling{Start: start, End: start + len(w), Word: w})
+			}
+			return true
+		}
+		for _, p := range parts {
+			if part := w[p[0]:p[1]]; !d.Check(part) {
+				out = append(out, Misspelling{Start: start + p[0], End: start + p[1], Word: part})
+			}
 		}
 		return true
 	})

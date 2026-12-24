@@ -183,13 +183,25 @@ func (x *Index) Fonts(r rune) []Font {
 // to NewIndex. Only the cmaps of the named families are read when one of
 // them contains r.
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool) {
+	if !utf8.ValidRune(r) {
+		return Font{}, false
+	}
+	return x.MatchText(string(r), families, weight, italic)
+}
+
+// MatchText is Match for text: it returns a font that contains every
+// character of s, or false where no single font does. A few letters of a
+// script find a font for the script. An empty s is in every font.
+//
+// Experimental: new in 0.5.
+func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	var cand []int
 	for _, fam := range families {
 		cand = cand[:0]
 		for _, i := range x.named(fam) {
-			if x.set(i).Contains(r) {
+			if x.containsAll(i, s) {
 				cand = append(cand, i)
 			}
 		}
@@ -198,11 +210,31 @@ func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font,
 		}
 	}
 	cand = cand[:0]
-	for _, i := range x.covering(r) {
-		cand = append(cand, int(i))
+	if r, n := utf8.DecodeRuneInString(s); n == 0 {
+		for i := range x.fonts {
+			cand = append(cand, i)
+		}
+	} else {
+		for _, i := range x.covering(r) {
+			if x.containsAll(int(i), s[n:]) {
+				cand = append(cand, int(i))
+			}
+		}
 	}
 	if i := closest(x.fonts, cand, weight, italic); i >= 0 {
 		return x.fonts[i], true
 	}
 	return Font{}, false
+}
+
+// containsAll reports whether font i contains every character of s.
+// x.mu is held.
+func (x *Index) containsAll(i int, s string) bool {
+	set := x.set(i)
+	for _, r := range s {
+		if !set.Contains(r) {
+			return false
+		}
+	}
+	return true
 }

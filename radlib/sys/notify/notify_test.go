@@ -199,6 +199,29 @@ func TestBodyMarkup(t *testing.T) {
 	}
 }
 
+// A list of capabilities of the wrong type is an error, not a server that
+// reads no markup.
+func TestBadCapabilities(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Out: "s", Call: func(*dbus.Message, []any) ([]any, error) {
+			return []any{"body-markup"}, nil
+		}},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+	f := &freedesktop{bus: bus}
+	if body, err := f.plainBody(context.Background(), "<b>"); err != errBadReply {
+		t.Errorf("got %q, %v", body, err)
+	}
+}
+
 func TestPortal(t *testing.T) {
 	startBus(t)
 	bus, err := dbus.SessionClient()

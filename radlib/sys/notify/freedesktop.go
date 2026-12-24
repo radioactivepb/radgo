@@ -232,7 +232,8 @@ var escapeMarkup = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // plainBody is body as the server shows it unchanged: escaped if it reads
 // markup. The server is asked each time, as another one may have taken its
-// place since, but only about a body that can hold markup.
+// place since, but only about a body that can hold markup. If it does not
+// answer, the notification is not sent: it could be read as markup.
 func (f *freedesktop) plainBody(ctx context.Context, body string) (string, error) {
 	if !strings.ContainsAny(body, "&<>") {
 		return body, nil
@@ -289,7 +290,10 @@ func (f *freedesktop) capabilities(ctx context.Context) ([]string, error) {
 	if len(vs) != 1 {
 		return nil, errBadReply
 	}
-	caps, _ := vs[0].([]string)
+	caps, ok := vs[0].([]string)
+	if !ok {
+		return nil, errBadReply
+	}
 	return caps, nil
 }
 

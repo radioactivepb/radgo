@@ -437,3 +437,17 @@ func TestCloseReaderMissedClose(t *testing.T) {
 		t.Errorf("Read after cancel: %v", err)
 	}
 }
+
+// When saving takes longer than Start waits, its error says that no
+// instance could be reached, by which a program knows that one still has
+// the lock (#303).
+func TestStartGivesUpDuringSave(t *testing.T) {
+	const id = "org.example.LongSave"
+	first := lockStart(t, id)
+	first.StopListening()
+	shortStart(t, time.Second)
+	inst, err := Start(id, []string{"report.txt"})
+	if inst != nil || errors.Is(err, ErrRunning) || !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("Start: %v, %v", inst, err)
+	}
+}

@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	blurcore "git.radon.win/radon/radgo/radlib/image/gfx/internal/blur"
+	blurcore "git.radon.win/radon/radgo/internal/blur"
 )
 
 // Filter is a chain of filter functions applied in order, as in CSS's
@@ -50,7 +50,7 @@ func matrixFunc(m [20]float64) FilterFunc { return FilterFunc{kind: filterMatrix
 // Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 func Blur(sigma float64) FilterFunc {
 	s, ok := amount(sigma, 0, MaxBlurSigma)
-	if !ok || s == 0 {
+	if !ok || s*s == 0 { // too small to be a blur
 		return FilterFunc{}
 	}
 	return FilterFunc{kind: filterBlur, sigma: s}
@@ -175,7 +175,11 @@ func DropShadow(offset Point, blur float64, c Color) FilterFunc {
 		return FilterFunc{}
 	}
 	off := Point{max(-MaxFilterReach, min(offset.X, MaxFilterReach)), max(-MaxFilterReach, min(offset.Y, MaxFilterReach))}
-	return FilterFunc{kind: filterShadow, sigma: b / 2, offset: off, color: c}
+	sigma := b / 2
+	if sigma*sigma == 0 {
+		sigma = 0
+	}
+	return FilterFunc{kind: filterShadow, sigma: sigma, offset: off, color: c}
 }
 
 // reach is how far, in device pixels, the filter can move content.
@@ -192,6 +196,46 @@ func (f Filter) reach() int {
 		}
 	}
 	return min(r, MaxFilterReach)
+}
+
+// FilterStep is one step of a Filter that does something, as
+// Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+//
+// Experimental: new in 0.5.
+type FilterStep struct {
+	Matrix *[20]float64 // as for ColorMatrix, or nil
+	Sigma  float64      // of a blur or a shadow
+	Pad    int          // the mirrored border that BackdropFilter adds for that blur
+	Shadow bool
+	Offset image.Point // of the shadow, in whole pixels
+	Color  Color       // of the shadow
+}
+
+// Steps returns the steps of f that do something, in order, and how far
+// in device pixels the filter can move content, at most MaxFilterReach.
+// It is for running filters on another backend.
+//
+// Experimental: new in 0.5.
+func (f Filter) Steps() ([]FilterStep, int) {
+	var out []FilterStep
+	for _, fn := range f {
+		p, _ := blurcore.New(fn.sigma)
+		switch fn.kind {
+		case filterMatrix:
+			m := fn.m
+			out = append(out, FilterStep{Matrix: &m})
+		case filterBlur:
+			out = append(out, FilterStep{Sigma: fn.sigma, Pad: p.Pad})
+		case filterShadow:
+			out = append(out, FilterStep{Sigma: fn.sigma, Pad: p.Pad, Shadow: true, Offset: fn.shift(), Color: fn.color})
+		}
+	}
+	return out, f.reach()
+}
+
+// shift is a shadow's offset in whole pixels.
+func (f FilterFunc) shift() image.Point {
+	return image.Pt(int(math.Round(f.offset.X)), int(math.Round(f.offset.Y)))
 }
 
 // apply runs f over a w×h premultiplied B, G, R, A buffer. With mirror,
@@ -308,7 +352,7 @@ func dropShadow(pix []byte, w, h, stride int, f FilterFunc, mirror bool) {
 	if w == 0 || h == 0 {
 		return
 	}
-	ox, oy := int(math.Round(f.offset.X)), int(math.Round(f.offset.Y))
+	ox, oy := f.shift().X, f.shift().Y
 	m := &Mask{W: w, H: h, Stride: w, Pix: make([]uint8, w*h)}
 	for y := 0; y < h; y++ {
 		sy := y - oy

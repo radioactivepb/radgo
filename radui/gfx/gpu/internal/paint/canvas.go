@@ -67,16 +67,18 @@ type target struct {
 	texture device.Texture  // a layer has none until something is drawn
 	box     image.Rectangle // device pixels; the first is the texture's
 	filled  bool            // it holds something, so it isn't to be cleared
+	drawn   image.Rectangle // around what has been drawn on it
 }
 
 type layer struct {
 	target
-	fade   uint8
-	mode   gfx.BlendMode
-	path   *clip           // what it is put on the canvas through
-	out    image.Rectangle // the part that is put there
-	filter gfx.Filter
-	depth  int // of the stack after its Save
+	fade  uint8
+	mode  gfx.BlendMode
+	path  *clip           // what it is put on the canvas through
+	out   image.Rectangle // the part that is put there
+	steps []gfx.FilterStep
+	grown int // how far this filter layer and those around it reach on a Surface
+	depth int // of the stack after its Save
 }
 
 // NewCanvas returns a canvas of w x h transparent pixels.
@@ -305,9 +307,17 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 	l := layer{fade: fade(alpha), mode: mode, path: c.st.path, out: c.st.clip, depth: len(c.stack)}
 	l.box = l.out
 	c.st.path, c.st.fade, c.st.mode = nil, 0, gfx.SrcOver
-	if len(f) > 0 && !l.box.Empty() {
-		l.filter = append(gfx.Filter(nil), f...)
-		l.box = l.box.Inset(-filterReach(f))
+	if n := len(c.layers); n > 0 {
+		l.grown = c.layers[n-1].grown
+	}
+	if steps, reach := f.Steps(); len(steps) > 0 && !l.box.Empty() {
+		l.steps = steps
+		l.grown += reach
+		// Content as far out as the steps read can show in the clip,
+		// which for large blurs is farther than reach, as that has a cap.
+		// On a canvas as large as textures can be, there isn't room for
+		// all of it, and content farther out is then missing.
+		l.box = cut(l.out.Inset(-farthest(steps)), l.out, c.p.dev.Info().MaxTexture)
 		c.st.clip = l.box
 	}
 	c.layers = append(c.layers, l)
@@ -318,14 +328,23 @@ func (c *Canvas) putLayer(l *layer) {
 	if l.out.Empty() || c.f == nil || !c.ready() {
 		return
 	}
-	if !l.filled && len(l.filter) == 0 && !unbounded(l.mode) {
+	if len(l.steps) > 0 && !unbounded(l.mode) {
+		// Filters cost by the pixel, so run them only where they can make
+		// something of what was drawn.
+		if r, ok := reached(l.steps, l.drawn); ok {
+			if l.out = l.out.Intersect(r); l.out.Empty() {
+				return
+			}
+		}
+	}
+	if !l.filled && len(l.steps) == 0 && !unbounded(l.mode) {
 		return // it is transparent
 	}
 	c.open(&l.target)
 	if c.err != nil {
 		return
 	}
-	if len(l.filter) > 0 {
+	if len(l.steps) > 0 {
 		c.filterLayer(l)
 	}
 	c.composite(&l.target, l.out, l.fade, l.mode, l.path)
@@ -758,6 +777,9 @@ func (c *Canvas) open(t *target) {
 func (c *Canvas) clear(t *target, col uint32) {
 	if c.open(t); c.err != nil {
 		return
+	}
+	if t.drawn = t.box; col == 0 {
+		t.drawn = image.Rectangle{}
 	}
 	clear(c.pass.Draws)
 	c.pass.Draws = c.pass.Draws[:0]

@@ -86,8 +86,8 @@ func same(t *testing.T, c *Canvas, want *gfx.Surface) {
 	}
 }
 
-// both draws f on the canvas, in a frame, and on want.
-func both(t *testing.T, c *Canvas, want *gfx.Surface, f func(gfx.Canvas)) {
+// twice draws f on the canvas, in a frame, and on want.
+func twice(t *testing.T, c *Canvas, want *gfx.Surface, f func(gfx.Canvas)) {
 	t.Helper()
 	for _, x := range []gfx.Canvas{want, c} {
 		x.Save()
@@ -172,7 +172,7 @@ func TestText(t *testing.T) {
 	glyphs := glyphsOf(0)
 	want := gfx.NewSurface(w, h)
 	for seed := range uint64(30) {
-		both(t, c, want, func(x gfx.Canvas) {
+		twice(t, c, want, func(x gfx.Canvas) {
 			x.Clear(gfx.RGB(uint8(seed*40), 200, 90))
 			scatter(x, seed, 300, glyphs)
 		})
@@ -238,7 +238,7 @@ func (d oneSource) Info() device.Info {
 }
 
 func TestLCDWithoutDualSource(t *testing.T) {
-	p := New(oneSource{open(t)}, 1<<26)
+	p := New(&noRead{oneSource{open(t).(*noRead).Device}, t}, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, 4, 1)
 	defer c.Close()
@@ -351,7 +351,7 @@ func TestAtlasFull(t *testing.T) {
 		// Each frame needs more than half of the room, and the fourth
 		// more than all of it.
 		glyphs := glyphsOf(i % 4)
-		both(t, c, want, func(x gfx.Canvas) {
+		twice(t, c, want, func(x gfx.Canvas) {
 			x.Clear(gfx.RGB(250, 250, 250))
 			for range 3 {
 				for j, m := range glyphs {
@@ -493,7 +493,7 @@ func TestColourAtlas(t *testing.T) {
 	}
 	want := gfx.NewSurface(w, h)
 	for i := range 40 {
-		both(t, c, want, func(x gfx.Canvas) {
+		twice(t, c, want, func(x gfx.Canvas) {
 			x.Clear(gfx.RGB(10, 20, 30))
 			for j := range 3 + i%5*3 {
 				s := images[(i*7+j)%len(images)]
@@ -550,16 +550,16 @@ func TestAtlasScarce(t *testing.T) {
 			x.DrawMask(m, i*9, 0, gfx.RGB(200, 0, 0))
 		}
 	}
-	both(t, c, want, text)
+	twice(t, c, want, text)
 	same(t, c, want)
 	d.most = 3
-	both(t, c, want, text)
+	twice(t, c, want, text)
 	if len(d.live) != 1 {
 		t.Error("a page was asked for right away")
 	}
 	p.clock += retryFrames
 	for range 2 {
-		both(t, c, want, func(x gfx.Canvas) { text(x); x.DrawImage(img, gfx.Rect{Y: 10, W: 9, H: 9}) })
+		twice(t, c, want, func(x gfx.Canvas) { text(x); x.DrawImage(img, gfx.Rect{Y: 10, W: 9, H: 9}) })
 		same(t, c, want)
 	}
 	if len(d.live) != 3 {
@@ -602,7 +602,7 @@ func TestAtlasStarve(t *testing.T) {
 		c := newCanvas(t, p, 200, 200)
 		want := gfx.NewSurface(200, 200)
 		for i := range 3 {
-			both(t, c, want, func(x gfx.Canvas) {
+			twice(t, c, want, func(x gfx.Canvas) {
 				x.Clear(gfx.RGB(200, 210, 220))
 				x.DrawMask(m, 0, 0, black)
 				x.DrawMask(m, 9, 0, black) // now there is a page
@@ -714,7 +714,7 @@ func TestRows(t *testing.T) {
 	for _, lcd := range []bool{false, true} {
 		glyphs := font(60, lcd)
 		for i := range 3 {
-			both(t, c, want, func(x gfx.Canvas) {
+			twice(t, c, want, func(x gfx.Canvas) {
 				for j := range 240 {
 					px, py := j%40*10, j/40*20
 					bg := gfx.RGB(uint8(j), 200, uint8(j*7))

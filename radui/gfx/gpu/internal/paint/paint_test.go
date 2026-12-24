@@ -23,17 +23,25 @@ import (
 // RADUI_GPU_TEST is as in the tests of package vulkan.
 var need = os.Getenv("RADUI_GPU_TEST")
 
+// validate turns on the validation layers, if they are installed, for this
+// and all later devices: once, so that tests can run in parallel.
+var validate = sync.OnceFunc(func() {
+	b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
+	if err != nil {
+		return
+	}
+	os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
+	if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
+		os.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
+	} else {
+		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
+	}
+})
+
 func open(t testing.TB) device.Device {
 	t.Helper()
-	if tt, ok := t.(*testing.T); ok {
-		if b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-			tt.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-			if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
-				tt.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
-			} else {
-				tt.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
-			}
-		}
+	if _, ok := t.(*testing.T); ok {
+		validate()
 	}
 	o := vulkan.Options{Software: true}
 	if need != "need" {
@@ -59,7 +67,19 @@ func open(t testing.TB) device.Device {
 			}
 		}
 	})
-	return d
+	return &noRead{d, t}
+}
+
+// noRead fails the test when the painting reads pixels back, which only
+// tests may do.
+type noRead struct {
+	device.Device
+	t testing.TB
+}
+
+func (d *noRead) Read(device.Texture, image.Rectangle, []byte, int) error {
+	d.t.Error("Device.Read is called")
+	return errors.New("no reading")
 }
 
 func newCanvas(t testing.TB, p *Painter, w, h int) *Canvas {
@@ -88,7 +108,7 @@ func end(t testing.TB, c *Canvas) {
 func read(t testing.TB, c *Canvas) *gfx.Surface {
 	t.Helper()
 	s := gfx.NewSurface(c.size.X, c.size.Y)
-	if err := c.p.dev.Read(c.Texture(), image.Rectangle{Max: c.size}, s.Pix, s.Stride); err != nil {
+	if err := c.p.dev.(*noRead).Device.Read(c.Texture(), image.Rectangle{Max: c.size}, s.Pix, s.Stride); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -119,14 +139,14 @@ func difference(got, want *gfx.Surface, limit int) (n int, worst string) {
 
 // draw draws the scenes of a seed on both, up to the given call of each
 // frame, and returns the pictures.
-func draw(t testing.TB, c *Canvas, seed uint64, most int) (got, want *gfx.Surface, scenes [][]call) {
+func draw(t testing.TB, c *Canvas, seed uint64, most int, effects bool) (got, want *gfx.Surface, scenes [][]call) {
 	w, h := c.Size()
 	if err := c.Resize(w, h); err != nil {
 		t.Fatal(err)
 	}
 	want = gfx.NewSurface(w, h)
 	g := newGen(seed, w, h)
-	g.effects = seed%4 == 0
+	g.effects = effects
 	for range 2 {
 		list := g.scene(4 + g.IntN(20))
 		n := min(most, len(list))
@@ -168,7 +188,7 @@ func TestRandom(t *testing.T) {
 	}
 	total, bad := 0, 0
 	for seed := range seeds {
-		got, want, scenes := draw(t, c, seed, 1000)
+		got, want, scenes := draw(t, c, seed, 1000, false)
 		n, _ := difference(got, want, limit)
 		total += w * h
 		bad += n
@@ -177,7 +197,7 @@ func TestRandom(t *testing.T) {
 		}
 		// Find the call that does it.
 		for i := range 1000 {
-			got, want, scenes = draw(t, c, seed, i)
+			got, want, scenes = draw(t, c, seed, i, false)
 			if n, worst := difference(got, want, limit); n > 0 {
 				t.Errorf("seed %d: %d pixels, %s, after", seed, n, worst)
 				for _, s := range scenes {
@@ -191,6 +211,37 @@ func TestRandom(t *testing.T) {
 	}
 	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
 	if bad > total/100000 {
+		t.Error("too many")
+	}
+}
+
+// Random scenes with shadows, blurs and filters among the calls look
+// about as on a Surface: large blurs are approximations of their own, and
+// colour matrices can make much of a small difference.
+func TestRandomEffects(t *testing.T) {
+	const w, h, limit = 200, 150, 4
+	d := open(t)
+	t.Parallel()
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, w, h)
+	defer c.Close()
+	seeds := uint64(300)
+	if testing.Short() {
+		seeds = 60
+	}
+	total, bad := 0, 0
+	for seed := range seeds {
+		got, want, _ := draw(t, c, seed, 1000, true)
+		n, worst := difference(got, want, limit)
+		total += w * h
+		bad += n
+		if n > w*h/50 {
+			t.Logf("seed %d: %d pixels, %s", seed, n, worst)
+		}
+	}
+	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
+	if bad > total/20000 {
 		t.Error("too many")
 	}
 }
@@ -214,9 +265,12 @@ func TestDamage(t *testing.T) {
 		}
 		var list []call
 		depth := 0
+		g.effects = true
 		for _, q := range g.scene(30) {
 			switch q.name {
-			case "Save", "SaveLayer":
+			case "BackdropFilter":
+				continue // it reads outside of the clip
+			case "Save", "SaveLayer", "SaveFilterLayer":
 				depth++
 			case "Restore":
 				if depth == 0 {

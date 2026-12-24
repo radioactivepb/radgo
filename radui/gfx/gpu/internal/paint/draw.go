@@ -11,6 +11,7 @@ func (c *Canvas) draw(t *target, s *shape, b brush, sh device.Shader, blend devi
 	if c.open(t); c.err != nil {
 		return
 	}
+	t.drawn = t.drawn.Union(s.box)
 	n := c.f.Instances.Len() / device.InstanceSize
 	off := t.box.Min
 	var textures [device.Slots]device.Texture

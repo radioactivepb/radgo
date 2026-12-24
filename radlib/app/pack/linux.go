@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -52,6 +53,13 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry {
 		}
 	}
 	e.Exec = desktopentry.QuoteArgs([]string{exe}) + field
+	e.GenericName = a.GenericName
+	e.Extra = maps.Clone(a.DesktopKeys)
+	for _, act := range a.Actions {
+		e.Actions = append(e.Actions, desktopentry.Action{
+			ID: act.ID, Name: act.Name, Exec: desktopentry.QuoteArgs(append([]string{exe}, act.Args...)),
+		})
+	}
 	if !a.Terminal {
 		e.StartupNotify = true
 		e.StartupWMClass = a.ID
@@ -209,6 +217,23 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	if err := copyFile(filepath.Join(prefix, "bin", exe), exePath, 0o755); err != nil {
 		return "", err
 	}
+	for _, src := range a.Programs {
+		if err := a.checkProgram(src, exe); err != nil {
+			return "", err
+		}
+		if err := copyFile(filepath.Join(prefix, "bin", filepath.Base(src)), src, 0o755); err != nil {
+			return "", err
+		}
+	}
+	if a.SVGIcon != "" {
+		svg, err := os.ReadFile(a.SVGIcon)
+		if err != nil {
+			return "", err
+		}
+		if err := put("share/icons/hicolor/scalable/apps/"+a.ID+".svg", svg, 0o644); err != nil {
+			return "", err
+		}
+	}
 	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(exe).File().Bytes(), 0o644); err != nil {
 		return "", err
 	}
@@ -245,6 +270,26 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	}
 	if best >= 0 {
 		rootIcon = filepath.Join(prefix, "share/icons/hicolor", fmt.Sprintf("%dx%d", sizes[best], sizes[best]), "apps", a.ID+".png")
+	} else if a.SVGIcon != "" {
+		rootIcon = filepath.Join(prefix, "share/icons/hicolor/scalable/apps", a.ID+".svg")
+	}
+	// Last, so that they can replace what was written above.
+	for _, dst := range slices.Sorted(maps.Keys(a.LinuxFiles)) {
+		rel := filepath.FromSlash(dst)
+		if !filepath.IsLocal(rel) {
+			return "", fmt.Errorf("pack: LinuxFiles path %q leaves the package", dst)
+		}
+		mode := os.FileMode(0o644)
+		if strings.HasPrefix(path.Clean(dst), "bin/") {
+			mode = 0o755
+		}
+		b, err := os.ReadFile(a.LinuxFiles[dst])
+		if err != nil {
+			return "", err
+		}
+		if err := put(rel, b, mode); err != nil {
+			return "", err
+		}
 	}
 	return rootIcon, fixDirs(prefix)
 }
@@ -277,10 +322,11 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 	}
 	if icon != "" {
 		rel, _ := filepath.Rel(root, icon)
-		if err := appDirSymlink(rel, filepath.Join(root, a.ID+".png")); err != nil {
+		top := a.ID + filepath.Ext(icon)
+		if err := appDirSymlink(rel, filepath.Join(root, top)); err != nil {
 			return "", err
 		}
-		if err := appDirSymlink(a.ID+".png", filepath.Join(root, ".DirIcon")); err != nil {
+		if err := appDirSymlink(top, filepath.Join(root, ".DirIcon")); err != nil {
 			return "", err
 		}
 	}

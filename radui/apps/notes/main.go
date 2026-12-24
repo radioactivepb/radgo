@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"image"
 	"log"
 	"os"
 	"path/filepath"
@@ -107,6 +108,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	setWindowIcon(w)
 	root := widget.NewRoot(w, theme)
 	a := newApp(root, store, set, setPath)
 	a.openURL = openURL
@@ -251,6 +253,23 @@ func main() {
 	if watcher != nil {
 		guard.enter("closing the folder watcher", true)
 		watcher.Close()
+	}
+}
+
+// setWindowIcon gives the window the Notes icon. An AppImage installs no
+// desktop entry, so on Wayland the compositor has no other icon to show
+// for it. On macOS this would replace the Dock icon of the bundle, which
+// is right already.
+func setWindowIcon(w *window.Window) {
+	if runtime.GOOS == "darwin" {
+		return
+	}
+	var icons []image.Image
+	for _, size := range []int{16, 32, 48, 64, 128, 256} {
+		icons = append(icons, brand.Icon(size))
+	}
+	if err := w.SetIcon(icons...); err != nil && !errors.Is(err, window.ErrIconUnsupported) {
+		log.Print("window icon: ", err)
 	}
 }
 

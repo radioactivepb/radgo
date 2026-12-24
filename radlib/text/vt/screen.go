@@ -297,9 +297,13 @@ type Screen struct {
 	buf        *buffer
 	cur        cursor
 	top, bot   int // scroll region, inclusive
-	autowrap   bool
-	insert     bool
-	modes      Modes
+	// The left and right margins, inclusive (margins.go), and whether mode
+	// 69 (DECLRMM) lets DECSLRM set them.
+	left, right int
+	leftRight   bool
+	autowrap    bool
+	insert      bool
+	modes       Modes
 	// graphemeDef is mode 2027's state after a reset (SetGraphemeDefault).
 	graphemeDef bool
 	tabs        []bool
@@ -387,6 +391,8 @@ func (s *Screen) reset() {
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
+	s.leftRight = false
+	s.resetColumns()
 	s.autowrap = true
 	s.insert = false
 	s.modes = Modes{CursorVisible: true, AltScroll: true, GraphemeCluster: s.graphemeDef}
@@ -395,6 +401,7 @@ func (s *Screen) reset() {
 	s.applyCursorLook()
 	s.buf = s.primary
 	s.clearImages(true)
+	s.gfx.file = nil
 	s.resetTabs()
 	s.lastRune = 0
 	s.gb, s.lastCell = 0, 0
@@ -431,6 +438,8 @@ func (s *Screen) softReset() {
 	s.modes.AppCursor = false
 	s.modes.AppKeypad = false
 	s.top, s.bot = 0, s.rows-1
+	s.leftRight = false
+	s.resetColumns()
 	s.cur.style = Style{}
 	s.cur.charset = [4]charset{}
 	s.cur.gl = 0
@@ -580,6 +589,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
 	s.top, s.bot = 0, rows-1
+	s.resetColumns()
 	s.resetTabs()
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()

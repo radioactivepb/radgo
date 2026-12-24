@@ -446,6 +446,13 @@ func (s *Selections) waitUntil(deadline time.Time, match func(ev []byte) bool) e
 		if s.Handle(ev) {
 			return true, false
 		}
+		if Code(ev) == EvPropertyNotify {
+			// Our own delete of a piece just read. Left in the queue,
+			// each would be looked at again for every later piece.
+			if pe := DecodeProperty(ev); pe.Window == s.win && pe.Deleted {
+				return true, false
+			}
+		}
 		return s.Pump != nil && s.Pump(ev), false
 	})
 }

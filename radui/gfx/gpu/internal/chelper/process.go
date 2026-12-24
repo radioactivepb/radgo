@@ -96,9 +96,13 @@ func start(o Options) (*Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	for range 8 {
-		if err = mem.mapSomewhere(); err != nil {
-			break
+	for try := range 8 {
+		// A helper may have no room where a closed one had it, so only
+		// the first try takes a spare range.
+		if try > 0 || !mem.reuse() {
+			if err = mem.mapSomewhere(); err != nil {
+				break
+			}
 		}
 		var p *Process
 		p, err = launch(o, mem, program(interp, uint64(mem.base), uint64(mem.size)))
@@ -113,6 +117,7 @@ func start(o Options) (*Process, error) {
 			break
 		}
 	}
+	mem.unmap()
 	mem.close()
 	return nil, err
 }
@@ -365,7 +370,8 @@ func (p *Process) stop(err error, patience time.Duration) {
 
 // Close ends the helper and gives the shared memory back. A batch that is
 // running is cut off, and later ones return [ErrEnded]. What a [Block] or
-// a [Batch] still points to reads as zero from then on.
+// a [Batch] still points to reads as zero from then on. Free the blocks and
+// batches: only then can another process use their address range.
 func (p *Process) Close() error {
 	p.mu.Lock()
 	if p.closed {

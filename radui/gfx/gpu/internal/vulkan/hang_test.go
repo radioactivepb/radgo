@@ -4,6 +4,8 @@ package vulkan
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -253,5 +255,50 @@ func TestCloseLost(t *testing.T) {
 		if _, err := d.NewFrame(); err == nil {
 			t.Error("NewFrame worked")
 		}
+	}
+}
+
+// Lost and closed devices keep no address space, also when frames were in
+// use.
+func TestLossLeavesNoMemory(t *testing.T) {
+	size := func() int {
+		b, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, v, _ := strings.Cut(string(b), "VmSize:")
+		var kb int
+		if _, err := fmt.Sscan(v, &kb); err != nil {
+			t.Fatal(err)
+		}
+		return kb >> 10 // MiB
+	}
+	round := func(end func(d *Device, f *device.Frame)) {
+		d := open(t)
+		x := texture2(t, d, device.BGRA8, 64, 64, true)
+		draw := func() *device.Frame {
+			f := newFrame(t, d)
+			f.Upload(x, whole(x), true)
+			return f
+		}
+		submit(t, d, draw())
+		f, g := draw(), draw()
+		submit(t, d, f)
+		end(d, g)
+		d.Close()
+	}
+	ends := []func(d *Device, f *device.Frame){
+		func(d *Device, f *device.Frame) { d.fail(errSlow); d.Drop(f) },
+		func(d *Device, f *device.Frame) { d.fail(errSlow); d.Submit(f) },
+		func(d *Device, f *device.Frame) { d.Close(); d.Drop(f) },
+		func(d *Device, f *device.Frame) { d.Drop(f) },
+	}
+	round(ends[0])
+	before := size()
+	for _, end := range ends {
+		round(end)
+	}
+	if n := size() - before; n > 512 {
+		t.Errorf("%d devices left %d MiB of address space behind", len(ends), n)
 	}
 }

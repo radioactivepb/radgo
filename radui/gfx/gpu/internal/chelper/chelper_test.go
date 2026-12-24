@@ -755,3 +755,93 @@ func BenchmarkRun(b *testing.B) {
 		})
 	}
 }
+
+// grown returns how much address space f leaves taken, in MiB.
+func grown(t *testing.T, f func()) int {
+	t.Helper()
+	size := func() int {
+		b, err := os.ReadFile("/proc/self/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, v, _ := strings.Cut(string(b), "VmSize:")
+		var kb int
+		if _, err := fmt.Sscan(v, &kb); err != nil {
+			t.Fatal(err)
+		}
+		return kb >> 10
+	}
+	before := size()
+	f()
+	return size() - before
+}
+
+// Closing and starting again takes no more address space, and nor does a
+// start that fails.
+func TestAddressSpace(t *testing.T) {
+	startTest(t, Options{}).Close()
+	if n := grown(t, func() {
+		for range 8 {
+			p := startTest(t, Options{})
+			k, err := p.Alloc(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Close()
+			k.Free()
+		}
+	}); n > 512 {
+		t.Errorf("8 processes left %d MiB behind", n)
+	}
+	old := programFiles
+	defer func() { programFiles = old }()
+	programFiles = func() []func() (*os.File, error) {
+		return []func() (*os.File, error){func() (*os.File, error) { return nil, os.ErrPermission }}
+	}
+	// A size that no spare range has: each try maps a new one.
+	if n := grown(t, func() {
+		for range 4 {
+			if _, err := Start(Options{Memory: 1<<30 + unit}); err == nil {
+				t.Fatal("it started")
+			}
+		}
+	}); n > 512 {
+		t.Errorf("4 failed starts left %d MiB behind", n)
+	}
+}
+
+// The address range of a closed process goes to another one, but not while
+// a Block points into it.
+func TestSpareRange(t *testing.T) {
+	o := Options{Memory: 3 << 20} // a size of its own
+	p := startTest(t, o)
+	held, err := p.Alloc(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+	if _, err := p.Alloc(1); !errors.Is(err, ErrEnded) {
+		t.Errorf("Alloc after Close = %v", err)
+	}
+	q := startTest(t, o)
+	if q.mem.base == p.mem.base {
+		t.Fatal("a range with a block in it was used again")
+	}
+	k, err := q.Alloc(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(held.Data, "stray")
+	if string(k.Data[:5]) == "stray" {
+		t.Error("a stray write reached another process's memory")
+	}
+	held.Free()
+	r := startTest(t, o)
+	if r.mem.base != p.mem.base {
+		t.Errorf("the free range %#x wasn't used again, but %#x", p.mem.base, r.mem.base)
+	}
+	if k, err = r.Alloc(10); err != nil || string(k.Data[:5]) == "stray" {
+		t.Errorf("the memory on a used range: %q, %v", k.Data, err)
+	}
+	libc(t, r, "getpid")
+}

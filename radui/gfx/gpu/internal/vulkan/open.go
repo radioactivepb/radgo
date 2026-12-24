@@ -458,8 +458,13 @@ func (d *Device) end() {
 			defer d.mu.Unlock()
 			for _, f := range d.flying {
 				f.ticket.finish()
+				f.release()
 			}
-			d.flying = nil
+			for _, f := range d.free {
+				f.release()
+			}
+			d.flying, d.free, d.dying = nil, nil, nil
+			d.batch.Free()
 		}()
 	})
 }

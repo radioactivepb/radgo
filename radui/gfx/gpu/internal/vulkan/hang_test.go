@@ -165,6 +165,9 @@ func TestBusy(t *testing.T) {
 // frame waits for one.
 func TestUsualPipelines(t *testing.T) {
 	d := open(t)
+	// The software driver compiles a pipeline when it is first drawn with,
+	// here all in one frame: over 10 s on a busy machine.
+	d.lim.frame, d.lim.batch, d.lim.slot = time.Minute, time.Minute, time.Minute
 	before := len(d.pipelines)
 	p := paint.New(d, 1<<22)
 	defer p.Close()

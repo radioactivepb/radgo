@@ -187,6 +187,9 @@ func (g *groupView) openMenu() {
 	items = append(items, d.centerItems(id)...)
 	for _, s := range []Side{Start, End, Top, Bottom} {
 		s := s
+		if !d.m.allows(target{side: s}) {
+			continue // past a limit: it would do nothing
+		}
 		items = append(items, &widget.MenuItem{Label: fmt.Sprintf(d.str("Move to %s"), titleSide(s)), Action: func() { d.moveToEdge(id, s) }})
 	}
 	if !p.NoClose {

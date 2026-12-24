@@ -697,7 +697,8 @@ type Options struct {
     // MaxPanels is how many panels unknown to the Dock a layout may name
     // when NewPanel is set; zero or negative means DefaultMaxPanels.
     // SetLayout refuses a layout with more (ErrTooLarge) before it
-    // calls NewPanel. Experimental: new in 0.6.
+    // calls NewPanel; an app whose users may open more documents than
+    // that needs a higher one. Experimental: new in 0.6.
     MaxPanels int
 }
 ```

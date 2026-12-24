@@ -274,6 +274,20 @@ func FuzzDocumentMoves(f *testing.F) {
 				}
 			case 11:
 				m.recent = id
+				if ops[i] >= 128 { // a saved layout without some panels
+					l := m.layout()
+					drop := func(n *Node) bool {
+						n.Panels = slices.DeleteFunc(n.Panels, func(s string) bool { return s == id || s == next })
+						return true
+					}
+					walkLayout(&l.Root, drop)
+					for i := range l.Floating {
+						walkLayout(&l.Floating[i].Group, drop)
+					}
+					if err := m.apply(&l, lim); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			checkModel(t, m)
 			l := m.layout()

@@ -26,6 +26,15 @@ type node struct {
 
 func (n *node) leaf() bool { return len(n.kids) == 0 }
 
+// share returns a Fill area's share of its split's free room: 1 when it
+// has no size, as widget.Pane counts it.
+func (n *node) share() float64 {
+	if n.size <= 0 {
+		return 1
+	}
+	return n.size
+}
+
 // index returns n's place among its parent's kids.
 func (n *node) index() int { return slices.Index(n.parent.kids, n) }
 
@@ -617,13 +626,22 @@ func (m *model) restore(id string, p place) {
 	if m.placeDefault(id) {
 		return
 	}
-	if gs := m.groups(); len(gs) > 0 && !m.allows(target{side: End}) {
-		if g := gs[len(gs)-1]; len(g.panels) > 0 {
-			m.insertTab(id, g, len(g.panels))
-			return
+	m.dockEnd(id)
+}
+
+// dockEnd puts panel id, which is in no group, at the dock's End and
+// returns its group: a new one, or, where that would pass the limits,
+// the last docked group that can take a tab.
+func (m *model) dockEnd(id string) *node {
+	if !m.allows(target{side: End}) {
+		for _, g := range slices.Backward(m.groups()) {
+			if len(g.panels) > 0 || m.tabbed {
+				m.insertTab(id, g, len(g.panels))
+				return g
+			}
 		}
 	}
-	m.edge(id, End, 0)
+	return m.edge(id, End, 0)
 }
 
 // dockedLeaf returns the docked group of panel id, or the center for
@@ -717,7 +735,7 @@ func (m *model) placeDefault(id string) bool {
 			return true
 		}
 	}
-	m.edge(id, End, 0)
+	m.dockEnd(id)
 	return true
 }
 
@@ -802,6 +820,9 @@ func (m *model) norm(n *node) *node {
 		switch {
 		case k == nil:
 		case !k.leaf() && k.axis == n.axis && !k.center:
+			if k.fill && m.inCenter(n) {
+				shareOut(k)
+			}
 			for _, kk := range k.kids {
 				kk.parent = n
 				kids = append(kids, kk)
@@ -835,6 +856,24 @@ func (m *model) norm(n *node) *node {
 		pick.fill, pick.size = true, 0
 	}
 	return n
+}
+
+// shareOut scales the shares of split k's Fill areas to add up to k's
+// own share, for them to take its place in its parent: the two splits'
+// shares may be on different scales (1 each, or pixels once a divider
+// moved).
+func shareOut(k *node) {
+	sum := 0.0
+	for _, kk := range k.kids {
+		if kk.fill {
+			sum += kk.share()
+		}
+	}
+	for _, kk := range k.kids {
+		if kk.fill {
+			kk.size = kk.share() / sum * k.share()
+		}
+	}
 }
 
 func firstLeafCenter(n *node) bool {
@@ -885,7 +924,7 @@ func (m *model) apply(l *Layout, lim limits) error {
 		})
 		fixSel(g)
 		if len(g.panels) > 0 {
-			ng := m.edge(g.panels[0], End, 0)
+			ng := m.dockEnd(g.panels[0])
 			for _, id := range g.panels[1:] {
 				m.insertTab(id, ng, len(ng.panels))
 			}

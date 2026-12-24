@@ -104,6 +104,7 @@ func (m *model) splitInside(id string, t *node, side Side) *node {
 	ax := side.axis()
 	switch {
 	case t.center && !t.leaf() && t.axis == ax: // a new first or last area
+		n.size = meanShare(t)
 		if side.before() {
 			t.kids = slices.Insert(t.kids, 0, n)
 		} else {
@@ -113,11 +114,10 @@ func (m *model) splitInside(id string, t *node, side Side) *node {
 		return n
 	case !t.center && t.parent.axis == ax:
 		if t.fill { // half of t's share each
-			share := t.size
-			if share <= 0 {
-				share = 1
-			}
-			t.size, n.size = share/2, share/2
+			t.size = t.share() / 2
+			n.size = t.size
+		} else {
+			n.size = meanShare(t.parent)
 		}
 		k := t.index()
 		if !side.before() {
@@ -142,6 +142,22 @@ func (m *model) splitInside(id string, t *node, side Side) *node {
 	}
 	n.parent, t.parent = s, s
 	return n
+}
+
+// meanShare returns the mean share of split n's Fill areas, which a new
+// one gets to be as large as they are.
+func meanShare(n *node) float64 {
+	sum, k := 0.0, 0
+	for _, kk := range n.kids {
+		if kk.fill {
+			sum += kk.share()
+			k++
+		}
+	}
+	if k == 0 {
+		return 0
+	}
+	return sum / float64(k)
 }
 
 // canFloat reports whether the tree may get another floating window.
@@ -324,7 +340,8 @@ func (d *Dock) RemovePanel(id string) bool {
 
 // keepFocus returns a function that, after panel id has left the Dock,
 // puts the focus the shown panel's group had on what is there instead:
-// the group's tabs, else another center group or the placeholder.
+// the group's tabs, else another center group or the placeholder, else
+// the first area that can take it (F6 works only from inside the Dock).
 func (d *Dock) keepFocus(id string) func() {
 	g := d.m.group(id)
 	gv := d.groups[g]
@@ -345,10 +362,42 @@ func (d *Dock) keepFocus(id string) func() {
 		}
 		if nv := d.groups[d.m.centerLeaf()]; nv != nil {
 			r.SetFocus(nv.tabs)
-		} else if c := d.opt.Center; c != nil {
+			return
+		}
+		if c := d.opt.Center; c != nil && c.WidgetBase().Root() == r {
 			if f := firstFocusable(c); f != nil {
 				r.SetFocus(f)
+				return
 			}
+		}
+		if as := d.areas(); len(as) > 0 {
+			r.SetFocus(as[0].to)
+		}
+	}
+}
+
+// coveredFocus returns a function that, after a rebuild took focused
+// widget f out of the Dock's Root r, focuses the tabs of the group that
+// covers it: the one of the panel f is in, whose tab is no longer the
+// shown one, or the center group that replaced the placeholder. The
+// focus would be lost else, and F6 with it.
+func (d *Dock) coveredFocus(r *widget.Root, f widget.Widget) func() {
+	if !d.opt.Documents || r == nil || f == nil {
+		return func() {}
+	}
+	id, center := "", d.opt.Center != nil && isIn(f, d.opt.Center)
+	for _, p := range d.order {
+		if p.Content != nil && isIn(f, p.Content) {
+			id = p.ID
+		}
+	}
+	return func() {
+		n := d.m.group(id)
+		if center {
+			n = d.m.centerLeaf()
+		}
+		if g := d.groups[n]; g != nil && g.Root() == r {
+			r.SetFocus(g.tabs)
 		}
 	}
 }

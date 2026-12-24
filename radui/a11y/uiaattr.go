@@ -9,6 +9,8 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -153,10 +155,14 @@ func attrPieces(t *Text, bs, be int, f func(r TextRun, start, end int, breaks bo
 
 // rangeValue is the value of attribute id over [bs, be); mixed is true
 // when it has more than one. Line breaks count only in a range of nothing
-// else.
+// else, and white space at the end only in a range of white space: a word
+// unit has the spaces after it, and they seldom have the word's format.
 func rangeValue(t *Text, id int32, bs, be int) (v attrValue, mixed, ok bool) {
 	if v, ok = attrOf(textSpan(t, bs), id); !ok {
 		return v, false, false
+	}
+	if n := len(strings.TrimRightFunc(t.Value[bs:be], unicode.IsSpace)); n > 0 {
+		be = bs + n
 	}
 	seen := false
 	attrPieces(t, bs, be, func(r TextRun, _, _ int, breaks bool) bool {

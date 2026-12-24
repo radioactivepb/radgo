@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"math"
+	"strings"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
@@ -41,6 +42,7 @@ type sizedID struct {
 // corner.
 type sizedRun struct {
 	runs []text.Run
+	text string  // what runs shows
 	x, y float64 // of the start of the baseline, in logical units
 	// A box character has a mask instead, at (mx, my) in device pixels.
 	mask   *gfx.Mask
@@ -99,7 +101,8 @@ func (c *core) layoutSized(ps *paintState, t vt.SizedText, bold bool) *sizedRun 
 		bytes += len(r.mask.Pix)
 	} else {
 		var tw float64
-		r.runs, tw = c.shapeSized(t.Text, bold, s, float64(w)/c.mScale)
+		r.text = cutText(t.Text, maxSizedDraw)
+		r.runs, tw = c.shapeSized(r.text, bold, s, float64(w)/c.mScale)
 		for _, run := range r.runs {
 			bytes += len(run.Glyphs) * 80
 		}
@@ -113,16 +116,21 @@ func (c *core) layoutSized(ps *paintState, t vt.SizedText, bold bool) *sizedRun 
 	return r
 }
 
+// cutText returns the start of s, n bytes at most, without a part of a
+// character at its end.
+func cutText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // shapeSized lays out s on one line at size times the normal size, or
 // smaller if it is wider than maxW. It returns the line's runs and width.
 func (c *core) shapeSized(s string, bold bool, size, maxW float64) ([]text.Run, float64) {
-	if len(s) > maxSizedDraw {
-		n := maxSizedDraw
-		for n > 0 && !utf8.RuneStart(s[n]) {
-			n--
-		}
-		s = s[:n]
-	}
 	face := *c.face
 	if bold {
 		face = *c.bold
@@ -162,8 +170,8 @@ func (c *core) shapeSized(s string, bold bool, size, maxW float64) ([]text.Run, 
 // block that t, the cell at a, belongs to. The canvas has the px transform.
 func (c *core) drawSized(p *widget.Painter, ps *paintState, t vt.SizedText, cell vt.Cell, a, b, y int, bold bool, fg gfx.Color) {
 	deco := c.decorated(&cell)
-	text := cell.Style.Attr&vt.AttrInvisible == 0 && t.Text != "" && t.Text != " "
-	if !deco && !text {
+	shows := cell.Style.Attr&vt.AttrInvisible == 0 && t.Text != "" && t.Text != " "
+	if !deco && !shows {
 		return
 	}
 	r := c.layoutSized(ps, t, bold)
@@ -172,13 +180,18 @@ func (c *core) drawSized(p *widget.Painter, ps *paintState, t vt.SizedText, cell
 	defer p.Restore()
 	p.Canvas.ClipRect(gfx.Rect{X: float64(a * ps.w), Y: float64(y + t.Row*ps.h), W: float64((b - a) * ps.w), H: float64(ps.h)})
 	switch {
-	case !text:
+	case !shows:
 	case r.mask != nil:
 		p.Canvas.DrawMask(r.mask, ps.ox+x+r.mx, ps.oy+y+r.my, fg)
 	default:
 		p.Canvas.SetTransform(ps.lg)
+		s := r.text
+		if _, ok := p.Canvas.(text.GlyphDrawer); ok && (t.Row > 0 || t.Col > 0) {
+			// The other parts of the block must not repeat its text.
+			s = strings.Repeat(" ", len(s))
+		}
 		for _, run := range r.runs {
-			p.Text.DrawRun(p.Canvas, run, float64(x)/c.mScale+r.x+run.X, float64(y)/c.mScale+r.y, fg)
+			drawRun(p, run, s, float64(x)/c.mScale+r.x+run.X, float64(y)/c.mScale+r.y, fg)
 		}
 		p.Canvas.SetTransform(ps.px)
 	}

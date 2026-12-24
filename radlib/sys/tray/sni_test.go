@@ -324,3 +324,24 @@ func TestNewStuckWatcher(t *testing.T) {
 		t.Fatal("New(Background) still blocked on a stuck watcher")
 	}
 }
+
+// Plasma calls Activate on a left click whatever ItemIsMenu says, and opens
+// the menu if that fails.
+func TestActivateWithoutActionFails(t *testing.T) {
+	startBus(t)
+	host, reg := startWatcher(t)
+	ctx := context.Background()
+	tr, err := New(ctx, &Options{ID: "org.example.Test", Menu: []*MenuItem{{Label: "Only"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	svc := recv(t, reg)
+	var ce *dbus.CallError
+	if _, err := host.Call(ctx, svc, itemPath, itemIface, "Activate", "ii", int32(0), int32(0)); !errors.As(err, &ce) {
+		t.Errorf("Activate = %v, want an error", err)
+	}
+	if v, err := host.GetProperty(ctx, svc, itemPath, itemIface, "ItemIsMenu"); err != nil || v != true {
+		t.Errorf("ItemIsMenu = %v, %v", v, err)
+	}
+}

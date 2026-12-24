@@ -36,7 +36,7 @@ Colour fonts (emoji) draw through the Renderer like any text. An app that places
 The Renderer has two effects for text in one colour. Gamma\-correct coverage adjusts each glyph mask for the text colour's luminance (gamma 1.8, contrast 0.5, the background taken to be the opposite extreme), so that light text on a dark background has the same stem weight as dark text on a light one, where plain blending in sRGB values makes it look thin. Stem darkening emboldens glyphs below 18 device pixels per em by FreeType's default stem darkening curve (up to 0.4 px for stems of half a pixel, nothing for stems of 2.333 px or more). By default text gets what comes closest to the system's own, on macOS with a third effect, wider strokes, in place of those two:
 
 - macOS: strokes drawn wider by 1.3% of the em for black text to 3.35% for white text, at most 0.69 device pixels, as AppKit does, and no gamma correction.
-- Windows: 60% of the gamma correction for light text; dark text is drawn plain.
+- Windows: a gamma correction measured from Windows' own text, which makes light text heavier and dark text slightly lighter. Hinted letters have no horizontal stroke thinner than a pixel.
 - Linux and the BSDs: both for dark text, neither for light text.
 
 Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
@@ -246,7 +246,7 @@ UIItalic is UI for the italic style: the default sans\-serif font's italic close
 <a name="ColorRange"></a>
 ## type ColorRange
 
-ColorRange is a colour for bytes \[Start, End\) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
+ColorRange is a colour for bytes [Start, End) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
 
 ```go
 type ColorRange struct {
@@ -848,8 +848,8 @@ type Renderer struct {
     //
     // While neither NoGamma nor NoStemDarkening is set, the system
     // decides who gets which: on Linux and the BSDs light text gets
-    // neither, on Windows light text gets a softer gamma correction and
-    // dark text none, and nothing stem darkening, and on macOS strokes
+    // neither, on Windows text gets Windows' own correction and no stem
+    // darkening, and on macOS strokes
     // are widened as AppKit does instead of both. Setting one of the two
     // leaves the other on for every colour, so set both for plain text.
     NoGamma bool

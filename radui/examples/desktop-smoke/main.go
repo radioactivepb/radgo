@@ -7,6 +7,7 @@
 //
 //	go run ./examples/desktop-smoke
 //	go run ./examples/desktop-smoke -auto   # also runs the automatic checks
+//	go run ./examples/desktop-smoke -gpu    # drawn by the graphics card, where that works
 //
 // It uses only radui's public API.
 package main
@@ -23,6 +24,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -31,7 +33,12 @@ func main() {
 	auto := flag.Bool("auto", false, "run the automatic checks after start-up and log PASS or FAIL for each")
 	quit := flag.Duration("quit-after", 0, "close the window after this long (0 = stay open)")
 	dark := flag.Bool("dark", false, "start in the dark theme instead of following the desktop")
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
 	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(gpu.Options{})
+	}
 
 	app := window.NewApp()
 	defer app.Close()
@@ -41,6 +48,7 @@ func main() {
 	w, err := app.NewWindow(window.Options{
 		Title: "radui desktop smoke", AppID: "win.radon.radui.desktopsmoke",
 		Width: 900, Height: 640, MinWidth: 520, MinHeight: 400,
+		Renderer:       card,
 		HandleCloseKey: true, // Command-W reaches the app on macOS (issue #19)
 	})
 	if err != nil {

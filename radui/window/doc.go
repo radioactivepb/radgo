@@ -186,8 +186,13 @@
 // context menu, vertical text, alias, copy or zoom cursors. Windows has
 // no system cursor for grabbing, one-sided resizing, columns, rows and
 // zooming, among others. macOS has its own column, row and zoom cursors
-// from macOS 15. The theme cursors are checked against a fake
-// compositor only; the new shapes on Windows and macOS are untested.
+// from macOS 15, and one-sided diagonal resizing shows the two-sided
+// arrow. Its cursors for help, waiting (one for CursorWait and
+// CursorProgress), moving and scrolling, and cells are not documented by
+// Apple: where a macOS lacks them the plain arrow, the open hand and the
+// crosshair stand in. The shapes were looked at on KDE Plasma and on
+// macOS; the theme cursors are checked against a fake compositor only,
+// and the new shapes on Windows are untested.
 //
 // # Pointer lock and custom cursors
 //

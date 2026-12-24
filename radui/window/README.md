@@ -73,7 +73,7 @@ Options.ToolWindow makes an owned window a tool window, such as a floating panel
 
 Window.SetCursor takes a Cursor for each of the CSS cursor shapes, and CursorByName finds one by its CSS name (experimental, new in 0.6, except for the shapes up to CursorHidden). Where the platform has no such shape it shows a near one: an edge's two\-sided arrow for a one\-sided one, the hand for CursorGrab, the plain arrow for zooming.
 
-Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15. The theme cursors are checked against a fake compositor only; the new shapes on Windows and macOS are untested.
+Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15, and one\-sided diagonal resizing shows the two\-sided arrow. Its cursors for help, waiting (one for CursorWait and CursorProgress), moving and scrolling, and cells are not documented by Apple: where a macOS lacks them the plain arrow, the open hand and the crosshair stand in. The shapes were looked at on KDE Plasma and on macOS; the theme cursors are checked against a fake compositor only, and the new shapes on Windows are untested.
 
 ### Pointer lock and custom cursors
 
@@ -1616,7 +1616,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard; on Windows the layout itself names it by a Latin letter.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter.
 
 ```go
 type Key uint16

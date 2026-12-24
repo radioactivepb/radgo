@@ -170,11 +170,11 @@ type Options struct {
 	// Experimental: new in 0.5.
 	Renderer Renderer
 	// Translucent says that the app wants what is behind the window to
-	// show through, where it leaves the background partly transparent. A
-	// Renderer needs to know that when the window opens; on a window
-	// without it, such pixels come out dark. The CPU renderer on Wayland
-	// goes by the pixels alone. It changes nothing on X11, macOS and
-	// Windows.
+	// show through, where it leaves the background partly transparent. On
+	// a window without it, such pixels come out dark when a Renderer draws
+	// them. The CPU renderer on Wayland goes by the pixels alone. It
+	// changes nothing on X11, macOS and Windows. SetTranslucent changes it
+	// later, and SetBlur blurs what shows through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool
@@ -498,6 +498,8 @@ type Window struct {
 
 	renderer    Renderer // Options.Renderer, or that of a popup's parent
 	translucent bool     // Options.Translucent, and always for a popup
+	opaque      bool     // the app said so with SetTranslucent(false)
+	blur        bool     // SetBlur
 }
 
 // Size returns the window's content size in logical units.

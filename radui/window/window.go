@@ -612,7 +612,8 @@ func (w *Window) SetCursor(c Cursor) {
 // In a window with a Renderer it is for a frame that the CPU draws all the
 // same, and the window changes to the CPU renderer for that. To have the
 // Renderer draw, call BeginFrame first and Framebuffer only when that
-// returns nil, as a widget.Root does.
+// returns nil, as a widget.Root does. A frame is one or the other: what was
+// drawn on BeginFrame's canvas isn't in the framebuffer.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)

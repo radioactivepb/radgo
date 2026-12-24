@@ -74,8 +74,17 @@ func TestSubsetInstance(t *testing.T) {
 		if drawn < 3 {
 			t.Errorf("%s: only %d glyphs with an outline", tc.file, drawn)
 		}
-		if _, err := f.SubsetInstance([]GlyphID{GlyphID(f.NumGlyphs())}); err == nil {
-			t.Error("a glyph the font does not have gives no error")
+		out := GlyphID(f.NumGlyphs())
+		_, err = f.SubsetInstance([]GlyphID{0, out})
+		if !errors.Is(err, ErrMalformed) || !errors.Is(err, ErrNoGlyph) {
+			t.Errorf("a glyph the font does not have: %v, want ErrMalformed and ErrNoGlyph", err)
+		}
+		_, _, want := f.SubsetRenumbered([]GlyphID{0, out})
+		if err != nil && want != nil && err.Error() != want.Error() {
+			t.Errorf("a glyph the font does not have: %q, SubsetRenumbered says %q", err, want)
+		}
+		if _, err := f.SubsetInstance(nil); !errors.Is(err, ErrMalformed) || errors.Is(err, ErrNoGlyph) {
+			t.Errorf("no glyphs: %v", err)
 		}
 	}
 	// A damaged glyph is drawn as nothing, a wide one keeps its width.

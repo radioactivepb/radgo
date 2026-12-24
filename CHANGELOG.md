@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- net/lsp (#294): new, Experimental `Client.FilesChanged`, which tells the server that the program changed files on disk, as after `ApplyFile`.
 - app/crash (#295, Windows): `Recorder.Close` and `Report.Delete` no longer fail with "being used by another process" when a second copy of the program looks at the same file at that moment, as one that is just starting does.
 - text/spell (#268): `Misspellings`, and with it RadUI's spelling line, no longer marks words in a script that no word of the dictionary uses, such as Japanese with an en-US dictionary. Where Japanese, Chinese, Korean or Thai letters are joined to a word of the dictionary's script, only that word is checked.
 - image/svg (#92): vertical text. `writing-mode` (the CSS modes, the sideways ones included, and SVG 1.1's `tb`) and `text-orientation` are drawn as in Chrome, with the font's vertical glyphs and metrics; such text was left out before.
@@ -38,6 +39,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/gfx (#37): filling and stroking large shapes is faster, with exactly the same pixels: a window-sized 4K rounded rectangle takes a quarter of the time, a chart line across it half, a thin ring less than a tenth. The rasterizer now skips the empty and the fully covered pixels between a shape's edges. A paint that panics half-way through a fill no longer leaves coverage behind that showed up in later shapes. New and Experimental: `Rasterizer.Runs` and `Rasterizer.StrokeRuns` report exactly the coverage with which a Surface fills or strokes a path, as runs of pixels, for canvases that paint elsewhere, such as on a GPU.
 
 ### RadUI
+- widget/lspedit (#294): after a rename or other edit that changes files no editor holds, the language server is told, so it no longer goes on with their old text (false "undefined" errors, and later renames failing).
 - a11y, widget (macOS, #249): VoiceOver's cursor goes on past the last row in view of a list, tree or table, which scrolls along. A list whose rows are widgets (`List.Row`) still ends at the last one in view (#272). The rows of a TreeTable are said to be expanded or collapsed and can be opened and closed, as a Tree's can, and a table's cells are read one by one with their column. New Experimental fields `a11y.Node.Row` and `Rows`.
 - widget (#249): a row of a Tree or TreeTable stays the same one for screen readers when another above it opens or closes. After a date is picked with a screen reader, the keyboard goes back to the DatePicker, as it does to other buttons that opened a popup.
 - widget/lspedit (#270): a completion row no longer shows gopls's signature twice.

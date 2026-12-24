@@ -7,11 +7,39 @@ import (
 	"os"
 	"slices"
 
+	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radlib/text/diff"
 )
+
+// FilesChanged tells the server that the program has changed the files
+// at uris on disk (workspace/didChangeWatchedFiles), as after ApplyFile.
+// Without it a server keeps what it read of a file that no Document
+// holds, and answers about old text. It goes out after the messages
+// already queued and does not wait for the server. It does nothing
+// without uris, and returns the client's error once it has ended.
+//
+// The client watches no files itself.
+//
+// Experimental: new in 0.5.
+func (c *Client) FilesChanged(uris ...URI) error {
+	if len(uris) == 0 {
+		return nil
+	}
+	const changed = 2 // FileChangeType
+	list := make([]map[string]any, len(uris))
+	for i, u := range uris {
+		list[i] = map[string]any{"uri": u, "type": changed}
+	}
+	if !c.enqueue(func(conn *jsonrpc.Conn) {
+		conn.Notify(c.baseCtx, "workspace/didChangeWatchedFiles", map[string]any{"changes": list})
+	}) {
+		return c.closedErr()
+	}
+	return nil
+}
 
 // DefaultMaxFileSize is the largest file ApplyFile edits.
 const DefaultMaxFileSize = 64 << 20

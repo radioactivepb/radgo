@@ -32,7 +32,8 @@
 // # Programs with a loop of their own
 //
 // A program that hands messages to its own loop, such as a window's,
-// should call Reply only once it has acted on a message. When that loop
+// should call Reply only once it has acted on a message, and call
+// RequireReply so that a hung loop is not answered for. When that loop
 // has ended, it calls StopListening, then saves, then calls Close. A
 // later launch whose message was not acted on then waits for the lock and
 // runs in its place, so the file the user opened is not lost. Start waits
@@ -89,6 +90,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -126,7 +128,7 @@ type Message struct {
 
 // Reply answers the message; the sender's Call returns data. A message
 // not answered within 25 seconds, or by the time the instance closes,
-// gets an empty reply. Answering more than once does nothing, and so
+// gets an empty reply, unless the instance has RequireReply. Answering more than once does nothing, and so
 // does answering after StopListening.
 func (m *Message) Reply(data []byte) {
 	if m.reply == nil {
@@ -201,6 +203,8 @@ type Instance struct {
 	// quiet, set before done is closed, says that StopListening closed
 	// it: messages without a reply then get no answer at all.
 	quiet bool
+	// mustReply is set by RequireReply.
+	mustReply atomic.Bool
 }
 
 // paths returns the lock and socket paths for id. Socket paths are
@@ -362,6 +366,10 @@ var connTimeout = 30 * time.Second
 
 const writeTimeout = 10 * time.Second
 
+// replyTimeout is how long a message may stay unanswered before it gets
+// an empty reply. A variable for tests.
+var replyTimeout = 25 * time.Second
+
 func (in *Instance) serve(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(connTimeout))
@@ -397,6 +405,13 @@ func (in *Instance) serve(c net.Conn) {
 	case <-in.done:
 		return
 	}
+	// Looked at only now: a RequireReply made before the message was
+	// received is seen. Without it, silence ends in an empty reply.
+	must := in.mustReply.Load()
+	var late <-chan time.Time
+	if !must {
+		late = time.After(replyTimeout)
+	}
 	var data []byte
 	select {
 	case data = <-reply:
@@ -406,11 +421,11 @@ func (in *Instance) serve(c net.Conn) {
 		select {
 		case data = <-reply:
 		default:
-			if in.quiet {
+			if in.quiet || must {
 				return // closed without an answer: the sender tries again
 			}
 		}
-	case <-time.After(25 * time.Second):
+	case <-late:
 	}
 	// The time for reading may be up when the message was taken late; a
 	// connection closed without the reply would look like quitting.
@@ -442,6 +457,19 @@ func writeFrame(w io.Writer, b []byte) error {
 	return err
 }
 
+// RequireReply says that this program calls Reply for every message it
+// has acted on, so that no answer is ever made up for it. A message
+// without a Reply then gets none: not after 25 seconds and not when
+// Close is called. Its sender waits until its own time is up, and its
+// error does not match ErrRunning; when the instance ends or closes
+// while it still waits, it gets an error matching ErrNotRunning, and
+// Start takes over. So a program that hangs with a later launch's file
+// in hand no longer passes for one that opened it. Call it before the
+// first receive from Messages.
+//
+// Experimental: new in 0.5.
+func (in *Instance) RequireReply() { in.mustReply.Store(true) }
+
 // StopListening stops taking messages and keeps the lock until Close,
 // for a program that is ending and still has to save. It closes the
 // listener and the connections, and Messages is closed. A delivered
@@ -472,7 +500,8 @@ func (in *Instance) stop(quiet bool) {
 // message. Messages already delivered keep their reply path, and
 // unanswered ones get an empty reply, so a program may act on a message
 // and close without a Reply. After StopListening, they have had no answer
-// and Close only releases the lock.
+// and Close only releases the lock. With RequireReply, unanswered
+// messages get no answer here either.
 func (in *Instance) Close() error {
 	in.stop(false)
 	in.closing.Do(func() { in.lock.Close() })
@@ -613,7 +642,8 @@ var startTimeout = 30 * time.Second
 // since nobody may have the arguments (before 0.4 it did). An instance
 // that has taken them counts as having answered when it then calls Close
 // without a Reply, and also after 25 seconds without one (see Reply), so
-// one that hangs just after taking them gives ErrRunning.
+// one that hangs just after taking them gives ErrRunning. One that has
+// RequireReply counts only when it has called Reply.
 func Start(id string, args []string) (*Instance, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()

@@ -108,6 +108,7 @@ type x11DropIn struct {
 	conv     map[string]uint32 // MIME type to the target to ask for
 	entered  bool              // DropEnter was pushed
 	accepted string
+	move     bool   // accepted with AcceptDropMove
 	action   uint32 // the action the source asked for last
 	x, y     float64
 
@@ -381,10 +382,11 @@ func (b *x11Backend) dropGone() {
 }
 
 // dropAction is the action the app takes: a move when the source asks
-// for one, else a copy (the app's API does not choose).
-func (b *x11Backend) dropAction(asked uint32) uint32 {
-	if asked == b.dnd.atoms.ActionMove {
-		return asked
+// for one and the app lets it, else a copy. The source of a move deletes
+// its data (#285).
+func (b *x11Backend) dropAction(in *x11DropIn) uint32 {
+	if in.move && in.action == b.dnd.atoms.ActionMove {
+		return in.action
 	}
 	return b.dnd.atoms.ActionCopy
 }
@@ -402,7 +404,7 @@ func (b *x11Backend) sendStatus() {
 	accept := in.accepted != "" && offered
 	action := uint32(0)
 	if accept {
-		action = b.dropAction(in.action)
+		action = b.dropAction(in)
 	}
 	if !in.statusDue && in.sent && accept == in.sentAccept && action == in.sentAction {
 		return
@@ -447,18 +449,31 @@ func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 		finish(false, 0)
 		return
 	}
-	b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: in.x, Y: in.y, Mime: in.accepted, Data: data})
-	finish(true, b.dropAction(in.action))
+	ev := DropEvent{Window: ww.w, Kind: DropDrop, X: in.x, Y: in.y, Mime: in.accepted, Data: data, Action: DragCopy}
+	action := b.dropAction(&in)
+	if action == b.dnd.atoms.ActionMove {
+		ev.Action = DragMove
+		b.app.finishMove(ev, func(ok bool) {
+			if !ok {
+				action = 0
+			}
+			finish(ok, action)
+		})
+		return
+	}
+	b.app.push(ev)
+	finish(true, action)
 }
 
-// acceptDrop tells the drag source which type the window would take.
-func (ww *x11Window) acceptDrop(mime string) {
+// acceptDrop tells the drag source which type the window would take, and
+// whether it may be moved.
+func (ww *x11Window) acceptDrop(mime string, move bool) {
 	b := ww.b
 	in := &b.dnd.in
 	if in.win != ww || !in.entered {
 		return
 	}
-	in.accepted = mime
+	in.accepted, in.move = mime, move
 	b.sendStatus()
 }
 

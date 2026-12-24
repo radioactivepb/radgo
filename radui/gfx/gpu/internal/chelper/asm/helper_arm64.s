@@ -41,6 +41,16 @@ TEXT ·loop(SB), NOSPLIT|NOFRAME, $0
 	CMP  R0, R20
 	MOVD $101, R0 // exitClash
 	BNE  exit
+
+	// madvise(arena, size, MADV_DONTDUMP): the core dump of a driver that
+	// crashes must not hold the app's pictures, nor keep it waiting while
+	// they are written. A kernel that can't is no reason to stop.
+	MOVD R20, R0
+	MOVD (4*8)(R19), R1
+	MOVD $16, R2
+	MOVD $233, R8
+	SVC
+
 	MOVD (1*8)(R19), R1
 	MOVD R1, 0(R20)
 	MOVD (2*8)(R19), R1

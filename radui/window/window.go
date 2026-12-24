@@ -131,6 +131,25 @@ type Options struct {
 	//
 	// Experimental: new in 0.3.
 	Positioned bool
+	// Renderer draws the window and its popups; nil is the CPU renderer,
+	// which also draws whenever this one can't (see Window.RendererInfo).
+	// Package gfx/gpu has one that uses the graphics card. It works on
+	// Wayland, for apps that use package widget or draw their frames with
+	// Window.BeginFrame, and is ignored elsewhere. All windows should share
+	// one. A window with an Owner uses the owner's unless it is given
+	// another one or CPURenderer.
+	//
+	// Experimental: new in 0.5.
+	Renderer Renderer
+	// Translucent says that the app wants what is behind the window to
+	// show through, where it leaves the background partly transparent. A
+	// Renderer needs to know that when the window opens; on a window
+	// without it, such pixels come out dark. The CPU renderer on Wayland
+	// goes by the pixels alone. It changes nothing on X11, macOS and
+	// Windows.
+	//
+	// Experimental: new in 0.5.
+	Translucent bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -238,6 +257,12 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	}
 	w.be = wb
 	w.noTouchEmu = o.NoTouchEmulation
+	w.translucent = o.Translucent
+	if o.Renderer == nil && o.Owner != nil {
+		w.renderer = o.Owner.renderer
+	} else if o.Renderer != nil && o.Renderer.WindowRenderer() != nil {
+		w.renderer = o.Renderer
+	}
 	a.windows = append(a.windows, w)
 	if o.Owner != nil {
 		o.Owner.owned = append(o.Owner.owned, w)
@@ -402,7 +427,11 @@ type Window struct {
 	customTitle   bool           // Options.CustomTitleBar
 	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas
-	frameReady    bool
+	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
+	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present
+	needsLate     bool           // wantFrame came while Framebuffer waited: the frame drawn into it is too old
+	drawnW        int            // FramebufferSize when Framebuffer returned
+	drawnH        int
 	// minW to maxH are the size limits (logical, 0 none), from Options,
 	// SetMinSize and SetMaxSize.
 	minW, minH, maxW, maxH int
@@ -433,6 +462,9 @@ type Window struct {
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
 	cursor     Cursor     // set with SetCursor
+
+	renderer    Renderer // Options.Renderer, or that of a popup's parent
+	translucent bool     // Options.Translucent, and always for a popup
 }
 
 // Size returns the window's content size in logical units.
@@ -510,7 +542,7 @@ func (w *Window) Title() string { return w.title }
 
 // SetTitle changes the window title.
 func (w *Window) SetTitle(t string) {
-	if w.closed {
+	if w.closed || t == w.title {
 		return
 	}
 	w.title = t
@@ -532,11 +564,23 @@ func (w *Window) SetCursor(c Cursor) {
 // redraw everything you need. It stays valid until Present. A surface
 // still held when the window closes, or when a resize replaces its
 // memory, is emptied to 0x0 first, so drawing into it does nothing.
+//
+// In a window with a Renderer it is for a frame that the CPU draws all the
+// same, and the window changes to the CPU renderer for that. To have the
+// Renderer draw, call BeginFrame first and Framebuffer only when that
+// returns nil, as a widget.Root does.
 func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)
 	}
+	needed := w.needsFrame
+	w.needsFrame = false
 	fb, err := w.be.framebuffer()
+	// It can take in a resize while it waits, also in an earlier call for
+	// the same frame.
+	w.needsLate = w.needsLate || w.needsFrame
+	w.needsFrame = needed || w.needsLate
+	w.drawnW, w.drawnH = w.FramebufferSize()
 	if err != nil {
 		w.app.fail(err)
 		return gfx.NewSurface(0, 0)
@@ -567,6 +611,7 @@ func (w *Window) Present() error {
 	if w.closed {
 		return nil
 	}
+	w.framePresented()
 	if err := w.be.present(nil); err != nil {
 		w.app.fail(err)
 		return err
@@ -588,6 +633,7 @@ func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if rs == nil {
 		rs = []gfx.Rect{} // nothing changed, which nil would not say
 	}
+	w.framePresented()
 	if err := w.be.present(rs); err != nil {
 		w.app.fail(err)
 		return err
@@ -632,7 +678,8 @@ func (w *Window) SetPrimarySelection(text string) { w.app.SetPrimarySelection(te
 func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelection() }
 
 // AcceptDrop tells the source of a drag over the window which offered
-// type the window would take ("" for none). Call it while handling
+// type the window would take ("" for none, and so is a type that the drag
+// doesn't offer: see DropEvent.Mimes). Call it while handling
 // DropEnter or DropMove; it may change as the pointer moves.
 //
 // The window takes a copy: the source keeps what was dragged, also when
@@ -714,6 +761,32 @@ func (w *Window) DisableTextInput() {
 func (w *Window) FramePending() bool {
 	return !w.closed && (w.hidden || w.be.pending())
 }
+
+// NeedsFrame reports whether the window itself needs a new frame drawn and
+// presented: it is new, was resized or shown again, the system lost its
+// contents, or its title bar changed (such as the close button under the
+// pointer, where this package draws it). It stays true until Present or
+// PresentDamage, also when Poll returned events as well.
+//
+// An app that draws on demand draws when its content changed or NeedsFrame
+// is true. That the frame before has been shown is no reason to draw, so
+// NeedsFrame says nothing of it; see FramePending. It is false while the
+// window is hidden.
+//
+// Experimental: new in 0.5.
+func (w *Window) NeedsFrame() bool { return !w.closed && !w.hidden && w.needsFrame }
+
+// framePresented clears needsFrame, unless the window needs another one:
+// what it needed it for came after the frame was begun.
+func (w *Window) framePresented() {
+	fw, fh := w.FramebufferSize()
+	resized := w.needsFrame && w.drawnW > 0 && (fw != w.drawnW || fh != w.drawnH)
+	w.needsFrame, w.needsLate = w.needsLate || resized, false
+	w.drawnW, w.drawnH = 0, 0
+}
+
+// wantFrame makes Poll return for a frame that the window needs.
+func (w *Window) wantFrame() { w.frameReady, w.needsFrame = true, true }
 
 // Close closes the window. Running becomes false when the last one closes.
 func (w *Window) Close() {

@@ -70,6 +70,8 @@ VkResult fakeGetSemaphoreFd(VkDevice d, const VkSemaphoreGetFdInfoKHR *info, int
 
 VkResult fakeTimeout(void) { return VK_TIMEOUT; }
 
+VkResult fakeDeviceLost(void) { return VK_ERROR_DEVICE_LOST; }
+
 VkResult fakeNoMemory(void) { return VK_ERROR_OUT_OF_DEVICE_MEMORY; }
 
 VkResult fakeHang(void) {

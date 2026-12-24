@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -261,7 +262,13 @@ func TestCocoaDragOutE2E(t *testing.T) {
 			if landed < tc.drops {
 				t.Errorf("%s: %d of %d drops landed, want at least %d", tc.name, landed, tc.n, tc.drops)
 			}
-			if still > 700*time.Millisecond {
+			most := 700 * time.Millisecond
+			if tc.hand == 0 && runtime.GOARCH == "amd64" {
+				// GitHub's Intel Macs are slow: watchRelease has ended a
+				// missed release after 1.9 s there.
+				most = 3 * time.Second
+			}
+			if still > most {
 				t.Errorf("%s: the app's loop stood still for %v", tc.name, still)
 			}
 		}

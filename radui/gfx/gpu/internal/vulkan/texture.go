@@ -17,6 +17,7 @@ type texture struct {
 	size                image.Point
 	format              device.Format
 	target              bool
+	shared              bool // see NewShared
 	image, view, memory uint64
 
 	// Guarded by d.mu.
@@ -31,13 +32,15 @@ type texture struct {
 type use struct {
 	layout, stage, access uint32
 	write                 bool
+	foreign               bool // the compositor has it
 }
 
 var (
-	useUpload  = use{layoutTransferDst, stageTransfer, accessTransferWrite, true}
-	useCopy    = use{layoutTransferSrc, stageTransfer, accessTransferRead, false}
-	useSampled = use{layoutShaderRead, stageFragment, accessShaderRead, false}
-	useTarget  = use{layoutColor, stageColorOutput, accessColorRead | accessColorWrite, true}
+	useUpload  = use{layoutTransferDst, stageTransfer, accessTransferWrite, true, false}
+	useCopy    = use{layoutTransferSrc, stageTransfer, accessTransferRead, false, false}
+	useSampled = use{layoutShaderRead, stageFragment, accessShaderRead, false, false}
+	useTarget  = use{layoutColor, stageColorOutput, accessColorRead | accessColorWrite, true, false}
+	useForeign = use{layoutGeneral, stageBottom, 0, false, true}
 )
 
 func (t *texture) Size() image.Point     { return t.size }
@@ -98,13 +101,13 @@ func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, e
 	b.Call(d.dv.CreateImage, d.dev, uint64(ip), 0, uint64(hp)).Check()
 	rp, req := chelper.New[memoryRequirements](b)
 	b.Call(d.dv.GetImageMemoryRequirements, d.dev, 0, uint64(rp)).Load(1, hp)
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return nil, d.problem(err)
 	}
 	t := &texture{d: d, size: image.Pt(w, h), format: f, target: target, image: *h1}
 	if err := d.bind(b, t, *req); err != nil {
 		d.destroy(b, dead{image: t.image, view: t.view, memory: t.memory})
-		b.Run()
+		d.run(b, 0)
 		return nil, d.problem(err)
 	}
 	return t, nil
@@ -112,7 +115,7 @@ func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, e
 
 func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) error {
 	var err error
-	if t.memory, err = d.allocate(b, req, memoryDeviceLocal, 0, t.image, 0); err != nil {
+	if t.memory, err = d.allocate(b, req, memoryDeviceLocal, 0, t.image, 0, 0); err != nil {
 		return err
 	}
 	b.Call(d.dv.BindImageMemory, d.dev, t.image, t.memory, 0).Check()
@@ -120,7 +123,7 @@ func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) erro
 	*v = imageViewCreateInfo{SType: 15, Image: t.image, ViewType: 1, Format: formats[t.format], SubresourceRange: wholeImage}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.dv.CreateImageView, d.dev, uint64(vp), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	t.view = *h
@@ -129,7 +132,7 @@ func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) erro
 
 // allocate gets memory for an image or a buffer, with all properties in
 // need and, if there is such memory, those in wish.
-func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need uint32, image, buffer uint64) (uint64, error) {
+func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need uint32, image, buffer uint64, next ptr) (uint64, error) {
 	kind := -1
 	for _, want := range []uint32{wish | need, need} {
 		for i, t := range d.memory.MemoryTypes[:d.memory.MemoryTypeCount] {
@@ -142,12 +145,13 @@ func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need u
 		return 0, fmt.Errorf("%w of the right kind", errMemory)
 	}
 	dp, ded := chelper.New[memoryDedicatedAllocateInfo](b)
-	*ded = memoryDedicatedAllocateInfo{SType: 1000127001, Image: image, Buffer: buffer}
+	*ded = memoryDedicatedAllocateInfo{SType: 1000127001, PNext: next, Image: image, Buffer: buffer}
 	ap, a := chelper.New[memoryAllocateInfo](b)
 	*a = memoryAllocateInfo{SType: 5, PNext: dp, AllocationSize: req.Size, MemoryTypeIndex: uint32(kind)}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.dv.AllocateMemory, d.dev, uint64(ap), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	// The driver may clear the memory, or move other memory out of the way.
+	if err := d.run(b, int(req.Size)); err != nil {
 		return 0, err
 	}
 	return *h, nil
@@ -197,10 +201,9 @@ func (d *Device) retry(f func() error) error {
 	if err == nil || !usedUp(err) || d.Err() != nil {
 		return err
 	}
-	for len(d.flying) > 0 {
-		if d.flying[0].ticket.Wait(gpuTimeout); d.collect() != nil {
-			return d.Err()
-		}
+	// Frames that the card isn't done with in time keep their memory.
+	if _, err := d.await(0); err != nil {
+		return err
 	}
 	for _, x := range d.free {
 		x.shrink()
@@ -218,7 +221,20 @@ type buffer struct {
 	size           int
 }
 
+// newBuffer makes a buffer in memory with the properties in wish, or, since
+// there can be little of that, in any that the helper can write to.
 func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
+	k, err := d.makeBuffer(size, usage, wish)
+	if err != nil && wish != 0 {
+		k, err = d.makeBuffer(size, usage, 0)
+	}
+	if err != nil {
+		return buffer{}, d.problem(err)
+	}
+	return k, nil
+}
+
+func (d *Device) makeBuffer(size int, usage, wish uint32) (buffer, error) {
 	b := d.p.NewBatch()
 	defer b.Free()
 	ip, info := chelper.New[bufferCreateInfo](b)
@@ -227,22 +243,22 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	b.Call(d.dv.CreateBuffer, d.dev, uint64(ip), 0, uint64(hp)).Check()
 	rp, req := chelper.New[memoryRequirements](b)
 	b.Call(d.dv.GetBufferMemoryRequirements, d.dev, 0, uint64(rp)).Load(1, hp)
-	if err := b.Run(); err != nil {
-		return buffer{}, d.problem(err)
+	if err := d.run(b, 0); err != nil {
+		return buffer{}, err
 	}
 	k := buffer{handle: *h, size: size}
 	var err error
-	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle)
+	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
 	if err == nil {
 		b.Call(d.dv.BindBufferMemory, d.dev, k.handle, k.memory, 0).Check()
 		mp, m := chelper.New[uint64](b)
 		b.Call(d.dv.MapMemory, d.dev, k.memory, 0, ^uint64(0), 0, uint64(mp)).Check()
-		if err = b.Run(); err == nil {
+		if err = d.run(b, size); err == nil {
 			k.mapped = *m
 			return k, nil
 		}
 	}
 	d.destroy(b, dead{buffer: k.handle, memory: k.memory})
-	b.Run()
-	return buffer{}, d.problem(err)
+	d.run(b, 0)
+	return buffer{}, err
 }

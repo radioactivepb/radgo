@@ -70,7 +70,7 @@ type Renderer struct {
 }
 
 type glyphKey struct {
-	font *Font
+	font uint64 // Font.serial: the Font itself would stay in memory, file and all (#329)
 	id   sfnt.GlyphID
 	size uint32 // device em size in 1/64 px
 	sub  uint8  // horizontal subpixel offset in quarter pixels
@@ -187,7 +187,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		}
 	}
 	adj := r.adjustment(fg, solid, mode != 0)
-	if _, ok := c.(*gfx.Surface); ok && solid { // others may not know LCD masks
+	if solid && knowsLCD(c) { // others may not
 		switch r.Subpixel {
 		case SubpixelRGB:
 			mode |= modeRGB
@@ -214,8 +214,8 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
-			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
-			e := r.entry(k, fg)
+			k := glyphKey{g.Font.serial, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
+			e := r.entry(g.Font, k, fg)
 			switch {
 			case e.col == nil:
 				// Too big to cache: paint it in place, or its outline
@@ -236,11 +236,21 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			}
 			continue
 		}
-		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0, adj, mode}, fg).mask
+		mask := r.entry(g.Font, glyphKey{g.Font.serial, g.ID, size, sub, 0, adj, mode}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
 	}
+}
+
+// knowsLCD reports whether c draws LCD masks in colour: a gfx.Surface, or
+// a canvas that says so.
+func knowsLCD(c gfx.Canvas) bool {
+	if _, ok := c.(*gfx.Surface); ok {
+		return true
+	}
+	k, ok := c.(interface{ LCDText() bool })
+	return ok && k.LCDText()
 }
 
 // snapUnit rounds a device coordinate to 1/256 pixel before it is split
@@ -254,25 +264,25 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 // so moving text by whole pixels moves its pixels by exactly as much.
 func snapUnit(v float64) float64 { return math.Round(v*256) / 256 }
 
-// entry returns the cached glyph for k, rasterizing it on a miss. A
+// entry returns the cached glyph for k, one of f's, rasterizing it on a miss. A
 // colour glyph too big to cache comes back with col nil.
-func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
+func (r *Renderer) entry(f *Font, k glyphKey, fg gfx.Color) *cacheEntry {
 	if e, ok := r.cache[k]; ok {
 		r.lru.MoveToFront(e)
 		return e.Value.(*cacheEntry)
 	}
 	ent := &cacheEntry{key: k}
-	if k.font.isColorGlyph(k.id) {
-		col, ok := colorGlyph(k, fg)
+	if f.isColorGlyph(k.id) {
+		col, ok := colorGlyph(f, k, fg)
 		if !ok {
 			return ent
 		}
 		ent.col = col
 		if col.plain { // over the colour budget: the outline's mask
-			ent.mask = r.glyphMask(k)
+			ent.mask = r.glyphMask(f, k)
 		}
 	} else {
-		ent.mask = r.glyphMask(k)
+		ent.mask = r.glyphMask(f, k)
 	}
 	r.cache[k] = r.lru.PushFront(ent)
 	r.bytes += entrySize(ent)
@@ -295,12 +305,12 @@ func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 
 // glyphMask rasterizes the outline of k's glyph, with k's coverage
 // adjustments.
-func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
+func (r *Renderer) glyphMask(f *Font, k glyphKey) *gfx.Mask {
 	ppem := float64(k.size) / 64
-	scale := ppem / k.font.upem
+	scale := ppem / f.upem
 	var bold float64
 	if k.adj&adjDarken != 0 {
-		bold = darkenAmount(k.font, ppem) / scale // font units
+		bold = darkenAmount(f, ppem) / scale // font units
 	}
 	if k.adj&adjMac != 0 {
 		bold = macBold(ppem, k.adj&0xF) / scale
@@ -310,7 +320,7 @@ func (r *Renderer) glyphMask(k glyphKey) *gfx.Mask {
 		size = k.size
 		r.hint.fullStems = k.mode&modeFullStems != 0
 	}
-	r.buildPathBold(k.font, k.id, scale, float64(k.sub)/4, 0, bold, size)
+	r.buildPathBold(f, k.id, scale, float64(k.sub)/4, 0, bold, size)
 	var m *gfx.Mask
 	if k.mode&(modeRGB|modeBGR) != 0 {
 		m = subpixelMask(&r.path, k.mode&modeBGR != 0, k.mode&modeLight != 0)

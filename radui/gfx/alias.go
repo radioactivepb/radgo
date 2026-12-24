@@ -69,13 +69,31 @@ type Filter = gfx.Filter
 // It is an alias of [gfx.FilterFunc].
 type FilterFunc = gfx.FilterFunc
 
+// FilterStep is one step of a Filter that does something, as
+// Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+//
+// Experimental: new in 0.5.
+//
+// It is an alias of [gfx.FilterStep].
+type FilterStep = gfx.FilterStep
+
 // GradientTable holds the premultiplied colours that a gradient is painted
 // with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
 // canvases that paint elsewhere, such as on a GPU, and are to look the
 // same as a Surface.
 //
+// Experimental: new in 0.5.
+//
 // It is an alias of [gfx.GradientTable].
 type GradientTable = gfx.GradientTable
+
+// GradientTableOptions are the fields of a gradient, such as a
+// [LinearGradient], that a GradientTable depends on besides the stops.
+//
+// Experimental: new in 0.5.
+//
+// It is an alias of [gfx.GradientTableOptions].
+type GradientTableOptions = gfx.GradientTableOptions
 
 // Join is how two stroked segments meet.
 //
@@ -363,12 +381,15 @@ func HueRotate(rad float64) FilterFunc { return gfx.HueRotate(rad) }
 // It calls [gfx.Invert].
 func Invert(a float64) FilterFunc { return gfx.Invert(a) }
 
-// NewGradientTable returns the colours of a gradient with these fields. It
-// returns nil when there are no stops, as such a gradient paints nothing.
+// NewGradientTable returns the colours of a gradient with these stops. A nil
+// opt stands for a gradient that sets neither field. It returns nil when
+// there are no stops, as such a gradient paints nothing.
+//
+// Experimental: new in 0.5.
 //
 // It calls [gfx.NewGradientTable].
-func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable {
-	return gfx.NewGradientTable(stops, unpremul, dither)
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable {
+	return gfx.NewGradientTable(stops, opt)
 }
 
 // NewPath returns an empty path.

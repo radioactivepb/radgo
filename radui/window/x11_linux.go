@@ -613,7 +613,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	}
 	b.windows[id] = ww
 	ww.findMonitor()
-	w.frameReady = true
+	w.wantFrame()
 	fw, fh := w.FramebufferSize()
 	b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
 	return ww, nil
@@ -992,7 +992,7 @@ func x11Rows(dst, pix []byte, stride, x, y, w, h int, swap bool) {
 func (ww *x11Window) expose(r x11Rect) {
 	if ww.buf == nil || ww.presents == 0 {
 		ww.full = true
-		ww.w.frameReady = true
+		ww.w.wantFrame()
 		return
 	}
 	ww.exposed = append(ww.exposed, r)
@@ -1384,7 +1384,7 @@ func (ww *x11Window) resized(pw, ph int) {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
-	w.frameReady = true
+	w.wantFrame()
 }
 
 // setScale applies a new Xft.dpi scale to every window; the windows
@@ -1411,7 +1411,7 @@ func (b *x11Backend) setScale(s float64) {
 		w.width, w.height = logicalSize(ww.pxW, s), logicalSize(ww.pxH, s)
 		fw, fh := w.FramebufferSize()
 		b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
-		w.frameReady = true
+		w.wantFrame()
 		ww.sendSizeHints()
 	}
 }

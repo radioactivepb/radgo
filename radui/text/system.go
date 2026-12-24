@@ -22,6 +22,10 @@ import (
 // drawn at weight, clamped to the axis. It scans the
 // font directories on every call, so call it once and keep the result. It
 // returns an error when no fonts are installed or none can be parsed.
+//
+// Chinese, Japanese and Korean readers get the shapes of Han characters
+// of their own region, by the languages of the system's settings (the
+// locale's variables on Linux).
 func SystemFonts(weight int) ([]*Font, error) {
 	return ScanFonts().UI(weight)
 }
@@ -40,6 +44,7 @@ type Catalog struct {
 	// For the scripts that the fonts of fallbackFamilies lack.
 	index   *sysfont.Index    // over all; made when a script needs a font
 	scripts map[string]string // family by lang, for the scripts looked for; "" for none
+	han     map[string]string // family by kind of Han characters, likewise
 }
 
 // ScanFonts scans the platform font directories and returns the Catalog.
@@ -217,8 +222,10 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 }
 
 // loadStyle loads the first installed family of primary, then those of
-// first and fallbackFamilies as its fallbacks, and then a font for each
-// of fallbackScripts that none of these has, and lastFamily.
+// first and fallbackFamilies as its fallbacks, with the fonts for the Han
+// characters of the user's languages before the other Han fonts, and then
+// a font for each of fallbackScripts that none of these has, and
+// lastFamily.
 func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
@@ -226,7 +233,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 	}
 	var out []*Font
 	var used []string
-	load := func(fams []string) {
+	loadAt := func(fams []string, weight int) {
 		f, ok := sysfont.Match(all, fams, weight, italic && len(used) == 0)
 		if !ok {
 			return
@@ -243,8 +250,14 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 		used = append(used, f.Family)
 		out = append(out, fo)
 	}
+	load := func(fams []string) { loadAt(fams, weight) }
 	load(primary)
 	for _, fam := range slices.Concat(first, fallbackFamilies) {
+		if fam == firstHanFamily {
+			for _, own := range c.hanFamilies(weight) {
+				loadAt([]string{own}, hanWeight(own, weight))
+			}
+		}
 		load([]string{fam})
 	}
 	out = append(out, c.scriptFonts(out, weight)...)
@@ -272,7 +285,8 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 // system does not change the others' choice. For Han characters, which
 // Chinese, Japanese and Korean fonts draw differently, Simplified
 // Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
-// SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
+// SC, Microsoft YaHei UI), then Traditional Chinese on Windows; loadStyle
+// puts the fonts for the user's languages before firstHanFamily.
 var fallbackFamilies = []string{
 	"DejaVu Sans", "Noto Sans", "Liberation Sans",
 	// San Francisco for other scripts, before the Georgian of Helvetica
@@ -280,7 +294,7 @@ var fallbackFamilies = []string{
 	".SF Armenian", ".SF Georgian", ".SF Hebrew", ".SF Arabic",
 	"Helvetica Neue", "Arial",
 	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
-	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans GB", "Hiragino Sans", "WenQuanYi Zen Hei",
+	firstHanFamily, "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans GB", "Hiragino Sans", "WenQuanYi Zen Hei",
 	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
 	"Apple SD Gothic Neo", "Malgun Gothic",
 	"Noto Sans Devanagari", ".SF Devanagari", "Kohinoor Devanagari", "Nirmala UI",
@@ -292,6 +306,10 @@ var fallbackFamilies = []string{
 	// Colour emoji. Clusters in emoji style pick these first.
 	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
 }
+
+// firstHanFamily is the first font of fallbackFamilies with Han
+// characters.
+const firstHanFamily = "Noto Sans CJK SC"
 
 // lastFamily has many scripts, in letters that fit no system's own, so it
 // draws only what no other font has (#271).

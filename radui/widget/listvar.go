@@ -197,6 +197,20 @@ func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 	// Other state that names a row (#308). A slow-click rename waiting
 	// on a row is called off, as the pressed row is.
 	l.rename.cancelSlow()
+	if i := l.clickRow; i >= 0 {
+		if gone != nil && gone(i) {
+			l.clickRow = -1
+		} else {
+			l.clickRow = shift(i)
+		}
+	}
+	if h := &l.dnd.held; h.d != nil {
+		if gone != nil && gone(h.at.Index) {
+			h.gone = true
+		} else {
+			h.at.Index = shift(h.at.Index)
+		}
+	}
 	if out := l.dnd.outRows; out != nil {
 		// A drag of the list's own rows reorders the rows it took
 		// where they are now; with all of them gone it goes on, but no

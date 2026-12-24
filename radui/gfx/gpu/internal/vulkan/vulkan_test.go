@@ -256,8 +256,10 @@ func TestBlends(t *testing.T) {
 	factor := func(k device.Factor) float64 {
 		return [...]float64{0, 1, s[3], 1 - s[3], dst[3], 1 - dst[3]}[k]
 	}
-	for i := range device.NumFactors {
-		for j := range device.NumFactors {
+	// The last one needs a shader with a second output, which package paint
+	// tests.
+	for i := range device.OneMinusSrc1Color {
+		for j := range device.OneMinusSrc1Color {
 			f := newFrame(t, d)
 			p := f.Pass(x, device.Clear, [4]float32{float32(dst[2]), float32(dst[1]), float32(dst[0]), float32(dst[3])})
 			var c uint32
@@ -388,7 +390,7 @@ func manyFrames(t *testing.T, d *Device) {
 	wg.Wait()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if len(d.free)+len(d.flying) > maxFlying+3 || len(d.dying) > 50 {
+	if len(d.free)+len(d.flying) > maxFlying+extra+3 || len(d.dying) > 50 {
 		t.Errorf("%d free frames, %d in flight, %d objects to destroy", len(d.free), len(d.flying), len(d.dying))
 	}
 }
@@ -664,6 +666,7 @@ func TestFreeAlone(t *testing.T) {
 // A card that never finishes a frame is a lost one.
 func TestSlow(t *testing.T) {
 	d := open(t)
+	d.lim.frame = 300 * time.Millisecond
 	d.dv.WaitForFences = fakes(t, d, "fakeTimeout")[0]
 	x := texture2(t, d, device.R8, 5, 5, false)
 	if err := d.Read(x, whole(x), make([]byte, 25), 5); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
@@ -686,7 +689,7 @@ func TestSlow(t *testing.T) {
 	k := f.Private.(*frame)
 	k.ticket.fd = fd // never ready
 	newFrame(t, d)
-	k.sent = k.sent.Add(-gpuTimeout)
+	k.sent = k.sent.Add(-d.lim.frame)
 	if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "didn't draw") {
 		t.Errorf("NewFrame = %v", err)
 	}

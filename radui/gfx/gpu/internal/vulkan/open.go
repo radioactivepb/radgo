@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -43,13 +42,19 @@ type Device struct {
 	family                     uint32
 	memory                     physicalDeviceMemoryProperties
 	maxStream                  int
+	driver                     uint32
+	layouts                    []layout
+	lim                        limits
+	share                      bool // NewShared works
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
 	modules                    [device.NumShaders][2]uint64
 
-	errMu sync.Mutex
-	err   error
+	errMu  sync.Mutex
+	err    error
+	ending sync.Once
+	ended  chan struct{} // closed when a lost or closed device's helper is gone
 
 	mu        sync.Mutex // held during calls of the driver
 	batch     *chelper.Batch
@@ -60,11 +65,10 @@ type Device struct {
 	serial    uint64   // of the last submitted frame
 	mark      uint64   // see texture.mark
 	dying     []dead
+	wake      map[any]func() // see Ready; a goroutine will call them unless it is nil
 }
 
 var _ device.Device = (*Device)(nil)
-
-const openTimeout = 30 * time.Second // the driver may compile its own shaders first
 
 // Open starts a helper process, loads Vulkan there and opens a card.
 func Open(o Options) (*Device, error) {
@@ -72,9 +76,9 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, ended: make(chan struct{})}
 	if err := d.open(o); err != nil {
-		p.Close()
+		d.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
 	}
 	return d, nil
@@ -93,7 +97,6 @@ func (d *Device) open(o Options) error {
 		return fs[slices.IndexFunc(fs, func(f fn) bool { return f.Name == name })], nil
 	})
 	b := d.p.NewBatch()
-	b.Timeout = openTimeout
 	defer b.Free()
 	if err := d.createInstance(b); err != nil {
 		return err
@@ -104,7 +107,14 @@ func (d *Device) open(o Options) error {
 	if err := d.createDevice(b); err != nil {
 		return err
 	}
-	return d.createLayouts(b)
+	if err := d.createLayouts(b); err != nil {
+		return err
+	}
+	d.lim = cardLimits
+	if d.info.Software {
+		d.lim = softwareLimits
+	}
+	return nil
 }
 
 func (d *Device) createInstance(b *chelper.Batch) error {
@@ -116,7 +126,7 @@ func (d *Device) createInstance(b *chelper.Batch) error {
 	*info = instanceCreateInfo{SType: 1, PApplicationInfo: ap}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.vk.CreateInstance, uint64(ip), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	if *version < version13 {
@@ -137,6 +147,7 @@ type card struct {
 	maxTexture      int
 	maxStream       int // bytes that a shader can reach
 	dualSource      bool
+	driver          uint32
 	why             error // why it can't be used
 }
 
@@ -148,7 +159,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	*n = maxCards
 	lp, list := chelper.Slice[uint64](b, maxCards)
 	b.Call(d.vk.EnumeratePhysicalDevices, d.instance, uint64(np), uint64(lp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	count, err := chelper.Count(n, maxCards)
@@ -184,7 +195,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
-	d.maxStream = best.maxStream
+	d.maxStream, d.driver = best.maxStream, best.driver
 	return nil
 }
 
@@ -210,8 +221,10 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	b.Reset()
 	dp, drm := chelper.New[physicalDeviceDrmPropertiesEXT](b)
 	drm.SType = 1000353000
+	rp, driver := chelper.New[physicalDeviceDriverProperties](b)
+	*driver = physicalDeviceDriverProperties{SType: 1000196000, PNext: dp}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
-	*props = physicalDeviceProperties2{SType: 1000059001, PNext: dp}
+	*props = physicalDeviceProperties2{SType: 1000059001, PNext: rp}
 	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
 	v13p, v13 := chelper.New[physicalDeviceVulkan13Features](b)
 	v13.SType = 53
@@ -226,7 +239,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	*qn = maxFamilies
 	qp, families := chelper.Slice[queueFamilyProperties](b, maxFamilies)
 	b.Call(d.vk.GetPhysicalDeviceQueueFamilyProperties, phys, uint64(qnp), uint64(qp))
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return nil, err
 	}
 	p := &props.Properties
@@ -235,6 +248,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 		maxTexture: int(min(p.Limits.MaxImageDimension2D, math.MaxInt16)), // instances have 16 bits
 		maxStream:  int(p.Limits.MaxStorageBufferRange),
 		dualSource: features.Features.DualSrcBlend != 0,
+		driver:     driver.DriverID,
 	}
 	n, err := chelper.Count(en, maxExtensions)
 	if err != nil {
@@ -285,6 +299,10 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 		*info = physicalDeviceExternalSemaphoreInfo{SType: 1000076000, HandleType: syncFD}
 		b.Call(d.vk.GetPhysicalDeviceExternalSemaphoreProperties, d.phys, uint64(ip), uint64(sp))
 	}
+	share := !slices.ContainsFunc(shareExtensions, func(s string) bool { return !slices.Contains(d.extensions, s) })
+	if share {
+		enable = append(enable, shareExtensions...)
+	}
 	np, list := chelper.Slice[ptr](b, len(enable))
 	for i, s := range enable {
 		list[i] = b.String(s)
@@ -307,7 +325,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	}
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.vk.CreateDevice, d.phys, uint64(ip), 0, uint64(hp)).Check()
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	d.dev, d.memory = *h, *mem
@@ -315,6 +333,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 		return errors.New("the driver's list of memory types is broken")
 	}
 	d.syncFiles = sem.ExternalSemaphoreFeatures&exportable != 0
+	d.share = share && d.syncFiles
 
 	return functions(&d.dv, func(name string) (fn, error) {
 		f, err := d.p.NewFunc(name)
@@ -327,7 +346,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 
 func (d *Device) createLayouts(b *chelper.Batch) error {
 	// The calls that look the functions up are still in the batch.
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	b.Reset()
@@ -376,7 +395,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 			b.Call(d.dv.CreateShaderModule, d.dev, uint64(mp), 0, uint64(hp)).Check()
 		}
 	}
-	if err := b.Run(); err != nil {
+	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	d.queue, d.pool, d.setLayout, d.layout = *queue, *poolH, *setH, *layH
@@ -388,10 +407,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 		return err
 	}
 	d.dummy = t
-	// The pipelines that every window needs.
-	for _, k := range []pipelineKey{
-		{device.Paint, device.Over, device.BGRA8}, {device.Paint, device.Replace, device.BGRA8}, {device.Composite, device.Replace, device.BGRA8},
-	} {
+	for _, k := range usualPipelines(d.info.DualSource) {
 		if _, err := d.pipeline(b, k); err != nil {
 			return err
 		}
@@ -410,7 +426,9 @@ func (d *Device) Err() error {
 	d.errMu.Lock()
 	defer d.errMu.Unlock()
 	if d.err == nil {
-		d.err = d.p.Err()
+		if d.err = d.p.Err(); d.err != nil {
+			d.end() // the helper ended by itself
+		}
 	}
 	return d.err
 }
@@ -421,19 +439,38 @@ func (d *Device) fail(err error) error {
 	defer d.errMu.Unlock()
 	if d.err == nil {
 		d.err = fmt.Errorf("vulkan: %w", err)
+		d.end()
 	}
 	return d.err
+}
+
+// end ends the helper of a device that is lost or closed, and with it all
+// that the driver holds, the card's memory too: nobody may call Close for
+// a long time. It has a goroutine of its own, since this can take a while
+// and the caller may hold d.mu.
+func (d *Device) end() {
+	d.ending.Do(func() {
+		go func() {
+			defer close(d.ended)
+			d.p.Close() // cuts off a call that is running, which holds d.mu
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			for _, f := range d.flying {
+				f.ticket.finish()
+				f.release()
+			}
+			for _, f := range d.free {
+				f.release()
+			}
+			d.flying, d.free, d.dying = nil, nil, nil
+			d.batch.Free()
+		}()
+	})
 }
 
 // Close ends the helper process, and with it all that the driver holds. It
 // cuts off a call that is running.
 func (d *Device) Close() {
 	d.fail(errors.New("the device is closed"))
-	d.p.Close()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, f := range d.flying {
-		f.ticket.finish()
-	}
-	d.flying = nil
+	<-d.ended
 }

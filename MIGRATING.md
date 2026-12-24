@@ -9,7 +9,7 @@ RadLib and RadUI moved into one repo and one Go module on Dec 20, 2026:
 
 The API is unchanged apart from the import paths. Every package keeps its name, its identifiers and its behaviour; only the module path in front of it changes. The old repos stay readable, but new releases come only from radgo.
 
-Apps still on v0.5.x (import paths without `/v2`) have their own guide: [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md). Moving on to 0.4: [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md).
+Apps still on v0.5.x (import paths without `/v2`) have their own guide: [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md). Moving on to 0.5: [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md).
 
 ## Versions
 
@@ -21,6 +21,7 @@ radgo restarted its version numbers in v0. The old minor lines carry on:
 | v0.2.1 (first radgo tag) | 2.0.1 |
 | 0.3.x | 2.1.x |
 | 0.4.x | 2.2.x |
+| 0.5.x and later | none |
 
 So an app on radlib-go v2.0.0 and radui-go v2.0.0 moves to radgo v0.2.1, which is 2.0.0 plus the 2.0.1 bug fixes. One version now covers both libraries; there is no separate RadUI pin to keep in step with RadLib.
 

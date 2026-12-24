@@ -27,6 +27,7 @@ type listDnd struct {
 	outDrag  *Drag   // the drag of outRows
 	show     bool    // a drop indicator is shown
 	at       DropAt  // where
+	held     heldDrop
 	indent   float64 // the gap line's indent (a Tree's depth)
 	spring   int     // the row a closed node waits to open on, or -1
 	unSpring func()  // cancels its timer
@@ -137,6 +138,15 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 		}
 		return window.DragNone, false
 	}
+	if h := l.dnd.held; d != nil && h.d == d {
+		// Let go earlier: where it was let go, not what is at pos now.
+		if !h.gone {
+			if act, reorder := ask(h.at); act != window.DragNone {
+				return h.at, act, reorder
+			}
+		}
+		return DropAt{}, window.DragNone, false
+	}
 	y := pos.Y + l.s.off.Y
 	i := l.rowAt(pos)
 	if i < 0 {
@@ -225,12 +235,20 @@ func (l *List) hideDrop() {
 // paintDrop draws the drop indicator: a ring around the row a drop goes
 // onto, or a line in the gap it goes into.
 func (l *List) paintDrop(p *Painter) {
-	if !l.dnd.show {
+	at, show := l.dnd.held.shown(l.dnd.at, l.dnd.show)
+	if !show {
 		return
+	}
+	indent := l.dnd.indent
+	if !l.dnd.show {
+		indent = 0
+		if l.dropIndentHook != nil && !at.On {
+			indent = l.dropIndentHook(at.Index)
+		}
 	}
 	t := p.Theme
 	sh, sr := l.stickyRow()
-	if at := l.dnd.at; at.On && at.Index < l.count {
+	if at.On && at.Index < l.count {
 		y, h := l.rowSpan(at.Index)
 		y -= l.s.off.Y
 		if at.Index == sh {
@@ -241,15 +259,15 @@ func (l *List) paintDrop(p *Painter) {
 		p.StrokeRound(r, 3, 2, t.Accent)
 		return
 	}
-	y := l.rowTop(l.dnd.at.Index) - l.s.off.Y
+	y := l.rowTop(at.Index) - l.s.off.Y
 	if sh >= 0 && y < sr.Y+sr.H {
 		y = sr.Y + sr.H // a gap under the pinned header: show it at its edge
 	}
 	y = clamp(y, 1, l.rect.H-1)
-	x0, x1 := 4+l.dnd.indent, l.rect.W-4
+	x0, x1 := 4+indent, l.rect.W-4
 	dot := x0 + 1
 	if l.rtl() {
-		x0, x1 = 4, l.rect.W-4-l.dnd.indent
+		x0, x1 = 4, l.rect.W-4-indent
 		dot = x1 - 1
 	}
 	if x1 > x0 {

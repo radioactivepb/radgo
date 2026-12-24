@@ -207,7 +207,10 @@ type Options struct {
 	// real ones what it lists to plan the shaping) and stops applying the
 	// font's rules once that runs out, as it does at its own limit; the
 	// text is still returned as glyphs. Ordinary text takes up to a few
-	// hundred per character.
+	// hundred per character. Calls that share a WorkLeft must not run at
+	// the same time.
+	//
+	// Experimental: new in 0.5.
 	WorkLeft *int
 }
 

@@ -74,11 +74,13 @@ const (
 	// bound is the byte limit (see imageLimit): 10000 x 10000 x 4 is past
 	// the default one, so there this only stops very thin images.
 	maxImageSide  = 10000
-	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image, at least: see payloadLimit
+	maxPayload    = 64 << 20 // bytes of one transmitted (decoded) image, at least: see dataLimit
 	maxImages     = 4096     // images kept; past it the oldest are dropped
 	maxPlacements = 4096     // placements, and virtual ones, each
 	maxPlaceCells = 1000     // columns or rows asked for one placement
 	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
+	// maxKittyCtrl is room for the control data of a kitty command.
+	maxKittyCtrl = 64 << 10
 	// maxKittyInt bounds every number in a kitty graphics command, so sums
 	// of two stay inside an int on 32-bit systems.
 	maxKittyInt = 1 << 30
@@ -224,13 +226,45 @@ func (s *Screen) imageLimit() int64 {
 	return min(int64(s.maxImageBytes), maxImageSide*maxImageSide*4)
 }
 
-// payloadLimit is the most bytes one image may take as it is sent, once
-// decoded from base64: room for the largest image without compression,
-// and with a small image budget still maxPayload.
+// payloadLimit is the most bytes of a file read for one image: room for the
+// largest image without compression, and with a small image budget still
+// maxPayload.
 func (s *Screen) payloadLimit() int64 { return max(s.imageLimit(), maxPayload) }
 
-// base64Limit is payloadLimit in base64.
-func (s *Screen) base64Limit() int64 { return (s.payloadLimit() + 2) / 3 * 4 }
+// dataLimit is the most bytes the data of c's image may take in a command
+// or inflated: maxPayload, or what its pixels need if they are not a PNG
+// and need more. So only a command that asks for a large image can have a
+// large one's memory (#265). limit is imageLimit.
+func (c *kittyCmd) dataLimit(limit int64) int64 {
+	pixels := *c
+	pixels.compress = 0
+	n, _ := pixels.rawSize(limit)
+	return max(n, maxPayload)
+}
+
+// base64Limit is the most base64 that c may come with. zlib makes data it
+// can't compress a little larger.
+func (s *Screen) base64Limit(c *kittyCmd) int64 {
+	n := c.dataLimit(s.imageLimit())
+	if c.compress == 'z' && n > maxPayload {
+		n += n >> 10
+	}
+	return (n + 2) / 3 * 4
+}
+
+// apcLimit gives a kitty command room for the image it asks for, or for
+// what is still to come of one sent in chunks.
+func (s *Screen) apcLimit(head []byte) int {
+	ctrl, _, ok := bytes.Cut(head[:min(len(head), maxKittyCtrl)], []byte{';'})
+	if !ok || !bytes.HasPrefix(ctrl, []byte{'G'}) {
+		return 0
+	}
+	c := s.gfx.pending
+	if c == nil {
+		c = parseKitty(string(ctrl[1:]))
+	}
+	return int(s.base64Limit(c)) - len(s.gfx.pendingBuf) + maxKittyCtrl
+}
 
 // fitsLimit reports whether a w by h image, at bpp bytes a pixel, is
 // within limit bytes.
@@ -491,7 +525,7 @@ func (s *Screen) apc(data []byte) {
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
 		g.pendingBuf = append(g.pendingBuf, payload...)
-		if int64(len(g.pendingBuf)) > s.base64Limit() {
+		if int64(len(g.pendingBuf)) > s.base64Limit(g.pending) {
 			first := g.pending
 			g.pending, g.pendingBuf = nil, nil
 			s.kittyReply(first, "EFBIG:image too large")
@@ -685,8 +719,9 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
 		}
-		// Neither format needs more than limit bytes of data, so a
-		// stream that inflates past it is refused, not cut short.
+		// Neither format needs more data than this, so a stream that
+		// inflates past it is refused, not cut short.
+		limit := min(limit, c.dataLimit(limit))
 		raw, err = io.ReadAll(io.LimitReader(zr, limit+1))
 		c.work += int64(len(raw))
 		if err != nil {

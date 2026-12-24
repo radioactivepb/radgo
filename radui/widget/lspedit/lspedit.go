@@ -80,12 +80,15 @@ type Binding struct {
 	diags   []lsp.Diagnostic // as the server sent them
 	diagVer int32            // the version their Spans refer to
 
-	compSeq, hoverSeq, sigSeq int
+	compSeq, hoverSeq, sigSeq, fmtSeq int
 	// The requests a newer one replaces, cancelled when it is made, so a
 	// server that never answers cannot pile them up.
-	compCancel, hoverCancel, sigCancel func()
-	incomplete                         bool // the last list asked for more on typing
-	lists                              int  // completion answers shown, for tests
+	compCancel, hoverCancel, sigCancel, fmtCancel func()
+	incomplete                                    bool // the last list asked for more on typing
+	lists                                         int  // completion answers shown, for tests
+
+	compDoc *lsp.Document // of the completion list shown,
+	compVer int32         // and the version its Spans are for
 
 	sem     semantic            // semantic.go
 	refresh atomic.Bool         // a refresh waits for the UI goroutine
@@ -356,6 +359,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 			}
 			items = append(items, w)
 		}
+		b.compDoc, b.compVer = b.doc, p.Version()
 		b.ed.ShowCompletions(off, items)
 		b.lists++
 	})
@@ -385,8 +389,8 @@ func rowDetail(labelDetail, detail string) string {
 	return strings.TrimSpace(l + " " + d)
 }
 
-// completed applies a chosen item's additional edits (an import), after
-// resolving it when the server wants that.
+// completed applies a chosen item's additional edits (an import) and
+// runs its command, after resolving it when the server wants that.
 func (b *Binding) completed(w widget.CompletionItem) {
 	it, ok := w.Data.(*lsp.CompletionItem)
 	if !ok {
@@ -398,22 +402,28 @@ func (b *Binding) completed(w widget.CompletionItem) {
 	if b.doc == nil {
 		return
 	}
-	finish := func(r *lsp.CompletionItem, v int32) {
-		if len(r.AdditionalTextEdits) > 0 {
-			if err := b.doc.Apply(v, r.AdditionalTextEdits); err != nil {
-				b.toast("The completion's other edits were not made: " + errText(err))
-			}
+	edit := func(v int32, es []lsp.TextEdit) {
+		if err := b.doc.Apply(v, es); err != nil {
+			b.toast("The completion's other edits were not made: " + errText(err))
 		}
-		if r.Command != nil {
-			b.runCommand(*r.Command)
-		}
+	}
+	// Edits that came with the list are complete, and are for the text the
+	// list was made for: resolving an item may give them again, which
+	// would read as edits to the text with the item in it, or fail.
+	listed := len(it.AdditionalTextEdits) > 0 && b.compDoc == b.doc
+	if listed {
+		edit(b.compVer, it.AdditionalTextEdits)
 	}
 	p := b.doc.ResolveCompletion(it)
 	wait(b, p, func(r *lsp.CompletionItem, err error) {
 		if err != nil || r == nil {
-			return
+			r = it // without the rest: the list's command still runs
+		} else if !listed {
+			edit(p.Version(), r.AdditionalTextEdits)
 		}
-		finish(r, p.Version())
+		if r.Command != nil {
+			b.runCommand(*r.Command)
+		}
 	})
 }
 

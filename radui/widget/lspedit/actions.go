@@ -144,14 +144,22 @@ func (b *Binding) rename(off int) {
 	})
 }
 
-// format formats the document.
+// format formats the document. Only the latest ask's answer is applied:
+// two of them would each make the same insertions.
 func (b *Binding) format() {
 	fo := lsp.FormattingOptions{TabSize: b.ed.TabWidth, InsertSpaces: !b.ed.UseTabs}
 	if fo.TabSize <= 0 {
 		fo.TabSize = widget.DefaultCodeTabWidth
 	}
+	b.fmtSeq++
+	seq := b.fmtSeq
 	p := b.doc.Format(fo)
+	replace(&b.fmtCancel, p.Cancel)
 	wait(b, p, func(es []lsp.TextEdit, err error) {
+		if seq != b.fmtSeq {
+			return // a later ask replaced this one
+		}
+		b.fmtCancel = nil
 		if err == nil {
 			err = b.doc.Apply(p.Version(), es)
 		}
@@ -201,6 +209,12 @@ func (b *Binding) quickFix() {
 // runs its command.
 func (b *Binding) runAction(a *lsp.CodeAction, v int32, asked map[*lsp.Document]int32) {
 	do := func(a *lsp.CodeAction, v int32, asked map[*lsp.Document]int32) {
+		// Resolving can disable it (net/lsp does when its edit creates,
+		// renames or deletes files); then its command is not run either.
+		if a.Disabled != "" {
+			b.toast(a.Title + ": " + a.Disabled)
+			return
+		}
 		if a.Edit != nil && !b.applyWorkspaceEdit(a.Edit, v, asked, a.Title) {
 			return
 		}

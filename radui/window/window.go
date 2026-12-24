@@ -167,6 +167,8 @@ type App struct {
 	// at is the number, as pushed counts, of the event the app was given
 	// last. See unseen.
 	at uint64
+	// moveDrops are the moves whose sources wait for the app.
+	moveDrops []*moveDrop
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
@@ -275,6 +277,7 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 	// The app is back: what it was given before is handled, and what
 	// is still queued is not.
 	a.handled = a.pushed - uint64(len(a.queue))
+	a.finishDrops(nil)
 	if a.err == nil && !a.closed && len(a.queue) == 0 && !a.frameDue() {
 		if err := a.be.wait(timeout); err != nil && a.err == nil {
 			a.err = err
@@ -295,6 +298,9 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 		for i, e := range evs {
 			a.at = before + uint64(i) + 1
 			e, ok := a.admit(e)
+			if d, isDrop := e.(DropEvent); isDrop && d.late != nil {
+				d.late.given, d.late.lost = ok, !ok
+			}
 			if !ok { // held back by a modal window (owned.go)
 				continue
 			}
@@ -391,6 +397,7 @@ func (a *App) Close() {
 		a.desk.close()
 	}
 	if a.be != nil && !a.closed {
+		a.finishDrops(nil)
 		a.be.close()
 	}
 	a.closed = true
@@ -646,9 +653,35 @@ func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelecti
 // AcceptDrop tells the source of a drag over the window which offered
 // type the window would take ("" for none). Call it while handling
 // DropEnter or DropMove; it may change as the pointer moves.
+//
+// The window takes a copy: the source keeps what was dragged, also when
+// the user asks for a move, such as with Shift held. A source that only
+// offers a move is refused on Wayland; on Windows it is told of a move,
+// unless it drags files. See AcceptDropMove for an app that takes the
+// thing itself.
 func (w *Window) AcceptDrop(mime string) {
 	if !w.closed {
-		w.be.acceptDrop(mime)
+		w.be.acceptDrop(mime, false)
+	}
+}
+
+// AcceptDropMove is AcceptDrop for an app that also lets the user move
+// what is dragged into it. When DropEvent.Action of the DropDrop is
+// DragMove, the source may delete its own copy, so the app must keep the
+// data; of a text/uri-list it must move the files themselves, not only
+// read their paths. The source is told of a move once the app has handled
+// the DropDrop, that is at the next Poll, so the files are still there
+// until then; DropEvent.MoveFailed says that the move failed, and the
+// source keeps them. The user chooses between a copy and a move in
+// the way of the desktop, usually with Shift or Ctrl.
+//
+// Only Wayland and X11 know such moves so far. On Windows and macOS it is
+// the same as AcceptDrop.
+//
+// Experimental: new in 0.5.
+func (w *Window) AcceptDropMove(mime string) {
+	if !w.closed {
+		w.be.acceptDrop(mime, true)
 	}
 }
 
@@ -710,6 +743,7 @@ func (w *Window) Close() {
 	for len(w.children) > 0 { // topmost first
 		w.children[len(w.children)-1].Close()
 	}
+	w.app.finishDrops(w)
 	w.closed = true
 	w.leaveOwner()
 	w.popupGone()
@@ -866,7 +900,7 @@ type windowBackend interface {
 	subpixel() Subpixel // Window.Subpixel
 	reposition(o PopupOptions) bool
 	pending() bool
-	acceptDrop(mime string)
+	acceptDrop(mime string, move bool)
 	textInput(spec *TextInputSpec) // nil disables
 	startDrag(data map[string][]byte) bool
 	// exportHandle identifies the window to other programs, such as the

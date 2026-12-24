@@ -18,11 +18,15 @@ const MaxPartial = 4096
 // not safe for concurrent use.
 type Partial struct{ held []byte }
 
+// Above takes the lines a Partial completes: a Region, or a caller's
+// queue for one. It must not keep p.
+type Above interface{ WriteAbove(p []byte) error }
+
 // Write writes the whole lines of what is held plus p above r, and holds
 // the rest. Held text longer than MaxPartial is written as a line up to
 // a cut that splits no rune or escape sequence (SafeCut). After an
 // error the text that failed is dropped, so the held text stays small.
-func (h *Partial) Write(r *Region, p []byte) error {
+func (h *Partial) Write(r Above, p []byte) error {
 	var err error
 	if i := bytes.LastIndexByte(p, '\n'); i >= 0 {
 		line := append(h.held, p[:i+1]...)

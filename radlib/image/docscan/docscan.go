@@ -46,7 +46,8 @@ type Options struct {
 
 	// Corners, when set, gives the sheet's corners in the input image
 	// (top-left, top-right, bottom-right, bottom-left) instead of
-	// detecting them.
+	// detecting them. For a sheet that runs out of the photo, FindSheet
+	// gives an outline of what is visible.
 	Corners *[4]Point
 
 	// NoPage skips page detection: the whole image is the sheet.
@@ -96,7 +97,9 @@ type Result struct {
 	Ink *image.Gray
 
 	// PageFound reports whether a sheet edge was detected (or Corners
-	// were given); when false the whole image was used.
+	// were given); when false the whole image was used. Sheets are found
+	// as by FindPage: one that runs out of the photo may give false, see
+	// FindSheet.
 	PageFound bool
 	// Corners are the sheet's corners in the input image, clockwise from
 	// top-left.
@@ -164,7 +167,11 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 			quad[i] = Point{quad[i].X - org.X, quad[i].Y - org.Y}
 		}
 	case !o.NoPage:
-		quad, res.PageFound = findPage(src)
+		var s Sheet
+		var whole, ok bool
+		if s, whole, ok = findSheet(src); ok && whole {
+			quad, res.PageFound = s.Corners, true
+		}
 	}
 	if !res.PageFound {
 		quad = [4]Point{{0, 0}, {float64(w), 0}, {float64(w), float64(h)}, {0, float64(h)}}

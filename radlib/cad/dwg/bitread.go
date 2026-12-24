@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -18,6 +20,11 @@ type bitReader struct {
 	b   []byte
 	p   int // bit position
 	err error
+	// For R2007 and later: strings come from str, which may be nil, and are
+	// UTF-16. See wide.go.
+	wide bool
+	str  *bitReader
+	end  int // of str: the bit where the strings end
 }
 
 var errShort = errors.New("bit stream too short")
@@ -208,10 +215,12 @@ func (r *bitReader) cmc(ver Version) color {
 // enc reads the colour of an entity for R2004 and later (ENC, §2.11
 // p. 13), and reports whether the handle of a colour object is in the
 // handle stream.
-func (r *bitReader) enc() (c color, ref bool) {
+func (r *bitReader) enc(ver Version) (c color, ref bool) {
 	v := int(uint16(r.bs()))
 	c.index = v & encIndex
-	if v&encComplex != 0 {
+	// A colour object has the RGB value itself: AutoCAD 2010 and later write
+	// none beside its handle (PROVENANCE.md, "Observed").
+	if v&encComplex != 0 && (ver < r2007 || v&encReference == 0) {
 		c.rgb, c.isTrue = rgbOf(uint32(r.bl())), true
 		if c.index == 0 {
 			c.index = -1
@@ -312,8 +321,70 @@ func (r *bitReader) handle() href {
 	return href{code, h}
 }
 
-// text reads a T string: BS length and bytes.
+// bll reads a BITLONGLONG (§2.4 p. 8): three bits that are the count of
+// bytes, which follow, least significant first. §2.1 p. 7 has the three bits
+// end at a zero bit; AutoCAD writes all three (PROVENANCE.md, "Observed").
+func (r *bitReader) bll() uint64 {
+	var v uint64
+	for i, n := 0, int(r.bits(3)); i < n; i++ {
+		v |= uint64(r.rc()) << (8 * i)
+	}
+	return v
+}
+
+// ot reads the object type of R2010 and later (§2.12 pp. 13-14).
+func (r *bitReader) ot() int {
+	switch r.bb() {
+	case 0:
+		return int(r.rc())
+	case 1:
+		return int(r.rc()) + 0x1F0
+	default:
+		return int(r.rs())
+	}
+}
+
+// utf16 reads n 16-bit characters, little-endian; the caller has checked
+// that they are there. Half a surrogate pair reads as U+FFFD.
+func (r *bitReader) utf16(n int) string {
+	b := make([]byte, 0, n)
+	var high rune // the first half of a pair
+	for i := 0; i < n; i++ {
+		c := rune(r.rs())
+		if high != 0 {
+			if p := utf16.DecodeRune(high, c); p != utf8.RuneError {
+				b, high = utf8.AppendRune(b, p), 0
+				continue
+			}
+			b, high = utf8.AppendRune(b, utf8.RuneError), 0
+		}
+		if c >= 0xD800 && c < 0xDC00 {
+			high = c
+			continue
+		}
+		b = utf8.AppendRune(b, c)
+	}
+	if high != 0 {
+		b = utf8.AppendRune(b, utf8.RuneError)
+	}
+	return string(b)
+}
+
+// tv reads a string and decodes it: its bytes with decodeString, or UTF-16,
+// where \U+XXXX escapes count too, as in cad/dxf.
+func (r *bitReader) tv() string {
+	if r.wide {
+		return expandEscapes(r.wideText())
+	}
+	return decodeString(r.text())
+}
+
+// text reads a T string: BS length and bytes. For R2007 and later it is a TU
+// string, returned as UTF-8.
 func (r *bitReader) text() string {
+	if r.wide {
+		return r.wideText()
+	}
 	n := int(r.bs())
 	if n < 0 || n > r.left()/8 {
 		r.fail(fmt.Errorf("bad text length %d", n))
@@ -323,7 +394,13 @@ func (r *bitReader) text() string {
 }
 
 // skipText skips a T string without allocating.
-func (r *bitReader) skipText() { r.skip(int(r.bs())) }
+func (r *bitReader) skipText() {
+	if r.wide {
+		r.skipWideText()
+		return
+	}
+	r.skip(int(r.bs()))
+}
 
 // readMC reads a modular char (§2.6) from p, applying the sign rule.
 func readMC(p []byte) (v int64, n int, err error) {

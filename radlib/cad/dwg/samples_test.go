@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -114,35 +115,47 @@ func TestSamples(t *testing.T) {
 // same reports where a and b differ, by more than rounding for numbers.
 func same(t *testing.T, at string, a, b reflect.Value) {
 	t.Helper()
+	var p problems
+	p.same(at, a, b)
+	for _, s := range p {
+		t.Error(s)
+	}
+}
+
+type problems []string
+
+func (p *problems) add(format string, a ...any) { *p = append(*p, fmt.Sprintf(format, a...)) }
+
+func (p *problems) same(at string, a, b reflect.Value) {
 	switch a.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if a.IsNil() || b.IsNil() || a.Elem().Type() != b.Elem().Type() {
 			if a.IsNil() != b.IsNil() || !a.IsNil() {
-				t.Errorf("%s: %v, want %v", at, a, b)
+				p.add("%s: %v, want %v", at, a, b)
 			}
 			return
 		}
-		same(t, at, a.Elem(), b.Elem())
+		p.same(at, a.Elem(), b.Elem())
 	case reflect.Struct:
 		for i := 0; i < a.NumField(); i++ {
-			same(t, at+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
+			p.same(at+"."+a.Type().Field(i).Name, a.Field(i), b.Field(i))
 		}
-	case reflect.Slice:
+	case reflect.Slice, reflect.Array:
 		if a.Len() != b.Len() {
-			t.Errorf("%s: %d of them, want %d", at, a.Len(), b.Len())
+			p.add("%s: %d of them, want %d", at, a.Len(), b.Len())
 			return
 		}
 		for i := 0; i < a.Len(); i++ {
-			same(t, at+"["+a.Index(i).Type().String()+"]", a.Index(i), b.Index(i))
+			p.same(at+"["+a.Index(i).Type().String()+"]", a.Index(i), b.Index(i))
 		}
 	case reflect.Float64:
 		x, y := a.Float(), b.Float()
 		if math.Abs(x-y) > 1e-9*max(1, math.Abs(x), math.Abs(y)) {
-			t.Errorf("%s: %v, want %v", at, x, y)
+			p.add("%s: %v, want %v", at, x, y)
 		}
 	default:
 		if !reflect.DeepEqual(a.Interface(), b.Interface()) {
-			t.Errorf("%s: %v, want %v", at, a, b)
+			p.add("%s: %v, want %v", at, a, b)
 		}
 	}
 }

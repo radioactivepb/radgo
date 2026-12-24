@@ -64,6 +64,18 @@ closing:
 	BGE  closing
 
 ready:
+	// fcntl(3 and 4, F_SETFD, FD_CLOEXEC): a program that a driver starts
+	// must not keep the sockets open.
+	MOVD $3, R21
+keep:
+	MOVD R21, R0
+	MOVD $2, R1
+	MOVD $1, R2
+	MOVD $25, R8
+	SVC
+	ADD  $1, R21
+	CMP  $4, R21
+	BLE  keep
 	MOVD ZR, R23
 
 answer:

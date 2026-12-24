@@ -3,12 +3,12 @@
 package chelper
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 )
@@ -96,7 +96,8 @@ func (b *Batch) fail(err error) {
 }
 
 // alloc returns n zero bytes, aligned to 16. If there's no room it notes
-// that and returns ordinary memory, so callers need no check.
+// that and returns ordinary memory, so callers need no check. n is not
+// larger than all of the shared memory.
 func (b *Batch) alloc(n int) (Ptr, []byte) {
 	n16 := (n + 15) &^ 15
 	for ; b.cur < len(b.blocks); b.cur, b.off = b.cur+1, 0 {
@@ -131,7 +132,8 @@ func New[T any](b *Batch) (Ptr, *T) {
 	return p, &s[0]
 }
 
-// Slice is [New] for n values in a row.
+// Slice is [New] for n values in a row. If they can't fit into the shared
+// memory at all, the slice is nil and Run returns an error.
 func Slice[T any](b *Batch, n int) (Ptr, []T) {
 	var t T
 	mustBePlain(reflect.TypeFor[T]())
@@ -142,7 +144,7 @@ func Slice[T any](b *Batch, n int) (Ptr, []T) {
 		}
 		return 0, make([]T, max(n, 0))
 	}
-	if n > maxMemory/size {
+	if n > b.p.mem.size/size {
 		b.fail(fmt.Errorf("chelper: no room for %d times %d bytes", n, size))
 		return 0, nil
 	}
@@ -150,19 +152,30 @@ func Slice[T any](b *Batch, n int) (Ptr, []T) {
 	return p, unsafe.Slice((*T)(unsafe.Pointer(&d[0])), n)
 }
 
+// Count reads a count that a C function wrote. It reads it once: the
+// helper can change it at any time, so checking *n and then using *n
+// proves nothing.
+func Count(n *uint32, max int) (int, error) {
+	c := atomic.LoadUint32(n)
+	if uint64(c) > uint64(max) {
+		return 0, fmt.Errorf("chelper: a count of %d, more than %d", c, max)
+	}
+	return int(c), nil
+}
+
 // String returns the address of s as a C string.
 func (b *Batch) String(s string) Ptr {
 	if strings.IndexByte(s, 0) >= 0 {
 		b.fail(fmt.Errorf("chelper: %q has a zero byte", s))
 	}
-	p, d := b.alloc(len(s) + 1)
+	p, d := Slice[byte](b, len(s)+1)
 	copy(d, s)
 	return p
 }
 
 // Bytes returns the address of a copy of d.
 func (b *Batch) Bytes(d []byte) Ptr {
-	p, c := b.alloc(len(d))
+	p, c := Slice[byte](b, len(d))
 	copy(c, d)
 	return p
 }
@@ -274,15 +287,15 @@ func (e *CallError) Error() string { return fmt.Sprintf("%s returned %d", e.Func
 func (b *Batch) Run() error {
 	n := len(b.calls)
 	defer func() { b.calls, b.names = b.calls[:0], b.names[:0] }()
-	if b.err != nil {
-		return b.err
+	if err := b.p.Err(); err != nil {
+		return err
 	}
-	if n == 0 {
-		return b.p.Err()
+	if b.err != nil || n == 0 {
+		return b.err
 	}
 	const header = 16
 	const entry = int(unsafe.Sizeof(call{}))
-	at, d := b.alloc(header + entry*n)
+	at, d := Slice[byte](b, header+entry*n)
 	if b.err != nil {
 		return b.err
 	}
@@ -300,7 +313,7 @@ func (b *Batch) Run() error {
 		return nil
 	}
 	if done > uint64(n) || b.calls[done].check == 0 {
-		return b.p.end(errors.New("it answered nonsense"))
+		return b.p.end(errNonsense)
 	}
 	r := (*uint64)(b.p.mem.at(b.calls[done].out))
 	return &CallError{b.names[done], int32(*r)}

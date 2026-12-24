@@ -139,11 +139,17 @@ func TestMistakes(t *testing.T) {
 		"arguments":  func(b *Batch) { b.Call(strlen, make([]uint64, 13)...) },
 		"zero byte":  func(b *Batch) { b.String("a\x00b") },
 		"too much": func(b *Batch) {
-			_, s := Slice[uint64](b, 1<<20)
-			s[1<<20-1] = 1
+			_, s := Slice[uint64](b, 125_000)
+			s[124_999] = 1
 		},
 		"far too much": func(b *Batch) { Slice[uint64](b, 1<<60) },
 		"negative":     func(b *Batch) { Slice[uint64](b, -1) },
+		"descriptors": func(b *Batch) {
+			for range maxFDs + 1 {
+				p, _ := New[int64](b)
+				b.SendFD(p)
+			}
+		},
 	} {
 		b := p.NewBatch()
 		fill(b)
@@ -232,8 +238,108 @@ func TestCloseCutsOff(t *testing.T) {
 	if err := p.NewBatch().Run(); !errors.Is(err, ErrEnded) {
 		t.Errorf("Run after Close = %v", err)
 	}
+	b.Call(sleep, 1)
+	if err := b.Run(); !errors.Is(err, ErrEnded) {
+		t.Errorf("Run of an old batch after Close = %v", err)
+	}
+	b.Free()
+	if _, err := p.Open("libm.so.6"); !errors.Is(err, ErrEnded) {
+		t.Errorf("Open after Close = %v", err)
+	}
+	if _, err := p.NewFunc("f"); !errors.Is(err, ErrEnded) {
+		t.Errorf("NewFunc after Close = %v", err)
+	}
 	if _, err := p.Alloc(1); err == nil {
 		t.Error("Alloc after Close worked")
+	}
+}
+
+// Closing while others use the process gives them errors, no more.
+func TestCloseRace(t *testing.T) {
+	for range 40 {
+		p, err := Start(Options{Memory: 1 << 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					l, err := p.Open("libc.so.6")
+					if err == nil {
+						_, err = l.Funcs("abs")
+					}
+					if err != nil {
+						if !errors.Is(err, ErrEnded) {
+							t.Error(err)
+						}
+						return
+					}
+				}
+			}()
+		}
+		time.Sleep(time.Duration(rand.IntN(2000)) * time.Microsecond)
+		p.Close()
+		wg.Wait()
+	}
+}
+
+// Answers that nobody asked for are not taken for real ones, and a helper
+// that reads nothing can't block the app.
+func TestNonsense(t *testing.T) {
+	for _, sock := range []uint64{3, 4} {
+		p := startTest(t, Options{})
+		write := libc(t, p, "write")[0]
+		b := p.NewBatch()
+		_, w := New[uint64](b)
+		*w = 1
+		wp, _ := New[uint64](b)
+		b.Call(write, sock, uint64(wp), 8)
+		b.Run() // the stray message may come before or after the answer
+		b.Call(write, 1000, 0, 0)
+		if sock == 4 {
+			np, none := New[int64](b)
+			*none = -1
+			b.SendFD(np)
+		}
+		if err := b.Run(); !errors.Is(err, ErrEnded) || !strings.Contains(err.Error(), "nonsense") {
+			t.Errorf("socket %d: Run = %v", sock, err)
+		}
+	}
+}
+
+// A program that the driver starts holds nothing of the app's after the
+// helper has ended, and exit code 101 is an end like any other.
+func TestGrandchild(t *testing.T) {
+	before := openFDs(t, "self")
+	p := startTest(t, Options{})
+	c := libc(t, p, "system", "exit")
+	b := p.NewBatch()
+	b.Call(c[0], uint64(b.String("sleep 3 &")))
+	b.Call(c[1], exitClash)
+	begin := time.Now()
+	if err := b.Run(); !errors.Is(err, ErrEnded) {
+		t.Errorf("Run = %v", err)
+	}
+	p.Close()
+	if d := time.Since(begin); d > 2*time.Second {
+		t.Errorf("it took %v", d)
+	}
+	if after := openFDs(t, "self"); !slices.Equal(before, after) {
+		t.Errorf("descriptors before %v, after %v", before, after)
+	}
+}
+
+func TestCount(t *testing.T) {
+	n := uint32(7)
+	if c, err := Count(&n, 7); c != 7 || err != nil {
+		t.Errorf("Count = %d, %v", c, err)
+	}
+	n = 1<<32 - 1
+	if _, err := Count(&n, 7); err == nil {
+		t.Error("Count took a wild number")
 	}
 }
 

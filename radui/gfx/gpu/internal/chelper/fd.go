@@ -10,6 +10,8 @@ import (
 	"unsafe"
 )
 
+const maxFDs = 64
+
 // FD is a file descriptor on its way from the helper to the app.
 type FD struct {
 	fd   int
@@ -20,8 +22,13 @@ type FD struct {
 
 // SendFD adds the calls that pass the descriptor in the C int at p on to
 // the app and close it in the helper. The 8 bytes at p must be in the
-// batch's memory.
+// batch's memory. Use Check on the call that fills the int, or set it to
+// -1 before: zero is a descriptor too.
 func (b *Batch) SendFD(p Ptr) *FD {
+	if len(b.fds) == maxFDs { // the app takes them after the batch, so they must fit into the socket
+		b.fail(errors.New("chelper: too many descriptors in one batch"))
+		return &FD{fd: -1, err: b.err}
+	}
 	c := &b.p.libc
 	type cmsg struct {
 		length      uint64

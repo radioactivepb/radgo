@@ -65,6 +65,18 @@ closing:
 	JGE  closing
 
 ready:
+	// fcntl(3 and 4, F_SETFD, FD_CLOEXEC): a program that a driver starts
+	// must not keep the sockets open.
+	MOVL $3, R13
+keep:
+	MOVL R13, DI
+	MOVL $2, SI
+	MOVL $1, DX
+	MOVL $72, AX
+	SYSCALL
+	INCQ R13
+	CMPQ R13, $4
+	JLE  keep
 	XORL R15, R15
 
 answer:

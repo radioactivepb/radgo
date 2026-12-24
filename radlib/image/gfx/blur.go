@@ -103,21 +103,17 @@ func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
 	s.DrawMask(m, ox, oy, c)
 }
 
-// blurPix blurs premultiplied B, G, R, A pixels in place with a Gaussian
-// of standard deviation sigma, pixels outside counting as transparent.
-// Large blurs run on a copy downsampled by 2, 4 or 8 and are scaled back
-// up bilinearly, as browsers do: the result differs from the full-size
-// blur by a few levels at most, at a fraction of the cost.
-func blurPix(pix []byte, w, h, stride int, sigma float64) {
-	f := 1
+// blurPlan is how blurPix blurs: the factor that it shrinks the pixels by
+// first, and the blur that it runs at that size. ok is false when sigma
+// is not positive.
+func blurPlan(sigma float64) (f int, p blurcore.Plan, ok bool) {
+	f = 1
 	for f < 8 && sigma/float64(2*f) >= 4 {
 		f *= 2
 	}
 	if f == 1 {
-		if p, ok := blurcore.New(sigma); ok {
-			p.Plane(pix, w, h, stride, 4)
-		}
-		return
+		p, ok = blurcore.New(sigma)
+		return f, p, ok
 	}
 	sigma = min(sigma, MaxBlurSigma)
 	// Averaging f×f blocks and scaling back up bilinearly add
@@ -129,7 +125,60 @@ func blurPix(pix []byte, w, h, stride int, sigma float64) {
 	for blurcore.BoxVar(d+1) <= want || math.Abs(blurcore.BoxVar(d+1)-want) < math.Abs(blurcore.BoxVar(d)-want) {
 		d++
 	}
-	p := blurcore.Box(d)
+	return f, blurcore.Box(d), true
+}
+
+// BlurKernel tells how a Surface blurs colour pixels with a Gaussian of
+// standard deviation sigma, so that another backend can do the same: it
+// averages blocks of scale x scale pixels (1, 2, 4 or 8), convolves them
+// with weights along the rows and then along the columns, and scales the
+// result back up bilinearly. The weights are symmetric, of odd number,
+// and add up to 1. They are nil when sigma is not positive.
+//
+// Experimental: new in 0.5.
+func BlurKernel(sigma float64) (scale int, weights []float32) {
+	f, p, ok := blurPlan(sigma)
+	if !ok {
+		return 1, nil
+	}
+	if p.Kernel != nil {
+		return f, p.Kernel
+	}
+	// The three boxes in one, counted in whole numbers, which keeps it
+	// symmetric.
+	count, all := []float64{1}, 1.0
+	for _, b := range p.Boxes {
+		n := b[0] + b[1] + 1
+		next := make([]float64, len(count)+n-1)
+		for i, v := range count {
+			for k := range n {
+				next[i+k] += v
+			}
+		}
+		count, all = next, all*float64(n)
+	}
+	weights = make([]float32, len(count))
+	for i, v := range count {
+		weights[i] = float32(v / all)
+	}
+	return f, weights
+}
+
+// blurPix blurs premultiplied B, G, R, A pixels in place with a Gaussian
+// of standard deviation sigma, pixels outside counting as transparent.
+// Large blurs run on a copy downsampled by 2, 4 or 8 and are scaled back
+// up bilinearly, as browsers do: the result differs from the full-size
+// blur by a few levels at most, at a fraction of the cost.
+func blurPix(pix []byte, w, h, stride int, sigma float64) {
+	f, p, ok := blurPlan(sigma)
+	if !ok {
+		return
+	}
+	if f == 1 {
+		p.Plane(pix, w, h, stride, 4)
+		return
+	}
+	ff := float64(f * f)
 	m := p.Pad + 1
 	cw, ch := (w+f-1)/f, (h+f-1)/f
 	sw, sh := cw+2*m, ch+2*m

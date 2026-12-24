@@ -69,6 +69,12 @@ type Filter = gfx.Filter
 // It is an alias of [gfx.FilterFunc].
 type FilterFunc = gfx.FilterFunc
 
+// FilterStep is one step of a Filter that does something, as
+// Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
+//
+// It is an alias of [gfx.FilterStep].
+type FilterStep = gfx.FilterStep
+
 // GradientTable holds the premultiplied colours that a gradient is painted
 // with: a pixel at t, from 0 to 1, gets entry int(t*1023 + 0.5). It is for
 // canvases that paint elsewhere, such as on a GPU, and are to look the
@@ -308,6 +314,16 @@ var Transparent = gfx.Transparent
 //
 // It calls [gfx.Blur].
 func Blur(sigma float64) FilterFunc { return gfx.Blur(sigma) }
+
+// BlurKernel tells how a Surface blurs colour pixels with a Gaussian of
+// standard deviation sigma, so that another backend can do the same: it
+// averages blocks of scale x scale pixels (1, 2, 4 or 8), convolves them
+// with weights along the rows and then along the columns, and scales the
+// result back up bilinearly. The weights are symmetric, of odd number,
+// and add up to 1. They are nil when sigma is not positive.
+//
+// It calls [gfx.BlurKernel].
+func BlurKernel(sigma float64) (scale int, weights []float32) { return gfx.BlurKernel(sigma) }
 
 // BlurMask returns m blurred with a Gaussian of standard deviation sigma
 // (in pixels), grown to hold the spread. It returns m itself when sigma

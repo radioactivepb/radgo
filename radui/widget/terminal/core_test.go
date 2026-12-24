@@ -403,3 +403,51 @@ func TestGridGlideWithFullHistory(t *testing.T) {
 		}
 	}
 }
+
+// TestGridSelectWrappedWord checks a double click on a word that wrapped,
+// and a word-wise drag from and onto it (#382).
+func TestGridSelectWrappedWord(t *testing.T) {
+	g := newGridW(&Options{Scrollback: 20})
+	h := harness(t, g, 400, 200, widget.Light)
+	c := g.c
+	// The word starts 3 cells before the end of the first row, leaves the
+	// last cell of the second blank for a wide character, and ends on the
+	// third.
+	word := strings.Repeat("a", c.cols+2) + "界bc"
+	c.write([]byte(strings.Repeat("x", c.cols-4) + " " + word + " end\r\n"))
+	h.Frame()
+	px := func(col, row int) (float64, float64) {
+		r := c.cellRect(c.firstShown()+int64(row), col)
+		return r.X + 2, r.Y + r.H/2
+	}
+	for _, at := range [][2]int{{c.cols - 2, 0}, {4, 1}, {c.cols - 1, 1}, {2, 2}} {
+		c.clearSel()
+		h.Advance(time.Second) // not a third click
+		h.DoubleClick(px(at[0], at[1]))
+		if got := c.selectedText(); got != word {
+			t.Fatalf("double-click at %v selected %q", at, got)
+		}
+	}
+	// Drag by words from its last row: over the blank inside it the word
+	// stays whole, and past it the next word is added.
+	for _, d := range []struct {
+		col, row int
+		want     string
+	}{
+		{c.cols - 1, 1, word},
+		{c.cols - 2, 0, word},
+		{6, 2, word + " end"},
+		{0, 0, strings.Repeat("x", c.cols-4) + " " + word},
+	} {
+		h.Advance(time.Second)
+		x, y := px(2, 2)
+		h.Click(x, y)
+		h.MouseDown(window.ButtonLeft, x, y)
+		x, y = px(d.col, d.row)
+		h.Move(x, y)
+		h.MouseUp(window.ButtonLeft, x, y)
+		if got := c.selectedText(); got != d.want {
+			t.Fatalf("drag to %d,%d selected %q, want %q", d.col, d.row, got, d.want)
+		}
+	}
+}

@@ -255,7 +255,7 @@ func (m *mdWriter) inlines(runs []Run) string {
 			if m.imageURL != nil {
 				url = m.imageURL(r.Image)
 			} else if len(r.Image.Data) > 0 {
-				url = "data:" + r.Image.ContentType + ";base64," + base64.StdEncoding.EncodeToString(r.Image.Data)
+				url = "data:" + dataType(r.Image.ContentType) + ";base64," + base64.StdEncoding.EncodeToString(r.Image.Data)
 			}
 			b.WriteString("![" + escapeMD(r.Image.AltText) + "](" + url + ")")
 			continue
@@ -642,4 +642,16 @@ func outputPara(p *Paragraph) *Paragraph {
 	q := *p
 	q.Runs = mergeRuns(runs)
 	return &q
+}
+
+// dataType is a picture's content type as a data: URL in Markdown may
+// hold it. The type comes from the file that was read, so one with other
+// characters than a type has, which could end the link, is not written.
+func dataType(ct string) string {
+	for _, r := range ct {
+		if !('a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("/+-._", r)) {
+			return "application/octet-stream"
+		}
+	}
+	return ct
 }

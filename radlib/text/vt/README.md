@@ -27,6 +27,14 @@ A Screen is not safe for concurrent use: feed it and read it from one goroutine,
 
 Grapheme clusters and character widths come from unicode/segment and unicode/width, and sixel decoding from image/sixel.
 
+### Text of other sizes
+
+With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+
+Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
+
+One text has at most 4096 bytes, as the protocol says; a longer one is shown at the normal size. A Screen keeps 16 MiB of different texts and sizes, with 128 bytes counted for each besides its text, which is about 130,000 short ones. Those that no cell refers to are reclaimed, and if that does not make room, new text is shown at the normal size.
+
 ### Security
 
 Everything Write receives is untrusted: a program on another machine (over ssh) controls it. Write must not panic on it, and what it keeps is bounded:
@@ -187,6 +195,7 @@ func main() {
   - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
   - [func (s \*Screen) Shifted() int](<#Screen.Shifted>)
   - [func (s \*Screen) Size() (int, int)](<#Screen.Size>)
+  - [func (s \*Screen) SizedText(c Cell) (SizedText, bool)](<#Screen.SizedText>)
   - [func (s \*Screen) SyncHold(now time.Time) time.Duration](<#Screen.SyncHold>)
   - [func (s \*Screen) TakeBell() bool](<#Screen.TakeBell>)
   - [func (s \*Screen) TakeCommandEvents() []CommandEvent](<#Screen.TakeCommandEvents>)
@@ -204,6 +213,8 @@ func main() {
   - [func (s \*Screen) WordAt(p Pos) (Pos, Pos)](<#Screen.WordAt>)
   - [func (s \*Screen) WorkingDir() (host, path string, ok bool)](<#Screen.WorkingDir>)
   - [func (s \*Screen) Write(p []byte) (int, error)](<#Screen.Write>)
+- [type SizeAlign](<#SizeAlign>)
+- [type SizedText](<#SizedText>)
 - [type Style](<#Style>)
 - [type UnderlineStyle](<#UnderlineStyle>)
 
@@ -257,7 +268,7 @@ FitPlaceholder returns the size and offset, in pixels, at which a virtual placem
 func IsCluster(r rune) bool
 ```
 
-IsCluster reports whether r stands for a cluster rather than a rune.
+IsCluster reports whether r stands for a cluster rather than a rune, or for sized text (see Screen.SizedText).
 
 <a name="ParseColorSpec"></a>
 ## func ParseColorSpec
@@ -707,6 +718,16 @@ type Options struct {
     // still have it removed. SetFileMedia changes it later.
     FileMedia bool
 
+    // TextSizing says that the front end draws text of other sizes, which
+    // programs send with kitty's text sizing protocol (OSC 66). Its cells
+    // have a Rune that is no character: ask Screen.SizedText of each cell.
+    // False, the default, shows such text at the normal size, in cells
+    // like any other, and programs that ask are told that sizes are not
+    // supported.
+    //
+    // Experimental: new in 0.6.
+    TextSizing bool
+
     // Version is the answer to XTVERSION (CSI > q), conventionally a name
     // and a version such as "myterm 1.2". Empty means "vt".
     Version string
@@ -1009,6 +1030,8 @@ func (s *Screen) ClusterText(r rune) string
 
 ClusterText returns the text a cell's Rune stands for: the rune itself, or, for a cluster (see IsCluster), its text in s's cluster table. A cluster id means something only in the Screen whose cell holds it.
 
+For sized text (see Screen.SizedText) that is the text in the first cell of its block, and nothing in the others.
+
 <a name="Screen.ColorOverrides"></a>
 ### func (\*Screen) ColorOverrides
 
@@ -1117,7 +1140,7 @@ InputStart is where typing starts at the prompt the shell shows now (OSC 133 B),
 func (s *Screen) IsWordAt(p Pos) bool
 ```
 
-IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does).
+IsWordAt reports whether the cell at p belongs to a word (the right half of a wide character does when its left half does). So does the blank that a wide character left at the end of a row, when a word goes on over it.
 
 <a name="Screen.LastLine"></a>
 ### func (\*Screen) LastLine
@@ -1445,6 +1468,17 @@ func (s *Screen) Size() (int, int)
 
 Size returns columns and rows.
 
+<a name="Screen.SizedText"></a>
+### func (\*Screen) SizedText
+
+```go
+func (s *Screen) SizedText(c Cell) (SizedText, bool)
+```
+
+SizedText returns the block of sized text that c, a cell of s, belongs to. It is false for a cell of normal text, and always so when Options.TextSizing is not set.
+
+Experimental: new in 0.6.
+
 <a name="Screen.SyncHold"></a>
 ### func (\*Screen) SyncHold
 
@@ -1578,7 +1612,7 @@ ViewToPos converts a screen cell under a scrolled view into a Pos.
 func (s *Screen) WordAt(p Pos) (Pos, Pos)
 ```
 
-WordAt returns the start and end of the word around p on its line, for double\-click selection.
+WordAt returns the start and end of the word around p, for double\-click selection. A word goes on over rows that were soft\-wrapped, so the two can be on different lines. It goes at most 500 lines up and 500 down from p, and cuts a longer word there. When p is not in a word, both are p.
 
 <a name="Screen.WorkingDir"></a>
 ### func (\*Screen) WorkingDir
@@ -1597,6 +1631,46 @@ func (s *Screen) Write(p []byte) (int, error)
 ```
 
 Write feeds program output into the terminal.
+
+<a name="SizeAlign"></a>
+## type SizeAlign
+
+SizeAlign says where in its block text goes that is smaller than it (see SizedText).
+
+Experimental: new in 0.6.
+
+```go
+type SizeAlign uint8
+```
+
+<a name="SizeStart"></a>
+
+```go
+const (
+    SizeStart SizeAlign = iota // top or left, the default
+    SizeEnd                    // bottom or right
+    SizeCenter
+)
+```
+
+<a name="SizedText"></a>
+## type SizedText
+
+SizedText is a piece of text drawn over a block of Scale\*Width by Scale cells, at Scale times the normal size. The zero value is normal text.
+
+With Num and Den above 0 the text is drawn at Scale\*Num/Den times the normal size, in the part of the block that VAlign and HAlign say. If it is still too wide for its block, how to make it fit is up to the front end.
+
+Experimental: new in 0.6.
+
+```go
+type SizedText struct {
+    Text           string
+    Scale, Width   int // 1 to 7; Width is in cells of the size Scale
+    Num, Den       int // Num < Den, or both 0
+    VAlign, HAlign SizeAlign
+    Col, Row       int // which cell of the block this one is
+}
+```
 
 <a name="Style"></a>
 ## type Style

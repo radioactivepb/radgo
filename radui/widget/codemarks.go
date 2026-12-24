@@ -166,6 +166,8 @@ func (c *CodeEditor) adjustMarks(ch buffer.Change) {
 // clearMarks drops every mark, decoration and token (SetText).
 func (c *CodeEditor) clearMarks() {
 	c.markSets, c.decoSets, c.tokens = nil, nil, nil
+	c.folds = nil
+	c.recountFolds()
 }
 
 // SetGutterMarks replaces the gutter marks of the set called set with
@@ -386,15 +388,18 @@ func (c *CodeEditor) lineBands(first, last int) []gfx.Color {
 				return
 			}
 			if out == nil {
-				out = make([]gfx.Color, last-first+1)
+				out = make([]gfx.Color, c.lineIndex(last)-c.lineIndex(first)+1)
 			}
 			a := max(first, c.buf.LineOf(d.start))
 			b := min(last, c.buf.LineOf(d.end))
 			if d.end > d.start && d.end == c.buf.LineStart(b) && b > a {
 				b-- // ends at a line start: that line is not in it
 			}
-			for ln := a; ln <= b; ln++ {
-				out[ln-first] = d.d.Style.Background
+			if c.lineHidden(a) {
+				a = c.nextLine(c.shownLine(a))
+			}
+			for ln := a; ln <= b; ln = c.nextLine(ln) {
+				out[c.lineIndex(ln)-c.lineIndex(first)] = d.d.Style.Background
 			}
 		})
 	}
@@ -423,8 +428,8 @@ func codeKindColor(t *Theme, k GutterMarkKind) gfx.Color {
 	return t.Accent
 }
 
-// gutterMarks returns the marks of lines first to last, or nil when
-// there are none.
+// gutterMarks returns the marks of the lines shown from first to last,
+// one entry each, or nil when there are none.
 func (c *CodeEditor) gutterMarks(t *Theme, first, last int) []codeLineMarks {
 	var out []codeLineMarks
 	lo, hi := c.buf.LineStart(first), c.buf.LineEnd(last)
@@ -436,10 +441,14 @@ func (c *CodeEditor) gutterMarks(t *Theme, first, last int) []codeLineMarks {
 			if col.A == 0 {
 				col = codeKindColor(t, m.Kind)
 			}
-			if out == nil {
-				out = make([]codeLineMarks, last-first+1)
+			ln := c.buf.LineOf(s.marks[j].off)
+			if c.lineHidden(ln) {
+				continue
 			}
-			lm := &out[c.buf.LineOf(s.marks[j].off)-first]
+			if out == nil {
+				out = make([]codeLineMarks, c.lineIndex(last)-c.lineIndex(first)+1)
+			}
+			lm := &out[c.lineIndex(ln)-c.lineIndex(first)]
 			switch {
 			case m.Kind.icon():
 				if lm.icon == 0 || m.Kind < lm.icon {
@@ -471,19 +480,20 @@ func (c *CodeEditor) markerX() float64 {
 	return 0
 }
 
-// paintGutterMarks draws the marks of lines first to last; y is line
-// first's top.
-func (c *CodeEditor) paintGutterMarks(p *Painter, marks []codeLineMarks, y float64) {
+// paintGutterMarks draws marks, of the lines shown from first on; oy is
+// the top of line 0.
+func (c *CodeEditor) paintGutterMarks(p *Painter, marks []codeLineMarks, first int, oy float64) {
 	lh := c.lineH()
 	gw := c.gutterW()
 	mx, mw := c.markerX(), c.markerW()
 	const bw = 3.0
-	bx := gw - 1 - bw
+	bx := gw - 1 - c.foldColW() - bw
 	if !c.HideLineNumbers {
 		bx -= math.Max(0, (c.cellW()-bw)/2)
 	}
-	for k, lm := range marks {
-		ly := y + float64(k)*lh
+	for k, ln := 0, first; k < len(marks); k, ln = k+1, c.nextLine(ln) {
+		lm := marks[k]
+		ly := oy + c.lineTop(ln)
 		if lm.bar != 0 {
 			p.Fill(gfx.Rect{X: bx, Y: ly, W: bw, H: lh}, lm.barCol)
 		}
@@ -518,8 +528,8 @@ func (c *CodeEditor) gutterClick(e *PointerEvent) bool {
 		return false
 	}
 	_, oy := c.origin()
-	ln := int(math.Floor((e.Pos.Y - oy) / c.lineH()))
-	if ln < 0 || ln >= c.buf.LineCount() || c.OnGutterClick == nil {
+	ln, ok := c.rowAt(e.Pos.Y - oy)
+	if !ok || c.OnGutterClick == nil {
 		return e.Button == window.ButtonLeft
 	}
 	c.OnGutterClick(ln, e.Button)
@@ -535,8 +545,8 @@ func (c *CodeEditor) tipAt(p gfx.Point) string {
 		return ""
 	}
 	_, oy := c.origin()
-	ln := int(math.Floor((p.Y - oy) / c.lineH()))
-	if ln < 0 || ln >= c.buf.LineCount() {
+	ln, ok := c.rowAt(p.Y - oy)
+	if !ok {
 		return ""
 	}
 	var tips []string
@@ -599,7 +609,8 @@ func (c *CodeEditor) hoverTip(p gfx.Point) {
 	}
 	_, oy := c.origin()
 	lh := c.lineH()
-	ly := oy + math.Floor((p.Y-oy)/lh)*lh
+	ln, _ := c.rowAt(p.Y - oy)
+	ly := oy + c.lineTop(ln)
 	wr := c.WindowRect()
 	anchor := gfx.Rect{X: wr.X + p.X, Y: wr.Y + ly - 2, H: lh + 4}
 	r.tipFor = c
@@ -746,9 +757,10 @@ func (c *CodeEditor) goTo(line, col int) {
 	c.caret.Set(off)
 	c.anchor.Set(off)
 	c.hasPrefer = false
+	c.showCaret()
 	if c.Theme() != nil && !c.rect.Empty() {
 		lh := c.lineH()
-		c.ScrollTo(gfx.Point{X: c.s.off.X, Y: float64(line)*lh + lh/2 + c.pad() - c.rect.H/2})
+		c.ScrollTo(gfx.Point{X: c.s.off.X, Y: c.lineTop(line) + lh/2 + c.pad() - c.rect.H/2})
 	}
 	c.sync(true)
 	c.resetBlink()

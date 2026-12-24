@@ -450,6 +450,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) EditMenu() []\*MenuItem](<#CodeEditor.EditMenu>)
   - [func (c \*CodeEditor) Event(e Event) bool](<#CodeEditor.Event>)
   - [func (c \*CodeEditor) Find(re \*regexp.Regexp, from int, backward bool) (start, end int, ok bool)](<#CodeEditor.Find>)
+  - [func (c \*CodeEditor) Fold(line int) bool](<#CodeEditor.Fold>)
+  - [func (c \*CodeEditor) FoldAll()](<#CodeEditor.FoldAll>)
+  - [func (c \*CodeEditor) FoldRanges() []FoldRange](<#CodeEditor.FoldRanges>)
+  - [func (c \*CodeEditor) Folded() []int](<#CodeEditor.Folded>)
   - [func (c \*CodeEditor) GoToLine(line int)](<#CodeEditor.GoToLine>)
   - [func (c \*CodeEditor) GutterMarks(set string) []GutterMark](<#CodeEditor.GutterMarks>)
   - [func (c \*CodeEditor) IME(e window.IMEEvent)](<#CodeEditor.IME>)
@@ -478,6 +482,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
   - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
+  - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
+  - [func (c \*CodeEditor) SetFolded(lines []int)](<#CodeEditor.SetFolded>)
   - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
@@ -490,9 +496,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Text() string](<#CodeEditor.Text>)
   - [func (c \*CodeEditor) TextInputSpec() window.TextInputSpec](<#CodeEditor.TextInputSpec>)
   - [func (c \*CodeEditor) ThemeChanged()](<#CodeEditor.ThemeChanged>)
+  - [func (c \*CodeEditor) ToggleFold(line int) bool](<#CodeEditor.ToggleFold>)
   - [func (c \*CodeEditor) ToggleLinePrefix(prefix string)](<#CodeEditor.ToggleLinePrefix>)
   - [func (c \*CodeEditor) Tokens() []CodeToken](<#CodeEditor.Tokens>)
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
+  - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
+  - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
 - [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
@@ -743,6 +752,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FoldKind](<#FoldKind>)
+- [type FoldRange](<#FoldRange>)
 - [type FontStyle](<#FontStyle>)
 - [type FrameCopier](<#FrameCopier>)
 - [type FrameInfo](<#FrameInfo>)
@@ -6120,7 +6131,9 @@ Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlight
 
 What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Not supported: code folding, a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are.
+
+Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
@@ -6497,6 +6510,50 @@ match at {0 4}
 </p>
 </details>
 
+<a name="CodeEditor.Fold"></a>
+### func (\*CodeEditor) Fold
+
+```go
+func (c *CodeEditor) Fold(line int) bool
+```
+
+Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
+
+Experimental: new in 0.5.
+
+<a name="CodeEditor.FoldAll"></a>
+### func (\*CodeEditor) FoldAll
+
+```go
+func (c *CodeEditor) FoldAll()
+```
+
+FoldAll closes every range.
+
+Experimental: new in 0.5.
+
+<a name="CodeEditor.FoldRanges"></a>
+### func (\*CodeEditor) FoldRanges
+
+```go
+func (c *CodeEditor) FoldRanges() []FoldRange
+```
+
+FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
+
+Experimental: new in 0.5.
+
+<a name="CodeEditor.Folded"></a>
+### func (\*CodeEditor) Folded
+
+```go
+func (c *CodeEditor) Folded() []int
+```
+
+Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded).
+
+Experimental: new in 0.5.
+
 <a name="CodeEditor.GoToLine"></a>
 ### func (\*CodeEditor) GoToLine
 
@@ -6612,7 +6669,7 @@ OffsetAt returns the text offset nearest p, a point in the editor's coordinates 
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 ```
 
-OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root).
+OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root). For an offset in folded lines it is the fold's "…".
 
 <a name="CodeEditor.OutdentLines"></a>
 ### func (\*CodeEditor) OutdentLines
@@ -6684,7 +6741,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -6833,6 +6890,32 @@ func main() {
 
 </p>
 </details>
+
+<a name="CodeEditor.SetFoldRanges"></a>
+### func (\*CodeEditor) SetFoldRanges
+
+```go
+func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
+```
+
+SetFoldRanges replaces the ranges that can be folded. With any set, the gutter has a column of chevrons at the first line of each: a click on one folds or unfolds it, as do Ctrl\+Shift\+[ and Ctrl\+Shift\+] at the caret (Command\+Shift\+[ and ], or Command\+Option\+[ and ], on macOS). A closed fold shows "…" after its first line, and a click on that opens it. Nil or none removes them all, and the column.
+
+A range that starts on the line where a closed one did stays closed, so a language server can send the ranges again after each edit. Ranges outside the text are dropped or cut to it, as are ranges of less than two lines, all but the longest of those that start on one line, and those past the 100 000th. Ranges follow edits until replaced, and SetText removes them.
+
+The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
+
+Experimental: new in 0.5.
+
+<a name="CodeEditor.SetFolded"></a>
+### func (\*CodeEditor) SetFolded
+
+```go
+func (c *CodeEditor) SetFolded(lines []int)
+```
+
+SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. Set the ranges first. A caret in a fold that closes moves to the end of its first line.
+
+Experimental: new in 0.5.
 
 <a name="CodeEditor.SetGutterMarks"></a>
 ### func (\*CodeEditor) SetGutterMarks
@@ -7000,6 +7083,17 @@ func (c *CodeEditor) ThemeChanged()
 
 ThemeChanged drops the cached line layouts (ThemeChanger).
 
+<a name="CodeEditor.ToggleFold"></a>
+### func (\*CodeEditor) ToggleFold
+
+```go
+func (c *CodeEditor) ToggleFold(line int) bool
+```
+
+ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
+
+Experimental: new in 0.5.
+
 <a name="CodeEditor.ToggleLinePrefix"></a>
 ### func (\*CodeEditor) ToggleLinePrefix
 
@@ -7028,6 +7122,28 @@ func (c *CodeEditor) Undo()
 ```
 
 Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
+
+<a name="CodeEditor.Unfold"></a>
+### func (\*CodeEditor) Unfold
+
+```go
+func (c *CodeEditor) Unfold(line int) bool
+```
+
+Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
+
+Experimental: new in 0.5.
+
+<a name="CodeEditor.UnfoldAll"></a>
+### func (\*CodeEditor) UnfoldAll
+
+```go
+func (c *CodeEditor) UnfoldAll()
+```
+
+UnfoldAll opens every range.
+
+Experimental: new in 0.5.
 
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
@@ -9994,7 +10110,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10322,7 +10438,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -10526,6 +10642,44 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 
 ```go
 type FocusEvent struct{ Focused bool }
+```
+
+<a name="FoldKind"></a>
+## type FoldKind
+
+FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
+
+Experimental: new in 0.5.
+
+```go
+type FoldKind uint8
+```
+
+<a name="FoldCode"></a>FoldKind values.
+
+```go
+const (
+    FoldCode    FoldKind = iota // a block of code, or anything else
+    FoldComment                 // a comment
+    FoldImports                 // imports or includes
+    FoldRegion                  // a region marked in the source
+)
+```
+
+<a name="FoldRange"></a>
+## type FoldRange
+
+FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
+
+Experimental: new in 0.5.
+
+```go
+type FoldRange struct {
+    // Start and End are zero-based lines, the first and last of the
+    // range.
+    Start, End int
+    Kind       FoldKind
+}
 ```
 
 <a name="FontStyle"></a>

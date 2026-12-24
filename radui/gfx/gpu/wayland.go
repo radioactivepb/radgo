@@ -97,7 +97,8 @@ type opened struct {
 type engine struct {
 	card    *vulkan.Device
 	painter *paint.Painter
-	users   int // windows, and the display
+	users   int  // windows, and the display
+	worked  bool // the compositor took a frame of some window
 }
 
 func (e *engine) drop() {
@@ -214,7 +215,6 @@ type surface struct {
 	border  []device.Texture // the strips around the content, nil without a border
 	whole   bool             // the canvas has the last frame shown
 	kept    bool             // whole when the frame began
-	shown   bool             // the compositor took a frame
 }
 
 // frame is the canvas during a frame.
@@ -227,7 +227,7 @@ func (f frame) Kept() bool { return f.kept }
 
 func (s *surface) problem(err error) error {
 	switch {
-	case errors.Is(err, present.ErrUnsupported) && s.shown:
+	case errors.Is(err, present.ErrUnsupported) && s.worked:
 		// It did work, so the compositor may have changed to another card.
 		s.display.recheck = true
 	case errors.Is(err, present.ErrUnsupported):
@@ -321,7 +321,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	if err := s.chain.Attach(p, t); err != nil {
 		return err
 	}
-	s.whole, s.shown = true, true
+	s.whole, s.worked = true, true
 	return nil
 }
 

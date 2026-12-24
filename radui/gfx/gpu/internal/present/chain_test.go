@@ -951,3 +951,26 @@ func TestCopyParts(t *testing.T) {
 		}
 	}
 }
+
+// A window that is resized before the compositor has answered for its first
+// picture has one as soon as there is an answer, though it is for another
+// size.
+func TestResizeBeforeFirst(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		f := newFixture(t, true, false)
+		f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+		f.next(image.Pt(100, 50))
+		asked := f.chain.making.params.ID()
+		if f.next(image.Pt(101, 50)) != nil {
+			t.Fatal("a picture before the compositor has taken one")
+		}
+		if again { // the answer is to what the compositor said before
+			f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+		}
+		f.event(asked, 0, le.AppendUint32(nil, f.nextID))
+		f.nextID++
+		if p := f.next(image.Pt(102, 50)); (p != nil) == again {
+			t.Errorf("new feedback %v: picture %v", again, p)
+		}
+	}
+}

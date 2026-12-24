@@ -121,6 +121,7 @@ type Chain struct {
 	mods    []uint64   // in use
 	refused []uint64
 	taken   []uint64 // the compositor has made buffers of these
+	told    int      // how many whole feedbacks there were; each ends taken
 
 	pictures []*Picture
 	making   *Picture // the compositor hasn't answered yet
@@ -153,6 +154,7 @@ type Picture struct {
 	stale    []image.Rectangle // where it differs from the last frame
 	shown    uint64            // number of the last frame it showed, 0 without one
 	made     uint64            // number of the last frame when it was made
+	since    int               // chain.told when it was made
 	line     timeline
 	remote   *wayland.SyncobjTimeline
 	point    uint64 // the last one asked for: the compositor's release
@@ -238,6 +240,7 @@ func (c *Chain) start() error {
 	}
 	f.OnDone = func() {
 		c.layouts, c.coming, c.next, c.taken = c.coming, nil, tranche{}, nil
+		c.told++
 		c.choose()
 	}
 	return nil
@@ -346,7 +349,7 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Picture{Texture: t, Size: size, chain: c, stale: []image.Rectangle{{Max: size}}}
+	p := &Picture{Texture: t, Size: size, chain: c, since: c.told, stale: []image.Rectangle{{Max: size}}}
 	c.making = p
 	if c.sync == nil {
 		if err := c.canAttach(t.FD); err != nil {
@@ -386,8 +389,10 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 		c.pictures = append(c.pictures, p)
 	}
 	// A round trip for every new size would leave a window without a picture
-	// for as long as it is being resized.
-	if slices.Contains(c.taken, t.Modifier) {
+	// for as long as it is being resized. A compositor that can't take this
+	// one after all ends the connection, so windows that have a picture to
+	// show wait for its answer.
+	if len(c.pictures) == 0 && slices.Contains(c.taken, t.Modifier) {
 		b, err := p.params.CreateImmed(int32(size.X), int32(size.Y), c.format)
 		if err != nil {
 			return nil, err
@@ -396,7 +401,7 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 		return p, nil
 	}
 	p.params.OnCreated = func(b *wayland.Buffer) {
-		c.taken = append(c.taken, t.Modifier)
+		p.taken()
 		created(b)
 	}
 	p.params.OnFailed = func() {
@@ -408,6 +413,13 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 	}
 	p.asked = true
 	return nil, p.params.Create(int32(size.X), int32(size.Y), c.format)
+}
+
+// taken notes that the compositor has made a buffer of p.
+func (p *Picture) taken() {
+	if c := p.chain; p.since == c.told {
+		c.taken = append(c.taken, p.Texture.Modifier)
+	}
 }
 
 // released reports whether the compositor and its card are done with p.
@@ -572,7 +584,7 @@ func (p *Picture) free() {
 	p.chain.stopWaiting()
 	if q := p.params; q != nil && p.asked {
 		// The answer may be on its way, with a buffer in it.
-		q.OnCreated = func(b *wayland.Buffer) { b.Destroy(); q.Destroy() }
+		q.OnCreated = func(b *wayland.Buffer) { p.taken(); b.Destroy(); q.Destroy() }
 		q.OnFailed = func() { q.Destroy() }
 	} else if q != nil {
 		q.Destroy()

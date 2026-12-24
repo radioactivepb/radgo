@@ -51,7 +51,7 @@ func (b *cocoaBackend) newPopup(w, parent *Window, o PopupOptions) (windowBacken
 	b.windows = append(b.windows, cw)
 	w.width, w.height = 0, 0
 	cw.sync()
-	w.frameReady = true
+	w.wantFrame()
 	return cw, nil
 }
 

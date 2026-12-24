@@ -402,7 +402,9 @@ type Window struct {
 	customTitle   bool           // Options.CustomTitleBar
 	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas
-	frameReady    bool
+	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
+	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present
+	needsLate     bool           // wantFrame came while Framebuffer waited: the frame drawn into it is too old
 	// minW to maxH are the size limits (logical, 0 none), from Options,
 	// SetMinSize and SetMaxSize.
 	minW, minH, maxW, maxH int
@@ -510,7 +512,7 @@ func (w *Window) Title() string { return w.title }
 
 // SetTitle changes the window title.
 func (w *Window) SetTitle(t string) {
-	if w.closed {
+	if w.closed || t == w.title {
 		return
 	}
 	w.title = t
@@ -536,7 +538,11 @@ func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)
 	}
+	needed := w.needsFrame
+	w.needsFrame = false
 	fb, err := w.be.framebuffer()
+	w.needsLate = w.needsFrame // it can take in a resize while it waits
+	w.needsFrame = needed || w.needsLate
 	if err != nil {
 		w.app.fail(err)
 		return gfx.NewSurface(0, 0)
@@ -567,6 +573,7 @@ func (w *Window) Present() error {
 	if w.closed {
 		return nil
 	}
+	w.needsFrame, w.needsLate = w.needsLate, false
 	if err := w.be.present(nil); err != nil {
 		w.app.fail(err)
 		return err
@@ -588,6 +595,7 @@ func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if rs == nil {
 		rs = []gfx.Rect{} // nothing changed, which nil would not say
 	}
+	w.needsFrame, w.needsLate = w.needsLate, false
 	if err := w.be.present(rs); err != nil {
 		w.app.fail(err)
 		return err
@@ -714,6 +722,23 @@ func (w *Window) DisableTextInput() {
 func (w *Window) FramePending() bool {
 	return !w.closed && (w.hidden || w.be.pending())
 }
+
+// NeedsFrame reports whether the window itself needs a new frame drawn and
+// presented: it is new, was resized or shown again, the system lost its
+// contents, or its title bar changed (such as the close button under the
+// pointer, where this package draws it). It stays true until Present or
+// PresentDamage, also when Poll returned events as well.
+//
+// An app that draws on demand draws when its content changed or NeedsFrame
+// is true. That the frame before has been shown is no reason to draw, so
+// NeedsFrame says nothing of it; see FramePending. It is false while the
+// window is hidden.
+//
+// Experimental: new in 0.5.
+func (w *Window) NeedsFrame() bool { return !w.closed && !w.hidden && w.needsFrame }
+
+// wantFrame makes Poll return for a frame that the window needs.
+func (w *Window) wantFrame() { w.frameReady, w.needsFrame = true, true }
 
 // Close closes the window. Running becomes false when the last one closes.
 func (w *Window) Close() {

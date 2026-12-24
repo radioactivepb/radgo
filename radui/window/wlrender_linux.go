@@ -45,14 +45,14 @@ func (ww *wlWindow) newRender() (render.Window, error) {
 		return nil, errRendererSystem
 	}
 	g := &ww.gpu
-	g.decorated, g.border = ww.csd && ww.popup == nil, nil // it has no border yet
+	g.decorated, g.border = ww.ownFrame() && ww.popup == nil, nil // it has no border yet
 	g.alpha = g.alpha || ww.w.translucent
 	return d.NewWindow(ww.surface, render.WindowOptions{Translucent: g.alpha, Decorated: g.decorated})
 }
 
 // startRender changes ww to its Renderer if that is ready.
 func (ww *wlWindow) startRender() bool {
-	if g := &ww.gpu; g.r != nil && (g.decorated != (ww.csd && ww.popup == nil) || ww.w.translucent && !g.alpha) {
+	if g := &ww.gpu; g.r != nil && (g.decorated != (ww.ownFrame() && ww.popup == nil) || ww.w.translucent && !g.alpha) {
 		ww.stopRender() // its pictures are of the wrong kind
 	}
 	return ww.gpu.r != nil || ww.w.renderer != nil && !ww.roleless() && startRender(ww)
@@ -121,7 +121,7 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	}
 	at, bw, bh := g.content, g.size.X, g.size.Y
 	var border *gfx.Surface
-	if ww.csd && ww.popup == nil {
+	if ww.ownFrame() && ww.popup == nil {
 		if k := ww.decoState(); g.border == nil || g.border.W != bw || g.border.H != bh || g.deco != k {
 			if g.border == nil || g.border.W != bw || g.border.H != bh {
 				g.border = gfx.NewSurface(bw, bh)

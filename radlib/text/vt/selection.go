@@ -16,19 +16,32 @@ func (s *Screen) isWordRune(r rune) bool {
 	if sep == "" {
 		sep = DefaultWordSeparators
 	}
+	if isSized(r) {
+		r = s.Base(r)
+	}
 	return r != ' ' && r != 0 && !strings.ContainsRune(sep, r)
 }
 
 // IsWordAt reports whether the cell at p belongs to a word (the right
-// half of a wide character does when its left half does).
+// half of a wide character does when its left half does). So does the blank
+// that a wide character left at the end of a row, when a word goes on over
+// it.
 func (s *Screen) IsWordAt(p Pos) bool {
 	line := s.AbsLine(p.Line)
 	if p.Col < 0 || p.Col >= len(line) {
 		return false
 	}
-	c := line[p.Col]
-	if c.Width == 0 && p.Col > 0 {
-		c = line[p.Col-1]
+	if p.Col > 0 && p.Col == len(line)-1 && isSpacer(line[p.Col]) {
+		return s.wordCell(line, p.Col-1) && p.Line < s.LastLine() && s.wordCell(s.AbsLine(p.Line+1), 0)
+	}
+	return s.wordCell(line, p.Col)
+}
+
+// wordCell is IsWordAt for column x of line, but for a spacer.
+func (s *Screen) wordCell(line []Cell, x int) bool {
+	c := line[x]
+	if c.Width == 0 && x > 0 {
+		c = line[x-1]
 	}
 	return s.isWordRune(c.Rune)
 }

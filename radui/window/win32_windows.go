@@ -190,8 +190,9 @@ type winBackend struct {
 }
 
 type keyDown struct {
-	code uint32
-	key  Key
+	code   uint32
+	key    Key
+	layout KeyLayout // at the press
 }
 
 // msgWindow handles the message-only window's messages.
@@ -391,6 +392,8 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	custom     bool                 // the app draws the title bar (wintitlebar_windows.go)
+	bare       bool                 // no decorations
 	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
@@ -416,7 +419,7 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, pace: framePace{interval: time.Second / 60}}
+	ww := &winWindow{b: b, w: w, opts: o, custom: w.customTitle, bare: w.undecorated, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, pace: framePace{interval: time.Second / 60}}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)
 	if ownerDPI > 0 {
@@ -449,7 +452,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 	}
-	if o.CustomTitleBar {
+	if ww.custom || ww.bare {
 		// The first WM_NCCALCSIZE came before ww handled messages.
 		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
 	}
@@ -1100,10 +1103,12 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 	key := winKey(vk, scan, ext)
 	mods := b.mods() | winKeypadShift(vk, key)
 	repeat := pressed && lp&(1<<30) != 0
+	var layout KeyLayout
 	if !pressed {
 		found := false
 		for i, k := range b.keysDown {
 			if k.code == code {
+				layout = k.layout
 				b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
 				found = true
 				break
@@ -1113,18 +1118,28 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 			return
 		}
 		if vk == win32.VK_SNAPSHOT {
-			b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: true, Mods: b.mods()})
+			b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: true, Mods: b.mods(),
+				Layout: KeyLayout{Position: scanPosition(code)}})
 		}
-	} else if !repeat {
-		b.keysDown = append(b.keysDown, keyDown{code, key})
+	} else {
+		// Read at presses only: TranslateMessage has just used up a dead
+		// key pressed before, which would otherwise change the answer.
+		layout = winLayout(win32.GetKeyboardLayout(0), vk, code, key, mods)
+		if !repeat {
+			b.keysDown = append(b.keysDown, keyDown{code, key, layout})
+		}
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
+	if !pressed {
+		layout.Typed, layout.Consumed = 0, 0
+	}
+	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods, Layout: layout})
 	// Both Shift keys up at once only report one release; check the other.
 	if !pressed && vk == win32.VK_SHIFT {
 		for _, k := range b.keysDown {
 			if (k.key == KeyLeftShift || k.key == KeyRightShift) && win32.GetKeyState(win32.VK_SHIFT) >= 0 {
 				b.keysDown = removeKey(b.keysDown, k.code)
-				b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false, Mods: b.mods()})
+				b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false, Mods: b.mods(),
+					Layout: KeyLayout{Position: k.layout.Position}})
 				break
 			}
 		}
@@ -1156,7 +1171,8 @@ func (b *winBackend) releaseKeys(ww *winWindow) {
 	for len(b.keysDown) > 0 {
 		k := b.keysDown[len(b.keysDown)-1]
 		b.keysDown = b.keysDown[:len(b.keysDown)-1]
-		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false})
+		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false,
+			Layout: KeyLayout{Position: k.layout.Position, Plain: k.layout.Plain, Shifted: k.layout.Shifted}})
 	}
 	b.surr = 0
 }

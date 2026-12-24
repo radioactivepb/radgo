@@ -15,6 +15,8 @@ Both draw the screen's cells on a grid of one monospace font, with truecolor and
 
 Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\+2800 to U\+28FF) and the Powerline separators (U\+E0B0 to U\+E0B3) are drawn by the widget to the exact cell, so lines join across cells and rows at any scale; Options.FontBoxDrawing uses the font's glyphs instead. Printing and PDF output always use the font's.
 
+With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
+
 Images (kitty graphics, sixel) are not drawn; their cells show as blanks.
 
 ### Repainting
@@ -161,6 +163,12 @@ type Options struct {
     //
     // Experimental: new in 0.4.
     FontBoxDrawing bool
+    // TextSizing lets programs draw text at other sizes, larger or
+    // smaller, with kitty's text sizing protocol (OSC 66): see
+    // vt.Options.TextSizing. Without it such text has the normal size.
+    //
+    // Experimental: new in 0.6.
+    TextSizing bool
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette

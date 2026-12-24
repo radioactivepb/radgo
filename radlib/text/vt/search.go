@@ -138,6 +138,9 @@ func (s *Screen) decode(a, b int64, t *lineText, regex, fold bool) {
 			p, end := Pos{n, x}, x+int(c.Width)-1
 			r := c.Rune
 			if IsCluster(r) {
+				if isSized(r) {
+					end = min(x+s.sizedKey(r).cols(), len(line)) - 1
+				}
 				for _, r := range s.ClusterText(r) {
 					if fold {
 						r = foldRune(r)

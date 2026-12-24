@@ -841,6 +841,9 @@ func TestUIAText(t *testing.T) {
 	if hr := hresult(comCall(found, 16)); hr != uiaEInvalidOperation {
 		t.Errorf("refused Select: %#x", hr)
 	}
+	if hr := hresult(comCall(tp, 8, out)); hr != sOK || *(*int32)(ptrAt(out)) != supportedTextSelectionNone {
+		t.Errorf("SupportedTextSelection of a text that refuses: %#x, %d", hr, *(*int32)(ptrAt(out)))
+	}
 	r.noRequest()
 	r.ad.Update(1, tr)
 	r.flush()

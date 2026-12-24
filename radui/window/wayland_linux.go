@@ -1020,9 +1020,11 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 // the app never sees a modifier or key stuck down, and it hears that the
 // window lost focus.
 func (b *wlBackend) keyboardLeft(ww *wlWindow) {
+	n := len(b.app.queue)
 	for _, code := range b.keysDown {
 		b.keyEvent(ww, code, false, false)
 	}
+	b.app.loseKeys(n)
 	b.mods = 0
 	ww.w.focused = false
 	b.app.push(FocusEvent{ww.w, false})

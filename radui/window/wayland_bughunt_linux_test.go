@@ -10,6 +10,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/lostkey"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
@@ -84,6 +85,9 @@ func TestKeyboardLostReleasesKeys(t *testing.T) {
 		switch e := e.(type) {
 		case KeyEvent:
 			released = released || !e.Pressed
+			if !lostkey.Is(e) {
+				t.Errorf("%+v is not marked as made up", e)
+			}
 		case FocusEvent:
 			lost = lost || !e.Focused
 		}

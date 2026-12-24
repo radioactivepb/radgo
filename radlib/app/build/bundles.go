@@ -1,0 +1,206 @@
+package build
+
+import (
+	"archive/zip"
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// macInfo and flatpakInfo are what a MacApp and a Flatpak step wrote,
+// for the steps that package it.
+type macInfo struct{ bundle, name, version, arch string }
+
+type flatpakInfo struct{ manifest, id, name, version, arch string }
+
+// MacZipOptions configure [Builder.MacZip]. The zero value names the zip
+// with the bundle's version and stamps it with [Builder.SourceDate].
+type MacZipOptions struct {
+	// Version goes into the zip's name. Empty means the bundle's.
+	Version string
+	// ModTime fixes every file time in the zip. Zero means
+	// [Builder.SourceDate].
+	ModTime time.Time
+}
+
+// MacZip adds a step that zips the bundle of a [Builder.MacApp] step as
+// OutDir/Name-VERSION-macos-ARCH.zip (ARCH is universal, amd64 or
+// arm64), which is how a .app is downloaded. The program keeps its
+// executable bit, also when the zip is made on Windows. The step depends
+// on macApp and is cacheable. It panics if macApp is not a MacApp step,
+// and like [Builder.Step].
+func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step {
+	o := MacZipOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if macApp == nil || macApp.mac == nil {
+		panic("build: MacZip needs a step made by MacApp")
+	}
+	m := *macApp.mac
+	if o.Version == "" {
+		o.Version = m.version
+	}
+	out := filepath.Join(b.outDir, versioned(m.name, o.Version)+"-macos-"+m.arch+".zip")
+	s := b.newStep(name, func(ctx context.Context, r *Run) error {
+		mtime := o.ModTime
+		if mtime.IsZero() {
+			mtime = b.SourceDate()
+		}
+		return zipBundle(out, m.bundle, mtime)
+	})
+	s.DependOn(macApp).Key(appKey(o))
+	s.invalid = checkVersion(o.Version)
+	s.Outputs(out)
+	return s
+}
+
+// zipBundle writes the directory bundle, with its own name as the top
+// folder, into a zip at out. Modes come from the place in the bundle and
+// not from the disk, as in the other packages (see archiveMode).
+func zipBundle(out, bundle string, mtime time.Time) error {
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(out), filepath.Base(out)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // no-op after the rename
+	defer f.Close()
+	zw := zip.NewWriter(f)
+	top := filepath.Base(bundle)
+	fsys := os.DirFS(bundle)
+	err = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		h := &zip.FileHeader{Name: path.Join(top, p), Modified: mtime}
+		if d.IsDir() {
+			h.Name += "/"
+			h.SetMode(fs.ModeDir | 0o755)
+			_, err := zw.CreateHeader(h)
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("zip: %s is not a regular file", p)
+		}
+		h.Method = zip.Deflate
+		if strings.HasPrefix(p, "Contents/MacOS/") {
+			h.SetMode(0o755)
+		} else {
+			h.SetMode(0o644)
+		}
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			return err
+		}
+		in, err := fsys.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		_, err = io.Copy(w, in)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(f.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), out)
+}
+
+// DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for
+// getting its runtime.
+const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+// flatpakArch is Flatpak's name for a GOARCH.
+func flatpakArch(goarch string) string {
+	if a, ok := appImageArch[goarch]; ok {
+		return a
+	}
+	return goarch
+}
+
+// FlatpakBundleOptions configure [Builder.FlatpakBundle]. The zero value
+// makes a "stable" bundle whose runtime comes from Flathub.
+type FlatpakBundleOptions struct {
+	// Branch is the application's branch. Empty means "stable".
+	Branch string
+	// RuntimeRepo is the .flatpakrepo URL that installing the file
+	// offers to get the runtime from. Empty means
+	// DefaultFlatpakRuntimeRepo.
+	RuntimeRepo string
+	// Args are extra flatpak-builder arguments, such as
+	// "--install-deps-from=flathub" and "--user" to fetch the runtime
+	// and SDK, or "--disable-rofiles-fuse" in a container.
+	Args []string
+}
+
+// FlatpakBundle adds a step that runs flatpak-builder on the manifest of
+// a [Builder.Flatpak] step and writes the result as one file,
+// OutDir/Name-VERSION-ARCH.flatpak, which "flatpak install" takes. It
+// needs flatpak and flatpak-builder, and the manifest's runtime and SDK
+// installed (or Args that install them), so it runs on Linux. The step
+// depends on manifest and is cacheable. It panics if manifest is not a
+// Flatpak step, and like [Builder.Step].
+func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step {
+	o := FlatpakBundleOptions{}
+	if opt != nil {
+		o = *opt
+		o.Args = append([]string(nil), o.Args...)
+	}
+	if manifest == nil || manifest.flatpak == nil {
+		panic("build: FlatpakBundle needs a step made by Flatpak")
+	}
+	if o.Branch == "" {
+		o.Branch = "stable"
+	}
+	if o.RuntimeRepo == "" {
+		o.RuntimeRepo = DefaultFlatpakRuntimeRepo
+	}
+	m := *manifest.flatpak
+	out := filepath.Join(b.outDir, versioned(m.name, m.version)+"-"+m.arch+".flatpak")
+	work := filepath.Join(b.cacheDir, "flatpak", name)
+	s := b.newStep(name, func(ctx context.Context, r *Run) error {
+		// flatpak-builder wants its state and build folders on one file
+		// system, so both are in the cache.
+		repo := filepath.Join(work, "repo")
+		if err := os.RemoveAll(repo); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(work, 0o755); err != nil {
+			return err
+		}
+		args := []string{"--force-clean", "--arch=" + m.arch, "--default-branch=" + o.Branch,
+			"--state-dir=" + filepath.Join(work, "state"), "--repo=" + repo}
+		args = append(args, o.Args...)
+		args = append(args, filepath.Join(work, "build"), m.manifest)
+		if err := r.Exec(ctx, "flatpak-builder", args...); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(b.outDir, 0o755); err != nil {
+			return err
+		}
+		return r.Exec(ctx, "flatpak", "build-bundle", "--arch="+m.arch,
+			"--runtime-repo="+o.RuntimeRepo, repo, out, m.id, o.Branch)
+	})
+	s.DependOn(manifest).Key(appKey(o))
+	s.invalid = checkVersion(m.version)
+	s.Outputs(out)
+	return s
+}

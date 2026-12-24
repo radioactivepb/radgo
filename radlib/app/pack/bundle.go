@@ -44,6 +44,12 @@ type App struct {
 	// Resources are extra files copied into Contents/Resources, keyed by
 	// their path there.
 	Resources map[string]string
+	// LinuxFiles are extra files for the AppImage and the Flatpak, keyed
+	// by their slash path under /usr in an AppImage and /app in a
+	// Flatpak ("share/licenses/org.example.Notes/LICENSE"). A file under
+	// bin/ is executable. One with the path of a file the package writes
+	// itself (share/applications/ID.desktop) replaces it.
+	LinuxFiles map[string]string
 	// Linux and AppStream details (Freedesktop desktop entry and
 	// metainfo, used by AppImage and Flatpak).
 	Summary     string   // one line: desktop Comment and AppStream summary

@@ -375,11 +375,11 @@ func (s *Screen) putBackCleared() {
 		if s.gfx.images[p.Image.ID] != p.Image {
 			// One without an id of the program's went with its last
 			// placement at the clear.
-			if p.Image.ID&(1<<31) == 0 || !s.addImage(p.Image) {
+			if !p.Image.own || s.gfx.images[p.Image.ID] != nil || !s.addImage(p.Image) {
 				continue
 			}
 		}
-		s.gfx.placements = append(s.gfx.placements, p)
+		s.addPlacement(p)
 	}
 }
 
@@ -734,6 +734,7 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 			move(&o.Line)
 		}
 	}
+	s.gfx.empty = emptyRows{}
 	for _, pl := range s.gfx.placements {
 		move(&pl.line)
 	}
@@ -814,6 +815,7 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 			move(&o.Line)
 		}
 	}
+	s.gfx.empty = emptyRows{}
 	for _, pl := range s.gfx.placements {
 		move(&pl.line)
 	}

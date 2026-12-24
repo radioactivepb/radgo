@@ -34,8 +34,7 @@ type Options struct {
 	// to. Zero or less means DefaultMaxSide; more than 1<<20 means 1<<20.
 	MaxSide int
 	// MaxPixels is the most pixels (width times height) the image may
-	// have; it is also a bound on the working canvas, so at most about
-	// twice MaxPixels*4 bytes are allocated at once. Zero means
+	// have, so at most about MaxPixels*4 bytes are allocated. Zero means
 	// DefaultMaxPixels, negative means no limit beyond MaxSide.
 	MaxPixels int
 }
@@ -112,55 +111,35 @@ func decode(data []byte, o *Options) (*image.RGBA, int64) {
 	}
 	// A canvas of maxPixels must be addressable as RGBA bytes in an int.
 	maxPixels = min(maxPixels, int64(math.MaxInt/4))
+	// The data is read twice: first for the size of the image alone, then
+	// to draw it. So the canvas never grows, which copies all of it.
+	w, h, paint := run(data, maxSide, maxPixels, nil)
+	if w == 0 || h == 0 {
+		return nil, paint
+	}
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	run(data, maxSide, maxPixels, img)
+	return img, paint
+}
+
+// run goes through the data, drawing on img if it is not nil, and returns
+// the size of the image and how many pixels were painted. What is dropped
+// does not depend on img.
+func run(data []byte, maxSide int, maxPixels int64, img *image.RGBA) (w, h int, paint int64) {
 	var pal [256][4]uint8
 	for i := range pal {
 		c := vt340Palette[i%16]
 		pal[i] = [4]uint8{c[0], c[1], c[2], 255}
 	}
 	var (
-		w, h   int // canvas size grown so far
-		x, y   int // y is the top of the current band
-		color  int
-		pixels []uint8 // RGBA rows of width cap
-		stride int     // canvas width allocated
-		rows   int     // canvas height allocated
-		paint  int64   // pixels painted so far (the work budget)
+		x, y  int // y is the top of the current band
+		color int
 	)
 	paintBase := int64(paintPerByte) * int64(len(data))
-	grow := func(nw, nh int) bool {
-		if nw > maxSide || nh > maxSide {
-			return false
-		}
-		if nw <= stride && nh <= rows {
-			return true
-		}
-		// The image will be at least max(w, nw) by max(h, nh).
-		if int64(max(w, nw))*int64(max(h, nh)) > maxPixels {
-			return false
-		}
-		ns, nr := max(stride, nw, 64), max(rows, nh, 6)
-		if nw > stride {
-			ns = max(nw, stride*2)
-		}
-		if nh > rows {
-			nr = max(nh, rows*2)
-		}
-		ns, nr = min(ns, maxSide), min(nr, maxSide)
-		if int64(ns)*int64(nr) > maxPixels {
-			// Doubling would pass the budget: grow only as far as needed.
-			ns, nr = max(stride, nw), max(rows, nh)
-			if int64(ns)*int64(nr) > maxPixels {
-				ns, nr = max(w, nw), max(h, nh)
-			}
-		}
-		np := make([]uint8, ns*nr*4)
-		// Only the w by h corner holds anything, and the new canvas
-		// holds at least that.
-		for r := 0; r < h; r++ {
-			copy(np[r*ns*4:r*ns*4+w*4], pixels[r*stride*4:r*stride*4+w*4])
-		}
-		pixels, stride, rows = np, ns, nr
-		return true
+	// fits reports whether the image may become nw by nh, or as large as
+	// it is if that is larger.
+	fits := func(nw, nh int) bool {
+		return nw <= maxSide && nh <= maxSide && int64(max(w, nw))*int64(max(h, nh)) <= maxPixels
 	}
 	// advance moves the column right, clamped just past maxSide so repeated
 	// huge repeat counts cannot overflow int (32-bit platforms).
@@ -171,19 +150,21 @@ func decode(data []byte, o *Options) (*image.RGBA, int64) {
 			return
 		}
 		cost := int64(n) * int64(bits.OnesCount8(six))
-		if paint+cost > paintBase+paintPerPixel*int64(max(w, x+n))*int64(max(h, y+6)) || !grow(x+n, y+6) {
+		if paint+cost > paintBase+paintPerPixel*int64(max(w, x+n))*int64(max(h, y+6)) || !fits(x+n, y+6) {
 			advance(n)
 			return
 		}
 		paint += cost
-		c := pal[color]
-		for b := 0; b < 6; b++ {
-			if six&(1<<b) == 0 {
-				continue
-			}
-			off := ((y+b)*stride + x) * 4
-			for i := 0; i < n; i++ {
-				copy(pixels[off+i*4:off+i*4+4], c[:])
+		if img != nil {
+			c := pal[color]
+			for b := 0; b < 6; b++ {
+				if six&(1<<b) == 0 {
+					continue
+				}
+				off := (y+b)*img.Stride + x*4
+				for i := 0; i < n; i++ {
+					copy(img.Pix[off+i*4:off+i*4+4], c[:])
+				}
 			}
 		}
 		advance(n)
@@ -246,7 +227,7 @@ func decode(data []byte, o *Options) (*image.RGBA, int64) {
 			ps, j := params(i + 1)
 			i = j
 			if len(ps) >= 4 && ps[2] > 0 && ps[3] > 0 {
-				if grow(ps[2], ps[3]) {
+				if fits(ps[2], ps[3]) {
 					w, h = max(w, ps[2]), max(h, ps[3])
 				}
 			}
@@ -261,17 +242,7 @@ func decode(data []byte, o *Options) (*image.RGBA, int64) {
 			i++
 		}
 	}
-	if w == 0 || h == 0 {
-		return nil, paint
-	}
-	if stride == w && rows == h {
-		return &image.RGBA{Pix: pixels[:w*h*4], Stride: w * 4, Rect: image.Rect(0, 0, w, h)}, paint
-	}
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for r := 0; r < h; r++ {
-		copy(img.Pix[r*img.Stride:], pixels[r*stride*4:r*stride*4+w*4])
-	}
-	return img, paint
+	return w, h, paint
 }
 
 // hls converts DEC HLS (hue 0-360 with blue at 0, lightness and saturation

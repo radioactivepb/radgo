@@ -24,6 +24,7 @@ func checkImageBytes(t *testing.T, s *Screen, limit int) {
 	if n != s.gfx.bytes || n > limit {
 		t.Fatalf("images: %d bytes counted, %d held, limit %d", s.gfx.bytes, n, limit)
 	}
+	checkImageCounts(t, s)
 }
 
 func FuzzSixel(f *testing.F) {

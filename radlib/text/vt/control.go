@@ -83,6 +83,47 @@ func (s *Screen) index() {
 	}
 }
 
+// indexN moves the cursor down n lines, as index does n times, but looks at
+// the images once. One taller than a row that leaves the scroll region
+// goes on with the lines; line by line it stops above the region.
+func (s *Screen) indexN(n int) {
+	if s.cur.y > s.bot {
+		s.cur.y = min(s.cur.y+n, s.rows-1)
+		return
+	}
+	down := min(n, s.bot-s.cur.y)
+	s.cur.y += down
+	n -= down
+	if s.top > 0 || s.buf != s.primary {
+		if n > 0 {
+			s.scrollUp(s.top, s.bot, n)
+		}
+		return
+	}
+	s.holdBelow(s.bot, n)
+	for n > 0 { // every row goes into the history
+		k := min(n, s.bot-s.top+1)
+		s.scrollRows(s.top, s.bot, k)
+		n -= k
+	}
+}
+
+// holdBelow keeps the images below row bot of the main screen where they
+// are while n lines above them go into the history, which shifts the line
+// numbers.
+func (s *Screen) holdBelow(bot, n int) {
+	if bot >= s.rows-1 || n <= 0 {
+		return
+	}
+	base := s.hist.total
+	s.gfx.empty = emptyRows{}
+	for _, p := range s.gfx.placements {
+		if r := p.line - base; !p.alt && r > int64(bot) && r < int64(s.rows) {
+			p.line += int64(n)
+		}
+	}
+}
+
 func (s *Screen) reverseIndex() {
 	if s.cur.y == s.top {
 		s.scrollDown(s.top, s.bot, 1)
@@ -92,22 +133,21 @@ func (s *Screen) reverseIndex() {
 }
 
 func (s *Screen) scrollUp(top, bot, n int) {
+	if top == 0 && s.buf == s.primary {
+		s.holdBelow(bot, min(n, bot-top+1))
+	}
+	s.scrollRows(top, bot, n)
+}
+
+// scrollRows is scrollUp without holdBelow.
+func (s *Screen) scrollRows(top, bot, n int) {
 	if s.rep.on && top == 0 && s.buf == s.primary && (s.rep.in || !s.rep.live) {
 		s.repaintScrolls(min(n, bot-top+1))
 	}
+	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
 	if top == 0 && s.buf == s.primary {
-		// Line numbers shift with the history; keep images below the
-		// region where they are.
-		if bot < s.rows-1 {
-			base := s.hist.total
-			for _, p := range s.gfx.placements {
-				if r := p.line - base; !p.alt && r > int64(bot) && r < int64(s.rows) {
-					p.line += int64(n)
-				}
-			}
-		}
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
 		b := blank(s.cur.style)
@@ -141,7 +181,7 @@ func (s *Screen) scrollUp(top, bot, n int) {
 			}
 		}
 	} else {
-		s.shiftPlacements(top, bot, -n)
+		s.shiftPlacements(top, bot, -up)
 		rotate(lines[top:bot+1], n)
 		for y := bot - n + 1; y <= bot; y++ {
 			lines[y] = reuseLine(lines[y], s.cols, s.cur.style)

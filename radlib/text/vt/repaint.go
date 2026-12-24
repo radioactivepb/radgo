@@ -824,7 +824,7 @@ func (s *Screen) repaintDrop() {
 	if len(more) == 0 {
 		return
 	}
-	more, _, _ = rewrap(more, 0, 0, s.cols)
+	more, _, _ = rewrap(more, 0, 0, s.cols, 0, nil)
 	y := s.rows - 1
 	for y > s.cur.y && textless(s.primary.lines[y]) {
 		y--

@@ -21,16 +21,16 @@ const (
 	zshPath   = "\x1b[32mradon@radon\x1b[39m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[39m"
 )
 
-// resizeZsh prints 30 lines of output, some longer than the narrow windows,
+// resizeShell prints 30 lines of output, some longer than the narrow windows,
 // and draws a prompt with a typed line below them, in a window of 40x6.
 // Then it resizes the grid (Resize and PtySized) to each size of answers,
-// three times over, and plays what zsh sent for it. It returns the output
+// three times over, and plays what the shell sent for it. It returns the output
 // that is gone.
-func resizeZsh(t *testing.T, drawing string, answers []answer) []string {
+func resizeShell(t *testing.T, zsh bool, drawing string, answers []answer) []string {
 	t.Helper()
 	s, _ := newTest(40, 6)
 	s.SetScrollback(500)
-	s.SetEraseStartsPrompt(true)
+	s.SetEraseStartsPrompt(zsh)
 	s.PtySized(40)
 	var want []string
 	for i := range 30 {
@@ -78,19 +78,19 @@ func TestResizeZshPromptTallerThanWindow(t *testing.T) {
 	const drawing = "\r" + zshPrompt + zshPath + line + "\x1b[K\x1b[?2004hecho unfinished input line that is typed and not sent"
 	narrow := answer{19, 3, "\x1b[A\x1b[A\r\r\x1b[A" + zshPrompt + zshPath + line + ">...\r\nine that is typed and not sent"}
 	wide := answer{40, 6, "\x1b[A\x1b[A\r\r\x1b[3A" + zshPrompt + zshPath + line + "echo unfinished input line that is typed and not sent"}
-	gone := resizeZsh(t, drawing, []answer{narrow, wide})
+	gone := resizeShell(t, true, drawing, []answer{narrow, wide})
 	if len(gone) > 0 {
 		t.Errorf("a line cut by zsh: lost %q", gone)
 	}
 	// A size on the way that the text fills must not bring output back.
-	gone = resizeZsh(t, drawing, []answer{narrow, {40, 4, ""}, wide})
+	gone = resizeShell(t, true, drawing, []answer{narrow, {40, 4, ""}, wide})
 	if len(gone) > 0 {
 		t.Errorf("a line cut by zsh, in two steps: lost %q", gone)
 	}
 
 	// A prompt of two rows, with marks: the break between them.
 	const two = zshPrompt + "\x1b]133;A\a" + zshPath + "\r\n\x1b[35m>\x1b[39m $ \x1b]133;B\a"
-	gone = resizeZsh(t, "\r"+two+"\x1b[K\x1b[?2004h", []answer{
+	gone = resizeShell(t, true, "\r"+two+"\x1b[K\x1b[?2004h", []answer{
 		{10, 6, "\r\r\x1b[A\x1b[A" + two},
 		{40, 6, "\r\r\x1b[6A" + two},
 	})
@@ -100,7 +100,7 @@ func TestResizeZshPromptTallerThanWindow(t *testing.T) {
 
 	// At 12x3 the top of the screen stops zsh on its way up, below the row
 	// it started on. That is not a drawing lower down.
-	gone = resizeZsh(t, "\r"+zshPrompt+zshPath+line+"\x1b[K\x1b[?2004hecho unfinish", []answer{
+	gone = resizeShell(t, true, "\r"+zshPrompt+zshPath+line+"\x1b[K\x1b[?2004hecho unfinish", []answer{
 		{17, 4, "\x1b[A\r\r\x1b[A" + zshPrompt + zshPath + line + "echo unfinish \x1b[K\r"},
 		{18, 10, "\x1b[A\r\x1b[4A" + zshPrompt + zshPath + line + "\r\necho unfinish\r\r\n\x1b[K\x1b[A\x1b[13C"},
 		{12, 3, "\r\r\x1b[4A" + zshPrompt + zshPath + line + "\r\necho unfinish\x1b[K"},

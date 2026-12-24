@@ -6,6 +6,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/fonthook"
 )
 
 // Legend says where a chart's legend goes. A bar or line chart too short
@@ -70,6 +71,7 @@ type axisLayout struct {
 // paints.
 type frame struct {
 	lab     labeler
+	hooked  bool // release is known to the widget (hook)
 	layouts map[string]*text.Layout
 	face    *text.Face
 
@@ -81,6 +83,24 @@ type frame struct {
 	swatches []gfx.Rect
 	swColors []gfx.Color
 	rtl      bool
+}
+
+// hook has the frame's widget drop the frame's text when its theme
+// changes and when it leaves its tree.
+func (f *frame) hook(w widget.Widget) {
+	if !f.hooked {
+		f.hooked = true
+		fonthook.OnRelease(w, f.release)
+	}
+}
+
+// release drops all that holds a font. The next layout places it again;
+// the plot and the ticks, which events read, stay.
+func (f *frame) release() {
+	f.layouts, f.face = nil, nil
+	f.legend = nil
+	f.side.labels, f.side.title = nil, nil
+	f.bottom.labels, f.bottom.title = nil, nil
 }
 
 // layout lays text s out in the small type, from the cache.
@@ -111,6 +131,7 @@ func (f *frame) layoutMax(s string, w float64) *text.Layout {
 // prepare readies the frame for a widget: its theme's font and its
 // Root's locale. Layouts are dropped when either changes.
 func (f *frame) prepare(w widget.Widget) {
+	f.hook(w)
 	b := w.WidgetBase()
 	face := b.Theme().Font(widget.TypeSmall)
 	if face != f.face {

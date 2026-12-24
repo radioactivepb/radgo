@@ -416,23 +416,67 @@ func TestBroadcast(t *testing.T) {
 	}
 }
 
-// TestShortPackets has a first packet that is shorter by the samples to be
-// dropped, as GStreamer writes it to MP4 files, and a last one that is
-// shorter by the padding.
+// TestShortPackets has first packets that are shorter by the samples to be
+// dropped, as GStreamer writes them to MP4 files: the times are those of the
+// sound. The last packet is shorter by the padding.
 func TestShortPackets(t *testing.T) {
 	b := file(t, "a.opus")
 	want, _ := readAll(t, open(t, b))
-	tr, ps := packets(t, b)
-	ps[0].Duration -= tr.CodecDelay
-	for i := range ps[1:] {
-		ps[1+i].PTS -= tr.CodecDelay
+	for _, short := range []int64{312, 960, 2000, 4000} { // from the first packet, and from up to five
+		tr, ps := packets(t, b)
+		for i := range ps {
+			end := max(ps[i].PTS+ps[i].Duration-short, 0)
+			ps[i].PTS = max(ps[i].PTS-short, 0)
+			ps[i].Duration = end - ps[i].PTS
+		}
+		for _, before := range []int{0, 1000, len(want)} {
+			r, err := NewTrackReader(&seekDemuxer{demuxer{tr, ps}, ps}, 0, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if before == len(want) {
+				if got, damaged := readAll(t, r); !slices.Equal(got, want) || damaged != 0 {
+					t.Errorf("%d: %d samples and %d errors, want %d", short, len(got), damaged, len(want))
+				}
+			} else if _, err := audio.ReadFull(r, make([]float32, before)); err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []int{30000, 0, 100, 648, 1000, 3528, 3600, 5000, 9000, 50000, 1} {
+				if err := r.SeekFrame(int64(f)); err != nil {
+					t.Fatal(err)
+				}
+				if got, _ := readAll(t, r); len(got) != len(want)-2*f || snr(want[2*f:], got) < 40 {
+					t.Errorf("%d: SeekFrame(%d) gives %d samples, want %d", short, f, len(got), len(want)-2*f)
+				}
+			}
+		}
 	}
-	r, err := NewTrackReader(&demuxer{tr, ps}, 0, nil)
+}
+
+// TestNotSeekableTrack has a container whose input cannot seek.
+func TestNotSeekableTrack(t *testing.T) {
+	b := file(t, "a.webm")
+	m, err := matroska.NewReader(io.MultiReader(bytes.NewReader(b)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, damaged := readAll(t, r); !slices.Equal(got, want) || damaged != 0 {
-		t.Errorf("%d samples and %d errors, want %d", len(got), damaged, len(want))
+	r, err := NewTrackReader(m, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SeekFrame(1000); !errors.Is(err, audio.ErrNotSeekable) {
+		t.Errorf("SeekFrame gives %v", err)
+	}
+	if m, err = matroska.NewReader(bytes.NewReader(b)); err != nil {
+		t.Fatal(err)
+	}
+	all, err := NewTrackReader(m, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := readAll(t, all)
+	if got, _ := readAll(t, r); !slices.Equal(got, want) {
+		t.Error("SeekFrame changed the stream")
 	}
 }
 

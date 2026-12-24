@@ -2015,9 +2015,20 @@ func (r *Root) Frame() error {
 	r.runTimers(now)
 	r.syncActions()
 	r.syncMenu()
+	// The window itself can want a frame when no widget changed: a title
+	// bar that package window draws follows the pointer and the title,
+	// and is only shown by a present (#288). Ask before FramePending: a
+	// Renderer found lost there also sends a ResizeEvent, which paints.
+	wanted := false
+	if w, ok := r.host.(interface{ NeedsFrame() bool }); ok {
+		wanted = w.NeedsFrame()
+	}
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
+		if wanted && !r.dirty {
+			r.damageAll()
+		}
 	}
 	// Layout delivers the commit of a composition it ended (a List row
 	// dropped while composing) when it returns. Its OnChange may ask for

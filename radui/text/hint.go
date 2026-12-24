@@ -381,7 +381,9 @@ type hinter struct {
 	edges []hintEdge
 	order []int
 	saved []hintEdge // edges before placing
+	tried []hintEdge // the same, for place
 	widen bool       // fullStems, while placing a glyph that has room
+	again bool       // while placing a glyph that lost a stroke, see place
 
 	scale int64 // 16.16, from font units to 1/64 px
 	knots []hintKnot
@@ -411,6 +413,7 @@ type hintEdge struct {
 	opos, pos    int32 // 26.6: scaled, and hinted
 	top, round   bool
 	done, blue   bool
+	loose        bool  // moves with its neighbours, see place
 	fit          int32 // zone position, if blue
 	zshift       int32 // how far the zone moves, the same for its flat and round edges
 	link, serif  int
@@ -972,8 +975,11 @@ func (h *hinter) rideStem(i, j int) (int32, bool) {
 		if b < 0 || es[a].top || !es[a].done || !es[b].done {
 			continue
 		}
-		if l := es[j].opos - es[i].opos; h.widen && l < 64 && es[b].opos-es[a].opos > 3*l {
-			continue // the uprights of an H, not a stroke like its bar
+		// The uprights of an H are not a stroke like its bar. With full
+		// stems only bars thinner than a pixel leave them.
+		l := es[j].opos - es[i].opos
+		if (!h.fullStems || h.widen && l < 64) && es[b].opos-es[a].opos > 3*l {
+			continue
 		}
 		if min(es[j].opos, es[b].opos) > max(es[i].opos, es[a].opos) {
 			return es[i].opos + es[a].pos - es[a].opos, true
@@ -1039,6 +1045,10 @@ func (h *hinter) placeEdges() {
 			a, b = b, i
 		}
 		es[a].pos, es[a].done = es[a].fit, true
+		if h.again && b >= 0 && es[b].link != a && es[es[b].link].blue {
+			// Edge b is the other side of the stroke at its own link.
+			continue
+		}
 		if b >= 0 && !es[b].blue {
 			es[b].pos = es[a].pos + h.stem(es[b].opos-es[a].opos)
 			es[b].done = true
@@ -1057,7 +1067,7 @@ func (h *hinter) placeEdges() {
 	}
 	for i := range es {
 		e := &es[i]
-		if e.done || e.link < 0 {
+		if e.done || e.link < 0 || e.loose {
 			continue
 		}
 		p := &es[e.link]
@@ -1161,15 +1171,96 @@ func (h *hinter) hint(f *Font, id sfnt.GlyphID, segs []sfnt.Segment, size uint32
 	if h.fullStems {
 		h.saved = append(h.saved[:0], h.edges...)
 		h.widen = true
-		h.placeEdges()
+		ok := h.place()
 		h.widen = false
-		if h.open() && h.makeKnots() {
+		if ok && h.open() {
 			return true
 		}
 		copy(h.edges, h.saved)
 	}
-	h.placeEdges()
-	return h.makeKnots()
+	return h.place()
+}
+
+// place places the edges and makes the map. Strokes side by side, as the
+// breathing and the top arm of a Greek capital with one before it, can
+// want pixel rows in the wrong order, and the map would leave one of them
+// no height. Then an edge follows only the stroke it is a side of, and if
+// that does not do, strokes that no zone holds give up their rows and
+// move with the edges around them.
+func (h *hinter) place() bool {
+	h.tried = append(h.tried[:0], h.edges...)
+	put := func() bool {
+		copy(h.edges, h.tried)
+		h.placeEdges()
+		return h.makeKnots()
+	}
+	if !put() {
+		return false
+	}
+	lost := h.lostStroke()
+	if lost < 0 {
+		return true
+	}
+	h.again = true
+	for range 4 {
+		if put() {
+			if lost = h.lostStroke(); lost < 0 {
+				break
+			}
+		}
+		if !h.loosen(lost) {
+			break
+		}
+	}
+	h.again = false
+	if lost < 0 {
+		return true
+	}
+	// No better: as it was.
+	for i := range h.tried {
+		h.tried[i].loose = false
+	}
+	return put()
+}
+
+// lostStroke returns the lower edge of a stroke that the map leaves less
+// than a third of its thickness, or -1.
+func (h *hinter) lostStroke() int {
+	for i := range h.edges {
+		e := &h.edges[i]
+		if e.top || e.link < 0 || h.edges[e.link].link != i {
+			continue
+		}
+		p := &h.edges[e.link]
+		if was := p.opos - e.opos; was >= 16 && 3*(h.at(p.fpos)-h.at(e.fpos)) < was {
+			return i
+		}
+	}
+	return -1
+}
+
+// loosen marks in tried the lost stroke from edge i as loose, or where a
+// zone holds it or that did not help, those that overlap it. It reports
+// whether there was one.
+func (h *hinter) loosen(i int) bool {
+	es := h.tried
+	free := func(a int) bool {
+		b := es[a].link
+		return !es[a].top && b >= 0 && !es[a].blue && !es[b].blue && !es[a].loose
+	}
+	mark := func(a int) { es[a].loose, es[es[a].link].loose = true, true }
+	if free(i) {
+		mark(i)
+		return true
+	}
+	any := false
+	for a := range es {
+		if free(a) && a <= es[i].link+1 && es[a].link >= i-1 {
+			mark(a)
+			any = true
+		}
+	}
+	return any
 }
 
 // open reports whether the placed edges leave white between all strokes
@@ -1219,7 +1310,11 @@ func (h *hinter) makeKnots() bool {
 
 // y returns the hinted height, in 1/64 px, of a point at height v.
 func (h *hinter) y(v float32) int32 {
-	u := hintUnits(v)
+	return h.at(hintUnits(v))
+}
+
+// at is y for a height in 1/64 font units.
+func (h *hinter) at(u int32) int32 {
 	k := h.knots
 	if len(k) == 0 {
 		return h.mulScale(u)

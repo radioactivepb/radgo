@@ -1323,8 +1323,8 @@ func (it *docItem) Arrange() {
 // "bullet, first item" in one stop (#300). The paragraph's links and
 // pictures are that node's children, as are the item's other blocks, a
 // nested list among them. A task's checkbox is a control and keeps its
-// own node. An item that does not begin with a paragraph is named by its
-// marker.
+// own node. An item that does not begin with a paragraph has only its
+// marker as its text.
 
 // lead is the paragraph the item's node reads, or nil.
 func (it *docItem) lead() *RichText {
@@ -1384,7 +1384,20 @@ func (it *docItem) Access(c *AccessContext) {
 			n.Name = n.Text.Value
 		}
 	} else {
+		// A Text here too, as it tells a document's list from one to pick
+		// from, which macOS shows as a table.
 		n.Name = strings.TrimSpace(prefix)
+		tx := &a11y.Text{Runs: []a11y.TextRun{}}
+		if n.Name != "" {
+			if r := moved(it.marker.WidgetBase().rect, c.origin.X, c.origin.Y); !r.Intersect(c.clip).Empty() {
+				end := gfx.Rect{X: r.X + r.W, Y: r.Y, H: r.H}
+				tx.Lines = []a11y.TextLine{{Bounds: end, X: []float64{end.X}}}
+				tx = prefixText(tx, n.Name, r)
+			} else {
+				tx.Value = n.Name
+			}
+		}
+		n.Text, n.Refuses = tx, a11y.KindsOf(a11y.SetSelection)
 	}
 	n.Role, n.Level = a11y.RoleListItem, 0
 	n.Row, n.Rows = it.pos, it.count
@@ -1406,8 +1419,8 @@ func (it *docItem) AccessRequest(key int, r a11y.Request) bool {
 }
 
 // prefixText is tx with prefix, a marker drawn at marker (window
-// coordinates) and a space, before it. tx is not changed: its slices are
-// kept by the paragraph.
+// coordinates) and mostly a space, before it. tx is not changed: its
+// slices are kept by the paragraph.
 func prefixText(tx *a11y.Text, prefix string, marker gfx.Rect) *a11y.Text {
 	p := len(prefix)
 	out := *tx

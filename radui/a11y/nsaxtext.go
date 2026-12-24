@@ -259,11 +259,11 @@ func axBounds(t *Text, r axRange) (gfx.Rect, bool) {
 	var out gfx.Rect
 	for k := first; k <= last; k++ {
 		ln := &t.Lines[k]
-		x0, x1 := ln.caretX(max(lo, ln.Start)), ln.caretX(min(hi, ln.End))
+		x0, x1 := ln.caretSpan(max(lo, ln.Start), min(hi, ln.End))
 		if hi == lo {
 			x1 = x0
 		}
-		b := gfx.Rect{X: min(x0, x1), Y: ln.Bounds.Y, W: max(x0, x1) - min(x0, x1), H: ln.Bounds.H}
+		b := gfx.Rect{X: x0, Y: ln.Bounds.Y, W: x1 - x0, H: ln.Bounds.H}
 		if k == first {
 			out = b
 			continue

@@ -83,8 +83,16 @@ func hasTreeRows(t *Tree, n *Node) bool {
 // column: one whose rows say how many they are. VoiceOver goes past the
 // children that an AXList has only by the rows of a table, which has a
 // place for each (#272). A list without that number stays one, such as the
-// tiles of a grid or the commands of a menu.
+// tiles of a grid or the commands of a menu, and so does a document's,
+// whose items have a Text: a table's row would show only what is under
+// them, and all of them are there (#300).
 func listTable(t *Tree, n *Node) bool {
+	if slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
+	}) {
+		return false
+	}
 	return (n.Role == RoleList || n.Role == RoleNone) && slices.ContainsFunc(n.Children, func(id uint64) bool {
 		c := t.Nodes[id]
 		return c != nil && c != n && (c.Role == RoleListItem && c.Row > 0 && c.Rows > 0 || c.Role == RoleNone && listTable(t, c))

@@ -189,3 +189,37 @@ func TestDocViewListAccessUpdate300(t *testing.T) {
 	v.SetMarkdown("")
 	check("")
 }
+
+// An item that begins with something else than a paragraph has its marker
+// as its text, where the marker is.
+func TestDocViewListAccessMarkerOnly300(t *testing.T) {
+	head := []Block{{Kind: BlockHeading, Level: 1, Spans: []Span{{Text: "head"}}}}
+	v := NewDocView()
+	v.SetBlocks([]Block{{Kind: BlockList, Children: []Block{{Children: head}, {}, {Task: true, Children: head}}}})
+	r, _ := newTestRoot(t, 300, 300, v)
+	tr := r.AccessTree("doc")
+	list := tr.Nodes[find(tr, a11y.RoleList, "").ID]
+	if len(list.Children) != 3 {
+		t.Fatalf("%d items", len(list.Children))
+	}
+	for i, want := range []string{"•", "•", ""} {
+		n := tr.Nodes[list.Children[i]]
+		if n.Name != want || n.Text == nil || n.Text.Value != want || n.Text.Runs == nil {
+			t.Fatalf("item %d: %q, text %+v", i, n.Name, n.Text)
+		}
+		if n.Refuses&a11y.KindsOf(a11y.SetSelection) == 0 {
+			t.Errorf("item %d takes a selection", i)
+		}
+		if want == "" {
+			continue
+		}
+		if len(n.Text.Lines) != 1 {
+			t.Fatalf("item %d has %d lines", i, len(n.Text.Lines))
+		}
+		ln := n.Text.Lines[0]
+		if ln.Start != 0 || ln.End != len(want) || len(ln.X) != len(want)+1 || !(ln.X[0] < ln.X[len(want)]) ||
+			ln.Bounds.X != ln.X[0] || ln.Bounds.X+ln.Bounds.W != ln.X[len(want)] || ln.Bounds.H <= 0 || ln.Bounds.Y < n.Bounds.Y {
+			t.Errorf("item %d at %v: line %+v", i, n.Bounds, ln)
+		}
+	}
+}

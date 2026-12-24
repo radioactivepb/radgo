@@ -86,6 +86,14 @@ func TestCSDDraw(t *testing.T) {
 	} else {
 		t.Log("no system font; title not drawn")
 	}
+	// Nor in the corners, where the shadow's outlines are round (#289).
+	for y := range fh {
+		for x := range fw {
+			if c := content.Pixel(x, y); c != gfx.RGB(10, 120, 200) {
+				t.Errorf("decorations touched the content at %d,%d: %v", x, y, c)
+			}
+		}
+	}
 	if out := os.Getenv("CSD_PNG"); out != "" {
 		f, _ := os.Create(out)
 		png.Encode(f, s)
@@ -257,6 +265,52 @@ func TestCSDBufferFractional(t *testing.T) {
 					t.Errorf("content %dx%d, framebuffer %dx%d", fw, fh, fw2, fh2)
 				}
 			}
+		}
+	}
+}
+
+// The close button's highlight needs a frame, also when the pointer's
+// events come with it (#288).
+func TestCSDNeedsFrame(t *testing.T) {
+	a, _ := newFakeApp()
+	w, err := a.NewWindow(Options{Width: 300, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ww := &wlWindow{w: w, b: &wlBackend{app: a}, csd: true}
+	ww.b.ptrX, ww.b.ptrY = decoMargin+280, decoMargin+decoTitle+10
+	ww.pointerMoved()
+	for range a.PollTimeout(0) {
+	}
+	if w.NeedsFrame() {
+		t.Error("needs a frame with the pointer over the content")
+	}
+	ww.b.ptrY = decoMargin + 10
+	ww.pointerMoved()
+	n := 0
+	for range a.PollTimeout(0) {
+		n++
+	}
+	if n == 0 || !w.NeedsFrame() {
+		t.Errorf("%d events, NeedsFrame %v", n, w.NeedsFrame())
+	}
+	w.Present()
+	if w.NeedsFrame() {
+		t.Error("needs a frame after Present")
+	}
+}
+
+func TestContentType(t *testing.T) {
+	for _, c := range []struct {
+		sp            TextInputSpec
+		hint, purpose uint32
+	}{
+		{TextInputSpec{}, 0, 0},
+		{TextInputSpec{Multiline: true, Terminal: true}, 0x200, 13},
+		{TextInputSpec{Terminal: true, Password: true}, 0xc0, 8},
+	} {
+		if h, p := contentType(&c.sp); h != c.hint || p != c.purpose {
+			t.Errorf("%+v: hint %#x purpose %d", c.sp, h, p)
 		}
 	}
 }

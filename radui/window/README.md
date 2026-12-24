@@ -282,6 +282,7 @@ func main() {
   - [func (w \*Window) Modal() bool](<#Window.Modal>)
   - [func (w \*Window) Monitor() (m Monitor, ok bool)](<#Window.Monitor>)
   - [func (w \*Window) Native() uintptr](<#Window.Native>)
+  - [func (w \*Window) NeedsFrame() bool](<#Window.NeedsFrame>)
   - [func (w \*Window) NewPopup(o PopupOptions) (\*Window, error)](<#Window.NewPopup>)
   - [func (w \*Window) Owner() \*Window](<#Window.Owner>)
   - [func (w \*Window) Parent() \*Window](<#Window.Parent>)
@@ -2428,6 +2429,13 @@ type TextInputSpec struct {
     Cursor, Anchor int
     Multiline      bool
     Password       bool // input methods should not learn or predict
+    // Terminal says that the field is a terminal, where capitals, spelling
+    // and prediction are in the way and an on-screen keyboard is best with
+    // keys such as Tab and Ctrl. Only Wayland passes it on. Password wins
+    // over it.
+    //
+    // Experimental: new in 0.5.
+    Terminal bool
 }
 ```
 
@@ -2915,6 +2923,19 @@ func (w *Window) Native() uintptr
 ```
 
 Native returns the platform's own handle for the window, for packages that talk to the platform about it (package a11y on macOS): the window's content NSView on macOS, its HWND on Windows, its window id (XID) on X11, 0 on Wayland and once the window is closed. The handle belongs to the window; don't release it.
+
+<a name="Window.NeedsFrame"></a>
+### func (\*Window) NeedsFrame
+
+```go
+func (w *Window) NeedsFrame() bool
+```
+
+NeedsFrame reports whether the window itself needs a new frame drawn and presented: it is new, was resized or shown again, the system lost its contents, or its title bar changed (such as the close button under the pointer, where this package draws it). It stays true until Present or PresentDamage, also when Poll returned events as well.
+
+An app that draws on demand draws when its content changed or NeedsFrame is true. That the frame before has been shown is no reason to draw, so NeedsFrame says nothing of it; see FramePending. It is false while the window is hidden.
+
+Experimental: new in 0.5.
 
 <a name="Window.NewPopup"></a>
 ### func (\*Window) NewPopup

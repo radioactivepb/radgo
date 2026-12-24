@@ -182,13 +182,29 @@ func TestPollAndRunning(t *testing.T) {
 		t.Error("frame-ready handling wrong")
 	}
 
+	if w.NeedsFrame() {
+		t.Error("needs a frame because the last one is done")
+	}
+	w.wantFrame()
+	for range a.Poll() {
+	}
+	for range a.PollTimeout(0) {
+	}
+	if !w.NeedsFrame() {
+		t.Error("NeedsFrame forgotten before the present")
+	}
+	w.PresentDamage()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after a present")
+	}
+
 	w.Present()
 	w.Close()
 	if a.Running() || !w.Closed() || !w.be.(*fakeWindow).closed {
 		t.Error("close did not stop the app")
 	}
 	w.Present() // no-op after close
-	if p := w.be.(*fakeWindow).presents; p != 1 {
+	if p := w.be.(*fakeWindow).presents; p != 2 {
 		t.Errorf("presents = %d", p)
 	}
 }

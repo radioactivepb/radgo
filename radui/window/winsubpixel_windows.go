@@ -29,7 +29,7 @@ func (ww *winWindow) updateSubpixel() {
 	rotation := monitorRotation(win32.MonitorFromWindow(ww.hwnd, win32.MONITOR_DEFAULTTONEAREST))
 	s := winSubpixel(on != 0, kind, orientation, rotation)
 	if old := Subpixel(ww.subpix.Swap(uint32(s))); old != s && old != SubpixelUnknown {
-		ww.w.frameReady = true
+		ww.w.wantFrame()
 	}
 }
 

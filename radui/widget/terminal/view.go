@@ -514,7 +514,7 @@ func (v *View) TextInputSpec() window.TextInputSpec {
 	cx, cy := v.c.scr.Cursor()
 	r := v.c.cellRect(v.c.scr.LastLine()-int64(v.c.rows)+1+int64(cy), cx)
 	wr := v.WindowRect()
-	return window.TextInputSpec{CaretX: wr.X + r.X, CaretY: wr.Y + r.Y, CaretW: 1, CaretH: r.H, Multiline: true}
+	return window.TextInputSpec{CaretX: wr.X + r.X, CaretY: wr.Y + r.Y, CaretW: 1, CaretH: r.H, Multiline: true, Terminal: true}
 }
 
 // IME shows the input method's preedit at the cursor and sends what it

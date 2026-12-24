@@ -222,7 +222,7 @@ func (ww *wlWindow) setSize(width, height int) error {
 	w.width, w.height = width, height
 	fw, fh := w.FramebufferSize()
 	ww.b.app.push(ResizeEvent{w, width, height, fw, fh})
-	w.frameReady = true
+	w.wantFrame()
 	m := ww.marginW()
 	// Applied with the next commit, which brings the new buffer.
 	return ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(width), int32(height+ww.titleH()))

@@ -486,6 +486,37 @@ func TestNoStopWhenMovedOn(t *testing.T) {
 	p.ends(map[string]int{"content 00": 1, "content 11": 1})
 }
 
+// A moves x to y and edits it, while B cannot remove x. Then B moves the edited
+// one on to z. A keeps y until it has z, and nothing counts as deleted.
+func TestEditedCopyMovedOn(t *testing.T) {
+	for _, keep := range []time.Duration{0, -1} {
+		p := movePair(t, keep)
+		p.rename(p.a, "r/f", "q/f")
+		p.cutWhen(p.b, "q/f", "one")
+		p.save(p.a, "q/f", "edited")
+		p.cutWhen(p.b, "q/f", "edited")
+		if p.b.files(false)["r/f"] != "one" {
+			t.Fatal("r/f is gone from B")
+		}
+		p.rename(p.b, "q/f", "z/f")
+		if pl, err := p.s.Plan(ctx); err != nil || pl.Deletes != [2]int{} {
+			t.Errorf("KeepOld %v: Deletes %v, %v", keep, pl.Deletes, err)
+		}
+		p.hook = func(side Side, op string, paths ...string) error {
+			if side == A && op == "create" && strings.Contains(paths[0], "-t") {
+				return errors.New("I/O error")
+			}
+			return nil
+		}
+		p.later()
+		p.hook = nil
+		if contents(p.a)["edited"] == 0 {
+			t.Errorf("KeepOld %v: A has none left:\n%s", keep, show(p.a.files(false)))
+		}
+		p.ends(map[string]int{"one": 0, "edited": 1})
+	}
+}
+
 // Both users have moved the file, and something cannot be read for a while.
 func TestMovedOnUnseen(t *testing.T) {
 	hide := func(p *memPair, side Side, op, path string) {

@@ -149,7 +149,7 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		if err != nil {
 			return nil, ""
 		}
-		return data, sniffImage(data)
+		return data, imageType(img, data)
 	}
 	href := img.attr(nsXlink, "href")
 	if href == "" || strings.Contains(href, "://") || p.files == nil {
@@ -168,11 +168,25 @@ func (p *pkg) image(img *node) ([]byte, string) {
 		}
 		p.images[name] = data
 	}
-	ct := img.attr(nsDraw, "mime-type")
-	if ct == "" {
-		ct = sniffImage(data)
+	return data, imageType(img, data)
+}
+
+// imageType is the type of a draw:image: the one it states, else the one
+// its data looks like.
+func imageType(img *node, data []byte) string {
+	if ct := statedType(img); ct != "" {
+		return ct
 	}
-	return data, ct
+	return sniffImage(data)
+}
+
+// statedType is the draw:mime-type of a draw:image, or "".
+func statedType(img *node) string {
+	ct := img.attr(nsDraw, "mime-type")
+	if ct == "image/x-MS-bmp" { // LibreOffice's name for BMP
+		return "image/bmp"
+	}
+	return ct
 }
 
 func sniffImage(b []byte) string {

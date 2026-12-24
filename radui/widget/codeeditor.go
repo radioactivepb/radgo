@@ -1799,6 +1799,9 @@ func (c *CodeEditor) event(e Event) bool {
 			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
 			return true // consumed: the caret and the view stay
 		}
+		if c.root == nil {
+			return true // OnTextClick removed it
+		}
 		if c.pointer(e) {
 			if e.Kind != PointerUp {
 				c.sync(true)

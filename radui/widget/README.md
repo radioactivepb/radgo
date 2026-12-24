@@ -8648,6 +8648,8 @@ DocView shows a document of Blocks, styled from the theme: headings, paragraphs 
 
 Set the hooks before SetBlocks (or call Rebuild after changing LoadImage, Highlight or Custom); OnLink and OnTask may change at any time.
 
+Screen readers get a list as a list of items. An item and its first paragraph are one node, read with the marker ("bullet, first item") and saying its place in the list; links, a nested list and further blocks are under it, and a task's checkbox keeps a node of its own.
+
 Make one with NewDocView; the zero DocView is not usable.
 
 ```go
@@ -24806,7 +24808,7 @@ type WidgetInfo struct {
 func Inspect(w Widget) WidgetInfo
 ```
 
-Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors.
+Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors. A widget whose content its parent's node says, the marker and first paragraph of a DocView list item, has no node of its own.
 
 <a name="Wizard"></a>
 ## type Wizard

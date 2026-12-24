@@ -702,7 +702,9 @@ func (im *docLinkImage) Event(e Event) bool {
 			im.keyDown = true
 		} else if !e.Pressed && im.keyDown {
 			im.keyDown = false
-			im.follow()
+			if !im.keyLost() {
+				im.follow()
+			}
 		}
 		return true
 	case *FocusEvent:

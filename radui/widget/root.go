@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
+	"git.radon.win/radon/radgo/radui/internal/lostkey"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -326,6 +327,7 @@ type Root struct {
 	pointer   gfx.Point
 	inWindow  bool
 	winFocus  bool
+	keyLost   bool // the key release being handled is not the user's
 	mods      window.Mods
 	cursor    window.Cursor
 	lastClick struct {
@@ -1049,8 +1051,11 @@ func (r *Root) inScope(w Widget) bool {
 }
 
 // WindowFocused reports whether the window has keyboard focus; a focused
-// widget draws its caret or ring only then.
-func (r *Root) WindowFocused() bool { return r.winFocus }
+// widget draws its caret or ring only then. It is already false while a
+// widget gets the release of a key that was down when the window lost the
+// keyboard: that release ends the press, and a widget that acts on a
+// release (a button) should not act on it.
+func (r *Root) WindowFocused() bool { return r.winFocus && !r.keyLost }
 
 func (r *Root) focusScope() Widget {
 	for i := len(r.layers) - 1; i >= 0; i-- {
@@ -2549,6 +2554,8 @@ func (r *Root) Handle(ev window.Event) {
 		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
+		defer func(was bool) { r.keyLost = was }(r.keyLost)
+		r.keyLost = lostkey.Is(e)
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
 	case window.TextEvent:
 		r.textInput(e.Text)

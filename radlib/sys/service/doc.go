@@ -176,6 +176,9 @@
 //     events, from the logon session it runs in. From another session
 //     (ssh, another desktop) Stop ends the process without notice and
 //     Reload returns ErrNoReload.
+//   - The events are named after the program's path and arguments, so two
+//     User services must differ in one of them: with both the same, Stop
+//     and Reload of one reach the other too.
 //   - Query gives no PID.
 //   - No event log source is registered for it, so Event Viewer puts a
 //     note of its own before what NewLogHandler writes.

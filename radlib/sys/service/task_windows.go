@@ -27,14 +27,6 @@ var (
 	procWaitForMultipleObjects = kernel32.Proc("WaitForMultipleObjects")
 )
 
-// The events through which Stop and Reload reach Run. Local names are per
-// logon session, and an event made without a security descriptor opens
-// only to its user, the system and (from an elevated program)
-// administrators: other users cannot signal it. A call from another
-// session of the same user does not reach it either.
-func stopEventName(key string) string   { return `Local\radgo-service-stop-` + key }
-func reloadEventName(key string) string { return `Local\radgo-service-reload-` + key }
-
 // signalEvent sets the event name and reports whether it exists.
 func signalEvent(name string) bool {
 	p, err := utf16p(name)
@@ -110,15 +102,24 @@ func installTask(ctx context.Context, c *Config) error {
 	if err != nil {
 		return err
 	}
-	text, err := logonTaskXML(c, sid)
-	if err != nil {
-		return err
-	}
 	return withTask(c.Name, func(folder, task unsafe.Pointer, full string) error {
+		var running []string
 		if task != nil {
-			if _, err := ownTask(task, full); err != nil {
+			d, err := ownTask(task, full)
+			if err != nil {
 				return err
 			}
+			state, err := taskLong(task, taskGetState)
+			if err != nil {
+				return err
+			}
+			if state == taskStateRunning || state == taskStateQueued {
+				running = d.keys
+			}
+		}
+		text, err := logonTaskXML(c, sid, running...)
+		if err != nil {
+			return err
 		}
 		return registerTask(folder, full, text)
 	})
@@ -133,7 +134,7 @@ func uninstallTask(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		if err := stopRunningTask(ctx, task, d.key); err != nil {
+		if err := stopRunningTask(ctx, task, d.keys); err != nil {
 			return err
 		}
 		return deleteTask(folder, full)
@@ -190,7 +191,7 @@ func stopTask(ctx context.Context, name string) error {
 		if err != nil {
 			return err
 		}
-		return stopRunningTask(ctx, task, d.key)
+		return stopRunningTask(ctx, task, d.keys)
 	})
 }
 
@@ -216,12 +217,12 @@ func waitTaskEnd(ctx context.Context, task unsafe.Pointer, d time.Duration) (boo
 
 // stopRunningTask asks the program to stop through its event, and ends the
 // process when there is no event or it has not stopped in time.
-func stopRunningTask(ctx context.Context, task unsafe.Pointer, key string) error {
+func stopRunningTask(ctx context.Context, task unsafe.Pointer, keys []string) error {
 	ended, err := waitTaskEnd(ctx, task, 0)
 	if err != nil || ended {
 		return err
 	}
-	if key != "" && signalEvent(stopEventName(key)) {
+	if key := runningKey(keys, eventExists); key != "" && signalEvent(stopEventName(key)) {
 		if ended, err = waitTaskEnd(ctx, task, DefaultStopTimeout); err != nil || ended {
 			return err
 		}
@@ -255,19 +256,19 @@ func reloadTask(ctx context.Context, name string) error {
 			if state != taskStateRunning && state != taskStateQueued {
 				return ErrNotRunning
 			}
-			if d.key == "" {
+			if len(d.keys) == 0 {
 				return ErrNoReload
 			}
-			if signalEvent(reloadEventName(d.key)) {
-				return nil
-			}
-			// Run makes the stop event after the reload event, so with
-			// the first present the second will not come. Both may have
-			// been made since the try above: try once more.
-			if eventExists(stopEventName(d.key)) || i == 50 {
-				if signalEvent(reloadEventName(d.key)) {
+			// Run makes the stop event after the reload event: with the
+			// first present and not the second, the program takes no
+			// reload.
+			if key := runningKey(d.keys, eventExists); key != "" {
+				if signalEvent(reloadEventName(key)) {
 					return nil
 				}
+				return ErrNoReload
+			}
+			if i == 50 {
 				return ErrNoReload
 			}
 			if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {

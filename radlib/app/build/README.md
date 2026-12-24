@@ -420,7 +420,8 @@ type AppSpec struct {
     // -Dappimage-runtimes=DIR replaces its RuntimeDir.
     AppImage AppImageOptions
     // Files are documents that go into every package, relative to the
-    // project root (README, LICENSE): next to the program in the
+    // project root (README, LICENSE), or folders of them, which keep
+    // their name and what is in them. They go next to the program in the
     // archives and in the setup program's install folder, under
     // share/doc/ID in the AppImages and the Flatpak, and in
     // Contents/Resources of the .app. No two may have the same file
@@ -511,7 +512,10 @@ type ArchiveOptions struct {
     // run.
     Version string
     // Files are added next to the binary (README, LICENSE), relative to
-    // the project root; they are inputs of the step. In the archive the
+    // the project root; they are inputs of the step. A folder is added
+    // under its name with every file in it (not .git or the build's
+    // output and cache folders, nor links to folders). Run fails if two
+    // different files would have one name in the archive. In the archive the
     // binary always has mode 0755; a file here has 0755 if it is
     // executable on disk or starts with "#!" (a script), and 0644
     // otherwise, so archives built on Windows, which has no executable

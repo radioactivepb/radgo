@@ -430,9 +430,12 @@ func (c *CodeEditor) placeCompletions() {
 		return
 	}
 	ln := c.buf.LineOf(cp.word)
+	if c.lineHidden(ln) {
+		return // folding closes the list
+	}
 	ox, oy := c.origin()
 	wr := c.WindowRect()
-	a := gfx.Rect{X: wr.X + ox + c.caretX(ln, cp.word) - c.Theme().Padding, Y: wr.Y + oy + float64(ln)*c.lineH(), W: 1, H: c.lineH()}
+	a := gfx.Rect{X: wr.X + ox + c.caretX(ln, cp.word) - c.Theme().Padding, Y: wr.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
 	l := cp.layer
 	if l.Anchor == a {
 		return

@@ -347,6 +347,10 @@ outer:
 	}
 }
 
+// findSettle is how many lines Find goes through before it has the history
+// laid out for good, as the next Find is likely to go through them too.
+const findSettle = 1000
+
 // Find returns the match nearest to from in direction dir: with dir > 0
 // the first one starting at or after from, otherwise the last one starting
 // at or before it. It wraps around the ends once.
@@ -358,7 +362,10 @@ func (s *Screen) Find(m *Matcher, from Pos, dir int) (Match, bool) {
 	start := min(max(from.Line, first), last)
 	var t lineText
 	a, b := s.logical(start)
-	for range int(last-first) + 2 {
+	for i := range int(last-first) + 2 {
+		if i == findSettle {
+			s.hist.settle()
+		}
 		var found Match
 		ok := false
 		s.scan(m, a, b, &t, func(mt Match) bool {

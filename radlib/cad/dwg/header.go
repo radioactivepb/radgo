@@ -34,7 +34,11 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	for i := 0; i < 4; i++ {
 		w.text(nil)
 	}
-	w.bl(24)
+	if r2004 {
+		w.bl(0) // observed; the spec has 24 for all versions
+	} else {
+		w.bl(24)
+	}
 	w.bl(0)
 	if !r2004 {
 		w.handle(hardPointer, v.sheet.vpentOwn) // current viewport entity header (Pre-2004)
@@ -235,8 +239,8 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 	w.handle(hardPointer, h.dictPlotSettings)
 	w.handle(hardPointer, h.dictPlotStyles)
 	if r2004 {
-		w.handle(hardPointer, 0) // materials dictionary: none
-		w.handle(hardPointer, 0) // colours dictionary: none
+		w.handle(hardPointer, h.dictMaterials)
+		w.handle(hardPointer, h.dictColors)
 	}
 	// Flags (p. 79): CELWEIGHT in bits 0-4; LWDISPLAY and XEDIT on
 	// (their bits clear); EXTNAMES (0x800) and PSTYLEMODE (0x2000, colour
@@ -254,7 +258,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) {
 		w.rc(0)   // XCLIPFRAME
 		w.rc(2)   // DIMASSOC: associative dimensions
 		w.rc(0)   // HALOGAP
-		w.bs(256) // OBSCUREDCOLOR: as the entity
+		w.bs(257) // OBSCUREDCOLOR: ByEntity
 		w.bs(257) // INTERSECTIONCOLOR: ByEntity
 		w.rc(0)   // OBSCUREDLTYPE: off
 		w.rc(0)   // INTERSECTIONDISPLAY: off

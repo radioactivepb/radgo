@@ -18,6 +18,7 @@ type fixedHandles struct {
 	msRecord, msBlock, msEndblk, psRecord, psBlock, psEndblk       uint64
 	layoutModel, layoutPaper                                       uint64
 	layer0                                                         uint64
+	dictColors, dictMaterials                                      uint64 // R2004 only
 }
 
 // tableEntry writes the fields every table entry starts with (e.g.
@@ -300,11 +301,7 @@ func (b *builder) writeDimstyle() {
 	m.bit(false)             // DIMTIX
 	m.bit(false)             // DIMSOXD
 	for i := 0; i < 3; i++ { // DIMCLRD DIMCLRE DIMCLRT: ByBlock
-		if dimstyleCMC {
-			m.cmc(0)
-		} else {
-			m.bs(0)
-		}
+		m.cmc(0) // from R2004 on not the BS of p. 181 but as in the header
 	}
 	m.bs(0)      // DIMADEC
 	m.bs(4)      // DIMDEC
@@ -463,9 +460,14 @@ func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int1
 	var viewports []uint64
 	if s != nil && s.l != nil {
 		paper = isheet.PaperOf(s.l, b.d.Units)
-		device, last, viewports = isheet.Device, s.model, s.viewports()
+		device, last = isheet.Device, s.model
 		lo, hi = drawing.Point{}, drawing.Point{X: s.l.Width, Y: s.l.Height}
 		limits = hi
+		if tab == 1 {
+			// AutoCAD lists those of a sheet only once it was opened. In
+			// its files from a DXF that is the first one.
+			viewports = s.viewports()
+		}
 	}
 	o := b.newDictObject(b.classType(classLayout), handle, b.h.dictLayouts)
 	m := &o.main
@@ -495,9 +497,9 @@ func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int1
 	m.bd(paper.Num / paper.Den)
 	m.bd2(0, 0) // paper image origin
 	if r2004 {
-		m.bs(0) // shade plot mode, as displayed
-		m.bs(0) // shade plot resolution, draft
-		m.bs(0) // shade plot custom DPI
+		m.bs(0)   // shade plot mode, as displayed
+		m.bs(2)   // shade plot resolution, normal
+		m.bs(300) // shade plot custom DPI
 	}
 	m.text(name)
 	m.bl(tab)
@@ -513,7 +515,7 @@ func (b *builder) writeLayout(handle, record uint64, name []byte, plotFlags int1
 	m.bd3(lo.X, lo.Y, 0)
 	m.bd3(hi.X, hi.Y, 0)
 	if r2004 {
-		m.rl(uint32(len(viewports)))
+		m.bl(int32(len(viewports))) // the spec has an RL; AutoCAD writes a BL
 	}
 	o.dictHandles(b.h.dictLayouts)
 	if r2004 {

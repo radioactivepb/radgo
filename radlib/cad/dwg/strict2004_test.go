@@ -1,10 +1,10 @@
 package dwg
 
 // The strict test reader's checks of an R2004 file. They hold every value
-// that the ODA spec gives, or that Write takes where the spec is open, as
-// literals with the page: none of the writer's constants, so that a change
-// of one shows here. A value that is a guess says so; see "Open in R2004"
-// in PROVENANCE.md.
+// that the ODA spec gives as literals with the page, and those that AutoCAD
+// 2004 writes where the spec has none or another ("observed", see
+// PROVENANCE.md): none of the writer's constants, so that a change of one
+// shows here.
 
 import (
 	"bytes"
@@ -54,7 +54,7 @@ var fileSections = []struct {
 	{"", 0x7400, 2, 0, 0},
 	{"AcDb:FileDepList", 0x80, 1, 2, 3}, // §17 p. 95
 	{"AcDb:Preview", 0x400, 1, 0, 2},
-	{"AcDb:SummaryInfo", 0x100, 1, 0, 1}, // §13 p. 88
+	{"AcDb:SummaryInfo", 0x80, 1, 0, 1},  // observed; §13 p. 88 has 0x100
 	{"AcDb:RevHistory", 0x7400, 2, 0, 4}, // §18 p. 97
 	{"AcDb:AcDbObjects", 0x7400, 2, 0, 5},
 	{"AcDb:ObjFreeSpace", 0x7400, 2, 0, 6},
@@ -66,11 +66,10 @@ var fileSections = []struct {
 }
 
 // checkContainer checks every byte of the container of an R2004 file (§4). It
-// returns the data of the sections, and the file offset of the first page of
-// each.
-func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
-	bad := func(format string, a ...any) (map[string][]byte, map[string]int, error) {
-		return nil, nil, fmt.Errorf("container: "+format, a...)
+// returns the data of the sections.
+func checkContainer(b []byte) (map[string][]byte, error) {
+	bad := func(format string, a ...any) (map[string][]byte, error) {
+		return nil, fmt.Errorf("container: "+format, a...)
 	}
 	seq := numberSequence()
 	if len(b) < 0x100+0x6C {
@@ -86,7 +85,7 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 		{0x00, []byte("AC1018"), "version"},
 		{0x06, make([]byte, 5), "zeros"},
 		{0x0B, []byte{0}, "maintenance version"},
-		{0x0C, []byte{1}, "byte 0x00, 0x01 or 0x03"}, // a guess
+		{0x0C, []byte{3}, "byte 0x00, 0x01 or 0x03"}, // observed
 		{0x11, []byte{25, 0}, "application version"}, // AC1018 in §27 p. 259
 		{0x13, []byte{30, 0}, "code page"},           // the page of the R14 dump, §9 p. 80
 		{0x15, make([]byte, 3), "zeros"},
@@ -118,6 +117,19 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 		return bad("the copy of the file header data differs")
 	}
 	pagesEnd := len(b) - 0x6C
+	// decompress reads a page that ends with 0x11 and two zeros (observed).
+	decompress := func(p []byte, size int) ([]byte, error) {
+		if !bytes.HasSuffix(p, []byte{0x11, 0, 0}) {
+			return nil, fmt.Errorf("container: compressed data ends with % x", p[max(0, len(p)-3):])
+		}
+		data, err := lzDecompress(nil, p[:len(p)-2], size)
+		if err == nil {
+			if _, err := lzDecompress(nil, p[:len(p)-3], size); err == nil {
+				return nil, fmt.Errorf("container: compressed data goes on after its end")
+			}
+		}
+		return data, err
+	}
 
 	// The two system pages, §4.3 pp. 25-26. They return the data and the
 	// bytes they use.
@@ -139,7 +151,7 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 			value{0x0C, 2, "compression"}, value{0x10, 0, "checksum"}); err != nil {
 			return nil, 0, err
 		}
-		data, err := lzDecompress(nil, b[at+0x14:end], size, 1)
+		data, err := decompress(b[at+0x14:end], size)
 		if err == nil && len(data) != size {
 			err = fmt.Errorf("container: %s has %d bytes, not %d", where, len(data), size)
 		}
@@ -147,26 +159,27 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 	}
 
 	// The section page map, §4.4 pp. 26-27: data pages from 1 on, one number
-	// left out, then the section map and the page map itself (a guess).
+	// left out, then the section map and the page map itself, which has the
+	// size of the section map whatever it takes (observed).
 	mapAt := int(binary.LittleEndian.Uint64(d[0x54:])) + 0x100
 	pm, mapUsed, err := system(mapAt, 0x41630E3B)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	type page struct{ num, at, size int }
 	var pages []page
 	at := 0x100
 	for i := 0; i+8 <= len(pm); i += 8 {
 		p := page{int(binary.LittleEndian.Uint32(pm[i:])), at, int(binary.LittleEndian.Uint32(pm[i+4:]))}
-		if p.size <= 0 || p.size%0x20 != 0 || p.size > pagesEnd-at {
+		if p.size <= 0 || p.size%0x20 != 0 || at >= pagesEnd {
 			return bad("page %d of %d bytes at %#x", p.num, p.size, at)
 		}
 		pages = append(pages, p)
 		at += p.size
 	}
 	n := len(pages)
-	if len(pm)%8 != 0 || n < 13 || at != pagesEnd {
-		return bad("%d pages up to %#x, not %#x", n, at, pagesEnd)
+	if len(pm)%8 != 0 || n < 3 || mapAt+mapUsed != pagesEnd || pages[n-1].size != pages[n-2].size || pages[n-1].size < mapUsed {
+		return bad("%d pages, the last at %#x of %d bytes, up to %#x, not %#x", n, mapAt, mapUsed, at, pagesEnd)
 	}
 	for i, p := range pages {
 		want := i + 1
@@ -191,27 +204,24 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 		value{0x0C, 0, "zero"}, value{0x10, 0x6C, "0x6c"}, value{0x14, 0x04, "0x04"},
 		value{0x18, 0, "root gap"}, value{0x1C, 0, "left gap"}, value{0x20, 0, "right gap"},
 		value{0x24, 1, "unknown long"},
-		value{0x28, last, "last section page id"}, // a guess, as is what it ends with
-		value{0x2C, uint32(pagesEnd), "last section page end"}, value{0x30, 0, "last section page end, high"},
+		value{0x28, last, "last section page id"}, // observed, as is what it ends with
+		value{0x2C, uint32(at - 0x100), "last section page end"}, value{0x30, 0, "last section page end, high"},
 		value{0x34, uint32(pagesEnd), "second header"}, value{0x38, 0, "second header, high"},
 		value{0x3C, 0, "gap amount"}, value{0x40, uint32(n), "section page amount"},
 		value{0x44, 0x20, "0x20"}, value{0x48, 0x80, "0x80"}, value{0x4C, 0x40, "0x40"},
 		value{0x50, last, "page map id"}, value{0x58, 0, "page map address, high"},
 		value{0x5C, last - 1, "section map id"}, value{0x60, last, "page array size"},
 		value{0x64, 0, "gap array size"}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	// The section map, §4.5 pp. 27-28.
 	sm, smUsed, err := system(pages[n-2].at, 0x4163003B)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if err := fill(pages[n-2], smUsed); err != nil {
-		return nil, nil, err
-	}
-	if err := fill(pages[n-1], mapUsed); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	count := uint32(len(fileSections))
 	if len(sm) < 20 {
@@ -219,7 +229,7 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 	}
 	if err := checkValues("section map", sm, value{0, count, "descriptions"}, value{4, 2, "0x02"}, value{8, 0x7400, "0x7400"},
 		value{0x0C, 0, "0x00"}, value{0x10, count, "descriptions again"}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	sm = sm[20:]
 	data, firstAt := map[string][]byte{}, map[string]int{}
@@ -231,22 +241,22 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 		}
 		size := int(binary.LittleEndian.Uint32(sm))
 		ps := int(s.pageSize)
-		np := (size + ps - 1) / ps
+		np := int(binary.LittleEndian.Uint32(sm[8:])) // fewer than size takes, if some hold zeros only (p. 27)
 		id := uint32(0)
 		if i > 0 {
 			id = count - uint32(i)
 		}
 		where := fmt.Sprintf("section %q", s.name)
-		if err := checkValues(where, sm, value{4, 0, "size, high"}, value{8, uint32(np), "page count"}, value{0x0C, s.pageSize, "page size"},
-			value{0x10, 1, "unknown long"}, // a guess
+		if err := checkValues(where, sm, value{4, 0, "size, high"}, value{0x0C, s.pageSize, "page size"},
+			value{0x10, 1, "unknown long"}, // observed
 			value{0x14, s.compressed, "compressed"}, value{0x18, id, "id"}, value{0x1C, s.encrypted, "encrypted"}); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if name := append([]byte(s.name), make([]byte, 64-len(s.name))...); !bytes.Equal(sm[0x20:0x60], name) {
 			return bad("%s: name %q", where, sm[0x20:0x60])
 		}
 		sm = sm[96:]
-		if len(sm) < 16*np {
+		if np < 0 || np > (size+ps-1)/ps || len(sm) < 16*np {
 			return bad("%s: %d pages", where, np)
 		}
 		all := []byte{}
@@ -261,6 +271,11 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 				return bad("%s: page %d after %d", where, num, firstPage[s.stream]+k-1)
 			}
 			p := pages[num-1]
+			start := int(binary.LittleEndian.Uint32(sm[8:]))
+			if start < len(all) || start%ps != 0 || start >= size {
+				return bad("%s: page %d starts at %#x", where, num, start)
+			}
+			all = append(all, make([]byte, start-len(all))...)
 			if k == 0 {
 				firstAt[s.name] = p.at
 			}
@@ -278,26 +293,30 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 			headSum := pageChecksum(dataSum, append(append(bytes.Clone(h[:0x18]), 0, 0, 0, 0), h[0x1C:]...))
 			page := fmt.Sprintf("%s, page %d", where, num)
 			if err := checkValues(page, h, value{0, 0x4163043B, "type"}, value{4, id, "section number"}, value{0x0C, uint32(p.size), "page size"},
-				value{0x10, uint32(k * ps), "start"}, value{0x14, 0, "start, high"}, value{0x18, headSum, "header checksum"}, value{0x1C, dataSum, "data checksum"}); err != nil {
-				return nil, nil, err
+				value{0x10, uint32(start), "start"}, value{0x14, 0, "start, high"}, value{0x18, headSum, "header checksum"}, value{0x1C, dataSum, "data checksum"}); err != nil {
+				return nil, err
 			}
-			if err := checkValues(page+" in the section map", sm, value{4, uint32(stored), "data size"}, value{8, uint32(k * ps), "start"}, value{12, 0, "start, high"}); err != nil {
-				return nil, nil, err
+			if err := checkValues(page+" in the section map", sm, value{4, uint32(stored), "data size"}, value{12, 0, "start, high"}); err != nil {
+				return nil, err
 			}
 			sm = sm[16:]
 			if err := fill(p, 0x20+stored); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			if s.compressed == 2 {
-				if payload, err = lzDecompress(nil, payload, ps, 1); err != nil {
-					return nil, nil, err
+				if payload, err = decompress(payload, ps); err != nil {
+					return nil, err
 				}
 			}
 			if len(payload) != ps { // whole pages, §4.5 p. 28
 				return bad("%s: %d bytes, not %d", page, len(payload), ps)
 			}
+			if s.compressed == 2 && zeros(payload) {
+				return bad("%s: zeros only", page)
+			}
 			all = append(all, payload...)
 		}
+		all = append(all, make([]byte, max(0, size-len(all)))...)
 		if !zeros(all[size:]) {
 			return bad("%s is filled up with % x", where, all[size:])
 		}
@@ -308,7 +327,7 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 	}
 	next := 1
 	for i := 1; i < len(fileSections); i++ { // §4.5 p. 30
-		if firstPage[i] != next {
+		if pageCount[i] > 0 && firstPage[i] != next {
 			return bad("section %d in the file starts at page %d, want %d", i, firstPage[i], next)
 		}
 		next += pageCount[i]
@@ -318,9 +337,9 @@ func checkContainer(b []byte) (map[string][]byte, map[string]int, error) {
 	}
 	if err := checkValues("file header", b, value{0x0D, uint32(firstAt["AcDb:Preview"] + 0x20), "preview address"},
 		value{0x20, uint32(firstAt["AcDb:SummaryInfo"] + 0x20), "summary address"}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return data, firstAt, nil
+	return data, nil
 }
 
 // 2000-01-01, the date of every file, as a Julian day and milliseconds.
@@ -337,12 +356,12 @@ func numbers(vs ...any) (p []byte) {
 // checkSections checks the sections of an R2004 file b that Read does not
 // need, and what Write fixes in the header and the classes. The objects are
 // decoded already.
-func (f *rdFile) checkSections(secs map[string][]byte, firstAt map[string]int) error {
+func (f *rdFile) checkSections(secs map[string][]byte) error {
 	seed := uint32(0)
-	count := map[int]int32{}
+	count := map[string]int32{}
 	for h, o := range f.objs {
 		seed = max(seed, uint32(h)+1)
-		count[o.typ]++
+		count[map[int]string{500: "ACDBDICTIONARYWDFLT", 0x50: "ACDBPLACEHOLDER", 0x52: "LAYOUT"}[o.typ]]++
 	}
 	type rs = uint16
 	type rl = uint32
@@ -353,16 +372,16 @@ func (f *rdFile) checkSections(secs map[string][]byte, firstAt map[string]int) e
 		"AcDb:RevHistory": make([]byte, 12),
 		// §14.2 pp. 90-91: no images.
 		"AcDb:Preview": mustHex("1F256D07D43628289D57CA3F9D44102B" + "01000000" + "00" + "E0DA92F82BC9D7D762A835C062BBEFD4"),
-		// §13 pp. 88-89: eight strings, each a length that counts the zero (a
-		// guess) and the zero; the editing time, two dates, no properties and
+		// §13 pp. 88-89: eight strings, each a length that counts the zero
+		// (observed) and the zero; the editing time, two dates, no properties and
 		// two unknown longs.
 		"AcDb:SummaryInfo": append(bytes.Repeat([]byte{1, 0, 0}, 8), numbers(rl(0), rl(0), rl(testDay), rl(0), rl(testDay), rl(0), rs(0), rl(0), rl(0))...),
-		// §21.1 p. 241.
-		"AcDb:ObjFreeSpace": numbers(rl(0), rl(len(f.omap)), rl(testDay), rl(0), rl(firstAt["AcDb:AcDbObjects"]), uint8(4),
+		// §21.1 p. 241; the offset of the objects is 0 (observed).
+		"AcDb:ObjFreeSpace": numbers(rl(0), rl(len(f.omap)), rl(testDay), rl(0), rl(0), uint8(4),
 			rl(0x32), rl(0), rl(0x64), rl(0), rl(0x200), rl(0), rl(0xFFFFFFFF), rl(0)),
-		// §27 pp. 259-260, of a file saved once.
+		// §27 pp. 259-260, of a file saved once; 0x206 and 0x23F0 are observed.
 		"AcDb:AuxHeader": numbers(uint8(0xFF), uint8(0x77), uint8(1), rs(25), rs(0), rl(1), rl(0xFFFFFFFF), rs(1), rs(0), rl(0),
-			rs(25), rs(0), rs(25), rs(0), rs(5), rs(0x893), rs(5), rs(0x893), rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
+			rs(25), rs(0), rs(25), rs(0), rs(0x206), rs(0x23F0), rs(0x206), rs(0x23F0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
 			rl(testDay), rl(0), rl(testDay), rl(0), rl(seed), rl(0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(1), rl(0), rl(0), rl(0), rl(0)),
 	} {
 		if got := secs[name]; !bytes.Equal(got, want) {
@@ -380,7 +399,7 @@ func (f *rdFile) checkSections(secs map[string][]byte, firstAt map[string]int) e
 	for i, n := range [][2]string{{"AcDbDictionaryWithDefault", "ACDBDICTIONARYWDFLT"}, {"AcDbPlaceHolder", "ACDBPLACEHOLDER"}, {"AcDbLayout", "LAYOUT"}} {
 		num := 500 + i
 		fields = append(fields, fBS(int16(num)), fBS(0), fTV("ObjectDBX Classes"), fTV(n[0]), fTV(n[1]), fB(false), fBS(0x1F3),
-			fBL(count[num]), fBS(0), fBS(0), // the first 0, "Dwg Version", is a guess
+			fBL(count[n[1]]), fBS(22), fBS(42), // observed
 			fBL(0), fBL(0))
 	}
 	if err := f.checkFields("classes", c[20:len(c)-26], fields); err != nil {
@@ -483,7 +502,7 @@ func headerFields(seed uint64) (fs []field) {
 
 	doubles(412148564080, 1, 1, 1) // p. 70
 	add(fTV(""), fTV(""), fTV(""), fTV(""))
-	longs(24, 0)
+	longs(0, 0)
 	bits("110011010")                                                                     // DIMASO to LIMCHECK, p. 71
 	bits("0")                                                                             // R2004+: "Undocumented"
 	bits("11001110100")                                                                   // USRTIMER to PELLIPSE
@@ -495,7 +514,7 @@ func headerFields(seed uint64) (fs []field) {
 	longs(testDay, 0, testDay, 0)
 	longs(0, 0, 0) // R2004+: unknown
 	longs(0, 0, 0, 0)
-	add(colorField(0x00000000)) // CECOLOR, ByLayer: a guess
+	add(colorField(0xC0000000)) // CECOLOR, ByLayer: observed
 	add(func(_ *rdFile, r *bitReader) error {
 		if h := r.handle(); h != (href{0, seed}) {
 			return fmt.Errorf("HANDSEED %d.%X, want 0.%X", h.code, h.h, seed)
@@ -532,7 +551,7 @@ func headerFields(seed uint64) (fs []field) {
 	bits("0")
 	shorts(2)
 	bits("0000")
-	add(colorField(0x01000000), colorField(0x01000000), colorField(0x01000000)) // DIMCLRD, DIMCLRE, DIMCLRT, ByBlock: a guess
+	add(colorField(0xC1000000), colorField(0xC1000000), colorField(0xC1000000)) // DIMCLRD, DIMCLRE, DIMCLRT, ByBlock: observed
 	shorts(0, 4, 4, 2, 2, 0, 0, 2, 46, 0, 0)
 	bits("00")
 	shorts(1, 0, 0, 0)
@@ -547,7 +566,7 @@ func headerFields(seed uint64) (fs []field) {
 	shorts(1, 70)
 	add(fTV(""), fTV(""))
 	add(fH(5, 0x2A), fH(5, 0x2A), fH(5, 500)) // layouts, plot settings, plot styles
-	add(fH(5, 0), fH(5, 0))                   // R2004+: materials and colours; null is a guess
+	add(fH(5, 0x2A), fH(5, 0x2A))             // R2004+: materials and colours
 	longs(29 | 0x800 | 0x2000)                // CELWEIGHT ByLayer, EXTNAMES, PSTYLEMODE, p. 79
 	add(func(f *rdFile, r *bitReader) error {
 		if v := r.bs(); v != 0 && v != 1 && v != 4 {
@@ -563,7 +582,7 @@ func headerFields(seed uint64) (fs []field) {
 	})
 	add(guid, guid)
 	add(fRC(127), fRC(0), fRC(1), fRC(0), fRC(2), fRC(0)) // R2004+: SORTENTS, INDEXCTL, HIDETEXT, XCLIPFRAME, DIMASSOC, HALOGAP
-	shorts(256, 257)                                      // OBSCUREDCOLOR, INTERSECTIONCOLOR
+	shorts(257, 257)                                      // OBSCUREDCOLOR, INTERSECTIONCOLOR
 	add(fRC(0), fRC(0), fTV(""))                          // OBSCUREDLTYPE, INTERSECTIONDISPLAY, PROJECTNAME
 	add(fH(5, 0x31), fH(5, 0x31), fH(5, 0x39), fH(5, 0x39), fH(5, 0x39))
 	shorts(0, 0, 0, 0) // p. 80
@@ -593,8 +612,8 @@ func (o *rdObj) checkR2004() error {
 	} else {
 		m.bl()
 	}
-	if !m.bit() || o.entity && !m.bit() { // §20.4.1 pp. 106-107
-		return fmt.Errorf("an extension dictionary, or links")
+	if !m.bit() { // §20.1 p. 101, §20.4.1 p. 106; no bit nolinks (observed)
+		return fmt.Errorf("an extension dictionary")
 	}
 	r := &checkedReader{bitReader: m}
 	entry := func() { m.text(); m.bit(); m.bs(); m.bit() }
@@ -604,7 +623,7 @@ func (o *rdObj) checkR2004() error {
 			return fmt.Errorf("ENC %#x", flags)
 		}
 		if flags&0x8000 != 0 {
-			if v := uint32(m.bl()); v>>24 != 2 { // a guess
+			if v := uint32(m.bl()); v>>24 != 0xC2 { // observed
 				return fmt.Errorf("ENC %#x with the value %#x", flags, v)
 			}
 		}
@@ -618,19 +637,19 @@ func (o *rdObj) checkR2004() error {
 	case 0x33: // LAYER, §20.4.54 p. 161
 		entry()
 		m.bs()
-		if v := r.cmc(); v>>24 != 2 && (v>>24 != 3 || v&0xFFFF00 != 0 || v&0xFF == 0) { // guesses: RGB and an index
+		if v := r.cmc(); v>>24 != 0xC2 && (v>>24 != 0xC3 || v&0xFFFF00 != 0 || v&0xFF == 0) { // observed: RGB and an index
 			return fmt.Errorf("layer colour %#x", v)
 		}
 	case 0x49: // MLINESTYLE, §20.4.73 p. 185
 		m.text()
 		m.text()
 		m.bs()
-		r.want("fill colour", r.cmc(), 0) // ByLayer
+		r.want("fill colour", r.cmc(), 0xC0000000) // ByLayer
 		m.bd()
 		m.bd()
 		for n := m.rc(); n > 0; n-- {
 			m.bd()
-			r.want("element colour", r.cmc(), 0)
+			r.want("element colour", r.cmc(), 0xC0000000)
 			m.bs()
 		}
 	case 0x4E: // HATCH, §20.4.75 p. 188: no gradient
@@ -669,7 +688,7 @@ func (o *rdObj) checkR2004() error {
 		m.bd()
 		m.bs()
 		r.want("shade plot mode", uint32(m.bs()), 0)
-	case 502: // LAYOUT, §20.4.84 p. 203
+	case 0x52: // LAYOUT, §20.4.84 p. 203
 		m.text()
 		m.text()
 		m.bs()
@@ -691,9 +710,9 @@ func (o *rdObj) checkR2004() error {
 		m.bd()
 		m.bd()
 		r.want("shade plot mode", uint32(m.bs()), 0)
-		r.want("shade plot resolution", uint32(m.bs()), 0)
-		r.want("shade plot DPI", uint32(m.bs()), 0)
-	case 0x45: // DIMSTYLE, §20.4.68 pp. 178-181; CMC for its colours is a guess
+		r.want("shade plot resolution", uint32(m.bs()), 2)
+		r.want("shade plot DPI", uint32(m.bs()), 300)
+	case 0x45: // DIMSTYLE, §20.4.68 pp. 178-181; CMC for its colours, not BS, is observed
 		entry()
 		m.text()
 		m.text()
@@ -711,7 +730,7 @@ func (o *rdObj) checkR2004() error {
 		m.bs()
 		m.bits(4)
 		for i := 0; i < 3; i++ {
-			r.want("DIMCLRD, DIMCLRE or DIMCLRT", r.cmc(), 0x01000000) // ByBlock
+			r.want("DIMCLRD, DIMCLRE or DIMCLRT", r.cmc(), 0xC1000000) // ByBlock
 		}
 	}
 	return m.err

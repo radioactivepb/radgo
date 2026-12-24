@@ -3,6 +3,7 @@ package dwg
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
@@ -170,10 +171,10 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	return nil
 }
 
-// objectsFor returns how many handles entity e uses: a polyline has its
+// objectsFor returns how many handles entity e uses: a 2D POLYLINE has its
 // vertices and a SEQEND after it.
-func objectsFor(e drawing.Entity) int {
-	if p, ok := e.(*drawing.Polyline); ok {
+func (b *builder) objectsFor(e drawing.Entity) int {
+	if p, ok := e.(*drawing.Polyline); ok && b.vertices {
 		return 1 + len(p.Vertices) + 1
 	}
 	return 1
@@ -251,8 +252,9 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	return nil
 }
 
-// polyline writes a 2D POLYLINE (§20.4.16 pp. 116-117), its VERTEX (2D)
-// entities (§20.4.11 p. 114) and a SEQEND (§20.4.8 p. 112). The
+// polyline writes an LWPOLYLINE, or for R2000 a 2D POLYLINE (§20.4.16
+// pp. 116-117), its VERTEX (2D) entities (§20.4.11 p. 114) and a SEQEND
+// (§20.4.8 p. 112). The
 // vertices and the SEQEND are owned by the polyline (entity mode 0);
 // vertices are linked to each other by previous and next handles, as
 // in the R14 examples of pp. 115 and 117.
@@ -263,6 +265,10 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	}
 	if e.LineWidth < 0 {
 		return fmt.Errorf("%w: entity %d: negative line width", ErrInvalid, i)
+	}
+	if !b.vertices {
+		b.lwpolyline(e, c, handle)
+		return nil
 	}
 	first, seqend := handle+1, handle+uint64(n)+1
 	vertices := make([]uint64, n)
@@ -321,6 +327,46 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	sc.mode, sc.owner, sc.prev, sc.next = entOwned, handle, 0, 0
 	b.add(b.newEntity(typeSeqend, seqend, &sc))
 	return nil
+}
+
+// lwpolyline writes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form) with
+// the flags AutoCAD gives one made from cad/dxf's DXF.
+func (b *builder) lwpolyline(e *drawing.Polyline, c *entityCommon, handle uint64) {
+	o := b.newEntity(typeLwpolyline, handle, c)
+	m := &o.main
+	flags := int16(lwPlinegen)
+	if e.Closed {
+		flags |= lwClosed
+	}
+	if e.LineWidth != 0 {
+		flags |= lwWidth
+	}
+	if slices.ContainsFunc(e.Vertices, func(v drawing.Vertex) bool { return v.Bulge != 0 }) {
+		flags |= lwBulges
+	}
+	m.bs(flags)
+	if flags&lwWidth != 0 {
+		m.bd(e.LineWidth)
+	}
+	m.bl(int32(len(e.Vertices)))
+	if flags&lwBulges != 0 {
+		m.bl(int32(len(e.Vertices)))
+	}
+	for i, v := range e.Vertices {
+		if i == 0 {
+			m.rd2(v.P.X, v.P.Y)
+			continue
+		}
+		last := e.Vertices[i-1].P
+		m.dd(v.P.X, last.X)
+		m.dd(v.P.Y, last.Y)
+	}
+	if flags&lwBulges != 0 {
+		for _, v := range e.Vertices {
+			m.bd(v.Bulge)
+		}
+	}
+	b.add(o)
 }
 
 // hatch writes a solid HATCH (§20.4.75 pp. 188-191) with polyline

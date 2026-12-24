@@ -227,7 +227,7 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	if err != nil {
 		return l, 0, false, err
 	}
-	if f.classes[o.typ].dxf != "LAYOUT" {
+	if !f.isLayout(o.typ) {
 		return l, 0, false, nil
 	}
 	m := o.main
@@ -278,7 +278,7 @@ func (f *rdFile) layout(h uint64) (l drawing.Layout, tab int32, ok bool, err err
 	m.bd3r()
 	viewports := 0
 	if r2004 {
-		viewports = int(int32(m.rl()))
+		viewports = int(m.bl())
 		o.ref(5) // plot view
 	}
 	rec := o.ref(4).h

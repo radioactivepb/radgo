@@ -68,7 +68,7 @@ var testChecks = &strictChecks{
 				return err
 			}
 		}
-		if lo, err := f.obj(layout, -1); err != nil || f.classes[lo.typ].dxf != "LAYOUT" {
+		if lo, err := f.obj(layout, -1); err != nil || !f.isLayout(lo.typ) {
 			return fmt.Errorf("model space layout %X: %v", layout, err)
 		}
 		return nil
@@ -86,7 +86,7 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.work = math.MaxInt64
 
 	if f.ver >= R2004 {
-		secs, firstAt, err := checkContainer(b)
+		secs, err := checkContainer(b)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +94,7 @@ func readDWG(b []byte) (*rdFile, error) {
 		if err := f.allObjects(4); err != nil {
 			return f, err
 		}
-		return f, f.checkSections(secs, firstAt)
+		return f, f.checkSections(secs)
 	}
 	for i := 0; i < 5; i++ {
 		if _, ok := f.recs[i]; !ok {

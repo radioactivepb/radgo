@@ -119,7 +119,8 @@ func (c *container) pad(at int) int {
 }
 
 // dataPages writes the pages of s (§4.6 pp. 30-31). Every page holds a whole
-// page of data; the last one is filled up with zeros (§4.5 p. 28).
+// page of data; the last one is filled up with zeros. A compressed page of
+// zeros only is left out (§4.5 p. 27), as AutoCAD does with the revision history.
 func (c *container) dataPages(s *section) {
 	for start := 0; start < len(s.data); start += s.pageSize {
 		page := s.data[start:min(start+s.pageSize, len(s.data))]
@@ -127,7 +128,10 @@ func (c *container) dataPages(s *section) {
 			page = append(make([]byte, 0, s.pageSize), page...)[:s.pageSize]
 		}
 		if !s.stored {
-			page = lzCompress(page, lzRunsOnly)
+			if len(bytes.Trim(page, "\x00")) == 0 {
+				continue
+			}
+			page = lzCompress(page)
 		}
 		at := len(c.out)
 		c.last++
@@ -159,7 +163,7 @@ func maskPageHeader(h []byte, at int) {
 // systemPage encodes a system section page (§4.3 pp. 25-26), without the
 // fill after it.
 func systemPage(typ uint32, data []byte) []byte {
-	comp := lzCompress(data, lzRunsOnly)
+	comp := lzCompress(data)
 	p := make([]byte, sysHeaderSize, 2*sysHeaderSize+len(comp))
 	putLE32(p, typ)
 	putLE32(p[0x04:], uint32(len(data)))
@@ -189,7 +193,8 @@ func sectionMap(secs []*section) []byte {
 		if s.unknown {
 			encrypted = 2
 		}
-		for _, v := range []uint32{uint32(len(s.pages)), uint32(s.pageSize), containerUnknown, compressed, uint32(s.id), encrypted} {
+		// The 1 is "Unknown (long)" (p. 28); AutoCAD writes it.
+		for _, v := range []uint32{uint32(len(s.pages)), uint32(s.pageSize), 1, compressed, uint32(s.id), encrypted} {
 			p = binaryLE32(p, v)
 		}
 		var name [64]byte
@@ -223,61 +228,42 @@ func writeContainer(secs []*section) ([]byte, error) {
 		if total += len(s.data); total > math.MaxInt32/2 {
 			return nil, errFileSize
 		}
-		if name == secFreeSpace { // §21.1 p. 241
-			putLE32(s.data[freeSpaceObjectsAt:], uint32(first[secObjects]))
-		}
 		first[name] = len(c.out)
 		c.dataPages(s)
 	}
 
-	// The two system pages.
-	mapID := c.last + 1 + systemPageGap
+	// The two system pages: the section map, after one page number that is
+	// left out (§4.4 p. 27, "with a gap of 1"), and the page map, which lists
+	// itself last. AutoCAD gives the page map the size of the section map,
+	// which is always larger, in place of its own (PROVENANCE.md, "Observed").
+	mapID := c.last + 2
 	at := len(c.out)
 	c.out = append(c.out, systemPage(typeSectionMap, sectionMap(secs))...)
-	c.pages = append(c.pages, [2]int{mapID, c.pad(at)})
+	size := c.pad(at)
 	c.last = mapID + 1
+	c.pages = append(c.pages, [2]int{mapID, size}, [2]int{c.last, size})
 	pageMapAt := len(c.out)
-	pageMap := func(size int) []byte {
-		var p []byte
-		for _, g := range c.pages {
-			p = binaryLE32(p, uint32(g[0]))
-			p = binaryLE32(p, uint32(g[1]))
-		}
-		if pageMapListsItself {
-			p = binaryLE32(p, uint32(c.last))
-			p = binaryLE32(p, uint32(size))
-		}
-		return systemPage(typePageMap, p)
+	var pageMap []byte
+	for _, g := range c.pages {
+		pageMap = binaryLE32(pageMap, uint32(g[0]))
+		pageMap = binaryLE32(pageMap, uint32(g[1]))
 	}
-	// The page holds its own size: a page may be larger than its data
-	// (§4.6 p. 31), so try sizes until one is enough.
-	size := pageAlign
-	page := pageMap(size)
-	for len(page) > size {
-		size += pageAlign
-		page = pageMap(size)
-	}
-	c.out = append(c.out, page...)
-	for c.pad(pageMapAt); len(c.out) < pageMapAt+size; {
-		c.out = append(c.out, magic[:pageAlign]...)
-	}
+	c.out = append(c.out, systemPage(typePageMap, pageMap)...)
 	if int64(len(c.out)) > math.MaxInt32-fileDataSize {
 		return nil, errFileSize
 	}
 
-	// File header data (§4.1 pp. 23-24), masked, at the start and the end.
+	// File header data (§4.1 pp. 23-24), masked, at the start and the end:
+	// right after the page map, before the end that its listed size gives.
+	// Like the address of the page map, that end counts from the first page.
 	end := len(c.out)
-	amount := len(c.pages)
-	if pageMapListsItself {
-		amount++
-	}
 	data := make([]byte, fileDataSize)
 	copy(data, fileID)
 	for _, f := range [][2]int{
 		{0x10, fileDataSize}, {0x14, 4},
 		{0x24, 1}, // unknown
-		{0x28, c.last}, {0x2C, end}, {0x34, end},
-		{0x40, amount},
+		{0x28, c.last}, {0x2C, pageMapAt + size - containerStart}, {0x34, end},
+		{0x40, len(c.pages)},
 		{0x44, 0x20}, {0x48, 0x80}, {0x4C, 0x40},
 		{0x50, c.last}, {0x54, pageMapAt - containerStart},
 		{0x5C, mapID}, {0x60, c.last},
@@ -291,7 +277,7 @@ func writeContainer(secs []*section) ([]byte, error) {
 	// File header (§4.1 pp. 22-23).
 	h := c.out[:containerStart]
 	copy(h, R2004)
-	h[0x0C] = 1
+	h[0x0C] = 3 // AutoCAD's; the spec has 0, 1 or 3
 	putLE32(h[0x0D:], uint32(first[secPreview]+dataHeaderSize))
 	h[0x11] = appVersion
 	h[0x13], h[0x14] = codePage&0xFF, codePage>>8
@@ -373,6 +359,11 @@ func openContainer(b []byte, max int64, strict bool) (*containerReader, error) {
 		}
 		num, size := int32(le32(pm)), int64(le32(pm[4:]))
 		pm = pm[8:]
+		// The last page, the page map itself, may be listed as larger than
+		// it is and so reach past the end of the file.
+		if pos > int64(len(b)) || size > int64(len(b)) || num > 0 && size < dataHeaderSize {
+			return nil, formatErr("page %d of %d bytes", num, size)
+		}
 		if num <= 0 { // a gap, with four more longs
 			if num == 0 || len(pm) < 16 || strict {
 				return nil, formatErr("section page map gap %d", num)
@@ -381,10 +372,7 @@ func openContainer(b []byte, max int64, strict bool) (*containerReader, error) {
 		} else if _, dup := c.pages[int(num)]; dup {
 			return nil, formatErr("page %d is listed twice", num)
 		} else {
-			c.pages[int(num)] = [2]int{int(pos), int(size)}
-		}
-		if size > int64(len(b))-pos || num > 0 && size < dataHeaderSize {
-			return nil, formatErr("page %d of %d bytes", num, size)
+			c.pages[int(num)] = [2]int{int(pos), int(min(size, int64(len(b))-pos))}
 		}
 		pos += size
 	}
@@ -410,7 +398,7 @@ func (c *containerReader) strictHeader(data []byte) error {
 	if !bytes.Equal(c.b[fileDataAt+fileDataSize:containerStart], magic[fileDataAt+fileDataSize:]) {
 		return formatErr("bytes before the first page")
 	}
-	if !bytes.Equal(c.b[6:0x0D], []byte{0, 0, 0, 0, 0, 0, 1}) {
+	if !bytes.Equal(c.b[6:0x0D], []byte{0, 0, 0, 0, 0, 0, 3}) {
 		return formatErr("bytes 6-12 % x", c.b[6:0x0D])
 	}
 	return nil
@@ -452,7 +440,7 @@ func (c *containerReader) decompress(dst, src []byte, size int64) ([]byte, error
 	if err := c.take(size); err != nil {
 		return nil, err
 	}
-	return lzDecompress(dst, src, int(size), lzOffsetBias)
+	return lzDecompress(dst, src, int(size))
 }
 
 // take counts n bytes against the limit.
@@ -560,9 +548,6 @@ func (c *containerReader) section(name string) ([]byte, error) {
 		s.backed += want
 	}
 	if int64(len(out)) < size {
-		if c.strict {
-			return nil, formatErr("section %q has %d bytes, not %d", name, len(out), size)
-		}
 		if err := zero(size); err != nil {
 			return nil, err
 		}

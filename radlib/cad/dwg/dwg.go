@@ -25,9 +25,9 @@ type Version string
 // File versions that [Write] can produce.
 const (
 	R2000 Version = "AC1015"
-	// R2004 is Experimental even beside the rest of this package: it is
-	// written from the specification alone, and no AutoCAD has opened
-	// such a file yet.
+	// R2004 is Experimental even beside the rest of this package: it
+	// follows drawings that AutoCAD 2004 saved, but no AutoCAD has opened
+	// one that [Write] made yet.
 	R2004 Version = "AC1018"
 )
 
@@ -137,8 +137,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // R2004 stores the true colours of entities and layers, and R2000 the
 // nearest index or the one that is set. An entity with index 7 gets no
 // true colour, as in cad/dxf. A layer with a true colour stores no index:
-// it reads back with the nearest one. No AutoCAD has opened an R2004 file
-// yet, so use R2000 for drawings that others need.
+// it reads back with the nearest one. No AutoCAD has opened a written R2004
+// file yet, so use R2000 for drawings that others need.
 //
 // Strings are stored as ASCII bytes (neither version has Unicode strings):
 // other characters are written as the \U+XXXX escapes DXF readers use

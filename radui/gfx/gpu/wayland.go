@@ -8,20 +8,19 @@ import (
 	"image"
 	"os"
 	"strings"
-	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/paint"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/present"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 func (r *Renderer) setup() {
+	all := newCards()
 	r.inside.Wayland = func(reg *wayland.Registry) render.Display {
-		d := &display{cacheBytes: r.cacheBytes, wake: reg.Conn().Wake}
+		d := &display{cards: all, cacheBytes: r.cacheBytes, wake: reg.Conn().Wake}
 		switch strings.ToLower(os.Getenv("RADUI_GPU")) {
 		case "off", "no", "false", "0":
 			d.err = unsupported(errors.New("it is turned off by RADUI_GPU"))
@@ -37,13 +36,6 @@ func (r *Renderer) setup() {
 }
 
 func unsupported(err error) error { return fmt.Errorf("%w: %w", render.ErrUnsupported, err) }
-
-// A lost card is opened again so many times, unless it worked for a good
-// while.
-const (
-	reopenings = 2
-	goodWhile  = 5 * time.Minute
-)
 
 // screen and chain are what is needed of a [present.Display] and a
 // [present.Chain], and openCard is how the card is opened. Tests have
@@ -61,8 +53,6 @@ type chain interface {
 	Close()
 }
 
-var openCard = vulkan.Open
-
 type presentScreen struct{ *present.Display }
 
 func (p presentScreen) NewChain(card present.Card, s *wayland.Surface, translucent bool) (chain, error) {
@@ -75,27 +65,22 @@ func (p presentScreen) NewChain(card present.Card, s *wayland.Surface, transluce
 
 // display draws the windows of a connection.
 type display struct {
+	cards      *cards
 	cacheBytes int
 	wake       func()
 	show       screen
-	engine     *engine // nil until the card is open
-	opening    chan opened
-	opens      int
-	opened     time.Time // when it was last opened
-	number     uint64    // of the card that was opened
-	recheck    bool      // the compositor may draw with another card now
+	engine     *engine  // nil until the card is open
+	opening    *opening // that the display waits for
+	number     uint64   // of the card that was opened
+	recheck    bool     // the compositor may draw with another card now
 	err        error
 	name       string
 }
 
-type opened struct {
-	*engine
-	err error
-}
-
-// engine is an open card. When it is lost, windows change to another one.
+// engine draws with an open card. When that is lost, windows change to
+// another one.
 type engine struct {
-	card    *vulkan.Device
+	card    *openedCard
 	painter *paint.Painter
 	users   int  // windows, and the display
 	worked  bool // the compositor took a frame of some window
@@ -105,7 +90,7 @@ func (e *engine) drop() {
 	if e.users--; e.users == 0 {
 		go func() { // a driver can take its time to end
 			e.painter.Close()
-			e.card.Close()
+			e.card.drop()
 		}()
 	}
 }
@@ -119,7 +104,7 @@ func (d *display) open() error {
 		}
 		if number != d.number {
 			d.engine.drop()
-			d.engine, d.opens = nil, 0
+			d.engine = nil
 		}
 	}
 	d.recheck = false
@@ -130,40 +115,27 @@ func (d *display) open() error {
 	if d.engine != nil || d.err != nil {
 		return d.err
 	}
+	var card *openedCard
 	if d.opening == nil {
-		if time.Since(d.opened) > goodWhile {
-			d.opens = 0
-		}
-		if d.opens > reopenings {
-			d.err = unsupported(errors.New("the graphics card was lost too often"))
-			return d.err
-		}
 		number, err := d.show.Card()
 		if err != nil {
 			return err
 		}
-		d.number, d.opened = number, time.Now()
-		d.opens++
-		d.opening = make(chan opened, 1)
-		go func(c chan<- opened, open func(vulkan.Options) (*vulkan.Device, error), cacheBytes int) {
-			card, err := open(vulkan.Options{Card: number})
-			if err != nil {
-				c <- opened{err: err}
-			} else {
-				c <- opened{engine: &engine{card: card, painter: paint.New(card, cacheBytes), users: 1}}
-			}
-			d.wake()
-		}(d.opening, openCard, d.cacheBytes)
-	}
-	select {
-	case o := <-d.opening:
-		d.opening = nil
-		if o.err != nil {
-			d.err = unsupported(o.err)
+		d.number = number
+		if card, d.opening, d.err = d.cards.open(number, d); d.err != nil {
 			return d.err
 		}
-		d.engine, d.name = o.engine, o.card.Info().Name
-	default:
+	}
+	if d.opening != nil {
+		var err error
+		if card, err = d.cards.opened(d.opening); err != nil {
+			d.opening, d.err = nil, unsupported(err)
+			return d.err
+		}
+	}
+	if card != nil {
+		d.opening, d.name = nil, card.Info().Name
+		d.engine = &engine{card: card, painter: paint.New(card, d.cacheBytes), users: 1}
 	}
 	return nil
 }
@@ -171,13 +143,9 @@ func (d *display) open() error {
 func (d *display) Card() string { return d.name }
 
 func (d *display) Close() {
-	if c := d.opening; c != nil {
+	if d.opening != nil {
+		d.cards.leave(d.opening, d)
 		d.opening = nil
-		go func() {
-			if o := <-c; o.err == nil {
-				o.drop()
-			}
-		}()
 	}
 	if d.engine != nil {
 		d.engine.drop()
@@ -193,7 +161,7 @@ func (d *display) NewWindow(s *wayland.Surface, o render.WindowOptions) (render.
 	if err := d.open(); err != nil || d.engine == nil {
 		return nil, err
 	}
-	chain, err := d.show.NewChain(d.engine.card, s, o.Translucent || o.Decorated)
+	chain, err := d.show.NewChain(d.engine.card.Device, s, o.Translucent || o.Decorated)
 	if errors.Is(err, present.ErrUnsupported) {
 		return nil, unsupported(err)
 	} else if err != nil {
@@ -239,7 +207,7 @@ func (s *surface) problem(err error) error {
 }
 
 func (s *surface) Ready(size image.Point) (bool, error) {
-	if ok, err := s.card.Ready(s.display.wake); !ok {
+	if ok, err := s.card.Ready(s.display, s.display.wake); !ok {
 		return false, err
 	}
 	p, err := s.chain.Next(size)

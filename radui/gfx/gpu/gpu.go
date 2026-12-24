@@ -54,12 +54,14 @@ type Options struct {
 	// CacheBytes is how much of the card's memory pictures may take that
 	// are kept for the next time they are drawn; 0 means 256 MiB. Those
 	// that weren't drawn for longest go first. What one frame needs is
-	// kept in any case.
+	// kept in any case. The windows of each window.App have a cache of
+	// their own.
 	CacheBytes int
 }
 
 // Renderer draws windows with the graphics card. All windows that are to
-// use it should share one, since each opens the card for itself. It is a
+// use it should share one, since each Renderer opens the card for itself.
+// They can belong to several window.Apps on different goroutines. It is a
 // [window.Renderer]. A nil Renderer stands for the CPU renderer.
 //
 // Experimental: new in 0.5.

@@ -100,7 +100,8 @@ func main() {
   - [func Sepia(a float64) FilterFunc](<#Sepia>)
 - [type FilterStep](<#FilterStep>)
 - [type GradientTable](<#GradientTable>)
-  - [func NewGradientTable(stops []Stop, unpremul, dither bool) \*GradientTable](<#NewGradientTable>)
+  - [func NewGradientTable(stops []Stop, opt \*GradientTableOptions) \*GradientTable](<#NewGradientTable>)
+- [type GradientTableOptions](<#GradientTableOptions>)
 - [type Join](<#Join>)
 - [type LinearGradient](<#LinearGradient>)
 - [type Mask](<#Mask>)
@@ -609,14 +610,27 @@ type GradientTable = gfx.GradientTable
 ### func NewGradientTable
 
 ```go
-func NewGradientTable(stops []Stop, unpremul, dither bool) *GradientTable
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable
 ```
 
-NewGradientTable returns the colours of a gradient with these fields. It returns nil when there are no stops, as such a gradient paints nothing.
+NewGradientTable returns the colours of a gradient with these stops. A nil opt stands for a gradient that sets neither field. It returns nil when there are no stops, as such a gradient paints nothing.
 
 Experimental: new in 0.5.
 
 It calls [gfx.NewGradientTable](<#NewGradientTable>).
+
+<a name="GradientTableOptions"></a>
+## type GradientTableOptions
+
+GradientTableOptions are the fields of a gradient, such as a [LinearGradient](<#LinearGradient>), that a GradientTable depends on besides the stops.
+
+Experimental: new in 0.5.
+
+It is an alias of [gfx.GradientTableOptions](<#GradientTableOptions>).
+
+```go
+type GradientTableOptions = gfx.GradientTableOptions
+```
 
 <a name="Join"></a>
 ## type Join

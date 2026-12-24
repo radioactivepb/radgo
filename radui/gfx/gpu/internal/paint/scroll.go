@@ -27,7 +27,7 @@ func (c *Canvas) CopyArea(r image.Rectangle, at image.Point) {
 		}
 		c.f.Copy(t, image.Point{}, from, r)
 		from, r = t, image.Rectangle{Max: r.Size()}
-		defer c.p.giveBack(t)
+		defer c.p.giveBack(c, t)
 	}
 	c.f.Copy(c.base.texture, to, from, r)
 	c.opaque.copy(to, &c.opaque, image.Rectangle{Min: to, Max: to.Add(r.Size())}.Sub(by), c.size)

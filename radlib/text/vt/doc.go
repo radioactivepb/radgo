@@ -49,9 +49,15 @@
 //     EFBIG; sixel: drawing past the limit is dropped), so decoding one
 //     allocates at most a few times that. A zlib stream that inflates past
 //     the limit is refused too. Sixel drawing is bounded in work (pixels
-//     painted over and over stop being drawn), and kitty frame commands
-//     (a=f, a=c) may copy or draw only about 256 bytes of pixels a byte
-//     written, after a 256 MiB allowance; past it they get EBUSY.
+//     painted over and over stop being drawn).
+//   - Work on images: decoding, reading files, copying frames and
+//     scrolling rows for a tall image is counted as bytes of pixels, a PNG
+//     two to four times and a sixel twice. After an allowance of 256
+//     MiB (four times Options.MaxImageBytes if that is more), each byte
+//     written pays for 256 bytes and each second for 256 MiB. Past that a
+//     kitty command gets EBUSY and a sixel is not drawn. Data in shared
+//     memory or a temporary file that is removed after reading counts as
+//     written.
 //   - Titles, notifications, user variables, colour, title and pointer
 //     stacks, prompt marks and command events are each bounded; history is
 //     [Options.Scrollback] lines.

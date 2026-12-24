@@ -448,7 +448,8 @@ func (s *Screen) resetTabs() {
 // Write feeds program output into the terminal.
 func (s *Screen) Write(p []byte) (int, error) {
 	s.writes++
-	s.gfx.frameDebt = max(s.gfx.frameDebt-int64(len(p))*frameWorkPerByte, 0)
+	s.payWorkTime()
+	s.payWork(int64(len(p)))
 	if s.rep.live {
 		s.swapGrid()
 	}

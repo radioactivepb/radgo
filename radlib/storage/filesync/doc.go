@@ -80,8 +80,10 @@
 // at the same path or after a backup was restored. Then a single file that would
 // be deleted or replaced on the other side because of it is enough for a
 // *DeleteError; a sync that only adds files goes on. A folder that never could
-// have a marker, as it is only for reading, is not checked. The markers of a
-// state file that was deleted stay, and can be deleted by hand.
+// have a marker, as it is only for reading, is not checked. If the marker cannot
+// be written for another reason, such as a full disk, the user is asked again
+// until it can. The markers of a state file that was deleted stay, and can be
+// deleted by hand.
 //
 // Ask the user, then:
 //

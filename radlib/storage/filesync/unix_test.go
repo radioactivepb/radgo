@@ -81,3 +81,7 @@ func TestFewFilesAllowed(t *testing.T) {
 		t.Errorf("second Sync: %v, %v", r.Done, err)
 	}
 }
+
+// A read-only file system says so with an error of its own, not "permission
+// denied" (#302).
+func TestNoMarkerOnReadOnly(t *testing.T) { noMarkerAnyMore(t, syscall.EROFS) }

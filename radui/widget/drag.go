@@ -93,9 +93,6 @@ type Drag struct {
 	overOwn bool
 	leftAt  time.Time
 	outAt   time.Time // when the drag was handed to the desktop
-	// released: a drag from outside was let go and its data is still to
-	// come (window.DropEvent.Released).
-	released bool
 }
 
 // DroppedOutside reports, from OnEnd, that the user let go of the drag
@@ -360,9 +357,6 @@ func (r *Root) Dragging() *Drag {
 	if r.drag != nil && !r.drag.out {
 		return r.drag
 	}
-	if r.over != nil && r.over.released {
-		return nil
-	}
 	return r.over
 }
 
@@ -386,7 +380,7 @@ func (r *Root) refreshDrag() {
 	switch {
 	case r.drag != nil && !r.drag.out:
 		r.dragMove(r.drag.pos)
-	case r.over != nil && !r.over.released:
+	case r.over != nil:
 		r.dropMove(r.over.pos)
 	}
 }
@@ -523,7 +517,7 @@ func (r *Root) endDragClosed() {
 	if r.over != nil && r.over.Source != nil && r.over.overOwn {
 		r.over.overOwn, r.over.leftAt = false, r.now() // a window under it closed
 	}
-	r.over, r.handed = nil, nil
+	r.over, r.late, r.lateTarget, r.handed = nil, nil, nil, nil
 	d := r.drag
 	if d == nil {
 		return

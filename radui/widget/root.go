@@ -415,6 +415,11 @@ type Root struct {
 	drag       *Drag   // the drag running inside the window (BeginDrag)
 	handed     []*Drag // drags the host has not ended yet, oldest first; nil for one of StartDrag
 	over       *Drag   // a drag through the desktop over the window
+	// A drop let go whose data is still to come (DropEvent.Released),
+	// and what it was let go on: apart from dropTarget and over, which
+	// the drags that run meanwhile use.
+	late       *Drag
+	lateTarget Widget
 
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
@@ -1185,6 +1190,11 @@ func (r *Root) forget(w Widget) {
 	if r.dropTarget == w {
 		r.dropTarget = nil // gone: nothing to tell it
 	}
+	if dt, ok := w.(DragTarget); ok && r.lateTarget == w {
+		// Its drop still waits: it shows nothing now, and gets it if
+		// it is back by then, as a widget moved within the tree is.
+		dt.DragLeave(r.late)
+	}
 	r.touchForget(w)
 	for i, h := range r.hover {
 		if h == w {
@@ -1285,14 +1295,28 @@ func (r *Root) StartDrag(data map[string][]byte) bool {
 }
 
 // DropTarget returns the widget a drag is over that would take it, or
-// nil; widgets can use it to highlight themselves.
-func (r *Root) DropTarget() Widget { return r.dropTarget }
+// nil; widgets can use it to highlight themselves. While a drop waits
+// for its data (window.DropEvent.Released) and no drag runs, it is the
+// widget that was dropped on.
+func (r *Root) DropTarget() Widget {
+	if t := r.lateTarget; t != nil && r.dropTarget == nil && r.Dragging() == nil && t.WidgetBase().root == r {
+		return t
+	}
+	return r.dropTarget
+}
 
 func (r *Root) drop(e window.DropEvent) {
 	p := r.fromHost(e.X, e.Y, gfx.Point{})
+	if e.Kind != window.DropEnter && r.over == nil {
+		r.lateDrop(e, p) // not where the pointer is now
+		return
+	}
 	r.pointer = p
 	switch e.Kind {
 	case window.DropEnter:
+		// The window takes no other drag while a drop waits, so this
+		// one ends the wait.
+		r.endLate()
 		r.dropMimes = e.Mimes
 		r.over = nil
 		if slices.Contains(e.Mimes, dragMime) {
@@ -1310,10 +1334,10 @@ func (r *Root) drop(e window.DropEvent) {
 			r.over.overOwn = true
 		}
 		if e.Released {
-			// Its target stays, but no longer scrolls or opens under it.
-			if r.over != nil {
-				r.over.released = true
-			}
+			// Its target stays as it is, but no longer scrolls or opens
+			// under it. The host takes no AcceptDrop for it any more.
+			r.late, r.lateTarget = r.over, r.dropTarget
+			r.over, r.dropTarget, r.dropMimes, r.dropMime = nil, nil, nil, ""
 			return
 		}
 		r.dropMove(p)
@@ -1327,30 +1351,69 @@ func (r *Root) drop(e window.DropEvent) {
 		t, d := r.dropTarget, r.over
 		r.setDropTarget(nil, "")
 		r.dropMimes, r.over = nil, nil
-		if t == nil || t.WidgetBase().root != r {
-			return
-		}
-		if dt, ok := t.(DragTarget); ok && d != nil {
-			if d.Source != nil {
-				// Ours: the data names its session. The desktop may
-				// have reported the drag's end already.
-				if e.Mime != dragMime || !d.isSession(e.Data) {
-					return
-				}
-				d.dropped, d.done = true, d.action
-			} else {
-				if e.Mime == dragMime {
-					return // not the type it was offered in
-				}
-				d.fill(e.Mime, e.Data)
-			}
-			dt.DragDrop(d, t.WidgetBase().ToLocal(p), d.action)
-			return
-		}
-		if dt, ok := t.(DropTarget); ok {
-			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
-		}
+		r.deliverDrop(t, d, e, p)
 	}
+}
+
+// deliverDrop gives t the drop e of the drag d, at p in window
+// coordinates.
+func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
+	if t == nil || t.WidgetBase().root != r {
+		return
+	}
+	if dt, ok := t.(DragTarget); ok {
+		if d.Source != nil {
+			// Ours: the data names its session. The desktop may have
+			// reported the drag's end already.
+			if e.Mime != dragMime || !d.isSession(e.Data) {
+				return
+			}
+			d.dropped, d.done = true, d.action
+		} else {
+			if e.Mime == dragMime {
+				return // not the type it was offered in
+			}
+			d.fill(e.Mime, e.Data)
+		}
+		dt.DragDrop(d, t.WidgetBase().ToLocal(p), d.action)
+		return
+	}
+	if dt, ok := t.(DropTarget); ok {
+		// It only takes the data in, so our own drag was copied
+		// (#304), whatever the desktop goes on to say. The data may be
+		// the drag's text or files, which do not name a session.
+		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+			d.dropped, d.done = true, window.DragCopy
+		}
+		dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
+	}
+}
+
+// lateDrop handles an event that comes with no drag over the window: the
+// data of a drop let go earlier, or the word that it does not come.
+func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
+	d, t := r.late, r.lateTarget
+	if d == nil || e.Kind == window.DropMove {
+		return
+	}
+	r.endLate()
+	if e.Kind == window.DropDrop && t != nil && !t.WidgetBase().Disabled() {
+		r.deliverDrop(t, d, e, p)
+	}
+	r.refreshDrag() // a drag running meanwhile shows its place again
+}
+
+// endLate ends the wait of a drop that was let go, telling its target.
+func (r *Root) endLate() {
+	d, t := r.late, r.lateTarget
+	r.late, r.lateTarget = nil, nil
+	if t == nil || t.WidgetBase().root != r {
+		return
+	}
+	if dt, ok := t.(DragTarget); ok {
+		dt.DragLeave(d)
+	}
+	t.WidgetBase().Invalidate()
 }
 
 // dropMove finds the target under p, in window coordinates, of a drag
@@ -2348,8 +2411,13 @@ func (r *Root) Handle(ev window.Event) {
 			r.needLayout = true
 			return
 		}
-		if _, ok := ev.(window.ResizeEvent); ok && r.keepWindow != nil {
-			r.keepWindow(true)
+		if _, ok := ev.(window.ResizeEvent); ok {
+			if r.keepWindow != nil {
+				r.keepWindow(true)
+			}
+			// Also at the old size: a window that Show brings back on
+			// Wayland has nothing on it until the next frame (#319).
+			r.damageAll()
 		}
 		if _, ok := ev.(window.ResizeEvent); ok {
 			// Also with the size it had: the window has lost what it showed

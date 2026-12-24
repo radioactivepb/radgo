@@ -192,7 +192,9 @@ var segIndex struct {
 }
 
 // segBounds is every grapheme (unit Character) or word boundary of s,
-// 0 and len(s) included, in order. Segmenting the whole text equals
+// 0 and len(s) included, in order. As in Word and the browsers, a word
+// takes the spaces after it, so that Narrator does not stop on them;
+// spaces at the start of a line and line breaks stand alone. Segmenting the whole text equals
 // segmenting from each "\n" line start, because both break after every
 // line break (UAX #29 GB4, WB3a).
 func segBounds(s string, unit int32) []int32 {
@@ -208,17 +210,37 @@ func segBounds(s string, unit int32) []int32 {
 	segIndex.Unlock()
 	bs := []int32{0}
 	p := 0
+	word := false // the last boundary ends a word, not spaces or a line break
 	for seg := range segs {
 		// Invalid UTF-8 can end a segment inside what counts as one
 		// character elsewhere; the boundary moves to the next start.
-		if p += len(seg); p == len(s) || utf8.RuneStart(s[p]) {
-			bs = append(bs, int32(p))
+		if p += len(seg); p < len(s) && !utf8.RuneStart(s[p]) {
+			continue
 		}
+		if unit == textUnitWord && isBlank(seg) && word {
+			bs[len(bs)-1] = int32(p)
+			continue
+		}
+		bs = append(bs, int32(p))
+		word = !isBlank(seg) && !strings.ContainsAny(seg, lineBreaks)
 	}
 	segIndex.Lock()
 	segIndex.s[k], segIndex.at[k] = s, bs
 	segIndex.Unlock()
 	return bs
+}
+
+// lineBreaks are the characters that end a line in UAX #29 (WB3a).
+const lineBreaks = "\n\r\v\f\u0085\u2028\u2029"
+
+// isBlank reports whether s is spaces and tabs, with no line break.
+func isBlank(s string) bool {
+	for _, r := range s {
+		if !unicode.IsSpace(r) || strings.ContainsRune(lineBreaks, r) {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // nextBoundary is the first unit boundary after b, or -1 at the end.

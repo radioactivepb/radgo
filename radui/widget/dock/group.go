@@ -247,6 +247,9 @@ func (gr *grip) Event(e widget.Event) bool {
 	case widget.PointerDown:
 		if pe.Button == window.ButtonLeft {
 			gr.press, gr.down = pe.Pos, true
+			if f := gr.g.d.m.floatOf(gr.g.n); f != nil {
+				gr.g.d.raise(f)
+			}
 			return true
 		}
 	case widget.PointerMove:

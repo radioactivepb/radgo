@@ -425,6 +425,17 @@ type Options struct {
     // that the font does not support.
     NotFoundVS    sfnt.GlyphID
     UseNotFoundVS bool
+
+    // Work, when not nil, bounds the work of several calls together, for
+    // text set in fonts that cannot be trusted: a font can make every
+    // call, however short its text, cost some 20 ms and grow to
+    // 65,536 glyphs.
+    // Each call takes what it uses from *Work (about one per rule tried
+    // and per glyph returned) and stops applying the font's rules once
+    // that runs out, as it does at its own limit; the text is still
+    // returned as glyphs. Ordinary text takes up to a few hundred per
+    // character.
+    Work *int
 }
 ```
 

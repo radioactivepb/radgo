@@ -233,7 +233,7 @@ Spinner adds a bar with an unknown total.
 func (d *Display) Writer() io.Writer
 ```
 
-Writer returns a writer whose lines appear above the bars. It is safe for concurrent use. In a window too short for the bars the lines may show a few seconds late \(see the package comment\).
+Writer returns a writer whose lines appear above the bars. It is safe for concurrent use. In a window too short for the bars the lines may show a few seconds late (see the package comment).
 
 <a name="Mode"></a>
 ## type Mode

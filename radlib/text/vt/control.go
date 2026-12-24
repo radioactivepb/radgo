@@ -899,6 +899,7 @@ func (s *Screen) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
+			s.backToPrompt()
 			s.redrawStarts(RedrawErasesScreen)
 			s.redrawStarts(RedrawErases)
 		}

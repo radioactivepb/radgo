@@ -289,17 +289,16 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // the top of the screen or of the scrolling region, and while the shell
 // is about to draw its prompt again for a new size (ResizeAtRedraw), or
 // has done so and is still at that prompt, and the prompt's first row is
-// known, that row. (A shell can draw it more than once for a size: zsh does
-// with a TRAPWINCH that calls reset-prompt.) A shell goes
-// up from the cursor to where it started drawing, by its own count of
-// rows. When the count is too high the rows above the prompt, which are
+// known, that row. (After zsh has drawn it, backToPrompt sees to that.) A
+// shell goes up from the cursor to where it started drawing, by its own
+// count of rows. When the count is too high the rows above the prompt, which are
 // output and not the shell's, would be erased with the old prompt: zsh
 // counts one row too many after drawing in a window of one or two rows.
 // Stopping at the prompt's first row is where a right count would have
 // ended.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; (s.pend.set || p.sized && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -490,6 +489,20 @@ func (s *Screen) cursorUp(n int) {
 	s.cur.y = clamp(s.cur.y-n, s.promptBound(), s.rows-1)
 	s.up.to = line()
 	s.up.by = min(s.up.by+n, 1<<30)
+}
+
+// backToPrompt is called at an erase to the end of the screen from column 0.
+// A shell can draw its prompt more than once for a size: zsh does with a
+// TRAPWINCH that calls reset-prompt. When it has gone up above the first row
+// of the prompt it drew for that size, the rows there are not its own, and it
+// erases and draws from the prompt's row. (Not a bound for every way up, as in
+// promptBound: something else may go up from the prompt to write above it.)
+func (s *Screen) backToPrompt() {
+	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
+	if p.sized && s.eraseStartsPrompt && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && s.outputState != 1 && s.atPrompt() &&
+		s.up.to == here && here < p.at.Line && s.up.from >= p.at.Line && p.at.Line < s.hist.total+int64(s.rows) {
+		s.cur.y = int(p.at.Line - s.hist.total)
+	}
 }
 
 // longerThan reports whether the shell, which has just gone up over its

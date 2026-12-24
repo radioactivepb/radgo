@@ -646,6 +646,18 @@ func TestPromptClearTwoRowPrompt(t *testing.T) {
 		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") || strings.Contains(got, "job") {
 			t.Errorf("%s: Ctrl+L left %q", c.name, got)
 		}
+		// Nor does a line that is recalled then, and fills the window,
+		// bring any of it back.
+		for _, next := range []string{line, "for i in a; do\r\n\recho 1\r\n\recho 2\r\n\recho 3\r\n\recho 4\r\n\rdone"} {
+			s = NewScreen(40, 6, &Options{Scrollback: 100})
+			s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt))
+			s.Write([]byte("job 1\r\njob 2\r\n"))
+			s.Write([]byte(clear + c.prompt))
+			s.Write([]byte(next))
+			if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") || strings.Contains(got, "job") {
+				t.Errorf("%s: Ctrl+L and a recalled line left %q", c.name, got)
+			}
+		}
 	}
 }
 
@@ -720,5 +732,48 @@ func TestResizeAtRedrawDrawnTwice(t *testing.T) {
 	s.Write([]byte("\r\r\x1b[4A\x1b[J% " + line))
 	if got := strings.Join(logicalLines(s), "\n"); strings.Count(got, "job") < 10 {
 		t.Errorf("the job's output is gone: %q", got)
+	}
+}
+
+// Something that writes above zsh's prompt, such as a clock in a status
+// row, still gets there after a resize.
+func TestResizeAtRedrawRowAbovePrompt(t *testing.T) {
+	s := NewScreen(40, 8, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(true)
+	s.SetRedrawSign(RedrawErasesScreen)
+	s.Write([]byte("out\r\n10:15\r\n\r\x1b[J% \x1b[?2004hls"))
+	s.ResizeAtRedraw(50, 8)
+	s.Write([]byte("\r\r\x1b[J% ls"))
+	s.Write([]byte("\x1b7\x1b[1A\r\x1b[K10:16\x1b8"))
+	if got, want := logicalLines(s), []string{"out", "10:16", "% ls"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The drawing after bash's own clear comes in two Writes, cut inside
+// readline's line break (bash 5.3.15 on a busy machine). The rows put back
+// after the first Write must not hide that the break is readline's own, or
+// the next resize wraps the line apart and bash goes up into the output.
+func TestPromptClearCutInBreak(t *testing.T) {
+	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	up := "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 4) + "\r"
+	for _, cut := range []string{"", "\r", "\r\n", "\r\n\r"} {
+		s := NewScreen(127, 4, &Options{Scrollback: 100})
+		s.SetShellEditing(true)
+		s.PtySized(127)
+		s.Write([]byte("out 1\r\nout 2\r\nout 3\r\n\x1b[?2004h" + prompt + "echo unfinished input line that is typed and not sent"))
+		for range 3 {
+			s.Resize(31, 4)
+			s.PtySized(31)
+			s.Write([]byte("\r\x1b[K\r\x1b[H\x1b[2J" + prompt + "echo unfinished input" + cut))
+			s.Write([]byte(strings.TrimPrefix("\r\n\r", cut) + " line that is typed and not sent"))
+			s.Resize(127, 4)
+			s.PtySized(127)
+			s.Write([]byte(up + prompt + "echo unfinished input line that is typed and not sent"))
+		}
+		if got := logicalLines(s); len(got) < 4 || !slices.Equal(got[:3], []string{"out 1", "out 2", "out 3"}) {
+			t.Errorf("cut %q: got %q", cut, got)
+		}
 	}
 }

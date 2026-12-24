@@ -16,7 +16,7 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dwg.Write(w, &d, nil)
 ```
 
-[Read](<#Read>) reads R2000 files back into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing:
+[Read](<#Read>) reads R2000 files back into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing (but for where aligned text starts and how wide it is, which Write works out):
 
 ```
 fromDWG, err := dwg.ReadFile("a.dwg", nil)
@@ -35,7 +35,7 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
+Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. Text that is not left\-aligned started at its alignment point in files of radgo 0.5.0 and before, until it was edited; [Write](<#Write>) tells how its place is found now. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again. Only R2000 is written and read; R2004 and later are not implemented. Read is tested on files Write produced only.
 
 ### Lineweights
 
@@ -248,6 +248,8 @@ func Write(out io.Writer, d *drawing.Drawing, opt *Options) error
 Write writes d to out as a DWG file. The file holds the drawing's entities in model space and the layer, linetype and text style tables they use, along with the objects every drawing needs (block records for model and paper space, layouts, the standard dimension and multiline styles, the root dictionaries).
 
 Write does not modify d. It builds the whole file in memory and writes it to out in one call, so nothing is written when it returns an encoding error.
+
+AutoCAD draws a TEXT from the start and at the size that a DWG file gives, and works them out from the alignment only when the text is changed. So Write works them out: the start of a text with an alignment other than left and baseline, the width factor of one with [drawing.AlignFit], and the height of an aligned one (3). It knows the widths of the characters of Arial, the font of the Standard style, up to U\+00FF, and guesses those of other fonts. For another font, set Text.Insert to the true start or WidthScale to the true factor: one that is within half as much again of the guess, for a start on the right baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a change of such a text's Value or font, set Insert to Align again, or WidthScale to 0.
 
 Strings are stored as ASCII bytes (R2000 has no Unicode strings): other characters are written as the \\U\+XXXX escapes DXF readers use (a surrogate pair of them for a character beyond U\+FFFF), and control characters as spaces. Table names (layers, linetypes, text styles) are matched case\-insensitively after this escaping.
 

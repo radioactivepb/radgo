@@ -457,6 +457,12 @@ func TestReadOutOfPlane(t *testing.T) {
 				if ver != R2000 && en != "mirrored" && (testing.Short() || en != "tilted") {
 					continue
 				}
+				if testing.Short() && ver != R2000 && ver != r2018 {
+					continue
+				}
+				if testing.Short() && en != "world" && en != "mirrored" && en != "tilted" && en != "zero" {
+					continue
+				}
 				for name, edit := range edits {
 					e := seenEntity(kind)
 					e.ext = ext

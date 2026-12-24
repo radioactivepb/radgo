@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -152,9 +153,11 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	return res, err
 }
 
-// dropped returns the state change that forgets p.dropped.
+// dropped returns the state change that comes before all others: it forgets
+// p.dropped and writes p.doubted.
 func dropped(p *Plan) map[string]*record {
-	files := make(map[string]*record, len(p.dropped))
+	files := make(map[string]*record, len(p.dropped)+len(p.doubted))
+	maps.Copy(files, p.doubted)
 	for _, q := range p.dropped {
 		files[q] = nil
 	}
@@ -702,7 +705,7 @@ func (x *executor) remember(p string, r *record) {
 // the clock of the file's own file system: the one of a file server may be
 // off by any amount.
 func (x *executor) settle(side Side, st *stamp) {
-	if st.seen == 0 || st.mtime == noTime {
+	if st.seen <= 0 || st.mtime == noTime {
 		return
 	}
 	if st.unsure {

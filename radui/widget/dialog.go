@@ -424,10 +424,15 @@ func (d *Dropdown) open() {
 	d.menuOpen = true
 	d.Invalidate()
 	// Below the box, over the message under it.
-	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
+	r := d.Root()
+	r.popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
 		d.menuOpen = false
 		d.Invalidate()
 	})
+	// Start at the choice, so that Down and Up go on from it.
+	if m, ok := r.layers[len(r.layers)-1].Widget.(*menu); ok && d.sel >= 0 && d.sel < len(items) {
+		m.hoverTo(d.sel)
+	}
 }
 
 // Measure returns the size the Dropdown wants within c (Widget).

@@ -16535,7 +16535,7 @@ func (r *Root) Push(l *Layer)
 
 Push shows l above the content and every layer already shown. The Root takes l.Widget into its tree, and on a platform with popups opens it as one when Root.NativePopups allows (see Layer). Pop removes it.
 
-A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
+A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
 <a name="Root.ReducedMotion"></a>
 ### func (\*Root) ReducedMotion

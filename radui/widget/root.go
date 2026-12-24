@@ -727,10 +727,14 @@ func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 // A layer that takes the keyboard (not an Overlay, not a tooltip)
 // remembers the focused widget for Pop. A Modal layer also clears the
 // focus when it is on a widget below the layer, so keys cannot reach
-// what the layer covers; Tab then moves into the layer. Push does not
-// focus anything in the layer itself: call Focus on one of its widgets,
-// or let the user press Tab.
+// what the layer covers; Tab then moves into the layer. It closes the
+// menus that are open, which would lie over it or be stuck below it. Push
+// does not focus anything in the layer itself: call Focus on one of its
+// widgets, or let the user press Tab.
 func (r *Root) Push(l *Layer) {
+	if l.Modal {
+		r.closeMenus(func(*Layer) bool { return true })
+	}
 	if !l.passive && !l.Overlay {
 		l.prevFocus = r.focus
 	}
@@ -762,6 +766,26 @@ func (r *Root) Push(l *Layer) {
 		}
 		r.updateHover()
 	}
+}
+
+// closeMenus closes the open menus, submenus included, whose layer which
+// picks.
+func (r *Root) closeMenus(which func(*Layer) bool) {
+	for _, l := range slices.Clone(r.layers) {
+		if m, ok := l.Widget.(*menu); ok && m.parent == nil && r.hasLayer(l) && which(l) {
+			m.onDone()
+		}
+	}
+}
+
+// orphanMenu reports whether l is the menu of a Dropdown that has left
+// the tree or is hidden, as when the program closes its dialog.
+func orphanMenu(l *Layer) bool {
+	switch l.Owner.(type) {
+	case *Dropdown:
+		return l.Owner.WidgetBase().root == nil || !shownInTree(l.Owner)
+	}
+	return false
 }
 
 // Pop removes l and detaches its widget.
@@ -1877,6 +1901,7 @@ func (r *Root) Layout() {
 	// composition; the commit (OnChange) waits until the pass is over.
 	r.hold()
 	defer r.release()
+	r.closeMenus(orphanMenu)
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h

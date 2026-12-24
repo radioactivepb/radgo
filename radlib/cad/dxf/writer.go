@@ -139,7 +139,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // not list is added. An entity that names a linetype or text style the
 // drawing does not list is written with the ByLayer linetype or the
 // Standard style, and a layer that does so is Continuous. Lineweights
-// become the nearest standard weight. Layers "0" and DEFPOINTS follow the
+// become the nearest standard weight, and a polyline's Style.LineWidth is
+// its constant width. Layers "0" and DEFPOINTS follow the
 // rules in [drawing.Layer]: set ACI to colour layer "0". A layer's true
 // colour is written for R2004 and later, whatever its index. An
 // arc whose angles differ by 360 degrees or more either way, or that is
@@ -157,7 +158,7 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
-// number or a sheet whose sizes are out of range (see [drawing.Layout]),
+// number, a polyline with a negative width or a sheet whose sizes are out of range (see [drawing.Layout]),
 // or the error from out.
 func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error {
 	w, err := newWriter(out, d, opt)
@@ -264,6 +265,9 @@ func check(d *drawing.Drawing) error {
 			nf = pts(v.Center) || bad(v.Radius, v.StartAngle, v.EndAngle)
 		case *drawing.Polyline:
 			nf = verts(v.Vertices)
+			if v.LineWidth < 0 {
+				return fmt.Errorf("%w: entity %d: negative line width", ErrInvalid, i)
+			}
 		case *drawing.Ellipse:
 			nf = pts(v.Center, v.MajorAxis) || bad(v.Ratio, v.StartParam, v.EndParam)
 		case *drawing.Spline:
@@ -1032,7 +1036,7 @@ func (w *writer) entities() {
 				flags |= 1
 			}
 			w.pair(70, flags)
-			w.pair(43, 0.0)
+			w.pair(43, math.Abs(v.LineWidth)) // not -0
 			for _, vx := range v.Vertices {
 				w.pair(10, vx.P.X)
 				w.pair(20, vx.P.Y)

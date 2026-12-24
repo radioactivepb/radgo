@@ -1,7 +1,110 @@
+// Package opus decodes Opus audio (RFC 6716 with the changes of RFC 8251)
+// from .opus files, from tracks of WebM, Matroska and MP4 files, and from
+// single packets of a network.
+//
+// It decodes the whole format: speech (SILK), music (CELT) and both together,
+// every bandwidth and frame size, mono, stereo and surround sound of up to 8
+// channels (RFC 7845). Lost packets are filled in with a continuation of the
+// sound. There is no encoder.
+//
+// Reader is an audio.Decoder (package media/audio), so everything that
+// takes an audio.Source can play or convert it: sys/sound plays it, and the
+// filters of media/audio/dsp change its volume, speed or sample rate. Titles,
+// cover art and other tags are read by media/tags. Decoder is for programs
+// that get packets from elsewhere, such as RTP.
+//
+// # Quick start
+//
+//	f, err := os.Open("song.opus")
+//	if err != nil {
+//		return err
+//	}
+//	defer f.Close()
+//	r, err := opus.NewReader(f, nil)
+//	if err != nil {
+//		return err
+//	}
+//	buf := make([]float32, 4096*r.Format().Channels)
+//	for {
+//		n, err := r.ReadFloat32(buf)
+//		if err == io.EOF {
+//			break
+//		}
+//		if errors.Is(err, audio.ErrDamaged) {
+//			continue // the next read has sound made up for what is lost
+//		}
+//		if err != nil {
+//			return err
+//		}
+//		play(buf[:n]) // interleaved samples, about -1 to 1
+//	}
+//
+// # Sample rate and loudness
+//
+// The samples always have 48 kHz, whatever the encoder was fed with. The rate
+// that a file names for its source is for information only and is not given.
+//
+// Opus does not store samples but a spectrum with rounding errors, so loud
+// music comes out a little above 1 or below -1. The samples are passed on as
+// they are. dsp.Gain of media/audio/dsp has a limiter, and a conversion to
+// integers must clip.
+//
+// The header can have an output gain, which the format wants every player to
+// apply; Options.IgnoreGain leaves it out. The gains in the tags
+// (R128_TRACK_GAIN and R128_ALBUM_GAIN) come on top of it. They are not
+// applied: media/tags reads them.
+//
+// # Start, end and several streams
+//
+// What the encoder adds at the start and the end is cut, so the samples line
+// up with those that were encoded and albums play without gaps. This needs
+// what the container says about it: Matroska and MP4 files round the end to
+// their own unit of time, often a millisecond.
+//
+// An Ogg file can have streams one behind another, as broadcasts have. They
+// play as one if they have the same channels; if not, the stream ends with
+// ErrUnsupported there. Length is that of the first stream only, since the
+// others are found on the way. SeekFrame counts from the start of the first
+// and reaches the streams that were read already.
+//
+// # Channels
+//
+// The order of the channels is that of audio.Layout, not that of the packets.
+// Streams that name no layout (mapping families 2 and 255) have the order of
+// the file and no Layout, among them ambisonics. Ambisonics with a matrix
+// (family 3) are refused with ErrUnsupported.
+//
+// # Lost and damaged packets
+//
+// When a page of an Ogg file or a packet is damaged or missing, a read
+// returns an error that matches audio.ErrDamaged, and the reads after it go
+// on. In the place of what is lost, a Reader puts a continuation of the last
+// sound that fades out within half a second, as long as the gap
+// is by the times of the container. The RFC leaves open how to do that, so
+// here the output differs from other decoders. In Matroska and MP4 a gap is
+// no damage: an encoder may leave out packets in a pause.
+//
+// A Decoder does not know what is missing; the program calls Conceal for it.
+// The copies of lost packets that an encoder can put into the next one
+// (in-band FEC) are not used.
+//
+// # Untrusted input
+//
+// The size of a packet limits what it can claim: it has 120 ms at most, and a
+// Decoder keeps about 100 KB for each stream. A Reader keeps one packet and
+// its sound, and what the reader of the container keeps. A file cannot have
+// more than 255 channels. One byte can give 120 ms of silence, though, and a
+// jump in the times of up to 2^20 samples, about 22 seconds, is filled in for
+// each packet however small. So a program that stores what it decodes needs
+// its own limit. Random bytes decode to noise, in rare cases far over full
+// scale, but never to NaN or infinity.
+//
+// # Status
+//
+// Experimental: new in 0.6. The interfaces of media/audio may still change.
 package opus
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +112,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
-	"git.radon.win/radon/radgo/radlib/media/ogg"
+	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 )
 
 var (
@@ -38,10 +141,6 @@ type Options struct {
 	IgnoreGain bool
 }
 
-// maxPacketBytes is the most bytes that a packet of an Ogg file can have. A
-// packet of 120 ms has 8 KiB for each stream at most, without padding.
-const maxPacketBytes = 4 << 20
-
 // Reader decodes an Opus stream. It implements audio.Decoder. Make one with
 // NewReader or NewTrackReader; the zero value is not usable. Use it from one
 // goroutine at a time.
@@ -63,25 +162,12 @@ var _ audio.Decoder = (*Reader)(nil)
 // Reader for its first Opus stream. If r is an io.ReadSeeker, which must be
 // at the start of the file, SeekFrame and Length work.
 func NewReader(r io.Reader, opt *Options) (*Reader, error) {
-	var magic [4]byte
-	n, err := io.ReadFull(r, magic[:])
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return nil, fmt.Errorf("opus: %w", err)
-	}
-	if string(magic[:n]) != "OggS" {
-		return nil, fmt.Errorf("%w: not an Ogg file", ErrFormat)
-	}
-	src := r
-	if rs, ok := r.(io.ReadSeeker); !ok {
-		src = io.MultiReader(bytes.NewReader(magic[:]), r)
-	} else if _, err := rs.Seek(int64(-n), io.SeekCurrent); err != nil {
-		src = io.MultiReader(bytes.NewReader(magic[:]), r)
-	}
-	d, err := ogg.NewReaderOptions(src, &ogg.ReaderOptions{MaxPacket: maxPacketBytes})
+	d, err := oggin.NewReader(r)
 	switch {
-	case errors.Is(err, ogg.ErrFormat), errors.Is(err, ogg.ErrVersion), errors.Is(err, ogg.ErrTooLarge), errors.Is(err, io.ErrUnexpectedEOF):
+	case err == nil:
+	case oggin.IsFormat(err), oggin.IsTooLarge(err):
 		return nil, fmt.Errorf("%w: %w", ErrFormat, err)
-	case err != nil:
+	default:
 		return nil, fmt.Errorf("opus: %w", err)
 	}
 	for _, t := range d.Tracks() {

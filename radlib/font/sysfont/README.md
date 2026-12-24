@@ -261,7 +261,8 @@ Fonts returns the fonts that contain r, in the order of the slice given to NewIn
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns a font that contains r. It tries the families in order first, comparing names as the package\-level Match does, and then every font; in each case it picks the face closest to weight and italic, as Match does (which says how a variable font counts and how to draw it at weight), and among faces equal in that the first in the slice given to NewIndex. Only the cmaps of the named families are read when one of them contains r.
+Match returns a font that contains r. It tries the families in order first, comparing names as the package\-level Match does, and then every font; in each case it picks the face closest to weight and italic, as Match does (which says how a variable font counts and how to draw it at weight), and among faces equal in that the first in the slice given to NewIndex. Only the cmaps of the named families are read when one of them contains r. r is looked for also where MatchText would pass over it: Match of a joiner such as U\+200D returns a font that has it.
+
 
 <a name="Index.MatchText"></a>
 ### func (\*Index) MatchText
@@ -270,7 +271,9 @@ Match returns a font that contains r. It tries the families in order first, comp
 func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool)
 ```
 
-MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script. An empty s is in every font.
+MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script.
+
+Characters that need no glyph are not looked for: the C0 and C1 controls (with tab and newline) and DEL, the line and paragraph separators, bytes that are not valid UTF\-8 (a U\+FFFD written in s is looked for), and the default ignorable characters that font/shape hides, such as ZWJ, ZWNJ, variation selectors, bidi marks, the soft hyphen and the byte order mark. An s that is empty or has only such characters is in every font.
 
 Experimental: new in 0.5.
 

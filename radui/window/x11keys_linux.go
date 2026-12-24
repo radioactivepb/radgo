@@ -168,8 +168,10 @@ func (k *x11Keymap) lookup(kc uint8, state uint16) uint32 {
 	shift := state&x11Shift != 0
 	lock := state&x11Lock != 0
 	switch {
-	case k.num != 0 && state&k.num != 0 && x11Keypad(b):
-		if shift || (lock && k.shiftLk) {
+	case x11Keypad(b):
+		// XKB's type KEYPAD: Num Lock types, and Shift turns that off but
+		// does not type by itself. (The core protocol's rule would.)
+		if k.num == 0 || state&k.num == 0 || shift || (lock && k.shiftLk) {
 			return a
 		}
 		return b

@@ -172,3 +172,36 @@ func TestAppInstanceServe(t *testing.T) {
 	}
 	inst.Close() // ends serveInstance
 }
+
+// A window that hangs with a message posted to it has not answered: the
+// sender gets no empty reply, and takes over once the hung copy ends.
+func TestAppInstanceHungUI(t *testing.T) {
+	o := appInstanceDir(t)
+	const id = "win.radon.radui.TestAppInstanceHungUI"
+	inst, err := instanceLock(t, id, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := newTestRoot(t, 200, 100, NewLabel(""))
+	go serveInstance(inst, r, nil) // nothing calls r.Step
+	res := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		res <- instance.Send(ctx, id, o, instance.NewMessage([]string{"report.txt"}))
+	}()
+	posted := func() int {
+		r.postMu.Lock()
+		defer r.postMu.Unlock()
+		return len(r.posted)
+	}
+	for end := time.Now().Add(5 * time.Second); posted() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no message")
+		}
+	}
+	inst.Close()
+	if err := <-res; !errors.Is(err, instance.ErrNotRunning) {
+		t.Errorf("Send: %v, want instance.ErrNotRunning", err)
+	}
+}

@@ -674,6 +674,7 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 	n.Name = name
 	if ed.password {
 		n.Role = a11y.RolePassword
+		n.Refuses = a11y.KindsOf(a11y.InsertText, a11y.DeleteText, a11y.SetSelection)
 		dots := strings.Repeat("•", len([]rune(ed.text)))
 		n.Text = &a11y.Text{Value: dots}
 		n.Text.Caret = len("•") * len([]rune(ed.text[:ed.caret]))

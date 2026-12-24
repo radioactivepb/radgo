@@ -84,6 +84,15 @@ func (p *pair) sync() *Result {
 	return r
 }
 
+// syncFor syncs each day for some days.
+func (p *pair) syncFor(days int) {
+	p.t.Helper()
+	for range days {
+		p.clock += 24 * time.Hour
+		p.sync()
+	}
+}
+
 func (p *pair) want(d realDisk, files ...string) {
 	p.t.Helper()
 	want := map[string]string{}
@@ -287,7 +296,7 @@ func TestDeleteLimit(t *testing.T) {
 		pl := &planner{run: &run{s: &Syncer{opt: Options{MaxDeletes: c.opt}}}, deletes: [2]int{0, c.deletes}}
 		pl.sides = [2]*scanned{{files: 1}, {files: 1}}
 		pl.same = [2]int{1, 1}
-		d := pl.stop(files)
+		d, _, _ := pl.stop(files)
 		if over := c.limit > 0 && c.deletes > c.limit; over != (d != nil) || over && (d.Limit != c.limit || d.Side != B) {
 			t.Errorf("%+v: %v", c, d)
 		}
@@ -489,8 +498,7 @@ func TestOldVersions(t *testing.T) {
 		t.Errorf("old versions: %v", got)
 	}
 
-	p.clock = 29 * 24 * time.Hour
-	p.sync()
+	p.syncFor(29)
 	if len(old.files(true)) != 3 {
 		t.Error("cleaned up too early")
 	}
@@ -502,16 +510,14 @@ func TestOldVersions(t *testing.T) {
 	other := realDisk{dir: filepath.Join(p.b.dir, oldName, "notes")}
 	os.Mkdir(other.dir, 0o755)
 	os.WriteFile(other.p("n"), []byte("mine"), 0o644)
-	p.clock = 31 * 24 * time.Hour
-	p.sync()
+	p.syncFor(2)
 	if got := old.files(true); !reflect.DeepEqual(got, map[string]string{"x": "edited", "d/": "", "d/mine": "mine"}) {
 		t.Errorf("after the clean-up: %v", got)
 	}
 	if len(other.files(true)) != 1 {
 		t.Error("the user's own folder is gone")
 	}
-	p.clock = 90 * 24 * time.Hour
-	p.sync()
+	p.syncFor(59)
 	if got := old.files(true); len(got) != 3 {
 		t.Errorf("after another clean-up: %v", got)
 	}
@@ -522,8 +528,7 @@ func TestOldVersions(t *testing.T) {
 	q.sync()
 	q.a.removeAll("x")
 	q.sync()
-	q.clock = 31 * 24 * time.Hour
-	q.sync()
+	q.syncFor(31)
 	if _, err := os.Lstat(q.b.p(oldName)); err == nil {
 		t.Error("empty folder of old versions stays")
 	}
@@ -542,8 +547,7 @@ func TestOldVersionsLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlink(t, out, filepath.Join(dirs[0], "d"))
-	p.clock = 31 * 24 * time.Hour
-	p.sync()
+	p.syncFor(31)
 	if got := (realDisk{dir: out}).files(true); got["x"] != "1" {
 		t.Errorf("outside: %v", got)
 	}

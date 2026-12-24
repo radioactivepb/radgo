@@ -126,6 +126,9 @@ type mapBuilder struct {
 	features     []featureInfo
 	stages       [2][]stageInfo
 	currentStage [2]int
+	// langFeatures is featuresMap of the chosen language system of each
+	// table, made once.
+	langFeatures [2]map[uint32]int
 
 	// visitLimit is the most lookup numbers compile reads from each
 	// table's features, visits how many it read, and cut reports that it
@@ -169,9 +172,18 @@ func (mb *mapBuilder) addPause(table int, fn pauseFunc) {
 func (mb *mapBuilder) addGSUBPause(fn pauseFunc) { mb.addPause(0, fn) }
 func (mb *mapBuilder) addGPOSPause(fn pauseFunc) { mb.addPause(1, fn) }
 
+// tableFeatures maps the features that the chosen language system of
+// table t lists to their indices.
+func (mb *mapBuilder) tableFeatures(t int) map[uint32]int {
+	if tb := mb.table(t); tb != nil && mb.langFeatures[t] == nil {
+		mb.langFeatures[t] = tb.featuresMap(mb.scriptIndex[t], mb.langIndex[t])
+	}
+	return mb.langFeatures[t]
+}
+
 func (mb *mapBuilder) hasFeature(tag uint32) bool {
 	for t := 0; t < 2; t++ {
-		if mb.table(t).hasFeature(mb.scriptIndex[t], mb.langIndex[t], tag) {
+		if _, ok := mb.tableFeatures(t)[tag]; ok {
 			return true
 		}
 	}
@@ -233,12 +245,7 @@ func (mb *mapBuilder) compile(m *otMap) {
 		fs = fs[:j+1]
 	}
 
-	var featureIndices [2]map[uint32]int
-	for t := 0; t < 2; t++ {
-		if tb := mb.table(t); tb != nil {
-			featureIndices[t] = tb.featuresMap(mb.scriptIndex[t], mb.langIndex[t])
-		}
-	}
+	featureIndices := [2]map[uint32]int{mb.tableFeatures(0), mb.tableFeatures(1)}
 
 	nextBit := uint(4) // after HarfBuzz's three glyph flag bits
 	for i := range fs {

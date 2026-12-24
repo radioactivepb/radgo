@@ -55,8 +55,11 @@ func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx
 	by := image.Pt(whole(offset.X), whole(offset.Y))
 	s := &c.shape
 	s.reset()
-	if col.A > 0 {
-		c.ras.Runs(p, c.st.xf, gfx.DefaultTolerance, c.base.box.Sub(by).Inset(-pad), c.st.clip.Sub(by).Inset(-pad), s.add)
+	if !c.ras.Runs(p, c.st.xf, gfx.DefaultTolerance, c.base.box.Sub(by).Inset(-pad), c.st.clip.Sub(by).Inset(-pad), s.add) {
+		return
+	}
+	if col.A == 0 {
+		s.reset()
 	}
 	if s.box.Empty() {
 		c.fill(s, nil)

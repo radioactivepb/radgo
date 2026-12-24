@@ -292,6 +292,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	v13p, v13 := chelper.New[physicalDeviceVulkan13Features](b)
 	*v13 = physicalDeviceVulkan13Features{SType: 53, DynamicRendering: 1}
 	fp, features := chelper.New[physicalDeviceFeatures](b)
+	features.RobustBufferAccess = 1 // a wrong number in a paint must not reach other memory
 	if d.info.DualSource {
 		features.DualSrcBlend = 1
 	}

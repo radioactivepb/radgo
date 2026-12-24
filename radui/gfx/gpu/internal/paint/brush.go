@@ -71,6 +71,7 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 		return none, false
 	}
 	origin := device.At(t.box.Min.X, t.box.Min.Y)
+	reach := c.reach(t)
 	// The Surface's tests for gradients that paint nothing come first.
 	switch g := paint.(type) {
 	case gfx.LinearGradient:
@@ -79,13 +80,14 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 		if !(l2 > 0) || math.IsInf(l2, 0) || len(g.Stops) == 0 {
 			return none, false
 		}
+		g.Spread = gfx.Spread(spread(g.Spread))
 		k := d.Mul(1 / l2)
 		ax, ay := inv.A*k.X+inv.B*k.Y, inv.C*k.X+inv.D*k.Y
 		off := (inv.E-g.Start.X)*k.X + (inv.F-g.Start.Y)*k.Y
 		if g.Spread == gfx.Pad {
 			ax, ay, off = ax*1023, ay*1023, off*1023+0.5
 		}
-		m, ok := fixed(ax, ay, off, t.box)
+		m, ok := fixed(ax, ay, off, reach)
 		if !ok {
 			break
 		}
@@ -96,8 +98,14 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 		if g.R0 < 0 || g.R1 < 0 || g.C0 == g.C1 && g.R0 == g.R1 || !finite(g.C0) || !finite(g.C1) || len(g.Stops) == 0 {
 			return none, false
 		}
+		if !finite(gfx.Pt(g.R0, g.R1)) {
+			return none, false
+		}
 		cd, dr := g.C1.Sub(g.C0), g.R1-g.R0
 		a := cd.Dot(cd) - dr*dr
+		if !small(inv, g.C0, reach, cd.X, cd.Y, g.R0, g.R1) {
+			break
+		}
 		table, kind := c.gradient(g.Stops, g.Unpremultiplied, g.Dither)
 		if math.Abs(a) < 1e-12 {
 			kind |= oneRoot
@@ -107,8 +115,11 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 			bits(cd.X), bits(cd.Y), bits(g.R0), bits(dr), bits(a))
 		return brush{flags: device.Radial, word: uint32(w)}, true
 	case gfx.ConicGradient:
-		if len(g.Stops) == 0 || !finite(g.Center) {
+		if len(g.Stops) == 0 || !finite(g.Center) || math.IsNaN(g.Angle) || math.IsInf(g.Angle, 0) {
 			return none, false
+		}
+		if !small(inv, g.Center, reach) {
+			break
 		}
 		table, kind := c.gradient(g.Stops, g.Unpremultiplied, g.Dither)
 		m := floats(inv, g.Center)
@@ -152,6 +163,11 @@ func (c *Canvas) brushFor(paint gfx.Paint, t *target, box image.Rectangle) (brus
 	})
 }
 
+// reach returns the pixels for which a paint's numbers must be right. It is
+// more than those of t, so that a layer that is only a part of the canvas
+// is painted in the same way as a whole one.
+func (c *Canvas) reach(t *target) image.Rectangle { return c.base.box.Union(t.box) }
+
 // imageBrush samples img through m, from device to image pixels.
 func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *target, box image.Rectangle) (brush, bool) {
 	if most := c.p.dev.Info().MaxTexture; img.W > most || img.H > most {
@@ -173,12 +189,13 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 		w := device.Add(&c.f.Paints, c.words...)
 		return brush{flags: device.Grid, word: uint32(w), image: x}, true
 	}
+	reach := c.reach(t)
 	half := 0.5
 	if kind&nearest != 0 {
 		half = 0
 	}
-	u, ok1 := fixed(m.A, m.C, m.E-half, t.box)
-	v, ok2 := fixed(m.B, m.D, m.F-half, t.box)
+	u, ok1 := fixed(m.A, m.C, m.E-half, reach)
+	v, ok2 := fixed(m.B, m.D, m.F-half, reach)
 	if !ok1 || !ok2 {
 		return brush{}, false
 	}
@@ -212,7 +229,7 @@ func texels(words []uint32, a, b float64, from, to, size int, tile bool, kind ui
 	}
 	const most = 1 << 30
 	for x := from; x < to; x++ {
-		u := a*(float64(x)+0.5) + b
+		u := float64(a*(float64(x)+0.5)) + b // rounded twice on every machine
 		if kind&clampEdges != 0 {
 			u = min(max(u, -most), most)
 		}
@@ -312,6 +329,23 @@ func finite(p gfx.Point) bool {
 	return !math.IsNaN(p.X) && !math.IsInf(p.X, 0) && !math.IsNaN(p.Y) && !math.IsInf(p.Y, 0)
 }
 
+// small reports whether the shader's float32 can reckon with the vectors
+// from the point from to the places of box under m, and with the sizes.
+func small(m gfx.Affine, from gfx.Point, box image.Rectangle, sizes ...float64) bool {
+	const least, most = 1e-9, 1 << 15
+	x, y := math.Abs(float64(max(box.Max.X, -box.Min.X))), math.Abs(float64(max(box.Max.Y, -box.Min.Y)))
+	far := (math.Abs(m.A)+math.Abs(m.B))*x + (math.Abs(m.C)+math.Abs(m.D))*y + math.Abs(m.E-from.X) + math.Abs(m.F-from.Y)
+	if !(far < most && math.Abs(m.Det()) > least*least) {
+		return false
+	}
+	for _, v := range sizes {
+		if !(math.Abs(v) < most) {
+			return false
+		}
+	}
+	return true
+}
+
 func bits(v float64) uint32 { return math.Float32bits(float32(v)) }
 
 // floats returns the words for a transform to vectors from the point from,
@@ -332,6 +366,11 @@ func fixed(a, b, c float64, box image.Rectangle) ([6]uint32, bool) {
 	var w [6]uint32
 	for i, v := range [3]float64{a / 2, b / 2, c} {
 		n := uint64(int64(math.Round(v * (1 << 32))))
+		if i == 2 {
+			// Halves that aren't exact, times 32768, must not take a
+			// point on the edge between two texels to the wrong side.
+			n += 1 << 15
+		}
 		w[2*i], w[2*i+1] = uint32(n>>32), uint32(n)
 	}
 	return w, true

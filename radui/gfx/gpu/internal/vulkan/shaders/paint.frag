@@ -41,6 +41,7 @@ const uint spreadMask = 3, repeat = 1, reflect_ = 2, dithered = 4, oneRoot = 8;
 
 // colour returns the colour at entry i of a gradient's table.
 uvec4 colour(uint table, uint kind, uint i, ivec2 at) {
+	i = min(i, 1023); // whatever a number that is none became
 	if ((kind & dithered) == 0) {
 		uint c = words[table + i];
 		return uvec4(c >> 16, c >> 8, c, c >> 24) & 255u;
@@ -115,7 +116,8 @@ uvec4 radial(uint p) {
 		float d = b * b - a * c;
 		if (d < 0) return uvec4(0);
 		d = sqrt(d);
-		float t1 = (b + d) / a, t2 = (b - d) / a;
+		// b and d can be nearly the same, so they are only added.
+		float s = b < 0 ? b - d : b + d, t1 = s / a, t2 = s == 0 ? t1 : c / s;
 		t = max(t1, t2);
 		if (r0 + t * dr < 0) t = min(t1, t2);
 		if (r0 + t * dr < 0) return uvec4(0);
@@ -150,12 +152,14 @@ uvec4 conic(uint p) {
 // Bits of an image's kind.
 const uint tileX = 1, tileY = 2, nearest = 4, clampEdges = 8;
 
+int wrap(int i, int n) { return i < 0 ? n - 1 - (-1 - i) % n : i % n; }
+
 uvec4 texel(ivec2 p, ivec2 origin, ivec2 size, uint kind) {
 	if ((kind & clampEdges) != 0) {
 		p = clamp(p, ivec2(0), size - 1);
 	} else {
-		if ((kind & tileX) != 0) p.x = (p.x % size.x + size.x) % size.x;
-		if ((kind & tileY) != 0) p.y = (p.y % size.y + size.y) % size.y;
+		if ((kind & tileX) != 0) p.x = wrap(p.x, size.x);
+		if ((kind & tileY) != 0) p.y = wrap(p.y, size.y);
 		if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, size))) return uvec4(0);
 	}
 	return fetch(image, origin + p);

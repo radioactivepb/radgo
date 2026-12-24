@@ -15,6 +15,7 @@ type gen struct {
 	images  []*gfx.Surface
 	masks   []*gfx.Mask
 	effects bool
+	plain   bool // only source-over
 }
 
 func newGen(seed uint64, w, h int) *gen {
@@ -51,8 +52,12 @@ func (g *gen) point() gfx.Point {
 func (g *gen) rect() gfx.Rect {
 	a, b := g.point(), g.point()
 	r := gfx.Rect{X: min(a.X, b.X), Y: min(a.Y, b.Y), W: math.Abs(a.X - b.X), H: math.Abs(a.Y - b.Y)}
-	if g.IntN(2) == 0 {
+	switch g.IntN(6) {
+	case 0, 1, 2:
 		r = gfx.Rect{X: math.Round(r.X), Y: math.Round(r.Y), W: math.Ceil(r.W), H: math.Ceil(r.H)}
+	case 3:
+		half := func(v float64) float64 { return math.Round(2*v) / 2 }
+		r = gfx.Rect{X: half(r.X), Y: half(r.Y), W: half(r.W), H: half(r.H)}
 	}
 	return r
 }
@@ -154,15 +159,21 @@ func (g *gen) scene(n int) []call {
 		case 6:
 			p, a, k := g.point(), g.Float64()-0.5, 0.5+g.Float64()
 			turn := g.IntN(3) == 0
+			// Quarter turns, mirrored and scaled as for a dense screen:
+			// the middles of pixels are on the edges of texels.
+			exact := []gfx.Affine{gfx.Scale(1.25, 1.25), gfx.Scale(1.5, 1.5), gfx.Scale(2, 2), {A: -1, D: 1, E: g.w}, {B: 1, C: -1, E: g.w}, {B: 1.5, C: -1.5, E: g.w}, gfx.Translate(0.5, 0.25), {A: 1}}
+			n := g.IntN(2 * len(exact))
 			do(func(c gfx.Canvas) {
-				if turn {
+				if n < len(exact) {
+					c.SetTransform(exact[n])
+				} else if turn {
 					c.Translate(p.X/4, p.Y/4)
 					c.Rotate(a)
 					c.Scale(k, 1)
 				} else {
 					c.SetTransform(gfx.Identity)
 				}
-			}, "turn", turn, p, a, k)
+			}, "turn", n, turn, p, a, k)
 		case 7:
 			r := g.rect()
 			do(func(c gfx.Canvas) { c.ClipRect(r) }, "ClipRect", r)
@@ -183,7 +194,7 @@ func (g *gen) scene(n int) []call {
 			do(func(c gfx.Canvas) { c.Fill(q, p) }, "Fill", q, p)
 		case 15:
 			q, p := g.path(), g.paint()
-			st := gfx.StrokeStyle{Width: g.Float64() * 9, Join: gfx.Join(g.IntN(3)), Cap: gfx.Cap(g.IntN(3))}
+			st := gfx.StrokeStyle{Width: g.Float64()*9 - 0.5, Join: gfx.Join(g.IntN(3)), Cap: gfx.Cap(g.IntN(3))}
 			do(func(c gfx.Canvas) { c.Stroke(q, st, p) }, "Stroke", q, st, p)
 		case 16:
 			s, r := g.images[g.IntN(len(g.images))], g.rect()
@@ -222,6 +233,9 @@ func (g *gen) scene(n int) []call {
 }
 
 func (g *gen) mode() gfx.BlendMode {
+	if g.plain {
+		return gfx.SrcOver
+	}
 	switch g.IntN(4) {
 	case 0:
 		return gfx.BlendMode(g.IntN(int(gfx.Luminosity) + 1))

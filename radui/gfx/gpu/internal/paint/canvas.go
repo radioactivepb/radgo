@@ -11,11 +11,13 @@ import (
 
 // Canvas is a gfx.Canvas whose pixels are in a texture. They stay there
 // from frame to frame, so a frame need draw only what changed. Drawing
-// goes between Begin and End, and does nothing after an error, which End
-// returns.
+// goes between Begin and End, and does nothing after an error, which Begin
+// or End returns. The texture then has the pixels of the last frame, or
+// some of this one: the next frame should draw all of it.
 type Canvas struct {
 	p     *Painter
 	base  target
+	saved bool // base.filled after the last frame that was sent off
 	size  image.Point
 	f     *device.Frame // nil outside of frames
 	pass  *device.Pass  // the open one, or nil
@@ -81,7 +83,9 @@ func (c *Canvas) Resize(w, h int) error {
 		return errors.New("gpu: a canvas can't change its size while it is drawn on")
 	}
 	if c.base.texture == nil || c.size != image.Pt(w, h) {
-		t, err := c.p.dev.NewTexture(device.BGRA8, w, h, true)
+		c.p.mu.Lock()
+		t, err := c.p.newTexture(w, h, true)
+		c.p.mu.Unlock()
 		if err != nil {
 			return err
 		}
@@ -90,7 +94,7 @@ func (c *Canvas) Resize(w, h int) error {
 	}
 	c.size = image.Pt(w, h)
 	c.base.box = image.Rect(0, 0, w, h)
-	c.base.filled = false
+	c.base.filled, c.saved = false, false
 	c.resetState()
 	return nil
 }
@@ -111,12 +115,12 @@ func (c *Canvas) Begin() error {
 	if c.f != nil {
 		return errors.New("gpu: the last frame wasn't ended")
 	}
-	f, err := c.p.dev.NewFrame()
-	if err != nil {
-		return err
+	c.f, c.err = c.p.dev.NewFrame()
+	if c.err != nil {
+		c.f = nil
+		return c.err
 	}
-	c.p.begin()
-	c.f, c.err = f, nil
+	c.p.begin(c)
 	c.forget()
 	c.resetState()
 	return nil
@@ -145,8 +149,18 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 		t, c.err = c.p.dev.Submit(c.f)
 	}
 	c.f = nil
+	c.settle()
 	c.p.end(c, c.err == nil)
 	return t, c.err
+}
+
+// settle notes whether what was drawn is on its way.
+func (c *Canvas) settle() {
+	if c.err == nil {
+		c.saved = c.base.filled
+	} else {
+		c.base.filled = c.saved
+	}
 }
 
 // forget drops what belongs to one device.Frame.
@@ -171,6 +185,7 @@ func (c *Canvas) flush() {
 		f, err = c.p.dev.NewFrame()
 	}
 	c.fail(err)
+	c.settle()
 	if c.f = f; f == nil {
 		c.f = &device.Frame{} // End only looks at the error
 	}
@@ -186,6 +201,9 @@ func (c *Canvas) fail(err error) {
 // large is sent off before more is added to it.
 func (c *Canvas) ready() bool {
 	if c.f == nil {
+		if c.err != nil {
+			return false // Begin has failed
+		}
 		panic("gpu: drawing outside of a frame")
 	}
 	const most = 32 << 20
@@ -394,13 +412,12 @@ func pixels(r gfx.Rect, m gfx.Affine) (image.Rectangle, bool) {
 		return image.Rectangle{}, false
 	}
 	a, b := m.Apply(gfx.Pt(r.X, r.Y)), m.Apply(r.Max())
-	const most = 1 << 30
 	for _, v := range [4]float64{a.X, a.Y, b.X, b.Y} {
-		if v != math.Trunc(v) || math.Abs(v) > most {
+		if v != math.Trunc(v) {
 			return image.Rectangle{}, false
 		}
 	}
-	return image.Rect(int(a.X), int(a.Y), int(b.X), int(b.Y)), true
+	return image.Rect(whole(a.X), whole(a.Y), whole(b.X), whole(b.Y)), true
 }
 
 func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint) {
@@ -408,8 +425,9 @@ func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint) {
 		return
 	}
 	c.shape.reset()
-	c.ras.Runs(p, c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder())
-	c.fill(&c.shape, paint)
+	if c.ras.Runs(p, c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder()) {
+		c.fill(&c.shape, paint)
+	}
 }
 
 func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint) {
@@ -417,8 +435,9 @@ func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint) {
 		return
 	}
 	c.shape.reset()
-	c.ras.StrokeRuns(p, st, c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder())
-	c.fill(&c.shape, paint)
+	if c.ras.StrokeRuns(p, st, c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder()) {
+		c.fill(&c.shape, paint)
+	}
 }
 
 // adder returns what adds runs to c.shape.
@@ -454,11 +473,19 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 	}
 	m := inv.Then(gfx.Translate(-dst.X, -dst.Y)).Then(gfx.Scale(float64(src.W)/dst.W, float64(src.H)/dst.H))
 	if box, ok := pixels(dst, c.st.xf); ok {
-		c.shape.setRect(box.Intersect(c.st.clip).Intersect(c.base.box))
+		copied := box.Size() == image.Pt(src.W, src.H) && c.st.path == nil && c.st.fade == 0 && c.st.mode == gfx.SrcOver
+		if box = box.Intersect(c.st.clip); !copied {
+			// A Surface cuts only shapes, not copies, to its size. It can
+			// be seen in layers with a blur, which are larger.
+			box = box.Intersect(c.base.box)
+		}
+		c.shape.setRect(box)
 	} else {
 		c.path.Reset()
 		c.shape.reset()
-		c.ras.Runs(c.path.Rect(dst), c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder())
+		if !c.ras.Runs(c.path.Rect(dst), c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder()) {
+			return
+		}
 	}
 	c.compose(&c.shape, func(t *target, box image.Rectangle) (brush, bool) {
 		b, ok := c.imageBrush(src, m, clampEdges, t, box)

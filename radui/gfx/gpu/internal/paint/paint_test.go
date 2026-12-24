@@ -4,10 +4,12 @@ package paint
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -200,6 +202,12 @@ func TestDamage(t *testing.T) {
 	defer b.Close()
 	for seed := range uint64(60) {
 		g := newGen(seed, w, h)
+		// In a part that a clip path covers fully the card blends itself,
+		// and the software driver rounds twice in some modes.
+		limit := 2
+		if g.plain = seed%2 == 0; g.plain {
+			limit = 0
+		}
 		var list []call
 		depth := 0
 		for _, q := range g.scene(30) {
@@ -241,7 +249,7 @@ func TestDamage(t *testing.T) {
 			}
 			end(t, b)
 		}
-		if n, worst := difference(read(t, b), read(t, a), 0); n > 0 {
+		if n, worst := difference(read(t, b), read(t, a), limit); n > 0 {
 			t.Errorf("seed %d: %d pixels, %s", seed, n, worst)
 		}
 	}
@@ -304,7 +312,8 @@ func TestChanges(t *testing.T) {
 // current frame needs.
 func TestCache(t *testing.T) {
 	d := open(t)
-	p := New(d, 4*400)
+	const size = 64 << 10 // which small pictures count as
+	p := New(d, 4*size)
 	defer p.Close()
 	c := newCanvas(t, p, 100, 10)
 	defer c.Close()
@@ -328,7 +337,7 @@ func TestCache(t *testing.T) {
 	}
 	show(0, 1)
 	show(4, 5)
-	if len(p.pictures) != 3 || p.size != 3*400 {
+	if len(p.pictures) != 3 || p.size != 3*size {
 		t.Errorf("%d pictures with %d bytes, want 3", len(p.pictures), p.size)
 	}
 	cover(s, gfx.RGB(0, 0, 0))
@@ -339,7 +348,7 @@ func TestCache(t *testing.T) {
 	}
 	end(t, c)
 	show(10, 20) // more than the limit in one frame
-	if p.size > 4*400 {
+	if p.size > 4*size {
 		t.Errorf("%d bytes are kept", p.size)
 	}
 }
@@ -354,7 +363,7 @@ func TestTwoCanvases(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	s := gfx.NewSurface(10, 10)
-	for i := range 3 {
+	for i := range 4 {
 		col := gfx.RGB(200, uint8(i), 1)
 		cover(s, col)
 		begin(t, a)
@@ -362,6 +371,13 @@ func TestTwoCanvases(t *testing.T) {
 		a.DrawImage(s, gfx.Rect{W: 10, H: 10})
 		b.DrawImage(s, gfx.Rect{W: 10, H: 10})
 		b.DrawImage(s, gfx.Rect{X: 10, W: 10, H: 10})
+		if i == 3 {
+			// b's frame uses the texture that a's failure gives up.
+			a.fail(fmt.Errorf("on purpose"))
+			if _, err := a.End(nil); err == nil || len(p.dead) != 1 {
+				t.Errorf("End = %v, %d textures to be freed later", err, len(p.dead))
+			}
+		}
 		end(t, b)
 		at(t, read(t, b), 15, 5, col)
 		if i == 1 {
@@ -374,9 +390,225 @@ func TestTwoCanvases(t *testing.T) {
 			}
 			continue
 		}
+		if i == 3 {
+			if len(p.dead) != 0 {
+				t.Error("a texture that is no longer needed is kept")
+			}
+			continue
+		}
 		end(t, a)
 		at(t, read(t, a), 5, 5, col)
 	}
+}
+
+// scarce is a device that can have only so many textures, as a card has
+// memory. It counts the frames that were given back.
+type scarce struct {
+	device.Device
+	live    []device.Texture
+	most    int
+	dropped int
+}
+
+func (s *scarce) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
+	if len(s.live) >= s.most {
+		return nil, errors.New("no memory")
+	}
+	t, err := s.Device.NewTexture(f, w, h, target)
+	if err != nil {
+		return nil, err
+	}
+	s.live = append(s.live, t)
+	return &scarceTexture{t, s}, nil
+}
+
+func (s *scarce) Drop(f *device.Frame) { s.dropped++; s.Device.Drop(f) }
+
+type scarceTexture struct {
+	device.Texture
+	s *scarce
+}
+
+func (t *scarceTexture) Free() {
+	t.s.live = slices.DeleteFunc(t.s.live, func(x device.Texture) bool { return x == t.Texture })
+	t.Texture.Free()
+}
+
+// real returns the frame with the textures of the device below s.
+func (s *scarce) real(f *device.Frame) {
+	real := func(t *device.Texture) {
+		if x, ok := (*t).(*scarceTexture); ok {
+			*t = x.Texture
+		}
+	}
+	for i := range f.Early {
+		real(&f.Early[i].Texture)
+	}
+	for i := range f.Ops {
+		o := &f.Ops[i]
+		real(&o.Copy.Dst)
+		real(&o.Copy.Src)
+		real(&o.Upload.Texture)
+		if o.Pass != nil {
+			real(&o.Pass.Target)
+			for j := range o.Pass.Draws {
+				for k := range o.Pass.Draws[j].Textures {
+					real(&o.Pass.Draws[j].Textures[k])
+				}
+			}
+		}
+	}
+}
+
+func (s *scarce) Submit(f *device.Frame) (device.Ticket, error) { s.real(f); return s.Device.Submit(f) }
+
+// When the card's memory is used up, what no frame needs goes, and a frame
+// that needs too much fails alone.
+func TestScarce(t *testing.T) {
+	d := &scarce{Device: open(t), most: 10}
+	p := New(d, 1<<30)
+	c := newCanvas(t, p, 100, 100)
+	s := gfx.NewSurface(4, 4)
+	show := func(n, from int) error {
+		begin(t, c)
+		c.Clear(gfx.RGB(1, 2, 3))
+		c.SaveLayer(0.5, gfx.SrcOver) // a spare texture
+		for i := range n {
+			cover(s, gfx.RGB(uint8(from+i), 1, 1))
+			c.DrawImage(s, gfx.Rect{X: 4 * float64(i), W: 4, H: 4})
+		}
+		c.Restore()
+		_, err := c.End(nil)
+		return err
+	}
+	for i := range 40 {
+		if err := show(1, i); err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+	}
+	if err := show(20, 100); err == nil || d.dropped != 1 {
+		t.Errorf("a frame with 20 pictures: %v; %d frames were given back", err, d.dropped)
+	}
+	if err := show(5, 200); err != nil {
+		t.Error("after that:", err)
+	}
+	c.Close()
+	p.Close()
+	if len(d.live) != 0 {
+		t.Errorf("%d textures are left", len(d.live))
+	}
+}
+
+// After a frame that failed the canvas has the pixels it had, and none that
+// were never drawn.
+func TestFailedFrame(t *testing.T) {
+	d := open(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	old := newCanvas(t, p, 300, 300) // memory with something in it
+	begin(t, old)
+	old.Clear(gfx.RGB(255, 0, 255))
+	end(t, old)
+	read(t, old)
+	old.Close()
+	c := newCanvas(t, p, 300, 300)
+	defer c.Close()
+	for i, want := range []gfx.Color{{}, gfx.RGB(9, 9, 9)} {
+		begin(t, c)
+		c.Clear(gfx.RGB(1, 2, 3))
+		c.fail(errors.New("on purpose"))
+		if _, err := c.End(nil); err == nil {
+			t.Error("no error")
+		}
+		begin(t, c)
+		c.FillRect(gfx.Rect{W: 10, H: 10}, gfx.RGB(7, 7, 7))
+		end(t, c)
+		got := read(t, c)
+		at(t, got, 5, 5, gfx.RGB(7, 7, 7))
+		at(t, got, 200, 200, want)
+		if i == 0 {
+			begin(t, c)
+			c.Clear(gfx.RGB(9, 9, 9))
+			end(t, c)
+		}
+	}
+	d.Close()
+	if c.Begin() == nil {
+		t.Error("a frame on a closed device")
+	}
+	c.Clear(gfx.RGB(1, 2, 3)) // does nothing
+	if _, err := c.End(nil); err == nil {
+		t.Error("End without a frame")
+	}
+}
+
+// Where the middles of pixels are on the edges of texels, a picture that is
+// turned by a quarter has the pixels of the upright one.
+func TestTurned(t *testing.T) {
+	d := open(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	const n = 60
+	c := newCanvas(t, p, n, n)
+	defer c.Close()
+	img := newGen(3, n, n).images[2]
+	for _, k := range []float64{0.8, 1, 1.25, 1.5, 1.75, 2, 3} {
+		paint := gfx.Pattern{Image: img, Nearest: true, RepeatX: true, RepeatY: true}
+		want := gfx.NewSurface(n, n)
+		want.Scale(k, k)
+		want.FillRect(gfx.Rect{W: 100, H: 100}, paint)
+		begin(t, c)
+		c.Clear(gfx.Color{})
+		c.SetTransform(gfx.Affine{B: k, C: -k, E: n})
+		c.FillRect(gfx.Rect{W: 100, H: 100}, paint)
+		end(t, c)
+		got, bad := read(t, c), 0
+		for y := range n {
+			for x := range n {
+				if got.Pixel(n-1-y, x) != want.Pixel(x, y) {
+					bad++
+				}
+			}
+		}
+		if bad > 0 {
+			t.Errorf("scale %v: %d pixels", k, bad)
+		}
+	}
+	// Upright ones at scales and places that aren't exact in binary.
+	for i := range 90 {
+		r := gfx.Rect{X: float64(i%10) / 10, Y: float64(i/10) / 10, W: 40 * (0.6 + float64(i%9)/10), H: 30 * (0.7 + float64(i%7)/10)}
+		want := gfx.NewSurface(n, n)
+		begin(t, c)
+		for _, x := range []gfx.Canvas{want, c} {
+			x.Clear(gfx.Color{})
+			x.DrawImage(img, r)
+		}
+		end(t, c)
+		if n, worst := difference(read(t, c), want, 1); n > 0 {
+			t.Errorf("%v: %d pixels, %s", r, n, worst)
+		}
+	}
+}
+
+// An LCD mask is painted in grey until text has a shader of its own.
+func TestGreyMask(t *testing.T) {
+	d := open(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 8, 4)
+	defer c.Close()
+	m := &gfx.Mask{Pix: []uint8{255, 255, 255, 90, 0, 0, 0, 0, 0, 1, 1, 1}, Stride: 6, W: 2, H: 2, LCD: true}
+	begin(t, c)
+	c.Clear(gfx.RGB(255, 255, 255))
+	c.DrawMask(m, 3, 1, gfx.RGB(0, 0, 0))
+	c.DrawMask(m, -1, 1, gfx.RGB(0, 0, 0))
+	end(t, c)
+	got := read(t, c)
+	at(t, got, 3, 1, gfx.RGB(0, 0, 0))
+	at(t, got, 4, 1, gfx.RGB(225, 225, 225))
+	at(t, got, 3, 2, gfx.RGB(255, 255, 255))
+	at(t, got, 4, 2, gfx.RGB(254, 254, 254))
+	at(t, got, 0, 1, gfx.RGB(225, 225, 225))
 }
 
 // A frame with too much for the card is sent off in parts, also inside of
@@ -460,6 +692,57 @@ func TestExtremes(t *testing.T) {
 			c.Restore()
 		},
 		func(c gfx.Canvas) { c.SetBlendMode(gfx.Src); c.FillRect(all, nil) },
+		// Shapes without an outline don't even clear.
+		func(c gfx.Canvas) {
+			c.SetBlendMode(gfx.Src)
+			line := new(gfx.Path).MoveTo(5, 5).LineTo(20, 20)
+			c.Stroke(line, gfx.StrokeStyle{Width: -1}, gfx.RGB(1, 2, 3))
+			c.Stroke(line, gfx.StrokeStyle{Width: math.NaN()}, gfx.RGB(1, 2, 3))
+			dot := new(gfx.Path).MoveTo(5, 5).Close()
+			c.Fill(dot, gfx.RGB(1, 2, 3))
+			c.DrawShadow(dot, gfx.Pt(1, 1), 3, gfx.RGB(1, 2, 3))
+			c.FillRect(gfx.Rect{X: 3e9, W: 5, H: 5}, gfx.RGB(1, 2, 3))
+			c.SetTransform(gfx.Affine{A: 1})
+			c.Stroke(line, gfx.StrokeStyle{Width: 3}, gfx.RGB(1, 2, 3))
+		},
+		// One that covers no pixel clears.
+		func(c gfx.Canvas) {
+			c.SetBlendMode(gfx.Src)
+			c.Fill(new(gfx.Path).Circle(500, 500, 9), gfx.RGB(1, 2, 3))
+		},
+		func(c gfx.Canvas) {
+			c.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.Blur(4)})
+			c.DrawImage(img, gfx.Rect{X: -20, Y: -9, W: float64(img.W), H: float64(img.H)})
+			c.Restore()
+		},
+		// Gradients that float32 has no numbers for, or almost.
+		func(c gfx.Canvas) {
+			c.FillRect(all, gfx.RadialGradient{C0: gfx.Pt(10, 25), C1: gfx.Pt(40, 25), R1: 30.00001, Stops: stops})
+		},
+		func(c gfx.Canvas) { c.FillRect(all, gfx.Radial(gfx.Pt(20, 20), 1e18, stops...)) },
+		func(c gfx.Canvas) {
+			c.FillRect(all, gfx.RadialGradient{C0: gfx.Pt(-1e10, 5), C1: gfx.Pt(10, 5), R1: 9, Stops: stops, Dither: true})
+		},
+		func(c gfx.Canvas) { c.FillRect(all, gfx.Radial(gfx.Pt(20, 20), math.NaN(), stops...)) },
+		func(c gfx.Canvas) { c.FillRect(all, gfx.Radial(gfx.Pt(20, 20), math.Inf(1), stops...)) },
+		func(c gfx.Canvas) {
+			c.FillRect(all, gfx.ConicGradient{Center: gfx.Pt(20, 20), Angle: math.NaN(), Stops: stops})
+		},
+		func(c gfx.Canvas) {
+			c.Scale(1e-40, 1e-40)
+			c.FillRect(gfx.Rect{W: 1e42, H: 1e42}, gfx.ConicGradient{Center: gfx.Pt(2e41, 2e41), Stops: stops})
+		},
+		func(c gfx.Canvas) {
+			c.FillRect(all, gfx.LinearGradient{Start: gfx.Pt(10, 0), End: gfx.Pt(20, 5), Stops: stops, Spread: 7})
+		},
+		// The same colours with and without dither have two tables.
+		func(c gfx.Canvas) {
+			g := gfx.LinearGradient{End: gfx.Pt(50, 0), Stops: []gfx.Stop{{Color: gfx.RGB(9, 9, 9)}, {Offset: 1, Color: gfx.RGB(99, 9, 9)}}}
+			c.FillRect(gfx.Rect{W: 50, H: 20}, g)
+			g.Dither = true
+			c.FillRect(gfx.Rect{Y: 20, W: 50, H: 20}, g)
+		},
+		func(c gfx.Canvas) { c.FillRect(all, gfx.RGB(200, 0, 0)); c.Clear(gfx.RGB(1, 2, 3)) },
 		func(c gfx.Canvas) { c.Restore(); c.Restore(); c.Fill(nil, gfx.RGB(1, 2, 3)); c.DrawImage(nil, all) },
 	} {
 		want := gfx.NewSurface(50, 40)

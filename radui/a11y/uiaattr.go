@@ -36,7 +36,9 @@ const (
 
 // formatSpan is the Format unit around byte offset b: the text between
 // the nearest places where a run starts or ends. Such a place before a
-// line break moves past it, so the break stays with the text it ends.
+// line break moves past it, so the break stays with the text it ends. A
+// place inside a link does not count: Narrator says "link" for every unit,
+// so a link with a bold word would be read as three (#296).
 func formatSpan(t *Text, b int) (int, int) {
 	s := t.Value
 	n := 2 * len(t.Runs)
@@ -51,7 +53,14 @@ func formatSpan(t *Text, b int) (int, int) {
 		}
 		return p
 	}
-	usable := func(p int) bool { return p > 0 && p < len(s) && utf8.RuneStart(s[p]) }
+	links := textLinks(t)
+	usable := func(p int) bool {
+		if p <= 0 || p >= len(s) || !utf8.RuneStart(s[p]) {
+			return false
+		}
+		i := sort.Search(len(links), func(k int) bool { return links[k].end > p })
+		return i == len(links) || links[i].start >= p
+	}
 	j := sort.Search(n, func(k int) bool { return at(k) > b })
 	start, end := 0, len(s)
 	for k := j - 1; k >= 0; k-- {
@@ -233,6 +242,19 @@ func readOnlyAttr(n *Node) attrValue {
 	return v
 }
 
+// nodeAttr is an attribute that n has one value of, whatever its Runs say.
+func nodeAttr(n *Node, id int32) (attrValue, bool) {
+	switch {
+	case id == uiaIsReadOnlyAttributeID:
+		return readOnlyAttr(n), true
+	case id == uiaStyleIDAttributeID && n.Role == RoleHeading && n.Text.Runs != nil:
+		// The element is the heading and says so (HeadingLevel). Said of
+		// its text too, Narrator reads the level twice (#296).
+		return attrValue{vt: vtI4, n: uiaStyleNormal}, true
+	}
+	return attrValue{}, false
+}
+
 func rangeAttribute(o *comObject, a *callArgs) uintptr {
 	r, hr := rangeOf(o)
 	if hr != sOK {
@@ -245,10 +267,8 @@ func rangeAttribute(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	out := (*variant)(ptrAt(a.out(1)))
-	var v attrValue
-	if a.i32(0) == uiaIsReadOnlyAttributeID {
-		v = readOnlyAttr(rc.c.n)
-	} else if rc.tx.Runs != nil {
+	v, ok := nodeAttr(rc.c.n, a.i32(0))
+	if !ok && rc.tx.Runs != nil {
 		w, mixed, ok := rangeValue(rc.tx, a.i32(0), rc.bs, rc.be)
 		if mixed {
 			return uintptr(setReserved(out, "UiaGetReservedMixedAttributeValue", uiaOS.mixedValue))
@@ -297,8 +317,8 @@ func rangeFindAttribute(o *comObject, a *callArgs) uintptr {
 		return uintptr(sOK) // NULL: not found
 	}
 	s, e, found := rc.bs, rc.be, false
-	if a.i32(0) == uiaIsReadOnlyAttributeID {
-		found = match(readOnlyAttr(rc.c.n))
+	if v, ok := nodeAttr(rc.c.n, a.i32(0)); ok {
+		found = match(v)
 	} else if rc.tx.Runs != nil {
 		s, e, found = findAttr(rc.tx, a.i32(0), rc.bs, rc.be, a.i32(2) != 0, match)
 	}
@@ -349,7 +369,9 @@ func rangeEnclosing(o *comObject, a *callArgs) uintptr {
 	return uintptr(sOK)
 }
 
-// rangeChildren is GetChildren: the elements of the links in the range.
+// rangeChildren is GetChildren: the elements of the links in the range. A
+// link that holds the whole range is its enclosing element, not a child;
+// Narrator would say it once more after its text (#296).
 func rangeChildren(o *comObject, a *callArgs) uintptr {
 	r, hr := rangeOf(o)
 	if hr != sOK {
@@ -363,7 +385,7 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 	}
 	var objs []*comObject
 	for _, l := range linksIn(rc.tx, rc.bs, rc.be) {
-		if rc.c.s.node(l.id) == nil || len(objs) >= math.MaxUint16 {
+		if rc.c.s.node(l.id) == nil || l.start <= rc.bs && rc.be <= l.end || len(objs) >= math.MaxUint16 {
 			continue
 		}
 		if q := r.w.objFor(rc.c.s, l.id); q != nil {

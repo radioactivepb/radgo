@@ -56,7 +56,7 @@ In a chained Ogg file one stream follows another. Radio stations begin a new one
 
 ### Damaged files
 
-media/ogg skips pages whose checksum is wrong. When a part of the file is lost in this way, or a packet cannot be decoded, a read returns an error that matches audio.ErrDamaged, once, and the next read goes on. The samples that are missing, up to about a million per channel at a time, are replaced by silence, so that later ones keep their time. A packet that was cut off gives what is left of it, as the format wants it, and is not reported.
+media/ogg skips pages whose checksum is wrong. When a part of the file is lost in this way, or a packet cannot be decoded, a read returns an error that matches audio.ErrDamaged, once, and the next read goes on. The samples that are missing, up to about a million per channel at a time, are replaced by silence, so that later ones keep their time. A packet that was cut off gives what is left of it, as the format wants it, and is not reported. With Options.Chained, a stream whose headers are damaged is left out, and that is reported in the same way.
 
 ### Untrusted input
 
@@ -183,7 +183,9 @@ type Options struct {
     // chained Ogg file, such as the next song of a radio station, instead
     // of returning io.EOF. A stream with another sample rate or number of
     // channels ends it with an error that matches ErrUnsupported. Such a
-    // Reader has no Length and cannot seek.
+    // Reader has no Length and cannot seek. A file with many streams that
+    // have different setup headers but next to no sound ends with an error
+    // that matches ErrTooLarge.
     Chained bool
 }
 ```
@@ -313,7 +315,7 @@ func (d *Reader) SeekFrame(frame int64) error
 
 SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
 
-In an Ogg file it is exact: the samples are the same as in a decode from the start. Matroska rounds times, mostly to a millisecond. The position is then exact as well for the block sizes that all known encoders use, if there is no gap in the times before it.
+In an Ogg file it is exact: the samples are the same as in a decode from the start. Matroska rounds times, mostly to a millisecond. The position is then exact as well for the block sizes that all known encoders use, if there is no gap in the times before it. The first SeekFrame reads some packets at the start of such a file, to compare its times with them.
 
 <details><summary>Example</summary>
 <p>

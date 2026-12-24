@@ -624,7 +624,9 @@ func (f *TextField) Paint(p *Painter) {
 	}
 	in := f.inner()
 	p.Save()
-	p.Clip(gfx.Rect{X: in.X - 1, Y: 1, W: in.W + 2, H: r.H - 2})
+	// A pixel past the text's box, and what a synthetic italic leans.
+	over := 1 + slantReach(f.ed.face())
+	p.Clip(gfx.Rect{X: in.X - over, Y: 1, W: in.W + 2*over, H: r.H - 2})
 	x, y := f.textOrigin()
 	f.ed.paint(p, x, y, f.Placeholder, math.Inf(-1), math.Inf(1))
 	p.Restore()

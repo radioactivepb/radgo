@@ -181,6 +181,8 @@ type RichText struct {
 	caret  int
 	press  int // span pressed, for link clicks
 	drag   bool
+	// painted is the largest slantReach of the faces painted last.
+	painted float64
 
 	// block is the kind of block DocView shows the paragraph in, for
 	// screen readers.
@@ -353,6 +355,10 @@ func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
+	t.painted = 0
+	for i := range t.spans {
+		t.painted = max(t.painted, slantReach(spanFace(th, &t.spans[i])))
+	}
 	f := textFills{hl: matchBackground(th), marks: t.marks}
 	if len(t.marks) > 0 {
 		carets := caretCache{}

@@ -39,7 +39,7 @@ func TestSecureURL(t *testing.T) {
 // A token is never sent to a plain http server.
 func TestPublishRefusesHTTP(t *testing.T) {
 	b, _ := newTest(t, t.TempDir(), "p")
-	b.Publish("p", &ForgejoRelease{Server: "http://git.example.com", Repo: "me/app", Tag: "v1", Token: "tok"})
+	b.Publish("p", &Release{Server: "http://git.example.com", Repo: "me/app", Tag: "v1", Token: "tok"})
 	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "not an https URL") {
 		t.Fatalf("got %v", err)
 	}
@@ -111,7 +111,7 @@ func TestReleaseGuardCustomTag(t *testing.T) {
 		return &AppSpec{
 			App:     pack.App{ID: "com.example.Hello", Name: "Hello"},
 			Main:    "./cmd/hello",
-			Release: &ForgejoRelease{Server: "https://git.example", Repo: "me/app", Tag: tag},
+			Release: &Release{Server: "https://git.example", Repo: "me/app", Tag: tag},
 		}
 	}
 	b, _ := newTest(t, "", "release-version") // not a git repository: version "dev"

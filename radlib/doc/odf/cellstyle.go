@@ -12,10 +12,10 @@ import (
 // CellStyle is how a spreadsheet cell looks. The zero value is a plain
 // cell.
 //
-// Experimental: new in 0.5.
+// Experimental: new in 0.6.
 type CellStyle struct {
 	Bold, Italic, Underline, Strike bool
-	Font                            string  // font family, or "" for the default
+	Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
 	Size                            float64 // points, or 0 for the default
 	// Color is the text's colour and Fill the background's, as "RRGGBB",
 	// or "" for the default.
@@ -25,15 +25,35 @@ type CellStyle struct {
 	Align, VAlign string
 	Wrap          bool   // break long text into lines
 	Border        string // "RRGGBB" of a thin line around the cell, or "" for none
+	// BorderTop, BorderRight, BorderBottom and BorderLeft are "RRGGBB"
+	// of a thin line on one side of the cell, or "". A side with "" has
+	// Border's line. ReadSpreadsheet gives Border when all four sides
+	// have a line of one colour, and the sides otherwise.
+	BorderTop, BorderRight, BorderBottom, BorderLeft string
 }
 
 // maxFontSize is the largest font size written, in points.
 const maxFontSize = 1000
 
+// borderSides are the sides of a cell, in the order of
+// CellStyle.sides.
+var borderSides = [4]string{"top", "right", "bottom", "left"}
+
+// sides returns the colour of the line on each side, or "".
+func (s *CellStyle) sides() [4]string {
+	out := [4]string{s.BorderTop, s.BorderRight, s.BorderBottom, s.BorderLeft}
+	for i := range out {
+		if out[i] == "" {
+			out[i] = s.Border
+		}
+	}
+	return out
+}
+
 // properties returns the property elements of a cell style that looks
 // like s.
 func (s *CellStyle) properties() (string, error) {
-	for _, c := range []string{s.Color, s.Fill, s.Border} {
+	for _, c := range []string{s.Color, s.Fill, s.Border, s.BorderTop, s.BorderRight, s.BorderBottom, s.BorderLeft} {
 		if c != "" && !validColor(c) {
 			return "", fmt.Errorf("colour %q is not RRGGBB", c)
 		}
@@ -58,8 +78,19 @@ func (s *CellStyle) properties() (string, error) {
 	if s.Fill != "" {
 		cell.WriteString(` fo:background-color="#` + strings.ToLower(s.Fill) + `"`)
 	}
-	if s.Border != "" {
-		cell.WriteString(` fo:border="0.75pt solid #` + strings.ToLower(s.Border) + `"`)
+	line := func(attr, color string) {
+		cell.WriteString(` ` + attr + `="0.75pt solid #` + strings.ToLower(color) + `"`)
+	}
+	if sides := s.sides(); sides == ([4]string{sides[0], sides[0], sides[0], sides[0]}) {
+		if sides[0] != "" {
+			line("fo:border", sides[0])
+		}
+	} else {
+		for i, c := range sides {
+			if c != "" {
+				line("fo:border-"+borderSides[i], c)
+			}
+		}
 	}
 	if s.Wrap {
 		cell.WriteString(` fo:wrap-option="wrap"`)
@@ -127,11 +158,39 @@ func validColor(c string) bool {
 }
 
 // cellStyles reads the looks of a spreadsheet's cell styles.
+//
+// A file can give one name, or one style's attributes, to millions of
+// cells and styles, so each name is looked up once where it is written
+// and each style's own properties are applied once.
 type cellStyles struct {
 	styles *styles
 	named  map[string]*CellStyle
+	// resolved holds each style's properties over its parents'.
+	resolved map[*style]cellLook
 	// shared holds one CellStyle for each look.
 	shared map[CellStyle]*CellStyle
+}
+
+// cellLook is a CellStyle being read: the border is kept by side, and
+// look's border fields are unset.
+type cellLook struct {
+	look  CellStyle
+	sides [4]string
+}
+
+// style returns l as a CellStyle.
+func (l cellLook) style() CellStyle {
+	s := l.look
+	if c := l.sides[0]; l.sides == ([4]string{c, c, c, c}) {
+		s.Border = c
+	} else {
+		s.BorderTop, s.BorderRight, s.BorderBottom, s.BorderLeft = l.sides[0], l.sides[1], l.sides[2], l.sides[3]
+	}
+	return s
+}
+
+func newCellStyles(st *styles) *cellStyles {
+	return &cellStyles{styles: st, named: map[string]*CellStyle{}, resolved: map[*style]cellLook{}, shared: map[CellStyle]*CellStyle{}}
 }
 
 // get returns the look of the named cell style, or nil for a plain one.
@@ -142,17 +201,8 @@ func (cs *cellStyles) get(name string) *CellStyle {
 	if s, ok := cs.named[name]; ok {
 		return s
 	}
-	var look CellStyle
-	chain := cs.styles.chain("table-cell", name)
-	// From the farthest parent, so that nearer styles win. "Default" is
-	// what every cell has.
-	for i := len(chain) - 1; i >= 0; i-- {
-		if st := chain[i]; st.name != "Default" || st.auto {
-			cs.apply(&look, st)
-		}
-	}
 	var s *CellStyle
-	if look != (CellStyle{}) {
+	if look := cs.resolve(name).style(); look != (CellStyle{}) {
 		if s = cs.shared[look]; s == nil {
 			s = &look
 			cs.shared[look] = s
@@ -162,8 +212,32 @@ func (cs *cellStyles) get(name string) *CellStyle {
 	return s
 }
 
-// apply sets in look what a style says.
-func (cs *cellStyles) apply(look *CellStyle, st *style) {
+// resolve returns what the named style and its parents say.
+func (cs *cellStyles) resolve(name string) cellLook {
+	var look cellLook
+	chain := cs.styles.chain("table-cell", name)
+	// Start from the nearest ancestor already resolved.
+	n := 0
+	for ; n < len(chain); n++ {
+		if l, ok := cs.resolved[chain[n]]; ok {
+			look = l
+			break
+		}
+	}
+	// From the farthest parent, so that nearer styles win. "Default" is
+	// what every cell has.
+	for i := n - 1; i >= 0; i-- {
+		if st := chain[i]; st.name != "Default" || st.auto {
+			cs.apply(&look, st)
+		}
+		cs.resolved[chain[i]] = look
+	}
+	return look
+}
+
+// apply sets in l what a style says.
+func (cs *cellStyles) apply(l *cellLook, st *style) {
+	look := &l.look
 	color := func(v string) string {
 		v = strings.TrimPrefix(v, "#")
 		if !validColor(v) {
@@ -212,17 +286,20 @@ func (cs *cellStyles) apply(look *CellStyle, st *style) {
 		if v := c.attr(nsFO, "wrap-option"); v != "" {
 			look.Wrap = v == "wrap"
 		}
-		for _, side := range []string{"border", "border-top", "border-left", "border-bottom", "border-right"} {
-			v := c.attr(nsFO, side)
-			if v == "" {
-				continue
-			}
-			look.Border = ""
+		line := func(v string) string {
 			if i := strings.LastIndexByte(v, '#'); i >= 0 {
-				look.Border = color(v[i:])
+				return color(v[i:])
 			}
-			if look.Border != "" {
-				break
+			return "" // "none"
+		}
+		// fo:border is every side; a side's own attribute wins.
+		if v := c.attr(nsFO, "border"); v != "" {
+			colour := line(v)
+			l.sides = [4]string{colour, colour, colour, colour}
+		}
+		for i, side := range borderSides {
+			if v := c.attr(nsFO, "border-"+side); v != "" {
+				l.sides[i] = line(v)
 			}
 		}
 	}
@@ -242,8 +319,14 @@ func (cs *cellStyles) apply(look *CellStyle, st *style) {
 }
 
 // firstFamily returns the first name of a CSS font family list, without
-// quotes.
+// quotes, or "" for one longer than a font name can be
+// (maxFontNameScan).
 func firstFamily(s string) string {
+	// One long list can be shared by every style, and one name by every
+	// cell: look at the start of it only.
+	if len(s) > 4*maxFontNameScan {
+		s = s[:4*maxFontNameScan]
+	}
 	s = strings.TrimSpace(s)
 	switch {
 	case strings.HasPrefix(s, "'"):
@@ -253,30 +336,34 @@ func firstFamily(s string) string {
 	default:
 		s, _, _ = strings.Cut(s, ",")
 	}
-	return strings.TrimSpace(strings.NewReplacer(`'`, "", `"`, "").Replace(s))
+	s = strings.TrimSpace(strings.NewReplacer(`'`, "", `"`, "").Replace(s))
+	if len(s) > maxFontNameScan {
+		return ""
+	}
+	return s
 }
 
 // columnStyles are the default cell styles of a table's columns: run i
 // covers the columns before end[i] that no earlier run covers.
 type columnStyles struct {
 	end   []int
-	names []string
+	looks []*CellStyle
 }
 
-func (c *columnStyles) at(col int) string {
+func (c *columnStyles) at(col int) *CellStyle {
 	if i := sort.SearchInts(c.end, col+1); i < len(c.end) {
-		return c.names[i]
+		return c.looks[i]
 	}
-	return ""
+	return nil
 }
 
 // add collects the columns below e.
-func (c *columnStyles) add(e *node, depth int) {
+func (c *columnStyles) add(e *node, cs *cellStyles, depth int) {
 	for _, k := range e.kids {
 		switch {
 		case k.is(nsTable, "table-columns"), k.is(nsTable, "table-header-columns"), k.is(nsTable, "table-column-group"):
 			if depth < 32 {
-				c.add(k, depth+1)
+				c.add(k, cs, depth+1)
 			}
 		case k.is(nsTable, "table-column"):
 			n := 1
@@ -288,7 +375,7 @@ func (c *columnStyles) add(e *node, depth int) {
 				before = c.end[len(c.end)-1]
 			}
 			c.end = append(c.end, min(before+n, 1<<21))
-			c.names = append(c.names, k.attr(nsTable, "default-cell-style-name"))
+			c.looks = append(c.looks, cs.get(k.attr(nsTable, "default-cell-style-name")))
 		}
 	}
 }

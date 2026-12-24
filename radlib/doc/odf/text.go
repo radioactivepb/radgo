@@ -36,7 +36,7 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // document with headers or footers has a Document.Section with its
 // page, header and footer, from the master page the document starts
 // with; their page numbers and page counts are runs with Run.Field set.
-// (Comments, headers and footers are new in 0.5.)
+// (Comments, headers and footers are new in 0.6.)
 //
 // Repeat counts let a tiny file describe vast tables, so a table cell
 // that is repeated, or sits in a repeated row, is read once and the

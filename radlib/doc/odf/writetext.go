@@ -45,6 +45,9 @@ const maxWriteDepth = 32
 // paragraph that anchors it. A paragraph style that is not a heading is
 // written as a named style of that name, with no formatting of its own.
 //
+// A picture whose name an earlier one has is given a number after it, as
+// LibreOffice can drop one of two pictures with one name.
+//
 // Images whose size is 0 are shown at their pixel size at 96 dpi;
 // those that are not PNG, JPEG or GIF and have no size are 1 inch
 // square.
@@ -99,6 +102,8 @@ func writeTextParts(d *docx.Document, flat bool) (*odtWriter, string, error) {
 		usedNames: map[string]bool{},
 		fonts:     map[string]bool{},
 		media:     map[[32]byte]string{},
+
+		frameNames: map[string]int{},
 	}
 	tw.page()
 	tw.scanComments(d.Blocks, 0)
@@ -236,6 +241,7 @@ type odtWriter struct {
 	fonts      map[string]bool
 	tables     int
 	frames     int
+	frameNames map[string]int      // names taken, with the last number added to each
 	media      map[[32]byte]string // image data hash -> part name
 	pictures   []part
 	notes      int                // notes written, for their IDs
@@ -243,8 +249,9 @@ type odtWriter struct {
 	footnotes  int
 	endnotes   int
 
-	// flat is set for a single XML file; inline counts the image bytes
-	// written into it, and err is why writing cannot go on.
+	// flat is set for a single XML file; inline counts the bytes of
+	// base64 pictures written into it, and err is why writing cannot go
+	// on.
 	flat   bool
 	inline int
 	err    error
@@ -278,10 +285,6 @@ const (
 	annStarted = 1 << iota
 	annEnded
 )
-
-// maxInline is the most image bytes written into a flat XML file, where
-// each use of a picture holds its own copy.
-const maxInline = 1 << 29
 
 // scanComments notes which comments have an end marker.
 func (tw *odtWriter) scanComments(blocks []docx.Block, depth int) {
@@ -904,10 +907,13 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 	if frameName == "" {
 		frameName = "Image" + strconv.Itoa(tw.frames)
 	}
+	frameName = tw.frameName(frameName)
 	fmt.Fprintf(b, `<draw:frame draw:name="%s" text:anchor-type="as-char" svg:width="%s" svg:height="%s" draw:z-index="0">`, esc(frameName), pt(w), pt(h))
 	if tw.flat {
-		if tw.inline += len(img.Data); tw.inline > maxInline {
-			tw.err = fmt.Errorf("%w: more than %d bytes of pictures in a flat file", ErrTooLarge, maxInline)
+		// Each use of a picture holds its own copy: stop before the
+		// file cannot be written anyway (see writeFlat).
+		if tw.inline += base64.StdEncoding.EncodedLen(len(img.Data)); tw.inline > maxFlat {
+			tw.err = fmt.Errorf("%w: more than %d bytes of pictures in a flat file", ErrTooLarge, maxFlat)
 			return
 		}
 		b.WriteString(`<draw:image draw:mime-type="` + esc(ct) + `"><office:binary-data>`)
@@ -920,6 +926,24 @@ func (tw *odtWriter) image(b *strings.Builder, img *docx.Image) {
 		b.WriteString(`<svg:desc>` + esc(img.AltText) + `</svg:desc>`)
 	}
 	b.WriteString(`</draw:frame>`)
+}
+
+// frameName returns name, or name with a number when an earlier picture
+// has it: LibreOffice can drop a picture whose name another one has.
+func (tw *odtWriter) frameName(name string) string {
+	n := name
+	if last, taken := tw.frameNames[name]; taken {
+		for {
+			last++
+			n = name + " " + strconv.Itoa(last)
+			if _, ok := tw.frameNames[n]; !ok {
+				break
+			}
+		}
+		tw.frameNames[name] = last
+	}
+	tw.frameNames[n] = 1
+	return n
 }
 
 // listItem opens the list item for a paragraph, closing and opening

@@ -10,7 +10,8 @@ import (
 // style is a paragraph or text style.
 type style struct {
 	name, display, family, parent string
-	auto                          bool // automatic (unnamed in the UI)
+	up                            *style // the parent style, or nil
+	auto                          bool   // automatic (unnamed in the UI)
 	text                          *node
 	cell, para                    *node // table-cell and paragraph properties
 	align                         string
@@ -72,19 +73,24 @@ func newStyles(p *pkg) *styles {
 		add(doc.child(nsOffice, "styles"), false)
 		add(doc.child(nsOffice, "automatic-styles"), true)
 	}
+	// Parents are found once: a long parent name may be shared by a
+	// style that every paragraph or cell uses.
+	for _, st := range s.byKey {
+		if st.parent != "" {
+			st.up = s.byKey[st.family+"/"+st.parent]
+		}
+	}
 	return s
 }
 
 // chain returns a style and its ancestors, nearest first.
 func (s *styles) chain(family, name string) []*style {
 	var out []*style
-	for i := 0; name != "" && i < 32; i++ {
-		st := s.byKey[family+"/"+name]
-		if st == nil {
-			break
-		}
+	if name == "" {
+		return nil
+	}
+	for st := s.byKey[family+"/"+name]; st != nil && len(out) < 32; st = st.up {
 		out = append(out, st)
-		name = st.parent
 	}
 	return out
 }

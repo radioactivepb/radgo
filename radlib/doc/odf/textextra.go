@@ -220,7 +220,9 @@ func (t *textReader) readHeaders(body *node) {
 }
 
 // pageSetup reads the page layout of a master page. ODF measures the
-// margins to the header and footer, Word to the text.
+// margins to the header and footer, Word to the text. The height of an
+// ODF header includes its spacing to the text, as LibreOffice writes and
+// lays it out.
 func (t *textReader) pageSetup(mp *node) docx.PageSetup {
 	var p docx.PageSetup
 	name := mp.attr(nsStyle, "page-layout-name")
@@ -248,7 +250,9 @@ func (t *textReader) pageSetup(mp *node) docx.PageSetup {
 			if v == 0 {
 				v = length(h.attr(nsSVG, "height"))
 			}
-			return v + length(h.attr(nsFO, spacing))
+			// The spacing alone is the least it can be when no height
+			// is given.
+			return max(v, length(h.attr(nsFO, spacing)))
 		}
 		has := func(tag string) bool {
 			e := mp.child(nsStyle, tag)

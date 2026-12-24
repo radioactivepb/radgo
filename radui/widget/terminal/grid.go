@@ -303,7 +303,11 @@ func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y 
 		p.Canvas.DrawMask(c.boxMask(cell.Rune, w, ps.h), ps.ox+x, ps.oy+y, fg)
 		return
 	}
-	c.drawText(p, ps, c.scr.CellText(cell), bold, x, y, w, fg)
+	// (A cell can have no text: one left at the end of a row where a block
+	// of sized text did not fit.)
+	if s := c.scr.CellText(cell); s != "" {
+		c.drawText(p, ps, s, bold, x, y, w, fg)
+	}
 }
 
 // drawText draws s in the row at y, starting at x in a cell w wide. What

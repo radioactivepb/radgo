@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -132,6 +133,10 @@ func TestWinLateDropE2E(t *testing.T) {
 			cmd.Env = append(os.Environ(),
 				fmt.Sprintf("RADUI_TEST_LATE_SOURCE=%d %d 200 200", int(corner[0])-240, int(corner[1])),
 				"RADUI_TEST_LATE_FILE="+file)
+			// Without a console it could get a new one, and a terminal window
+			// that takes the front while the test drags.
+			const createNoWindow = 0x08000000
+			cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow}
 			in, err := cmd.StdinPipe()
 			if err != nil {
 				t.Fatal(err)
@@ -173,7 +178,7 @@ func TestWinLateDropE2E(t *testing.T) {
 					default:
 					}
 				}
-				t.Fatalf("the source did not say %q; the lists got %q", what, log)
+				t.Fatalf("the source did not say %q; the lists got %q\n%s", what, log, strings.Join(story, "\n"))
 			}
 			wait("ready")
 			run(300 * time.Millisecond)

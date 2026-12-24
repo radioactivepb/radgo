@@ -146,3 +146,19 @@ func TestResizeBash32CountsTooMany(t *testing.T) {
 		}
 	}
 }
+
+// A shell that does not draw again for a new size (dash) leaves it open
+// whose the next way up is: here a job's, which updates the first of its
+// three rows. Every row stays where it is.
+func TestResizeJobGoesUp(t *testing.T) {
+	s := NewScreen(80, 12, &Options{Scrollback: 100})
+	s.PtySized(80)
+	s.SetShellEditing(true)
+	s.Write([]byte("$ \r\n\r\x1b[Klayer1: 0\r\n\r\x1b[Klayer2: 0\r\n\r\x1b[Klayer3: 0\r\n"))
+	s.Resize(60, 12)
+	s.PtySized(60)
+	s.Write([]byte("\x1b[3A\r\x1b[Klayer1: complete\r\x1b[3Bstatus done"))
+	if got, want := logicalLines(s), []string{"$", "layer1: complete", "layer2: 0", "layer3: 0", "status done"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

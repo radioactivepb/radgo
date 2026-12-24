@@ -213,3 +213,58 @@ func TestSystemScripts(t *testing.T) {
 		}
 	}
 }
+
+// Issue #271: on macOS a script is drawn with the font the system draws it
+// with, and Arial Unicode MS, which has most of them, only draws what no
+// other font has.
+func TestMacScripts(t *testing.T) {
+	all := ""
+	for _, sc := range fallbackScripts {
+		for _, r := range sc.letters {
+			if !strings.ContainsRune(all, r) {
+				all += string(r)
+			}
+		}
+	}
+	he, ar, hy, ka := lettersOf(t, "he"), lettersOf(t, "ar"), lettersOf(t, "hy"), lettersOf(t, "ka")
+	c := lettersCatalog(t,
+		lettersFamily{"Arial Unicode MS", all + "☂", false},
+		lettersFamily{"Arial", he + ar, false},
+		lettersFamily{"Helvetica Neue", ka, false},
+		lettersFamily{"Bangla MN", lettersOf(t, "bn"), false},
+		lettersFamily{"Kohinoor Bangla", lettersOf(t, "bn"), false},
+		lettersFamily{".SF Bangla", lettersOf(t, "bn"), false},
+		lettersFamily{"Kohinoor Telugu", lettersOf(t, "te"), false},
+		lettersFamily{".SF Armenian", hy, false},
+		lettersFamily{".SF Georgian", ka, false},
+		lettersFamily{".SF Hebrew", he, false},
+		lettersFamily{".SF Arabic", ar, false},
+		lettersFamily{"Lao Sangam MN", lettersOf(t, "lo"), false},
+		lettersFamily{"Hiragino Sans", lettersOf(t, "ja"), false},
+		lettersFamily{"Hiragino Sans GB", lettersOf(t, "zh-cn"), false},
+	)
+	for _, primary := range []string{"Helvetica", "DejaVu Sans"} {
+		fonts, err := c.load([]string{primary}, 400)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for lang, want := range map[string]string{
+			"hy": ".SF Armenian", "ka": ".SF Georgian", "ar": ".SF Arabic",
+			"bn": ".SF Bangla", "te": "Kohinoor Telugu", "lo": "Lao Sangam MN", "zh-cn": "Hiragino Sans GB",
+			"ta": "Arial Unicode MS",
+		} {
+			if got := drawnWith(t, c, fonts, lang); got != want {
+				t.Errorf("%s: %s is drawn with %q, want %q", primary, lang, got, want)
+			}
+		}
+	}
+	// It draws the rest also where no script needs it.
+	c = lettersCatalog(t, lettersFamily{"Arial Unicode MS", "\u2ff0", false})
+	fonts, err := c.load([]string{"DejaVu Sans"}, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := fonts[len(fonts)-1]; len(fonts) != 2 || !last.Has('\u2ff0') {
+		t.Errorf("Arial Unicode MS is not the last fallback of %d fonts", len(fonts))
+	}
+}

@@ -93,8 +93,8 @@ type Options struct {
 	// Defpoints).
 	Plot bool
 	// Show, if not nil, alone decides which layers are drawn, with Off,
-	// Frozen and Plot left to it. It is called once for each layer that is
-	// used, in no particular order; a layer that the drawing's table
+	// Frozen and Plot left to it. It is called for each layer that is
+	// used, once or twice, in no particular order; a layer that the drawing's table
 	// doesn't have comes with its Name only.
 	Show func(drawing.Layer) bool
 
@@ -323,7 +323,7 @@ func fit(o *Options, r rect, pg *page) (View, error) {
 
 // Bounds returns the corners of what is drawn of d with these options, in
 // drawing units: all that is on visible layers, with text as large as it is
-// drawn but without the width of lines, or for a sheet the part of the model
+// drawn and polylines with their width but not their lineweight, or for a sheet the part of the model
 // on its paper. min and max are both zero for a drawing with nothing to
 // see. d.Min and d.Max are not looked at, as files often have them wrong.
 //
@@ -385,7 +385,8 @@ func plan(ctx context.Context, d *drawing.Drawing, o *Options) (View, *page, err
 
 // Draw draws d on c, in the rectangle from (0, 0) to (Width, Height) in the
 // coordinates c has now, and leaves c's state as it was. Nothing outside the
-// rectangle is painted. With no size in opt it takes c's Size, which is
+// rectangle is painted, unless c is turned and its ClipRect takes the box
+// around it, as that of a [gfx.Surface] does. With no size in opt it takes c's Size, which is
 // right for a canvas whose transform is the identity: give Width and Height
 // for any other.
 //
@@ -437,9 +438,10 @@ func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface,
 	if w*h > MaxPixels {
 		return nil, fmt.Errorf("%w: %v by %v pixels", ErrTooLarge, w, h)
 	}
-	s := gfx.NewSurface(int(w), int(h))
+	s := gfx.NewSurface(int(max(w, 1)), int(max(h, 1)))
 	if !o.Transparent {
 		s.Clear(o.Background)
+		o.Transparent = true // not to paint it again
 	}
 	if err := draw(ctx, s, d, &o, v, pg, 1); err != nil {
 		return nil, err
@@ -497,7 +499,5 @@ func draw(ctx context.Context, c target, d *drawing.Drawing, o *Options, v View,
 		p.view = r
 	}
 	p.pen.c = c
-	err := p.all()
-	p.pen.flush()
-	return err
+	return p.all()
 }

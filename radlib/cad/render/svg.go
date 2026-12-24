@@ -17,7 +17,8 @@ const svgDetail = 8
 
 // WriteSVG writes d to w as an SVG 1.1 document. Its size in inches is the
 // size of the picture divided by Options.DPI, and its unit is a canvas unit.
-// Text is written as shapes, so it looks the same without the font, but can't
+// As it can be enlarged, it has finer dashes and smaller text than an [Image]
+// of the size, which shows them as lines and bars. Text is written as shapes, so it looks the same without the font, but can't
 // be searched. The errors are those of [Draw], and those of w.
 func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options) error {
 	o, err := options(d, opt)
@@ -28,7 +29,8 @@ func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options
 	if err != nil {
 		return err
 	}
-	s := &svgWriter{w: bufio.NewWriter(w)}
+	s := &svgWriter{out: w}
+	s.w = bufio.NewWriter(s)
 	s.str(`<svg xmlns="http://www.w3.org/2000/svg" width="`)
 	s.num(v.Width / o.DPI)
 	s.str(`in" height="`)
@@ -45,9 +47,19 @@ func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options
 
 // svgWriter is a target that writes SVG elements.
 type svgWriter struct {
-	w     *bufio.Writer
+	out   io.Writer
+	err   error         // of out
+	w     *bufio.Writer // to the svgWriter itself, which passes it on
 	buf   []byte
 	clips int // nested svg elements that are open
+}
+
+func (s *svgWriter) Write(b []byte) (int, error) {
+	n, err := s.out.Write(b)
+	if err != nil {
+		s.err = err
+	}
+	return n, err
 }
 
 func (s *svgWriter) str(t string) { s.w.WriteString(t) }

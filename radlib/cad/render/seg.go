@@ -121,7 +121,13 @@ type lengths [17]float64
 // length returns how long s is, and fills in tab if it is not nil.
 func (s *seg) length(tab *lengths) float64 {
 	if !s.curve {
-		return s.a.Dist(s.d)
+		long := s.a.Dist(s.d)
+		if tab != nil {
+			for i := range tab {
+				tab[i] = long * float64(i) / float64(len(tab)-1)
+			}
+		}
+		return long
 	}
 	const n = 16                    // len(tab)-1
 	const off = 0.28867513459481287 // Gauss's rule with two points

@@ -155,7 +155,7 @@ func (s *styles) resolve(name, k string) *layer {
 		from = *t
 	}
 	l := &layer{
-		color:  s.color(from.ACI, from.Color, from.TrueColor),
+		color:  s.color(max(from.ACI, 0), from.Color, from.TrueColor),
 		weight: weight(from.Lineweight, from.Hairline),
 		lt:     s.types[key(from.Linetype)],
 	}
@@ -177,7 +177,7 @@ func (s *styles) look(st *drawing.Style) (look, bool) {
 	k := look{l.color, l.weight, l.lt}
 	if st.ACI != drawing.ACIByLayer {
 		// The index 7 wins over a true colour.
-		seven := st.ACI == 7 || st.ACI <= 0 && drawing.NearestACI(st.Color) == 7
+		seven := st.ACI == 7 || (st.ACI < drawing.ACIByBlock || st.ACI == 0 || st.ACI > drawing.ACIByLayer) && drawing.NearestACI(st.Color) == 7
 		k.color = s.color(st.ACI, st.Color, st.TrueColor && !seven)
 	} else if st.TrueColor {
 		k.color = s.color(1, st.Color, true)
@@ -220,6 +220,11 @@ type dashes struct {
 	closed  bool
 }
 
+// slack is the part of a repeat that a length may be off by rounding. Lines are
+// often a whole number of repeats long, and their dashes would jump in a
+// view that is moved.
+const slack = 1e-6
+
 // fitDashes lays the pattern along a line of this length as AutoCAD does:
 // the repeats in the middle, and what is left over divided between a longer
 // first and last dash. Around a closed curve it takes a whole number of
@@ -233,13 +238,13 @@ func fitDashes(d *dashes, lt linetype, scale, length, smallest float64, closed b
 		d.els = append(d.els, v*scale)
 		d.period += math.Abs(v) * scale
 	}
-	if len(lt) == 0 || !(d.period >= smallest) || !(length >= d.period) || !(length <= 1e12*d.period) {
+	if len(lt) == 0 || !(d.period >= smallest) || !(length >= d.period*(1-slack)) || !(length <= 1e12*d.period) {
 		return false
 	}
 	d.length, d.closed = length, closed
-	n := math.Floor(length / d.period)
+	n := math.Floor(length/d.period + slack)
 	if closed {
-		n = math.Round(length / d.period)
+		n = math.Floor(length/d.period + 0.5 + slack)
 		k := length / n / d.period
 		for i := range d.els {
 			d.els[i] *= k

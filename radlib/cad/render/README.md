@@ -38,11 +38,11 @@ To let a user move around in a drawing, get a [View](<#View>) from [Fit](<#Fit>)
 - Colours, lineweights and linetypes that are ByLayer come from the layer. ByBlock ones are those of an entity in no block: index 7, the default weight and a solid line. Index 7 is black or white, whichever the background is not.
 - Lines are as wide as their lineweight, 0.25 mm where they have none, and at least a pixel. In the model that is by Options.DPI and doesn't change with the zoom; on a sheet it is to the scale of the paper.
 - Dashes are laid out as AutoCAD does: each line, and each segment of a polyline, begins and ends in a dash and is solid if too short for its pattern. A pattern of less than three pixels is drawn solid. The scale of linetypes that a file has isn't in the drawing model: see Options.LinetypeScale.
-- Text is drawn as shapes, in the font of its style if that is installed and in one like it if not, so its width can differ from that in the CAD program. Capitals are as high as the text. Styles with an SHX font get the package's stroke font, which has ASCII and a few signs; other characters come from an installed font. See [Fonts](<#Fonts>). Text less than one and a half pixels high is a grey bar.
+- Text is drawn as shapes, in the font of its style if that is installed and in one like it if not, so its width can differ from that in the CAD program. Capitals are as high as the text. Styles with an SHX font get the package's stroke font, which has ASCII and a few signs; other characters come from an installed font. See [Fonts](<#Fonts>). A text with no height isn't drawn, unless it is fitted to two points. Text less than one and a half pixels high is a grey bar.
 
 ### Untrusted drawings
 
-A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time grows with the number of entities and vertices, and not with their size: what is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Still, a drawing of millions of large entities takes a while, so set a deadline on ctx, which is looked at all the time. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
+A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time grows with the number of entities and vertices, and not with their size: what is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Still, a drawing of millions of large entities takes a while, so set a deadline on ctx, which ends the drawing between two entities, and within long ones, though not while the canvas paints one large shape. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
 
 ### Concurrency
 
@@ -161,25 +161,25 @@ var (
 func Bounds(ctx context.Context, d *drawing.Drawing, opt *Options) (min, max drawing.Point, err error)
 ```
 
-Bounds returns the corners of what is drawn of d with these options, in drawing units: all that is on visible layers, with text as large as it is drawn but without the width of lines, or for a sheet the part of the model on its paper. min and max are both zero for a drawing with nothing to see. d.Min and d.Max are not looked at, as files often have them wrong.
+Bounds returns the corners of what is drawn of d with these options, in drawing units: all that is on visible layers, with text as large as it is drawn and polylines with their width but not their lineweight, or for a sheet the part of the model on its paper. min and max are both zero for a drawing with nothing to see. d.Min and d.Max are not looked at, as files often have them wrong.
 
 It goes through the whole drawing, so keep the result, or that of [Fit](<#Fit>), when you draw more than once. The error is one of ctx or wraps [ErrOption](<#ErrOption>).
 
 <a name="Draw"></a>
-## func [Draw](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/render.go#L399>)
+## func [Draw](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/render.go#L400>)
 
 ```go
 func Draw(ctx context.Context, c gfx.Canvas, d *drawing.Drawing, opt *Options) error
 ```
 
-Draw draws d on c, in the rectangle from (0, 0) to (Width, Height) in the coordinates c has now, and leaves c's state as it was. Nothing outside the rectangle is painted. With no size in opt it takes c's Size, which is right for a canvas whose transform is the identity: give Width and Height for any other.
+Draw draws d on c, in the rectangle from (0, 0) to (Width, Height) in the coordinates c has now, and leaves c's state as it was. Nothing outside the rectangle is painted, unless c is turned and its ClipRect takes the box around it, as that of a [gfx.Surface] does. With no size in opt it takes c's Size, which is right for a canvas whose transform is the identity: give Width and Height for any other.
 
 It paints with c's Fill, Stroke, FillRect and ClipRect, all in plain colours, so every [gfx.Canvas] will do. d is only read.
 
 Values that can't be drawn, such as NaN, are left out without an error, as are entities that are nil or of a type that cad/drawing doesn't have. The error is one of ctx, when it ended while drawing, which leaves the picture half done, or wraps [ErrOption](<#ErrOption>).
 
 <a name="Image"></a>
-## func [Image](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/render.go#L426>)
+## func [Image](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/render.go#L427>)
 
 ```go
 func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface, error)
@@ -188,16 +188,16 @@ func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface,
 Image draws d into a new surface, which is an image.Image: image/png's Encode writes it. The size is rounded up to whole pixels. The errors are those of [Draw](<#Draw>), and one that wraps [ErrTooLarge](<#ErrOption>).
 
 <a name="WriteSVG"></a>
-## func [WriteSVG](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/svg.go#L22>)
+## func [WriteSVG](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/svg.go#L23>)
 
 ```go
 func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options) error
 ```
 
-WriteSVG writes d to w as an SVG 1.1 document. Its size in inches is the size of the picture divided by Options.DPI, and its unit is a canvas unit. Text is written as shapes, so it looks the same without the font, but can't be searched. The errors are those of [Draw](<#Draw>), and those of w.
+WriteSVG writes d to w as an SVG 1.1 document. Its size in inches is the size of the picture divided by Options.DPI, and its unit is a canvas unit. As it can be enlarged, it has finer dashes and smaller text than an [Image](<#Image>) of the size, which shows them as lines and bars. Text is written as shapes, so it looks the same without the font, but can't be searched. The errors are those of [Draw](<#Draw>), and those of w.
 
 <a name="Fonts"></a>
-## type [Fonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L30-L42>)
+## type [Fonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L31-L43>)
 
 Fonts finds the fonts for the text of drawings and keeps the letters it has loaded, so use one for all drawings. It always has the package's own stroke font, which is used for styles with an SHX font and where there is nothing better. The zero Fonts has only that font. A Fonts is safe for concurrent use; it must not be copied.
 
@@ -208,7 +208,7 @@ type Fonts struct {
 ```
 
 <a name="NewFonts"></a>
-### func [NewFonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L62>)
+### func [NewFonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L63>)
 
 ```go
 func NewFonts(files ...[]byte) (*Fonts, error)
@@ -217,7 +217,7 @@ func NewFonts(files ...[]byte) (*Fonts, error)
 NewFonts returns a Fonts with these TrueType or OpenType font files only, for the same picture on every computer. A style gets the font that has its family's name, and otherwise the first. Characters that no font has are taken from the stroke font, or shown as a box. NewFonts keeps the slices. The error is that of the first file that isn't a font.
 
 <a name="SystemFonts"></a>
-### func [SystemFonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L55>)
+### func [SystemFonts](<https://git.radon.win/radon/radgo/blob/main/radlib/cad/render/fonts.go#L56>)
 
 ```go
 func SystemFonts() *Fonts
@@ -283,8 +283,8 @@ type Options struct {
     // Defpoints).
     Plot bool
     // Show, if not nil, alone decides which layers are drawn, with Off,
-    // Frozen and Plot left to it. It is called once for each layer that is
-    // used, in no particular order; a layer that the drawing's table
+    // Frozen and Plot left to it. It is called for each layer that is
+    // used, once or twice, in no particular order; a layer that the drawing's table
     // doesn't have comes with its Name only.
     Show func(drawing.Layer) bool
 

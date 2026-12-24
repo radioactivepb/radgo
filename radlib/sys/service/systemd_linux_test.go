@@ -448,8 +448,8 @@ func TestSystemdSocket(t *testing.T) {
 	if got := f.takeCalls(); strings.Contains(got, "Unit sock.socket") {
 		t.Errorf("reinstall while running: %s", got)
 	}
-	// Stopped, with the socket listening: started (a no-op), not
-	// restarted.
+	// Stopped, with the socket listening: restarted, as daemon-reload
+	// closes a socket whose address changed.
 	if err := Stop(ctx, User, "sock"); err != nil {
 		t.Fatal(err)
 	}
@@ -464,8 +464,16 @@ func TestSystemdSocket(t *testing.T) {
 	if err := Install(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.takeCalls(); !strings.HasSuffix(got, "StartUnit sock.socket") {
+	if got := f.takeCalls(); !strings.HasSuffix(got, "RestartUnit sock.socket") {
 		t.Errorf("reinstall with the socket up: %s", got)
+	}
+	// Start with the service down opens the socket again: it may be left
+	// listening on nothing by a reinstall.
+	if err := Start(ctx, User, "sock"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.takeCalls(); got != "RestartUnit sock.socket, StartUnit sock.service" {
+		t.Errorf("Start with the socket up: %s", got)
 	}
 	if err := Uninstall(ctx, User, "sock"); err != nil {
 		t.Fatal(err)

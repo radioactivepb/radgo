@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -49,6 +50,15 @@ func checkUnitConfig(c *Config) error {
 			}
 			return cfgErr(f, "a lone ';' is a command separator for systemd")
 		}
+	}
+	// systemd refuses the whole unit for these.
+	if p := c.Exec[0]; strings.ContainsAny(p, `'"\`) {
+		return cfgErr("Exec[0]", `systemd takes no program path with ', " or \`)
+	} else if strings.HasSuffix(p, "/") {
+		return cfgErr("Exec[0]", "ends in '/'")
+	}
+	if slices.Contains(strings.Split(c.WorkingDir, "/"), "..") {
+		return cfgErr("WorkingDir", `systemd takes no ".."`)
 	}
 	name := listenName(c)
 	anyHost6, anyHostBoth := false, false
@@ -143,7 +153,9 @@ func serviceUnit(c *Config, version int) string {
 	words := append(append([]string(nil), c.Exec...), c.Args...)
 	q := make([]string, len(words))
 	for i, w := range words {
-		q[i] = quoteExecWord(w)
+		// systemd expands no variables in the program's path, so a '$'
+		// there is not doubled.
+		q[i] = quoteUnitString(w, i > 0)
 	}
 	line("ExecStart", strings.Join(q, " "))
 	if c.Reload && !notifyReload {
@@ -191,6 +203,9 @@ func socketUnit(c *Config) string {
 		desc = c.Name
 	}
 	line("Description", unitText(desc+" (sockets)"))
+	// Stopping or restarting the service does the same to the socket, so
+	// that a restart opens a changed address.
+	line("PartOf", c.Name+".service")
 	b.WriteString("\n[Socket]\n")
 	v6only := false
 	for _, l := range c.Listen {

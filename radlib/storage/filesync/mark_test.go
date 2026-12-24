@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -712,7 +713,11 @@ func TestWhenMarked(t *testing.T) {
 
 // Once the user has agreed, a folder that cannot get a marker any more is not
 // asked about again.
-func TestNoMarkerAnyMore(t *testing.T) {
+func TestNoMarkerAnyMore(t *testing.T) { noMarkerAnyMore(t, fs.ErrPermission) }
+
+// noMarkerAnyMore is TestNoMarkerAnyMore for one of the errors that say that a
+// folder is only for reading.
+func noMarkerAnyMore(t *testing.T, readOnly error) {
 	p := newMemPair(t, 1)
 	for _, f := range []string{"w", "x", "y", "z"} {
 		p.save(p.a, f, "one")
@@ -722,7 +727,7 @@ func TestNoMarkerAnyMore(t *testing.T) {
 	p.s.wrap = func(side Side, tr tree) tree {
 		return hookTree{tr, func(op string, paths ...string) error {
 			if _, _, ok := cutMark(paths[0]); ok && side == B {
-				return fs.ErrPermission
+				return readOnly
 			}
 			return nil
 		}}
@@ -735,6 +740,475 @@ func TestNoMarkerAnyMore(t *testing.T) {
 	p.b.removeAll("y")
 	if d := p.stopped(); d != nil {
 		t.Errorf("asked again: %v", d)
+	}
+}
+
+// The user agrees once, and the new marker cannot be written just then: the
+// folder is not one that can never have a marker, so the state goes on
+// expecting one, and the next folder that turns up there is asked about (#302).
+func TestMarkerNotForgotten(t *testing.T) {
+	for name, c := range map[string]struct {
+		unmarked bool // B comes back without a marker, else as an older copy
+		op       string
+		err      error
+	}{
+		"disk full":             {unmarked: true},
+		"old marker held":       {op: "move", err: errors.New("somebody has it open")},
+		"drive pulled":          {op: "move", err: syscall.EIO},
+		"drive pulled, no name": {unmarked: true, op: "create", err: syscall.EIO},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newMemPair(t, 1)
+			for i := range 30 {
+				p.save(p.a, fmt.Sprintf("f%02d", i), "version 1")
+			}
+			p.later()
+			older := p.b.root.clone() // a second drive, copied from the first
+			for i := range 8 {
+				p.save(p.a, fmt.Sprintf("f%02d", i), "version 2, newer")
+			}
+			p.later()
+			if c.unmarked {
+				delete(p.b.root.kids, p.b.marks()[0])
+				p.b.removeAll("f29")
+			} else {
+				p.b.root = older.clone()
+			}
+			if d := p.stopped(); d == nil || !d.Unmarked {
+				t.Fatalf("no stop: %+v", d)
+			}
+			wrap := p.s.wrap
+			if c.err == nil {
+				p.b.free = 0
+			} else {
+				p.s.wrap = func(side Side, tr tree) tree {
+					return hookTree{tr, func(op string, paths ...string) error {
+						if _, _, ok := cutMark(paths[0]); ok && side == B && op == c.op {
+							return c.err
+						}
+						return nil
+					}}
+				}
+			}
+			p.allow()
+			p.s.wrap, p.b.free = wrap, -1
+
+			right := p.b.root
+			p.b.root = older // the other drive is put in, a file short
+			p.b.removeAll("f28")
+			before := p.a.files(false)
+			if d := p.stopped(); d == nil || !d.Unmarked {
+				t.Errorf("another drive: got %+v", d)
+			}
+			if after := p.a.files(false); !reflect.DeepEqual(before, after) {
+				t.Errorf("A:\n%s", show(after))
+			}
+			// The one that the user allowed gets its marker when it can, and
+			// then nothing more is asked.
+			p.b.root = right
+			p.later()
+			if len(p.b.marks()) != 1 {
+				t.Fatalf("markers on B: %v", p.b.marks())
+			}
+			p.b.removeAll("f10")
+			if d := p.stopped(); d != nil {
+				t.Errorf("with its marker: %v", d)
+			}
+		})
+	}
+}
+
+// The disk fills while an allowed sync copies, and there is no room for the
+// marker either. The next syncs delete nothing, and copy what is left once
+// there is room (#302).
+func TestAllowedSyncDiskFull(t *testing.T) {
+	p := newMemPair(t, 1)
+	for i := range 10 {
+		p.save(p.a, fmt.Sprintf("f%02d", i), "one")
+	}
+	p.later()
+	p.b.removeAll(p.b.marks()[0])
+	p.b.removeAll("f00")
+	for i := range 5 {
+		p.save(p.a, fmt.Sprintf("new%d", i), strings.Repeat("n", 100))
+	}
+	p.b.free = 250 // two of the new files
+	pl, err := p.s.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl.AllowDeletes = true
+	if _, err := p.s.Apply(ctx, pl); !errors.Is(err, ErrDiskFull) || len(p.b.marks()) != 0 {
+		t.Fatalf("Apply: %v, markers %v", err, p.b.marks())
+	}
+	for range 2 {
+		if _, err := p.later(); !errors.Is(err, ErrDiskFull) {
+			t.Fatalf("still full: %v", err)
+		}
+	}
+	p.b.free = -1
+	if _, err := p.later(); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := p.a.files(false), p.b.files(false); len(a) != 14 || !reflect.DeepEqual(a, b) || len(p.b.marks()) != 1 {
+		t.Errorf("A:\n%sB:\n%s%v", show(a), show(b), p.b.marks())
+	}
+}
+
+// onMarks has fn called for what a sync does with the markers of a side.
+func (p *memPair) onMarks(side Side, fn func(op string) error, run func()) {
+	wrap := p.s.wrap
+	defer func() { p.s.wrap = wrap }()
+	p.s.wrap = func(s Side, tr tree) tree {
+		return hookTree{wrap(s, tr), func(op string, paths ...string) error {
+			if _, _, ok := cutMark(paths[0]); ok && s == side {
+				return fn(op)
+			}
+			return nil
+		}}
+	}
+	run()
+}
+
+// A sync changes files in a folder without the marker, and does not get to
+// giving it one. The folder that has the last one is not the right one then.
+func TestLastMarkerComesBack(t *testing.T) {
+	full := func(op string) error {
+		if op == "create" {
+			return ErrDiskFull
+		}
+		return nil
+	}
+	allow := func(p *memPair) { p.onMarks(B, full, p.allow) }
+	for _, tc := range []struct {
+		name    string
+		sync    func(p *memPair)
+		another bool // file on B, and none that is gone
+		again   bool // the deletion was not done, so the user is asked again
+	}{
+		{name: "allowed, disk full", sync: allow},
+		{name: "allowed, canceled", again: true, sync: func(p *memPair) {
+			pl, err := p.s.Plan(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pl.AllowDeletes = true
+			c, cancel := context.WithCancel(ctx)
+			p.hook = func(side Side, op string, paths ...string) error {
+				if side == B && op == "move" && paths[len(paths)-1] == "zz" {
+					cancel()
+				}
+				return nil
+			}
+			if _, err := p.s.Apply(c, pl); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			p.hook = nil
+		}},
+		{name: "only new files, disk full", another: true, sync: func(p *memPair) {
+			p.onMarks(B, full, func() {
+				if d := p.stopped(); d != nil {
+					t.Fatal(d)
+				}
+			})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newMemPair(t, 1)
+			for _, f := range []string{"w", "x", "y", "z"} {
+				p.save(p.a, f, "one")
+			}
+			p.later()
+			last := p.b.root.clone()
+			p.b.removeAll(p.b.marks()[0])
+			if tc.another {
+				p.save(p.b, "new", "on another drive")
+			} else {
+				p.b.removeAll("y")
+				p.save(p.a, "z", "newer")
+				p.save(p.a, "zz", "new")
+			}
+			tc.sync(p)
+			right := p.b.root
+			p.b.root = last
+			if d := p.stopped(); d == nil || !d.Unmarked {
+				t.Errorf("got %+v, A:\n%s", d, show(p.a.files(false)))
+			}
+			p.b.root = right
+			p.save(p.a, "more", "new")
+			if d := p.stopped(); (d != nil) != tc.again {
+				t.Errorf("the right one: %v", d)
+			} else if tc.again {
+				p.allow()
+			}
+			p.b.removeAll("w")
+			if d := p.stopped(); d != nil {
+				t.Errorf("the right one, marked: %v", d)
+			}
+		})
+	}
+}
+
+// The file system has no way to make a file.
+func TestNoMarkerUnsupported(t *testing.T) { noMarkerAnyMore(t, errors.ErrUnsupported) }
+
+// A marker that cannot be renamed gets a new one beside it.
+func TestMarkerNotRenamed(t *testing.T) {
+	setup := func() (p *memPair, older *memNode) {
+		p = newMemPair(t, 1)
+		for _, f := range []string{"u", "v", "w", "x", "y", "z"} {
+			p.save(p.a, f, "one")
+		}
+		p.later()
+		older = p.b.root.clone()
+		p.save(p.a, "x", "newer")
+		p.later()
+		return p, older
+	}
+	held := errors.New("somebody has it open")
+	for _, tc := range []struct {
+		name   string
+		move   error
+		remove error
+	}{
+		{"held", held, held},
+		{"names are for good", fs.ErrPermission, fs.ErrPermission},
+	} {
+		fail := func(op string) error {
+			switch op {
+			case "move":
+				return tc.move
+			case "remove":
+				return tc.remove
+			}
+			return nil
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			// In an older copy, the user is asked once.
+			p, older := setup()
+			p.b.root = older
+			asked := 0
+			p.onMarks(B, fail, func() {
+				for _, f := range []string{"u", "v", "w"} {
+					p.b.removeAll(f)
+					if d := p.stopped(); d != nil {
+						asked++
+						p.allow()
+					}
+				}
+			})
+			if n := len(p.b.marks()); asked != 1 || tc.move != held && n != 2 {
+				t.Errorf("asked %d times, %d markers", asked, n)
+			}
+			p.save(p.a, "y", "newer")
+			p.later()
+			if m := p.b.marks(); len(m) != 1 {
+				t.Errorf("markers %v are left", m)
+			}
+		})
+	}
+	// In the right folder: a copy from before that sync is an older one.
+	p, _ := setup()
+	before := p.b.root.clone()
+	p.save(p.a, "y", "newer")
+	p.onMarks(B, func(op string) error {
+		if op == "move" || op == "remove" {
+			return held
+		}
+		return nil
+	}, func() { p.later() })
+	p.b.root = before
+	if d := p.stopped(); d == nil || !d.Unmarked {
+		t.Errorf("got %+v", d)
+	}
+}
+
+// A folder that is for reading only now has a marker, or had one. Without the
+// user's word it stays expected.
+func TestReadOnlyWithoutMarker(t *testing.T) {
+	p := newMemPair(t, 1)
+	for _, f := range []string{"x", "y"} {
+		p.save(p.a, f, "one")
+	}
+	p.later()
+	p.b.removeAll(p.b.marks()[0])
+	p.save(p.b, "new", "new")
+	p.onMarks(B, func(string) error { return fs.ErrPermission }, func() {
+		if d := p.stopped(); d != nil {
+			t.Fatal(d)
+		}
+		p.b.removeAll("x")
+		if d := p.stopped(); d == nil || !d.Unmarked {
+			t.Errorf("got %+v", d)
+		}
+	})
+}
+
+// TestWrongFolders swaps the folders between syncs for copies of them and for
+// empty ones, while syncs are cut off and markers cannot be renamed, removed or
+// written. A folder that is older than the state never passes for the right one,
+// and the right one always does.
+func TestWrongFolders(t *testing.T) {
+	older, right := 0, 0
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
+		w := newWorld(t, seed)
+		w.remounted = true
+		type drive struct {
+			root *memNode
+			at   int // the state of which it is as new
+		}
+		var drives [2][]*drive
+		var in [2]*drive // that is there now
+		var now [2]int   // counts the states
+		var marked [2]*drive
+		for i, d := range w.mem {
+			in[i] = &drive{root: d.root}
+			drives[i] = []*drive{in[i]}
+		}
+		records := func() map[string]string {
+			files, _, _, err := w.syncer().st.load()
+			if err != nil {
+				w.fatalf("%v", err)
+			}
+			m := map[string]string{}
+			for p, r := range files {
+				if r.kind == kindFile {
+					m[p] = string(r.hash[:])
+				}
+			}
+			return m
+		}
+		for range 25 {
+			for range w.r.Intn(5) {
+				w.pass()
+				w.act(Side(w.r.Intn(2)), "")
+			}
+			i := w.r.Intn(2)
+			d := w.mem[i]
+			in[i].root = d.root
+			switch w.r.Intn(8) {
+			case 0, 1:
+				w.logf("%v: copied", Side(i))
+				drives[i] = append(drives[i], &drive{root: d.root.clone(), at: in[i].at})
+			case 2:
+				w.logf("%v: an empty folder", Side(i))
+				id := d.root.id
+				in[i] = &drive{root: d.node(kindDir), at: -1}
+				in[i].root.id = id
+				drives[i] = append(drives[i], in[i])
+			case 3, 4, 5:
+				n := w.r.Intn(len(drives[i]))
+				in[i] = drives[i][n]
+				w.logf("%v: folder %d, as of %d of %d", Side(i), n, in[i].at, now[i])
+			}
+			d.root = in[i].root
+			d.settle()
+
+			w.now = w.now.Add(4 * time.Second)
+			w.syncer().opt.MaxDeletes, w.s.opt.MaxReplaces = -1, -1
+			p, err := w.s.Plan(ctx)
+			if err != nil {
+				w.fatalf("%v", err)
+			}
+			for i := range in {
+				if p.marks[i].cur == "" {
+					continue
+				}
+				if in[i].at < now[i] {
+					older++
+					if p.marked[i] {
+						w.fatalf("%v passes, as of %d of %d", Side(i), in[i].at, now[i])
+					}
+				}
+				if marked[i] == in[i] {
+					right++
+					if !p.marked[i] {
+						w.fatalf("%v is the right one and does not pass", Side(i))
+					}
+				}
+			}
+			p.AllowDeletes = w.r.Intn(3) == 0
+
+			c, cancel := context.WithCancel(ctx)
+			killed, faulty, n := false, false, 1<<30
+			how, faults := w.r.Intn(4), [][]string{nil, nil, {"move"}, {"remove"}, {"move", "remove"}, {"create"}, {"write"}}[w.r.Intn(7)]
+			if how > 0 {
+				n = w.r.Intn(1 + w.r.Intn(120))
+			}
+			step := func() error {
+				if n--; n >= 0 {
+					return nil
+				}
+				if how == 1 {
+					cancel()
+					return nil
+				}
+				killed = true
+				return errCrash
+			}
+			w.hook = func(side Side, op string, paths ...string) error {
+				if _, _, ok := cutMark(paths[0]); ok && slices.Contains(faults, op) {
+					faulty = true
+					return errors.New("not now")
+				}
+				return step()
+			}
+			w.s.beforeCommit = step
+			before := records()
+			res, err := w.s.Apply(c, p)
+			cancel()
+			w.hook, w.s.beforeCommit = nil, nil
+			w.logf("allowed %v, no %v: %v, %v", p.AllowDeletes, faults, res.Done, err)
+			if killed {
+				w.s.Close()
+				w.s = nil
+				if how == 3 {
+					w.logf("power cut")
+					for _, d := range w.mem {
+						d.powerCut(w.r)
+					}
+				}
+			}
+			var stop *DeleteError
+			if errors.As(err, &stop) {
+				continue
+			}
+			state, err2 := w.syncer().st.loadMarks()
+			if err2 != nil {
+				w.fatalf("%v", err2)
+			}
+			// Without a record, nothing is deleted: only new ones make a copy older.
+			fresh := false
+			for p, h := range records() {
+				fresh = fresh || before[p] != h
+			}
+			for i, d := range w.mem {
+				// A new marker alone makes the others older, too.
+				got := (!p.marked[i] || p.marks[i].cur == "") && slices.Contains(d.marks(), markName(w.s.st.pair, state[i].cur))
+				if got || fresh {
+					now[i]++
+					in[i].at = now[i]
+				} else if err == nil && !p.Recovery {
+					in[i].at = now[i]
+				}
+				switch {
+				case p.marked[i] && p.marks[i].cur != "":
+					marked[i] = in[i]
+				case p.Recovery:
+				case err == nil && !faulty:
+					marked[i] = in[i]
+				default:
+					marked[i] = nil
+				}
+			}
+		}
+		w.settle()
+		if a, b := show(w.mem[A].files(false)), show(w.mem[B].files(false)); a != b {
+			w.fatalf("the folders differ")
+		}
+	})
+	if *seedFlag == 0 && (older == 0 || right == 0) {
+		t.Errorf("%d older ones, %d right ones", older, right)
 	}
 }
 

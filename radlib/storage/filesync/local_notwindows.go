@@ -39,6 +39,12 @@ func lstatIn(r *os.Root, name string) (fs.FileInfo, error) { return r.Lstat(name
 
 func (l *local) warm(context.Context, []string) {}
 
+// mayNotWrite reports whether an error says that we have no right to write
+// there, or that nobody can.
+func mayNotWrite(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
+}
+
 func isNotEmpty(err error) bool {
 	return errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST)
 }
@@ -47,7 +53,7 @@ func isNotEmpty(err error) bool {
 // do that is not an error.
 func syncRead(f *os.File) error {
 	err := f.Sync()
-	if errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported) || errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+	if errors.Is(err, syscall.EINVAL) || errors.Is(err, errors.ErrUnsupported) || mayNotWrite(err) {
 		return nil
 	}
 	return err

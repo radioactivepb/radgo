@@ -3,6 +3,7 @@ package filesync
 import (
 	"errors"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -246,5 +247,87 @@ func TestMovedOverUnseen(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A sync that replaced y on B with the moved x is killed, and the old y comes
+// back on A. Then y on B looks like the old one, but is not.
+func TestMovedOverThenBroughtBack(t *testing.T) {
+	for _, plain := range []bool{true, false} {
+		for _, keep := range []time.Duration{0, -1} {
+			for n := 0; ; n++ {
+				p := settledPair(t, plain)
+				p.s.opt.KeepOld, p.s.opt.MaxDeletes = keep, -1
+				old := p.a.root.kids["y"]
+				hash := func() digest { f, _, _, _ := p.s.st.load(); return f["y"].hash }
+				before := hash()
+				p.lose(p.a, "y")
+				p.rename(p.a, "x", "y")
+				if !p.killAt(n) {
+					break
+				}
+				if plain && hash() != before {
+					// That was noted, so this is just another file of the same
+					// size and time, see the package docs.
+					continue
+				}
+				p.a.root.kids["y"] = old
+				p.a.settle()
+				for range 4 {
+					p.later()
+				}
+				for i, d := range []*memDisk{p.a, p.b} {
+					if f := d.files(false); f["y"] != "yyyy" || f["x"] != "" {
+						t.Errorf("plain %v, KeepOld %v, killed at %d, %v:\n%s", plain, keep, n, Side(i), show(f))
+					}
+				}
+			}
+		}
+	}
+}
+
+// Two files saved right after each other can have the same time on every
+// Windows drive. After both are synced, B's user deletes one and gives its name
+// to the other, and the sync of that is cut off. This is what TestRealCrash
+// found on Windows (#230).
+func TestRealMovedOver(t *testing.T) {
+	for _, kill := range []bool{false, true} {
+		p := newPair(t, nil)
+		p.write(p.b, "a=00002", "c.txt=00001")
+		at := time.Now().Add(-time.Hour)
+		for _, name := range []string{"a", "c.txt"} {
+			if err := os.Chtimes(p.b.p(name), at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.syncFor(3)
+		p.b.removeAll("c.txt")
+		if err := p.b.rename("a", "c.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if kill {
+			killed := false
+			p.s.wrap = func(side Side, tr tree) tree {
+				return hookTree{tr, func(op string, paths ...string) error {
+					if killed = killed || side == A && op == "move"; killed {
+						return errCrash
+					}
+					return nil
+				}}
+			}
+			p.s.beforeCommit = func() error {
+				if killed {
+					return errCrash
+				}
+				return nil
+			}
+			p.s.Sync(ctx)
+			p.s.wrap, p.s.beforeCommit = nil, nil
+			if !killed {
+				t.Fatal("not killed")
+			}
+		}
+		p.syncFor(2)
+		p.wantBoth("c.txt=00002")
 	}
 }

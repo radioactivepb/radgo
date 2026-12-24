@@ -46,13 +46,13 @@ A protocol this package has no bindings for can be bound with the wire layer: a 
 
 ### Errors and concurrency
 
-A request returns an error only when it could not be written (a closed or broken socket, or a message over 64 KiB); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object (such as Compositor.CreateSurface) return the new object registered on the connection; destructor requests (Destroy, Release) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
+A request returns an error only when it could not be written (a closed or broken socket, or a request over the 4096 bytes a compositor takes); the compositor's complaints about a request arrive later, from Dispatch, as a \*ProtocolError, which is fatal. After Dispatch fails once, every later Dispatch returns the same error. Methods that create an object (such as Compositor.CreateSurface) return the new object registered on the connection; destructor requests (Destroy, Release) stop events for the object from reaching its handlers and free the id once the compositor confirms it.
 
 A Conn is not safe for concurrent use. Create objects, send requests and dispatch on one goroutine. Only Conn.Wake, which makes a waiting DispatchTimeout return, and Proxy.Send may be called from other goroutines. Objects belong to the Conn that made them; closing the Conn invalidates all of them.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -99,6 +99,18 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func ReadKeymap(fd int, size uint32) (string, error)](<#ReadKeymap>)
+- [type Activation](<#Activation>)
+  - [func (a \*Activation) Activate(token string, s \*Surface) error](<#Activation.Activate>)
+  - [func (a \*Activation) Destroy() error](<#Activation.Destroy>)
+  - [func (\*Activation) Dispatch(uint16, \*Decoder) error](<#Activation.Dispatch>)
+  - [func (a \*Activation) GetActivationToken() (\*ActivationToken, error)](<#Activation.GetActivationToken>)
+- [type ActivationToken](<#ActivationToken>)
+  - [func (t \*ActivationToken) Commit() error](<#ActivationToken.Commit>)
+  - [func (t \*ActivationToken) Destroy() error](<#ActivationToken.Destroy>)
+  - [func (t \*ActivationToken) Dispatch(op uint16, m \*Decoder) error](<#ActivationToken.Dispatch>)
+  - [func (t \*ActivationToken) SetAppID(appID string) error](<#ActivationToken.SetAppID>)
+  - [func (t \*ActivationToken) SetSerial(serial uint32, seat \*Seat) error](<#ActivationToken.SetSerial>)
+  - [func (t \*ActivationToken) SetSurface(s \*Surface) error](<#ActivationToken.SetSurface>)
 - [type Buffer](<#Buffer>)
   - [func (b \*Buffer) Destroy() error](<#Buffer.Destroy>)
   - [func (b \*Buffer) Dispatch(op uint16, m \*Decoder) error](<#Buffer.Dispatch>)
@@ -158,12 +170,32 @@ func main() {
   - [func (d \*DecorationManager) Destroy() error](<#DecorationManager.Destroy>)
   - [func (\*DecorationManager) Dispatch(uint16, \*Decoder) error](<#DecorationManager.Dispatch>)
   - [func (d \*DecorationManager) GetToplevelDecoration(t \*Toplevel) (\*ToplevelDecoration, error)](<#DecorationManager.GetToplevelDecoration>)
+- [type Dialog](<#Dialog>)
+  - [func (d \*Dialog) Destroy() error](<#Dialog.Destroy>)
+  - [func (\*Dialog) Dispatch(uint16, \*Decoder) error](<#Dialog.Dispatch>)
+  - [func (d \*Dialog) SetModal() error](<#Dialog.SetModal>)
+  - [func (d \*Dialog) UnsetModal() error](<#Dialog.UnsetModal>)
 - [type Display](<#Display>)
   - [func Dial() (\*Display, error)](<#Dial>)
   - [func NewConn(uc \*net.UnixConn) \*Display](<#NewConn>)
   - [func (d \*Display) Dispatch(op uint16, m \*Decoder) error](<#Display.Dispatch>)
   - [func (d \*Display) GetRegistry() (\*Registry, error)](<#Display.GetRegistry>)
   - [func (d \*Display) Sync() (\*Callback, error)](<#Display.Sync>)
+- [type DmabufFeedback](<#DmabufFeedback>)
+  - [func (f \*DmabufFeedback) Destroy() error](<#DmabufFeedback.Destroy>)
+  - [func (f \*DmabufFeedback) Dispatch(op uint16, m \*Decoder) error](<#DmabufFeedback.Dispatch>)
+- [type DmabufManager](<#DmabufManager>)
+  - [func (d \*DmabufManager) CreateParams() (\*DmabufParams, error)](<#DmabufManager.CreateParams>)
+  - [func (d \*DmabufManager) Destroy() error](<#DmabufManager.Destroy>)
+  - [func (\*DmabufManager) Dispatch(uint16, \*Decoder) error](<#DmabufManager.Dispatch>)
+  - [func (d \*DmabufManager) GetDefaultFeedback() (\*DmabufFeedback, error)](<#DmabufManager.GetDefaultFeedback>)
+  - [func (d \*DmabufManager) GetSurfaceFeedback(s \*Surface) (\*DmabufFeedback, error)](<#DmabufManager.GetSurfaceFeedback>)
+- [type DmabufParams](<#DmabufParams>)
+  - [func (p \*DmabufParams) Add(fd int, plane, offset, stride uint32, modifier uint64) error](<#DmabufParams.Add>)
+  - [func (p \*DmabufParams) Create(w, h int32, format uint32) error](<#DmabufParams.Create>)
+  - [func (p \*DmabufParams) CreateImmed(w, h int32, format uint32) (\*Buffer, error)](<#DmabufParams.CreateImmed>)
+  - [func (p \*DmabufParams) Destroy() error](<#DmabufParams.Destroy>)
+  - [func (p \*DmabufParams) Dispatch(op uint16, m \*Decoder) error](<#DmabufParams.Dispatch>)
 - [type Encoder](<#Encoder>)
   - [func (e \*Encoder) Array(b []byte)](<#Encoder.Array>)
   - [func (e \*Encoder) FD(fd int)](<#Encoder.FD>)
@@ -239,6 +271,14 @@ func main() {
   - [func (p \*Positioner) SetOffset(x, y int32) error](<#Positioner.SetOffset>)
   - [func (p \*Positioner) SetReactive() error](<#Positioner.SetReactive>)
   - [func (p \*Positioner) SetSize(w, h int32) error](<#Positioner.SetSize>)
+- [type Presentation](<#Presentation>)
+  - [func (p \*Presentation) Destroy() error](<#Presentation.Destroy>)
+  - [func (p \*Presentation) Dispatch(op uint16, m \*Decoder) error](<#Presentation.Dispatch>)
+  - [func (p \*Presentation) Feedback(s \*Surface) (\*PresentationFeedback, error)](<#Presentation.Feedback>)
+- [type PresentationFeedback](<#PresentationFeedback>)
+  - [func (f \*PresentationFeedback) Dispatch(op uint16, m \*Decoder) error](<#PresentationFeedback.Dispatch>)
+- [type Presented](<#Presented>)
+- [type PresentedFlags](<#PresentedFlags>)
 - [type PrimaryDevice](<#PrimaryDevice>)
   - [func (d \*PrimaryDevice) Destroy() error](<#PrimaryDevice.Destroy>)
   - [func (d \*PrimaryDevice) Dispatch(op uint16, m \*Decoder) error](<#PrimaryDevice.Dispatch>)
@@ -310,6 +350,19 @@ func main() {
 - [type SwipeGesture](<#SwipeGesture>)
   - [func (g \*SwipeGesture) Destroy() error](<#SwipeGesture.Destroy>)
   - [func (g \*SwipeGesture) Dispatch(op uint16, m \*Decoder) error](<#SwipeGesture.Dispatch>)
+- [type SyncobjManager](<#SyncobjManager>)
+  - [func (m \*SyncobjManager) Destroy() error](<#SyncobjManager.Destroy>)
+  - [func (\*SyncobjManager) Dispatch(uint16, \*Decoder) error](<#SyncobjManager.Dispatch>)
+  - [func (m \*SyncobjManager) GetSurface(s \*Surface) (\*SyncobjSurface, error)](<#SyncobjManager.GetSurface>)
+  - [func (m \*SyncobjManager) ImportTimeline(fd int) (\*SyncobjTimeline, error)](<#SyncobjManager.ImportTimeline>)
+- [type SyncobjSurface](<#SyncobjSurface>)
+  - [func (s \*SyncobjSurface) Destroy() error](<#SyncobjSurface.Destroy>)
+  - [func (\*SyncobjSurface) Dispatch(uint16, \*Decoder) error](<#SyncobjSurface.Dispatch>)
+  - [func (s \*SyncobjSurface) SetAcquirePoint(t \*SyncobjTimeline, point uint64) error](<#SyncobjSurface.SetAcquirePoint>)
+  - [func (s \*SyncobjSurface) SetReleasePoint(t \*SyncobjTimeline, point uint64) error](<#SyncobjSurface.SetReleasePoint>)
+- [type SyncobjTimeline](<#SyncobjTimeline>)
+  - [func (t \*SyncobjTimeline) Destroy() error](<#SyncobjTimeline.Destroy>)
+  - [func (\*SyncobjTimeline) Dispatch(uint16, \*Decoder) error](<#SyncobjTimeline.Dispatch>)
 - [type Tablet](<#Tablet>)
   - [func (t \*Tablet) Destroy() error](<#Tablet.Destroy>)
   - [func (t \*Tablet) Dispatch(op uint16, m \*Decoder) error](<#Tablet.Dispatch>)
@@ -390,6 +443,10 @@ func main() {
   - [func (w \*WmBase) Destroy() error](<#WmBase.Destroy>)
   - [func (w \*WmBase) Dispatch(op uint16, m \*Decoder) error](<#WmBase.Dispatch>)
   - [func (w \*WmBase) GetXdgSurface(s \*Surface) (\*XdgSurface, error)](<#WmBase.GetXdgSurface>)
+- [type WmDialog](<#WmDialog>)
+  - [func (m \*WmDialog) Destroy() error](<#WmDialog.Destroy>)
+  - [func (\*WmDialog) Dispatch(uint16, \*Decoder) error](<#WmDialog.Dispatch>)
+  - [func (m \*WmDialog) GetDialog(t \*Toplevel) (\*Dialog, error)](<#WmDialog.GetDialog>)
 - [type XdgOutput](<#XdgOutput>)
   - [func (x \*XdgOutput) Destroy() error](<#XdgOutput.Destroy>)
   - [func (x \*XdgOutput) Dispatch(op uint16, m \*Decoder) error](<#XdgOutput.Dispatch>)
@@ -644,6 +701,7 @@ const (
 const (
     ContentPurposeNormal   = 0
     ContentPurposePassword = 8
+    ContentPurposeTerminal = 13
     ContentHintNone        = 0
     ContentHintHidden      = 0x40 // hidden_text
     ContentHintSensitive   = 0x80 // sensitive_data
@@ -715,6 +773,120 @@ func ReadKeymap(fd int, size uint32) (string, error)
 ```
 
 ReadKeymap reads the keymap text from a keymap fd from OnKeymap (without the trailing NUL) and closes the fd. size is the size the compositor gave; when the file is shorter, ReadKeymap reads up to its end. The file is read rather than mapped, so a short file, or one that shrinks while it is read, cannot fault the process.
+
+<a name="Activation"></a>
+## type Activation
+
+Activation is xdg\_activation\_v1. It passes focus between surfaces with a token: an app asks for a token, hands it to the surface that should get focus (its own, or another client's through XDG\_ACTIVATION\_TOKEN), and that surface calls Activate. A token made without an input serial usually can't raise a window; compositors then mark the window as wanting attention instead.
+
+```go
+type Activation struct{ Proxy }
+```
+
+<a name="Activation.Activate"></a>
+### func (\*Activation) Activate
+
+```go
+func (a *Activation) Activate(token string, s *Surface) error
+```
+
+Activate asks the compositor to give focus to s, with a token from ActivationToken.OnDone or from XDG\_ACTIVATION\_TOKEN. The compositor may ignore it, or only mark s as wanting attention.
+
+<a name="Activation.Destroy"></a>
+### func (\*Activation) Destroy
+
+```go
+func (a *Activation) Destroy() error
+```
+
+Destroy destroys the activation object. Tokens already made stay valid.
+
+<a name="Activation.Dispatch"></a>
+### func (\*Activation) Dispatch
+
+```go
+func (*Activation) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the Activation (Object).
+
+<a name="Activation.GetActivationToken"></a>
+### func (\*Activation) GetActivationToken
+
+```go
+func (a *Activation) GetActivationToken() (*ActivationToken, error)
+```
+
+GetActivationToken creates a token object. Set what is known with its Set methods, then Commit; the token arrives in ActivationToken.OnDone.
+
+<a name="ActivationToken"></a>
+## type ActivationToken
+
+ActivationToken is xdg\_activation\_token\_v1. Each token object can be committed only once.
+
+```go
+type ActivationToken struct {
+    Proxy
+    // Token is the token from the done event, "" until it arrives.
+    Token string
+    // OnDone gives the token after Commit.
+    OnDone func(token string)
+}
+```
+
+<a name="ActivationToken.Commit"></a>
+### func (\*ActivationToken) Commit
+
+```go
+func (t *ActivationToken) Commit() error
+```
+
+Commit asks for the token. It may be sent once per token object.
+
+<a name="ActivationToken.Destroy"></a>
+### func (\*ActivationToken) Destroy
+
+```go
+func (t *ActivationToken) Destroy() error
+```
+
+Destroy destroys the token object. The token string stays valid.
+
+<a name="ActivationToken.Dispatch"></a>
+### func (\*ActivationToken) Dispatch
+
+```go
+func (t *ActivationToken) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the ActivationToken (Object).
+
+<a name="ActivationToken.SetAppID"></a>
+### func (\*ActivationToken) SetAppID
+
+```go
+func (t *ActivationToken) SetAppID(appID string) error
+```
+
+SetAppID names the application that will be activated, when known.
+
+<a name="ActivationToken.SetSerial"></a>
+### func (\*ActivationToken) SetSerial
+
+```go
+func (t *ActivationToken) SetSerial(serial uint32, seat *Seat) error
+```
+
+SetSerial gives the serial of the input event that caused the request and the seat it came from. Without one, the compositor will likely not move focus.
+
+<a name="ActivationToken.SetSurface"></a>
+### func (\*ActivationToken) SetSurface
+
+```go
+func (t *ActivationToken) SetSurface(s *Surface) error
+```
+
+SetSurface gives the surface asking for the token; compositors usually require it to have focus.
 
 <a name="Buffer"></a>
 ## type Buffer
@@ -1296,6 +1468,51 @@ func (d *DecorationManager) GetToplevelDecoration(t *Toplevel) (*ToplevelDecorat
 
 GetToplevelDecoration creates the decoration object for a toplevel. It must be called before the toplevel's surface has a buffer attached.
 
+<a name="Dialog"></a>
+## type Dialog
+
+Dialog is xdg\_dialog\_v1, the dialog hints of one toplevel.
+
+```go
+type Dialog struct{ Proxy }
+```
+
+<a name="Dialog.Destroy"></a>
+### func (\*Dialog) Destroy
+
+```go
+func (d *Dialog) Destroy() error
+```
+
+Destroy removes the dialog hints from the toplevel, modal included.
+
+<a name="Dialog.Dispatch"></a>
+### func (\*Dialog) Dispatch
+
+```go
+func (*Dialog) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the Dialog (Object). It has no events.
+
+<a name="Dialog.SetModal"></a>
+### func (\*Dialog) SetModal
+
+```go
+func (d *Dialog) SetModal() error
+```
+
+SetModal asks the compositor to treat the toplevel as modal to its parent: the parent may not take input while it is open. The toplevel should have a parent (Toplevel.SetParent); without one the compositor may make it modal to the whole app or ignore it.
+
+<a name="Dialog.UnsetModal"></a>
+### func (\*Dialog) UnsetModal
+
+```go
+func (d *Dialog) UnsetModal() error
+```
+
+UnsetModal undoes SetModal.
+
 <a name="Display"></a>
 ## type Display
 
@@ -1351,6 +1568,168 @@ func (d *Display) Sync() (*Callback, error)
 ```
 
 Sync asks the server to emit done on the returned callback once all earlier requests are processed.
+
+<a name="DmabufFeedback"></a>
+## type DmabufFeedback
+
+DmabufFeedback is zwp\_linux\_dmabuf\_feedback\_v1. The compositor sends a table of formats, the main device and then the tranches, best first: the device, flags and formats of each, and OnTrancheDone. OnDone ends the list. The whole of it can come again.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufFeedback struct {
+    Proxy
+    OnDone func()
+    // OnFormatTable gives a file to map privately, size bytes long. An
+    // entry has 16 bytes: the format (4), nothing (4) and the modifier
+    // (8). The descriptor is the callback's to close.
+    OnFormatTable func(fd int, size uint32)
+    // OnMainDevice and OnTrancheTargetDevice give a dev_t, in the byte
+    // order of the machine.
+    OnMainDevice          func(dev []byte)
+    OnTrancheDone         func()
+    OnTrancheTargetDevice func(dev []byte)
+    // OnTrancheFormats gives indices into the table, 16 bits each.
+    OnTrancheFormats func(indices []byte)
+    // OnTrancheFlags: 1 means that the buffers may go to the screen
+    // directly.
+    OnTrancheFlags func(flags uint32)
+}
+```
+
+<a name="DmabufFeedback.Destroy"></a>
+### func (\*DmabufFeedback) Destroy
+
+```go
+func (f *DmabufFeedback) Destroy() error
+```
+
+Destroy destroys the object.
+
+<a name="DmabufFeedback.Dispatch"></a>
+### func (\*DmabufFeedback) Dispatch
+
+```go
+func (f *DmabufFeedback) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufFeedback (Object).
+
+<a name="DmabufManager"></a>
+## type DmabufManager
+
+DmabufManager is zwp\_linux\_dmabuf\_v1. Bind it at version 4: before that it has no feedback, and version 6 says some of it in another way.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufManager struct{ Proxy }
+```
+
+<a name="DmabufManager.CreateParams"></a>
+### func (\*DmabufManager) CreateParams
+
+```go
+func (d *DmabufManager) CreateParams() (*DmabufParams, error)
+```
+
+CreateParams starts a buffer.
+
+<a name="DmabufManager.Destroy"></a>
+### func (\*DmabufManager) Destroy
+
+```go
+func (d *DmabufManager) Destroy() error
+```
+
+Destroy destroys the manager. What was made from it stays valid.
+
+<a name="DmabufManager.Dispatch"></a>
+### func (\*DmabufManager) Dispatch
+
+```go
+func (*DmabufManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufManager (Object). It ignores the formats of versions before 4.
+
+<a name="DmabufManager.GetDefaultFeedback"></a>
+### func (\*DmabufManager) GetDefaultFeedback
+
+```go
+func (d *DmabufManager) GetDefaultFeedback() (*DmabufFeedback, error)
+```
+
+GetDefaultFeedback asks which cards and formats the compositor takes.
+
+<a name="DmabufManager.GetSurfaceFeedback"></a>
+### func (\*DmabufManager) GetSurfaceFeedback
+
+```go
+func (d *DmabufManager) GetSurfaceFeedback(s *Surface) (*DmabufFeedback, error)
+```
+
+GetSurfaceFeedback asks the same for one surface. The answer changes when the surface could be shown in a better way, such as on the screen directly.
+
+<a name="DmabufParams"></a>
+## type DmabufParams
+
+DmabufParams is zwp\_linux\_buffer\_params\_v1: a buffer in the making. It makes one buffer; destroy it after that.
+
+Experimental: new in 0.5.
+
+```go
+type DmabufParams struct {
+    Proxy
+    OnCreated func(b *Buffer)
+    OnFailed  func()
+}
+```
+
+<a name="DmabufParams.Add"></a>
+### func (\*DmabufParams) Add
+
+```go
+func (p *DmabufParams) Add(fd int, plane, offset, stride uint32, modifier uint64) error
+```
+
+Add adds a plane. The compositor gets a copy of fd.
+
+<a name="DmabufParams.Create"></a>
+### func (\*DmabufParams) Create
+
+```go
+func (p *DmabufParams) Create(w, h int32, format uint32) error
+```
+
+Create asks for the buffer. format is a DRM format code. OnCreated or OnFailed answers.
+
+<a name="DmabufParams.CreateImmed"></a>
+### func (\*DmabufParams) CreateImmed
+
+```go
+func (p *DmabufParams) CreateImmed(w, h int32, format uint32) (*Buffer, error)
+```
+
+CreateImmed makes the buffer without an answer, for parameters that the compositor is sure to take: it may end the connection otherwise.
+
+<a name="DmabufParams.Destroy"></a>
+### func (\*DmabufParams) Destroy
+
+```go
+func (p *DmabufParams) Destroy() error
+```
+
+Destroy destroys the object. A buffer made from it stays valid.
+
+<a name="DmabufParams.Dispatch"></a>
+### func (\*DmabufParams) Dispatch
+
+```go
+func (p *DmabufParams) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the DmabufParams (Object).
 
 <a name="Encoder"></a>
 ## type Encoder
@@ -2204,6 +2583,111 @@ func (p *Positioner) SetSize(w, h int32) error
 
 SetSize sets the popup's window geometry size; both must be positive.
 
+<a name="Presentation"></a>
+## type Presentation
+
+Presentation is wp\_presentation.
+
+Experimental: new in 0.5.
+
+```go
+type Presentation struct {
+    Proxy
+    // OnClockID names the clock of the times, as clock_gettime does.
+    OnClockID func(id uint32)
+}
+```
+
+<a name="Presentation.Destroy"></a>
+### func (\*Presentation) Destroy
+
+```go
+func (p *Presentation) Destroy() error
+```
+
+Destroy destroys the object. Feedback asked for before still comes.
+
+<a name="Presentation.Dispatch"></a>
+### func (\*Presentation) Dispatch
+
+```go
+func (p *Presentation) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the Presentation (Object).
+
+<a name="Presentation.Feedback"></a>
+### func (\*Presentation) Feedback
+
+```go
+func (p *Presentation) Feedback(s *Surface) (*PresentationFeedback, error)
+```
+
+Feedback asks when the next commit of s is on the screen.
+
+<a name="PresentationFeedback"></a>
+## type PresentationFeedback
+
+PresentationFeedback is wp\_presentation\_feedback. One of its functions is called once, and then the object is gone.
+
+Experimental: new in 0.5.
+
+```go
+type PresentationFeedback struct {
+    Proxy
+    OnPresented func(p Presented)
+    OnDiscarded func() // the frame was never on the screen
+}
+```
+
+<a name="PresentationFeedback.Dispatch"></a>
+### func (\*PresentationFeedback) Dispatch
+
+```go
+func (f *PresentationFeedback) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the PresentationFeedback (Object).
+
+<a name="Presented"></a>
+## type Presented
+
+Presented says how a frame got on the screen.
+
+Experimental: new in 0.5.
+
+```go
+type Presented struct {
+    Sec     uint64 // the time, on the clock of Presentation.OnClockID
+    Nsec    uint32
+    Refresh uint32 // nanoseconds until the next refresh, 0 if unknown
+    Seq     uint64 // count of the output's refreshes
+    Flags   PresentedFlags
+}
+```
+
+<a name="PresentedFlags"></a>
+## type PresentedFlags
+
+PresentedFlags are details of a [Presented](<#Presented>).
+
+Experimental: new in 0.5.
+
+```go
+type PresentedFlags uint32
+```
+
+<a name="PresentedVsync"></a>
+
+```go
+const (
+    PresentedVsync        PresentedFlags = 1 << iota // shown without tearing
+    PresentedHwClock                                 // the display hardware gave the time
+    PresentedHwCompletion                            // the display hardware told that it was shown
+    PresentedZeroCopy                                // the buffer itself is on the screen, not a copy
+)
+```
+
 <a name="PrimaryDevice"></a>
 ## type PrimaryDevice
 
@@ -3030,6 +3514,129 @@ func (g *SwipeGesture) Dispatch(op uint16, m *Decoder) error
 ```
 
 Dispatch decodes event op for the SwipeGesture (Object). A short event calls no handler; Conn reports the decoding error.
+
+<a name="SyncobjManager"></a>
+## type SyncobjManager
+
+SyncobjManager is wp\_linux\_drm\_syncobj\_manager\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjManager struct{ Proxy }
+```
+
+<a name="SyncobjManager.Destroy"></a>
+### func (\*SyncobjManager) Destroy
+
+```go
+func (m *SyncobjManager) Destroy() error
+```
+
+Destroy destroys the manager. What was made from it stays valid.
+
+<a name="SyncobjManager.Dispatch"></a>
+### func (\*SyncobjManager) Dispatch
+
+```go
+func (*SyncobjManager) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjManager (Object). It has no events.
+
+<a name="SyncobjManager.GetSurface"></a>
+### func (\*SyncobjManager) GetSurface
+
+```go
+func (m *SyncobjManager) GetSurface(s *Surface) (*SyncobjSurface, error)
+```
+
+GetSurface turns explicit synchronization on for a surface. From then on every commit with a new buffer needs both points. A surface can have only one such object: a second one is a protocol error (surface\_exists).
+
+<a name="SyncobjManager.ImportTimeline"></a>
+### func (\*SyncobjManager) ImportTimeline
+
+```go
+func (m *SyncobjManager) ImportTimeline(fd int) (*SyncobjTimeline, error)
+```
+
+ImportTimeline gives the compositor a DRM syncobj. It gets a copy of fd.
+
+<a name="SyncobjSurface"></a>
+## type SyncobjSurface
+
+SyncobjSurface is wp\_linux\_drm\_syncobj\_surface\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjSurface struct{ Proxy }
+```
+
+<a name="SyncobjSurface.Destroy"></a>
+### func (\*SyncobjSurface) Destroy
+
+```go
+func (s *SyncobjSurface) Destroy() error
+```
+
+Destroy turns explicit synchronization off again.
+
+<a name="SyncobjSurface.Dispatch"></a>
+### func (\*SyncobjSurface) Dispatch
+
+```go
+func (*SyncobjSurface) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjSurface (Object). It has no events.
+
+<a name="SyncobjSurface.SetAcquirePoint"></a>
+### func (\*SyncobjSurface) SetAcquirePoint
+
+```go
+func (s *SyncobjSurface) SetAcquirePoint(t *SyncobjTimeline, point uint64) error
+```
+
+SetAcquirePoint names the point that is signalled when the buffer of the next commit may be read.
+
+<a name="SyncobjSurface.SetReleasePoint"></a>
+### func (\*SyncobjSurface) SetReleasePoint
+
+```go
+func (s *SyncobjSurface) SetReleasePoint(t *SyncobjTimeline, point uint64) error
+```
+
+SetReleasePoint names the point that the compositor signals when it is done with the buffer of the next commit.
+
+<a name="SyncobjTimeline"></a>
+## type SyncobjTimeline
+
+SyncobjTimeline is wp\_linux\_drm\_syncobj\_timeline\_v1.
+
+Experimental: new in 0.5.
+
+```go
+type SyncobjTimeline struct{ Proxy }
+```
+
+<a name="SyncobjTimeline.Destroy"></a>
+### func (\*SyncobjTimeline) Destroy
+
+```go
+func (t *SyncobjTimeline) Destroy() error
+```
+
+Destroy destroys the object. Points that were set stay in force.
+
+<a name="SyncobjTimeline.Dispatch"></a>
+### func (\*SyncobjTimeline) Dispatch
+
+```go
+func (*SyncobjTimeline) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the SyncobjTimeline (Object). It has no events.
 
 <a name="Tablet"></a>
 ## type Tablet
@@ -3858,6 +4465,42 @@ func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error)
 ```
 
 GetXdgSurface assigns the xdg\_surface role to s.
+
+<a name="WmDialog"></a>
+## type WmDialog
+
+WmDialog is xdg\_wm\_dialog\_v1 (staging/xdg\-dialog): it marks toplevels as dialogs, so the compositor can place them over their parent and keep the parent from being used while a modal dialog is open. Set the parent with Toplevel.SetParent; this protocol only adds the dialog and modal hints.
+
+```go
+type WmDialog struct{ Proxy }
+```
+
+<a name="WmDialog.Destroy"></a>
+### func (\*WmDialog) Destroy
+
+```go
+func (m *WmDialog) Destroy() error
+```
+
+Destroy destroys the manager. Dialog objects made from it stay valid.
+
+<a name="WmDialog.Dispatch"></a>
+### func (\*WmDialog) Dispatch
+
+```go
+func (*WmDialog) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the WmDialog (Object). It has no events.
+
+<a name="WmDialog.GetDialog"></a>
+### func (\*WmDialog) GetDialog
+
+```go
+func (m *WmDialog) GetDialog(t *Toplevel) (*Dialog, error)
+```
+
+GetDialog makes t a dialog and returns its xdg\_dialog\_v1 object. A toplevel can have only one: a second one is a protocol error (already\_used). Destroy the Dialog before t.
 
 <a name="XdgOutput"></a>
 ## type XdgOutput

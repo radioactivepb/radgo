@@ -5,7 +5,7 @@
 // .md files in a folder (Documents/Notes by default), so other editors
 // and sync tools work on them too.
 //
-//	go run ./apps/notes [-dir folder] [note.md ...]
+//	go run ./apps/notes [-dir folder] [-gpu] [note.md ...]
 package main
 
 import (
@@ -24,6 +24,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/notify"
 	"git.radon.win/radon/radgo/radlib/sys/tray"
 	"git.radon.win/radon/radgo/radui/apps/notes/brand"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -50,6 +51,7 @@ func pollRepeatedly(after func(time.Duration, func()) func(), d time.Duration, p
 
 func main() {
 	dir := flag.String("dir", "", "notes folder (default from settings, else Documents/Notes)")
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
 	flag.Parse()
 
 	// One window per user: a second launch hands its files to the first.
@@ -58,8 +60,18 @@ func main() {
 	if errors.Is(err, instance.ErrRunning) {
 		return
 	}
+	if holdsLock(err) {
+		// A second copy on the same folder and settings would save over
+		// the first one.
+		log.Fatal("Notes is already running and did not answer, perhaps because it is still saving. Try again once it has closed.")
+	}
 	if err != nil {
 		log.Print("single instance: ", err) // carry on without it
+	}
+	if inst != nil {
+		// Each message is replied to once its files are open, so a
+		// hung window must not be answered for.
+		inst.RequireReply()
 	}
 
 	setPath := settingsPath()
@@ -83,7 +95,11 @@ func main() {
 	}
 
 	app := window.NewApp()
-	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320, HandleCloseKey: true})
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(nil)
+	}
+	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320, HandleCloseKey: true, Renderer: card})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -236,6 +252,13 @@ func main() {
 		guard.enter("closing the folder watcher", true)
 		watcher.Close()
 	}
+}
+
+// holdsLock reports whether an error of instance.Start says that another
+// copy has the lock and did not take the files: it did not answer in
+// time, or it has stopped listening and is still saving.
+func holdsLock(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, instance.ErrNotRunning)
 }
 
 // openPath opens a note given by file path, if it lies in the notes

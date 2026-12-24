@@ -2,6 +2,7 @@ package lspedit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 )
@@ -123,6 +125,67 @@ func TestEditFolders(t *testing.T) {
 		if got := editFolders(root) != nil; got != ok {
 			t.Errorf("editFolders(%q) allowed = %v, want %v", root, got, ok)
 		}
+	}
+}
+
+// A rename that edits a file no editor holds tells the server about it
+// (#294).
+func TestApplyEditTellsOfClosedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "b.go")
+	if err := os.WriteFile(path, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := lsp.FileURI(path)
+	c, f := newFake(t, nil)
+	got := make(chan string, 1)
+	f.handle("workspace/didChangeWatchedFiles", func(p json.RawMessage) (any, error) {
+		got <- string(p)
+		return nil, nil
+	})
+	we := &lsp.WorkspaceEdit{Changes: map[lsp.URI][]lsp.TextEdit{u: {{NewText: "// c\n"}}}}
+	if err := applyEdit(we, c, nil, 0, nil, nil, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"type":2,"uri":"` + string(u) + `"}]}`
+	select {
+	case p := <-got:
+		if p != want {
+			t.Errorf("told %s, want %s", p, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server was not told")
+	}
+}
+
+// The server hears of the closed files before the open documents change.
+func TestApplyEditTellsBeforeDidChange(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "b.go")
+	if err := os.WriteFile(path, []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, f := newFake(t, nil)
+	open := lsp.FileURI(filepath.Join(dir, "a.go"))
+	d, err := c.Open(open, "go", buffer.New([]byte("package a\n")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	add := []lsp.TextEdit{{NewText: "// c\n"}}
+	we := &lsp.WorkspaceEdit{Changes: map[lsp.URI][]lsp.TextEdit{open: add, lsp.FileURI(path): add}}
+	if err := applyEdit(we, c, nil, 0, nil, nil, []string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(got, "didChange "); time.Sleep(2 * time.Millisecond) {
+		got = strings.Join(f.methods(), " ") + " "
+		if time.Now().After(end) {
+			t.Fatal("no didChange: ", got)
+		}
+	}
+	if !strings.Contains(got, "workspace/didChangeWatchedFiles textDocument/didChange ") {
+		t.Errorf("sent %s", got)
 	}
 }
 

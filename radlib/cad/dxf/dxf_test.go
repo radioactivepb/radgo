@@ -48,7 +48,6 @@ func normalize(d *drawing.Drawing) {
 		}
 		st.Color = drawing.Color{}
 		st.TrueColor = false
-		st.LineWidth = 0
 		switch t := e.(type) {
 		case *drawing.Text:
 			if t.WidthScale == 1 {
@@ -60,7 +59,8 @@ func normalize(d *drawing.Drawing) {
 		}
 	}
 	for i := range d.Layers {
-		d.Layers[i].Color = drawing.ACIColor(drawing.NearestACI(d.Layers[i].Color))
+		d.Layers[i].ACI = drawing.NearestACI(d.Layers[i].Color)
+		d.Layers[i].Color = drawing.ACIColor(d.Layers[i].ACI)
 	}
 }
 
@@ -200,9 +200,31 @@ func FuzzRead(f *testing.F) {
 	f.Add(sheets.Bytes())
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nHATCH\n 91\n2\n 92\n2\n 93\n5\n  0\nEOF\n"))
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nARC\n 10\n1\n 40\n2\n 50\n30\n 51\n10\n210\n0.3\n220\n-0.2\n230\n0.9\n  0\nELLIPSE\n 11\n4\n 40\n0.5\n 42\n1\n230\n-1\n  0\nEOF\n"))
+	f.Add([]byte("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nA\n70\n5\n62\n-7\n420\n255\n6\nD\n290\n0\n370\n26\n0\nLAYER\n2\n0\n70\nx\n62\n300\n370\n-1\n0\nLTYPE\n2\nD\n49\n1\n0\nEOF\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d, err := Read(bytes.NewReader(b), &ReadOptions{MaxEntities: 1000, MaxVertices: 10000})
-		if err != nil || len(d.Layouts) == 0 {
+		if err != nil {
+			return
+		}
+		// The layers can be written, and read back the same once they
+		// went through Write.
+		tables := &drawing.Drawing{Layers: d.Layers, Linetypes: d.Linetypes}
+		var gen [2][]drawing.Layer
+		for i := range gen {
+			var buf bytes.Buffer
+			if err := Write(&buf, tables, nil); err != nil {
+				t.Fatal(err)
+			}
+			g, err := Read(&buf, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tables, gen[i] = &drawing.Drawing{Layers: g.Layers, Linetypes: g.Linetypes}, g.Layers
+		}
+		if !reflect.DeepEqual(gen[0], gen[1]) {
+			t.Fatalf("layers\n%+v\nthen\n%+v", gen[0], gen[1])
+		}
+		if len(d.Layouts) == 0 {
 			return
 		}
 		var buf bytes.Buffer

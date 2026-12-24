@@ -7,6 +7,8 @@
 // Face.Layout shapes and wraps text; a Renderer draws layouts, caching
 // glyph masks per device size. SystemFonts loads the platform UI font, and
 // a Catalog (ScanFonts) finds installed fonts by family and weight.
+// On macOS the UI font is San Francisco, with the shapes and spacing the
+// system gives it at each size.
 //
 // # When to use it
 //

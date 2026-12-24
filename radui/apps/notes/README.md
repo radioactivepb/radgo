@@ -8,6 +8,7 @@ libraries the way a real app does. Pure Go, no cgo.
 ```sh
 go run ./apps/notes                 # notes in Documents/Notes
 go run ./apps/notes -dir ~/notes    # another folder
+go run ./apps/notes -gpu            # drawn by the graphics card, where that works
 go run build.go package  # from the repo root: Notes.app, AppImages, Flatpak manifest, archives
 ```
 

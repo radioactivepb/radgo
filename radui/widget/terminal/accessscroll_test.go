@@ -23,6 +23,9 @@ func TestAccessScrollback(t *testing.T) {
 		return nil
 	}
 	n := node()
+	if want := a11y.KindsOf(a11y.SetText, a11y.InsertText, a11y.DeleteText, a11y.SetSelection); n.Refuses != want {
+		t.Errorf("refuses %b, want %b", n.Refuses, want)
+	}
 	s := n.Scroll
 	if s == nil || s.ContentH <= s.ViewH || s.Y != s.ContentH-s.ViewH || s.ContentW != s.ViewW || s.Step <= 0 {
 		t.Fatalf("at the end: %+v", s)

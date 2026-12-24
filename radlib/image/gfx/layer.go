@@ -10,18 +10,29 @@ import (
 // Porter-Duff operators and the blend modes of the W3C Compositing and
 // Blending spec, which are the HTML canvas's globalCompositeOperation
 // values and CSS's mix-blend-mode.
+//
+// Five of them, Src, SrcIn, SrcOut, DstIn and DstAtop, also clear what the
+// shape doesn't cover, in all of the clip, as they do on an HTML canvas:
+// FillRect with Src leaves nothing but that rectangle. To replace only the
+// pixels of a rectangle, by a see-through colour for example, clip to it
+// and call Clear, which is also faster:
+//
+//	c.Save()
+//	c.ClipRect(r)
+//	c.Clear(color)
+//	c.Restore()
 type BlendMode uint8
 
 const (
 	SrcOver    BlendMode = iota // "source-over", the default
-	Src                         // "copy"
-	SrcIn                       // "source-in"
-	SrcOut                      // "source-out"
+	Src                         // "copy"; clears the rest of the clip
+	SrcIn                       // "source-in"; clears the rest of the clip
+	SrcOut                      // "source-out"; clears the rest of the clip
 	SrcAtop                     // "source-atop"
 	DstOver                     // "destination-over"
-	DstIn                       // "destination-in"
+	DstIn                       // "destination-in"; clears the rest of the clip
 	DstOut                      // "destination-out"
-	DstAtop                     // "destination-atop"
+	DstAtop                     // "destination-atop"; clears the rest of the clip
 	Xor                         // "xor"
 	Plus                        // "lighter"
 	Multiply                    // the rest are blend modes over source-over

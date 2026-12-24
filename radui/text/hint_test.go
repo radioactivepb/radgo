@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 
@@ -234,6 +235,111 @@ func checkHint(t testing.TB, h *hinter, segs []sfnt.Segment) {
 		for _, p := range s.Args {
 			if d := hintAbs(h.y(p.Y) - h.mulScale(hintUnits(p.Y))); d > 2*hintMaxMove {
 				t.Fatalf("y %v moves %d/64 px", p.Y, d)
+			}
+		}
+	}
+}
+
+// Issue #232: the bar of an H goes to a pixel row of its own, where
+// FreeType puts it, and does not ride on the uprights.
+func TestHintBarOfH(t *testing.T) {
+	fx := loadFTFixture(t)
+	for _, ff := range fx.Fonts {
+		f := ftTestFont(t, ff.File)
+		var h hinter
+		n := 0
+		for gi, g := range ff.Glyphs {
+			if g.Rune != 'H' {
+				continue
+			}
+			for si, size := range fx.Sizes {
+				if size > 18*64 {
+					continue // both lie on a row, not always the same one
+				}
+				hinted(t, &h, f, 'H', float64(size)/64)
+				want := ff.At[si][gi].ys(0)
+				for i, y := range g.Y {
+					n++
+					if got := float64(h.y(float32(y))); math.Abs(got-want[i]) > 1 {
+						t.Errorf("%s at %v px: height %v at %v/64, FreeType %v", ff.File, float64(size)/64, y, got, want[i])
+					}
+				}
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no H", ff.File)
+		}
+	}
+}
+
+// A thin stroke beside a tall one, as an accent's beside another accent,
+// takes no row of its own where that closes the gap to a third stroke.
+func TestHintBarKeepsGaps(t *testing.T) {
+	dv, _ := testFonts(t)
+	for _, c := range []struct {
+		upright         float32 // its height
+		low, thick      float32 // the bar
+		gap, thickAbove float32 // the stroke above it
+		px              uint32
+	}{
+		{1000, 640, 120, 140, 90, 9},
+		{1000, 660, 90, 140, 120, 9},
+		{1300, 860, 120, 140, 150, 9},
+		{1300, 880, 150, 140, 150, 11},
+		{1450, 1120, 60, 160, 90, 9},
+	} {
+		above := c.low + c.thick + c.gap
+		segs := slices.Concat(boxOutline(0, 0, 150, c.upright), boxOutline(200, c.low, 700, c.low+c.thick),
+			boxOutline(200, above, 700, above+c.thickAbove))
+		var h hinter
+		if !h.hint(dv, dv.glyph('E'), segs, c.px*64) {
+			t.Fatalf("%+v: not hinted", c)
+		}
+		if !h.stood || h.closed() > 0 {
+			t.Errorf("%+v: bar tried on its own %v, gaps closed %d", c, h.stood, h.closed())
+		}
+	}
+}
+
+// boxOutline is a rectangle as an outline.
+func boxOutline(x0, y0, x1, y1 float32) []sfnt.Segment {
+	var s []sfnt.Segment
+	for i, p := range []sfnt.Point{{X: x0, Y: y0}, {X: x0, Y: y1}, {X: x1, Y: y1}, {X: x1, Y: y0}, {X: x0, Y: y0}} {
+		seg := sfnt.Segment{Op: sfnt.LineTo}
+		if i == 0 {
+			seg.Op = sfnt.MoveTo
+		}
+		seg.Args[0] = p
+		s = append(s, seg)
+	}
+	return s
+}
+
+// Issue #212: an E with a breathing before it, as in U+1F19. Where the
+// two strokes at its top want pixel rows in the wrong order, neither
+// loses its height.
+func TestHintStrokesSideBySide(t *testing.T) {
+	dv, _ := testFonts(t)
+	// right is where the breathing ends: before the arm, or over it,
+	// where its top is linked to the lower side of the arm.
+	for _, right := range []float32{-300, 60, 240} {
+		for top := float32(1500); top < 1580; top += 10 {
+			for thick := float32(120); thick < 340; thick += 20 {
+				segs := slices.Concat(boxOutline(0, 0, 900, 150), boxOutline(0, 700, 900, 850), boxOutline(0, 1343, 900, 1493),
+					boxOutline(right-300, top-thick, right, top))
+				for px := uint32(8); px <= 16; px++ {
+					var h hinter
+					if !h.hint(dv, dv.glyph('E'), segs, px*64) {
+						t.Fatalf("not hinted at %d px", px)
+					}
+					checkHint(t, &h, segs)
+					for _, s := range [][2]float32{{0, 150}, {700, 850}, {1343, 1493}, {top - thick, top}} {
+						was, got := h.mulScale(hintUnits(s[1]-s[0])), h.y(s[1])-h.y(s[0])
+						if 3*got < was {
+							t.Errorf("breathing %v to %v, ending at %v, %d px: the stroke at %v is %d/64 px, not %d", top-thick, top, right, px, s, got, was)
+						}
+					}
+				}
 			}
 		}
 	}

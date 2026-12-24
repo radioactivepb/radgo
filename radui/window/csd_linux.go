@@ -144,7 +144,7 @@ func (ww *wlWindow) pointerMoved() {
 	}
 	if part != ww.hover {
 		if ww.csd && (isButton(part) || isButton(ww.hover)) {
-			ww.w.frameReady = true // redraw the hover highlight
+			ww.w.wantFrame() // redraw the hover highlight
 		}
 		ww.hover = part
 	}
@@ -169,7 +169,7 @@ func (ww *wlWindow) pointerLeft() {
 	ww.inContent = false
 	ww.grab = 0
 	if isButton(ww.hover) {
-		ww.w.frameReady = true
+		ww.w.wantFrame()
 	}
 	ww.hover, ww.press = partNone, partNone
 }
@@ -216,7 +216,7 @@ func (ww *wlWindow) decoButton(serial, button uint32, pressed bool) {
 		}
 		if ww.press != partNone {
 			ww.press = partNone
-			ww.w.frameReady = true
+			ww.w.wantFrame()
 		}
 		return
 	}
@@ -238,7 +238,7 @@ func (ww *wlWindow) decoButton(serial, button uint32, pressed bool) {
 		ww.top.Resize(b.seat, serial, edges)
 	case isButton(part):
 		ww.press = part
-		ww.w.frameReady = true
+		ww.w.wantFrame()
 	}
 }
 
@@ -261,34 +261,35 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 	// Clear only the decoration area; the content belongs to the app.
 	_, _, mp, tp := ww.layout()
 	fw, fh, _, _ := ww.layout()
-	s.Save()
-	s.ClipRect(gfx.Rect{X: 0, Y: 0, W: float64(s.W), H: float64(mp + tp)})
-	s.Clear(gfx.Transparent)
-	s.Restore()
-	for _, r := range []gfx.Rect{
+	frame := []gfx.Rect{
+		{X: 0, Y: 0, W: float64(s.W), H: float64(mp + tp)},
 		{X: 0, Y: float64(mp + tp), W: float64(mp), H: float64(fh)},
 		{X: float64(mp + fw), Y: float64(mp + tp), W: float64(s.W - mp - fw), H: float64(fh)},
 		{X: 0, Y: float64(mp + tp + fh), W: float64(s.W), H: float64(s.H - mp - tp - fh)},
-	} {
+	}
+	for _, r := range frame {
 		s.Save()
 		s.ClipRect(r)
 		s.Clear(gfx.Transparent)
-		s.Restore()
-	}
-
-	s.Scale(sc, sc)
-	if m > 0 {
+		s.Scale(sc, sc)
 		// Soft shadow: concentric outlines fading outwards.
+		// Its corners are round, so it is kept out of the content's (#289).
 		for i := 1.0; i <= m; i++ {
 			a := uint8(60 * (1 - i/m) * (1 - i/m))
 			var p gfx.Path
 			p.RoundRect(gfx.Rect{X: m - i + 0.5, Y: m - i + 1.5, W: gw + 2*i - 1, H: gh + 2*i - 1}, i+2)
 			s.Stroke(&p, gfx.StrokeStyle{Width: 1}, gfx.RGBA(0, 0, 0, a))
 		}
+		s.Restore()
 	}
 	if t == 0 {
 		return
 	}
+	// At a scale such as 1.1 the bar ends inside a pixel row of the content.
+	s.Save()
+	defer s.Restore()
+	s.ClipRect(frame[0])
+	s.Scale(sc, sc)
 	bg := gfx.RGB(38, 38, 40)
 	fg := gfx.RGB(150, 150, 150)
 	if ww.activated {

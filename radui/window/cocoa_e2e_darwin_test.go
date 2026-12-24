@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -700,6 +701,16 @@ func TestCocoaPasswordE2E(t *testing.T) {
 	}
 }
 
+// lastDrop returns the last DropEvent of evs.
+func lastDrop(evs []Event) (last DropEvent) {
+	for _, ev := range evs {
+		if e, ok := ev.(DropEvent); ok {
+			last = e
+		}
+	}
+	return last
+}
+
 // TestCocoaDropE2E drives the content view's NSDraggingDestination
 // methods with a stand-in for AppKit's NSDraggingInfo, as AppKit does
 // during a drag from another app.
@@ -767,8 +778,8 @@ func TestCocoaDropE2E(t *testing.T) {
 		drag := info.Send("alloc").Send("init")
 
 		at(50, 40)
-		if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpNone {
-			t.Errorf("draggingEntered: = %d before the app accepted", op)
+		if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
+			t.Errorf("draggingEntered: = %d, want copy until the app has answered", op)
 		}
 		evs := pump(a, 100*time.Millisecond)
 		enter, ok := find[DropEvent](evs)
@@ -783,6 +794,9 @@ func TestCocoaDropE2E(t *testing.T) {
 		}
 		if !hasText || !hasURIs {
 			t.Errorf("offered %q", enter.Mimes)
+		}
+		if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpNone {
+			t.Errorf("draggingUpdated: = %d after the app dealt with the DropEnter and took nothing", op)
 		}
 		w.AcceptDrop("text/plain;charset=utf-8")
 		at(60, 45)
@@ -820,8 +834,130 @@ func TestCocoaDropE2E(t *testing.T) {
 		if lv, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || lv.Kind != DropLeave {
 			t.Errorf("leave: %+v, %v", lv, ok)
 		}
+
+		// Let go before the app has heard of the drag, or of its last place
+		// (#231): the app is asked first.
+		const text, files = "text/plain;charset=utf-8", "text/uri-list"
+		for _, tc := range []struct {
+			name         string
+			moved        bool // the app hears of the drag at 50,40, and it moves on
+			first, there string
+			want         DropKind
+		}{
+			{"taken", false, "", text, DropDrop},
+			{"refused", false, "", "", DropLeave},
+			{"taken after a move", true, text, text, DropDrop},
+			{"another type where it was dropped", true, files, text, DropDrop},
+			{"refused where it was dropped", true, text, "", DropLeave},
+		} {
+			var got []DropEvent
+			poll := func() {
+				for ev := range a.PollTimeout(10 * time.Millisecond) {
+					if e, ok := ev.(DropEvent); ok {
+						got = append(got, e)
+						switch {
+						case e.Kind != DropEnter && e.Kind != DropMove:
+						case e.X == 150:
+							w.AcceptDrop(tc.there)
+						default:
+							w.AcceptDrop(tc.first)
+						}
+					}
+				}
+			}
+			want := []DropKind{DropEnter, tc.want}
+			if tc.moved {
+				want = []DropKind{DropEnter, DropMove, tc.want}
+				at(50, 40)
+			} else {
+				at(150, 90)
+			}
+			if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingEntered: = %d", tc.name, op)
+			}
+			if tc.moved {
+				poll()
+				at(150, 90)
+			}
+			if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpCopy {
+				t.Errorf("%s: draggingUpdated: = %d before the app has answered", tc.name, op)
+			}
+			cw.view.SendBool("performDragOperation:", drag)
+			for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); {
+				poll()
+			}
+			var kinds []DropKind
+			for _, e := range got {
+				kinds = append(kinds, e.Kind)
+			}
+			if last := got[max(len(got)-1, 0):]; !slices.Equal(kinds, want) || last[0].X != 150 || last[0].Y != 90 ||
+				tc.want == DropDrop && string(last[0].Data) != "hello drop" {
+				t.Errorf("%s: %+v, want %v, the last at 150,90", tc.name, got, want)
+			}
+			if d := &cw.b.dnd; d.win != nil || d.pb != 0 {
+				t.Errorf("%s: a drop is left over", tc.name)
+			}
+		}
+
+		// A source that takes its data back once its drag has ended.
+		cw.view.SendUint("draggingEntered:", drag)
+		pump(a, 50*time.Millisecond)
+		w.AcceptDrop(text)
+		at(140, 80)
+		cw.view.SendBool("performDragOperation:", drag)
+		cw.b.drainStub()
+		pb.Send("clearContents")
+		if dr := lastDrop(pump(a, 100*time.Millisecond)); dr.Kind != DropDrop || string(dr.Data) != "hello drop" {
+			t.Errorf("a drop whose source cleared the pasteboard: %+v", dr)
+		}
+		again := darwin.Class("NSPasteboardItem").Send("alloc").Send("init")
+		again.SendBool("setString:forType:", darwin.String("hello drop"), darwin.String("public.utf8-plain-text"))
+		pb.SendBool("writeObjects:", darwin.Class("NSArray").Send("arrayWithObject:", again))
+		again.Release()
+
+		// The answer to a drag that has left is none to the next one.
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.Send("draggingExited:", drag)
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.SendBool("performDragOperation:", drag)
+		enters := 0
+		var end DropEvent
+		for till := time.Now().Add(100 * time.Millisecond); time.Now().Before(till); {
+			for ev := range a.PollTimeout(10 * time.Millisecond) {
+				if e, ok := ev.(DropEvent); ok {
+					if end = e; e.Kind == DropEnter {
+						if enters++; enters == 1 {
+							w.AcceptDrop(text)
+						}
+					}
+				}
+			}
+		}
+		if enters != 2 || end.Kind != DropLeave {
+			t.Errorf("%d enters, then %+v; want two and a DropLeave, for only the first was accepted", enters, end)
+		}
+
+		// While a file panel runs, the app cannot answer.
+		cw.b.runModal(func() {
+			if a, b := cw.view.SendUint("draggingEntered:", drag), cw.view.SendUint("draggingUpdated:", drag); a != dragOpNone || b != dragOpNone {
+				t.Errorf("behind a panel a drag is told %d and %d, want none", a, b)
+			}
+			cw.view.Send("draggingExited:", drag)
+		})
+		pump(a, 50*time.Millisecond)
+
+		// The window closes with a drop waiting for its answer.
+		cw.view.SendUint("draggingEntered:", drag)
+		cw.view.SendBool("performDragOperation:", drag)
+		cw.b.drainStub()
+		if cw.b.dnd.pb == 0 {
+			t.Error("the drop does not wait for the app's answer")
+		}
 		drag.Release()
 		w.Close()
+		if d := &cw.b.dnd; d.win != nil || d.pb != 0 {
+			t.Error("the closed window still has a drop")
+		}
 		pump(a, 100*time.Millisecond)
 	})
 }

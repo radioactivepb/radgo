@@ -1,13 +1,13 @@
-# Upgrading from radgo 0.2.1 to 0.4
+# Upgrading from radgo 0.2.1 to 0.5
 
-For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4](#04) applies. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4](#04) and [0.5](#05) apply; from 0.4, only 0.5. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
 ## Steps
 
 Import paths do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v0.4.3 && go mod tidy
+go get git.radon.win/radon/radgo@v0.5.0 && go mod tidy
 go vet ./...
 ```
 
@@ -73,3 +73,14 @@ Only if you were on 0.3, because these did not exist in 0.2.1:
 - `app/undo`: `AbortGroup` ends only the innermost group. An `EndGroup` without a group returns `ErrNoGroup` where it panicked. `Options.MaxBytes` 0 means `DefaultMaxBytes` (256 MiB) instead of no limit; a negative value means no limit.
 - A negative limit in the options of `text/diff`, `text/glob`, `net/jsonrpc` and `text/semver` means no limit; it meant the default. Use 0 for the default. `text/glob` still caps a negative `MaxBraceDepth` at 1,000 levels and `MaxBraceExpansions` at `math.MaxInt32`. A negative `bcrypt.CompareOptions.MaxCost` means 31; it refused every hash.
 - `text/diff`: `LimitError.Limit` is the bare field name, such as `MaxElements`, not `Options.MaxElements`.
+
+## 0.5
+
+No API was removed. One change can stop a build: `cad/drawing.Layer` (Experimental) has new fields, so a `Layer` literal without field names must name them. The [0.5.0 release notes](../release/v0.5.0-notes.md#what-behaves-differently) list what behaves differently. Check these first:
+
+- **Text on Macs is San Francisco**, not Helvetica Neue, and takes a little more or less room. Look at layouts with fixed widths.
+- **Dropped files are copies on Linux** when the app calls `Window.AcceptDrop`. An app with windows of its own that takes what is dropped calls `Window.AcceptDropMove`. For the widgets of package `widget`, a drop from another application is always a copy.
+- **Folder sync** (`storage/filesync`) puts a small marker file in each folder and asks, with a `*DeleteError`, before it deletes or replaces files for a folder without the right one. Handle `DeleteError.Unmarked`. The first sync with 0.5 writes the markers and cannot check the folders yet: run it with the right ones in place, and call `Apply` also when the plan is empty.
+- **CAD layers:** to give a layer that was read another colour, reset its `ACI` too; changing `Color` alone no longer does it.
+- **PDF files:** `LoadFont` and `AddFont` refuse fonts whose license forbids embedding, with `ErrNotEmbeddable`.
+- **Windows:** a copy of a single-instance app run as administrator is an instance of its own.

@@ -10,12 +10,14 @@
 // start puts every panel, docked or floating, where it was.
 //
 //	go run ./radui/examples/dock
+//	go run ./radui/examples/dock -gpu   # drawn by the graphics card, where that works
 //
 // It is the program the 0.3 smoke items for radgo #42 run.
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -25,6 +27,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/toml"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/dock"
 	"git.radon.win/radon/radgo/radui/widget/terminal"
@@ -170,9 +173,15 @@ func store(path string, l dock.Layout) error {
 }
 
 func main() {
+	useCard := flag.Bool("gpu", false, "draw with the graphics card, where that works")
+	flag.Parse()
+	var card *gpu.Renderer // nil: the CPU draws
+	if *useCard {
+		card = gpu.New(nil)
+	}
 	path := settingsPath()
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Dock", Width: 1100, Height: 760},
+		Window: window.Options{Title: "Dock", Width: 1100, Height: 760, Renderer: card},
 	}, func(r *widget.Root) widget.Widget {
 		a := build(r, load(path), true)
 		r.OnClose = func() bool {

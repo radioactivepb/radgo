@@ -43,6 +43,7 @@ func (f *fakeBackend) monitorList() []Monitor        { return slices.Clone(f.mon
 type fakeWindow struct {
 	w        *Window
 	presents int
+	waiting  func() // called by framebuffer
 	closed   bool
 	limits   [4]int
 	icons    []*image.NRGBA
@@ -75,6 +76,9 @@ func (f *fakeWindow) monitor() (Monitor, bool) {
 
 func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
+	if f.waiting != nil {
+		f.waiting()
+	}
 	return gfx.NewSurface(fw, fh), nil
 }
 func (f *fakeWindow) present([]gfx.Rect) error    { f.presents++; return nil }
@@ -104,7 +108,7 @@ func (f *fakeWindow) reposition(o PopupOptions) bool {
 }
 func (f *fakeWindow) close()                           { f.closed = true }
 func (f *fakeWindow) pending() bool                    { return false }
-func (f *fakeWindow) acceptDrop(string)                {}
+func (f *fakeWindow) acceptDrop(string, bool)          {}
 func (f *fakeWindow) textInput(*TextInputSpec)         {}
 func (f *fakeWindow) startDrag(map[string][]byte) bool { return false }
 func (f *fakeWindow) exportHandle() string             { return "" }
@@ -182,13 +186,67 @@ func TestPollAndRunning(t *testing.T) {
 		t.Error("frame-ready handling wrong")
 	}
 
+	if w.NeedsFrame() {
+		t.Error("needs a frame because the last one is done")
+	}
+	w.wantFrame()
+	for range a.Poll() {
+	}
+	for range a.PollTimeout(0) {
+	}
+	if !w.NeedsFrame() {
+		t.Error("NeedsFrame forgotten before the present")
+	}
+	w.PresentDamage()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after a present")
+	}
+
+	// A resize that came while Framebuffer waited is not in this frame.
+	w.be.(*fakeWindow).waiting = w.wantFrame
+	w.Framebuffer()
 	w.Present()
+	if !w.NeedsFrame() {
+		t.Error("a frame that was too old satisfied NeedsFrame")
+	}
+	// Nor when Framebuffer is called again before the present.
+	w.Framebuffer()
+	w.be.(*fakeWindow).waiting = nil
+	w.Framebuffer()
+	w.Present()
+	if !w.NeedsFrame() {
+		t.Error("a second Framebuffer call forgot that the frame is too old")
+	}
+	w.wantFrame()
+	w.Framebuffer()
+	if !w.NeedsFrame() {
+		t.Error("NeedsFrame false before the present")
+	}
+	w.Present()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after the second frame")
+	}
+
+	// A resize after Framebuffer isn't in the frame either (#343).
+	w.Framebuffer()
+	w.width++
+	w.wantFrame()
+	w.PresentDamage()
+	if !w.NeedsFrame() {
+		t.Error("a frame of the old size satisfied NeedsFrame")
+	}
+	w.Framebuffer()
+	w.PresentDamage()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after a frame of the new size")
+	}
+
 	w.Close()
 	if a.Running() || !w.Closed() || !w.be.(*fakeWindow).closed {
 		t.Error("close did not stop the app")
 	}
 	w.Present() // no-op after close
-	if p := w.be.(*fakeWindow).presents; p != 1 {
+	if p := w.be.(*fakeWindow).presents; p != 6 {
 		t.Errorf("presents = %d", p)
 	}
 }

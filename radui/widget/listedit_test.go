@@ -385,3 +385,37 @@ func TestRenameVariableHeight(t *testing.T) {
 		t.Error("rename field is not a child after layout")
 	}
 }
+
+// An inline rename stays on its item when SetItems moves it, and ends
+// without a change when the item is gone (#318).
+func TestRenameFollowsItem(t *testing.T) {
+	for _, c := range []struct {
+		items []string
+		row   int
+		want  string
+	}{
+		{[]string{"e", "d", "c", "b", "a"}, 3, "b"},
+		{[]string{"x", "a", "b", "c", "d", "e"}, 2, "b"},
+		{[]string{"a", "b", "c", "d", "e"}, 1, "b"},
+		{[]string{"a", "x", "c", "d", "e"}, -1, ""},
+	} {
+		l := NewListOf([]string{"a", "b", "c", "d", "e"}, nil)
+		renamed := ""
+		l.OnRename = func(i int, name string) { renamed = l.Item(i) }
+		r, _ := dnd235Root(t, 300, 400, l)
+		r.SetFocus(l)
+		if !l.BeginEdit(1) {
+			t.Fatal("no rename")
+		}
+		l.rename.field.SetText("new name")
+		l.SetItems(c.items)
+		r.Layout()
+		if got := l.EditingRow(); got != c.row {
+			t.Errorf("%q: the rename is on row %d, want %d", c.items, got, c.row)
+		}
+		l.EndEdit(true)
+		if renamed != c.want {
+			t.Errorf("%q: renamed %q, want %q", c.items, renamed, c.want)
+		}
+	}
+}

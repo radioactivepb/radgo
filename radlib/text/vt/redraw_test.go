@@ -361,7 +361,7 @@ func TestPromptClearErases(t *testing.T) {
 		}
 	}
 	tall := "$ echo " + strings.Repeat("0123456789 ", 40)
-	for _, prompt := range []string{"$ ", "user@host ~\r\n$ ", "\x1b]133;A\a$ \x1b]133;B\a"} {
+	for _, prompt := range []string{"$ ", "user@host ~\r\n$ ", "\x1b]133;A\a$ \x1b]133;B\a", "\x1b]133;A;redraw=0\a$ \x1b]133;B\a"} {
 		s := NewScreen(40, 6, &Options{Scrollback: 100})
 		s.SetClearKeeps(false)
 		s.Write([]byte("secret 1\r\nsecret 2\r\n\x1b[?2004h" + prompt))
@@ -609,6 +609,318 @@ func TestRepeats(t *testing.T) {
 	} {
 		if got := repeats([]rune(c.text)); got != c.want {
 			t.Errorf("%s: repeats = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// bash 5.3 with a prompt of two rows: it ends the first one with a line
+// break, as a job does that prints beside the line. The output above, and
+// the job's, stay when bash clears for a line taller than the window. It
+// draws the prompt's first row only after Ctrl+L, which erases as ever.
+func TestPromptClearTwoRowPrompt(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	line := "$ echo"
+	for i := range 60 {
+		line += fmt.Sprintf(" w%03d", i)
+	}
+	for _, c := range []struct {
+		name, prompt, job string
+		want              []string
+	}{
+		{"two rows", "dir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark", "\x1b]133;A\adir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark redraw=0", "\x1b]133;A;redraw=0\adir\r\r\n$ ", "", []string{"out 1", "out 2", "dir", line}},
+		{"mark redraw=0, one row", "\x1b]133;A;redraw=0\a$ ", "", []string{"out 1", "out 2", line}},
+		{"job", "$ ", "job 1\r\njob 2\r\n", []string{"out 1", "out 2", "$ job 1", "job 2", line}},
+	} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt + c.job))
+		for range 3 {
+			s.Write([]byte(clear + line))
+			if got := logicalLines(s); !slices.Equal(got, c.want) {
+				t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+			}
+		}
+
+		s = NewScreen(40, 6, &Options{Scrollback: 100})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt + c.job))
+		s.Write([]byte(clear + c.prompt + "ls"))
+		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") || strings.Contains(got, "job") {
+			t.Errorf("%s: Ctrl+L left %q", c.name, got)
+		}
+		// Nor does a line that is recalled then, and fills the window,
+		// bring any of it back.
+		for _, next := range []string{line, "for i in a; do\r\n\recho 1\r\n\recho 2\r\n\recho 3\r\n\recho 4\r\n\rdone"} {
+			s = NewScreen(40, 6, &Options{Scrollback: 100})
+			s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + c.prompt))
+			s.Write([]byte("job 1\r\njob 2\r\n"))
+			s.Write([]byte(clear + c.prompt))
+			s.Write([]byte(next))
+			if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") || strings.Contains(got, "job") {
+				t.Errorf("%s: Ctrl+L and a recalled line left %q", c.name, got)
+			}
+		}
+	}
+}
+
+// With a prompt marked redraw=0 bash 5.3 goes on after its clear: each size
+// it clears for, and each it does not, leaves the output whole.
+func TestPromptClearThenResize(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	line := "$ echo one two three four five six seven eight nine ten eleven twelve"
+	s := NewScreen(80, 6, &Options{Scrollback: 100})
+	s.PtySized(80)
+	s.SetShellEditing(true)
+	s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h\x1b]133;A;redraw=0\adir\r\r\n" + line))
+	for i := range 3 {
+		s.Resize(10, 6)
+		s.PtySized(10)
+		s.Write([]byte("\r\x1b[K\r" + clear + line))
+		s.Resize(80, 6)
+		s.PtySized(80)
+		s.Write([]byte("\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 5) + "\r" + line))
+		got := logicalLines(s)
+		if len(got) < 4 || !slices.Equal(got[:3], []string{"out 1", "out 2", "dir"}) || got[len(got)-1] != line {
+			t.Errorf("round %d: got %q", i, got)
+		}
+	}
+}
+
+// The window is made smaller and larger again before bash 5.3 has answered.
+// It clears for the small one, which its line does not fit in, and the grid
+// is large again, so the line does not fill it. bash has erased its old
+// line first, though, which it does not for Ctrl+L (recorded from 5.3.15).
+func TestPromptClearLateForASize(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	for _, prompt := range []string{"$ ", "dir\r\r\n$ "} {
+		start := func() *Screen {
+			s := NewScreen(60, 20, &Options{Scrollback: 100})
+			s.SetShellEditing(true)
+			s.PtySized(60)
+			s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h" + prompt + strings.Repeat("0123456789", 28)))
+			for _, cols := range []int{40, 60} {
+				s.Resize(cols, 6+(cols-40)*14/20)
+				s.PtySized(cols)
+			}
+			return s
+		}
+		line := "$ " + strings.Repeat("0123456789", 28)
+		s := start()
+		s.Write([]byte(strings.Repeat("\r\x1b[K\r\x1b[A\x1b[K", 4) + "\r" + clear + line))
+		s.Write([]byte(strings.Repeat("\r\x1b[K\r\x1b[A\x1b[K", 4) + "\r" + line))
+		got := logicalLines(s)
+		if len(got) < 3 || !slices.Equal(got[:2], []string{"out 1", "out 2"}) || got[len(got)-1] != line {
+			t.Errorf("prompt %q: got %q", prompt, got)
+		}
+		// Ctrl+L when bash has not answered the sizes at all.
+		s = start()
+		s.Write([]byte(clear + prompt + "ls"))
+		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "out") {
+			t.Errorf("prompt %q: Ctrl+L left %q", prompt, got)
+		}
+	}
+}
+
+// zsh draws a second time for one size (TRAPWINCH with reset-prompt), and
+// goes up by more rows than there are of its prompt now: the output above
+// stays. So does a job's output on the prompt's row that is taller than the
+// window; zsh's own old drawing there goes.
+func TestResizeAtRedrawDrawnTwice(t *testing.T) {
+	start := func(cols, rows int, line string) *Screen {
+		s := NewScreen(cols, rows, &Options{Scrollback: 100})
+		s.SetShellEditing(true)
+		s.SetEraseStartsPrompt(true)
+		s.SetRedrawSign(RedrawErasesScreen)
+		s.Write([]byte("one\r\ntwo\r\n\r\x1b[J% \x1b[?2004h" + line))
+		return s
+	}
+	check := func(s *Screen, what string, want ...string) {
+		t.Helper()
+		if got := logicalLines(s); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", what, got, want)
+		}
+	}
+	line := strings.Repeat("0123456789", 4)
+	s := start(20, 8, line)
+	s.ResizeAtRedraw(60, 8)
+	s.Write([]byte("\r\r\x1b[2A\x1b[J% " + line))
+	check(s, "first", "one", "two", "% "+line)
+	s.Write([]byte("\r\r\x1b[2A\x1b[J% " + line)) // it still counts three rows
+	check(s, "second", "one", "two", "% "+line)
+
+	s = start(60, 8, line)
+	s.ResizeAtRedraw(10, 3)
+	s.Write([]byte("\r\r\x1b[J% " + line))
+	s.Write([]byte("\r\r\x1b[4A\x1b[J% " + line))
+	check(s, "taller than the window", "one", "two", "% "+line)
+	s.Write([]byte(strings.Repeat("job ", 20)))
+	s.Write([]byte("\r\r\x1b[4A\x1b[J% " + line))
+	if got := strings.Join(logicalLines(s), "\n"); strings.Count(got, "job") < 10 {
+		t.Errorf("the job's output is gone: %q", got)
+	}
+}
+
+// Something that writes above zsh's prompt, such as a clock in a status
+// row, still gets there after a resize.
+func TestResizeAtRedrawRowAbovePrompt(t *testing.T) {
+	s := NewScreen(40, 8, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.SetEraseStartsPrompt(true)
+	s.SetRedrawSign(RedrawErasesScreen)
+	s.Write([]byte("out\r\n10:15\r\n\r\x1b[J% \x1b[?2004hls"))
+	s.ResizeAtRedraw(50, 8)
+	s.Write([]byte("\r\r\x1b[J% ls"))
+	s.Write([]byte("\x1b7\x1b[1A\r\x1b[K10:16\x1b8"))
+	if got, want := logicalLines(s), []string{"out", "10:16", "% ls"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// The drawing after bash's own clear comes in two Writes, cut inside
+// readline's line break (bash 5.3.15 on a busy machine). The rows put back
+// after the first Write must not hide that the break is readline's own, or
+// the next resize wraps the line apart and bash goes up into the output.
+func TestPromptClearCutInBreak(t *testing.T) {
+	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	up := "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 4) + "\r"
+	for _, cut := range []string{"", "\r", "\r\n", "\r\n\r"} {
+		s := NewScreen(127, 4, &Options{Scrollback: 100})
+		s.SetShellEditing(true)
+		s.PtySized(127)
+		s.Write([]byte("out 1\r\nout 2\r\nout 3\r\n\x1b[?2004h" + prompt + "echo unfinished input line that is typed and not sent"))
+		for range 3 {
+			s.Resize(31, 4)
+			s.PtySized(31)
+			s.Write([]byte("\r\x1b[K\r\x1b[H\x1b[2J" + prompt + "echo unfinished input" + cut))
+			s.Write([]byte(strings.TrimPrefix("\r\n\r", cut) + " line that is typed and not sent"))
+			s.Resize(127, 4)
+			s.PtySized(127)
+			s.Write([]byte(up + prompt + "echo unfinished input line that is typed and not sent"))
+		}
+		if got := logicalLines(s); len(got) < 4 || !slices.Equal(got[:3], []string{"out 1", "out 2", "out 3"}) {
+			t.Errorf("cut %q: got %q", cut, got)
+		}
+	}
+}
+
+// wholeWide reports a wide character that lost its second half.
+func wholeWide(t *testing.T, s *Screen) {
+	t.Helper()
+	for n := s.FirstLine(); n <= s.LastLine(); n++ {
+		l := s.AbsLine(n)
+		for x, c := range l {
+			if c.Width == 2 && (x+1 >= len(l) || l[x+1].Width != 0) {
+				t.Errorf("line %d, column %d: %q has no second half", n, x, s.CellText(c))
+			}
+		}
+	}
+}
+
+// Rows of a job's output that a redraw held back and put into the history
+// again are laid out as Resize lays lines out: wide characters keep both
+// halves, a coloured bar reaches the new edge and takes one row, blanks
+// that can be seen stay, and a wrapped line is joined without the blank a
+// wide character left at the end of a row (#307).
+func TestPutBackLaysRowsOutAsResizeDoes(t *testing.T) {
+	const job = "status 漢字\r\n\x1b[44mbar\x1b[K\x1b[m\r\ncafe\u0301 漢\r\n" +
+		"u\x1b[4m   \x1b[m\r\nabcdefghijklmnopqrs漢x\r\none\r\ntwo\r\n"
+	want := []string{"$", "status 漢字", "bar", "caf\u00e9 漢", "u", "abcdefghijklmnopqrs漢x", "one", "$"} // the shell erased "two"
+	for _, cols := range []int{12, 24} {
+		s := NewScreen(20, 2, &Options{Scrollback: 100})
+		s.PtySized(20)
+		s.SetShellEditing(true)
+		s.Write([]byte("\x1b[?2004h$ \r\n" + job))
+		s.ResizeAtRedraw(cols, 2)
+		s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r$ ")) // the shell goes up a row
+		s.PtySized(cols)
+		s.SettleRedraw()
+		wholeWide(t, s)
+		if got := logicalLines(s); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("%d columns: got %q, want %q", cols, got, want)
+		}
+		bars, under := 0, 0
+		for n := s.FirstLine(); n <= s.LastLine(); n++ {
+			l := s.AbsLine(n)
+			if l[0].Style.BG != 0 || l[len(l)-1].Style.BG != 0 {
+				bars++
+				if l[0].Rune != 'b' || l[len(l)-1].Style.BG == 0 {
+					t.Errorf("%d columns: line %d of the bar: %v", cols, n, l)
+				}
+			}
+			for _, c := range l {
+				if c.Style.Attr&AttrUnderline != 0 {
+					under++
+				}
+			}
+		}
+		if bars != 1 || under != 3 {
+			t.Errorf("%d columns: %d rows of the bar, %d underlined blanks", cols, bars, under)
+		}
+	}
+}
+
+// What a narrower Resize cut off a job's rows at bash's prompt comes back
+// when bash draws again, also the second half of a wide character and
+// blanks that can be seen. The job left its last line unended, so bash
+// draws on that row (#307).
+func TestRestoreCutKeepsWideCharsAndBlanks(t *testing.T) {
+	for _, c := range []struct{ name, job, want string }{
+		{"wide characters", strings.Repeat("日本", 12), strings.Repeat("日本", 10)},
+		{"reverse blanks", "a" + strings.Repeat(" ", 28) + "\x1b[7m     \x1b[m" + strings.Repeat(" ", 6) + "end", "a"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := NewScreen(40, 8, &Options{Scrollback: 100})
+			s.PtySized(40)
+			s.Write([]byte("\x1b[?2004h$ \r\n" + c.job))
+			reversed := func() (k int) {
+				for n := s.FirstLine(); n <= s.LastLine(); n++ {
+					for _, c := range s.AbsLine(n) {
+						if c.Style.Attr&AttrReverse != 0 {
+							k++
+						}
+					}
+				}
+				return k
+			}
+			before := reversed()
+			s.SetShellEditing(true)
+			s.Resize(30, 8)
+			s.PtySized(30)
+			s.Write([]byte("\r\x1b[K\r$ "))
+			wholeWide(t, s)
+			if got := logicalLines(s); !strings.Contains(strings.Join(got, ""), c.want) {
+				t.Errorf("text is gone: %q", got)
+			}
+			if k := reversed(); k != before {
+				t.Errorf("%d reversed blanks, want %d", k, before)
+			}
+		})
+	}
+}
+
+// Cutting a row loses something unless only blanks go that are there to
+// fill it: those at the end of a line, and in a row that goes on in the next
+// the plain ones, which reflower.keep pads it with.
+func TestCutLoses(t *testing.T) {
+	for _, c := range []struct {
+		name, in string
+		k        int
+		want     bool
+	}{
+		{"text", "abcdef", 4, true},
+		{"blanks", "abcd", 4, false},
+		{"text before blanks", "abcde", 4, true},
+		{"a bar", "\x1b[44mab\x1b[K", 4, false},
+		{"underlined blanks", "abcd\x1b[4m  ", 4, true},
+		{"a wrapped row", "abcdefghijx", 4, true},
+		{"a wrapped row ending in blanks", "abcd      x", 4, false},
+		{"a wrapped row ending in coloured blanks", "abcd\x1b[44m      x", 4, true},
+		{"a wide character that did not fit", "abcdefghi漢", 9, false},
+	} {
+		s := NewScreen(10, 3, nil)
+		s.Write([]byte(c.in))
+		if got := cutLoses(s.AbsLine(0), c.k); got != c.want {
+			t.Errorf("%s: %q cut to %d: %v", c.name, c.in, c.k, got)
 		}
 	}
 }

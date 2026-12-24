@@ -15,6 +15,8 @@ type Canvas interface {
 	// the layer at Restore.
 	SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
 	SetAlpha(float64)
+	// SetBlendMode sets how what is drawn from now on is put on what is
+	// there. Some modes clear all of the clip around it: see BlendMode.
 	SetBlendMode(BlendMode)
 	Transform() Affine
 	SetTransform(Affine)
@@ -28,6 +30,8 @@ type Canvas interface {
 	ClipPath(*Path)
 	ResetClip()
 
+	// Clear replaces every pixel in the clip by the color, whatever the
+	// opacity and the blend mode.
 	Clear(Color)
 	FillRect(Rect, Paint)
 	Fill(*Path, Paint)

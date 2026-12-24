@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,9 +183,15 @@ func TestManyRuns(t *testing.T) {
 		return time.Since(start)
 	}
 	for _, alt := range []bool{false, true} {
-		small, big := cost(25000, alt), cost(200000, alt)
-		// Linear work gives a ratio near 8; quadratic, near 64.
-		if r := float64(big) / float64(small); r > 24 {
+		// Linear work gives a ratio near 8; quadratic, near 64. A machine
+		// that is busy for a moment can spoil one measurement, not three.
+		var small, big time.Duration
+		r := math.Inf(1)
+		for try := 0; try < 3 && r > 24; try++ {
+			small, big = cost(25000, alt), cost(200000, alt)
+			r = float64(big) / float64(small)
+		}
+		if r > 24 {
 			t.Errorf("alternate=%v: 8x the runs took %.0fx the time (%v vs %v)", alt, r, big, small)
 		}
 	}

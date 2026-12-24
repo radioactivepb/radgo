@@ -404,7 +404,8 @@ func isASCIILetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <
 
 // dropEffect is the DROPEFFECT a target answers when the app accepted
 // the type mime ("" for nothing) and the source allows the effects in
-// allowed. The app is not told which effect it got, so it must never be
+// allowed. The app's agreement to a move (AcceptDropMove) is not asked
+// for here yet, and the source is told at once, so it must never be
 // a move of files: the source would delete the originals once Drop
 // returns, before the app has used the paths it was given (Shift over a
 // file from Explorer, or a source that offers only a move). Files are a

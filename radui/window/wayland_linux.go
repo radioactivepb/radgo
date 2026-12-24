@@ -10,8 +10,8 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
-	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
@@ -44,8 +44,8 @@ type wlBackend struct {
 	outGlobals map[uint32]uint32 // object id by registry name
 	ready      bool
 	iconMgr    *wayland.ToplevelIconManager // xdg-toplevel-icon-v1, or nil
-	activation *staging.Activation          // xdg-activation-v1, or nil
-	dialogMgr  *staging.WmDialog            // xdg-dialog-v1, or nil
+	activation *wayland.Activation          // xdg-activation-v1, or nil
+	dialogMgr  *wayland.WmDialog            // xdg-dialog-v1, or nil
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
@@ -87,6 +87,8 @@ type wlBackend struct {
 	cursorScale int
 
 	plock wlLockState // pointer lock and custom cursors (wlpointerlock_linux.go)
+
+	renderers map[*render.Renderer]render.Display // by display; nil ones don't work here
 }
 
 type scrollAccum struct {
@@ -152,10 +154,10 @@ func newWayland(a *App) (*wlBackend, error) {
 	if im := (&wayland.ToplevelIconManager{}); bind("xdg_toplevel_icon_manager_v1", 1, &im.Proxy, im) {
 		b.iconMgr = im
 	}
-	if xa := (&staging.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
+	if xa := (&wayland.Activation{}); bind("xdg_activation_v1", 1, &xa.Proxy, xa) {
 		b.activation = xa
 	}
-	if dm := (&staging.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
+	if dm := (&wayland.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
 		b.dialogMgr = dm
 	}
 	for _, g := range sortedGlobals(b.reg.Globals) {
@@ -232,6 +234,13 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	// What says that a Renderer has a buffer again may have been read
+	// already, by a Roundtrip or by another window's BeginFrame: then
+	// nothing more will come to end the wait.
+	b.pollRender()
+	if len(b.app.queue) > 0 || b.app.frameDue() {
+		timeout = 0
+	}
 	for {
 		t := timeout
 		if timeout > 0 {
@@ -250,6 +259,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		}
 		b.app.takePosted()
 		b.tickRepeat()
+		b.pollRender()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
@@ -262,6 +272,11 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
+	for _, d := range b.renderers {
+		if d != nil {
+			d.Close()
+		}
+	}
 	b.closeTouch()
 	b.closePointerLock()
 	if b.cursorDev != nil {
@@ -321,6 +336,7 @@ type wlWindow struct {
 	buffers   []*shmBuffer
 	cur       *shmBuffer
 	frameWait bool
+	gpu       wlRender // with a Renderer (wlrender_linux.go)
 	cursor    Cursor
 	plock     wlWinLock         // the window's pointer lock (wlpointerlock_linux.go)
 	exported  *wayland.Exported // xdg-foreign export, made on first use
@@ -362,12 +378,12 @@ type wlWindow struct {
 	frameGen          uint64
 	remapped          bool
 	holdToken         string
-	tokenReq          *staging.ActivationToken
+	tokenReq          *wayland.ActivationToken
 	tokenInput        bool // tokenReq names the latest input
 
 	// dialog is the xdg_dialog_v1 of an owned window's toplevel, nil
 	// without an owner or xdg-dialog-v1 (and while hidden).
-	dialog *staging.Dialog
+	dialog *wayland.Dialog
 	// mapped means the toplevel has had a buffer since makeToplevel
 	// made it. xdg-shell treats an unmapped parent as none, so an owner
 	// sends set_parent again to its owned windows when it maps.
@@ -412,7 +428,7 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 			return nil, err
 		}
 	}
-	w.frameReady = true
+	w.wantFrame()
 	return ww, nil
 }
 
@@ -523,7 +539,7 @@ func (ww *wlWindow) applyConfigure() {
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
-	w.frameReady = true // decorations may need redrawing too
+	w.wantFrame() // decorations may need redrawing too
 	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
 	ww.sendMinSize()
 	ww.sendMaxSize()
@@ -565,7 +581,7 @@ func (ww *wlWindow) updateScale() {
 		ww.b.app.push(ScaleEvent{w, s})
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
-		w.frameReady = true
+		w.wantFrame()
 	}
 	ww.updateSubpixel() // outputs may have changed, at the same scale
 }
@@ -604,6 +620,8 @@ func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 }
 
 func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
+	// Also with a buffer in hand: the Renderer may have come since.
+	ww.stopRender()
 	if ww.cur != nil {
 		return ww.cur.view, nil
 	}
@@ -674,6 +692,10 @@ func (ww *wlWindow) framebufferAge() int {
 // present shows the current buffer. damage, in logical content
 // coordinates, limits what the compositor copies; nil means all of it.
 func (ww *wlWindow) present(damage []gfx.Rect) error {
+	ww.gpu.wanted, ww.gpu.asked = ww.gpu.asked, false
+	if ww.gpu.canvas != nil {
+		return ww.presentRender(damage)
+	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -685,9 +707,10 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 		sb.frame = 0
 		return nil
 	}
-	if ww.remapped {
+	if ww.remapped || ww.gpu.fresh {
 		damage = nil
 	}
+	ww.gpu.fresh = false
 	if ww.csd {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -699,6 +722,18 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	} else {
 		sb.hasDec = false
 	}
+	if err := ww.surface.Attach(sb.buf, 0, 0); err != nil {
+		return err
+	}
+	ww.presents++
+	sb.frame, sb.busy = ww.presents, true
+	v := sb.viewAt
+	return ww.commitFrame(damage, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]), sb.w, sb.h)
+}
+
+// commitFrame shows the buffer that was attached, of bw x bh pixels with
+// the content at at. damage is as for present.
+func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh int) error {
 	s := ww.surface
 	if ww.viewport != nil && ww.scale120 > 0 {
 		if ww.bufferScale != 1 {
@@ -713,29 +748,17 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 			ww.bufferScale = bs
 		}
 	}
-	if err := s.Attach(sb.buf, 0, 0); err != nil {
-		return err
-	}
 	switch {
 	case s.Version() >= 4 && damage != nil:
-		// Buffer pixels, rounded outwards, clipped to the content.
-		sc := ww.w.scale
-		for _, d := range damage {
-			x0 := max(0, int(math.Floor(d.X*sc)))
-			y0 := max(0, int(math.Floor(d.Y*sc)))
-			x1 := min(sb.viewAt[2], int(math.Ceil((d.X+d.W)*sc)))
-			y1 := min(sb.viewAt[3], int(math.Ceil((d.Y+d.H)*sc)))
-			if x1 > x0 && y1 > y0 {
-				s.DamageBuffer(int32(sb.viewAt[0]+x0), int32(sb.viewAt[1]+y0), int32(x1-x0), int32(y1-y0))
-			}
+		for _, r := range deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()}) {
+			r = r.Add(at.Min)
+			s.DamageBuffer(int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy()))
 		}
 	case s.Version() >= 4:
-		s.DamageBuffer(0, 0, int32(sb.w), int32(sb.h))
+		s.DamageBuffer(0, 0, int32(bw), int32(bh))
 	default:
 		s.Damage(0, 0, math.MaxInt32, math.MaxInt32)
 	}
-	ww.presents++
-	sb.frame = ww.presents
 	if !ww.frameWait {
 		cb, err := s.Frame()
 		if err != nil {
@@ -751,7 +774,6 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 			ww.w.frameReady = true
 		}
 	}
-	sb.busy = true
 	if err := s.Commit(); err != nil {
 		return err
 	}
@@ -773,6 +795,9 @@ func (ww *wlWindow) setTitle(t string) {
 	if ww.top != nil {
 		ww.top.SetTitle(t)
 	}
+	if ww.titleH() > 0 {
+		ww.w.wantFrame() // the title bar is ours
+	}
 }
 
 func (ww *wlWindow) setCursor(c Cursor) {
@@ -793,6 +818,7 @@ func (ww *wlWindow) close() {
 		b.ptrFocus = nil
 	}
 	ww.dropLock() // before the surface it names
+	ww.stopRender()
 	b.dndClosed(ww)
 	if ww.exported != nil {
 		ww.exported.Destroy()
@@ -830,6 +856,9 @@ func (ww *wlWindow) close() {
 	ww.buffers, ww.cur = nil, nil
 	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
+	if ww.w.renderer != nil {
+		b.dropRenderer(ww.w.renderer)
+	}
 	b.conn.Roundtrip()
 }
 
@@ -1028,6 +1057,11 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	}
 	// Ctrl or Alt combinations are shortcuts, not text, unless the key's
 	// type used those modifiers to pick its level (AltGr on some layouts).
+	if sym >= 0xffaa && sym <= 0xffbd {
+		// KP_Add and its like have a type with Ctrl and Alt in it, for the
+		// two together (XF86Next_VMode). Either alone picks no level.
+		consumed = 0
+	}
 	if b.xmods&^consumed&(xkb.ModControl|xkb.ModMod1|xkb.ModMod4) != 0 {
 		return
 	}
@@ -1328,7 +1362,9 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 
 func closeFD(fd int) { _ = fdClose(fd) }
 
-func (ww *wlWindow) pending() bool { return ww.frameWait }
+func (ww *wlWindow) pending() bool {
+	return ww.frameWait || ww.gpu.wanted && ww.startRender() && !ww.renderReady()
+}
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns
 // "wayland:HANDLE" for the desktop portal.

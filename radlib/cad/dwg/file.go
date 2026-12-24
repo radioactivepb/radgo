@@ -148,6 +148,18 @@ func (b *builder) layerFor(name string) uint64 {
 	return l.handle
 }
 
+// validACI reports whether a is an index a layer can have.
+func validACI(a int) bool { return a >= 1 && a <= 255 }
+
+// layerACI returns the colour index of a layer, as cad/dxf writes it: an
+// index out of 1..255 means the index nearest to Color.
+func layerACI(l *drawing.Layer) int16 {
+	if validACI(l.ACI) {
+		return int16(l.ACI)
+	}
+	return int16(drawing.NearestACI(l.Color))
+}
+
 // ltypeFor returns the linetype flags (§20.4.1 p. 107) and handle for
 // a Style.Linetype, adding an unknown linetype as a continuous one.
 func (b *builder) ltypeFor(name string) (int, uint64) {
@@ -204,20 +216,35 @@ func build(d *drawing.Drawing) ([]byte, error) {
 
 	// Tables listed in the drawing.
 	h.layer0 = b.layerFor("0")
+	zero := b.layerL[0]
+	zeroSet := false // an entry for layer "0" was seen
 	for _, l := range d.Layers {
 		if l.Name == "" {
 			return nil, fmt.Errorf("%w: layer with empty name", ErrInvalid)
 		}
 		if l.Name == "0" || key(l.Name) == "0" {
-			b.layerL[0].aci = int16(drawing.NearestACI(l.Color))
+			// The first entry gives the settings. Its colour counts if it
+			// has an index or a true colour, otherwise the last entry's
+			// Color does, as before there were settings.
+			if !zeroSet {
+				zeroSet = true
+				zero.set = l
+				if l.Frozen { // it is the current layer, which cannot be
+					zero.set.Frozen, zero.set.Off = false, true
+				}
+			}
+			if !validACI(zero.set.ACI) && !zero.set.TrueColor {
+				zero.set.Color = l.Color
+			}
+			zero.aci = layerACI(&zero.set)
 			continue
 		}
 		if _, ok := b.layers[key(l.Name)]; ok {
 			continue
 		}
-		hl := b.layerFor(l.Name)
-		b.layerL[len(b.layerL)-1].aci = int16(drawing.NearestACI(l.Color))
-		_ = hl
+		b.layerFor(l.Name)
+		rec := b.layerL[len(b.layerL)-1]
+		rec.set, rec.aci = l, layerACI(&l)
 	}
 	std := drawing.TextStyle{Name: "Standard", FontFile: "arial.ttf"}
 	for _, s := range d.TextStyles {
@@ -253,6 +280,21 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		hl := b.alloc()
 		b.ltypes[key(lt.Name)] = hl
 		b.ltypeL = append(b.ltypeL, ltypeRec{hl, lt.Name, lt.Description, lt.Pattern})
+	}
+	// Before the entities add linetypes: a layer uses only listed ones, as
+	// in cad/dxf. ByLayer, ByBlock and Continuous are never in the map.
+	// Spaces around a name do not count, as in cad/dxf.
+	trimmed := map[string]uint64{}
+	for _, lt := range b.ltypeL {
+		if k := key(strings.TrimSpace(lt.name)); trimmed[k] == 0 {
+			trimmed[k] = lt.handle
+		}
+	}
+	for _, k := range []string{"", "BYLAYER", "BYBLOCK", "CONTINUOUS"} {
+		delete(trimmed, k)
+	}
+	for _, l := range b.layerL {
+		l.ltype = trimmed[key(strings.TrimSpace(l.set.Linetype))]
 	}
 
 	b.prepareSheets()

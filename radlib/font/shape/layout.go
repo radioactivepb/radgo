@@ -245,10 +245,11 @@ func (t *layoutTable) featureTag(i int) uint32 {
 	return t.features.u32(2 + 6*i)
 }
 
-// featureLookups returns the lookup indices of feature i, with the
-// feature table that FeatureVariations substitutes at the font's
-// instance, if any.
-func (t *layoutTable) featureLookups(i int) []int {
+// featureLookups returns the lookup indices of feature i, two bytes
+// each, with the feature table that FeatureVariations substitutes at the
+// font's instance, if any. The list ends where the table does, however
+// many it claims.
+func (t *layoutTable) featureLookups(i int) data {
 	if i < 0 || i >= t.featureCount() {
 		return nil
 	}
@@ -256,13 +257,17 @@ func (t *layoutTable) featureLookups(i int) []int {
 	if !ok {
 		f = t.features.off16(2 + 6*i + 4)
 	}
-	n := int(f.u16(2))
-	out := make([]int, 0, n)
-	for j := 0; j < n; j++ {
-		out = append(out, int(f.u16(4+2*j)))
+	n := clampCount(uint32(f.u16(2)), len(f)-4, 2)
+	if n == 0 {
+		return nil
 	}
-	return out
+	return f[4 : 4+2*n]
 }
+
+// maxLangSysFeatures bounds the features taken from one language
+// system, more than real fonts list: a font can list 65,535, which every
+// new plan would go through.
+const maxLangSysFeatures = 4096
 
 // featuresMap maps each feature tag of a language system to its index;
 // earlier entries win, as with HarfBuzz.
@@ -272,7 +277,7 @@ func (t *layoutTable) featuresMap(scriptIndex, langIndex int) map[uint32]int {
 	if ls == nil {
 		return m
 	}
-	n := int(ls.u16(4))
+	n := min(clampCount(uint32(ls.u16(4)), len(ls)-6, 2), maxLangSysFeatures)
 	for i := n - 1; i >= 0; i-- {
 		fi := int(ls.u16(6 + 2*i))
 		if fi < t.featureCount() {
@@ -290,15 +295,6 @@ func (t *layoutTable) findFeature(tag uint32) (int, bool) {
 		}
 	}
 	return noFeatureIndex, false
-}
-
-// hasFeature reports whether a language system lists tag.
-func (t *layoutTable) hasFeature(scriptIndex, langIndex int, tag uint32) bool {
-	if t == nil {
-		return false
-	}
-	_, ok := t.featuresMap(scriptIndex, langIndex)[tag]
-	return ok
 }
 
 // Glyph classes.

@@ -22,15 +22,22 @@ import (
 
 var fs = token.NewFileSet()
 
+// firstPara returns the first paragraph of doc, and after it the paragraphs
+// that mark the name Experimental or Deprecated, so that an alias is not
+// taken for more stable than what it names.
 func firstPara(doc *ast.CommentGroup) string {
 	if doc == nil {
 		return ""
 	}
-	t := doc.Text()
-	if i := strings.Index(t, "\n\n"); i >= 0 {
-		t = t[:i]
+	paras := strings.Split(strings.TrimSpace(doc.Text()), "\n\n")
+	t := strings.TrimSpace(paras[0])
+	for _, p := range paras[1:] {
+		p = strings.TrimSpace(p)
+		if strings.HasPrefix(p, "Experimental:") || strings.HasPrefix(p, "Deprecated:") {
+			t += "\n\n" + p
+		}
 	}
-	return strings.TrimSpace(t)
+	return t
 }
 
 func comment(s string) string {

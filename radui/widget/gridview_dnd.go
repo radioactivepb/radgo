@@ -18,6 +18,7 @@ type gridDnd struct {
 	deferred bool      // the press picks on release (a multiple selection)
 	show     bool      // a drop indicator is shown
 	at       DropAt
+	held     heldDrop
 	stopAuto func()
 }
 
@@ -32,7 +33,11 @@ func (g *GridView) pressTile(i int, e *PointerEvent) {
 		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
 	}
 	if !g.dnd.deferred {
+		n := g.count
 		g.pick(i, e.Mods, e.Mods.Has(ModCommand))
+		if g.count != n {
+			g.dnd.press = -1 // OnSelect changed the tiles: no drag (#324)
+		}
 	}
 }
 
@@ -48,11 +53,24 @@ func (g *GridView) pressMove(pos gfx.Point) {
 		return
 	}
 	if !g.selected[i] {
+		n := g.count
 		g.pick(i, 0, false)
+		if g.count != n {
+			return // OnSelect changed the tiles
+		}
 	}
 	tiles := []int{i}
 	if g.selected[i] {
 		tiles = g.Selected()
+	}
+	// Read before OnDragStart, which may remove tiles (#324).
+	var label string
+	var icon Icon
+	if g.Text != nil {
+		label = g.Text(tiles[0])
+	}
+	if g.Icon != nil {
+		icon = g.Icon(tiles[0])
 	}
 	d := g.OnDragStart(tiles)
 	r := g.Root()
@@ -68,11 +86,11 @@ func (g *GridView) pressMove(pos gfx.Point) {
 	if d.Count == 0 {
 		d.Count = len(tiles)
 	}
-	if d.Label == "" && g.Text != nil {
-		d.Label = g.Text(tiles[0])
+	if d.Label == "" {
+		d.Label = label
 	}
-	if d.Icon == nil && g.Icon != nil {
-		d.Icon = g.Icon(tiles[0])
+	if d.Icon == nil {
+		d.Icon = icon
 	}
 	r.BeginDrag(d)
 }
@@ -139,6 +157,15 @@ func (g *GridView) underPinned(r gfx.Rect) gfx.Point {
 // and what it would do.
 func (g *GridView) dropAt(d *Drag, pos gfx.Point) (DropAt, window.DragAction) {
 	if g.OnDragOver == nil {
+		return DropAt{}, window.DragNone
+	}
+	if h := g.dnd.held; d != nil && h.d == d {
+		// Let go earlier: where it was let go, not what is at pos now.
+		if !h.gone {
+			if act := g.OnDragOver(d, h.at); act != window.DragNone {
+				return h.at, act
+			}
+		}
 		return DropAt{}, window.DragNone
 	}
 	cp := gfx.Point{X: pos.X, Y: pos.Y + g.s.off.Y}
@@ -209,11 +236,11 @@ func (g *GridView) hideDrop() {
 // goes onto, or an upright line in the gap before the tile it goes in
 // front of (after the last tile for the end).
 func (g *GridView) paintDrop(p *Painter) {
-	if !g.dnd.show || g.count == 0 {
+	at, show := g.dnd.held.shown(g.dnd.at, g.dnd.show)
+	if !show || g.count == 0 {
 		return
 	}
 	t := p.Theme
-	at := g.dnd.at
 	if at.On && at.Index < g.count {
 		r := g.tileRect(at.Index)
 		r.Y -= g.s.off.Y

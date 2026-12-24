@@ -260,3 +260,31 @@ func TestDatePicker(t *testing.T) {
 		t.Errorf("empty picker shows %q", dp.Text())
 	}
 }
+
+// A screen reader opens the picker without focusing it. The keyboard goes
+// back to the picker when a day is picked, not to where it was before
+// (#249).
+func TestDatePickerAccessFocus(t *testing.T) {
+	d := NewDatePicker(time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), nil)
+	other := NewTextField("")
+	r := calRoot(t, "en-US", Column(other, d))
+	click := func(role a11y.Role, name string) {
+		t.Helper()
+		n := findNode(r.AccessTree("w"), role, name)
+		if n == nil {
+			t.Fatalf("no node %q", name)
+		}
+		r.HandleAccess(a11y.Request{Node: n.ID, Kind: a11y.DoAction, Action: a11y.Click})
+	}
+	for _, before := range []Widget{nil, other} {
+		r.SetFocus(before)
+		click(a11y.RoleComboBox, "")
+		if !d.IsOpen() || r.Focus() == Widget(d) {
+			t.Fatalf("open %v, the focus is on the picker before a day is picked: %v", d.IsOpen(), r.Focus() == Widget(d))
+		}
+		click(a11y.RoleTableCell, "Thursday, December 24, 2026")
+		if d.IsOpen() || r.Focus() != Widget(d) {
+			t.Errorf("the focus was on %T: picker open %v, focus on %T, want it on the picker", before, d.IsOpen(), r.Focus())
+		}
+	}
+}

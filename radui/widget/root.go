@@ -2019,6 +2019,13 @@ func (r *Root) Frame() error {
 	if !pending {
 		r.runAnims(now)
 	}
+	// Window.Hide closes the popups of a window. Without a layout, their
+	// layers would stay unseen after Show, and still take input.
+	for _, l := range r.layers {
+		if l.win != nil && l.win.Closed() {
+			r.needLayout = true
+		}
+	}
 	// Layout delivers the commit of a composition it ended (a List row
 	// dropped while composing) when it returns. Its OnChange may ask for
 	// another layout, done here so this frame paints the result; what

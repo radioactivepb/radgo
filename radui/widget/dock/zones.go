@@ -91,6 +91,11 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		}
 		return true
 	})
+	// A dock left with nothing to show, which only a linked Dock's panels
+	// can be dropped on, takes them anywhere.
+	if d.tree == nil {
+		return zone{target{side: End}, gfx.Rect{W: b.W, H: b.H}}, true
+	}
 	// A tab strip, even along the dock's edge.
 	if g := d.groups[hit]; g != nil && hit != nil && pos.Y < r.Y+g.header() {
 		hr := d.rectOf(g.tabs)
@@ -201,11 +206,11 @@ func (g *groupView) gapX(i int) float64 {
 	return g.tabs.TabRect(n - 1).X
 }
 
-// DragOver shows where a drag of this dock's panels would go, and
-// refuses any other drag (widget.DragTarget).
+// DragOver shows where a drag of this dock's panels, or a linked dock's,
+// would go, and refuses any other drag (widget.DragTarget).
 func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != d {
+	if !ok || !d.takes(it) {
 		return window.DragNone
 	}
 	z, ok := d.zoneAt(pos, it.ids)
@@ -225,7 +230,7 @@ func (d *Dock) DragLeave(*widget.Drag) { d.ind.set(gfx.Rect{}) }
 func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	d.ind.set(gfx.Rect{})
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != d {
+	if !ok || !d.takes(it) {
 		return
 	}
 	z, ok := d.zoneAt(pos, it.ids)
@@ -233,12 +238,16 @@ func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 		return
 	}
 	title := ""
-	if p := d.panels[it.sel]; p != nil {
+	if p := it.d.panels[it.sel]; p != nil {
 		title = p.Title
 	}
 	msg := fmt.Sprintf(d.str("%s moved to %s"), title, sideName(z.t.side))
 	if z.t.side == Tab {
 		msg = fmt.Sprintf(d.str("%s moved"), title)
+	}
+	if it.d != d {
+		d.userBring(it.d, it.ids, it.sel, z.t, d, msg)
+		return
 	}
 	d.userMove(func() bool { return d.m.drop(it.ids, it.sel, z.t) }, msg)
 }

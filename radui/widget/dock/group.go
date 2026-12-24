@@ -181,6 +181,7 @@ func (g *groupView) openMenu() {
 		s := s
 		items = append(items, &widget.MenuItem{Label: fmt.Sprintf(d.str("Move to %s"), titleSide(s)), Action: func() { d.moveToEdge(id, s) }})
 	}
+	items = append(items, d.windowItems(id)...)
 	if !p.NoClose {
 		items = append(items, &widget.MenuItem{Separator: true},
 			&widget.MenuItem{Label: d.str("Close"), Action: func() { d.closeByUser(id) }})

@@ -51,7 +51,10 @@ type Dock struct {
 	widget.Base
 	// OnChange is called after the user changed the layout (a move, a
 	// resize, a close), so the app can save it. The methods below do
-	// not call it.
+	// not call it on the Dock they are called on; with Options.Group it
+	// is called on a linked Dock that a method (but not SetLayout) took
+	// a panel from, gave one to or changed, and on both Docks when the
+	// close of a window sends panels back.
 	OnChange func()
 
 	m      *model
@@ -80,6 +83,19 @@ type Dock struct {
 	trying      *floatWin                     // the float floatPanels opens
 	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
 	home        *widget.Root                  // the Root the Dock joined last
+
+	// Linked docks (linked.go). own are the panels New was given, lent
+	// where the ones held by another Dock were. wanted is the last
+	// SetLayout while nothing has changed since, when it named panels
+	// (absent) that were nowhere.
+	group   *Group
+	own     map[string]*Panel
+	lent    map[string]handOver
+	wanted  *Layout
+	absent  []string
+	watched *widget.Root // whose AfterClose unwatch drops
+	unwatch func()
+	gone    bool // the Dock's window closed
 }
 
 // New returns a Dock of panels laid out as def; panels def does not
@@ -87,11 +103,13 @@ type Dock struct {
 // empty, too long or repeated ID, or a def that SetLayout would refuse.
 func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d := &Dock{panels: map[string]*Panel{}, def: cloneLayout(def),
-		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{}}
+		floats: map[*floatWin]*floatView{}, lastWin: map[string]widget.SavedWindow{},
+		own: map[string]*Panel{}, lent: map[string]handOver{}}
 	if opt != nil {
 		d.opt = *opt
 	}
 	d.lim = d.opt.limits()
+	d.group = d.opt.Group
 	ids := make([]string, 0, len(panels))
 	for _, p := range panels {
 		switch {
@@ -99,8 +117,12 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 			panic("dock: nil Panel")
 		case p.ID == "" || len(p.ID) > MaxIDLen:
 			panic(fmt.Sprintf("dock: Panel ID %q is empty or too long", p.ID))
-		case d.panels[p.ID] != nil:
+		case d.own[p.ID] != nil:
 			panic(fmt.Sprintf("dock: Panel ID %q repeated", p.ID))
+		}
+		d.own[p.ID] = p
+		if d.group != nil && d.group.holder(p) != nil {
+			continue // it stays in the linked Dock that has it
 		}
 		d.panels[p.ID] = p
 		d.order = append(d.order, p)
@@ -108,12 +130,16 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	}
 	d.m = newModel(ids, d.opt.Center != nil)
 	d.m.noFloat = d.opt.NoFloat
+	d.m.keepSel = d.group != nil
 	if err := d.m.apply(&def, d.lim); err != nil {
 		panic(fmt.Sprintf("dock: default layout: %v", err))
 	}
 	d.m.def = &d.def
 	d.ind = &indicator{}
 	d.rebuild()
+	if d.group != nil {
+		d.group.join(d)
+	}
 	return d
 }
 
@@ -155,7 +181,17 @@ func (d *Dock) Layout() Layout {
 // one over the limits. Unknown panel IDs are dropped, the first of a
 // repeated one kept, bad sizes reset, and panels l does not name go
 // where the default layout puts them.
+//
+// With Options.Group, a linked Dock's panel that l names moves here, and
+// a panel on loan that l does not name goes back to its Dock; a panel of
+// this Dock's own that a linked Dock holds stays there. So the windows of
+// an app, each restoring its Dock's Layout, put every panel back in any
+// order. A panel l names that no linked Dock has yet is taken when one
+// that has it joins, unless this Dock has changed by then.
 func (d *Dock) SetLayout(l Layout) error {
+	if d.group != nil {
+		return d.setLinkedLayout(l)
+	}
 	if err := d.m.apply(&l, d.lim); err != nil {
 		return err
 	}
@@ -163,26 +199,58 @@ func (d *Dock) SetLayout(l Layout) error {
 	return nil
 }
 
-// ResetLayout goes back to the default layout New was given.
+// ResetLayout goes back to the default layout New was given. With
+// Options.Group, the Dock's own panels come back from linked docks and
+// those on loan to it go back.
 func (d *Dock) ResetLayout() {
+	if d.group != nil {
+		d.resetLinked()
+		return
+	}
 	def := cloneLayout(d.def)
 	if err := d.m.apply(&def, d.lim); err == nil {
 		d.rebuild()
 	}
 }
 
-// Panel returns the panel with ID id, or nil.
-func (d *Dock) Panel(id string) *Panel { return d.panels[id] }
+// Panel returns the panel with ID id, or nil: one New was given, or one
+// on loan from a linked Dock.
+//
+// Every method that names one panel works on a panel New was given also
+// while a linked Dock holds it (Options.Group).
+func (d *Dock) Panel(id string) *Panel {
+	if p := d.panels[id]; p != nil {
+		return p
+	}
+	return d.own[id]
+}
 
 // Shown reports whether panel id is open: docked or floating.
-func (d *Dock) Shown(id string) bool { return d.m.shown(id) }
+func (d *Dock) Shown(id string) bool {
+	if o := d.lentTo(id); o != nil {
+		return o.Shown(id)
+	}
+	return d.m.shown(id)
+}
 
 // Show opens panel id where it was last, or selects its tab when it is
-// open, and reports whether the panel exists.
+// open, and reports whether the panel exists. A panel a linked Dock
+// holds is shown there, and that window raised.
 func (d *Dock) Show(id string) bool {
+	if o := d.lentTo(id); o != nil {
+		g := o.m.group(id)
+		was := g != nil && g.sel == id
+		o.Show(id)
+		if !was {
+			o.changed()
+		}
+		o.activate()
+		return true
+	}
 	if d.panels[id] == nil {
 		return false
 	}
+	d.wanted = nil
 	d.syncSizes()
 	if d.m.show(id) {
 		d.rebuild()
@@ -197,6 +265,10 @@ func (d *Dock) Show(id string) bool {
 // Close closes panel id without asking its OnClose, and reports
 // whether it was open.
 func (d *Dock) Close(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Close(id) }); ok {
+		return done
+	}
+	d.wanted = nil
 	d.syncSizes()
 	if !d.m.close(id) {
 		return false
@@ -207,8 +279,14 @@ func (d *Dock) Close(id string) bool {
 
 // Move puts panel id beside panel next's group (side Start, End, Top or
 // Bottom), or into it as the tab after next (Tab); with next "" it goes
-// along the dock's edge on side. It reports whether the panel moved.
+// along the dock's edge on side. It reports whether the panel moved. With
+// Options.Group it also brings here a panel that a linked Dock holds: one
+// of this Dock's own, or one of theirs this Dock has no like ID for.
 func (d *Dock) Move(id, next string, side Side) bool {
+	if d.panels[id] == nil {
+		return d.moveAcross(id, next, side)
+	}
+	d.wanted = nil
 	d.syncSizes()
 	if !d.m.move(id, next, side) {
 		return false
@@ -219,11 +297,14 @@ func (d *Dock) Move(id, next string, side Side) bool {
 
 // SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) SetTitle(id, title string) {
-	p := d.panels[id]
+	p := d.Panel(id)
 	if p == nil || p.Title == title {
 		return
 	}
 	p.Title = title
+	if o := d.lentTo(id); o != nil {
+		d = o // shown there
+	}
 	for _, g := range d.groups {
 		if i := slices.Index(g.n.panels, id); i >= 0 && i < g.tabs.Len() {
 			g.tabs.SetTitle(i, title)
@@ -236,6 +317,7 @@ func (d *Dock) SetTitle(id, title string) {
 
 // changed tells the app the user changed the layout.
 func (d *Dock) changed() {
+	d.wanted = nil
 	if d.OnChange != nil {
 		d.OnChange()
 	}

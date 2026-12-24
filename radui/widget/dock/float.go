@@ -145,7 +145,7 @@ func (d *Dock) openFloats() {
 			fv.box = newFloatBox(d, fv)
 			fv.box.setGroup(fv.g)
 		}
-		if r == nil {
+		if r == nil || d.gone {
 			d.pending = true
 			continue
 		}
@@ -237,6 +237,7 @@ func (d *Dock) dockNoFloat() {
 func (d *Dock) Attached() {
 	r := d.Root()
 	d.home = r
+	d.linkAttached(r)
 	for _, fv := range d.floats {
 		if fv.root != nil && fv.owner != r {
 			fv.close()
@@ -329,6 +330,19 @@ func (d *Dock) closeFloat(fv *floatView) {
 	}
 }
 
+// floatable reports whether the panels of a drag may join a float of d.
+func (d *Dock) floatable(it *dragItems) bool {
+	if d.opt.NoFloat {
+		return false
+	}
+	for _, id := range it.ids {
+		if p := it.d.panels[id]; p == nil || p.NoFloat {
+			return false
+		}
+	}
+	return true
+}
+
 // canFloat reports whether panels ids may float.
 func (d *Dock) canFloat(ids []string) bool {
 	if d.opt.NoFloat || len(ids) == 0 {
@@ -349,11 +363,18 @@ func (d *Dock) canFloat(ids []string) bool {
 // host is not a window.Window, or its window is hidden. A panel that
 // already floats alone stays as it is (true).
 func (d *Dock) Float(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Float(id) }); ok {
+		return done
+	}
+	d.wanted = nil
 	return d.floatPanels([]string{id}, id, nil)
 }
 
 // Floating reports whether panel id is in a floating window.
 func (d *Dock) Floating(id string) bool {
+	if o := d.lentTo(id); o != nil {
+		return o.Floating(id)
+	}
 	g := d.m.group(id)
 	return g != nil && g.float != nil
 }
@@ -361,6 +382,10 @@ func (d *Dock) Floating(id string) bool {
 // Redock docks floating panel id where it was before it floated, or at
 // the dock's End, and reports whether it was floating.
 func (d *Dock) Redock(id string) bool {
+	if done, ok := d.follow(id, func(o *Dock) bool { return o.Redock(id) }); ok {
+		return done
+	}
+	d.wanted = nil
 	d.syncSizes()
 	if !d.redock(id) {
 		return false
@@ -615,7 +640,7 @@ func (b *floatBox) Event(e widget.Event) bool {
 // the float does not take.
 func (b *floatBox) drop(dr *widget.Drag, pos gfx.Point) (i int, r gfx.Rect, ok bool) {
 	it, ok := dr.Items.(*dragItems)
-	if !ok || it.d != b.d || b.g == nil || !b.d.canFloat(it.ids) || b.d.floats[b.fv.f] != b.fv {
+	if !ok || b.g == nil || !b.d.takes(it) || !b.d.floatable(it) || b.d.floats[b.fv.f] != b.fv {
 		return 0, gfx.Rect{}, false
 	}
 	g := b.g
@@ -661,6 +686,11 @@ func (b *floatBox) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction)
 	if p := d.panels[it.sel]; p != nil {
 		title = p.Title
 	}
-	d.userMove(func() bool { return d.m.drop(it.ids, it.sel, target{group: n, side: Tab, index: i}) },
-		fmt.Sprintf(d.str("%s moved"), title))
+	msg := fmt.Sprintf(d.str("%s moved"), title)
+	t := target{group: n, side: Tab, index: i}
+	if it.d != d {
+		d.userBring(it.d, it.ids, it.sel, t, d, msg)
+		return
+	}
+	d.userMove(func() bool { return d.m.drop(it.ids, it.sel, t) }, msg)
 }

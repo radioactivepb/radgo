@@ -113,11 +113,11 @@ func (cw *cocoaWindow) beginFrame() FrameCanvas {
 
 // waitsForFrame reports whether the next frame can't begin yet: it isn't
 // time for it, or the card isn't done with those before.
-func (cw *cocoaWindow) waitsForFrame() bool { return cw.frameWait || cw.gpu.waiting }
+func (cw *cocoaWindow) waitsForFrame() bool { return cw.pace.waiting || cw.gpu.waiting }
 
 // pollRender makes the window ready for a frame that waited for the card.
 func (cw *cocoaWindow) pollRender() {
-	if cw.gpu.waiting && renderReady(cw) && !cw.frameWait {
+	if cw.gpu.waiting && renderReady(cw) && !cw.pace.waiting {
 		cw.w.frameReady = true
 	}
 }
@@ -134,7 +134,7 @@ func (cw *cocoaWindow) presentRender(damage []gfx.Rect) {
 		s.Release()
 	}
 	cw.surfaces, cw.shown = nil, nil
-	cw.pace()
+	cw.wait()
 }
 
 // showContents makes the IOSurface s what the window shows. again says that

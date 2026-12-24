@@ -26,7 +26,7 @@ func (b *cocoaBackend) newPopup(w, parent *Window, o PopupOptions) (windowBacken
 	if win == 0 {
 		return nil, ErrNoPopups
 	}
-	cw := &cocoaWindow{b: b, w: w, win: win, interval: pcw.interval, parent: pcw, grab: o.Grab}
+	cw := &cocoaWindow{b: b, w: w, win: win, pace: framePace{interval: pcw.pace.interval}, parent: pcw, grab: o.Grab}
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setOpaque:", false)
 	win.Send("setBackgroundColor:", darwin.Class("NSColor").Send("clearColor"))

@@ -44,8 +44,8 @@ func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
 //     NSMutableArray with action addObject:, so a click appends the
 //     sender to the array, which wait inspects;
 //   - shows frames by setting an IOSurface as the content view's layer
-//     contents, and paces Present with a timer at the screen's refresh
-//     rate.
+//     contents, and paces Present by the screen's refreshes, or a timer
+//     where macOS doesn't tell of them (cocoaclock_darwin.go).
 //
 // Known limits: AppKit runs its own loop while a window is being moved
 // or live-resized, so content is not redrawn until the mouse goes up.
@@ -225,8 +225,8 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			limit = max(time.Until(deadline), 0)
 		}
 		for _, cw := range b.windows {
-			if cw.frameWait {
-				if d := max(time.Until(cw.nextFrame), 0); limit < 0 || d < limit {
+			if cw.pace.waiting {
+				if d := cw.pace.left(&cw.clock, refreshTime()); limit < 0 || d < limit {
 					limit = d
 				}
 			}
@@ -281,20 +281,10 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 // pollState reports changes AppKit made without telling us: sizes,
 // scales, key window, frame timers and clicked close buttons or menus.
 func (b *cocoaBackend) pollState() {
-	now := time.Now()
 	var key *cocoaWindow
 	b.pollSheets()
 	for _, cw := range b.windows {
 		cw.sync()
-		if cw.frameWait && !now.Before(cw.nextFrame) {
-			cw.frameWait = false
-			if cw.gpu.r != nil && cw.gpu.canvas == nil {
-				cw.gpu.waiting = true // pollRender asks whether it has to
-			} else {
-				cw.w.frameReady = true
-			}
-		}
-		cw.pollRender()
 		if cw.win.SendBool("isKeyWindow") {
 			key = cw
 		}
@@ -324,7 +314,11 @@ func (b *cocoaBackend) pollState() {
 		cw.pollSources()
 	}
 	b.checkGrab()
-	b.drainStub()
+	b.drainStub() // the screen's refreshes too
+	for _, cw := range b.windows {
+		cw.pollPace()
+		cw.pollRender()
+	}
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
@@ -332,6 +326,9 @@ func (b *cocoaBackend) pollState() {
 			continue
 		}
 		if b.isScreenNote(sender) {
+			for _, cw := range b.windows {
+				cw.readInterval()
+			}
 			b.app.push(MonitorEvent{})
 			continue
 		}
@@ -858,12 +855,11 @@ type cocoaWindow struct {
 	curView  *gfx.Surface
 	// views holds the one gfx.Surface handed out for each IOSurface,
 	// so that it can be emptied before the IOSurface is released (#158).
-	views     map[*darwin.Surface]*gfx.Surface
-	shown     *darwin.Surface
-	frameWait bool
-	nextFrame time.Time
-	interval  time.Duration
-	gpu       cocoaRender // cocoarender_darwin.go
+	views map[*darwin.Surface]*gfx.Surface
+	shown *darwin.Surface
+	pace  framePace   // the next frame's time
+	clock cocoaClock  // cocoaclock_darwin.go
+	gpu   cocoaRender // cocoarender_darwin.go
 
 	cursor    Cursor
 	inContent bool
@@ -906,7 +902,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if win == 0 {
 		return nil, errors.New("window: NSWindow init failed")
 	}
-	cw := &cocoaWindow{b: b, w: w, win: win, interval: time.Second / 60, ownCloseKey: o.HandleCloseKey}
+	cw := &cocoaWindow{b: b, w: w, win: win, pace: framePace{interval: time.Second / 60}, ownCloseKey: o.HandleCloseKey}
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
@@ -942,11 +938,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	cw.closeBtn = win.Send("standardWindowButton:", 0)
 	cw.closeBtn.Send("setTarget:", b.actions)
 	cw.closeBtn.Send("setAction:", darwin.Sel("addObject:"))
-	if scr := win.Send("screen"); scr != 0 && scr.SendBool("respondsToSelector:", darwin.Sel("maximumFramesPerSecond")) {
-		if fps := scr.SendUint("maximumFramesPerSecond"); fps >= 24 && fps <= 1000 {
-			cw.interval = time.Second / time.Duration(fps)
-		}
-	}
+	cw.readInterval()
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
@@ -1377,22 +1369,8 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	}
 	cw.presents++
 	cw.frames[s] = cw.presents
-	cw.pace()
+	cw.wait()
 	return nil
-}
-
-// pace has the next frame wait for its time.
-func (cw *cocoaWindow) pace() {
-	if cw.frameWait {
-		return
-	}
-	cw.frameWait = true
-	now := time.Now()
-	next := cw.nextFrame.Add(cw.interval)
-	if cw.b.sizing.win != cw || !next.After(now) {
-		next = now.Add(cw.interval)
-	} // else the time to paint does not slow a resize down
-	cw.nextFrame = next
 }
 
 func (cw *cocoaWindow) setTitle(t string) {
@@ -1460,6 +1438,7 @@ func (cw *cocoaWindow) close() {
 	}
 	b.ownDragClosed(cw)
 	stopRender(cw)
+	cw.clock.close()
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {
 		cw.closeBtn.Send("setTarget:", darwin.ID(0))
@@ -1498,7 +1477,7 @@ func (cw *cocoaWindow) close() {
 }
 
 func (cw *cocoaWindow) pending() bool {
-	return cw.frameWait || cw.gpu.wanted && cw.gpu.canvas == nil && cw.startRender() && !renderReady(cw)
+	return cw.pace.waiting || cw.gpu.wanted && cw.gpu.canvas == nil && cw.startRender() && !renderReady(cw)
 }
 
 // --- clipboard ---

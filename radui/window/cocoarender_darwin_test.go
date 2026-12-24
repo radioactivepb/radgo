@@ -561,7 +561,7 @@ func TestCocoaRenderOpeningThenRenderer(t *testing.T) {
 		if f.w.NeedsFrame() {
 			t.Error("NeedsFrame after Present")
 		}
-		if !f.cw.frameWait || !f.w.FramePending() {
+		if !f.cw.pace.waiting || !f.w.FramePending() {
 			t.Error("the next frame doesn't wait for its time")
 		}
 		rw := f.window()
@@ -687,7 +687,7 @@ func TestCocoaRenderPaceAndPicture(t *testing.T) {
 			f.fatalf("not pending without a picture")
 		}
 		// The picture comes before its time.
-		f.cw.frameWait, f.cw.nextFrame = true, time.Now().Add(time.Hour)
+		f.pace(time.Hour)
 		f.r.notReady.Store(false)
 		f.w.frameReady = false
 		f.cw.pollRender()
@@ -695,7 +695,7 @@ func TestCocoaRenderPaceAndPicture(t *testing.T) {
 			t.Error("a frame is wanted before its time")
 		}
 		// And after it.
-		f.cw.frameWait = false
+		f.cw.pace.waiting = false
 		f.r.notReady.Store(true)
 		if !f.w.FramePending() {
 			f.fatalf("not pending without a picture")
@@ -725,11 +725,11 @@ func TestCocoaRenderPaceEnds(t *testing.T) {
 	cocoaRenderOnMain(t, func(f *cocoaRenderFixture) {
 		f.frame()
 		f.r.notReady.Store(true)
-		f.cw.frameWait, f.cw.nextFrame = true, time.Now()
+		f.pace(0)
 		f.w.frameReady = false
 		f.cw.b.pollState()
-		if f.cw.frameWait || !f.cw.waitsForFrame() || f.w.frameReady {
-			t.Errorf("pace %v, waits %v, ready %v; want only waits", f.cw.frameWait, f.cw.waitsForFrame(), f.w.frameReady)
+		if f.cw.pace.waiting || !f.cw.waitsForFrame() || f.w.frameReady {
+			t.Errorf("pace %v, waits %v, ready %v; want only waits", f.cw.pace.waiting, f.cw.waitsForFrame(), f.w.frameReady)
 		}
 		f.r.notReady.Store(false)
 		f.cw.b.pollState()
@@ -738,7 +738,7 @@ func TestCocoaRenderPaceEnds(t *testing.T) {
 		}
 		// A frame that was begun before its time doesn't make it wait.
 		f.begin()
-		f.cw.frameWait, f.cw.nextFrame = true, time.Now()
+		f.pace(0)
 		f.w.frameReady = false
 		f.cw.b.pollState()
 		if f.cw.waitsForFrame() || !f.w.frameReady {
@@ -746,6 +746,14 @@ func TestCocoaRenderPaceEnds(t *testing.T) {
 		}
 		f.present()
 	})
+}
+
+// pace has the window wait for its next frame for as long as left, whatever
+// the screen does.
+func (f *cocoaRenderFixture) pace(left time.Duration) {
+	f.cw.clock.close()
+	p := &f.cw.pace
+	p.waiting, p.tick, p.shown = true, 0, refreshTime()-p.interval+left
 }
 
 // BeginFrame waits for a wake when the app didn't ask FramePending.
@@ -1122,9 +1130,9 @@ func TestCocoaRenderEventMask(t *testing.T) {
 	cw := &cocoaWindow{b: b}
 	b.sizing.win = cw
 	free := b.eventMask()
-	cw.frameWait = true
+	cw.pace.waiting = true
 	paced := b.eventMask()
-	cw.frameWait, cw.gpu.waiting = false, true
+	cw.pace.waiting, cw.gpu.waiting = false, true
 	waiting := b.eventMask()
 	if free&(1<<evLeftDragged) == 0 || paced&(1<<evLeftDragged) != 0 {
 		t.Fatalf("drags: %#x while free, %#x while paced", free, paced)

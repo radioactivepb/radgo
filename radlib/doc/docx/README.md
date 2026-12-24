@@ -39,13 +39,13 @@ A document is divided into sections, each with its own page setup (size, orienta
 
 ### Comments and text boxes
 
-Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.5.)
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.6.)
 
-The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3; writing boxes and their geometry in 0.5.)
+The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3; writing boxes and their geometry in 0.6.)
 
 ### Columns and page borders
 
-Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages. (Experimental: new in 0.5.)
+Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages. (Experimental: new in 0.6.)
 
 Not supported: writing shapes other than text boxes, linked or grouped text boxes, column breaks, picture page borders, line numbers, charts, equations (their text is skipped), embedded objects, the binary .doc format and encrypted files.
 
@@ -207,7 +207,7 @@ type Block interface {
 
 Border is one line of a page border.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type Border struct {
@@ -231,7 +231,7 @@ type Border struct {
 
 BoxPosition places a floating text box.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type BoxPosition struct {
@@ -249,8 +249,10 @@ type BoxPosition struct {
     HAlign, VAlign string
     // Wrap is how text goes around the box: "" on both sides,
     // "topAndBottom" above and below only, or "none" (the box lies in
-    // front of the text).
+    // front of the text, or behind it with Behind).
     Wrap string
+    // Behind puts the box behind the text rather than in front of it.
+    Behind bool
 }
 ```
 
@@ -259,7 +261,7 @@ type BoxPosition struct {
 
 Column is one of a section's unequal columns.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type Column struct {
@@ -271,9 +273,9 @@ type Column struct {
 <a name="Columns"></a>
 ## type Columns
 
-Columns is a section's text columns. Write sizes tables and images of a section with columns to the column.
+Columns is a section's text columns. Write sizes tables and images of a section with columns to the column, the widest one when they are unequal.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type Columns struct {
@@ -312,11 +314,11 @@ type Comment struct {
     // comment it answers, so adding a reply needs no new markers. A Parent
     // that names no comment is ignored.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Parent int
     // Done marks a comment (and its thread) as resolved.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Done bool
 }
 ```
@@ -646,7 +648,7 @@ type Options struct {
 
 PageBorders are the lines around a section's pages.
 
-Experimental: new in 0.5.
+Experimental: new in 0.6.
 
 ```go
 type PageBorders struct {
@@ -838,8 +840,9 @@ type Run struct {
     // TextBox is the content of a text box or shape anchored at this run
     // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
     // the two Word writes for each box) and nests them at most 8 deep;
-    // Write writes a text box (since 0.5; see TextBox). Text and Markdown
-    // leave text boxes out; TextWith and MarkdownWith include them.
+    // Write writes a text box (since 0.6; see TextBox). Text and Markdown
+    // leave text boxes out, except that Markdown keeps their pictures;
+    // TextWith and MarkdownWith include them.
     //
     // Experimental: new in 0.3.
     TextBox *TextBox
@@ -963,12 +966,12 @@ type Section struct {
     // Columns lays the section's text out in columns; the zero value is
     // one column.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Columns Columns
     // Borders draws lines around the section's pages; the zero value
     // draws none.
     //
-    // Experimental: new in 0.5.
+    // Experimental: new in 0.6.
     Borders PageBorders
 }
 ```
@@ -1085,7 +1088,9 @@ type TableRow struct {
 
 TextBox is the content of a text box or shape.
 
-Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box that Read finds is returned as a run of the paragraph the box is anchored in, not in the box's Blocks. Geometry, Fill and Outline are new in 0.5 and Experimental.
+Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks; before 0.6, Read returned it as a run of the paragraph the box is anchored in. Markdown without TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline are new in 0.6 and Experimental.
+
+Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. Write gives every box Word's default margins around the text, so Read makes a box with smaller ones larger by the difference.
 
 Experimental: new in 0.3.
 
@@ -1119,9 +1124,9 @@ Experimental: new in 0.3.
 type TextOptions struct {
     // TextBoxes adds the text of text boxes and shapes (Run.TextBox)
     // after the paragraph that anchors them, as blocks of their own (in a
-    // table cell, as lines of the cell). A picture inside a text box is
-    // the image of the anchoring paragraph, as before text boxes were
-    // read, and is not repeated.
+    // table cell, as lines of the cell). Without it, Markdown still shows
+    // the pictures in a text box, in the anchoring paragraph at the box's
+    // place.
     TextBoxes bool
 }
 ```

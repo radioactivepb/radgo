@@ -236,8 +236,8 @@ func TestColumnsAndBorders(t *testing.T) {
 	inOrder(t, doc, "<w:pgSz", "<w:pgMar",
 		`<w:pgBorders w:offsetFrom="page"><w:top w:val="double" w:sz="12" w:space="24" w:color="C00000"/><w:left w:val="single" w:sz="4" w:space="24" w:color="auto"/><w:bottom `,
 		`<w:right w:val="dashed" w:sz="24"`, "</w:pgBorders>", `<w:cols w:num="2" w:space="480" w:sep="1"/>`, "</w:sectPr>",
-		// The table is as wide as the narrow column.
-		`<w:gridCol w:w="1200"/><w:gridCol w:w="1200"/>`,
+		// The table is as wide as the widest column.
+		`<w:gridCol w:w="3300"/><w:gridCol w:w="3300"/>`,
 		`<w:type w:val="continuous"/>`, `<w:pgBorders w:display="notFirstPage">`,
 		`<w:cols w:num="2" w:equalWidth="0"><w:col w:w="2400" w:space="360"/><w:col w:w="6600"/></w:cols>`)
 

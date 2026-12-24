@@ -174,11 +174,6 @@ type reader struct {
 	// blocksDepth the blocks calls.
 	tbDepth     int
 	blocksDepth int
-	// pictures records the blip and imagedata elements read. A picture
-	// inside a text box is already the image of the drawing that anchors
-	// the box (as before text boxes were read), so the box's content
-	// leaves it out.
-	pictures map[*elem]bool
 }
 
 // style is a paragraph, character or table style.
@@ -1010,14 +1005,14 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 				r.Image = img
 				add(r)
 			}
-			rd.textBoxes(k, ctx, base)
+			rd.textBoxes(k, ctx, base, nil)
 		case "pict", "object":
 			if img := rd.vml(k, ctx.rels); img != nil {
 				r := base
 				r.Image = img
 				add(r)
 			}
-			rd.textBoxes(k, ctx, base)
+			rd.textBoxes(k, ctx, base, nil)
 		case "commentReference":
 			if !ctx.inInstr() {
 				rd.commentReference(k, ctx, base.Link)
@@ -1033,6 +1028,11 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 				add(r)
 			}
 		case "AlternateContent":
+			// A text box's drawing says more than its VML fallback.
+			if d := wordShapeBox(k.child("Choice")); d != nil && k.child("Fallback") != nil {
+				rd.textBoxes(d, ctx, base, k.child("Fallback"))
+				continue
+			}
 			// Prefer the fallback's content when the choice is unknown.
 			// The synthetic run carries the outer run's rPr only when it
 			// has one: a nil kid would fault in elem.child (#383).
@@ -1084,18 +1084,13 @@ func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
 
 const emuPerPoint = 12700
 
+// drawing returns the picture of a drawing, nil when it has none. What is
+// in the drawing's text boxes stays there.
 func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
-	blip := e.find("blip")
+	blip := e.findOutsideBoxes("blip")
 	if blip == nil {
 		return nil
 	}
-	if rd.pictures[blip] {
-		return nil
-	}
-	if rd.pictures == nil {
-		rd.pictures = map[*elem]bool{}
-	}
-	rd.pictures[blip] = true
 	return rd.drawingImage(e, blip, rels)
 }
 
@@ -1104,12 +1099,12 @@ func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
 	if img == nil {
 		return nil
 	}
-	if ext := e.find("extent"); ext != nil {
+	if ext := e.findOutsideBoxes("extent"); ext != nil {
 		cx, _ := strconv.ParseFloat(ext.attr("cx"), 64)
 		cy, _ := strconv.ParseFloat(ext.attr("cy"), 64)
 		img.Width, img.Height = cx/emuPerPoint, cy/emuPerPoint
 	}
-	if dp := e.find("docPr"); dp != nil {
+	if dp := e.findOutsideBoxes("docPr"); dp != nil {
 		img.AltText = dp.attr("descr")
 		if n := dp.attr("name"); n != "" {
 			img.Name = n
@@ -1118,15 +1113,12 @@ func (rd *reader) drawingImage(e, blip *elem, rels map[string]opc.Rel) *Image {
 	return img
 }
 
+// vml is drawing for a VML picture.
 func (rd *reader) vml(e *elem, rels map[string]opc.Rel) *Image {
-	data := e.find("imagedata")
-	if data == nil || rd.pictures[data] {
+	data := e.findOutsideBoxes("imagedata")
+	if data == nil {
 		return nil
 	}
-	if rd.pictures == nil {
-		rd.pictures = map[*elem]bool{}
-	}
-	rd.pictures[data] = true
 	return rd.vmlImage(e, data, rels)
 }
 
@@ -1139,7 +1131,7 @@ func (rd *reader) vmlImage(e, data *elem, rels map[string]opc.Rel) *Image {
 	if img == nil {
 		return nil
 	}
-	if sh := e.find("shape"); sh != nil {
+	if sh := e.findOutsideBoxes("shape"); sh != nil {
 		for _, decl := range strings.Split(sh.attr("style"), ";") {
 			k, v, _ := strings.Cut(decl, ":")
 			pt := parseCSSLength(v)

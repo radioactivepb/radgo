@@ -64,21 +64,21 @@
 // Reviewer comments are Document.Comments, with the text each covers
 // marked by runs with CommentStart and CommentEnd; Read and Write handle
 // them, with replies (Comment.Parent) and the resolved state
-// (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.5.)
+// (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.6.)
 //
 // The text of text boxes and shapes is in runs with a TextBox. Write
 // writes a rectangular text box, in the line or floating at a position,
 // with a fill and an outline (TextBox.Width, Height, Float, Fill and
 // Outline; Read fills them for a single box). Text and Markdown leave
-// comments and text boxes out; TextWith and MarkdownWith with
-// TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3;
-// writing boxes and their geometry in 0.5.)
+// comments and text boxes out (Markdown keeps the pictures in boxes);
+// TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3;
+// writing boxes and their geometry in 0.6.)
 //
 // # Columns and page borders
 //
 // Section.Columns lays a section out in equal or unequal columns, and
 // Section.Borders draws lines around its pages. (Experimental: new in
-// 0.5.)
+// 0.6.)
 //
 // Not supported: writing shapes other than text boxes, linked or grouped
 // text boxes, column breaks, picture page borders, line numbers, charts,

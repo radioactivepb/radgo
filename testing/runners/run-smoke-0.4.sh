@@ -326,7 +326,10 @@ setup() {
   OUT=$(mktemp "$TMP/out.XXXXXX"); : > "$STAMP"
 
   if [ -d "$REPO/.git" ]; then
-    git -C "$REPO" fetch -q --prune --tags origin || { echo "ERROR: git fetch failed"; exit 1; }
+    git -C "$REPO" fetch -q --prune --tags origin || {
+      echo "ERROR: git fetch failed. If git says \"would clobber existing tag\", the copy in"
+      echo "$REPO is older than Dec 23, when the copy on GitHub got new history."
+      echo "Rename or remove that folder and run this again: it gets a fresh one."; exit 1; }
   else
     git clone -q "$URL" "$REPO" || { echo "ERROR: git clone failed"; exit 1; }
   fi

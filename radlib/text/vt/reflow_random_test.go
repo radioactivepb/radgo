@@ -18,7 +18,7 @@ func TestResizesLoseNoText(t *testing.T) {
 		var b strings.Builder
 		for n := s.FirstLine(); n <= s.LastLine(); n++ {
 			for _, c := range s.AbsLine(n) {
-				if c.Width != 0 && c.Rune != ' ' && c.Rune != 0 {
+				if c.Width != 0 && c.Rune != ' ' && c.Rune != 0 && !c.Spacer() {
 					b.WriteString(s.CellText(c))
 				}
 			}

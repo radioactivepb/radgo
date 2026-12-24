@@ -76,16 +76,17 @@ func (s *Screen) Base(r rune) rune {
 // CellText returns the text of c, a cell of s: its rune or its whole
 // cluster. A spacer (see Cell.Spacer) reads as a blank.
 func (s *Screen) CellText(c Cell) string {
-	if c.Rune == 0 && c.Width == 1 {
+	if c.Rune == 0 && c.Width == 1 || c.Rune == sizedPad {
 		return " "
 	}
 	return s.ClusterText(c.Rune)
 }
 
 // Spacer reports whether c is the blank left at the end of a row when a
-// wide character didn't fit there and wrapped to the next: it is not part
-// of the text.
-func (c Cell) Spacer() bool { return isSpacer(c) }
+// wide character didn't fit there and wrapped to the next, or one of those
+// left by a block of sized text (see Options.TextSizing): it is not part of
+// the text.
+func (c Cell) Spacer() bool { return isSpacer(c) || c.Rune == sizedPad }
 
 // combine returns what a cell holding r becomes with mark appended. A pair
 // that has a precomposed form (e + U+0301 = é, Hangul jamo and the syllable

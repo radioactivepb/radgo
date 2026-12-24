@@ -12,9 +12,10 @@ float3 setLum(float3 c, float l) {
 	c += l - lum(c);
 	l = lum(c);
 	float n = min(min(c.r, c.g), c.b), x = max(max(c.r, c.g), c.b);
-	// gfx does both steps one channel at a time with the same n and x.
-	if (n < 0) c = l + (c - l) * l / (l - n);
-	if (x > 1) c = l + (c - l) * (1 - l) / (x - l);
+	// gfx does both steps one channel at a time with the same n and x. For a
+	// grey l can round to n or x, which would divide 0 by 0.
+	if (n < 0 && l > n) c = l + (c - l) * l / (l - n);
+	if (x > 1 && x > l) c = l + (c - l) * (1 - l) / (x - l);
 	return c;
 }
 

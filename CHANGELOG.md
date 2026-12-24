@@ -16,7 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.4.2)
 
 ### RadLib
-- text/vt (#274): `Resize` to a narrower window and back no longer lets bash erase output above its prompt when the command line takes several rows because it wraps under a coloured prompt, has several lines (a pasted loop), or is taller than the window. The screen now remembers which rows are bash's line, also where readline goes from one to the next with a line break of its own; it took such a break for the end of the line. A line taller than the window starts at the top of the screen after a resize, with what is above it in the history. `ResizeAtRedraw`, which RadUI's terminal uses, did not lose output here.
+- text/vt (#274): `Resize` to a narrower window and back no longer lets bash erase output above its prompt when the command line takes several rows because it wraps under a coloured prompt, has several lines (a pasted loop), or is taller than the window. The screen now remembers which rows are bash's line, also where readline goes from one to the next with a line break of its own; it took such a break for the end of the line. A line taller than the window starts at the top of the screen after a resize, with what is above it in the history. What a background job has printed at the prompt keeps its full text, except on the rows that the shell itself erases; it could be cut or erased too. `ResizeAtRedraw`, which RadUI's terminal uses, did not lose output here.
 
 ## 0.4.1 (2026-12-23)
 

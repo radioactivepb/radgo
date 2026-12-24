@@ -750,6 +750,9 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 	move(&s.prompt.at.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	if s.editStash != nil {
+		move(&s.editStash.at)
+	}
 	for _, p := range track {
 		move(&p.Line)
 	}

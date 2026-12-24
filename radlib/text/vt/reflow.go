@@ -257,6 +257,7 @@ type editStash struct {
 	writes uint64   // Screen.writes when it was taken
 	rows   [][]Cell // the rows, at the width they were written at
 	cy, cx int      // the cursor, in rows; cx = len(row) past a full row
+	at     int64    // the line the first of them is on now
 }
 
 // keep lays out the line being edited, rows as the shell wrote them, one
@@ -568,6 +569,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.editStash = stash
+	s.edit.redraw = keepTo >= keepFrom || topAt != oldTotal
 
 	var nh history
 	var tail [][]Cell
@@ -609,6 +611,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				for tk < len(pts) && pts[tk].Line <= keepTo {
 					tk++
 				}
+				stash.at = w.next // (keep ends a row being filled, which has its number)
 				w.keep(stash.rows, stash.cy, stash.cx, keepFrom, pts[ti:tk], &curPos)
 				tj = tk
 			}
@@ -663,6 +666,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 		scr = scr[:rows]
 		scr[rows-1][cols-1].Wrapped = false
+	}
+	if s.edit.set {
+		s.edit.from = Pos{Line: min(s.edit.from.Line, nh.total+int64(rows)-1)}
+		s.edit.to = Pos{Line: min(s.edit.to.Line, nh.total+int64(rows)-1)}
 	}
 	lines := make([][]Cell, rows)
 	copy(lines, scr)

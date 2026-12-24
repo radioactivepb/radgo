@@ -908,14 +908,18 @@ func (a *Adapter) serve(m *dbus.Message) {
 		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
 		return
 	}
-	if req != nil && a.o.OnRequest == nil && sig == "b" {
-		out = []any{false} // nobody will do it
+	if req != nil && (a.o.OnRequest == nil || !accepts(t.n, req.Kind)) {
+		if sig != "b" { // setting a property has no answer but an error
+			a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.NotSupported")
+			return
+		}
+		req, out = nil, []any{false}
 	}
 	out, _ = cleanList(out, cleanValue)
 	if err := a.bus.c.ReplyValues(m, sig, out...); err != nil {
 		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.Failed")
 	}
-	if req != nil && a.o.OnRequest != nil {
+	if req != nil {
 		a.o.OnRequest(*req)
 	}
 }
@@ -943,7 +947,7 @@ func (a *Adapter) interfaces(t target) []string {
 	}
 	if t.n.Text != nil {
 		out = append(out, ifText)
-		if t.n.States&Editable != 0 {
+		if edits := KindsOf(SetText, InsertText, DeleteText); t.n.States&Editable != 0 && t.n.Refuses&edits != edits {
 			out = append(out, ifEdit)
 		}
 		// Offered before the first link: clients keep the list.

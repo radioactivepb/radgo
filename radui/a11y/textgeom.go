@@ -8,6 +8,7 @@ package a11y
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -122,25 +123,73 @@ func screenReplaced(ov, nv string, oc, nc int) bool {
 // ov[len(gone):] to nv: for output on a full screen only the new lines,
 // not the whole screen again (radgo #250; from RadTerm).
 func scrolledOff(ov, nv string) (gone string) {
-	size := func(ov string) int {
-		_, del, ins := textChange(ov, nv)
-		return len(del) + len(ins)
-	}
-	plain := size(ov)
+	plain := changeSize(ov, nv)
 	// At least the first line goes, so a typed letter ends here and a
 	// long scrollback is not split into lines.
 	if plain <= strings.IndexByte(ov, '\n')+1 {
 		return ""
 	}
+	ol := strings.Split(strings.TrimRight(ov, " \n"), "\n")
+	nl := strings.Split(nv, "\n")
+	// What lines up as a scroll may be another change, as a prompt is
+	// often the start of an earlier line: only a shorter change counts.
+	for _, rows := range []int{scrolledRows(ol, nl), scrolledAbove(ol, nl)} {
+		n := rows // each line with its break
+		for _, l := range ol[:rows] {
+			n += len(l)
+		}
+		if rows > 0 && n+changeSize(ov[n:], nv) < plain {
+			return ov[:n]
+		}
+	}
+	return ""
+}
+
+// changeSize is how many bytes the change from ov to nv deletes and
+// inserts.
+func changeSize(ov, nv string) int {
+	p, s := commonEnds(ov, nv)
+	return len(ov) + len(nv) - 2*(p+s)
+}
+
+// scrolledAbove returns how many rows went off the top of a screen whose
+// last rows stay where they are, such as the status and command rows of
+// an editor (radgo #257), or 0. It is the fewest rows without which the
+// most rows from the top are those of nl.
+func scrolledAbove(ol, nl []string) int {
+	// eq[i] is how many rows of all[i:] start all (the Z algorithm, which
+	// takes linear time).
+	all := append(slices.Clone(nl[:min(len(nl), len(ol))]), ol...)
+	eq := make([]int, len(all))
+	n, best := 0, 0
+	first := len(all) - len(ol)
+	for i, l, r := 1, 0, 0; i < len(all); i++ {
+		if i < r {
+			eq[i] = min(r-i, eq[i-l])
+		}
+		for i+eq[i] < len(all) && all[eq[i]] == all[i+eq[i]] {
+			eq[i]++
+		}
+		if i+eq[i] > r {
+			l, r = i, i+eq[i]
+		}
+		if k := min(eq[i], first); i > first && k > best {
+			n, best = i-first, k
+		}
+	}
+	return n
+}
+
+// scrolledRows returns how many of the rows ol went off the top when all
+// that is left of them, but for the last, starts nl; 0 for none.
+func scrolledRows(ol, nl []string) int {
 	// The last row with text may have been typed on, and the empty rows
 	// below it filled. It can also have lost blanks, which an app may
 	// keep only before the cursor.
-	ol := strings.Split(strings.TrimRight(ov, " \n"), "\n")
-	nl := strings.Split(nv, "\n")
 	m := len(ol) - 1
 	last := ol[m]
 	if m == 0 {
-		return ""
+		return 0
 	}
 	for len(nl) <= m {
 		nl = append(nl, "") // an app may leave out empty rows at the end
@@ -150,8 +199,8 @@ func scrolledOff(ov, nv string) (gone string) {
 	// lines above it decide: a pager's prompt, a status line or a
 	// progress line is replaced, not typed on. This is
 	// Knuth-Morris-Pratt, as comparing at every offset takes quadratic
-	// time on many equal lines. border[i] is the length of the longest proper prefix of
-	// nl[:i+1] that also ends it.
+	// time on many equal lines. border[i] is the length of the longest
+	// proper prefix of nl[:i+1] that also ends it.
 	border := make([]int, m)
 	for i, k := 1, 0; i < m; i++ {
 		for k > 0 && nl[i] != nl[k] {
@@ -180,18 +229,9 @@ func scrolledOff(ov, nv string) (gone string) {
 		k = border[k-1]
 	}
 	if k == 0 && !strings.HasPrefix(nl[0], last) {
-		return "" // nothing lines up
+		return 0 // nothing lines up
 	}
-	n := m - k // each line with its break
-	for _, l := range ol[:m-k] {
-		n += len(l)
-	}
-	// A prompt is often the start of an earlier line, so what lines up as
-	// a scroll may be another change: take the shorter one.
-	if n+size(ov[n:]) >= plain {
-		return ""
-	}
-	return ov[:n]
+	return m - k
 }
 
 // runes converts a byte offset in s to a character offset.

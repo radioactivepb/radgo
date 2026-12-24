@@ -485,6 +485,24 @@ func TestUIAPatterns(t *testing.T) {
 		t.Errorf("password get_Value %#x, out %#x", hr, readWord(out))
 	}
 
+	// A node that refuses a request says so and gets none (radgo #257).
+	refuse := func(kinds RequestKinds) {
+		r.ad.Update(1, change(testTree(), func(n Node) Node { n.Refuses = kinds; return n }, 6, 7))
+		r.flush()
+	}
+	refuse(KindsOf(SetValue, SetText))
+	if hr := hresult(comCall(rv, 3, f64Args(37.5)...)); hr != uiaEElementNotEnabled {
+		t.Errorf("refused RangeValue.SetValue: %#x", hr)
+	}
+	if hr := hresult(comCall(rv, 5, out)); hr != sOK || *(*int32)(ptrAt(out)) == 0 {
+		t.Errorf("RangeValue.IsReadOnly of a refusing slider: %#x, %d", hr, *(*int32)(ptrAt(out)))
+	}
+	if hr := hresult(comCall(val, 3, ws)); hr != uiaEInvalidOperation {
+		t.Errorf("refused Value.SetValue: %#x", hr)
+	}
+	r.noRequest()
+	refuse(0)
+
 	// Selection and SelectionItem on the list.
 	list := r.element(root, 9)
 	sel := r.pattern(list, uiaSelectionPatternID)
@@ -818,6 +836,14 @@ func TestUIAText(t *testing.T) {
 	if q := r.request(); q.Kind != SetSelection || q.Start != 6 || q.End != 11 {
 		t.Errorf("Select queued %+v", q)
 	}
+	r.ad.Update(1, change(tr, func(n Node) Node { n.Refuses = KindsOf(SetSelection); return n }, 7))
+	r.flush()
+	if hr := hresult(comCall(found, 16)); hr != uiaEInvalidOperation {
+		t.Errorf("refused Select: %#x", hr)
+	}
+	r.noRequest()
+	r.ad.Update(1, tr)
+	r.flush()
 	// GetBoundingRectangles: no lines, so none.
 	if hr := hresult(comCall(found, 10, out)); hr != sOK || len(arrayHeaderFloats(readWord(out))) != 0 {
 		t.Errorf("GetBoundingRectangles: %#x", hr)

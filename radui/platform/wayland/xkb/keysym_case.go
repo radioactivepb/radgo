@@ -43,10 +43,11 @@ func KeysymFromRune(r rune) uint32 {
 
 // ToUpper returns the upper-case keysym for sym, or sym itself. Clients
 // apply it when Caps Lock is on and the key's type did not consume Lock,
-// as libxkbcommon does.
+// as libxkbcommon does. Georgian letters stay as they are: their capitals
+// are for headings, and keyboards do not type them.
 func ToUpper(sym uint32) uint32 {
 	r := Rune(sym)
-	if r == 0 || !unicode.IsLower(r) {
+	if r == 0 || r >= 0x10d0 && r <= 0x10ff || !unicode.IsLower(r) {
 		return sym
 	}
 	u := unicode.ToUpper(r)

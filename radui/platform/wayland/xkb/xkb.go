@@ -104,7 +104,7 @@ type Keymap struct {
 // groups it has) with the given real modifiers (the Mod bits), or 0 for a
 // key the keymap does not map, plus the modifiers that were used up choosing
 // the level. Consumed modifiers should not also be treated as shortcuts:
-// with AltGr mapped to Mod1+Mod5, AltGr+Q gives "@" and Alt is consumed.
+// with AltGr mapped to Mod5, AltGr+Q gives "@" and Mod5 is consumed.
 func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed uint32) {
 	if k == nil {
 		return 0, 0
@@ -153,6 +153,13 @@ func Rune(sym uint32) rune {
 	return keysymRune[sym]
 }
 
+// interpret is what an interpret statement says of a keysym: the virtual
+// modifier it stands for, and whether only on a key's first level.
+type interpret struct {
+	vmod   string
+	level1 bool
+}
+
 // Parse compiles a keymap in xkb text v1 format, the form compositors send
 // (see wl_keyboard.keymap and ReadKeymap in package wayland). It accepts what
 // compositors produce and skips statements it does not understand, and
@@ -163,7 +170,7 @@ func Parse(text string) (*Keymap, error) {
 	keycodes := map[string]uint32{}
 	types := map[string]*keyType{}
 	vmods := map[string]uint32{}
-	interpretVMod := map[uint32]string{} // keysym -> virtual modifier
+	interpretVMod := map[uint32]interpret{} // by keysym
 	type symKey struct {
 		name string
 		k    *key
@@ -254,16 +261,23 @@ func Parse(text string) (*Keymap, error) {
 					}
 					sym := KeysymFromName(strings.SplitN(symName, "+", 2)[0])
 					p.expect("{")
+					var in interpret
 					p.block(func() {
-						if strings.EqualFold(p.peek(), "virtualModifier") {
+						switch field := strings.ToLower(p.peek()); field {
+						case "virtualmodifier", "virtualmod", "usemodmapmods", "usemodmap":
 							p.next()
 							p.accept("=")
-							if sym != 0 {
-								interpretVMod[sym] = strings.ToLower(p.next())
+							if v := strings.ToLower(p.next()); strings.HasPrefix(field, "virtual") {
+								in.vmod = v
+							} else {
+								in.level1 = v == "level1" || v == "levelone"
 							}
 						}
 						p.skipStatement()
 					})
+					if sym != 0 && in.vmod != "" {
+						interpretVMod[sym] = in
+					}
 					return
 				} else if strings.EqualFold(p.peek(), "virtual_modifiers") {
 					p.next()
@@ -312,17 +326,20 @@ func Parse(text string) (*Keymap, error) {
 
 	// Work out which real modifier each virtual modifier stands for, the
 	// way xkbcomp does: a key bound to a real modifier whose keysym's
-	// interpret statement names a virtual modifier binds the two.
+	// interpret statement names a virtual modifier binds the two. With
+	// useModMapMods=level1 that counts only for the key's very first
+	// symbol: the right Alt key of "us,de" is Alt, and its AltGr in the
+	// German group does not make Alt a part of LevelThree (#415).
 	resolved := map[string]uint32{}
 	for _, sk := range symKeys {
 		real := modMap[sk.name]
 		if real == 0 {
 			continue
 		}
-		for _, g := range sk.k.groups {
-			for _, sym := range g {
-				if vm, ok := interpretVMod[sym]; ok {
-					resolved[vm] |= real
+		for g, syms := range sk.k.groups {
+			for level, sym := range syms {
+				if in, ok := interpretVMod[sym]; ok && (!in.level1 || g == 0 && level == 0) {
+					resolved[in.vmod] |= real
 				}
 			}
 		}

@@ -61,6 +61,11 @@ func TestAtspiDocumentList300(t *testing.T) {
 	if attrs["posinset"] != nil || attrs["setsize"] != nil {
 		t.Errorf("an item without a place: %v", attrs)
 	}
+	// The list's own length, not one that a parent item would give.
+	attrs, _ = cl.call(app, nodePath(7, 2), ifAcc, "GetAttributes", "")[0].(map[string]any)
+	if attrs["setsize"] != "5" || attrs["posinset"] != nil {
+		t.Errorf("list attributes %v", attrs)
+	}
 	if got := cl.call(app, item, ifText, "GetText", "ii", int32(0), int32(-1))[0]; got != s {
 		t.Errorf("text %q", got)
 	}

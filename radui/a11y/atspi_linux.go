@@ -1255,6 +1255,21 @@ func locale() string {
 	return "C"
 }
 
+// listSize is the number of items of the list t, as its items say.
+func listSize(t target) (int, bool) {
+	if t.n.Role != RoleList || t.w == nil {
+		return 0, false
+	}
+	for _, c := range t.n.Children {
+		if n := t.w.tree.Nodes[c]; n != nil {
+			if _, size, ok := placeInList(n); ok {
+				return size, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // children returns the refs of t's children.
 func (a *Adapter) children(t target) [][]any {
 	var out [][]any
@@ -1338,6 +1353,12 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 		if !t.root {
 			if pos, size, ok := placeInList(t.n); ok {
 				attrs["posinset"], attrs["setsize"] = strconv.Itoa(pos), strconv.Itoa(size)
+			}
+			// A list says how long it is itself: Orca takes a list
+			// without the attribute to be as long as its parent says,
+			// which under a list item is the outer list (#300).
+			if size, ok := listSize(t); ok {
+				attrs["setsize"] = strconv.Itoa(size)
 			}
 		}
 		return "a{ss}", []any{attrs}, nil, true

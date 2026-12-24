@@ -26,6 +26,14 @@ const (
 // WindowNameAt is windowNameAt for TestWinLateDropE2E.
 var WindowNameAt = windowNameAt
 
+// ForegroundClass is the class of the window that has the keyboard, whose
+// title is nobody's business.
+func ForegroundClass() string {
+	var buf [256]uint16
+	n, _, _ := procClassName.Call(uintptr(win32.GetForegroundWindow()), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return syscall.UTF16ToString(buf[:min(int(n), len(buf))])
+}
+
 // lateSourceVtbl is the IDropSource of TestLateDropSourceProcess: a
 // variable of the package, since OLE holds its address and a goroutine's
 // stack moves.

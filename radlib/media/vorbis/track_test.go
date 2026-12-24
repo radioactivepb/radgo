@@ -625,6 +625,88 @@ func TestChained(t *testing.T) {
 	}
 }
 
+// TestPadding has a last packet that the container says is shorter, as
+// Matroska does with DiscardPadding. A difference that can be from rounding
+// cuts nothing.
+func TestPadding(t *testing.T) {
+	_, track, ps := steady(t, 5230, 30)
+	want, _ := decodeAll(t, trackReader(t, &packets{track: track, ps: ps}, nil))
+	last := len(ps) - 1
+	full := ps[last].Duration
+	for _, scale := range []int64{1000, 1e9} {
+		for _, c := range []struct{ less, cut int64 }{{0, 0}, {1, 0}, {full / 2, full / 2}, {full - 100, full - 100}, {full, 0}} {
+			ps := slices.Clone(ps)
+			ps[last].Duration -= c.less
+			p := &packets{}
+			p.track, p.ps = inMS(track, ps)
+			if scale != 1000 {
+				p.track.Timescale = scale
+				for i, x := range ps {
+					p.ps[i].PTS, p.ps[i].Duration = int64(media.ToDuration(x.PTS, int64(track.SampleRate))), int64(media.ToDuration(x.Duration, int64(track.SampleRate)))
+				}
+			}
+			got, damaged := decodeAll(t, trackReader(t, p, nil))
+			off := int64(len(want)-len(got))/2 - c.cut
+			most := int64(0)
+			if c.cut > 0 && scale == 1000 {
+				most = int64(track.SampleRate)/2000 + 1 // half a tick
+			}
+			if damaged != 0 || max(off, -off) > most || !slices.Equal(got, want[:len(got)]) {
+				t.Errorf("%d ticks a second, %d of %d less: %d samples, want %d", scale, c.less, full, len(got)/2, int64(len(want)/2)-c.cut)
+			}
+		}
+	}
+}
+
+// TestChainedDamage damages the header pages of the second of three streams.
+// That is one error, and the third is there.
+func TestChainedDamage(t *testing.T) {
+	a := readFile(t, "stereo.ogg")
+	first, _ := decodeAll(t, open(t, a))
+	var parts [][]byte
+	for i := range 3 {
+		parts = append(parts, withSerial(t, a, uint32(100+i)))
+	}
+	var pages []int64
+	for pr := ogg.NewPageReader(bytes.NewReader(a)); ; {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			break
+		}
+		pages = append(pages, pg.Pos)
+	}
+	for _, c := range []struct {
+		song, page, songs int
+	}{{1, 0, 2}, {1, 1, 2}, {2, 0, 2}, {2, 1, 2}} {
+		b := slices.Clone(parts)
+		b[c.song] = bytes.Clone(b[c.song])
+		b[c.song][pages[c.page]+40] ^= 1
+		r, err := NewReader(bytes.NewReader(slices.Concat(b...)), &Options{Chained: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, damaged := decodeAll(t, r); damaged != 1 || len(got) != c.songs*len(first) || !slices.Equal(got[len(got)-len(first):], first) {
+			t.Errorf("song %d, page %d: %d samples, want %d; %d errors", c.song, c.page, len(got), c.songs*len(first), damaged)
+		}
+	}
+}
+
+// withSerial gives the stream of an Ogg file another serial number.
+func withSerial(t testing.TB, b []byte, serial uint32) []byte {
+	var out bytes.Buffer
+	w := ogg.NewPageWriter(&out)
+	for pr := ogg.NewPageReader(bytes.NewReader(b)); ; {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			return out.Bytes()
+		}
+		pg.Serial = serial
+		if err := w.WritePage(pg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestDamage loses parts of a stream. One read tells it, and the rest stays
 // in its place.
 func TestDamage(t *testing.T) {

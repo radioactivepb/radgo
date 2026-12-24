@@ -165,8 +165,7 @@ type Options struct {
     // to. Zero or less means DefaultMaxSide; more than 1<<20 means 1<<20.
     MaxSide int
     // MaxPixels is the most pixels (width times height) the image may
-    // have; it is also a bound on the working canvas, so at most about
-    // twice MaxPixels*4 bytes are allocated at once. Zero means
+    // have, so at most about MaxPixels*4 bytes are allocated. Zero means
     // DefaultMaxPixels, negative means no limit beyond MaxSide.
     MaxPixels int
 }

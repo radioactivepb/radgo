@@ -156,7 +156,10 @@ func (r *shellRig) settle() {
 	// that takes its time, or gives none because the last size is the
 	// one it has, leaves the grid at the old size until the View gives
 	// up (sizeWait), and the text does not change all that time.
-	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.c.scr.ResizePending()); {
+	// Nor before the View has had the screen decide about the rows it
+	// holds back, which are not in the text until then: on a machine that
+	// stands still for a moment its timer can run later than drawWait.
+	for end := time.Now().Add(3*sizeWait + 2*time.Second); time.Now().Before(end) && (time.Since(since) < drawWait+100*time.Millisecond || r.v.sz.awaiting || r.v.sz.settled != r.v.sz.draws || r.v.c.scr.ResizePending()); {
 		r.frames(10 * time.Millisecond)
 		if now := r.text(); now != last {
 			last, since = now, time.Now()
@@ -653,19 +656,21 @@ func TestViewTallLineKeepsOutput(t *testing.T) {
 				r.waitFor("out60")
 				r.settle()
 				// bash before 5.1, as macOS's own 3.2, has no bracketed
-				// paste. It cannot take the paste below, and does not
-				// show that it is at its prompt: its Ctrl+L is a plain
-				// clear.
-				brackets := r.v.c.scr.Modes().BracketedPaste
-				if how == "pasted" && !brackets {
+				// paste. It cannot take the paste below.
+				if how == "pasted" && !r.v.c.scr.Modes().BracketedPaste {
 					t.Skip(kind + " does not use bracketed paste")
 				}
-				if kind == "bash" && brackets {
-					// Ctrl+L at a new prompt clears the screen and loses
-					// none of the output. (zsh is only known to be at
-					// its prompt once a resize has looked: its Ctrl+L
-					// is a plain clear until then.)
+				if kind == "bash" {
+					// Ctrl+L is the user's own clear: what was on the
+					// screen is erased and not to be found in the history
+					// (#254), what had scrolled away before stays.
 					r.v.Send([]byte("\x0c"))
+					r.settle()
+					if text := r.text(); strings.Contains(text, "out60") || !strings.Contains(text, "out1\n") {
+						t.Errorf("after Ctrl+L:\n%s", text)
+					}
+					r.v.Send([]byte("seq -f 'out%g' 1 60\r"))
+					r.waitFor("out60")
 					r.settle()
 				}
 				line := longLine(400)

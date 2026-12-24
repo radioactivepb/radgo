@@ -1,6 +1,9 @@
 package vt
 
-import "unicode/utf8"
+import (
+	"slices"
+	"unicode/utf8"
+)
 
 // markIndex maps a placeholder mark to its number.
 var markIndex = func() map[rune]int {
@@ -114,14 +117,18 @@ func (s *Screen) Placeholders(line []Cell) []PlaceholderView {
 // findVirtual returns the virtual placement of image id with placement id
 // pid, or with pid 0 the most recent one of the image.
 func (s *Screen) findVirtual(id, pid uint32) *Placement {
-	for i := len(s.gfx.virtual) - 1; i >= 0; i-- {
-		p := s.gfx.virtual[i]
-		if p.Image.ID == id && (pid == 0 || p.ID == pid) {
-			return p
+	g := &s.gfx
+	if g.byID == nil {
+		g.byID = make(map[virtualKey]*Placement, 2*len(g.virtual))
+		for _, p := range g.virtual { // the most recent one is last
+			g.byID[virtualKey{p.Image.ID, p.ID}] = p
+			g.byID[virtualKey{p.Image.ID, 0}] = p
 		}
 	}
-	return nil
+	return g.byID[virtualKey{id, pid}]
 }
+
+type virtualKey struct{ img, pid uint32 }
 
 // placeVirtual keeps p to be shown by placeholders, in a grid of cols by
 // rows cells (worked out from the image's size when not given).
@@ -142,28 +149,34 @@ func (s *Screen) placeVirtual(p *Placement, cols, rows int) {
 	}
 	p.Cols, p.Rows = min(p.Cols, len(placeholderMarks)), min(p.Rows, len(placeholderMarks))
 	p.X, p.Y, p.W, p.H = 0, 0, 0, 0 // the renderer fits the image to the grid
+	g := &s.gfx
+	p.Image.virtual++ // before the old one goes, so the image stays
 	s.deleteVirtual(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
-	if len(s.gfx.virtual) >= maxPlacements {
-		s.gfx.virtual[0] = nil
-		s.gfx.virtual = append(s.gfx.virtual[:0], s.gfx.virtual[1:]...)
+	g.virtual, g.byID = append(g.virtual, p), nil
+	if len(g.virtual) > maxPlacements {
+		first := g.virtual[0]
+		g.virtual = slices.Delete(g.virtual, 0, 1)
+		first.Image.virtual--
+		s.freeUnused(first.Image)
 	}
-	s.gfx.virtual = append(s.gfx.virtual, p)
 	s.markAllDirty()
 }
 
 func (s *Screen) deleteVirtual(del func(*Placement) bool) {
 	g := &s.gfx
-	keep := g.virtual[:0]
-	for _, p := range g.virtual {
+	n := len(g.virtual)
+	g.virtual = slices.DeleteFunc(g.virtual, func(p *Placement) bool {
 		if !del(p) {
-			keep = append(keep, p)
+			return false
 		}
-	}
-	if len(keep) != len(g.virtual) {
+		p.Image.virtual--
+		s.freeUnused(p.Image)
+		return true
+	})
+	if len(g.virtual) != n {
+		g.byID = nil
 		s.markAllDirty()
 	}
-	clear(g.virtual[len(keep):])
-	g.virtual = keep
 }
 
 // FitPlaceholder returns the size and offset, in pixels, at which a virtual

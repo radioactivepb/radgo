@@ -35,6 +35,7 @@ type template struct {
 	adv        float64
 	fill       float64 // share of its ink box the glyph covers (prefilter.go)
 	holes      int     // counters (holes.go)
+	round      bool    // an "O", "o" or "0" that is a circle (assemble.go)
 	solLo      float64 // solidity range of this character over all
 	solHi      float64 // faces and variants (holes.go)
 }
@@ -46,6 +47,7 @@ type face struct {
 	name     string
 	bold     bool
 	glyphs   []*template
+	byRune   map[string]*template // the first template of each character
 	spaceAdv float64
 	capH     float64
 }
@@ -124,9 +126,11 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 		}
 		t.fill = templateFill(t)
 		fc.glyphs = append(fc.glyphs, t)
-		if v := footless(t); v != nil {
-			v.fill = templateFill(v)
-			fc.glyphs = append(fc.glyphs, v)
+		for _, v := range []*template{footless(t), shortTail(t)} {
+			if v != nil {
+				v.fill = templateFill(v)
+				fc.glyphs = append(fc.glyphs, v)
+			}
 		}
 		if r == 'H' {
 			fc.capH = t.maxY
@@ -137,7 +141,18 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 	if fc.capH == 0 {
 		fc.capH = 0.716
 	}
+	fc.index()
 	return fc, nil
+}
+
+// index fills byRune.
+func (f *face) index() {
+	f.byRune = make(map[string]*template, len(f.glyphs))
+	for _, t := range f.glyphs {
+		if _, ok := f.byRune[t.r]; !ok {
+			f.byRune[t.r] = t
+		}
+	}
 }
 
 func (f *face) adv(r string) float64 {
@@ -198,6 +213,66 @@ func footless(t *template) *template {
 	return &v
 }
 
+// shortTail returns a variant of a "Q" whose tail hangs far below the
+// baseline (Liberation) that has a short stroke across the bowl's lower
+// right instead, as in Arial, Helvetica and most CAD fonts. Those reach
+// 0.06 em below the baseline, too little for the Liberation shape to be
+// tried at all, and were read as "O". It returns nil for other glyphs and
+// for a "Q" that has a short tail already.
+func shortTail(t *template) *template {
+	if t.r != "Q" || len(t.rings) != 2 || t.minY > -0.1 {
+		return nil
+	}
+	hole := bbox(t.rings[1])
+	bowl := bbox(t.rings[0])
+	if hole[3]-hole[1] > bowl[3]-bowl[1] {
+		hole, bowl = bowl, hole
+	}
+	// The bowl alone: its outline without what hangs below the overshoot of
+	// round letters, which is as far below the baseline as above cap height.
+	side := hole[0] - bowl[0] // stroke width at the sides
+	bottom := hole[1] - 0.85*side
+	v := *t
+	v.rings = nil
+	cx, cy := (hole[0]+hole[2])/2, (bottom+bowl[3])/2
+	ring := func(rx, ry float64, ccw bool) []drawing.Point {
+		// a rounded shape between an ellipse and its box
+		const n = 40
+		q := make([]drawing.Point, n)
+		for i := range q {
+			a := 2 * math.Pi * float64(i) / n
+			if !ccw {
+				a = -a
+			}
+			c, s := math.Cos(a), math.Sin(a)
+			q[i] = drawing.Point{
+				X: cx + rx*math.Copysign(math.Pow(math.Abs(c), 0.92), c),
+				Y: cy + ry*math.Copysign(math.Pow(math.Abs(s), 0.92), s),
+			}
+		}
+		return q
+	}
+	rx, ry := (bowl[2]-bowl[0])/2, (bowl[3]-bottom)/2
+	v.rings = append(v.rings, ring(rx, ry, true), ring((hole[2]-hole[0])/2, (hole[3]-hole[1])/2, false))
+	// the tail: from inside the counter to just outside the bowl
+	w := 0.8 * side
+	x0, y0 := cx+0.18*rx, cy-0.55*ry
+	x1, y1 := cx+0.95*rx, bottom-0.045
+	dx, dy := x1-x0, y1-y0
+	l := math.Hypot(dx, dy)
+	nx, ny := -dy/l*w/2, dx/l*w/2
+	v.rings = append(v.rings, []drawing.Point{
+		{X: x1 - nx, Y: y1 - ny}, {X: x1 + nx, Y: y1 + ny}, {X: x0 + nx, Y: y0 + ny}, {X: x0 - nx, Y: y0 - ny}})
+	v.minX, v.minY = math.Inf(1), math.Inf(1)
+	v.maxX, v.maxY = math.Inf(-1), math.Inf(-1)
+	for _, r := range v.rings {
+		b := bbox(r)
+		v.minX, v.minY = math.Min(v.minX, b[0]), math.Min(v.minY, b[1])
+		v.maxX, v.maxY = math.Max(v.maxX, b[2]), math.Max(v.maxY, b[3])
+	}
+	return &v
+}
+
 // scaledY returns a copy of f with every glyph stretched vertically by sy
 // about the baseline, for fonts whose capitals are taller than f's.
 func (f *face) scaledY(sy float64) *face {
@@ -218,5 +293,6 @@ func (f *face) scaledY(sy float64) *face {
 		u.minY, u.maxY = t.minY*sy, t.maxY*sy
 		g.glyphs[i] = &u
 	}
+	g.index()
 	return &g
 }

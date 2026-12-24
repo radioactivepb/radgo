@@ -57,6 +57,7 @@ type ptySizer struct {
 	asked    time.Time   // when a new size was last wanted
 	shell    int         // the process group of the shell last seen at its prompt
 	draws    uint64      // numbers the shell's redraws, for their timers
+	settled  uint64      // the last of them whose timer has run
 	repaints uint64      // numbers the repaints of a pseudo console, for their timers
 	settling bool        // more of the last one may be on its way: see sizeSettles
 }
@@ -318,12 +319,14 @@ func (v *View) settleTimer() {
 	z.draws++
 	n, r := z.draws, v.Root()
 	if r == nil {
+		z.settled = n
 		v.c.scr.SettleRedraw()
 		return
 	}
 	time.AfterFunc(drawWait, func() {
 		r.Post(func() {
 			if z.draws == n {
+				z.settled = n
 				v.c.scr.SettleRedraw()
 				v.c.syncBar()
 				v.c.base.Invalidate()

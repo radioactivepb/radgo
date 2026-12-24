@@ -274,3 +274,53 @@ func TestWriteStringWithoutValue(t *testing.T) {
 		t.Errorf("cell %+v", got)
 	}
 }
+
+// A style's text properties and a list style's levels are parsed once, not
+// for each paragraph: one long attribute, or many, compress to nothing.
+func TestLongTextStyles(t *testing.T) {
+	const n = 1 << 20
+	var attrs strings.Builder
+	for i := range 50000 {
+		fmt.Fprintf(&attrs, ` a%d=""`, i)
+	}
+	styles := `<style:style style:name="p" style:family="paragraph" style:list-style-name="L"><style:text-properties fo:font-weight="bold" style:text-position="` + strings.Repeat("a ", n) + `"/></style:style>` +
+		`<style:style style:name="s" style:family="text"><style:text-properties fo:font-style="italic" fo:font-family="` + strings.Repeat("'", n) + `"` + attrs.String() + `/></style:style>` +
+		`<text:list-style style:name="L">` + strings.Repeat(`<text:list-level-style-bullet text:level="9"/>`, 50000) +
+		`<text:list-level-style-number text:level="1" style:num-format="1" text:start-value="4"/></text:list-style>`
+	const items = 5000
+	body := `<text:list>` + strings.Repeat(`<text:list-item><text:p text:style-name="p"><text:span text:style-name="s">x</text:span></text:p></text:list-item>`, items) + `</text:list>`
+	data := []byte(`<office:document ` + xmlns + ` office:mimetype="application/vnd.oasis.opendocument.text"><office:automatic-styles>` + styles +
+		`</office:automatic-styles><office:body><office:text>` + body + `</office:text></office:body></office:document>`)
+	start := time.Now()
+	d := readODT(t, data)
+	// Parsing them each time takes over a minute.
+	if took := time.Since(start); took > 15*time.Second {
+		t.Errorf("reading took %v", took)
+	}
+	if len(d.Blocks) != items {
+		t.Fatalf("%d blocks", len(d.Blocks))
+	}
+	p := d.Blocks[items-1].(*docx.Paragraph)
+	if r := p.Runs[0]; !r.Bold || !r.Italic || r.Superscript || p.List == nil || !p.List.Ordered || p.List.Start != 4 {
+		t.Errorf("%+v, list %+v", r, p.List)
+	}
+}
+
+// A comment whose end was deleted with change tracking still ends: Word
+// shows no comment without an end.
+func TestReadCommentEndDeleted(t *testing.T) {
+	d, err := mfRead(t, mfODT(t, "", `<text:tracked-changes><text:changed-region text:id="c"><text:deletion><text:p>x<office:annotation-end office:name="A"/></text:p></text:deletion></text:changed-region></text:tracked-changes>`+
+		`<text:p>a<office:annotation office:name="A"><text:p>note</text:p></office:annotation>b<text:change text:change-id="c"/></text:p>`, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ends := 0
+	for _, r := range d.Blocks[0].(*docx.Paragraph).Runs {
+		if r.CommentEnd == 1 {
+			ends++
+		}
+	}
+	if len(d.Comments) != 1 || ends != 1 {
+		t.Errorf("%d comments, %d ends", len(d.Comments), ends)
+	}
+}

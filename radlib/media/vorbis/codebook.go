@@ -15,6 +15,9 @@ const (
 	maxVectors = 1 << 22 // values unpacked in advance; other vectors are when they are used
 )
 
+// limits is the budget for the setup of a file.
+var limits = budget{maxEntries, maxVectors}
+
 // budget is what is left of the limits.
 type budget struct{ entries, vectors int }
 

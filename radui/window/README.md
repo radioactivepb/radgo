@@ -65,7 +65,7 @@ A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the End of a touchpad scroll it delivered, the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111).
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; nobody has tried it by hand.
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
 
@@ -73,7 +73,7 @@ Options.ToolWindow makes an owned window a tool window, such as a floating panel
 
 Window.SetCursor takes a Cursor for each of the CSS cursor shapes, and CursorByName finds one by its CSS name (experimental, new in 0.6, except for the shapes up to CursorHidden). Where the platform has no such shape it shows a near one: an edge's two\-sided arrow for a one\-sided one, the hand for CursorGrab, the plain arrow for zooming.
 
-Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15. The theme cursors are checked against a fake compositor only; the new shapes on Windows and macOS are untested.
+Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for grabbing, one\-sided resizing, columns, rows and zooming, among others. macOS has its own column, row and zoom cursors from macOS 15, and one\-sided diagonal resizing shows the two\-sided arrow. Its cursors for help, waiting (one for CursorWait and CursorProgress), moving and scrolling, and cells are not documented by Apple: where a macOS lacks them the plain arrow, the open hand and the crosshair stand in. The shapes were looked at on KDE Plasma and on macOS; the theme cursors are checked against a fake compositor only, and the new shapes on Windows are untested.
 
 ### Pointer lock and custom cursors
 
@@ -83,9 +83,11 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, on GitHub's runners.
 
+With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorations take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is new in 0.6 and experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
+
 ### Translucent windows
 
-A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can. All of this is for Wayland so far. Experimental: checked against a fake compositor and with KWin 5.27 without a screen.
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11.
 
 ### Clipboard
 
@@ -246,7 +248,9 @@ func main() {
   - [func ParseKey(name string) (Key, bool)](<#ParseKey>)
   - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e KeyEvent) NavKey() Key](<#KeyEvent.NavKey>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
+- [type KeyLayout](<#KeyLayout>)
 - [type MenuEvent](<#MenuEvent>)
   - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
@@ -298,6 +302,8 @@ func main() {
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
 - [type TitleBarArea](<#TitleBarArea>)
+- [type TitleBarEvent](<#TitleBarEvent>)
+  - [func (e TitleBarEvent) Target() \*Window](<#TitleBarEvent.Target>)
 - [type TitleBarPart](<#TitleBarPart>)
 - [type TouchEvent](<#TouchEvent>)
   - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
@@ -315,6 +321,7 @@ func main() {
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
   - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
+  - [func (w \*Window) Decorations() bool](<#Window.Decorations>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
   - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
   - [func (w \*Window) Focused() bool](<#Window.Focused>)
@@ -350,6 +357,7 @@ func main() {
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
+  - [func (w \*Window) SetDecorations(on bool) bool](<#Window.SetDecorations>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
   - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
   - [func (w \*Window) SetKeepAbove(on bool) bool](<#Window.SetKeepAbove>)
@@ -1002,7 +1010,7 @@ const (
 <a name="ButtonEvent"></a>
 ## type ButtonEvent
 
-ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On macOS a release that got lost (another program's or the system's own loop took it) is reported at the next move or press, at a position far outside the window. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
+ButtonEvent reports a mouse button press or release. Every press the app sees is followed by a release, even when the window system ends a drag without one (another client grabbing the pointer, a workspace switch): the window then reports the release itself, at the last known position, before the PointerLeave. On Windows it reports it at a position far outside the window, so that it is no click. On macOS a release that got lost (another program's or the system's own loop took it) is reported there too, at the next move or press. Also on macOS, a left press on the outer few points of a resizable window's content, which are its resize border too, is reported when the pointer moves or the button goes up, and not at all when it resizes the window.
 
 ```go
 type ButtonEvent struct {
@@ -1614,7 +1622,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter.
 
 ```go
 type Key uint16
@@ -1803,12 +1811,15 @@ String returns a short name such as "A", "F5" or "Enter".
 
 KeyEvent reports a key press, release or auto\-repeat. Keys still down when the window loses focus are reported released before the FocusEvent, and a release whose press happened before the window had focus is not reported.
 
+A release reported because the focus went ends the press and should not act on it: package widget's buttons don't click then.
+
 ```go
 type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
     Window *Window
     // Key is the logical key for the current layout (what is printed on
-    // the key), or KeyUnknown.
+    // the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+    // Lock on and off alike; NavKey says when it navigates.
     Key Key
     // Code is the platform's physical key code (evdev code on Linux,
     // virtual key code on macOS, scan code on Windows with 0x100 added
@@ -1817,8 +1828,27 @@ type KeyEvent struct {
     Pressed bool // false for a release
     Repeat  bool // a press repeated while the key is held
     Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+    // Layout is what the key means on the active layout beyond Key, for
+    // programs such as terminals. A made-up event may leave it zero.
+    //
+    // Experimental: new in 0.6.
+    Layout KeyLayout
+    // contains filtered or unexported fields
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (KeyEvent) NavKey
+
+```go
+func (e KeyEvent) NavKey() Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for: KeyHome for KeyKP7, Up for 8, Page Up for 9, Left for 4, Right for 6, End for 1, Down for 2, Page Down for 3, Insert for 0 and Delete for the decimal key. For any other key, KeyKP5 included, and for a keypad key that types instead, it returns e.Key.
+
+A keypad key navigates with Num Lock off, and with Shift while Num Lock is on; that Shift only chose the key, so leave it out of e.Mods then. A press whose Layout is known navigates exactly when it types nothing (Layout.Typed is 0), as some layouts type a character even with Num Lock off or with Shift. A release has no Typed, so Mods alone decide for it, whatever its press did. The keypad of macOS has no Num Lock and always types: there NavKey returns e.Key.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Target"></a>
 ### func (KeyEvent) Target
@@ -1828,6 +1858,41 @@ func (e KeyEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="KeyLayout"></a>
+## type KeyLayout
+
+KeyLayout says what a key means on the active keyboard layout, beyond KeyEvent.Key, which has names for the keys of a US keyboard only. Most programs need none of it: text comes as TextEvents, and shortcuts are matched with Shortcut. It is for programs that tell another one about keys, such as terminals.
+
+A character is 0 where the key types none: a navigation or modifier key, a dead key, or a key that types more than one character.
+
+Experimental: new in 0.6.
+
+```go
+type KeyLayout struct {
+    // Position is the key that is in this place on a US keyboard, whatever
+    // the layout: the key right of P is KeyLeftBracket, also where it
+    // types "ü".
+    Position Key
+    // Plain is the character the key types with no modifier held, and
+    // Shifted the one it types with Shift alone. Of the lock keys, Num
+    // Lock counts and Caps Lock does not.
+    Plain, Shifted rune
+    // Typed is, for a press, the character the key types with the
+    // modifiers held now, leaving out those that make it a shortcut (Ctrl,
+    // Alt and Super, unless the layout chooses characters with them, as
+    // AltGr and the Mac's Option do). It is also set when no TextEvent
+    // follows: Alt with the French layout's 0 key gives "à". Dead keys
+    // pressed before play no part. It is 0 for a release.
+    Typed rune
+    // Consumed is, for a press, the modifiers in Mods that the layout used
+    // up for Typed: without one of them the key would type something else.
+    // Shift is consumed with a letter, but not with Home. AltGr, which
+    // Mods has only on Windows (as Ctrl and Alt), is consumed there when
+    // it types a character. It is 0 for a release.
+    Consumed Mods
+}
+```
 
 <a name="MenuEvent"></a>
 ## type MenuEvent
@@ -2073,6 +2138,8 @@ The zero Options make a 640 by 480 window with no title and no size limits.
 
 Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical. Where the compositor suggests a largest size, usually the screen without its panels, a window opens no larger than that, unless its smallest size is; SetSize can still ask for more.
 
+On Windows a window without an Owner or Positioned opens no larger than the work area of its monitor, frame included, and no MinWidth or MinHeight keeps a window larger than that.
+
 ```go
 type Options struct {
     // Title is the window's title; it can be changed with SetTitle.
@@ -2122,6 +2189,20 @@ type Options struct {
     // traffic-light buttons and moves the window only from the drag
     // areas. It is ignored for popups.
     CustomTitleBar bool
+    // PreferSystemTitleBar, with CustomTitleBar, has the app draw the title
+    // bar only where the desktop draws none for it: under GNOME on Wayland,
+    // for example. On X11, Windows and macOS, and on Wayland under KDE and
+    // others with xdg-decoration, the window then has the system's title
+    // bar. Window.CustomTitleBar says which it is, right from the start, and
+    // a TitleBarEvent when it changes. Ignored without CustomTitleBar.
+    //
+    // Experimental: new in 0.6.
+    PreferSystemTitleBar bool
+    // Undecorated opens the window without a title bar and border; see
+    // Window.SetDecorations, which changes it later.
+    //
+    // Experimental: new in 0.6.
+    Undecorated bool
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
     // PenEvent), for apps that handle TouchEvent and PenEvent
@@ -2147,6 +2228,25 @@ type Options struct {
     // touch lifted). A press on Owner raises the modal window. It is
     // ignored without Owner. Experimental.
     Modal bool
+    // Sheet shows a modal owned window (Owner and Modal set, not
+    // ToolWindow) on macOS as a sheet: attached under its owner's title
+    // bar and moving with it, with no title bar or close button of its
+    // own, and not movable or resizable by the user. Give it a way out
+    // in its content, such as a Cancel button, or on Escape. The owner
+    // may be full screen, or itself a sheet. A window shows one sheet at
+    // a time: a second one waits, not yet on the screen, until the first
+    // is closed or hidden. The sheet appears with the first Poll after
+    // NewWindow or Show; it also waits while the owner is minimized or
+    // has a panel of macOS's own. Positioned and CustomTitleBar are
+    // ignored for it, SetScreenPosition and SetKeepAbove return false, and
+    // SetMaximized, SetFullscreen and Minimize do nothing.
+    //
+    // Ignored on other platforms, where the window is an ordinary modal
+    // one, and without Owner and Modal.
+    //
+    // Experimental: new in 0.6, and not yet tried by hand on a Mac; see
+    // "Owned and modal windows" in the package doc.
+    Sheet bool
     // ToolWindow makes an owned window (Owner set) a tool window, such
     // as a floating panel or a palette, instead of a dialog: it is never
     // modal (Modal is ignored), the desktop types it as a utility
@@ -2198,7 +2298,7 @@ type Options struct {
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on
-    // Wayland, for apps that use package widget or draw their frames with
+    // Wayland and, except for popups, on Windows, for apps that use package widget or draw their frames with
     // Window.BeginFrame, and is ignored elsewhere. All windows should share
     // one. A window with an Owner uses the owner's unless it is given
     // another one or CPURenderer.
@@ -2208,9 +2308,10 @@ type Options struct {
     // Translucent says that the app wants what is behind the window to
     // show through, where it leaves the background partly transparent. On
     // a window without it, such pixels come out dark when a Renderer draws
-    // them. The CPU renderer on Wayland goes by the pixels alone. It
-    // changes nothing on X11, macOS and Windows. SetTranslucent changes it
-    // later, and SetBlur blurs what shows through.
+    // them. The CPU renderer on Wayland goes by the pixels alone; macOS
+    // and Windows go by this option alone. It changes nothing on X11.
+    // SetTranslucent changes it later, and SetBlur blurs what shows
+    // through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -2860,6 +2961,31 @@ type TitleBarArea struct {
 }
 ```
 
+<a name="TitleBarEvent"></a>
+## type TitleBarEvent
+
+TitleBarEvent reports that the app has to draw the title bar from now on, or no longer: Window.CustomTitleBar has changed. That happens with SetDecorations and, in a window with Options.PreferSystemTitleBar, when the desktop takes the title bar over or gives it up. Package widget's TitleBar follows it.
+
+Experimental: new in 0.6.
+
+```go
+type TitleBarEvent struct {
+    // Window is the window the event concerns; Custom is what its
+    // CustomTitleBar reports now.
+    Window *Window
+    Custom bool
+}
+```
+
+<a name="TitleBarEvent.Target"></a>
+### func (TitleBarEvent) Target
+
+```go
+func (e TitleBarEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
 <a name="TitleBarPart"></a>
 ## type TitleBarPart
 
@@ -3127,7 +3253,18 @@ Closed reports whether the window has been closed and destroyed.
 func (w *Window) CustomTitleBar() bool
 ```
 
-CustomTitleBar reports whether the window was opened with Options.CustomTitleBar.
+CustomTitleBar reports whether the app draws the window's title bar: it was opened with Options.CustomTitleBar, and neither has the desktop a title bar for it that Options.PreferSystemTitleBar prefers, nor is it without decorations (SetDecorations). A TitleBarEvent reports a change.
+
+<a name="Window.Decorations"></a>
+### func (\*Window) Decorations
+
+```go
+func (w *Window) Decorations() bool
+```
+
+Decorations reports whether the window is to have a title bar and border: what Options.Undecorated or the last SetDecorations said. It is false for a popup.
+
+Experimental: new in 0.6.
 
 <a name="Window.DisableTextInput"></a>
 ### func (\*Window) DisableTextInput
@@ -3664,9 +3801,9 @@ func (w *Window) SetBlur(on bool) bool
 
 SetBlur asks the desktop to blur what is behind the window, from the next frame on, or to stop. It shows where the app leaves the content partly transparent, so the window should be translucent (Options.Translucent, SetTranslucent).
 
-It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, is the desktop's choice.
+It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, and whether it tints, is the desktop's choice.
 
-It works on Wayland, on desktops with ext\-background\-effect\-v1 or KDE's own protocol. Elsewhere, for a popup and for a closed window, it does nothing and returns false.
+On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive or battery saver is on, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
 
 Experimental: new in 0.6.
 
@@ -3696,6 +3833,21 @@ func (w *Window) SetCursor(c Cursor)
 ```
 
 SetCursor changes the pointer image while it is over the window: a standard Cursor, or one made with App.NewCursor (a cursor released with App.ReleaseCursor shows as CursorDefault).
+
+<a name="Window.SetDecorations"></a>
+### func (\*Window) SetDecorations
+
+```go
+func (w *Window) SetDecorations(on bool) bool
+```
+
+SetDecorations takes the window's title bar and border away, or puts them back, while it is open; Options.Undecorated opens it without. Without decorations nobody draws a title bar, so CustomTitleBar is false, and the window has no edges to resize it by; what the desktop itself has for moving and resizing, such as dragging with the Super key held, still works.
+
+The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
+
+It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+
+Experimental: new in 0.6.
 
 <a name="Window.SetFullscreen"></a>
 ### func (\*Window) SetFullscreen
@@ -3858,7 +4010,7 @@ SetTitle changes the window title.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 ```
 
-SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
+SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
 
 <a name="Window.SetTranslucent"></a>
 ### func (\*Window) SetTranslucent
@@ -3871,7 +4023,7 @@ SetTranslucent says from the next frame on whether what is behind the window is 
 
 After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
 
-It changes something only on Wayland. It does nothing for a popup, which is always translucent, and for a closed window.
+On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before. It changes nothing on X11. It does nothing for a popup, which is always translucent, and for a closed window.
 
 Experimental: new in 0.6.
 
@@ -3891,7 +4043,7 @@ Show puts a window hidden with Hide back on the screen. It does not ask for the 
 func (w *Window) ShowFileDialog(d FileDialog) int
 ```
 
-ShowFileDialog opens the desktop's own file dialog for the window and returns at once (on macOS, once the user has answered). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs.
+ShowFileDialog opens the desktop's own file dialog for the window and returns at once (on macOS, once the user has answered). The answer comes as a FileDialogEvent carrying the returned ID. Closing the window closes its dialogs. On Windows the app shows one dialog at a time: another opens once the one before is answered.
 
 <a name="Window.Size"></a>
 ### func (\*Window) Size

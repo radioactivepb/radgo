@@ -592,43 +592,6 @@ func (c *Conn) GetModifierMapping() ([8][]uint8, error) {
 	return out, nil
 }
 
-// EnableDetectableAutoRepeat asks XKB to send repeated key presses
-// without the fake releases in between. It reports whether the server
-// agreed.
-func (c *Conn) EnableDetectableAutoRepeat() bool {
-	x, err := c.QueryExtension("XKEYBOARD")
-	if err != nil || !x.Present {
-		return false
-	}
-	var e enc
-	e.u16(1)                                    // wanted major
-	e.u16(0)                                    // wanted minor
-	ck, err := c.sendReply(x.MajorOpcode, 0, e) // XkbUseExtension
-	if err != nil {
-		return false
-	}
-	if r, err := c.reply(ck); err != nil || r[1] == 0 {
-		return false
-	}
-	e = e[:0]
-	e.u16(0x100) // XkbUseCoreKbd
-	e.u16(0)
-	e.u32(1) // change: DetectableAutoRepeat
-	e.u32(1) // value
-	e.u32(0)
-	e.u32(0)
-	e.u32(0)
-	ck, err = c.sendReply(x.MajorOpcode, 21, e) // XkbPerClientFlags
-	if err != nil {
-		return false
-	}
-	r, err := c.reply(ck)
-	if err != nil {
-		return false
-	}
-	return le.Uint32(r[12:])&1 != 0 // value
-}
-
 // --- MIT-SHM ---
 
 // Shm is the MIT-SHM extension, when it can pass file descriptors.

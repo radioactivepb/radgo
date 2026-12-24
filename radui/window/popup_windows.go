@@ -4,7 +4,6 @@ package window
 
 import (
 	"fmt"
-	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -85,7 +84,7 @@ func (b *winBackend) newPopup(w *Window, pw *winWindow, o PopupOptions) (*winWin
 	if pw.popup != nil {
 		top = pw.popup.top
 	}
-	ww := &winWindow{b: b, w: w, style: win32.WS_POPUP, interval: pw.interval,
+	ww := &winWindow{b: b, w: w, style: win32.WS_POPUP, pace: framePace{interval: pw.pace.interval},
 		popup: &popupState{parent: pw, top: top, margin: o.Margin, grab: o.Grab, scale: w.scale}}
 	ex := uint32(win32.WS_EX_LAYERED | win32.WS_EX_NOACTIVATE | win32.WS_EX_TOOLWINDOW)
 	if o.Passive {
@@ -208,10 +207,7 @@ func (ww *winWindow) presentPopup() error {
 		}
 	}
 	ww.presented = true
-	if !ww.frameWait {
-		ww.frameWait = true
-		ww.nextFrame = time.Now().Add(ww.interval)
-	}
+	ww.pace.wait(&ww.b.refreshes)
 	return nil
 }
 

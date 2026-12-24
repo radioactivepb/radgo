@@ -45,3 +45,18 @@ type QuitEvent struct{}
 
 // Target returns nil: the event concerns the app, not one window.
 func (QuitEvent) Target() *Window { return nil }
+
+// pushQuit queues what the standard Quit item sends: the QuitEvent, then a
+// CloseEvent for every window of wins but the tool windows. Those close
+// with their owner; asked on their own they would close, and a dock's
+// floating panels with them, even when the owner refuses to.
+func (a *App) pushQuit(wins []*Window) {
+	// The ask first: an OnClose that refuses then comes after it and
+	// calls the quit off.
+	a.push(QuitEvent{})
+	for _, w := range wins {
+		if !w.tool {
+			a.push(CloseEvent{w})
+		}
+	}
+}

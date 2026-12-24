@@ -56,6 +56,11 @@ type Font struct {
 	insts   map[string]*list.Element // of *instEntry
 	instLRU list.List
 
+	// pingFang is set for the downloaded PingFang (pingfang.go), which
+	// behind other fonts draws only the characters of cjkText and asks no
+	// more of a line than pingFangAscent and pingFangDescent.
+	pingFang bool
+
 	// San Francisco (optical.go): sized is whether the font is fitted to
 	// the size of the text, axes the values an Instance was asked for.
 	sized          bool
@@ -66,6 +71,13 @@ type Font struct {
 	opszLo, opszHi float64
 	trakOnce       sync.Once
 	trak           [][2]float64
+
+	// Synthetic italic (oblique.go): upright is the Font this one is
+	// slanted from (nil for a Font drawn as its file has it), and slanted
+	// the upright Font's one slanted copy, made on first use.
+	upright     *Font
+	obliqueOnce sync.Once
+	slanted     *Font
 }
 
 // instEntry is one cached Instance.
@@ -102,6 +114,9 @@ const maxInstances = 64
 // (round them) rather than a new value every frame, so that instances
 // and their glyphs are reused instead of made and rasterized afresh.
 func (f *Font) Instance(axes map[string]float64) *Font {
+	if f.upright != nil {
+		return f.upright.Instance(axes).oblique()
+	}
 	d := f
 	if f.def != nil {
 		d = f.def
@@ -130,7 +145,7 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
-	g.def, g.sized, g.axes = d, d.sized, maps.Clone(axes)
+	g.def, g.sized, g.pingFang, g.axes = d, d.sized, d.pingFang, maps.Clone(axes)
 	if d.insts == nil {
 		d.insts = map[string]*list.Element{}
 	}
@@ -144,6 +159,9 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 
 // shapeFont returns the font's shaper.
 func (f *Font) shapeFont() *shape.Font {
+	if f.upright != nil {
+		return f.upright.shapeFont()
+	}
 	f.shapeOnce.Do(func() { f.shaper = shape.NewFont(f.sf) })
 	return f.shaper
 }
@@ -184,6 +202,9 @@ func (f *Font) advance(r rune, id sfnt.GlyphID) float64 {
 func (f *Font) kern(ra, rb rune, a, b sfnt.GlyphID) int {
 	if ra >= asciiLo && ra < asciiLo+asciiN && rb >= asciiLo && rb < asciiLo+asciiN &&
 		f.ascii[ra] == a && f.ascii[rb] == b {
+		if f.upright != nil {
+			f = f.upright // one kerning table for both
+		}
 		f.kernOnce.Do(f.buildKern)
 		return int(f.kernTab[int(ra-asciiLo)*asciiN+int(rb-asciiLo)])
 	}

@@ -12,6 +12,10 @@ func FuzzParse(f *testing.F) {
 		<edit name="family" mode="prepend"><string>J</string></edit><edit name="hintstyle"><const>hintslight</const></edit></match>
 		<match target="font"><test name="weight" compare="more"><int>100</int></test><edit name="antialias"><bool>false</bool></edit></match>
 		<selectfont><rejectfont><glob>*.pcf*</glob></rejectfont></selectfont><dir prefix="xdg">fonts</dir></fontconfig>`))
+	f.Add([]byte(head + `<alias><family>A</family><test name="family"><string>monospace</string></test><prefer><family>B</family></prefer></alias>
+		<match><edit name="family" mode="delete_all"/><test name="family" qual="all"><string>x</string></test><edit name="family"><string>A</string></edit>
+		<test name="family"><string>A</string></test><edit name="family" mode="delete"/></match>
+		<match target="font"><test name="weight" target="pattern" qual="all"><int>200</int></test><edit name="rgba"><int>1</int></edit></match></fontconfig>`))
 	if files, _ := filepath.Glob("/etc/fonts/conf.d/*.conf"); len(files) > 0 {
 		for _, p := range files[:min(len(files), 8)] {
 			if b, err := os.ReadFile(p); err == nil && len(b) < 64<<10 {

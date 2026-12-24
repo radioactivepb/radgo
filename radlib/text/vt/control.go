@@ -20,7 +20,7 @@ func (s *Screen) execute(b byte) {
 	case 0x07: // BEL
 		s.bell = true
 	case 0x08: // BS
-		if s.cur.x > 0 {
+		if s.cur.x > 0 && s.cur.x != s.left {
 			s.cur.x--
 		}
 		s.cur.wrapNext = false
@@ -46,11 +46,10 @@ func (s *Screen) execute(b byte) {
 		}
 		s.cur.wrapNext = false
 		if s.modes.Newline {
-			s.cur.x = 0
+			s.carriageReturn()
 		}
 	case 0x0d: // CR
-		s.cur.x = 0
-		s.cur.wrapNext = false
+		s.carriageReturn()
 	case 0x0e: // SO: use G1
 		s.cur.gl = 1
 	case 0x0f: // SI: use G0
@@ -59,31 +58,35 @@ func (s *Screen) execute(b byte) {
 }
 
 func (s *Screen) tabForward(n int) {
-	for ; n > 0; n-- {
+	for edge := s.edge(); n > 0 && s.cur.x < edge; n-- {
 		x := s.cur.x + 1
-		for x < s.cols-1 && !s.tabs[x] {
+		for x < edge && !s.tabs[x] {
 			x++
 		}
-		s.cur.x = min(x, s.cols-1)
+		s.cur.x = x
 	}
 	s.cur.wrapNext = false
 }
 
 func (s *Screen) tabBackward(n int) {
-	for ; n > 0; n-- {
+	for first := s.originX(); n > 0 && s.cur.x > first; n-- {
 		x := s.cur.x - 1
-		for x > 0 && !s.tabs[x] {
+		for x > first && !s.tabs[x] {
 			x--
 		}
-		s.cur.x = max(x, 0)
+		s.cur.x = x
 	}
 	s.cur.wrapNext = false
 }
 
 // index moves the cursor down one line, scrolling at the region bottom.
+// Left or right of the margins it stays there.
 func (s *Screen) index() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.bot {
-		s.scrollUp(s.top, s.bot, 1)
+		if s.inColumns() {
+			s.scrollUpColumns(s.top, s.bot, 1)
+		}
 	} else if s.cur.y < s.rows-1 {
 		s.cur.y++
 	}
@@ -100,9 +103,9 @@ func (s *Screen) indexN(n int) {
 	down := min(n, s.bot-s.cur.y)
 	s.cur.y += down
 	n -= down
-	if s.top > 0 || s.buf != s.primary {
-		if n > 0 {
-			s.scrollUp(s.top, s.bot, n)
+	if s.top > 0 || s.buf != s.primary || s.margined() {
+		if n > 0 && s.inColumns() {
+			s.scrollUpColumns(s.top, s.bot, n)
 		}
 		return
 	}
@@ -131,8 +134,11 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.top {
-		s.scrollDown(s.top, s.bot, 1)
+		if s.inColumns() {
+			s.scrollDownColumns(s.top, s.bot, 1)
+		}
 	} else if s.cur.y > 0 {
 		s.cur.y--
 	}
@@ -153,6 +159,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
+	if s.sized.any {
+		s.splitSized(bot+1, 0, s.cols-1)
+		if top > 0 || s.buf != s.primary {
+			s.splitSized(top, 0, s.cols-1)
+			s.splitSized(top+n, 0, s.cols-1)
+		}
+	}
 	if top == 0 && s.buf == s.primary {
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
@@ -211,6 +224,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 
 func (s *Screen) scrollDown(top, bot, n int) {
 	n = min(n, bot-top+1)
+	if s.sized.any {
+		s.splitSized(top, 0, s.cols-1)
+		if bot < s.rows-1 { // over the edge of the screen they can go in part
+			s.splitSized(bot+1-n, 0, s.cols-1)
+			s.splitSized(bot+1, 0, s.cols-1)
+		}
+	}
 	lines := s.buf.lines
 	s.shiftPlacements(top, bot, n)
 	rotate(lines[top:bot+1], bot-top+1-n)
@@ -246,6 +266,7 @@ func (s *Screen) esc(inter []byte, final byte) {
 			}
 			// It also resets the margins and homes the cursor.
 			s.top, s.bot = 0, s.rows-1
+			s.resetColumns()
 			s.cur.x, s.cur.y, s.cur.wrapNext = 0, 0, false
 			s.markAllDirty()
 		}
@@ -258,11 +279,15 @@ func (s *Screen) esc(inter []byte, final byte) {
 		s.saveCursor()
 	case '8':
 		s.restoreCursor()
+	case '6': // DECBI
+		s.backIndex()
+	case '9': // DECFI
+		s.forwardIndex()
 	case 'D':
 		s.index()
 	case 'E':
-		s.cur.x = 0
 		s.index()
+		s.carriageReturn()
 	case 'M':
 		s.reverseIndex()
 	case 'H':
@@ -293,6 +318,13 @@ func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
+	if s.cur.origin {
+		// The region and the margins can be others than when it was saved.
+		x := s.cur.x
+		s.cur.x = clamp(x, s.left, s.right)
+		s.cur.y = clamp(s.cur.y, s.top, s.bot)
+		s.cur.wrapNext = s.cur.wrapNext && s.cur.x == x
+	}
 }
 
 // maxTitles bounds the title stack, as in xterm.
@@ -386,6 +418,8 @@ func (s *Screen) osc(data []byte) {
 		s.osc22(data[i+1:])
 	case "1337":
 		s.osc1337(data[i+1:])
+	case "66":
+		s.oscTextSize(data[i+1:])
 	}
 }
 
@@ -396,9 +430,8 @@ func (s *Screen) moveTo(x, y int) {
 		y += s.top
 		minY, maxY = s.top, s.bot
 	}
-	s.cur.x = clamp(x, 0, s.cols-1)
 	s.cur.y = clamp(y, minY, maxY)
-	s.cur.wrapNext = false
+	s.moveToColumn(x)
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
@@ -448,7 +481,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 					if s.cur.origin {
 						y -= s.top
 					}
-					s.send("\x1b[?" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x+1) + ";1R")
+					s.send("\x1b[?" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x-s.originX()+1) + ";1R")
 				}
 			}
 		case 's': // XTSAVE
@@ -510,8 +543,24 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.reportMode(p.get(0, 0), false) // DECRQM for ANSI modes
 		return
 	}
-	if private == 0 && len(inter) == 1 && inter[0] == ' ' && final == 'q' {
-		s.decscusr(p.get(0, 0))
+	if private == 0 && len(inter) == 1 && inter[0] == ' ' {
+		switch final {
+		case 'q':
+			s.decscusr(p.get(0, 0))
+		case '@': // SL
+			s.scrollSideways(s.left, -p.get(0, 1))
+		case 'A': // SR
+			s.scrollSideways(s.left, p.get(0, 1))
+		}
+		return
+	}
+	if private == 0 && len(inter) == 1 && inter[0] == '\'' {
+		switch final {
+		case '}': // DECIC
+			s.scrollSideways(s.cur.x, p.get(0, 1))
+		case '~': // DECDC
+			s.scrollSideways(s.cur.x, -p.get(0, 1))
+		}
 		return
 	}
 	if private == 0 && len(inter) == 1 && inter[0] == '"' && final == 'q' { // DECSCA
@@ -535,23 +584,26 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'B', 'e': // CUD, VPR
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
 		s.cur.wrapNext = false
-	case 'C', 'a': // CUF, HPR
-		s.cur.x = clamp(s.cur.x+p.get(0, 1), 0, s.cols-1)
+	case 'C': // CUF
+		s.cur.x = min(s.cur.x+p.get(0, 1), s.edge())
 		s.cur.wrapNext = false
+	case 'a': // HPR
+		s.moveToColumn(s.cur.x - s.originX() + p.get(0, 1))
 	case 'D', 'j': // CUB
-		s.cur.x = clamp(s.cur.x-p.get(0, 1), 0, s.cols-1)
+		first := 0
+		if s.cur.x >= s.left {
+			first = s.left
+		}
+		s.cur.x = max(s.cur.x-p.get(0, 1), first)
 		s.cur.wrapNext = false
 	case 'E': // CNL
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
-		s.cur.x = 0
-		s.cur.wrapNext = false
+		s.carriageReturn()
 	case 'F': // CPL
 		s.cursorUp(p.get(0, 1))
-		s.cur.x = 0
-		s.cur.wrapNext = false
+		s.carriageReturn()
 	case 'G', '`': // CHA, HPA
-		s.cur.x = clamp(p.get(0, 1)-1, 0, s.cols-1)
-		s.cur.wrapNext = false
+		s.moveToColumn(p.get(0, 1) - 1)
 	case 'H', 'f': // CUP
 		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
 		} else if s.buf == s.primary {
@@ -581,19 +633,24 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.editErases(true)
 		}
 	case 'L': // IL
-		if s.cur.y >= s.top && s.cur.y <= s.bot {
-			s.scrollDown(s.cur.y, s.bot, p.get(0, 1))
-			s.cur.x = 0
+		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
+			s.scrollDownColumns(s.cur.y, s.bot, p.get(0, 1))
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'M': // DL
-		if s.cur.y >= s.top && s.cur.y <= s.bot {
-			s.scrollUp(s.cur.y, s.bot, p.get(0, 1))
-			s.cur.x = 0
+		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
+			s.scrollUpColumns(s.cur.y, s.bot, p.get(0, 1))
+			if s.sized.any && s.cur.y == 0 {
+				// The rows went into the history. What is left of their
+				// blocks was to be deleted with them.
+				s.splitSized(0, 0, s.cols-1)
+			}
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'P': // DCH
 		s.deleteChars(p.get(0, 1))
 	case 'T': // SD
-		s.scrollDown(s.top, s.bot, p.get(0, 1))
+		s.scrollDownColumns(s.top, s.bot, p.get(0, 1))
 	case 'X': // ECH
 		n := min(p.get(0, 1), s.cols-s.cur.x)
 		for i := 0; i < n; i++ {
@@ -602,13 +659,13 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.wrapNext = false
 	case 'b': // REP
 		if s.lastRune != 0 {
-			for n := min(p.get(0, 1), 65535); n > 0; n-- {
+			for n := s.repeats(min(p.get(0, 1), 65535)); n > 0; n-- {
 				s.print(s.lastRune)
 			}
 		}
 	case 'c': // DA: VT220 with ANSI colour and sixel graphics
 		if p.get(0, 0) == 0 && private == 0 {
-			s.send("\x1b[?62;4;22c")
+			s.send("\x1b[?62;4;21;22c")
 		}
 	case 't': // window operations: size reports and the title stack
 		switch p.get(0, 0) {
@@ -634,9 +691,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.send("\x1b[9;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + "t")
 		}
 	case 'S': // SU
-		s.scrollUp(s.top, s.bot, p.get(0, 1))
+		s.scrollUpColumns(s.top, s.bot, p.get(0, 1))
 	case 'd': // VPA
-		s.moveTo(s.cur.x, p.get(0, 1)-1)
+		s.moveTo(s.cur.x-s.originX(), p.get(0, 1)-1)
 	case 'g': // TBC
 		switch p.get(0, 0) {
 		case 0:
@@ -666,7 +723,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			if s.cur.origin {
 				y -= s.top
 			}
-			s.send("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x+1) + "R")
+			s.send("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x-s.originX()+1) + "R")
 		}
 	case 'r': // DECSTBM
 		top := p.get(0, 1) - 1
@@ -675,8 +732,12 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.top, s.bot = top, bot
 			s.moveTo(0, 0)
 		}
-	case 's':
-		s.saveCursor()
+	case 's': // DECSLRM in mode 69, and else SCOSC
+		if s.leftRight {
+			s.setLeftRight(p)
+		} else {
+			s.saveCursor()
+		}
 	case 'u':
 		s.restoreCursor()
 	}
@@ -749,6 +810,11 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 		case 6:
 			s.cur.origin = on
 			s.moveTo(0, 0)
+		case 69: // DECLRMM
+			s.leftRight = on
+			if !on {
+				s.resetColumns()
+			}
 		case 7:
 			s.autowrap = on
 			if !on {
@@ -999,11 +1065,17 @@ func (s *Screen) keepCleared() {
 }
 
 func (s *Screen) clearLine(y int) {
+	if s.sized.any {
+		s.eraseSizedRow(y, 0, s.cols)
+	}
 	s.buf.lines[y] = reuseLine(s.buf.lines[y], s.cols, s.cur.style)
 	s.dirty[y] = true
 }
 
 func (s *Screen) eraseLine(mode int) {
+	if mode > 2 { // unknown: nothing, as in xterm
+		return
+	}
 	from, to := 0, s.cols
 	switch mode {
 	case 0:
@@ -1033,32 +1105,17 @@ func (s *Screen) splitWide(line []Cell, x int) {
 }
 
 func (s *Screen) insertBlanks(n int) {
-	line := s.buf.lines[s.cur.y]
-	s.splitWide(line, s.cur.x)
-	n = min(n, s.cols-s.cur.x)
-	copy(line[s.cur.x+n:], line[s.cur.x:])
-	for i := 0; i < n; i++ {
-		line[s.cur.x+i] = blank(s.cur.style)
+	if s.inColumns() {
+		s.insertCells(s.cur.y, s.cur.x, n)
+		s.cur.wrapNext = false
 	}
-	s.fixWideEdge(line)
-	s.dirty[s.cur.y] = true
-	s.cur.wrapNext = false
 }
 
 func (s *Screen) deleteChars(n int) {
-	line := s.buf.lines[s.cur.y]
-	s.splitWide(line, s.cur.x)
-	n = min(n, s.cols-s.cur.x)
-	copy(line[s.cur.x:], line[s.cur.x+n:])
-	for x := s.cols - n; x < s.cols; x++ {
-		line[x] = blank(s.cur.style)
+	if s.inColumns() {
+		s.deleteCells(s.cur.y, s.cur.x, n)
+		s.cur.wrapNext = false
 	}
-	if line[s.cur.x].Width == 0 {
-		line[s.cur.x] = blank(s.cur.style)
-	}
-	s.fixWideEdge(line)
-	s.dirty[s.cur.y] = true
-	s.cur.wrapNext = false
 }
 
 // fixWideEdge blanks a wide character cut in half at the end of the line.

@@ -1296,8 +1296,8 @@ func revealText(rt *RichText, a int) {
 			continue
 		}
 		wr := rt.WindowRect()
-		cr := sv.children[0].WidgetBase().WindowRect()
-		sv.s.reveal(gfx.Rect{X: wr.X - cr.X + r.X, Y: wr.Y - cr.Y + r.Y - 8, W: r.W, H: r.H + 16})
+		o := sv.contentOrigin()
+		sv.s.reveal(gfx.Rect{X: wr.X - o.X + r.X, Y: wr.Y - o.Y + r.Y - 8, W: r.W, H: r.H + 16})
 	}
 }
 

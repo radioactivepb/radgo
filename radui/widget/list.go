@@ -24,7 +24,9 @@ type RowState struct {
 // List is a virtualized, scrolling list of equal-height rows: only the
 // rows on screen are painted or built, so it handles millions of rows.
 // Rows show Text(i) by default; set PaintRow to draw them yourself, or
-// Row to use widgets (built only for visible rows and recycled).
+// Row to use widgets (built only for visible rows and recycled). Set Text
+// also with Row: type-ahead goes by it, and on macOS VoiceOver names a row
+// by it that is out of view, which it otherwise calls by its number.
 //
 // SetVariableHeight gives each row its own height, measured as it comes
 // on screen (chat messages, mail previews, wrapped log lines), with the
@@ -170,7 +172,7 @@ type List struct {
 	// row's number.
 	accKeys        func() func(i int) int
 	accRow         func(key int) int
-	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
+	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select, as a menu does)
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
 	dropIndentHook func(gap int) float64            // the drop line's indent before row gap (Tree)
@@ -184,6 +186,7 @@ type List struct {
 	anchor    int
 	hoverRow  int
 	rows      map[int]Widget // visible row widgets
+	focusRow  int            // the row that held the focus when Refresh took the rows
 	spare     []Widget
 	textCache map[int]*text.Layout
 	cacheRTL  bool       // the direction textCache was laid out for
@@ -348,11 +351,44 @@ func (l *List) Refresh() {
 		l.vh.stale() // measured again as they come on screen
 	}
 	for i, w := range l.rows {
+		if l.root.focusWithin(w) {
+			l.focusRow = i
+		}
 		delete(l.rows, i)
 		l.spare = append(l.spare, w)
 	}
 	l.Relayout()
 	l.Invalidate()
+}
+
+// keepFocus returns a function to call once the rows are built. A
+// rebuilt row takes the focused widget out of the tree, and with it the
+// focus: a cell editor that Row puts into the new row gets it back, and if
+// the widget is gone the list takes the focus, as when its row scrolls
+// away (setRowKids).
+func (l *List) keepFocus() func() {
+	r, me := l.root, l.self
+	if r == nil || me == nil || r.focus == me || !r.focusWithin(me) {
+		return func() {}
+	}
+	w := r.focus
+	return func() {
+		if r.focus != nil || l.root != r {
+			return // kept, or moved on by the way
+		}
+		for p := w; p != nil; p = p.WidgetBase().parent {
+			if p == me && canFocus(w, r) {
+				r.setFocusReveal(w, false)
+				return
+			}
+		}
+		if canFocus(me, r) {
+			if i := min(l.focusRow, l.count-1); i >= 0 {
+				l.cursor, l.anchor = i, i
+			}
+			r.setFocusReveal(me, false)
+		}
+	}
 }
 
 func (l *List) rowH() float64 {
@@ -502,6 +538,7 @@ func (l *List) syncRows() {
 	r := l.root
 	r.hold()
 	defer r.release()
+	defer l.keepFocus()()
 	first, last := l.visible()
 	sticky, sr := l.stickyRow()
 	focusRow := -1 // the row that holds the focus and scrolls out

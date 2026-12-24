@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/text"
 
 Package text rasterizes and caches glyphs, shapes runs and breaks lines, drawing through a gfx.Canvas. Font file parsing comes from radlib\-go/font/sfnt and Unicode segmentation, line breaking and bidi from radlib\-go/unicode.
 
-A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size.
+A Face is a list of Fonts (primary first, then fallbacks) at one size. Face.Layout shapes and wraps text; a Renderer draws layouts, caching glyph masks per device size. SystemFonts loads the platform UI font, and a Catalog (ScanFonts) finds installed fonts by family and weight. On macOS the UI font is San Francisco, with the shapes and spacing the system gives it at each size. Chinese is drawn with PingFang where the Mac has it in a form that can be read, installed or among the fonts macOS has downloaded (not every Mac does), and with Hiragino Sans GB and Heiti TC otherwise.
 
 ### When to use it
 
@@ -42,6 +42,10 @@ The Renderer has two effects for text in one colour. Gamma\-correct coverage adj
 Light text is text in a colour as bright as grey 144 or brighter; the Renderer does not see the background. Renderer.NoGamma and NoStemDarkening (widget.Theme's NoTextGamma and NoStemDarkening) switch the effects off. Set both for plain text: with only one of them set, the other applies to every colour (stem darkening never on macOS). Text in a gradient or pattern, rotated or skewed text and text over 1024 device pixels is drawn without any of this, the wider strokes on macOS included. All of it depends only on the glyph and colour, never on where the glyph lands, so a partial repaint still matches a full one pixel for pixel.
 
 Renderer.Hinting set to HintingSlight fits glyphs to pixel rows, like the "slight" hinting of Linux desktops: a small autohinter moves the tops and bottoms of Latin, Greek and Cyrillic letters to whole pixels and their crossbars to where they are sharpest. It ignores the font's own hints and never changes a width or an advance, so layouts are the same with and without. Its rules are based in part on the work of the FreeType Team (https://freetype.org, see NOTICE).
+
+### Synthetic italic
+
+Some families have no italic, among them GNOME's Cantarell, the UI font on a desktop that names none. Asked for their italic, a Catalog (UIItalic, and Family with italic set) gives the upright font slanted by 0.2 about the baseline, as fontconfig has Pango draw it on Linux (Font.SyntheticSlant). Its glyphs and advances are the upright ones, so text measures and wraps the same. A variable font with an ital axis, or a slnt axis that leans right, is set to that instead. Hinting, subpixel text and variable font instances work as for any font; colour glyphs stay upright. Only the first Font of the list is slanted: a character it lacks comes from its fallback upright, where a browser would slant that too. A synthetic italic is not a drawn one: letters keep their upright shapes, and the last of a line leans past the line's width by up to a fifth of the ascent, which whoever clips text to its measured width must allow for.
 
 ### Line breaking
 
@@ -121,6 +125,7 @@ func main() {
   - [func (f \*Font) IsColor() bool](<#Font.IsColor>)
   - [func (f \*Font) IsColorGlyph(id sfnt.GlyphID) bool](<#Font.IsColorGlyph>)
   - [func (f \*Font) Sfnt() \*sfnt.Font](<#Font.Sfnt>)
+  - [func (f \*Font) SyntheticSlant() float64](<#Font.SyntheticSlant>)
 - [type Glyph](<#Glyph>)
 - [type GlyphDrawer](<#GlyphDrawer>)
 - [type Hinting](<#Hinting>)
@@ -172,7 +177,7 @@ const ObjectReplacement = "\uFFFC"
 func GlyphPath(g Glyph, size, x, y float64) *gfx.Path
 ```
 
-GlyphPath returns the outline of g at the given em size, with its pen at (x, y) on the baseline, in logical pixels with y down.
+GlyphPath returns the outline of g at the given em size, with its pen at (x, y) on the baseline, in logical pixels with y down. It is slanted as g's Font is drawn (Font.SyntheticSlant).
 
 <a name="Align"></a>
 ## type Align
@@ -215,6 +220,8 @@ func ScanFonts() *Catalog
 
 ScanFonts scans the platform font directories and returns the Catalog. It does not fail where there are no fonts; the load methods then do.
 
+On a Mac where no PingFang is installed (macOS 15 and later keep theirs where it cannot be read), it also takes the PingFang.ttc that macOS has downloaded, where there is one that can be drawn with. Behind other fonts it draws only Chinese and Japanese text, not symbols, and it does not ask for the tall lines its file does: a line with Chinese is as tall as the first font makes it, unless that is one with very little room above or below the baseline. Loaded with Family as the first font, it keeps its own lines. No other font macOS downloaded is taken.
+
 <a name="Catalog.Family"></a>
 ### func (\*Catalog) Family
 
@@ -222,7 +229,7 @@ ScanFonts scans the platform font directories and returns the Catalog. It does n
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
 ```
 
-Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. It returns an error when the family is not installed or cannot be parsed.
+Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. Where italic is wanted and the family has no italic or oblique style, nor an axis for one, the first Font is a synthetic italic of an upright one (Font.SyntheticSlant). It returns an error when the family is not installed or cannot be parsed.
 
 Experimental: new in 0.5.
 
@@ -255,7 +262,7 @@ On macOS the UI font is San Francisco, which a Face fits to its size as the syst
 func (c *Catalog) UIItalic(weight int) ([]*Font, error)
 ```
 
-UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic, its upright style comes first. Errors are as for UI.
+UIItalic is UI for the italic style: the default sans\-serif font's italic closest to weight, then the same fallbacks (which are upright). Where the family has no italic or oblique style, nor an axis for one, as GNOME's Cantarell, the first Font is its upright style slanted to stand in for one (a synthetic italic, see Font.SyntheticSlant). Errors are as for UI.
 
 <a name="ColorRange"></a>
 ## type ColorRange
@@ -595,6 +602,17 @@ func (f *Font) Sfnt() *sfnt.Font
 ```
 
 Sfnt returns the underlying font file.
+
+<a name="Font.SyntheticSlant"></a>
+### func (\*Font) SyntheticSlant
+
+```go
+func (f *Font) SyntheticSlant() float64
+```
+
+SyntheticSlant returns how far f's glyphs are leaned to stand in for an italic: the shift to the right per unit of height above the baseline. It is 0 for a Font drawn as its file has it, a real italic included, and above 0 for the synthetic italic that a Catalog gives where italic is wanted and the family has none.
+
+Such a Font has the glyphs, advances and Sfnt of the upright one, so text measures and breaks as it does upright. The Renderer and GlyphPath slant its outlines, though not its colour glyphs. A GlyphDrawer that draws Sfnt's glyphs itself must slant them by this much, about each glyph's own origin (Glyph.X already allows for the offsets of marks). Experimental: new in 0.6.
 
 <a name="Glyph"></a>
 ## type Glyph

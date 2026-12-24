@@ -141,6 +141,16 @@ type ExeOptions struct {
 	// linker takes one resource section only. An empty
 	// OriginalFilename is the program's file name.
 	Windows *WinResources
+	// GUI links the programs built for Windows for the GUI subsystem
+	// (-ldflags=-H=windowsgui), so that opening one does not also open
+	// a console window. It has no effect on other platforms.
+	// [Builder.App] sets it unless the program is a command-line one
+	// (pack.App.Terminal).
+	GUI bool
+	// SignWindows, when not nil, signs each program built for Windows in
+	// place, for example by running signtool with [Run.Command]. With
+	// several Windows targets it is called for them at the same time.
+	SignWindows func(ctx context.Context, r *Run, file string) error
 }
 
 // exeInfo is what an Exe step builds.
@@ -155,6 +165,7 @@ type exeInfo struct {
 	// for [Builder.Licenses].
 	pkg              string
 	tags, flags, env []string
+	signed           bool // its Windows programs are signed
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -190,8 +201,13 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 			if len(o.Tags) > 0 {
 				args = append(args, "-tags", strings.Join(o.Tags, ","))
 			}
-			if len(ldflags) > 0 {
-				args = append(args, "-ldflags", strings.Join(ldflags, " "))
+			flags := ldflags
+			if o.GUI && t.OS == "windows" {
+				// First, so that an -H in LDFlags wins.
+				flags = append([]string{"-H=windowsgui"}, flags...)
+			}
+			if len(flags) > 0 {
+				args = append(args, "-ldflags", strings.Join(flags, " "))
 			}
 			args = append(append(args, o.Flags...), pkg)
 			if t.OS == "windows" && o.Windows != nil {
@@ -199,12 +215,26 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 					return err
 				}
 			}
+			sign := t.OS == "windows" && o.SignWindows != nil
+			if sign {
+				// go build may leave an output that is up to date, which
+				// would then be signed a second time.
+				if err := os.Remove(s.Binary(t)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+			}
 			cmd := r.Command(ctx, b.goCmd, args...)
 			cmd.Env = goEnv(&t, o.Env)
-			return r.run(cmd)
+			if err := r.run(cmd); err != nil || !sign {
+				return err
+			}
+			if err := o.SignWindows(ctx, r, s.Binary(t)); err != nil {
+				return fmt.Errorf("signing %s: %w", filepath.Base(s.Binary(t)), err)
+			}
+			return nil
 		})
 	})
-	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat,
+	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat, signed: o.SignWindows != nil,
 		pkg: pkg, tags: slices.Clone(o.Tags), flags: slices.Clone(o.Flags), env: slices.Clone(o.Env)}
 	if flat {
 		s.exe.targets = []Target{Host()}

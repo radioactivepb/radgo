@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/widget/dock"
 
 Package dock lays out panels the user can move, as IDE\-style editors and CAD apps do: tab groups and splits around an optional central widget, with the layout saved and restored as plain data.
 
-A Layout says where every panel is: a tree of Nodes (tab groups and splits) docked in the window, floating windows, and closed panels. It has toml and json tags, so an app keeps it with its settings, next to its widget.SavedState, and gives it back at the next start. A Layout read from a settings file is checked before use: a damaged or hand\-edited one is cleaned up (unknown panels dropped, sizes made sane) or refused with ErrBadLayout, and one over the limits (DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats) with ErrTooLarge.
+A Layout says where every panel is: a tree of Nodes (tab groups and splits) docked in the window, floating windows, auto\-hidden panels and closed ones. It has toml and json tags, so an app keeps it with its settings, next to its widget.SavedState, and gives it back at the next start. A Layout read from a settings file is checked before use: a damaged or hand\-edited one is cleaned up (unknown panels dropped, sizes made sane) or refused with ErrBadLayout, and one over the limits (DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats) with ErrTooLarge. Neither the user nor the app can take a Dock past those limits, so it always takes back its own Layout.
 
 A Dock is the widget: New takes the Panels, the default Layout and Options (such as the Center widget). The user drags a tab, or a group's grip, to move panels, or uses the group's menu; Dock.Layout returns where everything is, to save from the app's close handler or from OnChange, and SetLayout puts it back:
 
@@ -28,15 +28,74 @@ if err := d.SetLayout(settings.Dock); err != nil {
 }
 ```
 
+Panels float in windows of their own unless Options.NoFloat is set. The rest is off until its option is set: floating inside the window (InWindowFloat), a center area for documents (Documents), panels that hide at the sides (AutoHide), and docks that share their panels (Group). They work together; "All together" below says how.
+
 ### Floating panels
 
-A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the user drags its tab out of every window, or picks Float in the group's menu; Dock.Float does it from code. The window stays above the dock's window, is left out of the task bar, and hides and closes with it. Dragging a tab onto a floating window adds it there as a tab; dragging it back onto the dock, or Dock in the menu, docks it again. The window's close button closes its panels (each OnClose may refuse; a NoClose panel is docked). Layout keeps each floating window's size, and on X11, Windows and macOS its place and monitor. A Dock taken out of its window closes its floating windows, and opens them again when it is shown again; while the dock's window shows a modal dialog they take no input.
+A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the user drags its tab out of every window, or picks Float in the group's menu; Dock.Float does it from code. The window stays above the dock's window, is left out of the task bar, and hides and closes with it. A floating window takes dropped panels as the dock does, so it can hold tab groups and splits (Float.Group): a drop on a group's tabs or middle adds a tab, one on its sides or near the window's edge splits it. In the menu, Move to Window moves a panel into another floating window, and the Move to Start, End, Top and Bottom commands of a panel in a window with other panels move it within that window. F6 moves between a window's groups. Dragging a panel back onto the dock, or Dock in the menu, docks it again. The window's close button closes its panels (each OnClose may refuse; a NoClose panel is docked). Layout keeps each floating window's areas and size, and on X11, Windows and macOS its place and monitor. A Dock taken out of its window closes its floating windows, and opens them again when it is shown again; while the dock's window shows a modal dialog they take no input.
 
-Floating needs a window.Window host: elsewhere Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
+A floating window needs a window.Window host: elsewhere, unless Options.InWindowFloat is set, Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
+
+### Floating inside the window
+
+An app without a window system to ask for windows (a framebuffer app, a test host) can set Options.InWindowFloat. A floating panel is then drawn over the dock, inside it: it has a title bar, a close button and a corner to resize it, holds tab groups and splits as a floating window does, and stacks above the panels that floated before it. A press on it, or the focus moving into it, brings it to the front. The keyboard does all of this: Tab reaches the title bar and the corner, where the arrow keys (with Shift, in larger steps) move and resize the panel; Enter on the title bar opens its menu, and the group menu has the same Move Window and Resize Window commands beside Dock. F6 goes through its groups after the docked ones and the strips. Layout keeps each place (Float.Inside). There is nothing to drag a tab out of, so Float in the group's menu, or Dock.Float, is how a panel starts to float.
+
+### Documents
+
+With Options.Documents the center area holds panels, as an IDE's editor area does, and Options.Center, if set, shows while it is empty. The app opens and removes panels while it runs with Dock.AddPanel and Dock.RemovePanel; a Panel with Document set opens in the center, and closing it removes it (to ask about unsaved changes first, see RemovePanel). Dock.SetModified marks a tab with a dot, and Dock.ActiveDocument names the document that commands such as Save apply to.
+
+The user tabs documents together, splits the center into several groups (drag a tab to a side of a group, or "Split to End" and "Split to Bottom" in its menu), and drags panels in and out of the area. Within 16 logical pixels inside the area's edge a drop goes beside the whole area instead of splitting a group in it, as a side of the empty center does; the middle of the empty center opens the panel there.
+
+Dock.Layout lists the documents by ID where they are. To have them back at the next start, set Options.NewPanel: SetLayout calls it for each ID the Dock does not have (at most Options.MaxPanels of them), so an ID should say what to open, such as a file's path, within MaxIDLen bytes. SetLayout and ResetLayout never remove an open document.
+
+```
+d := dock.New(tools, def, &dock.Options{Documents: true, Center: welcome, NewPanel: openDocument})
+d.SetLayout(settings.Dock)          // opens the saved documents
+if d.Panel(path) == nil {
+	d.AddPanel(openDocument(path)) // and one from the command line
+}
+d.Show(path)
+```
+
+### Auto\\\-hide
+
+With Options.AutoHide, a panel or a whole group can be unpinned (Auto\-hide and Auto\-hide group in the group menu, Dock.AutoHide and Dock.AutoHideGroup from code) to a narrow strip on the start, end or bottom side of the dock, whichever it is nearest; on the side strips the titles are turned. Clicking a title on a strip, or Space or Enter on it, slides the panel out over the content, as wide or high as it was docked, without moving anything else. It goes away when the focus leaves it (a click elsewhere, Tab past its last widget, F6), on Escape, and on a second click on its title. It slides only where the Root plays transitions (widget.Root.Transitions) and motion is not reduced (widget.Root.ReducedMotion), else it appears at once.
+
+Pin, the pushpin in the panel's header or the menu's item, puts it back in its group, at its tab and size; Pin group does so for every panel of the group. By keyboard, F6 also stops at each strip, the arrow keys move along it, and the Menu key or Shift\+F10 opens a panel's menu. Screen readers see each strip as a toolbar of buttons that are expanded while their panel is out.
+
+A Layout keeps the unpinned panels in their groups (Node.Unpinned and Node.Edge), so pinning puts them back after a restart too. A panel that floats and is docked again, or is closed and shown again, goes back to its strip while the app runs.
+
+Without Options.AutoHide nothing of this shows, and a Layout's unpinned panels are docked.
+
+### Linked windows
+
+An app with several windows (widget.App.OpenWindow) links their Docks by giving them one Group, and the user moves panels between them: by dragging a tab or a grip from one window onto the other's Dock, or with "Move to \<window title\>" in a group's menu. The Panel moves, its Content with its state:
+
+```
+shared := &dock.Group{}
+main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: shared})
+tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
+```
+
+Each Dock's Layout names only the panels it holds: save them all, from OnChange, which every Dock a change touched calls. At the next start, SetLayout brings each panel a Layout names to that Dock, whichever window is restored first. A panel's home is the Dock it was given to by New, AddPanel or Options.NewPanel; when a window closes, the panels it has on loan go back home, and those it lent stay where they are. The same happens to a Dock taken out of a window that stays open (the app showed another widget in its place): it leaves the Group, so that no panel is held by a Dock nobody sees, and joins again when it is shown again, without the panels it gave back. A Dock on a hidden page of widget.Tabs is still in its window and keeps them. ResetLayout calls a Dock's own panels home. If the app ends with its main window, call App.Quit from that window's OnClose, so that the windows closing one by one do not send the panels home before the next start:
+
+```
+r.OnClose = func() bool { r.App().Quit(); return true }
+```
+
+Docks of different Groups, or of none, take nothing from each other. A Dock refuses a panel whose ID it already has, so two windows of the same kind can each keep a panel "outline".
+
+### All together
+
+Documents float, split and tabbed with other panels, in windows and in frames inside the window, and "Move to Center" in a group's menu or Dock.MoveToCenter brings them back. Dock.ActiveDocument follows the focus into them. Where a Layout's floating group cannot float, its documents open in the center and its other panels dock at the end.
+
+Only docked panels outside the center area are auto\-hidden: documents, tools in the center and floating panels stay as they are, and a hidden panel moved into the center or a floating window is pinned there. A document in a group whose other panels are hidden keeps the group open. A tab's position in its group counts the hidden panels between the tabs, so pinning one puts it back between the same neighbours.
+
+Panels, documents and hidden panels move to a linked Dock from wherever they are, and arrive docked and pinned where they are dropped (or in a floating window of that Dock, or next to a hidden panel, with it). A Panel keeps its Modified mark. One that comes home goes back to its tab, strip or floating window. A document moves only between Docks that both have Options.Documents, or neither, since the Dock that has it removes it when it is closed: then it is in neither Dock. The home Dock's methods, such as Close, RemovePanel, SetModified and AutoHide, act on a panel on loan where it is.
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable.
+Experimental: new in 0.3 (radgo \#42). New in 0.6 (radgo \#96) are split floating windows (Float.Group), Options.InWindowFloat, the center area with Options.Documents, Options.AutoHide and Options.Group, with what belongs to each. The API may change before it is marked stable.
 
 ## Index
 
@@ -44,8 +103,13 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
 - [Variables](<#variables>)
 - [type Dock](<#Dock>)
   - [func New(panels []\*Panel, def Layout, opt \*Options) \*Dock](<#New>)
+  - [func (d \*Dock) ActiveDocument() string](<#Dock.ActiveDocument>)
+  - [func (d \*Dock) AddPanel(p \*Panel) error](<#Dock.AddPanel>)
   - [func (d \*Dock) Arrange()](<#Dock.Arrange>)
   - [func (d \*Dock) Attached()](<#Dock.Attached>)
+  - [func (d \*Dock) AutoHidden(id string) bool](<#Dock.AutoHidden>)
+  - [func (d \*Dock) AutoHide(id string) bool](<#Dock.AutoHide>)
+  - [func (d \*Dock) AutoHideGroup(id string) bool](<#Dock.AutoHideGroup>)
   - [func (d \*Dock) Close(id string) bool](<#Dock.Close>)
   - [func (d \*Dock) Detached()](<#Dock.Detached>)
   - [func (d \*Dock) DragDrop(dr \*widget.Drag, pos gfx.Point, \_ window.DragAction)](<#Dock.DragDrop>)
@@ -57,15 +121,22 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
   - [func (d \*Dock) Layout() Layout](<#Dock.Layout>)
   - [func (d \*Dock) Measure(c widget.Constraints) widget.Size](<#Dock.Measure>)
   - [func (d \*Dock) Move(id, next string, side Side) bool](<#Dock.Move>)
+  - [func (d \*Dock) MoveToCenter(id string) bool](<#Dock.MoveToCenter>)
   - [func (d \*Dock) Paint(\*widget.Painter)](<#Dock.Paint>)
   - [func (d \*Dock) Panel(id string) \*Panel](<#Dock.Panel>)
+  - [func (d \*Dock) Pin(id string) bool](<#Dock.Pin>)
+  - [func (d \*Dock) PinGroup(id string) bool](<#Dock.PinGroup>)
   - [func (d \*Dock) Redock(id string) bool](<#Dock.Redock>)
+  - [func (d \*Dock) RemovePanel(id string) bool](<#Dock.RemovePanel>)
   - [func (d \*Dock) ResetLayout()](<#Dock.ResetLayout>)
   - [func (d \*Dock) SetLayout(l Layout) error](<#Dock.SetLayout>)
+  - [func (d \*Dock) SetModified(id string, on bool)](<#Dock.SetModified>)
   - [func (d \*Dock) SetTitle(id, title string)](<#Dock.SetTitle>)
   - [func (d \*Dock) Show(id string) bool](<#Dock.Show>)
   - [func (d \*Dock) Shown(id string) bool](<#Dock.Shown>)
 - [type Float](<#Float>)
+- [type FloatRect](<#FloatRect>)
+- [type Group](<#Group>)
 - [type Layout](<#Layout>)
 - [type Node](<#Node>)
 - [type Options](<#Options>)
@@ -89,14 +160,17 @@ const (
     // depth 1.
     DefaultMaxDepth = 16
     // DefaultMaxNodes is how many Nodes Layout.Root and every Float's
-    // Group may hold together.
+    // Group may hold together, the Nodes under each included.
     DefaultMaxNodes = 256
     // DefaultMaxFloats is how many floating windows a Layout may have.
     DefaultMaxFloats = 32
+    // DefaultMaxPanels is how many panels unknown to the Dock a Layout
+    // may name when Options.NewPanel is set to make them.
+    DefaultMaxPanels = 1024
 )
 ```
 
-<a name="LayoutVersion"></a>LayoutVersion is the Layout format a Dock writes. SetLayout refuses a later one.
+<a name="LayoutVersion"></a>LayoutVersion is the Layout format a Dock writes. SetLayout refuses a later one. Splits in a floating window (Float.Group) did not change it: a layout without them is read by radgo 0.5 as before, and one with them is refused there with ErrBadLayout.
 
 ```go
 const LayoutVersion = 1
@@ -110,28 +184,41 @@ const LayoutVersion = 1
 var (
     // ErrBadLayout: the layout is not one a Dock can show, such as a
     // Version above LayoutVersion, two Center nodes, a Center with
-    // panels, a split with panels, an Axis other than Horizontal or
-    // Vertical, or a floating group with Children.
+    // panels or Children without Options.Documents, a split with
+    // panels, an Axis other than Horizontal or Vertical, a split with
+    // unpinned panels, an Edge other than Start, End, Bottom or zero, or
+    // a floating window with a Center or unpinned panels.
     ErrBadLayout = errors.New("dock: bad layout")
-    // ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
-    // or MaxFloats.
+    // ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes,
+    // MaxFloats or MaxPanels.
     ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
 )
+```
+
+<a name="ErrBadPanel"></a>ErrBadPanel: AddPanel refuses the panel: it is nil, its ID is empty or over MaxIDLen bytes, or the Dock already has a panel with that ID.
+
+```go
+var ErrBadPanel = errors.New("dock: bad panel")
 ```
 
 <a name="Dock"></a>
 ## type Dock
 
-Dock lays out Panels in tab groups and splits around an optional center widget, and lets the user move them. Make one with New; use it from the UI goroutine.
+Dock lays out Panels in tab groups and splits around an optional center widget, and lets the user move them. With Options.Documents the center area holds panels too (see the package's "Documents" section). Make one with New; use it from the UI goroutine.
 
-A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A tinted area shows where it goes. Every move is also a command in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center.
+Panels float in windows of their own, or inside the dock's window with Options.InWindowFloat where there are no windows to open.
+
+A panel moves by dragging its tab, or a whole group by its grip (the handle at the start of the group's header), onto a group's tab strip (a tab, at the gap under the pointer), onto a group's body (its middle adds a tab, its outer quarters split that side), onto the center's sides, or to within 16 logical pixels of the dock's edge (a new group along that whole edge). A floating window takes drops in the same way, so it can hold splits. A tinted area shows where it goes. Moves are also commands in the group's menu (the "⋯" button at the end of its header, also Shift\+F10 or the Menu key on a tab), and F6 and Shift\+F6 move the focus between the groups and the center. With Options.AutoHide panels can also be unpinned to strips along the sides, from which they slide out (the package documentation says more).
 
 ```go
 type Dock struct {
     widget.Base
     // OnChange is called after the user changed the layout (a move, a
     // resize, a close), so the app can save it. The methods below do
-    // not call it.
+    // not call it on the Dock they are called on; with Options.Group it
+    // is called on a linked Dock that a method (but not SetLayout) took
+    // a panel from, gave one to or changed, and on both Docks when the
+    // close of a window sends panels back.
     OnChange func()
     // contains filtered or unexported fields
 }
@@ -144,7 +231,7 @@ type Dock struct {
 func New(panels []*Panel, def Layout, opt *Options) *Dock
 ```
 
-New returns a Dock of panels laid out as def; panels def does not name start closed. It panics on programmer errors: a nil panel, an empty, too long or repeated ID, or a def that SetLayout would refuse.
+New returns a Dock of panels laid out as def; panels def does not name start closed, except documents, which go to the center. It panics on programmer errors: a nil panel, an empty, too long or repeated ID, or a def that SetLayout would refuse.
 
 <details><summary>Example</summary>
 <p>
@@ -211,6 +298,87 @@ fill = true
 </p>
 </details>
 
+<a name="Dock.ActiveDocument"></a>
+### func (\*Dock) ActiveDocument
+
+```go
+func (d *Dock) ActiveDocument() string
+```
+
+ActiveDocument returns the ID of the document the user works in, for commands such as Save: the one with the focus, else the one focused, selected, opened or moved last, else the first shown; "" when no document is open or without Options.Documents.
+
+Experimental: new in 0.6.
+
+<a name="Dock.AddPanel"></a>
+### func (\*Dock) AddPanel
+
+```go
+func (d *Dock) AddPanel(p *Panel) error
+```
+
+AddPanel adds p to the Dock while it runs and opens it, selected: a Document as a tab after the shown one in the center group used last, another panel where the default layout puts its ID, else at the dock's End. It returns an error wrapping ErrBadPanel for a nil panel, an empty or too long ID, one the Dock has already (look with Panel, and Show it) or p being in a linked Dock, and ErrTooLarge in the rare case that the Options' limits leave no room even for a tab. The Dock keeps p. It does not call OnChange.
+
+Experimental: new in 0.6.
+
+<details><summary>Example</summary>
+<p>
+
+An IDE's editor area: with Options.Documents the center holds documents as panels, added and removed while the app runs. NewPanel makes the documents of a saved layout again at the next start.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/dock"
+)
+
+func main() {
+	document := func(id string) *dock.Panel {
+		return &dock.Panel{ID: id, Title: id, Content: widget.NewCodeEditor(), Document: true}
+	}
+	options := &dock.Options{
+		Documents: true,
+		Center:    widget.NewLabel("Open a file to edit it."), // while none is open
+		NewPanel:  document,
+	}
+	def := dock.Layout{Root: dock.Node{Center: true}}
+	d := dock.New(nil, def, options)
+	for _, name := range []string{"main.go", "dock.go", "doc.go"} {
+		if err := d.AddPanel(document(name)); err != nil {
+			fmt.Println(err)
+		}
+	}
+	d.Move("doc.go", "main.go", dock.End) // a second document group
+	d.SetModified("doc.go", true)
+	saved := d.Layout() // keep it with the app's settings
+
+	next := dock.New(nil, def, options) // the next start
+	if err := next.SetLayout(saved); err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, group := range next.Layout().Root.Children {
+		fmt.Println(group.Panels)
+	}
+	next.Close("doc.go") // removes the document
+	fmt.Println(next.Panel("doc.go") == nil, next.Layout().Root.Panels)
+}
+```
+
+#### Output
+
+```
+[main.go dock.go]
+[doc.go]
+true [main.go dock.go]
+```
+
+</p>
+</details>
+
 <a name="Dock.Arrange"></a>
 ### func (\*Dock) Arrange
 
@@ -218,7 +386,7 @@ fill = true
 func (d *Dock) Arrange()
 ```
 
-Arrange gives the tree and the drop indicator the whole dock (widget.Widget).
+Arrange gives the strips their sides, the tree the room between them, the flyout its part of that, the floating panels inside the window their places in it and the drop indicator the whole dock (widget.Widget).
 
 <a name="Dock.Attached"></a>
 ### func (\*Dock) Attached
@@ -229,6 +397,74 @@ func (d *Dock) Attached()
 
 Attached opens the floating windows on the Dock's new Root, closing those still open on another one (widget.Attacher).
 
+<a name="Dock.AutoHidden"></a>
+### func (\*Dock) AutoHidden
+
+```go
+func (d *Dock) AutoHidden(id string) bool
+```
+
+AutoHidden reports whether panel id is auto\-hidden: open, on a strip.
+
+<a name="Dock.AutoHide"></a>
+### func (\*Dock) AutoHide
+
+```go
+func (d *Dock) AutoHide(id string) bool
+```
+
+AutoHide unpins docked panel id: it leaves its group for a tab on the strip along the nearest side of the dock, and slides out from there when the user picks it. It reports false for an unknown, closed, floating or already auto\-hidden panel, for a document and a panel in the center (Options.Documents), and without Options.AutoHide.
+
+<details><summary>Example</summary>
+<p>
+
+With Options.AutoHide, panels can be unpinned to strips along the dock's sides; their Layout keeps the place to pin them back to.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/dock"
+)
+
+func main() {
+	d := dock.New([]*dock.Panel{
+		{ID: "files", Title: "Files", Content: widget.NewLabel("files")},
+	}, dock.Layout{Root: dock.Node{Axis: widget.Horizontal, Children: []dock.Node{
+		{Panels: []string{"files"}},
+		{Center: true, Fill: true},
+	}}}, &dock.Options{Center: widget.NewCodeEditor(), AutoHide: true})
+
+	d.AutoHide("files") // onto the strip at the start, the nearest side
+	n := d.Layout().Root.Children[0]
+	fmt.Println(d.AutoHidden("files"), n.Unpinned, n.Edge)
+	d.Pin("files") // back where it was
+	fmt.Println(d.AutoHidden("files"), d.Layout().Root.Children[0].Panels)
+}
+```
+
+#### Output
+
+```
+true [files] Start
+false [files]
+```
+
+</p>
+</details>
+
+<a name="Dock.AutoHideGroup"></a>
+### func (\*Dock) AutoHideGroup
+
+```go
+func (d *Dock) AutoHideGroup(id string) bool
+```
+
+AutoHideGroup is AutoHide for panel id and every other panel of its group but the documents; on the strip they stay together. It reports whether any panel was unpinned.
+
 <a name="Dock.Close"></a>
 ### func (\*Dock) Close
 
@@ -236,7 +472,7 @@ Attached opens the floating windows on the Dock's new Root, closing those still 
 func (d *Dock) Close(id string) bool
 ```
 
-Close closes panel id without asking its OnClose, and reports whether it was open.
+Close closes panel id without asking its OnClose, and reports whether it was open. A Document is removed (RemovePanel).
 
 <a name="Dock.Detached"></a>
 ### func (\*Dock) Detached
@@ -272,7 +508,7 @@ DragLeave hides the indicator (widget.DragTarget).
 func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction
 ```
 
-DragOver shows where a drag of this dock's panels would go, and refuses any other drag (widget.DragTarget).
+DragOver shows where a drag of this dock's panels, or a linked dock's, would go, and refuses any other drag (widget.DragTarget).
 
 <a name="Dock.Event"></a>
 ### func (\*Dock) Event
@@ -290,7 +526,7 @@ Event handles F6, Shift\+F6 and the group menu keys (widget.Widget).
 func (d *Dock) Float(id string) bool
 ```
 
-Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
+Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. A panel that shares a floating window with others moves out of it into its own. Where the host cannot open windows, Options.InWindowFloat floats it inside the dock's window instead. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, when there are Options.MaxFloats windows already, and when the window cannot open: the dock's host is not a window.Window (without InWindowFloat), or its window is hidden. A panel that already floats alone stays as it is (true).
 
 <details><summary>Example</summary>
 <p>
@@ -355,7 +591,18 @@ Measure takes the room it is given (widget.Widget).
 func (d *Dock) Move(id, next string, side Side) bool
 ```
 
-Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. It reports whether the panel moved.
+Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. A side of a group in the center area (Options.Documents) splits the area. next may be in a floating window: the panel then moves into that window. It reports whether the panel moved: not when the layout would go over the Options' limits. With Options.Group it also brings here a panel that a linked Dock holds: one of this Dock's own, or one of theirs this Dock can take (see Group).
+
+<a name="Dock.MoveToCenter"></a>
+### func (\*Dock) MoveToCenter
+
+```go
+func (d *Dock) MoveToCenter(id string) bool
+```
+
+MoveToCenter puts panel id, shown or closed, in the center group used last, and reports whether it moved: false without Options.Documents, for an unknown panel and for one already docked in the center. Move with a side beside a panel in the center splits the center area. As Move does, it takes the panel from a linked Dock (Options.Group).
+
+Experimental: new in 0.6.
 
 <a name="Dock.Paint"></a>
 ### func (\*Dock) Paint
@@ -373,7 +620,27 @@ Paint draws nothing of its own (widget.Widget).
 func (d *Dock) Panel(id string) *Panel
 ```
 
-Panel returns the panel with ID id, or nil.
+Panel returns the panel with ID id, or nil: one of this Dock's own, or one on loan from a linked Dock.
+
+Every method that names one panel works on one of this Dock's own (from New, AddPanel or Options.NewPanel) also while a linked Dock holds it (Options.Group).
+
+<a name="Dock.Pin"></a>
+### func (\*Dock) Pin
+
+```go
+func (d *Dock) Pin(id string) bool
+```
+
+Pin puts auto\-hidden panel id back in its group, where it was, as the shown tab, and reports whether it was auto\-hidden.
+
+<a name="Dock.PinGroup"></a>
+### func (\*Dock) PinGroup
+
+```go
+func (d *Dock) PinGroup(id string) bool
+```
+
+PinGroup is Pin for panel id and every other auto\-hidden panel of its group; id is the shown tab. It reports false when id is not auto\-hidden.
 
 <a name="Dock.Redock"></a>
 ### func (\*Dock) Redock
@@ -384,6 +651,19 @@ func (d *Dock) Redock(id string) bool
 
 Redock docks floating panel id where it was before it floated, or at the dock's End, and reports whether it was floating.
 
+<a name="Dock.RemovePanel"></a>
+### func (\*Dock) RemovePanel
+
+```go
+func (d *Dock) RemovePanel(id string) bool
+```
+
+RemovePanel closes panel id and takes it out of the Dock, without asking its OnClose, and reports whether the Dock had it. A panel given to New can be removed too, and one on loan to or from a linked Dock (Options.Group), which then is in none. It does not call OnChange, but for a linked Dock's that had the panel on loan.
+
+To ask before closing a document with unsaved changes, have its OnClose show the question and return false, and call RemovePanel when the user says to close.
+
+Experimental: new in 0.6.
+
 <a name="Dock.ResetLayout"></a>
 ### func (\*Dock) ResetLayout
 
@@ -391,7 +671,7 @@ Redock docks floating panel id where it was before it floated, or at the dock's 
 func (d *Dock) ResetLayout()
 ```
 
-ResetLayout goes back to the default layout New was given.
+ResetLayout goes back to the default layout New was given. With Options.Group, the Dock's own panels come back from linked docks and those on loan to it go back.
 
 <a name="Dock.SetLayout"></a>
 ### func (\*Dock) SetLayout
@@ -400,7 +680,20 @@ ResetLayout goes back to the default layout New was given.
 func (d *Dock) SetLayout(l Layout) error
 ```
 
-SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels, a floating group with splits), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
+SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels without Options.Documents, or one in a floating window), ErrTooLarge for one over the limits, counting the center and the panels it leaves out. Unknown panel IDs are made by Options.NewPanel, else dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them (open documents to the center).
+
+With Options.Group, a panel that l names and a linked Dock holds moves here, and a panel on loan here that l does not name goes back to its home. A panel of this Dock's own that is on loan and that l does not name stays where it is. So the windows of an app, each restoring its Dock's Layout, put every panel back in any order. A document that a linked Dock's own layout put there stays there, and NewPanel makes this Dock's: two windows may have the same file open. A panel l names that is in no linked Dock yet, and that NewPanel does not make, is taken when one that has it joins, unless this Dock has changed by then.
+
+<a name="Dock.SetModified"></a>
+### func (\*Dock) SetModified
+
+```go
+func (d *Dock) SetModified(id string, on bool)
+```
+
+SetModified shows or hides the unsaved\-changes dot on panel id's tab, or after its title while it is auto\-hidden.
+
+Experimental: new in 0.6.
 
 <a name="Dock.SetTitle"></a>
 ### func (\*Dock) SetTitle
@@ -418,7 +711,7 @@ SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) Show(id string) bool
 ```
 
-Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists.
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether it is open now: not for an unknown panel. Where its last place would take the layout over the Options' limits, it is docked as a tab; it stays closed only when there is no group to join either. An auto\-hidden panel slides out and takes the keyboard focus, when the Dock is in a Root, as it goes away once the focus is elsewhere: do not show one unasked while the user types or a dialog is open. A panel a linked Dock holds is shown there, and that window raised.
 
 <a name="Dock.Shown"></a>
 ### func (\*Dock) Shown
@@ -427,17 +720,20 @@ Show opens panel id where it was last, or selects its tab when it is open, and r
 func (d *Dock) Shown(id string) bool
 ```
 
-Shown reports whether panel id is open: docked or floating.
+Shown reports whether panel id is open: docked, auto\-hidden or floating.
 
 <a name="Float"></a>
 ## type Float
 
-Float is one floating window of a Layout: one tab group and its window.
+Float is one floating window of a Layout: its areas and its window.
 
 ```go
 type Float struct {
-    // Group is the window's tab group: a Node with Panels and no
-    // Children.
+    // Group is what the window holds: a tab group (a Node with Panels
+    // and no Children), or a split with Children, as Layout.Root is,
+    // but without a Center. Splits in a floating window are
+    // Experimental and new in 0.6: a Dock of radgo 0.5 or earlier
+    // refuses a Layout that has one with ErrBadLayout.
     Group Node `toml:"group" json:"group"`
     // Window is the window's size, and its position where the platform
     // tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
@@ -445,13 +741,51 @@ type Float struct {
     // widget.MaxSavedWindowSide, MaxSavedWindowPos and
     // MaxSavedMonitorName), and the position where its monitor is gone.
     Window widget.SavedWindow `toml:"window" json:"window"`
+    // Inside is where the panel is when it floats inside the window
+    // (Options.InWindowFloat); zero where it never did. SetLayout drops
+    // a negative, huge or NaN value. A Dock that opens windows keeps it
+    // as it is. Experimental.
+    Inside FloatRect `toml:"inside,omitzero" json:"inside,omitzero"`
+}
+```
+
+<a name="FloatRect"></a>
+## type FloatRect
+
+FloatRect is the place of a panel floating inside the window (see Options.InWindowFloat), in logical pixels: X from the Dock's start side (its left, or its right in a right\-to\-left layout) and Y from its top. A Width or Height of zero means not placed yet. A Dock smaller than the place needs shows the panel inside itself, keeping the place for when there is room again. Experimental.
+
+```go
+type FloatRect struct {
+    X      float64 `toml:"x" json:"x"`
+    Y      float64 `toml:"y" json:"y"`
+    Width  float64 `toml:"width" json:"width"`
+    Height float64 `toml:"height" json:"height"`
+}
+```
+
+<a name="Group"></a>
+## type Group
+
+Group links the Docks of an app's windows, so that the user can move panels between them: by dragging a tab or a group's grip from one Dock onto another, or with "Move to \<window title\>" in a group's menu. Give the same \*Group to New (Options.Group) for each Dock to link; docks of different groups, or of none, refuse each other's panels. The zero value is ready to use. Like a Dock it is for the UI goroutine only.
+
+A panel's home is the Dock it was given to with New, AddPanel or Options.NewPanel (the last one, if several); in another Dock it is on loan. It goes back home, to the place it left, when the window of the Dock that has it closes. The home Dock's own window may close: the panels it lent stay where the user put them. Dock.ResetLayout also calls a Dock's own panels home and sends back those on loan to it.
+
+Nothing moves once widget.App.Quit was called, so the layouts saved then keep every panel in place. An app that ends when its main window closes should call Quit from that window's OnClose: otherwise the windows close one by one, and each sends its borrowed panels home first.
+
+A Dock takes a linked Dock's panel only if it has no panel of its own or on loan with the same ID, so windows of the same kind, each with a panel "outline", keep theirs. A Panel.Document moves only between Docks that both have Options.Documents, or neither: closing it means another thing in the other. A Dock at its limits (Options.MaxNodes and so on) refuses a panel that it has no room for.
+
+Experimental: new in 0.6.
+
+```go
+type Group struct {
+    // contains filtered or unexported fields
 }
 ```
 
 <a name="Layout"></a>
 ## type Layout
 
-Layout is where every panel of a Dock is: docked in Root, floating, or closed. Get it with Dock.Layout, keep it with the app's settings and give it back to Dock.SetLayout at the next start. It is plain data with toml (and json) tags, as widget.SavedState is.
+Layout is where every panel of a Dock is: docked in Root (pinned, or auto\-hidden: Node.Unpinned), floating, or closed. Get it with Dock.Layout, keep it with the app's settings and give it back to Dock.SetLayout at the next start. It is plain data with toml (and json) tags, as widget.SavedState is.
 
 The zero Layout has no panels docked.
 
@@ -491,8 +825,11 @@ type Node struct {
     // Selected is the ID of the group's shown panel; empty, or an ID
     // not in Panels, means the first.
     Selected string `toml:"selected,omitempty" json:"selected,omitempty"`
-    // Center marks the area where Options.Center goes: a tab group with
-    // no Panels. A Layout has one at most.
+    // Center marks the center area, where Options.Center goes. A Layout
+    // has one at most. Without Options.Documents it has no Panels and no
+    // Children. With Documents it may have either: Panels as a tab
+    // group, or Children as a split of the area into several groups;
+    // Options.Center shows while it has neither.
     Center bool `toml:"center,omitempty" json:"center,omitempty"`
     // Size is the area's size along its parent split's Axis, in logical
     // pixels; zero, a negative size, NaN and infinity mean DefaultSize,
@@ -504,13 +841,25 @@ type Node struct {
     // Fill makes the area share the room the others leave, as
     // widget.Pane.Fill does.
     Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
+    // Unpinned are the IDs of a tab group's Panels that are
+    // auto-hidden: each is a tab on a strip along one side of the dock
+    // instead of in the group, and goes back into it when pinned. A
+    // group with every panel unpinned takes no room. IDs not in Panels
+    // are dropped, and so are documents and the panels in the center
+    // (Options.Documents), which are never auto-hidden. Without
+    // Options.AutoHide the list is ignored.
+    Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
+    // Edge is the side of the strip that shows Unpinned: Start, End or
+    // Bottom; another side is ErrBadLayout. Zero lets the Dock choose
+    // by where the group is. It has no effect when Unpinned is empty.
+    Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 ```
 
 <a name="Options"></a>
 ## type Options
 
-Options are the settings of New. A nil \*Options means the zero Options: no center widget, floating allowed, the Default limits.
+Options are the settings of New. A nil \*Options means the zero Options: no center widget, no documents, no auto\-hiding, no linked docks, floating allowed, the Default limits.
 
 ```go
 type Options struct {
@@ -520,12 +869,59 @@ type Options struct {
     Center widget.Widget
     // NoFloat keeps every panel docked: none floats in a window of its
     // own (a kiosk, an app with one window). A Layout's floating
-    // groups are then docked at the dock's End.
+    // groups are then docked at the dock's End, their documents
+    // (Documents) opened in the center.
     NoFloat bool
+    // InWindowFloat lets panels float inside the dock's window where
+    // the host cannot open windows of its own (a host that is not a
+    // *window.Window, such as a framebuffer app or a test host): a
+    // floating panel is then drawn over the dock, with a title bar to
+    // move it by and a corner to resize it, and stays inside the dock.
+    // Without it such a host has no floating panels: Float reports false
+    // and a Layout's floating panels are docked. It changes nothing on a
+    // window.Window host. NoFloat wins over it. Experimental: new
+    // in 0.6.
+    InWindowFloat bool
+    // AutoHide lets panels be unpinned to a narrow strip on the start,
+    // end or bottom side of the dock, from which they slide out over the
+    // content while in use (see "Auto-hide" in the package
+    // documentation). It adds "Auto-hide" to the group menus. Without it
+    // no panel is auto-hidden, and a Layout's unpinned panels are docked
+    // where they were. Experimental: new in 0.6.
+    AutoHide bool
+    // Group links the Dock with the others given the same Group, so that
+    // panels move between them (see Group). Nil means none: the Dock
+    // takes no other Dock's panels and gives none. Experimental: new in
+    // 0.6.
+    Group *Group
     // MaxDepth, MaxNodes and MaxFloats bound a Layout given to
-    // SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
-    // and DefaultMaxFloats.
+    // SetLayout, and the one the user and the app make by moving and
+    // floating panels: a move that would go over them does nothing, so
+    // SetLayout takes what Dock.Layout returns. Zero or negative means
+    // DefaultMaxDepth, DefaultMaxNodes and DefaultMaxFloats, or what the
+    // default layout given to New needs when that is more.
     MaxDepth, MaxNodes, MaxFloats int
+
+    // Documents lets the center area hold panels, as an IDE's editor
+    // area does: documents opened with Dock.AddPanel, in tab groups that
+    // the user can split, and panels dragged in and out of it. Center,
+    // if set, shows while the area is empty. See the package's
+    // "Documents" section. Experimental: new in 0.6.
+    Documents bool
+    // NewPanel, if set, is called by SetLayout for each panel ID in the
+    // layout's docked and floating groups that the Dock does not have,
+    // such as a document that was open when the layout was saved: it
+    // returns the Panel to add, or nil to drop the ID. The Panel's ID
+    // must be id (SetLayout panics otherwise). It must not call the
+    // Dock. Nil means unknown IDs are dropped. New and ResetLayout do
+    // not call it. Experimental: new in 0.6.
+    NewPanel func(id string) *Panel
+    // MaxPanels is how many panels unknown to the Dock a layout may name
+    // when NewPanel is set; zero or negative means DefaultMaxPanels.
+    // SetLayout refuses a layout with more (ErrTooLarge) before it
+    // calls NewPanel; an app whose users may open more documents than
+    // that needs a higher one. Experimental: new in 0.6.
+    MaxPanels int
 }
 ```
 
@@ -553,6 +949,17 @@ type Panel struct {
     // OnClose, if set, is called when the user closes the panel; false
     // keeps it open. Dock.Close does not call it.
     OnClose func() bool
+    // Document marks a document of a Dock with Options.Documents (without
+    // it, this does nothing): it opens in the center area, and closing it
+    // removes it from the Dock, as RemovePanel does, where another panel
+    // stays closed for Show. A layout never drops an open document: one
+    // it does not name goes to the center. Experimental: new in 0.6.
+    Document bool
+    // Modified shows a dot on the panel's tab, for unsaved changes;
+    // change it with Dock.SetModified once the panel is in a Dock.
+    // Experimental: new in 0.6.
+    Modified bool
+    // contains filtered or unexported fields
 }
 ```
 

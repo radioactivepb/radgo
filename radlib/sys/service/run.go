@@ -174,11 +174,20 @@ func cutUTF8(s string, max int) string {
 // calls o.OnReload on reload (nil: none). It is Run's body everywhere
 // except under the Windows SCM.
 func runSignals(main func(context.Context, *Notifier) error, o *RunOptions, n *Notifier, stop []os.Signal, reload os.Signal) error {
+	return runRequests(main, o, n, stop, reload, nil, nil)
+}
+
+// runRequests is runSignals that also takes stop and reload requests from
+// channels (nil: none).
+func runRequests(main func(context.Context, *Notifier) error, o *RunOptions, n *Notifier, stop []os.Signal, reload os.Signal,
+	stopReq, reloadReq <-chan struct{}) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	stopc := make(chan os.Signal, 1)
-	signal.Notify(stopc, stop...)
+	if len(stop) > 0 { // Notify with no signals would mean all of them
+		signal.Notify(stopc, stop...)
+	}
 	defer signal.Stop(stopc)
 	var reloadc chan os.Signal
 	if o.OnReload != nil && reload != nil {
@@ -194,24 +203,30 @@ func runSignals(main func(context.Context, *Notifier) error, o *RunOptions, n *N
 		defer wg.Done()
 		select {
 		case <-stopc:
-			signal.Stop(stopc) // a second signal takes the default action
-			n.beginStop(o.StopTimeout)
-			cancel()
+		case <-stopReq:
 		case <-done:
+			return
 		}
+		signal.Stop(stopc) // a second signal takes the default action
+		n.beginStop(o.StopTimeout)
+		cancel()
 	}()
-	if reloadc != nil {
+	if o.OnReload == nil {
+		reloadReq = nil
+	}
+	if reloadc != nil || reloadReq != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for {
 				select {
 				case <-reloadc: // capacity 1: requests during a call merge
-					if ctx.Err() == nil {
-						n.reload(o.OnReload)
-					}
+				case <-reloadReq: // capacity 1 as well
 				case <-done:
 					return
+				}
+				if ctx.Err() == nil {
+					n.reload(o.OnReload)
 				}
 			}
 		}()

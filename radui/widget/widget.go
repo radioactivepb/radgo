@@ -97,6 +97,9 @@ type Base struct {
 	shift gfx.Point
 
 	aid uint32 // accessibility id, from the root
+	// accItem is the DocView list item whose node may speak for this
+	// widget, its marker or its first paragraph (docItem.merged).
+	accItem *docItem
 	// formLabel is the text Form put beside the widget, which names it
 	// when Label does not.
 	formLabel string
@@ -110,6 +113,10 @@ type Base struct {
 	// accBusy and accInvalid are the a11y.Busy and a11y.Invalid states
 	// set by SetAccessBusy and SetAccessInvalid.
 	accBusy, accInvalid bool
+
+	// release, if set, is called as releaseFonts is, for a widget of
+	// another package (fonthook).
+	release func()
 
 	// measure cache
 	mcOK bool
@@ -138,6 +145,11 @@ func (b *Base) SetLabel(s string) {
 // Root returns the Root the widget is attached to, or nil.
 func (b *Base) Root() *Root { return b.root }
 
+// keyLost reports whether the key release the widget is handling is not
+// the user's: the window lost the keyboard with the key down. It ends the
+// press, but is no click.
+func (b *Base) keyLost() bool { return b.root != nil && b.root.keyLost }
+
 // Theme returns the theme the widget paints with: its own (SetTheme,
 // SetThemeFunc), else its parent's, else the Root's. A layer opened for
 // a widget (a menu, a popover) inherits that widget's theme. It is nil
@@ -146,15 +158,7 @@ func (b *Base) Theme() *Theme {
 	if b.root == nil {
 		return nil
 	}
-	var in *Theme
-	switch {
-	case b.parent != nil:
-		in = b.parent.WidgetBase().Theme()
-	case b.owner != nil && b.owner.WidgetBase().root == b.root:
-		in = b.owner.WidgetBase().Theme()
-	default:
-		in = b.root.theme
-	}
+	in := b.inheritedTheme()
 	if b.themeFn == nil || in == nil {
 		return in
 	}
@@ -165,6 +169,18 @@ func (b *Base) Theme() *Theme {
 		}
 	}
 	return b.themeOut
+}
+
+// inheritedTheme is the theme the widget would have without one of its
+// own. The widget is attached.
+func (b *Base) inheritedTheme() *Theme {
+	switch {
+	case b.parent != nil:
+		return b.parent.WidgetBase().Theme()
+	case b.owner != nil && b.owner.WidgetBase().root == b.root:
+		return b.owner.WidgetBase().Theme()
+	}
+	return b.root.theme
 }
 
 // SetTheme gives the widget and its descendants their own theme, such as
@@ -188,8 +204,9 @@ func (b *Base) SetTheme(t *Theme) {
 //		return t.WithAccent(t.Danger)
 //	})
 //
-// f runs again only when the inherited theme changes; it must not
-// modify its argument. nil removes the override.
+// f runs again only when the inherited theme changes, or once the widget
+// has left its tree and joined one again; it must not modify its
+// argument. nil removes the override.
 func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
 	b.themeFn, b.themeIn, b.themeOut = f, nil, nil
 	if b.self != nil {
@@ -215,6 +232,13 @@ func themeChanged(w Widget) {
 		b := w.WidgetBase()
 		b.mcOK = false
 		b.accDirty = true
+		// A derived theme holds the fonts of the one it was made from,
+		// and this widget may not ask for its theme again for a while
+		// (releaseFonts).
+		if b.themeIn != nil && b.root != nil && b.themeIn != b.inheritedTheme() {
+			b.themeIn, b.themeOut = nil, nil
+		}
+		releaseFonts(w)
 		if t, ok := w.(ThemeChanger); ok {
 			t.ThemeChanged()
 		}
@@ -439,6 +463,12 @@ func detach(w Widget, r *Root) {
 	r.accessDetach(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
+	// A theme change does not reach a widget out of the tree, so it lets
+	// go of the theme's fonts now, but for a long text's (keepText).
+	b.themeIn, b.themeOut = nil, nil
+	if !r.keepText(w) {
+		releaseFonts(w)
+	}
 	if h, ok := w.(detachHooker); ok {
 		h.detachHook()
 	}
@@ -549,7 +579,7 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() { b.invalidate(b.Bounds(), overflows) }
+func (b *Base) Invalidate() { b.invalidate(b.Bounds(), inkReach) }
 
 // invalidatePart is Invalidate for the part r of the widget, in its own
 // coordinates: the widget promises that the rest would be painted as it
@@ -559,29 +589,45 @@ func (b *Base) invalidatePart(r gfx.Rect) { b.invalidate(r, nil) }
 // invalidateTree is Invalidate for a widget that moves, comes or goes with
 // all in it: a focus ring or shadow of a widget in it may lie outside b's
 // rectangle, where Invalidate does not reach.
-func (b *Base) invalidateTree() { b.invalidate(b.Bounds(), treeOverflows) }
+func (b *Base) invalidateTree() { b.invalidate(b.Bounds(), treeInkReach) }
 
-// treeOverflows reports whether w or a widget shown in it may draw outside
-// w's rectangle.
-func treeOverflows(w Widget) bool {
+// inkReach is how far outside its rectangle w itself may draw.
+func inkReach(w Widget) float64 {
+	// Letters can reach a little past their advance, and so past a label
+	// measured by it, more so where strokes are widened (macOS), and
+	// further in a synthetic italic.
+	reach := 1.0
+	if l, ok := w.(leaner); ok {
+		reach += l.inkReach()
+	}
 	if overflows(w) {
-		return true
+		reach = max(reach, overflowMargin)
 	}
-	b := w.WidgetBase()
-	if b.clip {
-		return false // it cuts its children off
-	}
-	for _, c := range b.children {
-		if !c.WidgetBase().hidden && treeOverflows(c) {
-			return true
-		}
-	}
-	return false
+	return reach
 }
 
-// invalidate is Invalidate; over says whether the widget reaches outside its
-// rectangle. If it is nil, only part changed.
-func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
+// treeInkReach is how far outside w's rectangle w or a widget shown in it
+// may draw.
+func treeInkReach(w Widget) float64 {
+	reach := inkReach(w)
+	b := w.WidgetBase()
+	if b.clip {
+		return reach // it cuts its children off
+	}
+	for _, c := range b.children {
+		if reach >= overflowMargin {
+			break // paintTree culls beyond it
+		}
+		if !c.WidgetBase().hidden {
+			reach = max(reach, treeInkReach(c))
+		}
+	}
+	return reach
+}
+
+// invalidate is Invalidate; reach says how far the widget may draw outside
+// its rectangle. If it is nil, only part changed.
+func (b *Base) invalidate(part gfx.Rect, reach func(Widget) float64) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -595,18 +641,12 @@ func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
 		return
 	}
 	r := b.WindowRect()
-	if over == nil && b.shift == (gfx.Point{}) {
+	if reach == nil && b.shift == (gfx.Point{}) {
 		r = gfx.Rect{X: r.X + part.X, Y: r.Y + part.Y, W: part.W, H: part.H}
 	}
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	switch {
-	case over == nil: // part says exactly what changed
-	case over(b.self):
-		r = r.Inset(-overflowMargin)
-	default:
-		// Letters can reach a little past their advance, and so past a label
-		// measured by it, more so where strokes are widened (macOS).
-		r = r.Inset(-1)
+	if reach != nil {                       // else part says exactly what changed
+		r = r.Inset(-reach(b.self))
 	}
 	b.root.damageFrom(top, r)
 }

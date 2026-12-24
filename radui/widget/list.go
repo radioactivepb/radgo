@@ -54,7 +54,7 @@ type RowState struct {
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place. A Tree instead keeps the
 // selection on the moved nodes, wherever Refresh or SetRoots found
-// them.
+// them, unless the move gave them new values (paths, say).
 //
 // With OnDragStart set, rows can be dragged to other widgets and out to
 // other applications; OnDragOver and OnDrop make the list a drop

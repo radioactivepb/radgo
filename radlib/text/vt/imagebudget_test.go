@@ -434,3 +434,18 @@ func TestTallImageAboveImages(t *testing.T) {
 		t.Errorf("%d images, want those of the last row still there", len(v))
 	}
 }
+
+// Placing an image again on a full screen takes the place of the old one
+// only.
+func TestPlacedAgainWhenFull(t *testing.T) {
+	s, _ := newGfxScreen(10, 6)
+	s.Write([]byte("\x1b_Ga=t,i=1,f=32,s=1,v=1;/////w==\x1b\\"))
+	for i := range maxPlacements {
+		fmt.Fprintf(s, "\x1b_Ga=p,C=1,i=1,p=%d\x1b\\", i+1)
+	}
+	s.Write([]byte("\x1b_Ga=p,C=1,i=1,p=4000\x1b\\"))
+	if n := len(s.gfx.placements); n != maxPlacements {
+		t.Errorf("%d placements, want %d", n, maxPlacements)
+	}
+	checkImageCounts(t, s)
+}

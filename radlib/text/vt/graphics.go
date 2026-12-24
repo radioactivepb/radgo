@@ -362,12 +362,14 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
-	s.addPlacement(p) // before the old one goes, so the image stays
-	if p.ID != 0 && p.Image.placed > 1 {
-		old := func(q *Placement) bool { return q != p && q.Image == p.Image && q.ID == p.ID }
+	if p.ID != 0 && p.Image.placed > 0 {
+		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
 		s.markPlaced(old)
+		p.Image.placed++ // the image stays when its last placement goes
 		s.deletePlacements(old)
+		p.Image.placed--
 	}
+	s.addPlacement(p)
 	for y := s.cur.y; y < min(s.cur.y+p.Rows, s.rows); y++ {
 		s.dirty[y] = true
 	}

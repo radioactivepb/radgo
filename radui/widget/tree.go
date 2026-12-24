@@ -168,7 +168,17 @@ func (t *Tree[N]) Refresh() {
 	if editing {
 		editNode = t.flat[t.rename.row].node
 	}
+	// A press or a drag names rows by number; they follow their nodes
+	// (#306).
+	var was []N
+	if t.holdsRows() {
+		was = t.rowNodes()
+	}
 	t.flatten()
+	var now func(int) int
+	if t.holdsRows() {
+		now = rowsNow(was, t.rowNodes())
+	}
 	if editing {
 		// The rename follows its node to its new row, or ends with it.
 		row := slices.IndexFunc(t.flat, func(r treeRow[N]) bool { return r.node == editNode })
@@ -187,10 +197,19 @@ func (t *Tree[N]) Refresh() {
 			}
 		}
 	}
-	t.List.SetCount(len(t.flat))
+	t.List.replaceRows(len(t.flat), now)
 	if t.rowsChanged != nil {
 		t.rowsChanged()
 	}
+}
+
+// rowNodes returns the node on each row.
+func (t *Tree[N]) rowNodes() []N {
+	out := make([]N, len(t.flat))
+	for i, r := range t.flat {
+		out[i] = r.node
+	}
+	return out
 }
 
 func (t *Tree[N]) hasKids(n N) bool {

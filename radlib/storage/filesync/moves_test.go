@@ -1020,10 +1020,126 @@ func TestOneOfTwoWithErrors(t *testing.T) {
 	}
 }
 
+// One of the two is deleted where the next sync cannot tell, or not from the
+// two sides alone, that there was a move.
+func TestOneOfTwoRareCases(t *testing.T) {
+	// unlisted makes a sync that cannot list the folder r.
+	unlisted := func(p *memPair, on Side) {
+		p.b.removeAll("q/f")
+		p.hook = func(side Side, op string, paths ...string) error {
+			if side == on && op == "list" && paths[0] == "r" {
+				return fs.ErrPermission
+			}
+			return nil
+		}
+		if _, err := p.later(); !errors.Is(err, ErrIncomplete) {
+			p.t.Error(err)
+		}
+		p.hook = nil
+	}
+	// movedOn has B move the file on, and stops the sync of that before B's
+	// oldest copy goes. A has q/f then if keepsOnA is set.
+	movedOn := func(p *memPair, keepsOnA bool) {
+		p.rename(p.b, "q/f", "z/f")
+		c, cancel := context.WithCancel(ctx)
+		defer cancel()
+		p.hook = func(side Side, op string, paths ...string) error {
+			if op == "lstat" && (side == A && paths[0] == "q/f" && keepsOnA || side == B && paths[0] == "r/f") && p.a.files(false)["z/f"] != "" {
+				cancel()
+			}
+			return nil
+		}
+		if _, err := p.s.Sync(c); !errors.Is(err, context.Canceled) {
+			p.t.Fatalf("not stopped: %v", err)
+		}
+		p.hook = nil
+		p.now = p.now.Add(time.Hour)
+	}
+	for _, tc := range []struct {
+		name string
+		do   func(p *memPair) // after r/f went to q/f on A, and B has both
+	}{
+		{"the old folder cannot be listed on A", func(p *memPair) { unlisted(p, A) }},
+		{"the old folder cannot be listed on B", func(p *memPair) { unlisted(p, B) }},
+		{"a new file at the old place", func(p *memPair) {
+			p.save(p.a, "r/f", "a new file")
+			p.b.removeAll("q/f")
+		}},
+		{"new files at both places", func(p *memPair) {
+			p.save(p.a, "r/f", "a new file")
+			p.save(p.b, "q/f", "another new file")
+			p.b.rename("r/f", "r/g")
+		}},
+		{"moved on, and deleted on B", func(p *memPair) {
+			movedOn(p, false)
+			p.b.removeAll("z/f")
+		}},
+		{"moved on, and deleted on A", func(p *memPair) {
+			movedOn(p, true)
+			p.a.removeAll("z/f")
+		}},
+		{"moved on, and two of three deleted", func(p *memPair) {
+			p.rename(p.a, "q/f", "z/f")
+			p.stopAfter(1)
+			p.b.removeAll("z/f")
+			// This sync ends after its first commit.
+			n := 0
+			p.s.beforeCommit = func() error {
+				if n++; n > 1 {
+					return errCrash
+				}
+				return nil
+			}
+			p.hook = func(side Side, op string, paths ...string) error {
+				if n > 0 {
+					return errCrash
+				}
+				return nil
+			}
+			p.s.Sync(ctx)
+			p.hook, p.s.beforeCommit = nil, nil
+			for _, q := range []string{"q/f", "r/f"} {
+				if len(p.b.files(false)["r/f"]+p.b.files(false)["q/f"]) > len("precious") {
+					p.b.removeAll(q)
+				}
+			}
+			p.now = p.now.Add(time.Hour)
+		}},
+	} {
+		for _, keep := range []time.Duration{0, -1} {
+			t.Run(fmt.Sprint(tc.name, keep), func(t *testing.T) {
+				p := newMemPair(t, 1)
+				p.s.opt.KeepOld, p.s.opt.MaxDeletes = keep, -1
+				for _, d := range []string{"q", "r", "z"} {
+					p.mkdir(p.a, d)
+					p.save(p.a, d+"/other", "other in "+d)
+				}
+				p.save(p.a, "r/f", "precious")
+				p.later()
+				p.later()
+				p.rename(p.a, "r/f", "q/f")
+				p.stopAfter(1)
+				tc.do(p)
+				for range 4 {
+					if _, err := p.later(); err != nil {
+						t.Error(err)
+					}
+				}
+				a, b := p.a.files(false), p.b.files(false)
+				if n := contents(p.a)["precious"]; n != 1 || !maps.Equal(a, b) {
+					t.Errorf("%d on A:\n%sB:\n%s", n, show(a), show(b))
+				}
+				if m := p.moves(); len(m) != 0 {
+					t.Errorf("still remembered: %v", m)
+				}
+			})
+		}
+	}
+}
+
 // TestDuplicatesKeepContent moves files and folders on A and interrupts the
 // syncs. Wherever B then has files twice, its user may delete or move one of
-// the two. No content is lost. Each is deleted once only, and not after it was
-// moved on: the package docs have among their limits what can happen then.
+// the two. No content is lost.
 func TestDuplicatesKeepContent(t *testing.T) {
 	deleted := 0
 	eachWorld(t, 200, func(t *testing.T, seed int64) {
@@ -1040,7 +1156,6 @@ func TestDuplicatesKeepContent(t *testing.T) {
 		}
 		w.settle()
 		all := contents(w.mem[A])
-		once := map[string]bool{} // what was deleted, or moved on B
 		names := 0
 		move := func(side Side) {
 			w.pass()
@@ -1050,11 +1165,6 @@ func TestDuplicatesKeepContent(t *testing.T) {
 			}
 			names++
 			q := join(d, fmt.Sprint("new", names))
-			for f, c := range w.mem[side].files(false) {
-				if side == B && (f == p || strings.HasPrefix(f, p+"/")) {
-					once[c] = true
-				}
-			}
 			w.logf("user %v: rename %s to %s: %v", side, p, q, w.mem[side].rename(p, q))
 		}
 		for range 8 {
@@ -1077,15 +1187,10 @@ func TestDuplicatesKeepContent(t *testing.T) {
 				}
 				for q, c := range w.mem[B].files(false) {
 					if rest[q] != c && !strings.HasSuffix(q, "/") {
-						twice = twice && left[c] && !once[c]
+						twice = twice && left[c]
 					}
 				}
 				if twice {
-					for q, c := range w.mem[B].files(false) {
-						if rest[q] != c && !strings.HasSuffix(q, "/") {
-							once[c] = true
-						}
-					}
 					w.pass()
 					deleted++
 					w.logf("user B: delete %s", p)

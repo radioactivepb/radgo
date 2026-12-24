@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
+	"path"
+	"strconv"
 	"strings"
 )
 
@@ -16,6 +18,9 @@ import (
 // change only tasks that carry it.
 const taskMarker = "radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service)"
 
+// taskKeyPrefix precedes the event key in RegistrationInfo/Documentation.
+const taskKeyPrefix = "urn:radgo:service:"
+
 const taskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 
 type taskDef struct {
@@ -26,15 +31,17 @@ type taskDef struct {
 	Triggers         taskTriggers    `xml:"Triggers"`
 	Principals       []taskPrincipal `xml:"Principals>Principal"`
 	Settings         taskSettings    `xml:"Settings"`
-	// Data is free for the task's owner: here the key of the events that
-	// ask the running program to stop or reload.
-	Data    string      `xml:"Data,omitempty"`
-	Actions taskActions `xml:"Actions"`
+	Actions          taskActions     `xml:"Actions"`
 }
 
 type taskInfo struct {
 	Source      string `xml:"Source,omitempty"`
 	Description string `xml:"Description,omitempty"`
+	// Documentation is free text to the Task Scheduler, meant for a URI:
+	// here taskKeyPrefix and the key of the events that ask the running
+	// program to stop or reload. (The task's Data element takes only an
+	// XML element, not text.)
+	Documentation string `xml:"Documentation,omitempty"`
 }
 
 type taskTriggers struct {
@@ -92,6 +99,22 @@ func checkTaskConfig(c *Config) error {
 	if strings.ContainsRune(c.WorkingDir, '%') {
 		return cfgErr("WorkingDir", "holds a '%', which the Task Scheduler would expand")
 	}
+	// $(Arg0) and the like stand for the parameters of a run. validate
+	// refuses '%' in Exec and Args.
+	const vars = "holds \"$(\", which the Task Scheduler would expand"
+	if strings.Contains(c.WorkingDir, "$(") {
+		return cfgErr("WorkingDir", vars)
+	}
+	for i, w := range c.Exec {
+		if strings.Contains(w, "$(") {
+			return cfgErr("Exec["+strconv.Itoa(i)+"]", vars)
+		}
+	}
+	for i, w := range c.Args {
+		if strings.Contains(w, "$(") {
+			return cfgErr("Args["+strconv.Itoa(i)+"]", vars)
+		}
+	}
 	return nil
 }
 
@@ -112,9 +135,10 @@ func (e *taskFieldError) Unwrap() error { return ErrUnsupported }
 func taskName(name, sid string) string { return name + "-" + sid }
 
 // taskEventKey names the events of the program started with words (its
-// path, then its arguments). Run works out the same key from its own.
+// path, then its arguments). Run works out the same key from its own, for
+// which Windows gives the path in full: without "." or "..".
 func taskEventKey(words []string) string {
-	s := strings.ToLower(strings.ReplaceAll(words[0], "/", `\`))
+	s := strings.ToLower(path.Clean(strings.ReplaceAll(words[0], `\`, "/")))
 	for _, w := range words[1:] {
 		s += "\x00" + w
 	}
@@ -133,7 +157,7 @@ func logonTaskXML(c *Config, sid string) (string, error) {
 	t := taskDef{
 		Version:          "1.2",
 		Namespace:        taskNamespace,
-		RegistrationInfo: taskInfo{Source: taskMarker, Description: c.Description},
+		RegistrationInfo: taskInfo{Source: taskMarker, Description: c.Description, Documentation: taskKeyPrefix + taskEventKey(words)},
 		Principals:       []taskPrincipal{{ID: "Author", UserID: sid, LogonType: "InteractiveToken", RunLevel: "LeastPrivilege"}},
 		Settings: taskSettings{
 			MultipleInstancesPolicy: "IgnoreNew",
@@ -143,7 +167,6 @@ func logonTaskXML(c *Config, sid string) (string, error) {
 			ExecutionTimeLimit:      "PT0S",
 			Priority:                5,
 		},
-		Data: taskEventKey(words),
 		Actions: taskActions{Context: "Author", Exec: []taskExec{{
 			Command:          words[0],
 			Arguments:        strings.Join(args, " "),
@@ -185,8 +208,10 @@ func parseTaskXML(s string) (readTask, error) {
 			r.autoStart = true
 		}
 	}
-	if k, err := hex.DecodeString(t.Data); err == nil && len(k) == 16 {
-		r.key = t.Data
+	if key, ok := strings.CutPrefix(t.RegistrationInfo.Documentation, taskKeyPrefix); ok {
+		if k, err := hex.DecodeString(key); err == nil && len(k) == 16 {
+			r.key = key
+		}
 	}
 	return r, nil
 }

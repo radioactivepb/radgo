@@ -101,7 +101,7 @@ func install(ctx context.Context, c *Config) error {
 		return installTask(ctx, c)
 	}
 	if len(c.Listen) > 0 {
-		return fmt.Errorf("%w (Config.Listen is systemd only)", ErrUnsupported)
+		return fmt.Errorf("%w (Config.Listen is for systemd and launchd)", ErrUnsupported)
 	}
 	account, _ := windowsAccount(c.Account, c.Name)
 	if !c.AllowWritableExec {

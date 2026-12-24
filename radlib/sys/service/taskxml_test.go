@@ -51,8 +51,7 @@ func TestLogonTaskXML(t *testing.T) {
 
 func TestParseForeignTask(t *testing.T) {
 	r, err := parseTaskXML(`<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="` + taskNamespace + `">` +
-		`<RegistrationInfo><Author>someone</Author></RegistrationInfo><Data>zz</Data>` +
-		`<Triggers><LogonTrigger/></Triggers></Task>`)
+		`<RegistrationInfo><Author>someone</Author><Documentation>zz</Documentation></RegistrationInfo><Triggers><LogonTrigger/></Triggers></Task>`)
 	if err != nil || r.own || !r.autoStart || r.key != "" {
 		t.Errorf("foreign task reads %+v, %v", r, err)
 	}
@@ -62,6 +61,9 @@ func TestTaskEventKey(t *testing.T) {
 	a := taskEventKey([]string{`C:\Apps\Sync.exe`, "--service"})
 	if b := taskEventKey([]string{`c:/apps/sync.EXE`, "--service"}); b != a {
 		t.Error("the program path's case and slashes changed the key")
+	}
+	if b := taskEventKey([]string{`C:\Other\..\Apps\.\\Sync.exe`, "--service"}); b != a {
+		t.Error("a path that is not clean changed the key")
 	}
 	for _, words := range [][]string{{`C:\Apps\Sync.exe`}, {`C:\Apps\Sync.exe`, "--Service"}, {`C:\Apps\Sync.exe`, "--", "service"}} {
 		if taskEventKey(words) == a {
@@ -83,9 +85,18 @@ func TestCheckTaskConfig(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	var ce *ConfigError
-	if err := checkTaskConfig(&Config{WorkingDir: `C:\%TEMP%`}); !errors.As(err, &ce) {
-		t.Errorf("WorkingDir with %%: %v", err)
+	for field, c := range map[string]Config{
+		"WorkingDir": {WorkingDir: `C:\%TEMP%`},
+		"Exec[0]":    {Exec: []string{`C:\$(Arg0)\x.exe`}},
+		"Args[1]":    {Exec: []string{`C:\x.exe`}, Args: []string{"$", "a$(Arg0)"}},
+	} {
+		var ce *ConfigError
+		if err := checkTaskConfig(&c); !errors.As(err, &ce) || ce.Field != field {
+			t.Errorf("%s: %v", field, err)
+		}
+	}
+	if err := checkTaskConfig(&Config{WorkingDir: `C:\$(Arg0)`}); err == nil {
+		t.Error("WorkingDir with $( passed")
 	}
 }
 

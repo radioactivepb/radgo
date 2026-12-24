@@ -2,6 +2,7 @@ package svg
 
 import (
 	"cmp"
+	"encoding/binary"
 	"errors"
 	"math"
 	"slices"
@@ -459,14 +460,23 @@ func (c *conv) parseFont(data []byte) *sfnt.Font {
 		}
 		out, _, err := woff.DecodeOptions(data, &woff.Options{MaxSize: int(left), SkipMetadata: true})
 		if err != nil {
-			// A broken file may have been unpacked in part: charge what
-			// it claims to hold, so that many cannot each take the most.
-			if !errors.Is(err, woff.ErrTooLarge) {
-				n := 32 * int64(len(data))
-				if len(data) >= 20 {
-					n = max(n, int64(data[16])<<24|int64(data[17])<<16|int64(data[18])<<8|int64(data[19]))
-				}
-				c.img.bytes -= min(n, left)
+			var claim int64 // the size the header says the font has
+			if len(data) >= 20 {
+				claim = int64(binary.BigEndian.Uint32(data[16:]))
+			}
+			switch {
+			case !errors.Is(err, woff.ErrTooLarge):
+				// A broken file may have been unpacked in part: charge
+				// what it claims to hold, so that many cannot each take
+				// the most.
+				c.img.bytes -= min(max(claim, 32*int64(len(data))), left)
+			case claim <= left:
+				// woff turns down a larger claim before it unpacks
+				// anything, which costs no more than the file. This
+				// font claims to fit and does not: it may have been
+				// unpacked up to the limit. Half of what is left keeps
+				// many such files cheap and still leaves room.
+				c.img.bytes -= (left + 1) / 2
 			}
 			return nil
 		}

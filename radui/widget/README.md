@@ -10620,6 +10620,8 @@ type GestureEvent struct {
 
 Grid lays its children out in rows of Cols cells, filled row by row. Each column is as wide as its widest child and each row as tall as its tallest; ColGrow shares spare width between the columns. Children fill their cell's width and sit in its height by AlignSelf (centered by default). Hidden children take no cell.
 
+When the columns are wider than the grid may be, those with a ColGrow weight give way first, so that text in them wraps, and then the widest of the others.
+
 The zero Grid is usable: one column, with the theme's spacing.
 
 In a right\-to\-left subtree (see Base.SetDirection) the layout is the mirror image of the left\-to\-right one: the first column is at the right, so a Form shows its labels on the right of their fields.

@@ -618,6 +618,8 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 
 AppImage adds a step that writes an AppImage of exe for each Linux target it is built for, as OutDir/Name\-Version\-ARCH.AppImage (ARCH is x86\_64, aarch64, i686 or armhf), with app/pack. app is copied when the step is made; an empty Version means [Builder.Version](<#Builder.Version>), and a Version with characters other than letters, digits and ". \+ \-" makes Run fail when the step is to run. A zero ReleaseDate means [Builder.SourceDate](<#Builder.SourceDate>), which also fixes the file times inside the image. The step depends on exe and is cacheable: it reruns when the binary, the icons or the app description change. It panics if exe is not an Exe step, if it has no Linux target, for an architecture AppImages do not support, and like [Builder.Step](<#Builder.Step>).
 
+An AppImage installs no desktop entry, so on Wayland the program should set its own window icon (radui's Window.SetIcon), or the compositor shows a generic one.
+
 <a name="Builder.Archive"></a>
 ### func (\*Builder) Archive
 

@@ -63,9 +63,11 @@ func TestEnvLanguages(t *testing.T) {
 	}{
 		{nil, nil},
 		{map[string]string{"LANG": "ja_JP.UTF-8"}, []string{"ja-JP"}},
-		{map[string]string{"LANG": "en_US.UTF-8", "LC_CTYPE": "zh_TW.UTF-8"}, []string{"zh-TW"}},
+		{map[string]string{"LANG": "en_US.UTF-8", "LC_CTYPE": "zh_TW.UTF-8"}, []string{"en-US", "zh-TW"}},
 		{map[string]string{"LC_ALL": "ko_KR", "LC_CTYPE": "zh_TW", "LANG": "ja_JP"}, []string{"ko-KR"}},
 		{map[string]string{"LANG": "en_GB.UTF-8", "LANGUAGE": "ja:zh_HK::C:!:en"}, []string{"ja", "zh-HK", "en", "en-GB"}},
+		{map[string]string{"LANG": "en_US.UTF-8", "LC_MESSAGES": "ja_JP.UTF-8"}, []string{"ja-JP", "en-US"}},
+		{map[string]string{"LANG": "ja_JP.UTF-8", "LC_CTYPE": "C.UTF-8", "LANGUAGE": "ko"}, []string{"ko", "ja-JP"}},
 		{map[string]string{"LANG": "C", "LANGUAGE": "ja"}, nil},
 		{map[string]string{"LANG": "C.UTF-8", "LANGUAGE": "ja"}, nil},
 		{map[string]string{"LC_ALL": "POSIX", "LANG": "ja_JP.UTF-8", "LANGUAGE": "ja"}, nil},
@@ -218,6 +220,51 @@ func TestHanFamilyNotOfAnotherRegion(t *testing.T) {
 			// The machine's configuration may rank them otherwise, but
 			// never gives a region the other's font.
 			t.Errorf("%s: %q, want %q", kind, got, want)
+		}
+	}
+}
+
+// The fonts a system really has for a region are found, also where they
+// are not among the first named.
+func TestHanFamilyInstalled(t *testing.T) {
+	for _, tt := range []struct {
+		kind      string
+		installed []string
+		want      string
+	}{
+		{"zh-tw", []string{"Hiragino Sans GB", "Heiti SC", "Heiti TC"}, "Heiti TC"},
+		{"zh-hk", []string{"Hiragino Sans GB", "Heiti SC", "Heiti TC"}, "Heiti TC"},
+		{"zh-tw", []string{"Noto Sans CJK SC", "Noto Sans HK"}, "Noto Sans HK"},
+		{"zh-hk", []string{"Noto Sans CJK TC", "Noto Sans HK"}, "Noto Sans HK"},
+		{"ja", []string{"WenQuanYi Zen Hei", "VL Gothic"}, "VL Gothic"},
+		{"zh-cn", []string{"Noto Sans CJK JP", "Source Han Sans SC"}, "Source Han Sans SC"},
+	} {
+		var fams []lettersFamily
+		for _, name := range tt.installed {
+			fams = append(fams, lettersFamily{name, "们这国说时們這國說時あいカキ日本", false})
+		}
+		c := lettersCatalog(t, fams...)
+		if got := c.hanFamily(tt.kind, 400); got != tt.want {
+			t.Errorf("%s of %q: %q, want %q", tt.kind, tt.installed, got, tt.want)
+		}
+	}
+}
+
+// Simplified Chinese comes before Japanese also where its only font is not
+// one of fallbackFamilies, and nothing is looked for without a language
+// that needs it.
+func TestHansFontNotListed(t *testing.T) {
+	all := "们这国说时們這國說時あいカキ日本"
+	c := lettersCatalog(t, lettersFamily{"Noto Sans CJK JP", all, false}, lettersFamily{"Source Han Sans SC", all, false})
+	for lang, want := range map[string]string{"zh-CN": "Source Han Sans SC", "en": "Noto Sans CJK JP"} {
+		speaking(t, lang)
+		c.han, c.scripts = nil, nil
+		fonts, err := c.load([]string{"DejaVu Sans"}, 400)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := drawnWith(t, c, fonts, "zh-cn"); got != want {
+			t.Errorf("%s: drawn with %q, want %q", lang, got, want)
 		}
 	}
 }

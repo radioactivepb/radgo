@@ -13,13 +13,15 @@ const maxComments = 1 << 16
 
 const nsLOExt = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"
 
-// annotationEnds collects the names of the annotation ends below e.
+// annotationEnds collects the names of the annotation ends below e, but
+// for those in deleted text, which is not read: a comment ending there is
+// one on a point.
 func annotationEnds(e *node, names map[string]bool) {
 	if e.is(nsOffice, "annotation-end") {
 		names[e.attr(nsOffice, "name")] = true
 	}
 	for _, k := range e.kids {
-		if k.name != "" {
+		if k.name != "" && !k.is(nsText, "tracked-changes") {
 			annotationEnds(k, names)
 		}
 	}

@@ -19,7 +19,8 @@ import (
 // winRender is the part of a window that its Renderer draws.
 type winRender struct {
 	windowRender
-	shown bool // the Renderer drew the frame that the window shows
+	shown   bool        // the Renderer drew the frame that the window shows
+	shownAt image.Point // that frame's size
 }
 
 // While the user drags an edge, the new frame must be in the window before
@@ -115,7 +116,7 @@ func (ww *winWindow) presentRender(damage []gfx.Rect) {
 	if staleRender(ww) || !endRender(ww, damage, ww.w.scale, nil) {
 		return
 	}
-	g.fresh, g.shown = false, true
+	g.fresh, g.shown, g.shownAt = false, true, g.size
 	ww.freeDIB()
 	if ww.sizeMove {
 		if r, ok := g.r.(render.WindowsWindow); ok {
@@ -132,23 +133,24 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 	if !ok || !ww.gpu.shown {
 		return false
 	}
-	fw, fh := ww.gpu.size.X, ww.gpu.size.Y
+	fw, fh := ww.gpu.shownAt.X, ww.gpu.shownAt.Y
 	rc, err := win32.GetClientRect(ww.hwnd)
 	if err != nil {
 		return false
 	}
-	if rs := uncovered(fw, fh, int(rc.Width()), int(rc.Height())); len(rs) > 0 {
+	w, h := int(rc.Width()), int(rc.Height())
+	if rs := uncovered(fw, fh, w, h); len(rs) > 0 {
 		// The window grew and the app hasn't drawn the new size yet. What
 		// the window showed is still there; dc may be clipped to the rest.
 		all := win32.GetDC(ww.hwnd)
-		color, ok := win32.GetPixel(all, int32(fw-1), int32(fh-1))
+		color, ok := win32.GetPixel(all, int32(min(fw, w)-1), int32(min(fh, h)-1))
 		win32.ReleaseDC(ww.hwnd, all)
 		if ok {
 			fillRects(dc, rs, color)
 		}
 		return false
 	}
-	if int(rc.Width()) != fw || int(rc.Height()) != fh {
+	if w != fw || h != fh {
 		return false
 	}
 	ok, err = r.Repaint()

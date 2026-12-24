@@ -140,7 +140,10 @@ func (h winWin) beginFrame() (c FrameCanvas) {
 	h.call(func() { c = h.ww.beginFrame() })
 	return c
 }
-func (h winWin) rendererInfo() RendererInfo     { return h.ww.rendererInfo() }
+func (h winWin) rendererInfo() (i RendererInfo) {
+	h.call(func() { i = h.ww.rendererInfo() })
+	return i
+}
 func (h winWin) acceptDrop(mime string, _ bool) { h.call(func() { h.ww.acceptDrop(mime) }) }
 func (h winWin) textInput(spec *TextInputSpec) {
 	// Imm calls must run on the thread that owns the window, and every

@@ -135,6 +135,10 @@ func recordLimit(maxVertices int) int {
 // keeps its name, which [Write] writes as Continuous. DEFPOINTS (in any
 // case) reads as NoPlot, whatever the file says.
 //
+// A polyline's constant width reads as Style.LineWidth, also where every
+// vertex has that same width; one whose width changes along it, or is
+// negative, reads as 0.
+//
 // ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the
 // entity's object coordinate system (OCS, set by its extrusion, groups
 // 210/220/230) to the world by the DXF arbitrary axis algorithm, and
@@ -848,8 +852,24 @@ func (p *parser) entity(kind string, rec []pair) error {
 	case "LWPOLYLINE":
 		pl := &drawing.Polyline{Style: st}
 		var elev float64
+		var narrowest, widest float64 // of the vertices' widths
+		widths := 0
 		for _, g := range rec {
 			switch g.code {
+			case 40, 41:
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				if widths == 0 {
+					narrowest, widest = f, f
+				}
+				widths++
+				narrowest, widest = math.Min(narrowest, f), math.Max(widest, f)
+			case 43:
+				if pl.LineWidth, err = p.float(g); err != nil {
+					return err
+				}
 			case 38:
 				if elev, err = p.float(g); err != nil {
 					return err
@@ -884,6 +904,15 @@ func (p *parser) entity(kind string, rec []pair) error {
 				}
 			}
 		}
+		// Widths at the vertices, a start and an end at each and 0 where one
+		// is missing, count instead of the constant one.
+		if widths > 0 {
+			pl.LineWidth = 0
+			if narrowest == widest && widths == 2*len(pl.Vertices) {
+				pl.LineWidth = widest
+			}
+		}
+		pl.LineWidth = math.Max(pl.LineWidth, 0)
 		if !o.vertices(pl.Vertices, elev) {
 			return nil
 		}

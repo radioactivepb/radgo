@@ -1142,9 +1142,10 @@ type Style struct {
     // TrueColor also writes Color as a 24-bit colour (DXF group 420, in
     // R2004 and later files). It is ignored when the index is 7.
     TrueColor bool
-    // LineWidth is meant as a constant polyline width, in drawing units.
-    // cad/dxf does not write it yet (every polyline is a hairline, group
-    // 43 is 0) and only checks that it is finite.
+    // LineWidth is the constant width of a [Polyline], in drawing units: it
+    // is drawn that wide, whatever its Lineweight. Zero means a line drawn
+    // by its Lineweight, and a negative width is an error. Entities of
+    // other types ignore it, but it must be finite.
     LineWidth float64
     // Lineweight is the plotted line weight in 1/100 mm. Positive values
     // that are not one of [Lineweights] are written as the nearest

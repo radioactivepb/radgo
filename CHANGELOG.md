@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.6`.
 
 ### RadLib
+- cad/render (#445, new, Experimental): draws a DXF or DWG drawing, or one of its sheets, on any `gfx.Canvas`, as a PNG (`Image`) or an SVG (`WriteSVG`), and in a PDF through radui/gfx/pdfcanvas. Layers, colours, lineweights, dashes, sheets and text look as in a CAD program, and `Fit` gives a `View` to pan and zoom.
 - text/vt (#360): the text of kitty's text sizing protocol (`OSC 66`) is shown, at the normal size. It was lost before. Programs that ask are still told that other sizes are not supported, also those that ask with `w=1`, as libvaxis and OpenTUI do.
 - text/vt (#333): new, Experimental `PromptMark.Out` says where a command's output starts (the OSC 133 C mark), also when it starts with blank lines.
 - media/vorbis (#234, new, Experimental): decode Vorbis from .ogg files and from tracks of media/ogg and media/matroska (WebM). The whole format, files play without gaps, seeking is exact to the sample, damaged files go on after the damage, and `Options.Chained` follows radio streams from song to song. sys/sound plays it like the other decoders.

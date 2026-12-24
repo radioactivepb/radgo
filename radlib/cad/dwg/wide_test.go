@@ -11,32 +11,16 @@ import (
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
-// newerVersions are those that only Read takes; the tests build their files
-// with the parts of the writer in wide_write.go.
+// newerVersions are those with Unicode strings.
 var newerVersions = []Version{r2007, r2010, r2013, r2018}
 
 func mustBuild(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	t.Helper()
-	b, err := buildNewer(d, v, false)
+	b, err := build(d, v)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
-}
-
-// buildNewer is buildWith for newerVersions: the writer puts the sections of
-// R2007 into the container of R2004 too, and they move to their own here.
-func buildNewer(d *drawing.Drawing, v Version, vertices bool) ([]byte, error) {
-	b, err := buildWith(d, v, vertices)
-	if err != nil || v != r2007 {
-		return b, err
-	}
-	c, err := openContainer(b, math.MaxInt64, true)
-	if err != nil {
-		return nil, err
-	}
-	secs, err := sectionsOf(c, c.order[1:])
-	return container2007(secs), err
 }
 
 // sectionsOf reads the named sections.
@@ -51,16 +35,6 @@ func sectionsOf(c sectionReader, names []string) (secs []*section, err error) {
 	return secs, nil
 }
 
-// container2007 makes an R2007 file of the sections, with pages of the
-// size that AutoCAD gives them.
-func container2007(secs []*section) []byte {
-	var s7 []sec2007
-	for _, s := range secs {
-		s7 = append(s7, sec2007{name: s.name, data: s.data, pageSize: 0xf800, encoding: 4})
-	}
-	return build2007(s7)
-}
-
 func TestReadNewerRoundTrip(t *testing.T) {
 	for _, v := range newerVersions {
 		t.Run(string(v), func(t *testing.T) {
@@ -68,7 +42,7 @@ func TestReadNewerRoundTrip(t *testing.T) {
 		})
 		t.Run(string(v)+" vertices", func(t *testing.T) {
 			testReadRoundTrip(t, v, func(d *drawing.Drawing) []byte {
-				b, err := buildNewer(d, v, true)
+				b, err := buildWith(d, v, true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -93,6 +67,36 @@ func TestNewerObjects(t *testing.T) {
 			if err := f.verifyAll(); err != nil {
 				t.Fatalf("%s %s: %v", v, name, err)
 			}
+		}
+	}
+}
+
+// Files of R2010 and R2013 with a maintenance version up to 3 have one long
+// for the size of the header and classes sections, not two. Write makes the
+// other form only.
+func TestReadShortSizes(t *testing.T) {
+	for _, v := range []Version{R2010, R2013} {
+		secs := r2004Sections(t, mustWriteAs(t, sample(), v))
+		for _, s := range secs {
+			if s.name != secHeader && s.name != secClasses {
+				continue
+			}
+			size := int(le32(s.data[16:]))
+			if le32(s.data[20:]) != 0 {
+				t.Fatalf("%s: high half of the size %#x", v, le32(s.data[20:]))
+			}
+			body := append(bytes.Clone(s.data[16:20]), s.data[24:24+size]...)
+			crc := crc8(crcSeedSection, body)
+			s.data = append(append(append(bytes.Clone(s.data[:16]), body...), byte(crc), byte(crc>>8)), s.data[24+size+2:]...)
+		}
+		b := mustContainerAs(t, secs, v)
+		b[0x0B] = 3
+		got, err := Read(bytes.NewReader(b), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", v, err)
+		}
+		if len(got.Entities) != len(sample().Entities) {
+			t.Errorf("%s: %d entities", v, len(got.Entities))
 		}
 	}
 }

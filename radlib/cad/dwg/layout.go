@@ -151,8 +151,11 @@ func (b *builder) writeViewport(handle uint64, c *entityCommon, v isheet.Viewpor
 	}
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
-	for i := 0; b.ver >= r2007 && i < 4; i++ {
-		o.hs.handle(hardPointer, 0) // background, visual style, shade plot, sun
+	if b.ver >= r2007 {
+		o.hs.handle(softPointer, 0) // background
+		o.hs.handle(hardPointer, b.h.visual)
+		o.hs.handle(softPointer, 0) // shade plot
+		o.hs.handle(hardOwner, 0)   // sun
 	}
 	b.add(o)
 }
@@ -396,7 +399,6 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 		m.bd()       // brightness
 		m.bd()       // contrast
 		m.cmc(f.ver) // ambient light
-		rest = 7     // background, visual style, shade plot and sun too
 	}
 	if frozen < 0 || frozen > o.hs.left()/8 {
 		return v, false, formatErr("viewport %X: %d frozen layers", o.handle, frozen)
@@ -406,6 +408,12 @@ func (f *rdFile) viewport(o *rdObj) (v isheet.Viewport, shows bool, err error) {
 	}
 	for i := 0; i < rest; i++ {
 		o.ref(hardPointer)
+	}
+	if f.ver >= r2007 {
+		o.ref(softPointer) // background
+		o.ref(hardPointer) // visual style
+		o.ref(softPointer) // shade plot
+		o.ref(hardOwner)   // sun
 	}
 	v.View.X += target[0]
 	v.View.Y += target[1]

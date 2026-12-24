@@ -33,7 +33,10 @@ const (
 	classDictWdflt = iota
 	classPlaceholder
 	classLayout
-	numClasses
+	numClasses // of R2000 and R2004
+
+	classMaterial    = numClasses
+	classVisualStyle = numClasses + 1
 )
 
 // classDef is a class section record (§10.1 p. 84). The spec does not
@@ -41,12 +44,18 @@ const (
 // "Observed").
 type classDef struct {
 	dxf, cpp string
+	flags    int16 // what a proxy may do
+	// The version of the application's DWG code, which AutoCAD writes with
+	// each class.
+	version, maintenance int16
 }
 
-var classDefs = [numClasses]classDef{
-	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"},
-	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder"},
-	classLayout:      {"LAYOUT", "AcDbLayout"},
+var classDefs = [...]classDef{
+	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault", 0, classDwgVersion, classMaintenance},
+	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder", 0, classDwgVersion, classMaintenance},
+	classLayout:      {"LAYOUT", "AcDbLayout", 0, classDwgVersion, classMaintenance},
+	classMaterial:    {"MATERIAL", "AcDbMaterial", 0x481, 23, 14},
+	classVisualStyle: {"VISUALSTYLE", "AcDbVisualStyle", 0xFFF, 26, 0},
 }
 
 // builder collects the objects of one file.
@@ -251,6 +260,12 @@ func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 	} {
 		*p = b.alloc()
 	}
+	if ver >= r2007 {
+		h.dictMaterials, h.dictVisuals, h.visual = b.alloc(), b.alloc(), b.alloc()
+		for i := range h.materials {
+			h.materials[i] = b.alloc()
+		}
+	}
 
 	// Tables listed in the drawing.
 	h.layer0 = b.layerFor("0")
@@ -418,11 +433,17 @@ func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 		{"ACAD_PLOTSTYLENAME", h.dictPlotStyles},
 	}
 	if ver >= R2004 { // empty, as AutoCAD writes them for the header
-		h.dictColors, h.dictMaterials = b.alloc(), b.alloc()
+		h.dictColors = b.alloc()
+		if ver < r2007 {
+			h.dictMaterials = b.alloc()
+			b.writeDict(typeDictionary, h.dictMaterials, h.dictNamed, nil, 0)
+		} else {
+			named = append(named, dictEntry{"ACAD_VISUALSTYLE", h.dictVisuals})
+			b.writeStyles()
+		}
 		named = slices.Insert(named, 2, dictEntry{"ACAD_MATERIAL", h.dictMaterials})
 		named = slices.Insert(named, 0, dictEntry{"ACAD_COLOR", h.dictColors})
 		b.writeDict(typeDictionary, h.dictColors, h.dictNamed, nil, 0)
-		b.writeDict(typeDictionary, h.dictMaterials, h.dictNamed, nil, 0)
 	}
 	b.writeDict(typeDictionary, h.dictNamed, 0, named, 0)
 	b.writeDict(typeDictionary, h.dictGroup, h.dictNamed, nil, 0)
@@ -492,29 +513,33 @@ func (b *builder) assemble() ([]byte, error) {
 	if b.ver >= r2007 {
 		cw.rl(0)
 	}
+	used := []int{classDictWdflt: 1, classPlaceholder: 1, classLayout: 1 + len(b.sheets)}
+	if b.ver >= r2007 {
+		used = append(used, len(materialNames), 1)
+	}
 	if r2004 {
-		cw.bs(500 + numClasses - 1) // the highest number
+		cw.bs(int16(500 + len(used) - 1)) // the highest number
 		cw.rc(0)
 		cw.rc(0)
 		cw.bit(true)
 	}
-	used := [numClasses]int{classDictWdflt: 1, classPlaceholder: 1, classLayout: 1 + len(b.sheets)}
-	for i, c := range classDefs {
+	for i, n := range used {
+		c := &classDefs[i]
 		cw.bs(int16(500 + i))
-		cw.bs(0) // version / proxy flags
+		cw.bs(c.flags) // version / proxy flags
 		cw.text([]byte("ObjectDBX Classes"))
 		cw.text([]byte(c.cpp))
 		cw.text([]byte(c.dxf))
 		cw.bit(false) // was a zombie
 		cw.bs(0x1F3)  // not an entity class
 		if r2004 {
-			cw.bl(int32(used[i]))
+			cw.bl(int32(n))
 			if b.ver >= r2007 {
-				cw.bl(classDwgVersion)
-				cw.bl(classMaintenance)
+				cw.bl(int32(c.version))
+				cw.bl(int32(c.maintenance))
 			} else {
-				cw.bs(classDwgVersion)
-				cw.bs(classMaintenance)
+				cw.bs(c.version)
+				cw.bs(c.maintenance)
 			}
 			cw.bl(0) // unknown
 			cw.bl(0) // unknown
@@ -524,7 +549,11 @@ func (b *builder) assemble() ([]byte, error) {
 
 	// Template data (§22 p. 242): a zero-length description and
 	// MEASUREMENT.
-	tmpl := []byte{0, 0, byte(measurement), byte(measurement >> 8)}
+	tmpl := []byte{0, 0}
+	if b.ver >= r2007 {
+		tmpl = b.noString() // its length counts a zero
+	}
+	tmpl = append(tmpl, byte(measurement), byte(measurement>>8))
 	if r2004 {
 		return b.assembleR2004(header, classes, tmpl)
 	}

@@ -21,10 +21,16 @@ var testChecks = &strictChecks{
 	file: func(f *rdFile, d *drawing.Drawing) error {
 		// §22: template data holds MEASUREMENT, 1 for millimetres.
 		tp := f.template
-		if len(tp) != 4 || tp[0] != 0 || tp[1] != 0 {
+		// Before it an empty description, from R2007 on with the zero that
+		// ends it (observed).
+		start := []byte{0, 0}
+		if f.ver >= r2007 {
+			start = []byte{1, 0, 0, 0}
+		}
+		if len(tp) != len(start)+2 || !bytes.HasPrefix(tp, start) {
 			return fmt.Errorf("template % x", tp)
 		}
-		measure := int(binary.LittleEndian.Uint16(tp[2:]))
+		measure := int(binary.LittleEndian.Uint16(tp[len(start):]))
 		switch u := f.hdr["INSUNITS"].(int); {
 		case u != 0 && u != 1 && u != 4:
 			return fmt.Errorf("INSUNITS %d", u)
@@ -86,18 +92,11 @@ func readDWG(b []byte) (*rdFile, error) {
 	f.work = math.MaxInt64
 
 	if f.ver >= R2004 {
-		if f.ver == r2007 { // open2007 has no strict form
-			if f.template, err = sectionAgain(b, f.ver, secTemplate); err != nil {
-				return nil, err
-			}
-			return f, f.allObjects(4)
+		check := checkContainer
+		if f.ver == r2007 {
+			check = checkContainer2007
 		}
-		if f.ver >= r2007 { // the same container but for two fields
-			b = bytes.Clone(b)
-			copy(b, R2004)
-			b[0x0B] = 0
-		}
-		secs, err := checkContainer(b)
+		secs, err := check(b, f.ver)
 		if err != nil {
 			return nil, err
 		}
@@ -105,10 +104,10 @@ func readDWG(b []byte) (*rdFile, error) {
 		if err := f.allObjects(4); err != nil {
 			return f, err
 		}
-		if f.ver >= r2007 {
-			return f, nil
+		if err := f.checkSections(secs); err != nil || f.ver >= r2007 {
+			return f, err
 		}
-		return f, f.checkSections(secs)
+		return f, f.checkR2004Vars(secs)
 	}
 	for i := 0; i < 5; i++ {
 		if _, ok := f.recs[i]; !ok {

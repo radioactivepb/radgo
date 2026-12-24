@@ -76,10 +76,14 @@ func crcSeed2(seed uint64, n int) uint64 {
 	return ^seed
 }
 
+// crcBits are the places of the ten data bits, from the lowest up, in a
+// value of the CRC random encoding (§5.11 pp. 59-61).
+var crcBits = [10]uint{32 + 27, 32 + 21, 32 + 15, 32 + 9, 32 + 3, 29, 23, 17, 11, 5}
+
 // crcDecode takes the ten data bits out of a value of the CRC random
 // encoding (§5.11 pp. 60-61).
 func crcDecode(v uint64) (r uint32) {
-	for i, bit := range [10]uint{32 + 27, 32 + 21, 32 + 15, 32 + 9, 32 + 3, 29, 23, 17, 11, 5} {
+	for i, bit := range crcBits {
 		r |= uint32(v>>bit&1) << i
 	}
 	return

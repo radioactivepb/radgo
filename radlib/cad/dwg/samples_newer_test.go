@@ -36,6 +36,11 @@ func TestNewerSamples(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if v == R2007 {
+					if err := checkPages2007(b, false); err != nil { // what the writer is made from
+						t.Error(err)
+					}
+				}
 				d, in := newerSample(t, b)
 				if t.Failed() {
 					return

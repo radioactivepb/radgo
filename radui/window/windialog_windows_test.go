@@ -112,7 +112,10 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 			case <-time.After(4 * time.Second):
 			}
 			for i := 0; i < 100; i++ {
-				procEnumThreadWindows.Call(uintptr(threadOf(win32.HWND(e.w.Native()))), cancelProc(), e.w.Native())
+				own := win32.HWND(e.w.Native())
+				for _, h := range ownedDialogs(threadOf(own), own) {
+					_ = win32.PostMessage(h, win32.WM_COMMAND, idCancel, 0)
+				}
 				time.Sleep(50 * time.Millisecond)
 				if i > 3 && win32.IsWindowEnabled(win32.HWND(e.w.Native())) {
 					return
@@ -163,6 +166,13 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 		}
 		e.a.Close()
 	}
+}
+
+// classOf is h's window class.
+func classOf(h win32.HWND) string {
+	var buf [256]uint16
+	n, _, _ := procClassName.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	return syscall.UTF16ToString(buf[:min(int(n), len(buf))])
 }
 
 func threadOf(h win32.HWND) uint32 {
@@ -255,15 +265,21 @@ func TestWinFileDialogAppClosesE2E(t *testing.T) {
 }
 
 // TestWinFileDialogOverwriteClosesE2E: the window closes while the Save
-// dialog asks whether to replace a file.
+// dialog asks whether to replace a file, or says that there is no such
+// folder, which has only an OK button.
 func TestWinFileDialogOverwriteClosesE2E(t *testing.T) {
+	t.Run("replace", func(t *testing.T) { closeOverQuestion(t, "old.txt") })
+	t.Run("no folder", func(t *testing.T) { closeOverQuestion(t, `none\new.txt`) })
+}
+
+func closeOverQuestion(t *testing.T, name string) {
 	e := newWinE2E(t)
 	unstick(t, "radui replace")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "old.txt"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := e.w.ShowFileDialog(FileDialog{Mode: SaveFile, Title: "radui replace", Folder: dir, Name: "old.txt"})
+	id := e.w.ShowFileDialog(FileDialog{Mode: SaveFile, Title: "radui replace", Folder: dir, Name: name})
 	dlg := e.dialogUp("radui replace")
 	e.pump(500 * time.Millisecond)
 	_ = win32.PostMessage(dlg, win32.WM_COMMAND, 1, 0) // Save
@@ -273,8 +289,20 @@ func TestWinFileDialogOverwriteClosesE2E(t *testing.T) {
 	if !isWindow(dlg) || win32.IsWindowEnabled(dlg) {
 		t.Skip("the Save dialog did not ask")
 	}
+	owner := win32.HWND(e.w.Native())
+	thread := threadOf(owner)
+	describe := func(when string) { // for the log of a failure
+		for _, h := range ownedDialogs(thread, owner) {
+			t.Logf("%s: dialog %#x, class %q, enabled %v, owner %#x (file dialog %#x, window %#x)",
+				when, h, classOf(h), win32.IsWindowEnabled(h), win32.GetWindow(h, win32.GW_OWNER), dlg, owner)
+		}
+	}
+	describe("before")
+	start := time.Now()
 	e.w.Close()
 	evs := e.answersUntil(1)
+	t.Logf("closed after %v", time.Since(start))
+	describe("after")
 	if len(evs) != 1 || evs[0].ID != id || evs[0].Err != ErrDialogCancelled {
 		t.Errorf("answers %+v, want ErrDialogCancelled for %d", evs, id)
 	}

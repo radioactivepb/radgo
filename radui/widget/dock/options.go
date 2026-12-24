@@ -14,7 +14,10 @@ type Options struct {
 	// groups are then docked at the dock's End.
 	NoFloat bool
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
-	// SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
-	// and DefaultMaxFloats.
+	// SetLayout, and the one the user and the app make by moving and
+	// floating panels: a move that would go over them does nothing, so
+	// SetLayout takes what Dock.Layout returns. Zero or negative means
+	// DefaultMaxDepth, DefaultMaxNodes and DefaultMaxFloats, or what the
+	// default layout given to New needs when that is more.
 	MaxDepth, MaxNodes, MaxFloats int
 }

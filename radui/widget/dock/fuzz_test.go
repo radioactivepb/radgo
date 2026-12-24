@@ -154,12 +154,13 @@ func FuzzApply(f *testing.F) {
 }
 
 // FuzzMoves: any sequence of moves, closes, shows, floats and redocks
-// keeps the model in normal form.
+// keeps the model in normal form and within its limits.
 func FuzzMoves(f *testing.F) {
 	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 	f.Add([]byte{5, 0, 0, 6, 1, 1, 7, 2, 2, 8, 3, 3, 9, 4, 4})
 	f.Fuzz(func(t *testing.T, ops []byte) {
 		m := mk(t, "H([a b] C V([c] [d]))")
+		m.lim = limits{depth: 3, nodes: 6 + len(ops)%4, floats: 1 + len(ops)%3}
 		for i := 0; i+2 < len(ops); i += 3 {
 			id := ids5[int(ops[i+1])%5]
 			next := ids5[int(ops[i+2])%5]
@@ -197,10 +198,14 @@ func FuzzMoves(f *testing.F) {
 				}
 			}
 			checkModel(t, m)
-		}
-		l := m.layout()
-		if err := check(&l, (*Options)(nil).limits()); err != nil {
-			t.Fatal(err)
+			// Over the limits only for a panel with no docked group to
+			// join.
+			l := m.layout()
+			if err := check(&l, m.lim); err != nil && len(m.groups()) > 2 {
+				t.Fatalf("%v: %s", err, str(m))
+			} else if err != nil {
+				return
+			}
 		}
 	})
 }

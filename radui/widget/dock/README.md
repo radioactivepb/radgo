@@ -290,7 +290,7 @@ Event handles F6, Shift\+F6 and the group menu keys (widget.Widget).
 func (d *Dock) Float(id string) bool
 ```
 
-Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. A panel that shares a floating window with others moves out of it into its own. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
+Float moves panel id into a floating window of its own, beside the place it had, and reports whether it floats. A panel that shares a floating window with others moves out of it into its own. It returns false for an unknown or closed panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no Root, when there are Options.MaxFloats windows already, and when the window cannot open: the dock's host is not a window.Window, or its window is hidden. A panel that already floats alone stays as it is (true).
 
 <details><summary>Example</summary>
 <p>
@@ -355,7 +355,7 @@ Measure takes the room it is given (widget.Widget).
 func (d *Dock) Move(id, next string, side Side) bool
 ```
 
-Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. next may be in a floating window: the panel then moves into that window. It reports whether the panel moved.
+Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. next may be in a floating window: the panel then moves into that window. It reports whether the panel moved: not when the layout would go over the Options' limits.
 
 <a name="Dock.Paint"></a>
 ### func (\*Dock) Paint
@@ -400,7 +400,7 @@ ResetLayout goes back to the default layout New was given.
 func (d *Dock) SetLayout(l Layout) error
 ```
 
-SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels or in a floating window), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
+SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels or in a floating window), ErrTooLarge for one over the limits, counting the center and the panels it leaves out. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
 
 <a name="Dock.SetTitle"></a>
 ### func (\*Dock) SetTitle
@@ -418,7 +418,7 @@ SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) Show(id string) bool
 ```
 
-Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists.
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists. Where its last place would take the layout over the Options' limits, it is docked as a tab.
 
 <a name="Dock.Shown"></a>
 ### func (\*Dock) Shown
@@ -526,8 +526,11 @@ type Options struct {
     // groups are then docked at the dock's End.
     NoFloat bool
     // MaxDepth, MaxNodes and MaxFloats bound a Layout given to
-    // SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
-    // and DefaultMaxFloats.
+    // SetLayout, and the one the user and the app make by moving and
+    // floating panels: a move that would go over them does nothing, so
+    // SetLayout takes what Dock.Layout returns. Zero or negative means
+    // DefaultMaxDepth, DefaultMaxNodes and DefaultMaxFloats, or what the
+    // default layout given to New needs when that is more.
     MaxDepth, MaxNodes, MaxFloats int
 }
 ```

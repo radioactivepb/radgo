@@ -254,8 +254,8 @@ func (a *Access) remove(r *Root) {
 	}
 	delete(a.byWin, r.accessWin)
 	r.acc, r.accessWin, r.accSent, r.accPopSent = nil, 0, 0, nil
-	if r.accCells {
-		r.accCells, r.accTree = false, nil
+	if r.accCells || r.accMore {
+		r.accCells, r.accMore, r.accTree = false, false, nil
 	}
 }
 
@@ -273,9 +273,13 @@ func (a *Access) sync(r *Root) {
 	if ad == nil || !ad.Active() {
 		return // nobody listens: announcements are dropped
 	}
-	if cells := a11ycells.Want != nil && a11ycells.Want(ad); cells != r.accCells {
+	var cells, more bool
+	if a11ycells.Want != nil {
+		cells, more = a11ycells.Want(ad)
+	}
+	if cells != r.accCells || more != r.accMore {
 		// Build everything again, with or without them.
-		r.accCells, r.accTree, r.accSent = cells, nil, 0
+		r.accCells, r.accMore, r.accTree, r.accSent = cells, more, nil, 0
 	}
 	if s := r.accessStamp(); s != r.accSent {
 		title := ""

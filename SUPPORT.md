@@ -14,7 +14,7 @@ release with a changelog entry.
 
 | Platform | Support |
 | --- | --- |
-| macOS | Apple silicon only (arm64). No Intel Macs. |
+| macOS | Apple silicon (arm64). Intel Macs (amd64): the code is compiled and vetted, never tested. |
 | Windows | Windows 11, x86_64 and arm64 |
 | Linux | x86_64 and arm64, on Wayland. Tested on Fedora 45 (KDE Plasma) and on Raspberry Pi OS on a Raspberry Pi 5. |
 | X11 (Linux) | The native X11 backend exists and is best effort. It is tested under XWayland and under headless Xvfb in CI, not on a native X11 desktop. |

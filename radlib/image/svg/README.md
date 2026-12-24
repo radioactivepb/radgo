@@ -43,7 +43,7 @@ Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with fi
 
 ### Limits
 
-[Options](<#Options>).MaxTextChars (default 2^17) bounds the characters of text laid out in a document; text past it is left out. The glyph outlines drawn are bounded too, at 32 segments per allowed character, and so are font lookups and text path geometry. SVG images a document draws share these limits with it.
+[Options](<#Options>).MaxTextChars (default 2^17) bounds the characters of text laid out in a document; text past it is left out. The glyph outlines drawn are bounded too, at 32 segments per allowed character, and so are font lookups and text path geometry. So is the work of the fonts' rules, at 64 units per allowed character: a rule tried takes about one, and so does a glyph, but each glyph past four per character takes 64, so that a font cannot make a few characters into millions of glyphs. Real fonts stay far below that; past it, text is drawn without the fonts' rules. SVG images a document draws share these limits with it.
 
 [Options](<#Options>).MaxNodes (default 100,000; negative for no limit, trusted input only) bounds the resolved tree so that nested \<use\> references cannot multiply a small file into a huge tree. A source document is also limited to 2^20 elements. An element that is referenced again also counts one node per 256 bytes of its attributes and text, because they are read again. Clip paths, masks and patterns referenced again with the same bounding box are shared rather than copied, as are the Stops of a gradient used by several shapes or gradients (through href). A paint server's href chain is followed for at most 64 elements. A rendering caches their pixels and stops drawing offscreen content (masks, clips, pattern tiles) past 32 times the canvas's pixels, so nested references cannot multiply rendering work either. Offscreen layers cover only the area a clip, mask or filter lets through; nested opacity\-only groups share one layer, and past 16 open canvas\-sized layers, filtered groups or clip masks (at least 2^25 pixels) further groups that need one are left out.
 
@@ -881,8 +881,10 @@ type Options struct {
     // SVG images it references included; 0 means 1<<17 (131,072). Text
     // past the limit is left out. The glyph outline segments drawn are
     // bounded at 32 per allowed character, which covers Latin text;
-    // complex glyphs, such as CJK ones, can reach that bound first. A
-    // negative value means neither limit, for trusted input only.
+    // complex glyphs, such as CJK ones, can reach that bound first. The
+    // work of the fonts' rules and the glyphs that they add are bounded
+    // likewise (see Limits in the package documentation). A negative value
+    // means none of these limits, for trusted input only.
     MaxTextChars int
     // contains filtered or unexported fields
 }

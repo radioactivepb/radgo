@@ -128,6 +128,19 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // it to out in one call, so nothing is written when it returns an
 // encoding error.
 //
+// AutoCAD draws a TEXT from the start and at the size that a DWG file
+// gives, and works them out from the alignment only when the text is
+// changed. So Write works them out: the start of a text with an alignment
+// other than left and baseline, the width factor of one with
+// [drawing.AlignFit], and the height of an aligned one (3). It knows the
+// widths of the characters of Arial, the font of the Standard style, up to
+// U+00FF, and guesses those of other fonts. For another font, set
+// Text.Insert to the true start or WidthScale to the true factor: one that
+// is within half as much again of the guess, for a start on the right
+// baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a
+// change of such a text's Value or font, set Insert to Align again, or
+// WidthScale to 0.
+//
 // Strings are stored as ASCII bytes (R2000 has no Unicode strings):
 // other characters are written as the \U+XXXX escapes DXF readers use
 // (a surrogate pair of them for a character beyond U+FFFF), and control

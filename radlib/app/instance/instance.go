@@ -32,7 +32,8 @@
 // # Programs with a loop of their own
 //
 // A program that hands messages to its own loop, such as a window's,
-// should call Reply only once it has acted on a message. When that loop
+// should call Reply only once it has acted on a message, and call
+// RequireReply so that a hung loop is not answered for. When that loop
 // has ended, it calls StopListening, then saves, then calls Close. A
 // later launch whose message was not acted on then waits for the lock and
 // runs in its place, so the file the user opened is not lost. Start waits
@@ -59,11 +60,26 @@
 // for new files, so it and a normal copy may not find each other: use two
 // IDs when both can be installed.
 //
-// A copy started with "Run as administrator" and a normal copy of the same
-// user share the lock and the socket. So a message may come from a program
-// with fewer rights than the one that reads it: treat Args, Dir and Data as
-// untrusted input there, and do not act on them with administrator rights
-// without asking the user.
+// From 0.5 a copy that runs as administrator ("Run as administrator")
+// is apart from the user's normal copies: it has a lock and a socket of
+// its own, so there is one instance of each, and neither hands the other
+// anything. So a normal copy started while the elevated one runs does not
+// reach it, and runs by itself, and Call and Send from an elevated
+// terminal do not reach a normal copy. The elevated copy's files are in a
+// folder in Program Files, radgo-elevated- and a number for the user, that
+// only Administrators and SYSTEM can open; it stays when the program is
+// uninstalled. A service account
+// that may not write there uses its LocalAppData folder. Another account
+// that counts as elevated but may not write there, such as an elevated
+// member of Backup Operators, gets an error from Lock.
+//
+// Where User Account Control is off, and for the built-in Administrator
+// account as Windows sets it up, every program counts as elevated, so a
+// copy from 0.4 and one from 0.5 do not find each other there. Elevated
+// 32-bit and 64-bit builds of one program do not find each other on
+// 64-bit Windows. In a folder given as Options.Dir the names differ too,
+// but the folder protects the elevated copy only if normal programs
+// cannot write to it.
 //
 // # Status
 //
@@ -89,6 +105,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -126,7 +143,8 @@ type Message struct {
 
 // Reply answers the message; the sender's Call returns data. A message
 // not answered within 25 seconds, or by the time the instance closes,
-// gets an empty reply. Answering more than once does nothing, and so
+// gets an empty reply, unless the instance has RequireReply.
+// Answering more than once does nothing, and so
 // does answering after StopListening.
 func (m *Message) Reply(data []byte) {
 	if m.reply == nil {
@@ -181,10 +199,13 @@ type Options struct {
 	// Dir holds the lock and socket. Empty means the user's runtime
 	// directory (XDG_RUNTIME_DIR, or a private directory in the
 	// temporary directory), and on Windows a folder in the user's
-	// LocalAppData folder. Whoever can write to Dir can talk to the
+	// LocalAppData folder, or under Program Files for a copy that runs as
+	// administrator. Whoever can write to Dir can talk to the
 	// instance and read what later launches send it, so a directory you
 	// set here must be private to the user (dirs.EnsurePrivate checks
-	// that on Unix, and nothing does on Windows).
+	// that on Unix, and nothing does on Windows). A Windows program
+	// that may run as administrator should leave it empty, or give the
+	// elevated copy a folder that only administrators can write to.
 	Dir string
 }
 
@@ -201,6 +222,8 @@ type Instance struct {
 	// quiet, set before done is closed, says that StopListening closed
 	// it: messages without a reply then get no answer at all.
 	quiet bool
+	// mustReply is set by RequireReply.
+	mustReply atomic.Bool
 }
 
 // paths returns the lock and socket paths for id. Socket paths are
@@ -227,6 +250,13 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 		runtime.GOOS == "windows" && strings.ContainsAny(name, `<>:"/\|?*`) {
 		sum := sha256.Sum256([]byte(id))
 		name = "instance-" + hex.EncodeToString(sum[:12])
+	}
+	if elevated() {
+		// A name of its own, also in a folder given as Options.Dir, so
+		// that an elevated copy and a normal one never meet. It comes
+		// after the choice above, which would give both the same name.
+		sum := sha256.Sum256([]byte(id))
+		name = "elevated-" + hex.EncodeToString(sum[:12])
 	}
 	if runtime.GOOS == "windows" && len(filepath.Join(dir, name+".sock")) > maxSockPath {
 		// A long user name, or one whose letters take several bytes each.
@@ -362,6 +392,10 @@ var connTimeout = 30 * time.Second
 
 const writeTimeout = 10 * time.Second
 
+// replyTimeout is how long a message may stay unanswered before it gets
+// an empty reply. A variable for tests.
+var replyTimeout = 25 * time.Second
+
 func (in *Instance) serve(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(connTimeout))
@@ -397,6 +431,13 @@ func (in *Instance) serve(c net.Conn) {
 	case <-in.done:
 		return
 	}
+	// Looked at only now: a RequireReply made before the message was
+	// received is seen. Without it, silence ends in an empty reply.
+	must := in.mustReply.Load()
+	var late <-chan time.Time
+	if !must {
+		late = time.After(replyTimeout)
+	}
 	var data []byte
 	select {
 	case data = <-reply:
@@ -406,11 +447,11 @@ func (in *Instance) serve(c net.Conn) {
 		select {
 		case data = <-reply:
 		default:
-			if in.quiet {
+			if in.quiet || must {
 				return // closed without an answer: the sender tries again
 			}
 		}
-	case <-time.After(25 * time.Second):
+	case <-late:
 	}
 	// The time for reading may be up when the message was taken late; a
 	// connection closed without the reply would look like quitting.
@@ -442,6 +483,20 @@ func writeFrame(w io.Writer, b []byte) error {
 	return err
 }
 
+// RequireReply says that this program calls Reply for every message it
+// has acted on, so that no answer is ever made up for it. A message
+// without a Reply then gets none: not after 25 seconds and not when
+// Close is called. Its sender waits until its own time is up, and its
+// error does not match ErrRunning; when the instance ends or closes
+// while it still waits, it gets an error matching ErrNotRunning, and
+// Start takes over. So a program that hangs with a later launch's file
+// in hand no longer passes for one that opened it. Call it before the
+// first receive from Messages. The connection of a message that is never
+// answered stays open until Close or StopListening.
+//
+// Experimental: new in 0.5.
+func (in *Instance) RequireReply() { in.mustReply.Store(true) }
+
 // StopListening stops taking messages and keeps the lock until Close,
 // for a program that is ending and still has to save. It closes the
 // listener and the connections, and Messages is closed. A delivered
@@ -472,7 +527,8 @@ func (in *Instance) stop(quiet bool) {
 // message. Messages already delivered keep their reply path, and
 // unanswered ones get an empty reply, so a program may act on a message
 // and close without a Reply. After StopListening, they have had no answer
-// and Close only releases the lock.
+// and Close only releases the lock. With RequireReply, unanswered
+// messages get no answer here either.
 func (in *Instance) Close() error {
 	in.stop(false)
 	in.closing.Do(func() { in.lock.Close() })
@@ -492,7 +548,8 @@ func NewMessage(args []string) Message {
 }
 
 // Call sends m to the running instance for id and returns its reply. o
-// may be nil.
+// may be nil. Give ctx a deadline: an instance with RequireReply that
+// hangs never answers.
 //
 // The error matches ErrNotRunning when the instance can't be reached, or
 // closes the connection before any of its answer arrives: it is quitting
@@ -613,7 +670,8 @@ var startTimeout = 30 * time.Second
 // since nobody may have the arguments (before 0.4 it did). An instance
 // that has taken them counts as having answered when it then calls Close
 // without a Reply, and also after 25 seconds without one (see Reply), so
-// one that hangs just after taking them gives ErrRunning.
+// one that hangs just after taking them gives ErrRunning. One that has
+// RequireReply counts only when it has called Reply.
 func Start(id string, args []string) (*Instance, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()

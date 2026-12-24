@@ -146,7 +146,8 @@ type DocView struct {
 	// findHook, if set, is told when the blocks change (a FindBar).
 	findHook func()
 
-	listLevel int // lists being built around the current one, for bullets
+	listLevel int            // lists being built around the current one, for bullets
+	block     a11y.TextBlock // the quote being built, for its paragraphs
 
 	blocks []Block
 	top    []docTop    // one per top-level block
@@ -400,6 +401,7 @@ func (d *DocView) rich(spans []Span) *RichText {
 
 func (d *DocView) setupRich(t *RichText) {
 	t.Selectable = true
+	t.block = d.block
 	t.OnLink = func(target any) {
 		if d.OnLink != nil {
 			d.OnLink(target)
@@ -526,7 +528,10 @@ func (d *DocView) buildDefault(b *Block) Widget {
 		}
 		return t
 	case BlockQuote:
+		outer := d.block
+		d.block = a11y.TextBlockQuote
 		box := d.column(b.Children, 0.8)
+		d.block = outer
 		q := newDocBox(docQuote, box)
 		q.SetThemeFunc(func(t *Theme) *Theme {
 			n := *t
@@ -559,7 +564,9 @@ func (d *DocView) buildDefault(b *Block) Widget {
 				spans[n-1].Text = t[:len(t)-1]
 			}
 		}
-		return newDocBox(docCode, d.rich(spans))
+		t := d.rich(spans)
+		t.block = a11y.TextBlockCode
+		return newDocBox(docCode, t)
 	case BlockRule:
 		s := NewSeparator()
 		return s

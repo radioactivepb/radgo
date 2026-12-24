@@ -20,8 +20,9 @@ type DirOptions struct {
 	// removable drive that gets another drive letter. It must name this
 	// one folder for sure, so take it from the drive itself (its volume
 	// ID, or a file the app put there) and not from the place it is
-	// mounted at: with the state of another folder, files would look
-	// deleted, and older versions would replace newer ones.
+	// mounted at: to the state of another folder, files look deleted or
+	// changed. A sync stops then (see DeleteError.Unmarked), but it cannot
+	// say what is right.
 	ID string
 }
 

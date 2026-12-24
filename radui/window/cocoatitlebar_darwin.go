@@ -77,7 +77,7 @@ var _ decorationsBackend = (*cocoaWindow)(nil)
 // where it has none, that waits until it is back.
 func (cw *cocoaWindow) syncTitleStyle() {
 	st := cw.w.titleStyle()
-	if st == cw.title || cw.parent != nil || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
+	if st == cw.title || cw.parent != nil || cw.asSheet || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
 		return
 	}
 	cw.title = st

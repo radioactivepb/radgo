@@ -3,6 +3,7 @@ package widget
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -253,10 +254,24 @@ type Root struct {
 	// the window is fullscreen, or the dialog's window does not open.
 	// The zero value keeps in-window dialogs. Experimental.
 	DialogWindows bool
+	// DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+	// and so every ShowDialog while DialogWindows is on) as macOS
+	// sheets, attached under the window's title bar
+	// (window.Options.Sheet). A sheet has no title bar and no close
+	// button: give the dialog a Cancel button or OnCancel, which Escape
+	// runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+	// It has no effect on other platforms, and none on dialogs drawn
+	// inside the window. Dialogs shown from a sheet are sheets on it.
+	// Off by default.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
-	// where the host cannot), the Roots of the ones open, oldest first,
-	// and for a dialog window's own Root, its owner and dialog.
+	// where the host cannot), whether they can be sheets there, the Roots
+	// of the ones open, oldest first, and for a dialog window's own Root,
+	// its owner and dialog.
 	newDialogHost dialogWinFactory
+	canSheet      bool
 	dialogRoots   []*Root
 	dlg           *dialogRoot
 	// Tool windows (toolwindow.go): the factory, the Roots of the open
@@ -499,6 +514,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 		r.newDialogHost = windowDialogs
+		r.canSheet = runtime.GOOS == "darwin"
 		r.newToolHost = windowTools
 	}
 	r.seedDeskScale()

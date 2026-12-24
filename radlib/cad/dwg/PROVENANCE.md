@@ -267,6 +267,73 @@ not depend on any of them.
 | HATCH with a gradient, VIEWPORT with frozen layers, 2D POLYLINE (read.go) | As the spec; a gradient is refused | None in the drawings |
 | What several values mean: 0x28 to 0x4C of the file header data, the unknown values of the header variables, classes and AuxHeader | Written as AutoCAD writes them, but for those below | The same in all four drawings, or not explained by them |
 
+## R2007 (AC1021): the container
+
+Read only, and internal: `Read` still refuses AC1021. From ODA spec
+chapter 5 (pp. 35-66) and from drawings that AutoCAD saved as R2007.
+
+| Part | Spec | Code |
+|---|---|---|
+| File header page, file header data | §5.2 pp. 37-39, §5.2.1 pp. 44-48 | `open2007`, `fileHeader` |
+| Page map, section map | §5.2 pp. 39-44 | `open2007`, `readSectionMap` |
+| System pages | §5.3 pp. 48-49 | `systemPage` |
+| Data pages, page checksum | §5.4 pp. 49-52 | `section`, `checksum2007` |
+| Compression | §5.10 pp. 53-57 | `lz7Decompress` |
+| CRC random encoding (decoding only) | §5.11 pp. 60-61 | `crcDecode` |
+| 64-bit CRCs | §5.12 pp. 61-65 | `crc64`, `crcSeed1`, `crcSeed2` |
+| Reed-Solomon, interleaving | §5.13 pp. 65-66 | `deinterleave` |
+
+Read from the spec in one of several possible ways, and settled by the
+drawings (every drawing tried passes every check below):
+
+- §5.10 p. 53: when the first opcode has 2 as its high nibble, the opcode,
+  two more bytes and the length byte are passed: four bytes in all.
+- §5.10.1 pp. 54-55: a block of more than one byte in the copy table is
+  copied by its own line of the table (16 bytes as "8 [8], 8 [0]").
+  Copies from the output (§5.10.2) go byte by byte, forward.
+- §5.10.2 p. 57: the pseudocode advances the input twice after the first
+  opcode of a copy; once is right.
+- §5.12 p. 61: the same holds for the byte order of the CRCs: a block of 2
+  to 4 bytes is read by its own line, so 8 bytes enter as 6 7 4 5 2 3 0 1,
+  the order §5.4.1 spells out for the checksum.
+- §5.13: the data bytes come first in a code word. The "factor" of a system
+  page is how many times its data is repeated, and the number of code
+  words follows from it (§5.3 p. 49); the 3 of the file header page is its
+  number of code words.
+- §5.3: the seed of the CRCs of a system page is the seed field of the file
+  header, decoded (§5.11). The checksum of a data page (§5.4.1) is over the
+  data before compression and its seed is CrcSeed.
+
+Checked on reading: the CRC of the file header data (§5.2.1.2), both CRCs
+of the page map and of the section map, the CRC and the checksum of every
+data page.
+
+Not done, and why:
+
+- Reed-Solomon parity is neither checked nor used for correction: the spec
+  gives the code and the primitive polynomials but not the roots of the
+  generator polynomial. The CRCs find a damaged page; it is not repaired.
+- The CRC of the compressed file header data, the checking sequence and
+  the check data at the end of the page (§5.2.1.1.5, §5.2.1.3, §5.2.1.4)
+  are not checked: their seeds are not all given.
+- The second copies (file header, page map, section map) are not read.
+- Encryption (§5.2 p. 44: "still needs to be described").
+
+Observed in the drawings, beyond the spec:
+
+- SectionNameLength counts bytes, with the two zeros at the end, not
+  characters.
+- A page of AcDb:AcDbObjects can hold more than the "Max size" of the
+  section, 0xF800: up to 0x11500 was seen. "Page Size" in a page entry is
+  the uncompressed size of the page, except for the last page of a
+  section, where it is larger. So the reader bounds a page by the limit on
+  the whole file, not by Max size.
+- CrcSeed is 0 in every drawing, and the CRCs of the two maps match with
+  the decoded seed fields; other values of CrcSeed are untested.
+- There is a section AcDb:AppInfoHistory, and a last section with no name,
+  no data and no pages.
+- The page map is at offset 0 (file offset 0x480).
+
 ## Other sources
 
 | Item | Code | Source |

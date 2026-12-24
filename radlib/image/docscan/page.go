@@ -8,7 +8,7 @@ import (
 
 // brightPage looks for the sheet as the largest bright region of g, a
 // packed image with origin (0, 0), and returns its corners in g's
-// pixels. s is g reduced by the factor f (see workCopy).
+// pixels. s is g reduced by the factor f (see workSide).
 //
 // The bright region comes from an Otsu threshold on the downscaled copy.
 // That threshold can be wrong for the photo: a near-white object

@@ -181,7 +181,7 @@ func TestSplitAcross(t *testing.T) {
 			}
 			return c.at(x, y)
 		})
-		if got := splitAcross(g, Sheet{Corners: q}, [4]float64{50, 50, 50, 50}); got != c.want {
+		if got := splitAcross(g, Sheet{Corners: q}, [4]float64{50, 50, 50, 50}, 50); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 		// One of two sheets is all right, not both as one.

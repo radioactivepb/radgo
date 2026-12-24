@@ -1994,8 +1994,8 @@ func (r *Root) dropTitleBarAreas(t *TitleBar) {
 
 // clearTitleBarAreas leaves the Root's window with no title bar areas.
 func (r *Root) clearTitleBarAreas() {
-	if w := r.Window(); w != nil && w.CustomTitleBar() {
-		w.SetTitleBarAreas()
+	if w := r.Window(); w != nil {
+		w.SetTitleBarAreas() // also while the desktop draws the title bar
 	}
 }
 
@@ -2628,6 +2628,16 @@ func (r *Root) Handle(ev window.Event) {
 		if from == nil && r.titleBar != nil {
 			// The maximize button turns into Restore and back
 			// (TitleBar.syncMaximize), even when the size stays.
+			r.needLayout = true
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	case window.TitleBarEvent:
+		if from == nil {
+			// The window buttons come or go (TitleBar.syncWindow). The
+			// Root may have a bar that it has not met as one yet.
 			r.needLayout = true
 			r.dirty = true
 		}

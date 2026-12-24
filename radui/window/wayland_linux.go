@@ -375,6 +375,7 @@ type wlWindow struct {
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
 	csd                                     bool
+	frame                                   wlFrame // wlframe_linux.go
 	maximized, fullscreen, tiled, activated bool
 	suspended                               bool
 	hover, press                            decoPart
@@ -505,18 +506,16 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	if ww.appID != "" {
 		ww.top.SetAppID(ww.appID)
 	}
+	ww.startFrame()
 	ww.sendMinSize()
 	ww.sendMaxSize()
 	ww.mapped = false
 	ww.sendOwner()
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
-			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
-			mode := uint32(wayland.DecorationServerSide)
-			if ww.w.customTitle {
-				mode = wayland.DecorationClientSide // the app draws the title bar
-			}
-			ww.deco.SetMode(mode)
+			ww.deco.OnConfigure = ww.decoConfigured
+			ww.frame.mode = ww.decoMode()
+			ww.deco.SetMode(ww.frame.mode)
 		}
 	}
 	return nil
@@ -564,7 +563,8 @@ func (ww *wlWindow) applyConfigure() {
 	ww.configured = true
 	ww.keepFloatSize()
 	nw, nh := w.width, w.height
-	if first && ww.ownSessionSize() {
+	ww.applyFrame()
+	if first && ww.ownSessionSize() || ww.frameLeftOther() {
 		nw, nh = ww.ownSize(first)
 	} else if ww.keepSetSize() {
 		// The compositor repeats the size of its last configure while
@@ -762,7 +762,7 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	ww.gpu.fresh = false
 	ww.judge(sb.view, damage)
-	if ww.csd {
+	if ww.ownFrame() {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
 		if k := ww.decoState(); !sb.hasDec || sb.deco != k {
@@ -778,6 +778,9 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	ww.presents++
 	sb.frame, sb.busy = ww.presents, true
+	if _, _, _, _, bw, bh := ww.bufferLayout(); sb.w != bw || sb.h != bh {
+		ww.w.wantFrame() // the title bar came or went while it was drawn
+	}
 	v := sb.viewAt
 	return ww.commitFrame(damage, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]), sb.w, sb.h)
 }

@@ -383,6 +383,8 @@ type winWindow struct {
 	mouseTrack mouseTrack
 	rearmed    bool
 	held       []Button
+	custom     bool                 // the app draws the title bar (wintitlebar_windows.go)
+	bare       bool                 // no decorations
 	ups        releases[winRelease] // for a late StartDrag (dnd_late.go)
 	lastX      float64
 	lastY      float64
@@ -408,7 +410,7 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
-	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
+	ww := &winWindow{b: b, w: w, opts: o, custom: w.customTitle, bare: w.undecorated, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, interval: time.Second / 60}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)
 	if ownerDPI > 0 {
@@ -441,7 +443,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		ww.adjustRect(&r, uint32(w.scale*96))
 		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 	}
-	if o.CustomTitleBar {
+	if ww.custom || ww.bare {
 		// The first WM_NCCALCSIZE came before ww handled messages.
 		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE|win32.SWP_FRAMECHANGED)
 	}

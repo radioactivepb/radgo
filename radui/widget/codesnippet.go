@@ -175,7 +175,8 @@ func (c *CodeEditor) restoreSnippet(sn *codeSnippet, redo bool) bool {
 // indentation of the line it is inserted on, and their leading tabs
 // become the editor's indent unit (tabs, with UseTabs).
 //
-// In snippet mode the stops are boxed. Tab goes to the next stop and
+// In snippet mode the stops are boxed, and inlay hints inside the
+// snippet are not shown. Tab goes to the next stop and
 // Shift+Tab to the one before; typing in a stop changes its mirrors in
 // the same undo step, and text being composed by an input method shows
 // in them once committed. (A stop with mirrors takes one undo step for
@@ -248,6 +249,7 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 	if len(sn.stops) > 1 {
 		c.snip = sn
 		c.saveSnippet(sn)
+		c.relayHints()
 	}
 	c.edited()
 	c.sync(true)
@@ -269,6 +271,7 @@ func (c *CodeEditor) EndSnippet() {
 		return
 	}
 	c.snip = nil
+	c.relayHints()
 	if c.comp != nil && c.comp.choice {
 		c.CloseCompletions()
 	}
@@ -476,6 +479,7 @@ func (c *CodeEditor) adjustSnippet(ch buffer.Change) {
 	default:
 		if k = sn.spanAt(off, cut); k < 0 {
 			c.snip = nil
+			c.relayHints()
 			return
 		}
 	}

@@ -131,8 +131,8 @@ func (c *CodeEditor) SetInlayHints(hints []InlayHint) {
 	}
 	slices.SortStableFunc(c.hints, codeHintOrder)
 	c.measureHints()
-	// Lines laid out in pieces show no hints; the others are laid out
-	// again when next in view.
+	// The lines are laid out again when next in view. (relayHints does
+	// nothing with no hints, and the old ones may all be gone.)
 	for i, r := range c.rows {
 		if r.pieces == nil {
 			c.dropRow(i)
@@ -158,6 +158,19 @@ func (c *CodeEditor) InlayHints() []InlayHint {
 		out = append(out, x)
 	}
 	return out
+}
+
+// relayHints lays lines out again where which hints show has changed.
+// Lines laid out in pieces show none.
+func (c *CodeEditor) relayHints() {
+	if len(c.hints) == 0 {
+		return
+	}
+	for i, r := range c.rows {
+		if r.pieces == nil {
+			c.dropRow(i)
+		}
+	}
 }
 
 // measureHints sets hintCols, the width in columns of the widest line
@@ -307,11 +320,18 @@ func (c *CodeEditor) withHints(i int, disp string, tabs []codeTab, styles []Text
 	src := codeRow{tabs: tabs}
 	var ins []codeInsert
 	var texts []string
+	var shown []*codeHint // the hint of each of ins
 	// Text being composed shows at the caret: before the hints there if
 	// one of them belongs to the text before (see InlayHint.Leading).
 	beforeAt := false
 	for k := first; k < len(c.hints) && c.hints[k].off < next && len(ins) < codeLineHints; k++ {
 		h := &c.hints[k]
+		// Inside a snippet being filled in the code does not parse yet
+		// and a server's hints land among the stops, which say what
+		// goes there anyway.
+		if sn := c.snip; sn != nil && h.off > sn.start && h.off < sn.end {
+			continue
+		}
 		o := min(h.off, le) - ls // an edit can leave one inside "\r\n"
 		beforeAt = beforeAt || o == at && !h.h.Leading
 		if shift > 0 && (o > at || o == at && beforeAt) {
@@ -320,6 +340,10 @@ func (c *CodeEditor) withHints(i int, disp string, tabs []codeTab, styles []Text
 		s := h.padded()
 		ins = append(ins, codeInsert{at: src.toDisp(o), n: len(s), cells: h.cells(), leading: h.h.Leading, tip: h.h.Tooltip})
 		texts = append(texts, s)
+		shown = append(shown, h)
+	}
+	if len(ins) == 0 {
+		return disp, styles, nil
 	}
 	var b strings.Builder
 	p := 0
@@ -334,7 +358,7 @@ func (c *CodeEditor) withHints(i int, disp string, tabs []codeTab, styles []Text
 	out := make([]TextStyle, 0, len(styles)+len(ins)*2)
 	k, added := 0, 0
 	hint := func() {
-		h := &c.hints[first+k]
+		h := shown[k]
 		a := ins[k].at + added
 		if h.h.PaddingLeft {
 			a++

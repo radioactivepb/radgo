@@ -28,13 +28,126 @@ import (
 
 const styleFullSizeContentView = 1 << 15
 
-// customTitleStyle sets up win for a custom title bar.
-func customTitleStyle(win darwin.ID) {
-	win.Send("setStyleMask:", win.SendUint("styleMask")|styleFullSizeContentView)
-	win.Send("setTitlebarAppearsTransparent:", true)
-	win.Send("setTitleVisibility:", uint64(1)) // NSWindowTitleHidden
-	win.Send("setMovable:", false)             // only the app's drag areas move it
+// titleStyle is who draws a window's title bar.
+type titleStyle uint8
+
+const (
+	titleSystem titleStyle = iota
+	titleCustom            // the app, around the traffic lights
+	// titleNone is a custom one without the traffic lights. A window
+	// without NSWindowStyleMaskTitled would not take the keyboard, unless
+	// it is of a class that says it can, and has square corners.
+	titleNone
+)
+
+func (w *Window) titleStyle() titleStyle {
+	switch {
+	case w.undecorated:
+		return titleNone
+	case w.customTitle:
+		return titleCustom
+	}
+	return titleSystem
 }
+
+// setTitleStyle sets up win for st.
+func setTitleStyle(win darwin.ID, st titleStyle) {
+	mask, hidden := win.SendUint("styleMask")&^styleFullSizeContentView, uint64(0)
+	if st != titleSystem {
+		mask, hidden = mask|styleFullSizeContentView, 1 // NSWindowTitleHidden
+	}
+	win.Send("setStyleMask:", mask)
+	win.Send("setTitlebarAppearsTransparent:", st != titleSystem)
+	win.Send("setTitleVisibility:", hidden)
+	win.Send("setMovable:", st == titleSystem) // else only the app's drag areas move it
+	for i := uint64(0); i < 3; i++ {           // close, minimize, zoom
+		win.Send("standardWindowButton:", i).Send("setHidden:", st == titleNone)
+	}
+}
+
+func (cw *cocoaWindow) decorationsChanged() {
+	cw.w.setSystemTitleBar(true)
+	cw.sync()
+	cw.w.wantFrame()
+}
+
+var _ decorationsBackend = (*cocoaWindow)(nil)
+
+// syncTitleStyle gives the window the frame it is to have. In fullscreen,
+// where it has none, that waits until it is back.
+func (cw *cocoaWindow) syncTitleStyle() {
+	st := cw.w.titleStyle()
+	if st == cw.title || cw.parent != nil || cw.asSheet || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
+		return
+	}
+	cw.title = st
+	was := cw.placeNow()
+	// AppKit may call a window of a fixed size zoomed too.
+	zoomed := cw.win.SendBool("isZoomed") && cw.floating.content.W > 0 && cw.floating.frame.Size != was.frame.Size
+	setTitleStyle(cw.win, st)
+	if zoomed {
+		// AppKit kept the content's size and changed the window's, which
+		// then isn't zoomed any more.
+		cw.win.Send("setFrame:display:", was.frame, true)
+		cw.restyled = true
+		// A title bar that comes back lies over the content: the window
+		// has the size it had, so AppKit doesn't lay it out again.
+		size := cw.win.SendRect("contentRectForFrameRect:", was.frame).Size
+		if v := cw.win.Send("contentView"); v.SendRect("frame").Size != size {
+			v.Send("setFrameSize:", size)
+		}
+	} else {
+		cw.win.Send("setFrame:display:", cw.frameFor(was), true)
+	}
+}
+
+// cocoaPlace is where a window is and the size of its content.
+type cocoaPlace struct {
+	frame   darwin.Rect
+	content darwin.Size
+}
+
+func (cw *cocoaWindow) placeNow() cocoaPlace {
+	return cocoaPlace{cw.win.SendRect("frame"), cw.view.SendRect("frame").Size}
+}
+
+// frameFor is the window's frame for a content as large as at p, with the
+// title bar it has now and the top edge where it was.
+func (cw *cocoaWindow) frameFor(p cocoaPlace) darwin.Rect {
+	f := cw.win.SendRect("frameRectForContentRect:", darwin.Rect{Origin: p.frame.Origin, Size: p.content})
+	f.Origin = darwin.Point{X: p.frame.Origin.X, Y: p.frame.Origin.Y + p.frame.Size.H - f.Size.H}
+	return f
+}
+
+// syncFloating keeps in floating the place of the window from before it is
+// zoomed. AppKit goes back to the frame it had then, which is of the wrong
+// size for the content when the title bar has come or gone since (restyled).
+func (cw *cocoaWindow) syncFloating() {
+	if cw.parent != nil || cw.win.SendUint("styleMask")&styleFullScreen != 0 ||
+		cw.win.SendBool("isMiniaturized") || cw.win.SendBool("isZoomed") {
+		return
+	}
+	if cw.restyled {
+		cw.restyled = false
+		if cw.win.SendRect("frame").Size == cw.floating.frame.Size { // by its zoom button
+			cw.win.Send("setFrame:display:", cw.frameFor(cw.floating), true)
+		}
+	}
+	cw.floating = cw.placeNow()
+}
+
+// zoom maximizes the window, or gives it its floating size back.
+func (cw *cocoaWindow) zoom() {
+	cw.syncFloating()
+	if !cw.restyled || cw.floating.content.W <= 0 {
+		cw.win.Send("zoom:", darwin.ID(0))
+		return
+	}
+	cw.restyled = false
+	cw.win.Send("setFrame:display:animate:", cw.frameFor(cw.floating), true, true)
+}
+
+const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 
 // titleBarPress handles a press on a TitleBarDrag area and reports
 // whether it did; such a press must not also go to -sendEvent:.

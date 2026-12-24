@@ -66,7 +66,7 @@ A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new s
 
 Widgets embed Base, which holds the tree links, the widget's rectangle and its layout hints, and supplies defaults for the Widget methods. A custom widget embeds Base and overrides what it needs: Measure and Arrange for layout, Paint for drawing and Event for input. Sizes and coordinates are logical pixels; the Painter applies the window's scale. Each widget's rectangle is relative to its parent.
 
-Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
+Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. With Num Lock off the keypad's keys are Home, the arrows, Delete and so on to every widget: a press nothing used under its own name (KeyKP7) is sent again as that key (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
@@ -91,6 +91,8 @@ Root.SetUIScale zooms the whole interface, as a browser does: 1.25 makes text, c
 ### Dialog windows
 
 Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's window and modal to it, so it can be moved off the window and be bigger than it. Set Root.DialogWindows to make ShowDialog do so for every dialog, the built\-in ones (Alert, Confirm, Prompt, wizards, DocumentController, updateprompt) included; where a window cannot open (an offscreen host, a fullscreen window, an error from the window package), the dialog shows in the window as before. In\-window dialogs stay the default.
+
+On macOS, set Root.DialogSheets as well to show those windows as sheets, attached under the title bar of the window they belong to (window.Options.Sheet). It is off by default, and ignored on other platforms. A sheet has no title bar, so the dialog needs a Cancel button or OnCancel (Escape, Command\-W); it cannot be moved or resized by the user. ShowDialog then uses a sheet in a fullscreen window too. A window shows one sheet at a time: a second dialog of the same Root waits, unseen, until the first closes (the input still goes to the one on the screen), and a dialog shown from a sheet is a sheet on it. Sheets have not been tried by hand on a Mac.
 
 The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Real Linux desktops are untested (see window's "Owned and modal windows").
 
@@ -761,6 +763,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (f \*Flex) WithPadding(p Insets) \*Flex](<#Flex.WithPadding>)
   - [func (f \*Flex) WithWrap(on bool) \*Flex](<#Flex.WithWrap>)
 - [type FocusEvent](<#FocusEvent>)
+- [type FocusWithinWatcher](<#FocusWithinWatcher>)
 - [type FoldKind](<#FoldKind>)
 - [type FoldRange](<#FoldRange>)
 - [type FontStyle](<#FontStyle>)
@@ -860,6 +863,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Interceptor](<#Interceptor>)
 - [type Justify](<#Justify>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e \*KeyEvent) NavKey() window.Key](<#KeyEvent.NavKey>)
   - [func (e \*KeyEvent) Shortcut(mods window.Mods, key window.Key) bool](<#KeyEvent.Shortcut>)
 - [type Keymap](<#Keymap>)
   - [func NewKeymap(actions ...\*Action) \*Keymap](<#NewKeymap>)
@@ -1142,6 +1146,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) Actions() []\*Action](<#Root.Actions>)
   - [func (r \*Root) AddActions(actions ...\*Action)](<#Root.AddActions>)
   - [func (r \*Root) After(d time.Duration, fn func()) (cancel func())](<#Root.After>)
+  - [func (r \*Root) AfterClose(fn func()) (stop func())](<#Root.AfterClose>)
   - [func (r \*Root) Alert(title, message string, onOK func()) \*Dialog](<#Root.Alert>)
   - [func (r \*Root) Animate(fn func(now time.Time) bool) (stop func())](<#Root.Animate>)
   - [func (r \*Root) Announce(text string, p a11y.Politeness)](<#Root.Announce>)
@@ -6160,7 +6165,7 @@ Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlight
 
 What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. A completion can be a snippet with tab stops to fill in (InsertSnippet). The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are.
+Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are; a whole value it sets back keeps the lines of every "…" it still has.
 
 Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
 
@@ -10794,6 +10799,21 @@ FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 type FocusEvent struct{ Focused bool }
 ```
 
+<a name="FocusWithinWatcher"></a>
+## type FocusWithinWatcher
+
+FocusWithinWatcher is implemented by widgets that act when the keyboard focus comes into them or leaves them, such as a panel that slides away when the focus leaves it. A FocusEvent tells only the focused widget itself; this tells the widgets around it.
+
+FocusWithinChanged(true) is called when the focus came to the widget or one inside it, and FocusWithinChanged(false) when it then left, for another widget or for none (a click on something that cannot take the focus). Both are called at the Root's next Frame, not during the move, so a handler may change the tree; a widget that got and lost the focus between two frames is told false only. A menu, popover or dialog that takes the focus above the widget does not count as leaving it: the widget hears of it only if the focus is elsewhere once that layer is gone. Removing the focused widget from the tree does not count either, until the focus moves again, and a widget that is itself removed is told nothing. A window that loses the desktop's focus keeps its focused widget, so nothing is called.
+
+Experimental: new in 0.6.
+
+```go
+type FocusWithinWatcher interface {
+    FocusWithinChanged(within bool)
+}
+```
+
 <a name="FoldKind"></a>
 ## type FoldKind
 
@@ -10848,8 +10868,12 @@ const (
     Regular FontStyle = iota
     Bold
     Mono
-    Italic     // the regular family's italic, or upright where it has none
-    BoldItalic // the bold family's italic, or bold
+    // Italic and BoldItalic are the regular and bold families' italics. A
+    // NewTheme slants the upright letters where the system's family has
+    // none (text.Font.SyntheticSlant); a theme of NewThemeFonts, which is
+    // given no italic fonts, draws them upright.
+    Italic
+    BoldItalic
 )
 ```
 
@@ -12471,7 +12495,7 @@ const (
 <a name="KeyEvent"></a>
 ## type KeyEvent
 
-KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it.
+KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it. A keypad press that navigates (NavKey) and that nothing used is sent a second time, with the navigation key.
 
 ```go
 type KeyEvent struct {
@@ -12485,8 +12509,24 @@ type KeyEvent struct {
     Pressed bool
     Repeat  bool
     Mods    window.Mods
+    // Layout is what the key means on the active layout beyond Key, as in
+    // window.KeyEvent.
+    //
+    // Experimental: new in 0.6.
+    Layout window.KeyLayout
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (\*KeyEvent) NavKey
+
+```go
+func (e *KeyEvent) NavKey() window.Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Shortcut"></a>
 ### func (\*KeyEvent) Shortcut
@@ -12906,7 +12946,7 @@ type LazyStyler interface {
 <a name="List"></a>
 ## type List
 
-List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled).
+List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled). Set Text also with Row: type\-ahead goes by it, and on macOS VoiceOver names a row by it that is out of view, which it otherwise calls by its number.
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
@@ -13095,7 +13135,7 @@ func main() {
 func (l *List) Access(c *AccessContext)
 ```
 
-Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets.
+Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets, on macOS each in a virtual list item.
 
 <a name="List.AccessRequest"></a>
 ### func (\*List) AccessRequest
@@ -16244,6 +16284,18 @@ type Root struct {
     // the window is fullscreen, or the dialog's window does not open.
     // The zero value keeps in-window dialogs. Experimental.
     DialogWindows bool
+    // DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+    // and so every ShowDialog while DialogWindows is on) as macOS
+    // sheets, attached under the window's title bar
+    // (window.Options.Sheet). A sheet has no title bar and no close
+    // button: give the dialog a Cancel button or OnCancel, which Escape
+    // runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+    // It has no effect on other platforms, and none on dialogs drawn
+    // inside the window. Dialogs shown from a sheet are sheets on it.
+    // Off by default.
+    //
+    // Experimental: new in 0.6, and not yet tried by hand on a Mac.
+    DialogSheets bool
 
     // Transitions plays the built-in transitions: Tabs fade between
     // pages, an Expander slides open and closed, and toasts slide in.
@@ -16263,6 +16315,14 @@ type Root struct {
     // actions registered with AddActions, then Tab moves focus, the
     // Menu key and Shift+F10 open the focused widget's context menu,
     // Escape dismisses a layer).
+    //
+    // A keypad key keeps its own Key (KeyKP7) here and in every widget
+    // and shortcut first. When none of them used a press that navigates
+    // (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+    // with the navigation key: to the focused widget and its ancestors,
+    // then OnKey and the shortcuts. So OnKey can see one press twice, and
+    // widgets get the release under both names too. macOS's keypad has no
+    // Num Lock, so there this never happens.
     OnKey func(e *KeyEvent) bool
     // OnClose is called when the user asks to close the window; return
     // false to keep it open. Nil closes.
@@ -16386,6 +16446,17 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func())
 ```
 
 After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
+
+<a name="Root.AfterClose"></a>
+### func (\*Root) AfterClose
+
+```go
+func (r *Root) AfterClose(fn func()) (stop func())
+```
+
+AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
+
+Experimental: new in 0.6.
 
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert
@@ -17190,6 +17261,8 @@ func (r *Root) ShowDialogWindow(d *Dialog) error
 ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; content taller than that is cut off at the bottom, as dialogs do not scroll. d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
+
+With DialogSheets on, the window is a sheet on macOS: it has no title bar, cannot be moved or resized by the user (it still grows with its content), and a second dialog of r waits until the first closes.
 
 Experimental: dialog windows are new in 0.3, tried by hand only on Windows 11 and macOS; see "Dialog windows" in the package doc.
 
@@ -23632,7 +23705,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorations change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

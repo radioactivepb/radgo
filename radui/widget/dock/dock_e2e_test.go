@@ -118,8 +118,9 @@ func floatTabDragE2E(t *testing.T, busy time.Duration) {
 		testutil.PostMouse(testutil.MouseUp, click[0], click[1])
 		pump(300 * time.Millisecond)
 
-		tab := winCenter(fv.g.tabs)
-		tab.X = fv.g.tabs.WindowRect().X + fv.g.tabs.TabRect(0).W/2
+		tabs := d.groups[d.m.group("b")].tabs
+		tab := winCenter(tabs)
+		tab.X = tabs.WindowRect().X + tabs.TabRect(0).W/2
 		from, down := contentAt(float, tab.X, tab.Y), contentAt(float, tab.X, tab.Y+100)
 		to := contentAt(w, 6, 200)
 		if covered(from) {

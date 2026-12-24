@@ -1,0 +1,384 @@
+package build
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"debug/pe"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/app/pack"
+)
+
+// TestAppPrograms runs "package" for an app with a second program and
+// looks into every package.
+func TestAppPrograms(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("an AppDir needs symbolic links")
+	}
+	dir := module(t)
+	writeFile(t, filepath.Join(dir, "cmd/tool/main.go"), "package main\n\nfunc main() {}\n")
+	writeFile(t, filepath.Join(dir, "icon.svg"), "<svg/>")
+	writeFile(t, filepath.Join(dir, "other/notes.txt"), "mine")
+	fakeRuntime(t, dir, "runtime-x86_64")
+
+	var mu sync.Mutex
+	var signed []string
+	var st *AppSteps
+	b, _ := newTest(t, dir, "-Dversion=1.0", "-Dappimage-runtimes=.", "package")
+	own := b.Step("own", func(ctx context.Context, r *Run) error {
+		return os.WriteFile(r.Path("own.bin"), []byte("own"), 0o644)
+	}).Outputs("own.bin")
+	st = b.App(&AppSpec{
+		App: pack.App{ID: "com.example.Hello", Name: "Hello",
+			SVGIcon: "icon.svg", GenericName: "Greeter",
+			DesktopKeys: map[string]string{"TryExec": "hello", "X-ExecArg": "-e"},
+			Actions:     []pack.DesktopAction{{ID: "new-window", Name: "New Window", Args: []string{"--new"}}},
+		},
+		Main:    "./cmd/hello",
+		Targets: MustTargets("linux/amd64", "darwin/arm64", "windows/amd64"),
+		Build: ExeOptions{SignWindows: func(ctx context.Context, r *Run, file string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			signed = append(signed, filepath.Base(file))
+			return nil
+		}},
+		Files:     []string{"README"},
+		Programs:  []Program{{Name: "tool", Main: "./cmd/tool"}},
+		MacApp:    MacAppOptions{Executable: "hi"},
+		Artifacts: []*Step{own},
+	})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dist := filepath.Join(dir, "dist")
+
+	// Windows: the app without a console window, the tool with one, both
+	// signed once, both in the zip.
+	for name, want := range map[string]uint16{"hello.exe": pe.IMAGE_SUBSYSTEM_WINDOWS_GUI, "tool.exe": pe.IMAGE_SUBSYSTEM_WINDOWS_CUI} {
+		f, err := pe.Open(filepath.Join(dist, "bin/windows-amd64", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := f.OptionalHeader.(*pe.OptionalHeader64).Subsystem; got != want {
+			t.Errorf("%s: subsystem %d, want %d", name, got, want)
+		}
+		f.Close()
+	}
+	slices.Sort(signed)
+	if !slices.Equal(signed, []string{"hello.exe", "tool.exe"}) {
+		t.Errorf("signed %v", signed)
+	}
+	win := zipModes(t, filepath.Join(dist, "hello-1.0-windows-amd64.zip"))
+	for _, n := range []string{"hello.exe", "tool.exe", "README"} {
+		if _, ok := win["hello-1.0-windows-amd64/"+n]; !ok {
+			t.Errorf("Windows zip lacks %s: %v", n, win)
+		}
+	}
+
+	mac := zipModes(t, filepath.Join(dist, "Hello-1.0-macos-arm64.zip"))
+	for n, mode := range map[string]fs.FileMode{
+		"Hello.app/Contents/MacOS/hi": 0o755, "Hello.app/Contents/MacOS/tool": 0o755,
+		"Hello.app/Contents/Resources/README": 0o644, "Hello.app/Contents/Info.plist": 0o644,
+	} {
+		if mac[n].Perm() != mode {
+			t.Errorf("mac zip: %s has mode %v, want %v (%v)", n, mac[n], mode, mac)
+		}
+	}
+
+	app := filepath.Join(dist, "flatpak/app")
+	for _, n := range []string{"bin/hello", "bin/tool", "share/doc/com.example.Hello/README",
+		"share/icons/hicolor/scalable/apps/com.example.Hello.svg"} {
+		if _, err := os.Stat(filepath.Join(app, n)); err != nil {
+			t.Error(err)
+		}
+	}
+	entry, _ := os.ReadFile(filepath.Join(app, "share/applications/com.example.Hello.desktop"))
+	for _, want := range []string{"GenericName=Greeter\n", "TryExec=hello\n", "X-ExecArg=-e\n",
+		"Actions=new-window;\n", "[Desktop Action new-window]\n", "Exec=hello --new\n"} {
+		if !strings.Contains(string(entry), want) {
+			t.Errorf("desktop entry lacks %q:\n%s", want, entry)
+		}
+	}
+	if st.Flatpak == nil || st.MacZip == nil {
+		t.Fatal("missing steps")
+	}
+
+	sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
+	for _, n := range []string{"Hello-1.0-macos-arm64.zip", "Hello-1.0-x86_64.AppImage", "own.bin"} {
+		if !strings.Contains(string(sums), n) {
+			t.Errorf("SHA256SUMS lacks %s:\n%s", n, sums)
+		}
+	}
+}
+
+func zipModes(t *testing.T, p string) map[string]fs.FileMode {
+	t.Helper()
+	z, err := zip.OpenReader(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	m := map[string]fs.FileMode{}
+	for _, f := range z.File {
+		m[f.Name] = f.Mode()
+	}
+	return m
+}
+
+// TestZsync compares with the file zsyncmake 0.6.2 writes for the same
+// 5000 bytes.
+func TestZsync(t *testing.T) {
+	dir := t.TempDir()
+	data := make([]byte, 5000)
+	for i := range data {
+		data[i] = byte(i*7 + i/251)
+	}
+	file := filepath.Join(dir, "f.bin")
+	writeFile(t, file, string(data))
+	if err := writeZsync(file+".zsync", file, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(file + ".zsync")
+	header := "zsync: 0.6.2\nFilename: f.bin\nBlocksize: 2048\nLength: 5000\n" +
+		"Hash-Lengths: 2,2,3\nURL: f.bin\nSHA-1: 4cf21dc253b30f38a811e6886686a7bc8dbc21c7\n\n"
+	sums := "\xdb\x50\xb0\xd2\x62\x6a\x10\x0a\xcd\x37\xff\xae\xde\x35\x8d"
+	if string(got) != header+sums {
+		t.Errorf("zsync file:\n%q\nwant\n%q", got, header+sums)
+	}
+}
+
+// rewrite sends every request to a test server, keeping the host the
+// request was for, as github.com cannot be replaced by its address.
+type rewrite struct{ to *url.URL }
+
+func (rw rewrite) RoundTrip(r *http.Request) (*http.Response, error) {
+	c := r.Clone(r.Context())
+	c.Host = r.URL.Host
+	c.URL.Scheme, c.URL.Host = rw.to.Scheme, rw.to.Host
+	return http.DefaultTransport.RoundTrip(c)
+}
+
+func TestPublishGitHub(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "My App.txt"), "new")
+	writeFile(t, filepath.Join(dir, "kept.txt"), "kept")
+	var mu sync.Mutex
+	var calls []string
+	var uploadURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Header.Get("Authorization") != "token tok" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.Method+" "+r.Host+r.URL.RequestURI())
+		switch {
+		case r.Method == http.MethodGet:
+			// A draft is not found by its tag, only in the list.
+			if !strings.Contains(r.URL.Path, "/tags/") {
+				io.WriteString(w, `[{"id":5,"tag_name":"v1","draft":true,"upload_url":"`+uploadURL+
+					`","assets":[{"id":8,"name":"My.App.txt"},{"id":9,"name":"kept.txt"}]}]`)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && string(body) == "new" && r.ContentLength == 3:
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{}`)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+	to, _ := url.Parse(srv.URL)
+	publish := func(keep bool, file string) error {
+		b, _ := newTest(t, dir, "-f", "p")
+		files := b.Step("files", nil).Outputs(file)
+		b.Publish("p", &Release{Server: "https://github.com", Repo: "me/app", Tag: "v1", Token: "tok",
+			Draft: true, KeepExisting: keep, Client: &http.Client{Transport: rewrite{to}}}, files)
+		return b.Run(context.Background())
+	}
+
+	uploadURL = "https://uploads.github.com/repos/me/app/releases/5/assets{?name,label}"
+	if err := publish(false, "My App.txt"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"GET api.github.com/repos/me/app/releases/tags/v1",
+		"GET api.github.com/repos/me/app/releases?per_page=100",
+		"DELETE api.github.com/repos/me/app/releases/assets/8",
+		"POST uploads.github.com/repos/me/app/releases/5/assets?name=My+App.txt",
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls:\n%s", strings.Join(calls, "\n"))
+	}
+
+	calls = nil
+	if err := publish(true, "kept.txt"); err != nil || len(calls) != 2 {
+		t.Errorf("KeepExisting: %v, calls %v", err, calls)
+	}
+
+	// The token is not sent to an upload address elsewhere.
+	calls, uploadURL = nil, "https://evil.example/assets{?name}"
+	if err := publish(false, "My App.txt"); err == nil || !strings.Contains(err.Error(), "upload address") {
+		t.Errorf("foreign upload address: %v", err)
+	}
+}
+
+func TestPublishRefusesUntagged(t *testing.T) {
+	b, _ := newTest(t, t.TempDir(), "p")
+	b.Publish("p", &Release{Server: "http://127.0.0.1:1", Repo: "me/app", Tag: "app-" + b.Version(), Token: "tok"})
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "not a tagged") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestFlatpakBundle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are shell scripts")
+	}
+	dir := module(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "log")
+	for _, name := range []string{"flatpak", "flatpak-builder"} {
+		// Each records its arguments; build-bundle writes its file.
+		script := "#!/bin/sh\necho \"" + name + " $*\" >>'" + log + "'\n" +
+			"case $1 in build-init) mkdir -p \"$3\" ;; build-bundle) : >\"$5\" ;; esac\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	for _, noSandbox := range []bool{false, true} {
+		os.Remove(log)
+		b, _ := newTest(t, dir, "-f", "-Dversion=1.0", "bundle")
+		exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+		manifest := b.Flatpak("manifest", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"}, nil)
+		b.FlatpakBundle("bundle", manifest, &FlatpakBundleOptions{NoSandbox: noSandbox})
+		if err := b.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "dist/Hello-1.0-x86_64.flatpak")); err != nil {
+			t.Error(err)
+		}
+		got, _ := os.ReadFile(log)
+		want := []string{"flatpak-builder --force-clean --arch=x86_64 --default-branch=stable",
+			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo}
+		if noSandbox {
+			want = []string{"flatpak build-init --arch=x86_64 ",
+				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion,
+				"flatpak build-finish --command=exe --socket=wayland",
+				"flatpak build-export --arch=x86_64 --disable-sandbox",
+				"flatpak build-bundle --arch=x86_64"}
+		}
+		for _, w := range want {
+			if !bytes.Contains(got, []byte(w)) {
+				t.Errorf("NoSandbox %v: no %q in\n%s", noSandbox, w, got)
+			}
+		}
+		if noSandbox {
+			p := filepath.Join(dir, ".build-cache/flatpak/bundle/build/files/bin/exe")
+			if fi, err := os.Stat(p); err != nil || fi.Mode()&0o111 == 0 {
+				t.Errorf("program in the build folder: %v %v", fi, err)
+			}
+		}
+	}
+}
+
+func TestOtherPrograms(t *testing.T) {
+	// "Hello" sorts before "tool" but is the bundle's program, and "a"
+	// sorts before both but is not.
+	bundle := filepath.Join(t.TempDir(), "Hello.app")
+	for _, n := range []string{"Hello", "a", "tool"} {
+		writeFile(t, filepath.Join(bundle, "Contents/MacOS", n), n)
+	}
+	writeFile(t, filepath.Join(bundle, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Hello</string></dict></plist>`)
+	got, err := otherPrograms(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range got {
+		got[i] = filepath.Base(got[i])
+	}
+	if !slices.Equal(got, []string{"a", "tool"}) {
+		t.Errorf("otherPrograms = %v", got)
+	}
+}
+
+// A wrong file in the cache of the pinned runtime is refused.
+func TestDefaultRuntimePinned(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	dir := module(t)
+	fakeRuntime(t, dir, "fake")
+	data, _ := os.ReadFile(filepath.Join(dir, "fake"))
+	writeFile(t, filepath.Join(dir, ".build-cache/appimage", runtimeRelease, "runtime-x86_64"), string(data))
+	b, _ := newTest(t, dir, "-Dversion=1.0", "img")
+	exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+	b.AppImage("img", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"}, nil)
+	err := b.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), runtimeSHA256["x86_64"]) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCodeSign(t *testing.T) {
+	for _, opt := range []*CodeSignOptions{nil, {}, {Identity: "-", NotaryProfile: "p"}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("CodeSign(%+v) did not panic", opt)
+				}
+			}()
+			CodeSign(opt)
+		}()
+	}
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	// An ad-hoc signature needs no certificate, so a Mac can check the
+	// order of the signing commands.
+	dir := module(t)
+	writeFile(t, filepath.Join(dir, "cmd/tool/main.go"), "package main\n\nfunc main() {}\n")
+	b, _ := newTest(t, dir, "-Dversion=1.0", "app")
+	targets := &ExeOptions{Targets: MustTargets("darwin/amd64", "darwin/arm64")}
+	exe := b.Exe("hello", "./cmd/hello", targets)
+	tool := b.Exe("tool", "./cmd/tool", targets)
+	b.MacApp("app", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"},
+		&MacAppOptions{Sign: CodeSign(&CodeSignOptions{Identity: "-"}), Programs: []*Step{tool}})
+	err := b.Run(context.Background())
+	if runtime.GOOS != "darwin" {
+		if err == nil || !strings.Contains(err.Error(), "needs a Mac") {
+			t.Fatalf("err = %v", err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}

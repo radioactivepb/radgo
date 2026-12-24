@@ -142,16 +142,21 @@
 // macOS makes it a child window of the owner (addChildWindow:ordered:),
 // with no miniaturize button and centered over the owner, and holds
 // the owner's input back with the shared filter only (no
-// runModalForWindow:, which would block the loop, and no sheet). The
-// same filter holds back a window that has a sheet of macOS's own, such
-// as widget/print's. Owned windows are experimental: checked on Wayland
+// runModalForWindow:, which would block the loop). With Options.Sheet a
+// modal window is a sheet on its owner there instead
+// (beginSheet:completionHandler: with no handler, and endSheet:; one at
+// a time per window, the rest wait their turn), which the other
+// platforms ignore. The same filter holds back a window that has a
+// sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland
 // against a fake compositor, on X11 against a fake server and Xvfb
 // without a window manager, and on Windows and macOS by tests that run on
 // GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog
 // windows were tried by hand on Windows 11 and macOS, dock panels there
 // and on KDE Plasma (0.3); dialog windows are untested on real Linux
 // desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
-// return on macOS are fixed since (#111).
+// return on macOS are fixed since (#111). Sheets (Options.Sheet) are
+// newer: the macOS code is cross-compiled and vetted, and its tests are
+// written for GitHub's Mac runners; nobody has tried it by hand.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -214,6 +219,15 @@
 // TitleBar does all of this. Experimental: checked on Wayland against a
 // fake compositor and on X11 against Xvfb; on macOS only a press on a
 // title bar button is tested, on GitHub's runners.
+//
+// With Options.PreferSystemTitleBar the app draws its bar only where the
+// desktop has none for the window, as under GNOME on Wayland.
+// Options.Undecorated and SetDecorations take the title bar and border away
+// altogether, also while the window is open. Window.CustomTitleBar says
+// whether the app has to draw a bar now, and a TitleBarEvent when that
+// changes. All of this is new in 0.6 and experimental: checked with KDE Plasma
+// 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13
+// and, on X11, Openbox.
 //
 // # Translucent windows
 //

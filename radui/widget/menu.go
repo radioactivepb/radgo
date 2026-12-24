@@ -552,7 +552,8 @@ func (m *menu) Event(e Event) bool {
 		}
 		// Right to left, submenus open to the left, so Left opens one
 		// and Right goes back, as in the menu bar's mirrored order.
-		switch m.visualKey(e.Key) {
+		// The menu uses every key, so no keypad key comes again for it.
+		switch m.visualKey(e.NavKey()) {
 		case window.KeyDown:
 			m.move(1)
 		case window.KeyUp:

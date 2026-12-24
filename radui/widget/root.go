@@ -3,6 +3,7 @@ package widget
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -253,10 +254,24 @@ type Root struct {
 	// the window is fullscreen, or the dialog's window does not open.
 	// The zero value keeps in-window dialogs. Experimental.
 	DialogWindows bool
+	// DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+	// and so every ShowDialog while DialogWindows is on) as macOS
+	// sheets, attached under the window's title bar
+	// (window.Options.Sheet). A sheet has no title bar and no close
+	// button: give the dialog a Cancel button or OnCancel, which Escape
+	// runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+	// It has no effect on other platforms, and none on dialogs drawn
+	// inside the window. Dialogs shown from a sheet are sheets on it.
+	// Off by default.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
-	// where the host cannot), the Roots of the ones open, oldest first,
-	// and for a dialog window's own Root, its owner and dialog.
+	// where the host cannot), whether they can be sheets there, the Roots
+	// of the ones open, oldest first, and for a dialog window's own Root,
+	// its owner and dialog.
 	newDialogHost dialogWinFactory
+	canSheet      bool
 	dialogRoots   []*Root
 	dlg           *dialogRoot
 	// Tool windows (toolwindow.go): the factory, the Roots of the open
@@ -359,6 +374,12 @@ type Root struct {
 	// without scrolling to it, until the user types (showTyping).
 	unshown Widget
 
+	// focusWatched are the FocusWithinWatchers that have had the focus,
+	// and focusLost says the focused widget left the tree since the
+	// focus last moved (focuswithin.go).
+	focusWatched []focusWatch
+	focusLost    bool
+
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
@@ -428,6 +449,11 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	closeHooks []*closeHook // AfterClose's, until the window closes
+	// navKeys holds the keypad keys down whose press was sent again as a
+	// navigation key, and that key, for their release.
+	navKeys map[window.Key]window.Key
+
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
 
@@ -436,6 +462,14 @@ type Root struct {
 	// actions registered with AddActions, then Tab moves focus, the
 	// Menu key and Shift+F10 open the focused widget's context menu,
 	// Escape dismisses a layer).
+	//
+	// A keypad key keeps its own Key (KeyKP7) here and in every widget
+	// and shortcut first. When none of them used a press that navigates
+	// (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+	// with the navigation key: to the focused widget and its ancestors,
+	// then OnKey and the shortcuts. So OnKey can see one press twice, and
+	// widgets get the release under both names too. macOS's keypad has no
+	// Num Lock, so there this never happens.
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -480,6 +514,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 		r.newDialogHost = windowDialogs
+		r.canSheet = runtime.GOOS == "darwin"
 		r.newToolHost = windowTools
 	}
 	r.seedDeskScale()
@@ -567,6 +602,9 @@ func (r *Root) closeHost() {
 		r.cancelTasks()
 		c.Close()
 		r.endDragClosed()
+		if !r.hostClosed() {
+			r.runAfterClose() // the Root cannot see that such a Host closed
+		}
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -935,6 +973,7 @@ func (r *Root) showTyping() func() {
 // did not ask for (a List taking it from a row that scrolled away) pass
 // false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
+	r.focusLost = false
 	if w == r.focus {
 		return
 	}
@@ -964,6 +1003,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
+		r.noteFocus(w)
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
 		// A focus-in handler that moved the focus on has unfocused w
@@ -1175,6 +1215,7 @@ func (r *Root) forget(w Widget) {
 	if r.focus == w {
 		r.endComposition(w)
 		r.focus = nil
+		r.focusLost = true
 	}
 	if r.capture == w {
 		// Tell it, as hiddenChanged does, so it drops a drag or a
@@ -1797,6 +1838,8 @@ func (r *Root) frameClosed() {
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
+	r.runAfterClose()
+	r.flushCommits() // and what those queued, such as widgets moved out
 	clear(r.timers)
 	clear(r.anims)
 	r.timers, r.anims = nil, nil
@@ -1982,8 +2025,8 @@ func (r *Root) dropTitleBarAreas(t *TitleBar) {
 
 // clearTitleBarAreas leaves the Root's window with no title bar areas.
 func (r *Root) clearTitleBarAreas() {
-	if w := r.Window(); w != nil && w.CustomTitleBar() {
-		w.SetTitleBarAreas()
+	if w := r.Window(); w != nil {
+		w.SetTitleBarAreas() // also while the desktop draws the title bar
 	}
 }
 
@@ -2046,6 +2089,7 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.syncFocusWithin()
 	r.syncActions()
 	r.syncMenu()
 	// The window can need a frame for itself, such as for the title bar that
@@ -2561,7 +2605,7 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.KeyEvent:
 		r.mods = e.Mods
-		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
 	case window.DropEvent:
@@ -2616,6 +2660,16 @@ func (r *Root) Handle(ev window.Event) {
 		if from == nil && r.titleBar != nil {
 			// The maximize button turns into Restore and back
 			// (TitleBar.syncMaximize), even when the size stays.
+			r.needLayout = true
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	case window.TitleBarEvent:
+		if from == nil {
+			// The window buttons come or go (TitleBar.syncWindow). The
+			// Root may have a bar that it has not met as one yet.
 			r.needLayout = true
 			r.dirty = true
 		}
@@ -3249,28 +3303,30 @@ func (r *Root) key(e *KeyEvent) {
 		}
 		return
 	}
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
-		if w.Event(e) {
-			return
-		}
-	}
 	if !e.Pressed {
+		r.sendKey(e)
+		// The release of a press that was sent again (below) is too.
+		if k, ok := r.navKeys[e.Key]; ok {
+			delete(r.navKeys, e.Key)
+			r.sendKey(e.asNav(k))
+		}
 		return
 	}
-	if r.OnKey != nil && r.OnKey(e) {
+	if !e.Repeat {
+		delete(r.navKeys, e.Key)
+	}
+	if r.sendKey(e) {
 		return
 	}
-	if !r.modalOpen() && menuShortcut(r.content, e) {
-		return
-	}
-	if r.actionShortcut(e) {
-		return
-	}
-	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
-		return
-	}
-	if r.zoomKey(e) {
-		return
+	// A keypad key that navigates and that nothing used comes again as
+	// its navigation key, so shortcuts on the keypad's own keys win.
+	if n := e.navEvent(); n != nil {
+		if r.navKeys == nil {
+			r.navKeys = map[window.Key]window.Key{}
+		}
+		r.navKeys[e.Key] = n.Key
+		r.sendKey(n)
+		return // none of the keys below is a navigation key
 	}
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
@@ -3295,6 +3351,32 @@ func (r *Root) key(e *KeyEvent) {
 			}
 		}
 	}
+}
+
+// sendKey offers e to the focused widget and its ancestors and, for a
+// press, to OnKey and the shortcuts, and reports whether one used it.
+func (r *Root) sendKey(e *KeyEvent) bool {
+	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+		if w.Event(e) {
+			return true
+		}
+	}
+	if !e.Pressed {
+		return false
+	}
+	if r.OnKey != nil && r.OnKey(e) {
+		return true
+	}
+	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return true
+	}
+	if r.actionShortcut(e) {
+		return true
+	}
+	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
+		return true
+	}
+	return r.zoomKey(e)
 }
 
 // keyContextMenu opens the context menu of the focused widget, or of

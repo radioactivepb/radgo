@@ -1,4 +1,4 @@
-# Regenerate with: python3 gen_golden.py us.xkb us.golden de.xkb de.golden us_ru.xkb us_ru.golden fr.xkb fr.golden
+# Regenerate with: python3 gen_golden.py us.xkb us.golden de.xkb de.golden us_ru.xkb us_ru.golden fr.xkb fr.golden us_de.xkb us_de.golden
 # Keymaps come from: xkbcli compile-keymap --layout <layout> [--options ...] (libxkbcommon 1.6).
 # Writes golden files: for each keymap, keycode and modifier combination,
 # the keysym and UTF-8 libxkbcommon produces.

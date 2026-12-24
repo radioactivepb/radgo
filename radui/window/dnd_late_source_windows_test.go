@@ -69,7 +69,7 @@ func TestLateDropSourceProcess(t *testing.T) {
 	// ends with os.Exit (#366).
 	if dir := os.Getenv("XDG_RUNTIME_DIR"); strings.HasPrefix(filepath.Base(dir), "radui-rt") {
 		if err := os.RemoveAll(dir); err != nil {
-			t.Error(err)
+			fmt.Fprintln(os.Stderr, "late drop source:", err) // t.Error would not be seen
 		}
 	}
 	runtime.LockOSThread() // until the process ends

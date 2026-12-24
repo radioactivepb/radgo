@@ -82,11 +82,29 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), del, ins
 }
 
-// addsLine reports whether the change from ov to nv puts in a line break,
-// as a terminal's output does and a typed letter does not.
-func addsLine(ov, nv string) bool {
-	p, s := commonEnds(ov, nv)
-	return strings.Contains(nv[p:len(nv)-s], "\n")
+// isOutput reports whether a terminal's change from o to n is output, as
+// far as the text says: it changes the rows above the caret's, by adding
+// some or by scrolling. Typing changes the caret's row, and may change
+// rows below it, such as the ruler of an editor.
+func isOutput(o, n *Text) bool {
+	above := func(t *Text) string {
+		return t.Value[:strings.LastIndexByte(t.Value[:charStart(t.Value, t.Caret)], '\n')+1]
+	}
+	return o.Value != n.Value && above(o) != above(n)
+}
+
+// losesOutput reports whether text that is in cur but not in told, the
+// text last told of, is scrolled or wiped away when cur becomes next.
+func losesOutput(told, cur, next string) bool {
+	if cur == next {
+		return false
+	}
+	start, _ := commonEnds(told[len(scrolledOff(told, cur)):], cur)
+	if gone := scrolledOff(cur, next); gone != "" {
+		return len(gone) > start
+	}
+	same, _ := commonEnds(cur, next)
+	return same < start
 }
 
 // addsRows reports whether ins has more rows than del, not counting

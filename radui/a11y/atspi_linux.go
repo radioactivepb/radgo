@@ -72,8 +72,8 @@ type Adapter struct {
 // prompt after it often come as two updates 1 ms apart: Orca would find
 // the caret behind the prompt and leave the output out (radgo #259). It
 // is counted from the first change, so output that goes on is told of
-// this often, and is too short to be noticed. Only a change with a line
-// break waits: typed letters are told of one by one, as Orca echoes them.
+// this often, and is too short to be noticed. Typed letters don't
+// wait (isOutput): Orca echoes them one by one.
 const terminalHold = 50 * time.Millisecond
 
 type heldText struct {
@@ -374,7 +374,7 @@ func (a *Adapter) Close() {
 			a.bus.close()
 		}
 		a.session.close()
-		// Last, as events that wait for a stuck bus end with it.
+		// Last, as events that wait for a stuck bus end with bus.close.
 		a.events.Lock()
 		a.dropHeld(func(heldText) bool { return true })
 		a.events.Unlock()
@@ -392,8 +392,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.mu.RLock()
 	old := a.windows[win]
 	a.mu.RUnlock()
-	if old != nil && (t.Focus != old.tree.Focus || activeWindow(t) != activeWindow(old.tree)) {
-		a.sendHeld() // what was written before the keyboard went elsewhere
+	if old != nil && a.heldIsDue(win, old.tree, t) {
+		a.sendHeld()
 	}
 	a.mu.Lock()
 	// A tree made from the one this window has carries its changes:
@@ -478,6 +478,30 @@ func (a *Adapter) holdText(h heldText, o *Text) {
 	}
 }
 
+// heldIsDue reports whether the held events must go out before the
+// window's tree old becomes t: the keyboard goes elsewhere, a terminal
+// goes, or output that was not told of yet does. The caller holds
+// a.events.
+func (a *Adapter) heldIsDue(win uint32, old, t *Tree) bool {
+	if len(a.held) == 0 {
+		return false
+	}
+	if t.Focus != old.Focus || activeWindow(t) != activeWindow(old) {
+		return true
+	}
+	for h, told := range a.held {
+		o, n := old.Nodes[h.id], t.Nodes[h.id]
+		if h.win != win || n == o {
+			continue
+		}
+		if o == nil || n == nil || n.Role != o.Role || o.Text == nil || n.Text == nil ||
+			losesOutput(told.Value, o.Text.Value, n.Text.Value) {
+			return true
+		}
+	}
+	return false
+}
+
 // sendHeld sends the held events of all terminals. The caller holds
 // a.events.
 func (a *Adapter) sendHeld() {
@@ -551,6 +575,9 @@ func (a *Adapter) Announce(win uint32, text string, p Politeness) {
 	if text == "" || !a.Active() {
 		return
 	}
+	a.events.Lock()
+	defer a.events.Unlock()
+	a.sendHeld() // the output came first
 	path := rootPath
 	a.mu.Lock()
 	if w := a.windows[win]; w != nil {
@@ -778,7 +805,7 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		}
 		if n.Text != nil && o.Text != nil {
 			h := heldText{win, id}
-			if n.Role == RoleTerminal && (a.held[h] != nil || addsLine(o.Text.Value, n.Text.Value)) {
+			if n.Role == RoleTerminal && (a.held[h] != nil || isOutput(o.Text, n.Text)) {
 				a.holdText(h, o.Text)
 			} else {
 				a.textEvents(path, o.Text, n.Text, n.Role == RoleTerminal)

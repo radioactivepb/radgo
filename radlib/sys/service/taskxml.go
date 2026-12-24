@@ -44,8 +44,8 @@ type taskInfo struct {
 	Description string `xml:"Description,omitempty"`
 	// Documentation is free text to the Task Scheduler, meant for a URI:
 	// here taskKeyPrefix and the keys, separated by commas, of the events
-	// that ask the running program to stop or reload. (The task's Data element takes only an
-	// XML element, not text.)
+	// that ask the running program to stop or reload. (The task's Data
+	// element takes only an XML element, not text.)
 	Documentation string `xml:"Documentation,omitempty"`
 }
 
@@ -150,6 +150,26 @@ func taskEventKey(words []string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:16])
 }
+
+// runningKey returns the first of a task's keys whose stop event exists, or
+// "". The newest key comes first. The others are signalled only without it:
+// they may be out of date, and by now name another service's program.
+func runningKey(keys []string, exists func(event string) bool) string {
+	for _, k := range keys {
+		if exists(stopEventName(k)) {
+			return k
+		}
+	}
+	return ""
+}
+
+// The events through which Stop and Reload reach Run. Local names are per
+// logon session, and an event made without a security descriptor opens
+// only to its user, the system and (from an elevated program)
+// administrators: other users cannot signal it. A call from another
+// session of the same user does not reach it either.
+func stopEventName(key string) string   { return `Local\radgo-service-stop-` + key }
+func reloadEventName(key string) string { return `Local\radgo-service-reload-` + key }
 
 // logonTaskXML is the definition of c's task for the user sid. c has
 // passed validate and checkTaskConfig. running holds the keys of the task

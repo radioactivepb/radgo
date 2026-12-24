@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"syscall"
 	"time"
 	"unsafe"
@@ -28,14 +27,6 @@ var (
 	procWaitForMultipleObjects = kernel32.Proc("WaitForMultipleObjects")
 )
 
-// The events through which Stop and Reload reach Run. Local names are per
-// logon session, and an event made without a security descriptor opens
-// only to its user, the system and (from an elevated program)
-// administrators: other users cannot signal it. A call from another
-// session of the same user does not reach it either.
-func stopEventName(key string) string   { return `Local\radgo-service-stop-` + key }
-func reloadEventName(key string) string { return `Local\radgo-service-reload-` + key }
-
 // signalEvent sets the event name and reports whether it exists.
 func signalEvent(name string) bool {
 	p, err := utf16p(name)
@@ -50,18 +41,6 @@ func signalEvent(name string) bool {
 	defer procCloseHandle.Call(h)
 	r, _, _ := procSetEvent.Call(h)
 	return r != 0
-}
-
-// signalEvents sets every event of the keys that exists, and reports
-// whether there was one.
-func signalEvents(name func(key string) string, keys []string) bool {
-	found := false
-	for _, k := range keys {
-		if signalEvent(name(k)) {
-			found = true
-		}
-	}
-	return found
 }
 
 func userSID() (string, error) {
@@ -243,7 +222,7 @@ func stopRunningTask(ctx context.Context, task unsafe.Pointer, keys []string) er
 	if err != nil || ended {
 		return err
 	}
-	if signalEvents(stopEventName, keys) {
+	if key := runningKey(keys, eventExists); key != "" && signalEvent(stopEventName(key)) {
 		if ended, err = waitTaskEnd(ctx, task, DefaultStopTimeout); err != nil || ended {
 			return err
 		}
@@ -280,17 +259,16 @@ func reloadTask(ctx context.Context, name string) error {
 			if len(d.keys) == 0 {
 				return ErrNoReload
 			}
-			if signalEvents(reloadEventName, d.keys) {
-				return nil
-			}
-			// Run makes the stop event after the reload event, so with
-			// the first present the second will not come. Both may have
-			// been made since the try above: try once more.
-			running := slices.ContainsFunc(d.keys, func(k string) bool { return eventExists(stopEventName(k)) })
-			if running || i == 50 {
-				if signalEvents(reloadEventName, d.keys) {
+			// Run makes the stop event after the reload event: with the
+			// first present and not the second, the program takes no
+			// reload.
+			if key := runningKey(d.keys, eventExists); key != "" {
+				if signalEvent(reloadEventName(key)) {
 					return nil
 				}
+				return ErrNoReload
+			}
+			if i == 50 {
 				return ErrNoReload
 			}
 			if err := sleepCtx(ctx, 100*time.Millisecond); err != nil {

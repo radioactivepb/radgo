@@ -212,7 +212,7 @@ With [ReadOptions](<#ReadOptions>).Expand, Read also takes the following, in the
 
 Invisible entities are skipped. Left out are, among others, XLINE and RAY, which have no end, MULTILEADER, MLINE, images, solids and everything in a tilted plane where the projection cannot be kept, such as inserts and text, and polylines and hatch paths of fewer than two points, which cad/dxf gives as they are. The variable ATTMODE, which hides or shows all attributes, is not looked at.
 
-The same drawing saved as DXF gives the same entities, but for what only one of the files holds: the short last line of a LEADER beside its text and the points of a SPLINE stored as fit points only (which DWG has not, so that spline is left out) are in the DXF; the size of the text in table cells can differ, because the DWG says it more exactly; and the start of aligned text and the width of fitted text are what the program that saved the file worked out.
+The same drawing saved as DXF gives the same entities, but for what only one of the files holds: the short last line of a LEADER beside its text is in the DXF; a SPLINE that passes its fit points at a distance, within a tolerance, goes through them here; the size of the text in table cells can differ, because the DWG says it more exactly; and the start of aligned text and the width of fitted text are what the program that saved the file worked out.
 
 A block is read when something shows it, so damage in one that nothing shows is not noticed, and it does not count against MaxEntities. An insert that names no block is left out; one whose block is no block of the file is ErrFormat. In R2000 and R2004 files Expand also takes common fields that are ErrUnsupported otherwise, because they come with blocks: counts of inserts, entities linked in short form or by relative handles, proxy graphics and plot style handles. These follow the specification and have not been tried on R2000 files that AutoCAD saved.
 
@@ -458,8 +458,9 @@ type ReadOptions struct {
     //
     // Still left out are hatches bounded by edges instead of polylines, as in
     // cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
-    // fewer than two, rational splines, and splines that the file stores as fit
-    // points only. So are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
+    // fewer than two, and rational splines. A spline that the file stores as fit
+    // points only reads as the cubic through them, also where it may miss them
+    // by a tolerance. Left out too are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
     // its Expand only.
     //
     // A damaged file is still ErrFormat, and what

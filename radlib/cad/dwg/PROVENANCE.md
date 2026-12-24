@@ -500,7 +500,7 @@ entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 10
 (MTEXT in 14, INSERT in 11, a linear dimension in 7, LEADER, POINT and XLINE
 in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101, and what
 it keeps then is, entity by entity and in the same order, all that cad/dxf's Read
-keeps of the 58 DXF files, but for 10 splines that are stored as fit points only. It has 4
+keeps of the 58 DXF files, but for four copies of a spline with a fit tolerance (below). It has 4
 POLYLINEs more, which cad/dxf reads with `Expand` only; there they are the same.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
@@ -529,6 +529,7 @@ What the spec leaves open or has otherwise:
 | LTYPE | The area for texts, 512 bytes, only if a dash has a text (flag 2) | read.go `toDrawing` |
 | ENC with 0x4000, a colour object | No RGB value follows, though 0x8000 is set too. The object, of the class DBCOLOR, holds a CMC with the value and two names | bitread.go `enc`; read.go `bookColor` |
 | SPLINE from R2013 on | The scenario is always 1; there are fit points if bit 1 of the flags is set and the knot parameter is not 15 | read.go `entity` |
+| SPLINE scenario 2: BL degree, BD fit tolerance, 3BD start and end tangent, BL points, 3BD points. The control points are not in the file | read.go `entity`, fitspline.go: the cubic through the points with a continuous second derivative; the knots are the distances between points (knot parameter 0), their square roots (1) or 1 apart (2); the tangents are derivatives, and a zero one leaves the end without curvature | §20.4.40 pp. 136-138 for the fields. The curve: ten splines, whose control points in the DXF files beside them agree to 0.01, but for four copies of one with a tolerance of 1, where they are up to 1.2 off. Square roots, and closed splines, not seen in a sample |
 | LWPOLYLINE flag 1024 | From R2010 on a count of numbers for the vertices after that of the bulges, and the numbers after the bulges | read.go `lwpolyline` |
 | Control objects | Null handles among the entries, of deleted ones. The extra byte of the DIMSTYLE control is the count of handles that follow the entries | read.go `toDrawing`; verify_test.go |
 | SEQEND | Some have a null handle more at the end, which nothing announces | read.go `done` |
@@ -576,7 +577,7 @@ to the exact end of their data, strings and handles. With `Expand` the 62 that h
 file beside them give, entity by entity and in the same order, what
 cad/dxf's Read gives with its `Expand`, but for: five LEADERs (below), four MTEXTs
 in tables, whose drawn height the DXF file does not have, four aligned or fitted
-texts, 10 splines stored as fit points only, and the names of 25 proxy
+texts, four copies of a spline with a fit tolerance, and the names of 25 proxy
 objects in `Skipped`. No R2000 file with these objects was at hand: there the code
 follows the spec alone.
 

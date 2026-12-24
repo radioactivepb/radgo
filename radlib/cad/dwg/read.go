@@ -112,8 +112,9 @@ type ReadOptions struct {
 	//
 	// Still left out are hatches bounded by edges instead of polylines, as in
 	// cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
-	// fewer than two, rational splines, and splines that the file stores as fit
-	// points only. So are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
+	// fewer than two, and rational splines. A spline that the file stores as fit
+	// points only reads as the cubic through them, also where it may miss them
+	// by a tolerance. Left out too are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
 	// its Expand only.
 	//
 	// A damaged file is still ErrFormat, and what
@@ -326,9 +327,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // looked at.
 //
 // The same drawing saved as DXF gives the same entities, but for what only
-// one of the files holds: the short last line of a LEADER beside its text and
-// the points of a SPLINE stored as fit points only (which DWG has not, so that
-// spline is left out) are in the DXF; the size of the text in table cells can differ,
+// one of the files holds: the short last line of a LEADER beside its text is
+// in the DXF; a SPLINE that passes its fit points at a distance, within a
+// tolerance, goes through them here; the size of the text in table cells can differ,
 // because the DWG says it more exactly; and the start of aligned text and the
 // width of fitted text are what the program that saved the file worked out.
 //
@@ -2294,14 +2295,45 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		}
 		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, MajorAxis: drawing.Point{X: ax[0], Y: ax[1]}, Ratio: m.bd(), StartParam: m.bd(), EndParam: m.bd()}
 	case o.typ == typeSpline:
-		// §20.4.40 pp. 136-138, scenario 1.
-		sc := m.bl()
+		// §20.4.40 pp. 136-138, scenario 1, or 2 with only fit points.
+		sc, param := m.bl(), knotChord
 		if f.ver >= r2013 {
 			// The scenario is always 1 here. Fit points follow if the spline
 			// was made from them and its knots are not custom ones (15).
 			if flags, knots := m.bl(), m.bl(); flags&1 != 0 && knots != 15 {
-				sc = 2
+				sc, param = 2, int(knots)
 			}
+		}
+		if sc == 2 && loose && m.err == nil {
+			if deg := m.bl(); deg != 3 && m.err == nil {
+				return nil, unsupported("SPLINE of degree %d through points", deg)
+			}
+			m.bd() // fit tolerance
+			start, end := m.bd3r(), m.bd3r()
+			n := int(m.bl())
+			if m.err != nil {
+				break
+			}
+			if n < 0 || n > m.left()/6 {
+				return nil, formatErr("spline fit points %d", n)
+			}
+			// n+2 control points and n+6 knots.
+			if err := f.take(2*n + 8); err != nil {
+				return nil, err
+			}
+			pts := make([][3]float64, n)
+			for i := range pts {
+				pts[i] = m.bd3r()
+			}
+			if m.err != nil {
+				break
+			}
+			ctrl, knots, ok := fitSpline(pts, start, end, param)
+			if !ok {
+				return nil, unsupported("SPLINE through fewer than two points")
+			}
+			e = &drawing.Spline{Style: st, Degree: 3, ControlPoints: ctrl, Knots: knots}
+			break
 		}
 		if sc != 1 && m.err == nil {
 			return nil, unsupported("SPLINE scenario %d", sc)

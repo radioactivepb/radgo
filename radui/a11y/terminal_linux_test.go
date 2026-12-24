@@ -38,7 +38,7 @@ func TestTerminalRole(t *testing.T) {
 		2: {ID: 2, Role: RoleTerminal, Name: "Terminal", States: Focusable | Focused | Editable | Multiline,
 			Bounds: gfx.Rect{W: 640, H: 480}, Text: &Text{Value: screen, Caret: len(screen), SelStart: len(screen), SelEnd: len(screen)}},
 	}})
-	<-cl.sig // the window is added
+	cl.skipWindow()
 
 	term := nodePath(1, 2)
 	if v := cl.call(app, term, ifAcc, "GetRole", "")[0]; v != uint32(60) {

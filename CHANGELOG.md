@@ -103,6 +103,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
 - text (#287): Japanese, Korean, Taiwanese and Hong Kong users now see Chinese characters drawn the way they are written in their own region, going by the system's language settings. Before, everyone got the Simplified Chinese shapes.
 - gfx/pdfcanvas (#293): text in a font whose license forbids embedding it is now drawn as sharp shapes and can be copied and searched in the PDF, instead of being drawn as pictures with no text. In PDFs with fonts drawn as shapes, Latin and other proportional text no longer copies with words broken apart or run together. Such PDFs are large, about 700 KB for a full page of text (#301).
+- window (macOS, #377): closing or hiding the window that has the keyboard gives it to the app's frontmost other window. It could be left with no window that had it, so typing went nowhere until one was clicked.
 
 ## 0.4.3 (2026-12-24)
 

@@ -148,10 +148,14 @@ func clusterLen(rs []rune) int {
 
 // listed reports whether f's family is one of fams by name, or fams has
 // the generic family emoji.
-func listed(f *sfnt.Font, fams []string) bool {
+func (c *conv) listed(f *sfnt.Font, fams []string) bool {
+	names := []string{f.Name(sfnt.NameTypographicFamily), f.Name(sfnt.NameFamily)}
+	if d := c.textCache().declared[f]; d != nil {
+		names = []string{d.family} // the rule's name, not the file's
+	}
 	for _, n := range fams {
 		n = strings.TrimSpace(n)
-		if strings.EqualFold(n, "emoji") || n != "" && (strings.EqualFold(n, f.Name(sfnt.NameTypographicFamily)) || strings.EqualFold(n, f.Name(sfnt.NameFamily))) {
+		if strings.EqualFold(n, "emoji") || n != "" && (strings.EqualFold(n, names[0]) || strings.EqualFold(n, names[len(names)-1])) {
 			return true
 		}
 	}
@@ -161,7 +165,7 @@ func listed(f *sfnt.Font, fams []string) bool {
 // emojiFace picks the face of a sequence that starts with r and has
 // presentation p, or nil to pick it as for any other character.
 func (c *conv) emojiFace(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
-	if st.face != nil && st.face.GlyphIndex(r) != 0 && (p == presText) != c.drawsColor(st.face, r, p) {
+	if !st.declared && st.face != nil && st.face.GlyphIndex(r) != 0 && (p == presText) != c.drawsColor(st.face, r, p) {
 		return st.face
 	}
 	tc := c.textCache()
@@ -198,7 +202,7 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	var lists [][]string
 	switch p {
 	case presDefault:
-		if st.raw != nil && good(st.raw) && listed(st.raw, named) {
+		if !st.declared && st.raw != nil && good(st.raw) && c.listed(st.raw, named) {
 			return st.raw
 		}
 		lists = [][]string{append(named, "emoji")}
@@ -210,6 +214,27 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	// With no family listed but the span's own, a colour font found for
 	// another emoji serves this one too, so that text of many emoji asks
 	// the FontSource once and not once for each.
+	// With families from @font-face, the families are tried one at a
+	// time in their order, as for other characters. The FontSource's own
+	// fallback below is left the ones without rules.
+	if st.declared {
+		fr := c.fontRules()
+		for i, l := range lists {
+			var rest []string
+			for _, name := range l {
+				req := st.req
+				req.Families = []string{name}
+				f, _ := c.listFace(fr, req, r, st.slant)
+				if good(f) {
+					return f
+				}
+				if !fr.declares(req.Families) {
+					rest = append(rest, name)
+				}
+			}
+			lists[i] = rest
+		}
+	}
 	uk := st.reqKey + "|emoji"
 	reuse := p != presText && len(named) <= 1
 	if reuse {
@@ -222,7 +247,7 @@ func (c *conv) emojiFallback(st *spanStyle, r rune, p emojiPres) *sfnt.Font {
 	for _, l := range lists {
 		req := st.req
 		req.Families = l
-		if f := c.askFace(req, r); good(f) {
+		if f := c.sourceFace(req, r); good(f) {
 			if reuse && c.drawsColor(f, r, p) {
 				tc.used[uk] = append(tc.used[uk], f)
 			}

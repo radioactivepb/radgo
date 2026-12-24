@@ -61,6 +61,8 @@ type spanStyle struct {
 	variations string
 	orient     textOrientation // in vertical text
 	central    bool            // vertical text with its middle on the line
+	// declared is set when a family listed is declared by @font-face.
+	declared bool
 	// synthBold and synthStyle say what font-synthesis lets the
 	// renderer add to a face that lacks it.
 	synthBold  bool
@@ -79,9 +81,16 @@ type textCache struct {
 	primary   map[string]*sfnt.Font   // by request
 	used      map[string][]*sfnt.Font // fallback faces found, by request
 	scratch   sfnt.Outline
-	bold      map[*sfnt.Font]bool // faces that need no synthetic bold
+	bold      map[*sfnt.Font]bool // faces whose outlines are bold
 	thick     emboldener
-	vertical  map[vertKey]bool // see hasVerticalGlyph
+	// declared holds the faces that @font-face rules loaded, and their
+	// instances; loads counts the fonts the rules tried to load, and
+	// ruleSets the documents that have rules.
+	declared map[*sfnt.Font]*cssFace
+	nFaces   int // faces loaded by rules
+	loads    int
+	ruleSets int
+	vertical map[vertKey]bool // see hasVerticalGlyph
 	// asked counts FontSource calls, faces the distinct faces they
 	// returned; both are bounded per document, SVG images included
 	// (maxFontCalls, maxFaces), since each call can read a font file.
@@ -113,11 +122,14 @@ const (
 // MaxTextChars allows.
 const glyphSegsPerChar = 32
 
-// askFace calls the FontSource within the document's bounds. For a
+// fontCount is how many faces the document has opened.
+func (tc *textCache) fontCount() int { return len(tc.byFile) + len(tc.faces) + tc.nFaces }
+
+// sourceFace calls the FontSource within the document's bounds. For a
 // FontSet it keeps each font file it opens for the rest of the
 // document, so a document reads at most maxFaces files however its
 // requests cycle through fonts.
-func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
+func (c *conv) sourceFace(req FontRequest, r rune) *sfnt.Font {
 	tc := c.textCache()
 	if tc.asked >= maxFontCalls {
 		return nil
@@ -131,7 +143,7 @@ func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 		if f, ok := tc.byFile[k]; ok {
 			return f
 		}
-		if len(tc.byFile) >= maxFaces {
+		if tc.fontCount() >= maxFaces {
 			return nil
 		}
 		f := fs.load(k)
@@ -143,7 +155,7 @@ func (c *conv) askFace(req FontRequest, r rune) *sfnt.Font {
 	}
 	f := c.opts.Fonts.Face(req, r)
 	if f != nil && !tc.faces[f] {
-		if len(tc.faces) >= maxFaces {
+		if tc.fontCount() >= maxFaces {
 			return nil
 		}
 		tc.faces[f] = true
@@ -178,6 +190,7 @@ func (c *conv) textCache() *textCache {
 			metrics:    map[*sfnt.Font]*faceMetrics{},
 			outlines:   map[glyphKey][]sfnt.Segment{},
 			bold:       map[*sfnt.Font]bool{},
+			declared:   map[*sfnt.Font]*cssFace{},
 			colors:     map[*sfnt.Font]*colorglyph.Font{},
 			fallback:   map[fallbackKey]*sfnt.Font{},
 			primary:    map[string]*sfnt.Font{},
@@ -232,6 +245,11 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	}
 	st.reqKey = strings.Join(st.req.Families, ",") + "|" + strconv.Itoa(st.req.Weight) + "|" +
 		strconv.FormatFloat(st.req.Stretch, 'g', -1, 64) + "|" + strconv.FormatBool(st.req.Italic) + "|" + st.req.Lang
+	if fr := c.fontRules(); fr != nil && fr.declares(st.req.Families) {
+		// Its faces are this document's own, so is what is cached of them.
+		st.declared = true
+		st.reqKey += "|" + strconv.Itoa(fr.id) + "|" + strconv.Itoa(st.slant)
+	}
 	// Like browsers and resvg, a family list that names nothing
 	// installed falls back to serif.
 	tc := c.textCache()
@@ -239,8 +257,8 @@ func (c *conv) spanStyle(d *textDoc, i int) *spanStyle {
 	if !ok {
 		primary := st.req
 		primary.Families = append(append([]string(nil), st.req.Families...), "serif")
-		face = c.askFace(primary, 0)
-		if face == nil && len(tc.faceList) > 0 && (tc.asked >= maxFontCalls || len(tc.byFile) >= maxFaces || len(tc.faces) >= maxFaces) {
+		face = c.askFace(primary, 0, st.slant)
+		if face == nil && len(tc.faceList) > 0 && (tc.asked >= maxFontCalls || tc.fontCount() >= maxFaces) {
 			// Past the document's bounds: the first face found.
 			face = tc.faceList[0]
 		}
@@ -640,11 +658,21 @@ func (c *conv) instance(f *sfnt.Font, st *spanStyle) *sfnt.Font {
 		return f
 	}
 	tc := c.textCache()
+	weight, stretch := float64(st.req.Weight), st.req.Stretch
+	if d := tc.declared[f]; d != nil {
+		// The axes stay within what the rule declares.
+		if d.hasWeight {
+			weight = min(max(weight, d.weight[0]), d.weight[1])
+		}
+		if d.hasStretch {
+			stretch = min(max(stretch, d.stretch[0]), d.stretch[1])
+		}
+	}
 	opsz := 0.0
 	if ident(st.s, "font-optical-sizing") != "none" {
 		opsz = math.Round(st.size*4) / 4
 	}
-	k := instKey{f, float64(st.req.Weight), st.req.Stretch, opsz, st.slant, st.variations}
+	k := instKey{f, weight, stretch, opsz, st.slant, st.variations}
 	if in, ok := tc.instances[k]; ok {
 		return in
 	}
@@ -703,6 +731,9 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 	in := k.f
 	if len(loc) > 0 {
 		in = k.f.Instance(loc)
+		if d := tc.declared[k.f]; d != nil {
+			tc.declared[in] = d
+		}
 	}
 	tc.instances[k] = in
 	return in
@@ -716,10 +747,12 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 // stays in it when it can, so that it matches the text around it. It
 // does not where that would draw a symbol in colour: see fallbackFace.
 func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
-	if st.face != nil && st.face.GlyphIndex(r) != 0 {
+	// With families from @font-face, each character goes down the list:
+	// a face may be for some characters only.
+	if !st.declared && st.face != nil && st.face.GlyphIndex(r) != 0 {
 		return st.face
 	}
-	if prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 && !c.isColor(prev, r) {
+	if !st.declared && prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 && !c.isColor(prev, r) {
 		switch shape.ScriptOf(r) {
 		case "Zyyy", "Zinh":
 			return prev
@@ -742,16 +775,24 @@ func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 // the span's face lacks.
 func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 	tc := c.textCache()
-	// A face already found for this request and script that has r:
-	// text in another script asks the FontSource once per script, not
-	// once per character.
-	uk := st.reqKey + "|" + shape.ScriptOf(r)
-	for _, f := range tc.used[uk] {
-		if f.GlyphIndex(r) != 0 {
-			return f
-		}
+	req := st.req
+	var f *sfnt.Font
+	if st.declared {
+		f, req.Families = c.listFace(c.fontRules(), req, r, st.slant)
 	}
-	f := c.askFace(st.req, r)
+	uk := st.reqKey + "|" + shape.ScriptOf(r)
+	found := f != nil
+	if !found {
+		// A face already found for this request and script that has r:
+		// text in another script asks the FontSource once per script,
+		// not once per character.
+		for _, g := range tc.used[uk] {
+			if g.GlyphIndex(r) != 0 {
+				return g
+			}
+		}
+		f = c.sourceFace(req, r)
+	}
 	if f == nil {
 		// Past the document's bounds, any face found so far.
 		for _, g := range tc.faceList {
@@ -765,14 +806,14 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 		// As in Chrome, a symbol that is not an emoji by default is drawn
 		// in colour only from a family listed, or when no other font has
 		// it. The colour font is not kept for the characters after it.
-		if !listed(f, st.req.Families) {
+		if !c.listed(f, st.req.Families) {
 			if g := c.emojiFallback(st, r, presText); g != nil {
 				return g
 			}
 		}
 		return f
 	}
-	if f != st.raw {
+	if !found && f != st.raw {
 		tc.used[uk] = append(tc.used[uk], f)
 	}
 	return f
@@ -1450,14 +1491,23 @@ func (c *conv) clusters(ch *textChunk, rs []rune, spanOf []int, it shapeItem, lo
 		k := cluster{char: char, span: spanOf[char], r: rs[char],
 			ascent: m.ascent * scale, descent: m.descent * scale, xf: gfx.Identity, turn: gfx.Identity, lenScale: 1}
 		x, y := 0.0, 0.0
+		oblique := sp.synthStyle && !m.italic
+		thicken := sp.synthBold && !c.isBold(it.face)
+		if d := c.textCache().declared[it.face]; d != nil {
+			// The rule's descriptors say what the face is.
+			oblique = oblique && (!d.hasStyle || d.style == styleNormal)
+			if d.hasWeight {
+				thicken = sp.synthBold && d.weight[1] < boldThreshold && !heavy(it.face)
+			}
+		}
 		bold := 0.0
-		if sp.synthBold && !c.isBold(it.face) {
+		if thicken {
 			bold = boldStrength(sp.size, m.upem)
 		}
 		for _, g := range gs[i:j] {
 			k.glyphs = append(k.glyphs, placedGlyph{face: it.face, id: g.ID,
 				x: (x + float64(g.XOffset)) * scale, y: -(y + float64(g.YOffset)) * scale, scale: scale,
-				oblique: sp.synthStyle && !m.italic, bold: bold})
+				oblique: oblique, bold: bold})
 			x += float64(g.XAdvance)
 			y += float64(g.YAdvance)
 			adv := float64(g.XAdvance) * scale

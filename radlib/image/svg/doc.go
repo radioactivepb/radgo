@@ -53,7 +53,8 @@
 // font-variant-caps and font-variant-numeric), variable fonts
 // (font-weight, font-stretch, font-style and the optical size set their
 // axes, and font-variation-settings), synthetic oblique for italic text
-// in a face that has none, synthetic bold (below), text-anchor, dominant-baseline,
+// in a face that has none, synthetic bold (below), @font-face
+// (below), text-anchor, dominant-baseline,
 // alignment-baseline, baseline-shift, letter-spacing, word-spacing,
 // text-decoration, textLength and lengthAdjust (applied, as resvg does,
 // to the element's own character data and not its children's), and
@@ -64,7 +65,7 @@
 // in browsers. Not supported: vertical text (writing-mode tb and the
 // vertical modes; such text is left out), SVG-in-OpenType colour glyphs
 // (such an emoji draws its plain outline in the fill colour),
-// @font-face, <tref>, <altGlyph> and SVG fonts. The
+// <tref>, <altGlyph> and SVG fonts. The
 // font shorthand, font-kerning and font-feature-settings work in style
 // sheets and style attributes but, as in SVG 2, not as attributes.
 //
@@ -75,6 +76,19 @@
 // on Linux draws installed fonts bold only above 600, and this package
 // from 600, as Chrome does web fonts. Colour glyphs stay as they are.
 // font-synthesis: none turns it off, and the synthetic oblique too.
+//
+// @font-face rules in the document's <style> elements and in
+// [Options].Sheets declare families, which are used before installed
+// fonts of the same name. The descriptors are font-family, src (url()
+// with format() and tech(), and local() with a full or PostScript name,
+// which needs a [FontSet]), font-weight, font-style, font-stretch (or
+// font-width) and unicode-range. Matching follows CSS Fonts, and Chrome
+// in this: only the faces with the descriptors that match best are
+// tried for a character, then the next family. A font is loaded when
+// text first needs it, sfnt, WOFF or WOFF2, from a data: URL or through
+// [Options].Load, as images are, so an SVG used as an image loads only
+// data: URLs. A document's own fonts alone, with none installed, are
+// NewFontSet(nil, nil).
 //
 // Emoji: a colour glyph (COLR versions 0 and 1, CBDT and sbix bitmaps)
 // becomes a [Glyph] node, after the span's outlines, and is painted by
@@ -165,5 +179,9 @@
 // document, nested SVG images included, may take at most 2^26 decoded
 // raster pixels and 64 MB of image data (after gzip) in total, and
 // images past that are left out; SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8
-// levels deep and to at most 16 MB.
+// levels deep and to at most 16 MB. Fonts from @font-face count
+// against the 64 MB of image data, both as loaded and as unpacked from
+// WOFF. The last 4096 @font-face rules count, at most 512 of them with
+// the same family, weight, style and stretch; a rule has at most 16
+// sources, a document tries at most 256 fonts, and it opens at most 64.
 package svg

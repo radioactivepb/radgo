@@ -111,6 +111,10 @@ type Base struct {
 	// set by SetAccessBusy and SetAccessInvalid.
 	accBusy, accInvalid bool
 
+	// release, if set, is called as releaseFonts is, for a widget of
+	// another package (fonthook).
+	release func()
+
 	// measure cache
 	mcOK bool
 	mcC  Constraints
@@ -146,15 +150,7 @@ func (b *Base) Theme() *Theme {
 	if b.root == nil {
 		return nil
 	}
-	var in *Theme
-	switch {
-	case b.parent != nil:
-		in = b.parent.WidgetBase().Theme()
-	case b.owner != nil && b.owner.WidgetBase().root == b.root:
-		in = b.owner.WidgetBase().Theme()
-	default:
-		in = b.root.theme
-	}
+	in := b.inheritedTheme()
 	if b.themeFn == nil || in == nil {
 		return in
 	}
@@ -165,6 +161,18 @@ func (b *Base) Theme() *Theme {
 		}
 	}
 	return b.themeOut
+}
+
+// inheritedTheme is the theme the widget would have without one of its
+// own. The widget is attached.
+func (b *Base) inheritedTheme() *Theme {
+	switch {
+	case b.parent != nil:
+		return b.parent.WidgetBase().Theme()
+	case b.owner != nil && b.owner.WidgetBase().root == b.root:
+		return b.owner.WidgetBase().Theme()
+	}
+	return b.root.theme
 }
 
 // SetTheme gives the widget and its descendants their own theme, such as
@@ -188,8 +196,9 @@ func (b *Base) SetTheme(t *Theme) {
 //		return t.WithAccent(t.Danger)
 //	})
 //
-// f runs again only when the inherited theme changes; it must not
-// modify its argument. nil removes the override.
+// f runs again only when the inherited theme changes, or once the widget
+// has left its tree and joined one again; it must not modify its
+// argument. nil removes the override.
 func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
 	b.themeFn, b.themeIn, b.themeOut = f, nil, nil
 	if b.self != nil {
@@ -215,6 +224,13 @@ func themeChanged(w Widget) {
 		b := w.WidgetBase()
 		b.mcOK = false
 		b.accDirty = true
+		// A derived theme holds the fonts of the one it was made from,
+		// and this widget may not ask for its theme again for a while
+		// (releaseFonts).
+		if b.themeIn != nil && b.root != nil && b.themeIn != b.inheritedTheme() {
+			b.themeIn, b.themeOut = nil, nil
+		}
+		releaseFonts(w)
 		if t, ok := w.(ThemeChanger); ok {
 			t.ThemeChanged()
 		}
@@ -439,6 +455,10 @@ func detach(w Widget, r *Root) {
 	r.accessDetach(w)
 	b.root = nil
 	b.hovered, b.pressed, b.focused = false, false, false
+	// A theme change does not reach a widget out of the tree, so it lets
+	// go of the theme's fonts now.
+	b.themeIn, b.themeOut = nil, nil
+	releaseFonts(w)
 	if h, ok := w.(detachHooker); ok {
 		h.detachHook()
 	}

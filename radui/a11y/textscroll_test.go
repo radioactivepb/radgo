@@ -93,6 +93,9 @@ func TestTerminalChangeCaret(t *testing.T) {
 		{"an empty line at the end", "$ x\n|\n\n\n\n\n", "$ x\na\n\n|\n\n\n", "\n\n", "a\n\n"},
 		{"a prompt of two rows", "x\n\n~/dir\n$ |", "x\na\n\n~/dir\n$ |", "\n~/dir\n$ ", "a\n\n~/dir\n$ "},
 
+		{"more than the screen", "$ x\na\n|\n\n", "c\nd\ne\n|", "$ x\na\n\n\n", "c\nd\ne\n"},
+		{"more than the full screen", "a\nb\n|", "c\nd\n|", "a\nb\n", "c\nd\n"},
+
 		{"output and a prompt", "$ x\n|\n\n", "$ x\na\n$ |", "\n\n", "a\n$ "},
 		{"typed", "$ a|c\n", "$ ab|c\n", "", "b"},
 		{"suggestion", "$ l|\n", "$ l|s\n", "", "s"},
@@ -103,6 +106,9 @@ func TestTerminalChangeCaret(t *testing.T) {
 		// not reach the caret.
 		{"menu marker", "Pick:\n> |a\n  b\n  c", "Pick:\n  a\n> |b\n  c", "> a\n ", "  a\n>"},
 		{"number in the row left", "L1 a|\nb\nc", "L2 a\nb|\nc", "1", "2"},
+		// A full-screen program draws its rows again.
+		{"some rows changed", "top 1\nx\ny 1\n|", "top 2\nx\ny 2\n|", "1\nx\ny 1", "2\nx\ny 2"},
+		{"pager", "a\nb\n:|", "c\nd\n:|", "a\nb", "c\nd"},
 		// Too much between: a full-screen program.
 		{"far above", "a\nb\nc|\nd", "x\nb\nc\nd|", "a", "x"},
 		{"lines erased above", "a\nb|\nc\nd", "b\nc|\nd", "a\n", ""},

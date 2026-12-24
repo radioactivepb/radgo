@@ -58,26 +58,55 @@ func commonEnds(ov, nv string) (p, s int) {
 }
 
 // terminalChange is textChange for a terminal whose carets are at the
-// bytes oc and nc. When output moved the caret down, the change reaches
-// up to the caret, although the line break before it, or the prompt, was
-// there before: Orca speaks output that no key press led to only if the
-// caret is right at its end (radgo #259).
+// bytes oc and nc. When the change is output, it reaches up to the
+// caret, although the line break before it, or the prompt, was there
+// before: Orca speaks output that no key press led to only if the caret
+// is right at its end (radgo #259).
 //
-// Only added text is output. A change that also replaces some is left as
-// it is: a menu whose marker moves down looks the same otherwise, and
-// Orca would read the row left too. So a line written over and then
-// ended, or a full screen of which no row is left, may stay unread.
+// Other changes can look alike, and Orca would read too much of them: in
+// a menu whose marker moves down, the row left too. So a line written
+// over and then ended is not taken for output.
 func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	p, s := commonEnds(ov, nv)
 	oc, nc = charStart(ov, oc), charStart(nv, nc)
+	del, ins = ov[p:len(ov)-s], nv[p:len(nv)-s]
 	if end := len(nv) - s; p < end && end < nc &&
-		strings.Trim(ov[p:len(ov)-s], " \n") == "" &&
 		// No more than empty rows and the prompt, of one or two rows.
 		strings.Count(strings.TrimLeft(nv[end:nc], " \n"), "\n") <= 1 &&
-		strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") {
+		(addsRows(del, ins) && strings.Count(nv[:nc], "\n") > strings.Count(ov[:oc], "\n") ||
+			screenReplaced(ov, nv, oc, nc)) {
 		s = len(nv) - nc
+		del, ins = ov[p:len(ov)-s], nv[p:nc]
 	}
-	return utf8.RuneCountInString(ov[:p]), ov[p : len(ov)-s], nv[p : len(nv)-s]
+	return utf8.RuneCountInString(ov[:p]), del, ins
+}
+
+// addsRows reports whether ins has more rows than del, not counting
+// empty rows at their ends, or replaces only blanks.
+func addsRows(del, ins string) bool {
+	rows := func(s string) int { return strings.Count(strings.TrimRight(s, "\n"), "\n") }
+	return strings.Trim(del, " \n") == "" || rows(ins) > rows(del)
+}
+
+// screenReplaced reports whether so much output came at once that no row
+// is left where it was: the caret is on an empty row in both texts, with
+// nothing below it.
+func screenReplaced(ov, nv string, oc, nc int) bool {
+	empty := func(s string, c int) bool {
+		return c > 0 && s[c-1] == '\n' && strings.Trim(s[c:], " \n") == ""
+	}
+	if !empty(ov, oc) || !empty(nv, nc) {
+		return false
+	}
+	for ov, nv = ov[:oc], nv[:nc]; ov != "" && nv != ""; {
+		var o, n string
+		o, ov, _ = strings.Cut(ov, "\n")
+		n, nv, _ = strings.Cut(nv, "\n")
+		if o == n && o != "" {
+			return false
+		}
+	}
+	return true
 }
 
 // scrolledOff returns the lines, with their breaks, that went off the

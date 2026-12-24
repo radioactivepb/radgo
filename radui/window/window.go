@@ -404,6 +404,7 @@ type Window struct {
 	titleAreas    []TitleBarArea // from SetTitleBarAreas
 	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
 	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present
+	needsLate     bool           // wantFrame came while Framebuffer waited: the frame drawn into it is too old
 	// minW to maxH are the size limits (logical, 0 none), from Options,
 	// SetMinSize and SetMaxSize.
 	minW, minH, maxW, maxH int
@@ -511,7 +512,7 @@ func (w *Window) Title() string { return w.title }
 
 // SetTitle changes the window title.
 func (w *Window) SetTitle(t string) {
-	if w.closed {
+	if w.closed || t == w.title {
 		return
 	}
 	w.title = t
@@ -537,7 +538,11 @@ func (w *Window) Framebuffer() *gfx.Surface {
 	if w.closed {
 		return gfx.NewSurface(0, 0)
 	}
+	needed := w.needsFrame
+	w.needsFrame = false
 	fb, err := w.be.framebuffer()
+	w.needsLate = w.needsFrame // it can take in a resize while it waits
+	w.needsFrame = needed || w.needsLate
 	if err != nil {
 		w.app.fail(err)
 		return gfx.NewSurface(0, 0)
@@ -568,7 +573,7 @@ func (w *Window) Present() error {
 	if w.closed {
 		return nil
 	}
-	w.needsFrame = false
+	w.needsFrame, w.needsLate = w.needsLate, false
 	if err := w.be.present(nil); err != nil {
 		w.app.fail(err)
 		return err
@@ -590,7 +595,7 @@ func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if rs == nil {
 		rs = []gfx.Rect{} // nothing changed, which nil would not say
 	}
-	w.needsFrame = false
+	w.needsFrame, w.needsLate = w.needsLate, false
 	if err := w.be.present(rs); err != nil {
 		w.app.fail(err)
 		return err

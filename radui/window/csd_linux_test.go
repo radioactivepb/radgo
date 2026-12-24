@@ -86,14 +86,6 @@ func TestCSDDraw(t *testing.T) {
 	} else {
 		t.Log("no system font; title not drawn")
 	}
-	// Nor in the corners, where the shadow's outlines are round (#289).
-	for y := range fh {
-		for x := range fw {
-			if c := content.Pixel(x, y); c != gfx.RGB(10, 120, 200) {
-				t.Errorf("decorations touched the content at %d,%d: %v", x, y, c)
-			}
-		}
-	}
 	if out := os.Getenv("CSD_PNG"); out != "" {
 		f, _ := os.Create(out)
 		png.Encode(f, s)
@@ -269,6 +261,15 @@ func TestCSDBufferFractional(t *testing.T) {
 	}
 }
 
+// A new title is drawn by RadUI there, so it needs a frame.
+func TestCSDTitleNeedsFrame(t *testing.T) {
+	ww := testCSDWindow()
+	ww.setTitle("new")
+	if !ww.w.needsFrame {
+		t.Error("no frame for a new title")
+	}
+}
+
 // The close button's highlight needs a frame, also when the pointer's
 // events come with it (#288).
 func TestCSDNeedsFrame(t *testing.T) {
@@ -311,6 +312,35 @@ func TestContentType(t *testing.T) {
 	} {
 		if h, p := contentType(&c.sp); h != c.hint || p != c.purpose {
 			t.Errorf("%+v: hint %#x purpose %d", c.sp, h, p)
+		}
+	}
+}
+
+// The title bar and the shadow end inside a pixel at many scales; the
+// content's pixels stay as they are.
+func TestCSDContentUntouched(t *testing.T) {
+	for _, scale := range []float64{1, 1.1, 1.25, 1.3, 1.5, 1.7, 2} {
+		for _, maximized := range []bool{false, true} {
+			ww := testCSDWindow()
+			ww.w.scale, ww.maximized = scale, maximized
+			ww.hover, ww.press = partClose, partClose
+			fw, fh, m, tp := ww.layout()
+			s := gfx.NewSurface(fw+2*m, fh+tp+2*m)
+			content := gfx.NewSurfaceFrom(s.Pix[(m+tp)*s.Stride+m*4:], fw, fh, s.Stride)
+			want := gfx.RGB(10, 120, 200)
+			content.Clear(want)
+			ww.drawDecorations(s)
+			bad := 0
+			for y := range fh {
+				for x := range fw {
+					if content.Pixel(x, y) != want {
+						bad++
+					}
+				}
+			}
+			if bad > 0 {
+				t.Errorf("scale %v, maximized %v: %d pixels of the content changed", scale, maximized, bad)
+			}
 		}
 	}
 }

@@ -418,6 +418,30 @@ func (l *List) scrolled() {
 		l.takeAnchor(true)
 	}
 	l.syncRows()
+	l.hoverScrolled()
+}
+
+// hoverScrolled moves the highlight to the row now under a still pointer.
+// Only the two rows are painted again, so that the scroll can still copy
+// the others.
+func (l *List) hoverScrolled() {
+	r := l.root
+	if r == nil || !l.hovered || r.capture != nil || r.drag != nil && !r.drag.out {
+		return
+	}
+	wr := l.WindowRect()
+	i := l.rowAt(gfx.Point{X: r.pointer.X - wr.X, Y: r.pointer.Y - wr.Y})
+	if i == l.hoverRow {
+		return
+	}
+	old := l.hoverRow
+	l.hoverRow = i
+	for _, k := range []int{old, i} {
+		if k >= 0 && k < l.count {
+			y, h := l.rowSpan(k)
+			l.invalidatePart(gfx.Rect{Y: y - l.s.off.Y, W: l.rect.W, H: h})
+		}
+	}
 }
 
 // takeAnchor holds the view by its first visible row that is measured
@@ -460,6 +484,7 @@ func (l *List) syncVar() {
 	r := l.root
 	r.hold()
 	defer r.release()
+	defer l.keepFocus()()
 	th := l.Theme()
 	ready := th != nil && l.rect.W > 0 && l.rect.H > 0
 	// Heights hold for one width and one theme (its fonts and sizes).

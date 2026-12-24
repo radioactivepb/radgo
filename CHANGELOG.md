@@ -29,6 +29,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/odf: a spreadsheet or text with very many styles is read as fast as others: each style is parsed once.
 - text/vt (#335): `Resize` no longer lets fish erase output above its prompt when the prompt and the typed line are taller than the window.
 - text/vt: a window made small and back to its old size before the shell heard of it keeps the cursor and the typed line where they were.
+- sys/serial (Windows): `SetOptions` no longer undoes `SetDTR` and `SetRTS`. (#431)
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
@@ -41,6 +42,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (X11, #439): pasting from a program that sends its data in very many small pieces no longer slows down with each piece.
 - window (Wayland, #439): an app whose copy the compositor refused (made before any input, or from a timer after another program copied) pastes what is on the clipboard instead of its own old text. Text that is not UTF-8 no longer reaches the app broken.
 - widget (#435): a widget that one of its own callbacks removes from the window no longer panics.
+- window (Windows): the app no longer stands still while a file dialog is open. Posted functions, frames and other windows go on, and closing the window or the app closes the dialog. (#423)
+- window, widget: a button no longer clicks when its window loses the keyboard with Space or Enter held on it, or, on Windows, loses the mouse in the middle of a press. (#424)
+- window (Windows): a new window is no larger than the work area of its monitor and lies inside it, and a minimum size larger than that no longer keeps part of it out of reach. (#425)
+- widget: a cell editor keeps the focus when its List is refreshed. **Behaviour change**: `Focus` and `SetFocus` on a disabled or hidden widget leave the focus where it is; typing could change a disabled field before. (#428)
+- widget: after scrolling with a still pointer, the row or button now under it is highlighted, not the one that moved away. (#430)
+- widget: a dialog taller than its window (a long Alert, Confirm or Prompt, an opened Expander) keeps its title and buttons in view and scrolls its body; dialogs in windows of their own do too. (#426)
+- widget: wrapped text in a Form or Grid stays inside it: columns too wide for the grid are narrowed, the growing ones first. (#427)
+- widget: a Dropdown's menu opens at the current choice, and Down and Up go on from there. It closes with its dropdown, and an open menu closes when a dialog comes up. Cut and Copy in the context menu no longer empty the clipboard when the selection is gone. (#429)
 
 ## 0.5.1 (2026-12-24)
 

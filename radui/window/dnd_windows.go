@@ -927,6 +927,9 @@ func (ww *winWindow) startDrag(data map[string][]byte) bool {
 	if !b.ole || ww.destroyed || b.drag != nil || b.dragging || len(data) == 0 {
 		return false
 	}
+	if b.dialog != nil {
+		return false // pump runs it only after the file dialog, long after the button is up
+	}
 	buttons := dragButtons(ww.held)
 	// up: the button went up before the app was given the move it starts
 	// the drag from (dnd_late.go), and may be down again.

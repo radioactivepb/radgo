@@ -248,10 +248,9 @@ func (c *reader2007) section(name string) ([]byte, error) {
 		return nil, tooLarge("section %q of %d bytes", name, s.size)
 	}
 	size := int64(s.size)
+	// Room is made as the pages come: a section map can name many
+	// sections of the largest size and no pages.
 	var out []byte
-	if size > 0 {
-		out = make([]byte, 0, size)
-	}
 	zero := func(to int64) error { // pages of zeros are not stored
 		if err := c.take(to - int64(len(out))); err != nil {
 			return err

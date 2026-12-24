@@ -129,7 +129,7 @@ func lz7Decompress(dst, src []byte, max int) ([]byte, error) {
 				n := int(src[pos])
 				pos++
 				length += n
-				for n == 0xff || n == 0xffff {
+				for more := n == 0xff; more; more = n == 0xffff {
 					if len(src)-pos < 2 || length > max {
 						return nil, bad
 					}

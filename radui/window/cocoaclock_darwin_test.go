@@ -95,3 +95,25 @@ func TestCocoaClockIdle(t *testing.T) {
 		t.Errorf("runs %v after %d refreshes", running, ticks)
 	}
 }
+
+// Without a display link a resize goes on at the screen's rate although
+// painting takes a part of each frame; other frames wait from when they were
+// shown.
+func TestCocoaResizeWithoutLink(t *testing.T) {
+	const interval = 50 * time.Millisecond
+	for _, sizing := range []bool{true, false} {
+		b := &cocoaBackend{}
+		cw := &cocoaWindow{b: b, w: &Window{}, pace: framePace{interval: interval}}
+		cw.clock.tried = true // and found none
+		if sizing {
+			b.sizing.win = cw
+		}
+		now := refreshTime()
+		cw.pace.shown, cw.pace.begun = now-interval-interval/5, now-interval/5 // painting took a fifth
+		cw.wait()
+		left := cw.pace.left(&cw.clock, refreshTime())
+		if sizing && left > interval*4/5 || !sizing && left < interval*9/10 {
+			t.Errorf("resizing %v: %v left of %v", sizing, left, interval)
+		}
+	}
+}

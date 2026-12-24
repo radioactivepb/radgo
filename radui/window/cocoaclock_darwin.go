@@ -14,6 +14,9 @@ import (
 // (NotifyRecorded), and takeAppCall passes them on. Everything runs on the
 // main thread.
 //
+// The link is silent while its window is minimized or on no screen. Frames
+// then come at half the rate, by framePace's timer.
+//
 // The link is only in the run loop's default mode: a loop of AppKit's own,
 // such as that of an open panel, would fill the table of recorded calls
 // with them.
@@ -67,7 +70,14 @@ func (c *cocoaClock) tick() {
 	if c.idle++; c.asked {
 		c.asked, c.idle = false, 0
 	}
-	if c.running && c.idle >= idleRefreshes {
+	if c.idle >= idleRefreshes {
+		c.rest()
+	}
+}
+
+// rest stops the clock until somebody asks again.
+func (c *cocoaClock) rest() {
+	if c.running {
 		c.link.Send("setPaused:", true)
 		c.running = false
 	}
@@ -84,7 +94,14 @@ func (c *cocoaClock) close() {
 // wait has the next frame wait for its time.
 func (cw *cocoaWindow) wait() {
 	cw.clock.open(cw.view, cw.b.delegate.obj, cw.b.mode)
-	cw.pace.wait(&cw.clock)
+	p := &cw.pace
+	due, first := p.shown+p.interval, !p.waiting
+	p.wait(&cw.clock)
+	// Without a link the time to paint must not slow a resize down (#128):
+	// the frame counts from when it was due.
+	if first && cw.clock.link == 0 && cw.b.sizing.win == cw && due < p.shown && due+p.interval > p.shown {
+		p.shown = due
+	}
 }
 
 // pollPace makes the window ready for the next frame when it is time.

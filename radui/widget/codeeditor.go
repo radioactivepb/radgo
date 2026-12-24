@@ -460,13 +460,14 @@ func (c *CodeEditor) undo(redo bool) {
 	if c.readOnly {
 		return
 	}
-	defer c.snippetHistory()()
+	done := c.snippetHistory(redo)
 	var ch []buffer.Change
 	if redo {
 		ch = c.buf.Redo()
 	} else {
 		ch = c.buf.Undo()
 	}
+	done()
 	if len(ch) == 0 {
 		return
 	}

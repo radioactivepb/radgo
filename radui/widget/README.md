@@ -18794,7 +18794,8 @@ type SnippetStop struct {
     // way than nesting in another stop's are ignored.
     Ranges [][2]int
     // Choices, if set, are offered in the completion list when the stop
-    // is reached; the one chosen replaces the stop's text.
+    // is reached; the one chosen replaces the stop's text. The last stop
+    // offers none: the mode has ended there.
     Choices []string
 }
 ```

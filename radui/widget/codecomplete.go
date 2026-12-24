@@ -78,6 +78,7 @@ type codeComp struct {
 	layer        *Layer
 	m            *fuzzy.Matcher
 	choice       bool // the items are a snippet stop's choices
+	recheck      bool // choices: checkCompletions is posted
 }
 
 // codeWordRune reports whether r is part of a word for completion.
@@ -317,6 +318,18 @@ func (c *CodeEditor) adjustCompletions(ch buffer.Change) {
 	if cp == nil {
 		return
 	}
+	if r := c.root; cp.choice && !cp.recheck && r != nil {
+		// A program's edit, such as a late import: the list follows the
+		// stop, or closes with it, without waiting for an event.
+		cp.recheck = true
+		r.Post(func() {
+			cp.recheck = false
+			if c.comp == cp && c.root == r {
+				c.flush()
+				c.checkCompletions()
+			}
+		})
+	}
 	cp.word = codeAdjust(cp.word, ch, false)
 	for i, s := range cp.starts {
 		if s >= 0 {
@@ -336,7 +349,10 @@ func (c *CodeEditor) checkCompletions() {
 	if cp.choice {
 		if !c.choiceStands() {
 			c.CloseCompletions()
+			return
 		}
+		cp.word = c.snip.spans[c.snip.prim].start
+		c.placeCompletions()
 		return
 	}
 	p := c.caret.Offset()
@@ -533,6 +549,10 @@ func (c *CodeEditor) acceptCompletion(i int) {
 			return
 		}
 		a, s = c.snippetTrim(a, b, c.lineBreaks(s))
+		if a == b && s == "" {
+			c.anchor.Set(b) // all of it stood there
+			c.caret.Set(b)
+		}
 		c.replace(a, b, s)
 		c.buf.Seal()
 		c.sync(true)

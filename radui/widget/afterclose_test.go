@@ -114,3 +114,38 @@ func TestAfterCloseStopWhileRunning(t *testing.T) {
 	stop = r.AfterClose(func() { t.Error("ran after stop") })
 	r.Close()
 }
+
+// A tool window closing as the app quits runs nothing either.
+func TestAfterCloseQuitToolWindow(t *testing.T) {
+	app := newFakeApp()
+	a := appWinTestApp(t, testTheme(t, Light), false)
+	a.newHost = func(o window.Options) (Host, error) {
+		return &closableHost{testHost: newTestHost(max(o.Width, 1), max(o.Height, 1)), app: app}, nil
+	}
+	r, err := a.OpenWindow(window.Options{}, func(*Root) Widget { return NewLabel("x") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := toolFactory(nil)
+	r.newToolHost = f
+	c, err := r.OpenToolWindow(NewLabel("tool"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran, turns := 0, 0
+	c.AfterClose(func() { ran++ })
+	opt := &RunOptions{NoAccess: true, OnTick: func() {
+		if turns++; turns == 1 { // the main window's OnClose: Quit, then close
+			a.Quit()
+			r.closeHost()
+			r.host.(*closableHost).closed.Store(true)
+		}
+		app.Post(stepEvent{})
+	}}
+	if err := runSet(t.Context(), app, opt, a.set); err != nil {
+		t.Fatal(err)
+	}
+	if ran != 0 {
+		t.Errorf("the tool window's AfterClose ran %d times after App.Quit", ran)
+	}
+}

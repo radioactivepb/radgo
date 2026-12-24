@@ -293,6 +293,12 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	if b.hidden {
 		return 0
 	}
+	if b.accItem != nil && b.accItem.merged(w) {
+		if b.acc != nil {
+			r.accessDrop(t, w) // it had a node of its own before
+		}
+		return 0
+	}
 	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
 		parent.Children = append(parent.Children, c.top...)
 		c.seen = r.accBuild
@@ -682,6 +688,9 @@ func (s *Separator) Access(c *AccessContext) {
 
 // Access describes the ScrollView to assistive technology (Accessible).
 func (s *ScrollView) Access(c *AccessContext) {
+	if s.plain {
+		return // around the body of a dialog that fits: not there
+	}
 	c.Node.Role = a11y.RoleScrollView
 	c.Node.Scroll = s.s.access(0)
 }

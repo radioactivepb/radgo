@@ -1044,6 +1044,7 @@ func (a *TextArea) TextAt(p gfx.Point) int {
 // ThemeChanged drops the cached text layout.
 func (a *TextArea) ThemeChanged() {
 	a.ed.layOK = false
+	a.ed.releaseFonts() // it may have come from another Root (keepText)
 }
 
 func (a *TextArea) pad() float64 { return a.Theme().Padding * 0.8 }

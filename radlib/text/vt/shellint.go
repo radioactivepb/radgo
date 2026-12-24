@@ -190,7 +190,9 @@ type promptDraw struct {
 	// turned bracketed paste on, as bash does. That is a bound for what
 	// it may have drawn, but not what it draws again: readline goes back
 	// to the last row of the prompt only. Resize rewraps the rows above
-	// that one like any other text (see reflow).
+	// that one like any other text (see reflow). fish turns it on there too
+	// and draws all of the prompt again. After a new size at is where it
+	// started to: see guessedDraws.
 	guessed bool
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
@@ -209,8 +211,12 @@ type promptDraw struct {
 	// screen stopped it on the way up to at. It draws from there then, as
 	// zsh does below what a job has printed, and at is not where it goes
 	// back to. (Or it is about to list completions, which is no harm: at is
-	// then only not used where it may be wrong.)
+	// then only not used where it may be wrong.) fish erases nothing first:
+	// see guessedDraws.
 	lower bool
+	// drawn: with guessed set, at is where the shell started to draw for the
+	// size before, as fish does, so it is no guess now. See guessedDraws.
+	drawn bool
 	// breaks: as many of lfs have the form of readline's own line breaks
 	// and are on rows known to be bash's (see editRows). That is enough to
 	// keep output (see promptClears), not to drop any: another program can
@@ -357,6 +363,11 @@ type editRows struct {
 	// goes up by the rows it had then, so what is above stays in the history
 	// for as long as that is still to come.
 	tall bool
+	// cols, unless it is 0, is the width at which the shell wrote its line,
+	// which Resize has laid out for another as a whole: see tall lines, at
+	// reflower. That holds while Screen.writes is writes.
+	cols   int
+	writes uint64
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
 	// has printed nothing since. answers: with due or redraw, it has erased a
 	// row from column 0 and printed nothing since, as bash does first when it
@@ -397,6 +408,9 @@ func (s *Screen) breakStep(b byte) {
 // for one.
 func (s *Screen) editDraws() {
 	e := &s.edit
+	if s.cur.x == 0 && !e.start && s.prompt.guessed {
+		s.guessedDraws()
+	}
 	if e.start && s.cur.x == 0 && s.atReadline() {
 		if e.redraw {
 			s.restoreCut()
@@ -406,7 +420,7 @@ func (s *Screen) editDraws() {
 		if p := &s.prompt; p.set && p.guessed && e.from.Line >= p.at.Line {
 			// The last row of the prompt, and the line, are drawn from
 			// here. What is above is not the shell's to draw again.
-			p.at, p.lfs, p.breaks = e.from, p.own, 0
+			p.at, p.lfs, p.breaks, p.drawn = e.from, p.own, 0, false
 		}
 	} else if e.step == 3 {
 		s.rowBreak()
@@ -419,6 +433,30 @@ func (s *Screen) editDraws() {
 		}
 	}
 	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
+}
+
+// guessedDraws is called when a character comes in the first column at a
+// guessed prompt (see promptDraw.guessed), where the shell has erased
+// nothing: fish draws over what is there, and erases what is left after.
+// The first of what it draws for a new size, after a CR or the way up, is
+// where its prompt starts. At another time a CR with no LF behind it can as
+// well be a change to the line, but on a row below the start also a drawing
+// below what a job has printed.
+func (s *Screen) guessedDraws() {
+	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
+	cr, up := s.edit.step == 1, s.up.to == here && s.up.by > 0
+	switch {
+	case !p.set || !s.atReadline():
+	case s.edit.due && !s.pend.set && (cr || up):
+		if s.edit.redraw {
+			s.restoreCut() // what is above is not the shell's
+			s.edit.redraw = false
+		}
+		p.at, p.lfs, p.moved, p.breaks, p.lower = Pos{Line: s.hist.total + int64(s.cur.y)}, p.own, false, 0, false
+		p.drawn = true
+	case cr && p.moved && here > p.at.Line:
+		p.lower = true
+	}
 }
 
 // restoreCut is called when the shell starts to draw its line again on the

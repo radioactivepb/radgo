@@ -30,7 +30,11 @@ func (r *Root) AfterClose(fn func()) (stop func()) {
 func (r *Root) runAfterClose() {
 	hooks := r.closeHooks
 	r.closeHooks = nil
-	if r.set != nil && r.set.quit {
+	top := r
+	for o := top.ownerRoot(); o != nil; o = top.ownerRoot() {
+		top = o
+	}
+	if top.set != nil && top.set.quit {
 		return
 	}
 	for _, h := range hooks {

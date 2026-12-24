@@ -88,8 +88,8 @@ func (d *Dialog) showingIn(r *Root) bool {
 // The user can resize the window, but not below the height d's content
 // needs (up to the work area's). When the content grows (a Prompt
 // showing a validation message), the window grows with it, again up to
-// the work area's height; content taller than that is cut off at the
-// bottom, as dialogs do not scroll.
+// the work area's height; the body of a dialog taller than that scrolls,
+// as in a dialog that is taller than r's window (see Dialog).
 // d gets its own Root, driven by r's Step, with r's theme, locale,
 // Strings, UI scale and direction; r's window gets no input until d
 // closes. Escape and the window's close button run OnCancel (a close
@@ -122,6 +122,8 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		return window.ErrBadOwner
 	}
 	d.Close() // showing elsewhere
+	// As Push for a modal layer.
+	r.closeMenus(func(*Layer) bool { return true })
 	// The dialog's Root is made first, on a host that draws nothing, so
 	// the dialog is measured where it will live and the window opens at
 	// its size. Work that attaching would start (a wizard page's) waits

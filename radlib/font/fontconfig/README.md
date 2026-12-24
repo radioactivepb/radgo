@@ -16,7 +16,7 @@ It is not fontconfig: it does not scan fonts, score them or read fontconfig's bi
 
 ### What it reads
 
-From the configuration language: \<dir\> (with "\~", prefix="xdg" and prefix="relative"), \<reset\-dirs\>, \<include\> (files and conf.d directories, ignore\_missing, prefix="xdg"), \<alias\> (prefer, accept, default), \<match target="pattern"\> and \<match target="font"\> whose tests are on family, lang, weight, slant or the rendering properties (antialias, hinting, autohint, embeddedbitmap, hintstyle, rgba, lcdfilter, dpi) and whose edits set those properties, and \<selectfont\> with \<rejectfont\>/\<acceptfont\> \<glob\>. A \<match\> that tests a property this package does not model (size, pixelsize, prgname, spacing, ...) never applies: the rule is skipped rather than guessed, and listed in [Config.Skipped](<#Config.Skipped>). Edits of other properties are ignored. \<cachedir\>, \<description\> and \<config\> are ignored.
+From the configuration language: \<dir\> (with "\~", prefix="xdg" and prefix="relative"), \<reset\-dirs\>, \<include\> (files and conf.d directories, ignore\_missing, prefix="xdg"), \<alias\> (prefer, accept, default, and \<test\>s in it), \<match target="pattern"\> and \<match target="font"\> whose tests are on family, lang, weight, slant or the rendering properties (antialias, hinting, autohint, embeddedbitmap, hintstyle, rgba, lcdfilter, dpi) and whose edits set those properties, and \<selectfont\> with \<rejectfont\>/\<acceptfont\> \<glob\>. A test of a property this package does not model (size, pixelsize, prgname, spacing, ...) is not guessed: the edits after it in its \<match\>, or the whole \<alias\>, are skipped and listed in [Config.Skipped](<#Config.Skipped>). Edits before it apply, as tests and edits run in document order. Edits of other properties are ignored. \<cachedir\>, \<description\> and \<config\> are ignored.
 
 ### Quick start
 
@@ -217,7 +217,7 @@ Rejected reports whether a font file is excluded by \<selectfont\>: matched by a
 func (c *Config) Rendering(p Pattern, font string) Rendering
 ```
 
-Rendering returns the rendering settings for text requested as p and drawn with a face of family font (the family the program matched; empty means p.Families[0]). It runs the pattern rules over p, then the \<match target="font"\> rules over the chosen face with the pattern's rendering settings, as FcFontRenderPrepare and FcConfigSubstitute with FcMatchFont do. Font rules see the face's family, and p's weight and slant as the face's; a font rule testing the face's lang, size or any property not modelled is skipped (Skipped lists it), as are the per\-size unhinting rules many distributions ship.
+Rendering returns the rendering settings for text requested as p and drawn with a face of family font (the family the program matched; empty means p.Families[0]). It runs the pattern rules over p, then the \<match target="font"\> rules over the chosen face with the pattern's rendering settings, as FcFontRenderPrepare and FcConfigSubstitute with FcMatchFont do. A font rule's target="pattern" tests see the pattern as the pattern rules left it. Its other tests see the face: its family, and p's weight and slant as the face's. The face's lang is not known, so a test of it sees no value. A test of size or any other property not modelled leaves out the edits after it (Skipped lists it), as in the per\-size unhinting rules many distributions ship.
 
 <a name="Config.Skipped"></a>
 ### func (\*Config) Skipped
@@ -237,7 +237,7 @@ func (c *Config) Substitute(p Pattern) []string
 
 Substitute runs the configuration's pattern rules (\<alias\> and \<match target="pattern"\>) over p in document order, as FcConfigSubstitute does, and returns the resulting family list without duplicates (first occurrence kept; names compared ignoring case). Generic names such as "sans\-serif" stay in the list where fontconfig keeps them; callers use the first installed family, or skip names that are not installed. The result is a fresh slice.
 
-Edits supported: every mode (assign, assign\_replace, prepend, prepend\_first, append, append\_last, delete, delete\_all) with \<string\>, \<int\>, \<double\>, \<bool\> and \<const\> values. Tests supported: family, lang, weight, slant and the rendering properties, with every compare and qual. A rule with any other test (size, pixelsize, prgname, spacing, ...) is skipped and listed in Skipped.
+Edits supported: every mode (assign, assign\_replace, prepend, prepend\_first, append, append\_last, delete, delete\_all) with \<string\>, \<int\>, \<double\>, \<bool\> and \<const\> values. Tests supported: family, lang, weight, slant and the rendering properties, with every compare and qual. A \<match\>'s tests and edits run in document order, and a failing test ends the rule there. Any other test (size, pixelsize, prgname, spacing, ...) leaves out the edits after it, or the whole \<alias\>, and is listed in Skipped.
 
 fontconfig's matcher also ranks weakly bound families (most alias targets) below language support, so \`fc\-match sans\-serif:lang=ja\` can pick a font that comes later in this list because it covers Japanese. Substitute returns the configuration's order; font/sysfont.Preferred returns the matcher's.
 

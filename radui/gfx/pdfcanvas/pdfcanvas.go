@@ -50,7 +50,13 @@
 // doc/pdf cannot embed yet (CFF2 outlines, an instance of a variable CFF
 // font), are drawn as vector paths, and their text is written over them
 // in an invisible font, so it copies but their glyph shapes are not in
-// the file as a font.
+// the file as a font. Each such outline is in the file once, as a form
+// XObject placed wherever the glyph is used, but the file is still
+// several times the size of one with the font embedded. Rotated, skewed
+// or non-solid text is not drawn this way: its outlines or pixels are
+// written at every use. A font that only forbids subsetting is embedded
+// whole where doc/pdf can (see pdf.Writer.AddFont), which may add
+// megabytes for a font with many glyphs.
 // Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn
 // with different texts a code for each), so a letter or mark that is
 // part of a cluster in one place and alone in another copies correctly
@@ -70,6 +76,7 @@ import (
 	"math"
 	"sort"
 
+	"git.radon.win/radon/radgo/internal/pdfglyph"
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -683,20 +690,26 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 // vector paths, filled with col, and writes its text over them in the
 // blank font, whose glyphs draw nothing: the page looks as it would with
 // the font embedded, and copy, search and screen readers get the text,
-// at the glyphs' places (#320). It returns false, so that the run is
-// drawn the usual way, only if the blank font cannot be embedded.
+// at the glyphs' places (#320). The file holds each glyph's outline once
+// (#301). It returns false, so that the run is drawn the usual way, only
+// if the blank font cannot be embedded.
 func (c *Canvas) drawGlyphPaths(run text.Run, texts []string, x, y float64, col gfx.Color) bool {
 	bf := c.doc.textFont()
 	if bf == nil {
 		return false
 	}
-	for _, g := range run.Glyphs {
-		if p := text.GlyphPath(g, run.Size, x+g.X, y+g.Y); !p.Empty() {
-			c.Fill(p, col)
+	m := c.emit()
+	sf := run.Glyphs[0].Font.Sfnt()
+	if col.A != 0 {
+		at := make([]pdfglyph.Glyph, len(run.Glyphs))
+		for i, g := range run.Glyphs {
+			p := m.Apply(gfx.Point{X: x + g.X, Y: y + g.Y})
+			at[i] = pdfglyph.Glyph{ID: g.ID, X: p.X, Y: p.Y}
 		}
+		c.page.SetFillColor(c.color(col))
+		pdfglyph.Draw(c.page, sf, run.Size*m.A, at)
 	}
 	k := blankUnitsPerEm / run.Size // pixels to the blank font's units
-	sf := run.Glyphs[0].Font.Sfnt()
 	em := float64(blankUnitsPerEm) / float64(sf.UnitsPerEm())
 	gs := make([]pdf.Glyph, len(run.Glyphs))
 	pen := 0.0
@@ -707,7 +720,6 @@ func (c *Canvas) drawGlyphPaths(run text.Run, texts []string, x, y float64, col 
 		gs[i] = pdf.Glyph{ID: sfnt.GlyphID(max(w, 0)), XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k, Text: texts[i]}
 		pen += g.Advance
 	}
-	m := c.emit()
 	o := m.Apply(gfx.Point{X: x, Y: y})
 	c.page.Glyphs(bf, run.Size*m.A, o.X, o.Y, gs)
 	return true

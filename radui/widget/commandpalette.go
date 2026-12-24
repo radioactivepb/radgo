@@ -77,6 +77,12 @@ type CommandPalette struct {
 	// closed (a command ran, Escape, a click outside, Close), before the
 	// chosen command's Run.
 	OnClose func()
+	// Placeholder is what the empty search field shows, for a list that
+	// is not of commands, such as "Go to symbol". Empty means the Root's
+	// Strings.CommandPlaceholder. Set it before the palette is shown.
+	//
+	// Experimental: new in 0.6.
+	Placeholder string
 
 	field *TextField
 	list  *List
@@ -120,6 +126,9 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 func (p *CommandPalette) stringsChanged() {
 	str := stringsOf(p)
 	p.field.Placeholder = str.CommandPlaceholder
+	if p.Placeholder != "" {
+		p.field.Placeholder = p.Placeholder
+	}
 	p.field.Label = str.Command
 	p.list.Label = str.Commands
 	p.empty.SetText(str.NoMatchingCommands)
@@ -186,6 +195,9 @@ func (p *CommandPalette) Close() {
 func (r *Root) ShowCommandPalette(p *CommandPalette) {
 	if p.layer != nil {
 		return
+	}
+	if p.Placeholder != "" {
+		p.field.Placeholder = p.Placeholder
 	}
 	p.field.SetText("")
 	p.refilter()

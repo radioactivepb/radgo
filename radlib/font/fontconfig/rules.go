@@ -33,8 +33,9 @@ type value struct {
 func (v value) equal(w value) bool { return v.k == w.k && v.s == w.s && v.n == w.n && v.b == w.b }
 
 // objects are the properties this package models, with their types.
-// Rules testing any other property are skipped; edits of any other
-// property are ignored (they change nothing this package reports).
+// A test of any other property cannot be evaluated (parseMatch and
+// parseAlias say what that leaves out); edits of any other property are
+// ignored (they change nothing this package reports).
 var objects = map[string]kind{
 	"family":         kString,
 	"lang":           kString,
@@ -120,7 +121,10 @@ type test struct {
 	// noMark is set for a test of another target than its rule's, such
 	// as target="pattern" in a font rule: it places no edit.
 	noMark bool
-	v      value
+	// orig is set for target="pattern" in a font rule: the test reads
+	// the pattern as the pattern rules left it, not the face.
+	orig bool
+	v    value
 }
 
 type edit struct {
@@ -132,6 +136,9 @@ type edit struct {
 	// copies of vals.
 	same   bool
 	strong []value
+	// tests run just before this edit: the <test>s between it and the
+	// edit before it.
+	tests []test
 }
 
 // values returns the values to put in for an edit at value idx of vals
@@ -143,11 +150,16 @@ func (e *edit) values(vals []value, idx int) []value {
 	return e.vals
 }
 
-// rule is an <alias> or a <match>, in document order.
+// rule is an <alias> or a <match>. A <match> runs its tests and edits in
+// document order: tests, then each edit after its own tests. The first
+// test that fails ends the rule, and the edits before it stay.
 type rule struct {
-	font  bool // target="font"; else pattern
-	tests []test
-	edits []edit
+	font bool // target="font"; else pattern
+	// shared are an <alias>'s <test> elements, which the rules for its
+	// families share. They run first.
+	shared []test
+	tests  []test // before the first edit
+	edits  []edit
 }
 
 // parseValue reads one expression element. ok is false for expressions
@@ -181,8 +193,10 @@ func parseValue(n *node) (value, bool) {
 	return value{}, false
 }
 
-// parseMatch turns a <match> into a rule. why is non-empty when the rule
-// cannot be evaluated and changes something modelled.
+// parseMatch turns a <match> into a rule, which ok says to keep. why is
+// non-empty when edits that change something modelled are left out,
+// because a test before them cannot be evaluated; the edits before that
+// test stay.
 func parseMatch(n *node) (r rule, ok bool, why string) {
 	switch n.get("target") {
 	case "", "pattern":
@@ -192,27 +206,37 @@ func parseMatch(n *node) (r rule, ok bool, why string) {
 		return r, false, ""
 	}
 	var bad string
+	var tests []test // since the last edit
 	for _, k := range n.kids {
 		switch k.name {
 		case "test":
+			if bad != "" {
+				continue
+			}
 			t, reason := parseTest(k, r.font)
-			if reason != "" && bad == "" {
+			if reason != "" {
 				bad = reason
+				continue
 			}
-			r.tests = append(r.tests, t)
+			tests = append(tests, t)
 		case "edit":
-			if e, ok := parseEdit(k, k.get("name"), k.get("mode"), k.get("binding")); ok {
-				r.edits = append(r.edits, e)
+			e, ok := parseEdit(k, k.get("name"), k.get("mode"), k.get("binding"))
+			switch {
+			case !ok:
+				continue
+			case bad != "":
+				why = bad
+				continue
+			case len(r.edits) == 0:
+				r.tests = tests
+			default:
+				e.tests = tests
 			}
+			tests = nil
+			r.edits = append(r.edits, e)
 		}
 	}
-	if len(r.edits) == 0 {
-		return r, false, ""
-	}
-	if bad != "" {
-		return r, false, bad
-	}
-	return r, true, ""
+	return r, len(r.edits) > 0, why
 }
 
 func parseTest(n *node, fontRule bool) (test, string) {
@@ -225,7 +249,8 @@ func parseTest(n *node, fontRule bool) (test, string) {
 	if tt == "font" && !fontRule {
 		return t, "test with target=\"font\" in a pattern rule"
 	}
-	t.noMark = tt == "scan" || tt == "pattern" && fontRule
+	t.orig = tt == "pattern" && fontRule
+	t.noMark = tt == "scan" || t.orig
 	switch n.get("qual") {
 	case "", "any":
 	case "all":
@@ -283,8 +308,12 @@ func parseEdit(n *node, obj, modeName, binding string) (edit, bool) {
 		if !ok || val.k != k {
 			return edit{}, false
 		}
-		val.strong = binding == "strong"
-		e.vals = append(e.vals, val)
+		// A property holds no more, so the rest could only cost time: every
+		// run of the edit copies them.
+		if len(e.vals) < maxValues {
+			val.strong = binding == "strong"
+			e.vals = append(e.vals, val)
+		}
 	}
 	if e.same {
 		e.strong = slices.Clone(e.vals)
@@ -295,12 +324,15 @@ func parseEdit(n *node, obj, modeName, binding string) (edit, bool) {
 	return e, true
 }
 
-// parseAlias turns an <alias> into a rule: a test that any family equals
-// one of the alias's <family> names, then prefer (prepend), accept
-// (append) and default (append_last) edits, as fontconfig does. An alias
-// naming several families becomes one rule per family.
-func parseAlias(n *node) []rule {
+// parseAlias turns an <alias> into a rule: the alias's <test> elements,
+// then a test that any family equals one of the alias's <family> names,
+// ignoring blanks, then prefer (prepend), accept (append) and default
+// (append_last) edits, as fontconfig does. An alias naming several
+// families becomes one rule per family. why is non-empty when one of the
+// <test>s cannot be evaluated, which leaves the alias out.
+func parseAlias(n *node) (out []rule, why string) {
 	var fams []string
+	var tests []test
 	var edits []edit
 	for _, k := range n.kids {
 		switch k.name {
@@ -308,6 +340,12 @@ func parseAlias(n *node) []rule {
 			if v := k.value(); len(v) <= maxString {
 				fams = append(fams, v)
 			}
+		case "test":
+			t, reason := parseTest(k, false)
+			if reason != "" && why == "" {
+				why = reason
+			}
+			tests = append(tests, t)
 		case "prefer", "accept", "default":
 			m := map[string]string{"prefer": "prepend", "accept": "append", "default": "append_last"}[k.name]
 			if e, ok := parseEdit(k, "family", m, n.get("binding")); ok && len(e.vals) > 0 {
@@ -315,17 +353,20 @@ func parseAlias(n *node) []rule {
 			}
 		}
 	}
-	if len(edits) == 0 {
-		return nil
+	if len(edits) == 0 || len(fams) == 0 {
+		return nil, ""
 	}
-	var out []rule
+	if why != "" {
+		return nil, why
+	}
 	for _, f := range fams {
 		out = append(out, rule{
-			tests: []test{{obj: "family", v: value{k: kString, s: f}}},
-			edits: edits,
+			shared: tests,
+			tests:  []test{{obj: "family", blanks: true, v: value{k: kString, s: f}}},
+			edits:  edits,
 		})
 	}
-	return out
+	return out, ""
 }
 
 // pattern is a set of properties, each a list of values.
@@ -340,8 +381,9 @@ func (p pattern) clone() pattern {
 }
 
 // compare evaluates "a op b" as FcConfigCompareValue does for the value
-// types modelled: strings ignoring case (and blanks if asked), contains
-// as a substring for strings and as eq for numbers and booleans.
+// types modelled: strings ignoring case (and blanks if asked, but only for
+// eq and not_eq), contains as a substring for strings and as eq for
+// numbers and booleans.
 func compare(a value, o op, b value, blanks bool) bool {
 	if a.k != b.k {
 		return o == opNotEq || o == opNotContains
@@ -349,14 +391,17 @@ func compare(a value, o op, b value, blanks bool) bool {
 	switch a.k {
 	case kString:
 		x, y := a.s, b.s
+		equal := strings.EqualFold
 		if blanks {
-			x, y = strings.ReplaceAll(x, " ", ""), strings.ReplaceAll(y, " ", "")
+			// Only equality ignores them: fontconfig 2.15's contains does
+			// not. Every alias compares so, so it must not allocate.
+			equal = equalNoBlanks
 		}
 		switch o {
 		case opEq:
-			return strings.EqualFold(x, y)
+			return equal(x, y)
 		case opNotEq:
-			return !strings.EqualFold(x, y)
+			return !equal(x, y)
 		case opContains:
 			return strings.Contains(strings.ToLower(x), strings.ToLower(y))
 		case opNotContains:
@@ -387,6 +432,22 @@ func compare(a value, o op, b value, blanks bool) bool {
 		return a.n >= b.n
 	}
 	return false
+}
+
+// equalNoBlanks is strings.EqualFold of x and y without their spaces.
+func equalNoBlanks(x, y string) bool {
+	for {
+		x, y = strings.TrimLeft(x, " "), strings.TrimLeft(y, " ")
+		if x == "" || y == "" {
+			return x == y
+		}
+		_, n := utf8.DecodeRuneInString(x)
+		_, m := utf8.DecodeRuneInString(y)
+		if !strings.EqualFold(x[:n], y[:m]) {
+			return false
+		}
+		x, y = x[n:], y[m:]
+	}
 }
 
 // match evaluates a test against p. It returns whether the test passed
@@ -443,29 +504,49 @@ func (t *test) cost(vals []value) int {
 
 // apply runs r over p, as FcConfigSubstituteWithPat does for one rule,
 // and returns its cost in work units (see strCost): the values it looked
-// at or wrote, and the string bytes it compared.
-func (r *rule) apply(p pattern) (cost int) {
+// at or wrote, and the string bytes it compared. orig is the pattern a
+// font rule's target="pattern" tests read. apply stops once the cost is
+// over budget.
+func (r *rule) apply(p, orig pattern, budget int) (cost int) {
 	// at maps a property to the value its edits are placed at, its mark:
 	// the first value matched by the first test on it that matched one (a
-	// later test on the same property only has to pass). A property
-	// without a mark has its edits at the ends of its list.
+	// later test on the same property only has to pass, until an edit
+	// drops the mark). A property without a mark has its edits at the
+	// ends of its list.
 	var at map[string]int
-	for i := range r.tests {
-		t := &r.tests[i]
-		cost += t.cost(p[t.obj])
-		ok, idx := t.match(p)
-		if !ok {
-			return cost
-		}
-		if _, marked := at[t.obj]; !marked && idx >= 0 && !t.noMark {
-			if at == nil {
-				at = map[string]int{}
+	// pass runs tests in order and reports whether all of them passed.
+	pass := func(tests []test) bool {
+		for i := range tests {
+			if cost > budget {
+				return false
 			}
-			at[t.obj] = idx
+			t := &tests[i]
+			from := p
+			if t.orig {
+				from = orig
+			}
+			cost += t.cost(from[t.obj])
+			ok, idx := t.match(from)
+			if !ok {
+				return false
+			}
+			if _, marked := at[t.obj]; !marked && idx >= 0 && !t.noMark {
+				if at == nil {
+					at = map[string]int{}
+				}
+				at[t.obj] = idx
+			}
 		}
+		return true
+	}
+	if !pass(r.shared) || !pass(r.tests) {
+		return cost
 	}
 	for i := range r.edits {
 		e := &r.edits[i]
+		if !pass(e.tests) || cost > budget {
+			return cost
+		}
 		idx, matched := at[e.obj]
 		vals := p[e.obj]
 		if matched && idx >= len(vals) { // cut off at maxValues
@@ -498,7 +579,8 @@ func (r *rule) apply(p pattern) (cost int) {
 			out = slices.Concat(vals[:idx], vals[idx+1:])
 			// Here and for delete_all fontconfig 2.15 keeps a pointer to
 			// the freed value, and a later edit of the property is
-			// undefined (it can crash); the mark is dropped instead.
+			// undefined (it can crash); the mark is dropped instead, and
+			// a later test may set a new one.
 			delete(at, e.obj)
 		default: // delete without a match, delete_all
 			out = nil
@@ -600,15 +682,16 @@ func (p Pattern) pattern() pattern {
 }
 
 // run applies the rules for one target in order, until maxWork units of
-// work (see strCost) have been spent.
-func (c *Config) run(p pattern, font bool) {
+// work (see strCost) have been spent. orig is as for rule.apply: nil for
+// the pattern rules.
+func (c *Config) run(p, orig pattern, font bool) {
 	work := 0
 	for i := range c.rules {
 		if work > maxWork {
 			return
 		}
 		if c.rules[i].font == font {
-			work += c.rules[i].apply(p)
+			work += c.rules[i].apply(p, orig, maxWork-work)
 		}
 	}
 }
@@ -625,8 +708,10 @@ func (c *Config) run(p pattern, font bool) {
 // prepend_first, append, append_last, delete, delete_all) with
 // <string>, <int>, <double>, <bool> and <const> values. Tests supported:
 // family, lang, weight, slant and the rendering properties, with every
-// compare and qual. A rule with any other test (size, pixelsize,
-// prgname, spacing, ...) is skipped and listed in Skipped.
+// compare and qual. A <match>'s tests and edits run in document order,
+// and a failing test ends the rule there. Any other test (size,
+// pixelsize, prgname, spacing, ...) leaves out the edits after it, or the
+// whole <alias>, and is listed in Skipped.
 //
 // fontconfig's matcher also ranks weakly bound families (most alias
 // targets) below language support, so `fc-match sans-serif:lang=ja` can
@@ -635,7 +720,7 @@ func (c *Config) run(p pattern, font bool) {
 // returns the matcher's.
 func (c *Config) Substitute(p Pattern) []string {
 	q := p.pattern()
-	c.run(q, false)
+	c.run(q, nil, false)
 	var out []string
 	seen := map[string]bool{}
 	for _, v := range q["family"] {
@@ -657,7 +742,7 @@ func init() {
 // fchook.Substitute says.
 func (c *Config) substituteBound(p Pattern) (strong, weak []string) {
 	q := p.pattern()
-	c.run(q, false)
+	c.run(q, nil, false)
 	seen := map[string]bool{}
 	for _, v := range q["family"] {
 		if k := foldKey(v.s); v.strong && !seen[k] {
@@ -841,13 +926,16 @@ func (r Rendering) Or(d Rendering) Rendering {
 // means p.Families[0]). It runs the pattern rules over p, then the
 // <match target="font"> rules over the chosen face with the pattern's
 // rendering settings, as FcFontRenderPrepare and FcConfigSubstitute
-// with FcMatchFont do. Font rules see the face's family, and p's weight
-// and slant as the face's; a font rule testing the face's lang, size or
-// any property not modelled is skipped (Skipped lists it), as are the
-// per-size unhinting rules many distributions ship.
+// with FcMatchFont do. A font rule's target="pattern" tests see the
+// pattern as the pattern rules left it. Its other tests see the face:
+// its family, and p's weight and slant as the face's. The face's lang is
+// not known, so a test of it sees no value. A test of size or any other
+// property not modelled leaves out the edits after it (Skipped lists
+// it), as in the per-size unhinting rules many distributions ship.
 func (c *Config) Rendering(p Pattern, font string) Rendering {
 	q := p.pattern()
-	c.run(q, false)
+	c.run(q, nil, false)
+	orig := q.clone() // what target="pattern" tests read
 	if font == "" && len(p.Families) > 0 {
 		font = p.Families[0]
 	}
@@ -856,7 +944,7 @@ func (c *Config) Rendering(p Pattern, font string) Rendering {
 	if font != "" {
 		q["family"] = []value{{k: kString, s: font}}
 	}
-	c.run(q, true)
+	c.run(q, orig, true)
 	return renderingOf(q)
 }
 

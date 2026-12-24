@@ -21,14 +21,20 @@ func TestEscapeArgMatchesSyscall(t *testing.T) {
 	}
 }
 
-func TestWindowsUserScope(t *testing.T) {
+func TestWindowsTaskMissing(t *testing.T) {
 	ctx := context.Background()
-	err := Install(ctx, Config{Name: "x", Exec: []string{`C:\x.exe`}})
-	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "autostart") {
-		t.Errorf("Install User = %v", err)
+	info, err := Query(ctx, User, "org.radgo.does-not-exist")
+	if err != nil || info.State != NotInstalled {
+		t.Errorf("Query User = %+v, %v", info, err)
 	}
-	if _, err := Query(ctx, User, "x"); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("Query User = %v", err)
+	for op, f := range map[string]func(context.Context, Scope, string) error{"Start": Start, "Stop": Stop, "Reload": Reload, "Uninstall": Uninstall} {
+		if err := f(ctx, User, "org.radgo.does-not-exist"); !errors.Is(err, ErrNotInstalled) {
+			t.Errorf("%s of no task = %v", op, err)
+		}
+	}
+	err = Install(ctx, Config{Name: "x", Exec: []string{`C:\x.exe`}, Env: []string{"A=1"}})
+	if !errors.Is(err, ErrUnsupported) {
+		t.Errorf("Install User with Env = %v", err)
 	}
 }
 

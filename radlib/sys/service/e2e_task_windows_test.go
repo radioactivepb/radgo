@@ -74,8 +74,8 @@ func TestE2EWindowsTask(t *testing.T) {
 	if !info.ExitKnown || info.ExitCode != 0 {
 		t.Errorf("after Stop: %+v", info)
 	}
-	// A reinstall with other arguments while the program runs: Stop still
-	// asks the one that runs.
+	// A reinstall with other arguments while the program runs: Reload
+	// and Stop still ask the one that runs.
 	if err := Start(ctx, User, name); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,17 @@ func TestE2EWindowsTask(t *testing.T) {
 	changed.Args = []string{"e2e-task", log + ".2"}
 	if err := Install(ctx, changed); err != nil {
 		t.Fatalf("Install over a running task: %v", err)
+	}
+	reloads := strings.Count(read(), "e2e reloaded")
+	if err := Reload(ctx, User, name); err != nil {
+		t.Errorf("Reload after a reinstall: %v", err)
+	}
+	for i := 0; strings.Count(read(), "e2e reloaded") == reloads; i++ {
+		if i == 100 {
+			t.Errorf("after a reinstall, no reload:\n%s", read())
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	if err := Stop(ctx, User, name); err != nil {
 		t.Fatal(err)

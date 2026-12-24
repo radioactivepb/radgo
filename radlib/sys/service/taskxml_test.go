@@ -150,3 +150,26 @@ func TestLogonTaskKeepsRunningKeys(t *testing.T) {
 		t.Errorf("%d keys", len(keys))
 	}
 }
+
+// A task's older keys count only while its own program has no events: one
+// may have become another service's.
+func TestRunningKey(t *testing.T) {
+	keys := []string{"new", "old", "older"}
+	for _, tt := range []struct {
+		events []string
+		want   string
+	}{
+		{[]string{"new"}, "new"},
+		{[]string{"old"}, "old"},
+		{[]string{"older", "new"}, "new"},
+		{[]string{"other"}, ""},
+		{nil, ""},
+	} {
+		exists := func(event string) bool {
+			return slices.ContainsFunc(tt.events, func(k string) bool { return event == stopEventName(k) })
+		}
+		if got := runningKey(keys, exists); got != tt.want {
+			t.Errorf("events of %v: key %q, want %q", tt.events, got, tt.want)
+		}
+	}
+}

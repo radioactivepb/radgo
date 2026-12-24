@@ -13,6 +13,7 @@ const (
 // Object type codes with fixed values (ODA spec §20.3 pp. 104-105).
 const (
 	typeText         = 0x01
+	typeProxyEntity  = 0x1F2
 	typeBlock        = 0x04
 	typeEndblk       = 0x05
 	typeSeqend       = 0x06

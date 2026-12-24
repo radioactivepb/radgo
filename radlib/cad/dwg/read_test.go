@@ -332,7 +332,7 @@ func TestReadErrors(t *testing.T) {
 		"not dwg":   {[]byte("PK\x03\x04 not a drawing at all"), ErrFormat},
 		"dxf":       {[]byte("  0\nSECTION\n"), ErrFormat},
 		"R2004":     {append([]byte("AC1018"), good[6:]...), ErrFormat}, // not its container
-		"R2007":     {append([]byte("AC1021"), good[6:]...), ErrUnsupported},
+		"R2007":     {append([]byte("AC1021"), good[6:]...), ErrFormat}, // nor this
 		"R14":       {append([]byte("AC1014"), good[6:]...), ErrUnsupported},
 		"header 6":  {good[:6], ErrFormat},
 		"truncated": {good[:len(good)/2], ErrFormat},

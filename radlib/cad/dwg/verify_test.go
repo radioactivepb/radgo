@@ -98,11 +98,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		return nil // decoded by toDrawing
 	case typeBlockHeader:
 		entry()
-		for i := 0; i < 5; i++ {
-			m.bit()
-		}
+		m.bit()
+		m.bit()
+		xref := m.bit()
+		xref = m.bit() || xref // an overlaid one
+		m.bit()
 		owned := 0
-		if r2004 {
+		if r2004 && !xref { // PROVENANCE.md, "Drawings of AutoCAD 2007 and later"
 			owned = int(m.bl())
 		}
 		m.bd3r()

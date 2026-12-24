@@ -160,7 +160,7 @@ func fuzzWrite(t *testing.T, b []byte, v Version) {
 			if err := check(d); err != nil {
 				return err
 			}
-			b, err := build(d, v)
+			b, err := buildNewer(d, v, false)
 			buf.Write(b)
 			return err
 		}

@@ -13,15 +13,52 @@ import (
 
 // newerVersions are those that only Read takes; the tests build their files
 // with the parts of the writer in wide_write.go.
-var newerVersions = []Version{r2010, r2013, r2018}
+var newerVersions = []Version{r2007, r2010, r2013, r2018}
 
 func mustBuild(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	t.Helper()
-	b, err := build(d, v)
+	b, err := buildNewer(d, v, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// buildNewer is buildWith for newerVersions: the writer puts the sections of
+// R2007 into the container of R2004 too, and they move to their own here.
+func buildNewer(d *drawing.Drawing, v Version, vertices bool) ([]byte, error) {
+	b, err := buildWith(d, v, vertices)
+	if err != nil || v != r2007 {
+		return b, err
+	}
+	c, err := openContainer(b, math.MaxInt64, true)
+	if err != nil {
+		return nil, err
+	}
+	secs, err := sectionsOf(c, c.order[1:])
+	return container2007(secs), err
+}
+
+// sectionsOf reads the named sections.
+func sectionsOf(c sectionReader, names []string) (secs []*section, err error) {
+	for _, name := range names {
+		data, err := c.section(name)
+		if err != nil {
+			return nil, err
+		}
+		secs = append(secs, &section{name: name, data: data})
+	}
+	return secs, nil
+}
+
+// container2007 makes an R2007 file of the sections, with pages of the
+// size that AutoCAD gives them.
+func container2007(secs []*section) []byte {
+	var s7 []sec2007
+	for _, s := range secs {
+		s7 = append(s7, sec2007{name: s.name, data: s.data, pageSize: 0xf800, encoding: 4})
+	}
+	return build2007(s7)
 }
 
 func TestReadNewerRoundTrip(t *testing.T) {
@@ -31,7 +68,7 @@ func TestReadNewerRoundTrip(t *testing.T) {
 		})
 		t.Run(string(v)+" vertices", func(t *testing.T) {
 			testReadRoundTrip(t, v, func(d *drawing.Drawing) []byte {
-				b, err := buildWith(d, v, true)
+				b, err := buildNewer(d, v, true)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -43,11 +80,8 @@ func TestReadNewerRoundTrip(t *testing.T) {
 
 // Every object the writer builds, decoded by its type, ends where its data,
 // strings and handles do.
-//
-// R2007 is with them: its objects differ from those of R2010 only in part,
-// and here they are in the container of R2004, which its files do not have.
 func TestNewerObjects(t *testing.T) {
-	for _, v := range append([]Version{r2007}, newerVersions...) {
+	for _, v := range newerVersions {
 		for name, d := range writerDrawings() {
 			f, err := readDWG(mustBuild(t, d, v))
 			if err != nil {
@@ -60,16 +94,6 @@ func TestNewerObjects(t *testing.T) {
 				t.Fatalf("%s %s: %v", v, name, err)
 			}
 		}
-	}
-}
-
-// R2007 shares the objects with the later versions, but Read does not take
-// its container.
-func TestReadR2007(t *testing.T) {
-	b := mustBuild(t, sample(), r2010)
-	copy(b, r2007)
-	if _, err := Read(bytes.NewReader(b), nil); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("%v, want ErrUnsupported", err)
 	}
 }
 
@@ -214,6 +238,9 @@ func TestSplitStrings(t *testing.T) {
 func TestReadVertexIDs(t *testing.T) {
 	ps := []drawing.Point{{X: 1, Y: 2}, {X: 11, Y: 2}, {X: 11, Y: 7.25}}
 	for _, v := range newerVersions {
+		if v < r2010 {
+			continue // TestReadLwpolyline has them
+		}
 		b, line, layer := lineFileAs(t, v)
 		for ids, want := range map[int32]error{3: nil, 2: ErrFormat, 4: ErrFormat, -1: ErrFormat, math.MaxInt32: ErrFormat} {
 			p := replace(t, b, line, lwObject(v, typeLwpolyline, line, layer, func(w *bitWriter) {
@@ -265,7 +292,9 @@ func TestReadBookColor(t *testing.T) {
 			m.bb(0)
 			m.bb(0)
 			m.rc(0)
-			m.bits(0, 3)
+			if v >= r2010 {
+				m.bits(0, 3)
+			}
 			m.bs(0)
 			m.rc(lwCodeByLayer)
 			m.bit(true)

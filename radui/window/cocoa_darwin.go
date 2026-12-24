@@ -65,7 +65,8 @@ type cocoaBackend struct {
 	sheetKey     uint16 // code + 1 of the key last pressed in a native sheet, until its release
 	kbFocus      *cocoaWindow
 	cursorHidden bool
-	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	plock        cocoaLock            // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	fileCursors  map[string]darwin.ID // the system's, by folder name (cocoacursor_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
@@ -1246,6 +1247,10 @@ func (cw *cocoaWindow) applyCursor() {
 			c.Send("set")
 			return
 		}
+	}
+	if c := b.fileCursor(cw.cursor); c != 0 {
+		c.Send("set")
+		return
 	}
 	cls := darwin.Class("NSCursor")
 	name := cursorTable[resolveCursor(cw.cursor, func(c Cursor) bool {

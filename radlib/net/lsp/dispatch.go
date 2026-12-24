@@ -62,15 +62,22 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 		}
 		return f, nil
 	case "workspace/semanticTokens/refresh":
-		for _, d := range c.Documents() {
-			if f := d.opt.OnSemanticTokensRefresh; f != nil {
-				f()
-			}
-		}
+		c.refresh(func(o *DocumentOptions) func() { return o.OnSemanticTokensRefresh })
+		return nil, nil
+	case "workspace/diagnostic/refresh":
+		c.refresh(func(o *DocumentOptions) func() { return o.OnDiagnosticsRefresh })
+		return nil, nil
+	case "workspace/inlayHint/refresh":
+		c.refresh(func(o *DocumentOptions) func() { return o.OnInlayHintsRefresh })
+		return nil, nil
+	case "workspace/codeLens/refresh":
+		c.refresh(func(o *DocumentOptions) func() { return o.OnCodeLensRefresh })
+		return nil, nil
+	case "workspace/foldingRange/refresh":
+		c.refresh(func(o *DocumentOptions) func() { return o.OnFoldingRangesRefresh })
 		return nil, nil
 	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability",
-		"workspace/diagnostic/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh",
-		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh":
+		"workspace/inlineValue/refresh":
 		return nil, nil
 	case "window/showDocument":
 		return map[string]bool{"success": false}, nil
@@ -83,6 +90,16 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 		return nil, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "lsp: not supported: " + req.Method}
 	}
 	return nil, nil
+}
+
+// refresh runs, for every open document, the callback that pick takes
+// from its options.
+func (c *Client) refresh(pick func(*DocumentOptions) func()) {
+	for _, d := range c.Documents() {
+		if f := pick(&d.opt); f != nil {
+			f()
+		}
+	}
 }
 
 type applyResult struct {

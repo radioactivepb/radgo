@@ -50,6 +50,18 @@
 // Some servers want a setting before they give tokens: older versions of
 // gopls need Options.InitializationOptions with "semanticTokens": true.
 //
+// # Outline, hints and pulled diagnostics
+//
+// Document.Symbols and Client.WorkspaceSymbols find names,
+// Document.FoldingRanges what can be folded, Document.InlayHints the
+// short texts to show inside the code and Document.CodeLenses the
+// commands to show above it. Document.PullDiagnostics asks for
+// diagnostics, which the server otherwise sends on its own; set
+// Options.PullDiagnostics for it. Which of these a server answers, its
+// Capabilities say, and some need a setting: gopls wants
+// Options.InitializationOptions with "pullDiagnostics": true, and
+// "hints" for the inlay hints it should give.
+//
 // # Limits
 //
 // The server is untrusted, but what it runs is not held back: a language
@@ -66,13 +78,14 @@
 // Positions are UTF-16 only: the client offers no other encoding, and
 // every server supports it.
 //
-// Not supported: pull diagnostics, inlay hints, code lens, folding
-// ranges, document links and symbols, call and type hierarchy, workspace
-// symbols, on-type formatting, notebooks, watching files (FilesChanged
-// tells the server of the program's own changes), dynamic
-// registration (requests for it are accepted and ignored), snippets in
-// completions, and resource operations in workspace edits (create, rename
-// and delete files). Client.Call and Client.Notify send any request with the program's own types. A server
+// Not supported: document links and highlights, call and type hierarchy,
+// workspace and related-document diagnostics, inline values, on-type
+// formatting, notebooks, watching files (FilesChanged tells the server
+// of the program's own changes), dynamic registration (requests for it
+// are accepted and ignored), snippets in completions, and resource
+// operations in workspace edits (create, rename and delete files).
+// Client.Call and Client.Notify send any request with the program's own
+// types. A server
 // run through "flatpak-spawn --host" works, but stopping it cannot reach
 // what it starts on the host.
 //

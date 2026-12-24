@@ -3,9 +3,11 @@ package lsp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +181,152 @@ func TestInteropGopls(t *testing.T) {
 	d.Close()
 }
 
+// eventually repeats ask until ok accepts its answer: a server may
+// answer with little while it still reads the project.
+func eventually[T any](t *testing.T, ctx context.Context, what string, ask func() (T, error), ok func(T) bool) T {
+	t.Helper()
+	var last T
+	var err error
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(100 * time.Millisecond) {
+		if last, err = ask(); err == nil && ok(last) {
+			return last
+		}
+	}
+	t.Fatalf("%s: %+v %v", what, last, err)
+	return last
+}
+
+const goplsOutline = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+//go:generate echo hi
+
+// T is a type.
+type T struct {
+	é    int
+	name string
+}
+
+func (t *T) Area(w, h int) int {
+	return w * h
+}
+
+func main() {
+	var t T
+	n := t.Area(2, 3)
+	fmt.Fprintln(os.Stdout, n)
+}
+`
+
+// TestInteropGoplsOutline covers pull diagnostics, inlay hints, folding
+// ranges, code lenses and symbols.
+func TestInteropGoplsOutline(t *testing.T) {
+	gopls := interopServer(t, "gopls")
+	dir := interopDir(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "main.go": goplsOutline})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.Command(gopls)
+	cmd.Dir = dir
+	c, err := Start(ctx, cmd, &Options{RootURI: FileURI(dir), PullDiagnostics: true, InitializationOptions: map[string]any{
+		"pullDiagnostics": true,
+		"hints":           map[string]bool{"parameterNames": true, "assignVariableTypes": true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interopStop(t, c)
+	k := c.Capabilities()
+	if !k.PullDiagnostics || !k.InlayHint || !k.FoldingRange || !k.CodeLens || !k.DocumentSymbol || !k.WorkspaceSymbol {
+		t.Fatalf("capabilities %s", k.Raw)
+	}
+	b := buffer.NewString(mustRead(t, filepath.Join(dir, "main.go")))
+	d, err := c.Open(FileURI(filepath.Join(dir, "main.go")), "go", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(s Span) string { return b.String()[s.Start:s.End] }
+
+	syms := eventually(t, ctx, "symbols", func() ([]DocumentSymbol, error) { return d.Symbols().Wait(ctx) },
+		func(s []DocumentSymbol) bool { return len(s) == 3 })
+	var got []string
+	for _, s := range syms {
+		got = append(got, fmt.Sprintf("%s:%d=%s", s.Name, s.Kind, text(s.SelectionSpan)))
+		for _, ch := range s.Children {
+			got = append(got, fmt.Sprintf("-%s:%d=%s", ch.Name, ch.Kind, text(ch.SelectionSpan)))
+		}
+	}
+	if want := "T:23=T -é:8=é -name:8=name (*T).Area:6=Area main:12=main"; strings.Join(got, " ") != want {
+		t.Errorf("symbols %v", got)
+	}
+
+	ws := eventually(t, ctx, "workspace symbols", func() ([]WorkspaceSymbol, error) { return c.WorkspaceSymbols(ctx, "Area") },
+		func(s []WorkspaceSymbol) bool {
+			return slices.ContainsFunc(s, func(x WorkspaceSymbol) bool { return x.Location.URI.Normalize() == d.key })
+		})
+	for _, s := range ws {
+		if s.Location.URI.Normalize() == d.key && (s.Kind != SymbolMethod || !s.HasRange || s.Location.Range.Start.Line != 15) {
+			t.Errorf("workspace symbol %+v", s)
+		}
+	}
+
+	hints := eventually(t, ctx, "inlay hints", func() ([]InlayHint, error) { return d.InlayHints(0, b.Len()).Wait(ctx) },
+		func(h []InlayHint) bool { return len(h) >= 3 })
+	got = nil
+	for _, h := range hints {
+		got = append(got, fmt.Sprintf("%s|%s", h.Label, text(Span{h.Offset, h.Offset + 1})))
+	}
+	for _, want := range []string{"w:|2", "h:|3"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("no hint %q in %q", want, got)
+		}
+	}
+
+	folds := eventually(t, ctx, "folding ranges", func() ([]FoldingRange, error) { return d.FoldingRanges().Wait(ctx) },
+		func(f []FoldingRange) bool { return len(f) > 3 })
+	if !slices.ContainsFunc(folds, func(f FoldingRange) bool {
+		return f.Kind == FoldImports && strings.Contains(text(f.Span), `"os"`)
+	}) || !slices.ContainsFunc(folds, func(f FoldingRange) bool { return strings.TrimSpace(text(f.Span)) == "return w * h" }) {
+		t.Errorf("folding ranges %+v", folds)
+	}
+
+	lenses := eventually(t, ctx, "code lenses", func() ([]CodeLens, error) { return d.CodeLenses().Wait(ctx) },
+		func(l []CodeLens) bool { return len(l) > 0 })
+	for _, l := range lenses {
+		r, err := d.ResolveCodeLens(&l).Wait(ctx)
+		if err != nil || r.Command == nil || !strings.Contains(r.Command.Title, "go generate") || !strings.HasPrefix(text(r.Span), "//go:generate") {
+			t.Errorf("lens %+v %v", r, err)
+		}
+	}
+
+	// A new error shows up in a pulled report. (gopls has hints of its
+	// own about the unused fields, before and after.)
+	unused := func(r *DiagnosticReport) *Diagnostic {
+		if r != nil {
+			for i, g := range r.Diagnostics {
+				if strings.Contains(g.Message, "declared and not used") {
+					return &r.Diagnostics[i]
+				}
+			}
+		}
+		return nil
+	}
+	first := eventually(t, ctx, "diagnostics", func() (*DiagnosticReport, error) { return d.PullDiagnostics(nil).Wait(ctx) },
+		func(r *DiagnosticReport) bool { return r != nil })
+	if g := unused(first); g != nil {
+		t.Errorf("clean file: %+v", *g)
+	}
+	b.InsertString(strings.Index(b.String(), "\tvar t T"), "\tvar unused int\n")
+	r := eventually(t, ctx, "diagnostics after a change", func() (*DiagnosticReport, error) { return d.PullDiagnostics(first).Wait(ctx) },
+		func(r *DiagnosticReport) bool { return unused(r) != nil })
+	if g := unused(r); text(g.Span) != "unused" {
+		t.Errorf("diagnostic %+v", *g)
+	}
+}
+
 // interopTokens asks for semantic tokens until done likes them (a server
 // may give some first and more once it has read the project), and lists
 // them as tokText does.
@@ -325,4 +473,47 @@ func mustRead(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestInteropClangdOutline(t *testing.T) {
+	clangd := interopServer(t, "clangd")
+	dir := interopDir(t, map[string]string{"a.cpp": "struct P {\n  int x;\n  int y;\n};\nint add(int left, int right) {\n  return left + right;\n}\nint main() {\n  return add(1, 2);\n}\n"})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	c, err := Start(ctx, exec.Command(clangd), &Options{RootURI: FileURI(dir)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interopStop(t, c)
+	k := c.Capabilities()
+	t.Logf("hints %v folding %v lenses %v symbols %v workspace %v pull %v",
+		k.InlayHint, k.FoldingRange, k.CodeLens, k.DocumentSymbol, k.WorkspaceSymbol, k.PullDiagnostics)
+	b := buffer.NewString(mustRead(t, filepath.Join(dir, "a.cpp")))
+	d, err := c.Open(FileURI(filepath.Join(dir, "a.cpp")), "cpp", b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.DocumentSymbol {
+		syms := eventually(t, ctx, "symbols", func() ([]DocumentSymbol, error) { return d.Symbols().Wait(ctx) },
+			func(s []DocumentSymbol) bool { return len(s) == 3 })
+		if syms[0].Name != "P" || len(syms[0].Children) != 2 || b.String()[syms[1].SelectionSpan.Start:syms[1].SelectionSpan.End] != "add" {
+			t.Errorf("symbols %+v", syms)
+		}
+	}
+	if k.InlayHint {
+		eventually(t, ctx, "inlay hints", func() ([]InlayHint, error) { return d.InlayHints(0, b.Len()).Wait(ctx) },
+			func(h []InlayHint) bool {
+				return slices.ContainsFunc(h, func(x InlayHint) bool { return x.Label == "left:" && b.String()[x.Offset] == '1' })
+			})
+	}
+	if k.FoldingRange {
+		eventually(t, ctx, "folding ranges", func() ([]FoldingRange, error) { return d.FoldingRanges().Wait(ctx) },
+			func(f []FoldingRange) bool {
+				return slices.ContainsFunc(f, func(x FoldingRange) bool { return strings.Contains(b.String()[x.Span.Start:x.Span.End], "return left") })
+			})
+	}
+	if k.WorkspaceSymbol {
+		eventually(t, ctx, "workspace symbols", func() ([]WorkspaceSymbol, error) { return c.WorkspaceSymbols(ctx, "add") },
+			func(s []WorkspaceSymbol) bool { return len(s) > 0 && s[0].Name == "add" && s[0].HasRange })
+	}
 }

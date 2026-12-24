@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6)
+
+### RadLib
+- net/lsp (#97), Experimental: the client asks for pulled diagnostics (`Document.PullDiagnostics`, told to the server only with the new `Options.PullDiagnostics`), inlay hints, folding ranges, code lenses, and document and workspace symbols (`Client.WorkspaceSymbols`), with resolving where the server offers it. New refresh callbacks on `DocumentOptions` and new fields of `ServerCapabilities`. The code editor widget does not show any of them yet. Code that makes a `DocumentOptions` or `Options` without field names must change.
+
 ## 0.5.0 (2026-12-24)
 
 Release notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md).

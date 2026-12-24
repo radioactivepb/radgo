@@ -64,7 +64,23 @@ type ServerCapabilities struct {
 	// Experimental: new in 0.4.
 	SemanticTokenTypes, SemanticTokenModifiers []string
 
+	// PullDiagnostics says the server answers Document.PullDiagnostics,
+	// InlayHint that it answers Document.InlayHints, FoldingRange
+	// Document.FoldingRanges, CodeLens Document.CodeLenses,
+	// DocumentSymbol Document.Symbols and WorkspaceSymbol
+	// Client.WorkspaceSymbols. InlayHintResolve, CodeLensResolve and
+	// WorkspaceSymbolResolve say it fills in the rest of one when asked.
+	//
+	// Experimental: new in 0.6.
+	PullDiagnostics, InlayHint, InlayHintResolve bool
+	// Experimental: new in 0.6.
+	FoldingRange, CodeLens, CodeLensResolve bool
+	// Experimental: new in 0.6.
+	DocumentSymbol, WorkspaceSymbol, WorkspaceSymbolResolve bool
+
 	Raw json.RawMessage
+
+	diagnosticID string // DiagnosticOptions.identifier
 }
 
 // provider is a capability that is a boolean or an options object; any
@@ -193,6 +209,28 @@ func decodeCapabilities(raw json.RawMessage) *ServerCapabilities {
 		p.Full.decode(&fo)
 		c.SemanticTokens, c.SemanticTokensDelta, c.SemanticTokensRange = p.Full.on, fo.Delta, p.Range.on
 	}
+	var resolve struct {
+		ResolveProvider bool `json:"resolveProvider"`
+	}
+	resolves := func(p provider) bool {
+		resolve.ResolveProvider = false
+		p.decode(&resolve)
+		return p.on && resolve.ResolveProvider
+	}
+	diag := on("diagnosticProvider")
+	var do struct {
+		Identifier string `json:"identifier"`
+	}
+	diag.decode(&do)
+	c.PullDiagnostics, c.diagnosticID = diag.on, do.Identifier
+	hint := on("inlayHintProvider")
+	c.InlayHint, c.InlayHintResolve = hint.on, resolves(hint)
+	lens := on("codeLensProvider")
+	c.CodeLens, c.CodeLensResolve = lens.on, resolves(lens)
+	c.FoldingRange = on("foldingRangeProvider").on
+	c.DocumentSymbol = on("documentSymbolProvider").on
+	sym := on("workspaceSymbolProvider")
+	c.WorkspaceSymbol, c.WorkspaceSymbolResolve = sym.on, resolves(sym)
 	if ws, ok := field[struct {
 		WorkspaceFolders struct {
 			Supported bool `json:"supported"`
@@ -225,6 +263,21 @@ func legendNames(legend map[string]json.RawMessage, key string, most int) []stri
 	return names
 }
 
+// capabilitiesFor returns what the client tells the server it supports.
+// Pull diagnostics are told only when asked for: a server may then stop
+// sending diagnostics on its own.
+func capabilitiesFor(o *Options) json.RawMessage {
+	if !o.PullDiagnostics {
+		return json.RawMessage(clientCapabilities)
+	}
+	var m map[string]map[string]any
+	json.Unmarshal([]byte(clientCapabilities), &m) // a constant: a test decodes it
+	m["textDocument"]["diagnostic"] = map[string]any{"relatedDocumentSupport": false}
+	m["workspace"]["diagnostics"] = map[string]any{"refreshSupport": true}
+	b, _ := json.Marshal(m)
+	return b
+}
+
 // clientCapabilities is what the client tells the server it supports
 // (LSP 3.17). Positions are UTF-16 only; completion has no snippets;
 // workspace edits have no resource operations; nothing is dynamically
@@ -238,7 +291,15 @@ const clientCapabilities = `{
   "executeCommand": {},
   "workspaceFolders": true,
   "configuration": true,
-  "semanticTokens": {"refreshSupport": true}
+  "semanticTokens": {"refreshSupport": true},
+  "symbol": {
+   "symbolKind": {"valueSet": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]},
+   "tagSupport": {"valueSet": [1]},
+   "resolveSupport": {"properties": ["location.range"]}
+  },
+  "inlayHint": {"refreshSupport": true},
+  "codeLens": {"refreshSupport": true},
+  "foldingRange": {"refreshSupport": true}
  },
  "textDocument": {
   "synchronization": {"didSave": true},
@@ -276,6 +337,14 @@ const clientCapabilities = `{
   "formatting": {},
   "rangeFormatting": {},
   "rename": {"prepareSupport": true},
+  "documentSymbol": {
+   "symbolKind": {"valueSet": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]},
+   "hierarchicalDocumentSymbolSupport": true,
+   "tagSupport": {"valueSet": [1]}
+  },
+  "inlayHint": {"resolveSupport": {"properties": ["tooltip", "textEdits", "label.tooltip", "label.location", "label.command"]}},
+  "foldingRange": {"foldingRangeKind": {"valueSet": ["comment", "imports", "region"]}, "foldingRange": {"collapsedText": true}},
+  "codeLens": {},
   "publishDiagnostics": {"versionSupport": true, "tagSupport": {"valueSet": [1, 2]}},
   "semanticTokens": {
    "requests": {"range": true, "full": {"delta": true}},

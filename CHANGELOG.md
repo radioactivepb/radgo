@@ -81,6 +81,7 @@ Branch `v0.6`.
 - radui/text (#315): on macOS, Chinese is drawn with PingFang where the Mac has downloaded it, instead of Hiragino Sans GB and Heiti TC. Behind another font it leaves symbols to their fonts and makes no line taller.
 - window (#279, Experimental): `Options.Translucent`, `Window.SetTranslucent` and `Window.SetBlur` now work on macOS and Windows too. macOS blurs with its material for the area under a window, also while the window is inactive, and a translucent window without blur has no shadow there. Windows blurs with acrylic from Windows 11 22H2 on, and shows a plain colour instead while the window is inactive or battery saver is on. An app that already set `Translucent` becomes see-through there wherever it leaves its background partly transparent.
 - window (#283, macOS), **behaviour change**: `CursorMove` shows macOS's four-way arrow, not an open hand, and `CursorWait` the arrow with the beach ball, not the plain arrow. `CursorHelp`, `CursorProgress`, `CursorAllScroll` and `CursorCell` show macOS's own cursors as well.
+- widget/dock (#96): a linked Dock taken out of its window gives the panels it borrowed back and leaves its Group, so none is left in a Dock nobody sees.
 
 ## Unreleased (0.5.1)
 

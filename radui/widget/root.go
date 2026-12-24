@@ -2549,7 +2549,7 @@ func (r *Root) Handle(ev window.Event) {
 		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
-		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
 	case window.DropEvent:

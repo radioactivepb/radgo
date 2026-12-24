@@ -77,6 +77,11 @@ type KeyEvent struct {
 	Pressed bool // false for a release
 	Repeat  bool // a press repeated while the key is held
 	Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+	// Layout is what the key means on the active layout beyond Key, for
+	// programs such as terminals. A made-up event may leave it zero.
+	//
+	// Experimental: new in 0.6.
+	Layout KeyLayout
 }
 
 // TextEvent carries text typed by a key press, after layout, modifiers

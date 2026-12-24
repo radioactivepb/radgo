@@ -52,7 +52,9 @@ type RowState struct {
 // selected rows when a selected row is dragged), or moved with Alt+Up
 // and Alt+Down. The list does not own the data: it calls OnMove, the
 // application moves its rows (MoveRows does it for a slice), and the
-// list selects the rows at their new place.
+// list selects the rows at their new place. A Tree instead keeps the
+// selection on the moved nodes, wherever Refresh or SetRoots found
+// them.
 //
 // With OnDragStart set, rows can be dragged to other widgets and out to
 // other applications; OnDragOver and OnDrop make the list a drop
@@ -151,10 +153,15 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook func(i int) bool          // reports whether it handled it
-	moveHook     func(rows []int, to int)  // the wrapper reorders its data
-	movedHook    func(rows []int, to int)  // runs after the selection follows the move
-	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
+	activateHook func(i int) bool         // reports whether it handled it
+	moveHook     func(rows []int, to int) // the wrapper reorders its data
+	movedHook    func(rows []int, to int) // runs after the selection follows the move
+	// followHook, of a wrapper that knows what each row shows, is called
+	// before OnMove with the moved rows and the row the move puts the
+	// first on. What it returns runs after OnMove: done says it saw to
+	// the selection, and show is the row to scroll to, or -1.
+	followHook func(rows []int, start int) func() (show int, done bool)
+	accessHook func(i int, n *a11y.Node) // adds to row i's accessible node
 	// accKeys starts a new walk of the rows for the accessibility tree
 	// and returns row i's key in it, and accRow is the row a key given out
 	// in the last walk is for, -1 if it is gone. Nil where the key is the
@@ -992,12 +999,6 @@ func (l *List) move(rows []int, to int) {
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
 		return
 	}
-	if l.moveHook != nil {
-		l.moveHook(rows, to)
-	}
-	if l.OnMove != nil {
-		l.OnMove(rows, to)
-	}
 	before := 0
 	for _, r := range rows {
 		if r < to {
@@ -1005,12 +1006,34 @@ func (l *List) move(rows []int, to int) {
 		}
 	}
 	start := to - before
-	clear(l.selected)
-	for k := range rows {
-		l.selected[start+k] = true
+	if l.moveHook != nil {
+		l.moveHook(rows, to)
 	}
-	l.cursor, l.anchor = start, start
-	l.ScrollToRow(start)
+	var follow func() (int, bool)
+	if l.followHook != nil {
+		follow = l.followHook(rows, start)
+	}
+	if l.OnMove != nil {
+		l.OnMove(rows, to)
+	}
+	show, done := 0, false
+	if follow != nil {
+		show, done = follow()
+	}
+	if !done {
+		// By row number; OnMove may have left fewer rows (#323).
+		clear(l.selected)
+		for k := range rows {
+			if start+k < l.count {
+				l.selected[start+k] = true
+			}
+		}
+		show = max(0, min(start, l.count-1))
+		l.cursor, l.anchor = show, show
+	}
+	if show >= 0 {
+		l.ScrollToRow(show)
+	}
 	if l.movedHook != nil {
 		l.movedHook(rows, to)
 	}

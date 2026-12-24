@@ -257,8 +257,8 @@ four factors.
 
 Built for 0.3 (fat-line clipping, in the history up to the merge of
 v0.3-25-geom2) and taken out before release: on nearly equal curves and
-near cusps it could miss a crossing or report one twice. It is planned
-for 0.4.
+near cusps it could miss a crossing or report one twice. It was built again
+for 0.6 in another way; see "Cubic–cubic intersection" below.
 
 ## Stage 3: triangulation (0.4, issue #89)
 
@@ -331,6 +331,158 @@ and one or two orientations more than it makes triangles.
   same runs in `FuzzTriangulate`. earcut's fixtures are not used: many of
   them are not valid polygons, and a recorded deviation says less than an
   exact check.
+
+## Cubic–cubic intersection (0.6, issue #87)
+
+`CubicBez.IntersectCubic` (cubicx.go, intpoly.go) solves c(t) = d(u) in
+exact arithmetic on the float64 control points. The version before it, fat-
+line clipping, decided everything with a tolerance: when to stop, which
+hits are one, where curves "nearly coincide". On nearly equal curves these
+decisions got in each other's way, and six rounds of special cases did not
+end that. Now there is nothing to decide with a tolerance. The hits are the
+real roots of one polynomial in one variable, and roots of a polynomial can
+be separated with proof.
+
+### The steps
+
+1. *Whole numbers.* The coordinates times one power of two
+   (`exactCubics`).
+2. *One equation.* Points E = P − d₀ lie on the curve d when F(E) = 0, and
+   d passes them at u = −n/m, where n and m are linear in E and F is cubic
+   (`implicit` has the formulas and why they hold). F is the resultant of
+   d's two coordinate equations. The way back to u comes from the lines
+   through d's double point: each one meets d in one more point. (Taken
+   from the resultant's matrix it would have a higher degree and say
+   nothing about the double point.) F, n and m along c are polynomials in
+   t of degree at most 9, 3 and 3.
+3. *Roots.* F is made squarefree with an exact greatest common divisor (a
+   test modulo a prime proves in the usual case that there is nothing to
+   do). Then [0, 1] is halved until Descartes' rule of signs on the
+   Bernstein coefficients leaves none or exactly one root in each part.
+   For a squarefree polynomial that always ends (Vincent's theorem). When
+   a half keeps all sign changes, Newton steps guess where the roots are,
+   and the next intervals are 2^4, 2^8, 2^16 … times smaller as long as
+   the guesses are good. The rule of signs proves each guess: the sign
+   changes of the parts never add up to more than those of the whole, so
+   if the small intervals have them all, there is no root elsewhere. So
+   roots 2^-500 apart take tens of steps and not 500.
+4. *Back to u.* At a root t, 0 ≤ −n/m ≤ 1 is decided by the exact signs of
+   m, n and m + n at t. A sign is known when all Bernstein coefficients on
+   t's interval have it. When the interval gets small and they still
+   differ, a common divisor with F tells whether the value is zero.
+5. *Rounding.* Only now t's interval is made small enough (`refine`) for a
+   T and U within 2^-53.
+
+### Where F does not tell it all
+
+- *F and m are both zero at t*: then n is, too, and c(t) is d's double
+  point. These t are the roots of gcd(m, n). Each gives a hit for each of
+  d's parameters at the double point, the roots of a quadratic, and they
+  are divided out of F before step 4. So a crossing at a loop's double
+  point or at a cusp is a case of its own, not a limit of others.
+- *F is zero everywhere*: c lies on the same cubic as d. Then −n/m is a
+  linear function αt + β, and the shared piece is where t and αt + β are
+  both in [0, 1]. Without a shared piece, the two parts of a loop can
+  still cross at the double point; that pair is added.
+- *d is straight*: there is no F. If c is not straight, the two change
+  places. If both are, either their lines cross in one point, and each
+  curve's parameters there are roots of a cubic; or they are on one line,
+  and the ranges they cover are compared. The end of a range can be where
+  the curve turns back, p + s√q with rational p and s. `surd` compares
+  such numbers exactly.
+- *A curve is one point*: the other curve's parameters there are the common
+  roots of two cubics.
+
+### What this does to the old failures
+
+- *Two hits for one.* A hit is a root in an interval of its own, and no
+  two intervals overlap. There is no merging.
+- *Two crossings missed because they are close, or one beside a cusp.*
+  Step 3 goes on until the roots are apart, whether by 1/256 or 2^-200.
+  F knows no cusps on c; d's cusp is the double point.
+- *Slow on nearly equal curves.* The work depends on how close the roots
+  are, and only weakly, not on how long the curves run together. See Cost.
+
+`TestIntersectCubicOldFailures` and `TestIntersectCubicKnownRoots` have
+pairs that the old code gets wrong.
+
+### What is guaranteed, and what not
+
+Guaranteed, for finite control points whose coordinates that are not zero
+are within a factor of 2^200 of each other: with overlap false, hits and
+the solutions correspond one to one; T and U are within 2^-53. overlap is
+true for every exact overlap.
+
+Not guaranteed, or not offered:
+
+- *Coordinates further apart than that* can be rounded to multiples of
+  2^-256 of the largest. The answer is exact for the rounded ones. Without
+  a limit, coordinates of 1e-300 beside 1e300 make numbers of 2000 bits
+  and some pairs take 0.1 s.
+- *Near misses.* There is no tolerance for touches and for ends that
+  should lie on the other curve. Rounded input often misses by one unit.
+  A tolerance would need a rule for which near points are one, and such a
+  rule is what the old version failed on. Callers can ask `Nearest` about
+  the ends.
+- *Overlaps within tol* (`nearOverlap`). A part made by `Split` or `Sub`
+  is rounded, so exactly it almost never overlaps its curve (0 of 650
+  random pairs of parts in the test). Callers need to know, so this is the
+  one thing with a tolerance. Two cubics trace one curve
+  only at even speeds, so a line u = αt + β is fitted to the ends that lie
+  within tol of the other curve, and the piece counts when the control
+  points of the two sub-curves are within tol of each other, which bounds
+  the distance everywhere. So overlap is never wrongly true (up to
+  rounding in float64), but it can be missed when the pieces are
+  apart by nearly tol: with c moved by 1/1.3 of tol, 9 percent were,
+  with 1/1.5 none of 2000. Straight curves at different speeds overlap
+  only exactly.
+- *The same bits on every platform.* Exact steps are; T and U are rounded
+  from them without float64 arithmetic. P and `nearOverlap` use float64
+  products that a platform may fuse.
+
+### Cost
+
+linux/amd64 on a 2.1 GHz Xeon, `BenchmarkIntersectCubic`, with the clipping
+version on the same kind of pairs for comparison:
+
+| Pairs | Time | Clipping |
+|---|---|---|
+| random, half of them do not meet | 0.09 ms | 0.14 ms |
+| nearly equal, moved by 1e-6 | 0.15 ms | 7.9 ms |
+| two overlapping parts of one curve | 0.14 ms | |
+| hulls apart | 0.23 µs | |
+| hostile, the slowest found | 22 ms | |
+
+The time is bounded, because the numbers have at most 256 bits at the
+start, but the bound that theory gives for how close two roots can be is
+far larger than anything seen, so 22 ms is measured and not proven. It is
+the result of hill climbing: change a coordinate, keep the change if the
+pair gets slower. The slowest one mixes sizes from 1e-203 to 1e76. A search
+that began with sizes from 2^-60 to 1 and drifted to 1e-23 to 1e18 ended at
+7 ms.
+
+There is no float64 filter in front of the whole numbers, apart from the
+test for a line between the hulls. One could speed up the usual case, but it
+would be a second implementation of every step with error bounds to get
+right.
+
+### Tests
+
+- `meetSearch` finds the solutions in another way: it cuts the (t, u)
+  square into boxes, drops those where a bound proves that the curves are
+  apart, and accepts a root where Krawczyk's interval test proves that a
+  box has exactly one. It cannot decide touches and hits at the very end of
+  a curve, and says so. `checkMeet` compares one to one, on random curves,
+  on curves moved by 1e-1 to 1e-7, both ways round, and on narrow loops.
+- `checkSolutions` proves with 600-bit Newton steps that each hit is a
+  solution within 2^-53 and no two are the same.
+- Curves c + g·v with chosen roots of g meet c at known parameters, down to
+  2^-20 apart, at and beside a cusp, double and triple.
+- Curves with a common end or two that differ in one control point are
+  compared with `meetSearch` away from the ends.
+- Swapping the curves uses another F and must give the same hits.
+- `FuzzIntersectCubic` does all this on fuzzed input. The polynomial code
+  has its own tests with products of known factors.
 
 ## Not built yet (later stages)
 

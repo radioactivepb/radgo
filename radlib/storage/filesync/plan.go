@@ -190,7 +190,7 @@ type planner struct {
 	dropped []string // paths whose records go
 	spared  []string // and these, if the plan is not refused
 	renames []*step
-	found   map[heldAt]bool // see Plan
+	found   map[heldAt]bool // of our files moved aside, by the name without folder
 
 	moved    []moved    // from the state: moves that an earlier run may not have finished
 	addMoved []moved    // moves of this plan
@@ -211,24 +211,28 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool), moved: moved}
+	pl := &planner{run: r, files: files, taken: make(map[string]bool), moved: moved}
 	for i := range pl.sides {
 		if pl.sides[i], err = r.scan(ctx, Side(i)); err != nil {
 			return nil, err
 		}
 	}
-	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode, journal: journal}
+	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode}
 	if p.marks, err = s.st.loadMarks(); err != nil {
 		return nil, err
 	}
 	for i, sc := range pl.sides {
 		p.temps[i] = sc.temps
-		p.found.marks[i] = sc.marks
+		p.found[i] = sc.marks
 		pl.marked[i] = p.marks[i].fits(sc.marks)
 	}
 	if err := pl.recovery(journal); err != nil {
 		return nil, err
 	}
+	if p.over, err = pl.cutOff(journal, p.marks); err != nil {
+		return nil, err
+	}
+	pl.base = baseTree(files)
 	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
@@ -242,7 +246,7 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 		}
 	}
 	pl.order()
-	p.steps, p.dropped, p.found.held, p.marked = pl.steps, pl.dropped, pl.found, pl.marked
+	p.steps, p.dropped, p.marked = pl.steps, pl.dropped, pl.marked
 	p.addMoved, p.delMoved, p.spared = pl.addMoved, pl.delMoved, pl.spared
 	for _, st := range pl.steps {
 		if !st.hidden {

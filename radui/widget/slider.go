@@ -223,9 +223,10 @@ func (s *Slider) keyStep() float64 {
 // fills from the right.
 type ProgressBar struct {
 	Base
-	value float64 // 0..1, or negative for indeterminate
-	phase float64
-	stop  func()
+	value    float64 // 0..1, or negative for indeterminate
+	phase    float64
+	stop     func() // the running animation
+	animRoot *Root  // the Root it runs on
 }
 
 // NewProgressBar returns a bar at v, clamped to 0 to 1.
@@ -257,14 +258,15 @@ func (b *ProgressBar) Attached() { b.animate() }
 
 func (b *ProgressBar) animate() {
 	r := b.Root()
+	if b.stop != nil && (b.value >= 0 || b.animRoot != r) {
+		b.stop() // one on a Root the bar has left may never run
+		b.stop = nil
+	}
 	if b.value >= 0 || r == nil || b.stop != nil {
-		if b.value >= 0 && b.stop != nil {
-			b.stop()
-			b.stop = nil
-		}
 		return
 	}
 	var last float64
+	b.animRoot = r
 	b.stop = r.Animate(func(now time.Time) bool {
 		if b.Root() != r || b.value >= 0 {
 			b.stop = nil

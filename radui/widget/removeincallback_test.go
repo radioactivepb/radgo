@@ -11,6 +11,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
@@ -322,35 +323,81 @@ func hook(w any, name string, fn func()) {
 	}))
 }
 
-// A widget may be removed from its window by any of its own callbacks:
+// bindings lists the Bind methods of w that take a *widget.Value.
+func bindings(w any) []string {
+	var names []string
+	t := reflect.TypeOf(w)
+	for i := range t.NumMethod() {
+		m := t.Method(i)
+		if strings.HasPrefix(m.Name, "Bind") && m.Type.NumIn() == 2 {
+			if _, ok := m.Type.In(1).MethodByName("Subscribe"); ok {
+				names = append(names, m.Name)
+			}
+		}
+	}
+	return names
+}
+
+// subscribe binds w to a new Value with its method name, and has a
+// subscriber of the Value call fn.
+func subscribe(w any, name string, fn func()) {
+	bind := reflect.ValueOf(w).MethodByName(name)
+	v := reflect.New(bind.Type().In(0).Elem())
+	bind.Call([]reflect.Value{v})
+	sub := v.MethodByName("Subscribe")
+	sub.Call([]reflect.Value{reflect.MakeFunc(sub.Type().In(0), func([]reflect.Value) []reflect.Value {
+		fn()
+		return nil
+	})})
+}
+
+// A widget may be removed from its window by any of its own callbacks,
+// or by a subscriber of a Value it is bound to:
 // what it was doing goes on without a theme or a Root (#435).
 func TestRemoveInOwnCallback(t *testing.T) {
-	if testing.Short() {
-		t.Skip("many windows")
-	}
 	scripts := removeScripts()
 	names := make([]string, 0, len(scripts))
 	for n := range scripts {
 		names = append(names, n)
 	}
 	slices.Sort(names)
+	step := 1
+	if testing.Short() || testutil.RaceEnabled {
+		step = 11 // every callback, each with a few of the scripts
+	}
 	for _, c := range removeCases() {
 		t.Run(c.name, func(t *testing.T) {
-			fields := onFields(callbacks(c.build()))
+			t.Parallel()
+			on := onFields(callbacks(c.build()))
+			fields := slices.Concat(on, bindings(callbacks(c.build())))
+			theme, err := widgettest.Theme(widget.Light)
+			if err != nil {
+				t.Fatal(err)
+			}
 			seen := map[string]bool{}
-			for _, field := range fields {
-				for _, script := range names {
+			for fi, field := range fields {
+				for si := fi % step; si < len(names); si += step {
+					script := names[si]
 					w := c.build()
 					col := widget.Column(w)
-					h := widgettest.New(t, col, &widgettest.Options{Width: 400, Height: 300})
+					h := widgettest.New(t, col, &widgettest.Options{Width: 400, Height: 300,
+						Theme: theme, FrameInterval: 50 * time.Millisecond})
 					removed := false
+					remove := func() {
+						if !removed {
+							removed = true
+							col.Remove(w)
+						}
+					}
+					if !slices.Contains(on, field) {
+						subscribe(callbacks(w), field, remove)
+					}
 					// The others are set too: some are only called when
 					// another is (a drop needs a drag).
-					for _, other := range fields {
+					for _, other := range on {
 						hook(callbacks(w), other, func() {
-							if other == field && !removed {
-								removed = true
-								col.Remove(w)
+							if other == field {
+								remove()
 							}
 						})
 					}
@@ -392,4 +439,108 @@ func panicAt(stack string) string {
 		at = append(at, file)
 	}
 	return strings.Join(at, " < ")
+}
+
+// A text area and a code editor removed by OnScroll, which runs while
+// they are laid out after an edit that made the text short, do not go
+// on to show the caret (#435).
+func TestRemoveInOnScrollAfterEdit(t *testing.T) {
+	long := strings.Repeat("line\n", 200)
+	area := widget.NewTextArea()
+	area.SetText(long)
+	code := widget.NewCodeEditor()
+	code.SetText(long)
+	for name, c := range map[string]struct {
+		w        widget.Widget
+		onScroll *func(gfx.Point)
+	}{"TextArea": {area, &area.OnScroll}, "CodeEditor": {code, &code.OnScroll}} {
+		t.Run(name, func(t *testing.T) {
+			col := widget.Column(c.w)
+			h := widgettest.New(t, col, &widgettest.Options{Width: 400, Height: 200})
+			c.w.WidgetBase().Focus()
+			h.Press(window.KeyA, widget.ModCommand)
+			h.Advance(time.Second)
+			*c.onScroll = func(gfx.Point) { col.Remove(c.w) }
+			h.Press(window.KeyDelete, 0)
+			if c.w.WidgetBase().Root() != nil {
+				t.Fatal("OnScroll did not run")
+			}
+			h.Advance(time.Second)
+		})
+	}
+}
+
+// The menu key asks the focused field for its menu, which may take the
+// field out of the tree: no menu opens, as there is nothing to hang it
+// from (#435).
+func TestRemoveInContextMenu(t *testing.T) {
+	for name, w := range map[string]widget.Widget{
+		"TextField": widget.NewTextField(""), "TextArea": widget.NewTextArea(), "CodeEditor": widget.NewCodeEditor(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			col := widget.Column(w)
+			h := widgettest.New(t, col, nil)
+			w.WidgetBase().ContextMenu = func() []*widget.MenuItem {
+				col.Remove(w)
+				return []*widget.MenuItem{{Label: "item"}}
+			}
+			w.WidgetBase().Focus()
+			h.Press(window.KeyMenu, 0)
+			if w.WidgetBase().Root() != nil {
+				t.Fatal("ContextMenu did not run")
+			}
+			if n := len(h.Root().Layers()); n != 0 {
+				t.Errorf("%d layers open, want none", n)
+			}
+		})
+	}
+}
+
+// A CodeEditor that leaves the tree, from its own callback or not,
+// takes its completion list along: the list is drawn with the editor's
+// theme (#435).
+func TestRemoveWithCompletions(t *testing.T) {
+	for _, how := range []string{"timer", "OnChange", "OnTyped"} {
+		t.Run(how, func(t *testing.T) {
+			c := widget.NewCodeEditor()
+			c.OnComplete = func(int) []widget.CompletionItem {
+				return []widget.CompletionItem{{Label: "alpha"}, {Label: "able"}}
+			}
+			col := widget.Column(c)
+			h := widgettest.New(t, col, nil)
+			c.Focus()
+			h.Press(window.KeySpace, window.ModCtrl)
+			if !c.CompletionsShown() {
+				t.Fatal("no completions")
+			}
+			remove := func() { col.Remove(c) }
+			switch how {
+			case "timer":
+				h.Root().After(time.Millisecond, remove)
+				h.Advance(time.Second)
+			case "OnChange":
+				c.OnChange = remove
+				h.Type("a")
+			case "OnTyped":
+				c.OnTyped = func(string) { remove() }
+				h.Type("a")
+			}
+			if c.Root() != nil {
+				t.Fatal("not removed")
+			}
+			if n := len(h.Root().Layers()); n != 0 || c.CompletionsShown() {
+				t.Errorf("%d layers open, completions shown: %v", n, c.CompletionsShown())
+			}
+			// Back in the tree it completes again.
+			c.OnChange, c.OnTyped = nil, nil
+			col.Add(c)
+			h.Frame()
+			c.Focus()
+			c.SetText("")
+			h.Press(window.KeySpace, window.ModCtrl)
+			if !c.CompletionsShown() {
+				t.Error("no completions once added again")
+			}
+		})
+	}
 }

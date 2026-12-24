@@ -171,12 +171,14 @@ type App struct {
     // knows it even if no other app defines it.
     Types assoc.Types
     // Resources are extra files copied into Contents/Resources, keyed by
-    // their path there.
+    // their path there. A value may be a folder: every file in it is
+    // copied under the key, at the same path below it (not .git, nor
+    // links to folders).
     Resources map[string]string
     // LinuxFiles are extra files for the AppImage and the Flatpak, keyed
     // by their slash path under /usr in an AppImage and /app in a
-    // Flatpak ("share/licenses/org.example.Notes/LICENSE"). A file under
-    // bin/ is executable. One with the path of a file the package writes
+    // Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
+    // be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
     // itself (share/applications/ID.desktop) replaces it.
     LinuxFiles map[string]string
     // Programs are further programs shipped beside the main one, such as

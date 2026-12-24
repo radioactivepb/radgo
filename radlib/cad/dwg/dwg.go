@@ -144,6 +144,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // a sliver whose stored angles round to equal (10 to 10, -1e-15 to 0)
 // is stored as an arc with equal angles.
 //
+// Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to
+// colour layer "0". A layer's linetype that the drawing does not list is
+// written as Continuous; spaces around the name do not count.
+//
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it
 // cannot store (a non-finite number, a string or list too long for the

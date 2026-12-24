@@ -9,7 +9,7 @@ import (
 
 // The rich clipboard on Wayland: every type of the map is offered on one
 // wl_data_source, plus the text aliases when it has MimeText; another
-// client's offer is read through the same pipe as text and drops
+// client's offer is read through the same pipe as text
 // (receive, at most maxReceive bytes).
 
 func (b *wlBackend) setClipboardData(data map[string][]byte) error {

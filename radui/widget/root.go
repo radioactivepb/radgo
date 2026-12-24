@@ -1437,6 +1437,7 @@ func (r *Root) drop(e window.DropEvent) {
 			// Its target stays as it is, but no longer scrolls or opens
 			// under it. The host takes no AcceptDrop for it any more.
 			r.late, r.lateTarget = r.over, r.dropTarget
+			r.late.waiting = true
 			if h, ok := r.lateTarget.(dropHolder); ok {
 				d := r.late
 				h.holdDrop(d, r.lateTarget.WidgetBase().ToLocal(p))
@@ -1528,6 +1529,9 @@ func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
 func (r *Root) endLate() (free func()) {
 	d, t := r.late, r.lateTarget
 	r.late, r.lateTarget = nil, nil
+	if d != nil {
+		d.waiting = false
+	}
 	free = func() {
 		if h, ok := t.(dropHolder); ok {
 			h.freeDrop(d)

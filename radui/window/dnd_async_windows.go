@@ -46,11 +46,6 @@ const (
 
 const hrFail = 0x80004005 // E_FAIL
 
-// lateDropHold is how long a drop that waits for its files keeps other
-// drags off its window. After that a new drag takes its place, so a
-// download that never ends does not end drops for good.
-const lateDropHold = 30 * time.Second
-
 // lateDrop is a drop whose files the source is still fetching.
 type lateDrop struct {
 	since time.Time

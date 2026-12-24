@@ -472,8 +472,10 @@ func (d *Dock) syncSizes() {
 		fv.record()
 	}
 	for _, sp := range d.splits {
-		if len(sp.kids) != sp.p.Len() {
-			continue
+		if len(sp.kids) != sp.p.Len() || slices.ContainsFunc(sp.kids, func(k *node) bool {
+			return k.parent == nil || k.parent != sp.kids[0].parent
+		}) {
+			continue // the model changed since, and has the sizes
 		}
 		sizes := sp.p.Sizes()
 		scale := sp.scale(sizes)

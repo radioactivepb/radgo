@@ -23,6 +23,7 @@ const (
 	stripMaxTab = 220 // the longest a tab gets before its title is cut
 	stripIconSz = 16
 	stripIconGp = 6
+	stripDot    = 7 // the unsaved-changes dot after a title, with stripIconGp before
 )
 
 type strip struct {
@@ -271,10 +272,23 @@ func (t *stripTab) iconRoom() float64 {
 	return 0
 }
 
+// modified reports whether the tab shows the unsaved-changes dot.
+func (t *stripTab) modified() bool {
+	p := t.s.d.panels[t.id]
+	return p != nil && p.Modified
+}
+
+func (t *stripTab) dotRoom() float64 {
+	if t.modified() {
+		return stripIconGp + stripDot
+	}
+	return 0
+}
+
 // full is the tab's length along the strip with its whole title, and
 // natural that length capped at stripMaxTab.
 func (t *stripTab) full() float64 {
-	return math.Ceil(t.layout(0).Width + 2*stripPad + t.iconRoom())
+	return math.Ceil(t.layout(0).Width + 2*stripPad + t.iconRoom() + t.dotRoom())
 }
 
 func (t *stripTab) natural() float64 { return min(t.full(), stripMaxTab) }
@@ -327,15 +341,15 @@ func (t *stripTab) Paint(p *widget.Painter) {
 	if vertical {
 		length = b.H
 	}
-	icon := t.iconRoom()
+	icon, dot := t.iconRoom(), t.dotRoom()
 	maxW := 0.0
 	if t.cut {
-		maxW = max(1, length-2*stripPad-icon)
+		maxW = max(1, length-2*stripPad-icon-dot)
 	}
 	l := t.layout(maxW)
 	// The content runs along +x from the tab's start, centred on the
 	// strip's middle: turned a quarter turn on a side strip.
-	run := l.Width + icon
+	run := l.Width + icon + dot
 	start := (length - run) / 2
 	p.Save()
 	defer p.Restore()
@@ -352,9 +366,12 @@ func (t *stripTab) Paint(p *widget.Painter) {
 		p.Canvas.Rotate(math.Pi / 2)
 		across = b.W
 	}
-	textX, iconX := start+icon, start
+	textX, iconX, dotX := start+icon, start, start+run-stripDot
 	if rtl && !vertical {
-		textX, iconX = start, start+run-stripIconSz
+		textX, iconX, dotX = start+dot, start+run-stripIconSz, start
+	}
+	if dot > 0 {
+		p.FillCircle(dotX+stripDot/2., across/2, stripDot/2., th.Text)
 	}
 	if pn := t.s.d.panels[t.id]; pn != nil && pn.Icon != nil {
 		r := gfx.Rect{X: iconX, Y: (across - stripIconSz) / 2, W: stripIconSz, H: stripIconSz}
@@ -444,6 +461,9 @@ func (t *stripTab) Event(e widget.Event) bool {
 func (t *stripTab) Access(c *widget.AccessContext) {
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = t.title()
+	if t.modified() {
+		c.Node.Description = t.Root().Strings().Modified
+	}
 	c.Node.States |= a11y.Expandable
 	if t.open() {
 		c.Node.States |= a11y.Expanded

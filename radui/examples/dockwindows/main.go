@@ -57,14 +57,14 @@ func build(path string) *docks {
 	}, dock.Layout{Root: dock.Node{Children: []dock.Node{
 		{Panels: []string{"files", "outline"}},
 		{Center: true, Fill: true},
-	}}}, &dock.Options{Center: editor, Group: group})
+	}}}, &dock.Options{Center: editor, AutoHide: true, Group: group})
 	a.tools = dock.New([]*dock.Panel{
 		{ID: "notes", Title: "Notes", Content: notes},
 		{ID: "problems", Title: "Problems", Content: list("Problems", "none")},
 	}, dock.Layout{Root: dock.Node{Axis: widget.Vertical, Children: []dock.Node{
 		{Panels: []string{"notes"}, Fill: true},
 		{Panels: []string{"problems"}, Size: 160},
-	}}}, &dock.Options{Group: group})
+	}}}, &dock.Options{AutoHide: true, Group: group})
 
 	if s := load(path); s != nil {
 		if err := a.project.SetLayout(s.Project); err != nil {

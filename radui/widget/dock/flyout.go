@@ -236,6 +236,11 @@ func (f *flyout) Paint(p *widget.Painter) {
 	if rtl {
 		room = in.X + in.W - (first.X + first.W) - 2*pad
 	}
+	pn := f.d.panels[f.id]
+	modified := pn != nil && pn.Modified
+	if modified {
+		room -= stripIconGp + stripDot
+	}
 	if room > 0 {
 		l := t.Body().Layout(f.title(), text.Options{MaxWidth: room, Truncate: true, Align: text.AlignLeft})
 		x := in.X + pad
@@ -243,6 +248,13 @@ func (f *flyout) Paint(p *widget.Painter) {
 			x = in.X + in.W - pad - l.Lines[0].Width
 		}
 		p.DrawLayout(l, x, in.Y+(h-l.Height)/2, t.Text)
+		if modified {
+			dx := l.Lines[0].Width + stripIconGp + stripDot/2.
+			if rtl {
+				dx = -stripIconGp - stripDot/2.
+			}
+			p.FillCircle(x+dx, in.Y+h/2, stripDot/2., t.Text)
+		}
 	}
 	switch {
 	case f.side == Bottom:

@@ -12,8 +12,8 @@ import (
 // Linked docks. The Docks of a Group hand panels to one another: the
 // *Panel leaves one Dock's model and panel list and joins the other's,
 // so a panel is in one Dock at a time. Each Dock remembers the panels
-// were given to it (own), so it knows which of the ones it holds are on loan,
-// and where the ones it lent were (lent).
+// that were given to it (own), so it knows which of the ones it holds are
+// on loan, and where the ones it lent were (lent).
 
 // Group links the Docks of an app's windows, so that the user can move
 // panels between them: by dragging a tab or a group's grip from one Dock
@@ -24,11 +24,10 @@ import (
 //
 // A panel's home is the Dock it was given to with New, AddPanel or
 // Options.NewPanel (the last one, if several); in another Dock it is on
-// loan. It goes back home, to the place
-// it left, when the window of the Dock that has it closes. The home Dock's
-// own window may close: the panels it lent stay where the user put them.
-// Dock.ResetLayout also calls a Dock's own panels home and sends back
-// those on loan to it.
+// loan. It goes back home, to the place it left, when the window of the
+// Dock that has it closes. The home Dock's own window may close: the
+// panels it lent stay where the user put them. Dock.ResetLayout also
+// calls a Dock's own panels home and sends back those on loan to it.
 //
 // Nothing moves once widget.App.Quit was called, so the layouts saved then
 // keep every panel in place. An app that ends when its main window closes
@@ -39,9 +38,8 @@ import (
 // or on loan with the same ID, so windows of the same kind, each with a
 // panel "outline", keep theirs. A Panel.Document moves only between Docks
 // that both have Options.Documents, or neither: closing it means another
-// thing in the other. A panel moves with its Modified mark; an
-// auto-hidden or floating one arrives docked and pinned, and goes back to
-// its strip or window with its home.
+// thing in the other. A Dock at its limits (Options.MaxNodes and so on)
+// refuses a panel that it has no room for.
 //
 // Experimental: new in 0.6.
 type Group struct {

@@ -3,13 +3,15 @@
 // widget, with the layout saved and restored as plain data.
 //
 // A Layout says where every panel is: a tree of Nodes (tab groups and
-// splits) docked in the window, floating windows, and closed panels.
-// It has toml and json tags, so an app keeps it with its settings, next
-// to its widget.SavedState, and gives it back at the next start. A
-// Layout read from a settings file is checked before use: a damaged or
-// hand-edited one is cleaned up (unknown panels dropped, sizes made
-// sane) or refused with ErrBadLayout, and one over the limits
+// splits) docked in the window, floating windows, auto-hidden panels and
+// closed ones. It has toml and json tags, so an app keeps it with its
+// settings, next to its widget.SavedState, and gives it back at the next
+// start. A Layout read from a settings file is checked before use: a
+// damaged or hand-edited one is cleaned up (unknown panels dropped, sizes
+// made sane) or refused with ErrBadLayout, and one over the limits
 // (DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats) with ErrTooLarge.
+// Neither the user nor the app can take a Dock past those limits, so it
+// always takes back its own Layout.
 //
 // A Dock is the widget: New takes the Panels, the default Layout and
 // Options (such as the Center widget). The user drags a tab, or a
@@ -31,6 +33,12 @@
 //		log.Print(err) // the default layout stays
 //	}
 //
+// Panels float in windows of their own unless Options.NoFloat is set. The
+// rest is off until its option is set: floating inside the window
+// (InWindowFloat), a center area for documents (Documents), panels that
+// hide at the sides (AutoHide), and docks that share their panels (Group).
+// They work together; "All together" below says how.
+//
 // # Floating panels
 //
 // A panel floats in a tool window of its own (widget.Root.OpenToolWindow)
@@ -47,18 +55,17 @@
 // Dock in the menu, docks it again. The window's close button closes its
 // panels (each OnClose may refuse; a NoClose panel is docked). Layout
 // keeps each floating window's areas and size, and on X11, Windows and
-// macOS its place and monitor. A Dock taken out
-// of its window closes its floating windows, and opens them again when
-// it is shown again; while the dock's window shows a modal dialog they
-// take no input.
+// macOS its place and monitor. A Dock taken out of its window closes its
+// floating windows, and opens them again when it is shown again; while
+// the dock's window shows a modal dialog they take no input.
 //
 // A floating window needs a window.Window host: elsewhere, unless
 // Options.InWindowFloat is set, Float reports false and a Layout's
-// floating panels are docked. Dragging a tab out floats it
-// only where the platform tells a drop from a cancel (see
-// widget.Drag.DroppedOutside); Wayland compositors that do not report a
-// drop on nothing leave the menu as the way to float. Options.NoFloat
-// and Panel.NoFloat keep panels docked.
+// floating panels are docked. Dragging a tab out floats it only where the
+// platform tells a drop from a cancel (see widget.Drag.DroppedOutside);
+// Wayland compositors that do not report a drop on nothing leave the menu
+// as the way to float. Options.NoFloat and Panel.NoFloat keep panels
+// docked.
 //
 // # Floating inside the window
 //
@@ -72,9 +79,10 @@
 // where the arrow keys (with Shift, in larger steps) move and resize the
 // panel; Enter on the title bar opens its menu, and the group menu has
 // the same Move Window and Resize Window commands beside Dock. F6 goes
-// through its groups after the docked ones. Layout keeps each place
-// (Float.Inside). There is nothing to drag a tab out of, so Float in the
-// group's menu, or Dock.Float, is how a panel starts to float.
+// through its groups after the docked ones and the strips. Layout keeps
+// each place (Float.Inside). There is nothing to drag a tab out of, so
+// Float in the group's menu, or Dock.Float, is how a panel starts to
+// float.
 //
 // # Documents
 //
@@ -151,18 +159,44 @@
 // Each Dock's Layout names only the panels it holds: save them all, from
 // OnChange, which every Dock a change touched calls. At the next start,
 // SetLayout brings each panel a Layout names to that Dock, whichever
-// window is restored first. A panel's home is the Dock whose New it was
-// given to; when a window closes, the panels it has on loan go back home,
-// and those it lent stay where they are. ResetLayout calls a Dock's own
-// panels home. If the app ends with its main window, call App.Quit from
-// that window's OnClose, so that the windows closing one by one do not
-// send the panels home before the next start:
+// window is restored first. A panel's home is the Dock it was given to by
+// New, AddPanel or Options.NewPanel; when a window closes, the panels it
+// has on loan go back home, and those it lent stay where they are.
+// ResetLayout calls a Dock's own panels home. If the app ends with its
+// main window, call App.Quit from that window's OnClose, so that the
+// windows closing one by one do not send the panels home before the next
+// start:
 //
 //	r.OnClose = func() bool { r.App().Quit(); return true }
 //
 // Docks of different Groups, or of none, take nothing from each other. A
 // Dock refuses a panel whose ID it already has, so two windows of the
 // same kind can each keep a panel "outline".
+//
+// # All together
+//
+// Documents float, split and tabbed with other panels, in windows and in
+// frames inside the window, and "Move to Center" in a group's menu or
+// Dock.MoveToCenter brings them back. Dock.ActiveDocument follows the
+// focus into them. Where a Layout's floating group cannot float, its
+// documents open in the center and its other panels dock at the end.
+//
+// Only docked panels outside the center area are auto-hidden: documents,
+// tools in the center and floating panels stay as they are, and a hidden
+// panel moved into the center or a floating window is pinned there. A
+// document in a group whose other panels are hidden keeps the group open.
+// A tab's position in its group counts the hidden panels between the
+// tabs, so pinning one puts it back between the same neighbours.
+//
+// Panels, documents and hidden panels move to a linked Dock from wherever
+// they are, and arrive docked and pinned where they are dropped (or in a
+// floating window of that Dock, or next to a hidden panel, with it). A
+// Panel keeps its Modified mark. One that comes home goes back to its
+// tab, strip or floating window. A document moves only between Docks that
+// both have Options.Documents, or neither, since the Dock that has it
+// removes it when it is closed: then it is in neither Dock. The home
+// Dock's methods, such as Close, RemovePanel, SetModified and AutoHide,
+// act on a panel on loan where it is.
 //
 // # Status
 //

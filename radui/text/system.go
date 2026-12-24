@@ -64,7 +64,6 @@ func (c *Catalog) UI(weight int) ([]*Font, error) {
 
 // ui is UI, upright or italic.
 func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
-	fonts, err := c.loadStyle(sysfont.SansSerif(), weight, italic)
 	name := "SFNS.ttf"
 	if italic {
 		name = "SFNSItalic.ttf"
@@ -74,10 +73,17 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 			continue
 		}
 		if sf, err := c.open(f.Path, f.Index, weight); err == nil && sf.fits() {
-			return append([]*Font{sf}, fonts...), nil
+			// Its companions for other scripts, before the Georgian of
+			// Helvetica Neue.
+			rest, err := c.loadStyle([]string{".SF Georgian"}, weight, italic,
+				".SF Armenian", ".SF Hebrew", ".SF Arabic", "Helvetica Neue")
+			if err != nil {
+				return []*Font{sf}, nil
+			}
+			return append([]*Font{sf}, rest...), nil
 		}
 	}
-	return fonts, err
+	return c.loadStyle(sysfont.SansSerif(), weight, italic)
 }
 
 // fits reports whether f can be drawn as the system's font: it has letters
@@ -209,7 +215,7 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 
 // loadStyle loads the first installed family of primary, then those of
 // first and fallbackFamilies as its fallbacks, and then a font for each
-// of fallbackScripts that none of these has.
+// of fallbackScripts that none of these has, and lastFamily.
 func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
@@ -228,7 +234,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 			}
 		}
 		fo, err := c.open(f.Path, f.Index, weight)
-		if err != nil {
+		if err != nil || slices.Contains(out, fo) {
 			return
 		}
 		used = append(used, f.Family)
@@ -239,6 +245,7 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 		load([]string{fam})
 	}
 	out = append(out, c.scriptFonts(out, weight)...)
+	load([]string{lastFamily})
 	// Last resort: the first installed family whose font opens. A file
 	// that cannot be read or parsed is skipped, as UI documents (#213).
 	if len(out) == 0 {
@@ -264,20 +271,25 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 // Chinese comes before Japanese on each system (Noto Sans CJK SC, PingFang
 // SC, Microsoft YaHei UI), then Traditional Chinese on Windows.
 var fallbackFamilies = []string{
-	"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue",
-	// Arial Unicode MS has many scripts, but its Lao marks stand beside
-	// their letters, so macOS's Lao font comes first.
-	"Lao Sangam MN", "Arial Unicode MS", "Arial",
+	"DejaVu Sans", "Noto Sans", "Liberation Sans",
+	// San Francisco for other scripts, before the Georgian of Helvetica
+	// Neue and the Hebrew and Arabic of Arial.
+	".SF Armenian", ".SF Georgian", ".SF Hebrew", ".SF Arabic",
+	"Helvetica Neue", "Arial",
 	"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
-	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
+	"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans GB", "Hiragino Sans", "WenQuanYi Zen Hei",
 	"Microsoft YaHei UI", "Yu Gothic UI", "Microsoft JhengHei UI",
 	"Apple SD Gothic Neo", "Malgun Gothic",
-	"Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI",
-	"Noto Sans Thai", "Thonburi", "Leelawadee UI",
-	"Noto Sans Lao", "Lao UI",
+	"Noto Sans Devanagari", ".SF Devanagari", "Kohinoor Devanagari", "Nirmala UI",
+	"Noto Sans Thai", ".ThonburiUI", "Thonburi", "Leelawadee UI",
+	"Noto Sans Lao", "Lao Sangam MN", "Lao UI",
 	"Noto Sans Khmer", "Khmer Sangam MN", "Khmer UI",
 	"Noto Sans Myanmar", "Myanmar Sangam MN", "Myanmar Text",
 	"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols", "Segoe UI Symbol", "Segoe UI Historic",
 	// Colour emoji. Clusters in emoji style pick these first.
 	"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
 }
+
+// lastFamily has many scripts, in letters that fit no system's own, so it
+// draws only what no other font has (#271).
+const lastFamily = "Arial Unicode MS"

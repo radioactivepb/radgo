@@ -62,8 +62,8 @@ func TestDrawGlyphsMixedFontText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			run := face.Shape(tc.src, tc.rtl)
 			// One fallback font may draw the whole run, as on macOS,
-			// where the primary Helvetica Neue has neither Hebrew nor
-			// CJK and Arial Unicode MS has both (#325). The text check
+			// where the primary San Francisco has neither Hebrew nor
+			// CJK and another font may have both (#325). The text check
 			// holds for that run too; only a run all in the primary
 			// font tests nothing here.
 			if !mixedFonts(run) && run.Glyphs[0].Font == fonts[0] {

@@ -26,8 +26,6 @@ func fxContentOnScreen(w *Window) image.Rectangle {
 	return image.Rect(x, y, x+int(r.Size.W), y+int(r.Size.H))
 }
 
-func fxExtra(*testing.T, *Window, func(string)) {}
-
 // fxCheckSettings checks what can be seen without looking at the screen.
 func fxCheckSettings(t *testing.T, w *Window, translucent, blur bool) {
 	t.Helper()

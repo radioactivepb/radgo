@@ -19,20 +19,6 @@ func fxContentOnScreen(w *Window) image.Rectangle {
 	return image.Rect(int(p.X), int(p.Y), int(p.X)+fw, int(p.Y)+fh)
 }
 
-// fxExtra shows a blurred window with a custom title bar in another way: with
-// the frame over the whole client area, DWM may draw its own caption buttons
-// at the top right, under the app's. With a frame that comes only from
-// below it may not. It is a look, for the picture; nothing depends on it.
-func fxExtra(t *testing.T, w *Window, look func(string)) {
-	h := w.be.(winWin).ww.hwnd
-	if err := win32.DwmExtendFrameIntoClientArea(h, win32.Margins{Bottom: 1 << 13}); err != nil {
-		t.Log(err)
-		return
-	}
-	look("blurred, frame from below only")
-	_ = win32.DwmExtendFrameIntoClientArea(h, allClient)
-}
-
 func fxCheckSettings(t *testing.T, w *Window, translucent, blur bool) {
 	t.Helper()
 	if got := w.be.(winWin).ww.fx; got.translucent != translucent || blur && !got.blur {
@@ -67,6 +53,14 @@ func TestEffectsWindowsApplied(t *testing.T) {
 	fxDrawFront(w, 0)
 	if !h.ww.fx.blur {
 		t.Error("the frame did not take the blur along")
+	}
+	// Without a title bar DWM must not draw its caption buttons.
+	for _, on := range []bool{false, true} {
+		w.SetDecorations(on)
+		fxDrawFront(w, 0)
+		if h.ww.fx.noTitle == on || h.ww.fx.blurMargins().Top == 0 == on {
+			t.Errorf("decorations %v: %+v, margins %+v", on, h.ww.fx, h.ww.fx.blurMargins())
+		}
 	}
 	w.SetTranslucent(false)
 	fxDrawFront(w, 255)

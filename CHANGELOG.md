@@ -18,9 +18,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - sys/serial (#371): once the device behind an open port has gone, as when a USB adapter is unplugged, every method now returns an error matching `ErrPortLost`, on Windows, Linux and macOS. Before, only `Read`, `Write` and `Drain` on Windows did, and not when Windows said "Access is denied". `Read` on Linux and macOS still ends with `io.EOF`, and the system's error stays wrapped.
+- text/vt/keys (#364, Experimental), **behaviour change**: `EncodeKeypad` returns nil when `Mods.Num` (Num Lock) is set: the key then types, as in xterm.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.
+- widget/terminal (#364): with Num Lock on, the keypad types in vim, less and other programs that turn on application keypad mode. Its digits moved the cursor there. The operators and Enter are plain too, as in xterm and foot; without Num Lock they send the application codes. A Mac's keypad, which has no Num Lock, always types.
+- widget/terminal (#365): where Shift makes the keypad navigate while Num Lock is on, as on Windows, it is the plain navigation key (Down, not Shift+Down, which less ignores and vim takes for a page). Without Num Lock, Shift+Down stays Shift+Down.
 
 ## 0.5.0 (2026-12-24)
 

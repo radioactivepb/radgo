@@ -163,7 +163,10 @@ func TestEncodeKey(t *testing.T) {
 		{window.KeyA, window.ModShift, vt.Modes{}, "", false},
 		{window.KeyEscape, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[27u", false},
 		{window.KeyA, window.ModCtrl | window.ModShift, vt.Modes{ModifyOtherKeys: 2}, "\x1b[27;6;65~", true},
-		{window.KeyKP5, 0, vt.Modes{AppKeypad: true}, "\x1bOu", true},
+		{window.KeyKPAdd, 0, vt.Modes{AppKeypad: true}, "\x1bOk", true},
+		{window.KeyKPEnter, 0, vt.Modes{AppKeypad: true}, "\x1bOM", true},
+		{window.KeyKPAdd, window.ModNumLock, vt.Modes{AppKeypad: true}, "", false},
+		{window.KeyKPEnter, window.ModNumLock, vt.Modes{AppKeypad: true}, "\r", false},
 		{window.KeyA, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "", false},
 		{window.KeyA, window.ModCtrl, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[97;5u", true},
 	}
@@ -192,8 +195,9 @@ func TestViewKeypad(t *testing.T) {
 		{"", "", window.KeyKP5, "5", "5"},
 		{"", "", window.KeyKPDecimal, ",", ","}, // a German layout
 		{"", "", window.KeyKPAdd, "+", "+"},
-		{"\x1b=", "\x1b>", window.KeyKP5, "5", "\x1bOu"},
-		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "\x1bOk"},
+		{"\x1b=", "\x1b>", window.KeyKP5, "5", "5"}, // vim turns the mode on (#364)
+		{"\x1b=", "\x1b>", window.KeyKPDecimal, ",", ","},
+		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "+"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP5, "5", "5"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPDecimal, ",", ","},         // the layout's, not "."
 		{"\x1b[>2u", "\x1b[<u", window.KeyKP5, "5", "5\x1b[53;129:3u"}, // and its release
@@ -201,7 +205,7 @@ func TestViewKeypad(t *testing.T) {
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPAdd, "+", "\x1b[57413;129;43u"},
 		// The keypad's "=" types once too (#354).
 		{"", "", window.KeyKPEqual, "=", "="},
-		{"\x1b=", "\x1b>", window.KeyKPEqual, "=", "\x1bOX"},
+		{"\x1b=", "\x1b>", window.KeyKPEqual, "=", "="},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPEqual, "=", "="},
 		{"\x1b[>8u", "\x1b[<u", window.KeyKPEqual, "=", "\x1b[57415;129u"},
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPEqual, "=", "\x1b[57415;129;61u"},
@@ -245,14 +249,25 @@ func TestViewKeypadModes(t *testing.T) {
 		{"\x1b[>3u", "\x1b[<u", window.KeyKPDecimal, num, ",", ",\x1b[57416;129:3u"},
 		// The operators type with and without Num Lock.
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPDivide, 0, "÷", "÷"},
-		// Flags that change no presses leave the application keypad on.
-		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKP5, num, "5", "\x1bOu"},
+		// The application keypad is for the operators without Num Lock,
+		// also under flags that change no presses.
+		{"\x1b=", "\x1b>", window.KeyKPAdd, 0, "+", "\x1bOk"},
+		{"\x1b=", "\x1b>", window.KeyKPEqual, 0, "=", "\x1bOX"},
+		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKPAdd, 0, "+", "\x1bOk"},
+		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKP5, num, "5", "5"},
 		// Navigation.
 		{"", "", window.KeyKP7, 0, "", "\x1b[H"},
 		{"", "", window.KeyKP5, 0, "", "\x1b[E"},
 		{"", "", window.KeyKPDecimal, 0, "", "\x1b[3~"},
 		{"\x1b=", "\x1b>", window.KeyKP8, 0, "", "\x1b[A"},
-		{"", "", window.KeyKP7, num | shift, "", "\x1b[1;2H"},
+		// Shift with Num Lock only chooses the key (#365).
+		{"", "", window.KeyKP7, num | shift, "", "\x1b[H"},
+		{"", "", window.KeyKP3, num | shift, "", "\x1b[6~"},
+		{"\x1b=", "\x1b>", window.KeyKP2, num | shift, "", "\x1b[B"},
+		{"", "", window.KeyKP2, num | shift | window.ModCtrl, "", "\x1b[1;5B"},
+		{"", "", window.KeyKP2, shift, "", "\x1b[1;2B"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, num | shift, "", "\x1b[57423;129u\x1b[57423;129:3u"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, shift, "", "\x1b[57423;2u\x1b[57423;2:3u"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
 		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u\x1b[57423;1:3u"},
 		{"\x1b[>8u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
@@ -287,8 +302,10 @@ func TestViewKeypadModes(t *testing.T) {
 	}
 	h.Send(window.KeyEvent{Key: window.KeyKP4})
 
-	// A Mac's keypad has no Num Lock and types.
+	// A Mac's keypad has no Num Lock and types, in the application keypad
+	// mode too.
 	isMac = true
+	feed(t, h, p, v, "\x1b=")
 	h.Send(window.KeyEvent{Key: window.KeyKP7, Pressed: true})
 	h.Send(window.TextEvent{Text: "7"})
 	h.Send(window.KeyEvent{Key: window.KeyKP7})

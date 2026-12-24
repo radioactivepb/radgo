@@ -19,6 +19,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
+- text (#232): on Linux, with slight hinting, the crossbar of H and of letters like it (Н, Η, ħ, +) lies on a pixel row at every size, where FreeType puts it. It could lie between two rows and look soft.
+- text (#212): slight hinting no longer hides a stroke of some letters with accents at small sizes, such as the top arm of Ἑ in Carlito at 8 and 9 px.
+
 ## 0.4.1 (2026-12-23)
 
 Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).

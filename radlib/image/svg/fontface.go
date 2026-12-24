@@ -2,6 +2,7 @@ package svg
 
 import (
 	"cmp"
+	"encoding/binary"
 	"errors"
 	"math"
 	"slices"
@@ -53,8 +54,46 @@ type cssFamily struct {
 type faceGroup struct {
 	faceDesc
 	faces []*cssFace // in the rules' order
-	all   runeSet    // of all the faces together
+	tree  *faceTree  // of faces, made when first asked for
+	dead  int        // faces that failed to load since tree was made
 	last  int        // the last rule, to settle ties
+}
+
+// faceTree finds the faces of a group that have a character without
+// asking each: a group can have hundreds, and a text many characters.
+type faceTree struct {
+	set            runeSet  // of all the faces below together
+	face           *cssFace // at a leaf
+	earlier, later *faceTree
+}
+
+func newFaceTree(faces []*cssFace) *faceTree {
+	switch len(faces) {
+	case 0:
+		return nil
+	case 1:
+		return &faceTree{set: faces[0].ranges, face: faces[0]}
+	}
+	n := &faceTree{earlier: newFaceTree(faces[:len(faces)/2]), later: newFaceTree(faces[len(faces)/2:])}
+	if a, b := n.earlier.set, n.later.set; a != nil && b != nil {
+		n.set = merged(slices.Concat(a, b))
+	}
+	return n
+}
+
+// find calls try with the faces that have r, those of later rules
+// first, until it returns true, and returns that face's font.
+func (t *faceTree) find(r rune, try func(*cssFace) *sfnt.Font) *sfnt.Font {
+	if t == nil || !t.set.has(r) {
+		return nil
+	}
+	if t.face != nil {
+		return try(t.face)
+	}
+	if f := t.later.find(r, try); f != nil {
+		return f
+	}
+	return t.earlier.find(r, try)
 }
 
 type faceStyle uint8
@@ -181,19 +220,6 @@ func (c *conv) fontRules() *fontRules {
 	if len(fr.families) == 0 {
 		return nil
 	}
-	for _, g := range groups {
-		var all []runeRange
-		for _, f := range g.faces {
-			if f.ranges == nil {
-				all = nil
-				break
-			}
-			all = append(all, f.ranges...)
-		}
-		if all != nil {
-			g.all = merged(all)
-		}
-	}
 	tc := c.textCache()
 	tc.ruleSets++
 	fr.id = tc.ruleSets
@@ -280,28 +306,28 @@ func (c *conv) declaredFace(fr *fontRules, fam *cssFamily, req FontRequest, r ru
 	if r == 0 {
 		want = ' '
 	}
-	if !g.all.has(want) {
-		return nil
+	if g.tree == nil {
+		g.tree = newFaceTree(g.faces)
 	}
-	// Later rules win. Faces that failed to load are not looked at again.
-	failed := false
-	defer func() {
-		if failed {
-			g.faces = slices.DeleteFunc(g.faces, func(f *cssFace) bool { return f.tried && f.font == nil })
-		}
-	}()
-	for _, face := range slices.Backward(g.faces) {
-		if !face.ranges.has(want) {
-			continue
-		}
+	// Later rules win.
+	f := g.tree.find(want, func(face *cssFace) *sfnt.Font {
+		tried := face.tried
 		f := c.loadFace(fr, face)
-		if f == nil {
-			failed = true
-		} else if r == 0 || f.GlyphIndex(r) != 0 {
-			return f
+		if f == nil && !tried {
+			g.dead++
 		}
+		if f == nil || r != 0 && f.GlyphIndex(r) == 0 {
+			return nil
+		}
+		return f
+	})
+	// Faces that failed to load stay in the tree, passed over, until
+	// there are enough of them to be worth making it again without.
+	if g.dead >= 64 {
+		g.faces = slices.DeleteFunc(g.faces, func(f *cssFace) bool { return f.tried && f.font == nil })
+		g.tree, g.dead = nil, 0
 	}
-	return nil
+	return f
 }
 
 // rank says how far a face's descriptors are from a request: stretch,
@@ -459,14 +485,23 @@ func (c *conv) parseFont(data []byte) *sfnt.Font {
 		}
 		out, _, err := woff.DecodeOptions(data, &woff.Options{MaxSize: int(left), SkipMetadata: true})
 		if err != nil {
-			// A broken file may have been unpacked in part: charge what
-			// it claims to hold, so that many cannot each take the most.
-			if !errors.Is(err, woff.ErrTooLarge) {
-				n := 32 * int64(len(data))
-				if len(data) >= 20 {
-					n = max(n, int64(data[16])<<24|int64(data[17])<<16|int64(data[18])<<8|int64(data[19]))
-				}
-				c.img.bytes -= min(n, left)
+			var claim int64 // the size the header says the font has
+			if len(data) >= 20 {
+				claim = int64(binary.BigEndian.Uint32(data[16:]))
+			}
+			switch {
+			case !errors.Is(err, woff.ErrTooLarge):
+				// A broken file may have been unpacked in part: charge
+				// what it claims to hold, so that many cannot each take
+				// the most.
+				c.img.bytes -= min(max(claim, 32*int64(len(data))), left)
+			case claim <= left:
+				// woff turns down a larger claim before it unpacks
+				// anything, which costs no more than the file. This
+				// font claims to fit and does not: it may have been
+				// unpacked up to the limit. Half of what is left keeps
+				// many such files cheap and still leaves room.
+				c.img.bytes -= (left + 1) / 2
 			}
 			return nil
 		}

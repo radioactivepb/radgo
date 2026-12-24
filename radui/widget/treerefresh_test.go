@@ -1,0 +1,210 @@
+package widget
+
+import (
+	"slices"
+	"strconv"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// rowPoint returns a point of row i of l, in window coordinates, clear
+// of a tree's arrows and boxes; f is how far down the row.
+func rowPoint(l *List, i int, f float64) gfx.Point {
+	y, h := l.rowSpan(i)
+	wr := l.WindowRect()
+	return gfx.Point{X: wr.X + 150, Y: wr.Y + y - l.s.off.Y + f*h}
+}
+
+// dragRow drags row from to the point f down row to.
+func dragRow(r *Root, l *List, from, to int, f float64) {
+	p, q := rowPoint(l, from, 0.5), rowPoint(l, to, f)
+	move(r, p.X, p.Y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: p.X, Y: p.Y})
+	move(r, q.X, q.Y)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: q.X, Y: q.Y})
+}
+
+func leafTree(t *testing.T, roots ...string) (*Root, *Tree[string]) {
+	tr := NewTree(roots, func(string) []string { return nil }, func(n string) string { return n })
+	r := NewRoot(newTestHost(300, 300), testTheme(t, Light))
+	r.SetContent(tr)
+	r.Frame()
+	return r, tr
+}
+
+func nodeAt(tr *Tree[string], i int) string {
+	if i < 0 || i >= len(tr.flat) {
+		return ""
+	}
+	return tr.flat[i].node
+}
+
+// Refresh keeps the cursor and the Shift-range anchor on their nodes,
+// as it does the selection (#323).
+func TestTreeRefreshKeepsCursor(t *testing.T) {
+	r, tr := leafTree(t, "a", "b", "c", "d")
+	tr.Multi = true
+	var activated []string
+	tr.OnActivate = func(i int) { activated = append(activated, nodeAt(tr, i)) }
+	p := rowPoint(&tr.List, 1, 0.5)
+	click(r, p.X, p.Y) // b
+	tr.SetRoots([]string{"new", "a", "b", "c", "d"})
+	press(r, window.KeyEnter, 0)
+	if !slices.Equal(activated, []string{"b"}) {
+		t.Errorf("Enter activated %q, want b", activated)
+	}
+	tr.SetRoots([]string{"c", "a", "b", "d"}) // the anchor is b
+	press(r, window.KeyDown, window.ModShift)
+	if got := tr.SelectedNodes(); !slices.Equal(got, []string{"b", "d"}) {
+		t.Errorf("Shift+Down after a refresh selected %q, want b d", got)
+	}
+	// With the cursor's node gone (d), the first selected row has it.
+	tr.SetRoots([]string{"x", "a", "b"})
+	if nodeAt(tr, tr.cursor) != "b" || nodeAt(tr, tr.anchor) != "b" {
+		t.Errorf("cursor on %q, anchor on %q, want b", nodeAt(tr, tr.cursor), nodeAt(tr, tr.anchor))
+	}
+	tr.SetRoots([]string{"x", "a"}) // and row 0 with nothing selected
+	if tr.cursor != 0 || tr.anchor != 0 {
+		t.Errorf("cursor %d, anchor %d, want 0", tr.cursor, tr.anchor)
+	}
+	tr.SetRoots(nil)
+	tr.SetRoots([]string{"a"})
+	if tr.cursor != 0 || len(tr.Selected()) != 0 {
+		t.Errorf("after empty: cursor %d, selected %v", tr.cursor, tr.Selected())
+	}
+}
+
+// Following its node does not scroll the view, and the row a screen
+// reader has the focus on stays the same one (#323).
+func TestTreeRefreshCursorNoScroll(t *testing.T) {
+	var roots []string
+	for i := range 100 {
+		roots = append(roots, strconv.Itoa(i))
+	}
+	for _, variable := range []bool{false, true} {
+		r, tr := leafTree(t, roots...)
+		tr.SetVariableHeight(variable)
+		p := rowPoint(&tr.List, 2, 0.5)
+		click(r, p.X, p.Y)
+		r.Frame()
+		focus := r.AccessTree("w").Focus
+		off := tr.s.off.Y
+		tr.SetRoots(append([]string{"x", "y", "z"}, roots...)) // 2 stays in view
+		r.Frame()
+		if got := r.AccessTree("w").Focus; got != focus || tr.s.off.Y != off {
+			t.Errorf("variable %v: screen reader focus went from %d to %d", variable, focus, got)
+		}
+		tr.SetRoots(append(slices.Clone(roots[50:]), roots[:50]...))
+		r.Frame()
+		if nodeAt(tr, tr.cursor) != "2" || tr.s.off.Y != off {
+			t.Errorf("variable %v: cursor on %q, scrolled from %v to %v", variable, nodeAt(tr, tr.cursor), off, tr.s.off.Y)
+		}
+	}
+}
+
+// SetExpanded keeps a Shift range's anchor on its node, and a collapse
+// that hides the cursor's node leaves the cursor on its row.
+func TestTreeExpandCursorAndAnchor(t *testing.T) {
+	kids := map[string][]string{"a": {"a1", "a2"}}
+	tr := NewTree([]string{"a", "b", "c", "d"}, func(n string) []string { return kids[n] }, func(n string) string { return n })
+	tr.Multi = true
+	tr.SetExpanded("a", true)
+	r := NewRoot(newTestHost(300, 300), testTheme(t, Light))
+	r.SetContent(tr)
+	r.Frame()
+	p := rowPoint(&tr.List, 3, 0.5)
+	click(r, p.X, p.Y) // b
+	press(r, window.KeyDown, window.ModShift)
+	tr.SetExpanded("a", false)
+	if nodeAt(tr, tr.anchor) != "b" || nodeAt(tr, tr.cursor) != "c" {
+		t.Errorf("anchor %q, cursor %q, want b c", nodeAt(tr, tr.anchor), nodeAt(tr, tr.cursor))
+	}
+	tr.SetExpanded("a", true)
+	tr.Select(2) // a2
+	tr.SetExpanded("a", false)
+	if tr.cursor != 2 || tr.anchor != 2 {
+		t.Errorf("cursor %d, anchor %d, want row 2", tr.cursor, tr.anchor)
+	}
+}
+
+// A Tree's selection stands after a move: row arithmetic selected a
+// child of the dragged folder (#323).
+func TestTreeReorderKeepsNode(t *testing.T) {
+	roots := []string{"A", "B", "C"}
+	kids := map[string][]string{"A": {"a1", "a2"}}
+	tr := NewTree(roots, func(n string) []string { return kids[n] }, func(n string) string { return n })
+	tr.Reorderable, tr.Multi = true, true
+	order := []string{"B", "C", "A"}
+	tr.OnMove = func([]int, int) { tr.SetRoots(order) }
+	r := NewRoot(newTestHost(300, 300), testTheme(t, Light))
+	r.SetContent(tr)
+	tr.SetExpanded("A", true)
+	r.Frame()
+	dragRow(r, &tr.List, 0, 4, 0.9)
+	if got := tr.SelectedNodes(); !slices.Equal(got, []string{"A"}) || nodeAt(tr, tr.cursor) != "A" || nodeAt(tr, tr.anchor) != "A" {
+		t.Errorf("rows %v: selected %q, cursor %q, want A", tr.rowNodes(), got, nodeAt(tr, tr.cursor))
+	}
+	// Alt+Up on a cursor row outside the selection selects what moved.
+	press(r, window.KeyHome, 0)          // B
+	press(r, window.KeyDown, ModCommand) // the cursor alone to C
+	order = []string{"C", "B", "A"}
+	press(r, window.KeyUp, window.ModAlt)
+	if got := tr.SelectedNodes(); !slices.Equal(got, []string{"C"}) || nodeAt(tr, tr.cursor) != "C" {
+		t.Errorf("rows %v: selected %q, cursor %q, want C", tr.rowNodes(), got, nodeAt(tr, tr.cursor))
+	}
+	// A move the app turns down leaves the selection alone.
+	tr.OnMove = nil
+	press(r, window.KeyDown, window.ModAlt)
+	if got := tr.SelectedNodes(); !slices.Equal(got, []string{"C"}) {
+		t.Errorf("selected %q, want C", got)
+	}
+}
+
+// OnMove that leaves fewer rows leaves no rows selected that don't
+// exist (#323).
+func TestListMoveFewerRows(t *testing.T) {
+	l := NewList(5, func(i int) string { return strconv.Itoa(i) })
+	l.Reorderable, l.Multi = true, true
+	l.OnMove = func([]int, int) { l.SetCount(2) }
+	r := NewRoot(newTestHost(300, 300), testTheme(t, Light))
+	r.SetContent(l)
+	r.Frame()
+	l.Focus()
+	l.Select(1)
+	press(r, window.KeyDown, window.ModShift) // rows 1 and 2
+	press(r, window.KeyDown, window.ModAlt)
+	if got := l.Selected(); l.Count() != 2 || slices.ContainsFunc(got, func(i int) bool { return i >= 2 }) || l.cursor >= 2 {
+		t.Errorf("selected %v, cursor %d of 2 rows", got, l.cursor)
+	}
+}
+
+// A ListOf whose OnMove sets the items in another order selects the
+// moved item, and one whose items OnMove replaced selects the row (#323).
+func TestListOfMoveSetItems(t *testing.T) {
+	l := NewListOf([]string{"a", "b", "c", "d"}, nil)
+	l.Reorderable = true
+	r := NewRoot(newTestHost(300, 300), testTheme(t, Light))
+	r.SetContent(l)
+	r.Frame()
+	l.Focus()
+	var set []string
+	l.List.OnMove = func([]int, int) { l.SetItems(set) }
+	for _, c := range []struct {
+		set  []string
+		want string
+	}{
+		{[]string{"b", "a", "c", "d"}, "a"}, // as moved
+		{[]string{"d", "c", "b", "a"}, "a"}, // the app re-sorts
+		{[]string{"A", "B", "C", "D"}, "B"}, // new values: row 1
+	} {
+		l.SetItems([]string{"a", "b", "c", "d"})
+		l.SelectItem("a")
+		set = c.set
+		press(r, window.KeyDown, window.ModAlt)
+		if got := l.SelectedItems(); !slices.Equal(got, []string{c.want}) || l.Item(l.cursor) != c.want {
+			t.Errorf("set %v: selected %v, cursor %q, want %s", c.set, got, l.Item(l.cursor), c.want)
+		}
+	}
+}

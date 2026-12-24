@@ -2,7 +2,11 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radlib/sys/win32"
+import (
+	"unicode/utf16"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+)
 
 // winKey maps a virtual key to a Key. Letters and digits are already
 // laid out by Windows; punctuation goes through the layout's character
@@ -163,4 +167,58 @@ func punctKey(c rune) Key {
 		return KeyGrave
 	}
 	return KeyUnknown
+}
+
+// winLayout is the KeyLayout of a key pressed with modifiers held, on
+// keyboard layout hkl.
+func winLayout(hkl uintptr, vk, code uint32, key Key, held Mods) KeyLayout {
+	digit := key >= KeyKP0 && key <= KeyKP9
+	return layoutOf(scanPosition(code), held, true, func(m Mods, _ bool) rune {
+		vk := vk
+		if digit || key == KeyKPDecimal {
+			// Windows has another virtual key for each of the two.
+			if !m.Has(ModNumLock) || m.Has(ModShift) {
+				return 0
+			}
+			if vk = win32.VK_DECIMAL; digit {
+				vk = win32.VK_NUMPAD0 + uint32(key-KeyKP0)
+			}
+		}
+		// Ctrl and Alt together choose characters (AltGr), either alone
+		// does not.
+		if m.Has(ModCtrl | ModAlt) {
+			if r, dead := winChar(vk, code, m, hkl); dead || r >= 0x20 {
+				return r
+			}
+		}
+		r, _ := winChar(vk, code, m&^(ModCtrl|ModAlt), hkl)
+		return r
+	})
+}
+
+// winChar returns the character a key types with modifiers m, or 0, and
+// whether it is a dead key.
+func winChar(vk, scan uint32, m Mods, hkl uintptr) (r rune, dead bool) {
+	var state [256]byte
+	if m.Has(ModShift) {
+		state[win32.VK_SHIFT] = 0x80
+	}
+	if m.Has(ModCtrl) {
+		state[win32.VK_CONTROL] = 0x80
+	}
+	if m.Has(ModAlt) {
+		state[win32.VK_MENU] = 0x80
+	}
+	if m.Has(ModCapsLock) {
+		state[win32.VK_CAPITAL] = 1
+	}
+	var buf [8]uint16
+	n := win32.ToUnicodeEx(vk, scan&0xFF, &state, buf[:], win32.TOUNICODE_KEEP_STATE, hkl)
+	if n < 1 || n > 2 {
+		return 0, n < 0
+	}
+	if r := utf16.Decode(buf[:n]); len(r) == 1 {
+		return r[0], false
+	}
+	return 0, false
 }

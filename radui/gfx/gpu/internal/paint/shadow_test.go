@@ -415,3 +415,27 @@ func TestLayerArea(t *testing.T) {
 	}
 	end(t, c)
 }
+
+// The color modes over all greys, whose mean can round to the grey itself.
+func TestGreyModes(t *testing.T) {
+	d := open(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 256, 40)
+	defer c.Close()
+	for mode := gfx.Hue; mode <= gfx.Luminosity; mode++ {
+		got, want := both(t, c, func(x gfx.Canvas) {
+			for i := range 256 {
+				x.FillRect(gfx.Rect{X: float64(i), W: 1, H: 40}, gfx.RGB(uint8(i), uint8(i), uint8(i)))
+			}
+			x.SaveLayer(1, mode) // the upper quarter stays transparent
+			x.FillRect(gfx.Rect{Y: 10, W: 256, H: 10}, gfx.RGBA(0, 0, 0, 128))
+			x.FillRect(gfx.Rect{Y: 20, W: 256, H: 10}, gfx.RGB(255, 255, 255))
+			x.FillRect(gfx.Rect{Y: 30, W: 256, H: 10}, gfx.RGBA(200, 90, 30, 128))
+			x.Restore()
+		})
+		if n, worst := difference(got, want, 3); n > 0 {
+			t.Errorf("mode %d: %d pixels, %s", mode, n, worst)
+		}
+	}
+}

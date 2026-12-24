@@ -172,9 +172,12 @@ func TestReadTextBoxes(t *testing.T) {
 	if got := d.MarkdownWith(nil, TextOptions{TextBoxes: true}); got != "Anchor end.\n\nBox text\n\nsecond line\n\nVML only\n\nlevel\n\nlevel\n\ndeepest\n" {
 		t.Errorf("MarkdownWith %q", got)
 	}
-	// Written back, the text stays as paragraphs.
+	// Written back, the boxes stay boxes and keep their text.
 	back := readBytes(t, writeDoc(t, d))
-	if got := back.Text(); got != want {
+	if got := back.Text(); got != "Anchor end.\n\nlevel\n" {
+		t.Errorf("round trip Text %q", got)
+	}
+	if got := back.TextWith(TextOptions{TextBoxes: true}); got != want {
 		t.Errorf("round trip %q", got)
 	}
 }
@@ -189,7 +192,7 @@ func TestTextBoxDepthCap(t *testing.T) {
 	p := Para(Text("loop"))
 	p.Runs = append(p.Runs, Run{TextBox: &TextBox{Blocks: []Block{p}}})
 	data := writeDoc(t, &Document{Blocks: []Block{p}})
-	if got := strings.Count(readBytes(t, data).Text(), "loop"); got != maxTextBoxDepth+1 {
+	if got := strings.Count(readBytes(t, data).TextWith(TextOptions{TextBoxes: true}), "loop"); got != maxTextBoxDepth+1 {
 		t.Errorf("%d loops", got)
 	}
 }
@@ -207,8 +210,7 @@ func TestTextBoxInTableMarkdown(t *testing.T) {
 
 // Review findings on the first version.
 
-// A picture in a text box is the anchor's image, as before text boxes
-// were read; the box's content leaves it out, so it is written and shown
+// A picture in a text box stays in the box, and is written and shown
 // once.
 func TestTextBoxPictureOnce(t *testing.T) {
 	inner := `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="12700" cy="12700"/><wp:docPr id="1" name="Logo"/><a:graphic><a:graphicData><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip r:embed="rImg"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
@@ -223,15 +225,7 @@ func TestTextBoxPictureOnce(t *testing.T) {
 		t.Errorf("Markdown: %q", md)
 	}
 	back := readBytes(t, writeDoc(t, d))
-	n := 0
-	for _, b := range back.Blocks {
-		for _, r := range b.(*Paragraph).Runs {
-			if r.Image != nil {
-				n++
-			}
-		}
-	}
-	if n != 1 {
+	if n := len(pictureRuns(nil, back.Blocks, 0)); n != 1 {
 		t.Errorf("%d pictures after a round trip", n)
 	}
 }
@@ -315,15 +309,7 @@ func TestWriteSharedImageInTextBox(t *testing.T) {
 	logo := &Image{Data: testPNG(t), ContentType: "image/png", Width: 10, Height: 10}
 	p := Para(Run{Image: logo}, Run{TextBox: &TextBox{Blocks: []Block{Para(Run{Image: logo})}}})
 	back := readBytes(t, writeDoc(t, &Document{Blocks: []Block{p}}))
-	n := 0
-	for _, b := range back.Blocks {
-		for _, r := range b.(*Paragraph).Runs {
-			if r.Image != nil {
-				n++
-			}
-		}
-	}
-	if n != 2 {
+	if n := len(pictureRuns(nil, back.Blocks, 0)); n != 2 {
 		t.Errorf("%d pictures", n)
 	}
 }

@@ -42,6 +42,24 @@ func (s markSpan) covers(ln int64, col int) bool {
 	return !p.Less(s.a) && p.Less(s.b)
 }
 
+// markAt returns how the cell at p is marked: 0 not, 1 as a match, 2 as the
+// selected one.
+func (m *findMarks) markAt(p vt.Pos) int { return markOf(m.line(p.Line), p) }
+
+// markOf is findMarks.markAt with the spans of p's line.
+func markOf(spans []markSpan, p vt.Pos) int {
+	n := 0
+	for _, s := range spans {
+		if s.covers(p.Line, p.Col) {
+			if s.cur {
+				return 2
+			}
+			n = 1
+		}
+	}
+	return n
+}
+
 // findMarks are the highlighted matches, in order, worked out for the
 // text version ver.
 type findMarks struct {
@@ -134,8 +152,10 @@ func (c *core) textMap() *textMap {
 	return m
 }
 
-// posAt converts byte offset off of the text to a column boundary.
-func (c *core) posAt(m *textMap, off int) vt.Pos {
+// posAt converts byte offset off of the text to a column boundary. Inside
+// a cell's text (a cluster's, or that of a block of sized text) it is the
+// one after the cell, or with start set the one before it.
+func (c *core) posAt(m *textMap, off int, start bool) vt.Pos {
 	off = max(0, min(off, len(m.text)))
 	i := sort.Search(len(m.rows), func(i int) bool { return m.rows[i] > off }) - 1
 	i = max(i, 0)
@@ -146,12 +166,13 @@ func (c *core) posAt(m *textMap, off int) vt.Pos {
 		if cell.Width == 0 || cell.Spacer() {
 			continue
 		}
-		if at >= off {
-			return vt.Pos{Line: ln, Col: col}
-		}
 		n := 1
 		if cell.Rune != 0 {
 			n = len(c.scr.CellText(cell))
+		}
+		// The other cells of a block have no text, and no boundary.
+		if n > 0 && (at >= off || start && at+n > off) {
+			return vt.Pos{Line: ln, Col: col}
 		}
 		at += n
 	}
@@ -218,7 +239,7 @@ func (c *core) updateMarks() {
 			}
 			a, b := ls+loc[0], ls+loc[1]
 			fm.spans = append(fm.spans, markSpan{
-				a: c.posAt(m, a), b: c.posAt(m, b),
+				a: c.posAt(m, a, true), b: c.posAt(m, b, false),
 				cur: a == fm.cur[0] && b == fm.cur[1],
 			})
 		}
@@ -277,7 +298,7 @@ func (f *finder) Selection() (int, int) {
 func (f *finder) Show(s, e int) {
 	c := f.c
 	m := c.textMap()
-	a, b := c.posAt(m, s), c.posAt(m, e)
+	a, b := c.posAt(m, s, s < e), c.posAt(m, e, false)
 	c.sel = selection{on: true, a: a, b: b, wa: a, wb: b}
 	c.reveal(a.Line)
 	c.refresh()

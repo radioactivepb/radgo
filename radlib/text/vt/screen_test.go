@@ -199,7 +199,7 @@ func TestAltScreen(t *testing.T) {
 func TestReplies(t *testing.T) {
 	s, r := newTest(10, 5)
 	feed(s, "\x1b[3;4H\x1b[6n\x1b[c")
-	if got := string(*r); got != "\x1b[3;4R\x1b[?62;4;22c" {
+	if got := string(*r); got != "\x1b[3;4R\x1b[?62;4;21;22c" {
 		t.Errorf("replies = %q", got)
 	}
 }

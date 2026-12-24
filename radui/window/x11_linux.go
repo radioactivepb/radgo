@@ -276,6 +276,9 @@ func (b *x11Backend) init() error {
 	}
 	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13], as[14]}
 	b.detectable = c.EnableDetectableAutoRepeat()
+	if err := c.SelectXKBMapEvents(); err != nil {
+		return err
+	}
 	if err := b.loadKeymap(); err != nil {
 		return err
 	}
@@ -337,6 +340,9 @@ func (b *x11Backend) loadKeymap() error {
 		return err
 	}
 	b.keys = newX11Keymap(km.MinKeycode, km.PerCode, km.Syms, mm)
+	// Without XKB, or with a reply that cannot be read, the core mapping
+	// is all there is.
+	b.keys.xmap, _ = b.c.GetXKBMap()
 	return nil
 }
 
@@ -605,8 +611,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
 	}
 	ww.sendSizeHints()
-	if o.CustomTitleBar {
-		ww.setNoDecorations()
+	if w.customTitle || w.undecorated {
+		ww.setDecorations(false)
 	}
 	if o.Owner != nil {
 		ww.setOwned(o.Owner, w.modal, w.tool)
@@ -1181,6 +1187,13 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			}
 			continue
 		}
+		if b.c.IsXKBMapEvent(ev) {
+			// A new layout sends several: read the map once for a run.
+			if i+1 == len(evs) || !b.c.IsXKBMapEvent(evs[i+1]) {
+				b.loadKeymap()
+			}
+			continue
+		}
 		if code == x11.EvPropertyNotify {
 			pe := x11.DecodeProperty(ev)
 			if pe.Window == b.scr.Root && pe.Atom == x11.AtomResourceManager {
@@ -1656,14 +1669,17 @@ func (b *x11Backend) keyLocal(ww *x11Window, kc uint8, state uint16, pressed, re
 	if kc >= 8 {
 		code = uint32(kc) - 8
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
+	b.app.push(KeyEvent{Window: ww.w, Key: b.keys.key(kc, state), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods,
+		Layout: b.keys.layout(kc, state, pressed)})
 	if !pressed || xkb.IsModifier(base) {
 		return
 	}
-	if mods&(ModCtrl|ModAlt|ModSuper) != 0 {
-		return // a shortcut, not text
-	}
 	sym := b.keys.lookup(kc, state)
+	// Ctrl, Alt and Super make a shortcut, not text, unless the key types
+	// something else without them: the layout then chooses with them.
+	if mods&(ModCtrl|ModAlt|ModSuper) != 0 && sym == b.keys.lookup(kc, state&^(x11Control|b.keys.alt|b.keys.super)) {
+		return
+	}
 	text := ""
 	if !repeat || !b.compose.Active() {
 		switch res, s := b.compose.Feed(sym); res {

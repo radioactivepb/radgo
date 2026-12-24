@@ -464,7 +464,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if ti.defaultDur > 0 && t.Kind == media.KindVideo {
 			t.FrameRate = 1e9 / float64(ti.defaultDur)
 		}
-		ti.samples = frameSamples(t)
+		ti.samples = frameSamples(t, false)
 		ti.rate = int64(t.SampleRate)
 		if t.Codec == media.CodecOpus {
 			ti.rate = 48000
@@ -554,8 +554,9 @@ func parseAudio(t *media.Track, d []byte) {
 }
 
 // frameSamples returns a function giving the samples in one frame of
-// an audio codec whose frames say so.
-func frameSamples(t media.Track) func([]byte) int64 {
+// an audio codec whose frames say so. inside says that the first frame is
+// not the first one of the track.
+func frameSamples(t media.Track, inside bool) func([]byte) int64 {
 	switch t.Codec {
 	case media.CodecOpus:
 		return pktdur.Opus
@@ -581,6 +582,9 @@ func frameSamples(t media.Track) func([]byte) int64 {
 		v := pktdur.NewVorbis(h[0], h[2])
 		if v == nil {
 			return nil
+		}
+		if inside {
+			v.Resume()
 		}
 		return v.Next
 	}
@@ -975,6 +979,20 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	if dur >= 0 {
 		total = dur * rd.mult
 	}
+	// Only the block has a time. Those of the frames after the first come from
+	// the lengths, each rounded to the nearest tick from the start of the
+	// block, so that the rounding does not add up (#419).
+	rest, first := int64(0), true
+	length := func(n, rate int64) int64 {
+		if first && len(frames) > 1 {
+			rest = rate / 2
+		}
+		first = false
+		rest += n * rd.ticks % rate
+		d := n*rd.ticks/rate + rest/rate
+		rest %= rate
+		return d
+	}
 	for i, f := range frames {
 		pk := media.Packet{Track: t.ID, PTS: ts, DTS: ts, Key: key, Data: f, Discard: invisible, Pos: pos}
 		fs := int64(-1)
@@ -985,11 +1003,16 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		case dur >= 0 && len(frames) == 1:
 			pk.Duration = total
 		case defDur > 0:
-			pk.Duration = defDur
+			pk.Duration = length(ti.defaultDur, 1e9)
 		case fs >= 0:
-			pk.Duration = fs * rd.ticks / ti.rate
+			pk.Duration = length(fs, ti.rate)
 		case dur >= 0:
 			pk.Duration = total / int64(len(frames))
+		}
+		if i == len(frames)-1 && pad > 0 && fs >= 0 {
+			// Some muxers have taken the padding off BlockDuration already
+			// (#418), so begin with the length that the codec gives.
+			pk.Duration = fs * rd.ticks / ti.rate
 		}
 		if i == len(frames)-1 && pad > 0 && pk.Duration > 0 {
 			pk.Duration -= pad * rd.ticks / 1e9
@@ -1169,7 +1192,7 @@ func (rd *Reader) seekCluster(clu []int64, track int, target int64) (found, dama
 	}
 	rd.queue = rd.queue[:0]
 	for _, ti := range rd.tinfo {
-		ti.samples = frameSamples(rd.tracks[ti.idx])
+		ti.samples = frameSamples(rd.tracks[ti.idx], clu[0] != rd.firstClu)
 	}
 	rd.inCluster = false
 	rd.eof = false

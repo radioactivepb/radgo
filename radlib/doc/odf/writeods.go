@@ -19,8 +19,8 @@ const (
 // Write writes s as an OpenDocument spreadsheet (.ods): the sheets with
 // their names and hidden flags, typed cells (numbers, percentages,
 // currency, dates, times, booleans, strings) with their formulas, and
-// merged ranges. Runs of empty cells and empty rows are written
-// repeated. A cell's Text is the text shown until the file is
+// merged ranges and the cells' Style. Runs of empty cells and empty rows
+// are written repeated. A cell's Text is the text shown until the file is
 // recalculated; when it is empty, Write makes it from Value. Dates,
 // times, percentages and currency get number formats so applications
 // show them as such. A spreadsheet with no sheets is written with one
@@ -33,6 +33,54 @@ const (
 // (counting empty cells before the last one of each row and empty rows
 // before the last row), or Write returns ErrTooLarge.
 func (s *Spreadsheet) Write(w io.Writer) error {
+	p, err := s.parts()
+	if err != nil {
+		return err
+	}
+	var c strings.Builder
+	c.WriteString(xmlHeader)
+	c.WriteString(`<office:document-content ` + xmlns + ` office:version="1.3"><office:automatic-styles>`)
+	c.WriteString(p.auto)
+	c.WriteString(`</office:automatic-styles>`)
+	c.WriteString(p.body)
+	c.WriteString(`</office:document-content>`)
+
+	styles := xmlHeader + `<office:document-styles ` + xmlns + ` office:version="1.3">` + odsStyles +
+		`<office:automatic-styles>` + odsLayout + `</office:automatic-styles>` + odsMaster + `</office:document-styles>`
+	return writePackage(w, "application/vnd.oasis.opendocument.spreadsheet", []part{
+		{"content.xml", "text/xml", []byte(c.String())},
+		{"styles.xml", "text/xml", []byte(styles)},
+		{"meta.xml", "text/xml", metaXML("", "", "", "", "")},
+	})
+}
+
+// WriteFlat writes s as a flat XML spreadsheet (.fods): what Write
+// writes, as one XML file. A flat file is one part to a reader, so
+// ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by
+// default) unless given a larger one.
+//
+// Experimental: new in 0.6.
+func (s *Spreadsheet) WriteFlat(w io.Writer) error {
+	p, err := s.parts()
+	if err != nil {
+		return err
+	}
+	return writeFlat(w, "application/vnd.oasis.opendocument.spreadsheet",
+		metaElement("", "", "", "", ""), odsStyles,
+		`<office:automatic-styles>`, p.auto, odsLayout, `</office:automatic-styles>`, odsMaster, p.body)
+}
+
+const (
+	odsStyles = `<office:styles><style:default-style style:family="table-cell"><style:text-properties fo:font-size="10pt"/></style:default-style><style:style style:name="Default" style:family="table-cell"/></office:styles>`
+	odsLayout = `<style:page-layout style:name="pm1"><style:page-layout-properties style:writing-mode="lr-tb"/></style:page-layout>`
+	odsMaster = `<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"/></office:master-styles>`
+)
+
+// odsParts are the automatic styles and the body of a spreadsheet.
+type odsParts struct{ auto, body string }
+
+func (s *Spreadsheet) parts() (odsParts, error) {
+	var none odsParts
 	sheets := s.Sheets
 	if len(sheets) == 0 {
 		sheets = []*Sheet{{Name: "Sheet1"}}
@@ -41,62 +89,55 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 	cells := 0
 	for _, sh := range sheets {
 		if sh == nil {
-			return errors.New("odf: nil sheet")
+			return none, errors.New("odf: nil sheet")
 		}
 		n := strings.ToLower(sh.Name)
 		if sh.Name == "" || strings.ContainsAny(sh.Name, "[]*?:/\\") || strings.HasPrefix(sh.Name, "'") || strings.HasSuffix(sh.Name, "'") {
-			return fmt.Errorf("odf: invalid sheet name %q", sh.Name)
+			return none, fmt.Errorf("odf: invalid sheet name %q", sh.Name)
 		}
 		if names[n] {
-			return fmt.Errorf("odf: duplicate sheet name %q", sh.Name)
+			return none, fmt.Errorf("odf: duplicate sheet name %q", sh.Name)
 		}
 		names[n] = true
 		if len(sh.Rows) > maxSheetRows {
-			return fmt.Errorf("odf: sheet %q has more than %d rows", sh.Name, maxSheetRows)
+			return none, fmt.Errorf("odf: sheet %q has more than %d rows", sh.Name, maxSheetRows)
 		}
 		for _, r := range sh.Rows {
 			if len(r) > maxSheetCols {
-				return fmt.Errorf("odf: sheet %q has a row of more than %d cells", sh.Name, maxSheetCols)
+				return none, fmt.Errorf("odf: sheet %q has a row of more than %d cells", sh.Name, maxSheetCols)
 			}
 			cells += max(len(r), 1)
 			if cells > MaxCells {
-				return ErrTooLarge
+				return none, ErrTooLarge
 			}
 		}
 	}
-	ow := &odsWriter{cellStyles: map[string]string{}}
+	ow := &odsWriter{numberStyles: map[string]string{}, cellStyles: map[cellKey]string{}}
 	var body strings.Builder
 	for _, sh := range sheets {
 		if err := ow.sheet(&body, sh); err != nil {
-			return err
+			return none, err
 		}
 	}
 	var c strings.Builder
-	c.WriteString(xmlHeader)
-	c.WriteString(`<office:document-content ` + xmlns + ` office:version="1.3"><office:automatic-styles>`)
 	c.WriteString(`<style:style style:name="ta1" style:family="table" style:master-page-name="Default"><style:table-properties table:display="true" style:writing-mode="lr-tb"/></style:style>`)
 	c.WriteString(`<style:style style:name="ta2" style:family="table" style:master-page-name="Default"><style:table-properties table:display="false" style:writing-mode="lr-tb"/></style:style>`)
 	c.WriteString(ow.dataStyles.String())
 	c.WriteString(ow.styleXML.String())
-	c.WriteString(`</office:automatic-styles><office:body><office:spreadsheet>`)
-	c.WriteString(body.String())
-	c.WriteString(`</office:spreadsheet></office:body></office:document-content>`)
-
-	styles := xmlHeader + `<office:document-styles ` + xmlns + ` office:version="1.3"><office:styles><style:default-style style:family="table-cell"><style:text-properties fo:font-size="10pt"/></style:default-style><style:style style:name="Default" style:family="table-cell"/></office:styles>` +
-		`<office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties style:writing-mode="lr-tb"/></style:page-layout></office:automatic-styles>` +
-		`<office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`
-	return writePackage(w, "application/vnd.oasis.opendocument.spreadsheet", []part{
-		{"content.xml", "text/xml", []byte(c.String())},
-		{"styles.xml", "text/xml", []byte(styles)},
-		{"meta.xml", "text/xml", metaXML("", "", "", "", "")},
-	})
+	return odsParts{c.String(), `<office:body><office:spreadsheet>` + body.String() + `</office:spreadsheet></office:body>`}, nil
 }
 
 type odsWriter struct {
 	dataStyles, styleXML strings.Builder
-	// cellStyles maps a data style key ("date", "currency USD") to
-	// its cell style name.
-	cellStyles map[string]string
+	// numberStyles maps a data style key ("date", "currency USD") to
+	// its data style name, and cellStyles a look to its cell style name.
+	numberStyles map[string]string
+	cellStyles   map[cellKey]string
+}
+
+type cellKey struct {
+	number string // the data style key, or ""
+	look   CellStyle
 }
 
 func (ow *odsWriter) sheet(b *strings.Builder, sh *Sheet) error {
@@ -265,7 +306,7 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 		b.WriteString(` office:value-type="string"`)
 		if text == "" {
 			text = c.Value
-		} else if c.Value != text {
+		} else if c.Value != "" && c.Value != text {
 			b.WriteString(` office:string-value="` + esc(c.Value) + `"`)
 		}
 	default:
@@ -274,8 +315,16 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 	if c.Currency != "" && c.Type != "currency" {
 		return errors.New("currency on a cell that is not currency")
 	}
-	if styleKey != "" {
-		b.WriteString(` table:style-name="` + ow.cellStyle(styleKey) + `"`)
+	key := cellKey{number: styleKey}
+	if c.Style != nil {
+		key.look = *c.Style
+	}
+	if key != (cellKey{}) {
+		name, err := ow.cellStyle(key)
+		if err != nil {
+			return err
+		}
+		b.WriteString(` table:style-name="` + name + `"`)
 	}
 	if c.Formula != "" {
 		b.WriteString(` table:formula="` + esc(c.Formula) + `"`)
@@ -382,14 +431,37 @@ func durationText(d time.Duration) string {
 	return t
 }
 
-// cellStyle returns the cell style for a data style key, adding both on
+// cellStyle returns the name of the cell style for key, adding it on
 // first use.
-func (ow *odsWriter) cellStyle(key string) string {
+func (ow *odsWriter) cellStyle(key cellKey) (string, error) {
 	if n, ok := ow.cellStyles[key]; ok {
+		return n, nil
+	}
+	props, err := key.look.properties()
+	if err != nil {
+		return "", err
+	}
+	cs := fmt.Sprintf("ce%d", len(ow.cellStyles)+1)
+	fmt.Fprintf(&ow.styleXML, `<style:style style:name="%s" style:family="table-cell" style:parent-style-name="Default"`, cs)
+	if key.number != "" {
+		ow.styleXML.WriteString(` style:data-style-name="` + ow.numberStyle(key.number) + `"`)
+	}
+	if props == "" {
+		ow.styleXML.WriteString(`/>`)
+	} else {
+		ow.styleXML.WriteString(`>` + props + `</style:style>`)
+	}
+	ow.cellStyles[key] = cs
+	return cs, nil
+}
+
+// numberStyle returns the name of the data style for a key, adding it on
+// first use.
+func (ow *odsWriter) numberStyle(key string) string {
+	if n, ok := ow.numberStyles[key]; ok {
 		return n
 	}
-	n := len(ow.cellStyles) + 1
-	ds, cs := fmt.Sprintf("N%d", n), fmt.Sprintf("ce%d", n)
+	ds := fmt.Sprintf("N%d", len(ow.numberStyles)+1)
 	d := &ow.dataStyles
 	hms := `<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>`
 	ymd := `<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>`
@@ -419,7 +491,6 @@ func (ow *odsWriter) cellStyle(key string) string {
 			fmt.Fprintf(d, `<number:currency-style style:name="%s"><number:currency-symbol>%s</number:currency-symbol>%s%s</number:currency-style>`, ds, esc(sym), sep, num)
 		}
 	}
-	fmt.Fprintf(&ow.styleXML, `<style:style style:name="%s" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="%s"/>`, cs, ds)
-	ow.cellStyles[key] = cs
-	return cs
+	ow.numberStyles[key] = ds
+	return ds
 }

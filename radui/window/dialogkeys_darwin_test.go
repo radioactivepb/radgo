@@ -16,6 +16,7 @@ const (
 	codeEscape = 53
 	codeSpace  = 49
 	codeQ      = 12
+	codeW      = 13
 )
 
 // keyWindow returns AppKit's key window and its number, 0 and 0 for none.
@@ -41,10 +42,12 @@ func press(code uint16, flags uint64, chars string) {
 // Command-Q in it asks the main window to close and quits.
 func TestDialogWindowKeysE2E(t *testing.T) {
 	window.NeedE2E(t)
-	window.OnMain(func() { dialogKeys(t) })
+	window.OnMain(func() { dialogKeys(t, false) })
 }
 
-func dialogKeys(t *testing.T) {
+// dialogKeys runs the steps with the dialog in a window of its own, or
+// with sheets as a sheet on the main one.
+func dialogKeys(t *testing.T, sheets bool) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	opened, cancelled, asked := 0, 0, 0
@@ -53,7 +56,7 @@ func dialogKeys(t *testing.T) {
 	err := widget.RunApp(ctx, &widget.AppOptions{
 		Window: window.Options{Title: "dialog keys", Width: 400, Height: 300},
 	}, func(r *widget.Root) widget.Widget {
-		r.DialogWindows = true
+		r.DialogWindows, r.DialogSheets = true, sheets
 		r.OnClose = func() bool { asked++; return true }
 		button := widget.NewButton("Prompt", nil)
 		button.OnClick = func() {
@@ -90,7 +93,10 @@ func dialogKeys(t *testing.T) {
 		}
 		mainKey := func() bool { _, n := keyWindow(); return main.Focused() && n == mainNumber() }
 		dialogKey := func(n int) func() bool {
-			return func() bool { _, k := keyWindow(); return opened == n && k != 0 && k != mainNumber() }
+			return func() bool {
+				w, k := keyWindow()
+				return opened == n && k != 0 && k != mainNumber() && (w.Send("sheetParent") != 0) == sheets
+			}
 		}
 		type step struct {
 			do   func()
@@ -109,9 +115,15 @@ func dialogKeys(t *testing.T) {
 			{func() { press(codeEscape, 0, "\x1b") }, "Escape after Space closes it",
 				func() bool { return cancelled == 2 && mainKey() }},
 			{func() { press(codeSpace, 0, " ") }, "Space opens it a third time", dialogKey(3)},
-			{func() { press(codeQ, darwin.FlagCommand, "q") }, "Command-Q asks the main window to close",
-				func() bool { return asked == 1 }},
 		}
+		if sheets { // the app's Close item is not greyed for a sheet of its own
+			steps = append(steps,
+				step{func() { press(codeW, darwin.FlagCommand, "w") }, "Command-W closes it",
+					func() bool { return cancelled == 3 && mainKey() }},
+				step{func() { press(codeSpace, 0, " ") }, "Space opens it a fourth time", dialogKey(4)})
+		}
+		steps = append(steps, step{func() { press(codeQ, darwin.FlagCommand, "q") }, "Command-Q asks the main window to close",
+			func() bool { return asked == 1 }})
 		var run func()
 		run = func() {
 			if len(steps) == 0 {
@@ -133,7 +145,12 @@ func dialogKeys(t *testing.T) {
 	if err != nil && ctx.Err() == nil {
 		t.Error(err)
 	}
-	if ctx.Err() != nil || opened != 3 || cancelled != 2 || asked != 1 {
-		t.Errorf("opened %d, cancelled %d, asked to close %d, timed out %v; want 3, 2, 1, no", opened, cancelled, asked, ctx.Err() != nil)
+	wantOpened, wantCancelled := 3, 2
+	if sheets {
+		wantOpened, wantCancelled = 4, 3
+	}
+	if ctx.Err() != nil || opened != wantOpened || cancelled != wantCancelled || asked != 1 {
+		t.Errorf("opened %d, cancelled %d, asked to close %d, timed out %v; want %d, %d, 1, no",
+			opened, cancelled, asked, ctx.Err() != nil, wantOpened, wantCancelled)
 	}
 }

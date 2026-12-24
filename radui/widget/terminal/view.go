@@ -681,6 +681,10 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		copyMods, pasteMods = window.ModSuper, window.ModSuper
 	}
 	page := max(1, v.c.rows-1)
+	nav := *e // Shift+Page Up on the keypad too, with Num Lock off
+	if !e.Mods.Has(window.ModNumLock) {
+		nav.Key = e.NavKey()
+	}
 	switch {
 	case e.Shortcut(copyMods, window.KeyC):
 		v.Copy()
@@ -690,10 +694,10 @@ func (v *View) key(e *widget.KeyEvent) bool {
 			v.Paste(r.Clipboard())
 		}
 		return true
-	case e.Shortcut(window.ModShift, window.KeyPageUp):
+	case nav.Shortcut(window.ModShift, window.KeyPageUp):
 		v.c.scrollLines(-page)
 		return true
-	case e.Shortcut(window.ModShift, window.KeyPageDown):
+	case nav.Shortcut(window.ModShift, window.KeyPageDown):
 		v.c.scrollLines(page)
 		return true
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):

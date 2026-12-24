@@ -69,7 +69,7 @@ func (pl *planner) movedOver() (list []suspect) {
 			continue
 		}
 		for i, st := range rec.side {
-			if st.id != 0 {
+			if st.id != 0 || st.size == 0 { // all empty files are the same
 				continue
 			}
 			it, hidden := pl.sides[i].at(p)
@@ -670,7 +670,7 @@ func (pl *planner) movesOn(side Side, fams *families, held map[*step]bool) error
 	for _, p := range pl.unseen() {
 		rec := pl.files[p]
 		p = pl.respell(p)
-		if it, hidden := pl.find(side.other(), p); !hidden && it != nil && rec.side[side.other()].looksLike(it.node) {
+		if it, hidden := pl.find(side.other(), p); !hidden && it != nil && rec.side[side.other()].looksLike(it.node) && !it.mayBeOther() {
 			continue // not gone
 		}
 		if it, hidden := pl.find(side, p); !hidden && (it == nil || !rec.side[side].looksLike(it.node)) {

@@ -308,6 +308,13 @@ func (d *Dock) Detached() {
 				d.pending = true
 			}
 		}
+		if d.group != nil && d.Root() == nil && !windowShut(old) { // a closed window: AfterClose
+			if d.unwatch != nil {
+				d.unwatch()
+			}
+			d.watched, d.unwatch = nil, nil
+			d.windowClosed()
+		}
 	}
 	if w := old.Window(); w != nil && w.Closed() {
 		gone() // its floats closed with it; no step of it is coming

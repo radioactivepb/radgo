@@ -11,6 +11,8 @@ repository.
 - `speech.bit`: the same format, 14 packets of 120 ms from libopus. The sound
   is pulses and noise through three moving resonances, like speech.
 - `speech20.bit`: the same with 12 packets of 20 ms.
+- `short.bit`: the same format, 160 packets of 2.5 ms in the CELT mode, tones
+  and noise.
 - `mono.flac`, `stereo.flac`: what the decoder in appendix A of RFC 6716,
   with the changes of RFC 8251, makes of them, in 16 bits.
 - `a.opus`, `a.webm`: 1.2 seconds of stereo at 48 kbit/s from FFmpeg.

@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6)
+
+### RadUI
+- widget/dock (#96, Experimental): documents as panels in the center. New `Options.Documents`, `Panel.Document` and `Panel.Modified`, `Dock.AddPanel`, `RemovePanel`, `MoveToCenter`, `ActiveDocument` and `SetModified`, and `Options.NewPanel` (with `MaxPanels`) to make the documents of a saved layout again. Without `Documents` a Dock behaves as before.
+
 ## Unreleased (0.5)
 
 ### RadLib

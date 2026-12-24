@@ -2,6 +2,7 @@ package dock
 
 import (
 	"fmt"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -76,8 +77,8 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 			return true
 		}
 		var w widget.Widget
-		if n.center {
-			w = d.opt.Center
+		if n.center && len(n.panels) == 0 {
+			w = d.placeholder()
 		} else if g := d.groups[n]; g != nil {
 			w = g
 		}
@@ -112,6 +113,11 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 	case pos.Y >= b.H-edgeZone:
 		return zone{target{side: Bottom}, strip(b, Bottom)}, true
 	}
+	// Just inside the edge of a center area with panels: beside the
+	// whole area.
+	if z, ok := d.areaEdge(pos, ids, strip, physical); ok {
+		return z, true
+	}
 	if hit == nil {
 		return zone{}, false
 	}
@@ -129,11 +135,73 @@ func (d *Dock) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 			return zone{}, false // beside itself
 		}
 		s := nearest(fx, fy, physical)
+		if d.m.inCenter(hit) { // the two halves the split makes
+			return zone{target{group: hit, side: s, inside: true}, half(r, s, rtl)}, true
+		}
 		return zone{target{group: hit, side: s}, strip(r, s)}, true
 	}
-	// The center: its sides only.
-	s := nearest((pos.X-r.X)/r.W, (pos.Y-r.Y)/r.H, physical)
+	// The empty center: its sides, and with documents its middle, which
+	// opens the panels there.
+	fx, fy := (pos.X-r.X)/r.W, (pos.Y-r.Y)/r.H
+	if d.opt.Documents && fx > 0.25 && fx < 0.75 && fy > 0.25 && fy < 0.75 {
+		return zone{target{group: hit, side: Tab}, r}, true
+	}
+	s := nearest(fx, fy, physical)
 	return zone{target{group: hit, side: s}, strip(r, s)}, true
+}
+
+// areaEdge returns the zone beside the whole center area for a point
+// within edgeZone of the edge of an area that holds panels other than
+// ids, the ones dragged.
+func (d *Dock) areaEdge(pos gfx.Point, ids []string, strip func(gfx.Rect, Side) gfx.Rect, physical func(bool) Side) (zone, bool) {
+	c := d.m.centerNode()
+	if !d.opt.Documents || c == nil || c.leaf() && len(c.panels) == 0 {
+		return zone{}, false
+	}
+	var w widget.Widget
+	if p := d.splits[c]; p != nil {
+		w = p
+	} else if g := d.groups[c]; g != nil {
+		w = g
+	} else {
+		return zone{}, false
+	}
+	others := !walk(c, func(n *node) bool {
+		return !slices.ContainsFunc(n.panels, func(id string) bool { return !contains1(ids, id) })
+	})
+	a := d.rectOf(w)
+	if !others || !contains(a, pos) { // others: else beside itself
+		return zone{}, false
+	}
+	var s Side
+	switch {
+	case pos.X < a.X+edgeZone:
+		s = physical(true)
+	case pos.X >= a.X+a.W-edgeZone:
+		s = physical(false)
+	case pos.Y < a.Y+edgeZone:
+		s = Top
+	case pos.Y >= a.Y+a.H-edgeZone:
+		s = Bottom
+	default:
+		return zone{}, false
+	}
+	return zone{target{group: c, side: s}, strip(a, s)}, true
+}
+
+// half returns the half of r on side s.
+func half(r gfx.Rect, s Side, rtl bool) gfx.Rect {
+	switch {
+	case s == Top:
+		r.H /= 2
+	case s == Bottom:
+		r.Y, r.H = r.Y+r.H/2, r.H/2
+	case (s == Start) != rtl:
+		r.W /= 2
+	default:
+		r.X, r.W = r.X+r.W/2, r.W/2
+	}
+	return r
 }
 
 // nearest returns the side of a box whose edge is nearest to the point
@@ -201,6 +269,12 @@ func (g *groupView) gapX(i int) float64 {
 	return g.tabs.TabRect(n - 1).X
 }
 
+// present returns the panels of ids the Dock still has: RemovePanel may
+// run during a drag.
+func (d *Dock) present(ids []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return d.panels[id] == nil })
+}
+
 // DragOver shows where a drag of this dock's panels would go, and
 // refuses any other drag (widget.DragTarget).
 func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
@@ -208,8 +282,9 @@ func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction {
 	if !ok || it.d != d {
 		return window.DragNone
 	}
-	z, ok := d.zoneAt(pos, it.ids)
-	if !ok {
+	ids := d.present(it.ids)
+	z, ok := d.zoneAt(pos, ids)
+	if len(ids) == 0 || !ok || !d.m.allows(z.t) {
 		d.ind.set(gfx.Rect{})
 		return window.DragNone
 	}
@@ -228,8 +303,9 @@ func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	if !ok || it.d != d {
 		return
 	}
-	z, ok := d.zoneAt(pos, it.ids)
-	if !ok {
+	ids := d.present(it.ids)
+	z, ok := d.zoneAt(pos, ids)
+	if len(ids) == 0 || !ok {
 		return
 	}
 	title := ""
@@ -240,7 +316,13 @@ func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction) {
 	if z.t.side == Tab {
 		msg = fmt.Sprintf(d.str("%s moved"), title)
 	}
-	d.userMove(func() bool { return d.m.drop(it.ids, it.sel, z.t) }, msg)
+	d.userMove(func() bool {
+		if !d.m.drop(it.ids, it.sel, z.t) {
+			return false
+		}
+		d.activate(it.sel)
+		return true
+	}, msg)
 }
 
 // indicator paints where a dragged panel would go, over the dock's

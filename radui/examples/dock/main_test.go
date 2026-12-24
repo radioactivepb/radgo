@@ -19,7 +19,7 @@ func TestMain(m *testing.M) { testutil.IsolatedMain(m) }
 // a moved layout is saved and comes back.
 func TestDockExample(t *testing.T) {
 	h := widgettest.New(t, widget.NewSpacer(), &widgettest.Options{Width: 1100, Height: 760})
-	a := build(h.Root(), nil, false)
+	a := build(h.Root(), nil, false, false)
 	h.Root().SetContent(a.ui)
 	h.Frame()
 	for _, name := range []string{"Files", "Terminal"} {
@@ -45,7 +45,7 @@ func TestDockExample(t *testing.T) {
 	if got == nil {
 		t.Fatal("load: nothing")
 	}
-	b := build(h.Root(), got, false)
+	b := build(h.Root(), got, false, false)
 	if !layoutsEqual(b.dock.Layout(), want) {
 		t.Fatalf("layout did not come back:\n got %+v\nwant %+v", b.dock.Layout(), want)
 	}
@@ -69,3 +69,41 @@ func layoutsEqual(a, b dock.Layout) bool {
 	}
 	return walk(a.Root) == walk(b.Root) && len(a.Floating) == len(b.Floating)
 }
+
+// With -documents a file opens as a document, asks before it closes with
+// changes, and is open again from a saved layout.
+func TestDockExampleDocuments(t *testing.T) {
+	h := widgettest.New(t, widget.NewSpacer(), &widgettest.Options{Width: 1100, Height: 760})
+	a := build(h.Root(), nil, false, true)
+	h.Root().SetContent(a.ui)
+	a.openFile("main.go")
+	a.openFile("dock.go")
+	a.openFile("main.go")
+	h.Frame()
+	id := docPrefix + "main.go"
+	if a.dock.ActiveDocument() != id {
+		t.Fatalf("active %q", a.dock.ActiveDocument())
+	}
+	a.dock.Panel(id).Content.(*widget.CodeEditor).OnChange()
+	if !a.dock.Panel(id).Modified || a.dock.Panel(id).OnClose() {
+		t.Fatal("a modified document closes without asking")
+	}
+	h.Frame()
+	h.Find(a11y.RoleButton, "Close").Click()
+	h.Frame()
+	if a.dock.Panel(id) != nil {
+		t.Fatal("the document stayed after Close")
+	}
+	a.openFile("main.go")
+	a.dock.Panel(id).Content.(*widget.CodeEditor).OnChange()
+	if got := a.saveDocument(); got != "Saved main.go" || a.dock.Panel(id).Modified {
+		t.Fatalf("save: %q", got)
+	}
+
+	b := build(h.Root(), ptr(a.dock.Layout()), false, true)
+	if !layoutsEqual(b.dock.Layout(), a.dock.Layout()) || !b.dock.Shown(docPrefix+"dock.go") {
+		t.Fatalf("layout did not come back: %+v", b.dock.Layout())
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

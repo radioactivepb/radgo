@@ -14,13 +14,17 @@ import (
 // str shows a tree compactly: a group as [a b*] with the selected panel
 // starred (only when there are two or more), the center as C, a split
 // as H(...) or V(...), a fixed-size area's size after a colon when it
-// is not DefaultSize, and floats after a semicolon.
+// is not DefaultSize, and floats after a semicolon. A center area with
+// documents has a C before its group or split: C[a], CH([a] [b]).
 func str(m *model) string {
 	var b strings.Builder
 	var w func(n *node)
 	w = func(n *node) {
 		switch {
 		case !n.leaf():
+			if n.center {
+				b.WriteString("C")
+			}
 			if n.axis == widget.Horizontal {
 				b.WriteString("H(")
 			} else {
@@ -33,9 +37,12 @@ func str(m *model) string {
 				w(k)
 			}
 			b.WriteString(")")
-		case n.center:
+		case n.center && len(n.panels) == 0:
 			b.WriteString("C")
 		default:
+			if n.center {
+				b.WriteString("C")
+			}
 			b.WriteString("[")
 			for i, p := range n.panels {
 				if i > 0 {
@@ -135,6 +142,11 @@ func (p *parser) node1() Node {
 		return n
 	case p.s[p.i] == 'C':
 		p.i++
+		if p.i < len(p.s) && (p.s[p.i] == '[' || p.s[p.i] == 'H' || p.s[p.i] == 'V') {
+			n := p.node1()
+			n.Center, n.Fill = true, true
+			return n
+		}
 		return Node{Center: true, Fill: true}
 	case p.s[p.i] == '[':
 		p.i++
@@ -219,7 +231,7 @@ func TestApplyNormalizes(t *testing.T) {
 func TestApplyNoCenter(t *testing.T) {
 	m := newModel(ids5, false)
 	l := Layout{Root: lay(t, "H([a] C [b])")}
-	if err := m.apply(&l, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&l, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got := str(m); got != "H([a] [b])" {
@@ -230,7 +242,7 @@ func TestApplyNoCenter(t *testing.T) {
 		t.Errorf("fill: %v %v", m.root.kids[0].fill, m.root.kids[1].fill)
 	}
 	m = newModel(ids5, false)
-	if err := m.apply(&Layout{}, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&Layout{}, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got := str(m); got != "[]" || len(m.closed) != 5 {
@@ -241,14 +253,14 @@ func TestApplyNoCenter(t *testing.T) {
 func TestApplyUnnamedPanels(t *testing.T) {
 	m := newModel(ids5, true)
 	def := Layout{Root: lay(t, "H([a b] C V([c d] [e]))")}
-	if err := m.apply(&def, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&def, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	m.def = &def
 	// A layout that names only a and c: b joins a (they share a group
 	// in def), d joins c, e goes to the End.
 	l := Layout{Root: lay(t, "H(C [c] [a])")}
-	if err := m.apply(&l, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&l, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := str(m), "H(C [c d*] [a b*] [e])"; got != want {
@@ -257,7 +269,7 @@ func TestApplyUnnamedPanels(t *testing.T) {
 	// A closed panel stays closed; one def does not show starts closed.
 	def2 := Layout{Root: lay(t, "H([a] C)"), Closed: []string{"b"}}
 	m = newModel(ids5, true)
-	if err := m.apply(&def2, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&def2, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got := str(m); got != "H([a] C)" {
@@ -279,7 +291,7 @@ func TestApplySizes(t *testing.T) {
 		{Panels: []string{"d"}, Size: 100},
 		{Center: true, Fill: true},
 	}}}
-	if err := m.apply(&l, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&l, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := str(m), "H([a] [b] [c] [d]:100 C)"; got != want {
@@ -288,7 +300,7 @@ func TestApplySizes(t *testing.T) {
 }
 
 func TestApplyRefuses(t *testing.T) {
-	lim := limits{4, 10, 2}
+	lim := limits{depth: 4, nodes: 10, floats: 2}
 	deep := Node{Panels: []string{"a"}}
 	for range 5 {
 		deep = Node{Axis: widget.Horizontal, Children: []Node{deep, {Panels: []string{"b"}}}}
@@ -621,7 +633,7 @@ func TestLayoutRoundTrip(t *testing.T) {
 		t.Fatalf("layout %+v", l)
 	}
 	m2 := newModel(ids5, true)
-	if err := m2.apply(&l, limits{16, 256, 32}); err != nil {
+	if err := m2.apply(&l, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if l2 := m2.layout(); !reflect.DeepEqual(l, l2) {
@@ -636,7 +648,7 @@ func TestApplyNoFloatDocksFloats(t *testing.T) {
 	m := newModel(ids5, true)
 	m.noFloat = true
 	l := Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b", "c"}, Selected: "c"}}, {Group: Node{Panels: []string{"d"}}}}}
-	if err := m.apply(&l, limits{16, 256, 32}); err != nil {
+	if err := m.apply(&l, limits{depth: 16, nodes: 256, floats: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := str(m), "H([a] C [b c*] [d])"; got != want {

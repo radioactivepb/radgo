@@ -256,8 +256,10 @@ func TestBlends(t *testing.T) {
 	factor := func(k device.Factor) float64 {
 		return [...]float64{0, 1, s[3], 1 - s[3], dst[3], 1 - dst[3]}[k]
 	}
-	for i := range device.NumFactors {
-		for j := range device.NumFactors {
+	// The last one needs a shader with a second output, which package paint
+	// tests.
+	for i := range device.OneMinusSrc1Color {
+		for j := range device.OneMinusSrc1Color {
 			f := newFrame(t, d)
 			p := f.Pass(x, device.Clear, [4]float32{float32(dst[2]), float32(dst[1]), float32(dst[0]), float32(dst[3])})
 			var c uint32

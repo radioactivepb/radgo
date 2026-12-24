@@ -14,13 +14,15 @@ import (
 )
 
 // Painter holds what the canvases of a device share: copies of the
-// pictures that they draw, and textures for layers. Its methods, and
+// pictures and masks that they draw, and textures for layers. Its methods, and
 // canvases, can be used from several goroutines, one canvas from one at a
 // time.
 type Painter struct {
 	dev   device.Device
 	limit int // for the pictures, in bytes
 	seed  maphash.Seed
+
+	side int // of the atlases' pages
 
 	mu       sync.Mutex
 	pictures map[pictureKey]*picture
@@ -29,7 +31,14 @@ type Painter struct {
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
 	dead     []device.Texture   // to be freed when no frame is open
-	clock    uint64             // counts frames
+	clock    uint64             // counts frames, and what is sent off in them
+
+	coverage atlas
+	colours  atlas
+	masks    map[maskKey]*picture // in coverage
+	// Masks and small pictures that were seen once, see again.
+	seen, seenBefore map[maskKey]struct{}
+	turned           uint64 // clock when seen was last begun
 }
 
 // Surface.Pix is open to everyone, so only the contents tell whether the
@@ -39,11 +48,15 @@ type pictureKey struct {
 	w, h int
 }
 
+// A picture or mask on the card.
 type picture struct {
 	texture device.Texture
-	size    int
-	used    uint64  // clock; open frames that began later don't have it
-	by      *Canvas // whose frame uploads it and isn't submitted yet
+	page    *page       // that it is on, or nil if the texture is its own
+	at      image.Point // its place in the texture
+	size    int         // in bytes; 0 on a page
+	used    uint64      // clock; open frames that began later don't have it
+	by      *Canvas     // whose frame uploads it and isn't submitted yet
+	once    bool        // it goes when that frame is sent off
 }
 
 type spare struct {
@@ -52,11 +65,16 @@ type spare struct {
 }
 
 // New returns a painter that keeps pictures of up to limit bytes in all.
-// A frame can go beyond it with the pictures that it needs.
+// A frame can go beyond it with the pictures that it needs. Small ones that
+// are seen again go on pages, which count as a whole; with a limit below
+// twice the size of a page they keep textures of their own. The pages for
+// masks, up to 16 MiB, are extra.
 func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(),
+		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
 		pictures: map[pictureKey]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
+		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
 }
 
@@ -74,16 +92,36 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	delete(p.open, c)
 	p.settle(c, ok)
 	if len(p.open) == 0 {
-		for _, t := range p.dead {
-			t.Free()
-		}
-		p.dead = nil
+		p.bury()
+		p.unstick(&p.coverage)
+		p.unstick(&p.colours)
 	}
 	const frames = 60
 	p.freeSpares(p.clock - min(p.clock, frames))
 	if p.size > p.limit {
 		p.evict(p.limit * 3 / 4) // less, so that this doesn't happen in every frame
 	}
+}
+
+// flushed notes that c has sent off what it drew so far, in the middle of
+// its frame. What that used can go like what older frames used.
+func (p *Painter) flushed(c *Canvas, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.settle(c, ok)
+	p.clock++
+	p.open[c] = p.clock
+	if len(p.open) == 1 {
+		p.bury()
+	}
+}
+
+// bury frees the textures that waited for the frames that could use them.
+func (p *Painter) bury() {
+	for _, t := range p.dead {
+		t.Free()
+	}
+	p.dead = nil
 }
 
 // unused returns the clock before which nothing was used by an open frame.
@@ -109,52 +147,93 @@ func (p *Painter) freeSpares(before uint64) {
 }
 
 // evict drops pictures, those first that weren't used for longest, until
-// the others have at most size bytes.
+// the others have at most size bytes. Pages of them go as a whole.
 func (p *Painter) evict(size int) {
-	var keys []pictureKey
+	type old struct {
+		used uint64
+		key  pictureKey
+		page *page // or nil
+	}
+	var all []old
 	unused := p.unused()
 	for k, x := range p.pictures {
-		if x.used < unused {
-			keys = append(keys, k)
+		if x.page == nil && x.used < unused {
+			all = append(all, old{used: x.used, key: k})
 		}
 	}
-	slices.SortFunc(keys, func(a, b pictureKey) int { return cmp.Compare(p.pictures[a].used, p.pictures[b].used) })
-	for _, k := range keys {
+	for _, g := range p.colours.pages {
+		if g.used < unused {
+			all = append(all, old{used: g.used, page: g})
+		}
+	}
+	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(a.used, b.used) })
+	for _, x := range all {
 		if p.size <= size {
 			break
 		}
-		p.forget(k).Free()
+		if x.page != nil {
+			p.drop(&p.colours, x.page)
+		} else {
+			p.forget(x.key).Free()
+		}
 	}
 }
 
 // newTexture makes a texture, if need be with the memory of textures that
 // no open frame uses.
-func (p *Painter) newTexture(w, h int, target bool) (device.Texture, error) {
-	t, err := p.dev.NewTexture(device.BGRA8, w, h, target)
+func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
+	t, err := p.dev.NewTexture(f, w, h, target)
 	if err == nil || p.dev.Err() != nil {
 		return t, err
 	}
 	p.freeSpares(p.clock + 1)
 	p.evict(0)
-	return p.dev.NewTexture(device.BGRA8, w, h, target)
+	unused := p.unused()
+	for _, g := range slices.Clone(p.coverage.pages) {
+		if g.used < unused {
+			p.drop(&p.coverage, g)
+		}
+	}
+	// No new pages in their place for a while.
+	p.coverage.after, p.colours.after = p.clock+retryFrames, p.clock+retryFrames
+	return p.dev.NewTexture(f, w, h, target)
 }
 
 // settle notes that c's uploads are on their way, or that they are lost.
 func (p *Painter) settle(c *Canvas, ok bool) {
-	for k, x := range p.pictures {
-		if x.by != c {
-			continue
-		}
-		if x.by = nil; !ok {
-			p.dead = append(p.dead, p.forget(k)) // another frame may have uploaded it for itself
+	// Only what c added is looked at: there can be much more.
+	for _, k := range c.added {
+		if x := p.masks[k]; x != nil && x.by == c {
+			if x.by = nil; !ok {
+				delete(p.masks, k) // its place stays taken until the page is emptied
+			}
 		}
 	}
+	c.added = c.added[:0]
+	for _, k := range c.pictured {
+		x := p.pictures[k]
+		if x == nil || x.by != c {
+			continue
+		}
+		if x.by = nil; !ok || x.once {
+			// Another frame may use it, and have uploaded it for itself.
+			if t := p.forget(k); t != nil {
+				p.dead = append(p.dead, t)
+			}
+		}
+	}
+	c.pictured = c.pictured[:0]
 }
 
+// forget drops a picture and returns the texture that is to be freed, or
+// nil if it was on a page.
 func (p *Painter) forget(k pictureKey) device.Texture {
 	x := p.pictures[k]
 	p.size -= x.size
 	delete(p.pictures, k)
+	if x.page != nil {
+		return nil
+	}
 	return x.texture
 }
 
@@ -162,6 +241,11 @@ func (p *Painter) forget(k pictureKey) device.Texture {
 func (p *Painter) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for _, a := range []*atlas{&p.coverage, &p.colours} {
+		for len(a.pages) > 0 {
+			p.drop(a, a.pages[0])
+		}
+	}
 	for k := range p.pictures {
 		p.forget(k).Free()
 	}
@@ -171,46 +255,52 @@ func (p *Painter) Close() {
 	p.spare = nil
 }
 
-// picture returns a texture with the pixels of s, which it uploads in c's
-// frame if the card doesn't have them.
-func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, error) {
-	k := pictureKey{w: s.W, h: s.H}
-	if n := s.W * 4; s.Stride == n {
-		k.hash = maphash.Bytes(p.seed, s.Pix[:n*s.H])
-	} else {
-		var h maphash.Hash
-		h.SetSeed(p.seed)
-		for y := range s.H {
-			h.Write(s.Pix[y*s.Stride:][:n])
-		}
-		k.hash = h.Sum64()
-	}
+// picture returns a texture with the pixels of s, and where they are in
+// it. It uploads them in c's frame if the card doesn't have them.
+func (p *Painter) picture(c *Canvas, s *gfx.Surface) (device.Texture, image.Point, error) {
+	k := pictureKey{hash: p.hash(s.Pix, s.Stride, s.W*4, s.H), w: s.W, h: s.H}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	x := p.pictures[k]
 	if x == nil {
-		t, err := p.newTexture(s.W, s.H, false)
-		if err != nil {
-			return nil, err
+		once := false
+		if s.W <= maxPicture && s.H <= maxPicture {
+			// As with masks, only what is seen again goes on a page: an
+			// animation mustn't push out the icons. Until then it has a
+			// texture that goes with the frame.
+			if !p.again(maskKey{hash: k.hash, w: int32(s.W), h: int32(s.H)}) {
+				once = true
+			} else if g, at := p.room(&p.colours, s.W, s.H); g != nil {
+				x = &picture{texture: g.texture, page: g, at: at, by: c}
+			}
 		}
-		const least = 64 << 10 // a card gives out no less
-		x = &picture{texture: t, size: max(s.W*s.H*4, least), by: c}
+		if x == nil {
+			t, err := p.newTexture(device.BGRA8, s.W, s.H, false)
+			if err != nil {
+				return nil, image.Point{}, err
+			}
+			const least = 64 << 10 // a card gives out no less
+			x = &picture{texture: t, size: max(s.W*s.H*4, least), by: c, once: once}
+		}
 		p.pictures[k] = x
+		c.pictured = append(c.pictured, k)
 		p.size += x.size
-		uploadPicture(c.f, t, s, true)
+		uploadPicture(c.f, x.texture, x.at, s, true)
 	} else if x.by != nil && x.by != c {
 		// The other frame may be submitted after this one, or never.
 		if !c.uploaded[x] {
 			c.uploaded[x] = true
-			uploadPicture(c.f, x.texture, s, true)
+			uploadPicture(c.f, x.texture, x.at, s, true)
 		}
 	}
-	x.used = p.clock
-	return x.texture, nil
+	if x.used = p.clock; x.page != nil {
+		x.page.used = p.clock
+	}
+	return x.texture, x.at, nil
 }
 
-func uploadPicture(f *device.Frame, t device.Texture, s *gfx.Surface, early bool) {
-	dst := f.Upload(t, image.Rect(0, 0, s.W, s.H), early)
+func uploadPicture(f *device.Frame, t device.Texture, at image.Point, s *gfx.Surface, early bool) {
+	dst := f.Upload(t, image.Rectangle{Min: at, Max: at.Add(image.Pt(s.W, s.H))}, early)
 	n := s.W * 4
 	for y := range s.H {
 		copy(dst[y*n:], s.Pix[y*s.Stride:][:n])
@@ -240,7 +330,7 @@ func (p *Painter) borrow(w, h int) (device.Texture, error) {
 		p.spare = slices.Delete(p.spare, best, best+1)
 		return t, nil
 	}
-	return p.newTexture(w, h, true)
+	return p.newTexture(device.BGRA8, w, h, true)
 }
 
 func area(t device.Texture) int { return t.Size().X * t.Size().Y }

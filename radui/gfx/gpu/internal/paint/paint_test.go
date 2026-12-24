@@ -158,7 +158,7 @@ func TestRandom(t *testing.T) {
 	if !d.Info().Software {
 		limit = 3 // some cards round differently when they blend
 	}
-	p := New(d, 1<<20)
+	p := New(d, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
@@ -296,20 +296,20 @@ func TestChanges(t *testing.T) {
 	c.DrawMask(m, 40, 0, red)
 	clear(m.Pix)
 	c.DrawMask(m, 50, 0, red)
+	if n := len(p.pictures); n != 3 {
+		t.Errorf("%d pictures on the card, want 3", n)
+	}
 	end(t, c)
 	cover(s, green)
 	got := read(t, c)
 	for i, k := range []gfx.Color{red, green, red, blue, red, {}} {
 		at(t, got, i*10+5, 5, k)
 	}
-	// In the next frame too, with no more textures than contents.
+	// In the next frame too.
 	begin(t, c)
 	c.DrawImage(s, gfx.Rect{Y: 10, W: 10, H: 10})
 	end(t, c)
 	at(t, read(t, c), 5, 15, green)
-	if n := len(p.pictures); n != 3 {
-		t.Errorf("%d pictures on the card, want 3", n)
-	}
 }
 
 // Pictures that no frame has used for longest go first, and none that the
@@ -322,7 +322,7 @@ func TestCache(t *testing.T) {
 	c := newCanvas(t, p, 100, 10)
 	defer c.Close()
 	s := gfx.NewSurface(10, 10)
-	show := func(from, to int) {
+	frame := func(from, to int) {
 		begin(t, c)
 		for i := from; i < to; i++ {
 			cover(s, gfx.RGB(uint8(i), 0, 0))
@@ -333,6 +333,11 @@ func TestCache(t *testing.T) {
 		for i := from; i < to; i++ {
 			at(t, got, (i-from)*10+5, 5, gfx.RGB(uint8(i), 0, 0))
 		}
+	}
+	// A small picture is kept from the second time on.
+	show := func(from, to int) {
+		frame(from, to)
+		frame(from, to)
 	}
 	show(0, 3)
 	show(3, 4)
@@ -389,8 +394,8 @@ func TestTwoCanvases(t *testing.T) {
 			if _, err := a.End(nil); err == nil {
 				t.Error("End says nothing about an error")
 			}
-			if len(p.pictures) != 1 {
-				t.Errorf("%d pictures, want that of the first round", len(p.pictures))
+			if len(p.pictures) != 0 {
+				t.Errorf("%d pictures are left", len(p.pictures))
 			}
 			continue
 		}
@@ -470,7 +475,7 @@ func (s *scarce) Submit(f *device.Frame) (device.Ticket, error) { s.real(f); ret
 // that needs too much fails alone.
 func TestScarce(t *testing.T) {
 	d := &scarce{Device: open(t), most: 10}
-	p := New(d, 1<<30)
+	p := New(d, 1<<22) // too little for a page of pictures
 	c := newCanvas(t, p, 100, 100)
 	s := gfx.NewSurface(4, 4)
 	show := func(n, from int) error {
@@ -490,8 +495,20 @@ func TestScarce(t *testing.T) {
 			t.Fatalf("frame %d: %v", i, err)
 		}
 	}
-	if err := show(20, 100); err == nil || d.dropped != 1 {
+	// What doesn't fit at once is sent off in parts.
+	if err := show(20, 100); err != nil || d.dropped != 0 {
 		t.Errorf("a frame with 20 pictures: %v; %d frames were given back", err, d.dropped)
+	}
+	begin(t, c)
+	for range 20 { // each needs a texture while those inside it are drawn
+		c.SaveLayer(0.5, gfx.SrcOver)
+		c.FillRect(gfx.Rect{W: 9, H: 9}, gfx.RGB(1, 1, 1))
+	}
+	for range 20 {
+		c.Restore()
+	}
+	if _, err := c.End(nil); err == nil || d.dropped != 1 {
+		t.Errorf("a frame with 20 layers: %v; %d frames were given back", err, d.dropped)
 	}
 	if err := show(5, 200); err != nil {
 		t.Error("after that:", err)
@@ -810,6 +827,7 @@ func BenchmarkFrame(b *testing.B) {
 	defer c.Close()
 	img := newGen(1, w, h).images[3]
 	glyph := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255, 255, 90, 0}, 20), Stride: 6, W: 6, H: 20}
+	lcd := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255}, 120), Stride: 18, W: 6, H: 20, LCD: true}
 	var line, card gfx.Path
 	line.MoveTo(0, 0)
 	for x := range w / 4 {
@@ -827,6 +845,14 @@ func BenchmarkFrame(b *testing.B) {
 			for y := range 50 {
 				for x := range 200 {
 					c.DrawMask(glyph, x*9, y*21, gfx.RGB(0, 0, 0))
+				}
+			}
+		}},
+		{"lcd text", func() {
+			c.Opaque = true
+			for y := range 50 {
+				for x := range 200 {
+					c.DrawMask(lcd, x*9, y*21, gfx.RGB(0, 0, 0))
 				}
 			}
 		}},

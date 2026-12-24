@@ -248,7 +248,19 @@ func (d *Doc) mapOffset(from, to int32, off int, bias buffer.Bias) (int, bool) {
 func (d *Doc) MapRange(from int32, start, end int) (s, e int, ok bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if from > d.cur.version {
+	return d.mapRange(from, d.cur.version, start, end)
+}
+
+// MapRangeTo is MapRange to the text of the later version to. ok is false
+// too when to is older than from or newer than the current version.
+func (d *Doc) MapRangeTo(from, to int32, start, end int) (s, e int, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mapRange(from, to, start, end)
+}
+
+func (d *Doc) mapRange(from, to int32, start, end int) (s, e int, ok bool) {
+	if to < from || to > d.cur.version {
 		return 0, 0, false
 	}
 	if from == d.cur.version {
@@ -258,7 +270,7 @@ func (d *Doc) MapRange(from int32, start, end int) (s, e int, ok bool) {
 	if len(h) == 0 || from < h[0].version {
 		return 0, 0, false
 	}
-	for j := int(from-h[0].version) + 1; j <= len(h); j++ {
+	for j := int(from-h[0].version) + 1; j <= int(to-h[0].version); j++ {
 		b := d.cur
 		if j < len(h) {
 			b = h[j]

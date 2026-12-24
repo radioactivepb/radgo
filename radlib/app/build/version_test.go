@@ -115,7 +115,7 @@ func TestVersionTags(t *testing.T) {
 	// App names its release TagPrefix + version.
 	st := b.App(&AppSpec{
 		App:     pack.App{ID: "com.example.Notes", Name: "Notes"},
-		Release: &ForgejoRelease{Server: "https://git.example", Repo: "me/notes"},
+		Release: &Release{Server: "https://git.example", Repo: "me/notes"},
 	})
 	if !strings.HasSuffix(st.Release.desc, " notes-v0.4.0") {
 		t.Errorf("release: %q", st.Release.desc)

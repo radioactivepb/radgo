@@ -36,14 +36,73 @@ const (
 	smCXPaddedBorder  = 92
 )
 
+// Without decorations (Options.Undecorated, SetDecorations) the window keeps
+// its style too, for the maximize and minimize animations, Snap and the
+// system menu, and the client area is the whole window. Maximized, it is what
+// a custom title bar's is.
+
 // adjustRect is AdjustWindowRectExForDpi for the window's style; with a
-// custom title bar the window's top is the content's top.
+// custom title bar the window's top is the content's top, and without
+// decorations the content is all of the window.
 func (ww *winWindow) adjustRect(r *win32.Rect, dpi uint32) {
+	if ww.bare {
+		return
+	}
 	top := r.Top
 	_ = win32.AdjustWindowRectExForDpi(r, ww.style, false, ww.exStyle, dpi)
-	if ww.opts.CustomTitleBar {
+	if ww.custom {
 		r.Top = top
 	}
+}
+
+func (h winWin) decorationsChanged() { h.call(h.ww.decorationsChanged) }
+
+var _ decorationsBackend = winWin{}
+
+// decorationsChanged gives the window its new frame around the same content.
+// The top edge stays where it is, so that a title bar that comes back is on
+// the screen.
+func (ww *winWindow) decorationsChanged() {
+	if ww.destroyed {
+		return
+	}
+	frame := func() (r win32.Rect) {
+		ww.adjustRect(&r, uint32(ww.w.scale*96+0.5))
+		return r
+	}
+	old := frame()
+	ww.w.setSystemTitleBar(true)
+	ww.custom, ww.bare = ww.w.customTitle, ww.w.undecorated
+	now := frame()
+	refit := func(r *win32.Rect) {
+		r.Left += now.Left - old.Left
+		r.Right += now.Right - old.Right
+		r.Bottom += now.Height() - old.Height()
+	}
+	h := ww.hwnd
+	const changed = win32.SWP_NOZORDER | win32.SWP_NOOWNERZORDER | win32.SWP_NOACTIVATE | win32.SWP_FRAMECHANGED
+	switch {
+	case ww.fullscreen:
+		refit(&ww.savedPlace.NormalPos) // for later; it has no frame now
+	case win32.IsZoomed(h) || win32.IsIconic(h):
+		// The size it goes back to.
+		if p, err := win32.GetWindowPlacement(h); err == nil {
+			refit(&p.NormalPos)
+			p.ShowCmd = win32.SW_SHOWNA // stays as it is
+			if ww.w.hidden {
+				p.ShowCmd = win32.SW_HIDE
+			}
+			_ = win32.SetWindowPlacement(h, &p)
+		}
+		_ = win32.SetWindowPos(h, 0, 0, 0, 0, 0, changed|win32.SWP_NOMOVE|win32.SWP_NOSIZE)
+	default:
+		if r, err := win32.GetWindowRect(h); err == nil {
+			refit(&r)
+			_ = win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), changed)
+		}
+	}
+	ww.sync()
+	ww.w.wantFrame()
 }
 
 // frameThickness is the height of the resizing frame at the window's
@@ -56,11 +115,14 @@ func (ww *winWindow) frameThickness() int32 {
 // titleBarMessage handles the messages a custom title bar changes, and
 // reports whether it did.
 func (ww *winWindow) titleBarMessage(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
-	if !ww.opts.CustomTitleBar || ww.popup != nil {
+	if !ww.custom && !ww.bare || ww.popup != nil {
 		return 0, false
 	}
 	switch msg {
 	case win32.WM_NCCALCSIZE:
+		if ww.bare && (ww.fullscreen || !win32.IsZoomed(h)) {
+			return 0, true // the rectangle as it is
+		}
 		if wp == 0 {
 			return 0, false
 		}
@@ -124,6 +186,9 @@ func (ww *winWindow) titleBarMessage(h win32.HWND, msg uint32, wp, lp uintptr) (
 // hitTest answers WM_NCHITTEST for a custom title bar; lp holds the
 // point in screen coordinates.
 func (ww *winWindow) hitTest(h win32.HWND, lp uintptr) uintptr {
+	if ww.bare {
+		return win32.HTCLIENT // no edges to resize it by
+	}
 	if r := win32.DefWindowProc(h, win32.WM_NCHITTEST, 0, lp); r != win32.HTCLIENT {
 		return r
 	}
@@ -182,7 +247,7 @@ func (ww *winWindow) trackLeave(h win32.HWND, t mouseTrack) {
 // Only one leave in a row is taken so: a pointer that Windows keeps
 // reporting gone (another window over ours) gets its Leave.
 func (ww *winWindow) hoverStays(h win32.HWND, from mouseTrack) bool {
-	if !ww.opts.CustomTitleBar || ww.popup != nil || !ww.inContent || ww.rearmed {
+	if !ww.custom || ww.popup != nil || !ww.inContent || ww.rearmed {
 		return false
 	}
 	p, err := win32.GetCursorPos()

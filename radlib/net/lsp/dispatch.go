@@ -10,6 +10,8 @@ import (
 // handle answers the server's requests and notifications. The connection
 // runs it for one message at a time, in arrival order.
 func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) {
+	c.cbMu.Lock()
+	defer c.cbMu.Unlock()
 	switch req.Method {
 	case "textDocument/publishDiagnostics":
 		c.publishDiagnostics(req.Params)
@@ -68,8 +70,21 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 			}
 		}
 		return nil, nil
+	case "workspace/diagnostic/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh":
+		for _, d := range c.Documents() {
+			f := d.opt.OnDiagnosticsRefresh
+			switch req.Method {
+			case "workspace/inlayHint/refresh":
+				f = d.opt.OnInlayHintRefresh
+			case "workspace/codeLens/refresh":
+				f = d.opt.OnCodeLensRefresh
+			}
+			if f != nil {
+				f()
+			}
+		}
+		return nil, nil
 	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability",
-		"workspace/diagnostic/refresh", "workspace/inlayHint/refresh", "workspace/codeLens/refresh",
 		"workspace/inlineValue/refresh", "workspace/foldingRange/refresh":
 		return nil, nil
 	case "window/showDocument":

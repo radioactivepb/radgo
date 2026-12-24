@@ -15,7 +15,7 @@ func TestASCIIFastPathMatches(t *testing.T) {
 		"\x1b[31m", "\x1b[0m", "\x1b[4h", "\x1b[4l", "\x1b[?7l", "\x1b[?7h",
 		"\x1b(0", "\x1b(B", "\x0e", "\x0f", "\x1b[5G", "\x1b[3;7H", "\x1b[2K", "\x1b[@", "\x1b[2P",
 		"\x1b[?2027h", "\x1b[?2027l", "\x1b]8;;http://x\x07", "\x1b]8;;\x07", "\x1b[3b",
-		"qwertyuiopasdfghjklzxcvbnm", "\xe6\x97", "\xa5",
+		"qwertyuiopasdfghjklzxcvbnm", "\xe6\x97", "\xa5", "\x1b[?69h\x1b[2;4s", "\x1b[?69l",
 	}
 	rng := rand.New(rand.NewSource(1))
 	for round := 0; round < 300; round++ {

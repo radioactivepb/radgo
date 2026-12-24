@@ -21,6 +21,22 @@ var wholeTables = []string{
 	"trak", "vhea", "vmtx", "xref", "Zapf",
 }
 
+// maxWholeFont bounds the file of a font embedded whole. Real TrueType
+// fonts, CJK and variable ones included, are well below it; it is there
+// because a file's directory can name the same bytes many times over.
+const maxWholeFont = 128 << 20
+
+// wholeSize returns the size of the file wholeFont makes of sf.
+func wholeSize(sf *sfnt.Font) int64 {
+	size := int64(12)
+	for _, t := range wholeTables {
+		if sf.HasTable(t) {
+			size += 16 + (int64(len(sf.Table(t)))+3)&^3
+		}
+	}
+	return size
+}
+
 // wholeFont returns sf as a TrueType font file of its own, with all its
 // glyphs and its tables unchanged; sf may be one font of a collection.
 func wholeFont(sf *sfnt.Font) []byte {

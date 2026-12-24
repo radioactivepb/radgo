@@ -51,6 +51,7 @@ radgo restarted its version numbers in v0 and continues the RadLib and RadUI 2.x
 | v0.2.1 (first radgo tag) | 2.0.1 |
 | 0.3.x | 2.1.x |
 | 0.4.x | 2.2.x |
+| 0.5.x and later | none |
 
 The API is the same as RadLib and RadUI v2 apart from the import paths. Apps that used `radlib-go/v2` or `radui-go/v2` move with one command: see [MIGRATING.md](MIGRATING.md). The old tags are kept here as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 
@@ -59,7 +60,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.
-- [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.4.
+- [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.5.
 - [API.md](API.md): API conventions and the stability policy.
 - [CHANGELOG.md](CHANGELOG.md): changes by version.
 - [HANDOFF.md](HANDOFF.md), [PLAN.md](PLAN.md), [DECISIONS.md](DECISIONS.md): for people working on radgo: the current state, open work and decisions.

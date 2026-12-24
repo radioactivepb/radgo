@@ -89,7 +89,7 @@ func TestConcurrentRecognize(t *testing.T) {
 	}
 }
 
-// TestConcurrentNewSharedFonts is the way RadTrace uses the package: a
+// TestConcurrentNewSharedFonts is the way a converting app uses the package: a
 // new Recognizer per page, each given the same Regular and Bold font
 // bytes (read once and kept). New must not write to the caller's font
 // data, so recognisers built from shared bytes on several goroutines do

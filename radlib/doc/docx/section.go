@@ -364,7 +364,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 			if ftr {
 				tag = "footer"
 			}
-			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr))
+			fmt.Fprintf(b, `<w:%sReference w:type="%s" r:id="%s"/>`, tag, [3]string{"default", "first", "even"}[k], dw.hfRef(blocks, ftr, dw.sectionTextWidth(s)))
 		}
 	}
 	size := s.Page.Size
@@ -411,8 +411,10 @@ func (m PageMargins) valid() PageMargins {
 }
 
 // hfRef returns the relationship ID, from the main part, of the part
-// holding blocks, writing the part the first time.
-func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
+// holding blocks, writing the part the first time, with its tables and
+// images fitted to a text area width wide. A part that sections share is
+// fitted to the first one's.
+func (dw *docWriter) hfRef(blocks []Block, ftr bool, width float64) string {
 	key := hfKey{n: len(blocks), ftr: ftr}
 	if len(blocks) > 0 {
 		key.first = &blocks[0]
@@ -434,10 +436,13 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	}
 	var b bytes.Buffer
 	b.WriteString(xmlHead + `<w:` + tag + ` ` + nsDecl + `>`)
-	saved, savedMarks := dw.part, dw.noMarks
+	saved, savedMarks, savedW := dw.part, dw.noMarks, dw.textW
 	dw.part, dw.noMarks = name, true
+	if width > 0 { // not for a page that its margins cover
+		dw.textW = width
+	}
 	dw.blocks(&b, blocks)
-	dw.part, dw.noMarks = saved, savedMarks
+	dw.part, dw.noMarks, dw.textW = saved, savedMarks, savedW
 	if len(blocks) == 0 {
 		b.WriteString("<w:p/>")
 	} else if _, ok := blocks[len(blocks)-1].(*Table); ok {

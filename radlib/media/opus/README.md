@@ -70,7 +70,7 @@ The size of a packet limits what it can claim: it has 120 ms at most, and a Deco
 
 ### Status
 
-Experimental: new in 0.6. The interfaces of media/audio may still change.
+Experimental: new in 0.6. It passes the test vectors of RFC 8251. The interfaces of media/audio may still change.
 
 <details><summary>Example</summary>
 <p>

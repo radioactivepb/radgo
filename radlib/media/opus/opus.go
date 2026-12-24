@@ -101,7 +101,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.6. The interfaces of media/audio may still change.
+// Experimental: new in 0.6. It passes the test vectors of RFC 8251. The
+// interfaces of media/audio may still change.
 package opus
 
 import (

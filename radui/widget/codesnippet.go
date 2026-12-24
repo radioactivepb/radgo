@@ -2,6 +2,7 @@ package widget
 
 import (
 	"cmp"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -47,7 +48,8 @@ type SnippetStop struct {
 	// way than nesting in another stop's are ignored.
 	Ranges [][2]int
 	// Choices, if set, are offered in the completion list when the stop
-	// is reached; the one chosen replaces the stop's text.
+	// is reached; the one chosen replaces the stop's text. The last stop
+	// offers none: the mode has ended there.
 	Choices []string
 }
 
@@ -73,10 +75,95 @@ type codeSnippet struct {
 	prim       int // the span of cur last selected or typed in
 	target     int // the span the editor's own edit is in, or -1
 	history    bool
-	// The text the snippet replaced, the one it put there and the
-	// buffer's length before, to know an undo of the insertion.
-	replaced, inserted string
-	was                int
+	// saved are the stops' ranges at the texts the snippet has had, the
+	// oldest first, and at the one it has now. An undo or redo takes its
+	// ranges from there: the change alone does not tell in which of two
+	// stops that touch a deleted text stood, nor bring back a nested stop
+	// that was typed over.
+	saved []codeSnippetState
+	at    int
+}
+
+// codeSnippetState is the ranges of a snippet's stops, from the
+// snippet's start, at one of its texts.
+type codeSnippetState struct {
+	n     int // the text's length
+	sum   uint64
+	spans []codeSpan
+}
+
+const (
+	// codeSnippetHashed is the longest snippet text whose ranges are
+	// saved, which reads the text at each edit.
+	codeSnippetHashed = 64 << 10
+	// codeSnippetSaved is the most ranges kept in codeSnippet.saved.
+	codeSnippetSaved = 1 << 15
+)
+
+var codeSnippetSeed = maphash.MakeSeed()
+
+// snippetSum returns the hash of the snippet's text.
+func (c *CodeEditor) snippetSum(sn *codeSnippet) uint64 {
+	var h maphash.Hash
+	h.SetSeed(codeSnippetSeed)
+	for ch := range c.buf.Snapshot().Chunks(sn.start, sn.end) {
+		h.Write(ch)
+	}
+	return h.Sum64()
+}
+
+// saveSnippet saves the ranges at the present text, dropping those of
+// undone edits when the text is a new one.
+func (c *CodeEditor) saveSnippet(sn *codeSnippet) {
+	n := sn.end - sn.start
+	if n > codeSnippetHashed {
+		sn.saved, sn.at = nil, 0
+		return
+	}
+	st := codeSnippetState{n: n, sum: c.snippetSum(sn), spans: slices.Clone(sn.spans)}
+	for i := range st.spans {
+		st.spans[i].start -= sn.start
+		st.spans[i].end -= sn.start
+	}
+	if sn.at < len(sn.saved) {
+		if x := &sn.saved[sn.at]; x.n == n && x.sum == st.sum {
+			*x = st
+			return
+		}
+		clear(sn.saved[sn.at+1:])
+		sn.saved = sn.saved[:sn.at+1]
+	}
+	if len(sn.saved) > 1 && len(sn.saved)*len(sn.spans) >= codeSnippetSaved {
+		sn.saved = slices.Delete(sn.saved, 0, len(sn.saved)/2)
+	}
+	sn.saved = append(sn.saved, st)
+	sn.at = len(sn.saved) - 1
+}
+
+// restoreSnippet takes the ranges saved at the present text, after an
+// undo or a redo. It reports false when there are none: the insertion of
+// the snippet was undone, or an edit too long ago.
+func (c *CodeEditor) restoreSnippet(sn *codeSnippet, redo bool) bool {
+	n := sn.end - sn.start
+	if n > codeSnippetHashed {
+		return false
+	}
+	sum, step := c.snippetSum(sn), -1
+	if redo {
+		step = 1
+	}
+	for i := sn.at; i >= 0 && i < len(sn.saved); i += step {
+		if x := &sn.saved[i]; x.n == n && x.sum == sum {
+			sn.at = i
+			copy(sn.spans, x.spans)
+			for k := range sn.spans {
+				sn.spans[k].start += sn.start
+				sn.spans[k].end += sn.start
+			}
+			return true
+		}
+	}
+	return false
 }
 
 // InsertSnippet replaces bytes [start, end) of the text with s, as one
@@ -135,7 +222,6 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 
 	c.EndSnippet()
 	c.CloseCompletions()
-	sn.replaced, sn.inserted, sn.was = c.slice(start, end), out, c.buf.Len()
 	c.buf.Seal()
 	if start != end || out != "" {
 		c.buf.ReplaceString(start, end-start, out)
@@ -155,6 +241,7 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 	c.caret.Set(b)
 	if len(sn.stops) > 1 {
 		c.snip = sn
+		c.saveSnippet(sn)
 	}
 	c.edited()
 	c.sync(true)
@@ -405,20 +492,20 @@ func (c *CodeEditor) adjustSnippet(ch buffer.Change) {
 	sn.end += delta
 }
 
-// snippetHistory marks the changes until the returned func is called as
-// those of an undo or redo. The func ends the mode when the snippet's
-// insertion was undone, which can look like typing in a stop that is the
-// whole snippet.
-func (c *CodeEditor) snippetHistory() func() {
+// snippetHistory is called before an undo or redo, whose changes belong
+// to the current stop when they fit it. The func it returns is called
+// after, and puts the stops back where they were at that text, or ends
+// the mode when the snippet's insertion was undone.
+func (c *CodeEditor) snippetHistory(redo bool) func() {
 	sn := c.snip
 	if sn == nil {
 		return func() {}
 	}
+	c.saveSnippet(sn) // a program's edit may have come since
 	sn.history = true
 	return func() {
 		sn.history = false
-		if c.snip == sn && sn.replaced != sn.inserted && c.buf.Len() == sn.was &&
-			sn.start+len(sn.replaced) <= sn.was && c.slice(sn.start, sn.start+len(sn.replaced)) == sn.replaced {
+		if c.snip == sn && !c.restoreSnippet(sn, redo) {
 			c.EndSnippet()
 		}
 	}
@@ -439,17 +526,23 @@ func (c *CodeEditor) snippetEdit(a, b int) func() {
 	if k < 0 {
 		return func() {}
 	}
+	c.saveSnippet(sn) // a program's edit may have come since
 	sn.target, sn.prim = k, k
-	if len(sn.stops[sn.cur]) < 2 {
-		return func() { sn.target = -1 }
+	mirrors := len(sn.stops[sn.cur]) > 1
+	if mirrors {
+		c.buf.BeginGroup()
 	}
-	c.buf.BeginGroup()
 	return func() {
-		defer c.buf.EndGroup()
-		if c.snip == sn {
-			c.mirrorSnippet(sn, k)
+		if mirrors {
+			if c.snip == sn {
+				c.mirrorSnippet(sn, k)
+			}
+			c.buf.EndGroup()
 		}
 		sn.target = -1
+		if c.snip == sn {
+			c.saveSnippet(sn)
+		}
 	}
 }
 

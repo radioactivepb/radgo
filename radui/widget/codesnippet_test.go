@@ -558,3 +558,98 @@ func TestCodeEditorSnippetBadInput(t *testing.T) {
 		}
 	}
 }
+
+// An undo or redo puts every stop back where it was at that text, also
+// where the change alone does not tell whose text it was.
+func TestCodeEditorSnippetUndoStops(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	insert := func(s string) {
+		c.SetText("")
+		c.InsertSnippet(0, 0, codeSnip(s))
+	}
+	// Two stops that touch: the text deleted in the first is not taken
+	// for text of the second.
+	insert("«1:async »«2:name»;«2:name»«0:»")
+	press(r, window.KeyBackspace, 0)
+	press(r, window.KeyTab, 0)
+	c.Undo()
+	typeText(r, "x")
+	wantSnip(t, c, "async x[]name;xname")
+	// Mirrors that touch.
+	insert("(«1:ab»«1:ab»)«0:»")
+	press(r, window.KeyBackspace, 0)
+	c.Undo()
+	typeText(r, "x")
+	wantSnip(t, c, "(abx[]abx)")
+	c.Undo()
+	c.Redo()
+	typeText(r, "y")
+	if got := c.Text(); got != "(abxyabxy)" {
+		t.Fatalf("after redo: %q", got)
+	}
+	// A nested stop that was typed over comes back.
+	insert("(«1:a, «2:b»»)«0:»")
+	typeText(r, "q")
+	c.Undo()
+	press(r, window.KeyTab, 0)
+	wantSnip(t, c, "(a, [b])")
+	// Undo of typing in a snippet left with no text but it.
+	insert("«1:xyz»«0:»")
+	press(r, window.KeyBackspace, 0)
+	typeText(r, "q")
+	c.Undo()
+	if !c.SnippetActive() {
+		t.Fatal("undo of typing ended the mode")
+	}
+	c.Undo()
+	wantSnip(t, c, "xyz[]")
+	c.Undo()
+	if c.Text() != "" || c.SnippetActive() {
+		t.Fatalf("insertion undone: %q, active %v", c.Text(), c.SnippetActive())
+	}
+}
+
+// The list of choices follows an import that comes late, and closes when
+// a program's edit ends the mode.
+func TestCodeEditorSnippetChoicesLateEdit(t *testing.T) {
+	c, r, h := newTestCode(t, "x\n\n")
+	r.Frame()
+	r.Paint(h.Framebuffer())
+	sn := codeSnip("f(«1:a», «2:b»)«0:»")
+	sn.Stops[0].Choices = []string{"a", "b"}
+	c.InsertSnippet(3, 3, sn)
+	y := c.comp.layer.Anchor.Y
+	c.Buffer().Insert(0, []byte("i\ni\n")) // as a language server's edits
+	r.Frame()
+	if got := c.comp.layer.Anchor.Y; got != y+2*c.lineH() {
+		t.Fatalf("list at %v, want %v", got, y+2*c.lineH())
+	}
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyEnter, 0)
+	wantSnip(t, c, "i\ni\nx\n\nf(b[], b)")
+	press(r, window.KeyTab, window.ModShift)
+	press(r, window.KeyTab, 0)
+	press(r, window.KeyTab, window.ModShift)
+	if !c.CompletionsShown() {
+		t.Fatal("no choices")
+	}
+	c.Buffer().Replace(7, 1, []byte("g")) // the static text
+	r.Frame()
+	if c.SnippetActive() || c.CompletionsShown() {
+		t.Fatalf("active %v, list %v", c.SnippetActive(), c.CompletionsShown())
+	}
+}
+
+// A completion of what already stands there still puts the caret after
+// it, in snippet mode as out of it.
+func TestCodeEditorSnippetCompleteSame(t *testing.T) {
+	c, r, _ := newTestCode(t, "")
+	c.OnComplete = func(int) []CompletionItem {
+		return []CompletionItem{{Label: "getName", HasRange: true, Start: 0, End: 7}}
+	}
+	c.InsertSnippet(0, 0, codeSnip("get«1:Name»()«0:»"))
+	c.Select(4, 4)
+	c.Complete()
+	press(r, window.KeyEnter, 0)
+	wantSnip(t, c, "getName[]()")
+}

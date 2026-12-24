@@ -3,7 +3,9 @@ package dwg
 import (
 	"math"
 	"path"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
@@ -42,7 +44,7 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 	}
 	natural, known := textWidth(e.Value, ts) // of a text 1 high, by a width factor of 1
 	// How far, as a factor, what e has may be from what is worked out.
-	slack := 2.5
+	slack := 1.5
 	if known {
 		slack = 1.01
 	}
@@ -93,9 +95,15 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 	// Where e says that it starts, seen the same way.
 	dx, dy := e.Align.X-e.Insert.X, e.Align.Y-e.Insert.Y
 	hasAlong, hasUp := dx*cos+dy*sin, dy*cos-dx*sin
-	least := 1e-6 * e.Height
-	if math.Abs(hasUp-up) <= (slack-1)*e.Height &&
-		(along == 0 && math.Abs(hasAlong) <= least || along > 0 && near(hasAlong, along)) {
+	low, high := up-0.02*e.Height, up+0.02*e.Height
+	switch { // the font tells
+	case e.HAlign == alignMiddle:
+		low, high = 0.3*e.Height, 0.7*e.Height
+	case e.VAlign == drawing.VAlignBottom && !known:
+		low, high = -0.5*e.Height, -0.1*e.Height
+	}
+	if hasUp >= low && hasUp <= high &&
+		(along == 0 && math.Abs(hasAlong) <= 0.02*e.Height || along > 0 && near(hasAlong, along)) {
 		return p
 	}
 	p.start = drawing.Point{X: e.Align.X - along*cos + up*sin, Y: e.Align.Y - along*sin - up*cos}
@@ -115,28 +123,21 @@ func (p placed) sound() bool {
 // Arial, and otherwise a guess: 1 for each character of an SHX font, about
 // what txt.shx has, and Arial's width for other fonts.
 func textWidth(s string, ts drawing.TextStyle) (width float64, known bool) {
-	s = controlCodes(s)
+	s, known = drawnText(s)
 	file := strings.ToLower(path.Base(strings.ReplaceAll(ts.FontFile, `\`, "/")))
-	ext := path.Ext(file)
-	if ts.Family == "" && ext != ".ttf" && ext != ".ttc" && ext != ".otf" {
-		for range s {
-			width++
-		}
-		return width, false
+	if !strings.HasSuffix(file, ".ttf") { // Family counts for these only
+		return float64(utf8.RuneCountInString(s)), false
 	}
-	table := &arialWidths
-	known = true
 	bold := ts.Bold
 	switch file {
 	case "arialbd.ttf", "arialbi.ttf":
 		bold = true
 	case "arial.ttf", "ariali.ttf":
 	default:
-		known = strings.EqualFold(ts.Family, "Arial")
+		known = known && ts.Family != ""
 	}
-	if ts.Family != "" && !strings.EqualFold(ts.Family, "Arial") {
-		known = false
-	}
+	known = known && (ts.Family == "" || strings.EqualFold(ts.Family, "Arial"))
+	table := &arialWidths
 	if bold {
 		table = &arialBoldWidths
 	}
@@ -153,6 +154,19 @@ func textWidth(s string, ts drawing.TextStyle) (width float64, known bool) {
 		}
 	}
 	return units / arialCapital, known
+}
+
+// charCode is a character given by its number, as %%065.
+var charCode = regexp.MustCompile(`%%[0-9]{3}`)
+
+// drawnText returns the characters that a TEXT of the value s shows. known
+// is false where they are not all told: "0" stands for one given by number.
+func drawnText(s string) (shown string, known bool) {
+	if !strings.Contains(s, "%%") {
+		return s, true
+	}
+	t := charCode.ReplaceAllString(s, "0")
+	return controlCodes(t), t == s
 }
 
 // The advance widths of U+0020 to U+007E and U+00A0 to U+00FF in Arial, by

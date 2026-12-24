@@ -16,7 +16,8 @@
 // [Read] reads files of both versions back into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
-// drawing:
+// drawing (but for where aligned text starts and how wide it is, which
+// Write works out):
 //
 //	fromDWG, err := dwg.ReadFile("a.dwg", nil)
 //	fromDXF, err := dxf.ReadFile("a.dxf", nil)

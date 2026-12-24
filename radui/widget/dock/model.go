@@ -705,7 +705,7 @@ func (m *model) placePinned(ids []string, sel string, t target) bool {
 					idx--
 				}
 			}
-			old := slices.Clone(g.panels)
+			old, shown := slices.Clone(g.panels), g.sel
 			g.panels = slices.DeleteFunc(g.panels, func(p string) bool { return slices.Contains(ids, p) })
 			idx = max(0, min(idx, len(g.panels)))
 			g.panels = slices.Insert(g.panels, idx, ids...)
@@ -717,7 +717,7 @@ func (m *model) placePinned(ids []string, sel string, t target) bool {
 				inFloat.active = g.sel
 			}
 			m.normalize()
-			return len(out) > 0 || !slices.Equal(old, g.panels)
+			return len(out) > 0 || !slices.Equal(old, g.panels) || g.sel != shown
 		}
 		if t.side == Tab {
 			// The tab index counts the panels that leave.
@@ -1183,8 +1183,8 @@ func (m *model) normalize() {
 	m.fixEdges()
 }
 
-// fixSel makes g's selection one of its panels, and a pinned one when it
-// has any.
+// fixSel makes g's selection one of its panels: a pinned one, or the first
+// when all are auto-hidden, as none shows then.
 func fixSel(g *node) {
 	if len(g.panels) == 0 {
 		g.sel = ""
@@ -1199,9 +1199,7 @@ func fixSel(g *node) {
 			return
 		}
 	}
-	if !slices.Contains(g.panels, g.sel) {
-		g.sel = g.panels[0]
-	}
+	g.sel = g.panels[0]
 }
 
 // norm returns what replaces n: n tidied, one of its areas, or nil.

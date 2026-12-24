@@ -401,7 +401,8 @@ func (d *Dock) MoveToCenter(id string) bool {
 	return true
 }
 
-// SetModified shows or hides the unsaved-changes dot on panel id's tab.
+// SetModified shows or hides the unsaved-changes dot on panel id's tab, or
+// after its title while it is auto-hidden.
 //
 // Experimental: new in 0.6.
 func (d *Dock) SetModified(id string, on bool) {
@@ -415,9 +416,15 @@ func (d *Dock) SetModified(id string, on bool) {
 	}
 	p.Modified = on
 	for _, g := range d.groups {
-		if i := slices.Index(g.n.panels, id); i >= 0 {
+		if i := indexOf(g.ids, id); i >= 0 {
 			g.tabs.SetModified(i, on)
 		}
+	}
+	if t := d.stripTab(id); t != nil {
+		t.Relayout() // it is longer with the dot
+	}
+	if d.fly != nil && d.fly.id == id {
+		d.fly.Invalidate()
 	}
 }
 

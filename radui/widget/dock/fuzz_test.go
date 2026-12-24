@@ -192,13 +192,7 @@ func FuzzApply(f *testing.F) {
 			}
 			checkModel(t, m)
 			out := m.layout()
-			// Adding the center and the panels the layout lacks can add
-			// nodes to one that was at a limit.
-			atLimit := check(&out, limits{depth: lim.depth - 2, nodes: lim.nodes - 8, floats: lim.floats, documents: cfg.documents}) != nil
 			if err := check(&out, lim); err != nil {
-				if atLimit {
-					continue
-				}
 				t.Fatalf("Layout fails its own check: %v", err)
 			}
 			m2 := newM()
@@ -418,9 +412,6 @@ func FuzzSetLayoutDocuments(f *testing.F) {
 		}
 		checkModel(t, d.m)
 		out := d.Layout()
-		if check(&out, limits{depth: 14, nodes: 240, floats: 32, documents: true}) != nil {
-			return // at a limit before the Dock added to it
-		}
 		if err := d.SetLayout(out); err != nil {
 			t.Fatalf("own Layout refused: %v", err)
 		}

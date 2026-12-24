@@ -3,8 +3,8 @@ package dock
 import "git.radon.win/radon/radgo/radui/widget"
 
 // Options are the settings of New. A nil *Options means the zero
-// Options: no center widget, no documents, floating allowed, the
-// Default limits.
+// Options: no center widget, no documents, no auto-hiding, no linked
+// docks, floating allowed, the Default limits.
 type Options struct {
 	// Center is the central widget, such as the editor or the drawing,
 	// which the panels dock around; it fills the room they leave. Nil
@@ -12,7 +12,8 @@ type Options struct {
 	Center widget.Widget
 	// NoFloat keeps every panel docked: none floats in a window of its
 	// own (a kiosk, an app with one window). A Layout's floating
-	// groups are then docked at the dock's End.
+	// groups are then docked at the dock's End, their documents
+	// (Documents) opened in the center.
 	NoFloat bool
 	// InWindowFloat lets panels float inside the dock's window where
 	// the host cannot open windows of its own (a host that is not a
@@ -21,14 +22,15 @@ type Options struct {
 	// move it by and a corner to resize it, and stays inside the dock.
 	// Without it such a host has no floating panels: Float reports false
 	// and a Layout's floating panels are docked. It changes nothing on a
-	// window.Window host. NoFloat wins over it. Experimental.
+	// window.Window host. NoFloat wins over it. Experimental: new
+	// in 0.6.
 	InWindowFloat bool
 	// AutoHide lets panels be unpinned to a narrow strip on the start,
 	// end or bottom side of the dock, from which they slide out over the
 	// content while in use (see "Auto-hide" in the package
 	// documentation). It adds "Auto-hide" to the group menus. Without it
 	// no panel is auto-hidden, and a Layout's unpinned panels are docked
-	// where they were.
+	// where they were. Experimental: new in 0.6.
 	AutoHide bool
 	// Group links the Dock with the others given the same Group, so that
 	// panels move between them (see Group). Nil means none: the Dock

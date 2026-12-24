@@ -526,6 +526,13 @@ func (c *kittyCmd) sendsImage() bool {
 	return c.action == 't' || c.action == 'T' || c.action == 'q' || c.action == 'f'
 }
 
+// namesFile reports whether the payload names a file or shared memory
+// object. It comes whole: m=1 means nothing there, and mpv sends it with
+// every frame (#379).
+func (c *kittyCmd) namesFile() bool {
+	return c.medium == 'f' || c.medium == 't' || c.medium == 's'
+}
+
 // cutKitty splits an APC string into a kitty command and its payload. c is
 // nil for another string, and for control data over maxKittyCtrl.
 func cutKitty(data []byte) (c *kittyCmd, payload []byte) {
@@ -585,7 +592,7 @@ func (s *Screen) apc(data []byte) {
 		}
 		c, payload = g.pending, g.pendingBuf
 		g.pending, g.pendingBuf = nil, nil
-	} else if c.more && c.sendsImage() {
+	} else if c.more && c.sendsImage() && !c.namesFile() {
 		g.pending = c
 		g.pendingBuf = append([]byte(nil), payload...)
 		return
@@ -726,6 +733,10 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		if s.noFileMedia {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")
 		}
+		// Before the file is looked at, so that this tells nothing of it.
+		if err := c.checkFormat(s.imageLimit()); err != nil {
+			return nil, err
+		}
 		limit := s.payloadLimit()
 		if n, ok := c.rawSize(s.imageLimit()); ok {
 			limit = min(limit, n) // a longer file holds nothing more of it
@@ -739,6 +750,9 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
 	img, err := decodeImage(c, raw, s.imageLimit())
+	if err != nil && c.namesFile() {
+		return nil, errMedium
+	}
 	if err == nil && consume(c.used) {
 		// The program made the object for this one image, so its bytes
 		// are paid for as if they had been written.
@@ -757,6 +771,23 @@ func (c *kittyCmd) rawSize(limit int64) (n int64, ok bool) {
 		return 0, true
 	}
 	return int64(c.w) * int64(c.h) * int64(c.format/8), true
+}
+
+// checkFormat checks what the command itself says of the image.
+func (c *kittyCmd) checkFormat(limit int64) error {
+	switch c.format {
+	case 100:
+	case 24, 32:
+		if c.w <= 0 || c.h <= 0 || c.w > maxImageSide || c.h > maxImageSide {
+			return fmt.Errorf("EINVAL:bad image size")
+		}
+		if !fitsLimit(c.w, c.h, 4, limit) {
+			return errImageTooLarge
+		}
+	default:
+		return fmt.Errorf("EINVAL:unsupported format")
+	}
+	return nil
 }
 
 // decodeImage turns transmitted data into pixels. An image whose pixels,
@@ -784,6 +815,9 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		c.used = int(sent.Size()) - sent.Len()
 	}
 
+	if err := c.checkFormat(limit); err != nil {
+		return nil, err
+	}
 	var pix *image.RGBA
 	switch c.format {
 	case 100:
@@ -820,12 +854,6 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		draw.Draw(pix, pix.Bounds(), im, im.Bounds().Min, draw.Src)
 	case 24, 32:
 		bpp := c.format / 8
-		if c.w <= 0 || c.h <= 0 || c.w > maxImageSide || c.h > maxImageSide {
-			return nil, fmt.Errorf("EINVAL:bad image size")
-		}
-		if !fitsLimit(c.w, c.h, 4, limit) {
-			return nil, errImageTooLarge
-		}
 		if len(raw) < c.w*c.h*bpp {
 			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))
 		}
@@ -844,8 +872,6 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 			pix.Pix[i+2] = uint8(b * a / 255)
 			pix.Pix[i+3] = uint8(a)
 		}
-	default:
-		return nil, fmt.Errorf("EINVAL:unsupported format")
 	}
 	return &Image{ID: c.id, Number: c.num, Pix: pix}, nil
 }
@@ -859,6 +885,12 @@ func (s *Screen) SetFileMedia(allow bool) { s.noFileMedia = !allow }
 // directory of their own.
 var shmDir = "/dev/shm"
 
+// errMedium answers for everything that can go wrong with a named file or
+// object once it is looked at, bad image data too. The reply goes to the
+// program, which may run on another machine: different errors would tell it
+// which files exist here and how large they are (#379).
+var errMedium = errors.New("EBADF:failed to read image file")
+
 // readMedium reads image data from a file, temp file or shared memory
 // object named in the payload. Program output chooses the name, and this
 // runs on the UI goroutine, so it must never block and never touch
@@ -869,6 +901,8 @@ var shmDir = "/dev/shm"
 //
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.
+//
+// Any error from looking at the file is errMedium.
 func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func(used int) bool, err error) {
 	if !fileMedium {
 		// Before anything looks at the path: on Windows \\server\share
@@ -878,6 +912,9 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	}
 	path := name
 	if c.medium == 's' {
+		// The kitty specification has programs write "/NAME", as for
+		// shm_open, and terminals take it without the slash too.
+		name = strings.TrimPrefix(name, "/")
 		// glibc keeps named semaphores there too, as sem.NAME.
 		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || strings.HasPrefix(name, "sem.") {
 			return nil, nil, fmt.Errorf("EINVAL:bad shared memory name")
@@ -887,7 +924,7 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 		// memory directory (anyone may make one there) is not an object
 		// (#374).
 		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			return nil, nil, fmt.Errorf("EBADF:not a shared memory object")
+			return nil, nil, errMedium
 		}
 	}
 	shmName := path
@@ -898,26 +935,26 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	// device or a /proc file.
 	path, err = filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+		return nil, nil, errMedium
 	}
 	if !mediumPathAllowed(path) {
-		return nil, nil, fmt.Errorf("EPERM:not a readable location")
+		return nil, nil, errMedium
 	}
 	f, err := openMedium(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+		return nil, nil, errMedium
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+		return nil, nil, errMedium
 	}
 	if !st.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("EBADF:not a regular file")
+		return nil, nil, errMedium
 	}
 	if c.off > 0 {
 		if _, err := f.Seek(int64(c.off), io.SeekStart); err != nil {
-			return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+			return nil, nil, errMedium
 		}
 	}
 	if c.size > 0 {
@@ -927,7 +964,7 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	data = make([]byte, max(min(limit, st.Size()-int64(c.off)), 0))
 	n, err := io.ReadFull(f, data)
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
+		return nil, nil, errMedium
 	}
 	data = data[:n]
 	consume = func(int) bool { return false }
@@ -1115,14 +1152,4 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	}
 	s.markAllDirty()
-}
-
-// pathless drops the file name from a file error: the program sent the
-// name, so the reply needn't repeat it.
-func pathless(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
-	}
-	return err
 }

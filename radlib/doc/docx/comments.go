@@ -228,14 +228,12 @@ type commentThreads struct {
 	unstarted map[int]bool
 }
 
-// commentThreads resolves the replies of d and finds those without
-// markers.
-func (d *Document) commentThreads() commentThreads {
-	t := commentThreads{root: map[int]int{}, unmarked: map[int][]int{}, unstarted: map[int]bool{}}
-	// The first comment of each reply chain; a chain that returns to
-	// itself has none.
+// commentRoots returns the first comment of each reply. A reply in, or to
+// one in, a chain that returns to itself has none and is not listed.
+func commentRoots(comments map[int]*Comment) map[int]int {
+	roots := map[int]int{}
 	resolved := map[int]int{}
-	for _, id := range sortedCommentIDs(d.Comments) {
+	for id := range comments {
 		var chain []int
 		seen := map[int]bool{}
 		cur, top := id, 0
@@ -244,13 +242,13 @@ func (d *Document) commentThreads() commentThreads {
 				top = r
 				break
 			}
-			c := d.Comments[cur]
+			c := comments[cur]
 			if c == nil || seen[cur] {
 				break
 			}
 			seen[cur] = true
 			chain = append(chain, cur)
-			if c.Parent == 0 || d.Comments[c.Parent] == nil {
+			if c.Parent == 0 || comments[c.Parent] == nil {
 				top = cur
 				break
 			}
@@ -259,10 +257,17 @@ func (d *Document) commentThreads() commentThreads {
 		for _, x := range chain {
 			resolved[x] = top
 		}
-		if top != 0 && top != id && d.Comments[id] != nil {
-			t.root[id] = top
+		if top != 0 && top != id && comments[id] != nil {
+			roots[id] = top
 		}
 	}
+	return roots
+}
+
+// commentThreads resolves the replies of d and finds those without
+// markers.
+func (d *Document) commentThreads() commentThreads {
+	t := commentThreads{root: commentRoots(d.Comments), unmarked: map[int][]int{}, unstarted: map[int]bool{}}
 	if len(t.root) == 0 {
 		return t
 	}
@@ -445,6 +450,13 @@ func (rd *reader) readCommentsExtended(part string, paraIDs map[string]int) {
 		c.Done = xmlTrue(e.attr("done"))
 		if parent := paraIDs[strings.ToUpper(e.attr("paraIdParent"))]; parent != id && rd.doc.Comments[parent] != nil {
 			c.Parent = parent
+		}
+	}
+	// A program following Parent must reach a first comment.
+	roots := commentRoots(rd.doc.Comments)
+	for id, c := range rd.doc.Comments {
+		if roots[id] == 0 {
+			c.Parent = 0
 		}
 	}
 }

@@ -256,3 +256,26 @@ func TestBoxLookLibreOffice(t *testing.T) {
 		t.Errorf("inline: %+v %+v", inline, inline.Float)
 	}
 }
+
+// A box in a group has its own shape's fill, not the first shape's.
+func TestReadBoxInGroup(t *testing.T) {
+	text := `<wps:txbx><w:txbxContent><w:p><w:r><w:t>boxed</w:t></w:r></w:p></w:txbxContent></wps:txbx>`
+	box := oneBox(t, `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1828800" cy="457200"/><a:graphic><a:graphicData><wpg:wgp>`+
+		`<wps:wsp><wps:spPr>`+srgbRed+`</wps:spPr></wps:wsp>`+
+		`<wps:wsp><wps:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></wps:spPr>`+text+`</wps:wsp>`+
+		`</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`)
+	if box.Fill != "00FF00" {
+		t.Errorf("fill %q", box.Fill)
+	}
+}
+
+// Word's left and top margin areas start at the page's edge.
+func TestReadBoxFromMarginArea(t *testing.T) {
+	d := anchor("0", "<wp:wrapNone/>", wps(srgbRed, ""))
+	d = strings.Replace(d, `positionH relativeFrom="page"`, `positionH relativeFrom="leftMargin"`, 1)
+	d = strings.Replace(d, `positionV relativeFrom="page"`, `positionV relativeFrom="topMargin"`, 1)
+	box := oneBox(t, boxBody(d, `<v:shape>TEXT</v:shape>`))
+	if want := (BoxPosition{X: 72, Y: 10, HFrom: "page", VFrom: "page", Wrap: "none"}); box.Float == nil || *box.Float != want {
+		t.Errorf("%+v", box.Float)
+	}
+}

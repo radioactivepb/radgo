@@ -275,12 +275,29 @@ func (t *TextBox) keepTextArea(left, top, right, bottom float64) {
 	grow(&t.Height, max(0, boxInsetV-top)+max(0, boxInsetV-bottom))
 }
 
+// boxShape returns the first shape below e that holds a text box: a group
+// can have others.
+func boxShape(e *elem) *elem {
+	for _, k := range e.kids {
+		if k.name == "wsp" {
+			if k.path("txbx", "txbxContent") != nil {
+				return k
+			}
+		} else if k.name != "txbxContent" {
+			if s := boxShape(k); s != nil {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
 func drawingBox(d *elem, float bool) (TextBox, themed) {
 	var t TextBox
 	var th themed
 	ext := d.child("extent")
 	t.Width, t.Height = emuAttr(ext, "cx"), emuAttr(ext, "cy")
-	wsp := d.find("wsp")
+	wsp := boxShape(d)
 	body := wsp.child("bodyPr")
 	if float && body.child("spAutoFit") != nil {
 		t.Height = 0 // the box follows its text
@@ -370,6 +387,11 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 			return from, strings.TrimSpace(a.text), 0
 		}
 		if o := p.child("posOffset"); o != nil {
+			// The left and top margins start where the page does.
+			switch p.attr("relativeFrom") {
+			case "leftMargin", "topMargin":
+				from = "page"
+			}
 			if v, err := strconv.ParseFloat(strings.TrimSpace(o.text), 64); err == nil {
 				offset = signedPt(v / emuPerPoint)
 			}

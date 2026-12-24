@@ -416,3 +416,31 @@ func TestTextBoxesLibreOffice(t *testing.T) {
 		}
 	}
 }
+
+// Replies that answer each other in a circle are read as comments of their
+// own, so that following Parent ends.
+func TestReadCommentCycle(t *testing.T) {
+	comment := func(id, para string) string {
+		return `<w:comment w:id="` + id + `"><w:p w14:paraId="` + para + `"/></w:comment>`
+	}
+	ex := func(para, parent string) string {
+		return `<w15:commentEx w15:paraId="` + para + `" w15:paraIdParent="` + parent + `" w15:done="1"/>`
+	}
+	d := readBytes(t, wordFiles(t, `<w:p/>`,
+		`<Relationship Id="c1" Type="`+relBase+`comments" Target="comments.xml"/><Relationship Id="c2" Type="`+relCommentsEx+`" Target="commentsExtended.xml"/>`, "",
+		map[string]string{
+			"word/comments.xml": `<w:comments ` + nsDecl + ` xmlns:w14="` + nsW14 + `">` +
+				comment("1", "0A") + comment("2", "0B") + comment("3", "0C") + comment("4", "0D") + comment("5", "0E") + `</w:comments>`,
+			// 1 and 2 answer each other, 3 answers 2; 5 answers 4.
+			"word/commentsExtended.xml": `<w15:commentsEx xmlns:w15="` + nsW15 + `">` +
+				ex("0A", "0B") + ex("0B", "0A") + ex("0C", "0B") + ex("0D", "") + ex("0E", "0D") + `</w15:commentsEx>`,
+		}))
+	if len(d.Comments) != 5 {
+		t.Fatalf("%d comments", len(d.Comments))
+	}
+	for id, want := range map[int]int{1: 0, 2: 0, 3: 0, 4: 0, 5: 4} {
+		if c := d.Comments[id]; c.Parent != want || !c.Done {
+			t.Errorf("comment %d: parent %d, done %v", id, c.Parent, c.Done)
+		}
+	}
+}

@@ -75,12 +75,15 @@ func userDir() (string, error) {
 // access list just by being the owner.
 const elevatedSDDL = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;RC;;;OW)"
 
-// elevatedDir is radgo\elevated-<hash of the user's SID> in Program
+// elevatedDir is radgo-elevated-<hash of the user's SID> in Program
 // Files, one per user. It is not in the user's own folders, where a
 // program without administrator rights could plant a link for an
 // elevated one to write through, or connect to the socket. Program Files
 // lets only administrators create files, so whatever is there already
-// was made by one.
+// was made by one. The folder is directly in it, not in a shared radgo
+// folder: a folder made there gets full rights for its creator's own
+// account where that account, not Administrators, becomes the owner, and
+// a program of that account without administrator rights has them too.
 func elevatedDir() (string, error) {
 	root, err := programFiles()
 	if err != nil {
@@ -90,12 +93,8 @@ func elevatedDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("user's SID: %w", err)
 	}
-	parent := filepath.Join(root, "radgo")
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return "", err
-	}
 	sum := sha256.Sum256([]byte(sid))
-	dir := filepath.Join(parent, "elevated-"+hex.EncodeToString(sum[:8]))
+	dir := filepath.Join(root, "radgo-elevated-"+hex.EncodeToString(sum[:8]))
 	sd, err := win32.SecurityDescriptorFromString(elevatedSDDL)
 	if err != nil {
 		return "", err

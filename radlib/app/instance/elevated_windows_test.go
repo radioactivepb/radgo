@@ -71,8 +71,8 @@ func TestWindowsElevatedPaths(t *testing.T) {
 }
 
 // In the real Program Files a program without administrator rights can
-// neither make anything beside the elevated folder nor move it away, and
-// the environment does not say where that is.
+// neither make anything beside or in the elevated folder nor move it
+// away, and the environment does not say where that is.
 func TestWindowsElevatedRealFolder(t *testing.T) {
 	if !privilege.Elevated() {
 		t.Skip("needs administrator rights")
@@ -83,10 +83,7 @@ func TestWindowsElevatedRealFolder(t *testing.T) {
 	}
 	t.Setenv("ProgramFiles", t.TempDir())
 	t.Setenv(testLocalAppData, "")
-	parent := filepath.Join(root, "radgo")
-	_, err = os.Stat(parent)
-	newParent := errors.Is(err, os.ErrNotExist)
-	before, _ := filepath.Glob(filepath.Join(parent, "elevated-*"))
+	before, _ := filepath.Glob(filepath.Join(root, "radgo-elevated-*"))
 	dir, err := elevatedDir()
 	if err != nil {
 		t.Fatal(err)
@@ -95,18 +92,16 @@ func TestWindowsElevatedRealFolder(t *testing.T) {
 		if !slices.Contains(before, dir) {
 			os.Remove(dir)
 		}
-		if newParent {
-			os.Remove(parent)
-		}
 	})
-	if filepath.Dir(dir) != parent {
-		t.Fatalf("folder %q, want one in %q", dir, parent)
+	if filepath.Dir(dir) != root {
+		t.Fatalf("folder %q, want one in %q", dir, root)
 	}
 	withoutAdmin(t, func() {
-		planted := filepath.Join(parent, "planted")
-		if err := os.Mkdir(planted, 0o700); !errors.Is(err, os.ErrPermission) {
-			t.Errorf("made %s: %v", planted, err)
-			os.Remove(planted)
+		for _, p := range []string{filepath.Join(root, "radgo-planted"), filepath.Join(dir, "planted")} {
+			if err := os.Mkdir(p, 0o700); !errors.Is(err, os.ErrPermission) {
+				t.Errorf("made %s: %v", p, err)
+				os.Remove(p)
+			}
 		}
 		if err := os.Rename(dir, dir+"-moved"); !errors.Is(err, os.ErrPermission) {
 			t.Errorf("renamed %s: %v", dir, err)

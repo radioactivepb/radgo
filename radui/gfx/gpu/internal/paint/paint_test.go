@@ -158,7 +158,7 @@ func TestRandom(t *testing.T) {
 	if !d.Info().Software {
 		limit = 3 // some cards round differently when they blend
 	}
-	p := New(d, 1<<20)
+	p := New(d, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
@@ -470,7 +470,7 @@ func (s *scarce) Submit(f *device.Frame) (device.Ticket, error) { s.real(f); ret
 // that needs too much fails alone.
 func TestScarce(t *testing.T) {
 	d := &scarce{Device: open(t), most: 10}
-	p := New(d, 1<<30)
+	p := New(d, 1<<22) // too little for a page of pictures
 	c := newCanvas(t, p, 100, 100)
 	s := gfx.NewSurface(4, 4)
 	show := func(n, from int) error {
@@ -810,6 +810,7 @@ func BenchmarkFrame(b *testing.B) {
 	defer c.Close()
 	img := newGen(1, w, h).images[3]
 	glyph := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255, 255, 90, 0}, 20), Stride: 6, W: 6, H: 20}
+	lcd := &gfx.Mask{Pix: bytes.Repeat([]uint8{0, 90, 255}, 120), Stride: 18, W: 6, H: 20, LCD: true}
 	var line, card gfx.Path
 	line.MoveTo(0, 0)
 	for x := range w / 4 {
@@ -827,6 +828,14 @@ func BenchmarkFrame(b *testing.B) {
 			for y := range 50 {
 				for x := range 200 {
 					c.DrawMask(glyph, x*9, y*21, gfx.RGB(0, 0, 0))
+				}
+			}
+		}},
+		{"lcd text", func() {
+			c.Opaque = true
+			for y := range 50 {
+				for x := range 200 {
+					c.DrawMask(lcd, x*9, y*21, gfx.RGB(0, 0, 0))
 				}
 			}
 		}},

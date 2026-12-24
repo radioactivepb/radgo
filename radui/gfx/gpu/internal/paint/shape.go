@@ -1,10 +1,14 @@
 package paint
 
-import "image"
+import (
+	"image"
 
-// shape is the coverage of a drawing in device pixels, in one of three
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+)
+
+// shape is the coverage of a drawing in device pixels, in one of these
 // forms: a rectangle that is covered fully, a table with the coverage of
-// each pixel, or runs.
+// each pixel, the same table in the atlas, or runs.
 type shape struct {
 	form form
 	box  image.Rectangle // nothing outside is covered
@@ -14,6 +18,9 @@ type shape struct {
 
 	pix    []uint8 // the table: rows of box
 	stride int
+
+	atlas device.Texture // of the table in it
+	first uint32         // where (box.Min) is there, see device.At
 }
 
 type form uint8
@@ -22,6 +29,8 @@ const (
 	runsForm form = iota
 	rectForm
 	tableForm
+	atlasForm
+	lcdForm // a table with three coverages a pixel; only drawn
 )
 
 // run is a part of a row.

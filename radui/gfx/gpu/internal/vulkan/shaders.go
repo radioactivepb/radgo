@@ -17,6 +17,7 @@ var compiled embed.FS
 var shaders = [device.NumShaders][2]string{
 	device.Paint:     {"paint.vert", "paint.frag"},
 	device.Composite: {"paint.vert", "composite.frag"},
+	device.PaintLCD:  {"paint.vert", "paint_lcd.frag"},
 }
 
 type pipelineKey struct {
@@ -29,7 +30,7 @@ var formats = [...]uint32{device.R8: formatR8, device.BGRA8: formatBGRA8}
 
 var factors = [device.NumFactors]uint32{
 	device.Zero: 0, device.One: 1, device.SrcAlpha: 6, device.OneMinusSrcAlpha: 7,
-	device.DstAlpha: 8, device.OneMinusDstAlpha: 9,
+	device.DstAlpha: 8, device.OneMinusDstAlpha: 9, device.OneMinusSrc1Color: 16,
 }
 
 // pushConstants is the block that all shaders share.

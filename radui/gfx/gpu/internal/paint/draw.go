@@ -16,9 +16,14 @@ func (c *Canvas) draw(t *target, s *shape, b brush, sh device.Shader, blend devi
 	switch s.form {
 	case rectForm:
 		c.instance(b, s.box.Sub(off), 0, 0)
-	case tableForm:
-		at, dst := c.f.Paints.Append(s.box.Dx() * s.box.Dy())
+	case atlasForm:
+		c.instance(b, s.box.Sub(off), device.AtlasCoverage, int(s.first))
+	case tableForm, lcdForm:
 		w := s.box.Dx()
+		if s.form == lcdForm {
+			w *= 3
+		}
+		at, dst := c.f.Paints.Append(w * s.box.Dy())
 		for y := range s.box.Dy() {
 			copy(dst[y*w:][:w], s.pix[y*s.stride:])
 		}
@@ -39,7 +44,7 @@ func (c *Canvas) draw(t *target, s *shape, b brush, sh device.Shader, blend devi
 		return
 	}
 	var textures [device.Slots]device.Texture
-	textures[device.Image], textures[device.Below] = b.image, b.below
+	textures[device.Atlas], textures[device.Image], textures[device.Below] = s.atlas, b.image, b.below
 	if k := len(c.pass.Draws); k > 0 {
 		// One draw can hold both if they need no two textures in one slot.
 		d := &c.pass.Draws[k-1]

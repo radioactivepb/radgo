@@ -1,12 +1,12 @@
 // Package staging has Wayland bindings for protocols that are still
-// settling: xdg-activation-v1, xdg-toplevel-icon-v1,
-// ext-background-effect-v1, xdg-session-management-v1 and xdg-dialog-v1
-// from the wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
+// settling: ext-background-effect-v1 and xdg-session-management-v1 from the
+// wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
 // plasma-wayland-protocols. Each binding is at version 1.
 //
-// xdg-toplevel-icon-v1 has graduated: package wayland has the same
-// ToplevelIconManager and ToplevelIcon, which package window uses. The
-// copies here stay for code written against them.
+// xdg-activation-v1, xdg-dialog-v1 and xdg-toplevel-icon-v1 have
+// graduated: package wayland has them, and package window uses them. The
+// names here stay for code written against them; those of the first two are
+// the same types.
 //
 // The bindings are written by hand on the exported raw layer of package
 // wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so
@@ -19,21 +19,23 @@
 // Bind a global from the registry as with package wayland, then use its
 // methods:
 //
-//	g, ok := reg.Find("xdg_activation_v1")
+//	g, ok := reg.Find("org_kde_kwin_blur_manager")
 //	if !ok {
-//		return // the compositor does not have it
+//		return nil // the compositor does not have it
 //	}
-//	a := &staging.Activation{}
-//	if err := reg.Bind(g, 1, &a.Proxy, a); err != nil {
+//	m := &staging.KWinBlurManager{}
+//	if err := reg.Bind(g, 1, &m.Proxy, m); err != nil {
 //		return err
 //	}
-//	tok, _ := a.GetActivationToken()
-//	tok.OnDone = func(t string) { a.Activate(t, surface); tok.Destroy() }
-//	tok.SetSurface(surface)
-//	tok.Commit()
+//	blur, err := m.Create(surface)
+//	if err != nil {
+//		return err
+//	}
+//	blur.SetRegion(nil) // the whole surface
+//	blur.Commit()
+//	surface.Commit()
 //
-// Most apps do not need this package: package window asks for
-// activation and dialogs itself. It is there for a program that has its own
+// Most apps do not need this package. It is there for a program that has its own
 // Wayland windows on package wayland, as a terminal may, and wants these
 // protocols too. Like package wayland it is a client only and needs Unix
 // sockets.

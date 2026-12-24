@@ -1,6 +1,10 @@
 package widget
 
-import "testing"
+import (
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/window"
+)
 
 func TestAfterClose(t *testing.T) {
 	// A host the Root can see close: run by the next Step(nil), once.
@@ -59,3 +63,54 @@ func TestAfterCloseHostWithClose(t *testing.T) {
 type closeOnlyHost struct{ *testHost }
 
 func (*closeOnlyHost) Close() {}
+
+// A window that closes in the turn App.Quit is called in, as when the
+// main window's OnClose calls Quit, runs nothing though another window is
+// still open: the app is ending.
+func TestAfterCloseQuit(t *testing.T) {
+	for _, quit := range []bool{false, true} {
+		app := newFakeApp()
+		a := appWinTestApp(t, testTheme(t, Light), false)
+		a.newHost = func(o window.Options) (Host, error) {
+			return &closableHost{testHost: newTestHost(max(o.Width, 1), max(o.Height, 1)), app: app}, nil
+		}
+		var roots [2]*Root
+		for i := range roots {
+			r, err := a.OpenWindow(window.Options{}, func(*Root) Widget { return NewLabel("x") })
+			if err != nil {
+				t.Fatal(err)
+			}
+			roots[i] = r
+		}
+		ran, turns := 0, 0
+		roots[0].AfterClose(func() { ran++ })
+		opt := &RunOptions{NoAccess: true, OnTick: func() {
+			turns++
+			switch turns {
+			case 1:
+				roots[0].host.(*closableHost).closed.Store(true)
+				if quit {
+					a.Quit()
+				}
+			case 3:
+				a.Quit()
+			}
+			app.Post(stepEvent{})
+		}}
+		if err := runSet(t.Context(), app, opt, a.set); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{false: 1, true: 0}[quit]; ran != want {
+			t.Errorf("quit %t: ran %d times, want %d", quit, ran, want)
+		}
+	}
+}
+
+// A function dropped by one that runs before it does not run.
+func TestAfterCloseStopWhileRunning(t *testing.T) {
+	r := NewRoot(&closeOnlyHost{newTestHost(100, 100)}, testTheme(t, Light))
+	var stop func()
+	r.AfterClose(func() { stop() })
+	stop = r.AfterClose(func() { t.Error("ran after stop") })
+	r.Close()
+}

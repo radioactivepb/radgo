@@ -772,6 +772,9 @@ func (ww *wlWindow) setTitle(t string) {
 	if ww.top != nil {
 		ww.top.SetTitle(t)
 	}
+	if ww.titleH() > 0 {
+		ww.w.wantFrame() // the title bar is ours
+	}
 }
 
 func (ww *wlWindow) setCursor(c Cursor) {

@@ -43,6 +43,7 @@ func (f *fakeBackend) monitorList() []Monitor        { return slices.Clone(f.mon
 type fakeWindow struct {
 	w        *Window
 	presents int
+	waiting  func() // called by framebuffer
 	closed   bool
 	limits   [4]int
 	icons    []*image.NRGBA
@@ -75,6 +76,9 @@ func (f *fakeWindow) monitor() (Monitor, bool) {
 
 func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
+	if f.waiting != nil {
+		f.waiting()
+	}
 	return gfx.NewSurface(fw, fh), nil
 }
 func (f *fakeWindow) present([]gfx.Rect) error    { f.presents++; return nil }
@@ -198,13 +202,30 @@ func TestPollAndRunning(t *testing.T) {
 		t.Error("NeedsFrame after a present")
 	}
 
+	// A resize that came while Framebuffer waited is not in this frame.
+	w.be.(*fakeWindow).waiting = w.wantFrame
+	w.Framebuffer()
 	w.Present()
+	if !w.NeedsFrame() {
+		t.Error("a frame that was too old satisfied NeedsFrame")
+	}
+	w.be.(*fakeWindow).waiting = nil
+	w.wantFrame()
+	w.Framebuffer()
+	if !w.NeedsFrame() {
+		t.Error("NeedsFrame false before the present")
+	}
+	w.Present()
+	if w.NeedsFrame() {
+		t.Error("NeedsFrame after the second frame")
+	}
+
 	w.Close()
 	if a.Running() || !w.Closed() || !w.be.(*fakeWindow).closed {
 		t.Error("close did not stop the app")
 	}
 	w.Present() // no-op after close
-	if p := w.be.(*fakeWindow).presents; p != 2 {
+	if p := w.be.(*fakeWindow).presents; p != 3 {
 		t.Errorf("presents = %d", p)
 	}
 }

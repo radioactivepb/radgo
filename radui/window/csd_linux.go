@@ -282,10 +282,14 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 		}
 		s.Restore()
 	}
-	s.Scale(sc, sc)
 	if t == 0 {
 		return
 	}
+	// At a scale such as 1.1 the bar ends inside a pixel row of the content.
+	s.Save()
+	defer s.Restore()
+	s.ClipRect(frame[0])
+	s.Scale(sc, sc)
 	bg := gfx.RGB(38, 38, 40)
 	fg := gfx.RGB(150, 150, 150)
 	if ww.activated {

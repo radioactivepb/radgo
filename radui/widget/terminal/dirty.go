@@ -13,7 +13,7 @@ import (
 // Repainting only what changed.
 //
 // Everything a row shows depends on that row alone (paintRow clips it),
-// so the core keeps a key for each row in view that says what the row
+// apart from what rowKey.blocks and the cursor say, so the core keeps a key for each row in view that says what the row
 // shows. After anything changes, refresh works the keys out again and
 // asks for the rows whose key is another to be repainted. When the rows
 // moved (new output at the end, or the user scrolling) the Root is asked
@@ -35,7 +35,9 @@ type rowKey struct {
 	selA, selB int
 	marks      uint64 // a hash of the find marks on the row, 0 for none
 	link       uint16 // the hovered link, if the row has a part of it
-	// The cursor and the text an input method composes, on its row.
+	blocks     uint64 // see blocksKey
+	// The cursor and the text an input method composes, on its row. On
+	// sized text the cursor is on all rows of the block.
 	// cursorX is the column plus one, also while the cursor is hidden:
 	// screen readers follow it, and hear of changes with a repaint.
 	cursorX int
@@ -197,9 +199,16 @@ func (c *core) rowKeys(rows []rowKey, frac int) []rowKey {
 				}
 			}
 		}
+		if c.opt.TextSizing {
+			k.blocks = c.blocksKey(ln)
+		}
 		if ln == cursor && c.showCursor {
 			x, _ := c.scr.Cursor()
 			k.cursorX, k.cursor, k.preedit = x+1, c.cursorLook(), c.preedit
+		} else if c.opt.TextSizing && c.showCursor {
+			if a, b, _, _ := c.cursorCells(ln); a < b {
+				k.cursorX, k.cursor = a+1, c.cursorLook()
+			}
 		}
 		rows = append(rows, k)
 	}

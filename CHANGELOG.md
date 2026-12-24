@@ -63,6 +63,7 @@ Branch `v0.6`.
 - widget (#278): `TitleBar` turns into an ordinary row, and back, when the title bar comes from the desktop or goes away while the window is open.
 - a11y, widget (macOS, #272): VoiceOver goes on past the last row in view of a list whose rows are widgets (`List.Row`), and VO-End and VO-Home reach the last and first row of any list, which is shown to it as a table of one column, still called a list.
 - apps/notes (#404): Notes shows its own icon when run as an AppImage on Wayland.
+- widget/terminal (#360): new, Experimental `Options.TextSizing` draws text of other sizes, such as headings and superscripts, that programs send with kitty's text sizing protocol. Off by default.
 
 ## Unreleased (0.5.1)
 

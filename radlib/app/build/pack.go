@@ -185,6 +185,10 @@ type AppImageOptions struct {
 // panics if exe is not an Exe step, if it has
 // no Linux target, for an architecture AppImages do not support, and
 // like [Builder.Step].
+//
+// An AppImage installs no desktop entry, so on Wayland the program
+// should set its own window icon (radui's Window.SetIcon), or the
+// compositor shows a generic one.
 func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step {
 	o := AppImageOptions{}
 	if opt != nil {

@@ -3,6 +3,7 @@ package build
 import (
 	"archive/zip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -149,6 +150,12 @@ type FlatpakBundleOptions struct {
 	// "--install-deps-from=flathub" and "--user" to fetch the runtime
 	// and SDK, or "--disable-rofiles-fuse" in a container.
 	Args []string
+	// NoSandbox makes the bundle without flatpak-builder, with
+	// "flatpak build-init", "build-finish" and "build-export
+	// --disable-sandbox", for containers in which bubblewrap cannot run
+	// (no user namespaces). The runtime and SDK must be installed, and
+	// Args are not used.
+	NoSandbox bool
 }
 
 // FlatpakBundle adds a step that runs flatpak-builder on the manifest of
@@ -186,12 +193,19 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		if err := os.MkdirAll(work, 0o755); err != nil {
 			return err
 		}
-		args := []string{"--force-clean", "--arch=" + m.arch, "--default-branch=" + o.Branch,
-			"--state-dir=" + filepath.Join(work, "state"), "--repo=" + repo}
-		args = append(args, o.Args...)
-		args = append(args, filepath.Join(work, "build"), m.manifest)
-		if err := r.Exec(ctx, "flatpak-builder", args...); err != nil {
-			return err
+		build := filepath.Join(work, "build")
+		if o.NoSandbox {
+			if err := flatpakByHand(ctx, r, m, o.Branch, build, repo); err != nil {
+				return err
+			}
+		} else {
+			args := []string{"--force-clean", "--arch=" + m.arch, "--default-branch=" + o.Branch,
+				"--state-dir=" + filepath.Join(work, "state"), "--repo=" + repo}
+			args = append(args, o.Args...)
+			args = append(args, build, m.manifest)
+			if err := r.Exec(ctx, "flatpak-builder", args...); err != nil {
+				return err
+			}
 		}
 		if err := os.MkdirAll(b.outDir, 0o755); err != nil {
 			return err
@@ -203,4 +217,38 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 	s.invalid = checkVersion(m.version)
 	s.Outputs(out)
 	return s
+}
+
+// flatpakByHand does what flatpak-builder does for a manifest of
+// pack.App.Flatpak, whose one module copies a folder of files, using
+// only commands that run without a sandbox.
+func flatpakByHand(ctx context.Context, r *Run, m flatpakInfo, branch, build, repo string) error {
+	data, err := os.ReadFile(m.manifest)
+	if err != nil {
+		return err
+	}
+	var man struct {
+		Runtime    string   `json:"runtime"`
+		Version    string   `json:"runtime-version"`
+		SDK        string   `json:"sdk"`
+		Command    string   `json:"command"`
+		FinishArgs []string `json:"finish-args"`
+	}
+	if err := json.Unmarshal(data, &man); err != nil {
+		return fmt.Errorf("%s: %w", m.manifest, err)
+	}
+	if err := os.RemoveAll(build); err != nil {
+		return err
+	}
+	if err := r.Exec(ctx, "flatpak", "build-init", "--arch="+m.arch, build, m.id, man.SDK, man.Runtime, man.Version); err != nil {
+		return err
+	}
+	if err := os.CopyFS(filepath.Join(build, "files"), os.DirFS(filepath.Join(filepath.Dir(m.manifest), "app"))); err != nil {
+		return err
+	}
+	args := append([]string{"build-finish", "--command=" + man.Command}, man.FinishArgs...)
+	if err := r.Exec(ctx, "flatpak", append(args, build)...); err != nil {
+		return err
+	}
+	return r.Exec(ctx, "flatpak", "build-export", "--arch="+m.arch, "--disable-sandbox", repo, build, branch)
 }

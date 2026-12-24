@@ -186,6 +186,9 @@ type Release struct {
 	// Token is an access token with write access to the repository.
 	// Read it from the environment in build.go; never commit it.
 	Token string
+	// KeepExisting leaves a file that the release already has, by name,
+	// instead of replacing it.
+	KeepExisting bool
 	// Client makes the requests. Nil means http.DefaultClient. Redirects
 	// to plain http (except to localhost) are refused.
 	Client *http.Client
@@ -195,7 +198,10 @@ type Release struct {
 // output (including the .minisig files of a [Builder.Sign] step) to a
 // release, creating the release if its tag has none. An existing
 // release keeps its title and notes; an asset with the same name as an
-// upload is replaced. It depends on from and is never cached. It fails
+// upload is replaced, unless Release.KeepExisting is set. When rel.Tag
+// holds [Builder.Version] and that is not a tagged, unmodified commit
+// (and no -Dversion was given), the step fails, so that a stray run
+// cannot create a tag on the server. It depends on from and is never cached. It fails
 // with an error naming the HTTP status when the server refuses a
 // request, and when Token is empty. On GitHub, which turns spaces in
 // file names into dots, an asset is matched by that name. It panics if
@@ -208,6 +214,11 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 	r := *rel
 	deps := b.ownAll(from)
 	return b.newStep(name, func(ctx context.Context, run *Run) error {
+		if _, given := b.defines["version"]; !given {
+			if v := b.Version(); !taggedVersion(v) && tagEmbeds(r.Tag, v) {
+				return fmt.Errorf("publish: version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set a Tag without the version", v)
+			}
+		}
 		if r.Token == "" {
 			return errors.New("publish: no token")
 		}
@@ -234,6 +245,10 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 				asset = strings.ReplaceAll(n, " ", ".")
 			}
 			if id, ok := have[asset]; ok {
+				if r.KeepExisting {
+					run.Logf("%s is already on the release", n)
+					continue
+				}
 				del := fmt.Sprintf("releases/%d/assets/%d", info.ID, id)
 				if c.github {
 					del = fmt.Sprintf("releases/assets/%d", id)

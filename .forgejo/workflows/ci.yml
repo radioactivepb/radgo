@@ -53,7 +53,8 @@ on:
   # queue behind 25 minutes of -race). Each pattern is prose or a picture
   # that no build or test reads (RadUI has no go:embed; its tests read only
   # files under testdata/ and gfx/alias.go; radui/apps/notes/README.md and
-  # radui/apps/notes/docs/ are packaged by build.go, which CI does not run).
+  # radui/apps/notes/docs/ are packaged by build.go, where a change to
+  # them breaks nothing).
   # Deliberately not ignored: api-breaks.txt at the root (read by
   # apicompat) and every file under a testdata directory (golden
   # files such as radlib/doc/docx/testdata/*.md; radui's
@@ -459,6 +460,32 @@ jobs:
           else
             go run ./radlib/internal/apicompat -only-breaks -oldsub radlib=legacy/radlib-go/v2.0.0 -oldsub radui=legacy/radui-go/v2.0.0
           fi
+
+  # Every package of the Notes app, made with radlib/app/build from
+  # radui/build.go, so that app/build is used and not only tested. The
+  # version is fixed, so no tags are needed. The AppImage runtimes come
+  # from github.com and are checked against app/build's SHA-256 sums.
+  notes-packages:
+    needs: changes
+    if: github.event_name != 'schedule' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: package Notes
+        working-directory: radui
+        run: |
+          go run build.go -Dversion=0.0.0 package
+          ls -l dist
+          cd dist && sha256sum -c SHA256SUMS
 
   # One govulncheck for the whole module (it was one per repository).
   # Runs weekly on the schedule too, where `changes` says both trees.

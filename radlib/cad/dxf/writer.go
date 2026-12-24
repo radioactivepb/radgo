@@ -138,7 +138,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // empty names are dropped, and a layer an entity uses that the drawing does
 // not list is added. An entity that names a linetype or text style the
 // drawing does not list is written with the ByLayer linetype or the
-// Standard style. Lineweights become the nearest standard weight. An
+// Standard style, and a layer that does so is Continuous. Lineweights
+// become the nearest standard weight. Layers "0" and DEFPOINTS follow the
+// rules in [drawing.Layer]: set ACI to colour layer "0". A layer's true
+// colour is written for R2004 and later, whatever its index. An
 // arc whose angles differ by 360 degrees or more either way, or that is
 // a full turn to within a rounding step of the written angles, is
 // written as a circle, and an
@@ -440,9 +443,15 @@ func (w *writer) prepare() {
 	w.layerIdx = map[string]int{}
 	w.styleIdx = map[string]bool{"STANDARD": true}
 	w.ltypeIdx = map[string]string{}
-	w.addLayer("0", drawing.Color{R: 255, G: 255, B: 255})
+	w.useLayer("0")
+	zero := false // an entry for layer "0" was seen
 	for _, l := range d.Layers {
-		w.addLayer(l.Name, l.Color)
+		if w.name(l.Name) != "0" {
+			w.addLayer(l)
+		} else if !zero {
+			zero = true
+			w.layers[0] = layerZero(l)
+		}
 	}
 	for _, lt := range d.Linetypes {
 		n := w.name(lt.Name)
@@ -480,13 +489,36 @@ func (w *writer) prepare() {
 		if !writable(e) {
 			continue
 		}
-		w.addLayer(e.EntityStyle().Layer, drawing.Color{R: 255, G: 255, B: 255})
+		w.useLayer(e.EntityStyle().Layer)
 	}
 	w.prepareSheets()
 }
 
-func (w *writer) addLayer(raw string, c drawing.Color) {
-	n := w.name(raw)
+// layerZero returns layer "0" with the settings of l, an entry of that
+// name. Color counts only with ACI or TrueColor, as [drawing.Layer] says:
+// it was ignored before those existed. The layer is the current one
+// ($CLAYER), which cannot be frozen, so it is turned off instead.
+func layerZero(l drawing.Layer) drawing.Layer {
+	l.Name = "0"
+	if !validACI(l.ACI) && !l.TrueColor {
+		l.Color = drawing.Color{R: 255, G: 255, B: 255}
+	}
+	if l.Frozen {
+		l.Frozen, l.Off = false, true
+	}
+	return l
+}
+
+// validACI reports whether a is an index a layer can have.
+func validACI(a int) bool { return a >= 1 && a <= 255 }
+
+// useLayer adds a plain white layer unless there is one of that name.
+func (w *writer) useLayer(raw string) {
+	w.addLayer(drawing.Layer{Name: raw, Color: drawing.Color{R: 255, G: 255, B: 255}})
+}
+
+func (w *writer) addLayer(l drawing.Layer) {
+	n := w.name(l.Name)
 	if n == "" {
 		return
 	}
@@ -495,7 +527,8 @@ func (w *writer) addLayer(raw string, c drawing.Color) {
 		return
 	}
 	w.layerIdx[u] = len(w.layers)
-	w.layers = append(w.layers, drawing.Layer{Name: n, Color: c})
+	l.Name = n
+	w.layers = append(w.layers, l)
 	w.extra += 2
 }
 
@@ -750,16 +783,7 @@ func (w *writer) tables() {
 	// LAYER
 	h = w.tableStart("LAYER", len(w.layers))
 	for _, l := range w.layers {
-		w.recordStart("LAYER", h, "AcDbLayerTableRecord")
-		w.pair(2, l.Name)
-		w.pair(70, 0)
-		w.pair(62, drawing.NearestACI(l.Color))
-		w.pair(6, "Continuous")
-		if strings.EqualFold(l.Name, isheet.ViewportLayer) {
-			w.pair(290, 0) // AutoCAD refuses the file if this layer plots
-		}
-		w.pair(370, -3)
-		w.pair(390, w.plotStyleNorm)
+		w.layerRecord(h, &l)
 	}
 	w.pair(0, "ENDTAB")
 
@@ -850,6 +874,52 @@ func (w *writer) tables() {
 	w.pair(0, "ENDTAB")
 	w.pair(0, "ENDSEC")
 }
+
+// layerRecord writes a LAYER table entry of the table with handle owner.
+func (w *writer) layerRecord(owner string, l *drawing.Layer) {
+	w.recordStart("LAYER", owner, "AcDbLayerTableRecord")
+	w.pair(2, l.Name)
+	flags := 0
+	if l.Frozen {
+		flags |= layerFrozen
+	}
+	if l.Locked {
+		flags |= layerLocked
+	}
+	w.pair(70, flags)
+	aci := l.ACI
+	if !validACI(aci) {
+		aci = drawing.NearestACI(l.Color)
+	}
+	if l.Off {
+		w.pair(62, -aci)
+	} else {
+		w.pair(62, aci)
+	}
+	if l.TrueColor && w.ver >= string(R2004) {
+		w.pair(420, int(l.Color.R)<<16|int(l.Color.G)<<8|int(l.Color.B))
+	}
+	lt, ok := w.linetype(l.Linetype)
+	if !ok || lt == "ByBlock" { // ByLayer is not ok either
+		lt = "Continuous"
+	}
+	w.pair(6, lt)
+	if l.NoPlot || strings.EqualFold(l.Name, isheet.ViewportLayer) {
+		w.pair(290, 0) // AutoCAD refuses the file if ViewportLayer plots
+	}
+	st := drawing.Style{Lineweight: l.Lineweight, Hairline: l.Hairline}
+	if st.Lineweight < 0 {
+		st.Lineweight = -3 // default: a layer has no ByLayer or ByBlock
+	}
+	w.pair(370, lineweight(&st))
+	w.pair(390, w.plotStyleNorm)
+}
+
+// Bits of a LAYER's group 70.
+const (
+	layerFrozen = 1
+	layerLocked = 4
+)
 
 // ---------- BLOCKS ----------
 

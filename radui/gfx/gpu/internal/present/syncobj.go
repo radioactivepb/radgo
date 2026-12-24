@@ -164,18 +164,28 @@ func (t *drmTimeline) Set(point uint64, file int) error {
 }
 
 func (t *drmTimeline) Wait(point uint64, timeout time.Duration) (bool, error) {
+	return waitAny([]timeline{t}, []uint64{point}, timeout)
+}
+
+// waitAny waits until one of the timelines, all of one node, is at its
+// point.
+func waitAny(ls []timeline, points []uint64, timeout time.Duration) (bool, error) {
 	var now syscall.Timespec
 	const monotonic = 1
 	if _, _, e := syscall.RawSyscall(syscall.SYS_CLOCK_GETTIME, monotonic, uintptr(unsafe.Pointer(&now)), 0); e != 0 {
 		return false, e
 	}
+	handles := make([]uint32, len(ls))
+	for i, l := range ls {
+		handles[i] = l.(*drmTimeline).handle
+	}
 	var pin runtime.Pinner
 	defer pin.Unpin()
 	a := syncobjWait{
-		handles: address(&pin, &t.handle), points: address(&pin, &point), count: 1, flags: waitForSubmit,
+		handles: address(&pin, &handles[0]), points: address(&pin, &points[0]), count: uint32(len(ls)), flags: waitForSubmit,
 		timeout: now.Nano() + int64(timeout), // a time, not a length
 	}
-	err := drmIoctl(t.node, nrTimelineWait, &a)
+	err := drmIoctl(ls[0].(*drmTimeline).node, nrTimelineWait, &a)
 	switch {
 	case err == nil:
 		return true, nil
@@ -212,19 +222,48 @@ func attach(dmaBuf, file int) error {
 	return nil
 }
 
-// ready reports whether nobody reads or writes the dma-buf any more.
-func ready(dmaBuf int, timeout time.Duration) bool {
-	const out = 4
-	p := struct {
+// canAttach reports whether the kernel has what attach needs, which came
+// with this call.
+func canAttach(dmaBuf int) error {
+	const read, exportSyncFile = 1, 3<<30 | 8<<16 | 'b'<<8 | 2 // DMA_BUF_SYNC_READ, DMA_BUF_IOCTL_EXPORT_SYNC_FILE
+	a := dmaBufSyncFile{flags: read, fd: -1}
+	if err := ioctl(dmaBuf, exportSyncFile, unsafe.Pointer(&a)); err != nil {
+		return fmt.Errorf("present: this kernel has no fences for dma-bufs: %w", err)
+	}
+	syscall.Close(int(a.fd))
+	return nil
+}
+
+func eventFD() (int, error) {
+	fd, _, e := syscall.Syscall(syscall.SYS_EVENTFD2, 0, syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
+	if e != 0 {
+		return -1, os.NewSyscallError("eventfd2", e)
+	}
+	return int(fd), nil
+}
+
+// ready reports whether nobody reads or writes one of the dma-bufs any
+// more. The first of several descriptors is an eventfd, which is ready when
+// it isn't zero.
+func ready(timeout time.Duration, fds ...int) bool {
+	const in, out = 1, 4
+	type pollFD struct {
 		fd              int32
 		events, revents int16
-	}{fd: int32(dmaBuf), events: out}
+	}
+	ps := make([]pollFD, len(fds))
+	for i, fd := range fds {
+		ps[i] = pollFD{fd: int32(fd), events: out}
+	}
+	if len(fds) > 1 {
+		ps[0].events = in
+	}
 	end := time.Now().Add(timeout)
 	for {
 		ts := syscall.NsecToTimespec(max(0, int64(time.Until(end))))
-		n, _, e := syscall.Syscall6(syscall.SYS_PPOLL, uintptr(unsafe.Pointer(&p)), 1, uintptr(unsafe.Pointer(&ts)), 0, 0, 0)
+		n, _, e := syscall.Syscall6(syscall.SYS_PPOLL, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), uintptr(unsafe.Pointer(&ts)), 0, 0, 0)
 		if e != syscall.EINTR {
-			return e == 0 && n == 1
+			return e == 0 && n > 0
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"slices"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -100,22 +101,30 @@ type Chain struct {
 	node     int // of the card, -1 without explicit synchronization
 	sync     *wayland.SyncobjSurface
 	feedback *wayland.DmabufFeedback
-	// newTimeline is another one in tests.
+	// These functions are others in tests.
 	newTimeline func() (timeline, error)
+	canAttach   func(dmaBuf int) error
+	waitAny     func(ls []timeline, points []uint64, timeout time.Duration) (bool, error)
 
 	table   []byte // the compositor's formats
 	next    tranche
-	best    []uint64 // modifiers of the tranche that is best so far
-	found   bool
-	mods    []uint64 // in use
+	coming  [][]uint64 // modifiers of the tranches so far
+	layouts [][]uint64 // those of the last whole feedback, best first
+	mods    []uint64   // in use
 	refused []uint64
 
 	pictures []*Picture
 	making   *Picture // the compositor hasn't answered yet
 	err      error
 	frames   uint64
-	waiting  chan struct{} // closed when the waiting goroutine is to end
-	ended    chan struct{} // closed when it has
+
+	// A goroutine waits for the first picture to become free. A point on
+	// the timeline stop, or a write to stopFD, ends it.
+	stop    timeline
+	stops   uint64
+	stopFD  int
+	waiting chan struct{} // nil without one, closed when it has ended
+	enough  atomic.Bool
 }
 
 type tranche struct {
@@ -131,8 +140,10 @@ type Picture struct {
 	chain    *Chain
 	buffer   *wayland.Buffer
 	params   *wayland.DmabufParams
+	asked    bool              // the compositor will answer to params
 	stale    []image.Rectangle // where it differs from the last frame
-	shown    uint64            // number of the last frame it showed
+	shown    uint64            // number of the last frame it showed, 0 without one
+	made     uint64            // number of the last frame when it was made
 	line     timeline
 	remote   *wayland.SyncobjTimeline
 	point    uint64 // the last one asked for: the compositor's release
@@ -143,7 +154,7 @@ type Picture struct {
 // NewChain makes the chain of a surface, which can't have buffers of
 // another kind until Close.
 func (d *Display) NewChain(card Card, s *wayland.Surface, translucent bool) (*Chain, error) {
-	c := &Chain{d: d, card: card, surface: s, format: fourccXR24, node: -1}
+	c := &Chain{d: d, card: card, surface: s, format: fourccXR24, node: -1, stopFD: -1, canAttach: canAttach}
 	if translucent {
 		c.format = fourccAR24
 	}
@@ -157,7 +168,14 @@ func (d *Display) NewChain(card Card, s *wayland.Surface, translucent bool) (*Ch
 		if c.node, err = openNode(render, primary); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
 		}
-		c.newTimeline = func() (timeline, error) { return newTimeline(c.node) }
+		c.newTimeline = func() (timeline, error) {
+			t, err := newTimeline(c.node)
+			if err != nil {
+				return nil, err // not a nil *drmTimeline
+			}
+			return t, nil
+		}
+		c.waitAny = waitAny
 	}
 	if err := c.start(); err != nil {
 		c.Close()
@@ -172,9 +190,14 @@ func (c *Chain) start() error {
 		return fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
 	if c.d.sync != nil {
+		if c.stop, err = c.newTimeline(); err != nil {
+			return fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
 		if c.sync, err = c.d.sync.GetSurface(c.surface); err != nil {
 			return err
 		}
+	} else if c.stopFD, err = eventFD(); err != nil {
+		return err
 	}
 	if c.feedback, err = c.d.dmabuf.GetSurfaceFeedback(c.surface); err != nil {
 		return err
@@ -193,26 +216,40 @@ func (c *Chain) start() error {
 			if i+16 > len(c.table) || le.Uint32(c.table[i:]) != c.format {
 				continue
 			}
-			if m := le.Uint64(c.table[i+8:]); slices.Contains(can, m) && !slices.Contains(c.refused, m) {
+			if m := le.Uint64(c.table[i+8:]); slices.Contains(can, m) {
 				c.next.mods = append(c.next.mods, m)
 			}
 		}
 	}
 	f.OnTrancheDone = func() {
-		if t := c.next; !c.found && t.ours && len(t.mods) > 0 {
-			c.best, c.found = t.mods, true
+		if t := c.next; t.ours && len(t.mods) > 0 {
+			c.coming = append(c.coming, t.mods)
 		}
 		c.next = tranche{}
 	}
 	f.OnDone = func() {
-		if c.found && !slices.Equal(c.best, c.mods) {
-			c.mods = c.best // Next frees the pictures that have none of these
-		} else if !c.found && c.mods == nil {
-			c.fail(fmt.Errorf("%w: no layout in common", ErrUnsupported))
-		}
-		c.best, c.found, c.next = nil, false, tranche{}
+		c.layouts, c.coming, c.next = c.coming, nil, tranche{}
+		c.choose()
 	}
 	return nil
+}
+
+// choose takes the best layouts that weren't refused. Next then frees the
+// pictures that have none of these.
+func (c *Chain) choose() {
+	for _, l := range c.layouts {
+		c.mods = slices.DeleteFunc(slices.Clone(l), func(m uint64) bool { return slices.Contains(c.refused, m) })
+		if len(c.mods) > 0 {
+			return
+		}
+	}
+	// Also after the compositor changed to another card: its old answers
+	// don't hold any more.
+	why := "no layout in common"
+	if len(c.layouts) > 0 {
+		why = "it refused every layout"
+	}
+	c.fail(fmt.Errorf("%w: %s", ErrUnsupported, why))
 }
 
 func (c *Chain) fail(err error) {
@@ -223,8 +260,9 @@ func (c *Chain) fail(err error) {
 
 func readTable(fd int, size uint32) []byte {
 	defer syscall.Close(fd)
-	if size == 0 || size > 1<<20 {
-		return nil
+	var st syscall.Stat_t
+	if size == 0 || size > 1<<20 || syscall.Fstat(fd, &st) != nil || st.Size < int64(size) {
+		return nil // reading past the end of a file would end the app
 	}
 	b, err := syscall.Mmap(fd, 0, int(size), syscall.PROT_READ, syscall.MAP_PRIVATE)
 	if err != nil {
@@ -235,38 +273,39 @@ func readTable(fd int, size uint32) []byte {
 }
 
 // Next returns a picture that the caller may draw on. It is nil without an
-// error if there is none yet: dispatch the connection and ask again. An
-// error means that this chain won't work any more.
+// error if there is none yet: dispatch the connection and ask again, for
+// the same size, since a picture of another size starts from the beginning.
+// An error means that this chain won't work any more.
 func (c *Chain) Next(size image.Point) (*Picture, error) {
+	c.stopWaiting()
 	if c.err != nil {
 		return nil, c.err
 	}
-	var free, old *Picture
-	kept := c.pictures[:0]
-	for _, p := range c.pictures {
+	var free *Picture
+	c.pictures = slices.DeleteFunc(c.pictures, func(p *Picture) bool {
 		if p.Size != size {
-			// The compositor keeps the memory for as long as it reads it.
-			p.free()
-			continue
+			p.free() // the compositor keeps the memory for as long as it reads it
+			return true
 		}
 		done, err := p.released()
 		if err != nil {
 			c.fail(err)
-			return nil, err
 		}
-		if done && (c.frames-p.shown > idleFrames || !slices.Contains(c.mods, p.Texture.Modifier)) {
+		if !done {
+			return false
+		}
+		if c.frames-max(p.shown, p.made) > idleFrames || !slices.Contains(c.mods, p.Texture.Modifier) {
 			p.free()
-			continue
+			return true
 		}
-		kept = append(kept, p)
-		if done && (free == nil || p.shown > free.shown) {
+		if free == nil || p.shown > free.shown {
 			free = p // the one with the least to copy
-		} else if !done && (old == nil || p.shown < old.shown) {
-			old = p
 		}
+		return false
+	})
+	if c.err != nil {
+		return nil, c.err
 	}
-	clear(c.pictures[len(kept):])
-	c.pictures = kept
 	if free != nil {
 		return free, nil
 	}
@@ -279,10 +318,10 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 	case len(c.pictures) < maxPictures:
 		if err := c.make(size); err != nil {
 			c.fail(err)
-			return nil, err
+			return nil, c.err
 		}
 	default:
-		c.wakeFor(old)
+		c.wait()
 	}
 	return nil, nil
 }
@@ -295,7 +334,11 @@ func (c *Chain) make(size image.Point) error {
 	}
 	p := &Picture{Texture: t, Size: size, chain: c, stale: []image.Rectangle{{Max: size}}}
 	c.making = p
-	if c.sync != nil {
+	if c.sync == nil {
+		if err := c.canAttach(t.FD); err != nil {
+			return fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+	} else {
 		if p.line, err = c.newTimeline(); err != nil {
 			return err
 		}
@@ -319,7 +362,7 @@ func (c *Chain) make(size image.Point) error {
 	}
 	p.params.OnCreated = func(b *wayland.Buffer) {
 		p.params.Destroy()
-		p.params, p.buffer = nil, b
+		p.params, p.buffer, p.made = nil, b, c.frames
 		b.OnRelease = func() {
 			if c.sync == nil {
 				p.attached = false
@@ -329,21 +372,20 @@ func (c *Chain) make(size image.Point) error {
 		c.pictures = append(c.pictures, p)
 	}
 	p.params.OnFailed = func() {
+		p.asked = false
 		c.making = nil
 		p.free()
 		c.refused = append(c.refused, t.Modifier)
-		c.mods = slices.DeleteFunc(slices.Clone(c.mods), func(m uint64) bool { return m == t.Modifier })
-		if len(c.mods) == 0 {
-			c.fail(fmt.Errorf("%w: it refused every layout", ErrUnsupported))
-		}
+		c.choose()
 	}
+	p.asked = true
 	return p.params.Create(int32(size.X), int32(size.Y), c.format)
 }
 
 // released reports whether the compositor and its card are done with p.
 func (p *Picture) released() (bool, error) {
 	if p.chain.sync == nil {
-		return !p.attached && ready(p.Texture.FD, 0), nil
+		return !p.attached && ready(0, p.Texture.FD), nil
 	}
 	if p.attached {
 		done, err := p.line.Wait(p.point, 0)
@@ -355,48 +397,65 @@ func (p *Picture) released() (bool, error) {
 	return !p.attached, nil
 }
 
-// wakeFor wakes the connection when p is free. The compositor sends no
-// event for a point on a timeline, nor for a fence in a dma-buf.
-func (c *Chain) wakeFor(p *Picture) {
-	if c.waiting != nil {
-		select {
-		case <-c.ended:
-			c.waiting = nil
-		default:
-			return
-		}
-	}
-	if p == nil || c.sync == nil && p.attached {
-		return // wl_buffer.release will wake it
-	}
-	const turn = 50 * time.Millisecond
-	wait := func() bool { return ready(p.Texture.FD, turn) }
+// wait wakes the connection when one of the pictures, which are all in use,
+// is free. The compositor sends no event for a point on a timeline, nor for
+// a fence in a dma-buf.
+func (c *Chain) wait() {
+	const turn = time.Second // in case that ending the wait fails
+	var wait func() bool
 	if c.sync != nil {
-		line, point := p.line, p.point
-		wait = func() bool { done, err := line.Wait(point, turn); return done || err != nil }
-	}
-	stop, ended := make(chan struct{}), make(chan struct{})
-	c.waiting, c.ended = stop, ended
-	go func() {
-		defer close(ended)
-		for !wait() {
-			select {
-			case <-stop:
-				return
-			default:
+		ls, points := []timeline{c.stop}, []uint64{c.stops + 1}
+		for _, p := range c.pictures {
+			ls, points = append(ls, p.line), append(points, p.point)
+		}
+		// Next will meet the error too.
+		wait = func() bool { done, err := c.waitAny(ls, points, turn); return done || err != nil }
+	} else {
+		fds := []int{c.stopFD}
+		for _, p := range c.pictures {
+			if !p.attached { // otherwise wl_buffer.release will wake it
+				fds = append(fds, p.Texture.FD)
 			}
 		}
-		c.d.conn.Wake()
+		if len(fds) == 1 {
+			return
+		}
+		wait = func() bool { return ready(turn, fds...) }
+	}
+	ended := make(chan struct{})
+	c.waiting = ended
+	c.enough.Store(false)
+	go func() {
+		defer close(ended)
+		for !c.enough.Load() {
+			if wait() {
+				if !c.enough.Load() {
+					c.d.conn.Wake()
+				}
+				return
+			}
+		}
 	}()
 }
 
-// stopWaiting ends the waiting goroutine, which uses a picture.
+// stopWaiting ends the waiting goroutine, which uses the pictures.
 func (c *Chain) stopWaiting() {
-	if c.waiting != nil {
-		close(c.waiting)
-		<-c.ended
-		c.waiting = nil
+	if c.waiting == nil {
+		return
 	}
+	c.enough.Store(true)
+	if c.sync != nil {
+		c.stops++
+		c.stop.Set(c.stops, -1)
+		<-c.waiting
+	} else {
+		var b [8]byte
+		b[0] = 1
+		syscall.Write(c.stopFD, b[:])
+		<-c.waiting
+		syscall.Read(c.stopFD, b[:]) // back to zero
+	}
+	c.waiting = nil
 }
 
 // Copy adds the operations to f that make p equal to src, the surface's
@@ -471,8 +530,12 @@ func (c *Chain) Attach(p *Picture, t device.Ticket) error {
 
 func (p *Picture) free() {
 	p.chain.stopWaiting()
-	if p.params != nil {
-		p.params.Destroy()
+	if q := p.params; q != nil && p.asked {
+		// The answer may be on its way, with a buffer in it.
+		q.OnCreated = func(b *wayland.Buffer) { b.Destroy(); q.Destroy() }
+		q.OnFailed = func() { q.Destroy() }
+	} else if q != nil {
+		q.Destroy()
 	}
 	if p.buffer != nil {
 		p.buffer.Destroy()
@@ -483,6 +546,7 @@ func (p *Picture) free() {
 	if p.line != nil {
 		p.line.Close()
 	}
+	p.params, p.buffer, p.remote, p.line = nil, nil, nil, nil
 	p.Texture.Free()
 }
 
@@ -499,14 +563,22 @@ func (c *Chain) Close() {
 	c.pictures, c.making = nil, nil
 	if c.feedback != nil {
 		c.feedback.Destroy()
+		c.feedback = nil
 	}
 	if c.sync != nil {
 		c.sync.Destroy()
+		c.sync = nil
 	}
-	if c.node >= 0 {
-		syscall.Close(c.node)
+	if c.stop != nil {
+		c.stop.Close()
+		c.stop = nil
 	}
-	c.node = -1
+	for _, fd := range []*int{&c.node, &c.stopFD} {
+		if *fd >= 0 {
+			syscall.Close(*fd)
+		}
+		*fd = -1
+	}
 	c.fail(errors.New("present: the chain is closed"))
 }
 

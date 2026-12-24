@@ -43,6 +43,27 @@ type Options struct {
 	// Locale is a BCP 47 tag such as "en-US"; empty sends none.
 	Locale string
 
+	// Snippets tells the server that completion may answer with snippets
+	// (CompletionItem.InsertTextFormat 2), for a program that handles them
+	// with CompletionItem.Snippet or ParseSnippet. CompletionItem.Text
+	// removes the placeholders.
+	//
+	// Experimental: new in 0.6.
+	Snippets bool
+	// PullDiagnostics tells the server that the program asks for
+	// diagnostics (Document.PullDiagnostics). Some servers then stop
+	// sending them on their own, so set it only in a program that pulls.
+	// DocumentOptions.OnDiagnostics then receives both kinds: each call
+	// has what the server sent last and what was pulled last together,
+	// without doubles. Options.OnDiagnostics, for documents not open,
+	// also gets those a pull's answer names as related, not joined with
+	// what was sent. Calls for pulled ones come from another goroutine
+	// than the dispatch goroutine, but no callback runs while another
+	// does.
+	//
+	// Experimental: new in 0.6.
+	PullDiagnostics bool
+
 	// Settings answers workspace/configuration for one item: the
 	// settings of section (empty for all) for the document or folder
 	// scope (empty for none). Nil answers null for every item. It runs
@@ -50,8 +71,9 @@ type Options struct {
 	Settings func(scope URI, section string) any
 
 	// The callbacks below run one at a time, in arrival order, on the
-	// client's dispatch goroutine. They must not block for long: later
-	// server messages wait behind them. Nil means ignored.
+	// client's dispatch goroutine (but see PullDiagnostics). They must
+	// not block for long: later server messages wait behind them. Nil
+	// means ignored.
 
 	// OnDiagnostics receives diagnostics for documents not opened with
 	// Open. version is the document version the server gave; ok is
@@ -82,8 +104,9 @@ type Options struct {
 	// jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
 	// be turned off.
 	MaxMessageSize int
-	// MaxItems bounds the completion items, locations, diagnostics and
-	// edits of one answer; past it the answer fails with ErrTooLarge
+	// MaxItems bounds the completion items, locations, diagnostics,
+	// edits, inlay hints, folding ranges, code lenses and symbols of one
+	// answer; past it the answer fails with ErrTooLarge
 	// (diagnostics are cut instead). Zero or negative means
 	// DefaultMaxItems.
 	MaxItems int
@@ -125,6 +148,12 @@ type Client struct {
 	err     error
 	docs    map[URI]*Document // open documents by normalized URI
 	writing chan struct{}     // closed when the writer has returned
+
+	// cbMu is held while a callback runs, so that those for pulled
+	// diagnostics, which come from other goroutines, do not run beside
+	// the dispatch goroutine's. ended, under it, stops them.
+	cbMu  sync.Mutex
+	ended bool
 
 	monitorDone chan struct{}
 	done        chan struct{}
@@ -202,7 +231,7 @@ func (c *Client) initialize(ctx context.Context) error {
 	defer cancel()
 	params := map[string]any{
 		"processId":    os.Getpid(),
-		"capabilities": json.RawMessage(clientCapabilities),
+		"capabilities": offered(&c.opt),
 		"trace":        "off",
 	}
 	if c.opt.ClientName != "" {
@@ -578,6 +607,9 @@ func (c *Client) finish() {
 	c.cancel()
 	c.stopTaking()
 	<-c.writing
+	c.cbMu.Lock()
+	c.ended = true
+	c.cbMu.Unlock()
 	close(c.done)
 }
 

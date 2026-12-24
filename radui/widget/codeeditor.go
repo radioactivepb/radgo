@@ -1989,6 +1989,9 @@ func (c *CodeEditor) event(e Event) bool {
 			e.Pos.X >= c.gutterW() && c.OnTextClick(c.offsetAt(e.Pos), e.Mods) {
 			return true // consumed: the caret and the view stay
 		}
+		if c.root == nil {
+			return true // OnTextClick removed it
+		}
 		if e.Kind == PointerDown && e.Button == window.ButtonLeft {
 			if ln, ok := c.foldHit(e.Pos); ok {
 				c.dragUnit = 0

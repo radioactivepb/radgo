@@ -424,6 +424,9 @@ func (d *Dropdown) choose(i int) {
 }
 
 func (d *Dropdown) open() {
+	if d.root == nil {
+		return // removed, by what ran before this in its OnClick
+	}
 	items := make([]*MenuItem, len(d.options))
 	for i, o := range d.options {
 		checked := i == d.sel

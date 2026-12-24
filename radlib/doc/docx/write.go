@@ -50,6 +50,7 @@ func (d *Document) Write(w io.Writer) error {
 		// images, as the page size did before sections.
 		dw.textW = dw.sectionTextWidth(last)
 	}
+	dw.hfWidth = dw.hfWidths(last)
 	p.AddRel("", opc.RelOfficeDocument, "word/document.xml", false)
 	p.AddRel("", opc.RelCoreProps, "docProps/core.xml", false)
 	p.AddRel("", opc.RelExtendedProps, "docProps/app.xml", false)
@@ -190,6 +191,7 @@ type docWriter struct {
 	textW, picW float64
 	// hfIDs and hfParts are the header and footer parts written so far.
 	hfIDs   map[hfKey]string
+	hfWidth map[hfKey]float64 // text width to fit each part to
 	hfParts []hfPart
 	// evenOdd is set when the document has even-page headers or
 	// footers; hfWritten records, for headers and footers, the kinds a

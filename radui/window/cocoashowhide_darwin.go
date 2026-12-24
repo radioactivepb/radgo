@@ -9,6 +9,8 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // Mac; the others are untested.
 
 func (cw *cocoaWindow) hide() {
+	pool := darwin.PoolPush() // as in close
+	defer darwin.PoolPop(pool)
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))

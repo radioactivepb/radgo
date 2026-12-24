@@ -107,14 +107,15 @@ type stream struct {
 	vorbis    *pktdur.Vorbis
 	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
-	resume    bool  // after a seek: drop complete packets on the first page
-	seq       int64 // sequence number of the last page, -1 if that says nothing
-	lost      bool  // pages are missing since the granule position gran
-	group     int   // the chain group the stream belongs to
-	bosPos    int64 // position of its BOS page
-	replay    int   // header packets to drop when its BOS page is read again
-	hdrEnd    int64 // position of the page with its last header packet, once ready
-	hdrCount  int   // how many header packets it had, once ready
+	resume    bool   // after a seek: drop complete packets on the first page
+	lead      []byte // then the first byte of the last Vorbis packet that ends there
+	seq       int64  // sequence number of the last page, -1 if that says nothing
+	lost      bool   // pages are missing since the granule position gran
+	group     int    // the chain group the stream belongs to
+	bosPos    int64  // position of its BOS page
+	replay    int    // header packets to drop when its BOS page is read again
+	hdrEnd    int64  // position of the page with its last header packet, once ready
+	hdrCount  int    // how many header packets it had, once ready
 	// What the stream counts towards Reader.held.
 	hdrCost  int64 // its header packets, and the Track once ready
 	pendData int64 // the data of pending
@@ -411,13 +412,9 @@ func (rd *Reader) streamPage(s *stream, pg *Page) error {
 			parts = parts[:len(parts)-1]
 		}
 		if s.vorbis != nil {
-			// The next packet needs the size of the one before it. Without
-			// that, times are counted back from the end of the next page.
-			if n := len(parts); n > 1 || n == 1 && pg.Flags&FlagContinued == 0 {
-				s.vorbis.Next(parts[n-1])
-			} else {
-				return nil
-			}
+			// The next packet needs the size of the one before it, which
+			// can begin on an earlier page. Seek has seen it there.
+			s.vorbis.Next(s.lead)
 		}
 		if pg.Granule != -1 {
 			s.gran = s.frames(pg.Granule)

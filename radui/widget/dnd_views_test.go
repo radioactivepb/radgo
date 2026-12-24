@@ -263,7 +263,7 @@ func TestDnd235OutAndBack(t *testing.T) {
 		t.Fatalf("started %d drags with the desktop", len(host.started))
 	}
 	data := host.started[0]
-	if string(data["text/uri-list"]) != fileURI+"\r\n" || string(data["text/plain;charset=utf-8"]) != "x" || len(data[dragMime]) == 0 {
+	if string(data["text/uri-list"]) != fileURI+"\r\n" || string(data["text/plain;charset=utf-8"]) != "x" || len(data[ownDragMime]) == 0 {
 		t.Errorf("drag data %q", data)
 	}
 	if r.drag == nil || !r.drag.out {
@@ -271,12 +271,12 @@ func TestDnd235OutAndBack(t *testing.T) {
 	}
 	// It comes back into the window and drops on b.
 	p := dnd235Row(b, 2, 0.5)
-	mimes := []string{dragMime, "text/uri-list", "text/plain;charset=utf-8"}
+	mimes := []string{ownDragMime, "text/uri-list", "text/plain;charset=utf-8"}
 	r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: mimes})
-	if r.DropTarget() != b || host.accepted[len(host.accepted)-1] != dragMime {
+	if r.DropTarget() != b || host.accepted[len(host.accepted)-1] != ownDragMime {
 		t.Fatalf("target %v accepted %q", r.DropTarget(), host.accepted)
 	}
-	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: dragMime, Data: data[dragMime]})
+	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: ownDragMime, Data: data[ownDragMime]})
 	if len(drops) != 1 || !slices.Equal(drops[0].items.([]string), []string{"x"}) || drops[0].source != a || drops[0].action != window.DragCopy {
 		t.Fatalf("drops %+v", drops)
 	}
@@ -288,7 +288,7 @@ func TestDnd235OutAndBack(t *testing.T) {
 	// A stale session is a drag from elsewhere: its number is not
 	// taken as data.
 	r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: mimes})
-	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: dragMime, Data: data[dragMime]})
+	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: ownDragMime, Data: data[ownDragMime]})
 	if len(drops) != 1 {
 		t.Errorf("stale drop delivered: %+v", drops)
 	}
@@ -664,7 +664,7 @@ func TestDropOwnDragOnTextWidgetIsCopy304(t *testing.T) {
 		dnd235Drag(r, from, gfx.Point{X: 900, Y: from.Y}, 0, false)
 		wr := c.w.WidgetBase().WindowRect()
 		ev := window.DropEvent{Kind: window.DropEnter, X: wr.X + 5, Y: wr.Y + 10,
-			Mimes: []string{dragMime, "text/plain;charset=utf-8"}}
+			Mimes: []string{ownDragMime, "text/plain;charset=utf-8"}}
 		r.Handle(ev)
 		ev.Kind, ev.Mime, ev.Data = window.DropDrop, r.dropMime, []byte("photo.png")
 		r.Handle(ev)
@@ -881,9 +881,9 @@ func TestSetItemsBeforeAndOutsideDrag306(t *testing.T) {
 	l.SetItems([]string{"a", "c", "d", "b", "e"})
 	r.Layout()
 	p := dnd235Row(l.List, 0, 0.1) // back, onto the top
-	ev := window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{dragMime}}
+	ev := window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{ownDragMime}}
 	r.Handle(ev)
-	ev.Kind, ev.Mime, ev.Data = window.DropDrop, dragMime, []byte(sessionDrag(nil).sessionID())
+	ev.Kind, ev.Mime, ev.Data = window.DropDrop, ownDragMime, []byte(sessionDrag(nil).sessionID())
 	r.Handle(ev)
 	if got, want := l.Items(), []string{"c", "b", "a", "d", "e"}; !slices.Equal(got, want) {
 		t.Errorf("after the drag out and back: %q, want %q", got, want)
@@ -956,9 +956,9 @@ func TestDropThroughDesktopAsksAgain(t *testing.T) {
 		r, host := dnd235Root(t, 500, 300, Row(a, b).WithPadding(Pad(10)))
 		dnd235Drag(r, dnd235Row(a, 0, 0.5), gfx.Point{X: 600, Y: 100}, 0, false)
 		p := dnd235Row(b, 2, 0.5)
-		r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{dragMime}})
+		r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{ownDragMime}})
 		tc.change(b, &refuse)
-		r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: dragMime, Data: host.started[0][dragMime]})
+		r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: ownDragMime, Data: host.started[0][ownDragMime]})
 		if b.dnd.show && b.WidgetBase().root == r {
 			t.Errorf("%s: still shows where the drop would go", tc.name)
 		}

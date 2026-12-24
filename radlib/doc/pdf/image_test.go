@@ -521,26 +521,65 @@ func TestDecodeImageJPEGEnd(t *testing.T) {
 	}
 }
 
-// A progressive JPEG with restart markers and a component sampled more than
-// once per MCU is valid, but image/jpeg fails on it (#144): the error says
-// that it is unsupported, not that the file is damaged.
-func TestDecodeImageProgressiveRestart(t *testing.T) {
+// A JPEG with a scan of one subsampled component that image/jpeg cannot
+// decode gives the pixels of the same coefficients in a file that it can
+// (#144). The files are those of internal/jpegrecode (testdata/gen.py).
+func TestDecodeImageJPEGRecode(t *testing.T) {
+	read := func(name string) []byte {
+		data, err := os.ReadFile("../../internal/jpegrecode/testdata/" + name + ".jpg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	for _, c := range []struct {
+		plain, hard string
+		w, h        int
+	}{
+		{"prog420", "prog420_restart", 37, 29},
+		{"prog422", "prog422_restart", 37, 29},
+		{"seq420", "seq420_restart", 37, 29},
+		{"seq421", "seq421_scans", 16, 16},
+	} {
+		img := fmt.Sprintf("/Width %d /Height %d /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", c.w, c.h)
+		want := decodeImage(t, nil, dataStream(img, read(c.plain)))
+		data := read(c.hard)
+		r, s := imageReader(t, nil, dataStream(img, data))
+		got, err := r.DecodeImage(s, nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.hard, err)
+			continue
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: not the pixels of %s", c.hard, c.plain)
+		}
+		// The coefficients count against the total too.
+		if least := int64(2 * 3 * c.w * c.h); r.decoded < least {
+			t.Errorf("%s: charged %d bytes, want at least %d", c.hard, r.decoded, least)
+		}
+		// Such a file cut off in its first scan is damaged.
+		i := bytes.Index(data, []byte{0xff, 0xda})
+		r, s = imageReader(t, nil, dataStream(img, data[:i+16]))
+		if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s cut short: %v", c.hard, err)
+		}
+	}
+}
+
+// Which JPEGs are rewritten, and a damaged one that is not.
+func TestDecodeImageJPEGNeedsRecode(t *testing.T) {
 	// 16 x 16, 4:2:0, progressive, a restart marker after every MCU
-	// (Pillow 13 with libjpeg-turbo; poppler draws it).
+	// (Pillow 13 with libjpeg-turbo).
 	data, err := base64.StdEncoding.DecodeString("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wgARCAAQABADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAwT/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/90ABAAB/9oADAMBAAIQAxAAAAGVlY//xAAWEAADAAAAAAAAAAAAAAAAAAAAAQL/2gAIAQEAAQUCUn//0FJ//9FSf//SUn//xAAVEQEBAAAAAAAAAAAAAAAAAAADAP/aAAgBAwEBPwEkv//EABYRAAMAAAAAAAAAAAAAAAAAAAABAv/aAAgBAgEBPwF2f//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//Qf//Rf//Sf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hH//QH//RH//SH//aAAwDAQACAAMAAAAQu//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8QH//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8QX//EABUQAQEAAAAAAAAAAAAAAAAAAABh/9oACAEBAAE/EJv/0Jv/0Zv/0pv/2Q==")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const img = "/Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"
-	r, s := imageReader(t, nil, dataStream(img, data))
-	_, err = r.DecodeImage(s, nil)
-	if !errors.Is(err, ErrUnsupportedImage) || !errors.Is(err, errors.ErrUnsupported) || errors.Is(err, ErrMalformed) {
-		t.Errorf("err = %v, want ErrUnsupportedImage", err)
-	}
+	decodeImage(t, nil, dataStream(img, data))
 
 	// The same failure of image/jpeg in a file that it can decode when
-	// whole is damage: here the file is baseline with one scan, with a stray marker in
-	// its coded data.
+	// whole is damage: here the file is baseline with one scan, with a
+	// stray marker in its coded data.
 	base, err := base64.StdEncoding.DecodeString("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/90ABAAB/9oADAMBAAIRAxEAPwDMitvarcVt7VbitvarkVt7U51gwuIP/9k=")
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +587,7 @@ func TestDecodeImageProgressiveRestart(t *testing.T) {
 	i := bytes.Index(base, []byte{0xff, 0xda})
 	i += 2 + int(base[i+2])<<8 + int(base[i+3]) // the first coded byte
 	bad := slices.Concat(base[:i], []byte{0xff, 0x01}, base[i:])
-	r, s = imageReader(t, nil, dataStream(img, bad))
+	r, s := imageReader(t, nil, dataStream(img, bad))
 	_, err = r.DecodeImage(s, nil)
 	if !errors.Is(err, ErrMalformed) || errors.Is(err, errors.ErrUnsupported) || !strings.Contains(err.Error(), "missing 0xff00") {
 		t.Errorf("damaged baseline JPEG: err = %v, want ErrMalformed for a missing 0xff00", err)
@@ -567,20 +606,19 @@ func TestDecodeImageProgressiveRestart(t *testing.T) {
 			}
 			j += 2 + k
 		}
-		if got := jpegRestartUnsupported(d); got != want {
+		if got := jpegNeedsRecode(d); got != want {
 			t.Errorf("restart interval %d: %v, want %v", ri, got, want)
 		}
 	}
 }
 
-// The same holds for baseline and extended JPEGs with a scan for each
-// component (#144).
+// Baseline and extended JPEGs with a scan for each component and restart
+// markers decode (#144).
 func TestDecodeImageSequentialRestart(t *testing.T) {
 	for _, sof := range []byte{0xc0, 0xc1} {
-		r, s := imageReader(t, nil, dataStream("/Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", restartScanJPEG(sof)))
-		_, err := r.DecodeImage(s, nil)
-		if !errors.Is(err, ErrUnsupportedImage) || errors.Is(err, ErrMalformed) {
-			t.Errorf("SOF %#x: err = %v, want ErrUnsupportedImage", sof, err)
+		m := decodeImage(t, nil, dataStream("/Width 16 /Height 16 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode", restartScanJPEG(sof)))
+		if got := m.At(15, 15); got != (color.RGBA{128, 128, 128, 255}) {
+			t.Errorf("SOF %#x: %v", sof, got)
 		}
 	}
 }
@@ -638,5 +676,23 @@ func TestDecodeImageSoftMaskCalGray(t *testing.T) {
 		dataStream(dim+"/ColorSpace [/CalGray << /WhitePoint [.95 1 1.09] /Gamma 2.2 >>]", []byte{128}))
 	if want := (color.NRGBA{9, 9, 9, 128}); m.At(0, 0) != want {
 		t.Errorf("got %v, want %v", m.At(0, 0), want)
+	}
+}
+
+// A JPEG that the rewrite refuses but image/jpeg reads is still decoded:
+// one here gives a restart interval in the image's MCUs and no marker.
+func TestDecodeImageJPEGRecodeFallback(t *testing.T) {
+	data, err := os.ReadFile("../../internal/jpegrecode/testdata/prog420.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	odd := slices.Concat(data[:2], []byte{0xff, 0xdd, 0, 4, 0, 6}, data[2:])
+	if !jpegNeedsRecode(odd) {
+		t.Fatal("the test's JPEG is not rewritten")
+	}
+	img := "/Width 37 /Height 29 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"
+	want := decodeImage(t, nil, dataStream(img, data))
+	if got := decodeImage(t, nil, dataStream(img, odd)); !reflect.DeepEqual(got, want) {
+		t.Error("not the pixels of the JPEG without the interval")
 	}
 }

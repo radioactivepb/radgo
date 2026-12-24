@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"sync"
 )
 
 // ErrTooLarge is wrapped by the error returned when a decoded stream
@@ -400,8 +401,22 @@ func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) 
 	return out, nil
 }
 
+// zlibReaders holds used zlib readers. A new one costs some 40 KB, and a
+// page with text drawn as shapes inflates one small stream for every glyph.
+var zlibReaders sync.Pool
+
 func inflate(data []byte, max int64) ([]byte, error) {
-	zr, err := zlib.NewReader(bytes.NewReader(data))
+	src := bytes.NewReader(data)
+	zr, ok := zlibReaders.Get().(io.ReadCloser)
+	var err error
+	if ok {
+		err = zr.(zlib.Resetter).Reset(src, nil)
+	} else {
+		zr, err = zlib.NewReader(src)
+	}
+	if zr != nil {
+		defer zlibReaders.Put(zr)
+	}
 	if err == nil {
 		out, err := limitedReadAll(zr, max)
 		if err == nil || err == ErrTooLarge {

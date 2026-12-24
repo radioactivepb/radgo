@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/fonthook"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -165,7 +166,18 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	base.Grow = 1
 	base.SetFocusable(true)
 	base.SetClip(true)
+	fonthook.OnRelease(self, c.release)
 	return c
+}
+
+// release lets go of the theme's fonts once the widget is out of its
+// window, which tells it of no more themes; metrics makes the faces
+// again when it is shown. A widget in a window has them follow the theme
+// (ThemeChanged), also while it is hidden.
+func (c *core) release() {
+	if c.base.Theme() == nil {
+		c.face, c.bold, c.mTheme, c.runs = nil, nil, nil, nil
+	}
 }
 
 // metrics makes the faces and cell size for the current theme and

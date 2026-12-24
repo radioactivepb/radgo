@@ -454,7 +454,7 @@ Backend reports which backend New chose.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 ```
 
-Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list.
+Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list. "body\-markup" is about the server only: Notification.Body is plain text all the same, as Send escapes it there.
 
 <a name="Notifier.Close"></a>
 ### func (\*Notifier) Close

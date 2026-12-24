@@ -204,6 +204,13 @@ type promptDraw struct {
 	// to be the shell's.
 	lfs, own int
 	moved    bool
+	// lower: with moved set, the shell has since erased to the end of the
+	// screen from column 0 of a row below at, not because the top of the
+	// screen stopped it on the way up to at. It draws from there then, as
+	// zsh does below what a job has printed, and at is not where it goes
+	// back to. (Or it is about to list completions, which is no harm: at is
+	// then only not used where it may be wrong.)
+	lower bool
 	// breaks: as many of lfs have the form of readline's own line breaks
 	// and are on rows known to be bash's (see editRows). That is enough to
 	// keep output (see promptClears), not to drop any: another program can
@@ -339,6 +346,11 @@ type editRows struct {
 	// redraw: Resize has changed the rows, and the shell has yet to draw
 	// them again. It will start on a row of its own then, wherever that is.
 	redraw bool
+	// tall: with redraw, the line was taller than the window before, and
+	// Resize has put its start on the first row of the screen. The shell
+	// goes up by the rows it had then, so what is above stays in the history
+	// for as long as that is still to come.
+	tall bool
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
 	// has printed nothing since. answers: with due or redraw, it has erased a
 	// row from column 0 and printed nothing since, as bash does first when it

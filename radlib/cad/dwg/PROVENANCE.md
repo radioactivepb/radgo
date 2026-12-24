@@ -269,7 +269,7 @@ not depend on any of them.
 
 ## R2007 (AC1021): the container
 
-Read only, and internal: `Read` still refuses AC1021. From ODA spec
+Read only. From ODA spec
 chapter 5 (pp. 35-66) and from drawings that AutoCAD saved as R2007.
 
 | Part | Spec | Code |
@@ -486,20 +486,20 @@ reader that follows the spec, but AutoCAD has not confirmed it:
 | Characters outside ASCII | Its code page's bytes where it has them | \U+XXXX escapes |
 | Names | STANDARD for the multiline style | Standard |
 
-### Drawings of AutoCAD 2010 and later
+### Drawings of AutoCAD 2007 and later
 
-On 2026-12-24 `Read` was tried on 77 public drawings in the formats AC1024 (12),
-AC1027 (30) and AC1032 (35), each of which names AutoCAD as what saved it; 45 have a DXF
+On 2026-12-24 `Read` was tried on 101 public drawings in the formats AC1021 (24), AC1024 (12),
+AC1027 (30) and AC1032 (35), each of which names AutoCAD as what saved it; 58 have a DXF
 file beside them. The files are not in the repository. `TestNewerSamples` checks them when
 DWG_SAMPLES_NEWER names their directory: the object map, every CRC, and every object of a type
 this package knows, in all blocks, which must end exactly where its data,
 strings and handles do. What `Read` decodes is compared, entity by entity, with cad/dxf's Read of the
-DXF file. All 45 agree, but for: the extents, a width factor that the DXF file
+DXF file. All 58 agree, but for: the extents, a width factor that the DXF file
 leaves out, upper and lower case in a font file's name, the index beside a true colour, and
 spaces at the end of a linetype's description. For this the test leaves out the
-entities that `Read` refuses; `Read` itself stops at one of them in 49 of the 77
-(MTEXT in 13, INSERT in 9, LEADER in 4, a linear dimension, POINT and XLINE
-in 3 each).
+entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 101
+(MTEXT in 14, INSERT in 11, a linear dimension in 7, LEADER, POINT and XLINE
+in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
 in the sections cited above, and:
@@ -514,9 +514,10 @@ What the spec leaves open or has otherwise:
 
 | Item | What the files hold | Code |
 |---|---|---|
-| Container | That of R2004, unchanged; byte 0x0B of the file header is the maintenance version | container.go |
-| Header and classes sections | The size is two longs from maintenance version 4 on and in R2018, the second 0, and the CRC covers both. The data start with a long, the count of bits up to the handles, itself included (the spec has it for R2007 only) | read.go `sentinelSection`; wide.go `wideSection` |
+| Container | From R2010 on that of R2004, unchanged; byte 0x0B of the file header is the maintenance version. R2007 has its own, see "R2007 (AC1021): the container" | container.go, container2007.go |
+| Header and classes sections | The size is two longs from maintenance version 4 on and in R2018, the second 0, and the CRC covers both; in R2007 it is one long, whatever the maintenance version. The data start with a long, the count of bits up to the handles, itself included (the spec has it for R2007 only) | read.go `sentinelSection`; wide.go `wideSection` |
 | Header variables | MENUNAME is among the strings (the spec: up to R2004 only); the four last unknown shorts are gone; HANDSEED stays in the data; 77 to 80 bits after the known handles are not explained | read.go `readHeaderVars` |
+| BLOCK HEADER of an external reference | No count of owned objects, though the spec has it for all (two blocks of one R2007 drawing) | verify_test.go |
 | BLL (§2.4 p. 8) | Three bits for the count of bytes, always | bitread.go `bll` |
 | Classes (§10.2 p. 85) | The two versions of a class are BL, not BS | read.go `readClasses` |
 | Entries of tables | No xrefindex; name, 64-flag and xref-dependent bit | read.go `tableEntry` |
@@ -537,9 +538,14 @@ those versions, and `Read` treats them there as before.
 
 The tests build files of these versions with the writer (wide_write.go), which
 follows the same reading of the format; `Write` does not make them, and no
-AutoCAD has opened one. R2007 (AC1021) shares the strings, the handles and most
-fields. Those are there for it too, and `TestNewerObjects` reads such objects back,
-but its container is not, so `Read` refuses it. No real R2007 file has been tried.
+AutoCAD has opened one. For R2007 (AC1021) the tests put them into its own container
+(container2007_test.go), with parity bytes of zero.
+
+The names that `ReadOptions.Skipped` counts by are those of the types in §20.3
+pp. 104-105 and of the classes in the file; for the fixed types they are the entity names
+of Autodesk's DXF Reference. By default `Read` still calls OLE2FRAME, OLEFRAME and a
+proxy entity in R2000 and R2004 files malformed, as it did before; with `SkipUnsupported` it
+leaves them out as the entities they are.
 
 ## Not settled
 

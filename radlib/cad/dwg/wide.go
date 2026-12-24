@@ -2,9 +2,7 @@ package dwg
 
 import "errors"
 
-// Versions that Read takes and Write does not make (§3.2.1 p. 19). r2007 is
-// here for the differences that later versions share with it: its container
-// is another one, and Read does not take it.
+// Versions that Read takes and Write does not make (§3.2.1 p. 19).
 const (
 	r2007 Version = "AC1021"
 	r2010 Version = "AC1024"

@@ -13,8 +13,8 @@
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
 //
-// [Read] reads files of both versions, and those of AutoCAD 2010, 2013 and
-// 2018, into a drawing: everything Write
+// [Read] reads files of both versions, and those of AutoCAD 2007, 2010, 2013
+// and 2018, into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
 // drawing (but for where aligned text starts and how wide it is, which
@@ -27,7 +27,8 @@
 // where they hold only what Write stores, and polylines as LWPOLYLINE, the
 // form AutoCAD gives them; anything else in model space
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
-// error wrapping ErrUnsupported. Its default limits ([ReadOptions]) are
+// error wrapping ErrUnsupported, or is left out and counted when
+// [ReadOptions].SkipUnsupported is set. Its default limits ([ReadOptions]) are
 // safe for untrusted input; a negative limit, which means no limit, is
 // not.
 //
@@ -79,14 +80,15 @@
 // radgo 0.4 and before, until it was edited; [Write] tells how its place is
 // found now. Read is not tested on R2000 files that AutoCAD wrote.
 //
-// R2010, R2013 and R2018 (AC1024, AC1027 and AC1032) are read, not written.
+// R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032) are read,
+// not written.
 // Read has been tried on drawings that AutoCAD saved in them: every object
 // this package knows, in every block, decodes to its exact end, and what it
 // holds is what cad/dxf's Read gives for the DXF files beside them, but for the
-// extents and a few small things (see "Drawings of AutoCAD 2010 and later" in
+// extents and a few small things (see "Drawings of AutoCAD 2007 and later" in
 // PROVENANCE.md). About
 // two in three hold something else in model space, such as MTEXT or an INSERT,
-// for which Read returns ErrUnsupported. R2007 (AC1021) is not read.
+// for which Read returns ErrUnsupported unless SkipUnsupported is set.
 //
 // # Lineweights
 //

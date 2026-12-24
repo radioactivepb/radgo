@@ -126,9 +126,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 	return Read(f, opt)
 }
 
-// Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2010
-// (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the file says
-// which it is. It reads what [Write] stores, also in the versions that Write
+// Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2007
+// (AC1021), 2010 (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the
+// file says which it is. It reads what [Write] stores, also in the versions that Write
 // does not make, so that files can be checked, for example against the
 // DXF of the same drawing: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
@@ -155,7 +155,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // in the last bits), and a TEXT width factor of 0, which Write stores
 // as 1, reads as 1. A polyline's constant width is kept in
 // Style.LineWidth. Up to R2004 bytes outside ASCII,
-// which Write never stores, are read as Windows-1252; from R2010 on the
+// which Write never stores, are read as Windows-1252; from R2007 on the
 // strings of a file are Unicode. Escapes have four
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
 // cad/dxf and Write store them.
@@ -172,7 +172,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // normal must be the plain ones.
 //
 // The true colours of files from R2004 on set TrueColor and Color, as those
-// of a DXF file do. So does a colour from a colour book from R2010 on; the
+// of a DXF file do. So does a colour from a colour book from R2007 on; the
 // names of the colour and its book are not kept.
 //
 // Read has read four R2004 files that AutoCAD 2004 saved: lines, layers with
@@ -182,8 +182,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // text is, the index beside an entity's true colour and the font file of a
 // bold style.
 //
-// It has also been tried on drawings that AutoCAD 2010 and later saved in the
-// 2010, 2013 and 2018 formats. Everything in them that Read knows gives what
+// It has also been tried on drawings that AutoCAD 2007 and later saved in the
+// 2007, 2010, 2013 and 2018 formats. Everything in them that Read knows gives what
 // cad/dxf's Read gives for the DXF files beside them, but for the extents and
 // a few small things that PROVENANCE.md lists. Most of them hold an entity that Read refuses, though, as the next
 // paragraphs say.
@@ -195,14 +195,15 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // zero Style.Lineweight).
 //
 // Read returns an error wrapping ErrUnsupported for another DWG
-// version, that of AutoCAD 2007 (AC1021) among them, and for any entity or field in model space that Write does
+// version, and for any entity or field in model space that Write does
 // not produce and the drawing model cannot hold, such as an INSERT,
 // MTEXT or a 3D entity, a pattern-filled or associative hatch, a
 // rational spline, a curve-fit polyline, a polyline whose width changes or
 // that has an elevation, an entity with thickness or
 // a non-default extrusion, a hatch with a gradient, an encrypted file, or
 // relative handle references in an R2000 file. Files from
-// other programs commonly hold some of these. It returns an error
+// other programs commonly hold some of these;
+// [ReadOptions].SkipUnsupported leaves such entities out instead. It returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
 // too, and an object of a file from R2004 on that two blocks or polylines, or one
@@ -228,7 +229,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // Read allocates in total up to about 30 times that, plus 2 MB (measured
 // with files of each entity and table that Write makes; circles, layers and
 // knots cost the most, 26 to 30 times, and linetypes without dashes 31 times
-// from R2010 on). The pages decompress to 64 times the
+// from R2007 on). The pages decompress to 64 times the
 // file size plus 4 MiB at most, and never to more than MaxFileSize, so for
 // untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps
 // Read under about 250 MB.

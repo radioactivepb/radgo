@@ -19,7 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Branch `v0.6`.
 
 ### RadLib
-- text/vt (#360): programs that use kitty's text sizing (OSC 66) show their text, at the normal size.
+- text/vt (#360): the text of kitty's text sizing protocol (`OSC 66`) is shown, at the normal size. It was lost before. Programs that ask are still told that other sizes are not supported, also those that ask with `w=1`, as libvaxis and OpenTUI do.
 - text/vt (#333): new, Experimental `PromptMark.Out` says where a command's output starts (the OSC 133 C mark), also when it starts with blank lines.
 - media/vorbis (#234, new, Experimental): decode Vorbis from .ogg files and from tracks of media/ogg and media/matroska (WebM). The whole format, files play without gaps, seeking is exact to the sample, damaged files go on after the damage, and `Options.Chained` follows radio streams from song to song. sys/sound plays it like the other decoders.
 - font/sysfont, font/sfnt (#292): `Scan` and `ReadInfo` say whether a font is monospaced, has colour glyphs or is variable, and the weights a variable font can be drawn at: new, Experimental `Info.Monospaced`, `Color`, `Variable`, `MinWeight` and `MaxWeight`. **Behaviour change**: `Match` and `Index` count a variable font at every weight of its axis, so 700 picks it over a static SemiBold of the family; a static face that has the weight by itself still comes first. Draw the font they return at the weight asked for, with `sfnt.Font.Instance`, or set `MinWeight` and `MaxWeight` to 0 to match as before. Scanning takes a few percent longer.

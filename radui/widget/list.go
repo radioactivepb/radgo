@@ -196,11 +196,15 @@ type List struct {
 	dragGap   int // the gap the rows would go to
 	dragPos   gfx.Point
 	stopAuto  func()
+
+	// clickRow is the row of the press being handled, or -1: OnSelect
+	// may move or remove it before the press clicks or activates it.
+	clickRow int
 }
 
 // NewList returns a list of n rows labeled by label.
 func NewList(n int, label func(i int) string) *List {
-	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
+	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1, clickRow: -1}
 	l.rename.slowRow = -1
 	l.dnd.spring = -1
 	l.s.owner = &l.Base
@@ -226,6 +230,9 @@ func (l *List) SetCount(n int) {
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
 	}
+	if n < l.count {
+		l.clickRow = -1 // which rows went is not known
+	}
 	l.resize(n)
 }
 
@@ -238,6 +245,9 @@ func (l *List) replaceRows(n int, now func(int) int) {
 		if l.pressRow = now(l.pressRow); l.pressRow < 0 {
 			l.finishDrag(false)
 		}
+	}
+	if l.clickRow >= 0 {
+		l.clickRow = now(l.clickRow)
 	}
 	l.dragGap = min(l.dragGap, n) // the gap under the pointer
 	if l.dnd.outRows != nil {
@@ -256,7 +266,9 @@ func (l *List) replaceRows(n int, now func(int) int) {
 
 // holdsRows reports whether a press or a drag names rows by number,
 // which replaceRows has to follow.
-func (l *List) holdsRows() bool { return l.pressRow >= 0 || l.dnd.outRows != nil }
+func (l *List) holdsRows() bool {
+	return l.pressRow >= 0 || l.clickRow >= 0 || l.dnd.outRows != nil
+}
 
 // rowsNow returns, for rows that showed was and now show is, where the
 // item of each old row is: the k-th item equal to v stays the k-th, as
@@ -761,10 +773,15 @@ func (l *List) Event(e Event) bool {
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
+				l.clickRow = i
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
+				// OnSelect may have moved or removed the row (#324).
+				i, l.clickRow = l.clickRow, -1
+				if i < 0 {
+					return e.Button != window.ButtonRight
+				}
 			}
-			// OnSelect may have removed the row (#324).
-			if t := l.table; t != nil && e.Button == window.ButtonLeft && i < l.count {
+			if t := l.table; t != nil && e.Button == window.ButtonLeft {
 				if c := t.colAt(e.Pos.X); c >= 0 {
 					t.curCol = c
 				}

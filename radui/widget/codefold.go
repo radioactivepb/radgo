@@ -470,23 +470,24 @@ func (c *CodeEditor) showCaret() {
 	}
 }
 
-// adjustFolds moves the fold ranges through a change to the buffer.
-func (c *CodeEditor) adjustFolds(ch buffer.Change) {
+// adjustFolds moves the fold ranges through changes to the buffer.
+func (c *CodeEditor) adjustFolds(runs []codeRun) {
 	if len(c.folds) == 0 {
 		return
 	}
 	gone := false
 	for i := range c.folds {
 		f := &c.folds[i]
-		f.start = codeAdjust(f.start, ch, true)
-		f.end = codeAdjust(f.end, ch, true)
+		for k := range runs {
+			f.start, _ = runs[k].move(f.start, false)
+			f.end, _ = runs[k].move(f.end, false)
+		}
 		gone = gone || f.end <= f.start
 	}
 	if gone {
 		c.folds = slices.DeleteFunc(c.folds, func(f codeFold) bool { return f.end <= f.start })
 		c.recountFolds()
 	}
-	c.viewOK = false
 }
 
 // skipFolds is where an arrow key that would move the caret from one

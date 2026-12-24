@@ -130,9 +130,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // Write does not modify d. Strings are written as UTF-8 for R2007 and
 // later, and with \U+XXXX escapes for non-ASCII characters before that
 // (a surrogate pair for a character beyond U+FFFF). Control characters in
-// strings become spaces, and a TEXT value is cut at 255 characters. A ^ in
-// a TEXT value is written as "^ ", because DXF reads a ^ as the start of a
-// control character.
+// strings become spaces, and a TEXT value is cut at 255 characters. A ^ is
+// written as "^ ", because DXF reads a ^ as the start of a control character.
 //
 // The file is valid for every drawing Write accepts: names of layers,
 // linetypes and styles lose the characters DXF forbids (they become
@@ -383,11 +382,6 @@ const (
 // become spaces. The result has at most maxRunes characters and maxLen
 // bytes, cut between characters (an escape is never cut).
 func (w *writer) enc(s string, maxRunes, maxLen int) string {
-	return w.encode(s, maxRunes, maxLen, false)
-}
-
-// encode is enc, and writes ^ as "^ " if carets is set.
-func (w *writer) encode(s string, maxRunes, maxLen int, carets bool) string {
 	var b strings.Builder
 	n := 0
 	for _, r := range s {
@@ -399,7 +393,7 @@ func (w *writer) encode(s string, maxRunes, maxLen int, carets bool) string {
 		}
 		var piece string
 		switch {
-		case r == '^' && carets:
+		case r == '^': // alone it starts a control character
 			piece = "^ "
 		case r < 128 || w.unicode():
 			if r == utf8.RuneError {
@@ -421,13 +415,8 @@ func (w *writer) encode(s string, maxRunes, maxLen int, carets bool) string {
 	return b.String()
 }
 
-// value encodes the value of a TEXT entity. In one, ^ and the character
-// after it stand for a control character, and "^ " for the ^ itself (DXF
-// Reference, "ASCII Control Characters in DXF Files").
-func (w *writer) value(s string) string { return w.encode(s, maxTextRunes, maxValueLen, true) }
-
-// text encodes any other string value, such as a description or a font
-// file name.
+// text encodes a string value, such as a TEXT, a description or a font file
+// name.
 func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
 
 // name encodes a layer, linetype or style name: characters that DXF and
@@ -435,7 +424,17 @@ func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueL
 // underscores and surrounding spaces are dropped. It returns "" for a name
 // with nothing left.
 func (w *writer) name(s string) string {
-	return strings.TrimSpace(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+}
+
+// trimName drops the spaces around an encoded name, but not the one that belongs
+// to a ^ at its end.
+func trimName(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "^") {
+		s += " "
+	}
+	return s
 }
 
 // Names that DXF predefines in the linetype table.
@@ -1099,7 +1098,7 @@ func (w *writer) entities() {
 				height = w.textHeight
 			}
 			w.pair(40, height)
-			w.pair(1, w.value(v.Value))
+			w.pair(1, w.text(v.Value))
 			if v.Rotation != 0 {
 				w.pair(50, normDeg(v.Rotation))
 			}
@@ -1329,7 +1328,7 @@ func (w *writer) objects() {
 	dict(group)
 	tabs := []string{"Model", w.modelLayout}
 	for _, s := range w.sheets {
-		tabs = append(tabs, w.text(s.name), s.layout)
+		tabs = append(tabs, s.name, s.layout)
 	}
 	dict(w.layoutDict, tabs...)
 	dict(mline, "Standard", mlineStd)

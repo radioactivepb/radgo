@@ -216,7 +216,7 @@ func TestLateDropOwnDrag392(t *testing.T) {
 		if len(host.started) != 1 {
 			t.Fatal("the drag was not handed to the desktop")
 		}
-		ev := window.DropEvent{Kind: window.DropEnter, X: to.X, Y: to.Y, Mimes: []string{dragMime}}
+		ev := window.DropEvent{Kind: window.DropEnter, X: to.X, Y: to.Y, Mimes: []string{ownDragMime}}
 		rb.Handle(ev)
 		ev.Kind, ev.Released = window.DropMove, true
 		rb.Handle(ev)
@@ -233,7 +233,7 @@ func TestLateDropOwnDrag392(t *testing.T) {
 		var want []DropAt
 		act := window.DragNone
 		if comes {
-			ev.Kind, ev.Mime, ev.Data = window.DropDrop, dragMime, host.started[0][dragMime]
+			ev.Kind, ev.Mime, ev.Data = window.DropDrop, ownDragMime, host.started[0][ownDragMime]
 			want, act = []DropAt{{Index: 3, On: true}}, window.DragMove
 		}
 		rb.Handle(ev)

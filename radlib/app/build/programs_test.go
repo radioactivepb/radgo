@@ -308,6 +308,27 @@ func TestFlatpakBundle(t *testing.T) {
 	}
 }
 
+func TestOtherPrograms(t *testing.T) {
+	// "Hello" sorts before "tool" but is the bundle's program, and "a"
+	// sorts before both but is not.
+	bundle := filepath.Join(t.TempDir(), "Hello.app")
+	for _, n := range []string{"Hello", "a", "tool"} {
+		writeFile(t, filepath.Join(bundle, "Contents/MacOS", n), n)
+	}
+	writeFile(t, filepath.Join(bundle, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Hello</string></dict></plist>`)
+	got, err := otherPrograms(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range got {
+		got[i] = filepath.Base(got[i])
+	}
+	if !slices.Equal(got, []string{"a", "tool"}) {
+		t.Errorf("otherPrograms = %v", got)
+	}
+}
+
 // A wrong file in the cache of the pinned runtime is refused.
 func TestDefaultRuntimePinned(t *testing.T) {
 	if testing.Short() {

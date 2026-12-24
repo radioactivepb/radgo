@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"git.radon.win/radon/radgo/radlib/encoding/plist"
 )
 
 // CodeSignOptions configure [CodeSign].
@@ -66,22 +68,17 @@ func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle str
 		if o.Entitlements != "" {
 			args = append(args, "--entitlements", r.Path(o.Entitlements))
 		}
-		// Inside out: further programs first, then the bundle, which
-		// signs the main program and seals the rest.
-		programs, err := os.ReadDir(filepath.Join(bundle, "Contents", "MacOS"))
+		// Inside out: further programs first. The bundle comes last, which
+		// signs the main program and seals the rest; codesign refuses to
+		// sign the main program while another one is unsigned.
+		others, err := otherPrograms(bundle)
 		if err != nil {
 			return err
 		}
-		if len(programs) > 1 {
-			for _, p := range programs {
-				path := filepath.Join(bundle, "Contents", "MacOS", p.Name())
-				if err := r.Exec(ctx, "codesign", append(args[:len(args):len(args)], path)...); err != nil {
-					return err
-				}
+		for _, path := range append(others, bundle) {
+			if err := r.Exec(ctx, "codesign", append(args[:len(args):len(args)], path)...); err != nil {
+				return err
 			}
-		}
-		if err := r.Exec(ctx, "codesign", append(args[:len(args):len(args)], bundle)...); err != nil {
-			return err
 		}
 		if err := r.Exec(ctx, "codesign", "--verify", "--strict", "--deep", bundle); err != nil {
 			return err
@@ -91,6 +88,31 @@ func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle str
 		}
 		return notarize(ctx, r, o.NotaryProfile, bundle)
 	}
+}
+
+// otherPrograms lists the files in the bundle's Contents/MacOS other
+// than the one Info.plist names as the bundle's program.
+func otherPrograms(bundle string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist"))
+	if err != nil {
+		return nil, err
+	}
+	var info struct{ CFBundleExecutable string }
+	if _, err := plist.Unmarshal(data, &info); err != nil {
+		return nil, fmt.Errorf("codesign: %s: %w", bundle, err)
+	}
+	dir := filepath.Join(bundle, "Contents", "MacOS")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		if e.Name() != info.CFBundleExecutable {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out, nil
 }
 
 // notarize submits bundle to Apple, waits, and staples the ticket.

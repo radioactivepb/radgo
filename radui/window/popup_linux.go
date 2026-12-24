@@ -12,6 +12,13 @@ import (
 // Wayland popups are xdg_popup surfaces. Their buffers hold the margin
 // and the content, with the window geometry set to the inner rectangle,
 // so the compositor positions and constrains the content only.
+//
+// A popup needs a parent that is on the screen: Mutter ends the connection
+// over one whose parent has had no buffer (#353). NewPopup over such a
+// parent (a new window before its first frame, a window just shown again,
+// a popup not drawn yet) makes only the surface and returns. The popup is
+// opened when the parent's first frame has been sent (openEarly), and
+// until its first configure it takes no frames (roleless).
 
 func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
 	pw, ok := parent.be.(*wlWindow)
@@ -31,17 +38,46 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 	ww.surface.OnEnter = func(id uint32) { ww.entered[id] = true; ww.updateScale() }
 	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale() }
 	ww.surface.OnPreferredBufferScale = func(s int32) { ww.preferredScale = s; ww.updateScale() }
-	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
+	if b.fracMgr != nil {
+		if ww.frac, err = b.fracMgr.GetFractionalScale(ww.surface); err == nil {
+			ww.frac.OnPreferredScale = func(s uint32) { ww.scale120 = s; ww.updateScale() }
+		}
+		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
+	}
+	ww.updateScale()
+	if !pw.mapped {
+		ww.early = &earlyPopup{o: o, serial: b.grabSerial}
+		ww.guessPlace(o)
+		return ww, nil
+	}
+	if err := ww.openPopup(o, b.grabSerial); err != nil {
 		return nil, err
+	}
+	for !ww.configured && !ww.dismissed {
+		if err := b.conn.Dispatch(); err != nil {
+			return nil, err
+		}
+	}
+	w.wantFrame()
+	return ww, nil
+}
+
+// openPopup gives ww's surface the xdg_popup role, placed by o, and asks for
+// its first configure. serial is that of the input a grab answers.
+func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
+	b, w := ww.b, ww.w
+	var err error
+	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
+		return err
 	}
 	pos, err := ww.positioner(o)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	ww.popup, err = ww.xsurf.GetPopup(pw.xsurf, pos)
+	ww.popup, err = ww.xsurf.GetPopup(ww.parent.xsurf, pos)
 	pos.Destroy()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	ww.popup.OnConfigure = func(x, y, width, height int32) {
 		ww.pendX, ww.pendY, ww.pendW, ww.pendH = int(x), int(y), int(width), int(height)
@@ -59,33 +95,55 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 			r.Destroy()
 		}
 	}
-	if o.Grab && b.seat != nil && b.grabSerial != 0 {
-		ww.popup.Grab(b.seat, b.grabSerial)
+	if o.Grab && b.seat != nil && serial != 0 {
+		ww.popup.Grab(b.seat, serial)
 	}
-	if b.fracMgr != nil {
-		if ww.frac, err = b.fracMgr.GetFractionalScale(ww.surface); err == nil {
-			ww.frac.OnPreferredScale = func(s uint32) { ww.scale120 = s; ww.updateScale() }
+	return ww.surface.Commit()
+}
+
+// earlyPopup is a popup that came before its parent was on the screen.
+type earlyPopup struct {
+	o      PopupOptions
+	serial uint32 // the grab serial when NewPopup was called
+	moved  bool   // Reposition came between the role and the first configure
+}
+
+// roleless reports whether ww can take no frame because it is hidden, or a
+// popup that still waits for its parent or for its first configure.
+func (ww *wlWindow) roleless() bool { return ww.hidden || ww.early != nil }
+
+// openEarly opens the popups that waited for ww to be on the screen, oldest
+// first. Their configures come with the events that follow.
+func (ww *wlWindow) openEarly() {
+	for _, c := range ww.w.children {
+		cw, ok := c.be.(*wlWindow)
+		if !ok || cw.early == nil || cw.popup != nil {
+			continue
 		}
-		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
-	}
-	ww.updateScale()
-	if err := ww.surface.Commit(); err != nil {
-		return nil, err
-	}
-	for !ww.configured && !ww.dismissed {
-		if err := b.conn.Dispatch(); err != nil {
-			return nil, err
+		if err := cw.openPopup(cw.early.o, cw.early.serial); err != nil {
+			ww.b.app.fail(err)
+			return
 		}
 	}
-	w.wantFrame()
-	return ww, nil
+}
+
+// guessPlace puts a popup that isn't open yet where the compositor will put
+// it if there is room.
+func (ww *wlWindow) guessPlace(o PopupOptions) {
+	const far = 1 << 20
+	ox, oy := ww.parent.geomOrigin()
+	gw, gh := ww.parent.geomSize()
+	ax, ay, aw, ah := anchorRect(o.Anchor, o.Side, ox, oy, gw, gh)
+	x, y := PlacePopup(gfx.Rect{X: float64(ax), Y: float64(ay), W: float64(aw), H: float64(ah)}, o.Side,
+		float64(o.Width), float64(o.Height), gfx.Rect{X: -far, Y: -far, W: 2 * far, H: 2 * far})
+	ww.w.x, ww.w.y = ox+int(x)-o.Margin, oy+int(y)-o.Margin
 }
 
 // geomOrigin returns where a window's geometry starts, in its top-level
 // window's content coordinates: the title bar for client-side
 // decorations, the inner rectangle for popups.
 func (ww *wlWindow) geomOrigin() (x, y int) {
-	if ww.popup == nil {
+	if ww.parent == nil {
 		return 0, -ww.titleH()
 	}
 	px, py := ww.w.Position()
@@ -94,7 +152,7 @@ func (ww *wlWindow) geomOrigin() (x, y int) {
 
 // geomSize returns the size of a window's geometry.
 func (ww *wlWindow) geomSize() (w, h int) {
-	if ww.popup == nil {
+	if ww.parent == nil {
 		return ww.w.width, ww.w.height + ww.titleH()
 	}
 	return ww.popupW, ww.popupH
@@ -215,9 +273,30 @@ func (ww *wlWindow) applyPopupConfigure() {
 	}
 	w.wantFrame()
 	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(ww.popupW), int32(ww.popupH))
+	if e := ww.early; e != nil {
+		ww.early = nil
+		if e.moved {
+			ww.reposition(e.o)
+		}
+	}
 }
 
 func (ww *wlWindow) reposition(o PopupOptions) bool {
+	if e := ww.early; e != nil {
+		if ww.popup != nil {
+			if ww.popup.Version() < 3 {
+				return false
+			}
+			e.moved = true // its first configure is still for the old place
+		}
+		o.Grab, o.Passive = e.o.Grab, e.o.Passive
+		e.o = o
+		w := ww.w
+		ww.popupW, ww.popupH = o.Width, o.Height
+		w.width, w.height = o.Width+2*o.Margin, o.Height+2*o.Margin
+		ww.guessPlace(o)
+		return true
+	}
 	if ww.popup == nil || ww.popup.Version() < 3 {
 		return false
 	}

@@ -48,6 +48,7 @@ type Tray struct {
 	nodes    map[int32]*node
 	nextID   int32 // last menu item id given out; never reset, see buildMenu
 	root     *node
+	old      replaced[int32, *node] // the items of earlier menus, for click
 }
 
 // node is the tray's copy of a menu item.
@@ -317,9 +318,15 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 // buildMenu copies items into nodes; t.mu is held (or t is new). Ids
 // go on counting from the previous menu's: a host that still shows the
 // old layout, or whose click was already on the bus, sends an old id,
-// and that must name no item rather than another one.
+// and that must name the item the user saw, never another one.
 func (t *Tray) buildMenu(items []*MenuItem) {
 	t.revision++
+	delete(t.nodes, 0) // the root
+	for _, n := range t.nodes {
+		// A click needs no picture.
+		n.png, n.item.Image = nil, nil
+	}
+	t.old.add(t.nodes)
 	t.nodes = map[int32]*node{}
 	var build func(parent *node, items []*MenuItem)
 	build = func(parent *node, items []*MenuItem) {
@@ -518,6 +525,10 @@ func (t *Tray) menuInterface() *dbus.Interface {
 func (t *Tray) click(id int32) error {
 	t.mu.Lock()
 	n := t.nodes[id]
+	current := n != nil
+	if !current {
+		n, _ = t.old.find(id)
+	}
 	if n == nil || id == 0 {
 		t.mu.Unlock()
 		return &dbus.CallError{Name: dbus.ErrNameInvalidArgs, Message: fmt.Sprintf("no menu item %d", id)}
@@ -570,7 +581,7 @@ func (t *Tray) click(id int32) error {
 	}
 	click := n.item.OnClick
 	t.mu.Unlock()
-	if len(updated) > 0 {
+	if current && len(updated) > 0 {
 		t.bus.Emit(menuPath, menuIface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", updated, []any{})
 	}
 	for _, tg := range toggles {

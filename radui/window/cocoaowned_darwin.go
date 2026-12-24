@@ -87,6 +87,45 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 	return true
 }
 
+// passKey gives the keyboard on once cw, which had it, has been hidden or
+// closed: to the owner or its dialog (keyToOwner), else to the frontmost
+// window of the app that is in view. AppKit can leave the app with no key
+// window, and then typing goes nowhere until a window is clicked (#377).
+func (cw *cocoaWindow) passKey() {
+	cw.keyToOwner()
+	b := cw.b
+	if b.nsapp.Send("keyWindow") != 0 {
+		return
+	}
+	var next, tool *cocoaWindow
+	front := b.nsapp.Send("orderedWindows") // the frontmost first
+	for i := range int(front.SendUint("count")) {
+		n := b.windowFor(front.Send("objectAtIndex:", i))
+		if n == nil || n == cw || n.parent != nil || n.w.closed || n.w.hidden || !n.win.SendBool("isVisible") {
+			continue // a popup or a native window, or one on its way out
+		}
+		if !n.w.tool {
+			next = n
+			break
+		}
+		if tool == nil {
+			tool = n
+		}
+	}
+	if next == nil {
+		next = tool
+	}
+	if next == nil {
+		return
+	}
+	if m := next.w.modalBlocker(); m != nil {
+		next = ownedCocoa(m)
+	}
+	if next != nil {
+		next.win.Send("makeKeyWindow")
+	}
+}
+
 // keyToOwner makes the owner the key window once cw, which was, has gone,
 // or the dialog that still holds the owner's input back. AppKit leaves
 // the app with no key window when a child window closes, and then the

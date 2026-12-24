@@ -2775,7 +2775,7 @@ App returns the app the window belongs to.
 func (w *Window) BeginFrame() FrameCanvas
 ```
 
-BeginFrame returns the canvas to draw the next frame on, of the size of FramebufferSize, if the window's Renderer draws it, and nil otherwise: then draw on Framebuffer. Which one it is can change from frame to frame, so ask before each. Present or PresentDamage shows the frame, and the canvas isn't valid after that. Package widget does all this by itself.
+BeginFrame returns the canvas to draw the next frame on, of the size of FramebufferSize, if the window's Renderer draws it, and nil otherwise: then draw on Framebuffer. Which one it is can change from frame to frame, so ask before each. Present or PresentDamage shows the frame, and the canvas isn't valid after that. Calling Framebuffer in between gives the canvas up, with all that was drawn on it: the CPU then draws the frame. Package widget does all this by itself.
 
 Only an app that calls BeginFrame has its frames drawn by the Renderer.
 
@@ -2884,7 +2884,7 @@ func (w *Window) Framebuffer() *gfx.Surface
 
 Framebuffer returns the surface to draw the next frame into, sized in device pixels (FramebufferSize). Its contents are an earlier frame, so redraw everything you need. It stays valid until Present. A surface still held when the window closes, or when a resize replaces its memory, is emptied to 0x0 first, so drawing into it does nothing.
 
-In a window with a Renderer it is for a frame that the CPU draws all the same, and the window changes to the CPU renderer for that. To have the Renderer draw, call BeginFrame first and Framebuffer only when that returns nil, as a widget.Root does.
+In a window with a Renderer it is for a frame that the CPU draws all the same, and the window changes to the CPU renderer for that. To have the Renderer draw, call BeginFrame first and Framebuffer only when that returns nil, as a widget.Root does. A frame is one or the other: what was drawn on BeginFrame's canvas isn't in the framebuffer.
 
 <a name="Window.FramebufferAge"></a>
 ### func (\*Window) FramebufferAge
@@ -3101,6 +3101,8 @@ func (w *Window) NewPopup(o PopupOptions) (*Window, error)
 ```
 
 NewPopup opens a popup window over w: a borderless surface that may extend past w's edges, such as a menu or a tooltip. The desktop picks the final place, moving or flipping it to stay on screen; a MoveEvent reports it, and ResizeEvent the size. A CloseEvent means the desktop dismissed it. Popups close with their parent, and must be closed topmost first.
+
+On Wayland a popup over a window that has shown no frame yet (a new one, or one just shown again) comes up after that frame. Until then its FramePending is true, Position is a guess, and frames drawn for it are dropped; a ResizeEvent then asks for the first one.
 
 Sizes in o are logical units. NewPopup returns ErrNoPopups where the platform has no popups, an error if w is closed or hidden (Hide), the app's error if it has one, or the backend's. Call it on the goroutine that called NewApp.
 

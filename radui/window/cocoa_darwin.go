@@ -36,7 +36,8 @@ func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
 // The macOS backend never lets C call back into Go. Instead it:
 //   - pulls events with -[NSApplication nextEventMatchingMask:...] and
 //     translates them before handing them to -sendEvent:;
-//   - polls each window's size, scale and key status after events;
+//   - polls each window's size, scale and key status after events, and
+//     when AppKit tells of a change (observeWindow);
 //   - points the close button and the menu items that need the app
 //     (Quit, Close and the app's own, menu_darwin.go) at an
 //     NSMutableArray with action addObject:, so a click appends the
@@ -937,6 +938,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	}
 	b.windows = append(b.windows, cw)
+	b.observeWindow(win)
 	w.width, w.height = 0, 0 // so sync reports the first size
 	cw.sync()
 	w.wantFrame()
@@ -1454,12 +1456,13 @@ func (cw *cocoaWindow) close() {
 	if cw.parent != nil {
 		cw.parent.win.Send("removeChildWindow:", cw.win)
 	}
+	b.unobserveWindow(cw.win)
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner()
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	if wasKey {
-		cw.keyToOwner()
+		cw.passKey()
 	}
 	cw.win.Release()
 	cw.view.Release()

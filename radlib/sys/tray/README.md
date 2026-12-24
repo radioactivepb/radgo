@@ -29,6 +29,8 @@ t, err := tray.New(ctx, &tray.Options{
 
 The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while it shows. Callbacks run on a goroutine of the tray's own on Linux and the BSDs, and on the tray's own thread on Windows, where the setters may be called from any goroutine and return before the change shows. On macOS, AppKit requires New and the setters to run on the main thread, and clicks are queued until the program calls Poll, which runs their callbacks; Poll does nothing elsewhere, so a portable program can always call it.
 
+A choice made in a menu that SetMenu has just replaced, as when a program refreshes its menu while it is open, runs the callbacks of the item the user saw. A check or radio mark flipped that way is not copied to the new menu, which shows what SetMenu was given.
+
 Nothing calls Poll for you: radui does not, and until something does, menu clicks and OnActivate never run on macOS. Call it from the main thread's event loop. In a radui app, a repeating timer on the widget.Root does it, since its callbacks run on the UI goroutine, which radui keeps on the main thread on macOS:
 
 ```

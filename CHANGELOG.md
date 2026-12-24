@@ -25,7 +25,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - tests (#381): `radlib/font/fontconfig` no longer fails on a KDE desktop, where one test read the computer's own `kdeglobals`.
 - text/vt (#327): a selection, the line a scrolled-back view is on, and an image no longer move to the prompt when `ResizeAtRedraw` has taken rows above the prompt out of the history for a moment and puts them back.
 - font/shape, image/svg (#314): a font that turns each character into thousands of glyphs can no longer make a small SVG take gigabytes of memory and seconds to minutes to read. `shape.Options.WorkLeft` now also pays for glyphs past four per character, more than real fonts make, so a document's text has at most about four glyphs per character and 131,072 more (with the default `MaxTextChars`); past that, text is drawn without the font's rules. Text in real fonts does not change. With a negative `MaxTextChars` the first text of a document no longer loses the rules that add glyphs.
-- media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times (#384).
+- media/ogg (#384): after a damaged page the `Reader` no longer joins the pieces of two packets, and the packets of the next page have the right times.
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.

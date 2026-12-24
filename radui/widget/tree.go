@@ -112,28 +112,8 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 		}
 		return out
 	}
-	// A Tree's selection is kept by node (Refresh), so after a move it
-	// stands: row arithmetic would select other nodes, such as the
-	// children of a folder the app moved (#323).
-	t.followHook = func(rows []int, _ int) func() (int, bool) {
-		first, sel := t.placeOf(rows[0]), t.selected[rows[0]]
-		return func() (int, bool) {
-			i := t.rowOf(first)
-			if i < 0 {
-				return -1, true
-			}
-			if !sel {
-				// A cursor row outside the selection was moved (Alt+arrow).
-				clear(t.selected)
-				t.selected[i] = true
-			}
-			if !t.selected[i] {
-				return -1, true // OnMove selected another
-			}
-			t.cursor, t.anchor = i, i
-			return i, true
-		}
-	}
+	t.byNode = true
+	t.followHook = func(rows []int, to, _ int) func() (int, bool) { return t.followMove(rows, to) }
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {
 			return 0
@@ -290,6 +270,154 @@ func (t *Tree[N]) Refresh() {
 	if t.rowsChanged != nil {
 		t.rowsChanged()
 	}
+}
+
+// followMove is the followHook. A Tree's selection is kept by node
+// (Refresh), so after a move it stands: row arithmetic would select
+// other nodes, such as the children of a folder the app moved or, where
+// the app sorts them, a neighbor (#323). Moved nodes that became other
+// values, as one that holds its path does in another folder, are
+// selected where movedTo finds them.
+func (t *Tree[N]) followMove(rows []int, to int) func() (int, bool) {
+	was, labels := t.rowNodes(), t.rowLabels()
+	parents := make([]int, len(t.flat))
+	for i, r := range t.flat {
+		parents[i] = r.parent
+	}
+	sel := t.selected[rows[0]]
+	had := make(map[N]bool, len(t.selected))
+	for _, n := range t.SelectedNodes() {
+		had[n] = true
+	}
+	return func() (int, bool) {
+		for _, n := range t.SelectedNodes() {
+			if !had[n] {
+				return -1, true // OnMove selected another
+			}
+		}
+		at, stay := t.movedTo(rows, to, was, labels, parents)
+		if len(at) == 0 {
+			return -1, true
+		}
+		if !sel {
+			// A cursor row outside the selection was moved (Alt+arrow).
+			clear(t.selected)
+		} else if stay >= 0 && !t.selected[stay] {
+			return -1, true // OnMove changed the selection
+		}
+		for _, i := range at {
+			t.selected[i] = true
+		}
+		t.cursor, t.anchor = at[0], at[0]
+		return at[0], true
+	}
+}
+
+// movedTo returns the rows, in order, that the nodes on rows have after
+// a move to the gap to; was, labels and parents are what the rows showed
+// before it. A node that is gone is taken for the new one with its label
+// if there can be no mistake, and left out otherwise: the application
+// may have turned the move down, sorted the nodes or put them in a
+// closed folder, and to select another node is worse than to select
+// none. stay is the row of a moved node that is still there, or -1.
+func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents []int) (at []int, stay int) {
+	stay = -1
+	now := rowsNow(was, t.rowNodes())
+	moved := make(map[int]bool, len(rows))
+	for _, i := range rows {
+		moved[i] = true
+		if j := now(i); j >= 0 {
+			at = append(at, j)
+			if stay < 0 {
+				stay = j
+			}
+		}
+	}
+	if len(at) == len(rows) {
+		slices.Sort(at)
+		return at, stay
+	}
+
+	// The nodes that went and those that came, by label.
+	type change struct {
+		moved, other int   // went: how many were moved, and were not
+		came         []int // rows
+	}
+	changes := map[string]*change{}
+	changeOf := func(label string) *change {
+		c := changes[label]
+		if c == nil {
+			c = &change{}
+			changes[label] = c
+		}
+		return c
+	}
+	old := make(map[int]bool, len(was))
+	for i := range was {
+		if j := now(i); j >= 0 {
+			old[j] = true
+		} else if c := changeOf(labels[i]); moved[i] {
+			c.moved++
+		} else {
+			c.other++
+		}
+	}
+	is := t.rowLabels()
+	for j, label := range is {
+		if !old[j] {
+			c := changeOf(label)
+			c.came = append(c.came, j)
+		}
+	}
+	var unclear []int // moved rows whose label others have too
+	done := map[string]bool{}
+	for _, i := range rows {
+		if now(i) >= 0 || done[labels[i]] {
+			continue
+		}
+		if c := changes[labels[i]]; c.other > 0 {
+			unclear = append(unclear, i)
+		} else if len(c.came) == c.moved {
+			done[labels[i]] = true
+			at = append(at, c.came...)
+		}
+	}
+
+	// Those are where the move puts them if every row now reads as it
+	// does after the move, open folders taking along what is in them,
+	// and not as before it.
+	if len(unclear) > 0 && len(is) == len(labels) && !slices.Equal(is, labels) {
+		order := make([]int, len(labels))
+		var block []int
+		in := make([]bool, len(labels))
+		for i := range order {
+			order[i] = i
+			if in[i] = moved[i] || parents[i] >= 0 && in[parents[i]]; in[i] {
+				block = append(block, i)
+			}
+		}
+		order = MoveRows(order, block, to)
+		same := true
+		for j, i := range order {
+			same = same && is[j] == labels[i]
+		}
+		if same {
+			for _, i := range unclear {
+				at = append(at, slices.Index(order, i))
+			}
+		}
+	}
+	slices.Sort(at)
+	return at, stay
+}
+
+// rowLabels returns the label of each row's node.
+func (t *Tree[N]) rowLabels() []string {
+	out := make([]string, len(t.flat))
+	for i, r := range t.flat {
+		out[i] = t.rowLabel(r.node)
+	}
+	return out
 }
 
 // rowNodes returns the node on each row.

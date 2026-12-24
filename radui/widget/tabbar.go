@@ -104,6 +104,7 @@ type tabItem struct {
 	modified bool
 	icon     Icon
 	lay      *text.Layout
+	held     bool // a waiting drop was let go on it (holdDrop)
 }
 
 // NewTabBar returns an empty tab bar.

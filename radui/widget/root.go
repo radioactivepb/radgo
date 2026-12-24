@@ -1320,7 +1320,7 @@ func (r *Root) drop(e window.DropEvent) {
 	case window.DropEnter:
 		// The window takes no other drag while a drop waits, so this
 		// one ends the wait.
-		r.endLate()
+		r.endLate()()
 		r.dropMimes = e.Mimes
 		r.over = nil
 		if slices.Contains(e.Mimes, dragMime) {
@@ -1341,6 +1341,13 @@ func (r *Root) drop(e window.DropEvent) {
 			// Its target stays as it is, but no longer scrolls or opens
 			// under it. The host takes no AcceptDrop for it any more.
 			r.late, r.lateTarget = r.over, r.dropTarget
+			if h, ok := r.lateTarget.(dropHolder); ok {
+				d := r.late
+				h.holdDrop(d, r.lateTarget.WidgetBase().ToLocal(p))
+				if r.late != d {
+					h.freeDrop(d) // OnDragOver closed the window
+				}
+			}
 			r.over, r.dropTarget, r.dropMimes, r.dropMime = nil, nil, nil, ""
 			return
 		}
@@ -1411,24 +1418,33 @@ func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
 	if d == nil || e.Kind == window.DropMove {
 		return
 	}
-	r.endLate()
+	free := r.endLate()
 	if e.Kind == window.DropDrop {
 		r.deliverDrop(t, d, e, p)
 	}
+	free()
 	r.refreshDrag() // a drag running meanwhile shows its place again
 }
 
 // endLate ends the wait of a drop that was let go, telling its target.
-func (r *Root) endLate() {
+// The target keeps the drop's place until the returned func is called,
+// after the drop.
+func (r *Root) endLate() (free func()) {
 	d, t := r.late, r.lateTarget
 	r.late, r.lateTarget = nil, nil
+	free = func() {
+		if h, ok := t.(dropHolder); ok {
+			h.freeDrop(d)
+		}
+	}
 	if t == nil || t.WidgetBase().root != r {
-		return
+		return free
 	}
 	if dt, ok := t.(DragTarget); ok {
 		dt.DragLeave(d)
 	}
 	t.WidgetBase().Invalidate()
+	return free
 }
 
 // dropMove finds the target under p, in window coordinates, of a drag

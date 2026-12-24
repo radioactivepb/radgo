@@ -745,7 +745,7 @@ func TestLateDropKeepsItsTarget305(t *testing.T) {
 func TestLateDropThatFails305(t *testing.T) {
 	r, _, a, b, files, drop := lateDrop305(t)
 	dnd235Drag(r, dnd235Row(a, 3, 0.5), dnd235Row(a, 6, 0.8), 0, false)
-	if !b.dnd.show {
+	if _, shown := b.dnd.held.shown(b.dnd.at, b.dnd.show); !shown {
 		t.Error("the waiting list lost its highlight to a drag elsewhere")
 	}
 	r.Handle(window.DropEvent{Kind: window.DropLeave, X: drop.X, Y: drop.Y})

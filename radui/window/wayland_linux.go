@@ -408,7 +408,7 @@ type wlWindow struct {
 	// without an owner or xdg-dialog-v1 (and while hidden).
 	dialog *wayland.Dialog
 	// mapped means the toplevel has had a buffer since makeToplevel
-	// made it. xdg-shell treats an unmapped parent as none, so an owner
+	// made it, or the popup since it was opened. xdg-shell treats an unmapped parent as none, so an owner
 	// sends set_parent again to its owned windows when it maps.
 	mapped bool
 
@@ -419,6 +419,7 @@ type wlWindow struct {
 	popupW, popupH int // window geometry size
 	pendX, pendY   int // from xdg_popup.configure, relative to the parent's geometry
 	dismissed      bool
+	early          *earlyPopup // until a popup that waits for its parent is configured
 	repositions    uint32
 }
 
@@ -650,8 +651,9 @@ func (ww *wlWindow) layout() (fw, fh, m, t int) {
 // rounded once, as fractional-scale-v1 asks: rounding each part on its
 // own can make it a pixel bigger than the viewport's destination times
 // the scale, and the compositor then resamples the whole window. The
-// content keeps its rounded size; the title bar and the margins after
-// the content absorb the difference.
+// content keeps its rounded size; the margins after the content absorb the
+// difference, or the title bar where a maximized window has none, so that
+// nothing after the content is left transparent (#353).
 func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 	fw, fh = ww.w.FramebufferSize()
 	fw, fh = max(fw, 1), max(fh, 1)
@@ -661,6 +663,9 @@ func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 	bh = max(scaled(ww.w.height+lt+2*lm, s), fh)
 	m = min(scaled(lm, s), bw-fw)
 	t = max(0, min(scaled(lt, s), bh-fh-m))
+	if m == 0 && lt > 0 {
+		t = bh - fh
+	}
 	return fw, fh, m, t, bw, bh
 }
 
@@ -746,7 +751,7 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	sb := ww.cur
 	ww.cur = nil
-	if ww.hidden {
+	if ww.roleless() {
 		// No role, so nothing may be attached. The buffer's contents
 		// are no frame the age count knows.
 		sb.frame = 0
@@ -824,9 +829,12 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	if err := s.Commit(); err != nil {
 		return err
 	}
-	if !ww.mapped && ww.top != nil {
+	if !ww.mapped {
 		ww.mapped = true
-		ww.parentOwned()
+		if ww.top != nil {
+			ww.parentOwned()
+		}
+		ww.openEarly()
 	}
 	if ww.remapped {
 		ww.remapped = false
@@ -1456,7 +1464,7 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 func closeFD(fd int) { _ = fdClose(fd) }
 
 func (ww *wlWindow) pending() bool {
-	return ww.frameWait || ww.gpu.wanted && ww.startRender() && !ww.renderReady()
+	return ww.early != nil || ww.frameWait || ww.gpu.wanted && ww.startRender() && !ww.renderReady()
 }
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns

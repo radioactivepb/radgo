@@ -170,6 +170,11 @@ type limits struct {
 	depth, nodes, floats int
 }
 
+// over reports whether l is over lim in any way.
+func (l limits) over(lim limits) bool {
+	return l.depth > lim.depth || l.nodes > lim.nodes || l.floats > lim.floats
+}
+
 func (o *Options) limits() limits {
 	l := limits{DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats}
 	if o != nil {

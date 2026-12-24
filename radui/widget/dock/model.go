@@ -1,6 +1,8 @@
 package dock
 
 import (
+	"fmt"
+	"maps"
 	"math"
 	"slices"
 
@@ -125,6 +127,7 @@ type model struct {
 	home   map[string]place // where a floating panel was docked
 	def    *Layout          // where panels go that a layout leaves out
 	seq    int              // the last floating window's
+	lim    limits           // what a move may not go over
 }
 
 // addFloat adds floating window f on top of the others.
@@ -142,6 +145,7 @@ func newModel(ids []string, center bool) *model {
 		closed: map[string]bool{},
 		last:   map[string]place{},
 		home:   map[string]place{},
+		lim:    (*Options)(nil).limits(),
 	}
 	for _, id := range ids {
 		m.known[id] = true
@@ -508,7 +512,23 @@ type target struct {
 // sel (or the first) in their new group, and reports whether anything
 // changed. Moving a group into or beside itself does nothing; dropping
 // tabs into their own group reorders them.
+//
+// A move that would make the layout larger than SetLayout takes (m.lim)
+// does nothing.
 func (m *model) drop(ids []string, sel string, t target) bool {
+	was, old := m.measure(), m.save()
+	if !m.place(ids, sel, t) {
+		return false
+	}
+	if m.outgrown(was) {
+		m.load(old)
+		return false
+	}
+	return true
+}
+
+// place is drop without the limits.
+func (m *model) place(ids []string, sel string, t target) bool {
 	if len(ids) == 0 {
 		return false
 	}
@@ -678,11 +698,13 @@ func (m *model) close(id string) bool {
 }
 
 // float moves panels ids into a new floating window with placement
-// win, selecting sel, and returns it. Each docked panel remembers where
-// it was, for redock.
+// win, selecting sel, and returns it, or nil, doing nothing, when the
+// layout would go over m.lim. Each docked panel remembers where it was,
+// for redock.
 func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWin {
 	g := &node{}
 	f := &floatWin{root: g, win: win}
+	was, old := m.measure(), m.save()
 	docked := make([]bool, len(ids))
 	for i, id := range ids {
 		was := m.group(id)
@@ -703,6 +725,10 @@ func (m *model) float(ids []string, sel string, win widget.SavedWindow) *floatWi
 	f.active = g.sel
 	m.addFloat(f)
 	m.normalize()
+	if m.outgrown(was) {
+		m.load(old)
+		return nil
+	}
 	return f
 }
 
@@ -735,8 +761,50 @@ func (m *model) redock(id string) bool {
 // restore puts panel id, which is in no group, at place p: as a tab
 // beside p.with, beside p.beside (docked or in a floating window, as it
 // was), in a new floating window, where the default layout puts it, or
-// at the dock's End.
+// at the dock's End. Where that would go over m.lim, a floating panel is
+// docked instead, and a docked one becomes a tab of a group there is.
 func (m *model) restore(id string, p place) {
+	was, old := m.measure(), m.save()
+	m.putBack(id, p)
+	if !m.outgrown(was) {
+		return
+	}
+	if p.float {
+		m.load(old)
+		m.putBack(id, place{})
+		delete(m.home, id)
+		if !m.outgrown(was) {
+			return
+		}
+	}
+	m.asTab(id, old, m.dockedLeaf(p.beside))
+}
+
+// asTab goes back to old and adds panel id, which is in no group there,
+// as the last tab of docked group g, or of the first one when g is nil or
+// the center. With no docked group at all it leaves id where it is.
+func (m *model) asTab(id string, old *saved, g *node) {
+	now := m.save()
+	m.load(old)
+	if g == nil || g.center || m.floatOf(g) != nil || len(g.panels) == 0 {
+		g = nil
+		for _, k := range m.groups() {
+			if !k.center {
+				g = k
+				break
+			}
+		}
+	}
+	if g == nil {
+		m.load(now)
+		return
+	}
+	delete(m.home, id)
+	m.insertTab(id, g, len(g.panels))
+}
+
+// putBack is restore without the limits.
+func (m *model) putBack(id string, p place) {
 	defer m.normalize()
 	if g := m.group(p.with); p.with != "" && g != nil && (m.floatOf(g) != nil) == p.float {
 		m.insertTab(id, g, p.index)
@@ -989,13 +1057,26 @@ func firstLeafCenter(n *node) bool {
 }
 
 // apply replaces the model's layout with l, after checking it against
-// lim; on error nothing changes. Panels l does not name go where
-// placeDefault puts them, and start closed when the default layout does
-// not show them either (or there is none).
+// lim, also with the center and the panels l leaves out added; on error
+// nothing changes.
 func (m *model) apply(l *Layout, lim limits) error {
 	if err := check(l, lim); err != nil {
 		return err
 	}
+	old := m.save()
+	m.set(l, lim)
+	if n := m.measure(); n.over(lim) {
+		m.load(old)
+		return fmt.Errorf("%w: %d areas, %d deep, with what it leaves out", ErrTooLarge, n.nodes, n.depth)
+	}
+	return nil
+}
+
+// set makes l, which check took, the model's layout. Panels l does not
+// name go where placeDefault puts them, as tabs when lim leaves no room,
+// and start closed when the default layout does not show them either (or
+// there is none).
+func (m *model) set(l *Layout, lim limits) {
 	seen := map[string]bool{}
 	m.root = m.conv(&l.Root, seen, nil)
 	m.floats = nil
@@ -1025,13 +1106,88 @@ func (m *model) apply(l *Layout, lim limits) error {
 	}
 	for _, id := range m.ids {
 		if !seen[id] {
+			was, old := m.measure(), m.save()
 			if !m.placeDefault(id) {
 				m.closed[id] = true
+				continue
+			}
+			m.normalize()
+			if now := m.measure(); now.over(lim) && now.over(was) {
+				m.asTab(id, old, nil)
 			}
 		}
 	}
 	m.normalize()
-	return nil
+}
+
+// measure returns the size of the model's layout, as check counts it.
+func (m *model) measure() limits {
+	n := limits{floats: len(m.floats)}
+	var count func(k *node, depth int)
+	count = func(k *node, depth int) {
+		n.nodes++
+		n.depth = max(n.depth, depth)
+		for _, c := range k.kids {
+			count(c, depth+1)
+		}
+	}
+	count(m.root, 1)
+	for _, f := range m.floats {
+		count(f.root, 1)
+	}
+	return n
+}
+
+// outgrown reports whether the layout is over m.lim in a way that it was
+// not, or was less, at size was.
+func (m *model) outgrown(was limits) bool {
+	n := m.measure()
+	return n.depth > max(m.lim.depth, was.depth) || n.nodes > max(m.lim.nodes, was.nodes) || n.floats > max(m.lim.floats, was.floats)
+}
+
+// saved is a model's layout as save took it. Its nodes and windows are
+// the model's own, with a copy of what each held, so that load gives
+// back the same ones: the widgets know them.
+type saved struct {
+	root       *node
+	floats     []*floatWin
+	nodes      map[*node]node
+	wins       map[*floatWin]floatWin
+	closed     map[string]bool
+	last, home map[string]place
+}
+
+func (m *model) save() *saved {
+	s := &saved{
+		root: m.root, floats: slices.Clone(m.floats),
+		nodes: map[*node]node{}, wins: map[*floatWin]floatWin{},
+		closed: maps.Clone(m.closed), last: maps.Clone(m.last), home: maps.Clone(m.home),
+	}
+	keep := func(n *node) bool {
+		c := *n
+		c.kids, c.panels = slices.Clone(n.kids), slices.Clone(n.panels)
+		s.nodes[n] = c
+		return true
+	}
+	walk(m.root, keep)
+	for _, f := range m.floats {
+		s.wins[f] = *f
+		walk(f.root, keep)
+	}
+	return s
+}
+
+// load puts the layout back as it was at s.
+func (m *model) load(s *saved) {
+	m.root, m.floats = s.root, slices.Clone(s.floats)
+	m.closed, m.last, m.home = maps.Clone(s.closed), maps.Clone(s.last), maps.Clone(s.home)
+	for n, c := range s.nodes {
+		c.kids, c.panels = slices.Clone(c.kids), slices.Clone(c.panels)
+		*n = c
+	}
+	for f, c := range s.wins {
+		*f = c
+	}
 }
 
 // conv makes the model's node for n, keeping the panels that are known

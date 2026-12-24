@@ -949,6 +949,9 @@ func TestLastMarkerComesBack(t *testing.T) {
 	}
 }
 
+// The file system has no way to make a file.
+func TestNoMarkerUnsupported(t *testing.T) { noMarkerAnyMore(t, errors.ErrUnsupported) }
+
 // A marker that cannot be renamed gets a new one beside it.
 func TestMarkerNotRenamed(t *testing.T) {
 	setup := func() (p *memPair, older *memNode) {
@@ -1039,6 +1042,174 @@ func TestReadOnlyWithoutMarker(t *testing.T) {
 			t.Errorf("got %+v", d)
 		}
 	})
+}
+
+// TestWrongFolders swaps the folders between syncs for copies of them and for
+// empty ones, while syncs are cut off and markers cannot be renamed, removed or
+// written. A folder that is older than the state never passes for the right one,
+// and the right one always does.
+func TestWrongFolders(t *testing.T) {
+	older, right := 0, 0
+	eachWorld(t, 150, func(t *testing.T, seed int64) {
+		w := newWorld(t, seed)
+		w.remounted = true
+		type drive struct {
+			root *memNode
+			at   int // the state of which it is as new
+		}
+		var drives [2][]*drive
+		var in [2]*drive // that is there now
+		var now [2]int   // counts the states
+		var marked [2]*drive
+		for i, d := range w.mem {
+			in[i] = &drive{root: d.root}
+			drives[i] = []*drive{in[i]}
+		}
+		records := func() map[string]string {
+			files, _, _, err := w.syncer().st.load()
+			if err != nil {
+				w.fatalf("%v", err)
+			}
+			m := map[string]string{}
+			for p, r := range files {
+				if r.kind == kindFile {
+					m[p] = string(r.hash[:])
+				}
+			}
+			return m
+		}
+		for range 25 {
+			for range w.r.Intn(5) {
+				w.pass()
+				w.act(Side(w.r.Intn(2)), "")
+			}
+			i := w.r.Intn(2)
+			d := w.mem[i]
+			in[i].root = d.root
+			switch w.r.Intn(8) {
+			case 0, 1:
+				w.logf("%v: copied", Side(i))
+				drives[i] = append(drives[i], &drive{root: d.root.clone(), at: in[i].at})
+			case 2:
+				w.logf("%v: an empty folder", Side(i))
+				id := d.root.id
+				in[i] = &drive{root: d.node(kindDir), at: -1}
+				in[i].root.id = id
+				drives[i] = append(drives[i], in[i])
+			case 3, 4, 5:
+				n := w.r.Intn(len(drives[i]))
+				in[i] = drives[i][n]
+				w.logf("%v: folder %d, as of %d of %d", Side(i), n, in[i].at, now[i])
+			}
+			d.root = in[i].root
+			d.settle()
+
+			w.now = w.now.Add(4 * time.Second)
+			w.syncer().opt.MaxDeletes, w.s.opt.MaxReplaces = -1, -1
+			p, err := w.s.Plan(ctx)
+			if err != nil {
+				w.fatalf("%v", err)
+			}
+			for i := range in {
+				if p.marks[i].cur == "" {
+					continue
+				}
+				if in[i].at < now[i] {
+					older++
+					if p.marked[i] {
+						w.fatalf("%v passes, as of %d of %d", Side(i), in[i].at, now[i])
+					}
+				}
+				if marked[i] == in[i] {
+					right++
+					if !p.marked[i] {
+						w.fatalf("%v is the right one and does not pass", Side(i))
+					}
+				}
+			}
+			p.AllowDeletes = w.r.Intn(3) == 0
+
+			c, cancel := context.WithCancel(ctx)
+			killed, faulty, n := false, false, 1<<30
+			how, faults := w.r.Intn(4), [][]string{nil, nil, {"move"}, {"remove"}, {"move", "remove"}, {"create"}, {"write"}}[w.r.Intn(7)]
+			if how > 0 {
+				n = w.r.Intn(1 + w.r.Intn(120))
+			}
+			step := func() error {
+				if n--; n >= 0 {
+					return nil
+				}
+				if how == 1 {
+					cancel()
+					return nil
+				}
+				killed = true
+				return errCrash
+			}
+			w.hook = func(side Side, op string, paths ...string) error {
+				if _, _, ok := cutMark(paths[0]); ok && slices.Contains(faults, op) {
+					faulty = true
+					return errors.New("not now")
+				}
+				return step()
+			}
+			w.s.beforeCommit = step
+			before := records()
+			res, err := w.s.Apply(c, p)
+			cancel()
+			w.hook, w.s.beforeCommit = nil, nil
+			w.logf("allowed %v, no %v: %v, %v", p.AllowDeletes, faults, res.Done, err)
+			if killed {
+				w.s.Close()
+				w.s = nil
+				if how == 3 {
+					w.logf("power cut")
+					for _, d := range w.mem {
+						d.powerCut(w.r)
+					}
+				}
+			}
+			var stop *DeleteError
+			if errors.As(err, &stop) {
+				continue
+			}
+			state, err2 := w.syncer().st.loadMarks()
+			if err2 != nil {
+				w.fatalf("%v", err2)
+			}
+			// Without a record, nothing is deleted: only new ones make a copy older.
+			fresh := false
+			for p, h := range records() {
+				fresh = fresh || before[p] != h
+			}
+			for i, d := range w.mem {
+				// A new marker alone makes the others older, too.
+				got := (!p.marked[i] || p.marks[i].cur == "") && slices.Contains(d.marks(), markName(w.s.st.pair, state[i].cur))
+				if got || fresh {
+					now[i]++
+					in[i].at = now[i]
+				} else if err == nil && !p.Recovery {
+					in[i].at = now[i]
+				}
+				switch {
+				case p.marked[i] && p.marks[i].cur != "":
+					marked[i] = in[i]
+				case p.Recovery:
+				case err == nil && !faulty:
+					marked[i] = in[i]
+				default:
+					marked[i] = nil
+				}
+			}
+		}
+		w.settle()
+		if a, b := show(w.mem[A].files(false)), show(w.mem[B].files(false)); a != b {
+			w.fatalf("the folders differ")
+		}
+	})
+	if *seedFlag == 0 && (older == 0 || right == 0) {
+		t.Errorf("%d older ones, %d right ones", older, right)
+	}
 }
 
 // A copy of a folder that belongs to another pair has a marker, and maybe one

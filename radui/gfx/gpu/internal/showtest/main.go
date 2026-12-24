@@ -15,6 +15,8 @@ import (
 	"flag"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"math"
 	"os"
 	"slices"
@@ -39,6 +41,9 @@ func main() {
 	flag.BoolVar(&o.implicit, "implicit", false, "act as if the compositor had no explicit synchronization")
 	flag.IntVar(&o.load, "load", 0, "extra full layers to draw in each frame, to keep the card busy")
 	flag.BoolVar(&o.resize, "resize", false, "change the size of the window all the time")
+	flag.BoolVar(&o.small, "small", false, "tell the compositor that only a small square changes")
+	flag.BoolVar(&o.shm, "shm", false, "for comparison: pictures in ordinary memory, without the graphics card; a small square changes")
+	flag.StringVar(&o.csv, "csv", "", "file for the times of every picture")
 	flag.Parse()
 	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "showtest:", err)
@@ -47,10 +52,11 @@ func main() {
 }
 
 type options struct {
-	card, output                       string
+	card, output, csv                  string
 	w, h, load                         int
 	length                             time.Duration
 	red, translucent, implicit, resize bool
+	small, shm                         bool
 }
 
 type output struct {
@@ -73,7 +79,7 @@ func run(o options) error {
 	if err := conn.Roundtrip(); err != nil {
 		return err
 	}
-	comp, wm, timing := &wayland.Compositor{}, &wayland.WmBase{}, &wayland.Presentation{}
+	comp, wm, timing, shm := &wayland.Compositor{}, &wayland.WmBase{}, &wayland.Presentation{}, &wayland.Shm{}
 	for _, b := range []struct {
 		iface string
 		ver   uint32
@@ -81,12 +87,17 @@ func run(o options) error {
 		obj   wayland.Object
 	}{
 		{"wl_compositor", 4, &comp.Proxy, comp}, {"xdg_wm_base", 1, &wm.Proxy, wm}, {"wp_presentation", 1, &timing.Proxy, timing},
+		{"wl_shm", 1, &shm.Proxy, shm},
 	} {
 		g, ok := reg.Find(b.iface)
 		if !ok || g.Version < b.ver {
 			return fmt.Errorf("the compositor has no %s of version %d", b.iface, b.ver)
 		}
-		if err := reg.Bind(g, b.ver, b.p, b.obj); err != nil {
+		ver := b.ver
+		if b.p == &timing.Proxy {
+			ver = min(g.Version, 2) // which has a refresh time for screens without a fixed one
+		}
+		if err := reg.Bind(g, ver, b.p, b.obj); err != nil {
 			return err
 		}
 	}
@@ -100,33 +111,35 @@ func run(o options) error {
 			outputs = append(outputs, out)
 		}
 	}
-	if o.implicit {
-		reg.Globals = without(reg.Globals, "wp_linux_drm_syncobj_manager_v1")
+	s := &shower{options: o, conn: conn, shm: shm, timing: timing, layouts: map[string]int{}}
+	var show *present.Display
+	if !o.shm {
+		if o.implicit {
+			reg.Globals = without(reg.Globals, "wp_linux_drm_syncobj_manager_v1")
+		}
+		if show, err = present.NewDisplay(reg); err != nil {
+			return err
+		}
+		number, err := show.Card()
+		if err != nil {
+			return err
+		}
+		begin := time.Now()
+		vo := vulkan.Options{Card: number, Log: func(s string) { fmt.Println("driver:", s) }}
+		if o.card != "" {
+			vo.Card, vo.Name = 0, o.card
+		}
+		card, err := vulkan.Open(vo)
+		if err != nil {
+			return err
+		}
+		defer card.Close()
+		fmt.Printf("card: %s, opened in %v\n", card.Info().Name, time.Since(begin).Round(time.Millisecond))
+		if p, r := card.Card(); p != number && r != number {
+			fmt.Println("NOTE: the compositor uses another card")
+		}
+		s.card = card
 	}
-	show, err := present.NewDisplay(reg)
-	if err != nil {
-		return err
-	}
-	number, err := show.Card()
-	if err != nil {
-		return err
-	}
-	begin := time.Now()
-	vo := vulkan.Options{Card: number, Log: func(s string) { fmt.Println("driver:", s) }}
-	if o.card != "" {
-		vo.Card, vo.Name = 0, o.card
-	}
-	card, err := vulkan.Open(vo)
-	if err != nil {
-		return err
-	}
-	defer card.Close()
-	fmt.Printf("card: %s, opened in %v\n", card.Info().Name, time.Since(begin).Round(time.Millisecond))
-	if p, r := card.Card(); p != number && r != number {
-		fmt.Println("NOTE: the compositor uses another card")
-	}
-
-	s := &shower{options: o, conn: conn, card: card, timing: timing, layouts: map[string]int{}}
 	if s.surface, err = comp.CreateSurface(); err != nil {
 		return err
 	}
@@ -141,10 +154,12 @@ func run(o options) error {
 	s.surface.OnLeave = func(id uint32) {
 		fmt.Printf("%4d ms: off screen %s\n", time.Since(started).Milliseconds(), names[id])
 	}
-	if s.chain, err = show.NewChain(card, s.surface, o.translucent); err != nil {
-		return err
+	if !o.shm {
+		if s.chain, err = show.NewChain(s.card, s.surface, o.translucent); err != nil {
+			return err
+		}
+		defer s.chain.Close()
 	}
-	defer s.chain.Close()
 	xs, err := wm.GetXdgSurface(s.surface)
 	if err != nil {
 		return err
@@ -200,6 +215,9 @@ func without(gs map[uint32]wayland.Global, iface string) map[uint32]wayland.Glob
 type shower struct {
 	options
 	conn    *wayland.Conn
+	shm     *wayland.Shm
+	still   []*still
+	frames  []*frame
 	card    *vulkan.Device
 	timing  *wayland.Presentation
 	surface *wayland.Surface
@@ -225,60 +243,71 @@ const flower = 512 // side of the turning shape
 
 func (s *shower) loop() error {
 	var err error
-	if s.atlas, err = s.card.NewTexture(device.R8, flower, flower, false); err != nil {
-		return err
+	if !s.options.shm {
+		if s.atlas, err = s.card.NewTexture(device.R8, flower, flower, false); err != nil {
+			return err
+		}
 	}
 	begin := time.Now()
 	s.begin = begin
-	ready, waits, frames := true, 0, 0
-	type flight struct {
-		t    device.Ticket
-		sent time.Time
-	}
-	fences := make(chan flight, 64)
-	times := make(chan time.Duration, 4096)
+	ready, waits, frames, sized := monotonic(), 0, 0, false
+	fences, done := make(chan *frame, 64), make(chan struct{})
 	go func() {
-		defer close(times)
+		defer close(done)
 		for f := range fences {
-			f.t.Wait(time.Second)
-			times <- time.Since(f.sent)
+			f.ticket.Wait(time.Second)
+			f.done = monotonic()
 		}
 	}()
 	cpu := processTime()
 	for !s.closed && time.Since(begin) < s.length {
-		if s.red {
+		if s.red && !s.options.shm {
 			if err := s.paintRed(); err != nil {
 				return err
 			}
 		}
-		if ready {
-			if s.resize {
+		if ready != 0 {
+			if s.resize && !sized { // a size stays until there is a picture
+				sized = true
 				a := time.Since(begin).Seconds()
 				s.size = image.Pt(s.w+int(200*math.Sin(a*3)), s.h+int(150*math.Cos(a*2)))
 			}
-			p, err := s.chain.Next(s.size)
+			f := &frame{ready: ready, begin: monotonic()}
+			at := time.Since(begin).Seconds()
+			var got bool
+			if s.options.shm {
+				got, err = s.showStill(frames)
+			} else {
+				var p *present.Picture
+				if p, err = s.chain.Next(s.size); p != nil {
+					got, err = true, s.show(f, p, frames, at)
+				}
+			}
 			if err != nil {
 				return err
 			}
-			if p == nil {
+			if !got {
 				waits++
 				s.second().waits++
 			} else {
-				k, sent, err := s.show(p, frames, time.Since(begin).Seconds())
-				if err != nil {
+				if err := s.feedback(f); err != nil {
 					return err
 				}
-				ready = false
+				ready, sized = 0, false
 				frames++
 				cb, err := s.surface.Frame()
 				if err != nil {
 					return err
 				}
-				cb.OnDone = func(uint32) { ready = true }
+				cb.OnDone = func(uint32) { ready = monotonic() }
 				if err := s.surface.Commit(); err != nil {
 					return err
 				}
-				fences <- flight{k, sent}
+				f.committed = monotonic()
+				s.frames = append(s.frames, f)
+				if f.ticket != nil {
+					fences <- f
+				}
 			}
 		}
 		if _, err := s.conn.DispatchTimeout(100 * time.Millisecond); err != nil {
@@ -288,11 +317,21 @@ func (s *shower) loop() error {
 	length := time.Since(begin)
 	cpu = processTime() - cpu
 	close(fences)
-	for t := range times {
-		s.gpuT = append(s.gpuT, t)
+	<-done
+	for _, f := range s.frames {
+		if f.done != 0 {
+			s.gpuT = append(s.gpuT, f.done-f.sent)
+		}
 	}
-	if err := s.card.Err(); err != nil {
-		return err
+	if s.card != nil {
+		if err := s.card.Err(); err != nil {
+			return err
+		}
+	}
+	if s.csv != "" {
+		if err := s.writeTimes(); err != nil {
+			return err
+		}
 	}
 	if s.presented == 0 {
 		return fmt.Errorf("no picture was shown, of %d", frames)
@@ -302,11 +341,11 @@ func (s *shower) loop() error {
 	}
 	fmt.Printf("size %v, %d frames in %.1f s: %.1f a second; the screen refreshes %.1f times a second\n",
 		s.size, frames, length.Seconds(), float64(frames)/length.Seconds(), 1e9/float64(max(s.refresh, 1)))
-	fmt.Printf("shown %d, never shown %d, refreshes missed %d, put on the screen without a copy %d\n", s.presented, s.discarded, s.missed, s.zeroCopy)
+	fmt.Printf("shown %d, never shown %d, refreshes without a new picture %d, put on the screen without a copy %d\n", s.presented, s.discarded, s.missed, s.zeroCopy)
 	fmt.Printf("flags of the shown ones: %#x (1 at a refresh, 2 clock of the screen, 4 its signal, 8 without a copy)\n", uint32(s.flags))
-	fmt.Println("second  sent  shown  never shown  missed  longest gap  no free picture")
+	fmt.Println("second  sent  shown  never shown  no new one  longest gap  no free picture")
 	for i, k := range s.tallies {
-		fmt.Printf("%6d %5d %6d %12d %7d %9.1f ms %16d\n", i, k.committed, k.presented, k.discarded, k.missed, float64(k.gap)/1e6, k.waits)
+		fmt.Printf("%6d %5d %6d %12d %11d %9.1f ms %16d\n", i, k.committed, k.presented, k.discarded, k.missed, float64(k.gap)/1e6, k.waits)
 	}
 	fmt.Printf("the app's processor time: %v a frame; no free picture: %d times; pictures painted red: %d\n",
 		(cpu / time.Duration(frames)).Round(time.Microsecond), waits, s.painted)
@@ -338,15 +377,14 @@ func quad(f *device.Frame, p *device.Pass, r image.Rectangle, c gfx.Color, b dev
 
 // show draws frame n into the window's picture, sends it to the card and
 // attaches it.
-func (s *shower) show(p *present.Picture, n int, at float64) (device.Ticket, time.Time, error) {
-	none := time.Time{}
+func (s *shower) show(times *frame, p *present.Picture, n int, at float64) error {
 	if s.canvas == nil || s.canvas.Size() != s.size {
 		if s.canvas != nil {
 			s.canvas.Free()
 		}
 		var err error
 		if s.canvas, err = s.card.NewTexture(device.BGRA8, s.size.X, s.size.Y, true); err != nil {
-			return nil, none, err
+			return err
 		}
 	}
 	begin := time.Now()
@@ -373,9 +411,10 @@ func (s *shower) show(p *present.Picture, n int, at float64) (device.Ticket, tim
 	s.drawT = append(s.drawT, time.Since(begin))
 
 	sent := time.Now()
+	times.sent = monotonic()
 	f, err := s.card.NewFrame()
 	if err != nil {
-		return nil, none, err
+		return err
 	}
 	copy(f.Upload(s.atlas, bounds, true), s.list)
 	back := gfx.RGB(245, 246, 250)
@@ -403,30 +442,113 @@ func (s *shower) show(p *present.Picture, n int, at float64) (device.Ticket, tim
 	s.chain.Copy(f, p, s.canvas, []image.Rectangle{all})
 	k, err := s.card.Submit(f)
 	if err != nil {
-		return nil, none, err
+		return err
 	}
 	s.sendT = append(s.sendT, time.Since(sent))
 	begin = time.Now()
 	if err := s.chain.Attach(p, k); err != nil {
-		return nil, none, err
+		return err
 	}
-	s.surface.DamageBuffer(0, 0, int32(s.size.X), int32(s.size.Y))
+	damage := s.size
+	if s.small {
+		damage = image.Pt(square, square)
+	}
+	s.surface.DamageBuffer(0, 0, int32(damage.X), int32(damage.Y))
 	s.attachT = append(s.attachT, time.Since(begin))
 	s.layouts[fmt.Sprintf("%#x, %d planes", p.Texture.Modifier, len(p.Texture.Planes))]++
-	return k, sent, s.feedback(sent)
+	times.ticket = k
+	return nil
 }
 
-func (s *shower) feedback(sent time.Time) error {
+// frame is one picture's times, on the monotonic clock.
+type frame struct {
+	ticket    device.Ticket
+	ready     time.Duration // the compositor asked for it
+	begin     time.Duration
+	sent      time.Duration // to the card
+	committed time.Duration
+	done      time.Duration // by the card
+	shown     time.Duration // on the screen, 0 if never
+	heard     time.Duration // that it was shown, or never will be
+	how       wayland.Presented
+}
+
+func (s *shower) writeTimes() error {
+	f, err := os.Create(s.csv)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(f, "picture,asked_ms,begin_ms,committed_ms,card_done_ms,shown_ms,heard_ms,flags,refresh_ns")
+	from := s.frames[0].begin
+	ms := func(d time.Duration) string {
+		if d == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%.3f", float64(d-from)/1e6)
+	}
+	for i, k := range s.frames {
+		fmt.Fprintf(f, "%d,%s,%s,%s,%s,%s,%s,%d,%d\n", i, ms(k.ready), ms(k.begin), ms(k.committed), ms(k.done), ms(k.shown), ms(k.heard), k.how.Flags, k.how.Refresh)
+	}
+	return f.Close()
+}
+
+const square = 64
+
+// still is a picture in ordinary memory. Its square is of one colour.
+type still struct {
+	*wayland.ShmImage
+	busy bool
+}
+
+// showStill attaches the next of eight still pictures that differ in the
+// square. It is false if that one is in use.
+func (s *shower) showStill(n int) (bool, error) {
+	const count = 8
+	if len(s.still) < count || s.still[0].Width != s.size.X || s.still[0].Height != s.size.Y {
+		for _, x := range s.still {
+			x.Destroy()
+		}
+		s.still = nil
+		m := image.NewRGBA(image.Rectangle{Max: s.size})
+		draw.Draw(m, m.Rect, image.NewUniform(color.RGBA{245, 246, 250, 255}), image.Point{}, draw.Src)
+		for i := range count {
+			c := uint8(i * 255 / count)
+			draw.Draw(m, image.Rect(0, 0, square, square), image.NewUniform(color.RGBA{c, 80, 255 - c, 255}), image.Point{}, draw.Src)
+			im, err := wayland.NewShmImage(s.shm, m)
+			if err != nil {
+				return false, err
+			}
+			x := &still{ShmImage: im}
+			im.Buffer.OnRelease = func() { x.busy = false }
+			s.still = append(s.still, x)
+		}
+	}
+	x := s.still[n%count]
+	if x.busy {
+		return false, nil
+	}
+	x.busy = true
+	if n == 0 {
+		s.surface.DamageBuffer(0, 0, int32(s.size.X), int32(s.size.Y))
+	}
+	s.surface.DamageBuffer(0, 0, square, square)
+	s.layouts["ordinary memory"]++
+	return true, s.surface.Attach(x.Buffer, 0, 0)
+}
+
+func (s *shower) feedback(f *frame) error {
 	fb, err := s.timing.Feedback(s.surface)
 	if err != nil {
 		return err
 	}
 	s.second().committed++
 	fb.OnDiscarded = func() {
+		f.heard = monotonic()
 		s.discarded++
 		s.second().discarded++
 	}
 	fb.OnPresented = func(p wayland.Presented) {
+		f.how, f.heard = p, monotonic()
 		s.presented++
 		k := s.second()
 		k.presented++
@@ -445,10 +567,9 @@ func (s *shower) feedback(sent time.Time) error {
 			k.missed += missed
 			k.gap = max(k.gap, gap)
 		}
-		s.lastAt = at
+		s.lastAt, f.shown = at, at
 		if s.presented > 10 { // the first ones wait for the window to open
-			now := monotonic()
-			s.latency = append(s.latency, at-(now-time.Since(sent)))
+			s.latency = append(s.latency, at-f.begin)
 		}
 	}
 	return nil

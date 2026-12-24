@@ -34,7 +34,7 @@ func TestAnnounceEvent(t *testing.T) {
 	cl := newClient(t, nil)
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
 	a.Update(1, sampleTree("OK", "", 2))
-	<-cl.sig // the window is added
+	cl.skipWindow()
 
 	a.Announce(1, "   ", Assertive) // nothing to say
 	a.Announce(1, " 3 files copied ", Polite)
@@ -100,7 +100,7 @@ func TestInvalidBusyStates(t *testing.T) {
 	cl := newClient(t, nil)
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+a.bus.c.Name+"'")
 	a.Update(1, sampleTree("OK", "", 2))
-	<-cl.sig
+	cl.skipWindow()
 	next := sampleTree("OK", "", 2)
 	next.Nodes[3].States |= Invalid
 	next.Nodes[3].Bounds = gfx.Rect{X: 10, Y: 50, W: 200, H: 30}

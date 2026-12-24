@@ -675,12 +675,13 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 1, true
 	case win32.WM_CAPTURECHANGED:
 		// Another window took the mouse while buttons were held: report
-		// the releases the app will not otherwise see.
+		// the releases the app will not otherwise see, at lostPos, so
+		// that nothing takes them for a click or a drop.
 		if win32.HWND(lp) != h {
 			for len(ww.held) > 0 {
 				btn := ww.held[len(ww.held)-1]
 				ww.held = ww.held[:len(ww.held)-1]
-				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
+				b.app.push(ButtonEvent{w, btn, false, lostPos, lostPos, b.mods()})
 				if len(ww.held) == 0 {
 					ww.ups.add(b.app, false, winRelease{})
 				}
@@ -1157,11 +1158,13 @@ func removeKey(ks []keyDown, code uint32) []keyDown {
 
 // releaseKeys reports keys still down as released when focus leaves.
 func (b *winBackend) releaseKeys(ww *winWindow) {
+	n := len(b.app.queue)
 	for len(b.keysDown) > 0 {
 		k := b.keysDown[len(b.keysDown)-1]
 		b.keysDown = b.keysDown[:len(b.keysDown)-1]
 		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false})
 	}
+	b.app.loseKeys(n)
 	b.surr = 0
 }
 

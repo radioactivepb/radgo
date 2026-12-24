@@ -325,8 +325,8 @@ func TestNewStuckWatcher(t *testing.T) {
 	}
 }
 
-// Plasma calls Activate on a left click whatever ItemIsMenu says, and opens
-// the menu if that fails.
+// Plasma 5.27 calls Activate on a left click whatever ItemIsMenu says, and
+// opens the menu if that fails.
 func TestActivateWithoutActionFails(t *testing.T) {
 	startBus(t)
 	host, reg := startWatcher(t)

@@ -93,7 +93,10 @@ func (r *Root) syncFocusWithin() {
 	r.hold()
 	defer r.release()
 	for _, c := range calls {
-		c.w.FocusWithinChanged(c.within)
+		// The handler before may have removed this one.
+		if c.w.(Widget).WidgetBase().root == r {
+			c.w.FocusWithinChanged(c.within)
+		}
 	}
 }
 

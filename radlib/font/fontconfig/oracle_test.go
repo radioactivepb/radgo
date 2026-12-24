@@ -214,6 +214,37 @@ func TestOracleNotFirst(t *testing.T) {
 	}
 }
 
+// TestOracleEditPlace compares where edits land with fc-pattern (#182).
+func TestOracleEditPlace(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		t.Skip("fontconfig is not the platform's font configuration")
+	}
+	bin, err := exec.LookPath("fc-pattern")
+	if err != nil {
+		t.Skip("fc-pattern not installed")
+	}
+	file := filepath.Join(t.TempDir(), "fonts.conf")
+	t.Setenv("FONTCONFIG_FILE", file)
+	for _, tc := range editPlaceCases {
+		conf := "<fontconfig><match>" + tc.rule + "</match></fontconfig>"
+		if err := os.WriteFile(file, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(bin, "-c", "--format", "%{family}", tc.in).Output()
+		if err != nil {
+			t.Fatalf("%s: fc-pattern %s: %v", tc.rule, tc.in, err)
+		}
+		got := cfg.Substitute(Pattern{Families: strings.Split(tc.in, ",")})
+		if want := strings.TrimSpace(string(out)); strings.Join(got, ",") != want {
+			t.Errorf("%s on %s: got %q, want %q", tc.rule, tc.in, got, want)
+		}
+	}
+}
+
 // renderLine formats r as fc-pattern's format line above: unset values
 // are empty, booleans True/False, constants their numbers.
 func renderLine(r Rendering) string {

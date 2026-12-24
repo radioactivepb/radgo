@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/font/sysfont"
 ```
 
-Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names and style without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
+Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names, style and kind (monospaced, coloured, variable: see sfnt.Info) without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
 
 On Linux and the BSDs it follows the user's font settings, read once per process with font/fontconfig (no cgo, no programs run): Dirs adds the directories fontconfig's configuration names, Scan with no arguments leaves out the files it rejects, and Preferred, SansSerif and Monospace put the fonts chosen in the desktop's settings and in fontconfig's configuration first. On macOS and Windows it looks in the platform's font directories and uses built\-in preference lists.
 
@@ -176,7 +176,11 @@ type Font struct {
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic. As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
+Match returns the font of the first family in families that is installed, choosing the face closest to weight (400 is regular, 700 bold) and italic.
+
+A variable font with a weight axis (MaxWeight above 0) has every weight from MinWeight to MaxWeight: it is as close to weight as the nearest of them. Draw the Font that Match returns at weight, with sfnt.Font.Instance(map[string]float64\{"wght": float64(weight)\}) (or radui/text.Font.Instance); as it is, it has its default weight, Style.Weight. Among equally close faces one that is that close without its axis comes first, so a static Regular or Bold is chosen over a variable font whose default is another weight. A program that cannot draw other weights can set MinWeight and MaxWeight to 0 in its copy of fonts, and match by default weights only.
+
+As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>
 ### func Scan
@@ -257,7 +261,7 @@ Fonts returns the fonts that contain r, in the order of the slice given to NewIn
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool)
 ```
 
-Match returns a font that contains r. It tries the families in order first, comparing names as the package\-level Match does, and then every font; in each case it picks the face closest to weight and italic, as Match does, and among equally close faces the first in the slice given to NewIndex. Only the cmaps of the named families are read when one of them contains r.
+Match returns a font that contains r. It tries the families in order first, comparing names as the package\-level Match does, and then every font; in each case it picks the face closest to weight and italic, as Match does (which says how a variable font counts and how to draw it at weight), and among faces equal in that the first in the slice given to NewIndex. Only the cmaps of the named families are read when one of them contains r. r is looked for also where MatchText would pass over it: Match of a joiner such as U\+200D returns a font that has it.
 
 <a name="Index.MatchText"></a>
 ### func (\*Index) MatchText
@@ -266,7 +270,9 @@ Match returns a font that contains r. It tries the families in order first, comp
 func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool)
 ```
 
-MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script. An empty s is in every font.
+MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script.
+
+Characters that need no glyph are not looked for: the C0 and C1 controls (with tab and newline) and DEL, the line and paragraph separators, bytes that are not valid UTF\-8 (a U\+FFFD written in s is looked for), and the default ignorable characters that font/shape hides, such as ZWJ, ZWNJ, variation selectors, bidi marks, the soft hyphen and the byte order mark. An s that is empty or has only such characters is in every font.
 
 Experimental: new in 0.5.
 

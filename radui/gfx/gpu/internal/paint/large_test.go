@@ -5,9 +5,12 @@ package paint
 import (
 	"bytes"
 	"errors"
+	"hash/maphash"
 	"image"
 	"math"
 	"math/rand/v2"
+	"runtime"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -234,6 +237,47 @@ func TestLargePictureTiles(t *testing.T) {
 	if len(p.places) != 1 {
 		t.Errorf("%d places", len(p.places))
 	}
+}
+
+// The hashes don't depend on how many goroutines read the picture, and each
+// belongs to its own tile (#372).
+func TestTiles(t *testing.T) {
+	p := &Painter{seed: maphash.MakeSeed()}
+	const w, h = 2100, 1301 // the last tiles are smaller
+	s := noise(w, h, 5)
+	all := tilesOf(image.Rect(0, 0, w, h))
+	many := p.tiles(s, all)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	one := p.tiles(s, all)
+	runtime.GOMAXPROCS(8) // also on a machine with one core
+	if !slices.Equal(one, many) || !slices.Equal(one, p.tiles(s, all)) {
+		t.Fatal("the hashes depend on the number of goroutines")
+	}
+	part := image.Rect(1, 3, all.Max.X, 35)
+	got := p.tiles(s, part)
+	for i, x := range got {
+		if want := one[(part.Min.Y+i/part.Dx())*all.Dx()+part.Min.X+i%part.Dx()]; x != want {
+			t.Fatalf("tile %d of a part is another one", i)
+		}
+	}
+	for _, at := range []image.Point{{0, 0}, {tileW - 1, tileH}, {w - 1, h - 1}, {777, 1000}} {
+		s.Pix[at.Y*s.Stride+4*at.X] ^= 1
+		changed := p.tiles(s, all)
+		for i := range changed {
+			if is, want := changed[i] != one[i], i == at.Y/tileH*all.Dx()+at.X/tileW; is != want {
+				t.Errorf("pixel %v: tile %d has changed: %v", at, i, is)
+			}
+		}
+		s.Pix[at.Y*s.Stride+4*at.X] ^= 1
+	}
+	// What an app does wrong can be recovered from.
+	defer func() {
+		if recover() == nil {
+			t.Error("no panic without the last row")
+		}
+	}()
+	s.Pix = s.Pix[:len(s.Pix)-4]
+	p.tiles(s, all)
 }
 
 // BenchmarkPicture draws an opaque picture that the card has: a text cursor

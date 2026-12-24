@@ -111,7 +111,7 @@ func (ww *wlWindow) startRender() bool {
 		ww.stopRender() // its pictures are of the wrong kind
 	}
 	z := ww.renderTrouble()
-	if ww.w.renderer == nil || z.never || ww.hidden || time.Now().Before(z.after) {
+	if ww.w.renderer == nil || z.never || ww.roleless() || time.Now().Before(z.after) {
 		return false
 	}
 	d := ww.b.renderDisplay(ww.w.renderer)
@@ -252,7 +252,7 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	g := &ww.gpu
 	g.canvas = nil
-	if ww.hidden {
+	if ww.roleless() {
 		g.r.Drop()
 		return nil
 	}

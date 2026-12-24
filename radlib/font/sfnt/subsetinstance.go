@@ -20,12 +20,21 @@ const maxSubsetGlyf = 1 << 27
 // default instance's.
 //
 // It returns an error wrapping ErrUnsupported for a font without TrueType
-// outlines.
+// outlines. It returns one wrapping ErrMalformed, as SubsetRenumbered
+// does, when order is empty, has more than 65,535 glyphs or names a
+// glyph the font does not have (that error also wraps ErrNoGlyph), when
+// the head or hhea table is missing or short, and when the outlines would
+// take more than 128 MiB.
 //
 // Experimental: new in 0.5.
 func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	if f.glyf == nil {
 		return nil, fmt.Errorf("%w: an instance without TrueType outlines", ErrUnsupported)
+	}
+	for _, g := range order {
+		if int(g) >= f.numGlyphs {
+			return nil, glyphRangeError(g)
+		}
 	}
 	if len(order) == 0 || len(order) > 0xFFFF {
 		return nil, fmt.Errorf("%w: %d glyphs", ErrMalformed, len(order))
@@ -50,10 +59,7 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	var o Outline
 	maxPoints, maxContours := 0, 0
 	for _, g := range order {
-		if err := f.LoadGlyph(g, &o); err != nil {
-			if int(g) >= f.numGlyphs {
-				return nil, fmt.Errorf("glyph %d: %w", g, err)
-			}
+		if f.LoadGlyph(g, &o) != nil {
 			o.Segments = o.Segments[:0]
 		}
 		loca = be.AppendUint32(loca, uint32(len(glyf)))
@@ -88,6 +94,17 @@ func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	tables["maxp"] = maxp
 	return assemble(tables, false), nil
 }
+
+// glyphRangeError is SubsetInstance's error for a glyph the font does
+// not have. It reads as SubsetRenumbered's and also matches ErrNoGlyph,
+// which SubsetInstance returned alone in 0.5.0.
+type glyphRangeError GlyphID
+
+func (g glyphRangeError) Error() string {
+	return fmt.Sprintf("%v: glyph %d out of range", ErrMalformed, GlyphID(g))
+}
+
+func (g glyphRangeError) Unwrap() []error { return []error{ErrMalformed, ErrNoGlyph} }
 
 // encodeGlyph writes the outline segs, of lines and quadratic curves, as a
 // simple glyph of the glyf table, and returns it with its numbers of

@@ -7,6 +7,33 @@ type cmapTable struct {
 	symbol bool // Windows symbol encoding: characters live at U+F000+code
 }
 
+// cmapScore ranks a cmap subtable by its encoding record and format, the
+// higher the better; 0 is a format this package does not read.
+func cmapScore(pid, eid, format uint16) int {
+	score := 0
+	switch {
+	case pid == 3 && eid == 10, pid == 0 && (eid == 4 || eid == 6):
+		score = 50
+	case pid == 3 && eid == 1, pid == 0 && eid <= 3:
+		score = 40
+	case pid == 0:
+		score = 30
+	case pid == 3 && eid == 0:
+		score = 20
+	case pid == 1 && eid == 0:
+		score = 10
+	}
+	switch format {
+	case 12, 13:
+		return score + 5
+	case 4:
+		return score + 3
+	case 0, 6:
+		return score + 1
+	}
+	return 0 // format 14 (variation sequences), 2, 8, 10: not here
+}
+
 // parseCmap picks the best Unicode subtable: full-repertoire formats 12
 // and 13 first, then BMP format 4, then anything Unicode, then symbol.
 func parseCmap(c data) cmapTable {
@@ -19,29 +46,7 @@ func parseCmap(c data) cmapTable {
 			continue
 		}
 		format := sub.u16(0)
-		score := 0
-		switch {
-		case pid == 3 && eid == 10, pid == 0 && (eid == 4 || eid == 6):
-			score = 50
-		case pid == 3 && eid == 1, pid == 0 && eid <= 3:
-			score = 40
-		case pid == 0:
-			score = 30
-		case pid == 3 && eid == 0:
-			score = 20
-		case pid == 1 && eid == 0:
-			score = 10
-		}
-		switch format {
-		case 12, 13:
-			score += 5
-		case 4:
-			score += 3
-		case 0, 6:
-			score += 1
-		default:
-			continue // format 14 (variation sequences), 2, 8, 10: not here
-		}
+		score := cmapScore(pid, eid, format)
 		if score > bestScore {
 			best, bestScore = cmapTable{sub: sub, format: format, symbol: pid == 3 && eid == 0}, score
 		}

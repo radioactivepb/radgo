@@ -66,7 +66,7 @@ func ReadCoverage(r io.ReaderAt, i int, maxGroups int) (RangeSet, error) {
 	if maxGroups == 0 {
 		maxGroups = DefaultMaxCmapGroups
 	}
-	f, _, _, err := readDirectory(r, i, map[uint32]int64{tag("maxp"): 6, tag("cmap"): maxCmapRead})
+	f, _, _, _, err := readDirectory(r, i, map[uint32]int64{tag("maxp"): 6, tag("cmap"): maxCmapRead})
 	if err != nil {
 		return nil, err
 	}

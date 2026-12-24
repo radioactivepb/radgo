@@ -142,6 +142,9 @@ func TestKeyTable(t *testing.T) {
 
 // TestEncodeKey checks what key presses send in the usual modes.
 func TestEncodeKey(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false // a Mac's keypad always types
 	cases := []struct {
 		key   window.Key
 		mods  window.Mods
@@ -163,7 +166,10 @@ func TestEncodeKey(t *testing.T) {
 		{window.KeyA, window.ModShift, vt.Modes{}, "", false},
 		{window.KeyEscape, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[27u", false},
 		{window.KeyA, window.ModCtrl | window.ModShift, vt.Modes{ModifyOtherKeys: 2}, "\x1b[27;6;65~", true},
-		{window.KeyKP5, 0, vt.Modes{AppKeypad: true}, "\x1bOu", true},
+		{window.KeyKPAdd, 0, vt.Modes{AppKeypad: true}, "\x1bOk", true},
+		{window.KeyKPEnter, 0, vt.Modes{AppKeypad: true}, "\x1bOM", true},
+		{window.KeyKPAdd, window.ModNumLock, vt.Modes{AppKeypad: true}, "", false},
+		{window.KeyKPEnter, window.ModNumLock, vt.Modes{AppKeypad: true}, "\r", false},
 		{window.KeyA, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "", false},
 		{window.KeyA, window.ModCtrl, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[97;5u", true},
 	}
@@ -192,8 +198,9 @@ func TestViewKeypad(t *testing.T) {
 		{"", "", window.KeyKP5, "5", "5"},
 		{"", "", window.KeyKPDecimal, ",", ","}, // a German layout
 		{"", "", window.KeyKPAdd, "+", "+"},
-		{"\x1b=", "\x1b>", window.KeyKP5, "5", "\x1bOu"},
-		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "\x1bOk"},
+		{"\x1b=", "\x1b>", window.KeyKP5, "5", "5"}, // vim turns the mode on (#364)
+		{"\x1b=", "\x1b>", window.KeyKPDecimal, ",", ","},
+		{"\x1b=", "\x1b>", window.KeyKPAdd, "+", "+"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP5, "5", "5"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPDecimal, ",", ","},         // the layout's, not "."
 		{"\x1b[>2u", "\x1b[<u", window.KeyKP5, "5", "5\x1b[53;129:3u"}, // and its release
@@ -201,7 +208,7 @@ func TestViewKeypad(t *testing.T) {
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPAdd, "+", "\x1b[57413;129;43u"},
 		// The keypad's "=" types once too (#354).
 		{"", "", window.KeyKPEqual, "=", "="},
-		{"\x1b=", "\x1b>", window.KeyKPEqual, "=", "\x1bOX"},
+		{"\x1b=", "\x1b>", window.KeyKPEqual, "=", "="},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPEqual, "=", "="},
 		{"\x1b[>8u", "\x1b[<u", window.KeyKPEqual, "=", "\x1b[57415;129u"},
 		{"\x1b[>24u", "\x1b[<u", window.KeyKPEqual, "=", "\x1b[57415;129;61u"},
@@ -245,14 +252,25 @@ func TestViewKeypadModes(t *testing.T) {
 		{"\x1b[>3u", "\x1b[<u", window.KeyKPDecimal, num, ",", ",\x1b[57416;129:3u"},
 		// The operators type with and without Num Lock.
 		{"\x1b[>1u", "\x1b[<u", window.KeyKPDivide, 0, "÷", "÷"},
-		// Flags that change no presses leave the application keypad on.
-		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKP5, num, "5", "\x1bOu"},
+		// The application keypad is for the operators without Num Lock,
+		// also under flags that change no presses.
+		{"\x1b=", "\x1b>", window.KeyKPAdd, 0, "+", "\x1bOk"},
+		{"\x1b=", "\x1b>", window.KeyKPEqual, 0, "=", "\x1bOX"},
+		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKPAdd, 0, "+", "\x1bOk"},
+		{"\x1b=\x1b[>4u", "\x1b[<u\x1b>", window.KeyKP5, num, "5", "5"},
 		// Navigation.
 		{"", "", window.KeyKP7, 0, "", "\x1b[H"},
 		{"", "", window.KeyKP5, 0, "", "\x1b[E"},
 		{"", "", window.KeyKPDecimal, 0, "", "\x1b[3~"},
 		{"\x1b=", "\x1b>", window.KeyKP8, 0, "", "\x1b[A"},
-		{"", "", window.KeyKP7, num | shift, "", "\x1b[1;2H"},
+		// Shift with Num Lock only chooses the key (#365).
+		{"", "", window.KeyKP7, num | shift, "", "\x1b[H"},
+		{"", "", window.KeyKP3, num | shift, "", "\x1b[6~"},
+		{"\x1b=", "\x1b>", window.KeyKP2, num | shift, "", "\x1b[B"},
+		{"", "", window.KeyKP2, num | shift | window.ModCtrl, "", "\x1b[1;5B"},
+		{"", "", window.KeyKP2, shift, "", "\x1b[1;2B"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, num | shift, "", "\x1b[57423;129u\x1b[57423;129:3u"},
+		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, shift, "", "\x1b[57423;2u\x1b[57423;2:3u"},
 		{"\x1b[>1u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
 		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u\x1b[57423;1:3u"},
 		{"\x1b[>8u", "\x1b[<u", window.KeyKP7, 0, "", "\x1b[57423u"},
@@ -287,14 +305,80 @@ func TestViewKeypadModes(t *testing.T) {
 	}
 	h.Send(window.KeyEvent{Key: window.KeyKP4})
 
-	// A Mac's keypad has no Num Lock and types.
+	// A Mac's keypad has no Num Lock and types, in the application keypad
+	// mode too.
 	isMac = true
+	feed(t, h, p, v, "\x1b=")
 	h.Send(window.KeyEvent{Key: window.KeyKP7, Pressed: true})
 	h.Send(window.TextEvent{Text: "7"})
 	h.Send(window.KeyEvent{Key: window.KeyKP7})
 	h.Send(window.TextEvent{Text: "|"})
 	if got := p.take(t, 2); got != "7|" {
 		t.Errorf("KP7 on a Mac: %q", got)
+	}
+}
+
+// TestViewKeyLayout: keys on layouts other than US, as KeyEvent.Layout
+// tells them (#277).
+func TestViewKeyLayout(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false
+	v, h, p := newViewH(t)
+	const shift, ctrl, alt = window.ModShift, window.ModCtrl, window.ModAlt
+	lay := func(pos window.Key, plain, shifted, typed rune, consumed window.Mods) window.KeyLayout {
+		return window.KeyLayout{Position: pos, Plain: plain, Shifted: shifted, Typed: typed, Consumed: consumed}
+	}
+	fr0 := lay(window.Key0, 'à', '0', 'à', 0)
+	fr7 := lay(window.Key7, 'è', '7', '7', shift)
+	ruC := lay(window.KeyC, 'с', 'С', 'с', 0)
+	de7 := lay(window.Key7, '7', '/', '/', shift)
+	deU := lay(window.KeyLeftBracket, 'ü', 'Ü', 'ü', 0)
+	for _, c := range []struct {
+		name, mode, reset string
+		key               window.Key
+		mods              window.Mods
+		layout            window.KeyLayout
+		text, want        string
+	}{
+		{"French Alt+à", "", "", window.KeyUnknown, alt, fr0, "", "\x1bà"},
+		{"French Alt+Shift+7", "", "", window.KeyUnknown, alt | shift, fr7, "", "\x1b7"},
+		{"French à", "", "", window.KeyUnknown, 0, fr0, "à", "à"},
+		{"Russian Alt+c", "", "", window.KeyUnknown, alt, ruC, "", "\x1bс"},
+		{"Russian Ctrl+c", "", "", window.KeyUnknown, ctrl, ruC, "", "\x03"},
+		{"German Ctrl+Shift+7", "", "", window.Key7, ctrl | shift, de7, "", "\x1f"},
+		{"US Ctrl+;", "", "", window.KeySemicolon, ctrl, lay(window.KeySemicolon, ';', ':', ';', 0), "", ";"},
+		{"US Ctrl+Space", "", "", window.KeySpace, ctrl, lay(window.KeySpace, ' ', ' ', ' ', 0), "", "\x00"},
+		{"German AltGr+Q on Windows", "", "", window.KeyQ, ctrl | alt, lay(window.KeyQ, 'q', 'Q', '@', ctrl|alt), "@", "@"},
+		{"Ctrl+Alt+A on Windows", "", "", window.KeyA, ctrl | alt, lay(window.KeyA, 'a', 'A', 'a', 0), "", "\x1b\x01"},
+		{"modifyOtherKeys", "\x1b[>4;2m", "\x1b[>4;0m", window.KeyUnknown, ctrl, deU, "", "\x1b[27;5;252~"},
+		{"kitty, German Ctrl+Shift+7", "\x1b[>5u", "\x1b[<u", window.Key7, ctrl | shift, de7, "", "\x1b[55:47;6u"},
+		{"kitty, German Ctrl+ü", "\x1b[>5u", "\x1b[<u", window.KeyUnknown, ctrl, deU, "", "\x1b[252::91;5u"},
+		{"kitty, Russian Ctrl+c", "\x1b[>5u", "\x1b[<u", window.KeyUnknown, ctrl, ruC, "", "\x1b[1089::99;5u"},
+		{"kitty without alternates", "\x1b[>1u", "\x1b[<u", window.KeyUnknown, ctrl, ruC, "", "\x1b[1089;5u"},
+		{"kitty, text", "\x1b[>1u", "\x1b[<u", window.KeyUnknown, 0, ruC, "с", "с"},
+		{"kitty, all keys", "\x1b[>31u", "\x1b[<u", window.Key7, shift, de7, "/", "\x1b[55:47;2;47u\x1b[55:47;2:3u"},
+		{"kitty, all keys, AltGr on Windows", "\x1b[>24u", "\x1b[<u", window.KeyQ, ctrl | alt,
+			lay(window.KeyQ, 'q', 'Q', '@', ctrl|alt), "@", "\x1b[113;;64u"},
+	} {
+		if c.mode != "" {
+			feed(t, h, p, v, c.mode)
+		}
+		h.Root().Handle(window.KeyEvent{Key: c.key, Pressed: true, Mods: c.mods, Layout: c.layout})
+		if c.text != "" {
+			h.Root().Handle(window.TextEvent{Text: c.text})
+		}
+		h.Frame()
+		up := c.layout
+		up.Typed, up.Consumed = 0, 0
+		h.Send(window.KeyEvent{Key: c.key, Mods: c.mods, Layout: up})
+		h.Send(window.TextEvent{Text: "|"}) // the end
+		if got := p.take(t, len(c.want)+1); got != c.want+"|" {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want+"|")
+		}
+		if c.reset != "" {
+			feed(t, h, p, v, c.reset)
+		}
 	}
 }
 
@@ -713,5 +797,32 @@ func TestViewPixels(t *testing.T) {
 	h.Frame()
 	if got := fmt.Sprint(log); got != want() {
 		t.Errorf("resize: %s, want %s", got, want())
+	}
+}
+
+// TestViewScrollEnd: the end of a touchpad scroll is no wheel notch for
+// a program that asked for the mouse or is on the alternate screen, and
+// leaves the history where it is (#282).
+func TestViewScrollEnd(t *testing.T) {
+	v, h, p := newViewH(t)
+	end := window.ScrollEvent{X: 100, Y: 100, Precise: true, End: true}
+	feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+	h.Scroll(100, 100, 0, -1)
+	h.Settle(100) // the wheel glides
+	off := v.c.bar.Offset()
+	h.Send(end)
+	h.Settle(100)
+	if v.c.bar.Offset() != off {
+		t.Errorf("history moved from %v to %v", off, v.c.bar.Offset())
+	}
+	for _, mode := range []string{"\x1b[?1000h", "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1049h"} {
+		feed(t, h, p, v, mode)
+		p.take(t, 0)
+		h.Send(end)
+		h.Send(window.KeyEvent{Key: window.KeyUp, Pressed: true}) // the next thing sent
+		h.Send(window.KeyEvent{Key: window.KeyUp})
+		if got := p.take(t, 3); got != "\x1b[A" {
+			t.Errorf("after %q an end sent %q", mode, got)
+		}
 	}
 }

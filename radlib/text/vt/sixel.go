@@ -24,12 +24,14 @@ func (s *Screen) dcs(data []byte) {
 	if i >= len(data) || data[i] != 'q' {
 		return
 	}
+	if !s.workLeft() {
+		return
+	}
 	img := sixel.DecodeOptions(data[i+1:], &sixel.Options{MaxSide: maxImageSide, MaxPixels: int(s.imageLimit() / 4)})
 	if img == nil {
 		return
 	}
-	s.gfx.nextID++
-	im := &Image{ID: 1<<31 | s.gfx.nextID, Pix: img}
+	im := &Image{ID: s.gfx.newID(), Pix: img, own: true}
 	x := s.cur.x
 	p := &Placement{Image: im, Src: img.Bounds()}
 	// A sixel drawn over an older one (animations, redraws) replaces it.
@@ -37,19 +39,19 @@ func (s *Screen) dcs(data []byte) {
 	cols := (img.Bounds().Dx() + s.cellW - 1) / s.cellW
 	rows := (img.Bounds().Dy() + s.cellH - 1) / s.cellH
 	s.deletePlacements(func(q *Placement) bool {
-		return q.Image.ID&(1<<31) != 0 && q.alt == s.modes.AltScreen && q.line >= line && q.Col >= x &&
-			q.line+int64(q.Rows) <= line+int64(rows) && q.Col+q.Cols <= x+cols
+		return q.alt == s.modes.AltScreen && q.line >= line && q.Col >= x &&
+			q.line+int64(q.Rows) <= line+int64(rows) && q.Col+q.Cols <= x+cols && q.Image.own
 	})
-	s.gcImages()
+	// Drawing one can paint each pixel several times. All of it is counted
+	// once it is done, so an image is either whole or not there.
+	s.addWork(sixelWork*int64(len(img.Pix)) + s.scrollWork(rows))
 	if !s.addImage(im) {
 		return
 	}
 	s.place(p, true)
 	// The text cursor ends up on the line below the image, in the column
 	// where the image started.
-	for i := 0; i < p.Rows; i++ {
-		s.index()
-	}
+	s.indexN(p.Rows)
 	s.cur.x = x
 	s.cur.wrapNext = false
 }

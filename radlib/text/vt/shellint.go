@@ -105,6 +105,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		return
 	case 'C':
 		s.settleHeld(true)
+		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState = 1
@@ -185,6 +186,12 @@ type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
+	// guessed: at is where a shell that says nothing about its prompt
+	// turned bracketed paste on, as bash does. That is a bound for what
+	// it may have drawn, but not what it draws again: readline goes back
+	// to the last row of the prompt only. Resize rewraps the rows above
+	// that one like any other text (see reflow).
+	guessed bool
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
@@ -250,12 +257,13 @@ func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
 // redraws. track is as for Resize.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
+		s.settleCleared(0)
 		s.reflow(s.cols, s.rows, track, nil, nil)
 		s.markAllDirty()
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
-	s.ptyCols = cols
+	s.ptyCols, s.ptyRows = cols, s.rows
 }
 
 // SetShellEditing says whether the shell is in the foreground, editing
@@ -281,6 +289,19 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
+}
+
+// clearOutput forgets the part of the last command's output that is on
+// the screen, which is being erased.
+func (s *Screen) clearOutput() {
+	total := s.hist.total
+	switch {
+	case s.outputState != 2:
+	case s.output[0].Line >= total:
+		s.outputState = 0
+	case s.output[1].Line >= total:
+		s.output[1] = Pos{Line: total}
+	}
 }
 
 // dropMarks forgets the prompt marks on lines a..b.

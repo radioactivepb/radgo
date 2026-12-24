@@ -286,20 +286,13 @@ func TestResizeAtRedrawBash53Clears(t *testing.T) {
 	}
 }
 
-// A shell at its prompt clears the screen with no size waiting: the
+// A shell at its prompt clears the screen with no size waiting because
+// the line has become taller than the window, as bash 5.3 does: the
 // output above the prompt goes into the history, the prompt's own rows
-// do not, and a line taller than the window leaves no copy of its top
-// each time bash 5.3 clears before it draws it again.
+// do not, and the line leaves no copy of its top each time it is drawn.
 func TestPromptClearKeepsOutput(t *testing.T) {
 	s := NewScreen(20, 4, &Options{Scrollback: 100})
 	s.Write([]byte("1\r\n2\r\n\x1b[?2004h$ echo hi"))
-	s.Write([]byte("\x1b[H\x1b[2J$ echo hi"))
-	if got, want := logicalLines(s), []string{"1", "2", "$ echo hi"}; !slices.Equal(got, want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if s.FirstLine() != 0 || s.hist.total != 2 {
-		t.Errorf("history has %d lines, want the 2 of the output", s.hist.total)
-	}
 	line := "$ echo"
 	for i := range 30 {
 		line += fmt.Sprintf(" w%03d", i)
@@ -353,6 +346,179 @@ func TestPromptClearKeepsOutput(t *testing.T) {
 	s.Write([]byte("\x1b[?2004l\r\nrun\r\n\x1b[H\x1b[2Jtop"))
 	if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "run") {
 		t.Errorf("a program's clear kept its screen: %q", got)
+	}
+}
+
+// Ctrl+L at the prompt erases the output above it: none of it is to be
+// found in the history, now or later (#254). A clear that bash 5.3 sends
+// because of a line taller than the window is not the user's, and keeps it.
+func TestPromptClearErases(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	gone := func(t *testing.T, s *Screen, after string) {
+		t.Helper()
+		if got := strings.Join(logicalLines(s), "\n"); strings.Contains(got, "secret") {
+			t.Errorf("%s: %q", after, got)
+		}
+	}
+	tall := "$ echo " + strings.Repeat("0123456789 ", 40)
+	for _, prompt := range []string{"$ ", "user@host ~\r\n$ ", "\x1b]133;A\a$ \x1b]133;B\a"} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.SetClearKeeps(false)
+		s.Write([]byte("secret 1\r\nsecret 2\r\n\x1b[?2004h" + prompt))
+		s.Write([]byte(clear + prompt))
+		if s.HistoryLen() != 0 {
+			t.Errorf("prompt %q: %d lines in the history", prompt, s.HistoryLen())
+		}
+		gone(t, s, "Ctrl+L")
+		// Nothing brings them back.
+		s.Write([]byte(tall))
+		s.Resize(20, 4)
+		s.Write([]byte("\x1b[?2004l\r\n" + strings.Repeat("out\r\n", 20)))
+		gone(t, s, "later")
+	}
+
+	// The clear and the drawing in Writes of their own, or a piece that
+	// could be followed by another and is not.
+	for name, pieces := range map[string][]string{
+		"split":       {clear, "$ "},
+		"full piece":  {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "l", "s", " "},
+		"enter":       {clear + strings.Repeat("\x1b[m", 337) + "\x1b[0m$ ", "\x1b[?2004l\r\n" + strings.Repeat("out\r\n", 20)},
+		"clear all":   {clear + "\x1b[3J$ "},
+		"command":     {clear + "$ ls\x1b]133;C\a\r\n" + strings.Repeat("out\r\n", 20)},
+		"job":         {clear + "$ \r\n" + strings.Repeat("out\r\n", 20)},
+		"line killed": {clear + "$ \x1b[K", "l", "s", "x", strings.Repeat("long ", 100)},
+		"typing":      {clear + "$ abcdefghijkl", "m", "n", "o", strings.Repeat("long ", 100)},
+		"twice":       {clear + clear + "$ "},
+	} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.Write([]byte("secret 1\r\nsecret 2\r\n\x1b[?2004h$ "))
+		if name == "line killed" {
+			s.Write([]byte("echo a long line that was typed"))
+		}
+		if n := len(pieces[0]); strings.Contains(pieces[0], "[m") && n%stdioBuf != 0 {
+			t.Fatalf("%s: a piece of %d bytes", name, n)
+		}
+		for _, p := range pieces {
+			s.Write([]byte(p))
+		}
+		gone(t, s, name)
+		if len(s.cleared.rows) != 0 {
+			t.Errorf("%s: the rows are still held", name)
+		}
+	}
+
+	// The pty's height is that of the size a redraw took.
+	s := NewScreen(20, 5, &Options{Scrollback: 100})
+	s.SetShellEditing(true)
+	s.PtySized(20)
+	s.Write([]byte("\x1b[?2004h$ "))
+	s.ResizeAtRedraw(20, 20)
+	s.Write([]byte("\r\x1b[K$ \x1b[?2004l\r\nsecret\r\n\x1b[?2004h$ " + strings.Repeat("0123456789", 15)))
+	s.Write([]byte(clear + "$ " + strings.Repeat("0123456789", 15)))
+	gone(t, s, "after ResizeAtRedraw")
+
+	// The bash 5.3 kind, whole and in pieces, with a prompt mark and the
+	// last command's output on the rows.
+	for _, cut := range []int{0, 1024, 1023} {
+		s := NewScreen(100, 20, &Options{Scrollback: 100})
+		s.Write([]byte("\x1b]133;A\a$ \x1b]133;B\acmd\r\n\x1b]133;C\aout 1\r\nout 2\r\n\x1b]133;D;3\a\x1b[?2004h\x1b]133;A\a$ "))
+		s.TakeScrolled()
+		b := []byte(clear + "\x1b]133;A\a$ echo " + strings.Repeat("0123456789 ", 250))
+		if cut > 0 {
+			s.Write(b[:cut])
+			b = b[cut:]
+		}
+		s.Write(b)
+		got := logicalLines(s)
+		if len(got) != 4 || !slices.Equal(got[:3], []string{"$ cmd", "out 1", "out 2"}) {
+			t.Fatalf("pieces of %d: %q", cut, got)
+		}
+		if n := s.TakeScrolled(); n != s.HistoryLen() {
+			t.Errorf("pieces of %d: %d lines scrolled, %d in the history", cut, n, s.HistoryLen())
+		}
+		m := s.PromptMarks(0, s.LastLine())
+		if len(m) != 2 || m[0].Line != 0 || m[0].Exit != 3 || m[1].Line != 3 {
+			t.Errorf("pieces of %d: marks %+v", cut, m)
+		}
+		if a, z, ok := s.LastOutput(); !ok || s.Text(a, z) != "out 1\nout 2" {
+			t.Errorf("pieces of %d: last output %q", cut, s.Text(a, z))
+		}
+	}
+}
+
+// What a clear at the prompt took off the screen comes back as it was,
+// however the drawing that shows it was not the user's clear arrives.
+func TestPromptClearPutsBack(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	var paste strings.Builder
+	for i := range 700 {
+		fmt.Fprintf(&paste, "w%03d ", i)
+	}
+	tall := clear + "$ x" + paste.String()
+
+	// Any size of read, also with something in front of the clear.
+	for _, cut := range []int{9, 13, 40, 700, 1000, 1500, 4095} {
+		s := NewScreen(60, 30, &Options{Scrollback: 1000})
+		s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h$ "))
+		b := []byte("x" + tall)
+		for len(b) > cut {
+			s.Write(b[:cut])
+			if b = b[cut:]; cut < keyEcho {
+				cut = 700 // only the first read is short, as over ssh
+			}
+		}
+		s.Write(b)
+		if got := logicalLines(s); len(got) != 3 || got[0] != "out 1" || got[1] != "out 2" {
+			t.Errorf("reads of %d: %.80q", cut, got)
+		}
+	}
+
+	// The grid is taller than the window the shell knows and fills.
+	s := NewScreen(60, 8, &Options{Scrollback: 1000})
+	s.PtySized(60)
+	s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h$ "))
+	s.Resize(60, 30)
+	s.Write([]byte(tall[:600]))
+	if got := logicalLines(s); len(got) != 3 || got[0] != "out 1" {
+		t.Errorf("a grid taller than the pty: %.80q", got)
+	}
+
+	// The rows, the marks, images and positions on them, and a line that
+	// goes on from the history in them.
+	setup := func() *Screen {
+		s, _ := newGfxScreen(20, 6)
+		s.SetScrollback(1000)
+		s.Write([]byte("\x1b]133;A\a$ \x1b]133;B\aone\r\n\x1b]133;C\a" + strings.Repeat("0123456789", 5) +
+			"\r\n\x1b[41mred\x1b[K\x1b[m\r\n\x1b_Ga=T,f=24,s=1,v=1,c=2,r=1,C=1;AAAA\x1b\\pic\r\n12345678901234567890x\r\x1b[K\r\n" +
+			"\x1b]133;D;1\a\x1b]133;A\a\x1b[?2004h$ "))
+		return s
+	}
+	s, want := setup(), setup()
+	if s.hist.total == 0 || !s.lineWrapped(s.hist.total-1) {
+		t.Fatal("no line goes on from the history")
+	}
+	n := s.primary.lines
+	var rows [][]Cell
+	for i := range s.hist.n {
+		rows = append(rows, s.hist.at(i))
+	}
+	rows = append(rows, copyLines(n[:s.cur.y])...)
+	s.Write([]byte(strings.Replace(tall, "$ x", "\x1b]133;A\a$ x", 1)))
+	for i, l := range rows {
+		if !slices.Equal(s.AbsLine(int64(i)), l) {
+			t.Errorf("row %d is %v, was %v", i, s.AbsLine(int64(i)), l)
+		}
+	}
+	if got, want := fmt.Sprint(s.PromptMarks(0, 1000)), fmt.Sprint(want.PromptMarks(0, 1000)); got != want {
+		t.Errorf("prompts %s, were %s", got, want)
+	}
+	a, z, ok := s.OutputAt(0)
+	a2, z2, ok2 := want.OutputAt(0)
+	if ok != ok2 || a != a2 || z != z2 {
+		t.Errorf("output of the first prompt %v to %v, %v; was %v to %v, %v", a, z, ok, a2, z2, ok2)
+	}
+	if g, w := s.gfx.placements, want.gfx.placements; len(g) != 1 || g[0].line != w[0].line || s.gfx.bytes != want.gfx.bytes {
+		t.Errorf("%d images, %d bytes, want 1 and %d", len(g), s.gfx.bytes, want.gfx.bytes)
 	}
 }
 

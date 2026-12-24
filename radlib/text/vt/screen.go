@@ -259,12 +259,14 @@ type Screen struct {
 	editStash         *editStash     // see keep
 	prompt            promptDraw     // where the shell started its prompt
 	ptyCols           int            // see PtySized; 0 until it is called
+	ptyRows           int            // the grid's rows at the last PtySized; 0 until then
 	pend              pendingSize    // see ResizeAtRedraw
 	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
 	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
 	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
 	pull              bool           // Resize takes rows back from the history: see redrawResize
 	resized           bool           // see TakeResized
+	cleared           clearedRows    // see settleCleared
 	rep               repaint        // see repaint.go
 	above             lineAbove      // see repaint.go
 	inErase           bool           // eraseLine is called by eraseDisplay
@@ -374,11 +376,13 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	s.buf = s.primary
 	s.reset()
 	s.parser = newParser(s)
+	s.parser.maxStr = int(s.base64Limit()) + 64<<10
 	s.SetScrollback(o.Scrollback)
 	return s
 }
 
 func (s *Screen) reset() {
+	s.cleared = clearedRows{}
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
@@ -444,7 +448,8 @@ func (s *Screen) resetTabs() {
 // Write feeds program output into the terminal.
 func (s *Screen) Write(p []byte) (int, error) {
 	s.writes++
-	s.gfx.frameDebt = max(s.gfx.frameDebt-int64(len(p))*frameWorkPerByte, 0)
+	s.payWorkTime()
+	s.payWork(int64(len(p)))
 	if s.rep.live {
 		s.swapGrid()
 	}
@@ -457,6 +462,9 @@ func (s *Screen) Write(p []byte) (int, error) {
 	}
 	if len(s.prompt.held) > 0 {
 		s.settleHeld(false)
+	}
+	if len(s.cleared.rows) > 0 {
+		s.settleCleared(len(p))
 	}
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
@@ -544,13 +552,15 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if rows < 1 {
 		rows = 1
 	}
+	s.settleCleared(0)
 	s.repaintDrop()
 	s.above = lineAbove{}
 	if cols == s.cols && rows == s.rows {
 		return
 	}
 	// A taller screen goes through the reflow too when there is history
-	// for it to take rows back from.
+	// for it to take rows back from. With the width unchanged that leaves
+	// the history alone but for its newest rows.
 	reflowed := cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	if reflowed {
 		s.reflow(cols, rows, track, nil, nil)

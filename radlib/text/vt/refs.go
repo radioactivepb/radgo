@@ -38,6 +38,8 @@ func (s *Screen) collectRefs() {
 	if s.editStash != nil {
 		markLines(s.editStash.rows)
 	}
+	markLines(s.prompt.held)
+	markLines(s.cleared.rows)
 	markLink(s.cur.link)
 	markRune(s.lastCell)
 	markRune(s.lastRune)

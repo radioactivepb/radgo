@@ -73,8 +73,8 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 			return fmt.Errorf("ENOENT:no frame %d", c.rows)
 		}
 		if len(payload) > 0 || c.medium != 'd' { // otherwise only the gap changes
-			if !s.chargeFrameWork(len(f.pix.Pix)) {
-				return errFrameBusy
+			if !s.chargeWork(int64(len(f.pix.Pix))) {
+				return errImageBusy
 			}
 			f.pix = clonePix(f.pix)
 		}
@@ -86,8 +86,8 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 		if s.gfx.bytes+len(img.Pix.Pix) > s.maxImageBytes {
 			return fmt.Errorf("ENOSPC:out of image memory")
 		}
-		if !s.chargeFrameWork(len(img.Pix.Pix)) {
-			return errFrameBusy
+		if !s.chargeWork(int64(len(img.Pix.Pix))) {
+			return errImageBusy
 		}
 		dst = image.NewRGBA(b)
 		if base := a.frame(c.cols); base != nil { // c: the frame to start from
@@ -187,8 +187,8 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 	if c.stay { // C=1 replaces
 		op = draw.Src
 	}
-	if !s.chargeFrameWork(len(dst.pix.Pix) + 4*target.Dx()*target.Dy()) {
-		return errFrameBusy
+	if !s.chargeWork(int64(len(dst.pix.Pix) + 4*target.Dx()*target.Dy())) {
+		return errImageBusy
 	}
 	from := src.pix // read before dst is copied, so a frame onto itself doesn't overlap
 	dst.pix = clonePix(dst.pix)
@@ -197,21 +197,6 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 		s.frameChanged(img)
 	}
 	return nil
-}
-
-// errFrameBusy refuses a frame command past the frame work budget.
-var errFrameBusy = fmt.Errorf("EBUSY:too much frame work for the data sent so far")
-
-// chargeFrameWork spends n bytes of frame work (pixels copied or drawn),
-// reporting false, and spending nothing, if that would owe more than
-// frameWorkBurst times the image budget. Write pays the debt back by frameWorkPerByte a byte, so
-// frame work stays proportional to input.
-func (s *Screen) chargeFrameWork(n int) bool {
-	if s.gfx.frameDebt+int64(n) > frameWorkBurst*int64(max(s.maxImageBytes, DefaultMaxImageBytes)) {
-		return false
-	}
-	s.gfx.frameDebt += int64(n)
-	return true
 }
 
 // clonePix copies a frame about to be edited. Frames are copied on write,
@@ -238,12 +223,29 @@ func (s *Screen) frameChanged(img *Image) {
 	if a := img.animation; a != nil {
 		img.Pix = a.frames[a.cur].pix
 	}
+	if img.placed > 0 {
+		s.markPlaced(func(p *Placement) bool { return p.Image == img })
+	}
+}
+
+// markPlaced marks the rows of the placements on the screen that are
+// asked for, in one pass however many cover the same rows.
+func (s *Screen) markPlaced(want func(*Placement) bool) {
+	from := make([]int, s.rows+1) // how many more cover this row than the one above
 	for _, p := range s.gfx.placements {
-		if p.Image != img || p.alt != s.modes.AltScreen {
+		if p.alt != s.modes.AltScreen || !want(p) {
 			continue
 		}
-		top := int(p.line - s.hist.total)
-		for y := max(top, 0); y < min(top+p.Rows, s.rows); y++ {
+		top := p.line - s.hist.total
+		y0, y1 := max(top, 0), min(top+int64(p.Rows), int64(s.rows))
+		if y0 < y1 {
+			from[y0]++
+			from[y1]--
+		}
+	}
+	n := 0
+	for y := range s.rows {
+		if n += from[y]; n > 0 {
 			s.dirty[y] = true
 		}
 	}
@@ -279,13 +281,15 @@ func (s *Screen) deleteFrames(img *Image) {
 // one is due for an animation that is visible (the zero time if none is),
 // and whether any frame changed.
 func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
-	var seen []*Image
+	seen := map[*Image]bool{} // the value says whether it changed
 	visit := func(img *Image, onScreen bool) {
 		a := img.animation
-		if a == nil || !onScreen || a.state == animStopped || len(a.frames) < 2 || slices.Contains(seen, img) {
+		if a == nil || !onScreen || a.state == animStopped || len(a.frames) < 2 {
 			return
 		}
-		seen = append(seen, img)
+		if _, ok := seen[img]; ok {
+			return
+		}
 		if a.due.IsZero() {
 			a.due = now.Add(a.gapOf(a.cur))
 		}
@@ -300,8 +304,9 @@ func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 		if a.due.Before(now) {
 			a.due = now.Add(a.gapOf(a.cur)) // far behind (hidden a while): don't race
 		}
+		seen[img] = stepped
 		if stepped {
-			s.frameChanged(img)
+			img.Pix = a.frames[a.cur].pix
 			changed = true
 		}
 		if a.state != animStopped && (next.IsZero() || a.due.Before(next)) {
@@ -314,6 +319,9 @@ func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 	}
 	for _, p := range s.gfx.virtual {
 		visit(p.Image, true) // placeholders: shown wherever their cells are
+	}
+	if changed {
+		s.markPlaced(func(p *Placement) bool { return seen[p.Image] })
 	}
 	return next, changed
 }

@@ -430,6 +430,7 @@ func (s *Screen) positions(track []*Pos) savedPos {
 func (s *Screen) setPositions(p *savedPos) {
 	s.marks, s.markInfo = append(s.marks[:0], p.marks...), append(s.markInfo[:0], p.info...)
 	s.output, s.input, s.prompt, s.above, s.primary.saved = p.output, p.input, p.prompt, p.above, p.saved
+	s.gfx.empty = emptyRows{}
 	for i, pl := range p.places {
 		pl.line, pl.Col = p.placeAt[i].Line, p.placeAt[i].Col
 	}

@@ -211,6 +211,8 @@ func (s *Screen) collectUnderlines() {
 	if s.editStash != nil {
 		markLines(s.editStash.rows)
 	}
+	markLines(s.prompt.held)
+	markLines(s.cleared.rows)
 	mark(s.cur.style.UL)
 	for i := 0; i < s.hist.n; i++ {
 		s.hist.line(i).eachUnderline(mark)

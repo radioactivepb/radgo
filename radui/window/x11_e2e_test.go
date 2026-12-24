@@ -213,6 +213,39 @@ func x11E2E(t *testing.T, wantShm bool) {
 	})
 	waitFor("text A", func(e Event) bool { x, ok := e.(TextEvent); return ok && x.Text == "A" })
 
+	// The keypad with Num Lock on types (#276), and off again it does not.
+	kcNum, kc7 := x11FindKey(xb, 0xff7f), x11FindKey(xb, 0xff95)
+	if kcNum == 0 || kc7 == 0 {
+		t.Fatal("no keycode for Num_Lock or KP_Home")
+	}
+	tap := func(kc byte) {
+		ctl.FakeInput(x11.EvKeyPress, kc, 0, 0)
+		ctl.FakeInput(x11.EvKeyRelease, kc, 0, 0)
+		ctl.Flush()
+	}
+	seven := func(e Event) bool {
+		if x, ok := e.(TextEvent); ok {
+			t.Errorf("text %q before the KP7 press", x.Text)
+		}
+		k, ok := e.(KeyEvent)
+		return ok && k.Key == KeyKP7 && k.Pressed
+	}
+	tap(kcNum)
+	tap(kc7)
+	waitFor("KeyKP7 with Num Lock", seven)
+	waitFor("text 7", func(e Event) bool { x, ok := e.(TextEvent); return ok && x.Text == "7" })
+	tap(kcNum)
+	tap(kc7)
+	waitFor("KeyKP7 without Num Lock", seven)
+	tap(kcA)
+	waitFor("text a, none for the keypad", func(e Event) bool {
+		x, ok := e.(TextEvent)
+		if ok && x.Text != "a" {
+			t.Errorf("text %q", x.Text)
+		}
+		return ok
+	})
+
 	// Xft.dpi 192 makes the scale 2; the pixel size stays.
 	ctl.ChangeProperty(ctl.Screen().Root, x11.AtomResourceManager, x11.AtomString, 8, []byte("Xft.dpi:\t192\n"))
 	ctl.Flush()

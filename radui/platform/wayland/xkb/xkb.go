@@ -132,7 +132,9 @@ func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed 
 	return syms[lvl], t.mods
 }
 
-// Rune returns the character a keysym produces, or 0.
+// Rune returns the character a keysym produces, or 0. The keypad's keysyms
+// count: KP_7 is '7', KP_Decimal '.', KP_Add '+'. KP_Enter, KP_Tab and the
+// keypad's arrows (Num Lock off) give 0, as Return, Tab and the arrows do.
 func Rune(sym uint32) rune {
 	switch {
 	case sym == 0:
@@ -141,6 +143,12 @@ func Rune(sym uint32) rune {
 		return rune(sym)
 	case sym >= 0x01000100 && sym <= 0x0110ffff:
 		return rune(sym - 0x01000000)
+	case sym >= 0xffaa && sym <= 0xffb9, sym == 0xffbd:
+		// KP_Multiply to KP_9 and KP_Equal are ASCII plus 0xff80. They are
+		// not in keysymRune, which KeysymFromRune searches.
+		return rune(sym & 0x7f)
+	case sym == 0xff80: // KP_Space
+		return ' '
 	}
 	return keysymRune[sym]
 }

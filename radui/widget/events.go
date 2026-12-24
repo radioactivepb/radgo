@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"time"
+
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -21,6 +23,15 @@ const (
 	PointerUp                        // a button went up
 	PointerScroll                    // wheel or touchpad scroll; see Scroll
 	PointerCancel                    // a capture ended without a release (the widget was removed)
+	// PointerScrollEnd says that fingers left the touchpad: a widget that
+	// scrolls on by itself (kinetic scrolling) starts then, unless
+	// Momentum is set. It has no Scroll, and widgets that do not scroll
+	// on ignore it. It goes to the widget that took the scroll and, if
+	// that one does not use it, up through its parents. Where it comes is
+	// as for window.ScrollEvent's End: never for a wheel, nor on Windows.
+	//
+	// Experimental: new in 0.6.
+	PointerScrollEnd
 )
 
 // PointerEvent is pointer input. Pos is in the receiving widget's
@@ -36,10 +47,21 @@ type PointerEvent struct {
 	Clicks  int       // 1 for a single click, 2 for a double click, ... (PointerDown and PointerUp)
 	Scroll  gfx.Point // lines to scroll, positive right and down (PointerScroll)
 	Precise bool      // Scroll came from a touchpad or other smooth source
+	// Time and Momentum are those of the window.ScrollEvent behind a
+	// PointerScroll or PointerScrollEnd: Time is when it happened, only
+	// good for differences and zero where unknown, as for the pans of a
+	// touchscreen; Momentum says that the system scrolls on by itself
+	// after the fingers left. Zero for other kinds.
+	//
+	// Experimental: new in 0.6.
+	Time     time.Duration
+	Momentum bool
 }
 
 // KeyEvent is a key press, repeat or release, sent to the focused widget
-// and then its ancestors until one handles it.
+// and then its ancestors until one handles it. A keypad press that
+// navigates (NavKey) and that nothing used is sent a second time, with
+// the navigation key.
 type KeyEvent struct {
 	// Key is the logical key for the current keyboard layout (or
 	// window.KeyUnknown) and Code the platform's physical key code, as
@@ -51,6 +73,43 @@ type KeyEvent struct {
 	Pressed bool
 	Repeat  bool
 	Mods    window.Mods
+	// Layout is what the key means on the active layout beyond Key, as in
+	// window.KeyEvent.
+	//
+	// Experimental: new in 0.6.
+	Layout window.KeyLayout
+}
+
+// NavKey returns the navigation key that a press of a keypad key stands
+// for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see
+// window.KeyEvent.NavKey. A keypad press that no widget or shortcut used
+// is sent again with that Key (see Root.OnKey), so most widgets need no
+// NavKey: only one that uses every key it gets does.
+//
+// Experimental: new in 0.6.
+func (e *KeyEvent) NavKey() window.Key {
+	return window.KeyEvent{Key: e.Key, Pressed: e.Pressed, Mods: e.Mods, Layout: e.Layout}.NavKey()
+}
+
+// navEvent returns e as the navigation key it stands for, or nil when it
+// stands for none.
+func (e *KeyEvent) navEvent() *KeyEvent {
+	k := e.NavKey()
+	if k == e.Key {
+		return nil
+	}
+	return e.asNav(k)
+}
+
+// asNav returns a copy of the keypad event e with Key k. With Num Lock on
+// Shift chose the navigation key, and is no part of what the copy says.
+func (e *KeyEvent) asNav(k window.Key) *KeyEvent {
+	n := *e
+	n.Key = k
+	if e.Mods.Has(window.ModNumLock) {
+		n.Mods &^= window.ModShift
+	}
+	return &n
 }
 
 // TextEvent is typed text, sent like KeyEvent.

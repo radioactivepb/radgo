@@ -206,6 +206,24 @@ func (w *Walker) Offset(c uint64) int {
 	return w.at + w.i
 }
 
+// Pos returns the position of byte offset off (clamped to the text), which
+// must not be less than one asked before. As in Text.Pos, inside a line
+// break means the end of the line; inside a character means its end.
+func (w *Walker) Pos(off int) Position {
+	off = max(0, min(off, w.t.s.Len()))
+	l := w.t.lineOf(off)
+	w.Line(int64(l))
+	for w.i < len(w.text) && w.at+w.i < off {
+		r, n := utf8.DecodeRune(w.text[w.i:])
+		w.i += n
+		w.col++
+		if utf16.RuneLen(r) == 2 {
+			w.col++
+		}
+	}
+	return Position{Line: uint32(l), Character: uint32(w.col)}
+}
+
 // Range returns the positions of [start, end).
 func (t *Text) Range(start, end int) Range { return Range{t.Pos(start), t.Pos(end)} }
 

@@ -24,7 +24,10 @@ type Options struct {
 	// at most 10000 pixels a side (7680x4320 needs 127 MiB). A larger one
 	// is refused before it is decoded. Up to this limit a small
 	// compressed file can ask for all of it, and decoding can take four
-	// times the image's size for a moment. Zero or negative means
+	// times the image's size for a moment. A PNG sent in the output
+	// itself may take 64 MiB, and sixel text 85 MiB, however large the
+	// budget is; a program can send a larger PNG as a file (t=f, see
+	// FileMedia), without zlib around it. Zero or negative means
 	// DefaultMaxImageBytes (there is no "no limit" setting, unlike the
 	// MaxSize fields of other packages).
 	MaxImageBytes int
@@ -34,7 +37,11 @@ type Options struct {
 	// default, refuses them: a program on another machine (over ssh) could
 	// otherwise make the terminal read this machine's files. Only regular
 	// files outside /proc, /sys and /dev are ever read, without following
-	// a symlink after it was checked. SetFileMedia changes it later.
+	// a symlink after it was checked. As the protocol asks, a shared
+	// memory object is removed once its image is decoded, but only if it
+	// belongs to the user and is exactly as large as the image, or filled
+	// with zeros to a whole page. Output that knows an object's name can
+	// still have it removed. SetFileMedia changes it later.
 	FileMedia bool
 
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name

@@ -101,8 +101,12 @@ func (s *Screen) osc22(p []byte) {
 func (s *Screen) UserVars() map[string]string { return s.userVars }
 
 // osc1337 handles the parts of iTerm2's OSC 1337 that mean something
-// here: SetUserVar=NAME=BASE64 and CurrentDir=PATH.
+// here: SetUserVar=NAME=BASE64, CurrentDir=PATH and inline images (see
+// iterm.go).
 func (s *Screen) osc1337(p []byte) {
+	if s.osc1337File(p) {
+		return
+	}
 	key, val, ok := strings.Cut(string(p), "=")
 	if !ok {
 		return

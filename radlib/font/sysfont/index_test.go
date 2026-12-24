@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // coverageFonts scans a directory holding copies of sfnt test fonts:
@@ -127,6 +129,67 @@ func TestIndexMatchText(t *testing.T) {
 	}
 	if _, ok := NewIndex(nil, nil).MatchText("", nil, 400, false); ok {
 		t.Error("a font from no fonts")
+	}
+}
+
+// TestIndexMatchTextNoGlyph: characters that need no glyph are not
+// looked for, while Match still looks for the one it is given.
+func TestIndexMatchTextNoGlyph(t *testing.T) {
+	_, fonts := coverageFonts(t)
+	x := NewIndex(fonts, nil)
+	const none = "\x00\t\n\r\x7f\u0085\u009f\u2028\u2029\u00ad\u034f\u200b\u200c\u200d\u200e\u200f" +
+		"\u202a\u2066\u2069\ufe0f\ufeff\U000e0061\U000e0100\xff\xed\xa0\x80"
+	if got := drawn(none); got != "" {
+		t.Errorf("drawn left %q of characters that need no glyph", got)
+	}
+	// A space and a Hangul filler are drawn.
+	for _, s := range []string{"", "a b", "\u00a0\u3000\u115f\u3164", "\ufffd", "é한😀"} {
+		if got := drawn(s); got != s {
+			t.Errorf("drawn(%q) = %q", s, got)
+		}
+	}
+	if got := drawn("\nA\u200dV\xffﬁ\t"); got != "AVﬁ" {
+		t.Errorf("drawn = %q, want AVﬁ", got)
+	}
+	for _, c := range []struct {
+		text     string
+		families []string
+		want     string
+	}{
+		{"A\n", []string{"Inter"}, "Inter"},
+		{"\tA\u200dV\ufe0f\xff", []string{"Inter"}, "Inter"},
+		{"\r\nﬁ", nil, "Cantarell"},
+		{none, []string{"Inter"}, "Inter"},
+		{none, nil, fonts[0].Family},
+		{"Kﬁ\n", []string{"DejaVu Sans"}, ""},
+	} {
+		f, ok := x.MatchText(c.text, c.families, 400, false)
+		if f.Family != c.want || ok != (c.want != "") {
+			t.Errorf("MatchText(%q, %q) = %q %v, want %q", c.text, c.families, f.Family, ok, c.want)
+		}
+	}
+	// No test font has U+FFFD or these, so a U+FFFD written in the text
+	// finds nothing, and Match of one of them finds nothing either.
+	if f, ok := x.MatchText("A\ufffd", []string{"Inter"}, 400, false); ok {
+		t.Errorf("MatchText(A U+FFFD) = %q", f.Family)
+	}
+	only := []rune{'\n', 0x200D, 0xFE0F, 0xFFFD}
+	for _, r := range only {
+		if f, ok := x.Match(r, []string{"Inter"}, 400, false); ok {
+			t.Errorf("Match(%U) = %q", r, f.Family)
+		}
+	}
+	// Match returns the font that has the character itself.
+	x = NewIndex(fonts, nil)
+	last := len(fonts) - 1
+	for i := range fonts {
+		x.read[i] = true
+	}
+	x.sets[last] = sfnt.RangeSet{{Lo: '\n', Hi: '\n'}, {Lo: 0x200D, Hi: 0x200D}, {Lo: 0xFE0F, Hi: 0xFE0F}, {Lo: 0xFFFD, Hi: 0xFFFD}}
+	for _, r := range only {
+		if f, ok := x.Match(r, []string{"Inter"}, 400, false); !ok || f != fonts[last] {
+			t.Errorf("Match(%U) = %q %v, want the font that has it", r, f.Family, ok)
+		}
 	}
 }
 

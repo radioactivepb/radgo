@@ -1820,6 +1820,11 @@ func (c *CodeEditor) Paint(p *Painter) {
 			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
 		}
 		if c.closedAt(ln) {
+			// Selected with the lines it stands for.
+			if sa != sb && sb > le && sa < c.buf.LineEnd(c.nextLine(ln)-1) {
+				m := c.foldMark(ln)
+				p.Fill(gfx.Rect{X: m.X, Y: y, W: m.W, H: lh}, sel)
+			}
 			c.paintFoldMark(p, ln)
 		}
 		if len(c.lenses) > 0 {

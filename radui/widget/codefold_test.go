@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image/color"
 	"math/rand"
 	"regexp"
 	"slices"
@@ -725,4 +726,73 @@ func TestCodeEditorFoldTab(t *testing.T) {
 		}
 	}
 	checkFolded(t, c)
+}
+
+// Folding over the selection's anchor moves it out of the hidden lines,
+// towards the caret.
+func TestCodeEditorFoldAnchor(t *testing.T) {
+	for _, how := range []string{"chevron", "Fold", "FoldAll", "SetFolded"} {
+		for _, below := range []bool{true, false} {
+			c, r, _ := newTestCode(t, foldSrc)
+			c.SetFoldRanges(foldRanges)
+			anchor := c.buf.LineStart(4) + 3
+			caret := c.buf.LineStart(8)
+			want := "}\n" // lines 7 and on, up to the caret
+			if !below {
+				caret = c.buf.LineStart(2) + 4
+				want = " one() {"
+			}
+			c.Select(anchor, caret)
+			r.Frame()
+			switch how {
+			case "chevron":
+				wr := c.WindowRect()
+				_, oy := c.origin()
+				click(r, wr.X+c.gutterW()-c.foldColW()/2-1, wr.Y+oy+c.lineTop(2)+c.lineH()/2)
+			case "Fold":
+				c.Fold(2)
+			case "FoldAll":
+				c.FoldAll()
+			case "SetFolded":
+				c.SetFolded([]int{2})
+			}
+			if how == "FoldAll" && below {
+				want = "}\n"
+			}
+			if got := c.SelectedText(); got != want {
+				t.Errorf("%s, caret below %v: selected %q, want %q", how, below, got, want)
+			}
+		}
+	}
+}
+
+// The "…" of a closed fold shows selected when the selection holds the
+// lines it stands for.
+func TestCodeEditorFoldSelectedMark(t *testing.T) {
+	c, r, h := newTestCode(t, foldSrc)
+	c.SetFoldRanges(foldRanges)
+	c.Fold(2)
+	pixel := func(anchor, caret int) color.Color {
+		t.Helper()
+		c.Select(anchor, caret)
+		c.blinkOn = false
+		c.Invalidate()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		m, wr := c.foldMark(2), c.WindowRect()
+		return h.Framebuffer().At(int(wr.X+m.X+3), int(wr.Y+m.Y+3))
+	}
+	end, after := c.buf.LineEnd(2), c.buf.LineStart(8)
+	plain := pixel(0, 0)
+	for _, s := range [][2]int{{end, after}, {0, c.buf.Len()}, {after, c.buf.LineStart(2)}, {c.buf.LineStart(4), c.buf.LineStart(9)}} {
+		if pixel(s[0], s[1]) == plain {
+			t.Errorf("%v: the … does not show selected", s)
+		}
+	}
+	for _, s := range [][2]int{{0, end}, {after, c.buf.Len()}} {
+		if pixel(s[0], s[1]) != plain {
+			t.Errorf("%v: the … shows selected", s)
+		}
+	}
 }

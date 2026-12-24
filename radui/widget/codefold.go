@@ -350,11 +350,20 @@ func (c *CodeEditor) buildView() {
 
 // leaveFolds moves a caret that a fold has just hidden to the end of the
 // fold's first line, and the anchor with it unless it is elsewhere in
-// sight.
+// sight. An anchor hidden by itself moves out on the side of the caret:
+// after the fold, or to the end of its first line.
 func (c *CodeEditor) leaveFolds() {
 	c.recountFolds()
 	ln := c.buf.LineOf(c.caret.Offset())
 	if !c.lineHidden(ln) {
+		if a := c.buf.LineOf(c.anchor.Offset()); c.lineHidden(a) {
+			if head := c.shownLine(a); ln > head {
+				c.anchor.Set(c.buf.LineStart(c.nextLine(head)))
+			} else {
+				c.anchor.Set(c.buf.LineEnd(head))
+			}
+			c.buf.Seal()
+		}
 		return
 	}
 	to := c.buf.LineEnd(c.shownLine(ln))

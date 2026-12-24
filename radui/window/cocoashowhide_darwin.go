@@ -14,7 +14,7 @@ func (cw *cocoaWindow) hide() {
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.seenVisible = false // not on screen again yet after Show
 	if wasKey {
-		cw.keyToOwner()
+		cw.passKey()
 	}
 }
 

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/cad/render"
 
 Package render draws a CAD drawing: a [drawing.Drawing], as cad/dxf and cad/dwg read it, or one of its sheets, on a [gfx.Canvas]. That gives a preview in a window, a PNG, an SVG or a page of a PDF from the same code.
 
-Use it to show a drawing or to print one. It doesn't edit or measure one, and what the drawing model lacks it can't draw: hatch patterns, pictures, 3D, and the several viewports of one sheet. Read files with ReadOptions.Expand of cad/dxf or cad/dwg, or blocks, dimensions and the like are missing in the picture too.
+Use it to show a drawing or to print one. It doesn't edit or measure one, and what the drawing model lacks it can't draw: hatch patterns, pictures, 3D, and the several viewports of one sheet. Read a DXF file with ReadOptions.Expand of cad/dxf, or its blocks, dimensions and the like are missing in the picture too.
 
 ### Quick start
 

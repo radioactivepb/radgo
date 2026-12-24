@@ -61,7 +61,7 @@ func TestSkipUnsupported(t *testing.T) {
 			if err != nil || len(d.Entities) != 0 || !maps.Equal(left, c.want) {
 				t.Errorf("%s, %s: %v, %v, want %v", ver, name, left, err, c.want)
 			}
-			if _, err := Read(bytes.NewReader(c.b), nil); err == nil || name != "OLE2FRAME" && name != "proxy" && !errors.Is(err, ErrUnsupported) {
+			if _, err := Read(bytes.NewReader(c.b), nil); !errors.Is(err, ErrUnsupported) {
 				t.Errorf("%s, %s: %v by default", ver, name, err)
 			}
 		}

@@ -143,6 +143,31 @@ func TestNewerStrings(t *testing.T) {
 	}
 }
 
+// TestWideTextEnd: the size field after the strings is not read as more of them.
+func TestWideTextEnd(t *testing.T) {
+	var w bitWriter
+	for range 85 {
+		w.bs(0)
+	}
+	end := w.pos()
+	w.rs(0x00AA) // two bits 10 at a time: empty strings, if it were text
+	w.rl(0xAAAAAAAA)
+	for name, read := range map[string]func(*bitReader){
+		"read": func(r *bitReader) { r.wideText() },
+		"skip": (*bitReader).skipWideText,
+	} {
+		r := &bitReader{}
+		r.setStrings(&bitReader{b: w.bytes(), end: end})
+		n := 0
+		for ; r.err == nil && n < 200; n++ {
+			read(r)
+		}
+		if n != 86 {
+			t.Errorf("%s: stopped at text %d, want 86", name, n)
+		}
+	}
+}
+
 func TestUTF16(t *testing.T) {
 	for want, us := range map[string][]uint16{
 		"aé漢":          {'a', 0xE9, 0x6F22},

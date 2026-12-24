@@ -9,9 +9,8 @@ consulted. The specification PDF is not stored in this repository.
 
 ## Source of the specification
 
-The PDF was uploaded into the writer session by Josh on 2026-12-08. On
-2026-12-09 Josh confirmed, relayed by the Library Manager through the
-lead PM, verbatim: "Yes, I uploaded the ODA spec PDF to that session".
+The project's owner gave the PDF to the writer on 2026-12-08 and confirmed
+that on 2026-12-09.
 
 Note: the spec citations below were checked against that PDF (by the
 writer and by a fresh-context reviewer), but not against the copy
@@ -178,7 +177,7 @@ no other DWG reader, its code or its documentation.
 |---|---|---|
 | Bit codes B, BB, RC, RS, RL, RD, BS, BL, BD, DD, BT, BE, H, T, MC, MS | bitread.go | §2.2-§2.13 pp. 7-15, as in "Bit-stream primitives" above; the reader tests decode the spec's worked examples (bits_test.go) |
 | A handle counter over 8 bytes is an error | bitread.go `handle` | A handle is at most 8 bytes in a 64-bit value; not stated in §2.13, which gives the 4-bit counter only |
-| Version ID: AC1015, AC1018, AC1024, AC1027 and AC1032 read; other AC1xxx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
+| Version ID: AC1015, AC1018, AC1021, AC1024, AC1027 and AC1032 read; other AC1xxx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
 | Section locators: 3 to 6 records accepted, records 0-2 required; header CRC checked for 5 records (XOR 0x3CC4) | read.go `parseFile` | §3.2.6 p. 20. The XOR values for other record counts are not used, so the CRC is not checked for them |
 | Header and object CRCs checked; object map and classes CRCs not checked | read.go | Header §9 p. 80 and objects §20.1 p. 101 have spec-checked seeds (see "Checksums"); the object map and classes seeds are known only from AutoCAD's files (see Observed), and `Read` does not depend on them. The strict test reader checks them |
 | Header variables read for INSUNITS, EXTMIN, EXTMAX and the table, dictionary and block record handles | read.go `readHeaderVars` | §9 pp. 70-80 (same order as header.go) |
@@ -344,7 +343,7 @@ Observed in the drawings, beyond the spec:
 
 ## Observed (drawings saved by AutoCAD 2004)
 
-On 2026-12-23 Josh opened two DXF files made with cad/dxf in AutoCAD
+On 2026-12-23 the project's owner opened two DXF files made with cad/dxf in AutoCAD
 2004 and saved each as an AutoCAD 2000 (R2000) drawing: one line, and
 a drawing with every lineweight, layer state, entity type and a TrueType
 style. The bytes AutoCAD wrote were decoded with a field dump built on this
@@ -356,7 +355,7 @@ strings.
 
 Before this, every file of `Write` that was tried crashed AutoCAD 2004
 (access violation on open); the default text style alone is enough. The
-files made after it open in AutoCAD 2004 without a message (Josh,
+files made after it open in AutoCAD 2004 without a message (the owner,
 2026-12-23: one line, a drawing with every entity, and one of 3,060
 entities). With only the code page corrected the crash was gone, but
 AutoCAD reported one error on opening and showed no line.
@@ -382,7 +381,7 @@ AutoCAD reported one error on opening and showed no line.
 | Second file header (§26) | Present: a bit stream; the size counts itself, the CRC and eight bytes after it; CRC seed 0xC0C1 over size and data; locators 3 and 4 are 0, 0; 14 handles | file.go `secondHeader`; `TestSecondHeaderObserved` |
 
 A third drawing, of 12 sheets, came the same way: cad/dxf's DXF, opened
-in AutoCAD 2004 and saved as R2000 (Josh, 2026-12-23). It shows how
+in AutoCAD 2004 and saved as R2000 (the owner, 2026-12-23). It shows how
 sheets are stored:
 
 | Item | What AutoCAD writes | Code |
@@ -403,7 +402,7 @@ the first sheet the layout flags 0 (here 1).
 
 A file of 12 sheets that `Write` made after this opens in AutoCAD 2004
 with each page on its own tab, and AUDIT finds 0 errors in it and in
-cad/dxf's file of the same drawing (Josh, 2026-12-23).
+cad/dxf's file of the same drawing (the owner, 2026-12-23).
 
 AUDIT of that DXF had reported a sheet's own viewport on another layer than
 0 ("Paperspace vport layer"), so `Write` puts it on 0.
@@ -502,7 +501,7 @@ entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 10
 in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101, and what
 it keeps then is, entity by entity and in the same order, all that cad/dxf's Read
 keeps of the 58 DXF files, but for 10 splines that are stored as fit points only. It has 4
-POLYLINEs more, which cad/dxf does not read.
+POLYLINEs more, which cad/dxf does not read, so nothing checks those.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
 in the sections cited above, and:
@@ -559,9 +558,7 @@ in every block, decode to the exact end of their data, strings and handles.
 
 The names that `ReadOptions.Skipped` counts by are those of the types in §20.3
 pp. 104-105 and of the classes in the file; for the fixed types they are the entity names
-of Autodesk's DXF Reference. By default `Read` still calls OLE2FRAME, OLEFRAME and a
-proxy entity in R2000 and R2004 files malformed, as it did before; with `SkipUnsupported` it
-leaves them out as the entities they are.
+of Autodesk's DXF Reference.
 
 ## Not settled
 

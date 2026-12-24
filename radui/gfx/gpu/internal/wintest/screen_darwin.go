@@ -30,3 +30,10 @@ func onScreen(w *window.Window) (*gfx.Surface, error) {
 	defer s.Unlock()
 	return gfx.NewSurfaceFrom(slices.Clone(pix), s.W, s.H, s.Stride), nil
 }
+
+// keepInFront keeps the window in front of all others, for whoever
+// watches: onScreen doesn't need it.
+func keepInFront(w *window.Window) error {
+	w.SetKeepAbove(true)
+	return nil
+}

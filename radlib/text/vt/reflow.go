@@ -677,6 +677,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.marks, s.markInfo = out, info
+	s.gfx.empty = emptyRows{}
 	for i, p := range s.gfx.placements {
 		if p.alt {
 			p.line += total - oldTotal

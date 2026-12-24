@@ -36,8 +36,8 @@ func TestSixelRepeatWork(t *testing.T) {
 
 // #334: kitty a=c and a=f r= copy (and a=c redraws) a whole frame for a
 // command of about 22 bytes. Frame work is charged against a budget the
-// input pays back, so the total stays within frameWorkBurst times the image budget plus
-// frameWorkPerByte a byte written, and commands past it get EBUSY.
+// input pays back, so the total stays within workBurst times the image budget plus
+// workPerByte a byte written, and commands past it get EBUSY.
 func TestKittyFrameWork(t *testing.T) {
 	var zb bytes.Buffer
 	zw := zlib.NewWriter(&zb)
@@ -61,29 +61,29 @@ func TestKittyFrameWork(t *testing.T) {
 	var reply bytes.Buffer
 	s := NewScreen(80, 24, &Options{OnReply: func(p []byte) { reply.Write(p) }})
 	s.Write(b.Bytes())
-	const burst = frameWorkBurst * DefaultMaxImageBytes
+	const burst = workBurst * DefaultMaxImageBytes
 	busy := strings.Count(reply.String(), "EBUSY")
 	done := n - busy
 	// a=c costs two frames (copy and draw), a=f one; count a=c's price
 	// for every command to bound the work from above.
-	if limit := (burst + int64(b.Len())*frameWorkPerByte) / frame; int64(done) > limit {
+	if limit := (burst + int64(b.Len())*workPerByte) / frame; int64(done) > limit {
 		t.Errorf("%d of %d frame commands ran, budget allows about %d", done, n, limit)
 	}
 	if busy == 0 || done == 0 {
 		t.Errorf("%d of %d commands refused with EBUSY; want some run and some refused", busy, n)
 	}
 	// The debt is paid back by later input: a=f works again.
-	s.Write(bytes.Repeat([]byte{' '}, burst/frameWorkPerByte))
+	s.Write(bytes.Repeat([]byte{' '}, burst/workPerByte))
 	reply.Reset()
 	s.Write([]byte("\x1b_Ga=f,i=1,r=1,s=1,v=1;AAAAAA==\x1b\\"))
 	if !strings.Contains(reply.String(), "OK") {
 		t.Errorf("after paying back: reply %q, want OK", reply.String())
 	}
 	// An a=f r= with nothing to draw changes only the gap: no copy, no charge.
-	debt := s.gfx.frameDebt
+	debt := s.gfx.work.debt
 	s.Write([]byte("\x1b_Ga=f,q=2,i=1,r=1,z=100\x1b\\"))
-	if s.gfx.frameDebt > debt {
-		t.Errorf("a=f with no data charged %d bytes", s.gfx.frameDebt-debt)
+	if s.gfx.work.debt > debt {
+		t.Errorf("a=f with no data charged %d bytes", s.gfx.work.debt-debt)
 	}
 }
 
@@ -91,11 +91,11 @@ func TestKittyFrameWork(t *testing.T) {
 // so a screen allowed bigger images can still animate them.
 func TestKittyFrameWorkScalesWithMaxImageBytes(t *testing.T) {
 	big := NewScreen(80, 24, &Options{MaxImageBytes: 1 << 30})
-	if !big.chargeFrameWork(frameWorkBurst * DefaultMaxImageBytes * 2) {
+	if !big.chargeWork(workBurst * DefaultMaxImageBytes * 2) {
 		t.Error("1 GiB screen refused frame work within 4x its image budget")
 	}
 	def := NewScreen(80, 24, nil)
-	if def.chargeFrameWork(frameWorkBurst*DefaultMaxImageBytes + 1) {
+	if def.chargeWork(workBurst*DefaultMaxImageBytes + 1) {
 		t.Error("default screen allowed frame work past 4x DefaultMaxImageBytes")
 	}
 }

@@ -2,16 +2,19 @@ package vt
 
 import (
 	"bytes"
+	"cmp"
 	"compress/zlib"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,9 +26,14 @@ type Image struct {
 	ID     uint32
 	Number uint32
 	Pix    *image.RGBA // the frame shown
-	seq    uint64      // for evicting the oldest
 
 	animation *animation // frames, once a=f adds some (animation.go)
+
+	// own says that no program knows the image by an id or a number, so it
+	// goes with its last placement.
+	own             bool
+	placed, virtual int    // how many placements show it
+	older, newer    *Image // the images kept, in the order they came
 }
 
 // Animated reports whether the image has frames to show in turn.
@@ -71,13 +79,6 @@ const (
 	maxPlacements = 4096     // placements, and virtual ones, each
 	maxPlaceCells = 1000     // columns or rows asked for one placement
 	maxCellPixels = 1024     // either side of a cell (SetCellPixels)
-	// Frame work budget (a=f, a=c): each byte written pays back
-	// frameWorkPerByte bytes of frame copying or drawing, and at most
-	// frameWorkBurst times the screen's image budget (MaxImageBytes) may be
-	// owed. A frame command is a few bytes but can copy a whole frame, so
-	// without this a small stream of them keeps Write busy for minutes.
-	frameWorkPerByte = 256
-	frameWorkBurst   = 4
 	// maxKittyInt bounds every number in a kitty graphics command, so sums
 	// of two stay inside an int on 32-bit systems.
 	maxKittyInt = 1 << 30
@@ -96,17 +97,27 @@ type graphics struct {
 	// virtual placements (U=1) aren't drawn where they were made: cells
 	// of the placeholder character U+10EEEE show them (see placeholder.go).
 	virtual []*Placement
-	nextID  uint32
-	seq     uint64
-	bytes   int
-	// frameDebt is the frame work (bytes of pixels copied or drawn by
-	// a=f and a=c) spent and not yet paid back by input; see
-	// chargeFrameWork.
-	frameDebt int64
+	// byID finds a virtual placement; nil until it is needed after a
+	// change (see findVirtual).
+	byID   map[virtualKey]*Placement
+	nextID uint32
+	bytes  int
+	oldest *Image // of images, linked by Image.newer
+	newest *Image
+	work   imageWork
+	empty  emptyRows
 
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd
 	pendingBuf []byte
+}
+
+// emptyRows are screen rows in which shiftPlacements found no image. What
+// adds a placement, or changes the line of one, must reset it.
+type emptyRows struct {
+	known, alt, down bool
+	base             int64 // the line number of the first row
+	top, bot         int
 }
 
 // SetCellPixels tells the screen the size of a cell in pixels, so images
@@ -130,11 +141,7 @@ func (s *Screen) Images(offset int) []ImageView {
 		}
 		out = append(out, ImageView{p, row})
 	}
-	for i := 1; i < len(out); i++ { // insertion sort by z, stable
-		for j := i; j > 0 && out[j].Z < out[j-1].Z; j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	slices.SortStableFunc(out, func(a, b ImageView) int { return cmp.Compare(a.Z, b.Z) })
 	return out
 }
 
@@ -146,34 +153,61 @@ func (s *Screen) dropScrolledOff() {
 	})
 }
 
+// addPlacement shows an image at a place. Past maxPlacements the oldest
+// placement goes.
+func (s *Screen) addPlacement(p *Placement) {
+	g := &s.gfx
+	g.empty = emptyRows{}
+	p.Image.placed++
+	g.placements = append(g.placements, p)
+	if len(g.placements) > maxPlacements {
+		first := g.placements[0]
+		g.placements = slices.Delete(g.placements, 0, 1)
+		first.Image.placed--
+		s.freeUnused(first.Image)
+	}
+}
+
+// deletePlacements removes the placements del reports true for, which it
+// is asked once for each. An image nobody can show again goes with its
+// last placement.
 func (s *Screen) deletePlacements(del func(*Placement) bool) {
 	g := &s.gfx
-	keep := g.placements[:0]
-	for _, p := range g.placements {
+	g.placements = slices.DeleteFunc(g.placements, func(p *Placement) bool {
 		if !del(p) {
-			keep = append(keep, p)
+			return false
 		}
-	}
-	clear(g.placements[len(keep):])
-	g.placements = keep
+		p.Image.placed--
+		s.freeUnused(p.Image)
+		return true
+	})
 }
 
 // shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
-// up), deleting those pushed outside the region.
+// up), deleting those pushed outside the region. One that is partly above
+// the top of the screen already goes on moving up.
 func (s *Screen) shiftPlacements(top, bot, n int) {
 	if len(s.gfx.placements) == 0 {
 		return
 	}
 	alt := s.modes.AltScreen
 	base := s.hist.total
+	// Programs scroll a region line by line, mostly with the images
+	// elsewhere: they need not be looked at each time.
+	empty := emptyRows{true, alt, n > 0, base, top, bot}
+	if s.gfx.empty == empty {
+		return
+	}
 	s.deletePlacements(func(p *Placement) bool {
 		if p.alt != alt {
 			return false
 		}
 		row := int(p.line - base)
-		if row < top || row > bot {
+		// What is gone at the top does not come back (n > 0).
+		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
 			return false
 		}
+		empty = emptyRows{} // it moves, also into rows that were empty
 		row += n
 		if row+p.Rows-1 < top || row > bot {
 			return true
@@ -181,6 +215,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		p.line = base + int64(row)
 		return false
 	})
+	s.gfx.empty = empty
 }
 
 // imageLimit is the most bytes of RGBA pixels one image may take: the
@@ -205,9 +240,10 @@ func fitsLimit(w, h, bpp int, limit int64) bool {
 
 var errImageTooLarge = errors.New("EFBIG:image too large")
 
-// addImage stores an image, evicting the oldest unused ones over the
-// quota. It refuses (and returns false for) an image that alone is over
-// the quota.
+// addImage stores an image, evicting the oldest ones over the quota. An
+// image of the same id goes, and with it where it was shown, as in kitty.
+// It refuses (and returns false for) an image that alone is over the
+// quota.
 func (s *Screen) addImage(img *Image) bool {
 	if int64(img.size()) > s.imageLimit() {
 		return false
@@ -217,61 +253,86 @@ func (s *Screen) addImage(img *Image) bool {
 		g.images = map[uint32]*Image{}
 	}
 	if old := g.images[img.ID]; old != nil {
-		g.bytes -= old.size()
+		s.deleteImage(old)
 	}
-	g.seq++
-	img.seq = g.seq
 	g.images[img.ID] = img
-	g.bytes += len(img.Pix.Pix)
-	for g.bytes > s.maxImageBytes || len(g.images) > maxImages {
-		var oldest *Image
-		for _, im := range g.images {
-			if im != img && (oldest == nil || im.seq < oldest.seq) {
-				oldest = im
-			}
-		}
-		if oldest == nil {
-			break
-		}
-		s.deleteImage(oldest)
+	g.bytes += img.size()
+	if img.older = g.newest; img.older != nil {
+		img.older.newer = img
+	} else {
+		g.oldest = img
+	}
+	g.newest = img
+	for (g.bytes > s.maxImageBytes || len(g.images) > maxImages) && g.oldest != img {
+		s.deleteImage(g.oldest)
 	}
 	return true
 }
 
-func (s *Screen) deleteImage(img *Image) {
-	g := &s.gfx
-	if g.images[img.ID] == img {
-		delete(g.images, img.ID)
-		g.bytes -= img.size()
+// newID is an id for an image that came without one: with the top bit set,
+// and not one that a program has taken all the same.
+func (g *graphics) newID() uint32 {
+	for {
+		g.nextID++
+		if id := 1<<31 | g.nextID; g.images[id] == nil {
+			return id
+		}
 	}
-	s.deletePlacements(func(p *Placement) bool { return p.Image == img })
-	s.deleteVirtual(func(p *Placement) bool { return p.Image == img })
 }
 
-// gcImages frees images that have no id the program knows and no
-// placement left.
-func (s *Screen) gcImages() {
-	used := map[*Image]bool{}
-	for _, p := range s.gfx.placements {
-		used[p.Image] = true
+// forgetImage takes an image off the ones kept. Its placements stay.
+func (g *graphics) forgetImage(img *Image) {
+	if g.images[img.ID] != img {
+		return
 	}
-	for _, p := range s.gfx.virtual {
-		used[p.Image] = true
+	delete(g.images, img.ID)
+	g.bytes -= img.size()
+	if img.older != nil {
+		img.older.newer = img.newer
+	} else {
+		g.oldest = img.newer
 	}
-	for _, im := range s.gfx.images {
-		if im.ID&(1<<31) != 0 && im.Number == 0 && !used[im] {
-			s.deleteImage(im)
-		}
+	if img.newer != nil {
+		img.newer.older = img.older
+	} else {
+		g.newest = img.older
+	}
+	img.older, img.newer = nil, nil
+}
+
+// deleteImage removes an image and its placements.
+func (s *Screen) deleteImage(img *Image) {
+	s.gfx.forgetImage(img)
+	if img.placed > 0 {
+		s.markPlaced(func(p *Placement) bool { return p.Image == img })
+		s.deletePlacements(func(p *Placement) bool { return p.Image == img })
+	}
+	if img.virtual > 0 {
+		s.deleteVirtual(func(p *Placement) bool { return p.Image == img })
+	}
+}
+
+// freeUnused forgets an image that has no id the program knows once it has
+// no placement left.
+func (s *Screen) freeUnused(img *Image) {
+	if img.own && img.placed == 0 && img.virtual == 0 {
+		s.gfx.forgetImage(img)
 	}
 }
 
 // clearImages removes placements, on screen only or everywhere.
 func (s *Screen) clearImages(all bool) {
 	if all {
-		s.gfx.placements = nil
-		s.gfx.virtual = nil
-		s.gfx.images = nil
-		s.gfx.bytes = 0
+		g := &s.gfx
+		// The rows of a clear may still hold some of them.
+		for _, p := range g.placements {
+			p.Image.placed = 0
+		}
+		for _, p := range g.virtual {
+			p.Image.virtual = 0
+		}
+		g.placements, g.virtual, g.byID = nil, nil, nil
+		g.images, g.oldest, g.newest, g.bytes = nil, nil, nil, 0
 		return
 	}
 	alt := s.modes.AltScreen
@@ -279,12 +340,12 @@ func (s *Screen) clearImages(all bool) {
 	s.deletePlacements(func(p *Placement) bool {
 		return p.alt == alt && p.line+int64(p.Rows) > base
 	})
-	s.gcImages()
 }
 
 // place puts img at the cursor and moves the cursor past it unless
-// stay is set.
-func (s *Screen) place(p *Placement, stay bool) {
+// stay is set. It reports false, and does nothing, when that would scroll
+// more rows than the work budget has left.
+func (s *Screen) place(p *Placement, stay bool) bool {
 	if p.W <= 0 || p.H <= 0 {
 		p.W, p.H = p.Src.Dx(), p.Src.Dy()
 	}
@@ -294,32 +355,32 @@ func (s *Screen) place(p *Placement, stay bool) {
 	if p.Rows <= 0 {
 		p.Rows = (p.Y + p.H + s.cellH - 1) / s.cellH
 	}
+	if !stay && !s.chargeWork(s.scrollWork(p.Rows-1)) {
+		return false
+	}
 	s.repaintSettle()
 	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
-	if p.ID != 0 {
-		s.deletePlacements(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
+	if p.ID != 0 && p.Image.placed > 0 {
+		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
+		s.markPlaced(old)
+		p.Image.placed++ // the image stays when its last placement goes
+		s.deletePlacements(old)
+		p.Image.placed--
 	}
-	if len(s.gfx.placements) >= maxPlacements {
-		s.gfx.placements[0] = nil
-		s.gfx.placements = append(s.gfx.placements[:0], s.gfx.placements[1:]...)
-	}
-	s.gfx.placements = append(s.gfx.placements, p)
-	for y := 0; y < p.Rows; y++ {
-		if r := s.cur.y + y; r < s.rows {
-			s.dirty[r] = true
-		}
+	s.addPlacement(p)
+	for y := s.cur.y; y < min(s.cur.y+p.Rows, s.rows); y++ {
+		s.dirty[y] = true
 	}
 	if stay {
-		return
+		return true
 	}
-	for i := 0; i < p.Rows-1; i++ {
-		s.index()
-		s.dirty[s.cur.y] = true
-	}
+	s.indexN(p.Rows - 1)
+	s.dirty[s.cur.y] = true
 	s.cur.x = min(s.cur.x+p.Cols, s.cols-1)
 	s.cur.wrapNext = false
+	return true
 }
 
 // --- kitty graphics protocol ------------------------------------------------
@@ -341,9 +402,10 @@ type kittyCmd struct {
 	rows      int
 	cx, cy    int // X, Y: offset in cell
 	z         int32
-	stay      bool // C=1
-	virtual   bool // U=1
-	del       byte // d=
+	stay      bool  // C=1
+	virtual   bool  // U=1
+	del       byte  // d=
+	work      int64 // image work loading it took (see imageWork)
 }
 
 func parseKitty(ctrl string) *kittyCmd {
@@ -463,8 +525,10 @@ func (s *Screen) apc(data []byte) {
 		}
 		if c.id == 0 {
 			// Number-only or anonymous images get an id of our own.
-			g.nextID++
-			img.ID = 1<<31 | g.nextID
+			img.ID = g.newID()
+			if img.own = c.num == 0; img.own && c.action == 't' {
+				return // nothing can ever show it
+			}
 		}
 		if !s.addImage(img) {
 			s.kittyReply(c, errImageTooLarge.Error())
@@ -472,6 +536,7 @@ func (s *Screen) apc(data []byte) {
 		}
 		if c.action == 'T' {
 			if err := s.kittyPlace(c, img); err != nil {
+				s.freeUnused(img)
 				s.kittyReply(c, err.Error())
 				return
 			}
@@ -515,14 +580,12 @@ func (s *Screen) findImage(c *kittyCmd) *Image {
 	if c.id != 0 {
 		return s.gfx.images[c.id]
 	}
-	if c.num != 0 {
-		var best *Image
-		for _, im := range s.gfx.images {
-			if im.Number == c.num && (best == nil || im.seq > best.seq) {
-				best = im
+	if c.num != 0 { // the newest one
+		for im := s.gfx.newest; im != nil; im = im.older {
+			if im.Number == c.num {
+				return im
 			}
 		}
-		return best
 	}
 	return nil
 }
@@ -554,8 +617,15 @@ func (s *Screen) kittyReply(c *kittyCmd, msg string) {
 	s.send(b.String(), msg, "\x1b\\")
 }
 
-// kittyLoad decodes the payload of a transmit command into an image.
+// kittyLoad decodes the payload of a transmit command into an image. The
+// work it takes, for data that is no image too, goes on the budget.
 func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
+	// Pixels sent as they are cost no more than their bytes pay for.
+	plain := c.medium == 'd' && c.compress != 'z' && c.format != 100
+	if !plain && !s.workLeft() {
+		return nil, errImageBusy
+	}
+	defer func() { s.addWork(c.work) }()
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
 	payload = bytes.TrimRight(payload, "=")
@@ -565,30 +635,50 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
 	raw = raw[:n]
-	consume := func() {} // removes a temp file or shm object once it proved to be an image
+	// consume removes a temp file or shm object once it proved to be an image.
+	consume := func() bool { return false }
 	switch c.medium {
 	case 'd':
 	case 'f', 't', 's':
 		if s.noFileMedia {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")
 		}
-		raw, consume, err = readMedium(c, string(raw), s.payloadLimit())
+		limit := s.payloadLimit()
+		if n, ok := c.rawSize(s.imageLimit()); ok {
+			limit = min(limit, n) // a longer file holds nothing more of it
+		}
+		raw, consume, err = readMedium(c, string(raw), limit)
 		if err != nil {
 			return nil, err
 		}
+		c.work += int64(len(raw))
 	default:
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
 	img, err := decodeImage(c, raw, s.imageLimit())
-	if err == nil {
-		consume()
+	if err == nil && consume() {
+		// The program made the object for this one image, so its bytes
+		// are paid for as if they had been written.
+		s.payWork(int64(len(raw)))
 	}
 	return img, err
 }
 
+// rawSize is how many bytes the image takes as uncompressed pixels, 0 for
+// a size that is refused; ok is false for data of another kind.
+func (c *kittyCmd) rawSize(limit int64) (n int64, ok bool) {
+	if c.compress == 'z' || c.format != 24 && c.format != 32 {
+		return 0, false
+	}
+	if c.w > maxImageSide || c.h > maxImageSide || !fitsLimit(c.w, c.h, 4, limit) {
+		return 0, true
+	}
+	return int64(c.w) * int64(c.h) * int64(c.format/8), true
+}
+
 // decodeImage turns transmitted data into pixels. An image whose pixels,
 // as RGBA, would take more than limit bytes is refused before anything
-// its size depends on is allocated.
+// its size depends on is allocated. It adds the work done to c.work.
 func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 	if c.compress == 'z' {
 		zr, err := zlib.NewReader(bytes.NewReader(raw))
@@ -598,6 +688,7 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		// Neither format needs more than limit bytes of data, so a
 		// stream that inflates past it is refused, not cut short.
 		raw, err = io.ReadAll(io.LimitReader(zr, limit+1))
+		c.work += int64(len(raw))
 		if err != nil {
 			return nil, fmt.Errorf("EINVAL:bad zlib data")
 		}
@@ -618,6 +709,13 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 		// to twice the limit.
 		if cfg.Width > maxImageSide || cfg.Height > maxImageSide || !fitsLimit(cfg.Width, cfg.Height, 4, limit) {
 			return nil, errImageTooLarge
+		}
+		// Unpacking a PNG takes four times as long as copying its pixels,
+		// and with 16 bits a channel twice that.
+		c.work += int64(cfg.Width) * int64(cfg.Height) * 8
+		switch cfg.ColorModel {
+		case color.Gray16Model, color.RGBA64Model, color.NRGBA64Model:
+			c.work += int64(cfg.Width) * int64(cfg.Height) * 8
 		}
 		im, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {
@@ -641,6 +739,7 @@ func decodeImage(c *kittyCmd, raw []byte, limit int64) (*Image, error) {
 			return nil, fmt.Errorf("ENODATA:need %d bytes, got %d", c.w*c.h*bpp, len(raw))
 		}
 		pix = image.NewRGBA(image.Rect(0, 0, c.w, c.h))
+		c.work += int64(len(pix.Pix))
 		for i, j := 0, 0; i < len(pix.Pix); i, j = i+4, j+bpp {
 			r, g, b, a := uint32(raw[j]), uint32(raw[j+1]), uint32(raw[j+2]), uint32(255)
 			if bpp == 4 {
@@ -673,7 +772,10 @@ var shmDir = "/dev/shm"
 // the caller runs it once the data has decoded as an image, so output
 // can't be used to delete other programs' files. No more than limit bytes
 // are read.
-func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func(), err error) {
+//
+// consume reports whether it removed the object: only then can the program
+// not have it read again and again.
+func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume func() bool, err error) {
 	path := name
 	if c.medium == 's' {
 		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
@@ -720,22 +822,25 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	if c.size > 0 {
 		limit = min(limit, int64(c.size))
 	}
-	data, err = io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
+	// All of it at once: growing a buffer copies a large file several times.
+	data = make([]byte, max(min(limit, st.Size()-int64(c.off)), 0))
+	n, err := io.ReadFull(f, data)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return nil, nil, fmt.Errorf("EBADF:%v", pathless(err))
 	}
-	consume = func() {}
+	data = data[:n]
+	consume = func() bool { return false }
 	switch c.medium {
 	case 's':
 		// Remove the name in the shared memory directory, as shm_unlink
 		// does, never what it resolved to: if the name was swapped for a
 		// link since the check above, only the link goes (#374).
-		consume = func() { os.Remove(shmName) }
+		consume = func() bool { return os.Remove(shmName) == nil }
 	case 't':
 		// Only delete temp files that look like they were made for this
 		// protocol, as the kitty specification requires.
 		if strings.Contains(path, "tty-graphics-protocol") && inTempDir(path) {
-			consume = func() { os.Remove(path) }
+			consume = func() bool { return os.Remove(path) == nil }
 		}
 	}
 	return data, consume, nil
@@ -807,7 +912,9 @@ func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
 		s.placeVirtual(p, c.cols, c.rows)
 		return nil
 	}
-	s.place(p, c.stay)
+	if !s.place(p, c.stay) {
+		return errImageBusy
+	}
 	return nil
 }
 
@@ -872,11 +979,7 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 	})
 	if free {
 		for _, img := range hit {
-			used := false
-			for _, p := range s.gfx.placements {
-				used = used || p.Image == img
-			}
-			if !used {
+			if img.placed == 0 {
 				s.deleteImage(img)
 			}
 		}

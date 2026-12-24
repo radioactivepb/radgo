@@ -62,7 +62,7 @@ func (c *Canvas) effect(box image.Rectangle, s source, under device.Texture, pas
 	if c.err != nil {
 		return target{}, false
 	}
-	x, err := c.p.borrow(box.Dx(), box.Dy())
+	x, err := c.borrow(box.Dx(), box.Dy())
 	if err != nil {
 		c.fail(err)
 		return target{}, false
@@ -412,7 +412,7 @@ func (c *Canvas) BackdropFilter(p *gfx.Path, f gfx.Filter) {
 		return
 	}
 	c.pass = nil
-	x, err := c.p.borrow(below.box.Dx(), below.box.Dy())
+	x, err := c.borrow(below.box.Dx(), below.box.Dy())
 	if err != nil {
 		c.fail(err)
 		return

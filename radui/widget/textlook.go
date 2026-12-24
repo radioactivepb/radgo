@@ -139,9 +139,10 @@ func (r *Root) syncTextLook() {
 	}
 }
 
-// onScreen runs paint, which paints a frame on the host's framebuffer fb.
-func (r *Root) onScreen(fb *gfx.Surface, paint func()) {
-	r.screen = fb
+// onScreen runs paint, which paints a frame on c, the host's framebuffer
+// or canvas.
+func (r *Root) onScreen(c gfx.Canvas, paint func()) {
+	r.screen = c
 	defer func() { r.screen = nil }() // also when a widget panics
 	paint()
 }
@@ -150,13 +151,13 @@ func (r *Root) onScreen(fb *gfx.Surface, paint func()) {
 // as the theme and the host ask. The glyph cache keys on the settings, so
 // switching them needs no flush.
 //
-// Text gets subpixel antialiasing only in the framebuffer the host shows
+// Text gets subpixel antialiasing only on what the host shows
 // (r.screen): any other surface may be scaled, blurred or saved.
 func (r *Root) textRenderer(c gfx.Canvas, l textLook) *text.Renderer {
 	t := r.text
 	t.NoGamma, t.NoStemDarkening = r.theme.NoTextGamma, r.theme.NoStemDarkening
 	t.Hinting, t.Subpixel, t.LCDFilter = l.hinting, l.subpixel, l.filter
-	if s, ok := c.(*gfx.Surface); !ok || s != r.screen {
+	if c != r.screen {
 		t.Subpixel = text.SubpixelNone
 	}
 	return t

@@ -131,6 +131,21 @@ type Options struct {
 	//
 	// Experimental: new in 0.3.
 	Positioned bool
+	// Renderer draws the window and its popups; nil is the CPU renderer,
+	// which also draws whenever this one can't (see Window.RendererInfo).
+	// Package gfx/gpu has one that uses the graphics card. It works on
+	// Wayland and is ignored elsewhere.
+	//
+	// Experimental: new in 0.5.
+	Renderer Renderer
+	// Translucent says that the app wants what is behind the window to
+	// show through, where it leaves the background partly transparent. A
+	// Renderer needs to know that when the window opens; on a window
+	// without it, such pixels come out dark. The CPU renderer on Wayland
+	// goes by the pixels alone.
+	//
+	// Experimental: new in 0.5.
+	Translucent bool
 }
 
 // App owns the connection to the window system and every window opened
@@ -236,6 +251,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	}
 	w.be = wb
 	w.noTouchEmu = o.NoTouchEmulation
+	w.renderer, w.translucent = o.Renderer, o.Translucent
 	a.windows = append(a.windows, w)
 	if o.Owner != nil {
 		o.Owner.owned = append(o.Owner.owned, w)
@@ -426,6 +442,9 @@ type Window struct {
 	noTouchEmu bool       // Options.NoTouchEmulation
 	touch      touchState // pointer emulation for touch and pen
 	cursor     Cursor     // set with SetCursor
+
+	renderer    Renderer // Options.Renderer, or that of a popup's parent
+	translucent bool     // Options.Translucent, and always for a popup
 }
 
 // Size returns the window's content size in logical units.

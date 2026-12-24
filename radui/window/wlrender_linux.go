@@ -1,0 +1,239 @@
+package window
+
+import (
+	"errors"
+	"image"
+	"math"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/render"
+)
+
+// Windows with a Renderer on Wayland. The buffers of a surface come either
+// from ww.buffers or from the Renderer, never from both: the change is made
+// between two frames.
+
+const (
+	// A Renderer that failed on a window gets it back after a while, but
+	// not for ever.
+	renderPause = 5 * time.Second
+	renderFails = 3
+	// Without an answer from the compositor for so long, the frame is
+	// drawn by the CPU.
+	renderWait = time.Second
+)
+
+// wlRender is the part of a window that its Renderer draws.
+type wlRender struct {
+	r   render.Window // nil while the CPU renderer draws
+	err error         // why there is none, and never will be
+	// wanted means that the app draws on canvases: it asked for one before
+	// the last frame. asked is the same for the current frame.
+	wanted, asked bool
+	waiting       bool        // for a buffer; frameReady is set when it is there
+	canvas        FrameCanvas // of the frame that was begun
+	fails         int
+	after         time.Time // of the last failure, when to try again
+	border        *gfx.Surface
+	deco          decoKey // what border shows
+}
+
+// renderDisplay returns the Renderer's side of the connection, or nil without
+// one for Wayland.
+func (b *wlBackend) renderDisplay(r Renderer) render.Display {
+	k := r.WindowRenderer()
+	if d, ok := b.renderers[k]; ok {
+		return d
+	}
+	var d render.Display
+	if k.Wayland != nil {
+		d = k.Wayland(b.reg)
+	}
+	if b.renderers == nil {
+		b.renderers = map[*render.Renderer]render.Display{}
+	}
+	b.renderers[k] = d
+	return d
+}
+
+// startRender changes ww to its Renderer if that is ready.
+func (ww *wlWindow) startRender() bool {
+	g := &ww.gpu
+	if g.r != nil {
+		return true
+	}
+	if ww.w.renderer == nil || g.err != nil || ww.hidden || time.Now().Before(g.after) {
+		return false
+	}
+	d := ww.b.renderDisplay(ww.w.renderer)
+	if d == nil {
+		g.err = errors.New("window: the Renderer doesn't work on this system")
+		return false
+	}
+	r, err := d.NewWindow(ww.surface, render.WindowOptions{
+		Translucent: ww.w.translucent, Decorated: ww.csd && ww.popup == nil,
+	})
+	if err != nil {
+		ww.renderFailed(err)
+		return false
+	}
+	g.r = r
+	return r != nil
+}
+
+// stopRender goes back to the CPU renderer.
+func (ww *wlWindow) stopRender() {
+	g := &ww.gpu
+	if g.r != nil {
+		g.r.Close()
+	}
+	g.r, g.canvas, g.waiting, g.border = nil, nil, false, nil
+}
+
+// renderFailed has the CPU renderer draw the window for now, or for good.
+func (ww *wlWindow) renderFailed(err error) {
+	g := &ww.gpu
+	had := g.r != nil
+	ww.stopRender()
+	if g.fails++; g.fails > renderFails || errors.Is(err, render.ErrUnsupported) {
+		g.err = err
+	}
+	g.after = time.Now().Add(renderPause)
+	if had {
+		// What was drawn last may never have been shown.
+		w := ww.w
+		fw, fh := w.FramebufferSize()
+		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+		w.frameReady = true
+	}
+}
+
+// renderReady reports whether ww's Renderer has a buffer for the next
+// frame, or it failed and the CPU renderer draws.
+func (ww *wlWindow) renderReady() bool {
+	g := &ww.gpu
+	if g.r == nil || g.canvas != nil {
+		return true
+	}
+	_, _, _, _, bw, bh := ww.bufferLayout()
+	ok, err := g.r.Ready(image.Pt(bw, bh))
+	if err != nil {
+		ww.renderFailed(err)
+		return true
+	}
+	g.waiting = !ok
+	return ok
+}
+
+// pollRender makes windows ready for a frame that waited for a buffer.
+func (b *wlBackend) pollRender() {
+	for _, ww := range b.windows {
+		if ww.gpu.waiting && ww.renderReady() {
+			ww.w.frameReady = true
+		}
+	}
+}
+
+func (ww *wlWindow) beginFrame() FrameCanvas {
+	g := &ww.gpu
+	g.wanted, g.asked = true, true
+	if g.canvas != nil {
+		return g.canvas
+	}
+	if !ww.startRender() {
+		return nil
+	}
+	// The buffer is there if the app has asked FramePending before.
+	for until := time.Now().Add(renderWait); !ww.renderReady(); {
+		left := time.Until(until)
+		if left <= 0 {
+			ww.renderFailed(errors.New("window: the compositor gives no buffer back"))
+			break
+		}
+		if _, err := ww.b.conn.DispatchTimeout(left); err != nil {
+			ww.b.app.fail(err)
+			return nil
+		}
+	}
+	if g.r == nil {
+		return nil
+	}
+	fw, fh, m, t, bw, bh := ww.bufferLayout()
+	c, err := g.r.Begin(image.Pt(bw, bh), image.Rect(m, m+t, m+fw, m+t+fh))
+	if err != nil {
+		ww.renderFailed(err)
+		return nil
+	}
+	g.canvas = c
+	return c
+}
+
+// presentRender is present for a frame of the Renderer.
+func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
+	g := &ww.gpu
+	g.canvas = nil
+	if ww.hidden {
+		g.r.Drop()
+		return nil
+	}
+	fw, fh, m, t, bw, bh := ww.bufferLayout()
+	var border *gfx.Surface
+	if ww.csd && ww.popup == nil {
+		if k := ww.decoState(); g.border == nil || g.deco != k {
+			if g.border == nil || g.border.W != bw || g.border.H != bh {
+				g.border = gfx.NewSurface(bw, bh)
+			}
+			ww.drawDecorations(g.border)
+			g.deco, border = k, g.border
+		}
+	}
+	at := image.Rect(m, m+t, m+fw, m+t+fh)
+	var pixels []image.Rectangle
+	if damage != nil {
+		pixels = deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()})
+	}
+	if err := g.r.End(pixels, border); err != nil {
+		ww.renderFailed(err)
+		return nil // the next frame is the CPU's
+	}
+	if ww.remapped || border != nil {
+		damage = nil
+	}
+	if err := ww.commitFrame(damage, at, bw, bh); err != nil {
+		return err
+	}
+	// The CPU renderer's buffers aren't needed any more.
+	keep := ww.buffers[:0]
+	for _, sb := range ww.buffers {
+		if sb.busy {
+			keep = append(keep, sb)
+		} else {
+			sb.destroy()
+		}
+	}
+	ww.buffers = keep
+	return nil
+}
+
+// deviceRects returns rs in device pixels, rounded outwards and cut to
+// bounds. It isn't nil.
+func deviceRects(rs []gfx.Rect, scale float64, bounds image.Rectangle) []image.Rectangle {
+	out := make([]image.Rectangle, 0, len(rs))
+	for _, d := range rs {
+		r := image.Rect(int(math.Floor(d.X*scale)), int(math.Floor(d.Y*scale)),
+			int(math.Ceil((d.X+d.W)*scale)), int(math.Ceil((d.Y+d.H)*scale))).Intersect(bounds)
+		if !r.Empty() {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (ww *wlWindow) rendererInfo() RendererInfo {
+	i := RendererInfo{GPU: ww.gpu.r != nil, Err: ww.gpu.err}
+	if d := ww.b.renderers[ww.w.renderer.WindowRenderer()]; d != nil {
+		i.Card = d.Card()
+	}
+	return i
+}

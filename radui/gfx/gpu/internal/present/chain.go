@@ -458,16 +458,28 @@ func (c *Chain) stopWaiting() {
 	c.waiting = nil
 }
 
-// Copy adds the operations to f that make p equal to src, the surface's
-// whole picture, when only damage has changed in src since the last frame.
-func (c *Chain) Copy(f *device.Frame, p *Picture, src device.Texture, damage []image.Rectangle) {
+// Part is a texture of which the part From shows at At in the surface.
+type Part struct {
+	Texture device.Texture
+	From    image.Rectangle
+	At      image.Point
+}
+
+// Copy adds the operations to f that make p show the parts, which cover the
+// surface, when only damage has changed since the last frame.
+func (c *Chain) Copy(f *device.Frame, p *Picture, damage []image.Rectangle, parts ...Part) {
 	for _, q := range c.pictures {
 		for _, r := range damage {
 			q.spoil(r)
 		}
 	}
 	for _, r := range p.stale {
-		f.Copy(p.Texture.Texture, r.Min, src, r)
+		for _, x := range parts {
+			by := x.At.Sub(x.From.Min)
+			if s := r.Sub(by).Intersect(x.From); !s.Empty() {
+				f.Copy(p.Texture.Texture, s.Min.Add(by), x.Texture, s)
+			}
+		}
 	}
 }
 

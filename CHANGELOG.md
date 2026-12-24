@@ -27,6 +27,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/docx, doc/odf (#437): a picture's content type from a flat ODF file is kept, and one that is not a content type is written as application/octet-stream in Markdown, where it could break out of the data: URL.
 - doc/docx (#438): headers and footers fit the width of their own section. One shared by sections of different widths is sized for the first.
 - doc/odf: a spreadsheet or text with very many styles is read as fast as others: each style is parsed once.
+- text/vt (#335): `Resize` no longer lets fish erase output above its prompt when the prompt and the typed line are taller than the window.
+- text/vt: a window made small and back to its old size before the shell heard of it keeps the cursor and the typed line where they were.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

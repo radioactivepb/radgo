@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // patchOS2 returns a copy of the font file b with its OS/2 table changed
@@ -54,7 +56,7 @@ func TestLoadFontFSType(t *testing.T) {
 		edit    func(rec, file []byte)
 		refused string // a part of the message, or "" if the font is embedded
 	}
-	const plain, subset, bitmap = "does not allow embedding", "subsetting", "bitmaps"
+	const plain, bitmap = "does not allow embedding", "bitmaps"
 	cases := []tc{
 		{"installable", setFSType(0), ""},
 		{"reserved-bit-0", setFSType(0x0001), ""},
@@ -65,12 +67,12 @@ func TestLoadFontFSType(t *testing.T) {
 		{"editable", setFSType(0x0008), ""},
 		{"restricted-and-editable", setFSType(0x000A), ""},
 		{"preview-and-editable", setFSType(0x000C), ""},
-		{"no-subsetting", setFSType(0x0100), subset},
+		{"no-subsetting", setFSType(0x0100), ""}, // embedded whole
 		{"restricted-no-subsetting", setFSType(0x0102), plain},
-		{"preview-no-subsetting", setFSType(0x0104), subset},
+		{"preview-no-subsetting", setFSType(0x0104), ""},
 		{"bitmap-only", setFSType(0x0200), bitmap},
 		{"editable-bitmap-only", setFSType(0x0208), bitmap},
-		{"no-subsetting-bitmap-only", setFSType(0x0300), subset},
+		{"no-subsetting-bitmap-only", setFSType(0x0300), bitmap},
 		// Renamed in place, which keeps the directory sorted.
 		{"no-OS/2", func(rec, _ []byte) { rec[3] = '3' }, ""},
 		// Too short to hold fsType, though the bytes that follow in the
@@ -113,5 +115,96 @@ func TestLoadFontFSTypeCFF2(t *testing.T) {
 	w := NewWriter(&bytes.Buffer{}, nil)
 	if _, err := w.LoadFont(patchOS2(t, b, setFSType(0x0002))); !errors.Is(err, ErrNotEmbeddable) {
 		t.Errorf("LoadFont: %v, want ErrNotEmbeddable", err)
+	}
+}
+
+// A font that forbids subsetting is embedded with all its glyphs, and its
+// text stays text (#301).
+func TestEmbedWhole(t *testing.T) {
+	b := patchOS2(t, mustReadFile(t, "../../font/sfnt/testdata/dejavu-subset.ttf"), setFSType(0x0100))
+	sf, err := sfnt.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := NewWriter(&buf, nil)
+	f, err := w.AddFont(sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const text = "Hello, World"
+	w.NewPage(A4).Text(f, 12, 10, 20, text)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, err := r.Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pg.Text(); err != nil || strings.TrimSpace(got) != text {
+		t.Errorf("page text %q, %v, want %q", got, err, text)
+	}
+	res := r.Resolve(pg.Dict["Resources"]).(Dict)
+	font := r.Resolve(r.Resolve(res["Font"]).(Dict)["F0"]).(Dict)
+	cid := r.Resolve(r.Resolve(font["DescendantFonts"]).(Array)[0]).(Dict)
+	if name := cid["BaseFont"].(Name); strings.Contains(string(name), "+") {
+		t.Errorf("BaseFont %q says the font is a subset", name)
+	}
+	read := func(o Object) []byte {
+		t.Helper()
+		data, err := r.ReadStream(r.Resolve(o).(*Stream))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	whole, err := sfnt.Parse(read(r.Resolve(cid["FontDescriptor"]).(Dict)["FontFile2"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole.NumGlyphs() != sf.NumGlyphs() {
+		t.Errorf("%d glyphs embedded, the font has %d", whole.NumGlyphs(), sf.NumGlyphs())
+	}
+	for _, tag := range []string{"glyf", "loca", "hmtx", "cmap", "OS/2"} {
+		if !bytes.Equal(whole.Table(tag), sf.Table(tag)) {
+			t.Errorf("table %s differs from the font's", tag)
+		}
+	}
+	// Codes are numbered in order of use; the map leads to the glyphs.
+	m := read(cid["CIDToGIDMap"])
+	for i, ch := range "Helo, Wrd" {
+		code := i + 1 // 0 is .notdef
+		if got := sfnt.GlyphID(binary.BigEndian.Uint16(m[2*code:])); got != sf.GlyphIndex(ch) {
+			t.Errorf("code %d maps to glyph %d, want %q's %d", code, got, ch, sf.GlyphIndex(ch))
+		}
+	}
+}
+
+// With CFF outlines, or as an instance of a variable font, a font that
+// forbids subsetting cannot be embedded whole, and is refused.
+func TestEmbedWholeRefused(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		axes map[string]float64
+	}{
+		{file: "inter-subset.otf"},
+		{file: "cff2-vf.otf"},
+		{file: "notosansmono-vf-subset.ttf", axes: map[string]float64{"wght": 700}},
+	} {
+		sf, err := sfnt.Parse(patchOS2(t, mustReadFile(t, "../../font/sfnt/testdata/"+tc.file), setFSType(0x0100)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.axes != nil {
+			sf = sf.Instance(tc.axes)
+		}
+		w := NewWriter(&bytes.Buffer{}, nil)
+		if _, err := w.AddFont(sf); !errors.Is(err, ErrNotEmbeddable) || !strings.Contains(err.Error(), "subsetting") {
+			t.Errorf("%s: AddFont: %v, want ErrNotEmbeddable for subsetting", tc.file, err)
+		}
 	}
 }

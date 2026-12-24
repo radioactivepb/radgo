@@ -64,9 +64,17 @@ func TestSameFileTwice(t *testing.T) {
 		})
 	}
 
+	// One step that is given a target twice writes its file once.
+	b, _ := newTest(t, t.TempDir(), "one")
+	twice := &ExeOptions{Targets: MustTargets("linux/amd64", "linux/amd64")}
+	b.Archive("one", b.Exe("tool", "./cmd/hello", twice), &ArchiveOptions{Version: "1.0"})
+	if err := b.steps["one"].invalid; err != nil {
+		t.Error(err)
+	}
+
 	// The first of the two still runs alone.
 	dir := t.TempDir()
-	b, _ := newTest(t, dir, "one")
+	b, _ = newTest(t, dir, "one")
 	b.Checksums("one")
 	b.Checksums("two")
 	if err := b.Run(context.Background()); err != nil {

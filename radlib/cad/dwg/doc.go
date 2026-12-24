@@ -30,8 +30,8 @@
 // not.
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
-// entities, which DWG gives fixed type codes, rather than as
-// LWPOLYLINE; Read takes both. Colours are colour indexes in R2000; R2004 has true colours
+// entities in R2000, and as LWPOLYLINE, as AutoCAD does, in R2004; Read takes
+// both. Colours are colour indexes in R2000; R2004 has true colours
 // too ([drawing.Style] and [drawing.Layer], TrueColor). In both,
 // strings are ASCII, with other characters written as \U+XXXX escapes
 // (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000.
@@ -64,15 +64,15 @@
 // program has been tried. What the spec leaves open or gets wrong follows
 // drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2
-// and before crash AutoCAD 2004: write them again. Read is tested on files
-// Write produced only.
+// and before crash AutoCAD 2004: write them again.
 //
-// All of that is about R2000, the default. No AutoCAD has opened an R2004
-// file yet, and Read has seen none that AutoCAD wrote: it is written from the
-// spec alone, which leaves some of it open ("Open in R2004" in
-// PROVENANCE.md). The most doubtful is how layer colours are stored. An R2004
-// file is for tests until AutoCAD has opened one. R2007 and later are not
-// implemented.
+// All of that is about R2000, the default. R2004 follows four drawings that
+// AutoCAD 2004 saved in that format. Read has read them, and gives what
+// cad/dxf's Read gives for the DXF files they were made from, but for what
+// AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). No AutoCAD
+// has opened a written R2004 file yet, so such a file is for tests until one
+// has. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later
+// are not implemented.
 //
 // # Lineweights
 //

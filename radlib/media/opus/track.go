@@ -1,0 +1,279 @@
+package opus
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
+)
+
+const (
+	preRoll = 3840    // how much sound a decoder needs to be right: 80 ms
+	maxGap  = 1 << 20 // the most samples to fill in: about 22 s
+)
+
+// track gets the packets of a track and says where their samples belong.
+//
+// Places of samples are counted from the start of the first packet of a
+// link, with what the decoder makes before the sound begins.
+type track struct {
+	dm      media.Demuxer
+	exact   bool // the container has the time of each sample, and no pauses
+	links   []link
+	cur     int  // in links
+	chained bool // go on with streams that begin behind the end
+	known   int  // tracks that were there at the last look
+	length  int64
+	want    int64 // the frame that SeekFrame went to
+
+	at      int64  // the place of the next sample
+	from    int64  // the first place to give out
+	size    int64  // samples in the last packet
+	packet  []byte // the current one
+	start   int64  // its place, by its time
+	timed   int64  // its duration in the container's time, or -1
+	missing int64  // samples that an unreadable packet has
+	ahead   bool   // the current packet is the next one, after a seek
+}
+
+// link is one of the streams that follow each other in a chained file.
+type link struct {
+	id      int
+	scale   int64
+	head    *head
+	skip    int64 // samples to drop at the start
+	zero    int64 // the time of the first packet
+	started bool  // zero is known
+	base    int64 // the frame that it begins with
+}
+
+func (t *track) link() *link { return &t.links[t.cur] }
+
+// add makes tr the current link.
+func (t *track) add(tr *media.Track, h *head) {
+	l := link{id: tr.ID, scale: max(tr.Timescale, 1), head: h, skip: h.preSkip}
+	if tr.CodecDelay > 0 {
+		l.skip = tr.CodecDelay
+	}
+	if len(t.links) == 0 {
+		t.length = -1
+		if tr.Duration > 0 {
+			t.length = l.samples(tr.Duration)
+		}
+		_, t.exact = t.dm.(*ogg.Reader)
+	} else {
+		last := t.link()
+		l.base = last.base + max(t.at-last.skip, 0)
+	}
+	t.links = append(t.links, l)
+	t.enter(len(t.links) - 1)
+}
+
+// enter goes to the start of a link.
+func (t *track) enter(i int) {
+	t.cur = i
+	l := t.link()
+	t.at = 0
+	t.from = l.skip + max(t.want-l.base, 0)
+	t.size = 0
+}
+
+// samples turns a time of the container into samples.
+func (l *link) samples(ticks int64) int64 {
+	if l.scale == SampleRate {
+		return ticks
+	}
+	return media.FromDuration(media.ToDuration(ticks, l.scale), SampleRate)
+}
+
+// place turns the time of a packet into its place. Containers round times to
+// a millisecond or so, but packets have a multiple of 2.5 ms.
+func (l *link) place(pts int64) int64 {
+	n := l.samples(pts - l.zero)
+	if l.scale != SampleRate {
+		n = (n + 60) / 120 * 120
+	}
+	return n
+}
+
+// next reads the next packet. linked says that it is the first of another
+// link. For an error that matches errDamaged, missing says how much sound is
+// lost with it.
+func (t *track) next() (linked bool, err error) {
+	if t.ahead {
+		t.ahead = false
+		return false, nil
+	}
+	for {
+		p, err := t.dm.ReadPacket()
+		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
+			if te.Track == t.link().id {
+				t.missing = t.size
+				return false, fmt.Errorf("%w: %w", errDamaged, err)
+			}
+			continue
+		}
+		if err == io.EOF {
+			return false, err
+		}
+		if err != nil {
+			return false, fmt.Errorf("opus: %w", err)
+		}
+		if p.Track != t.link().id {
+			if linked, err = t.other(p.Track); err != nil {
+				return false, err
+			}
+			if !linked {
+				continue
+			}
+		}
+		t.take(&p)
+		return linked, nil
+	}
+}
+
+// take makes p the current packet.
+func (t *track) take(p *media.Packet) {
+	l := t.link()
+	if !l.started {
+		l.zero, l.started = p.PTS, true
+		if t.cur == 0 && t.exact && t.length > 0 && l.zero > 0 {
+			t.length = max(t.length-l.zero, 0) // a recording of a broadcast
+		}
+	}
+	t.packet = p.Data
+	t.start = l.place(p.PTS)
+	t.missing = min(max(l.samples(p.Duration), 0), maxPacket)
+	t.timed = p.Duration
+	if t.timed == 0 && !t.exact {
+		t.timed = -1 // not known
+	}
+}
+
+// other looks whether the packet of another track is that of a link that
+// follows, or that was seen before.
+func (t *track) other(id int) (linked bool, err error) {
+	if !t.chained {
+		return false, nil
+	}
+	for i := range t.links {
+		if t.links[i].id == id {
+			t.enter(i)
+			return true, nil
+		}
+	}
+	tracks := t.dm.Tracks()
+	for i := t.known; i < len(tracks); i++ {
+		if tr := &tracks[i]; tr.ID == id && tr.Codec == media.CodecOpus {
+			h, err := parseHead(tr.CodecPrivate)
+			if err != nil {
+				return false, err
+			}
+			t.known = len(tracks)
+			t.add(tr, h)
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// gap returns how many samples are missing before the current packet, and
+// goes on from its place if that is not to be filled in.
+func (t *track) gap() int64 {
+	n := t.start - t.at
+	// Pauses are left out in some containers. Times that vary a little
+	// are those of a live recording.
+	least := max(t.size, 480)
+	if t.exact {
+		least = 120
+	}
+	if n >= least && n <= maxGap {
+		return n
+	}
+	if n >= least || n <= -least {
+		l := t.link() // the times jump
+		l.zero += media.FromDuration(media.ToDuration(n, SampleRate), l.scale)
+	}
+	return 0
+}
+
+// used returns how many of the size samples of the current packet are to be
+// used: at the end of a stream the container says so.
+func (t *track) used(size int64) int64 {
+	l := t.link()
+	if whole := media.FromDuration(media.ToDuration(size, SampleRate), l.scale); t.timed < 0 || t.timed >= whole {
+		return size
+	}
+	return min(l.samples(t.timed), size)
+}
+
+// seek is SeekFrame.
+func (t *track) seek(frame int64) error {
+	sk, ok := t.dm.(media.Seeker)
+	if !ok {
+		return errNotSeekable
+	}
+	if !t.links[0].started {
+		// The time of the first packet is needed.
+		_, err := t.next()
+		if err != nil && !errors.Is(err, errDamaged) && err != io.EOF {
+			return err
+		}
+		t.ahead = err == nil
+	}
+	cur := len(t.links) - 1
+	for t.links[cur].base > frame {
+		cur--
+	}
+	l := &t.links[cur]
+	goal := frame - l.base
+	if cur == 0 && t.length > 0 {
+		goal = min(goal, t.length) // from far past the end the way back would be long
+	}
+	goal = max(goal+l.skip-preRoll, 0)
+	for back := int64(0); ; back = 4*back + 960 {
+		// The time to ask for is one without what is dropped at the start,
+		// and the containers go back by the preroll or do not.
+		ticks := l.zero + media.FromDuration(media.ToDuration(goal-l.skip-back, SampleRate), l.scale)
+		if goal-back <= 0 {
+			ticks = min(l.zero, 0) - l.scale
+		}
+		err := sk.Seek(l.id, media.ToDuration(ticks, l.scale))
+		if err != nil && ticks < 0 && !cannotSeek(err) {
+			err = sk.Seek(l.id, 0) // it may refuse a time below 0
+		}
+		if err != nil {
+			if cannotSeek(err) {
+				return errNotSeekable
+			}
+			return fmt.Errorf("opus: %w", err)
+		}
+		t.want = frame
+		t.enter(cur)
+		t.ahead = false
+		linked, err := t.next()
+		if err != nil && err != io.EOF && !errors.Is(err, errDamaged) {
+			return err
+		}
+		if err == nil && !linked && t.start <= goal {
+			t.ahead = true
+			t.at = max(t.start, 0)
+			return nil
+		}
+		if goal-back <= 0 {
+			t.ahead = err == nil
+			return nil
+		}
+	}
+}
+
+// cannotSeek reports whether err, from the Seek of a demuxer, says that its
+// input is not an io.ReadSeeker. The containers have no sentinel error for
+// that, but the same words, and find it out before they do anything.
+func cannotSeek(err error) bool {
+	return strings.HasSuffix(err.Error(), "Seek needs an io.ReadSeeker")
+}

@@ -1,0 +1,706 @@
+package opus
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"io"
+	"math"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
+)
+
+func file(t testing.TB, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func open(t testing.TB, b []byte) *Reader {
+	t.Helper()
+	r, err := NewReader(bytes.NewReader(b), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// readAll reads to the end and counts the errors for damage.
+func readAll(t testing.TB, r *Reader) (pcm []float32, damaged int) {
+	t.Helper()
+	buf := make([]float32, 1000*r.Format().Channels)
+	for {
+		n, err := r.ReadFloat32(buf)
+		pcm = append(pcm, buf[:n]...)
+		switch {
+		case err == io.EOF:
+			return pcm, damaged
+		case errors.Is(err, audio.ErrDamaged):
+			damaged++
+		case err != nil:
+			t.Fatal(err)
+		}
+	}
+}
+
+// packets returns the packets of an Ogg file, and its track.
+func packets(t testing.TB, b []byte) (media.Track, []media.Packet) {
+	t.Helper()
+	d, err := ogg.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []media.Packet
+	for {
+		p, err := d.ReadPacket()
+		if err != nil {
+			return d.Tracks()[0], all
+		}
+		all = append(all, p)
+	}
+}
+
+// demuxer gives packets from memory.
+type demuxer struct {
+	track   media.Track
+	packets []media.Packet
+}
+
+func (d *demuxer) Tracks() []media.Track { return []media.Track{d.track} }
+
+func (d *demuxer) ReadPacket() (media.Packet, error) {
+	if len(d.packets) == 0 {
+		return media.Packet{}, io.EOF
+	}
+	p := d.packets[0]
+	d.packets = d.packets[1:]
+	return p, nil
+}
+
+func TestReader(t *testing.T) {
+	b := file(t, "a.opus")
+	r := open(t, b)
+	want := audio.Format{SampleRate: 48000, Channels: 2, Layout: audio.Stereo}
+	if r.Format() != want {
+		t.Errorf("Format is %+v", r.Format())
+	}
+	const frames = 57600 // 1.2 s
+	if r.Length() != frames {
+		t.Errorf("Length is %d, want %d", r.Length(), frames)
+	}
+	pcm, damaged := readAll(t, r)
+	if len(pcm) != 2*frames || damaged != 0 {
+		t.Errorf("%d samples and %d errors, want %d and none", len(pcm), damaged, 2*frames)
+	}
+	if _, err := r.ReadFloat32(make([]float32, 2)); err != io.EOF {
+		t.Errorf("a read after the end gives %v", err)
+	}
+
+	// The same as the packets one by one.
+	d, err := NewDecoder(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, ps := packets(t, b)
+	var all []float32
+	buf := make([]float32, 2*MaxPacketSamples)
+	for _, p := range ps {
+		n, err := d.Decode(buf, p.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, buf[:n]...)
+	}
+	for i, v := range all[2*tr.CodecDelay:][:len(pcm)] {
+		if v != pcm[i] {
+			t.Fatalf("sample %d is %v, and %v from Decoder", i, pcm[i], v)
+		}
+	}
+
+	if _, err := r.ReadFloat32(make([]float32, 1)); err != io.ErrShortBuffer {
+		t.Errorf("a read with too little room gives %v", err)
+	}
+}
+
+func TestSeek(t *testing.T) {
+	m, err := matroska.NewReader(bytes.NewReader(file(t, "a.webm")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	webm, err := NewTrackReader(m, m.Tracks()[0].ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := file(t, "a.opus")
+	for name, r := range map[string]*Reader{
+		"ogg":      open(t, a),
+		"new":      open(t, a),
+		"matroska": webm,
+		"chain":    open(t, append(bytes.Clone(a), a...)),
+	} {
+		var all []float32
+		if name != "new" {
+			all, _ = readAll(t, r)
+		} else {
+			all, _ = readAll(t, open(t, a))
+		}
+		frames := len(all) / 2
+		rnd := rand.New(rand.NewPCG(1, 2))
+		at := []int{0, 1, 311, 312, 313, 3839, 3840, 3841, 57599, frames - 1, frames, 57600, 57601, 0, frames + 1, 1 << 30}
+		for range 20 {
+			at = append(at, rnd.IntN(frames))
+		}
+		for _, f := range at {
+			if err := r.SeekFrame(int64(f)); err != nil {
+				t.Fatalf("%s: SeekFrame(%d): %v", name, f, err)
+			}
+			got, _ := readAll(t, r)
+			want := all[2*min(f, frames):]
+			if len(got) != len(want) {
+				t.Errorf("%s: %d samples after SeekFrame(%d), want %d", name, len(got), f, len(want))
+			} else if len(got) > 2000 && snr(want, got) < 30 {
+				t.Errorf("%s: other samples after SeekFrame(%d): %.1f dB", name, f, snr(want, got))
+			}
+		}
+	}
+}
+
+func TestNotSeekable(t *testing.T) {
+	b := file(t, "a.opus")
+	want, _ := readAll(t, open(t, b))
+	r, err := NewReader(io.MultiReader(bytes.NewReader(b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Length() != -1 {
+		t.Errorf("Length is %d", r.Length())
+	}
+	if err := r.SeekFrame(0); !errors.Is(err, audio.ErrNotSeekable) {
+		t.Errorf("SeekFrame gives %v", err)
+	}
+	buf := make([]float32, 5000)
+	n, err := audio.ReadFull(r, buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SeekFrame(0); !errors.Is(err, audio.ErrNotSeekable) {
+		t.Errorf("SeekFrame gives %v", err)
+	}
+	rest, _ := readAll(t, r)
+	if got := append(buf[:n], rest...); !slices.Equal(got, want) {
+		t.Error("SeekFrame changed the stream")
+	}
+}
+
+// TestSurround checks the order of the channels: each one of the file has a
+// sine wave of its own.
+func TestSurround(t *testing.T) {
+	r := open(t, file(t, "surround.opus"))
+	if f := r.Format(); f.Channels != 6 || f.Layout != audio.Surround51 {
+		t.Fatalf("Format is %+v", f)
+	}
+	pcm, _ := readAll(t, r)
+	if len(pcm) != 6*19200 {
+		t.Errorf("%d samples", len(pcm))
+	}
+	for ch := range 6 {
+		best, top := 0, 0.0
+		for k, hz := range []float64{1200, 1000, 800, 100, 600, 400} {
+			var re, im float64
+			for i := 2400; i < 16800; i++ {
+				s, c := math.Sincos(2 * math.Pi * hz * float64(i) / 48000)
+				re += c * float64(pcm[6*i+ch])
+				im += s * float64(pcm[6*i+ch])
+			}
+			if p := re*re + im*im; p > top {
+				best, top = k, p
+			}
+		}
+		if best != ch {
+			t.Errorf("channel %d has the sound of channel %d", ch, best)
+		}
+	}
+}
+
+func TestGain(t *testing.T) {
+	b := file(t, "a.opus")
+	tr, ps := packets(t, b)
+	want, _ := readAll(t, open(t, b))
+	tr.CodecPrivate = bytes.Clone(tr.CodecPrivate)
+	binary.LittleEndian.PutUint16(tr.CodecPrivate[16:], uint16(0xffff&(-6*256)))
+	for _, ignore := range []bool{false, true} {
+		r, err := NewTrackReader(&demuxer{tr, ps}, tr.ID, &Options{IgnoreGain: ignore})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := readAll(t, r)
+		g := 0.501187
+		if ignore {
+			g = 1
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%d samples, want %d", len(got), len(want))
+		}
+		for i, v := range got {
+			if math.Abs(float64(v)-g*float64(want[i])) > 1e-5 {
+				t.Fatalf("sample %d is %v, want %v times %v", i, v, g, want[i])
+			}
+		}
+	}
+}
+
+// TestChain has streams one behind another, as broadcasts do.
+func TestChain(t *testing.T) {
+	a, s := file(t, "a.opus"), file(t, "surround.opus")
+	one, _ := readAll(t, open(t, a))
+	for _, seekable := range []bool{true, false} {
+		var src io.Reader = bytes.NewReader(append(bytes.Clone(a), a...))
+		if !seekable {
+			src = io.MultiReader(src)
+		}
+		r, err := NewReader(src, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := readAll(t, r); len(got) != 2*len(one) || !slices.Equal(got[len(one):], one) {
+			t.Errorf("%d samples from two streams, want %d", len(got), 2*len(one))
+		}
+	}
+	r := open(t, append(bytes.Clone(a), s...))
+	got := make([]float32, 2*len(one))
+	n, err := audio.ReadFull(r, got)
+	if n != len(one) || !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("a change of the channels gives %d samples and %v", n, err)
+	}
+	if err := r.SeekFrame(0); err != nil {
+		t.Error(err)
+	}
+	if n, _ := audio.ReadFull(r, got[:100]); n != 100 {
+		t.Error("SeekFrame does not go back after the change")
+	}
+}
+
+// TestLost leaves out packets, or damages them.
+func TestLost(t *testing.T) {
+	b := file(t, "a.opus")
+	want, _ := readAll(t, open(t, b))
+	level := func(x []float32) float64 {
+		sum := 0.0
+		for _, v := range x {
+			sum += float64(v) * float64(v)
+		}
+		return math.Sqrt(sum / float64(len(x)))
+	}
+
+	t.Run("page", func(t *testing.T) {
+		// Pages of one packet each, and some of them gone.
+		tr, ps := packets(t, b)
+		var out bytes.Buffer
+		w := ogg.NewWriter(&out)
+		w.PageDuration = 0.001
+		if _, err := w.AddTrack(tr); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range ps {
+			p.Track = 1
+			if err := w.WritePacket(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		pr := ogg.NewPageReader(bytes.NewReader(out.Bytes()))
+		var left []byte
+		last := int64(0)
+		for k := 0; ; k++ {
+			_, err := pr.ReadPage()
+			if k != 12 && k != 20 && k != 21 {
+				left = append(left, out.Bytes()[last:pr.Pos()]...)
+			}
+			last = pr.Pos()
+			if err != nil {
+				break
+			}
+		}
+		got, damaged := readAll(t, open(t, left))
+		if len(got) != len(want) || damaged != 2 {
+			t.Fatalf("%d samples and %d errors, want %d and 2", len(got), damaged, len(want))
+		}
+		if q := snr(want, got); q < 3 {
+			t.Errorf("too different: %.1f dB", q)
+		}
+	})
+
+	t.Run("pause", func(t *testing.T) {
+		// In other containers a gap is a pause of the encoder.
+		tr, ps := packets(t, b)
+		ps = append(ps[:10:10], ps[12:]...)
+		r, err := NewTrackReader(&demuxer{tr, ps}, tr.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, damaged := readAll(t, r)
+		if len(got) != len(want) || damaged != 0 {
+			t.Fatalf("%d samples and %d errors, want %d and none", len(got), damaged, len(want))
+		}
+	})
+
+	t.Run("damage", func(t *testing.T) {
+		tr, ps := packets(t, b)
+		ps[10].Data = []byte{0xff} // code 3 without the count
+		r, err := NewTrackReader(&demuxer{tr, ps}, tr.ID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, damaged := readAll(t, r); len(got) != len(want) || damaged != 1 {
+			t.Fatalf("%d samples and %d errors, want %d and 1", len(got), damaged, len(want))
+		}
+	})
+
+	t.Run("fade", func(t *testing.T) {
+		for _, name := range []string{"mono", "stereo"} {
+			// Each packet is the last one once.
+			raw := file(t, name+".bit")
+			d, _ := NewDecoder(2)
+			buf := make([]float32, 2*MaxPacketSamples)
+			var ps [][]byte
+			for len(raw) >= 8 {
+				n := binary.BigEndian.Uint32(raw)
+				ps = append(ps, raw[8:8+n])
+				raw = raw[8+n:]
+			}
+			for last := 3; last < len(ps); last += 3 {
+				d.Reset()
+				loud := 0.0
+				for _, p := range ps[max(0, last-5) : last+1] {
+					n, err := d.Decode(buf, p)
+					if err != nil {
+						t.Fatal(err)
+					}
+					loud = max(loud, level(buf[:n]))
+				}
+				for k := range 100 {
+					d.Conceal(buf[:2*960])
+					if l := level(buf[:2*960]); l > 2.5*loud+0.001 || k > 95 && l > 0.01*loud+0.001 {
+						t.Fatalf("%s: %d ms after packet %d the level is %.4f, before it was %.4f", name, 20*k, last, l, loud)
+					}
+				}
+			}
+		}
+	})
+}
+
+func TestDecoder(t *testing.T) {
+	if _, err := NewDecoder(3); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("3 channels give %v", err)
+	}
+	_, ps := packets(t, file(t, "a.opus"))
+	d, _ := NewDecoder(1)
+	if _, err := d.Decode(make([]float32, 100), ps[0].Data); err != io.ErrShortBuffer {
+		t.Errorf("a short buffer gives %v", err)
+	}
+	if _, err := d.Decode(make([]float32, 100), nil); !errors.Is(err, audio.ErrDamaged) {
+		t.Errorf("an empty packet gives %v", err)
+	}
+	n, err := d.Decode(make([]float32, 960), ps[0].Data)
+	if n != 960 || err != nil {
+		t.Errorf("a packet gives %d samples and %v", n, err)
+	}
+	d.Conceal(nil)
+	defer func() {
+		if recover() == nil {
+			t.Error("Conceal took 100 samples")
+		}
+	}()
+	d.Conceal(make([]float32, 100))
+}
+
+func TestHead(t *testing.T) {
+	head := func(channels, family int, rest ...byte) []byte {
+		b := append([]byte("OpusHead\x01"), byte(channels), 0, 0, 0, 0, 0, 0, 0, 0, byte(family))
+		return append(b, rest...)
+	}
+	for _, c := range []struct {
+		name string
+		b    []byte
+		err  error
+	}{
+		{"mono", head(1, 0), nil},
+		{"stereo", head(2, 0), nil},
+		{"silent channel", head(3, 1, 1, 1, 0, 255, 1), nil},
+		{"others", head(9, 255, 9, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8), nil},
+		{"no channels", head(0, 0), ErrFormat},
+		{"3 without a mapping", head(3, 0), ErrFormat},
+		{"9 with a layout", head(9, 1, 9, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8), ErrFormat},
+		{"short", head(3, 1, 1, 1, 0, 1), ErrFormat},
+		{"no streams", head(1, 1, 0, 0, 255), ErrFormat},
+		{"more stereo than all", head(1, 1, 1, 2, 0), ErrFormat},
+		{"too many", head(1, 1, 200, 100, 0), ErrFormat},
+		{"wrong channel", head(1, 1, 1, 0, 1), ErrFormat},
+		{"matrix", head(4, 3, 4, 0), ErrUnsupported},
+		{"version", append([]byte("OpusHead\x11"), make([]byte, 10)...), ErrUnsupported},
+		{"nothing", nil, ErrFormat},
+	} {
+		_, err := parseHead(c.b)
+		if c.err == nil && err != nil || !errors.Is(err, c.err) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.err)
+		}
+	}
+	for n, o := range orders {
+		seen := 0
+		for _, k := range o {
+			seen |= 1 << k
+		}
+		if len(o) != n || seen != 1<<n-1 || layouts[n].Channels() != n {
+			t.Errorf("the order of %d channels is wrong", n)
+		}
+	}
+}
+
+func TestNotOpus(t *testing.T) {
+	for _, b := range [][]byte{nil, []byte("Ogg"), []byte("OggS"), []byte("RIFF....WAVE"), file(t, "a.webm")} {
+		if _, err := NewReader(bytes.NewReader(b), nil); !errors.Is(err, ErrFormat) {
+			t.Errorf("%.10q gives %v", b, err)
+		}
+	}
+	d := &demuxer{track: media.Track{ID: 1, Codec: media.CodecMP3}}
+	for id := range 2 {
+		if _, err := NewTrackReader(d, id, nil); !errors.Is(err, ErrFormat) {
+			t.Errorf("track %d gives %v", id, err)
+		}
+	}
+}
+
+func TestPacket(t *testing.T) {
+	fill := func(n int) []byte { return make([]byte, n) }
+	join := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
+	for _, c := range []struct {
+		name  string
+		b     []byte
+		sizes []int // nil: not valid
+	}{
+		{"empty", nil, nil},
+		{"one", join([]byte{0}, fill(10)), []int{10}},
+		{"none", []byte{0}, []int{0}},
+		{"too long", join([]byte{0}, fill(1276)), nil},
+		{"two the same", join([]byte{1}, fill(10)), []int{5, 5}},
+		{"two odd", join([]byte{1}, fill(9)), nil},
+		{"two", join([]byte{2, 3}, fill(10)), []int{3, 7}},
+		{"two, long", join([]byte{2, 252, 1}, fill(300)), []int{256, 44}},
+		{"two, cut off", join([]byte{2, 11}, fill(10)), nil},
+		{"count 0", []byte{3, 0}, nil},
+		{"no count", []byte{3}, nil},
+		{"many", join([]byte{3, 3}, fill(9)), []int{3, 3, 3}},
+		{"many uneven", join([]byte{3, 3}, fill(10)), nil},
+		{"many of their own", join([]byte{3, 0x83, 1, 2}, fill(10)), []int{1, 2, 7}},
+		{"padding", join([]byte{3, 0x41, 4}, fill(10)), []int{6}},
+		{"long padding", join([]byte{3, 0x41, 255, 1}, fill(265)), []int{10}},
+		{"too much padding", join([]byte{3, 0x41, 11}, fill(10)), nil},
+		{"over 120 ms", join([]byte{3<<3 | 3, 3}, fill(9)), nil},
+		{"120 ms", join([]byte{16<<3 | 3, 48}, fill(48)), slicesOf(48, 1)},
+	} {
+		var p packet
+		_, ok := p.parse(c.b, false)
+		if ok != (c.sizes != nil) {
+			t.Errorf("%s: valid is %v", c.name, ok)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if p.n != len(c.sizes) {
+			t.Errorf("%s: %d frames, want %d", c.name, p.n, len(c.sizes))
+			continue
+		}
+		for i, n := range c.sizes {
+			if len(p.frames[i]) != n {
+				t.Errorf("%s: frame %d has %d bytes, want %d", c.name, i, len(p.frames[i]), n)
+			}
+		}
+	}
+	// Each form with its own length, and something behind it.
+	for _, b := range [][]byte{
+		join([]byte{0, 10}, fill(10)),
+		join([]byte{1, 5}, fill(10)),
+		join([]byte{2, 3, 7}, fill(10)),
+		join([]byte{3, 0x82, 3, 7}, fill(10)),
+		join([]byte{3, 0x42, 2, 5}, fill(12)),
+	} {
+		var p packet
+		rest, ok := p.parse(append(b, 1, 2, 3), true)
+		if !ok || !bytes.Equal(rest, []byte{1, 2, 3}) {
+			t.Errorf("% x: rest % x, %v", b[:4], rest, ok)
+		}
+	}
+}
+
+func slicesOf(n, v int) []int {
+	s := make([]int, n)
+	for i := range s {
+		s[i] = v
+	}
+	return s
+}
+
+// TestTransform compares with the sum that defines the transform.
+func TestTransform(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(3, 4))
+	var tmp scratch
+	for i := range transforms() {
+		tr := &transforms()[i]
+		src, got := make([]float32, 2*tr.n), make([]float32, tr.n)
+		for k := range src {
+			src[k] = rnd.Float32() - 0.5
+		}
+		tr.dct4(got, src, 2, &tmp)
+		for m := 0; m < tr.n; m += 7 {
+			want := 0.0
+			for k := range tr.n {
+				want += float64(src[2*k]) * math.Cos(math.Pi/float64(tr.n)*(float64(m)+0.5)*(float64(k)+0.5))
+			}
+			if math.Abs(want-float64(got[m])) > 1e-4 {
+				t.Fatalf("%d values: number %d is %v, want %v", tr.n, m, got[m], want)
+			}
+		}
+	}
+}
+
+func FuzzDecoder(f *testing.F) {
+	for _, name := range []string{"mono", "stereo"} {
+		f.Add(file(f, name+".bit")[:2000], true)
+	}
+	f.Fuzz(func(t *testing.T, b []byte, stereo bool) {
+		channels := 1
+		if stereo {
+			channels = 2
+		}
+		d, _ := NewDecoder(channels)
+		buf := make([]float32, MaxPacketSamples*channels)
+		for k := 0; len(b) >= 8 && k < 50; k++ {
+			n := min(int(binary.BigEndian.Uint32(b)&0xfff), len(b)-8)
+			m, err := d.Decode(buf, b[8:8+n])
+			if err != nil {
+				m = 960 * channels
+				d.Conceal(buf[:m])
+			}
+			for i, v := range buf[:m] {
+				if v != v || v > math.MaxFloat32 || v < -math.MaxFloat32 {
+					t.Fatalf("packet %d: sample %d is %v", k, i, v)
+				}
+			}
+			b = b[8+n:]
+		}
+	})
+}
+
+func FuzzReader(f *testing.F) {
+	for _, name := range []string{"a.opus", "surround.opus"} {
+		b := file(f, name)
+		f.Add(b, int64(5000))
+		f.Add(append(bytes.Clone(b[:3000]), b...), int64(0))
+	}
+	f.Fuzz(func(t *testing.T, b []byte, frame int64) {
+		r, err := NewReader(bytes.NewReader(b), nil)
+		if err != nil {
+			return
+		}
+		buf := make([]float32, 4096)
+		if len(buf) < r.Format().Channels {
+			t.Fatal("too many channels")
+		}
+		for range 2 {
+			total := 0
+			for total < 1<<20 {
+				n, err := r.ReadFloat32(buf)
+				if err != nil && n != 0 {
+					t.Fatalf("%d samples with the error %v", n, err)
+				}
+				if total += n + 1; err != nil && !errors.Is(err, audio.ErrDamaged) {
+					break
+				}
+			}
+			if err := r.SeekFrame(frame); err != nil {
+				return
+			}
+		}
+	})
+}
+
+// FuzzTrack has a container with any times.
+func FuzzTrack(f *testing.F) {
+	one := func(pts, dur uint64, data ...byte) []byte {
+		b := binary.BigEndian.AppendUint64(nil, pts)
+		b = binary.BigEndian.AppendUint64(b, dur)
+		return append(append(b, byte(len(data))), data...)
+	}
+	_, ps := packets(f, file(f, "a.opus"))
+	var b []byte
+	for i, p := range ps[:5] {
+		b = append(b, one(uint64(20*i), 20, p.Data[:min(len(p.Data), 255)]...)...)
+	}
+	f.Add(b, int64(1000), int64(100))
+	f.Add(slices.Concat(one(0, 1<<62, 3), one(1<<63, 1<<63, 3), one(1<<63-1, 5, 3)), int64(1), int64(1<<62))
+	f.Fuzz(func(t *testing.T, b []byte, scale, frame int64) {
+		d := &demuxer{track: media.Track{
+			ID: 1, Codec: media.CodecOpus, Timescale: scale, Duration: frame, CodecDelay: scale >> 32,
+			CodecPrivate: []byte("OpusHead\x01\x02\x00\x01\x00\x00\x00\x00\x00\x00\x00"),
+		}}
+		for len(b) >= 17 {
+			n := min(int(b[16]), len(b)-17)
+			d.packets = append(d.packets, media.Packet{
+				Track: 1, PTS: int64(binary.BigEndian.Uint64(b)), Duration: int64(binary.BigEndian.Uint64(b[8:])), Data: b[17 : 17+n],
+			})
+			b = b[17+n:]
+		}
+		r, err := NewTrackReader(d, 1, nil)
+		if err != nil {
+			return
+		}
+		most := (len(d.packets) + 1) * 2 * (maxGap + MaxPacketSamples)
+		buf := make([]float32, 1<<13)
+		for total := 0; ; {
+			n, err := r.ReadFloat32(buf)
+			if err != nil && !errors.Is(err, audio.ErrDamaged) {
+				return
+			}
+			if total += n; total > most {
+				t.Fatalf("%d samples from %d packets", total, len(d.packets))
+			}
+		}
+	})
+}
+
+func BenchmarkDecode(b *testing.B) {
+	for _, name := range []string{"mono", "stereo"} {
+		b.Run(name, func(b *testing.B) {
+			raw := file(b, name+".bit")
+			d, _ := NewDecoder(1 + len(name)/6)
+			buf := make([]float32, 2*MaxPacketSamples)
+			b.ReportAllocs()
+			total := 0
+			for b.Loop() {
+				for p := raw; len(p) >= 8; {
+					n := binary.BigEndian.Uint32(p)
+					m, err := d.Decode(buf, p[8:8+n])
+					if err != nil {
+						b.Fatal(err)
+					}
+					total += m / (1 + len(name)/6)
+					p = p[8+n:]
+				}
+			}
+			b.ReportMetric(float64(total)/SampleRate/b.Elapsed().Seconds(), "x-realtime")
+		})
+	}
+}

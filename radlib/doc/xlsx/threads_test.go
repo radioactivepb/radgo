@@ -108,6 +108,11 @@ func TestAddThreadErrors(t *testing.T) {
 	}
 	// A long thread's note is cut to what a comment holds.
 	long := Post{Author: "a", Text: strings.Repeat("\U0001F600", 16000)}
+	for _, at := range [][2]int{{-1, 0}, {0, -1}, {MaxCols, 0}, {0, MaxRows}} {
+		if err := s.AddThread(Thread{Col: at[0], Row: at[1], Posts: []Post{ok}}); err == nil {
+			t.Errorf("no error for a thread at %v", at)
+		}
+	}
 	if err := s.AddThread(Thread{Posts: []Post{long, long, long}}); err != nil {
 		t.Fatal(err)
 	}

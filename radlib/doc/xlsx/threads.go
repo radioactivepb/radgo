@@ -65,6 +65,9 @@ func (s *SheetWriter) AddThread(t Thread) error {
 	if s.w.closed {
 		return ErrClosed
 	}
+	if t.Col < 0 || t.Col >= MaxCols || t.Row < 0 || t.Row >= MaxRows {
+		return fmt.Errorf("xlsx: thread cell %d,%d out of range", t.Col, t.Row)
+	}
 	if len(t.Posts) == 0 {
 		return errors.New("xlsx: thread without posts")
 	}

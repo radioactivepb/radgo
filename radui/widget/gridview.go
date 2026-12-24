@@ -919,8 +919,11 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 			return true
 		}
 		if i >= 0 {
+			n := g.count
 			g.pressTile(i, e)
-			if e.Clicks == 2 {
+			// OnSelect may have changed the tiles: i no longer names
+			// the one that was clicked.
+			if e.Clicks == 2 && g.count == n {
 				g.activate(i)
 			}
 			return true

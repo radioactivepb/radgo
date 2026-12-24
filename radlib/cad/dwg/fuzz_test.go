@@ -157,6 +157,9 @@ func fuzzWrite(t *testing.T, b []byte, v Version) {
 	write := func() error { return Write(&buf, d, &Options{Version: v}) }
 	if v >= r2007 { // which Write refuses
 		write = func() error {
+			if err := check(d); err != nil {
+				return err
+			}
 			b, err := build(d, v)
 			buf.Write(b)
 			return err

@@ -179,7 +179,10 @@ func (s *Screen) redrawClears() bool {
 // long as no such line break has come.
 func (s *Screen) promptClears() bool {
 	d := &s.prompt
-	if !d.set || d.partial || d.moved || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+	if !d.set || d.partial || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	if d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own) {
 		return false
 	}
 	if !s.modes.BracketedPaste && s.pasteSeen {
@@ -562,6 +565,9 @@ func (s *Screen) redrawResize() {
 		}
 		s.prompt.held, s.prompt.heldTrack = held, p.track
 		held = nil
+		if s.cur.x == 0 && s.atReadline() {
+			s.editStarts()
+		}
 	}
 	if len(held) > 0 {
 		s.putBack(s.hist.total+int64(s.cur.y), held, p.track)
@@ -742,6 +748,8 @@ func (s *Screen) insertRows(at int64, lines [][]Cell, track []*Pos) {
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.edit.from.Line)
+	move(&s.edit.to.Line)
 	for _, p := range track {
 		move(&p.Line)
 	}
@@ -823,6 +831,8 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.edit.from.Line)
+	move(&s.edit.to.Line)
 	for _, p := range track {
 		move(&p.Line)
 	}

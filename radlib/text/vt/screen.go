@@ -261,6 +261,7 @@ type Screen struct {
 	ptyCols           int            // see PtySized; 0 until it is called
 	ptyRows           int            // the grid's rows at the last PtySized; 0 until then
 	pend              pendingSize    // see ResizeAtRedraw
+	edit              editRows       // see shellint.go
 	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
 	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
 	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
@@ -312,7 +313,6 @@ type Screen struct {
 	// lastAtEdge: that character ended at the right edge, so the cursor
 	// could not move past it and is still on it.
 	lastAtEdge  bool
-	rowBreak    uint8 // see breakStep
 	title       string
 	titles      []string // CSI 22 t pushes, CSI 23 t pops
 	bell        bool     // BEL since TakeBell
@@ -402,6 +402,7 @@ func (s *Screen) reset() {
 	s.resetColors()
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
+	s.edit = editRows{}
 	s.outputState, s.cmdEvents = 0, nil
 	s.settleHeld(true)
 	s.prompt = promptDraw{}
@@ -559,7 +560,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
-	s.rowBreak = 0 // the row it is about may be elsewhere
+	s.edit.step, s.edit.start = 0, false // the row may be elsewhere now
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.

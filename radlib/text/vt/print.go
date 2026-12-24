@@ -12,8 +12,8 @@ func (s *Screen) print(r rune) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	if s.rowBreak != 0 {
-		s.endBreak()
+	if s.edit.step != 0 || s.edit.start {
+		s.editDraws()
 	}
 	if s.prompt.first {
 		s.drawingBegins(r)
@@ -88,8 +88,8 @@ func (s *Screen) printASCII(run []byte) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	if s.rowBreak != 0 {
-		s.endBreak()
+	if s.edit.step != 0 || s.edit.start {
+		s.editDraws()
 	}
 	if s.prompt.first && len(run) > 0 {
 		s.drawingBegins(rune(run[0]))

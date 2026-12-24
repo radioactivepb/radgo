@@ -69,6 +69,14 @@ import "sort"
 //     (the pty is told late, see PtySized), they are first laid out as
 //     that width would have wrapped them.
 //
+//   - Tall lines. When the line being edited (that logical line, or bash's
+//     from where it started to draw) starts in the history, the window has
+//     no room for all of it, and the shell goes up from the cursor by more
+//     rows than there are, or than are its own once the line takes fewer.
+//     So nothing of the line is kept in place: it is laid out anew from its
+//     start, which becomes the top row of the screen, and what is above
+//     that stays in the history, out of the shell's reach.
+//
 //   - Line numbers. The oldest line in history keeps its number and the
 //     lines after it are numbered from there, so the number of the first
 //     screen row (history.total) moves by as many rows as the history
@@ -482,6 +490,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		s.prompt.at.Line = min(s.prompt.at.Line, oldLast)
 		pts = append(pts, &s.prompt.at)
 	}
+	if s.edit.set {
+		s.edit.to.Line = min(s.edit.to.Line, oldLast)
+		pts = append(pts, &s.edit.from, &s.edit.to)
+	}
 	if onPrimary {
 		for _, p := range user {
 			// A position below the screen has no text to follow.
@@ -496,11 +508,21 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 
 	// The cursor's logical line, if it is the last text: see keep.
 	keepFrom, keepTo := int64(1), int64(0)
+	// topAt is the first row to be on the screen, when that is one from the
+	// history: see tall lines, above.
+	topAt := oldTotal
 	var stash *editStash
 	if onPrimary && s.shellEditing && s.outputState != 1 {
 		a, z := curPos.Line, curPos.Line
 		for a > first && s.lineWrapped(a-1) {
 			a--
+		}
+		if s.inEdit(a) {
+			// bash's own line breaks: all of these rows are one to it.
+			a, z = min(a, s.edit.from.Line), max(z, min(s.edit.to.Line, oldTotal+int64(last)))
+			for a > first && s.lineWrapped(a-1) {
+				a--
+			}
 		}
 		for z < oldTotal+int64(last) && wrappedLine(b.lines[z-oldTotal]) {
 			z++
@@ -518,6 +540,8 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				known = a >= m
 			} else if m >= oldTotal {
 				a, z, known = m, oldTotal+int64(last), true
+			} else if !p.moved {
+				a, z = m, oldTotal+int64(last) // a tall line
 			}
 		}
 		if z == oldTotal+int64(last) && a >= oldTotal {
@@ -538,6 +562,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				}
 			}
 			s.prompt.forCols = s.prompt.cols
+		} else if z == oldTotal+int64(last) && top == nil && !s.repaints {
+			topAt = max(a, first)
+			start = min(start, int(topAt-first))
 		}
 	}
 	s.editStash = stash
@@ -559,14 +586,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		ti++ // gone from the history already, or on a row that stays
 	}
 	for i := start; i < n; i++ {
+		if first+int64(i) == topAt {
+			// (A row being filled as the screen starts is its first row.)
+			w.toHist = false
+		}
 		var l []Cell
 		if i < hn && start > 0 {
 			l = tail[i-start]
 		} else if i < hn {
 			l = h.at(i)
 		} else {
-			// A row being filled as the screen starts is its first row.
-			w.toHist = false
 			l = b.lines[i-hn]
 		}
 		abs := first + int64(i)
@@ -615,7 +644,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		w.emit(l)
 	}
 	scr = scr[shift:]
-	if full && len(scr) < rows && nh.n > 0 && !s.repaints {
+	if full && len(scr) < rows && nh.n > 0 && !s.repaints && topAt == oldTotal {
 		// The text reached the bottom and now takes fewer rows: it stays
 		// at the bottom and lines come back from the history above it,
 		// as narrowing sent them there. Leaving the top where it was

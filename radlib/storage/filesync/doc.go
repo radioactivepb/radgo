@@ -79,8 +79,9 @@
 // the last one, it is another folder or an older copy, as with a second drive
 // at the same path or after a backup was restored. Then a single file that would
 // be deleted or replaced on the other side because of it is enough for a
-// *DeleteError; a sync that only adds files goes on. The marker says nothing
-// before the first sync, nor where the folder is only for reading.
+// *DeleteError; a sync that only adds files goes on. A folder that never could
+// have a marker, as it is only for reading, is not checked. The markers of a
+// state file that was deleted stay, and can be deleted by hand.
 //
 // Ask the user, then:
 //

@@ -3,7 +3,9 @@ package filesync
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +47,23 @@ func cutMark(name string) (pair, id string, ok bool) {
 	}
 	pair, id = rest[:12], rest[14:]
 	return pair, id, strings.Trim(pair+id, "0123456789abcdef") == ""
+}
+
+// isMarkFile reports whether a file is a marker, or what macOS keeps beside one
+// on some drives (see tree.sidecars).
+func isMarkFile(n node) bool {
+	_, _, ok := cutMark(strings.TrimPrefix(n.name, "._"))
+	return ok && n.kind == kindFile
+}
+
+// marksGone reports whether a folder lacks a marker that the plan saw there.
+// On many drives the top folder always has the same number, so that this is
+// all that tells a drive that was put in since from the one before.
+func (r *run) marksGone(side Side, p *Plan) bool {
+	return slices.ContainsFunc(p.found.marks[side], func(id string) bool {
+		_, err := r.trees[side].lstat(markName(r.s.st.pair, id))
+		return errors.Is(err, fs.ErrNotExist)
+	})
 }
 
 // changesFiles reports whether an older copy of one of the folders would be
@@ -109,8 +128,9 @@ func (m *marker) begin() {
 // has to be sure that nothing of its older state is left.
 func (m *marker) end() {
 	for i, fits := range m.p.marked {
-		if !fits && !m.p.Recovery && (m.p.AllowDeletes || len(m.x.failed) == 0) {
-			m.set(Side(i))
+		if !fits && !m.p.Recovery && (m.p.AllowDeletes || len(m.x.failed) == 0) && !m.set(Side(i)) && m.p.AllowDeletes {
+			// It can have none. The user is not to be asked each time.
+			m.x.batch.marks[i] = &mark{}
 		}
 	}
 }
@@ -118,7 +138,7 @@ func (m *marker) end() {
 // set gives a side the new marker. The next commit writes that to the state,
 // after it has made the name durable. If it cannot be done, as in a folder
 // that is only for reading, the state goes on expecting what it did.
-func (m *marker) set(side Side) {
+func (m *marker) set(side Side) bool {
 	t, to := m.x.trees[side], markName(m.x.s.st.pair, m.id)
 	found := m.p.found.marks[side]
 	from := ""
@@ -127,10 +147,13 @@ func (m *marker) set(side Side) {
 			from = markName(m.x.s.st.pair, id)
 		}
 	}
-	if from == "" || t.move(from, to) != nil {
+	if from == "" {
 		if createMark(t, to) != nil {
-			return
+			return false
 		}
+	} else if t.move(from, to) != nil {
+		// No new one instead: if from is gone, this is another folder by now.
+		return false
 	}
 	for _, id := range found {
 		if name := markName(m.x.s.st.pair, id); name != from {
@@ -139,6 +162,7 @@ func (m *marker) set(side Side) {
 	}
 	m.x.dirty(side, "")
 	m.x.batch.marks[side] = &mark{cur: m.id}
+	return true
 }
 
 func createMark(t tree, name string) error {

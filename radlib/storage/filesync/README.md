@@ -11,10 +11,10 @@ Package filesync keeps two folders in step, in both directions: what is new, cha
 It is made for people's documents and photos, so losing nothing comes before everything else:
 
 - A file is replaced or deleted only after it was moved aside, read again, and found to be what both sides had at the last sync.
-- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side. The days are counted by this computer's clock: if it was far off at a sync, or jumps, old versions go sooner or later than that.
+- Replaced and deleted versions are kept for 30 days (Options.KeepOld) in a folder ".filesync\-old" on their side. A clock that is wrong for a while does not make them go early.
 - A file changed on both sides is kept in both versions. Folder A's keeps the name, B's becomes "name (conflict 2026\-12\-22).txt", and both go to both sides. A change beats a deletion.
 - A file counts as deleted only when that is certain. What cannot be read is left alone on both sides and reported.
-- A sync that would delete many files, or whose one folder has become empty, stops before it changes anything (DeleteError).
+- A sync that would delete or replace many files, or whose one folder has become empty or is not the one that the last sync left, stops before it changes anything (DeleteError).
 - Clocks never decide which version wins. They may be wrong.
 - A sync that was interrupted, by a crash or a power cut too, is made good by the next one.
 - A copy gets its name only once it is on disk as a whole. A file that the disk has no room for is reported (ErrDiskFull), and the others are synced.
@@ -54,7 +54,11 @@ Sync runs once. To sync all the time, call it from a timer and after events of s
 
 ### Deletions
 
-By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements are not limited: where an older copy of a folder can turn up under the same ID, as with a second drive at the same path, its files replace the newer ones (which are kept as old versions), so show the Plan first if that can happen. Ask the user, then:
+By default a sync may delete a tenth of the files the folders shared, but at least 10 and at most 100; Options.MaxDeletes changes that. Files that were only moved do not count, also when a sync of the move was interrupted. When the limit is passed, or when a folder is empty, or lacks 3 or more files and has none of the others as they were, as when a drive is not mounted, Sync and Apply return a \*DeleteError. A drive mounted somewhere below the top is guarded only by the limit: sync it as a pair of its own. Replacements have a limit too, a much higher one (Options.MaxReplaces): half of the files, for when a program has damaged or emptied them.
+
+Each sync that changes something leaves a new marker at the top of both folders, a small file ".filesync\-\<pair\>\-m\<number\>". If a folder does not have the last one, it is another folder or an older copy, as with a second drive at the same path or after a backup was restored. Then a single file that would be deleted or replaced on the other side because of it is enough for a \*DeleteError; a sync that only adds files goes on. A folder that never could have a marker, as it is only for reading, is not checked. The markers of a state file that was deleted stay, and can be deleted by hand.
+
+Ask the user, then:
 
 ```
 p, err := s.Plan(ctx)
@@ -65,7 +69,7 @@ res, err := s.Apply(ctx, p)
 
 The old copy of a moved file goes only once the file is at its new place. If it cannot be read or copied there, the old copy stays; Result.Failed has the new place, or the old one with ErrKept, or both. The old copy does go when the new place is one that is not synced, such as an ignored folder or a name that the other side cannot hold; when it is in the way of the new one, as when a file "x" was moved to "x/x"; and when the new place is in a folder that cannot be listed. In the last case it stays if there are no old versions (Options.KeepOld), unless another file was saved under the old name.
 
-The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync, and only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
+The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync. The time is counted from sync to sync, and one pause counts for a third of KeepOld at most, because the clock may have been wrong before or after it. So whoever syncs rarely keeps old versions, and the space they take, for longer. A sync removes only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
 
 ### What is synced
 
@@ -230,7 +234,8 @@ const (
 
 ```go
 var (
-    // ErrTooManyDeletes is matched by *DeleteError.
+    // ErrTooManyDeletes is matched by *DeleteError, also when it is about
+    // files that would be replaced.
     ErrTooManyDeletes = errors.New("filesync: the sync would delete too many files")
     // ErrIncomplete means that some paths could not be synced; the rest
     // were. Result.Failed lists them. Syncing again tries them again.
@@ -331,7 +336,7 @@ String returns the action as readable text, such as "copy A notes/a.txt".
 <a name="DeleteError"></a>
 ## type DeleteError
 
-DeleteError says that a sync was stopped before it changed anything, because it would delete suspiciously many files. It matches ErrTooManyDeletes. Show the user the plan, set Plan.AllowDeletes if they agree, and call Apply.
+DeleteError says that a sync was stopped before it changed anything, because it would delete or replace suspiciously many files. It matches ErrTooManyDeletes. Show the user the plan, set Plan.AllowDeletes if they agree, and call Apply.
 
 ```go
 type DeleteError struct {
@@ -339,12 +344,29 @@ type DeleteError struct {
     Side Side
     // Emptied means that the other folder is empty now, as when a drive is
     // not mounted, or that 3 or more files are missing there and none of the
-    // others is as it was. Otherwise Deletes is over Limit.
+    // others is as it was.
     Emptied bool
+    // Unmarked means that the other folder lacks the marker that the last
+    // sync left at its top. So it may be another folder or an older copy, as
+    // when a second drive is mounted at the same path, or was restored from a
+    // backup, or somebody deleted the marker. If it is not Emptied too,
+    // Deletes and Replaces are what Side would lose because of it, with files
+    // that were only moved. An Emptied folder that has its marker was most
+    // likely emptied by the user.
+    //
+    // If the user says that it is the right folder, AllowDeletes gives it a
+    // new marker. If it is not, but is to be synced from now on, close the
+    // Syncer and delete the state file: the next sync then deletes and
+    // replaces nothing.
+    Unmarked bool
     // Deletes is how many files Side would lose, Known how many files
     // the two folders shared at the last sync.
     Deletes, Known int
-    // Limit is the limit that Deletes is over, or 0 when Emptied.
+    // Replaces is how many files on Side would be replaced, if that is a
+    // reason for the stop, else 0.
+    Replaces int
+    // Limit is the limit that Replaces is over, or Deletes if Replaces is 0.
+    // It is 0 when Emptied or Unmarked.
     Limit int
 }
 ```
@@ -379,8 +401,9 @@ type DirOptions struct {
     // removable drive that gets another drive letter. It must name this
     // one folder for sure, so take it from the drive itself (its volume
     // ID, or a file the app put there) and not from the place it is
-    // mounted at: with the state of another folder, files would look
-    // deleted, and older versions would replace newer ones.
+    // mounted at: to the state of another folder, files look deleted or
+    // changed. A sync stops then (see DeleteError.Unmarked), but it cannot
+    // say what is right.
     ID string
 }
 ```
@@ -472,9 +495,15 @@ type Options struct {
     // last sync, but at least 10 and at most 100. Negative means no limit;
     // a folder that has become empty still stops the sync.
     MaxDeletes int
+    // MaxReplaces is how many files a sync may replace on one side without
+    // asking. Zero means half of the files the folders shared at the last
+    // sync, but at least 20. Negative means no limit. A file does not count
+    // if its content goes to another name, as in a row of log files.
+    MaxReplaces int
     // KeepOld is how long versions that a sync replaced or deleted are
-    // kept, in the folder ".filesync-old" on their side. Zero means
-    // DefaultKeepOld. Negative means that they are not kept; then what a
+    // kept, in the folder ".filesync-old" on their side. It takes at least
+    // three later syncs before one is removed, so they stay longer where
+    // syncs are rare. Zero means DefaultKeepOld. Negative means that they are not kept; then what a
     // program writes to a file it still has open after the file was
     // replaced is lost. As a file could have been moved to a folder that
     // cannot be listed now, deletions then wait until it can, and so do
@@ -600,11 +629,13 @@ type Plan struct {
     // Deletes is how many files each side would lose, indexed by A and B.
     // A file that was moved, so that its content stays, does not count.
     Deletes [2]int
+    // Replaces is how many files on each side would be replaced.
+    Replaces [2]int
     // Stop is why Apply will refuse the plan while AllowDeletes is false,
     // or nil.
     Stop *DeleteError
-    // AllowDeletes lets Apply go on in spite of Stop. Set it only after
-    // the user has seen what would be deleted.
+    // AllowDeletes lets Apply go on in spite of Stop, whatever the reason.
+    // Set it only after the user has seen what would be deleted or replaced.
     AllowDeletes bool
     // Recovery means that an interrupted sync left files moved aside, or
     // that old versions were changed; see Restore. The plan only puts those

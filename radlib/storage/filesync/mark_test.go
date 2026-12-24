@@ -22,16 +22,21 @@ import (
 // checks that a stopped sync changes nothing.
 func (p *memPair) stopped() *DeleteError {
 	p.t.Helper()
-	before := show(p.a.files(true)) + show(p.b.files(true))
+	before := p.all()
 	_, err := p.later()
 	var stop *DeleteError
 	if err != nil && !errors.As(err, &stop) {
 		p.t.Fatal(err)
 	}
-	if stop != nil && show(p.a.files(true))+show(p.b.files(true)) != before {
+	if stop != nil && p.all() != before {
 		p.t.Error("a stopped sync changed something")
 	}
 	return stop
+}
+
+// all shows everything in both folders.
+func (p *memPair) all() string {
+	return show(p.a.files(true)) + show(p.b.files(true)) + fmt.Sprint(p.a.marks(), p.b.marks())
 }
 
 // allow syncs in spite of a stop.
@@ -297,7 +302,7 @@ func TestFolderCopiedIntoItself(t *testing.T) {
 	p.a.root.kids["backup"] = in
 	p.later()
 	p.want("backup/x", "one")
-	if len(p.a.marks()) != 1 || len(p.b.marks()) != 1 {
+	if len(p.b.marks()) != 1 {
 		t.Errorf("markers: %v, %v", p.a.marks(), p.b.marks())
 	}
 	p.b.removeAll("backup")
@@ -529,6 +534,11 @@ func TestStateOf04(t *testing.T) {
 	for _, d := range []*memDisk{p.a, p.b} {
 		d.removeAll(d.marks()[0])
 	}
+	// The time may have been counted for months, if both versions are used in
+	// turns.
+	if err := p.s.st.write(&batch{clock: &passed{total: int64(90 * 24 * time.Hour), last: p.now.UnixNano()}}); err != nil {
+		t.Fatal(err)
+	}
 	p.now = p.now.Add(29 * 24 * time.Hour)
 	p.a.removeAll("y")
 	if d := p.stopped(); d != nil {
@@ -546,6 +556,226 @@ func TestStateOf04(t *testing.T) {
 	}
 	if got := p.kept(); len(got) != 0 {
 		t.Errorf("old versions after a month: %v", got)
+	}
+}
+
+// The drive is changed for an older copy between Plan and Apply. Nothing about
+// the top folder need tell that.
+func TestSwappedAfterPlan(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "one")
+	p.later()
+	older := p.b.root.clone()
+	p.save(p.a, "x", "two")
+	p.later()
+	p.save(p.a, "z", "new")
+	pl, err := p.s.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.b.root = older
+	before := p.all()
+	if _, err := p.s.Apply(ctx, pl); !errors.Is(err, ErrStalePlan) || p.all() != before {
+		t.Errorf("Apply: %v", err)
+	}
+	if d := p.stopped(); d == nil || !d.Unmarked {
+		t.Errorf("got %+v", d)
+	}
+	if got := p.a.files(false)["x"]; got != "two" {
+		t.Errorf("A: x = %q", got)
+	}
+	// And in the last moment.
+	p.allow()
+	older = p.b.root.clone()
+	p.save(p.a, "x", "three")
+	p.later()
+	p.save(p.a, "w", "new")
+	wrap := p.s.wrap
+	p.s.wrap = func(side Side, tr tree) tree {
+		return hookTree{tr, func(op string, paths ...string) error {
+			if _, _, ok := cutMark(paths[0]); ok && side == B && op == "move" {
+				p.b.root = older
+			}
+			return nil
+		}}
+	}
+	p.later()
+	p.s.wrap = wrap
+	if d := p.stopped(); d == nil || !d.Unmarked || p.a.files(false)["x"] != "three" {
+		t.Errorf("got %+v, x = %q", d, p.a.files(false)["x"])
+	}
+}
+
+// The same change on both sides copies nothing, but an older copy of one of
+// them is out of date after it.
+func TestOlderThanEqualChange(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.save(p.a, "x", "one")
+	p.save(p.a, "y", "one")
+	p.later()
+	older := p.b.root.clone()
+	p.save(p.a, "x", "two")
+	p.save(p.b, "x", "two")
+	p.later()
+	p.b.root = older
+	if d := p.stopped(); d == nil || !d.Unmarked || d.Replaces != 1 {
+		t.Errorf("got %+v", d)
+	}
+}
+
+// What a sync leaves undone keeps a folder from getting a marker, unless the
+// user has agreed. A sync that only puts files back never gives one.
+func TestWhenMarked(t *testing.T) {
+	setup := func() *memPair {
+		p := newMemPair(t, 1)
+		p.b.noSwap = true
+		for _, f := range []string{"x", "y", "z"} {
+			p.save(p.a, f, "one")
+		}
+		p.later()
+		return p
+	}
+	unmark := func(p *memPair) { p.b.removeAll(p.b.marks()[0]) }
+	noOpen := func(side Side, op string, paths ...string) error {
+		if op == "open" && paths[0] == "new" {
+			return fs.ErrPermission
+		}
+		return nil
+	}
+
+	p := setup()
+	unmark(p)
+	p.save(p.b, "new", "of another size")
+	p.b.removeAll("x")
+	p.hook = noOpen
+	if d := p.stopped(); d == nil {
+		t.Error("not stopped")
+	}
+	pl, err := p.s.Plan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl.AllowDeletes = true
+	if _, err := p.s.Apply(ctx, pl); !errors.Is(err, ErrIncomplete) {
+		t.Fatal(err)
+	}
+	p.b.removeAll("y")
+	if _, err := p.later(); !errors.Is(err, ErrIncomplete) {
+		t.Errorf("asked again: %v", err)
+	}
+
+	// Canceled halfway.
+	p = setup()
+	unmark(p)
+	p.save(p.a, "new", "new")
+	c, cancel := context.WithCancel(ctx)
+	p.hook = func(side Side, op string, paths ...string) error {
+		if op == "create" {
+			cancel()
+		}
+		return nil
+	}
+	if _, err := p.s.Sync(c); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if len(p.b.marks()) != 0 {
+		t.Error("marked by a sync that was canceled")
+	}
+
+	// A file is moved aside when a run is cut off, and has to be put back.
+	p = setup()
+	p.save(p.a, "x", "two")
+	cut := false
+	p.hook = func(side Side, op string, paths ...string) error {
+		if side == B && op == "move" && paths[0] == "x" {
+			cut = true
+		} else if cut {
+			return errCrash
+		}
+		return nil
+	}
+	p.later()
+	p.hook = nil
+	unmark(p)
+	pl, err = p.s.Plan(ctx)
+	if err != nil || !pl.Recovery {
+		t.Fatalf("Plan: %+v, %v", pl, err)
+	}
+	if _, err := p.s.Apply(ctx, pl); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.b.marks()) != 0 {
+		t.Error("marked by a sync that only put files back")
+	}
+}
+
+// Once the user has agreed, a folder that cannot get a marker any more is not
+// asked about again.
+func TestNoMarkerAnyMore(t *testing.T) {
+	p := newMemPair(t, 1)
+	for _, f := range []string{"w", "x", "y", "z"} {
+		p.save(p.a, f, "one")
+	}
+	p.later()
+	p.b.removeAll(p.b.marks()[0])
+	p.s.wrap = func(side Side, tr tree) tree {
+		return hookTree{tr, func(op string, paths ...string) error {
+			if _, _, ok := cutMark(paths[0]); ok && side == B {
+				return fs.ErrPermission
+			}
+			return nil
+		}}
+	}
+	p.b.removeAll("x")
+	if d := p.stopped(); d == nil {
+		t.Error("not stopped")
+	}
+	p.allow()
+	p.b.removeAll("y")
+	if d := p.stopped(); d != nil {
+		t.Errorf("asked again: %v", d)
+	}
+}
+
+// A copy of a folder that belongs to another pair has a marker, and maybe one
+// of the "._" files of macOS. Neither is synced, or keeps the folder.
+func TestMarkerOfAnotherPair(t *testing.T) {
+	p := newMemPair(t, 1)
+	other := markName("0123456789ab", "0123456789abcdef")
+	p.save(p.a, "x", "one")
+	p.save(p.b, "._"+other, "attributes")
+	p.mkdir(p.a, "stick")
+	p.save(p.a, "stick/f", "one")
+	p.save(p.a, "stick/"+other, markText)
+	p.save(p.a, "stick/._"+other, "attributes")
+	r, err := p.later()
+	if err != nil || len(r.Skipped) != 0 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.b.files(false); len(got) != 4 || got["._"+other] != "attributes" || got["stick/f"] != "one" {
+		t.Errorf("B:\n%s", show(got))
+	}
+	p.b.removeAll("stick")
+	if r, err = p.later(); err != nil || len(r.Skipped) != 0 {
+		t.Errorf("Sync: %+v, %v", r, err)
+	}
+	if got := p.a.files(false); len(got) != 1 {
+		t.Errorf("A:\n%s", show(got))
+	}
+}
+
+// Some keep old versions for no time at all.
+func TestKeepOldTiny(t *testing.T) {
+	p := newMemPair(t, 1)
+	p.s.opt.KeepOld = 1
+	p.save(p.a, "x", "one")
+	p.later()
+	p.save(p.a, "x", "two")
+	p.later()
+	p.later()
+	if got := p.kept(); len(got) != 0 {
+		t.Errorf("old versions: %v", got)
 	}
 }
 

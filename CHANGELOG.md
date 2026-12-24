@@ -16,6 +16,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.5)
 
 ### RadLib
+- storage/filesync (#222): each folder gets a marker, a small file `.filesync-<pair>-m<number>` at its top that is new after every sync that changes something. A folder without the right one (a drive that is not mounted, a second drive at the same path, an older copy, a restored backup) no longer deletes or replaces anything on the other side unasked, not even one file: `DeleteError.Unmarked`. New `Options.MaxReplaces` and `Plan.Replaces`: a sync also stops before it replaces more than half of the files (and more than 20). Old versions no longer go early because the clock was wrong at a sync: their time is counted from sync to sync, a pause for at most a third of `KeepOld`. Whoever syncs rarely keeps them for longer. State files of 0.4 go on working, also with both versions in turn.
 
 ### RadUI
 

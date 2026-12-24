@@ -707,7 +707,7 @@ func (t *Tree[N]) Event(e Event) bool {
 				}
 				return true
 			case window.KeySpace:
-				if t.Checkable && e.Mods == 0 && !t.typingAhead() {
+				if t.Checkable && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 && !t.typingAhead() {
 					t.toggleRow(t.cursor)
 					return true
 				}

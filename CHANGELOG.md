@@ -48,6 +48,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (#344): a Tree taken out of the window while late files are on their way, and put back with other nodes, gives them to the node they were let go on. A plain List, Table or GridView whose data is sorted again at the same count with only Refresh or SetCount cannot see that and keeps the row number; SetItems follows the item.
 - gfx/gpu (#344): with the graphics card a terminal draws only the rows that change, as with the CPU renderer, not the whole screen for each letter.
 - window (macOS, #376): a key that types no character after a dead key no longer puts a control character into `IMEEvent.Commit`. Option+E and Backspace takes the accent back; Return, Escape and the like commit the accent and arrive as a `KeyEvent`, which they did not before. So does a key that the input method hands back when it ends a composition.
+- widget (#387): Space checks a Tree's row and Down opens the menu of a MenuButton or SplitButton also while Num Lock or Caps Lock is on.
 
 ## 0.5.0 (2026-12-24)
 

@@ -40,7 +40,9 @@ Windows is supported from 0.4 on; before, Lock and Start returned errors.ErrUnsu
 
 Windows gives a copy installed as a package (MSIX) folders of its own for new files, so it and a normal copy may not find each other: use two IDs when both can be installed.
 
-A copy started with "Run as administrator" and a normal copy of the same user share the lock and the socket. So a message may come from a program with fewer rights than the one that reads it: treat Args, Dir and Data as untrusted input there, and do not act on them with administrator rights without asking the user.
+From 0.5 a copy that runs as administrator ("Run as administrator") is apart from the user's normal copies: it has a lock and a socket of its own, so there is one instance of each, and neither hands the other anything. So a normal copy started while the elevated one runs does not reach it, and runs by itself, and Call and Send from an elevated terminal do not reach a normal copy. The elevated copy's files are in a folder in Program Files, radgo\-elevated\- and a number for the user, that only Administrators and SYSTEM can open; it stays when the program is uninstalled. A service account that may not write there uses its LocalAppData folder. Another account that counts as elevated but may not write there, such as an elevated member of Backup Operators, gets an error from Lock.
+
+Where User Account Control is off, and for the built\-in Administrator account as Windows sets it up, every program counts as elevated, so a copy from 0.4 and one from 0.5 do not find each other there. Elevated 32\-bit and 64\-bit builds of one program do not find each other on 64\-bit Windows. In a folder given as Options.Dir the names differ too, but the folder protects the elevated copy only if normal programs cannot write to it.
 
 ### Status
 
@@ -299,10 +301,13 @@ type Options struct {
     // Dir holds the lock and socket. Empty means the user's runtime
     // directory (XDG_RUNTIME_DIR, or a private directory in the
     // temporary directory), and on Windows a folder in the user's
-    // LocalAppData folder. Whoever can write to Dir can talk to the
+    // LocalAppData folder, or under Program Files for a copy that runs as
+    // administrator. Whoever can write to Dir can talk to the
     // instance and read what later launches send it, so a directory you
     // set here must be private to the user (dirs.EnsurePrivate checks
-    // that on Unix, and nothing does on Windows).
+    // that on Unix, and nothing does on Windows). A Windows program
+    // that may run as administrator should leave it empty, or give the
+    // elevated copy a folder that only administrators can write to.
     Dir string
 }
 ```

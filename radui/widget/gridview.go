@@ -1101,6 +1101,8 @@ func (g *GridView) endBand(keep bool) {
 		g.stopAuto = nil
 	}
 	if !keep && !gridSameSet(g.bandUndo, g.selected) {
+		// OnSelect may have removed tiles since (#324).
+		maps.DeleteFunc(g.bandUndo, func(i int, _ bool) bool { return i >= g.count })
 		g.selected = g.bandUndo
 		g.notify()
 	}

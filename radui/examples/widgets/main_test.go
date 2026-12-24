@@ -173,3 +173,69 @@ func TestDarkSwitchFollows(t *testing.T) {
 		t.Errorf("one click: theme %v, following %v", root.Theme().Scheme, root.FollowSystem)
 	}
 }
+
+// #240: the Accent field shows the window's accent, also the desktop's,
+// and the emoji button keeps its own height beside the text area.
+func TestGalleryAccentAndEmojiButton(t *testing.T) {
+	th, err := testtheme.New(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	root := widget.NewRoot(&host{fb: gfx.NewSurface(820, 600)}, th)
+	root.SetContent(build(root, th))
+	var tabs *widget.Tabs
+	widget.Walk(root.Content(), func(w widget.Widget) bool {
+		if x, ok := w.(*widget.Tabs); ok {
+			tabs = x
+		}
+		return true
+	})
+	show := func(title string) {
+		for i := range tabs.Len() {
+			if tabs.Title(i) == title {
+				tabs.Select(i)
+			}
+		}
+		if err := root.Frame(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	show("Emoji")
+	seen := false
+	widget.Walk(root.Content(), func(w widget.Widget) bool {
+		if b, ok := w.(*widget.Button); ok && b.Tooltip == "Emoji" {
+			seen = true
+			if h := b.Bounds().H; h > 60 {
+				t.Errorf("the emoji button is %v tall", h)
+			}
+		}
+		return true
+	})
+	if !seen {
+		t.Error("no emoji button")
+	}
+
+	show("Theme")
+	purple := gfx.RGB(131, 82, 203)
+	shown := func() bool {
+		found := false
+		widget.Walk(root.Content(), func(w widget.Widget) bool {
+			if b, ok := w.(*widget.ColorButton); ok && b.Color() == purple {
+				found = true
+			}
+			return true
+		})
+		return found
+	}
+	if shown() {
+		t.Fatal("the colour is there before the desktop has said it")
+	}
+	root.Handle(window.AppearanceEvent{HasAccent: true, Accent: purple})
+	if err := root.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	if !shown() {
+		t.Error("the Accent field does not show the desktop's accent")
+	}
+}

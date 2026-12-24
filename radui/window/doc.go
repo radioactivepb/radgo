@@ -57,6 +57,14 @@
 // and Mac; the rest of that code has no test of its own and has not been
 // tried by hand, nor have real compositors and window managers.
 //
+// # Debugging input on macOS
+//
+// With RADUI_COCOA_DEBUG=1 in the environment, a program prints each
+// input method and keyboard call it gets from macOS to standard error.
+// Text typed into a password field is not printed, only how long it is.
+// Text typed anywhere else is, and so are window titles: read the log
+// before sending it to someone.
+//
 // # Show, hide, activate and keep-above
 //
 // Hide takes a window off the screen without closing it (an app that

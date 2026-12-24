@@ -3,6 +3,8 @@ package sfnt
 import (
 	"encoding/binary"
 	"errors"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -422,5 +424,27 @@ func TestInstanceStyle(t *testing.T) {
 		if got := in.Style(); got != want {
 			t.Errorf("%s %v: %+v, want %+v", tc.tag, tc.loc, got, want)
 		}
+	}
+}
+
+// Axis names are read in one pass over the name table and cut short: all
+// the axes of a font can name one 64 KB string, and Axes decoded it for
+// each (#309).
+func TestAxisNamesCapped(t *testing.T) {
+	fvar := fvarTable(maxAxes) // every axis named by ID 256
+	name := []byte{0, 0, 0, 1, 0, 18, 0, 3, 0, 1, 4, 9, 1, 0, 0xFF, 0xFE, 0, 0}
+	for range 0x7FFF {
+		name = append(name, 0, 'A')
+	}
+	f := variedFont(t, map[string][]byte{"fvar": fvar, "name": name, "avar": nil})
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	ax := f.Axes()
+	runtime.ReadMemStats(&after)
+	if len(ax) != maxAxes || ax[maxAxes-1].Name != strings.Repeat("A", maxAxisName) {
+		t.Fatalf("%d axes, the last named %d characters", len(ax), len(ax[len(ax)-1].Name))
+	}
+	if b := after.TotalAlloc - before.TotalAlloc; b > 1<<20 {
+		t.Errorf("Axes allocated %d KB", b>>10)
 	}
 }

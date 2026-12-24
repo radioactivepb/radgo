@@ -32,7 +32,11 @@ func (g *GridView) pressTile(i int, e *PointerEvent) {
 		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
 	}
 	if !g.dnd.deferred {
+		n := g.count
 		g.pick(i, e.Mods, e.Mods.Has(ModCommand))
+		if g.count != n {
+			g.dnd.press = -1 // OnSelect changed the tiles: no drag (#324)
+		}
 	}
 }
 
@@ -48,11 +52,24 @@ func (g *GridView) pressMove(pos gfx.Point) {
 		return
 	}
 	if !g.selected[i] {
+		n := g.count
 		g.pick(i, 0, false)
+		if g.count != n {
+			return // OnSelect changed the tiles
+		}
 	}
 	tiles := []int{i}
 	if g.selected[i] {
 		tiles = g.Selected()
+	}
+	// Read before OnDragStart, which may remove tiles (#324).
+	var label string
+	var icon Icon
+	if g.Text != nil {
+		label = g.Text(tiles[0])
+	}
+	if g.Icon != nil {
+		icon = g.Icon(tiles[0])
 	}
 	d := g.OnDragStart(tiles)
 	r := g.Root()
@@ -68,11 +85,11 @@ func (g *GridView) pressMove(pos gfx.Point) {
 	if d.Count == 0 {
 		d.Count = len(tiles)
 	}
-	if d.Label == "" && g.Text != nil {
-		d.Label = g.Text(tiles[0])
+	if d.Label == "" {
+		d.Label = label
 	}
-	if d.Icon == nil && g.Icon != nil {
-		d.Icon = g.Icon(tiles[0])
+	if d.Icon == nil {
+		d.Icon = icon
 	}
 	r.BeginDrag(d)
 }

@@ -15,6 +15,7 @@ import (
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
 	s.lastAtEdge = false
+	s.breakStep(b)
 	switch b {
 	case 0x07: // BEL
 		s.bell = true
@@ -27,17 +28,22 @@ func (s *Screen) execute(b byte) {
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
 		s.promptLFs++
-		if d := &s.prompt; d.set && !d.moved {
+		if d := &s.prompt; d.set {
 			d.first = false
-			if d.lfs++; d.lfs > d.own {
+			if d.lfs++; d.lfs > d.own && !d.moved {
 				// Not the prompt's own: see promptDraw.moved. What the
 				// shell drew is all there, so what is held is decided.
 				d.moved = true
 				s.settleHeld(true)
-				s.settleCleared(0)
+				if s.edit.step != 2 || !s.atReadline() || !s.inEdit(s.edit.at) {
+					s.settleCleared(0) // or it waits for what comes: see editDraws
+				}
 			}
 		}
 		s.index()
+		if d := &s.prompt; d.moved {
+			d.before, d.after = d.after, Pos{Line: s.hist.total + int64(s.cur.y)}
+		}
 		s.cur.wrapNext = false
 		if s.modes.Newline {
 			s.cur.x = 0
@@ -217,6 +223,9 @@ func (s *Screen) scrollDown(top, bot, n int) {
 }
 
 func (s *Screen) esc(inter []byte, final byte) {
+	if len(inter) == 0 { // not a choice of character set, which is style
+		s.edit.step, s.edit.start = 0, false
+	}
 	if len(inter) > 0 {
 		switch {
 		case len(inter) == 1 && inter[0] >= '(' && inter[0] <= '+':
@@ -393,6 +402,9 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	if final != 'm' {
+		s.edit.step, s.edit.start = 0, false
+	}
 	if s.rep.in {
 		s.repaintAtBottom()
 	}
@@ -518,7 +530,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case '@': // ICH
 		s.insertBlanks(p.get(0, 1))
 	case 'A', 'k': // CUU
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
+		s.cursorUp(p.get(0, 1))
 		s.cur.wrapNext = false
 	case 'B', 'e': // CUD, VPR
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
@@ -534,7 +546,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'F': // CPL
-		s.cur.y = clamp(s.cur.y-p.get(0, 1), s.promptBound(), s.rows-1)
+		s.cursorUp(p.get(0, 1))
 		s.cur.x = 0
 		s.cur.wrapNext = false
 	case 'G', '`': // CHA, HPA
@@ -560,8 +572,14 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.tabBackward(p.get(0, 1))
 	case 'J':
 		s.eraseDisplay(p.get(0, 0))
+		if m := p.get(0, 0); m == 0 || m == 2 {
+			s.editErases()
+		}
 	case 'K':
 		s.eraseLine(p.get(0, 0))
+		if p.get(0, 0) == 0 {
+			s.editErases()
+		}
 	case 'L': // IL
 		if s.cur.y >= s.top && s.cur.y <= s.bot {
 			s.scrollDown(s.cur.y, s.bot, p.get(0, 1))
@@ -781,6 +799,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				// bash turns it on just before it prints its prompt.
 				s.promptStarts(false)
 				s.prompt.guessed = true
+				s.editStarts()
 			}
 			if !on {
 				// A shell turns it off when the line is entered: the
@@ -788,6 +807,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				s.settleHeld(true)
 				s.settleCleared(0)
 				s.prompt = promptDraw{}
+				s.edit = editRows{}
 			}
 		case 1000, 1002, 1003:
 			mode := map[int]MouseMode{1000: MouseClick, 1002: MouseDrag, 1003: MouseMotion}[p.vals[i]]
@@ -879,6 +899,7 @@ func (s *Screen) eraseDisplay(mode int) {
 	switch mode {
 	case 0:
 		if s.cur.x == 0 {
+			s.backToPrompt()
 			s.redrawStarts(RedrawErasesScreen)
 			s.redrawStarts(RedrawErases)
 		}
@@ -887,12 +908,14 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 		// An erase below the prompt being edited is not a new prompt:
 		// zsh erases there before it lists completions.
+		s.drawnAgain()
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
+			sized := s.prompt.set && s.prompt.sized && s.atPrompt()
 			s.promptStarts(false)
-			s.prompt.own, s.prompt.first = s.promptOwn, true
+			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
 		}
 		s.inErase = true
 		s.eraseLine(0)

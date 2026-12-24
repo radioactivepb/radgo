@@ -485,6 +485,24 @@ func TestUIAPatterns(t *testing.T) {
 		t.Errorf("password get_Value %#x, out %#x", hr, readWord(out))
 	}
 
+	// A node that refuses a request says so and gets none (radgo #257).
+	refuse := func(kinds RequestKinds) {
+		r.ad.Update(1, change(testTree(), func(n Node) Node { n.Refuses = kinds; return n }, 6, 7))
+		r.flush()
+	}
+	refuse(KindsOf(SetValue, SetText))
+	if hr := hresult(comCall(rv, 3, f64Args(37.5)...)); hr != uiaEElementNotEnabled {
+		t.Errorf("refused RangeValue.SetValue: %#x", hr)
+	}
+	if hr := hresult(comCall(rv, 5, out)); hr != sOK || *(*int32)(ptrAt(out)) == 0 {
+		t.Errorf("RangeValue.IsReadOnly of a refusing slider: %#x, %d", hr, *(*int32)(ptrAt(out)))
+	}
+	if hr := hresult(comCall(val, 3, ws)); hr != uiaEInvalidOperation {
+		t.Errorf("refused Value.SetValue: %#x", hr)
+	}
+	r.noRequest()
+	refuse(0)
+
 	// Selection and SelectionItem on the list.
 	list := r.element(root, 9)
 	sel := r.pattern(list, uiaSelectionPatternID)
@@ -778,8 +796,8 @@ func TestUIAText(t *testing.T) {
 		t.Errorf("caret range text %q", s)
 	}
 	comCall(rg, 6, textUnitWord) // ExpandToEnclosingUnit
-	if s := text(rg); s != " " {
-		t.Errorf("word at the caret %q, want the space after hello", s)
+	if s := text(rg); s != "hello " {
+		t.Errorf("word at the caret %q, want hello with its space", s)
 	}
 	moved := testMem.alloc(4)
 	comCall(rg, 13, textUnitWord, 1, moved) // Move(word, 1)
@@ -818,6 +836,17 @@ func TestUIAText(t *testing.T) {
 	if q := r.request(); q.Kind != SetSelection || q.Start != 6 || q.End != 11 {
 		t.Errorf("Select queued %+v", q)
 	}
+	r.ad.Update(1, change(tr, func(n Node) Node { n.Refuses = KindsOf(SetSelection); return n }, 7))
+	r.flush()
+	if hr := hresult(comCall(found, 16)); hr != uiaEInvalidOperation {
+		t.Errorf("refused Select: %#x", hr)
+	}
+	if hr := hresult(comCall(tp, 8, out)); hr != sOK || *(*int32)(ptrAt(out)) != supportedTextSelectionNone {
+		t.Errorf("SupportedTextSelection of a text that refuses: %#x, %d", hr, *(*int32)(ptrAt(out)))
+	}
+	r.noRequest()
+	r.ad.Update(1, tr)
+	r.flush()
 	// GetBoundingRectangles: no lines, so none.
 	if hr := hresult(comCall(found, 10, out)); hr != sOK || len(arrayHeaderFloats(readWord(out))) != 0 {
 		t.Errorf("GetBoundingRectangles: %#x", hr)
@@ -925,6 +954,9 @@ func TestUIAPatternsOf(t *testing.T) {
 		{Node{Role: RoleComboBox, States: HasPopup, Text: &Text{}}, setOf(uiExpandCollapse, uiValue)},
 		{Node{Role: RoleList}, setOf(uiSelection)},
 		{Node{Role: RoleLabel, Actions: []Action{Click}}, 0},
+		// Read-only text has no Value: its name is the text already.
+		{Node{Role: RoleLabel, Name: "a", Text: &Text{Value: "a"}}, setOf(uiText)},
+		{Node{Role: RoleHeading, Name: "a", Text: &Text{Value: "a"}}, setOf(uiText)},
 	}
 	for _, c := range cases {
 		if got := patternsOf(&c.n); got != c.want {
@@ -952,7 +984,8 @@ func TestUIAUnits(t *testing.T) {
 	}{
 		{textUnitCharacter, 0, 0, 1},
 		{textUnitCharacter, 7, 6, 9}, // inside e + combining acute
-		{textUnitWord, 1, 0, 2},
+		{textUnitWord, 1, 0, 3},
+		{textUnitWord, 2, 0, 3}, // a word has the space after it
 		{textUnitWord, 4, 3, 5},
 		{textUnitLine, 2, 0, 6},
 		{textUnitParagraph, 8, 6, 10},
@@ -1005,7 +1038,7 @@ func TestUIAMoveLongLine(t *testing.T) {
 
 // TestUIASegIndex: the cached boundaries give the same Character and
 // Word units as segmenting from the "\n" line start (the 0.3 code before
-// review 2), at every offset.
+// review 2), at every offset, with the spaces after a word in the word.
 func TestUIASegIndex(t *testing.T) {
 	ref := func(s string, unit int32, b int) (int, int) {
 		b = max(0, min(b, len(s)))
@@ -1019,10 +1052,16 @@ func TestUIASegIndex(t *testing.T) {
 		first := segment.FirstGrapheme[string]
 		if unit == textUnitWord {
 			first = func(s string) int {
+				n := 0
 				for w := range segment.WordsOptions(s, &words.Options) {
-					return len(w)
+					if n > 0 && strings.Trim(w, " \t\u00a0") != "" {
+						break
+					}
+					if n += len(w); n == len(w) && strings.Trim(w, " \t\u00a0\r\n") == "" {
+						break // spaces before the first word, or a line break
+					}
 				}
-				return 0
+				return n
 			}
 		}
 		for p := ls; p < len(s); {
@@ -1041,6 +1080,7 @@ func TestUIASegIndex(t *testing.T) {
 		"\U0001F469\u200d\U0001F469\u200d\U0001F467 family\u00a0nbsp",
 		"日本語のテキスト。한국어 text",
 		"ภาษาไทย ภาษาไทย\nภาษาไทย",
+		"  in a \t b  \n  c ",
 		"\n",
 		"x",
 	} {

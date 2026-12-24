@@ -3,18 +3,23 @@ package text
 import (
 	"container/list"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/shape"
 	"git.radon.win/radon/radgo/radlib/image/gfx/colorglyph"
 )
 
+var fontSerial atomic.Uint64 // the last Font.serial given out
+
 // Font is a parsed font file. It is immutable and safe to share between
 // faces, layouts and goroutines.
 type Font struct {
+	serial  uint64 // names the Font in caches that must not keep it alive
 	sf      *sfnt.Font
 	upem    float64
 	family  string
@@ -50,6 +55,17 @@ type Font struct {
 	instMu  sync.Mutex
 	insts   map[string]*list.Element // of *instEntry
 	instLRU list.List
+
+	// San Francisco (optical.go): sized is whether the font is fitted to
+	// the size of the text, axes the values an Instance was asked for.
+	sized          bool
+	axes           map[string]float64
+	sizesMu        sync.Mutex
+	sizes          map[float64]*Font
+	opszOnce       sync.Once
+	opszLo, opszHi float64
+	trakOnce       sync.Once
+	trak           [][2]float64
 }
 
 // instEntry is one cached Instance.
@@ -92,10 +108,17 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 	}
 	sf := d.sf.Instance(axes)
 	nc := sf.NormalizedCoords()
-	if nc == nil {
+	// An optical size chosen by the caller, also the default one, is kept
+	// at every size of text, so such a font is not the one without it.
+	_, chosen := axes["opsz"]
+	chosen = chosen && d.sized
+	if nc == nil && !chosen {
 		return d
 	}
-	key := make([]byte, 0, 2*len(nc))
+	key := make([]byte, 0, 2*len(nc)+1)
+	if chosen {
+		key = append(key, 1)
+	}
 	for _, c := range nc {
 		v := uint16(int16(math.Round(c * 16384)))
 		key = append(key, byte(v>>8), byte(v))
@@ -107,7 +130,7 @@ func (f *Font) Instance(axes map[string]float64) *Font {
 		return e.Value.(*instEntry).f
 	}
 	g := newFont(sf)
-	g.def = d
+	g.def, g.sized, g.axes = d, d.sized, maps.Clone(axes)
 	if d.insts == nil {
 		d.insts = map[string]*list.Element{}
 	}
@@ -235,7 +258,7 @@ func newFont(sf *sfnt.Font) *Font {
 	if fam == "" {
 		fam = sf.Name(sfnt.NameFamily)
 	}
-	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	f := &Font{serial: fontSerial.Add(1), sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
 	f.script = newScriptMetrics(sf.Table("OS/2"), upem)
 	if c := colorglyph.New(sf); c.HasColor() {
 		f.col = c

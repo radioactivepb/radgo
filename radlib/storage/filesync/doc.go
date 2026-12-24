@@ -10,16 +10,16 @@
 //   - A file is replaced or deleted only after it was moved aside, read
 //     again, and found to be what both sides had at the last sync.
 //   - Replaced and deleted versions are kept for 30 days (Options.KeepOld)
-//     in a folder ".filesync-old" on their side. The days are counted by
-//     this computer's clock: if it was far off at a sync, or jumps, old
-//     versions go sooner or later than that.
+//     in a folder ".filesync-old" on their side. A clock that is wrong for a
+//     while does not make them go early.
 //   - A file changed on both sides is kept in both versions. Folder A's
 //     keeps the name, B's becomes "name (conflict 2026-12-22).txt", and both
 //     go to both sides. A change beats a deletion.
 //   - A file counts as deleted only when that is certain. What cannot be
 //     read is left alone on both sides and reported.
-//   - A sync that would delete many files, or whose one folder has become
-//     empty, stops before it changes anything (DeleteError).
+//   - A sync that would delete or replace many files, or whose one folder has
+//     become empty or is not the one that the last sync left, stops before it
+//     changes anything (DeleteError).
 //   - Clocks never decide which version wins. They may be wrong.
 //   - A sync that was interrupted, by a crash or a power cut too, is made
 //     good by the next one.
@@ -70,11 +70,22 @@
 // the limit is passed, or when a folder is empty, or lacks 3 or more files and
 // has none of the others as they were, as when a drive is not mounted, Sync and
 // Apply return a *DeleteError. A drive mounted somewhere below the top is
-// guarded only by the limit: sync it as a pair of its own. Replacements are
-// not limited: where an older copy of a folder can turn up under the same ID,
-// as with a second drive at the same path, its files replace the newer ones
-// (which are kept as old versions), so show the Plan first if that can
-// happen. Ask the user, then:
+// guarded only by the limit: sync it as a pair of its own. Replacements have a
+// limit too, a much higher one (Options.MaxReplaces): half of the files, for
+// when a program has damaged or emptied them.
+//
+// Each sync that changes something leaves a new marker at the top of both
+// folders, a small file ".filesync-<pair>-m<number>". If a folder does not have
+// the last one, it is another folder or an older copy, as with a second drive
+// at the same path or after a backup was restored. Then a single file that would
+// be deleted or replaced on the other side because of it is enough for a
+// *DeleteError; a sync that only adds files goes on. A folder that never could
+// have a marker, as it is only for reading, is not checked. If the marker cannot
+// be written for another reason, such as a full disk, the user is asked again
+// until it can. The markers of a state file that was deleted stay, and can be
+// deleted by hand.
+//
+// Ask the user, then:
 //
 //	p, err := s.Plan(ctx)
 //	... // show p.Actions
@@ -91,7 +102,10 @@
 // (Options.KeepOld), unless another file was saved under the old name.
 //
 // The old versions in ".filesync-old" are removed after Options.KeepOld by a
-// later sync, and only those: it knows from the state file which files it
+// later sync. The time is counted from sync to sync, and one pause counts for a
+// third of KeepOld at most, because the clock may have been wrong before or
+// after it. So whoever syncs rarely keeps old versions, and the space they
+// take, for longer. A sync removes only those: it knows from the state file which files it
 // put there, and leaves any other file, and any that was changed. For a day
 // after a file was replaced or deleted, a sync also looks whether a program
 // that still had it open went on writing to it. What it wrote comes back as a
@@ -130,11 +144,18 @@
 // Linux and macOS with their own file systems. On Windows, the BSDs, and FAT
 // and exFAT drives, only size and modification time can be relied on, and
 // there it can happen when a file is replaced with another of the same size
-// and time, as programs that unpack archives may do. Two files that were
-// saved at almost the same moment have the same time there: within 2 seconds
-// on FAT, and 10 milliseconds on exFAT. If one is moved over the other, the
-// folders differ from then on and no sync says so, until one runs with
-// Options.Checksum.
+// and time, as programs that unpack archives may do.
+//
+// Two files that were saved at almost the same moment have the same time
+// there: within 2 seconds on FAT, and 10 milliseconds on exFAT. When one is
+// moved over the other, the sync notices that the moved one has left its
+// place, and reads the files of that size and time again. It does that also
+// when a file was deleted or edited, and if one of the others cannot be read
+// then, the deletion waits (ErrKept). But nothing shows a move when two such
+// files change places, when another one of that size and time takes the old
+// place, or when no sync has noted the moved file at the old place, because it
+// was saved just before or the sync was stopped. Then the folders differ from
+// then on and no sync says so, until one runs with Options.Checksum.
 //
 // A file or folder that was moved is copied again on the other side, and the
 // old copy is kept as an old version. So moving much needs as much free space
@@ -143,11 +164,12 @@
 //
 // A sync that is stopped in the middle of a move can leave a side with the
 // file in both places. If one of the two is then deleted there, the other one
-// stays and is copied back in the sync after the next. In a few cases both
-// go: when the old place cannot be read in the next sync, when it got a new
-// file on the side of the move, or when the file was moved again, that sync
-// was stopped too, and then the newest copy or two of the three are deleted.
-// The old versions have the file then, unless Options.KeepOld is negative.
+// stays and is copied back in the sync after the next. If the new one was
+// edited since, that is the file, and the old copy goes, unless it is the edited
+// one that is deleted. Files that are really there twice, as after both users
+// moved one, can both go if each user deletes another one. And where a sync that
+// was stopped had moved several files of equal content, it can take one for the
+// other: then a deletion may take one more of them along.
 //
 // A program that keeps writing to a file keeps it from being synced, until a
 // sync finds it at rest. On Windows and on file systems that cannot exchange

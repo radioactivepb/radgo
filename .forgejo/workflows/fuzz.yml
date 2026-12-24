@@ -17,12 +17,15 @@
 name: fuzz
 on:
   schedule:
-    - cron: "23 1 * * *" # nightly 01:23 UTC
+    - cron: "23 7 * * *" # nightly 07:23 UTC, 1:23 AM US Central (2:23 in summer): it holds the only runner
   workflow_dispatch:
     inputs:
       fuzztime:
         description: "Time per target (go -fuzztime syntax)"
         default: "3m"
+      part:
+        description: "Part of the targets, K/N (default: today's)"
+        default: ""
 
 env:
   GOTOOLCHAIN: local
@@ -36,9 +39,11 @@ jobs:
       matrix:
         tree: [radlib, radui]
     runs-on: ubuntu-latest
-    # FUZZTIME per target; the job stops at 5 hours. Count a tree's targets
-    # with `grep -r "^func Fuzz" --include=*_test.go radlib | wc -l` (or
-    # radui) and raise the limit (or lower FUZZTIME) when they grow.
+    # FUZZTIME per target; the job stops at 5 hours, and what comes after that
+    # is never fuzzed. RadLib has 409 targets, 20 hours of them, so each night
+    # takes one part of 7 (PARTS), about 3 hours. Count a tree's targets with
+    # `grep -r "^func Fuzz" --include=*_test.go radlib | wc -l` and raise its
+    # PARTS when they grow.
     timeout-minutes: 300
     container:
       image: golang:1.26.12-bookworm
@@ -57,7 +62,12 @@ jobs:
           git fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
       - name: fuzz every target
-        run: scripts/fuzz-all.sh -t "$FUZZTIME" -o fuzz-crashers "./${{ matrix.tree }}/..."
+        env:
+          PART: ${{ github.event.inputs.part }}
+          PARTS: ${{ matrix.tree == 'radlib' && 7 || 1 }}
+        run: |
+          part=${PART:-$(($(date +%s) / 86400 % PARTS + 1))/$PARTS}
+          scripts/fuzz-all.sh -t "$FUZZTIME" -p "$part" -o fuzz-crashers "./${{ matrix.tree }}/..."
       - name: install nodejs (for the upload action)
         if: failure()
         run: apt-get update -q && apt-get install -y -q --no-install-recommends nodejs

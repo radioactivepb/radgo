@@ -130,6 +130,8 @@ func TestAXSettable(t *testing.T) {
 		{"terminal", &Node{Role: RoleTerminal, States: Editable, Text: text}, false, false},
 		{"password", &Node{Role: RolePassword, States: Editable, Text: text}, false, false},
 		{"button", &Node{Role: RoleButton}, false, false},
+		{"refuses edits", &Node{Role: RoleTextField, States: Editable, Text: text, Refuses: KindsOf(SetText)}, true, false},
+		{"refuses selections", &Node{Role: RoleTextField, States: Editable, Text: text, Refuses: KindsOf(SetSelection)}, false, true},
 	} {
 		if s, v := canSelectText(c.n), canSetText(c.n); s != c.selects || v != c.sets {
 			t.Errorf("%s: select %v set %v, want %v %v", c.name, s, v, c.selects, c.sets)

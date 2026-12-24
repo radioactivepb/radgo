@@ -7,6 +7,9 @@ import (
 	"os"
 )
 
+// fileMedium says that readMedium refuses before it looks at the path.
+const fileMedium = false
+
 // openMedium refuses: file and shared memory transmission of kitty
 // graphics is only supported on Unix, where the path checks were written.
 func openMedium(string) (*os.File, error) {

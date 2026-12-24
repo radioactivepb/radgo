@@ -291,6 +291,43 @@ func (s *Screen) promptBound() int {
 	return top
 }
 
+// breakStep follows the control characters with which readline goes on from
+// a full row of its line to the next one: CR LF CR, right after the
+// character that filled the row and right before the next. Mostly it lets
+// the terminal wrap there, but not on a row where invisible characters in
+// the prompt make it believe that the cursor is elsewhere. For bash it is
+// all one line, of which it counts every row and draws every row again, so
+// the row is marked as wrapped, as if the terminal had done it. Otherwise
+// Resize would take only the rows after the break for the line being edited
+// and lay out those before it anew (see reflower): bash would then go up
+// more rows than there are and erase the output above its prompt.
+// Screen.rowBreak is how many of the three have come.
+func (s *Screen) breakStep(b byte) {
+	k := s.rowBreak
+	s.rowBreak = 0
+	if b == '\r' && s.cur.wrapNext || b == '\n' && k == 1 || b == '\r' && k == 2 {
+		s.rowBreak = k + 1
+	}
+}
+
+// endBreak is called before a character is printed when breakStep has seen
+// something. Only at a prompt can the break be readline's: with bracketed
+// paste on, or while a shell that does not use it is editing. What a
+// background job prints then can still look the same (a line as wide as the
+// window, and a progress display that starts with a CR below it). It is
+// joined too, and Resize can cut off the end of that line, as it does with
+// anything on the line being edited.
+func (s *Screen) endBreak() {
+	k := s.rowBreak
+	s.rowBreak = 0
+	if k != 3 || s.cur.y == 0 || s.top > 0 || s.bot < s.rows-1 || s.buf != s.primary || s.repaints {
+		return
+	}
+	if s.modes.BracketedPaste || s.shellEditing && !s.pasteSeen {
+		s.buf.lines[s.cur.y-1][s.cols-1].Wrapped = true
+	}
+}
+
 // clearOutput forgets the part of the last command's output that is on
 // the screen, which is being erased.
 func (s *Screen) clearOutput() {

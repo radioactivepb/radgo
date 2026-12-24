@@ -875,6 +875,12 @@ func TestExpandOne(t *testing.T) {
 			left: left("DIMENSION")},
 		"DIMENSION with NaN": {make: func(x *blockFile) part { return dimension(typeDimRadius, 0, nan, 0) },
 			err: ErrFormat},
+		"LWPOLYLINE of no points": {make: func(x *blockFile) part {
+			return simple(typeLwpolyline, func(m *bitWriter) { m.bs(0); m.bl(0) })
+		}, left: left("LWPOLYLINE")},
+		"LWPOLYLINE of one point": {make: func(x *blockFile) part {
+			return simple(typeLwpolyline, func(m *bitWriter) { m.bs(0); m.bl(1); m.rd2(1, 2) })
+		}, left: left("LWPOLYLINE")},
 		"HATCH, arc":             {make: func(x *blockFile) part { return edgeHatch(true, 2, arc(0, math.Pi, true)) }, want: []string{"hatch -1,0 1,0~1"}},
 		"HATCH, clockwise":       {make: func(x *blockFile) part { return edgeHatch(true, 2, arc(0, math.Pi, false)) }, want: []string{"hatch -1,0 1,0~-1"}},
 		"HATCH, arc of infinity": {make: func(x *blockFile) part { return edgeHatch(true, 2, arc(0, inf, false)) }, err: ErrFormat},

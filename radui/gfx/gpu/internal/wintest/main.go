@@ -467,7 +467,7 @@ func (t *test) memory() {
 func (t *test) content() widget.Widget {
 	t.stage = &stage{}
 	area := widget.NewTextArea()
-	area.SetText(strings.Repeat("The quick brown fox jumps over the lazy dog, and goes on to the next line. Ünïcödé, שלום, 你好.\n", 400))
+	area.SetText(strings.Repeat("The quick brown fox jumps over the lazy dog, and goes on to the next line. Ünïcödé, שלום, 你好.\n", 1200)) // more than is scrolled through
 	t.list = widget.NewList(5000, func(i int) string { return fmt.Sprintf("Row %d of the list", i+1) })
 	table := widget.NewTable([]widget.TableColumn{{Title: "Name"}, {Title: "Size", Width: 90, Align: text.AlignRight}}, 5000, func(r, c int) string {
 		if c == 0 {

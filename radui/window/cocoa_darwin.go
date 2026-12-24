@@ -863,6 +863,8 @@ type cocoaWindow struct {
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	attached  bool         // a child window of owner now
 	title     titleStyle   // cocoatitlebar_darwin.go
+	floating  cocoaPlace   // from before the window was zoomed
+	restyled  bool         // title has changed since then
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
@@ -942,7 +944,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if o.Maximized {
 		// Before the window is on the screen, so it is not seen growing.
 		// AppKit keeps the frame it has now to go back to.
-		win.Send("zoom:", darwin.ID(0))
+		cw.zoom()
 	}
 	if startsDown(o) { // its owner is minimized: shown when it is restored
 		w.hidden, w.hiddenByOwner = true, true
@@ -960,6 +962,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.syncFloating()
 	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
 	nw, nh := max(1, int(math.Round(fr.Size.W))), max(1, int(math.Round(fr.Size.H)))
@@ -991,7 +994,7 @@ func (cw *cocoaWindow) sync() {
 
 func (cw *cocoaWindow) setMaximized(on bool) {
 	if cw.win.SendBool("isZoomed") != on {
-		cw.win.Send("zoom:", darwin.ID(0))
+		cw.zoom()
 	}
 	cw.sync()
 }

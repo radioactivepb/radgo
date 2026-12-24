@@ -24,9 +24,10 @@ func (r *Renderer) setup() {
 			d.err = unsupported(errors.New("it is turned off by RADUI_GPU"))
 			return d
 		}
-		var err error
-		if d.show, err = present.NewDisplay(reg); err != nil {
+		if p, err := present.NewDisplay(reg); err != nil {
 			d.err = unsupported(err)
+		} else {
+			d.show = presentScreen{p}
 		}
 		return d
 	}
@@ -37,11 +38,38 @@ func unsupported(err error) error { return fmt.Errorf("%w: %w", render.ErrUnsupp
 // A lost card is opened again so many times.
 const reopenings = 2
 
+// screen and chain are what is needed of a [present.Display] and a
+// [present.Chain], and openCard is how the card is opened. Tests have
+// others: the real ones need a graphics card that makes dma-bufs.
+type screen interface {
+	Card() (uint64, error)
+	NewChain(card present.Card, s *wayland.Surface, translucent bool) (chain, error)
+}
+
+type chain interface {
+	Next(size image.Point) (*present.Picture, error)
+	Copy(f *device.Frame, p *present.Picture, damage []image.Rectangle, parts ...present.Part)
+	Attach(p *present.Picture, t device.Ticket) error
+	Close()
+}
+
+var openCard = vulkan.Open
+
+type presentScreen struct{ *present.Display }
+
+func (p presentScreen) NewChain(card present.Card, s *wayland.Surface, translucent bool) (chain, error) {
+	c, err := p.Display.NewChain(card, s, translucent)
+	if err != nil {
+		return nil, err // not a nil *present.Chain
+	}
+	return c, nil
+}
+
 // display draws the windows of a connection.
 type display struct {
 	cacheBytes int
 	wake       func()
-	show       *present.Display
+	show       screen
 	engine     *engine // nil until the card is open
 	opening    chan opened
 	opens      int
@@ -88,15 +116,15 @@ func (d *display) open() error {
 		}
 		d.opens++
 		d.opening = make(chan opened, 1)
-		go func(c chan<- opened, cacheBytes int) {
-			card, err := vulkan.Open(vulkan.Options{Card: number})
+		go func(c chan<- opened, open func(vulkan.Options) (*vulkan.Device, error), cacheBytes int) {
+			card, err := open(vulkan.Options{Card: number})
 			if err != nil {
 				c <- opened{err: err}
 			} else {
 				c <- opened{engine: &engine{card: card, painter: paint.New(card, cacheBytes), users: 1}}
 			}
 			d.wake()
-		}(d.opening, d.cacheBytes)
+		}(d.opening, openCard, d.cacheBytes)
 	}
 	select {
 	case o := <-d.opening:
@@ -146,7 +174,7 @@ func (d *display) NewWindow(s *wayland.Surface, o render.WindowOptions) (render.
 // surface draws a window.
 type surface struct {
 	*engine
-	chain   *present.Chain
+	chain   chain
 	options render.WindowOptions
 	canvas  *paint.Canvas
 	picture *present.Picture // that the frame goes to, nil outside of frames

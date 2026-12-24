@@ -923,7 +923,7 @@ useful under a headless compositor.
   frames.
 - **Partial repaints.** A partial repaint matches a full one pixel for
   pixel at every scale. This needs radlib with the image/gfx
-  clip-invariant rasterizer (after v0.5.0; radlib v0.5.0 gave a pixel
+  clip-invariant rasterizer (every radgo has it; the old radlib-go v0.5.0 gave a pixel
   one colour level more or less depending on where the clip cut the
   shape, so at fractional scales a repaint's edge could leave faint
   seams across a button).

@@ -436,6 +436,8 @@ type Options struct {
     // text is still returned as glyphs. Ordinary text takes up to a few
     // hundred per character. Calls that share a WorkLeft must not run at
     // the same time.
+    //
+    // Experimental: new in 0.5.
     WorkLeft *int
 }
 ```

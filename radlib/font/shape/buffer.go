@@ -1,5 +1,7 @@
 package shape
 
+import "git.radon.win/radon/radgo/radlib/font/internal/ignorable"
+
 // Unicode property bits kept per glyph (HarfBuzz's unicode_props).
 const (
 	upropsGenCat       = 0x001F
@@ -630,7 +632,7 @@ func (b *buffer) setUnicodeProps(g *glyphInfo) {
 	props := uint16(gc)
 	if u >= 0x80 {
 		b.scratch |= scratchHasNonASCII
-		if isDefaultIgnorable(u) {
+		if ignorable.Default(u) {
 			b.scratch |= scratchHasDefaultIgnorables
 			props |= upropsIgnorable
 			switch {

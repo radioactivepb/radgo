@@ -246,6 +246,28 @@ func TestRandomEffects(t *testing.T) {
 	}
 }
 
+// A widget asks for the clip to leave out what isn't seen, so it must hold
+// all that a Surface's does. A path's may be a pixel larger.
+func TestClip(t *testing.T) {
+	const w, h = 200, 150
+	p := New(open(t), 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, w, h)
+	defer c.Close()
+	for seed := range uint64(40) {
+		begin(t, c)
+		s := gfx.NewSurface(w, h)
+		for i, k := range newGen(seed, w, h).scene(120) {
+			k.do(c)
+			k.do(s)
+			if got, want := c.Clip(), s.Clip(); !want.In(got) || !got.In(want.Inset(-1)) && !got.Empty() {
+				t.Fatalf("seed %d, call %d, %v: the clip is %v, a Surface's %v", seed, i, k, got, want)
+			}
+		}
+		end(t, c)
+	}
+}
+
 // Drawing in clipped parts gives the pixels of drawing it whole.
 func TestDamage(t *testing.T) {
 	const w, h = 160, 120

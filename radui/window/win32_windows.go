@@ -5,6 +5,7 @@ package window
 import (
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -325,14 +326,14 @@ func (b *winBackend) pump() error {
 // it should be at the latest (negative: no limit).
 func (b *winBackend) ready() (next time.Duration, ok bool) {
 	b.app.takePosted() // App.Post's wake-up only ends the wait if the events are queued
-	now := time.Now()
+	now, at := time.Now(), refreshTime()
 	next = b.ui.wait.left(now)
 	for _, ww := range b.windows {
 		ww.pollRender()
 		if !ww.pace.waiting {
 			continue
 		}
-		if left, due := ww.pace.due(&b.refreshes, now); due {
+		if left, due := ww.pace.due(&b.refreshes, at); due {
 			ww.w.frameReady = true
 		} else if next < 0 || left < next {
 			next = left
@@ -372,6 +373,7 @@ type winWindow struct {
 	memDC     win32.HDC
 	oldBmp    win32.HGDIOBJ
 	surf      *gfx.Surface
+	client    image.Point // the size of the window's content, at most a pixel less than the framebuffer's
 	fbW, fbH  int
 	presented bool
 
@@ -470,11 +472,8 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 
 // refreshRate paces frames at the window's monitor refresh rate.
 func (ww *winWindow) refreshRate() {
-	dc := win32.GetDC(ww.hwnd)
-	hz := win32.GetDeviceCaps(dc, win32.VREFRESH)
-	win32.ReleaseDC(ww.hwnd, dc)
-	if hz >= 24 && hz <= 1000 {
-		ww.pace.interval = time.Second / time.Duration(hz)
+	if m, ok := ww.monitor(); ok && m.RefreshHz >= 24 && m.RefreshHz <= 1000 {
+		ww.pace.interval = time.Duration(float64(time.Second) / m.RefreshHz)
 	}
 }
 
@@ -488,6 +487,7 @@ func (ww *winWindow) sync() {
 		ww.syncState()
 		return
 	}
+	ww.client = image.Pt(int(rc.Width()), int(rc.Height()))
 	w := ww.w
 	nw := logicalSize(int(rc.Width()), w.scale)
 	nh := logicalSize(int(rc.Height()), w.scale)
@@ -587,6 +587,10 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			b.modalTick()
 			return 0, true
 		}
+		if wp == missedTimer {
+			ww.repeatMissed()
+			return 0, true
+		}
 	case win32.WM_GETMINMAXINFO:
 		ww.minMax(win32.FromLParam[win32.MinMaxInfo](lp))
 		return 0, true
@@ -600,7 +604,6 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		r := win32.FromLParam[win32.Rect](lp)
 		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 		ww.sync()
-		ww.refreshRate()
 		b.checkMonitors()
 		ww.placeIME()
 		return 0, true
@@ -613,6 +616,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.updateSubpixel() // ClearType switched on or off
 	case wmDisplayChange:
 		b.checkMonitors()
+		ww.refreshRate()
 		ww.updateSubpixel() // the screen may be turned
 	case win32.WM_MOVE:
 		ww.checkMonitor()

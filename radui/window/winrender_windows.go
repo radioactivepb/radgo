@@ -23,11 +23,18 @@ type winRender struct {
 	shownAt image.Point // that frame's size
 	edge    uint32      // the colour of its bottom right corner, while the user drags an edge
 	hasEdge bool
+	missed  bool // missedTimer runs
 }
 
 // While the user drags an edge, the new frame must be in the window before
 // Windows shows its new size. That is worth so long a wait.
 const finishWait = 100 * time.Millisecond
+
+// missedTimer runs while the window hasn't got its last frame.
+const (
+	missedTimer = 3
+	missedPause = 1000 // ms
+)
 
 func (ww *winWindow) rendering() *windowRender { return &ww.gpu.windowRender }
 func (ww *winWindow) troubles() *renderTrouble { return &ww.gpu.renderTrouble }
@@ -52,8 +59,12 @@ func (ww *winWindow) newRender() (render.Window, error) {
 
 func (ww *winWindow) renderLayout() (size image.Point, content image.Rectangle) {
 	fw, fh := ww.w.FramebufferSize()
-	size = image.Pt(max(fw, 1), max(fh, 1))
-	return size, image.Rectangle{Max: size}
+	content.Max = image.Pt(max(fw, 1), max(fh, 1))
+	// At a scale such as 1.5 the last column and row of the framebuffer may
+	// not be in the window. A picture of another size than the window's
+	// would be shown scaled, which blurs all of it.
+	size = image.Pt(min(max(ww.client.X, 1), content.Max.X), min(max(ww.client.Y, 1), content.Max.Y))
+	return size, content
 }
 
 // wakeRender is called from any goroutine when a Renderer may be ready.
@@ -125,7 +136,32 @@ func (ww *winWindow) presentRender(damage []gfx.Rect) {
 			_ = r.Finish(finishWait) // the next frame finds out what is wrong
 		}
 	}
+	ww.checkMissed()
 	ww.pace.wait(&ww.b.refreshes)
+}
+
+// checkMissed starts the timer that repeats the last frame if Windows has
+// left it out, as it does while the screen is locked or off. Windows sends no
+// WM_PAINT when that ends.
+func (ww *winWindow) checkMissed() {
+	g := &ww.gpu
+	r, ok := g.r.(render.WindowsWindow)
+	missed := ok && g.shown && r.Missed() && !win32.IsIconic(ww.hwnd) // a restored window gets a WM_PAINT
+	if missed && !g.missed {
+		g.missed = win32.SetTimer(ww.hwnd, missedTimer, missedPause) == nil
+	} else if !missed && g.missed {
+		_ = win32.KillTimer(ww.hwnd, missedTimer)
+		g.missed = false
+	}
+}
+
+func (ww *winWindow) repeatMissed() {
+	if r, ok := ww.gpu.r.(render.WindowsWindow); ok && ww.gpu.shown && r.Missed() {
+		if ok, _ := r.Repaint(); !ok {
+			win32.InvalidateRect(ww.hwnd, nil, false) // the app has to draw it
+		}
+	}
+	ww.checkMissed()
 }
 
 // repaint shows the Renderer's last frame, for WM_PAINT. It reports false if
@@ -156,6 +192,7 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 		return false
 	}
 	ok, err = r.Repaint()
+	ww.checkMissed()
 	return ok && err == nil
 }
 

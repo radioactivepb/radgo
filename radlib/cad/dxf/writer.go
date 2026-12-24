@@ -130,7 +130,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // Write does not modify d. Strings are written as UTF-8 for R2007 and
 // later, and with \U+XXXX escapes for non-ASCII characters before that
 // (a surrogate pair for a character beyond U+FFFF). Control characters in
-// strings become spaces, and a TEXT value is cut at 255 characters.
+// strings become spaces, and a TEXT value is cut at 255 characters. A ^ is
+// written as "^ ", because DXF reads a ^ as the start of a control character.
 //
 // The file is valid for every drawing Write accepts: names of layers,
 // linetypes and styles lose the characters DXF forbids (they become
@@ -392,6 +393,8 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 		}
 		var piece string
 		switch {
+		case r == '^': // alone it starts a control character
+			piece = "^ "
 		case r < 128 || w.unicode():
 			if r == utf8.RuneError {
 				r = '?'
@@ -412,8 +415,8 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 	return b.String()
 }
 
-// text encodes a string value (a TEXT entity's value, a description or a
-// font file name).
+// text encodes a string value, such as a TEXT, a description or a font file
+// name.
 func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
 
 // name encodes a layer, linetype or style name: characters that DXF and
@@ -421,7 +424,17 @@ func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueL
 // underscores and surrounding spaces are dropped. It returns "" for a name
 // with nothing left.
 func (w *writer) name(s string) string {
-	return strings.TrimSpace(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+}
+
+// trimName drops the spaces around an encoded name, but not the one that belongs
+// to a ^ at its end.
+func trimName(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasSuffix(s, "^") {
+		s += " "
+	}
+	return s
 }
 
 // Names that DXF predefines in the linetype table.
@@ -1315,7 +1328,7 @@ func (w *writer) objects() {
 	dict(group)
 	tabs := []string{"Model", w.modelLayout}
 	for _, s := range w.sheets {
-		tabs = append(tabs, w.text(s.name), s.layout)
+		tabs = append(tabs, s.name, s.layout)
 	}
 	dict(w.layoutDict, tabs...)
 	dict(mline, "Standard", mlineStd)

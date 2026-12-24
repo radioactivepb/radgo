@@ -149,6 +149,9 @@ var ErrNoSelection = errors.New("x11: no text selection")
 // MaxSelection bounds the size of a selection read from another client.
 const MaxSelection = 64 << 20
 
+// ErrSelectionTooLarge means a selection has more than MaxSelection bytes.
+var ErrSelectionTooLarge = errors.New("x11: selection too large")
+
 type selAtoms struct {
 	clipboard, targets, timestamp, multiple, utf8, text, mimeUTF8, mimeText, incr, prop, stamp uint32
 }
@@ -443,6 +446,13 @@ func (s *Selections) waitUntil(deadline time.Time, match func(ev []byte) bool) e
 		if s.Handle(ev) {
 			return true, false
 		}
+		if Code(ev) == EvPropertyNotify {
+			// Our own delete of a piece just read. Left in the queue,
+			// each would be looked at again for every later piece.
+			if pe := DecodeProperty(ev); pe.Window == s.win && pe.Deleted {
+				return true, false
+			}
+		}
 		return s.Pump != nil && s.Pump(ev), false
 	})
 }
@@ -620,7 +630,7 @@ func (s *Selections) convert(clock *readClock, sel, target, t uint32) (uint32, [
 			return typ, data, nil
 		}
 		if len(data)+len(p.Value) > MaxSelection {
-			return 0, nil, errors.New("x11: selection too large")
+			return 0, nil, ErrSelectionTooLarge
 		}
 		typ = p.Type
 		data = append(data, p.Value...)
@@ -666,7 +676,7 @@ func (s *Selections) take(prop uint32) (Property, uint64, error) {
 			break
 		}
 		if len(out.Value)+after > MaxSelection {
-			return out, 0, errors.New("x11: selection too large")
+			return out, 0, ErrSelectionTooLarge
 		}
 		off += len(p.Value)
 	}

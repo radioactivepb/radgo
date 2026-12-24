@@ -552,7 +552,7 @@ func (b *Base) SetClip(c bool) { b.clip = c }
 // widget's accessibility description as changed: a widget whose
 // accessible name or state changes without a visible change (Label or
 // Tooltip set after it is shown) calls it too.
-func (b *Base) Invalidate() { b.invalidate(b.Bounds(), overflows) }
+func (b *Base) Invalidate() { b.invalidate(b.Bounds(), inkReach) }
 
 // invalidatePart is Invalidate for the part r of the widget, in its own
 // coordinates: the widget promises that the rest would be painted as it
@@ -562,29 +562,45 @@ func (b *Base) invalidatePart(r gfx.Rect) { b.invalidate(r, nil) }
 // invalidateTree is Invalidate for a widget that moves, comes or goes with
 // all in it: a focus ring or shadow of a widget in it may lie outside b's
 // rectangle, where Invalidate does not reach.
-func (b *Base) invalidateTree() { b.invalidate(b.Bounds(), treeOverflows) }
+func (b *Base) invalidateTree() { b.invalidate(b.Bounds(), treeInkReach) }
 
-// treeOverflows reports whether w or a widget shown in it may draw outside
-// w's rectangle.
-func treeOverflows(w Widget) bool {
+// inkReach is how far outside its rectangle w itself may draw.
+func inkReach(w Widget) float64 {
+	// Letters can reach a little past their advance, and so past a label
+	// measured by it, more so where strokes are widened (macOS), and
+	// further in a synthetic italic.
+	reach := 1.0
+	if l, ok := w.(leaner); ok {
+		reach += l.inkReach()
+	}
 	if overflows(w) {
-		return true
+		reach = max(reach, overflowMargin)
 	}
-	b := w.WidgetBase()
-	if b.clip {
-		return false // it cuts its children off
-	}
-	for _, c := range b.children {
-		if !c.WidgetBase().hidden && treeOverflows(c) {
-			return true
-		}
-	}
-	return false
+	return reach
 }
 
-// invalidate is Invalidate; over says whether the widget reaches outside its
-// rectangle. If it is nil, only part changed.
-func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
+// treeInkReach is how far outside w's rectangle w or a widget shown in it
+// may draw.
+func treeInkReach(w Widget) float64 {
+	reach := inkReach(w)
+	b := w.WidgetBase()
+	if b.clip {
+		return reach // it cuts its children off
+	}
+	for _, c := range b.children {
+		if reach >= overflowMargin {
+			break // paintTree culls beyond it
+		}
+		if !c.WidgetBase().hidden {
+			reach = max(reach, treeInkReach(c))
+		}
+	}
+	return reach
+}
+
+// invalidate is Invalidate; reach says how far the widget may draw outside
+// its rectangle. If it is nil, only part changed.
+func (b *Base) invalidate(part gfx.Rect, reach func(Widget) float64) {
 	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
@@ -598,18 +614,12 @@ func (b *Base) invalidate(part gfx.Rect, over func(Widget) bool) {
 		return
 	}
 	r := b.WindowRect()
-	if over == nil && b.shift == (gfx.Point{}) {
+	if reach == nil && b.shift == (gfx.Point{}) {
 		r = gfx.Rect{X: r.X + part.X, Y: r.Y + part.Y, W: part.W, H: part.H}
 	}
 	r.X, r.Y = r.X+b.shift.X, r.Y+b.shift.Y // where a transition paints it
-	switch {
-	case over == nil: // part says exactly what changed
-	case over(b.self):
-		r = r.Inset(-overflowMargin)
-	default:
-		// Letters can reach a little past their advance, and so past a label
-		// measured by it, more so where strokes are widened (macOS).
-		r = r.Inset(-1)
+	if reach != nil {                       // else part says exactly what changed
+		r = r.Inset(-reach(b.self))
 	}
 	b.root.damageFrom(top, r)
 }

@@ -318,17 +318,18 @@ type Root struct {
 	lastScale float64
 	lastZoom  float64
 
-	focus     Widget
-	hover     []Widget // pointer chain, outermost first
-	hoverGen  int      // counts updateHover runs, so one can tell it was overtaken
-	capture   Widget
-	buttons   buttonSet // held, as far as the window's events say
-	pointer   gfx.Point
-	inWindow  bool
-	winFocus  bool
-	mods      window.Mods
-	cursor    window.Cursor
-	lastClick struct {
+	focus      Widget
+	hover      []Widget // pointer chain, outermost first
+	hoverGen   int      // counts updateHover runs, so one can tell it was overtaken
+	capture    Widget
+	scrollTook Widget    // took the latest finger scroll (scrollEnd)
+	buttons    buttonSet // held, as far as the window's events say
+	pointer    gfx.Point
+	inWindow   bool
+	winFocus   bool
+	mods       window.Mods
+	cursor     window.Cursor
+	lastClick  struct {
 		at      time.Time
 		pos     gfx.Point
 		button  window.Button
@@ -381,6 +382,8 @@ type Root struct {
 	batch   int
 
 	dialogs map[int]func(window.FileDialogEvent)
+	// clipReads are RequestClipboard's callbacks by ID.
+	clipReads map[int]func(window.ClipboardEvent)
 
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
@@ -425,6 +428,10 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	// navKeys holds the keypad keys down whose press was sent again as a
+	// navigation key, and that key, for their release.
+	navKeys map[window.Key]window.Key
+
 	menus nativeMenuState // the MenuBar shown in the system menu bar (nativemenu.go)
 	acts  actionState     // registered actions and the buttons showing actions (action.go)
 
@@ -433,6 +440,14 @@ type Root struct {
 	// actions registered with AddActions, then Tab moves focus, the
 	// Menu key and Shift+F10 open the focused widget's context menu,
 	// Escape dismisses a layer).
+	//
+	// A keypad key keeps its own Key (KeyKP7) here and in every widget
+	// and shortcut first. When none of them used a press that navigates
+	// (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
+	// with the navigation key: to the focused widget and its ancestors,
+	// then OnKey and the shortcuts. So OnKey can see one press twice, and
+	// widgets get the release under both names too. macOS's keypad has no
+	// Num Lock, so there this never happens.
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -1184,6 +1199,9 @@ func (r *Root) forget(w Widget) {
 	}
 	if r.tipFor == w {
 		r.hideTooltip()
+	}
+	if r.scrollTook == w {
+		r.scrollTook = nil
 	}
 	if r.unshown == w {
 		r.unshown = nil
@@ -1976,8 +1994,8 @@ func (r *Root) dropTitleBarAreas(t *TitleBar) {
 
 // clearTitleBarAreas leaves the Root's window with no title bar areas.
 func (r *Root) clearTitleBarAreas() {
-	if w := r.Window(); w != nil && w.CustomTitleBar() {
-		w.SetTitleBarAreas()
+	if w := r.Window(); w != nil {
+		w.SetTitleBarAreas() // also while the desktop draws the title bar
 	}
 }
 
@@ -2546,10 +2564,16 @@ func (r *Root) Handle(ev window.Event) {
 			// scroll by lines, which are zoomed already.
 			d = gfx.Point{X: d.X / z, Y: d.Y / z}
 		}
-		r.scroll(r.fromHost(e.X, e.Y, off), d, e.Precise)
+		p := r.fromHost(e.X, e.Y, off)
+		if !e.End || d != (gfx.Point{}) {
+			r.scroll(p, d, e)
+		}
+		if e.End {
+			r.scrollEnd(p, e)
+		}
 	case window.KeyEvent:
 		r.mods = e.Mods
-		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
 	case window.DropEvent:
@@ -2590,6 +2614,13 @@ func (r *Root) Handle(ev window.Event) {
 		} else if r.OnEvent != nil {
 			r.OnEvent(e)
 		}
+	case window.ClipboardEvent:
+		if done := r.clipReads[e.ID]; done != nil {
+			delete(r.clipReads, e.ID)
+			done(e)
+		} else if r.OnEvent != nil {
+			r.OnEvent(e)
+		}
 	case window.StateEvent:
 		if from == nil && r.keepWindow != nil {
 			r.keepWindow(false)
@@ -2597,6 +2628,16 @@ func (r *Root) Handle(ev window.Event) {
 		if from == nil && r.titleBar != nil {
 			// The maximize button turns into Restore and back
 			// (TitleBar.syncMaximize), even when the size stays.
+			r.needLayout = true
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	case window.TitleBarEvent:
+		if from == nil {
+			// The window buttons come or go (TitleBar.syncWindow). The
+			// Root may have a bar that it has not met as one yet.
 			r.needLayout = true
 			r.dirty = true
 		}
@@ -3185,7 +3226,7 @@ func absf(v float64) float64 {
 	return v
 }
 
-func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
+func (r *Root) scroll(p gfx.Point, d gfx.Point, e window.ScrollEvent) {
 	r.pointer = p
 	r.hideTooltip()
 	if d := r.drag; d != nil && !d.out {
@@ -3195,7 +3236,24 @@ func (r *Root) scroll(p gfx.Point, d gfx.Point, precise bool) {
 	if target == nil {
 		target = r.hitTest(p)
 	}
-	r.bubble(target, PointerEvent{Kind: PointerScroll, Pos: p, Scroll: d, Precise: precise})
+	took := r.bubble(target, PointerEvent{Kind: PointerScroll, Pos: p, Scroll: d, Precise: e.Precise, Time: e.Time, Momentum: e.Momentum})
+	if took != nil && e.Precise && !e.Momentum {
+		r.scrollTook = took
+	}
+}
+
+// scrollEnd tells the widget that took a touchpad's scroll that the
+// fingers left. Nothing changes for that, so it does not do what a
+// scroll does besides.
+func (r *Root) scrollEnd(p gfx.Point, e window.ScrollEvent) {
+	w := r.scrollTook
+	r.scrollTook = nil
+	if w == nil {
+		if w = r.capture; w == nil {
+			w = r.hitTest(p)
+		}
+	}
+	r.bubble(w, PointerEvent{Kind: PointerScrollEnd, Pos: p, Precise: true, Time: e.Time, Momentum: e.Momentum})
 }
 
 func (r *Root) key(e *KeyEvent) {
@@ -3213,28 +3271,30 @@ func (r *Root) key(e *KeyEvent) {
 		}
 		return
 	}
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
-		if w.Event(e) {
-			return
-		}
-	}
 	if !e.Pressed {
+		r.sendKey(e)
+		// The release of a press that was sent again (below) is too.
+		if k, ok := r.navKeys[e.Key]; ok {
+			delete(r.navKeys, e.Key)
+			r.sendKey(e.asNav(k))
+		}
 		return
 	}
-	if r.OnKey != nil && r.OnKey(e) {
+	if !e.Repeat {
+		delete(r.navKeys, e.Key)
+	}
+	if r.sendKey(e) {
 		return
 	}
-	if !r.modalOpen() && menuShortcut(r.content, e) {
-		return
-	}
-	if r.actionShortcut(e) {
-		return
-	}
-	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
-		return
-	}
-	if r.zoomKey(e) {
-		return
+	// A keypad key that navigates and that nothing used comes again as
+	// its navigation key, so shortcuts on the keypad's own keys win.
+	if n := e.navEvent(); n != nil {
+		if r.navKeys == nil {
+			r.navKeys = map[window.Key]window.Key{}
+		}
+		r.navKeys[e.Key] = n.Key
+		r.sendKey(n)
+		return // none of the keys below is a navigation key
 	}
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
@@ -3259,6 +3319,32 @@ func (r *Root) key(e *KeyEvent) {
 			}
 		}
 	}
+}
+
+// sendKey offers e to the focused widget and its ancestors and, for a
+// press, to OnKey and the shortcuts, and reports whether one used it.
+func (r *Root) sendKey(e *KeyEvent) bool {
+	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+		if w.Event(e) {
+			return true
+		}
+	}
+	if !e.Pressed {
+		return false
+	}
+	if r.OnKey != nil && r.OnKey(e) {
+		return true
+	}
+	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return true
+	}
+	if r.actionShortcut(e) {
+		return true
+	}
+	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
+		return true
+	}
+	return r.zoomKey(e)
 }
 
 // keyContextMenu opens the context menu of the focused widget, or of

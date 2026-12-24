@@ -4,6 +4,7 @@ package gpu
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"math/rand/v2"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
@@ -130,6 +132,92 @@ func TestDisplaysNoCard(t *testing.T) {
 		}
 	}
 	b.d.Close()
+}
+
+// A driver that crashes while the card is opened is one more loss, no reason
+// to give the card up for good (#373).
+func TestDisplaysCrashWhileOpening(t *testing.T) {
+	a := newFixture(t, 1)
+	b := a.another()
+	real := openCard
+	defer func() { openCard = real }()
+	asked := make(chan struct{}) // the card must not have failed before b asks
+	crash := func(vulkan.Options) (*vulkan.Device, error) {
+		<-asked
+		return nil, fmt.Errorf("vulkan: %w: killed", chelper.ErrEnded)
+	}
+	fails := func() {
+		t.Helper()
+		for _, f := range []*fixture{a, b} { // both wait for the same card
+			if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+				t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
+			}
+		}
+		close(asked)
+		for _, f := range []*fixture{a, b} {
+			f.wait()
+			if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {
+				t.Fatalf("NewWindow = %v, %v", w, err)
+			}
+		}
+	}
+
+	x := a.window(render.WindowOptions{})
+	kill(t, x.card.Device)
+	x.Close()
+	openCard = crash
+	fails()
+	for range 5 { // more windows don't use up the reopenings
+		if w, err := b.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {
+			t.Fatalf("NewWindow = %v, %v right after a crash", w, err)
+		}
+	}
+	rested(a)
+	openCard = real
+	x = a.window(render.WindowOptions{}) // the card is back
+	if n := a.d.opens(); n != 3 {
+		t.Errorf("opened %d times", n)
+	}
+	kill(t, x.card.Device)
+	x.Close()
+	if w, err := a.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
+		t.Errorf("NewWindow = %v, %v after three losses", w, err)
+	}
+	b.d.Close()
+}
+
+// rested makes the last crash one that was some time ago.
+func rested(f *fixture) {
+	f.d.cards.mu.Lock()
+	defer f.d.cards.mu.Unlock()
+	for _, s := range f.d.cards.slots {
+		s.failed = s.failed.Add(-crashPause)
+	}
+}
+
+// A driver that crashes each time is given up.
+func TestDisplaysCrashAlways(t *testing.T) {
+	a := newFixture(t, 1)
+	real := openCard
+	defer func() { openCard = real }()
+	n := 0
+	openCard = func(vulkan.Options) (*vulkan.Device, error) {
+		n++
+		return nil, fmt.Errorf("vulkan: %w: killed", chelper.ErrEnded)
+	}
+	for i := range reopenings + 1 {
+		if w, err := a.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
+		}
+		a.wait()
+		if _, err := a.d.NewWindow(nil, render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) {
+			t.Fatalf("%d: NewWindow: %v", i, err)
+		}
+		rested(a)
+	}
+	if _, err := a.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
+		t.Errorf("NewWindow: %v after %d crashes", err, n)
+	}
 }
 
 // Windows on several goroutines draw with the same card at the same time,

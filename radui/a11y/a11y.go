@@ -110,8 +110,16 @@
 // the macOS adapter it also adds the rows of a list, tree or table that
 // are up to a page out of view, with the state Offscreen: VoiceOver's
 // cursor goes from row to row, and would stop at the last one in view. A
-// tree or table also has its first and last row, where that cursor can
-// jump to. A List whose rows are widgets has only those in view.
+// tree, a table and a list also have their first and last row and the one
+// the keyboard is on, where that cursor can jump to. A List whose rows are
+// widgets then has a RoleListItem for each row, with the widgets under it
+// while it is in view, and only its text (List.Text) or number else; on the
+// other systems its rows are the widgets alone.
+//
+// The macOS adapter shows a RoleList as a table of one column, called a
+// list, if its items have Node.Rows, because VoiceOver goes past the last
+// child of a native list only where that is a table. A list whose items
+// don't say how many they are stays a list.
 //
 // # Opening and the context
 //
@@ -534,8 +542,9 @@ type Node struct {
 	// Row is which row of a list, tree or table the node is, from 1, and
 	// Rows how many there are, also counting those with no node because
 	// they are out of view; 0 when not known. The macOS adapter uses them
-	// for trees and tables, and the Windows and Linux adapters give a
-	// list item's as its position in the list. Experimental: new in 0.5.
+	// for trees, tables and lists (see "Scrolling and tables"), and the
+	// Windows and Linux adapters give a list item's as its position in the
+	// list. Experimental: new in 0.5.
 	Row, Rows int
 
 	// Refuses are the requests this node can't carry out although its

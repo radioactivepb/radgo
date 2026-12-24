@@ -81,9 +81,12 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 		}
 		f := c.all[i]
 		if sf, err := c.open(f.Path, f.Index, weight); err == nil && sf.fits() {
+			if italic && name == "SFNS.ttf" {
+				sf = sf.oblique() // the upright file stands in
+			}
 			// Its companions for other scripts, before the Georgian of
-			// Helvetica Neue.
-			rest, err := c.loadStyle([]string{".SF Georgian"}, weight, italic,
+			// Helvetica Neue. They are fallbacks, so never slanted.
+			rest, err := c.loadStyle([]string{".SF Georgian"}, weight, false,
 				".SF Armenian", ".SF Hebrew", ".SF Arabic", "Helvetica Neue")
 			if err != nil {
 				return []*Font{sf}, nil
@@ -107,8 +110,11 @@ func (f *Font) fits() bool {
 }
 
 // Family returns the installed family name, in the style closest to weight
-// and italic, then fallbacks for what it lacks, as UI does. It returns an error when the
-// family is not installed or cannot be parsed.
+// and italic, then fallbacks for what it lacks, as UI does. Where italic
+// is wanted and the family has no italic or oblique style, nor an axis for
+// one, the first Font is a synthetic italic of an upright one
+// (Font.SyntheticSlant). It returns an error when the family is not
+// installed or cannot be parsed.
 //
 // Experimental: new in 0.5.
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) {
@@ -124,8 +130,10 @@ func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) 
 
 // UIItalic is UI for the italic style: the default sans-serif font's
 // italic closest to weight, then the same fallbacks (which are upright).
-// Where the family has no italic, its upright style comes first. Errors
-// are as for UI.
+// Where the family has no italic or oblique style, nor an axis for one, as
+// GNOME's Cantarell, the first Font is its upright style slanted to stand
+// in for one (a synthetic italic, see Font.SyntheticSlant). Errors are as
+// for UI.
 func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
 	return c.ui(weight, true)
 }
@@ -221,7 +229,8 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 	return c.loadStyle(primary, weight, false)
 }
 
-// loadStyle loads the first installed family of primary, then those of
+// loadStyle loads the first installed family of primary, slanted if italic
+// is wanted and it has none, then those of
 // first and fallbackFamilies as its fallbacks, with the fonts for the Han
 // characters of the user's languages before the other Han fonts, and then
 // a font for each of fallbackScripts that none of these has, and
@@ -246,6 +255,9 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 		fo, err := c.open(f.Path, f.Index, weight)
 		if err != nil || slices.Contains(out, fo) {
 			return
+		}
+		if italic && len(used) == 0 && !f.Style.Italic {
+			fo = fo.italicize()
 		}
 		used = append(used, f.Family)
 		out = append(out, fo)

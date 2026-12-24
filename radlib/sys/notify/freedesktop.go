@@ -8,6 +8,8 @@ import (
 	"image"
 	"image/draw"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -196,11 +198,15 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 		}
 		timeout = int32(min(ms, 1<<31-1))
 	}
+	body, err := f.plainBody(ctx, n.Body)
+	if err != nil {
+		return err
+	}
 	f.mu.Lock()
 	replaces := f.server[id]
 	f.mu.Unlock()
 	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "Notify", "susssasa{sv}i",
-		f.o.AppName, replaces, icon, n.Title, n.Body, actions, hints, timeout)
+		f.o.AppName, replaces, icon, n.Title, body, actions, hints, timeout)
 	if err != nil {
 		return err
 	}
@@ -221,6 +227,26 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 // errBadReply is returned when the server's reply does not have the
 // method's one value.
 var errBadReply = errors.New("notify: bad reply from the notification server")
+
+var escapeMarkup = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// plainBody is body as the server shows it unchanged: escaped if it reads
+// markup. The server is asked each time, as another one may have taken its
+// place since, but only about a body that can hold markup. If it does not
+// answer, the notification is not sent: it could be read as markup.
+func (f *freedesktop) plainBody(ctx context.Context, body string) (string, error) {
+	if !strings.ContainsAny(body, "&<>") {
+		return body, nil
+	}
+	caps, err := f.capabilities(ctx)
+	if err != nil {
+		return "", err
+	}
+	if slices.Contains(caps, "body-markup") {
+		body = escapeMarkup.Replace(body)
+	}
+	return body, nil
+}
 
 func urgencyByte(u Urgency) byte {
 	switch u {
@@ -264,7 +290,10 @@ func (f *freedesktop) capabilities(ctx context.Context) ([]string, error) {
 	if len(vs) != 1 {
 		return nil, errBadReply
 	}
-	caps, _ := vs[0].([]string)
+	caps, ok := vs[0].([]string)
+	if !ok {
+		return nil, errBadReply
+	}
 	return caps, nil
 }
 

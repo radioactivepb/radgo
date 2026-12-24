@@ -591,7 +591,7 @@ func (b *x11Backend) imeForward(ww *x11Window, ev ibus.Event) {
 		}
 	}
 	ww = imeTop(ww)
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: ev.Keycode, Pressed: pressed, Mods: mods, Layout: layout})
+	b.app.push(KeyEvent{Window: ww.w, Key: linuxKey(base, ev.Keycode), Code: ev.Keycode, Pressed: pressed, Mods: mods, Layout: layout})
 	if !pressed || xkb.IsModifier(ev.Keyval) || mods&(ModCtrl|ModAlt|ModSuper) != 0 {
 		return
 	}

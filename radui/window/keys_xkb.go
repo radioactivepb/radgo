@@ -2,6 +2,12 @@
 
 package window
 
+import (
+	"unicode"
+
+	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
+)
+
 // keyFromKeysym maps a base-level keysym to a Key.
 func keyFromKeysym(s uint32) Key {
 	switch {
@@ -19,9 +25,19 @@ func keyFromKeysym(s uint32) Key {
 	if k, ok := keysymKeys[s]; ok {
 		return k
 	}
-	// Non-Latin letters have no Key; fall back to the lower-cased Latin
-	// letter only when the keysym is one (handled above).
-	return KeyUnknown
+	return KeyUnknown // linuxKey has the letters of other scripts
+}
+
+// linuxKey is the Key of the key with an evdev code whose base-level
+// keysym is s. A key that types a letter or digit of another script than
+// Latin is named by its place on a US keyboard, as on macOS, so that
+// Ctrl+C and the like work on Russian or Greek layouts (#388).
+func linuxKey(s, code uint32) Key {
+	k := keyFromKeysym(s)
+	if r := xkb.Rune(s); k == KeyUnknown && !unicode.Is(unicode.Latin, r) && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
+		return evdevPosition(code)
+	}
+	return k
 }
 
 var keysymKeys = map[uint32]Key{

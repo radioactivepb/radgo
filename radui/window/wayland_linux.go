@@ -1045,7 +1045,7 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	var base uint32
 	if b.keymap != nil {
 		base, _ = b.keymap.Lookup(code-8, b.xgroup, 0)
-		key = keyFromKeysym(base)
+		key = linuxKey(base, code-8)
 	}
 	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code - 8, Pressed: pressed, Repeat: repeat, Mods: b.mods,
 		Layout: b.keyLayout(code-8, pressed)})

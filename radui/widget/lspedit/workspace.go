@@ -104,6 +104,7 @@ type Workspace struct {
 	startCancel context.CancelFunc
 	startedC    *atomic.Pointer[lsp.Client]
 	wg          sync.WaitGroup
+	root        string // the project Servers found, "" for none or NewWorkspace
 	// rescan makes the next start of Servers read the shell's
 	// environment again.
 	rescan atomic.Bool
@@ -219,6 +220,7 @@ func (w *Workspace) launch() {
 		c, err := w.start(ctx, opt)
 		if c != nil {
 			cur.Store(c)
+			shareServer(c, workspaceFolders(w.root, opt))
 			// A client that is never handed over (the workspace closed
 			// first, even after the UI loop ended) still stops.
 			context.AfterFunc(ctx, func() { c.Close() })

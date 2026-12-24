@@ -318,6 +318,8 @@ type Root struct {
 	lastScale float64
 	lastZoom  float64
 
+	hoverMoved bool // something scrolled since the last updateHover
+
 	focus     Widget
 	hover     []Widget // pointer chain, outermost first
 	hoverGen  int      // counts updateHover runs, so one can tell it was overtaken
@@ -2069,6 +2071,9 @@ func (r *Root) Frame() error {
 			break
 		}
 	}
+	if r.hoverMoved {
+		r.updateHover() // widgets scrolled under a still pointer
+	}
 	r.syncTextInput()
 	// Last before painting: posted functions, timers, animations and
 	// layout may have set another theme or opened a popup.
@@ -2797,6 +2802,7 @@ func (r *Root) bubble(w Widget, e PointerEvent) Widget {
 // widgets that were sent an Enter and no Leave yet, and an update that a
 // nested one overtook stops.
 func (r *Root) updateHover() {
+	r.hoverMoved = false
 	var target Widget
 	if r.inWindow && r.capture == nil {
 		target = r.hitTest(r.pointer)

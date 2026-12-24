@@ -8,69 +8,108 @@ import (
 	"fmt"
 	"image"
 	"math/rand/v2"
-	"net"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
-	"git.radon.win/radon/radgo/radui/platform/wayland"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Tests of display and surface on the software driver, with chains whose
 // pictures are ordinary textures.
 
-// need is RADUI_GPU_TEST, as in the tests of package vulkan.
+// need is RADUI_GPU_TEST: need fails tests where there is nothing to draw
+// with, other values are the name of a card to test.
 var need = os.Getenv("RADUI_GPU_TEST")
 
-// validate turns on the validation layer, if it is installed, once, before
-// the first helper starts.
-var validate = sync.OnceFunc(func() {
-	if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-		os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1")
-	}
-})
+// Each system's file has
+//
+//	openTest(name string, log func(mistake string)) (device.Device, error)
+//
+// which opens a software driver, or the card with that name if there is one,
+// and tells log what the system's own checks find;
+//
+//	left(t *testing.T) int
+//
+// how many things still run or are open that belong to cards; and
+//
+//	lose(t *testing.T, d device.Device)
+//
+// which has a card be lost.
 
-// software makes displays open the software driver, and fails the test
-// when the validation layer complains.
+// testCard is an open card that is counted.
+type testCard struct {
+	device.Device
+	once sync.Once
+}
+
+var testCards atomic.Int32
+
+func (c *testCard) Close() {
+	c.Device.Close()
+	c.gone()
+}
+
+func (c *testCard) gone() { c.once.Do(func() { testCards.Add(-1) }) }
+
+// software makes displays open what openTest does, and fails the test when
+// mistakes are found.
 func software(t *testing.T) {
 	t.Helper()
-	validate()
 	var mu sync.Mutex
 	var log []string
 	old := openCard
 	openCard = func(uint64) (device.Device, error) {
-		o := vulkan.Options{Software: true}
-		if need != "need" {
-			o.Name = need
+		name := need
+		if name == "need" {
+			name = ""
 		}
-		o.Log = func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() }
-		d, err := vulkan.Open(o)
+		d, err := openTest(name, func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() })
 		if err != nil {
-			return nil, err // not a nil *vulkan.Device
+			return nil, err
 		}
-		return d, nil
+		testCards.Add(1)
+		return &testCard{Device: d}, nil
 	}
 	t.Cleanup(func() {
 		openCard = old
 		mu.Lock()
 		defer mu.Unlock()
 		for _, s := range log {
-			if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
-				t.Error(s)
-			}
+			t.Error(s)
 		}
 	})
+}
+
+// gone waits until no card is open.
+func gone(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); testCards.Load() > 0 || left(t) > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d cards are open, %d things left", testCards.Load(), left(t))
+		}
+	}
+}
+
+// kill has a card be lost.
+func kill(t *testing.T, d device.Device) {
+	t.Helper()
+	c := d.(*testCard)
+	lose(t, c.Device)
+	c.gone()
+	for end := time.Now().Add(10 * time.Second); d.Err() == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the card isn't lost")
+		}
+	}
 }
 
 // testPicture is a picture of a testChain, and where it differs from the
@@ -700,42 +739,6 @@ func TestDisplayOpening(t *testing.T) {
 	f.d.Close()
 }
 
-// helpers returns the processes that this one started and that still run.
-func helpers(t *testing.T) []int {
-	t.Helper()
-	dirs, err := os.ReadDir("/proc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pids []int
-	for _, d := range dirs {
-		pid, err := strconv.Atoi(d.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile("/proc/" + d.Name() + "/stat")
-		if err != nil {
-			continue
-		}
-		// pid (name) state ppid ...
-		fields := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
-		if len(fields) > 1 && fields[1] == strconv.Itoa(os.Getpid()) && fields[0] != "Z" {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-// gone waits until no helper is left.
-func gone(t *testing.T) {
-	t.Helper()
-	for end := time.Now().Add(10 * time.Second); len(helpers(t)) > 0; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("helpers %v are left", helpers(t))
-		}
-	}
-}
-
 // The display and each window use the card, which closes with the last.
 func TestDisplayUsers(t *testing.T) {
 	for _, displayFirst := range []bool{true, false} {
@@ -746,8 +749,8 @@ func TestDisplayUsers(t *testing.T) {
 		if e.users != 3 || a.engine != e || b.engine != e {
 			t.Fatalf("%d users", e.users)
 		}
-		if n := len(helpers(t)); n != 1 {
-			t.Fatalf("%d helpers for one display", n)
+		if n := testCards.Load(); n != 1 {
+			t.Fatalf("%d cards for one display", n)
 		}
 		card := e.card
 		a.Close()
@@ -794,24 +797,6 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 		f.d.cards.mu.Unlock()
 	}
 	gone(t)
-}
-
-// kill kills the helper and waits until the card is known to be lost.
-func kill(t *testing.T, d device.Device) {
-	card := d.(*vulkan.Device)
-	t.Helper()
-	pids := helpers(t)
-	if len(pids) != 1 {
-		t.Fatalf("helpers %v", pids)
-	}
-	if err := syscall.Kill(pids[0], syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	for end := time.Now().Add(10 * time.Second); card.Err() == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the card isn't lost")
-		}
-	}
 }
 
 // A lost card is opened again, twice; then the display gives up.
@@ -876,82 +861,6 @@ func TestDisplayLostCardTwoWindows(t *testing.T) {
 	}
 	n.Close()
 	f.d.Close()
-	gone(t)
-}
-
-// testRegistry is a registry without globals on a connection that nothing
-// reads.
-func testRegistry(t *testing.T) *wayland.Registry {
-	t.Helper()
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Close(fds[1]) })
-	f := os.NewFile(uintptr(fds[0]), "")
-	defer f.Close()
-	c, err := net.FileConn(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := wayland.NewConn(c.(*net.UnixConn))
-	t.Cleanup(func() { d.Conn().Close() })
-	reg, err := d.GetRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return reg
-}
-
-// refused checks that a display of the renderer can't draw, for good, and
-// says why.
-func refused(t *testing.T, d render.Display, why string) {
-	t.Helper()
-	for range 2 {
-		w, err := d.NewWindow(nil, render.WindowOptions{})
-		if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), why) {
-			t.Errorf("NewWindow = %v, %v, want an error with %q", w, err, why)
-		}
-	}
-	if d.Card() != "" {
-		t.Errorf("Card = %q", d.Card())
-	}
-	d.Close()
-}
-
-func TestDisplayOff(t *testing.T) {
-	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
-		t.Setenv("RADUI_GPU", s)
-		refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
-	}
-	gone(t)
-}
-
-func TestDisplayNoDmabuf(t *testing.T) {
-	t.Setenv("RADUI_GPU", "")
-	refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "zwp_linux_dmabuf_v1")
-}
-
-// Without a Vulkan driver the window stays on the CPU renderer.
-func TestDisplayNoDriver(t *testing.T) {
-	t.Setenv("VK_DRIVER_FILES", "/nonexistent/driver.json")
-	t.Setenv("VK_ICD_FILENAMES", "/nonexistent/driver.json")
-	woken := make(chan struct{}, 4)
-	sc := &testScreen{t: t, ring: 1}
-	d := &display{cards: newCards(), cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}
-	w, err := d.newWindow(render.WindowOptions{}, nil)
-	if w != nil || err != nil {
-		t.Fatalf("NewWindow = %v, %v while opening", w, err)
-	}
-	select {
-	case <-woken:
-	case <-time.After(30 * time.Second):
-		t.Fatal("not woken")
-	}
-	refused(t, &waylandDisplay{display: *d}, "")
-	if len(sc.chains) != 0 || d.opens() != 0 { // it wasn't lost
-		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens())
-	}
 	gone(t)
 }
 

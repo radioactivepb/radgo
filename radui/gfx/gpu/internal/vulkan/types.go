@@ -54,6 +54,14 @@ type (
 		MaxStorageBufferRange uint32
 		_                     [59]uint64
 	}
+	physicalDeviceDriverProperties struct {
+		SType              uint32
+		PNext              ptr
+		DriverID           uint32
+		DriverName         [256]byte
+		DriverInfo         [256]byte
+		ConformanceVersion [4]byte
+	}
 	physicalDeviceProperties2 struct {
 		SType      uint32
 		PNext      ptr
@@ -512,5 +520,105 @@ type (
 		PCommandBuffers      ptr
 		SignalSemaphoreCount uint32
 		PSignalSemaphores    ptr
+	}
+
+	externalMemoryImageCreateInfo struct {
+		SType       uint32
+		PNext       ptr
+		HandleTypes uint32
+	}
+	exportMemoryAllocateInfo struct {
+		SType       uint32
+		PNext       ptr
+		HandleTypes uint32
+	}
+	memoryGetFdInfoKHR struct {
+		SType      uint32
+		PNext      ptr
+		Memory     uint64
+		HandleType uint32
+	}
+	imageDrmFormatModifierListCreateInfoEXT struct {
+		SType                  uint32
+		PNext                  ptr
+		DrmFormatModifierCount uint32
+		PDrmFormatModifiers    ptr
+	}
+	drmFormatModifierPropertiesListEXT struct {
+		SType                        uint32
+		PNext                        ptr
+		DrmFormatModifierCount       uint32
+		PDrmFormatModifierProperties ptr
+	}
+	drmFormatModifierPropertiesEXT struct {
+		DrmFormatModifier               uint64
+		DrmFormatModifierPlaneCount     uint32
+		DrmFormatModifierTilingFeatures uint32
+	}
+	formatProperties2 struct {
+		SType            uint32
+		PNext            ptr
+		FormatProperties [3]uint32
+	}
+	physicalDeviceImageFormatInfo2 struct {
+		SType  uint32
+		PNext  ptr
+		Format uint32
+		Type   uint32
+		Tiling uint32
+		Usage  uint32
+		Flags  uint32
+	}
+	physicalDeviceExternalImageFormatInfo struct {
+		SType      uint32
+		PNext      ptr
+		HandleType uint32
+	}
+	physicalDeviceImageDrmFormatModifierInfoEXT struct {
+		SType                 uint32
+		PNext                 ptr
+		DrmFormatModifier     uint64
+		SharingMode           uint32
+		QueueFamilyIndexCount uint32
+		PQueueFamilyIndices   ptr
+	}
+	imageFormatProperties struct {
+		MaxExtent       [3]uint32
+		MaxMipLevels    uint32
+		MaxArrayLayers  uint32
+		SampleCounts    uint32
+		MaxResourceSize uint64
+	}
+	imageFormatProperties2 struct {
+		SType                 uint32
+		PNext                 ptr
+		ImageFormatProperties imageFormatProperties
+	}
+	externalMemoryProperties struct {
+		ExternalMemoryFeatures        uint32
+		ExportFromImportedHandleTypes uint32
+		CompatibleHandleTypes         uint32
+	}
+	externalImageFormatProperties struct {
+		SType                    uint32
+		PNext                    ptr
+		ExternalMemoryProperties externalMemoryProperties
+	}
+	imageDrmFormatModifierPropertiesEXT struct {
+		SType             uint32
+		PNext             ptr
+		DrmFormatModifier uint64
+	}
+	imageSubresource struct {
+		AspectMask uint32
+		MipLevel   uint32
+		ArrayLayer uint32
+	}
+	subresourceLayout struct {
+		Offset     uint64
+		Size       uint64
+		RowPitch   uint64
+		ArrayPitch uint64
+		DepthPitch uint64
 	}
 )

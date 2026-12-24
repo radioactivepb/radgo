@@ -43,6 +43,9 @@ type Device struct {
 	family                     uint32
 	memory                     physicalDeviceMemoryProperties
 	maxStream                  int
+	driver                     uint32
+	layouts                    []layout
+	share                      bool // NewShared works
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
@@ -137,6 +140,7 @@ type card struct {
 	maxTexture      int
 	maxStream       int // bytes that a shader can reach
 	dualSource      bool
+	driver          uint32
 	why             error // why it can't be used
 }
 
@@ -184,7 +188,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
-	d.maxStream = best.maxStream
+	d.maxStream, d.driver = best.maxStream, best.driver
 	return nil
 }
 
@@ -210,8 +214,10 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	b.Reset()
 	dp, drm := chelper.New[physicalDeviceDrmPropertiesEXT](b)
 	drm.SType = 1000353000
+	rp, driver := chelper.New[physicalDeviceDriverProperties](b)
+	*driver = physicalDeviceDriverProperties{SType: 1000196000, PNext: dp}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
-	*props = physicalDeviceProperties2{SType: 1000059001, PNext: dp}
+	*props = physicalDeviceProperties2{SType: 1000059001, PNext: rp}
 	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
 	v13p, v13 := chelper.New[physicalDeviceVulkan13Features](b)
 	v13.SType = 53
@@ -235,6 +241,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 		maxTexture: int(min(p.Limits.MaxImageDimension2D, math.MaxInt16)), // instances have 16 bits
 		maxStream:  int(p.Limits.MaxStorageBufferRange),
 		dualSource: features.Features.DualSrcBlend != 0,
+		driver:     driver.DriverID,
 	}
 	n, err := chelper.Count(en, maxExtensions)
 	if err != nil {
@@ -285,6 +292,10 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 		*info = physicalDeviceExternalSemaphoreInfo{SType: 1000076000, HandleType: syncFD}
 		b.Call(d.vk.GetPhysicalDeviceExternalSemaphoreProperties, d.phys, uint64(ip), uint64(sp))
 	}
+	share := !slices.ContainsFunc(shareExtensions, func(s string) bool { return !slices.Contains(d.extensions, s) })
+	if share {
+		enable = append(enable, shareExtensions...)
+	}
 	np, list := chelper.Slice[ptr](b, len(enable))
 	for i, s := range enable {
 		list[i] = b.String(s)
@@ -314,6 +325,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 		return errors.New("the driver's list of memory types is broken")
 	}
 	d.syncFiles = sem.ExternalSemaphoreFeatures&exportable != 0
+	d.share = share && d.syncFiles
 
 	return functions(&d.dv, func(name string) (fn, error) {
 		f, err := d.p.NewFunc(name)

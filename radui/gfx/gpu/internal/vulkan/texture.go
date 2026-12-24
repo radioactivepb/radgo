@@ -17,6 +17,7 @@ type texture struct {
 	size                image.Point
 	format              device.Format
 	target              bool
+	shared              bool // see NewShared
 	image, view, memory uint64
 
 	// Guarded by d.mu.
@@ -31,13 +32,15 @@ type texture struct {
 type use struct {
 	layout, stage, access uint32
 	write                 bool
+	foreign               bool // the compositor has it
 }
 
 var (
-	useUpload  = use{layoutTransferDst, stageTransfer, accessTransferWrite, true}
-	useCopy    = use{layoutTransferSrc, stageTransfer, accessTransferRead, false}
-	useSampled = use{layoutShaderRead, stageFragment, accessShaderRead, false}
-	useTarget  = use{layoutColor, stageColorOutput, accessColorRead | accessColorWrite, true}
+	useUpload  = use{layoutTransferDst, stageTransfer, accessTransferWrite, true, false}
+	useCopy    = use{layoutTransferSrc, stageTransfer, accessTransferRead, false, false}
+	useSampled = use{layoutShaderRead, stageFragment, accessShaderRead, false, false}
+	useTarget  = use{layoutColor, stageColorOutput, accessColorRead | accessColorWrite, true, false}
+	useForeign = use{layoutGeneral, stageBottom, 0, false, true}
 )
 
 func (t *texture) Size() image.Point     { return t.size }
@@ -112,7 +115,7 @@ func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, e
 
 func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) error {
 	var err error
-	if t.memory, err = d.allocate(b, req, memoryDeviceLocal, 0, t.image, 0); err != nil {
+	if t.memory, err = d.allocate(b, req, memoryDeviceLocal, 0, t.image, 0, 0); err != nil {
 		return err
 	}
 	b.Call(d.dv.BindImageMemory, d.dev, t.image, t.memory, 0).Check()
@@ -129,7 +132,7 @@ func (d *Device) bind(b *chelper.Batch, t *texture, req memoryRequirements) erro
 
 // allocate gets memory for an image or a buffer, with all properties in
 // need and, if there is such memory, those in wish.
-func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need uint32, image, buffer uint64) (uint64, error) {
+func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need uint32, image, buffer uint64, next ptr) (uint64, error) {
 	kind := -1
 	for _, want := range []uint32{wish | need, need} {
 		for i, t := range d.memory.MemoryTypes[:d.memory.MemoryTypeCount] {
@@ -142,7 +145,7 @@ func (d *Device) allocate(b *chelper.Batch, req memoryRequirements, wish, need u
 		return 0, fmt.Errorf("%w of the right kind", errMemory)
 	}
 	dp, ded := chelper.New[memoryDedicatedAllocateInfo](b)
-	*ded = memoryDedicatedAllocateInfo{SType: 1000127001, Image: image, Buffer: buffer}
+	*ded = memoryDedicatedAllocateInfo{SType: 1000127001, PNext: next, Image: image, Buffer: buffer}
 	ap, a := chelper.New[memoryAllocateInfo](b)
 	*a = memoryAllocateInfo{SType: 5, PNext: dp, AllocationSize: req.Size, MemoryTypeIndex: uint32(kind)}
 	hp, h := chelper.New[uint64](b)
@@ -232,7 +235,7 @@ func (d *Device) newBuffer(size int, usage, wish uint32) (buffer, error) {
 	}
 	k := buffer{handle: *h, size: size}
 	var err error
-	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle)
+	k.memory, err = d.allocate(b, *req, wish, memoryHostVisible|memoryHostCoherent, 0, k.handle, 0)
 	if err == nil {
 		b.Call(d.dv.BindBufferMemory, d.dev, k.handle, k.memory, 0).Check()
 		mp, m := chelper.New[uint64](b)

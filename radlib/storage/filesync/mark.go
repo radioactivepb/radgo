@@ -60,7 +60,7 @@ func isMarkFile(n node) bool {
 // On many drives the top folder always has the same number, so that this is
 // all that tells a drive that was put in since from the one before.
 func (r *run) marksGone(side Side, p *Plan) bool {
-	return slices.ContainsFunc(p.found.marks[side], func(id string) bool {
+	return slices.ContainsFunc(p.found[side], func(id string) bool {
 		_, err := r.trees[side].lstat(markName(r.s.st.pair, id))
 		return errors.Is(err, fs.ErrNotExist)
 	})
@@ -97,7 +97,7 @@ func (m *marker) moves(side Side) bool {
 // announce adds to the first commit which markers there will be. From then on
 // a run that is cut off does no harm.
 func (m *marker) announce() {
-	for i, found := range m.p.found.marks {
+	for i, found := range m.p.found {
 		h := &m.have[i]
 		if !m.moves(Side(i)) || h.cur == "" {
 			continue // nothing is expected there yet
@@ -116,7 +116,7 @@ func (m *marker) announce() {
 // begin changes the markers, before the first step changes a file. Else a
 // copy of the folder from before this run would pass for the folder.
 func (m *marker) begin() {
-	for i := range m.p.found.marks {
+	for i := range m.p.found {
 		if m.moves(Side(i)) {
 			m.set(Side(i))
 		}
@@ -140,7 +140,7 @@ func (m *marker) end() {
 // that is only for reading, the state goes on expecting what it did.
 func (m *marker) set(side Side) bool {
 	t, to := m.x.trees[side], markName(m.x.s.st.pair, m.id)
-	found := m.p.found.marks[side]
+	found := m.p.found[side]
 	from := ""
 	for _, id := range found {
 		if from == "" || id == m.have[side].cur {

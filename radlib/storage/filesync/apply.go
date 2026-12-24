@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -188,10 +187,7 @@ func (x *executor) all(p *Plan) error {
 		x.dirty(A, dirOf(q))
 		x.dirty(B, dirOf(q))
 	}
-	for _, a := range p.journal {
-		if p.found.held[heldAt{a.side, path.Base(a.held)}] {
-			continue // perhaps in a folder that was renamed
-		}
+	for _, a := range p.over {
 		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
 			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)

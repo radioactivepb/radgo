@@ -74,6 +74,76 @@ func (pl *planner) recovery(journal []aside) error {
 	return pl.writtenLate()
 }
 
+// cutOff finds the files that an interrupted run removed or replaced, without
+// having noted it. A user may have brought the old one back on the other side
+// since: that one then looks as it did at the last sync, and what the run did
+// looks like the doing of this side's user. So the record goes, and nothing is
+// deleted or replaced for what is there now.
+//
+// It returns the entries of the journal that are of no more use.
+func (pl *planner) cutOff(journal []aside, marks [2]mark) (over []aside, err error) {
+	for _, a := range journal {
+		if pl.found[heldAt{a.side, path.Base(a.held)}] {
+			continue // perhaps in a folder that was renamed
+		}
+		if !pl.marked[a.side] {
+			continue // on another drive
+		}
+		// If the step was noted, the record is about the new version.
+		rec := pl.files[a.path]
+		if a.hash == (digest{}) || rec == nil || rec.kind != kindFile || rec.hash != a.hash || marks[a.side].cur == "" {
+			over = append(over, a)
+			continue
+		}
+		there, err := pl.hasStill(a.side, a.path, rec)
+		if err == errBlocked {
+			continue // the next run may know
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !there {
+			delete(pl.files, a.path)
+			pl.spared = append(pl.spared, a.path)
+		}
+		over = append(over, a)
+	}
+	return over, nil
+}
+
+// hasStill reports whether a side has the file of a record at p, by any
+// spelling.
+func (pl *planner) hasStill(side Side, p string, rec *record) (bool, error) {
+	it, blocked := pl.sides[side].find(p)
+	if blocked {
+		return false, errBlocked
+	}
+	if it == nil {
+		for d := dirOf(p); d != ""; d = dirOf(d) {
+			if up, _ := pl.sides[side].find(d); up != nil && up.kind != kindDir {
+				return false, nil
+			}
+		}
+		n, err := pl.trees[side].lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, errBlocked
+		}
+		it = &item{node: n, path: p}
+	}
+	st := rec.side[side]
+	if it.kind != kindFile || it.size != st.size {
+		return false, nil
+	}
+	if st.looksLike(it.node) {
+		return true, nil
+	}
+	h, err := pl.hash(side, it)
+	return h == rec.hash, err
+}
+
 // block marks the path p as not to be touched, whether it is there or not.
 func (s *scanned) block(p string) {
 	it := s.root
@@ -131,6 +201,17 @@ func (pl *planner) writtenLate() error {
 	return nil
 }
 
+// recordOf returns the record of what st is to put back. Its folder may have
+// been renamed since, but not in the state.
+func (x *executor) recordOf(st *step) (p string, rec *record, err error) {
+	for _, p = range []string{st.Path, st.restore.path} {
+		if rec, err = x.recorded(p); err != nil || rec != nil {
+			break
+		}
+	}
+	return p, rec, err
+}
+
 // superseded reports whether what st is to put back is an old version, and
 // the new one was in place and recorded. If that is not there any more, the
 // user removed it. The old version must not take its place: it would pass
@@ -139,7 +220,7 @@ func (x *executor) superseded(st *step) (bool, error) {
 	if st.src.kind != kindFile || st.restore.hash == (digest{}) {
 		return false, nil
 	}
-	rec, err := x.recorded(st.Path)
+	_, rec, err := x.recordOf(st)
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash == st.restore.hash {
 		return false, err
 	}
@@ -147,7 +228,7 @@ func (x *executor) superseded(st *step) (bool, error) {
 	return h == st.restore.hash, err
 }
 
-// forgetHeld drops the record of st.Path if it is about the file that st is
+// forgetHeld drops the record of st's file if it is about the file that st is
 // to put back, which has the content hash h, while another file has the name
 // by now. That one may be the user's. With the record it would pass for the
 // file of the last sync, and be deleted if the other side has none.
@@ -158,14 +239,14 @@ func (x *executor) superseded(st *step) (bool, error) {
 // What is aside may also be a new version that was on its way in. Then n,
 // what has the name, still is the file of the last sync.
 func (x *executor) forgetHeld(st *step, h digest, n node) error {
-	rec, err := x.recorded(st.Path)
+	p, rec, err := x.recordOf(st)
 	if err != nil || rec == nil || rec.kind != kindFile || rec.hash != h && rec.hash != st.restore.hash {
 		return err
 	}
 	if h != rec.hash && n.kind == kindFile && rec.side[st.Side].looksLike(n) {
 		return nil
 	}
-	x.remember(st.Path, nil)
+	x.remember(p, nil)
 	return x.commit()
 }
 

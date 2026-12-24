@@ -839,6 +839,9 @@ func (r *Root) Focus() Widget { return r.focus }
 //
 // Every ScrollView around w scrolls to show it. A press of a pointer
 // button or finger moves the focus without scrolling.
+//
+// A w that is hidden or disabled, itself or through an ancestor, gets no
+// input, so the focus stays where it is: show or enable it first.
 func (r *Root) SetFocus(w Widget) { r.userFocus(w, true) }
 
 // pressFocus is SetFocus for the moves a press makes, by the Root or by
@@ -851,6 +854,9 @@ func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
 
 // userFocus is SetFocus; reveal as for setFocusReveal.
 func (r *Root) userFocus(w Widget, reveal bool) {
+	if w != nil && !takesInput(w) {
+		return
+	}
 	if !reveal && w != nil && w != r.focus {
 		defer func() {
 			if r.focus == w {
@@ -983,8 +989,14 @@ func canFocus(w Widget, r *Root) bool {
 	if !b.focusable || b.root != r || r == nil {
 		return false
 	}
-	for x := w; x != nil; x = x.WidgetBase().parent {
-		if xb := x.WidgetBase(); xb.hidden || xb.disabled {
+	return takesInput(w)
+}
+
+// takesInput reports whether neither w nor an ancestor is hidden or
+// disabled.
+func takesInput(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if b := w.WidgetBase(); b.hidden || b.disabled {
 			return false
 		}
 	}

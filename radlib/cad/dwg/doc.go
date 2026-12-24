@@ -29,7 +29,9 @@
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
 // error wrapping ErrUnsupported. When [ReadOptions].SkipUnsupported is set, Read
 // does as cad/dxf's Read instead: entities at a height or in another plane are
-// projected on the XY plane, and what it does not know is left out and counted. Its default limits ([ReadOptions]) are
+// projected on the XY plane, and what it does not know is left out and counted.
+// [ReadOptions].Expand also reads blocks, dimensions, MTEXT, tables and more, as
+// the entities that show the same. Its default limits ([ReadOptions]) are
 // safe for untrusted input; a negative limit, which means no limit, is
 // not.
 //
@@ -89,7 +91,10 @@
 // extents and a few small things (see "Drawings of AutoCAD 2007 and later" in
 // PROVENANCE.md). About
 // two in three hold something else in model space, such as MTEXT or an INSERT,
-// for which Read returns ErrUnsupported unless SkipUnsupported is set.
+// for which Read returns ErrUnsupported unless SkipUnsupported or Expand is
+// set. With Expand the 58 of them that have a DXF file beside them, and the
+// four of R2004, give what cad/dxf's Read gives with its Expand, but for what
+// [Read] lists.
 //
 // # Lineweights
 //

@@ -501,7 +501,7 @@ entities that `Read` refuses; `Read` itself stops at one of them in 64 of the 10
 in 4 each, a HATCH with a gradient in 4). With `SkipUnsupported` it reads all 101, and what
 it keeps then is, entity by entity and in the same order, all that cad/dxf's Read
 keeps of the 58 DXF files, but for 10 splines that are stored as fit points only. It has 4
-POLYLINEs more, which cad/dxf does not read, so nothing checks those.
+POLYLINEs more, which cad/dxf reads with `Expand` only; there they are the same.
 
 The structures are those of the spec's R2007+, R2010+, R2013+ and R2018+ items
 in the sections cited above, and:
@@ -559,6 +559,29 @@ in every block, decode to the exact end of their data, strings and handles.
 The names that `ReadOptions.Skipped` counts by are those of the types in §20.3
 pp. 104-105 and of the classes in the file; for the fixed types they are the entity names
 of Autodesk's DXF Reference.
+
+### What Expand reads
+
+All entities in all blocks of the 101 drawings and of the four of R2004 decode
+to the exact end of their data, strings and handles. With `Expand` the 62 that have a DXF
+file beside them give, entity by entity and in the same order, what
+cad/dxf's Read gives with its `Expand`, but for: five LEADERs (below), four MTEXTs
+in tables, whose drawn height the DXF file does not have, four aligned or fitted
+texts, 10 splines stored as fit points only, and the names of 25 proxy
+objects in `Skipped`. No R2000 file with these objects was at hand: there the code
+follows the spec alone.
+
+| Item | Code | Source |
+|---|---|---|
+| INSERT, MINSERT, ATTRIB, ATTDEF, 3D POLYLINE and VERTEX, SOLID, TRACE, 3DFACE, POINT, the DIMENSIONs, LEADER, MTEXT, ACAD_TABLE, HATCH edges: the fields | expand.go | Their items in §20.4 (the page is at each function), but for the rows below |
+| How they show: scales, arrays, ByBlock, layer 0, lines of MTEXT | cad/internal/expand | Autodesk's public DXF Reference; as cad/dxf |
+| INSERT, MINSERT, ACAD_TABLE from R2004 on: the count of attributes | expand.go `insert` | Only there if the bit "has ATTRIBs" is set; the spec has it always |
+| LEADER from R2010 on | expand.go `entity` | No box height and width, which the spec has in all versions |
+| LEADER: the hook, the short last line beside the text | not read | Not in the DWG file: the DXF files have one point more, an arrow size from the end |
+| MTEXT in R2018 | expand.go `mtext` | The bit that the spec calls "annotative" is 1 when it is not: then the repeated fields and columns follow |
+| ATTRIB, ATTDEF of several lines in R2018 | expand.go `embedded` | An MTEXT from its entity mode on; its handles follow that of the text style |
+| ACAD_TABLE from R2010 on | expand.go `insert` | Starts with the fields of an INSERT, then the block's handle; the direction is that of the rotation. No table in the drawings is turned |
+| Names of anonymous blocks | expand.go `blockKey` | `*T` and `*D` without a number, so blocks go by handle |
 
 ## Not settled
 

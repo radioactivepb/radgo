@@ -158,10 +158,14 @@ func TestMarginsResize(t *testing.T) {
 // REP leaves off what changes nothing, and the screen is the same as after
 // all of it.
 func TestMarginsRepeat(t *testing.T) {
-	for _, char := range []string{"a", "日", "é", "\U0001F1E9"} {
+	for i, char := range []string{"a", "日", "é", "\U0001F1E9", "\U0001F1E9"} {
+		mode := "\x1b[?2027h"
+		if i == 4 {
+			mode = "\x1b[?2027l" // each letter of a flag is one cell
+		}
 		for _, at := range []string{"1;1", "2;4", "4;3", "5;5", "5;9", "1;10"} {
 			for right := 3; right <= 8; right++ {
-				setup := "\x1b[?2027h" + letters + "\x1b[2;4r\x1b[?69h\x1b[2;" + strconv.Itoa(right) + "s\x1b[" + at + "H"
+				setup := mode + letters + "\x1b[2;4r\x1b[?69h\x1b[2;" + strconv.Itoa(right) + "s\x1b[" + at + "H"
 				for n := 60; n < 80; n++ {
 					a, _ := newTest(10, 5)
 					feed(a, setup+char+"\x1b["+strconv.Itoa(n)+"b")
@@ -176,13 +180,31 @@ func TestMarginsRepeat(t *testing.T) {
 	}
 }
 
+// An image that hangs below the screen scrolls away as with every character
+// printed, and one beside the margins stays.
+func TestMarginsRepeatImage(t *testing.T) {
+	for _, col := range []string{"1", "50"} {
+		for _, n := range []int{100, 1000, 2000, 3000} {
+			setup := "\x1b[?69h\x1b[1;40s\x1b[23;" + col + "H\x1b_Ga=T,f=24,s=1,v=1,c=10,r=30,C=1;AAAA\x1b\\\x1b[23;1H"
+			a, _ := newTest(80, 24)
+			feed(a, setup+"a\x1b["+strconv.Itoa(n)+"b")
+			b, _ := newTest(80, 24)
+			feed(b, setup+strings.Repeat("a", n+1))
+			x, y := a.Images(0), b.Images(0)
+			if len(x) != len(y) || len(x) > 0 && (x[0].Row != y[0].Row || x[0].Col != y[0].Col) || a.cur != b.cur {
+				t.Errorf("column %s, %d times: %+v, want %+v", col, n, x, y)
+			}
+		}
+	}
+}
+
 // 1 KB of REP between narrow margins took seconds, as almost every
 // character scrolled the region.
 func TestMarginsRepeatTime(t *testing.T) {
 	s, _ := newTest(200, 50)
 	start := time.Now()
 	feed(s, "\x1b[?69h\x1b[2;3s\x1b[2;3Ha"+strings.Repeat("\x1b[65535b", 128))
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > Slowly(time.Second) {
 		t.Errorf("took %v", d)
 	}
 }

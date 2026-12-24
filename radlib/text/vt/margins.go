@@ -120,24 +120,47 @@ func (s *Screen) moveRows(top, bot, n int) {
 
 // repeats is how often to print lastRune for a program that wants it n
 // times (REP). Between margins that are close together almost every one of
-// them would scroll the region. Once the rows are full that changes nothing,
-// so whole rows are taken off.
+// them would scroll the region. Once the rows are full and the images that
+// scroll with them are gone that changes nothing, so whole rows are taken
+// off.
 func (s *Screen) repeats(n int) int {
 	if !s.margined() {
 		return n
 	}
 	row := s.right - s.left + 1
 	switch {
-	case s.lastRune >= 0x1f1e6 && s.lastRune <= 0x1f1ff:
+	case s.modes.GraphemeCluster && s.lastRune >= 0x1f1e6 && s.lastRune <= 0x1f1ff:
 		row = row / 2 * 2 // two make a flag, which is two cells wide
 	case uw.Rune(s.lastRune) == 2:
 		row /= 2
 	}
 	// From outside of the margins the cursor comes to them within a row.
-	if full := s.cols + row*(s.rows+1); n > full {
+	full := s.cols + row*(s.rows+1)
+	if n > full {
+		full += row * s.imageRows()
+	}
+	if n > full {
 		n -= (n - full) / row * row
 	}
 	return n
+}
+
+// imageRows is how many rows the region has to scroll up until no image that
+// moves with it is left. Images can hang far below the screen.
+func (s *Screen) imageRows() int {
+	n := 0
+	for _, p := range s.gfx.placements {
+		if row := p.line - s.hist.total; p.alt == s.modes.AltScreen && row <= int64(s.bot) && s.moves(p) {
+			n = max(n, int(row)+p.Rows-s.top)
+		}
+	}
+	return n
+}
+
+// moves reports whether p is between the left and right margins, and so
+// moves with the text there.
+func (s *Screen) moves(p *Placement) bool {
+	return !s.margined() || p.Col >= s.left && min(p.Col+p.Cols, s.cols)-1 <= s.right
 }
 
 // cutColumns blanks the wide characters that a margin goes through.

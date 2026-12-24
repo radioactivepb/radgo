@@ -18,6 +18,8 @@ Process runs the whole chain:
 - the remaining small rotation (skew) is measured on the ink and removed in the same resampling step;
 - ink is separated from paper by a local test: the paper level is the image's median brightness, and a pixel is ink when the darkest pixel near it is clearly darker than the paper (by at least 30 levels, more on noisy images) and the pixel itself is at or below halfway between the paper and that darkest pixel. Cutting each stroke halfway down its own profile keeps faint thin text and heavy dark lines at their true widths. Options.Threshold replaces this with one global threshold. Ink specks of a few pixels are then removed.
 
+With Options.Unbend it also straightens folded and curled paper. Paper is cut straight and bends as one smooth surface, so the four edges of the sheet, as they run in the photo, and the long lines near horizontal and vertical drawn on it show how high it stands at each place; the sheet is then sampled from the photo once more, as that surface laid flat. The edges have to show the bend themselves, and lines have to agree with them: curves drawn on flat paper stay as they are. Result.Unbent tells that the sheet was straightened, Result.LooksBent that it looks bent but was left as it is.
+
 A scan or a tightly cropped photo, where no paper edge is visible, is only flattened, deskewed and thresholded.
 
 ```
@@ -26,7 +28,7 @@ if err != nil { ... }
 png.Encode(w, res.Ink) // 0 = ink, 255 = paper
 ```
 
-Coordinates are in pixels; pixel (x, y) covers the square from (x, y) to (x\+1, y\+1). Result.Homography maps output pixels back to the input image.
+Coordinates are in pixels; pixel (x, y) covers the square from (x, y) to (x\+1, y\+1). Result.ToInput maps output positions back to the input image; Result.Homography is the same mapping as a matrix, but for a sheet that was straightened.
 
 ### Status
 
@@ -38,6 +40,10 @@ Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line 
 - Something as bright as the paper that touches the sheet can become part of the outline, and two sheets pushed together with hardly a gap can be taken for one.
 - On a light desk, a large rectangle inside the sheet that is lighter than the paper around it, such as a white label on cream paper, can be taken for the sheet: it looks like a sheet on a mat.
 - Sheets turned more than about 20 degrees that also run out of the photo are often not found.
+- Options.Unbend needs the paper's edges against a clearly darker desk, and long lines on the paper: a sheet with none or one, a page of text, or a sheet over 8 times as long as wide stays bent, as does one whose edges lie more than 2% of its length off the straight lines between its corners. LooksBent tells of the plainer cases only, and can miss even a high crease.
+- Steep creases are taken out in part only. In the tests, lines on a sheet 1300 pixels wide that wander by 4 to 10 pixels are left with 0.5 to 3, but a crease that moves them 17 pixels leaves 7; where one is so steep that the paper's edge is lost there, the sheet near that edge can stay as bent as it was, or a little worse, although Unbent is set.
+- On bent paper a long line that is drawn curved by up to about 0.2% of the sheet's length can come out straight.
+- Unbend was tuned with sheets of line drawings folded or curled by a few millimetres to about a centimetre. It roughly doubles the time Process takes for a sheet that it straightens.
 - Process takes no context and cannot be cancelled.
 - Peak memory is several times the input's pixel count (about 7 bytes per pixel measured on a 16\-megapixel image, so roughly 1 GB at the default DefaultMaxPixels limit); lower Options.MaxPixels for untrusted input on small machines. A negative MaxPixels removes the limit, for trusted input only.
 
@@ -212,6 +218,18 @@ type Options struct {
     // or negative means 4; set NoDespeckle to keep every speck.
     Despeckle   int
     NoDespeckle bool
+
+    // Unbend also straightens folds and curl in the paper, which removing
+    // the perspective, one plane for the whole sheet, leaves in. The
+    // paper's edges and the long lines near horizontal and vertical show
+    // how it bends. It is corrected only where the edges themselves are
+    // seen to be bent, against a darker desk, and the lines agree, so that
+    // what is drawn curved on flat paper stays so; Result.Unbent and
+    // Result.LooksBent tell what came of it. Where nothing is corrected,
+    // the images are the same as without Unbend. With NoPage, or when no
+    // page is found, there are no edges to go by and nothing is corrected.
+    // FocalLength35mm, or its default, places the camera over the sheet.
+    Unbend bool
 }
 ```
 
@@ -272,12 +290,25 @@ type Result struct {
     // coordinates (y down, so positive is clockwise on screen).
     Skew float64
     // Homography maps an output pixel (x, y, 1) to input pixel
-    // coordinates (row-major 3x3, divide by the third component).
+    // coordinates (row-major 3x3, divide by the third component). It
+    // takes the sheet as one plane: where Unbent is set only ToInput
+    // gives the true place.
     Homography [9]float64
     // StrokeWidth is the typical width of ink lines, in output pixels.
     // It is measured along rows and columns, so lines running at 45
     // degrees read about √2 times their perpendicular width.
     StrokeWidth float64
+
+    // Unbent reports that Options.Unbend found the paper folded or curled
+    // and straightened it: Gray, Ink and StrokeWidth are of the
+    // straightened sheet. Long lines drawn slightly curved (by about a
+    // millimetre on an 11x17 inch sheet) can have become straight too.
+    Unbent bool
+    // LooksBent reports that with Options.Unbend the paper looked folded or
+    // curled, but could not be straightened for certain, so it was left as
+    // it is. Unbent and LooksBent are never both set.
+    LooksBent bool
+    // contains filtered or unexported fields
 }
 ```
 
@@ -348,7 +379,76 @@ page found: false true
 func (r *Result) ToInput(p Point) Point
 ```
 
-ToInput maps an output position to the input image.
+ToInput maps an output position to the input image. Where Unbent is set that takes in the straightening, which Homography does not. A Result that Process did not make has none, and ToInput then goes by Homography alone. Safe for concurrent use as long as nothing writes to r.
+
+<details><summary>Example</summary>
+<p>
+
+A photo of paper that curls up in the middle: with Options.Unbend the line across it comes out straight, and Result.ToInput still tells where each spot is in the photo.
+
+```go
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+
+	"git.radon.win/radon/radgo/radlib/image/docscan"
+)
+
+func main() {
+	const w, h = 800, 600
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			// Where the paper is higher it is nearer to the camera over its
+			// middle, and is seen larger.
+			u, v := float64(x-w/2), float64(y-h/2)
+			larger := 1 + 0.03*(1-u*u/(300*300))
+			u, v = u/larger, v/larger
+			l := 60.0 // table
+			if math.Abs(u) < 300 && math.Abs(v) < 200 {
+				l = 230                // paper
+				if math.Abs(u) < 270 { // a line near the top, and one near the bottom
+					l -= 210 * min(1, max(0, 2-math.Abs(math.Abs(v)-150)))
+				}
+			}
+			img.SetGray(x, y, color.Gray{uint8(l)})
+		}
+	}
+	corners := [4]docscan.Point{{X: 100, Y: 100}, {X: 700, Y: 100}, {X: 700, Y: 500}, {X: 100, Y: 500}}
+	for _, unbend := range []bool{false, true} {
+		res, err := docscan.Process(img, &docscan.Options{Corners: &corners, Unbend: unbend})
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		// The row of the lower line in column x.
+		row := func(x int) int {
+			y := res.Ink.Rect.Dy() - 10
+			for res.Ink.GrayAt(x, y).Y != 0 {
+				y--
+			}
+			return y
+		}
+		p := res.ToInput(docscan.Point{X: 300, Y: float64(row(300))})
+		fmt.Printf("unbent: %v, line straight: %v, its middle found in the photo: %v\n",
+			res.Unbent, row(300)-row(60) <= 1, math.Abs(p.Y-455) < 3)
+	}
+}
+```
+
+#### Output
+
+```
+unbent: false, line straight: false, its middle found in the photo: true
+unbent: true, line straight: true, its middle found in the photo: true
+```
+
+</p>
+</details>
 
 <a name="Sheet"></a>
 ## type Sheet

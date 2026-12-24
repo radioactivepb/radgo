@@ -110,6 +110,7 @@ const (
 	errorDevNotExist        = syscall.Errno(55)
 	errorNoSuchDevice       = syscall.Errno(433)
 	errorDeviceRemoved      = syscall.Errno(1617)
+	errorIODevice           = syscall.Errno(1117)
 
 	drainPoll  = 5 * time.Millisecond // how often Drain looks at the queue
 	drainStall = time.Second          // queue not shrinking this long: ErrDrainStalled
@@ -330,10 +331,11 @@ func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 }
 
 // deviceGone reports whether code says by itself that the device behind an
-// open handle has gone.
+// open handle has gone. ERROR_FILE_NOT_FOUND is what older Windows
+// versions give for a device that no longer exists.
 func deviceGone(code syscall.Errno) bool {
 	switch code {
-	case errorDeviceNotConnected, errorDevNotExist, errorNoSuchDevice, errorDeviceRemoved:
+	case errorDeviceNotConnected, errorDevNotExist, errorNoSuchDevice, errorDeviceRemoved, syscall.ERROR_FILE_NOT_FOUND:
 		return true
 	}
 	return false
@@ -347,7 +349,7 @@ func deviceGone(code syscall.Errno) bool {
 // and writing; it is what a handle gives whose device is being deleted.
 func mayBeGone(code syscall.Errno) bool {
 	switch code {
-	case errorOperationAborted, errorGenFailure, errorBadCommand, syscall.ERROR_ACCESS_DENIED:
+	case errorOperationAborted, errorGenFailure, errorBadCommand, errorIODevice, syscall.ERROR_ACCESS_DENIED:
 		return true
 	}
 	return false
@@ -358,13 +360,14 @@ func mayBeGone(code syscall.Errno) bool {
 // drivers give once the device has gone, match ErrPortLost (with the
 // system's error wrapped too), since the port is still open but will not
 // work again. These operations ask nothing of the device that it could
-// refuse, so the codes of mayBeGone count too. Open does not come through
+// refuse, so the codes of mayBeGone count too, except ERROR_IO_DEVICE,
+// which can be a passing fault and is left to lost. Open does not come through
 // here, so a port that another program holds is not reported as lost.
 // Other errors are returned as they are.
 func (s *sysPort) aborted(err error) error {
 	code, ok := err.(syscall.Errno)
 	switch {
-	case !ok || !deviceGone(code) && !mayBeGone(code):
+	case !ok || code == errorIODevice || !deviceGone(code) && !mayBeGone(code):
 		return err
 	case code == errorOperationAborted && s.isClosed():
 		return os.ErrClosed
@@ -400,10 +403,14 @@ func (s *sysPort) lostErr(err error, status func() error) error {
 	if code == errorOperationAborted && s.isClosed() {
 		return os.ErrClosed
 	}
-	if again, ok := status().(syscall.Errno); ok && (deviceGone(again) || mayBeGone(again)) {
-		return fmt.Errorf("%w: %w", ErrPortLost, err)
+	again, ok := status().(syscall.Errno)
+	if !ok || !deviceGone(again) && !mayBeGone(again) {
+		return err
 	}
-	return err
+	if again == errorOperationAborted && s.isClosed() {
+		return err // Close cancelled the status request
+	}
+	return fmt.Errorf("%w: %w", ErrPortLost, err)
 }
 
 func (s *sysPort) isClosed() bool {

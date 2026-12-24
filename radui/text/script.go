@@ -245,11 +245,12 @@ func (c *Catalog) hanFamily(kind string, weight int) string {
 	return ""
 }
 
-// hanWeight returns the weight to ask family for where weight is wanted.
-// macOS's Heiti has a Light, which is its regular weight, and a Medium,
-// nearly bold, that Match would take for 400.
+// hanWeight returns the weight to ask a font of the user's own language
+// for where weight is wanted. The regular weights of macOS's Hiragino Sans
+// (W3) and Heiti (Light) call themselves 300, and Match would take the
+// heavier W4 and Medium for 400.
 func hanWeight(family string, weight int) int {
-	if weight == 400 && madeFor(family, []string{"Heiti TC", "Heiti SC"}) {
+	if weight == 400 && madeFor(family, []string{"Hiragino Sans", "Heiti TC", "Heiti SC"}) {
 		return 300
 	}
 	return weight

@@ -233,11 +233,8 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 	}
 	var out []*Font
 	var used []string
-	load := func(fams []string) {
-		if len(fams) == 0 {
-			return
-		}
-		f, ok := sysfont.Match(all, fams, hanWeight(fams[0], weight), italic && len(used) == 0)
+	loadAt := func(fams []string, weight int) {
+		f, ok := sysfont.Match(all, fams, weight, italic && len(used) == 0)
 		if !ok {
 			return
 		}
@@ -253,11 +250,12 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 		used = append(used, f.Family)
 		out = append(out, fo)
 	}
+	load := func(fams []string) { loadAt(fams, weight) }
 	load(primary)
 	for _, fam := range slices.Concat(first, fallbackFamilies) {
 		if fam == firstHanFamily {
 			for _, own := range c.hanFamilies(weight) {
-				load([]string{own})
+				loadAt([]string{own}, hanWeight(own, weight))
 			}
 		}
 		load([]string{fam})

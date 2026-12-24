@@ -991,6 +991,11 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		case dur >= 0:
 			pk.Duration = total / int64(len(frames))
 		}
+		if i == len(frames)-1 && pad > 0 && fs >= 0 {
+			// Some muxers have taken the padding off BlockDuration already
+			// (#418), so begin with the length that the codec gives.
+			pk.Duration = fs * rd.ticks / ti.rate
+		}
 		if i == len(frames)-1 && pad > 0 && pk.Duration > 0 {
 			pk.Duration -= pad * rd.ticks / 1e9
 			if pk.Duration < 0 {

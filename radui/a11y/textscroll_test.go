@@ -68,6 +68,11 @@ func TestTerminalScroll(t *testing.T) {
 			[]edit{{true, 0, "one\n"}, {true, 4, " 50%"}, {false, 4, "100% done\n$"}}},
 		{"characters", "ä日\nzwei\n$", "zwei\n$ x\nü", []edit{{true, 0, "ä日\n"}, {false, 6, " x\nü"}}},
 		{"equal lines", "a\ny\ny\ny\ny", "y\ny\ny\ny\nb", []edit{{true, 0, "a\n"}, {false, 7, "\nb"}}},
+		// An editor's status and command rows stay below the text.
+		{"fixed rows", "one\ntwo\nthree\nfile 1,1\n:", "two\nthree\nnext\nfile 2,1\n:",
+			[]edit{{true, 0, "one\n"}, {true, 10, "file 1"}, {false, 10, "next\nfile 2"}}},
+		{"fixed rows, two gone", "a\nb\nc\nd\ns 1\n-- INSERT --", "c\nd\ne\nf\ns 3\n-- INSERT --",
+			[]edit{{true, 0, "a\nb\n"}, {true, 4, "s 1"}, {false, 4, "e\nf\ns 3"}}},
 		{"cleared", "one\ntwo\n$ clear", "$ \n\n", []edit{{true, 0, "one\ntwo\n$ clear"}, {false, 0, "$ \n\n"}}},
 	} {
 		if got := terminalEdits(c.old, c.new); !reflect.DeepEqual(got, c.want) {
@@ -225,6 +230,25 @@ func TestTerminalScrollRandom(t *testing.T) {
 			gone := strings.Join(text[:s], "\n") + "\n"
 			if len(gone)+size(ov[len(gone):], nv) < size(ov, nv) {
 				want = gone
+			}
+		}
+		if want == "" { // the most rows from the top, above rows that stay
+			best := 0
+			s = 0
+			for n := 1; n <= m; n++ {
+				k := 0
+				for n+k <= m && k < len(nl) && text[n+k] == nl[k] {
+					k++
+				}
+				if k > best {
+					s, best = n, k
+				}
+			}
+			if s > 0 {
+				gone := strings.Join(text[:s], "\n") + "\n"
+				if len(gone)+size(ov[len(gone):], nv) < size(ov, nv) {
+					want = gone
+				}
 			}
 		}
 		got := scrolledOff(ov, nv)

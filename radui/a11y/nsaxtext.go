@@ -21,13 +21,13 @@ func hasAXText(n *Node) bool { return n.Text != nil && n.Role != RolePassword }
 // canSelectText reports whether an assistive technology may move n's
 // caret and selection. A terminal takes no such request.
 func canSelectText(n *Node) bool {
-	return hasAXText(n) && n.Role != RoleTerminal && n.States&Disabled == 0
+	return hasAXText(n) && n.Role != RoleTerminal && accepts(n, SetSelection)
 }
 
 // canSetText reports whether it may replace n's text. The value of a
 // spin button is its number, not its text.
 func canSetText(n *Node) bool {
-	return canSelectText(n) && n.Value == nil && n.States&Editable != 0 && n.States&ReadOnly == 0
+	return hasAXText(n) && n.Role != RoleTerminal && n.Value == nil && accepts(n, SetText)
 }
 
 // selectRequest is the request (but for its Window) that setting n's

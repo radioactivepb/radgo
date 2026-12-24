@@ -663,6 +663,29 @@ func TestPromptClearTwoRowPrompt(t *testing.T) {
 	}
 }
 
+// With a prompt marked redraw=0 bash 5.3 goes on after its clear: each size
+// it clears for, and each it does not, leaves the output whole.
+func TestPromptClearThenResize(t *testing.T) {
+	const clear = "\x1b[H\x1b[2J"
+	line := "$ echo one two three four five six seven eight nine ten eleven twelve"
+	s := NewScreen(80, 6, &Options{Scrollback: 100})
+	s.PtySized(80)
+	s.SetShellEditing(true)
+	s.Write([]byte("out 1\r\nout 2\r\n\x1b[?2004h\x1b]133;A;redraw=0\adir\r\r\n" + line))
+	for i := range 3 {
+		s.Resize(10, 6)
+		s.PtySized(10)
+		s.Write([]byte("\r\x1b[K\r" + clear + line))
+		s.Resize(80, 6)
+		s.PtySized(80)
+		s.Write([]byte("\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 5) + "\r" + line))
+		got := logicalLines(s)
+		if len(got) < 4 || !slices.Equal(got[:3], []string{"out 1", "out 2", "dir"}) || got[len(got)-1] != line {
+			t.Errorf("round %d: got %q", i, got)
+		}
+	}
+}
+
 // The window is made smaller and larger again before bash 5.3 has answered.
 // It clears for the small one, which its line does not fit in, and the grid
 // is large again, so the line does not fill it. bash has erased its old

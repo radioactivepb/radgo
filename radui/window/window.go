@@ -424,6 +424,7 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
+	suspended     bool           // Suspended (suspend.go)
 	customTitle   bool           // Options.CustomTitleBar
 	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas

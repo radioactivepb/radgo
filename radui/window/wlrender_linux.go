@@ -235,11 +235,14 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 		return nil
 	}
 	g.canvas, g.size, g.content = c, size, at
-	// A framebuffer that was asked for and not presented is given up. Its
-	// buffer may be freed once a frame of the Renderer is shown.
-	if ww.cur != nil {
-		ww.cur.frame, ww.cur = 0, nil
+	// What the app draws on the canvas doesn't reach the CPU renderer's
+	// buffers, whether it is shown or lost: their age says nothing now.
+	// A framebuffer that was asked for and not presented is given up too;
+	// its buffer may be freed once a frame of the Renderer is shown.
+	for _, sb := range ww.buffers {
+		sb.frame = 0
 	}
+	ww.cur = nil
 	return c
 }
 
@@ -289,9 +292,6 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	keep := ww.buffers[:0]
 	for _, sb := range ww.buffers {
 		if sb.busy {
-			// What it shows is older than the Renderer's frames, which the
-			// age of a framebuffer doesn't count.
-			sb.frame = 0
 			keep = append(keep, sb)
 		} else {
 			sb.destroy()

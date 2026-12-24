@@ -48,6 +48,42 @@ var keypadSym = map[window.Key]uint32{
 	window.KeyKPEnter: 0xff8d, window.KeyKPEqual: 0xffbd,
 }
 
+// keypadNav is what the keypad's digits and decimal key are without Num
+// Lock: the evdev code of the navigation key they stand for (0 for KP5,
+// which has none) and their kitty code.
+var keypadNav = map[window.Key]struct {
+	code  uint32
+	kitty rune
+}{
+	window.KeyKP0: {keys.KeyInsert, keys.KittyKPInsert}, window.KeyKP1: {keys.KeyEnd, keys.KittyKPEnd},
+	window.KeyKP2: {keys.KeyDown, keys.KittyKPDown}, window.KeyKP3: {keys.KeyPageDown, keys.KittyKPPageDown},
+	window.KeyKP4: {keys.KeyLeft, keys.KittyKPLeft}, window.KeyKP5: {0, keys.KittyKPBegin},
+	window.KeyKP6: {keys.KeyRight, keys.KittyKPRight}, window.KeyKP7: {keys.KeyHome, keys.KittyKPHome},
+	window.KeyKP8: {keys.KeyUp, keys.KittyKPUp}, window.KeyKP9: {keys.KeyPageUp, keys.KittyKPPageUp},
+	window.KeyKPDecimal: {keys.KeyDelete, keys.KittyKPDelete},
+}
+
+// encodeNav returns what a keypad key that navigates sends in modes m.
+func encodeNav(e *widget.KeyEvent, m vt.Modes) []byte {
+	nav, mods := keypadNav[e.Key], keyMods(e.Mods)
+	if m.KeyFlags != 0 {
+		k := keys.Key{Code: nav.kitty, Mods: mods}
+		if e.Repeat {
+			k.Event = keys.Repeat
+		}
+		if b, ok := keys.EncodeKitty(k, m.KeyFlags); ok {
+			return b
+		}
+	}
+	if nav.code == 0 {
+		if m.AppCursor {
+			return []byte("\x1bOE")
+		}
+		return []byte("\x1b[E")
+	}
+	return keys.Encode(nav.code, mods, keys.Modes{AppCursor: m.AppCursor, Newline: m.Newline})
+}
+
 // evdevOf returns the evdev code of k, or 0.
 func evdevOf(k window.Key) uint32 {
 	if int(k) < len(evdev) {
@@ -87,7 +123,11 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 	}
 	text := typesText(code)
 	_, keypad := keypadSym[e.Key]
-	if text && !keypad && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
+	// Under the kitty protocol a keypad key is left to its TextEvent too:
+	// the decimal key types "," in many layouts. (View.key has taken the
+	// presses that navigate.)
+	types := !keypad || m.KeyFlags&(vt.KeyDisambiguate|vt.KeyEventTypes) != 0
+	if text && types && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
 		return nil, false // plain typing: the TextEvent has the layout's character
 	}
 	if m.KeyFlags != 0 {

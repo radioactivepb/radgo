@@ -12,7 +12,9 @@ import (
 // Folding ranges, inlay hints and code lenses.
 
 const (
-	// lensResolves is the most code lenses that are resolved at once.
+	// lensResolves is the most code lenses that are being resolved at any
+	// time, however fast the view scrolls. The others follow as the
+	// answers come.
 	lensResolves = 100
 	// lensPending stands for a lens's title until the server has given it,
 	// so that its row is there from the start.
@@ -167,10 +169,9 @@ func (b *Binding) hintsInView() {
 type lensState struct {
 	list       []lsp.CodeLens
 	listVer    int32
-	listGen    int    // counts answers, to drop resolves of an older one
-	asked      []bool // the lens is being resolved, or was
-	cancels    []func()
-	lensPosted bool // showLenses is on its way
+	listGen    int            // counts answers, to drop resolves of an older one
+	resolving  map[int]func() // the lenses being resolved, with what cancels each
+	lensPosted bool           // showLenses is on its way
 }
 
 // askLenses asks for the code lenses.
@@ -180,8 +181,7 @@ func (b *Binding) askLenses() {
 		x := &b.ext
 		b.dropResolves()
 		slices.SortStableFunc(ls, func(a, c lsp.CodeLens) int { return a.Span.Start - c.Span.Start })
-		x.list, x.listVer, x.asked = ls, p.Version(), make([]bool, len(ls))
-		x.listGen++
+		x.list, x.listVer = ls, p.Version()
 		b.showLenses()
 		b.resolveLenses()
 	})
@@ -261,52 +261,67 @@ func (b *Binding) lensClick(cmd lsp.Command) func() {
 }
 
 // resolveLenses asks for the titles of the lenses in view and a view above
-// and below that have none.
+// and below that have none, those in view first, lensResolves at a time.
 func (b *Binding) resolveLenses() {
 	x := &b.ext
 	if b.doc == nil || x.lens.ask == nil || x.listVer != b.doc.Version() || !b.c.Capabilities().CodeLensResolve {
 		return
 	}
-	view, gen, n := b.viewSpan(1), x.listGen, 0
-	for i := range x.list {
-		l := &x.list[i]
-		if l.Command != nil || x.asked[i] || l.Span.End < view.Start || l.Span.Start > view.End {
-			continue
-		}
-		if n++; n > lensResolves {
-			break // the rest at the next scroll
-		}
-		x.asked[i] = true
-		p := b.doc.ResolveCodeLens(l)
-		x.cancels = append(x.cancels, p.Cancel)
-		wait(b, p, func(r *lsp.CodeLens, err error) {
-			if gen != x.listGen {
+	if len(x.resolving) >= lensResolves {
+		return
+	}
+	for _, view := range []lsp.Span{b.viewSpan(0), b.viewSpan(1)} {
+		for i := range x.list {
+			l := &x.list[i]
+			if l.Command != nil || x.resolving[i] != nil || l.Span.End < view.Start || l.Span.Start > view.End {
+				continue
+			}
+			b.resolveLens(i)
+			if len(x.resolving) >= lensResolves {
 				return
 			}
-			x.list[i].Command = &lsp.Command{} // no title: not shown
-			if err == nil && r != nil && r.Command != nil {
-				x.list[i].Command = r.Command
-			}
-			// Show those that come together at once.
-			if !x.lensPosted {
-				x.lensPosted = true
-				b.r.Post(func() {
-					x.lensPosted = false
-					if !b.closed {
-						b.showLenses()
-					}
-				})
-			}
-		})
+		}
 	}
+}
+
+// resolveLens asks for the title of lens i.
+func (b *Binding) resolveLens(i int) {
+	x := &b.ext
+	gen := x.listGen
+	p := b.doc.ResolveCodeLens(&x.list[i])
+	if x.resolving == nil {
+		x.resolving = map[int]func(){}
+	}
+	x.resolving[i] = p.Cancel
+	wait(b, p, func(r *lsp.CodeLens, err error) {
+		if gen != x.listGen {
+			return
+		}
+		delete(x.resolving, i)
+		x.list[i].Command = &lsp.Command{} // no title: not shown
+		if err == nil && r != nil && r.Command != nil {
+			x.list[i].Command = r.Command
+		}
+		// Show those that come together at once, and ask for more.
+		if !x.lensPosted {
+			x.lensPosted = true
+			b.r.Post(func() {
+				x.lensPosted = false
+				if !b.closed {
+					b.showLenses()
+					b.resolveLenses()
+				}
+			})
+		}
+	})
 }
 
 // dropResolves cancels the lenses being resolved.
 func (b *Binding) dropResolves() {
 	x := &b.ext
-	for _, cancel := range x.cancels {
+	for _, cancel := range x.resolving {
 		cancel()
 	}
-	x.cancels = nil
+	x.resolving = nil
 	x.listGen++
 }

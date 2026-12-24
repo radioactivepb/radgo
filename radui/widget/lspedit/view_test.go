@@ -804,3 +804,148 @@ func TestViewRetries(t *testing.T) {
 		t.Errorf("asked %d times", n)
 	}
 }
+
+// However far and fast the view scrolls, a bounded number of lenses is
+// being resolved at a time, those in view first; the rest follow without
+// another scroll.
+func TestCodeLensResolvesBounded(t *testing.T) {
+	const lines = 3000
+	gate := make(chan struct{})
+	h, ed, _, f := viewSetup(t, strings.Repeat("a\n", lines), nil, &Options{CodeLenses: true}, func(f *fake) {
+		all := make([]any, lines)
+		for i := range all {
+			all[i] = lensAt(i, i)
+		}
+		f.answer(mLens, all)
+		f.handle(mResolve, func(p json.RawMessage) (any, error) {
+			<-gate
+			var m map[string]any
+			json.Unmarshal(p, &m)
+			m["command"] = command("done", "run.it")
+			return m, nil
+		})
+	})
+	until(t, h, "the first resolve", func() bool { return f.count(mResolve) == 1 })
+	for i := range 10 {
+		ed.ScrollTo(gfx.Point{Y: float64(i+1) * 500 * ed.LineHeight()})
+		h.Advance(200 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(gate)
+	first := ed.Buffer().LineOf(ed.OffsetAt(gfx.Point{}))
+	until(t, h, "the lenses around the view", func() bool {
+		n := 0
+		for _, l := range ed.CodeLenses() {
+			if l.Line >= first && l.Line < min(first+semMinLines-20, lines-1) {
+				if l.Title != "done" {
+					return false
+				}
+				n++
+			}
+		}
+		return n > 0
+	})
+	// The first ones, and those around the view when they were answered.
+	if n := f.count(mResolve); n > 2*lensResolves+semMinLines {
+		t.Errorf("%d resolves", n)
+	}
+}
+
+// An app's OnCommand may close the file, or start the server again.
+func TestCommandDetaches(t *testing.T) {
+	ran := false
+	var detach func()
+	h, ed, b, _ := viewSetup(t, "func f() {\n\t\n}\n", nil, &Options{OnCommand: func(lsp.Command) { ran = true; detach() }}, func(f *fake) {
+		items := snippetItem("g($0)")
+		items[0].(map[string]any)["command"] = map[string]any{"title": "c", "command": "app.close"}
+		f.answer("textDocument/completion", items)
+		f.handle("completionItem/resolve", func(p json.RawMessage) (any, error) { return p, nil })
+	})
+	detach = b.Detach
+	complete(t, h, ed, b, "fo")
+	until(t, h, "the command", func() bool { return ran })
+	h.Frame()
+}
+
+// Snippets that take long to expand to nothing do not hold the UI up.
+func TestSnippetTimeBound(t *testing.T) {
+	slow := "${2:}${1:" + strings.Repeat("$2", 60) + "}" + strings.Repeat("$1", 14)
+	const n = 10000
+	h, ed, b, _ := viewSetup(t, "func f() {\n\t\n}\n", nil, nil, func(f *fake) {
+		items := make([]any, n)
+		for i := range items {
+			items[i] = map[string]any{"label": "for", "insertTextFormat": 2, "insertText": slow}
+		}
+		f.answer("textDocument/completion", items)
+	})
+	var got []bool
+	ed.OnCompleted = func(it widget.CompletionItem) { got = append(got, it.Snippet != nil) }
+	at := strings.Index(ed.Text(), "\n}")
+	ed.Select(at, at)
+	h.Type("fo")
+	until(t, h, "completion list", func() bool { return b.lists > 0 && ed.CompletionsShown() })
+	h.Press(window.KeyUp, 0) // the last
+	h.Press(window.KeyEnter, 0)
+	if !slices.Equal(got, []bool{false}) {
+		t.Errorf("the last is a snippet: %v", got)
+	}
+}
+
+// Long names inside one another do not multiply.
+func TestSymbolContainerBound(t *testing.T) {
+	long := strings.Repeat("n", 100_000)
+	h, _, b, _ := viewSetup(t, "abc\n", nil, nil, func(f *fake) {
+		s := map[string]any{"name": "leaf", "kind": 8, "range": rng(0, 0, 0, 1), "selectionRange": rng(0, 0, 0, 1)}
+		for range 20 {
+			s = map[string]any{"name": long, "kind": 8, "range": rng(0, 0, 0, 1), "selectionRange": rng(0, 0, 0, 1), "children": []any{s}}
+		}
+		f.answer(mSymbol, []any{s})
+	})
+	var syms []Symbol
+	b.Symbols(func(s []Symbol, err error) { syms = s })
+	until(t, h, "symbols", func() bool { return syms != nil })
+	leaf := syms[len(syms)-1]
+	if leaf.Name != "leaf" || leaf.Depth != 20 || len(leaf.Container) > maxContainer+len("…") {
+		t.Errorf("%q at depth %d in a container of %d bytes", cutText(leaf.Name, 20), leaf.Depth, len(leaf.Container))
+	}
+}
+
+// Go to Symbol used twice shows one list, and none once the user types on.
+func TestSymbolListOnce(t *testing.T) {
+	gate := make(chan struct{}, 8)
+	defer close(gate)
+	h, ed, b, f := viewSetup(t, "main\n", nil, nil, func(f *fake) {
+		f.handle(mSymbol, func(json.RawMessage) (any, error) {
+			<-gate
+			return []any{sym("thesymbol", 12, 0)}, nil
+		})
+	})
+	acts := b.Actions()
+	run := acts[len(acts)-1].Run
+	run()
+	run()
+	until(t, h, "the ask", func() bool { return f.count(mSymbol) == 1 })
+	gate <- struct{}{}
+	gate <- struct{}{}
+	until(t, h, "the list", func() bool { return treeHas(h, "thesymbol") })
+	for range 20 {
+		h.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	h.Press(window.KeyEscape, 0)
+	h.Advance(time.Second)
+	if treeHas(h, "thesymbol") {
+		t.Error("a second list was behind the first")
+	}
+	ed.Focus()
+	run()
+	h.Type("x")
+	gate <- struct{}{}
+	for range 50 {
+		h.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if treeHas(h, "thesymbol") || !strings.Contains(ed.Text(), "x") {
+		t.Errorf("a list over the typing; text %q", ed.Text())
+	}
+}

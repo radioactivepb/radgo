@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 // Command wintest drives a window with widgets by itself, drawn by the
 // graphics card or for comparison by the CPU renderer, and reports how fast
@@ -21,6 +21,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -341,8 +342,9 @@ func (t *test) scenes() []scene {
 		{name: "helper killed", took: sec, begin: func() { show(gradient)(); t.kill() }, each: each, cpu: true, still: true},
 		{name: "after that", took: 8 * sec, each: each},
 	}
-	if t.round >= 2 {
-		// A card that is lost more often is given up.
+	if t.round >= 2 || runtime.GOOS != "linux" {
+		// A card that is lost more often is given up. Elsewhere the driver
+		// has no process of its own.
 		all = slices.DeleteFunc(all, func(s scene) bool { return s.name == "helper killed" || s.name == "after that" })
 	}
 	return all

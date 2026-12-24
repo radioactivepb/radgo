@@ -130,7 +130,17 @@ func (h winWin) reposition(o PopupOptions) (ok bool) {
 	h.call(func() { ok = h.ww.reposition(o) })
 	return ok
 }
-func (h winWin) pending() bool                  { return h.ww.pending() }
+func (h winWin) pending() (wait bool) {
+	if h.ww.gpu.wanted && !h.ww.frameWait {
+		h.call(func() { wait = h.ww.renderPending() })
+	}
+	return wait || h.ww.pending()
+}
+func (h winWin) beginFrame() (c FrameCanvas) {
+	h.call(func() { c = h.ww.beginFrame() })
+	return c
+}
+func (h winWin) rendererInfo() RendererInfo     { return h.ww.rendererInfo() }
 func (h winWin) acceptDrop(mime string, _ bool) { h.call(func() { h.ww.acceptDrop(mime) }) }
 func (h winWin) textInput(spec *TextInputSpec) {
 	// Imm calls must run on the thread that owns the window, and every

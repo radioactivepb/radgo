@@ -20,17 +20,28 @@ var (
 	idFactory1   = syscall.GUID{Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: [8]byte{0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}}
 	idDXGIDevice = syscall.GUID{Data1: 0x05008617, Data2: 0xfbfd, Data3: 0x4051, Data4: [8]byte{0xa7, 0x90, 0x14, 0x48, 0x84, 0xb4, 0xf6, 0xa9}} // IDXGIDevice2
 	idContext1   = syscall.GUID{Data1: 0xbb2c6faa, Data2: 0xb5fb, Data3: 0x4082, Data4: [8]byte{0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1}}
+	idFactory2   = syscall.GUID{Data1: 0x50c83a1c, Data2: 0xe072, Data3: 0x4c48, Data4: [8]byte{0x87, 0xb0, 0x36, 0x30, 0xfa, 0x36, 0xa6, 0xd0}}
+	idTexture2D  = syscall.GUID{Data1: 0x6f15aaf2, Data2: 0xd208, Data3: 0x4e89, Data4: [8]byte{0x9a, 0xb4, 0x48, 0x95, 0x35, 0xd3, 0x4f, 0x9c}}
 	idInfoQueue  = syscall.GUID{Data1: 0x6543dbb6, Data2: 0x1b48, Data3: 0x42f5, Data4: [8]byte{0xab, 0x82, 0xe9, 0x7e, 0xc7, 0x43, 0x26, 0xf6}}
 )
 
 // Slots of the interfaces' methods.
 const (
-	// IDXGIFactory1
-	factoryEnumAdapters1 = 12
+	// IDXGIObject
+	dxgiGetParent = 6
+	// IDXGIFactory2
+	factoryMakeWindowAssociation  = 8
+	factoryEnumAdapters1          = 12
+	factoryCreateSwapChainForHwnd = 15
 	// IDXGIAdapter1
 	adapterGetDesc1 = 10
 	// IDXGIDevice2
+	dxgiGetAdapter      = 7
 	dxgiEnqueueSetEvent = 16
+	// IDXGISwapChain1
+	swapGetBuffer     = 9
+	swapResizeBuffers = 13
+	swapPresent1      = 22
 	// ID3D11InfoQueue
 	queueClear, queueGetMessage, queueCount = 4, 5, 8
 
@@ -101,6 +112,12 @@ const (
 	level11_1 = 0xb100
 
 	topologyStrip = 5
+
+	usageBackBuffer      = 0x20 // DXGI_USAGE_RENDER_TARGET_OUTPUT
+	swapEffectSequential = 1
+
+	noWindowChanges = 1
+	noAltEnter      = 2
 )
 
 // Results that mean something else than a mistake.
@@ -115,6 +132,17 @@ type textureDesc struct {
 }
 
 type bufferDesc struct{ Size, Usage, Bind, CPU, Misc, Stride uint32 }
+
+type swapChainDesc struct {
+	Width, Height, Format, Stereo, Samples, Quality, Usage, Buffers, Scaling, Effect, Alpha, Flags uint32
+}
+
+type presentParameters struct {
+	N          uint32
+	Dirty      uintptr // to N rects; none means everything
+	ScrollRect uintptr
+	ScrollBy   uintptr
+}
 
 type inputElement struct {
 	Name                                  uintptr

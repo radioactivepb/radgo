@@ -995,10 +995,10 @@ func TestDisplayOtherCard(t *testing.T) {
 			if same := f.d.engine == first; same != (moved == 0) {
 				t.Errorf("moved %d: the same card is open: %v", moved, same)
 			}
-			// One that never worked is for good.
+			// It is for good if no window has worked with this card.
 			f.last().nextErr = present.ErrUnsupported
-			if _, err := s.Ready(size); !errors.Is(err, render.ErrUnsupported) {
-				t.Errorf("Ready: %v, want ErrUnsupported", err)
+			if _, err := s.Ready(size); err == nil || errors.Is(err, render.ErrUnsupported) != (moved == 1) {
+				t.Errorf("Ready: %v", err)
 			}
 			s.Close()
 		})

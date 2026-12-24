@@ -60,6 +60,9 @@ type model struct {
 	known   map[string]bool
 	center  bool // the dock has a center widget
 	noFloat bool // floating groups are docked instead
+	// keepSel: a panel a layout leaves out does not take its group's
+	// selection (a linked Dock: the panel may leave again).
+	keepSel bool
 
 	root   *node
 	floats []*floatWin
@@ -845,11 +848,24 @@ func (m *model) apply(l *Layout, lim limits) error {
 			ng.sel = g.sel
 		}
 	}
+	var sels map[*node]string
+	if m.keepSel {
+		sels = map[*node]string{}
+		walk(m.root, func(n *node) bool {
+			sels[n] = n.sel
+			return true
+		})
+	}
 	for _, id := range m.ids {
 		if !seen[id] {
 			if !m.placeDefault(id) {
 				m.closed[id] = true
 			}
+		}
+	}
+	for n, sel := range sels {
+		if sel != "" && slices.Contains(n.panels, sel) {
+			n.sel = sel
 		}
 	}
 	m.normalize()

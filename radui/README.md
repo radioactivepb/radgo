@@ -825,6 +825,7 @@ go run ./examples/lspedit file.go      # a code editor with language servers fro
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
 go run ./examples/charts               # a live dashboard of line, bar, gauge and donut charts (widget/chart)
 go run ./examples/dock                 # IDE-style panels you can move, float and dock again (widget/dock)
+go run ./examples/dockwindows          # two windows whose panels move between them (dock.Group)
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is

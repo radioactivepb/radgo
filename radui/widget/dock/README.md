@@ -34,9 +34,23 @@ A panel floats in a tool window of its own (widget.Root.OpenToolWindow) when the
 
 Floating needs a window.Window host: elsewhere Float reports false and a Layout's floating panels are docked. Dragging a tab out floats it only where the platform tells a drop from a cancel (see widget.Drag.DroppedOutside); Wayland compositors that do not report a drop on nothing leave the menu as the way to float. Options.NoFloat and Panel.NoFloat keep panels docked.
 
+### Linked windows
+
+An app with several windows (widget.App.OpenWindow) links their Docks by giving them one Group, and the user moves panels between them: by dragging a tab or a grip from one window onto the other's Dock, or with "Move to \<window title\>" in a group's menu. The Panel moves, its Content with its state:
+
+```
+shared := &dock.Group{}
+main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: shared})
+tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
+```
+
+Each Dock's Layout names only the panels it holds: save them all, from OnChange, which every Dock a change touched calls. At the next start, SetLayout brings each panel a Layout names to that Dock, whichever window is restored first. When a window closes, the panels it has on loan go back home; those it lent stay where they are. ResetLayout calls a Dock's own panels back.
+
+Docks of different Groups, or of none, take nothing from each other. A Dock refuses a panel whose ID it already has, so two windows of the same kind can each keep a panel "outline".
+
 ### Status
 
-Experimental: new in 0.3 (radgo \#42); the API may change before it is marked stable.
+Experimental: new in 0.3 (radgo \#42), Group in 0.6 (radgo \#96); the API may change before it is marked stable.
 
 ## Index
 
@@ -66,6 +80,7 @@ Experimental: new in 0.3 (radgo \#42); the API may change before it is marked st
   - [func (d \*Dock) Show(id string) bool](<#Dock.Show>)
   - [func (d \*Dock) Shown(id string) bool](<#Dock.Shown>)
 - [type Float](<#Float>)
+- [type Group](<#Group>)
 - [type Layout](<#Layout>)
 - [type Node](<#Node>)
 - [type Options](<#Options>)
@@ -131,7 +146,10 @@ type Dock struct {
     widget.Base
     // OnChange is called after the user changed the layout (a move, a
     // resize, a close), so the app can save it. The methods below do
-    // not call it.
+    // not call it on the Dock they are called on; with Options.Group it
+    // is called on a linked Dock that a method (but not SetLayout) took
+    // a panel from, gave one to or changed, and on both Docks when the
+    // close of a window sends panels back.
     OnChange func()
     // contains filtered or unexported fields
 }
@@ -272,7 +290,7 @@ DragLeave hides the indicator (widget.DragTarget).
 func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction
 ```
 
-DragOver shows where a drag of this dock's panels would go, and refuses any other drag (widget.DragTarget).
+DragOver shows where a drag of this dock's panels, or a linked dock's, would go, and refuses any other drag (widget.DragTarget).
 
 <a name="Dock.Event"></a>
 ### func (\*Dock) Event
@@ -355,7 +373,7 @@ Measure takes the room it is given (widget.Widget).
 func (d *Dock) Move(id, next string, side Side) bool
 ```
 
-Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. It reports whether the panel moved.
+Move puts panel id beside panel next's group (side Start, End, Top or Bottom), or into it as the tab after next (Tab); with next "" it goes along the dock's edge on side. It reports whether the panel moved. With Options.Group it also brings here a panel that a linked Dock holds: one of this Dock's own, or one of theirs this Dock has no like ID for.
 
 <a name="Dock.Paint"></a>
 ### func (\*Dock) Paint
@@ -373,7 +391,9 @@ Paint draws nothing of its own (widget.Widget).
 func (d *Dock) Panel(id string) *Panel
 ```
 
-Panel returns the panel with ID id, or nil.
+Panel returns the panel with ID id, or nil: one New was given, or one on loan from a linked Dock.
+
+Every method that names one panel works on a panel New was given also while a linked Dock holds it (Options.Group).
 
 <a name="Dock.Redock"></a>
 ### func (\*Dock) Redock
@@ -391,7 +411,7 @@ Redock docks floating panel id where it was before it floated, or at the dock's 
 func (d *Dock) ResetLayout()
 ```
 
-ResetLayout goes back to the default layout New was given.
+ResetLayout goes back to the default layout New was given. With Options.Group, the Dock's own panels come back from linked docks and those on loan to it go back.
 
 <a name="Dock.SetLayout"></a>
 ### func (\*Dock) SetLayout
@@ -401,6 +421,8 @@ func (d *Dock) SetLayout(l Layout) error
 ```
 
 SetLayout restores l. On error nothing changes: ErrBadLayout for a layout it refuses (a Version above LayoutVersion, two centers, a center with panels, a floating group with splits), ErrTooLarge for one over the limits. Unknown panel IDs are dropped, the first of a repeated one kept, bad sizes reset, and panels l does not name go where the default layout puts them.
+
+With Options.Group, a linked Dock's panel that l names moves here, and a panel on loan that l does not name goes back to its Dock; a panel of this Dock's own that a linked Dock holds stays there. So the windows of an app, each restoring its Dock's Layout, put every panel back in any order. A panel l names that no linked Dock has yet is taken when one that has it joins, unless this Dock has changed by then.
 
 <a name="Dock.SetTitle"></a>
 ### func (\*Dock) SetTitle
@@ -418,7 +440,7 @@ SetTitle changes panel id's title, on its tab and window.
 func (d *Dock) Show(id string) bool
 ```
 
-Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists.
+Show opens panel id where it was last, or selects its tab when it is open, and reports whether the panel exists. A panel a linked Dock holds is shown there, and that window raised.
 
 <a name="Dock.Shown"></a>
 ### func (\*Dock) Shown
@@ -445,6 +467,23 @@ type Float struct {
     // widget.MaxSavedWindowSide, MaxSavedWindowPos and
     // MaxSavedMonitorName), and the position where its monitor is gone.
     Window widget.SavedWindow `toml:"window" json:"window"`
+}
+```
+
+<a name="Group"></a>
+## type Group
+
+Group links the Docks of an app's windows, so that the user can move panels between them: by dragging a tab or a group's grip from one Dock onto another, or with "Move to \<window title\>" in a group's menu. Give the same \*Group to New (Options.Group) for each Dock to link; docks of different groups, or of none, refuse each other's panels. The zero value is ready to use. Like a Dock it is for the UI goroutine only.
+
+A Dock takes a linked Dock's panel only if it has no panel of its own or on loan with the same ID, so windows of the same kind, each with a panel "outline", keep theirs. A \*Panel given to New of two linked Docks (a window made again, say) is in one of them: the one that holds it keeps it.
+
+When a Dock's window closes, the panels it has on loan go back to their Docks, where they were when they left; the panels it lent stay where the user put them. Nothing moves when the app quits (widget.App.Quit), so the layouts saved then keep every panel in place.
+
+Experimental: new in 0.6.
+
+```go
+type Group struct {
+    // contains filtered or unexported fields
 }
 ```
 
@@ -522,6 +561,11 @@ type Options struct {
     // own (a kiosk, an app with one window). A Layout's floating
     // groups are then docked at the dock's End.
     NoFloat bool
+    // Group links the Dock with the others given the same Group, so that
+    // panels move between them (see Group). Nil means none: the Dock
+    // takes no other Dock's panels and gives none. Experimental: new in
+    // 0.6.
+    Group *Group
     // MaxDepth, MaxNodes and MaxFloats bound a Layout given to
     // SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
     // and DefaultMaxFloats.

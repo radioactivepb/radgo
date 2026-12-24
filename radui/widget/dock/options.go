@@ -13,6 +13,11 @@ type Options struct {
 	// own (a kiosk, an app with one window). A Layout's floating
 	// groups are then docked at the dock's End.
 	NoFloat bool
+	// Group links the Dock with the others given the same Group, so that
+	// panels move between them (see Group). Nil means none: the Dock
+	// takes no other Dock's panels and gives none. Experimental: new in
+	// 0.6.
+	Group *Group
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
 	// SetLayout; zero or negative means DefaultMaxDepth, DefaultMaxNodes
 	// and DefaultMaxFloats.

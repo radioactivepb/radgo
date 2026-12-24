@@ -152,8 +152,10 @@ func (s *Sheet) Strings() [][]string {
 // ErrTooLarge.
 const MaxCells = 1 << 22
 
-// ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a
-// text document whose tables expand to more than MaxCells cells.
+// ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text
+// document whose tables expand to more than MaxCells cells, a flat XML file
+// over Options.MaxPartSize (which matches ErrFormat too), or a flat file
+// with more than 512 MiB of pictures to write.
 var ErrTooLarge = errors.New("odf: document too large")
 
 // ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or

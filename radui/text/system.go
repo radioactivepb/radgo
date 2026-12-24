@@ -234,7 +234,10 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 	var out []*Font
 	var used []string
 	load := func(fams []string) {
-		f, ok := sysfont.Match(all, fams, weight, italic && len(used) == 0)
+		if len(fams) == 0 {
+			return
+		}
+		f, ok := sysfont.Match(all, fams, hanWeight(fams[0], weight), italic && len(used) == 0)
 		if !ok {
 			return
 		}

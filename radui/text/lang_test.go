@@ -268,3 +268,36 @@ func TestHansFontNotListed(t *testing.T) {
 		}
 	}
 }
+
+func TestChosenLanguages(t *testing.T) {
+	// As a Mac set to English lists them (macOS 27).
+	all := strings.Fields("en-US en fr de zh-Hans zh-Hant ja es it nl ko pt-BR pt-PT da fi nb sv ru pl")
+	if got := chosenLanguages(all); !slices.Equal(got, []string{"en-US"}) {
+		t.Errorf("every language: %q", got)
+	}
+	if got := chosenLanguages(all[:7]); len(got) != 7 {
+		t.Errorf("a list made by hand: %q", got)
+	}
+	if got := chosenLanguages(nil); len(got) != 0 {
+		t.Errorf("no list: %q", got)
+	}
+}
+
+// Heiti's Light is its regular weight; its Medium is nearly bold.
+func TestHeitiWeight(t *testing.T) {
+	speaking(t, "zh-TW")
+	letters := "們這國說時"
+	c := lettersCatalog(t, lettersFamily{"Heiti TC", letters, false}, lettersFamily{"Heiti TC", letters, false})
+	n := len(c.all)
+	c.all[n-2].Style.Weight, c.all[n-1].Style.Weight = 500, 300
+	for weight, want := range map[int]string{400: c.all[n-1].Path, 500: c.all[n-2].Path, 700: c.all[n-2].Path} {
+		c.han, c.scripts = nil, nil
+		fonts, err := c.load([]string{"DejaVu Sans"}, weight)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := NewFace(14, fonts...).pick("國"); f != c.opened[want+"#0"] {
+			t.Errorf("weight %d: not drawn with %s", weight, want)
+		}
+	}
+}

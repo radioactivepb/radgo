@@ -60,6 +60,7 @@ the output, and FFmpeg and libopus 1.4 to make streams.
 |---|---|---|
 | Changes between the modes, redundant frames, resets | stream.go | section 4.5; opus_decoder.c, appendix A |
 | Lost packets | conceal.go | own work; the RFC leaves it open (section 4.4) |
+| First SILK frame after a loss: softer filters, no limit for the gain | silk.go `soften`, conceal.go | `silk_decode_parameters`, `silk_bwexpander` and `silk_Decode`, appendix A |
 | Several streams, order of the channels, gain, start and end | head.go, decoder.go, track.go | RFC 7845 sections 4 and 5 |
 
 ## Tests

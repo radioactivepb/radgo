@@ -68,6 +68,27 @@ func (b *bend) shift(q Point) (dx, dy float64) {
 	return mix(b.x), mix(b.y)
 }
 
+// scaled returns b for an image s times the size.
+func (b *bend) scaled(s float64) *bend {
+	t := &bend{size: b.size * s, cols: b.cols, rows: b.rows, x: slices.Clone(b.x), y: slices.Clone(b.y)}
+	for n := range t.x {
+		t.x[n] *= s
+		t.y[n] *= s
+	}
+	return t
+}
+
+// turned returns b for an image turned by the rotation R, which maps its
+// positions to b's.
+func (b *bend) turned(R [9]float64) *bend {
+	t := &bend{size: b.size, cols: b.cols, rows: b.rows, x: make([]float64, len(b.x)), y: make([]float64, len(b.y))}
+	for n := range t.x {
+		dx, dy := b.shift(applyH(R, Point{float64(n%b.cols) * b.size, float64(n/b.cols) * b.size}))
+		t.x[n], t.y[n] = R[0]*dx+R[3]*dy, R[1]*dx+R[4]*dy
+	}
+	return t
+}
+
 // sound reports whether the shifts are what paper may make: none over
 // surfaceMaxShift, and none changing so fast that the sheet would fold over.
 func (b *bend) sound(long float64) bool {

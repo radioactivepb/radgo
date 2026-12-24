@@ -114,7 +114,7 @@ func (d realDisk) files(all bool) map[string]string {
 			}
 			return nil
 		}
-		if isSidecar(path) {
+		if _, _, ok := cutMark(e.Name()); ok || isSidecar(path) {
 			return nil
 		}
 		switch {
@@ -129,6 +129,20 @@ func (d realDisk) files(all bool) map[string]string {
 		return nil
 	})
 	return out
+}
+
+// marks returns the paths of all markers.
+func (d realDisk) marks() (list []string) {
+	filepath.WalkDir(d.dir, func(path string, e fs.DirEntry, err error) error {
+		if err == nil {
+			if _, _, ok := cutMark(e.Name()); ok {
+				rel, _ := filepath.Rel(d.dir, path)
+				list = append(list, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	return list
 }
 
 // isSidecar reports whether a file is one that macOS keeps beside another one

@@ -476,6 +476,16 @@ func (a *Adapter) syncFocus() {
 	}
 }
 
+// ask passes a request for node n of window win on, unless the node
+// refuses it. Every request goes through here.
+func (a *Adapter) ask(win uint32, n *Node, r Request) {
+	if a.o.OnRequest == nil || !accepts(n, r.Kind) {
+		return
+	}
+	r.Window, r.Node = win, n.ID
+	a.o.OnRequest(r)
+}
+
 // handle turns a recorded action call on one of the elements into a
 // Request.
 func (a *Adapter) handle(c darwin.Call) bool {
@@ -498,9 +508,8 @@ func (a *Adapter) handle(c darwin.Call) bool {
 		if e == nil {
 			return true
 		}
-		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok && a.o.OnRequest != nil {
-			r.Window = ref.win
-			a.o.OnRequest(r)
+		if r, ok := selectRequest(n, e.asked, axRange{int(c.Ints[2]), int(c.Ints[3])}); ok {
+			a.ask(ref.win, n, r)
 		}
 		return true
 	case darwin.Sel(valueSel):
@@ -510,25 +519,23 @@ func (a *Adapter) handle(c darwin.Call) bool {
 			s := v.GoString()
 			asked := askedText(n, s)
 			e.asked = &asked
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: SetText, Str: s})
+			a.ask(ref.win, n, Request{Kind: SetText, Str: s})
 		}
 		return true
 	case darwin.Sel(focusedSel):
-		if focusRequest(n, c.Ints[2]) && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: Focus})
+		if focusRequest(n, c.Ints[2]) {
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: Focus})
 		}
 		return true
 	case darwin.Sel(discloseSel):
-		if act, ok := discloseAction(n, c.Ints[2]); ok && a.o.OnRequest != nil {
-			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act})
+		if act, ok := discloseAction(n, c.Ints[2]); ok {
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: act})
 		}
 		return true
 	}
 	for _, act := range axActions {
 		if c.Sel == darwin.Sel(act.sel) {
-			if a.o.OnRequest != nil {
-				a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act.action})
-			}
+			a.ask(ref.win, n, Request{Kind: DoAction, Action: act.action})
 			break
 		}
 	}
@@ -851,8 +858,12 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// keeps it as AXValue, with the text as its description, so
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
-		if n.Value == nil {
+		// So does a heading its level.
+		if n.Value == nil && p.valueKind != valNumber {
 			p.valueKind, p.str = valString, t.Value
+			if static && n.Name != t.Value {
+				p.label = n.Name
+			}
 		}
 		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 		if lo == hi {

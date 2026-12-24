@@ -84,7 +84,9 @@ func (c *Canvas) softShadow(p *gfx.Path, by image.Point, col gfx.Color, sigma fl
 		(c.target().box.In(c.base.box) || box.Add(by).In(edge))
 	if keep {
 		if x := c.p.kept(c, key); x != nil {
+			c.holds = x
 			c.paintShadow(x.texture, held, f, anchor, x.full, out, col)
+			c.holds = nil
 			return
 		}
 	} else {

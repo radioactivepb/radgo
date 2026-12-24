@@ -38,6 +38,7 @@ type Canvas struct {
 	added    []maskKey         // to the atlas, by this frame
 	pictured []pictureKey      // added by this frame
 	draws    int               // in the device's frame
+	holds    *picture          // that is being drawn: see sendOff
 	solid    bool              // the last draw has only solid colours, source-over
 
 	// For use again.
@@ -205,7 +206,8 @@ func (c *Canvas) flush() {
 // sendOff is for when the card has no memory for a texture that the frame
 // needs: it sends off what is drawn so far, so that what that used can go.
 // It reports whether to try again. Nothing that is in the frame only for
-// what comes next, such as a paint, is of use after that.
+// what comes next, such as a paint, is of use after that. A texture of the
+// painter's that is drawn later on must be found after it, or be in holds.
 func (c *Canvas) sendOff() bool {
 	if c.err != nil || c.p.dev.Err() != nil {
 		return false
@@ -314,10 +316,10 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 		l.steps = steps
 		l.grown += reach
 		// Content as far out as the steps read can show in the clip,
-		// which for large blurs is farther than reach, as that has a cap.
-		// On a canvas as large as textures can be, there isn't room for
-		// all of it, and content farther out is then missing.
-		l.box = cut(l.out.Inset(-farthest(steps)), l.out, c.p.dev.Info().MaxTexture)
+		// but no farther outside of the canvas than a Surface goes, which
+		// has a cap. On a canvas as large as textures can be, there isn't
+		// room for all of it, and content farther out is then missing.
+		l.box = cut(l.out.Inset(-farthest(steps)).Intersect(c.base.box.Inset(-l.grown)), l.out, c.p.dev.Info().MaxTexture)
 		c.st.clip = l.box
 	}
 	c.layers = append(c.layers, l)

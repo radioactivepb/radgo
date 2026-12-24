@@ -84,6 +84,7 @@ func (c *Canvas) effect(box image.Rectangle, s source, under device.Texture, pas
 	d := device.Draw{Shader: device.Effects, Blend: device.Replace, Clip: image.Rectangle{Max: box.Size()}, First: n, Count: 1}
 	d.Textures[device.Image], d.Textures[device.Below] = s.in.texture, under
 	p.Draws = append(p.Draws, d)
+	c.draws++
 	c.pass = nil // nothing else goes into this one
 	return target{texture: x, box: box, filled: true}, true
 }
@@ -149,10 +150,9 @@ func (c *Canvas) matrices(box image.Rectangle, s source, steps []gfx.FilterStep)
 	return c.effect(box, s, nil, matrixPass, bits, more)
 }
 
-// support returns how far a blur of sigma reads from a pixel.
+// support returns how far a blur of sigma reads from a pixel at most.
 func support(sigma float64) int {
-	f, k := blurcore.Kernel(sigma, false)
-	return reach(f, k)
+	return max(reach(blurcore.Kernel(sigma, false)), reach(blurcore.Exact(sigma)))
 }
 
 // reach is support for weights on blocks of f x f pixels: a pixel of a
@@ -226,9 +226,13 @@ func some(r image.Rectangle, at image.Point) image.Rectangle {
 // blurred returns box of s, blurred with a Gaussian of standard deviation
 // sigma about as gfx's blurPix does it, and then finished. anchor is a corner
 // of the blocks that large blurs average first. It must not move with the
-// clip, so that a part that is repainted gets the same pixels.
-func (c *Canvas) blurred(box image.Rectangle, s source, sigma float64, anchor image.Point, end *finish) (target, bool) {
+// clip, so that a part that is repainted gets the same pixels. exact is for
+// what a colour matrix goes over later: see blurcore.Exact.
+func (c *Canvas) blurred(box image.Rectangle, s source, sigma float64, exact bool, anchor image.Point, end *finish) (target, bool) {
 	f, k := blurcore.Kernel(sigma, false)
+	if exact {
+		f, k = blurcore.Exact(sigma)
+	}
 	r := len(k) / 2
 	across, down := image.Pt(1, 0), image.Pt(0, 1)
 	// What can be other than transparent.
@@ -302,11 +306,28 @@ func needs(steps []gfx.FilterStep, buffer, box image.Rectangle) []image.Rectangl
 	return need
 }
 
+// lastMatrix returns the place of the last colour matrix, or -1.
+func lastMatrix(steps []gfx.FilterStep) int {
+	i := len(steps) - 1
+	for i >= 0 && steps[i].Matrix == nil {
+		i--
+	}
+	return i
+}
+
 // filtered runs steps on in, which holds what needs says of buffer, and
 // returns box. Outside of buffer is transparent, or with mirror, a blur
 // sees buffer mirrored at its edges. in stays the caller's.
 func (c *Canvas) filtered(in target, buffer image.Rectangle, mirror bool, steps []gfx.FilterStep, box image.Rectangle, anchor image.Point) (target, bool) {
 	need := needs(steps, buffer, box)
+	// Contrast and the like multiply differences, so the blurs before a
+	// matrix are exact, also when it is that of a layer around this.
+	exact := lastMatrix(steps)
+	for i := range c.layers {
+		if lastMatrix(c.layers[i].steps) >= 0 {
+			exact = len(steps)
+		}
+	}
 	cur, ok := in, true
 	for i := 0; i < len(steps) && ok; {
 		x, j := steps[i], i+1
@@ -329,13 +350,13 @@ func (c *Canvas) filtered(in target, buffer image.Rectangle, mirror bool, steps 
 			s.shift, s.alpha = x.Offset, true
 			end := &finish{premultiplied(x.Color), cur}
 			if x.Sigma > 0 {
-				out, ok = c.blurred(need[j], s, x.Sigma, at, end)
+				out, ok = c.blurred(need[j], s, x.Sigma, i < exact, at, end)
 			} else {
 				s.mirror = false
 				out, ok = c.enlarge(need[j], s, 1, image.Point{}, end)
 			}
 		default:
-			out, ok = c.blurred(need[j], s, x.Sigma, at, nil)
+			out, ok = c.blurred(need[j], s, x.Sigma, i < exact, at, nil)
 		}
 		if cur.texture != in.texture {
 			c.release(&cur)

@@ -10,6 +10,7 @@ import (
 
 	blurcore "git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
 // picture returns shapes in many colours, some of them see-through, to
@@ -144,8 +145,11 @@ func TestEffects(t *testing.T) {
 	for i, name := range names {
 		t.Logf("%s: %d of %d pixels are off by more than %d, the worst by %d", name, bad[i], total[i], limits[i], most[i])
 		rare := 0 // of plain blurs and shadows none may be off
-		if i == 2 || i == 3 {
+		switch i {
+		case 2:
 			rare = total[i] / 1000
+		case 3: // a matrix multiplies what a blur is off by
+			rare = total[i] / 25000
 		}
 		if bad[i] > rare {
 			t.Errorf("%s: too many", name)
@@ -473,4 +477,97 @@ func BenchmarkEffects(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Content farther than gfx.MaxFilterReach from the canvas doesn't show on a
+// Surface; nor may it on the card.
+func TestFarContent(t *testing.T) {
+	const w, h = 200, 60
+	d := open(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, w, h)
+	defer c.Close()
+	black := gfx.RGB(0, 0, 0)
+	for i, f := range []func(x gfx.Canvas){
+		func(x gfx.Canvas) { // a drop shadow
+			x.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.DropShadow(gfx.Pt(500, 0), 80, black)})
+			x.FillRect(gfx.Rect{X: -700, Y: -100, W: 180, H: 300}, gfx.RGB(200, 0, 0))
+			x.Restore()
+		},
+		func(x gfx.Canvas) { // one large blur
+			x.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.Blur(256)})
+			x.FillRect(gfx.Rect{X: 712, Y: -1000, W: 1000, H: 2000}, black)
+			x.Restore()
+		},
+		func(x gfx.Canvas) { // two blurs
+			x.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.Blur(120), gfx.Blur(120)})
+			x.FillRect(gfx.Rect{X: 712, Y: -1000, W: 1000, H: 2000}, black)
+			x.Restore()
+		},
+	} {
+		got, want := both(t, c, f)
+		if n, worst := difference(got, want, 4); n > 0 {
+			t.Errorf("case %d: %d pixels, %s", i, n, worst)
+		}
+	}
+}
+
+// A colour matrix after a blur multiplies what the blur is off by.
+func TestBlurThenContrast(t *testing.T) {
+	const w, h = 320, 240
+	p := New(open(t), 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, w, h)
+	defer c.Close()
+	img := newGen(7, w, h).picture(w, h, 25)
+	all := new(gfx.Path).Rect(gfx.Rect{W: w, H: h})
+	for _, sigma := range []float64{6, 13, 30} {
+		for _, outer := range []bool{false, true} {
+			got, want := both(t, c, func(x gfx.Canvas) {
+				f := gfx.Filter{gfx.Blur(sigma), gfx.Contrast(20)}
+				if outer { // the matrix is that of the layer around
+					x.SaveFilterLayer(1, gfx.SrcOver, f[1:])
+					defer x.Restore()
+					f = f[:1]
+				}
+				x.DrawImage(img, gfx.Rect{W: w, H: h})
+				x.BackdropFilter(all, f)
+			})
+			// One level of the blur is up to 20 here.
+			if n, worst := difference(got, want, 16); n > 600 {
+				t.Errorf("sigma %v, outer %v: %d pixels, %s", sigma, outer, n, worst)
+			}
+		}
+	}
+}
+
+// However many large blurs a filter has, its layer is no larger than what a
+// Surface looks at.
+func TestFilterMemory(t *testing.T) {
+	d := &largest{Device: open(t)}
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 100, 100)
+	defer c.Close()
+	begin(t, c)
+	c.SaveFilterLayer(1, gfx.SrcOver, gfx.Filter{gfx.Blur(256), gfx.Blur(256), gfx.Blur(256)})
+	c.FillRect(gfx.Rect{W: 5, H: 5}, gfx.RGB(1, 1, 1))
+	c.Restore()
+	if _, err := c.End(nil); err != nil {
+		t.Fatal(err)
+	}
+	if most := 100 + 2*gfx.MaxFilterReach + 64; d.side > most {
+		t.Errorf("a texture of %d pixels wide or high for a canvas of 100", d.side)
+	}
+}
+
+type largest struct {
+	device.Device
+	side int
+}
+
+func (l *largest) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
+	l.side = max(l.side, w, h)
+	return l.Device.NewTexture(f, w, h, target)
 }

@@ -65,8 +65,9 @@
 // anything. So a normal copy started while the elevated one runs does not
 // reach it, and runs by itself, and Call and Send from an elevated
 // terminal do not reach a normal copy. The elevated copy's files are in a
-// folder under Program Files\radgo that only Administrators and SYSTEM
-// can open; it stays when the program is uninstalled. A service account
+// folder in Program Files, radgo-elevated- and a number for the user, that
+// only Administrators and SYSTEM can open; it stays when the program is
+// uninstalled. A service account
 // that may not write there uses its LocalAppData folder. Another account
 // that counts as elevated but may not write there, such as an elevated
 // member of Backup Operators, gets an error from Lock.

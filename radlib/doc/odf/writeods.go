@@ -19,8 +19,8 @@ const (
 // Write writes s as an OpenDocument spreadsheet (.ods): the sheets with
 // their names and hidden flags, typed cells (numbers, percentages,
 // currency, dates, times, booleans, strings) with their formulas, and
-// merged ranges. Runs of empty cells and empty rows are written
-// repeated. A cell's Text is the text shown until the file is
+// merged ranges and the cells' Style. Runs of empty cells and empty rows
+// are written repeated. A cell's Text is the text shown until the file is
 // recalculated; when it is empty, Write makes it from Value. Dates,
 // times, percentages and currency get number formats so applications
 // show them as such. A spreadsheet with no sheets is written with one
@@ -110,7 +110,7 @@ func (s *Spreadsheet) parts() (odsParts, error) {
 			}
 		}
 	}
-	ow := &odsWriter{cellStyles: map[string]string{}}
+	ow := &odsWriter{numberStyles: map[string]string{}, cellStyles: map[cellKey]string{}}
 	var body strings.Builder
 	for _, sh := range sheets {
 		if err := ow.sheet(&body, sh); err != nil {
@@ -127,9 +127,15 @@ func (s *Spreadsheet) parts() (odsParts, error) {
 
 type odsWriter struct {
 	dataStyles, styleXML strings.Builder
-	// cellStyles maps a data style key ("date", "currency USD") to
-	// its cell style name.
-	cellStyles map[string]string
+	// numberStyles maps a data style key ("date", "currency USD") to
+	// its data style name, and cellStyles a look to its cell style name.
+	numberStyles map[string]string
+	cellStyles   map[cellKey]string
+}
+
+type cellKey struct {
+	number string // the data style key, or ""
+	look   CellStyle
 }
 
 func (ow *odsWriter) sheet(b *strings.Builder, sh *Sheet) error {
@@ -307,8 +313,16 @@ func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
 	if c.Currency != "" && c.Type != "currency" {
 		return errors.New("currency on a cell that is not currency")
 	}
-	if styleKey != "" {
-		b.WriteString(` table:style-name="` + ow.cellStyle(styleKey) + `"`)
+	key := cellKey{number: styleKey}
+	if c.Style != nil {
+		key.look = *c.Style
+	}
+	if key != (cellKey{}) {
+		name, err := ow.cellStyle(key)
+		if err != nil {
+			return err
+		}
+		b.WriteString(` table:style-name="` + name + `"`)
 	}
 	if c.Formula != "" {
 		b.WriteString(` table:formula="` + esc(c.Formula) + `"`)
@@ -415,14 +429,37 @@ func durationText(d time.Duration) string {
 	return t
 }
 
-// cellStyle returns the cell style for a data style key, adding both on
+// cellStyle returns the name of the cell style for key, adding it on
 // first use.
-func (ow *odsWriter) cellStyle(key string) string {
+func (ow *odsWriter) cellStyle(key cellKey) (string, error) {
 	if n, ok := ow.cellStyles[key]; ok {
+		return n, nil
+	}
+	props, err := key.look.properties()
+	if err != nil {
+		return "", err
+	}
+	cs := fmt.Sprintf("ce%d", len(ow.cellStyles)+1)
+	fmt.Fprintf(&ow.styleXML, `<style:style style:name="%s" style:family="table-cell" style:parent-style-name="Default"`, cs)
+	if key.number != "" {
+		ow.styleXML.WriteString(` style:data-style-name="` + ow.numberStyle(key.number) + `"`)
+	}
+	if props == "" {
+		ow.styleXML.WriteString(`/>`)
+	} else {
+		ow.styleXML.WriteString(`>` + props + `</style:style>`)
+	}
+	ow.cellStyles[key] = cs
+	return cs, nil
+}
+
+// numberStyle returns the name of the data style for a key, adding it on
+// first use.
+func (ow *odsWriter) numberStyle(key string) string {
+	if n, ok := ow.numberStyles[key]; ok {
 		return n
 	}
-	n := len(ow.cellStyles) + 1
-	ds, cs := fmt.Sprintf("N%d", n), fmt.Sprintf("ce%d", n)
+	ds := fmt.Sprintf("N%d", len(ow.numberStyles)+1)
 	d := &ow.dataStyles
 	hms := `<number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/>`
 	ymd := `<number:year number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:day number:style="long"/>`
@@ -452,7 +489,6 @@ func (ow *odsWriter) cellStyle(key string) string {
 			fmt.Fprintf(d, `<number:currency-style style:name="%s"><number:currency-symbol>%s</number:currency-symbol>%s%s</number:currency-style>`, ds, esc(sym), sep, num)
 		}
 	}
-	fmt.Fprintf(&ow.styleXML, `<style:style style:name="%s" style:family="table-cell" style:parent-style-name="Default" style:data-style-name="%s"/>`, cs, ds)
-	ow.cellStyles[key] = cs
-	return cs
+	ow.numberStyles[key] = ds
+	return ds
 }

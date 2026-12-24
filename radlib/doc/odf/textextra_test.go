@@ -287,6 +287,7 @@ func TestOpenDocumentSchemaMore(t *testing.T) {
 	}
 	add("flat.fodt", text.Bytes())
 	add("flat.fods", sheet.Bytes())
+	add("styled-content.xml", []byte(partOf(t, writeODS(t, styledSheet()), "content.xml")))
 	if out, err := exec.Command(jing, append([]string{schema}, files...)...).CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, out)
 	}

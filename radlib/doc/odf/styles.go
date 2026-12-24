@@ -12,6 +12,7 @@ type style struct {
 	name, display, family, parent string
 	auto                          bool // automatic (unnamed in the UI)
 	text                          *node
+	cell, para                    *node // table-cell and paragraph properties
 	align                         string
 	listStyle                     string
 	outline                       int
@@ -37,6 +38,7 @@ func newStyles(p *pkg) *styles {
 					name: k.attr(nsStyle, "name"), display: k.attr(nsStyle, "display-name"),
 					family: k.attr(nsStyle, "family"), parent: k.attr(nsStyle, "parent-style-name"),
 					auto: auto, text: k.child(nsStyle, "text-properties"),
+					cell: k.child(nsStyle, "table-cell-properties"), para: k.child(nsStyle, "paragraph-properties"),
 					listStyle: k.attr(nsStyle, "list-style-name"),
 				}
 				st.outline, _ = strconv.Atoi(k.attr(nsStyle, "default-outline-level"))

@@ -13,7 +13,8 @@
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
 //
-// [Read] reads files of both versions back into a drawing: everything Write
+// [Read] reads files of both versions, and those of AutoCAD 2010, 2013 and
+// 2018, into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
 // drawing (but for where aligned text starts and how wide it is, which
@@ -22,7 +23,7 @@
 //	fromDWG, err := dwg.ReadFile("a.dwg", nil)
 //	fromDXF, err := dxf.ReadFile("a.dxf", nil)
 //
-// Read is for the files Write produces. Files from other programs read
+// Read knows the entities that Write makes. Files from other programs read
 // where they hold only what Write stores, and polylines as LWPOLYLINE, the
 // form AutoCAD gives them; anything else in model space
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
@@ -35,7 +36,8 @@
 // both. Colours are colour indexes in R2000; R2004 has true colours
 // too ([drawing.Style] and [drawing.Layer], TrueColor). In both,
 // strings are ASCII, with other characters written as \U+XXXX escapes
-// (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000.
+// (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000. The
+// strings of the later versions are Unicode, which Read takes as it is.
 // Output is deterministic: the same drawing gives the same bytes, dated
 // 2000-01-01.
 //
@@ -44,7 +46,7 @@
 // This package is a clean-room implementation written from the
 // Open Design Alliance's "Open Design Specification for .dwg files"
 // (version 5.4.1) and, where that is silent or wrong, from what drawings
-// saved by AutoCAD 2004 hold. Every structure, constant and checksum it uses is
+// saved by AutoCAD 2004 and later hold. Every structure, constant and checksum it uses is
 // cited in PROVENANCE.md next to this file, with the spec section and
 // page or the observation. Its tests use the spec's worked examples and a strict form of
 // Read, written from the same spec by the same author (so it checks the
@@ -75,8 +77,16 @@
 // true colours, 3,300 entities, 12 sheets. No other version has been tried.
 // Text that is not left-aligned started at its alignment point in files of
 // radgo 0.4 and before, until it was edited; [Write] tells how its place is
-// found now. Read is not tested on R2000 files that AutoCAD wrote. R2007 and later
-// are not implemented.
+// found now. Read is not tested on R2000 files that AutoCAD wrote.
+//
+// R2010, R2013 and R2018 (AC1024, AC1027 and AC1032) are read, not written.
+// Read has been tried on drawings that AutoCAD saved in them: every object
+// this package knows, in every block, decodes to its exact end, and what it
+// holds is what cad/dxf's Read gives for the DXF files beside them, but for the
+// extents and a few small things (see "Drawings of AutoCAD 2010 and later" in
+// PROVENANCE.md). About
+// two in three hold something else in model space, such as MTEXT or an INSERT,
+// for which Read returns ErrUnsupported. R2007 (AC1021) is not read.
 //
 // # Lineweights
 //

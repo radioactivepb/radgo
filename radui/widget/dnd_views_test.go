@@ -632,3 +632,48 @@ func TestDropReleasedStandsStill(t *testing.T) {
 		t.Errorf("dropped at %+v, want once at %+v", got, want)
 	}
 }
+
+// #304: our own drag that comes through the desktop (another window, or
+// out and back) and is dropped on a text widget was only copied, so
+// OnEnd says copy whatever the desktop says it did (a move with Shift on
+// X11), and a source that deletes what was moved keeps its rows.
+func TestDropOwnDragOnTextWidgetIsCopy304(t *testing.T) {
+	ta, re := NewTextArea(), NewRichEditor(nil)
+	tf := NewTextField("")
+	for _, c := range []struct {
+		name string
+		w    Widget
+		text func() string
+	}{
+		{"TextField", tf, tf.Text},
+		{"TextArea", ta, ta.Text},
+		{"RichEditor", re, re.PlainText},
+	} {
+		a, _ := dnd235Lists(10)
+		var ended []window.DragAction
+		a.OnDragStart = func(rows []int) *Drag {
+			return &Drag{Text: "photo.png", OnEnd: func(act window.DragAction) {
+				ended = append(ended, act)
+				if act == window.DragMove {
+					a.RemoveRows(rows[0], len(rows))
+				}
+			}}
+		}
+		r, _ := dnd235Root(t, 600, 300, Row(a, c.w))
+		from := dnd235Row(a, 3, 0.5)
+		dnd235Drag(r, from, gfx.Point{X: 900, Y: from.Y}, 0, false)
+		wr := c.w.WidgetBase().WindowRect()
+		ev := window.DropEvent{Kind: window.DropEnter, X: wr.X + 5, Y: wr.Y + 10,
+			Mimes: []string{dragMime, "text/plain;charset=utf-8"}}
+		r.Handle(ev)
+		ev.Kind, ev.Mime, ev.Data = window.DropDrop, r.dropMime, []byte("photo.png")
+		r.Handle(ev)
+		r.Handle(window.DragEndEvent{Action: window.DragMove, Kind: window.DragEndDropped})
+		if c.text() != "photo.png" {
+			t.Errorf("%s: inserted %q", c.name, c.text())
+		}
+		if !slices.Equal(ended, []window.DragAction{window.DragCopy}) || a.Count() != 10 {
+			t.Errorf("%s: OnEnd %v, %d rows; want a copy and all 10", c.name, ended, a.Count())
+		}
+	}
+}

@@ -57,7 +57,7 @@ func (r *bitReader) wideText() string {
 		return ""
 	}
 	n := int(uint16(s.bs()))
-	if s.err != nil || n > (s.end-s.p)/16 {
+	if s.err != nil || s.p > s.end || n > (s.end-s.p)/16 {
 		r.fail(errors.New("bad text length"))
 		return ""
 	}
@@ -71,7 +71,7 @@ func (r *bitReader) skipWideText() {
 		return
 	}
 	n := int(uint16(s.bs()))
-	if s.err != nil || n > (s.end-s.p)/16 {
+	if s.err != nil || s.p > s.end || n > (s.end-s.p)/16 {
 		r.fail(errors.New("bad text length"))
 		return
 	}

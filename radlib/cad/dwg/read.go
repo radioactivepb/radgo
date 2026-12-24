@@ -116,8 +116,9 @@ type ReadOptions struct {
 	//
 	// A damaged file is still ErrFormat, and what
 	// concerns the whole file still ErrUnsupported: its version,
-	// encryption, and in R2000 files the entities linked in short form or
-	// by relative handles.
+	// encryption, a block record with a count of inserts in R2000 and R2004
+	// files, and in R2000 files the entities linked in short form or by
+	// relative handles.
 	//
 	// Experimental: may change or be removed in a minor release.
 	SkipUnsupported bool
@@ -1048,12 +1049,10 @@ func (f *rdFile) isEntity(typ int) bool {
 		return f.classes[typ].entity
 	case typ > 0 && typ < 0x2A:
 		return true
-	case typ == 0x2B || typ == 0x4A: // OLEFRAME, OLE2FRAME
-		return f.ver >= r2007 || f.lim.SkipUnsupported
-	case typ == typeProxyEntity:
-		return f.lim.SkipUnsupported
 	}
 	switch typ {
+	case 0x2B, 0x4A, typeProxyEntity: // OLEFRAME, OLE2FRAME
+		return true
 	case 0x2C, 0x2D, 0x2E, 0x2F, 0x4D, 0x4E:
 		return true
 	}

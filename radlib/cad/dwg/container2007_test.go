@@ -601,12 +601,20 @@ func (c *reader2007) fixCRCs(s *section2007) {
 
 func FuzzLZ7(f *testing.F) {
 	for _, in := range lz7Inputs()[:12] {
-		f.Add(lz7Compress(in), in)
+		f.Add(lz7Compress(in))
 	}
-	f.Fuzz(func(t *testing.T, c, in []byte) {
+	f.Fuzz(func(t *testing.T, c []byte) {
 		if out, _ := lz7Decompress(nil, c, 1<<16); len(out) > 1<<16 {
 			t.Fatalf("%d bytes", len(out))
 		}
+	})
+}
+
+func FuzzLZ7RoundTrip(f *testing.F) {
+	for _, in := range lz7Inputs()[:12] {
+		f.Add(in)
+	}
+	f.Fuzz(func(t *testing.T, in []byte) {
 		if len(in) > 1<<16 {
 			return
 		}

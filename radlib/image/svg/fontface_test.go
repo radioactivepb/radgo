@@ -2,6 +2,7 @@ package svg
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/compress/brotli"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 )
@@ -264,6 +266,28 @@ func TestFontFaceHostile(t *testing.T) {
 	t.Log("100,000 rules and ranges:", time.Since(start))
 }
 
+// woff2Zeros is a WOFF2 file with one table of n zero bytes, whose header
+// does not say how large the font is. n is 128 to 16383.
+func woff2Zeros(t *testing.T, n int) []byte {
+	t.Helper()
+	comp, err := brotli.Encode(make([]byte, n), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := make([]byte, 48, 64+len(comp))
+	copy(f, "wOF2")
+	binary.BigEndian.PutUint32(f[4:], 0x00010000)
+	binary.BigEndian.PutUint16(f[12:], 1) // tables
+	binary.BigEndian.PutUint32(f[20:], uint32(len(comp)))
+	f = append(f, 0, byte(n>>7|0x80), byte(n&0x7f)) // cmap, not transformed, of n bytes
+	f = append(f, comp...)
+	for len(f)%4 != 0 {
+		f = append(f, 0)
+	}
+	binary.BigEndian.PutUint32(f[8:], uint32(len(f)))
+	return f
+}
+
 // TestFontFaceBudget checks that fonts count against the byte budget,
 // packed and unpacked, and against the faces a document may open.
 func TestFontFaceBudget(t *testing.T) {
@@ -282,6 +306,23 @@ func TestFontFaceBudget(t *testing.T) {
 		}
 		if c.img.bytes < 0 || tc.ok && c.img.bytes >= tc.left-int64(len(packed)) {
 			t.Errorf("%d bytes left: %d after", tc.left, c.img.bytes)
+		}
+	}
+	// A font that claims more than what is left is turned down unread:
+	// only the file counts (#320). One that claims to fit and unpacks to
+	// more takes half of what is left.
+	for _, tc := range []struct {
+		name       string
+		font       []byte
+		left, want int64
+	}{
+		{"larger than what is left", packed, 100, 100},
+		{"claims nothing", woff2Zeros(t, 4000), 4010, 2005},
+		{"claims nothing, one byte left", woff2Zeros(t, 4000), 1, 0},
+	} {
+		c := &conv{img: &imageBudget{bytes: int64(len(tc.font)) + tc.left}, textChars: &n}
+		if f := c.parseFont(tc.font); f != nil || c.img.bytes != tc.want {
+			t.Errorf("%s: loaded %v, %d bytes left, want %d", tc.name, f != nil, c.img.bytes, tc.want)
 		}
 	}
 	var css, texts strings.Builder

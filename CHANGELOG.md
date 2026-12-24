@@ -34,6 +34,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#151): what a background job printed under a prompt of bash with an OSC 133 mark is one text again when the window is made wider: a word that went on in the next row no longer keeps a gap in it, also when copied. An image on such rows stays with its text.
 - text/vt (#335): `Resize` keeps the output above a zsh prompt that is taller than the window.
 - text/vt (#335): after output without a line break, the prompt of zsh and fish no longer counts as the end of that output's line. `Resize` could then let the shell erase the output.
+- media/matroska: the last Opus packet of files from mkvmerge and GStreamer has the right duration; the padding was taken off twice, so copies lost up to 28 ms of sound or kept silence at the end (#418).
 
 ### RadUI
 - window (#378, Linux): a desktop setting that changes while the app starts, such as dark mode, is not missed any more.

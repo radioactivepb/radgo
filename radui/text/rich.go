@@ -378,7 +378,7 @@ func LayoutRich(spans []Span, o Options) *RichLayout {
 						}
 						if g.Font != lastFont {
 							lastFont = g.Font
-							fm := f.fontMetrics(g.Font)
+							fm := f.lineMetrics(g.Font)
 							ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent+up), max(ln.Descent, fm.Descent-up)
 						}
 					}

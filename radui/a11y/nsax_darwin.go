@@ -44,7 +44,8 @@ type Adapter struct {
 	classes map[uint8]darwin.ID
 	views   map[darwin.ID]bool // content view classes given accessibilityFocusedUIElement
 	unhook  func()
-	replies focusReplies // what each window's view answers for its focused element
+	replies focusReplies  // what each window's view answers for its focused element
+	done    chan struct{} // closed by Close
 }
 
 type axRef struct {
@@ -260,6 +261,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		return nil, fmt.Errorf("a11y: %w", err)
 	}
 	return &Adapter{
+		done:    make(chan struct{}),
 		o:       o,
 		force:   forcedActive(),
 		windows: map[uint32]*axWindow{},
@@ -396,6 +398,15 @@ func (a *Adapter) Remove(win uint32) {
 	a.release(win, w)
 }
 
+// Done returns a channel that is closed when the adapter no longer
+// serves. NSAccessibility has no connection that can be lost, so only
+// Close closes it (the Linux adapter also does when its accessibility
+// bus goes away). Each call returns the same channel. Any goroutine may
+// call it.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return a.done }
+
 // Close releases every element and, for each window still open, takes
 // them off its view, as Remove does. Call it on the main thread, and
 // not from OnRequest or OnActive (see Options.OnRequest).
@@ -404,6 +415,7 @@ func (a *Adapter) Close() {
 		return
 	}
 	a.closed = true
+	defer close(a.done)
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	if a.unhook != nil {
@@ -730,6 +742,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
+	if documentList(w.tree, n) {
+		p.subrole = "AXContentList"
+	}
 	rowCell := false // a cell of a row, not of a calendar
 	switch {
 	case table:
@@ -1039,7 +1054,9 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
 		// So does a heading its level.
-		if n.Value == nil && p.valueKind != valNumber {
+		// A list item with more in it than its text's links is a group,
+		// named by that text: a value as well would be read twice.
+		if n.Value == nil && p.valueKind != valNumber && !(n.Role == RoleListItem && p.role == "AXGroup") {
 			p.valueKind, p.str = valString, t.Value
 			if static && n.Name != t.Value {
 				p.label = n.Name
@@ -1105,7 +1122,7 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleList:
 		return "AXList", "", false
 	case RoleListItem:
-		if len(n.Children) == 0 {
+		if len(n.Children) == 0 || onlyTextLinks(n) {
 			return "AXStaticText", "", true
 		}
 		return "AXGroup", "", false

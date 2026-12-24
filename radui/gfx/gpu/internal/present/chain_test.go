@@ -359,7 +359,7 @@ func (f *fixture) show(p *Picture, damage ...image.Rectangle) []image.Rectangle 
 	f.t.Helper()
 	var fr device.Frame
 	src := &fakeTexture{size: p.Size}
-	f.chain.Copy(&fr, p, damage, Part{Texture: src, From: image.Rectangle{Max: p.Size}})
+	f.chain.Copy(&fr, p, damage, device.Part{Texture: src, From: image.Rectangle{Max: p.Size}})
 	var rs []image.Rectangle
 	for _, o := range fr.Ops {
 		if o.Copy.Src != src || o.Copy.Dst != p.Texture.Texture || o.Copy.At != o.Copy.Rect.Min {
@@ -880,7 +880,7 @@ func TestCopyParts(t *testing.T) {
 	// from a texture as large as the picture.
 	at := image.Rect(3, 5, 17, 13)
 	content, border := &fakeTexture{size: at.Size()}, &fakeTexture{size: size}
-	parts := []Part{
+	parts := []device.Part{
 		{Texture: content, From: image.Rectangle{Max: at.Size()}, At: at.Min},
 		{Texture: border, From: image.Rect(0, 0, 20, 5), At: image.Pt(0, 0)},
 		{Texture: border, From: image.Rect(0, 5, 3, 13), At: image.Pt(0, 5)},

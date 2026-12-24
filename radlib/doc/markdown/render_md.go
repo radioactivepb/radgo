@@ -23,10 +23,23 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 // ATX headings; a level 1 or 2 heading with a line break stays setext),
 // indented code (written fenced) and link reference definitions (links
 // are written inline). A soft or hard line break in a heading of level 3
-// to 6 or in a table cell is written as a space. Characters Markdown
-// would read as markup are backslash-escaped, and a space or tab that a
-// line's start would drop is written as a character reference. White
-// space at the end of a line or block is left out.
+// to 6 or in a table cell is written as a space, as is a line ending in
+// raw HTML there. Characters Markdown would read as markup are
+// backslash-escaped, and a space or tab that a line's start would drop is
+// written as a character reference, as is a letter or digit that would
+// otherwise keep emphasis beside it from opening or closing. White space
+// at the end of a line or block is left out.
+//
+// Some lines would be read as something else, and are written another
+// way: the later lines of raw HTML that goes over a line break are
+// indented by four, so none starts a block; a "|" ending a setext heading
+// is escaped, so "---" under it makes no table; and a link starting a
+// paragraph that would read as a link reference definition has its
+// destination on the next line, or failing that is written as a raw <a>
+// tag. In a tight list item, two blocks that would be read as one (Parse
+// makes them when it drops a definition between them) are kept apart,
+// with opt.Footnotes, by an unreferenced footnote definition, which is
+// dropped in turn.
 //
 // Exceptions, as for FromHTML: with opt.Autolinks, text that looks like
 // a web or e-mail address becomes a link when parsed, as its text cannot
@@ -50,10 +63,10 @@ var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
 //     ("<!--" with no "-->"), which runs on into what follows;
 //   - a second footnote definition with the same label;
 //   - after Parse drops a definition (an unreferenced footnote or a
-//     link reference) from a list item: a loose list of one item holding one block (written tight),
-//     two block quotes in a row in a tight item (written as one), or
-//     a list whose first item is empty right after a paragraph in a
-//     tight item.
+//     link reference) from a list item: a loose list of one item holding
+//     one block (written tight) and, without opt.Footnotes, two block
+//     quotes in a row in a tight item (written as one), or a list whose
+//     first item is empty right after a paragraph in a tight item.
 //
 // A tree Parse could not have made returns an error wrapping
 // ErrInvalidTree and writes nothing: doc not a Document, a block inside

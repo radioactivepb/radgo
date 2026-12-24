@@ -224,7 +224,9 @@
 // drag rests on it. When the pointer leaves the window the drag goes to
 // the desktop with Drag.Files (text/uri-list) and Drag.Text, so files
 // can be dragged out to a file manager; files dropped from other apps
-// arrive as a Drag with no Source. Root.BeginDrag and DragTarget let
+// arrive as a Drag with no Source. Another program using this package is
+// such an app: Items stay in their process, and a drag from it that
+// carries nothing else is refused. Root.BeginDrag and DragTarget let
 // widgets of your own take part. TextField and TextArea take a drag's
 // Text or Files, from this app or another, through DropTarget, the
 // lower-level interface. This is
@@ -268,7 +270,6 @@
 // A window shows one sheet at a time: a second dialog of the same Root
 // waits, unseen, until the first closes (the input still goes to the
 // one on the screen), and a dialog shown from a sheet is a sheet on it.
-// Sheets have not been tried by hand on a Mac.
 //
 // The dialog gets a Root of its own, driven by the owner Root's Step, so
 // Run, RunApp and hand-written loops need no change. It takes the

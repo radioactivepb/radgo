@@ -133,7 +133,7 @@ func TestSizedFind(t *testing.T) {
 
 // TestSizedCursor checks which cells the cursor covers on sized text.
 func TestSizedCursor(t *testing.T) {
-	c := newCore(nil, &widget.Base{}, &Options{TextSizing: true}, nil)
+	c := newGridW(&Options{TextSizing: true}).c
 	c.write([]byte("\n\n\x1b]66;s=3;ab\x1b\\\x1b[4;5H"))
 	first := c.scr.FirstLine()
 	for y := range 7 {

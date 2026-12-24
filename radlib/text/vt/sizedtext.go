@@ -272,12 +272,21 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 	if c.wrapNext && s.autowrap || c.x+part.cols > edge+1 && s.autowrap {
 		s.wrapLine()
 		edge = s.edge()
+		// It wraps to between the margins from right of them.
+		if part.cols > edge+1-s.left {
+			s.printPlain(text)
+			return
+		}
 	}
 	c.wrapNext = false
 	c.x = min(c.x, edge+1-part.cols)
 	if whole {
-		s.skipSized(part.cols)
+		s.skipSized(part.cols) // may wrap too
 		edge = s.edge()
+		if part.cols > edge+1-s.left {
+			s.printPlain(text)
+			return
+		}
 	}
 	// Make room for the rows below the cursor's.
 	bot := s.bot

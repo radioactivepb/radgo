@@ -26,8 +26,10 @@ type effectsBackend interface {
 // while all of them are opaque. That costs a little for each frame, which
 // SetTranslucent saves.
 //
-// It changes something only on Wayland. It does nothing for a popup, which
-// is always translucent, and for a closed window.
+// On macOS a translucent window has no shadow unless it is blurred, as
+// macOS would keep showing the shadow of what was drawn before. It changes
+// nothing on X11. It does nothing for a popup, which is always translucent,
+// and for a closed window.
 //
 // Experimental: new in 0.6.
 func (w *Window) SetTranslucent(on bool) {
@@ -54,11 +56,17 @@ func (w *Window) Translucent() bool { return w.translucent }
 // It reports whether the desktop can blur now. A desktop may turn its blur
 // off and on, such as with KDE's Blur effect or to save power: the window
 // remembers what was asked for and is blurred whenever the desktop does it.
-// How strong the blur is, is the desktop's choice.
+// How strong the blur is, and whether it tints, is the desktop's choice.
 //
-// It works on Wayland, on desktops with ext-background-effect-v1 or KDE's own
-// protocol. Elsewhere, for a popup and for a closed window, it does nothing
-// and returns false.
+// On Wayland it needs ext-background-effect-v1 or KDE's own protocol. macOS
+// uses its material for the area under a window (NSVisualEffectView), also
+// while the window is inactive; the user can turn it off with Reduce
+// transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches
+// under the system's title bar too, Windows shows a plain colour instead
+// while the window is inactive or battery saver is on, and the user can turn
+// it off with Transparency effects. On macOS and Windows it needs a
+// translucent window. On X11 and older systems, for a popup and for a closed
+// window, it does nothing and returns false.
 //
 // Experimental: new in 0.6.
 func (w *Window) SetBlur(on bool) bool {

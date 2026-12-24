@@ -59,7 +59,9 @@ var isWindowsService = sync.OnceValue(func() bool {
 })
 
 func consoleRun(main func(context.Context, *Notifier) error, o *RunOptions) error {
-	return runSignals(main, o, &Notifier{}, []os.Signal{os.Interrupt, syscall.SIGTERM}, nil)
+	stopReq, reloadReq, done := watchTaskEvents(o.OnReload != nil)
+	defer done()
+	return runRequests(main, o, &Notifier{}, []os.Signal{os.Interrupt, syscall.SIGTERM}, nil, stopReq, reloadReq)
 }
 
 func run(main func(context.Context, *Notifier) error, o *RunOptions) error {

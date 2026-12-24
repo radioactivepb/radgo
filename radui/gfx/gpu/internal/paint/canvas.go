@@ -103,15 +103,25 @@ func (c *Canvas) Resize(w, h int) error {
 	if c.f != nil {
 		return errors.New("gpu: a canvas can't change its size while it is drawn on")
 	}
-	if c.base.texture == nil || c.size != image.Pt(w, h) {
+	if old := c.base.texture; old == nil || w > old.Size().X || h > old.Size().Y || area(old) > 2*max(w*h, 1<<18) {
+		// While a window's edge is dragged each frame has another size, and
+		// new textures take their time: one that grows gets some room.
+		tw, th := w, h
+		if old != nil {
+			most := c.p.dev.Info().MaxTexture
+			tw, th = max(w, min(w+w/8, most)), max(h, min(h+h/8, most))
+		}
 		c.p.mu.Lock()
-		t, err := c.p.newTexture(device.BGRA8, w, h, true)
+		t, err := c.p.newTexture(device.BGRA8, tw, th, true)
 		c.p.mu.Unlock()
 		if err != nil {
 			return err
 		}
 		c.Close()
 		c.base.texture = t
+	} else if c.size != image.Pt(w, h) {
+		c.backdropUsed = false
+		c.dropBackdrop()
 	}
 	c.size = image.Pt(w, h)
 	c.base.box = image.Rect(0, 0, w, h)
@@ -131,7 +141,8 @@ func (c *Canvas) Close() {
 	}
 }
 
-// Texture returns the texture with the pixels.
+// Texture returns the texture with the pixels. It can be larger than the
+// canvas.
 func (c *Canvas) Texture() device.Texture { return c.base.texture }
 
 // Begin starts a frame. The canvas keeps its pixels; the state is reset.

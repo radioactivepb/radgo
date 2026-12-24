@@ -464,6 +464,77 @@ func TestSeekVorbis(t *testing.T) {
 	}
 }
 
+// TestSeekVorbisLongPackets has pages that hold only a piece of a packet, and
+// a last page whose time is cut. After a Seek to any place all times are those
+// of a read from the start, and the first packet is the one that Seek says.
+func TestSeekVorbisLongPackets(t *testing.T) {
+	src := open(t, "sine.ogg")
+	tr, in := src.Tracks()[0], drain(t, src)
+	headers, err := XiphUnlace(tr.CodecPrivate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cut = 100 // of the last packet
+	for _, size := range []int{1, 2, 3, 255} {
+		var buf bytes.Buffer
+		w := NewPageWriter(&buf)
+		seq := uint32(0)
+		packet := func(data []byte, end int64, flags uint8) {
+			segs := append(bytes.Repeat([]byte{255}, len(data)/255), byte(len(data)%255))
+			for first := true; len(segs) > 0; first = false {
+				pg := &Page{Serial: 1, Sequence: seq, Granule: -1, Segments: segs[:min(size, len(segs))]}
+				n := min(255*size, len(data))
+				pg.Data, data, segs = data[:n], data[n:], segs[len(pg.Segments):]
+				pg.Flags = flags & FlagBOS
+				if !first {
+					pg.Flags |= FlagContinued
+				}
+				if len(segs) == 0 {
+					pg.Granule = end
+					pg.Flags |= flags
+				}
+				if err := w.WritePage(pg); err != nil {
+					t.Fatal(err)
+				}
+				seq++
+			}
+		}
+		for i, h := range headers {
+			packet(h, 0, []uint8{FlagBOS, 0, 0}[i])
+		}
+		for i, p := range in[:len(in)-1] {
+			end := p.PTS + p.Duration
+			data := append(p.Data[:len(p.Data):len(p.Data)], make([]byte, 700)...)
+			if i == len(in)-2 {
+				packet(data, end-cut, FlagEOS)
+			} else {
+				packet(data, end, 0)
+			}
+		}
+		r := fresh(t, buf.Bytes())
+		all := drain(t, r)
+		if n := len(all); n != len(in)-1 || all[n-1].Duration != in[n-1].Duration-cut {
+			t.Fatalf("page size %d: %d packets, want %d", size, n, len(in)-1)
+		}
+		for i := range all {
+			at := media.ToDuration(all[i].PTS+1, tr.Timescale) // rounded down
+			if err := r.Seek(1, at); err != nil {
+				t.Fatal(err)
+			}
+			got := drain(t, r)
+			from := len(all) - len(got)
+			for j, p := range got {
+				if w := all[from+j]; p.PTS != w.PTS || p.Duration != w.Duration {
+					t.Fatalf("page size %d: after Seek to packet %d, packet %d at %d for %d, want %d for %d", size, i, from+j, p.PTS, p.Duration, w.PTS, w.Duration)
+				}
+			}
+			if from != max(i, 1) { // the very first one ends at 0, not after it
+				t.Fatalf("page size %d: Seek to packet %d goes to %d", size, i, from)
+			}
+		}
+	}
+}
+
 // TestLateStream: a stream that begins while another one goes on, which the
 // format does not allow, does not keep Seek from the pages after it.
 func TestLateStream(t *testing.T) {

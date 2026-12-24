@@ -1,0 +1,130 @@
+//go:build windows
+
+package gpu
+
+import (
+	"image"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/d3d11"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/internal/render"
+)
+
+// openCard opens the card that Windows puts first, which is the one that
+// the main screen hangs on unless the user chose another for the app. All
+// windows are drawn on it: Windows shows them on the screens of other cards
+// as well.
+var openCard = func(uint64) (device.Device, error) {
+	d, err := d3d11.Open(d3d11.Options{})
+	if err != nil {
+		return nil, err // not a nil *d3d11.Device
+	}
+	return d, nil
+}
+
+// passing reports whether a card that couldn't be opened because of err may
+// open the next time: Windows was starting its driver again, for example.
+// That counts as a loss.
+func passing(err error) bool { return d3d11.Passing(err) }
+
+func (r *Renderer) setup() {
+	all := newCards()
+	r.inside.Windows = func(wake func()) render.Display {
+		return &windowsDisplay{display{
+			cards: all, cacheBytes: r.cacheBytes, wake: wake, show: windowsScreen{}, err: turnedOff(),
+		}}
+	}
+}
+
+type windowsScreen struct{}
+
+func (windowsScreen) Card() (uint64, error) { return 0, nil }
+func (windowsScreen) Close()                {}
+
+// windowsDisplay draws the windows of a window.App.
+type windowsDisplay struct{ display }
+
+func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render.WindowsWindow, error) {
+	var c *windowsChain
+	w, err := d.newWindow(o, func(card device.Device) (chain, error) {
+		c = &windowsChain{card: card.(*d3d11.Device), hwnd: win32.HWND(hwnd), wake: d.wake}
+		return c, nil
+	})
+	if w == nil || err != nil {
+		return nil, err
+	}
+	return windowsWindow{w, c}, nil
+}
+
+type windowsWindow struct {
+	render.Window
+	chain *windowsChain
+}
+
+func (w windowsWindow) Repaint() (bool, error) {
+	if w.chain.Chain == nil {
+		return false, nil
+	}
+	return w.chain.Chain.Repaint()
+}
+
+func (w windowsWindow) Missed() bool { return w.chain.Chain != nil && w.chain.Chain.Missed() }
+
+func (w windowsWindow) Finish(timeout time.Duration) error {
+	if w.chain.Chain == nil {
+		return nil
+	}
+	return w.chain.Chain.Finish(timeout)
+}
+
+// windowsChain is the picture that a window is shown from. There is only
+// one, since Windows copies it.
+type windowsChain struct {
+	*d3d11.Chain // nil until the first frame
+	card         *d3d11.Device
+	hwnd         win32.HWND
+	wake         func()
+	frames       [maxAhead]device.Ticket // the last ones shown, oldest first
+}
+
+// maxAhead is how many frames of a window the card may be behind. With more
+// of them the window would only show later what the user did, and at some
+// point Present waits.
+const maxAhead = 2
+
+func (c *windowsChain) Next(size image.Point) (picture, error) {
+	if t := c.frames[0]; t != nil {
+		if ok, err := c.card.Drawn(t, c, c.wake); !ok {
+			return nil, err
+		}
+		c.frames[0] = nil
+	}
+	if c.Chain == nil {
+		x, err := c.card.NewChain(c.hwnd, size)
+		if err != nil {
+			return nil, err
+		}
+		c.Chain = x
+	} else if err := c.Resize(size); err != nil {
+		return nil, err
+	}
+	return c.Chain, nil
+}
+
+func (c *windowsChain) Copy(f *device.Frame, _ picture, damage []image.Rectangle, parts ...device.Part) {
+	c.Chain.Copy(f, damage, parts...)
+}
+
+func (c *windowsChain) Show(_ picture, t device.Ticket) error {
+	copy(c.frames[:], c.frames[1:])
+	c.frames[maxAhead-1] = t
+	return c.Chain.Show()
+}
+
+func (c *windowsChain) Close() {
+	if c.Chain != nil {
+		c.Chain.Close()
+	}
+}

@@ -153,7 +153,7 @@ func TestDragDroppedOutsideNoPoint(t *testing.T) {
 		if !d.out {
 			t.Fatalf("%s: not handed out", tc.name)
 		}
-		r.Handle(window.DropEvent{Kind: window.DropEnter, X: 5, Y: 5, Mimes: []string{dragMime}})
+		r.Handle(window.DropEvent{Kind: window.DropEnter, X: 5, Y: 5, Mimes: []string{ownDragMime}})
 		if !tc.over {
 			r.Handle(window.DropEvent{Kind: window.DropLeave})
 			now = now.Add(tc.leftAgo)

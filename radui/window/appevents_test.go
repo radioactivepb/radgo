@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -43,5 +44,17 @@ func TestKeepRunningWaits(t *testing.T) {
 	a.windows = append(a.windows, &Window{})
 	if a.nothingToWaitFor() {
 		t.Error("wait ends at once with a window open")
+	}
+}
+
+// Quit does not ask the tool windows to close: when the owner refuses,
+// they are to stay.
+func TestPushQuitSkipsToolWindows(t *testing.T) {
+	a := &App{}
+	main, tool, other := &Window{}, &Window{tool: true}, &Window{}
+	a.pushQuit([]*Window{main, tool, other})
+	want := []Event{QuitEvent{}, CloseEvent{main}, CloseEvent{other}}
+	if !slices.Equal(a.queue, want) {
+		t.Errorf("queued %v, want %v", a.queue, want)
 	}
 }

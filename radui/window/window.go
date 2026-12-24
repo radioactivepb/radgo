@@ -38,6 +38,10 @@ func (e unsupportedError) Is(target error) bool { return target == errors.ErrUns
 // Where the compositor suggests a largest size, usually the screen without
 // its panels, a window opens no larger than that, unless its smallest size
 // is; SetSize can still ask for more.
+//
+// On Windows a window without an Owner or Positioned opens no larger than
+// the work area of its monitor, frame included, and no MinWidth or
+// MinHeight keeps a window larger than that.
 type Options struct {
 	// Title is the window's title; it can be changed with SetTitle.
 	Title  string
@@ -195,7 +199,7 @@ type Options struct {
 	// Renderer draws the window and its popups; nil is the CPU renderer,
 	// which also draws whenever this one can't (see Window.RendererInfo).
 	// Package gfx/gpu has one that uses the graphics card. It works on
-	// Wayland, for apps that use package widget or draw their frames with
+	// Wayland and, except for popups, on Windows, for apps that use package widget or draw their frames with
 	// Window.BeginFrame, and is ignored elsewhere. All windows should share
 	// one. A window with an Owner uses the owner's unless it is given
 	// another one or CPURenderer.
@@ -205,9 +209,10 @@ type Options struct {
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
 	// a window without it, such pixels come out dark when a Renderer draws
-	// them. The CPU renderer on Wayland goes by the pixels alone. It
-	// changes nothing on X11, macOS and Windows. SetTranslucent changes it
-	// later, and SetBlur blurs what shows through.
+	// them. The CPU renderer on Wayland goes by the pixels alone; macOS
+	// and Windows go by this option alone. It changes nothing on X11.
+	// SetTranslucent changes it later, and SetBlur blurs what shows
+	// through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool

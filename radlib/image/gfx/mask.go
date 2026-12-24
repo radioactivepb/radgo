@@ -190,50 +190,56 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 // bottom and left to right; pixels without coverage are left out. cov is
 // valid only until f returns, and f must neither change it nor use z.
 //
+// The result is false if p has no area at all, not even outside of clip,
+// such as a path of moves. A Surface then paints nothing, also in the blend
+// modes that clear what a shape doesn't cover.
+//
 // Runs allocates nothing once z's buffers have grown.
 //
 // Experimental: new in 0.5.
-func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
 	if p == nil || p.Empty() {
-		return
+		return false
 	}
 	if !(tol > 0) { // NaN too, as in Surface.tol
 		tol = DefaultTolerance
 	}
 	z.polys = p.flattenInto(z.polys, m, tol)
-	z.r.runs(z.polys, p.Rule, bounds, clip, f)
+	return z.r.runs(z.polys, p.Rule, bounds, clip, f)
 }
 
 // StrokeRuns is Runs for the outline that Surface.Stroke paints along p
 // with style st. Unlike Runs it allocates, to build the outline.
 //
 // Experimental: new in 0.5.
-func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
 	if p == nil || p.Empty() {
-		return
+		return false
 	}
 	if !(tol > 0) { // NaN too, as in Surface.tol
 		tol = DefaultTolerance
 	}
-	z.r.runs(strokeOutline(p, st, m, tol), NonZero, bounds, clip, f)
+	return z.r.runs(strokeOutline(p, st, m, tol), NonZero, bounds, clip, f)
 }
 
-// runs rasterizes device polygons in the frame Surface.fillPolys uses.
-func (r *rasterizer) runs(polys []polyline, rule FillRule, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) {
+// runs rasterizes device polygons in the frame Surface.fillPolys uses. It
+// reports whether there are any.
+func (r *rasterizer) runs(polys []polyline, rule FillRule, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
 	box, ok := polyBounds(polys)
 	if !ok {
-		return
+		return false
 	}
 	frame := box.Intersect(bounds)
 	vis := frame.Intersect(clip)
 	if vis.Empty() {
-		return
+		return true
 	}
 	r.reset(frame, vis)
 	for _, pl := range polys {
 		r.addPoly(pl.pts)
 	}
 	r.render(nil, rule, runPainter{f})
+	return true
 }
 
 // runPainter hands coverage to a function as runs (see Rasterizer.Runs).

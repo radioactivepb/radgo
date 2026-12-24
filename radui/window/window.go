@@ -381,6 +381,7 @@ func (a *App) Close() {
 		a.desk.close()
 	}
 	if a.be != nil && !a.closed {
+		a.finishDrops(nil)
 		a.be.close()
 	}
 	a.closed = true
@@ -640,7 +641,7 @@ func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelecti
 // unless it drags files. See AcceptDropMove for an app that takes the
 // thing itself.
 func (w *Window) AcceptDrop(mime string) {
-	if !w.closed && (mime != "" || !w.app.refuseDrop(w)) {
+	if !w.closed {
 		w.be.acceptDrop(mime, false)
 	}
 }
@@ -651,8 +652,8 @@ func (w *Window) AcceptDrop(mime string) {
 // data; of a text/uri-list it must move the files themselves, not only
 // read their paths. The source is told of a move once the app has handled
 // the DropDrop, that is at the next Poll, so the files are still there
-// until then; AcceptDrop("") while handling it says that the move failed,
-// and the source keeps them. The user chooses between a copy and a move in
+// until then; DropEvent.MoveFailed says that the move failed, and the
+// source keeps them. The user chooses between a copy and a move in
 // the way of the desktop, usually with Shift or Ctrl.
 //
 // Only Wayland and X11 know such moves so far. On Windows and macOS it is

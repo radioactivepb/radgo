@@ -3,8 +3,8 @@ package docx
 import (
 	"archive/zip"
 	"bytes"
-	"math"
 	"flag"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"

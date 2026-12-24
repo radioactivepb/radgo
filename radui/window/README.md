@@ -2729,7 +2729,7 @@ type Window struct {
 func (w *Window) AcceptDrop(mime string)
 ```
 
-AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
+AcceptDrop tells the source of a drag over the window which offered type the window would take ("" for none, and so is a type that the drag doesn't offer: see DropEvent.Mimes). Call it while handling DropEnter or DropMove; it may change as the pointer moves.
 
 The window takes a copy: the source keeps what was dragged, also when the user asks for a move, such as with Shift held. A source that only offers a move is refused on Wayland; on Windows it is told of a move, unless it drags files. See AcceptDropMove for an app that takes the thing itself.
 

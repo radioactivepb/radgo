@@ -217,3 +217,34 @@ func (s *sysPort) setBreak(on bool) error {
 }
 
 func (s *sysPort) close() error { return s.f.Close() }
+
+// lost makes the errors of an operation on the open port match ErrPortLost
+// (with the system's error wrapped too) when the device has gone. ENXIO
+// and ENODEV say so by themselves. Other codes do not: EIO is what a tty
+// that has hung up gives on Linux, but a driver also gives it when the
+// device, still there, refused a request such as setting DTR, and a revoked
+// tty on macOS gives ENOENT or ENOTTY. So for those lost reads the terminal
+// settings, which the kernel answers without asking the device. That worked
+// when the port was opened, so if it fails now the port is lost.
+func (s *sysPort) lost(err error) error {
+	return lostErr(err, func() error {
+		var t syscall.Termios
+		return s.ioctlPtr(ioctlGetattr, unsafe.Pointer(&t))
+	})
+}
+
+// lostErr is lost with the settings request as a parameter, for the tests.
+func lostErr(err error, settings func() error) error {
+	var code syscall.Errno
+	if !errors.As(err, &code) {
+		return err
+	}
+	if code != syscall.ENXIO && code != syscall.ENODEV {
+		// Anything but a system error means that it worked, or that Close
+		// has begun.
+		if _, failed := settings().(syscall.Errno); !failed {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: %w", ErrPortLost, err)
+}

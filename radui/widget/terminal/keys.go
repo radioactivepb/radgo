@@ -65,7 +65,7 @@ var keypadNav = map[window.Key]struct {
 
 // encodeNav returns what a keypad key that navigates sends in modes m.
 func encodeNav(e *widget.KeyEvent, m vt.Modes) []byte {
-	nav, mods := keypadNav[e.Key], keyMods(e.Mods)
+	nav, mods := keypadNav[e.Key], navMods(e.Mods)
 	if m.KeyFlags != 0 {
 		k := keys.Key{Code: nav.kitty, Mods: mods}
 		if e.Repeat {
@@ -82,6 +82,16 @@ func encodeNav(e *widget.KeyEvent, m vt.Modes) []byte {
 		return []byte("\x1b[E")
 	}
 	return keys.Encode(nav.code, mods, keys.Modes{AppCursor: m.AppCursor, Newline: m.Newline})
+}
+
+// navMods converts the modifiers of a keypad key that navigates. With Num
+// Lock on it does so because Shift is held: that Shift chose the key and
+// is no part of what the program gets.
+func navMods(m window.Mods) keys.Mods {
+	if m.Has(window.ModNumLock) {
+		m &^= window.ModShift
+	}
+	return keyMods(m)
 }
 
 // evdevOf returns the evdev code of k, or 0.
@@ -122,11 +132,16 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 		mods.Alt = false // Option types characters on macOS
 	}
 	text := typesText(code)
-	_, keypad := keypadSym[e.Key]
+	sym, keypad := keypadSym[e.Key]
+	// Application keypad mode counts only without Num Lock, as in xterm:
+	// with it the keypad types, or vim, which turns the mode on, would move
+	// when a number is typed. A Mac's keypad has no Num Lock and always
+	// types.
+	appKeypad := keypad && m.AppKeypad && !mods.Num && !isMac
 	// Under the kitty protocol a keypad key is left to its TextEvent too:
 	// the decimal key types "," in many layouts. (View.key has taken the
 	// presses that navigate.)
-	types := !keypad || m.KeyFlags&(vt.KeyDisambiguate|vt.KeyEventTypes) != 0
+	types := !appKeypad || m.KeyFlags&(vt.KeyDisambiguate|vt.KeyEventTypes) != 0
 	if text && types && !mods.Ctrl && !mods.Alt && !mods.Super && m.KeyFlags&vt.KeyAllAsEscapes == 0 {
 		return nil, false // plain typing: the TextEvent has the layout's character
 	}
@@ -143,8 +158,8 @@ func encodeKey(e *widget.KeyEvent, m vt.Modes, macOptionText bool) (out []byte, 
 	if keys.IsModifier(code) {
 		return nil, false
 	}
-	km := keys.Modes{AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline}
-	if sym, ok := keypadSym[e.Key]; ok {
+	km := keys.Modes{AppCursor: m.AppCursor, AppKeypad: appKeypad, Newline: m.Newline}
+	if appKeypad {
 		if b := keys.EncodeKeypad(sym, mods, km); b != nil {
 			return b, true
 		}

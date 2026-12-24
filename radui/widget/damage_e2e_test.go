@@ -172,7 +172,20 @@ func TestDamageE2E(t *testing.T) {
 		r.screen = want // with the subpixel text of the real framebuffer
 		r.Paint(want)
 		got := gfx.NewSurfaceFrom(shot.Pix[int(at.Y)*shot.Stride+int(at.X)*4:], fw, fh, shot.Stride)
-		if n, first := diffPixels(got, want); n > 0 {
+		n, first := diffPixels(got, want)
+		// Before the first step the compositor may not show the window
+		// yet, as after another test's window closed: capture until it
+		// does.
+		for end := time.Now().Add(3 * time.Second); i == 0 && n > 0 && time.Now().Before(end); {
+			time.Sleep(50 * time.Millisecond)
+			pump()
+			if shot, err = scr.Capture(); err != nil {
+				t.Fatal(err)
+			}
+			got = gfx.NewSurfaceFrom(shot.Pix[int(at.Y)*shot.Stride+int(at.X)*4:], fw, fh, shot.Stride)
+			n, first = diffPixels(got, want)
+		}
+		if n > 0 {
 			t.Fatalf("step %d: %d pixels on screen differ from a full repaint, first at %s (last region %v)", i, n, first, r.lastRegion)
 		}
 	}

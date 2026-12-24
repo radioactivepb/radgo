@@ -587,12 +587,12 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'J':
 		s.eraseDisplay(p.get(0, 0))
 		if m := p.get(0, 0); m == 0 || m == 2 {
-			s.editErases()
+			s.editErases(false)
 		}
 	case 'K':
 		s.eraseLine(p.get(0, 0))
 		if p.get(0, 0) == 0 {
-			s.editErases()
+			s.editErases(true)
 		}
 	case 'L': // IL
 		if s.cur.y >= s.top && s.cur.y <= s.bot {
@@ -930,6 +930,10 @@ func (s *Screen) eraseDisplay(mode int) {
 			sized := s.prompt.set && s.prompt.sized && s.atPrompt()
 			s.promptStarts(false)
 			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
+		}
+		if d, u := &s.prompt, s.up; d.moved && s.cur.x == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) > d.at.Line {
+			stopped := s.cur.y == 0 && u.to == s.hist.total && u.from-int64(u.by) <= d.at.Line
+			d.lower = d.lower || !stopped
 		}
 		s.inErase = true
 		s.eraseLine(0)

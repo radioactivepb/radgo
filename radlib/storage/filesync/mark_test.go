@@ -738,6 +738,76 @@ func TestNoMarkerAnyMore(t *testing.T) {
 	}
 }
 
+// The user has agreed, but the marker could not be written that time. Then the
+// next other folder in that place does not pass for the right one.
+func TestMarkerNotThisTime(t *testing.T) {
+	for _, tc := range []struct {
+		name, op string
+		err      error
+		deleted  bool // the marker, else it is an older one
+	}{
+		{"full disk", "create", ErrDiskFull, true},
+		{"held marker", "move", errors.New("used by another process"), false},
+		{"held marker, access denied", "move", fs.ErrPermission, false},
+		{"other drive by now", "move", fs.ErrNotExist, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newMemPair(t, 1)
+			for _, f := range []string{"w", "x", "y", "z"} {
+				p.save(p.a, f, "one")
+			}
+			p.later()
+			older := p.b.root.clone()
+			p.save(p.a, "x", "newer")
+			p.later()
+			if tc.deleted {
+				p.b.removeAll(p.b.marks()[0])
+			} else {
+				p.b.root = older.clone()
+			}
+			p.b.removeAll("y")
+			if d := p.stopped(); d == nil || !d.Unmarked {
+				t.Fatalf("got %+v", d)
+			}
+			failed := false
+			wrap := p.s.wrap
+			p.s.wrap = func(side Side, tr tree) tree {
+				return hookTree{tr, func(op string, paths ...string) error {
+					if _, _, ok := cutMark(paths[0]); ok && side == B && op == tc.op {
+						failed = true
+						return tc.err
+					}
+					return nil
+				}}
+			}
+			p.save(p.a, "z", "newer")
+			p.allow()
+			p.s.wrap = wrap
+			if !failed {
+				t.Fatal("the marker was written")
+			}
+			if n := len(p.b.marks()); tc.deleted && n != 0 || !tc.deleted && n != 1 {
+				t.Errorf("markers: %v", p.b.marks())
+			}
+			right := p.b.root.clone()
+			p.b.root = older.clone()
+			if d := p.stopped(); d == nil || !d.Unmarked || p.a.files(false)["z"] != "newer" {
+				t.Errorf("an older copy: got %+v", d)
+			}
+			// A sync that only adds files puts it right.
+			p.b.root = right
+			p.save(p.a, "new", "new")
+			if d := p.stopped(); d != nil {
+				t.Errorf("only new files: got %+v", d)
+			}
+			p.b.removeAll("w")
+			if d := p.stopped(); d != nil {
+				t.Errorf("marked again: got %+v", d)
+			}
+		})
+	}
+}
+
 // A copy of a folder that belongs to another pair has a marker, and maybe one
 // of the "._" files of macOS. Neither is synced, or keeps the folder.
 func TestMarkerOfAnotherPair(t *testing.T) {

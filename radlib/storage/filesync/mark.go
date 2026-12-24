@@ -132,10 +132,13 @@ func (m *marker) end() {
 			continue
 		}
 		if !m.set(Side(i)) {
-			if !m.p.AllowDeletes {
+			// If it can have none, the user is not to be asked each time.
+			// But if it is only the wrong moment, as with a full disk, the
+			// user is asked again: else the next other folder in this place
+			// would pass for the right one.
+			if !m.p.AllowDeletes || !m.never(Side(i)) {
 				continue
 			}
-			// It can have none. The user is not to be asked each time.
 			m.x.batch.marks[i] = &mark{}
 		}
 		for _, a := range m.p.elsewhere {
@@ -174,6 +177,17 @@ func (m *marker) set(side Side) bool {
 	m.x.dirty(side, "")
 	m.x.batch.marks[side] = &mark{cur: m.id}
 	return true
+}
+
+// never reports whether a side cannot have a marker at all, as nothing can be
+// written there.
+func (m *marker) never(side Side) bool {
+	t, name := m.x.trees[side], markName(m.x.s.st.pair, m.id)
+	err := createMark(t, name)
+	if err == nil {
+		t.remove(name)
+	}
+	return mayNotWrite(err)
 }
 
 func createMark(t tree, name string) error {

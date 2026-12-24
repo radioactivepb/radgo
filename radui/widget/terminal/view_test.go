@@ -305,6 +305,17 @@ func TestViewKeypadModes(t *testing.T) {
 	}
 	h.Send(window.KeyEvent{Key: window.KeyKP4})
 
+	// Shift+Page Up scrolls back from the keypad as well.
+	if runtime.GOOS != "darwin" { // NavKey has the real system's answer
+		feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+		top := v.c.top
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Pressed: true, Mods: shift})
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Mods: shift})
+		if v.c.top == top {
+			t.Error("Shift+keypad 9 did not scroll")
+		}
+	}
+
 	// A Mac's keypad has no Num Lock and types, in the application keypad
 	// mode too.
 	isMac = true
@@ -346,7 +357,13 @@ func TestViewKeyLayout(t *testing.T) {
 		{"French à", "", "", window.KeyUnknown, 0, fr0, "à", "à"},
 		{"Russian Alt+c", "", "", window.KeyUnknown, alt, ruC, "", "\x1bс"},
 		{"Russian Ctrl+c", "", "", window.KeyUnknown, ctrl, ruC, "", "\x03"},
+		{"Russian Ctrl+a beside AZERTY", "", "", window.KeyA, ctrl, lay(window.KeyQ, 'й', 'Й', 'й', 0), "", "\x01"},
+		{"Russian Ctrl+/ beside Dvorak", "", "", window.KeySlash, ctrl, lay(window.KeyLeftBracket, 'х', 'Х', 'х', 0), "", "\x1f"},
 		{"German Ctrl+Shift+7", "", "", window.Key7, ctrl | shift, de7, "", "\x1f"},
+		{"US Ctrl+^", "", "", window.Key6, ctrl | shift, lay(window.Key6, '6', '^', '^', shift), "", "\x1e"},
+		{"US Ctrl+_", "", "", window.KeyMinus, ctrl | shift, lay(window.KeyMinus, '-', '_', '_', shift), "", "\x1f"},
+		{"US Ctrl+?", "", "", window.KeySlash, ctrl | shift, lay(window.KeySlash, '/', '?', '?', shift), "", "\x7f"},
+		{"German Ctrl+ü", "", "", window.KeyUnknown, ctrl, deU, "", "ü"},
 		{"US Ctrl+;", "", "", window.KeySemicolon, ctrl, lay(window.KeySemicolon, ';', ':', ';', 0), "", ";"},
 		{"US Ctrl+Space", "", "", window.KeySpace, ctrl, lay(window.KeySpace, ' ', ' ', ' ', 0), "", "\x00"},
 		{"German AltGr+Q on Windows", "", "", window.KeyQ, ctrl | alt, lay(window.KeyQ, 'q', 'Q', '@', ctrl|alt), "@", "@"},

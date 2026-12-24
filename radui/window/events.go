@@ -70,7 +70,8 @@ type KeyEvent struct {
 	// Window is the window the event concerns, as Target returns it.
 	Window *Window
 	// Key is the logical key for the current layout (what is printed on
-	// the key), or KeyUnknown.
+	// the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+	// Lock on and off alike; NavKey says when it navigates.
 	Key Key
 	// Code is the platform's physical key code (evdev code on Linux,
 	// virtual key code on macOS, scan code on Windows with 0x100 added

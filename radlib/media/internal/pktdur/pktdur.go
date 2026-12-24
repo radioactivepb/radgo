@@ -87,6 +87,7 @@ type Vorbis struct {
 	blocks [2]int64
 	modes  []bool
 	prev   int64
+	inside bool // the stream does not begin here
 }
 
 // NewVorbis reads the identification and setup headers. It returns nil
@@ -104,10 +105,15 @@ func NewVorbis(ident, setup []byte) *Vorbis {
 }
 
 // Reset forgets the previous block, as after a seek.
-func (v *Vorbis) Reset() { v.prev = 0 }
+func (v *Vorbis) Reset() { v.prev, v.inside = 0, false }
+
+// Resume is Reset for a place inside the stream: the first packet counts as
+// well. A long block says how large the one before it was. A short one does
+// not and is taken to follow a short one, which is wrong at a change.
+func (v *Vorbis) Resume() { v.prev, v.inside = 0, true }
 
 // Next returns the number of samples the packet completes: 0 for the
-// first packet after a reset, then (previous + current block size) / 4.
+// first packet after a Reset, else (previous + current block size) / 4.
 // It returns -1 for packets that are not audio.
 func (v *Vorbis) Next(p []byte) int64 {
 	if len(p) == 0 || p[0]&1 != 0 {
@@ -127,6 +133,12 @@ func (v *Vorbis) Next(p []byte) int64 {
 		cur = v.blocks[1]
 	}
 	prev := v.prev
+	if prev == 0 && v.inside {
+		prev = v.blocks[0]
+		if v.modes[mode] && p[0]>>(1+bits)&1 != 0 { // the previous window flag
+			prev = v.blocks[1]
+		}
+	}
 	v.prev = cur
 	if prev == 0 {
 		return 0

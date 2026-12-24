@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,9 +17,9 @@ import (
 
 // DefaultAppTargets returns the platforms [Builder.App] builds for when
 // AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and
-// Windows on amd64.
+// Windows on amd64 and arm64.
 func DefaultAppTargets() []Target {
-	return MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64")
+	return MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64")
 }
 
 // iconSizes are the sizes an AppSpec.Icon is drawn at; macIconSizes,
@@ -38,7 +39,9 @@ type AppSpec struct {
 	// and Name are required, the rest is optional. An empty Version
 	// means [Builder.Version] and a zero ReleaseDate means
 	// [Builder.SourceDate]. Executable is filled in. Icons (PNG files)
-	// are used when Icon is nil.
+	// are used when Icon is nil. Unless Terminal is set, the program is
+	// linked for Windows without a console window (ExeOptions.GUI). Its
+	// LinuxFiles and Resources are relative to the project root.
 	App pack.App
 	// Main is the main package to build. Empty means ".".
 	Main string
@@ -76,9 +79,22 @@ type AppSpec struct {
 	// the downloaded runtime. Its Icons field is ignored, and
 	// -Dappimage-runtimes=DIR replaces its RuntimeDir.
 	AppImage AppImageOptions
-	// Files are added to the archives next to the program, relative to
-	// the project root (README, LICENSE).
+	// Files are documents that go into every package, relative to the
+	// project root (README, LICENSE): next to the program in the
+	// archives and in the setup program's install folder, under
+	// share/doc/ID in the AppImages and the Flatpak, and in
+	// Contents/Resources of the .app. No two may have the same file
+	// name. For other places use App.LinuxFiles, App.Resources and
+	// WindowsInstallerOptions.Files.
 	Files []string
+	// Programs are further programs that ship in every package beside
+	// the main one, such as a command-line tool, built like it (Build,
+	// except Build.GUI) for the same targets. For a program released on
+	// its own, make your own steps and name them in Artifacts.
+	Programs []Program
+	// MacApp sets options for the .app; its Icons and Programs fields
+	// are ignored.
+	MacApp MacAppOptions
 	// WindowsInstaller, when not nil, adds the "setup" step, which makes a
 	// setup program for each Windows target (see
 	// [Builder.WindowsInstaller]); they join the packages, the checksums
@@ -88,16 +104,27 @@ type AppSpec struct {
 	//
 	// Experimental: new in 0.4.
 	WindowsInstaller *WindowsInstallerOptions
+	// FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
+	// makes a .flatpak file of the Flatpak manifest (see
+	// [Builder.FlatpakBundle]); it joins the packages, the checksums and
+	// the release. It needs flatpak-builder on the machine that builds.
+	// It has no effect without a Linux target.
+	FlatpakBundle *FlatpakBundleOptions
+	// Artifacts are your own steps whose output files are released too:
+	// they join the packages, the checksums, the signatures and the
+	// release, as the archives of a second program do. Make them before
+	// calling App.
+	Artifacts []*Step
 	// Release, when not nil, adds the sign and release steps that
-	// publish the AppImages, archives and checksums to a Forgejo or
-	// Gitea release. An empty Tag means Options.TagPrefix ("v") +
+	// publish the packages and checksums to a Forgejo, Gitea or GitHub
+	// release. An empty Tag means Options.TagPrefix ("v") +
 	// version and an empty
 	// Title means "Name version". When the tag is empty or contains
 	// [Builder.Version], the release step fails unless the version is
 	// a tagged, unmodified commit or was given with -Dversion, so that
 	// a stray run cannot create a tag such as v1.2.0-3-g1a2b3c4-dirty
 	// on the server.
-	Release *ForgejoRelease
+	Release *Release
 }
 
 // AppSteps are the steps [Builder.App] adds, for customizing them
@@ -110,15 +137,17 @@ type AppSteps struct {
 	Binaries       *Step // "binaries": the program for every target
 	Icons          *Step // "icons": the drawn icons; nil without AppSpec.Icon
 	MacApp         *Step // "macapp": OutDir/Name.app (universal when built for both darwin architectures)
+	MacZip         *Step // "macapp-zip": the .app as a zip; nil without a darwin target
 	AppImage       *Step // "appimage": one AppImage per Linux architecture
 	Flatpak        *Step // "flatpak": manifest for linux/amd64 (else linux/arm64)
+	FlatpakBundle  *Step // "flatpak-bundle": the .flatpak; nil without AppSpec.FlatpakBundle
 	Archives       *Step // "archives": tar.gz per target, zip for Windows
 	// WindowsInstaller is "setup": a setup program per Windows target; nil
 	// without AppSpec.WindowsInstaller.
 	//
 	// Experimental: new in 0.4.
 	WindowsInstaller *Step
-	Checksums        *Step // "checksums": SHA256SUMS of the AppImages, archives and setup programs
+	Checksums        *Step // "checksums": SHA256SUMS of every file that is released
 	Package          *Step // "package": every package, archive and the checksums
 	Sign             *Step // "sign": minisign signatures, only with Release and -Dsign-key
 	Release          *Step // "release": the upload, only with Release; depends on Check
@@ -126,9 +155,10 @@ type AppSteps struct {
 
 // App adds the usual steps for a desktop program in one call: checks,
 // builds for every target, packages for each platform (a .app for
-// macOS, AppImages and a Flatpak manifest for Linux, archives for all,
-// with spec.WindowsInstaller setup programs for Windows, and
-// SHA256SUMS) and, with spec.Release, signing and publishing. A whole
+// macOS, also zipped, AppImages and a Flatpak manifest for Linux,
+// archives for all, with spec.WindowsInstaller setup programs for
+// Windows, with spec.FlatpakBundle a .flatpak, and SHA256SUMS) and,
+// with spec.Release, signing and publishing. A whole
 // build.go can be:
 //
 //	b := build.New(nil)
@@ -146,7 +176,8 @@ type AppSteps struct {
 // -Dappimage-runtimes (see AppImageOptions.RuntimeDir) and, with
 // Release, -Dsign-key (a minisign secret key file; empty means no
 // signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS-ARCH/EXE,
-// OutDir/Name.app, OutDir/Name-VERSION-ARCH.AppImage,
+// OutDir/Name.app, OutDir/Name-VERSION-macos-universal.zip,
+// OutDir/Name-VERSION-ARCH.AppImage, OutDir/Name-VERSION-ARCH.flatpak,
 // OutDir/flatpak/ID.json, OutDir/EXE-VERSION-OS-ARCH.tar.gz (.zip for
 // Windows), OutDir/Name-VERSION-windows-ARCH-setup.exe and
 // OutDir/SHA256SUMS. Windows programs get an icon,
@@ -171,6 +202,28 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	app := b.appCopy(&sp.App, nil)
 	version := app.Version
+	if !app.Terminal {
+		sp.Build.GUI = true
+	}
+	if len(sp.Files) > 0 {
+		app.LinuxFiles, app.Resources = maps.Clone(app.LinuxFiles), maps.Clone(app.Resources)
+		if app.LinuxFiles == nil {
+			app.LinuxFiles = map[string]string{}
+		}
+		if app.Resources == nil {
+			app.Resources = map[string]string{}
+		}
+		seen := map[string]bool{}
+		for _, f := range sp.Files {
+			base := filepath.Base(f)
+			if seen[base] {
+				panic(fmt.Sprintf("build: App: two Files are named %s", base))
+			}
+			seen[base] = true
+			addIfAbsent(app.LinuxFiles, "share/doc/"+app.ID+"/"+base, b.abs(f, "."))
+			addIfAbsent(app.Resources, base, b.abs(f, "."))
+		}
+	}
 	runtimes := b.String("appimage-runtimes", "", "folder with the AppImage runtimes (runtime-x86_64, runtime-aarch64); empty downloads them once")
 
 	st := &AppSteps{}
@@ -210,7 +263,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 
 	hostOpt := sp.Build
-	hostOpt.Targets = nil
+	hostOpt.Targets, hostOpt.SignWindows = nil, nil
 	st.Build = b.exeStep("build", sp.Exe, sp.Main, &hostOpt, true).
 		Describe("build " + app.Name + " for this machine as " + filepath.Join(filepath.Base(b.outDir), Host().ExeName(sp.Exe)))
 	allOpt := sp.Build
@@ -220,6 +273,28 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	// Icons: drawn ones, or the files given.
 	macIcons, linuxIcons := app.Icons, app.Icons
 	st.Build.exe.winAuto, st.Binaries.exe.winAuto = winAuto, winAuto
+
+	var progs, progBuilds []*Step
+	names := map[string]bool{strings.ToLower(sp.Exe): true}
+	for _, p := range sp.Programs {
+		if p.Name == "" || p.Main == "" || strings.ContainsAny(p.Name, `/\ `) {
+			panic(fmt.Sprintf("build: App: Programs need a Name, a file name without spaces, and a Main (%q, %q)", p.Name, p.Main))
+		}
+		if names[strings.ToLower(p.Name)] {
+			panic(fmt.Sprintf("build: App: two programs are named %s", p.Name))
+		}
+		names[strings.ToLower(p.Name)] = true
+		one, all := hostOpt, allOpt
+		one.GUI, all.GUI = p.GUI, p.GUI
+		build := b.exeStep("build-"+p.Name, p.Name, p.Main, &one, true).
+			Describe("build " + p.Name + " for this machine")
+		bins := b.exeStep("binaries-"+p.Name, p.Name, p.Main, &all, false).
+			Describe("build " + p.Name + " for every target")
+		build.exe.winAuto, bins.exe.winAuto = winAuto, winAuto
+		st.Build.DependOn(build)
+		st.Binaries.DependOn(bins)
+		progs, progBuilds = append(progs, bins), append(progBuilds, build)
+	}
 	if sp.Icon != nil {
 		file, files := iconFile, iconFiles
 		macIcons, linuxIcons = files(macIconSizes), files(linuxIconSizes)
@@ -250,11 +325,15 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	// The Windows builds embed the icon.
 	if winAuto && Host().OS == "windows" {
-		withIcons(st.Build)
+		for _, s := range append(progBuilds, st.Build) {
+			withIcons(s)
+		}
 	}
 	for _, t := range sp.Targets {
 		if winAuto && t.OS == "windows" {
-			withIcons(st.Binaries)
+			for _, s := range append(slices.Clone(progs), st.Binaries) {
+				withIcons(s)
+			}
 			break
 		}
 	}
@@ -270,15 +349,19 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			linuxTargets = append(linuxTargets, t)
 		}
 	}
-	if hasDarwin {
-		st.MacApp = withIcons(b.MacApp("macapp", st.Binaries, &app, &MacAppOptions{Icons: macIcons})).
-			Describe(app.Name + ".app for macOS")
-		pkgs = append(pkgs, st.MacApp)
-	}
 	var release []*Step
+	if hasDarwin {
+		mo := sp.MacApp
+		mo.Icons, mo.Programs = macIcons, progs
+		st.MacApp = withIcons(b.MacApp("macapp", st.Binaries, &app, &mo)).
+			Describe(app.Name + ".app for macOS")
+		st.MacZip = b.MacZip("macapp-zip", st.MacApp, nil).Describe(app.Name + ".app as a zip")
+		pkgs = append(pkgs, st.MacApp, st.MacZip)
+		release = append(release, st.MacZip)
+	}
 	if len(linuxTargets) > 0 {
 		ao := sp.AppImage
-		ao.Icons = linuxIcons
+		ao.Icons, ao.Programs = linuxIcons, progs
 		if runtimes != "" {
 			ao.RuntimeDir = runtimes
 		}
@@ -286,6 +369,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			Describe("AppImages for Linux")
 		fo := sp.Flatpak
 		fo.Icons, fo.Target, fo.Dir = linuxIcons, linuxTargets[0], ""
+		fo.Programs = progs
 		for _, t := range linuxTargets {
 			if t.Arch == "amd64" {
 				fo.Target = t
@@ -295,13 +379,32 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			Describe("flatpak-builder manifest for " + fo.Target.String())
 		pkgs = append(pkgs, st.AppImage, st.Flatpak)
 		release = append(release, st.AppImage)
+		if sp.FlatpakBundle != nil {
+			st.FlatpakBundle = b.FlatpakBundle("flatpak-bundle", st.Flatpak, sp.FlatpakBundle).
+				Describe("the .flatpak for " + fo.Target.String())
+			pkgs = append(pkgs, st.FlatpakBundle)
+			release = append(release, st.FlatpakBundle)
+		}
 	}
-	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files}).
+	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files, Programs: progs}).
 		Describe("the bare program per target: tar.gz, zip for Windows")
 	release = append(release, st.Archives)
 	pkgs = append(pkgs, st.Archives)
 	if sp.WindowsInstaller != nil && slices.ContainsFunc(sp.Targets, func(t Target) bool { return t.OS == "windows" }) {
 		wo := *sp.WindowsInstaller
+		wo.Programs = progs
+		if wo.Sign == nil {
+			wo.Sign = sp.Build.SignWindows
+		}
+		if len(sp.Files) > 0 {
+			wo.Files = maps.Clone(wo.Files)
+			if wo.Files == nil {
+				wo.Files = map[string]string{}
+			}
+			for _, f := range sp.Files {
+				addIfAbsent(wo.Files, filepath.Base(f), f)
+			}
+		}
 		drawn := wo.Icons == nil && sp.Icon != nil
 		if drawn {
 			wo.Icons = iconFiles(winIconSizes)
@@ -314,7 +417,11 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		release = append(release, st.WindowsInstaller)
 		pkgs = append(pkgs, st.WindowsInstaller)
 	}
-	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the AppImages, archives and setup programs")
+	for _, s := range sp.Artifacts {
+		release = append(release, b.own(s))
+		pkgs = append(pkgs, s)
+	}
+	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the released files")
 	release = append(release, st.Checksums)
 	pkgs = append(pkgs, st.Checksums)
 	st.Package = b.Group("package", pkgs...).Describe("every package for every target")
@@ -346,10 +453,16 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			st.Release.DependOn(guard)
 		}
 		st.Release.
-			Describe("check, then upload the AppImages and archives to " + rel.Repo + " " + rel.Tag)
+			Describe("check, then upload the packages to " + rel.Repo + " " + rel.Tag)
 	}
 	b.Default(st.Check, st.Build)
 	return st
+}
+
+func addIfAbsent(m map[string]string, k, v string) {
+	if _, ok := m[k]; !ok {
+		m[k] = v
+	}
 }
 
 // tagEmbeds reports whether tag contains version as a whole word: an

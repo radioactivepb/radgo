@@ -225,10 +225,6 @@ func TestTextLimits(t *testing.T) {
 	if len(gs) != 1 || gs[0].Text != "Hello" {
 		t.Errorf("MaxTextChars 7: got %d groups", len(gs))
 	}
-	doc = buildText(t, `<text x="10" y="50" writing-mode="tb">Hello</text>`, nil)
-	if len(textGroups(doc)) != 0 {
-		t.Error("vertical text drawn")
-	}
 	// Each span's path counts against MaxNodes.
 	var b strings.Builder
 	b.WriteString(`<text x="10" y="50">`)

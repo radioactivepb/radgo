@@ -402,8 +402,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		a.emit(rootPath, evObject, "ChildrenChanged", "add", int32(index), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, t.Root)})
 		// The window may have got the keyboard before its first tree:
 		// the adapter is often opened after the window (radgo #264).
-		if r := t.Nodes[t.Root]; r != nil && r.Role == RoleWindow && r.States&Active != 0 {
-			a.emit(nodePath(win, r.ID), evWindow, "Activate", "", 0, 0, dbus.Variant{Sig: "s", Value: r.Name})
+		if activeWindow(t) {
+			a.emit(nodePath(win, t.Root), evWindow, "Activate", "", 0, 0, dbus.Variant{Sig: "s", Value: t.Nodes[t.Root].Name})
 			if f := t.Nodes[t.Focus]; f != nil {
 				a.emit(nodePath(win, f.ID), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 			}
@@ -597,6 +597,13 @@ var stateEvents = []struct {
 	{Editable, "editable"}, {ReadOnly, "read-only"}, {Invalid, "invalid-entry"},
 }
 
+// activeWindow reports whether t is the tree of a window that has the
+// keyboard.
+func activeWindow(t *Tree) bool {
+	r := t.Nodes[t.Root]
+	return r != nil && r.Role == RoleWindow && r.States&Active != 0
+}
+
 // diff reports the changes between old and w to listeners, looking at
 // the nodes ids (sorted), which hold every node that may differ.
 func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
@@ -692,7 +699,9 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		a.emit(nodePath(win, id), evObject, "StateChanged", "showing", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 	// Gaining focus comes last, after the changes that led to it.
-	if f := w.tree.Focus; f != old.tree.Focus && w.tree.Nodes[f] != nil {
+	// It is said again when the window becomes active, as Orca takes the
+	// window itself as focused then (radgo #264).
+	if f := w.tree.Focus; (f != old.tree.Focus || !activeWindow(old.tree) && activeWindow(w.tree)) && w.tree.Nodes[f] != nil {
 		a.emit(nodePath(win, f), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 }

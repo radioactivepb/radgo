@@ -148,11 +148,22 @@ func TestAdapter(t *testing.T) {
 	quiet := sampleTree("OK", "", 2)
 	quiet.Nodes[1].States &^= Active
 	a.Update(8, quiet)
+	a.Update(8, sampleTree("OK", "", 2)) // its focus was known before
+	a.Update(8, quiet)
 	a.Remove(8)
-	for _, want := range []string{"add", "remove"} {
+	// An active window without a focus, or with one not in the tree.
+	lost := sampleTree("OK", "", 99)
+	a.Update(8, lost)
+	a.Remove(8)
+	for _, want := range []string{
+		"root ChildrenChanged add", "8_1 Activate ", "8_1 StateChanged active", "8_2 StateChanged focused",
+		"8_1 Deactivate ", "8_1 StateChanged active", "root ChildrenChanged remove",
+		"root ChildrenChanged add", "8_1 Activate ", "root ChildrenChanged remove",
+	} {
 		m := <-cl.sig
-		if vs, _ := m.Values(); m.Member != "ChildrenChanged" || vs[0] != want {
-			t.Errorf("inactive window: %s %v, want %s", m.Member, vs, want)
+		vs, _ := m.Values()
+		if got := fmt.Sprintf("%s %s %s", strings.TrimPrefix(m.Path, pathPrefix), m.Member, vs[0]); got != want {
+			t.Errorf("second window: %s, want %s", got, want)
 		}
 	}
 

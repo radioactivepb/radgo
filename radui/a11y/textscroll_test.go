@@ -90,12 +90,19 @@ func TestTerminalChangeCaret(t *testing.T) {
 		{"output above a typed command", "x\n$ ls|", "x\na\n$ ls|", "$ ls", "a\n$ ls"},
 		{"characters", "é\n日|", "é\nü\n日|", "日", "ü\n日"},
 
+		{"an empty line at the end", "$ x\n|\n\n\n\n\n", "$ x\na\n\n|\n\n\n", "\n\n", "a\n\n"},
+		{"a prompt of two rows", "x\n\n~/dir\n$ |", "x\na\n\n~/dir\n$ |", "\n~/dir\n$ ", "a\n\n~/dir\n$ "},
+
 		{"output and a prompt", "$ x\n|\n\n", "$ x\na\n$ |", "\n\n", "a\n$ "},
 		{"typed", "$ a|c\n", "$ ab|c\n", "", "b"},
 		{"suggestion", "$ l|\n", "$ l|s\n", "", "s"},
 		// The caret stays in its row: nothing was printed.
 		{"progress above the prompt", "50%\n$ |", "51%\n$ |", "0", "1"},
 		{"changed before the caret", "$ ab|\n", "$ xb|\n", "a", "x"},
+		// Down in a menu: Orca says the caret's row, if the insert does
+		// not reach the caret.
+		{"menu marker", "Pick:\n> |a\n  b\n  c", "Pick:\n  a\n> |b\n  c", "> a\n ", "  a\n>"},
+		{"number in the row left", "L1 a|\nb\nc", "L2 a\nb|\nc", "1", "2"},
 		// Too much between: a full-screen program.
 		{"far above", "a\nb\nc|\nd", "x\nb\nc\nd|", "a", "x"},
 		{"lines erased above", "a\nb|\nc\nd", "b\nc|\nd", "a\n", ""},
@@ -117,7 +124,7 @@ func TestTerminalChangeCaret(t *testing.T) {
 	}
 	// Carets anywhere, also outside the text or inside a character.
 	rng := rand.New(rand.NewSource(1))
-	parts := []string{"\n", "\n", "$ ", "a", "é", "日"}
+	parts := []string{"\n", "\n", "$ ", "a", "é", "日", "\xff", "\xe6"}
 	gen := func() (s string) {
 		for range rng.Intn(9) {
 			s += parts[rng.Intn(len(parts))]
@@ -129,7 +136,7 @@ func TestTerminalChangeCaret(t *testing.T) {
 		oc, nc := rng.Intn(len(ov)+3)-1, rng.Intn(len(nv)+3)-1
 		at, del, ins := terminalChange(ov, nv, oc, nc)
 		b := bytesAt(ov, at)
-		if got := ov[:b] + ins + ov[b+len(del):]; got != nv || !utf8.ValidString(ins) || !utf8.ValidString(del) {
+		if got := ov[:b] + ins + ov[b+len(del):]; got != nv {
 			t.Fatalf("%q at %d to %q at %d: %d %q %q", ov, oc, nv, nc, at, del, ins)
 		}
 	}

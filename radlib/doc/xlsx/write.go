@@ -126,6 +126,9 @@ type SheetWriter struct {
 	images    []sheetImage
 	comments  []Comment
 	commented map[[2]int]bool
+	// threads are the threaded comments added, nPosts their messages.
+	threads []Thread
+	nPosts  int
 }
 
 type sheetLink struct {
@@ -429,6 +432,12 @@ func (w *Writer) Close() error {
 		wb.WriteString("<definedNames>" + strings.Join(defined, "") + "</definedNames>")
 	}
 	wb.WriteString(`<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
+	for _, s := range w.sheets {
+		if len(s.threads) > 0 {
+			p.AddRel("xl/workbook.xml", relPersons, "xl/persons/person.xml", false)
+			break
+		}
+	}
 	p.AddRel("xl/workbook.xml", relBase+"styles", "xl/styles.xml", false)
 	if len(w.strs) > 0 {
 		p.AddRel("xl/workbook.xml", relBase+"sharedStrings", "xl/sharedStrings.xml", false)
@@ -436,6 +445,8 @@ func (w *Writer) Close() error {
 	if err := create(p, "xl/workbook.xml", ctWorkbook, []byte(wb.String())); err != nil {
 		return err
 	}
+	var persons []string
+	seenPersons := map[string]bool{}
 	for i, s := range w.sheets {
 		part := fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)
 		if err := create(p, part, ctSheet, s.xml(p, part, i+1)); err != nil {
@@ -450,6 +461,16 @@ func (w *Writer) Close() error {
 			if _, _, err := s.writeComments(p, i+1); err != nil {
 				return err
 			}
+		}
+		if len(s.threads) > 0 {
+			if err := s.writeThreads(p, i+1, &persons, seenPersons); err != nil {
+				return err
+			}
+		}
+	}
+	if len(persons) > 0 {
+		if err := writePersons(p, persons); err != nil {
+			return err
 		}
 	}
 	if err := create(p, "xl/styles.xml", ctStyles, w.styles.xml()); err != nil {
@@ -623,6 +644,9 @@ func (s *SheetWriter) xml(p *opc.Writer, part string, n int) []byte {
 		p.AddRel(part, relBase+"comments", fmt.Sprintf("xl/comments%d.xml", n), false)
 		id := p.AddRel(part, relBase+"vmlDrawing", fmt.Sprintf("xl/drawings/vmlDrawing%d.vml", n), false)
 		b.WriteString(`<legacyDrawing r:id="` + id + `"/>`)
+	}
+	if len(s.threads) > 0 {
+		p.AddRel(part, relThreads, fmt.Sprintf("xl/threadedComments/threadedComment%d.xml", n), false)
 	}
 	b.WriteString(`</worksheet>`)
 	return b.Bytes()

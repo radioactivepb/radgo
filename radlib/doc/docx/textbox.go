@@ -95,12 +95,12 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 		}
 		fmt.Fprintf(b, `<wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="%d" behindDoc="%d" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>`, 251658240+n, behind)
 		hFrom := "column"
-		if f.HFrom == "margin" || f.HFrom == "page" {
-			hFrom = f.HFrom
+		if f.HFrom == OriginMargin || f.HFrom == OriginPage {
+			hFrom = string(f.HFrom)
 		}
 		vFrom := "paragraph"
-		if f.VFrom == "margin" || f.VFrom == "page" {
-			vFrom = f.VFrom
+		if f.VFrom == OriginMargin || f.VFrom == OriginPage {
+			vFrom = string(f.VFrom)
 		}
 		pos := func(tag, from, align string, offset float64) {
 			fmt.Fprintf(b, `<wp:position%s relativeFrom="%s">`, tag, from)
@@ -113,12 +113,12 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 		}
 		hAlign, vAlign := "", ""
 		switch f.HAlign {
-		case "left", "center", "right":
-			hAlign = f.HAlign
+		case HAlignLeft, HAlignCenter, HAlignRight:
+			hAlign = string(f.HAlign)
 		}
 		switch f.VAlign {
-		case "top", "center", "bottom":
-			vAlign = f.VAlign
+		case VAlignTop, VAlignCenter, VAlignBottom:
+			vAlign = string(f.VAlign)
 			if vFrom == "paragraph" {
 				vFrom = "margin"
 			}
@@ -127,9 +127,9 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 		pos("V", vFrom, vAlign, f.Y)
 		fmt.Fprintf(b, `<wp:extent cx="%d" cy="%d"/>`, cx, cy)
 		switch f.Wrap {
-		case "none":
+		case WrapNone:
 			b.WriteString("<wp:wrapNone/>")
-		case "topAndBottom":
+		case WrapTopAndBottom:
 			b.WriteString("<wp:wrapTopAndBottom/>")
 		default:
 			b.WriteString(`<wp:wrapSquare wrapText="bothSides"/>`)
@@ -391,12 +391,12 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		}
 		return nil
 	}
-	pos := func(p *elem) (from, align string, offset float64) {
+	pos := func(p *elem) (from BoxOrigin, align string, offset float64) {
 		if p == nil {
 			return "", "", 0
 		}
-		switch v := p.attr("relativeFrom"); v {
-		case "page", "margin":
+		switch v := BoxOrigin(p.attr("relativeFrom")); v {
+		case OriginPage, OriginMargin:
 			from = v
 		}
 		if a := p.child("align"); a != nil {
@@ -406,7 +406,7 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 			// The left and top margins start where the page does.
 			switch p.attr("relativeFrom") {
 			case "leftMargin", "topMargin":
-				from = "page"
+				from = OriginPage
 			}
 			if v, err := strconv.ParseFloat(strings.TrimSpace(o.text), 64); err == nil {
 				offset = signedPt(v / emuPerPoint)
@@ -414,19 +414,20 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		}
 		return from, "", offset
 	}
-	f.HFrom, f.HAlign, f.X = pos(child("positionH"))
-	f.VFrom, f.VAlign, f.Y = pos(child("positionV"))
-	if !boxAlign[f.HAlign] {
-		f.HAlign = ""
+	var hAlign, vAlign string
+	f.HFrom, hAlign, f.X = pos(child("positionH"))
+	f.VFrom, vAlign, f.Y = pos(child("positionV"))
+	if boxAlign[hAlign] {
+		f.HAlign = BoxHAlign(hAlign)
 	}
-	if !boxAlign[f.VAlign] {
-		f.VAlign = ""
+	if boxAlign[vAlign] {
+		f.VAlign = BoxVAlign(vAlign)
 	}
 	switch {
 	case child("wrapNone") != nil:
-		f.Wrap = "none"
+		f.Wrap = WrapNone
 	case child("wrapTopAndBottom") != nil:
-		f.Wrap = "topAndBottom"
+		f.Wrap = WrapTopAndBottom
 	}
 	t.Float = f
 	return t, th
@@ -527,26 +528,26 @@ func vmlBox(e *elem) TextBox {
 		Y:      signedPt(parseCSSLength(style["margin-top"])),
 		Behind: z < 0,
 	}
-	from := func(v string) string {
-		if v == "page" || v == "margin" {
-			return v
+	from := func(v string) BoxOrigin {
+		if o := BoxOrigin(v); o == OriginPage || o == OriginMargin {
+			return o
 		}
-		return ""
+		return OriginDefault
 	}
 	f.HFrom = from(style["mso-position-horizontal-relative"])
 	f.VFrom = from(style["mso-position-vertical-relative"])
 	if a := style["mso-position-horizontal"]; boxAlign[a] {
-		f.HAlign, f.X = a, 0
+		f.HAlign, f.X = BoxHAlign(a), 0
 	}
 	if a := style["mso-position-vertical"]; boxAlign[a] {
-		f.VAlign, f.Y = a, 0
+		f.VAlign, f.Y = BoxVAlign(a), 0
 	}
 	// No w10:wrap is no wrapping.
 	switch sh.child("wrap").attr("type") {
 	case "topAndBottom":
-		f.Wrap = "topAndBottom"
+		f.Wrap = WrapTopAndBottom
 	case "", "none":
-		f.Wrap = "none"
+		f.Wrap = WrapNone
 	}
 	t.Float = f
 	return t

@@ -95,7 +95,7 @@ func TestReadBoxVML(t *testing.T) {
 	for _, c := range []struct {
 		shape         string
 		fill, outline string
-		wrap          string
+		wrap          BoxWrap
 		behind        bool
 	}{
 		{`<v:shape fillcolor="red" style="position:absolute;width:3pt;height:4pt">TEXT<w10:wrap type="none"/></v:shape>`, "FF0000", "", "none", false},

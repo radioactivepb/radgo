@@ -632,7 +632,11 @@ func fuzzReadSections(f *testing.F, vers ...Version) {
 			}
 			fixObjectCRCs(rf, s.data)
 		}
-		_, err := Read(bytes.NewReader(mustContainerAs(t, secs, ver)), nil)
+		b = mustContainerAs(t, secs, ver)
+		_, err := Read(bytes.NewReader(b), nil)
+		if _, _, err2 := skipping(b); err == nil && err2 != nil {
+			t.Fatalf("with SkipUnsupported: %v", err2)
+		}
 		if err != nil && !errors.Is(err, ErrFormat) && !errors.Is(err, ErrUnsupported) && !errors.Is(err, ErrTooLarge) {
 			t.Fatalf("unexpected error %v", err)
 		}

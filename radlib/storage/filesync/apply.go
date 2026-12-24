@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -153,9 +153,11 @@ func (s *Syncer) apply(ctx context.Context, p *Plan) (*Result, error) {
 	return res, err
 }
 
-// dropped returns the state change that forgets p.dropped.
+// dropped returns the state change that comes before all others: it forgets
+// p.dropped and writes p.doubted.
 func dropped(p *Plan) map[string]*record {
-	files := make(map[string]*record, len(p.dropped))
+	files := make(map[string]*record, len(p.dropped)+len(p.doubted))
+	maps.Copy(files, p.doubted)
 	for _, q := range p.dropped {
 		files[q] = nil
 	}
@@ -180,7 +182,7 @@ func (x *executor) all(p *Plan) error {
 	x.prog.Stage = Applying
 
 	// The journal of what will be moved aside goes to disk before anything
-	// is. Entries of earlier runs stay while their files do.
+	// is. Entries of earlier runs stay while they may be of use, see cutOff.
 	p.dropped = append(p.dropped, p.spared...)
 	x.batch.files = dropped(p)
 	// What is gone may have gone in a run that was killed. A power cut must
@@ -189,11 +191,8 @@ func (x *executor) all(p *Plan) error {
 		x.dirty(A, dirOf(q))
 		x.dirty(B, dirOf(q))
 	}
-	for _, a := range p.journal {
-		if p.found.held[heldAt{a.side, path.Base(a.held)}] {
-			continue // perhaps in a folder that was renamed
-		}
-		if _, err := x.trees[a.side].lstat(a.held); errors.Is(err, fs.ErrNotExist) {
+	for _, a := range p.over {
+		if x.gone(a.side, a.held, a.kind) == nil {
 			x.dirty(a.side, dirOf(a.held))
 			x.batch.delHeld = append(x.batch.delHeld, a)
 		}
@@ -685,7 +684,7 @@ func (x *executor) finished(st *step) {
 	if st.kept != nil {
 		x.batch.delKept = append(x.batch.delKept, *st.kept)
 	}
-	x.batch.delMoved = append(x.batch.delMoved, st.moved...)
+	x.batch.delMoved = append(x.batch.delMoved, st.family.took()...)
 	if !st.hidden {
 		x.prog.Side, x.prog.Path = st.Side, st.Path
 		x.res.Done = append(x.res.Done, st.Action)
@@ -729,7 +728,7 @@ func (x *executor) remember(p string, r *record) {
 // the clock of the file's own file system: the one of a file server may be
 // off by any amount.
 func (x *executor) settle(side Side, st *stamp) {
-	if st.seen == 0 || st.mtime == noTime {
+	if st.seen <= 0 || st.mtime == noTime {
 		return
 	}
 	if st.unsure {

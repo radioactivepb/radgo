@@ -102,4 +102,7 @@ func (w *Window) RendererInfo() RendererInfo {
 // Experimental: new in 0.5.
 var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
 
-var errNoRenderer = errors.New("window: only windows on Wayland can have a Renderer")
+var (
+	errNoRenderer    = errors.New("window: only windows on Wayland and Windows can have a Renderer")
+	errRendererPopup = errors.New("window: the CPU draws popups on this system")
+)

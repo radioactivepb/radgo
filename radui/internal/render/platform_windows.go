@@ -1,5 +1,7 @@
 package render
 
+import "time"
+
 type platform struct {
 	// Windows readies the renderer for the windows of a window.App. The
 	// function wake is called from any goroutine.
@@ -9,11 +11,22 @@ type platform struct {
 // Display draws the windows of a window.App. Its methods and those of its
 // windows belong on the App's UI thread.
 type Display interface {
-	// NewWindow makes what draws the window with the handle, on which GDI
-	// may draw between two frames. It is nil without an error while the
-	// graphics card is being opened, which goes on in the background.
-	NewWindow(hwnd uintptr, o WindowOptions) (Window, error)
+	// NewWindow makes what draws the window with the handle. GDI may draw
+	// on the window between two frames. It returns nil without an error
+	// while the graphics card is being opened, which goes on in the
+	// background.
+	NewWindow(hwnd uintptr, o WindowOptions) (WindowsWindow, error)
 	// Card returns the graphics card's name once it is known.
 	Card() string
 	Close()
+}
+
+// WindowsWindow is a Window of a Display.
+type WindowsWindow interface {
+	Window
+	// Repaint shows the last frame again, for WM_PAINT. It reports false
+	// if that is gone.
+	Repaint() (bool, error)
+	// Finish waits until the last frame has come to the window.
+	Finish(timeout time.Duration) error
 }

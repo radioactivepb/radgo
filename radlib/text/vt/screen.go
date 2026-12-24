@@ -396,6 +396,7 @@ func (s *Screen) reset() {
 	s.applyCursorLook()
 	s.buf = s.primary
 	s.clearImages(true)
+	s.gfx.file = nil
 	s.resetTabs()
 	s.lastRune = 0
 	s.gb, s.lastCell = 0, 0

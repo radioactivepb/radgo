@@ -140,6 +140,10 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	return win32.DefWindowProc(h, msg, wp, lp)
 }
 
+// GetMessageTime is when the message being handled was posted, in
+// milliseconds since the system started; radlib has no wrapper.
+var procGetMessageTime = win32.NewDLL("user32.dll").Proc("GetMessageTime")
+
 type winBackend struct {
 	app     *App
 	inst    win32.HINSTANCE
@@ -149,6 +153,7 @@ type winBackend struct {
 	custom  map[winCursorKey]win32.HCURSOR // custom cursors by scale (winpointerlock_windows.go)
 	primary string
 	desk    *winDesktop
+	clock   msClock // of scroll events
 
 	focus    *winWindow
 	keysDown []keyDown
@@ -680,7 +685,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		p := win32.ScreenToClient(h, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
 		x, y := ww.pos(p.X, p.Y)
 		v := float64(d) / win32.WHEEL_DELTA
-		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods()}
+		t, _, _ := procGetMessageTime.Call() // of the message being handled
+		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods(), Time: b.clock.at(uint32(t))}
 		if msg == win32.WM_MOUSEWHEEL {
 			ev.DY = -v // the wheel turned away from the user scrolls up
 		} else {

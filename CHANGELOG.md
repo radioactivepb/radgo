@@ -34,6 +34,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal (#311): a selection up to the end of a line no longer loses its last character when the window gets so narrow that the line's text ends at the right edge.
 - copying again no longer leaves a moment without a clipboard or primary selection, in which another program could read nothing or a clipboard manager put something else there.
 - gfx/gpu (#372, Linux): repainting a whole window with a large background picture takes less of the processor. The renderer checks whether the picture is still the same on up to four cores: for 4K about 1 ms where it took 4 to 6 on the same machine.
+- gfx/gpu (#373, Linux): a graphics driver that crashes while the card is being opened no longer leaves the window with the CPU renderer for good. It counts as one more loss of the card, and the window goes back to the card after some seconds.
 
 ## 0.5.0 (2026-12-24)
 

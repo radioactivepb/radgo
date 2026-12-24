@@ -43,8 +43,24 @@ func (h *heldDrop) follow(was, n int, now func(int) int) {
 	}
 }
 
-// forget is follow when which rows went where is not known.
-func (h *heldDrop) forget(was, n int) { h.follow(was, n, func(int) int { return -1 }) }
+// forget is follow when which rows went where is not known. An item is
+// refused then. A gap names none: in rows that are flat (no tree, no
+// sections, where a gap says what it is in) it stays where it is unless
+// there are fewer rows, so files let go between rows are not lost
+// because others were added meanwhile.
+func (h *heldDrop) forget(was, n int, flat bool) {
+	if flat && !h.at.On && n >= was && h.at.Index < was {
+		return
+	}
+	h.follow(was, n, func(int) int { return -1 })
+}
+
+// hold keeps at, one of n rows, for d. OnDragOver may have just removed
+// that row, which refuses the drop.
+func (h *heldDrop) hold(d *Drag, at DropAt, act window.DragAction, n int) {
+	gone := act == window.DragNone || at.Index > n || at.On && at.Index == n
+	*h = heldDrop{d: d, at: at, gone: gone}
+}
 
 // shown is the place to draw, given what DragOver last showed (at, show):
 // a drag over the widget meanwhile, else the waiting drop's place.
@@ -60,8 +76,13 @@ func (l *List) holdDrop(d *Drag, pos gfx.Point) {
 		return // not taken by the List's own DragOver
 	}
 	at, act, _ := l.dropAt(d, pos)
-	l.dnd.held = heldDrop{d: d, at: at, gone: act == window.DragNone}
+	l.dnd.held.hold(d, at, act, l.count)
 	l.hideDrop()
+}
+
+// forgetDrop tells the waiting drop that the rows become n others.
+func (l *List) forgetDrop(n int) {
+	l.dnd.held.forget(l.count, n, !l.byNode && len(l.secRows) == 0)
 }
 
 func (l *List) freeDrop(d *Drag) {
@@ -76,7 +97,7 @@ func (g *GridView) holdDrop(d *Drag, pos gfx.Point) {
 		return
 	}
 	at, act := g.dropAt(d, pos)
-	g.dnd.held = heldDrop{d: d, at: at, gone: act == window.DragNone}
+	g.dnd.held.hold(d, at, act, g.count)
 	g.hideDrop()
 }
 

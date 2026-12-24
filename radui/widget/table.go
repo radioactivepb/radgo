@@ -933,7 +933,7 @@ func (t *Table) sortBy(c int) {
 	if l := t.list; t.tree == nil {
 		// OnSort reorders the rows unseen: a waiting drop can't follow
 		// its row (a TreeTable's follows its node).
-		l.dnd.held.forget(l.count, l.count)
+		l.forgetDrop(l.count)
 	}
 	t.OnSort(c, asc)
 }

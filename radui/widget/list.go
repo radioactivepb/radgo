@@ -235,7 +235,7 @@ func (l *List) SetCount(n int) {
 		l.finishDrag(false)
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
-		l.dnd.held.forget(l.count, n)
+		l.forgetDrop(n)
 	}
 	l.clickLost += l.count - n
 	l.resize(n)
@@ -1035,24 +1035,32 @@ func (l *List) move(rows []int, to int) {
 		}
 	}
 	start := to - before
-	// The place of a waiting drop moves with its row, before OnMove may
-	// set the rows anew. A Tree's follows its node in Refresh instead.
-	if h := &l.dnd.held; h.d != nil && h.at.Index < l.count && !l.byNode && (l.OnMove != nil || l.moveHook != nil) {
+	// The place of a waiting drop moves with its row. A Tree's follows
+	// its node in Refresh instead.
+	held, heldTo := &l.dnd.held, -1
+	if held.d != nil && held.at.Index < l.count && !l.byNode {
 		order := make([]int, l.count)
 		for i := range order {
 			order[i] = i
 		}
-		h.at.Index = slices.Index(MoveRows(order, rows, to), h.at.Index)
+		heldTo = slices.Index(MoveRows(order, rows, to), held.at.Index)
 	}
 	if l.moveHook != nil {
 		l.moveHook(rows, to)
+		if heldTo >= 0 {
+			held.at.Index = heldTo // OnMove may set the moved rows anew
+		}
 	}
+	heldWas := *held
 	var follow func() (int, bool)
 	if l.followHook != nil {
 		follow = l.followHook(rows, to, start)
 	}
 	if l.OnMove != nil {
 		l.OnMove(rows, to)
+		if l.moveHook == nil && heldTo >= 0 && *held == heldWas {
+			held.at.Index = heldTo // unless RemoveRows and InsertRows did it
+		}
 	}
 	show, done := 0, false
 	if follow != nil {

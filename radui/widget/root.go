@@ -1342,7 +1342,11 @@ func (r *Root) drop(e window.DropEvent) {
 			// under it. The host takes no AcceptDrop for it any more.
 			r.late, r.lateTarget = r.over, r.dropTarget
 			if h, ok := r.lateTarget.(dropHolder); ok {
-				h.holdDrop(r.late, r.lateTarget.WidgetBase().ToLocal(p))
+				d := r.late
+				h.holdDrop(d, r.lateTarget.WidgetBase().ToLocal(p))
+				if r.late != d {
+					h.freeDrop(d) // OnDragOver closed the window
+				}
 			}
 			r.over, r.dropTarget, r.dropMimes, r.dropMime = nil, nil, nil, ""
 			return

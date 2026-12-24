@@ -312,6 +312,7 @@ type Screen struct {
 	// lastAtEdge: that character ended at the right edge, so the cursor
 	// could not move past it and is still on it.
 	lastAtEdge  bool
+	rowBreak    uint8 // see breakStep
 	title       string
 	titles      []string // CSI 22 t pushes, CSI 23 t pops
 	bell        bool     // BEL since TakeBell
@@ -558,6 +559,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if cols == s.cols && rows == s.rows {
 		return
 	}
+	s.rowBreak = 0 // the row it is about may be elsewhere
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.

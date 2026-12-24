@@ -15,6 +15,7 @@ import (
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
 	s.lastAtEdge = false
+	s.breakStep(b)
 	switch b {
 	case 0x07: // BEL
 		s.bell = true
@@ -217,6 +218,7 @@ func (s *Screen) scrollDown(top, bot, n int) {
 }
 
 func (s *Screen) esc(inter []byte, final byte) {
+	s.rowBreak = 0
 	if len(inter) > 0 {
 		switch {
 		case len(inter) == 1 && inter[0] >= '(' && inter[0] <= '+':
@@ -393,6 +395,9 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	if final != 'm' {
+		s.rowBreak = 0
+	}
 	if s.rep.in {
 		s.repaintAtBottom()
 	}

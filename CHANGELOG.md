@@ -13,6 +13,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.3 | 2.1 |
 | 0.4 | 2.2 |
 
+## Unreleased (0.4.2)
+
+### RadLib
+- text/vt (#274): `Resize` to a narrower window and back no longer lets bash erase output above its prompt when the prompt has colours and the command line wraps. Where the colours make readline lose count of the columns, it goes from a full row to the next with a line break of its own; the screen now takes that for the wrapped line it is. Copying such a command gives one line too. `ResizeAtRedraw`, which RadUI's terminal uses, did not lose output.
+
 ## 0.4.1 (2026-12-23)
 
 Release notes: [release/v0.4.1-notes.md](release/v0.4.1-notes.md).

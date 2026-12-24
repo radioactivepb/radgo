@@ -310,6 +310,9 @@ type CodeEditor struct {
 	// widest line with them.
 	hints    []codeHint
 	hintCols int
+	// moved are the changes the folds, hints and lenses have not taken
+	// yet (codemoves.go).
+	moved []buffer.Change
 	// Code lenses by line (codelens.go), the one under the pointer and
 	// the one pressed, and how far right those drawn reach.
 	lenses            []*codeLens
@@ -365,6 +368,7 @@ func NewCodeEditor() *CodeEditor {
 	c.caret = c.buf.NewMark(0, buffer.After)
 	c.anchor = c.buf.NewMark(0, buffer.After)
 	c.buf.Watch(c.watch)
+	c.buf.WatchEdits(func([]buffer.Change) { c.settle() })
 	c.ContextMenu = c.EditMenu
 	c.s.owner = &c.Base
 	c.s.v, c.s.h = true, true
@@ -767,9 +771,9 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
 	c.adjustMarks(ch)
 	c.adjustCompletions(ch)
-	c.adjustFolds(ch)
-	c.adjustHints(ch)
-	c.adjustLenses(ch)
+	if len(c.folds) > 0 || len(c.hints) > 0 || len(c.lenses) > 0 {
+		c.moved = append(c.moved, ch)
+	}
 	c.viewOK = false
 	c.adjustSnippet(ch)
 	if c.dragUnit > 1 {
@@ -786,6 +790,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 // with the changes since the last flush. It reports whether there were
 // any.
 func (c *CodeEditor) flush() bool {
+	c.settle()
 	if len(c.pending) == 0 {
 		return false
 	}

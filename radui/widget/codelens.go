@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
@@ -109,17 +108,19 @@ func (c *CodeEditor) CodeLenses() []CodeLens {
 	return out
 }
 
-// adjustLenses moves the lenses through a change to the buffer. Those of
+// adjustLenses moves the lenses through changes to the buffer. Those of
 // a line that is deleted go with it: on the next line, "Run test" would
 // run another test than the one below it.
-func (c *CodeEditor) adjustLenses(ch buffer.Change) {
+func (c *CodeEditor) adjustLenses(runs []codeRun) {
 	gone := false
 	for _, l := range c.lenses {
-		if ch.RemovedLines > 0 && l.off >= ch.Off && l.off < ch.Off+ch.Removed {
-			l.off, gone = -1, true
-			continue
+		for k := 0; k < len(runs) && l.off >= 0; k++ {
+			y, lost := runs[k].move(l.off, true)
+			if lost {
+				y, gone = -1, true
+			}
+			l.off = y
 		}
-		l.off = codeAdjust(l.off, ch, true)
 	}
 	if gone {
 		c.lenses = slices.DeleteFunc(c.lenses, func(l *codeLens) bool { return l.off < 0 })

@@ -86,6 +86,7 @@ func (v *codeView) line(k int) int {
 
 // view returns where the lines are, or nil while every line is one row.
 func (c *CodeEditor) view() *codeView {
+	c.settle()
 	if c.nClosed == 0 && len(c.lenses) == 0 {
 		return nil
 	}

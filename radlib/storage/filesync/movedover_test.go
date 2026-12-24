@@ -20,6 +20,7 @@ func settledPair(t *testing.T, plain bool) *memPair {
 	}
 	for name, data := range map[string]string{
 		"x": "xxxx", "y": "yyyy", "z": "zzzz", "dir/d": "dddd", "hidden/h": "hhhh", "long": "longer",
+		"empty1": "", "empty2": "",
 	} {
 		p.save(p.a, name, data)
 	}
@@ -75,6 +76,7 @@ func TestMovedOverSameSizeAndTime(t *testing.T) {
 		{"nothing gone", false, func(p *memPair) {}, nil},
 		{"only new files", false, func(p *memPair) { p.save(p.a, "new", "nnnn") }, nil},
 		{"deleted", false, func(p *memPair) { p.lose(p.a, "x") }, but("x")},
+		{"an empty one deleted", false, func(p *memPair) { p.lose(p.a, "empty1") }, nil},
 		{"one over another", false, func(p *memPair) { move(p, "x", "y") }, but("x")},
 		{"a chain", false, func(p *memPair) { move(p, "x", "y"); p.rename(p.a, "z", "x") }, but("z")},
 		{"from a folder that is gone", false, func(p *memPair) {
@@ -186,5 +188,63 @@ func TestMovedOverNotBroughtOver(t *testing.T) {
 				p.want("x", "edit")
 			}
 		})
+	}
+}
+
+// A sync that is refused forgets nothing, but the user may put the lost files
+// back. Then y is all that is wrong, and nothing gives it away any more.
+func TestMovedOverRefused(t *testing.T) {
+	p := settledPair(t, true)
+	p.s.opt.MaxDeletes = 1
+	old := p.a.root.clone()
+	for _, name := range []string{"y", "z", "long"} {
+		p.lose(p.a, name)
+	}
+	p.rename(p.a, "x", "y")
+	var stop *DeleteError
+	if _, err := p.s.Sync(ctx); !errors.As(err, &stop) {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"x", "z", "long"} {
+		p.a.root.kids[name] = old.kids[name]
+	}
+	p.now = p.now.Add(time.Hour)
+	p.sync()
+	p.want("y", "xxxx")
+}
+
+// d/y was moved to z on A, and x over it, while B cannot list d. So B has the
+// content of y twice for a while. If its user deletes z, d/y stays.
+func TestMovedOverUnseen(t *testing.T) {
+	for _, plain := range []bool{true, false} {
+		for _, keep := range []time.Duration{0, -1} {
+			p := settledPair(t, plain)
+			p.s.opt.KeepOld = keep
+			p.lose(p.a, "z")
+			p.sync()
+			p.rename(p.a, "dir/d", "z")
+			p.rename(p.a, "x", "dir/d")
+			p.hook = func(side Side, op string, paths ...string) error {
+				if op == "list" && side == B && paths[0] == "dir" {
+					return errors.New("no access")
+				}
+				return nil
+			}
+			if _, err := p.s.Sync(ctx); !errors.Is(err, ErrIncomplete) {
+				t.Fatal(err)
+			}
+			p.hook = nil
+			p.want("z", "dddd")
+			p.lose(p.b, "z")
+			for range 3 {
+				p.now = p.now.Add(time.Hour)
+				p.s.Sync(ctx)
+			}
+			for i, d := range []*memDisk{p.a, p.b} {
+				if c := contents(d); c["dddd"] != 1 || c["xxxx"] != 1 {
+					t.Errorf("plain %v, KeepOld %v, %v:\n%s", plain, keep, Side(i), show(d.files(false)))
+				}
+			}
+		}
 	}
 }

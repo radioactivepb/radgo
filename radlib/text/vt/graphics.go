@@ -795,7 +795,8 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	}
 	path := name
 	if c.medium == 's' {
-		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+		// glibc keeps named semaphores there too, as sem.NAME.
+		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || strings.HasPrefix(name, "sem.") {
 			return nil, nil, fmt.Errorf("EINVAL:bad shared memory name")
 		}
 		path = filepath.Join(shmDir, name)
@@ -850,7 +851,8 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	switch c.medium {
 	case 's':
 		// Nearly any object holds the pixels of some small picture, so it
-		// must also look as if it was made for this one (#358).
+		// must also have the size of this one (#358). One that stays is not
+		// paid for: a program that sends many gets EBUSY after a while.
 		page := int64(os.Getpagesize())
 		rest := st.Size() - int64(len(data))
 		if c.off != 0 || !ownFile(st) || rest < 0 || rest >= page {
@@ -861,12 +863,16 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 			break
 		}
 		// Remove the name in the shared memory directory, as shm_unlink
-		// does, never what it resolved to: if the name was swapped for a
-		// link since the check above, only the link goes (#374).
+		// does, never what it resolved to (#374).
 		consume = func(used int) bool {
 			fits := int64(used) == st.Size() || st.Size()%page == 0 && st.Size()-int64(used) < page &&
 				allZero(data[used:]) && allZero(tail)
-			return fits && os.Remove(shmName) == nil
+			if !fits {
+				return false
+			}
+			// Decoding took a while: the name must still be this object's.
+			now, err := os.Lstat(shmName)
+			return err == nil && os.SameFile(now, st) && os.Remove(shmName) == nil
 		}
 	case 't':
 		// Only delete temp files that look like they were made for this

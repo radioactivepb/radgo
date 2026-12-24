@@ -35,9 +35,10 @@ type Options struct {
 	// otherwise make the terminal read this machine's files. Only regular
 	// files outside /proc, /sys and /dev are ever read, without following
 	// a symlink after it was checked. As the protocol asks, a shared
-	// memory object is removed once its image is shown, but only if it is
-	// the user's own and holds that image and nothing else (it may be
-	// filled with zeros to a whole page). SetFileMedia changes it later.
+	// memory object is removed once its image is decoded, but only if it
+	// belongs to the user and is exactly as large as the image, or filled
+	// with zeros to a whole page. Output that knows an object's name can
+	// still have it removed. SetFileMedia changes it later.
 	FileMedia bool
 
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name

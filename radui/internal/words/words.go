@@ -1,6 +1,6 @@
 // Package words finds words for the widgets and the accessibility tree, so
 // that a double click, Ctrl+Right and a screen reader agree on what a word
-// is.
+// is. (For UI Automation on Windows a word also has the spaces after it.)
 package words
 
 import (

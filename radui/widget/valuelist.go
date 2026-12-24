@@ -218,6 +218,10 @@ func (l *ListOf[T]) Item(i int) T {
 // changes nothing, and a list without Multi never ends up with more than
 // one selected row. Values that are not equal to themselves (a float
 // NaN) never match, so they lose their selection.
+//
+// A drag of the list's rows goes on with the same items, told apart the
+// same way. It moves nothing if the pressed item of a reorder is gone,
+// and no longer reorders if all the items of a drag of OnDragStart are.
 func (l *ListOf[T]) SetItems(items []T) {
 	type occ struct {
 		v T
@@ -245,6 +249,7 @@ func (l *ListOf[T]) SetItems(items []T) {
 	cur, hasCur := at(l.List.cursor)
 	anc, hasAnc := at(l.List.anchor)
 
+	was := l.items
 	l.items = append([]T(nil), items...)
 	clear(l.List.selected)
 	clear(seen)
@@ -284,7 +289,27 @@ func (l *ListOf[T]) SetItems(items []T) {
 		anchor = cursor
 	}
 	l.List.cursor, l.List.anchor = cursor, anchor
-	l.List.SetCount(len(l.items))
+	var now func(int) int
+	editing := l.List.rename.field != nil
+	if editing || l.List.rename.slowRow >= 0 || l.List.holdsRows() {
+		now = rowsNow(was, l.items)
+	}
+	if editing {
+		// The rename follows its item, or ends with it.
+		if row := now(l.List.rename.row); row < 0 {
+			l.List.EndEdit(false)
+		} else {
+			l.List.rename.row = row
+		}
+	}
+	if row := l.List.rename.slowRow; row >= 0 && now(row) != row {
+		l.List.cancelSlowEdit() // the click was on another item's row
+		l.List.rename.slowRow = -1
+	}
+	l.List.replaceRows(len(l.items), now)
+	if l.List.rename.field != nil {
+		l.List.placeEditor()
+	}
 }
 
 // BindItems keeps the list's items and v in step until unbind: the list

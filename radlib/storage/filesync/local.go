@@ -20,8 +20,9 @@ type DirOptions struct {
 	// removable drive that gets another drive letter. It must name this
 	// one folder for sure, so take it from the drive itself (its volume
 	// ID, or a file the app put there) and not from the place it is
-	// mounted at: with the state of another folder, files would look
-	// deleted, and older versions would replace newer ones.
+	// mounted at: to the state of another folder, files look deleted or
+	// changed. A sync stops then (see DeleteError.Unmarked), but it cannot
+	// say what is right.
 	ID string
 }
 
@@ -244,7 +245,7 @@ func (l *local) list(p string) ([]node, error) {
 	}
 	out := make([]node, 0, len(names))
 	for _, name := range names {
-		fi, err := d.root.Lstat(name)
+		fi, err := lstatIn(d.root, name)
 		if err != nil {
 			// Gone again, or unreadable. The caller must know that there
 			// was something.
@@ -269,7 +270,7 @@ func (l *local) lstat(p string) (node, error) {
 		return node{}, err
 	}
 	defer d.close()
-	fi, err := d.root.Lstat(name)
+	fi, err := lstatIn(d.root, name)
 	if err != nil {
 		return node{}, err
 	}
@@ -288,7 +289,7 @@ func (l *local) open(p string, want node) (source, error) {
 		return nil, err
 	}
 	defer d.close()
-	fi, err := d.root.Lstat(name)
+	fi, err := lstatIn(d.root, name)
 	if err != nil {
 		return nil, err
 	}

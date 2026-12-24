@@ -397,6 +397,19 @@ func (r *Region) same(req request) bool {
 // region's top is above the window (see Draw).
 func (r *Region) Waiting() bool { return r.want != nil }
 
+// OutOfReach reports whether the region's top is above the window as
+// the terminal is now, so that a draw or output above would leave the
+// rows that scrolled off as a copy. It is for a caller that can hold
+// output back until then: the window may have shrunk since the last
+// Draw, and Waiting does not know. It writes nothing.
+func (r *Region) OutOfReach() bool {
+	if r.locate() == 0 {
+		return false
+	}
+	r.moved = true // as in Draw: the next look works it out again
+	return true
+}
+
 // logical joins the rows of req that its cont says are one line cut in
 // two, and returns the lines without their escape sequences, and the
 // line and the cell of it that the cursor is on.

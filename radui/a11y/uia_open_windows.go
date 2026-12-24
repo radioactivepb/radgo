@@ -94,10 +94,10 @@ func (a *Adapter) Remove(win uint32) { a.u.Remove(win) }
 func (a *Adapter) Close() { a.u.Close() }
 
 func init() {
-	// Package widget makes table cells for this adapter only (radgo #65).
-	a11ycells.Want = func(ad any) bool {
+	// Package widget makes nodes for table cells (radgo #65).
+	a11ycells.Want = func(ad any) (cells, more bool) {
 		a, ok := ad.(*Adapter)
-		return ok && a != nil
+		return ok && a != nil, false
 	}
 	// Package widget names a window's native popups through
 	// internal/a11ypopup before each Update (radgo #36).

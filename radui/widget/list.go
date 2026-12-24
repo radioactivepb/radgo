@@ -151,10 +151,16 @@ type List struct {
 
 	// Unexported hooks for wrappers such as ListOf, called before the
 	// exported callbacks so those stay free for the application.
-	activateHook   func(i int) bool                 // reports whether it handled it
-	moveHook       func(rows []int, to int)         // the wrapper reorders its data
-	movedHook      func(rows []int, to int)         // runs after the selection follows the move
-	accessHook     func(i int, n *a11y.Node)        // adds to row i's accessible node
+	activateHook func(i int) bool          // reports whether it handled it
+	moveHook     func(rows []int, to int)  // the wrapper reorders its data
+	movedHook    func(rows []int, to int)  // runs after the selection follows the move
+	accessHook   func(i int, n *a11y.Node) // adds to row i's accessible node
+	// accKeys starts a new walk of the rows for the accessibility tree
+	// and returns row i's key in it, and accRow is the row a key given out
+	// in the last walk is for, -1 if it is gone. Nil where the key is the
+	// row's number.
+	accKeys        func() func(i int) int
+	accRow         func(key int) int
 	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
@@ -207,14 +213,80 @@ func (l *List) Count() int { return l.count }
 // rebuilt. A change of the count ends a reorder drag without moving
 // anything, since the rows it was moving may be gone.
 func (l *List) SetCount(n int) {
-	if l.table != nil {
-		l.table.cells = nil // as Table.SetCount does (#310)
-	}
 	if n = max(0, n); n != l.count {
 		// The pressed row named a row of the old model (#200).
 		l.finishDrag(false)
 		l.pressRow = -1
 		l.dnd.outRows = nil // a drag out goes on, but no longer reorders
+	}
+	l.resize(n)
+}
+
+// replaceRows is SetCount for a wrapper that knows which item each row
+// showed: the pressed row and the rows of a drag follow their items
+// instead of ending or, at the same count, naming others (#306). now
+// gives the new row of an old one, -1 when its item is gone.
+func (l *List) replaceRows(n int, now func(int) int) {
+	if l.pressRow >= 0 {
+		if l.pressRow = now(l.pressRow); l.pressRow < 0 {
+			l.finishDrag(false)
+		}
+	}
+	l.dragGap = min(l.dragGap, n) // the gap under the pointer
+	if l.dnd.outRows != nil {
+		// A new slice: a drag's Items may be the old one.
+		var rows []int
+		for _, i := range l.dnd.outRows {
+			if j := now(i); j >= 0 {
+				rows = append(rows, j)
+			}
+		}
+		slices.Sort(rows)
+		l.dnd.outRows = rows
+	}
+	l.resize(n)
+}
+
+// holdsRows reports whether a press or a drag names rows by number,
+// which replaceRows has to follow.
+func (l *List) holdsRows() bool { return l.pressRow >= 0 || l.dnd.outRows != nil }
+
+// rowsNow returns, for rows that showed was and now show is, where the
+// item of each old row is: the k-th item equal to v stays the k-th, as
+// the selection does, and -1 is one that is gone.
+func rowsNow[T comparable](was, is []T) func(int) int {
+	type occ struct {
+		v T
+		k int
+	}
+	seen := make(map[T]int, len(is))
+	at := make(map[occ]int, len(is))
+	for i, v := range is {
+		at[occ{v, seen[v]}] = i
+		seen[v]++
+	}
+	clear(seen)
+	to := make([]int, len(was))
+	for i, v := range was {
+		j, ok := at[occ{v, seen[v]}]
+		if !ok {
+			j = -1
+		}
+		to[i] = j
+		seen[v]++
+	}
+	return func(i int) int {
+		if i < 0 || i >= len(to) {
+			return -1
+		}
+		return to[i]
+	}
+}
+
+// resize is SetCount with what names a row by its number seen to.
+func (l *List) resize(n int) {
+	if l.table != nil {
+		l.table.cells = nil // as Table.SetCount does (#310)
 	}
 	l.count = n
 	for i := range l.selected {

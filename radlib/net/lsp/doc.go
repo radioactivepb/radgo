@@ -68,7 +68,8 @@
 //
 // Not supported: pull diagnostics, inlay hints, code lens, folding
 // ranges, document links and symbols, call and type hierarchy, workspace
-// symbols, on-type formatting, notebooks, didChangeWatchedFiles, dynamic
+// symbols, on-type formatting, notebooks, watching files (FilesChanged
+// tells the server of the program's own changes), dynamic
 // registration (requests for it are accepted and ignored), snippets in
 // completions, and resource operations in workspace edits (create, rename
 // and delete files). Client.Call and Client.Notify send any request with the program's own types. A server

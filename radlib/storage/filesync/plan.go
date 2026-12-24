@@ -112,7 +112,7 @@ type step struct {
 	// follows is the Copy or Replace, one of needs, that brings what this
 	// Replace removes to its new place. See moves.
 	follows *step
-	moved   []moved // Delete: what the state remembers of moves from there
+	family  *family // Delete, Replace: what the state remembers of moves of the file
 
 	equal [2]*item // a hidden step: files found to be equal, now first recorded
 
@@ -190,7 +190,7 @@ type planner struct {
 	dropped []string // paths whose records go
 	spared  []string // and these, if the plan is not refused
 	renames []*step
-	found   map[heldAt]bool // see Plan
+	found   map[heldAt]bool // of our files moved aside, by the name without folder
 
 	moved    []moved    // from the state: moves that an earlier run may not have finished
 	addMoved []moved    // moves of this plan
@@ -198,6 +198,7 @@ type planner struct {
 	missed   [2][]*item // files that do not get to the other side now, because of an error
 	blind    [2]bool    // there is a folder of the last sync that cannot be listed
 	unread   bool       // something was left out because it could not be read
+	marked   [2]bool    // the folder has the marker of the last sync
 }
 
 func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
@@ -210,31 +211,48 @@ func (s *Syncer) plan(ctx context.Context) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := &planner{run: r, files: files, base: baseTree(files), taken: make(map[string]bool), moved: moved}
+	pl := &planner{run: r, files: files, taken: make(map[string]bool), moved: moved}
 	for i := range pl.sides {
 		if pl.sides[i], err = r.scan(ctx, Side(i)); err != nil {
 			return nil, err
 		}
 	}
-	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode, journal: journal}
+	p := &Plan{owner: s, gen: s.gen, roots: r.rootNode}
+	if p.marks, err = s.st.loadMarks(); err != nil {
+		return nil, err
+	}
 	for i, sc := range pl.sides {
 		p.temps[i] = sc.temps
+		p.found[i] = sc.marks
+		pl.marked[i] = p.marks[i].fits(sc.marks)
 	}
 	if err := pl.recovery(journal); err != nil {
 		return nil, err
 	}
-	if p.Recovery = len(pl.steps) > 0; !p.Recovery {
+	p.Recovery = len(pl.steps) > 0
+	var suspects []suspect
+	if !p.Recovery {
+		suspects = pl.movedOver() // before cutOff, which forgets some that are gone
+	}
+	if p.over, p.elsewhere, err = pl.cutOff(journal, p.marks); err != nil {
+		return nil, err
+	}
+	pl.base = baseTree(files)
+	if !p.Recovery {
 		if err := pl.children("", [2]*item{pl.sides[A].root, pl.sides[B].root}, pl.base, nil); err != nil {
 			return nil, err
 		}
 		if err := pl.moves(); err != nil {
 			return nil, err
 		}
+		p.doubted = pl.unconfirmed(suspects)
 		p.Deletes = pl.deletes
-		p.Stop = pl.stop(files)
+		if p.Stop, p.Replaces, err = pl.stop(files); err != nil {
+			return nil, err
+		}
 	}
 	pl.order()
-	p.steps, p.dropped, p.found = pl.steps, pl.dropped, pl.found
+	p.steps, p.dropped, p.marked = pl.steps, pl.dropped, pl.marked
 	p.addMoved, p.delMoved, p.spared = pl.addMoved, pl.delMoved, pl.spared
 	for _, st := range pl.steps {
 		if !st.hidden {
@@ -409,12 +427,40 @@ func (pl *planner) children(p string, x [2]*item, base *baseNode, dep *step) err
 	if err != nil {
 		return err
 	}
-	for _, c := range list {
+	for i, c := range list {
+		if i%batchFiles == 0 {
+			pl.warm(list[i:min(i+batchFiles, len(list))])
+		}
 		if _, err := pl.merge(join(p, c.name), c.x, c.base, c.dep); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// warm prepares the files that merge is going to read, or most of them.
+func (pl *planner) warm(list []child) {
+	var files [2][]string
+	for _, c := range list {
+		a, b := c.x[A], c.x[B]
+		if a == nil || b == nil || a.kind != kindFile || b.kind != kindFile || a.blocked || b.blocked {
+			continue
+		}
+		for i, it := range c.x {
+			reads := a.size == b.size
+			if c.base.kind() == kindFile {
+				reads = it.size == c.base.rec.side[i].size && !pl.settled(Side(i), it, c.base.rec)
+			}
+			if reads {
+				files[i] = append(files[i], it.path)
+			}
+		}
+	}
+	for side, list := range files {
+		if len(list) > 0 {
+			pl.trees[side].warm(pl.ctx, list)
+		}
+	}
 }
 
 // mergeKids is children for a folder that one side lacks. It reports on
@@ -930,13 +976,20 @@ func (pl *planner) hash(side Side, it *item) (digest, error) {
 	return h, nil
 }
 
+// settled reports whether a file certainly is as at the last sync, by its
+// looks alone.
+func (pl *planner) settled(side Side, it *item, rec *record) bool {
+	st := rec.side[side]
+	return st.looksLike(it.node) && st.seen == 0 && !pl.s.opt.Checksum && !it.mayBeOther()
+}
+
 // unchanged reports whether a file still has the content of the last sync.
 func (pl *planner) unchanged(side Side, it *item, rec *record) (bool, error) {
 	st := rec.side[side]
 	if it.size != st.size {
 		return false, nil
 	}
-	if st.looksLike(it.node) && st.seen == 0 && !pl.s.opt.Checksum && !it.mayBeOther() {
+	if pl.settled(side, it, rec) {
 		h := rec.hash
 		it.hash = &h
 		pl.same[side]++
@@ -965,7 +1018,7 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 		}
 		old := rec.side[i]
 		n.side[i] = pl.stampOf(it)
-		if old.looksLike(it.node) && it.seen >= old.seen {
+		if old.seen >= 0 && old.looksLike(it.node) && it.seen >= old.seen {
 			// The file already looked like this at old.seen, so its last
 			// clock tick is over once settleAfter has gone by. It takes
 			// longer until the system has surely written it to disk.
@@ -985,12 +1038,23 @@ func (pl *planner) refresh(p string, x [2]*item, rec *record, dep *step) {
 	}
 }
 
-// stop checks the two rules that stop a sync with too many deletions.
-func (pl *planner) stop(files map[string]*record) *DeleteError {
+// stop checks the rules that stop a sync which would delete or replace too
+// much. It also returns how many files each side would have replaced.
+func (pl *planner) stop(files map[string]*record) (stop *DeleteError, replaces [2]int, err error) {
 	known := 0
 	for _, r := range files {
 		if r.kind == kindFile {
 			known++
+		}
+	}
+	var deletes [2]int // with those of moved files
+	for _, st := range pl.steps {
+		switch {
+		case st.hidden:
+		case st.Op == Delete:
+			deletes[st.Side]++
+		case st.Op == Replace:
+			replaces[st.Side]++
 		}
 	}
 	for i, n := range pl.deletes {
@@ -999,7 +1063,12 @@ func (pl *planner) stop(files map[string]*record) *DeleteError {
 		// of the same names. So it counts as empty too when no known file is
 		// as it was. With one or two files to delete that can be the user.
 		if n > 0 && (pl.sides[side.other()].files == 0 || n >= 3 && pl.same[side.other()] == 0) {
-			return &DeleteError{Side: side, Emptied: true, Deletes: n, Known: known}
+			return &DeleteError{Side: side, Emptied: true, Unmarked: !pl.marked[side.other()], Deletes: n, Known: known}, replaces, nil
+		}
+	}
+	for i := range pl.sides {
+		if side := Side(i); deletes[side]+replaces[side] > 0 && !pl.marked[side.other()] {
+			return &DeleteError{Side: side, Unmarked: true, Deletes: deletes[side], Replaces: replaces[side], Known: known}, replaces, nil
 		}
 	}
 	limit := pl.s.opt.MaxDeletes
@@ -1011,8 +1080,50 @@ func (pl *planner) stop(files map[string]*record) *DeleteError {
 	}
 	for i, n := range pl.deletes {
 		if n > limit {
-			return &DeleteError{Side: Side(i), Deletes: n, Known: known, Limit: limit}
+			return &DeleteError{Side: Side(i), Deletes: n, Known: known, Limit: limit}, replaces, nil
 		}
 	}
-	return nil
+	limit = pl.s.opt.MaxReplaces
+	switch {
+	case limit < 0:
+		limit = math.MaxInt
+	case limit == 0:
+		limit = max(known/2, 20)
+	}
+	for i, n := range replaces {
+		if n <= limit {
+			continue
+		}
+		if n, err = pl.overwritten(Side(i)); err != nil {
+			return nil, replaces, err
+		}
+		if n > limit {
+			return &DeleteError{Side: Side(i), Replaces: n, Known: known, Limit: limit}, replaces, nil
+		}
+	}
+	return nil, replaces, nil
+}
+
+// overwritten returns how many files on a side are replaced and do not come
+// back under another name, as those in a row of log files do.
+func (pl *planner) overwritten(side Side) (int, error) {
+	sizes := make(map[int64]bool)
+	var list []*step
+	for _, st := range pl.steps {
+		if st.Op == Replace && st.Side == side && !st.hidden {
+			list = append(list, st)
+			sizes[st.dst.size] = true
+		}
+	}
+	found, _, err := pl.arrivals(side, sizes)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, st := range list {
+		if len(found[st.base]) == 0 {
+			n++
+		}
+	}
+	return n, nil
 }

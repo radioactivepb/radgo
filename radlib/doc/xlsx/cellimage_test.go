@@ -233,6 +233,8 @@ type richWorkbook struct {
 	blocks   int    // value metadata blocks, all naming the first
 	alt      string
 	relAttrs string // more attributes of the rich value relationship
+	rels     int    // rich value relationships, all naming the picture
+	target   string // the picture's part, else i.png
 }
 
 const richBlock = `<bk><extLst><ext><rvb i="%d"/></ext></extLst></bk>`
@@ -243,6 +245,10 @@ func (r richWorkbook) open(t *testing.T) *Sheet {
 	}
 	if r.future == "" {
 		r.future = `<futureMetadata name="XLRICHVALUE">` + fmt.Sprintf(richBlock, 0) + `</futureMetadata>`
+	}
+	target := r.target
+	if target == "" {
+		target = "i.png"
 	}
 	const rels = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
 	rel := func(id, typ, target string) string {
@@ -261,8 +267,8 @@ func (r richWorkbook) open(t *testing.T) *Sheet {
 			`<valueMetadata>` + strings.Repeat(`<bk><rc t="1" v="0"/></bk>`, max(r.blocks, 1)) + `</valueMetadata></metadata>`,
 		"xl/rv.xml":            `<rvData><rv s="0"><v>0</v><v>` + r.alt + `</v></rv><rv s="0"><v>0</v><v>second</v></rv></rvData>`,
 		"xl/st.xml":            `<rvStructures><s t="_localImage"><k n="_rvRel:LocalImageIdentifier"/><k n="Text"/></s></rvStructures>`,
-		"xl/rr.xml":            `<richValueRels><rel ` + r.relAttrs + ` id="i"/></richValueRels>`,
-		"xl/_rels/rr.xml.rels": rels + rel("i", "image", "i.png") + `</Relationships>`,
+		"xl/rr.xml":            `<richValueRels>` + strings.Repeat(`<rel `+r.relAttrs+` id="i"/>`, max(r.rels, 1)) + `</richValueRels>`,
+		"xl/_rels/rr.xml.rels": rels + rel("i", "image", target) + `</Relationships>`,
 		"xl/i.png":             "png",
 	} {
 		f, err := z.Create(name)
@@ -326,5 +332,22 @@ func TestCellImagesManyAttributes(t *testing.T) {
 	// Reading them for every block takes over 40 seconds.
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+// The part a relationship names is looked up once, not for every entry
+// naming it: its name can be of any length.
+func TestCellImagesLongTarget(t *testing.T) {
+	s := richWorkbook{rels: 20_000, target: strings.Repeat("a", 1<<20)}.open(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got, err := s.CellImages()
+	runtime.ReadMemStats(&after)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%d pictures, %v", len(got), err)
+	}
+	// Looking the name up each time copies 20 GiB.
+	if n := after.TotalAlloc - before.TotalAlloc; n > 256<<20 {
+		t.Errorf("allocated %d MiB", n>>20)
 	}
 }

@@ -291,29 +291,41 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 				if rd.budget -= int64(len(pic.alt)); rd.budget < 0 {
 					return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
 				}
-				pic.contentType = pkg.ContentType(pic.target)
+			}
+			file := pic.file
+			if !file.read {
+				file.read = true
+				file.contentType = pkg.ContentType(file.part)
 				if !s.wb.noImages {
-					b, ok := rd.data[partKey(pic.target)]
+					b, ok := rd.data[partKey(file.part)]
 					if !ok {
-						if b, err = rd.read(pkg, pic.target); err != nil {
+						if b, err = rd.read(pkg, file.part); err != nil {
 							if errors.Is(err, ErrTooLarge) {
 								err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
 							}
 							return out, err
 						}
-						rd.data[partKey(pic.target)] = b
+						rd.data[partKey(file.part)] = b
 					}
-					pic.data = b
+					file.data = b
 				}
 			}
-			out = append(out, CellImage{Col: col, Row: row, AltText: pic.alt, ContentType: pic.contentType, Data: pic.data})
+			out = append(out, CellImage{Col: col, Row: row, AltText: pic.alt, ContentType: file.contentType, Data: file.data})
 		}
 	}
 }
 
 // richImage is the picture of one rich value.
 type richImage struct {
-	target, alt string
+	file *richFile
+	alt  string
+	read bool // a cell using it was read
+}
+
+// richFile is the image part of one relationship, which many rich values
+// can share. Its name may be long: it is looked up once.
+type richFile struct {
+	part string
 	// The rest is filled when the first cell using it is read.
 	read        bool
 	contentType string
@@ -384,14 +396,14 @@ func (wb *Workbook) richImages() ([]*richImage, error) {
 			return nil, err
 		}
 	}
-	targets := map[string]string{}
+	files := map[string]*richFile{}
 	list, err := wb.pkg.Rels(wb.valueRelPart)
 	if err != nil {
 		return nil, partErr("part", err)
 	}
 	for _, r := range list {
-		if !r.External && r.HasType("/image") {
-			targets[r.ID] = r.Target
+		if !r.External && r.HasType("/image") && wb.pkg.Has(r.Target) {
+			files[r.ID] = &richFile{part: r.Target}
 		}
 	}
 	// The places of each structure's keys that matter.
@@ -413,15 +425,12 @@ func (wb *Workbook) richImages() ([]*richImage, error) {
 	}
 	// Each relationship and rich value is resolved once: any number of
 	// blocks and cells can name one.
-	relTargets := make([]string, len(rels.Rel))
+	relFiles := make([]*richFile, len(rels.Rel))
 	for i, r := range rels.Rel {
 		for _, a := range r.Attrs {
 			if a.Name.Local == "id" {
-				relTargets[i] = targets[a.Value]
+				relFiles[i] = files[a.Value]
 			}
-		}
-		if !wb.pkg.Has(relTargets[i]) {
-			relTargets[i] = ""
 		}
 	}
 	resolve := func(n int) *richImage {
@@ -434,10 +443,10 @@ func (wb *Workbook) richImages() ([]*richImage, error) {
 			return nil
 		}
 		j, err := strconv.Atoi(strings.TrimSpace(rv.V[sh.image]))
-		if err != nil || j < 0 || j >= len(relTargets) || relTargets[j] == "" {
+		if err != nil || j < 0 || j >= len(relFiles) || relFiles[j] == nil {
 			return nil
 		}
-		pic := &richImage{target: relTargets[j]}
+		pic := &richImage{file: relFiles[j]}
 		// An escaped character takes up to 7 bytes.
 		if sh.alt >= 0 && sh.alt < len(rv.V) && len(rv.V[sh.alt]) <= 7*maxAltText {
 			pic.alt = unescapeX(rv.V[sh.alt])

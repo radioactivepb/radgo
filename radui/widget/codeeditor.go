@@ -1244,7 +1244,7 @@ func (c *CodeEditor) sync(reveal bool) {
 	}
 	lh, pad := c.lineH(), c.pad()
 	c.scrollRange()
-	if reveal {
+	if reveal && c.root != nil { // OnScroll may have removed it
 		p := c.caret.Offset()
 		ln := c.buf.LineOf(p)
 		x := c.caretX(ln, p)

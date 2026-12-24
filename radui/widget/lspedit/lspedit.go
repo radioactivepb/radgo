@@ -347,10 +347,7 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		items := make([]widget.CompletionItem, 0, len(l.Items))
 		for i := range l.Items {
 			it := &l.Items[i]
-			w := widget.CompletionItem{Label: it.Label, Detail: it.Detail, Text: it.Text(), Filter: it.FilterText, Data: it}
-			if it.LabelDetail != "" {
-				w.Detail = strings.TrimSpace(it.LabelDetail + " " + it.Detail)
-			}
+			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: it}
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
 			}
@@ -360,6 +357,22 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		b.lists++
 	})
 	return nil
+}
+
+// rowDetail is what a completion's row shows beside its label: the
+// server's labelDetails detail and its detail. gopls puts a function's
+// signature in both ("(a int) error" and "func(a int) error"), so a
+// detail that holds the whole of the first is left out. Others split the
+// two, as clangd does with parameters and return type.
+func rowDetail(labelDetail, detail string) string {
+	l := strings.TrimSpace(labelDetail)
+	if l == "" {
+		return detail
+	}
+	if strings.Contains(detail, l) {
+		return l
+	}
+	return strings.TrimSpace(l + " " + detail)
 }
 
 // completed applies a chosen item's additional edits (an import), after

@@ -1016,12 +1016,22 @@ func (ww *x11Window) setCursor(c Cursor) {
 
 // The glyphs of the core "cursor" font for each Cursor: the XC_ names
 // of X11/cursorfont.h are in x11cursor_linux_test.go. CursorNotAllowed is
-// XC_circle, the font having no crossed circle. Cursor themes (Xcursor)
-// are issue #35.
+// XC_circle, the font having no crossed circle. A shape with no glyph (0)
+// shows its fallback's. Cursor themes (Xcursor) are issue #35.
 var x11CursorGlyphs = [...]uint16{
 	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
 	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
 	CursorResizeNS: 116, CursorResizeNESW: 12, CursorResizeNWSE: 14,
+	CursorHelp: 92, CursorCell: 90, CursorGrab: 58,
+	CursorResizeN: 138, CursorResizeE: 96, CursorResizeS: 16, CursorResizeW: 70,
+	CursorResizeNE: 136, CursorResizeNW: 134, CursorResizeSE: 14, CursorResizeSW: 12,
+}
+
+// x11Glyph is the cursor font glyph that shows c.
+func x11Glyph(c Cursor) uint16 {
+	return x11CursorGlyphs[resolveCursor(c, func(c Cursor) bool {
+		return int(c) < len(x11CursorGlyphs) && x11CursorGlyphs[c] != 0
+	})]
 }
 
 func (b *x11Backend) applyCursor(ww *x11Window) {
@@ -1069,7 +1079,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		b.c.FreePixmap(pix)
 		return id
 	}
-	if int(c) >= len(x11CursorGlyphs) || b.noCursorFont {
+	if b.noCursorFont {
 		return 0
 	}
 	if b.cursorFont == 0 {
@@ -1090,7 +1100,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 	if err != nil {
 		return 0
 	}
-	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
+	b.c.CreateGlyphCursor(id, b.cursorFont, x11Glyph(c))
 	return id
 }
 

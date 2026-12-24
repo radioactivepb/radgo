@@ -386,4 +386,33 @@ const (
 	CursorResizeNESW
 	CursorResizeNWSE
 	CursorHidden
+
+	// The rest of the CSS cursor shapes. Where the platform has no such
+	// shape, a near one is shown: see "Pointer shapes" in the package
+	// documentation.
+	//
+	// Experimental: new in 0.6.
+	CursorHelp         // help on what is under the pointer: a question mark
+	CursorContextMenu  // a context menu can be opened here
+	CursorProgress     // busy, but the app still takes input (CursorWait: it does not)
+	CursorCell         // selects cells of a table
+	CursorVerticalText // selects vertical text
+	CursorAlias        // a drop would make a link or shortcut
+	CursorCopy         // a drop would copy
+	CursorNoDrop       // nothing can be dropped here
+	CursorGrab         // an open hand: this can be dragged
+	CursorGrabbing     // a closed hand: this is being dragged
+	CursorAllScroll    // scrolls in every direction
+	CursorResizeCol    // drags a column's edge
+	CursorResizeRow    // drags a row's edge
+	CursorResizeN      // drags the top edge
+	CursorResizeE      // drags the right edge
+	CursorResizeS      // drags the bottom edge
+	CursorResizeW      // drags the left edge
+	CursorResizeNE     // drags the top right corner
+	CursorResizeNW     // drags the top left corner
+	CursorResizeSE     // drags the bottom right corner
+	CursorResizeSW     // drags the bottom left corner
+	CursorZoomIn
+	CursorZoomOut
 )

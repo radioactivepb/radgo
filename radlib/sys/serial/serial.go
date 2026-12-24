@@ -116,8 +116,8 @@ var (
 	// gives neither. A request that the device refuses while it is still
 	// there gives the system's error alone. Just as the device goes, a
 	// method can still give the system's error alone, or succeed; the
-	// calls after it report the lost port. On macOS none of this has been
-	// run against a device yet.
+	// calls after it report the lost port. On macOS this has been
+	// run on pseudo-terminals only, not with an adapter.
 	ErrPortLost = errors.New("serial: port lost")
 	// ErrDrainStalled is returned by Drain on Windows when the driver's
 	// output queue has not shrunk for about a second, for example with

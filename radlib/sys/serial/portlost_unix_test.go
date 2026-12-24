@@ -22,8 +22,10 @@ func TestPortLostErr(t *testing.T) {
 		{path(syscall.EIO), syscall.ENXIO, true},
 		{syscall.EIO, nil, false}, // the device refused a request
 		{syscall.EIO, os.ErrClosed, false},
-		{syscall.EINVAL, syscall.EIO, false},
-		{syscall.ENOTTY, syscall.EIO, false},
+		{syscall.ENOTTY, nil, false}, // a pty has no modem lines
+		{syscall.EINVAL, nil, false},
+		{syscall.ENOENT, syscall.ENOTTY, true}, // a revoked tty on macOS
+		{syscall.ENOTTY, syscall.ENOTTY, true},
 		{os.ErrClosed, syscall.EIO, false},
 		{ErrUnsupported, syscall.EIO, false},
 	} {

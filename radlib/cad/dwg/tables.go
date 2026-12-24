@@ -18,7 +18,9 @@ type fixedHandles struct {
 	msRecord, msBlock, msEndblk, psRecord, psBlock, psEndblk       uint64
 	layoutModel, layoutPaper                                       uint64
 	layer0                                                         uint64
-	dictColors, dictMaterials                                      uint64 // R2004 only
+	dictColors, dictMaterials                                      uint64 // R2004 on
+	dictVisuals, visual                                            uint64 // R2007 on
+	materials                                                      [len(materialNames)]uint64
 }
 
 // tableEntry writes the fields every table entry starts with (e.g.
@@ -120,7 +122,7 @@ func (b *builder) writeLayer(l *layerRec) {
 	o.hs.handle(hardPointer, 0)               // external reference block
 	o.hs.handle(hardPointer, b.h.placeholder) // plot style
 	if b.ver >= r2007 {
-		o.hs.handle(hardPointer, 0) // material
+		o.hs.handle(hardPointer, b.h.materials[2])
 	}
 	lt := l.ltype
 	if lt == 0 {
@@ -276,16 +278,16 @@ func (b *builder) writeVport() {
 	m.bd(0) // UCS elevation
 	m.bs(0) // UCS orthographic type
 	if b.ver >= r2007 {
-		m.bs(0) // grid flags
+		m.bs(3) // grid flags: beyond the limits, adaptive
 		m.bs(5) // major grid lines
 	}
 	o.ownerAndXdict(b.h.vportCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
 	if b.ver >= r2007 {
 		o.hs.handle(softPointer, 0) // background
-		o.hs.handle(hardPointer, 0) // visual style
-		o.hs.handle(hardOwner, 0)   // sun
+		o.hs.handle(hardPointer, b.h.visual)
+		o.hs.handle(hardOwner, 0) // sun
 	}
-	o.hs.handle(hardPointer, 0) // external reference block
 	o.hs.handle(hardPointer, 0) // named UCS
 	o.hs.handle(hardPointer, 0) // base UCS
 	b.add(o)

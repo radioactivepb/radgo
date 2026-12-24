@@ -10,6 +10,7 @@ import (
 	"math"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,13 +73,18 @@ func mustContainer(t testing.TB, secs []*section) []byte {
 // mustContainerAs is mustContainer for a version.
 func mustContainerAs(t testing.TB, secs []*section, v Version) []byte {
 	t.Helper()
+	bl := &builder{ver: v}
 	if v == r2007 {
-		return container2007(secs)
+		secs = slices.DeleteFunc(slices.Clone(secs), func(s *section) bool { return s.name == secEmpty })
+		b, err := bl.writeContainer2007(secs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
 	b := mustContainer(t, secs)
-	if v >= r2007 {
-		copy(b, v)
-		b[0x0B] = (&builder{ver: v}).maintenance()
+	if v > r2007 {
+		bl.versionBytes(b)
 	}
 	return b
 }

@@ -2,7 +2,8 @@ package dwg
 
 import "errors"
 
-// Versions that Read takes and Write does not make (§3.2.1 p. 19).
+// The versions with Unicode strings (§3.2.1 p. 19), exported as [R2007] to
+// [R2018].
 const (
 	r2007 Version = "AC1021"
 	r2010 Version = "AC1024"

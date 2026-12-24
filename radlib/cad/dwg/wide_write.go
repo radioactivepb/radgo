@@ -2,10 +2,7 @@ package dwg
 
 import "unicode/utf16"
 
-// The parts of the writer that only R2007 and later have. Write makes no such
-// files: ParseVersion does not know the versions. They are here because the
-// tests of Read build their files with them; what AutoCAD says of the files
-// has not been tried.
+// The parts of the writer that only R2007 and later have.
 
 // ot writes an object type (OT, §2.12 p. 14).
 func (w *bitWriter) ot(typ int) {
@@ -73,12 +70,10 @@ func (o *object) noData() {
 
 // maintenance is the maintenance version in the file header. One above 3
 // makes the sizes of the header and classes sections of R2010 and R2013 two
-// longs; the two versions show both forms.
+// longs, as those of R2018 always are.
 func (b *builder) maintenance() byte {
-	if b.ver == r2010 {
-		return 0
-	}
-	return 8
+	_, m := b.application()
+	return m
 }
 
 // section frames the data of w and the handles hs, which may be nil, as
@@ -92,13 +87,26 @@ func (b *builder) section(start, end [16]byte, w, hs *bitWriter) []byte {
 			w.append(hs)
 		}
 	}
-	return sizedSection(start, end, w.bytes(), b.ver >= r2010 && b.maintenance() > 3)
+	return sizedSection(start, end, w.bytes(), b.ver >= r2010)
+}
+
+// cutUTF16 returns the first max units of u, or one less where that would cut a
+// surrogate pair.
+func cutUTF16(u []uint16, max int) []uint16 {
+	if len(u) <= max {
+		return u
+	}
+	if max > 0 && u[max-1]&0xFC00 == 0xD800 && u[max]&0xFC00 == 0xDC00 {
+		max--
+	}
+	return u[:max]
 }
 
 // wideEEDString is eedString for R2007 and later: a 16-bit length, then
-// UTF-16 (§28 p. 261).
+// UTF-16 (§28 p. 261). As there, a string is cut to 255 units, never inside a
+// surrogate pair.
 func wideEEDString(dst []byte, s []byte) []byte {
-	u := utf16Of(s)
+	u := cutUTF16(utf16Of(s), 255)
 	dst = append(dst, 0, byte(len(u)), byte(len(u)>>8))
 	for _, c := range u {
 		dst = append(dst, byte(c), byte(c>>8))
@@ -137,15 +145,19 @@ func (w *bitWriter) dimLate() {
 }
 
 // viewVars writes the header variables that R2007 added at the end (§9
-// pp. 79-80), most of them as 0.
+// pp. 79-80), with the values of most files of AutoCAD (PROVENANCE.md).
 func (w *bitWriter) viewVars(hs *bitWriter) {
-	w.bit(false) // CAMERADISPLAY
-	w.bl(0)
-	w.bl(0)
-	for _, v := range []float64{0, 2, 6, 0, 50, 0} { // unknown, STEPSPERSEC .. CAMERAHEIGHT
+	w.bit(false)                                     // CAMERADISPLAY
+	w.bl(0)                                          // unknown
+	w.bl(10)                                         // unknown
+	for _, v := range []float64{1, 2, 6, 2, 50, 0} { // unknown, STEPSPERSEC .. CAMERAHEIGHT
 		w.bd(v)
 	}
-	w.rc(1) // SOLIDHIST
+	history := byte(1) // SOLIDHIST: the releases differ, as in XCLIPFRAME
+	if w.ver >= r2013 {
+		history = 0
+	}
+	w.rc(history)
 	w.rc(1) // SHOWHIST
 	for _, v := range []float64{0.25, 4, 1.5707963267948966, 1.5707963267948966, 0, 0} {
 		w.bd(v) // PSOLWIDTH .. LOFTMAG2
@@ -153,14 +165,14 @@ func (w *bitWriter) viewVars(hs *bitWriter) {
 	w.bs(7) // LOFTPARAM
 	w.rc(1) // LOFTNORMALS
 	w.bd3(37.795, -122.394, 0)
-	w.bl(-8000) // TIMEZONE
-	for i := 0; i < 4; i++ {
-		w.rc(1) // LIGHTGLYPHDISPLAY .. DGNFRAME
+	w.bl(-8000)                             // TIMEZONE
+	for _, v := range [4]byte{1, 1, 2, 0} { // LIGHTGLYPHDISPLAY, TILEMODELIGHTSYNCH, DWFFRAME, DGNFRAME
+		w.rc(v)
 	}
-	w.bit(false)
+	w.bit(true)
 	w.cmc(1) // INTERFERECOLOR
 	for i := 0; i < 3; i++ {
-		hs.handle(hardPointer, 0)
+		hs.handle(hardPointer, 0) // INTERFEREOBJVS, INTERFEREVPVS, DRAGVS
 	}
 	w.rc(0) // CSHADOW
 	w.bd(0)

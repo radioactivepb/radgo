@@ -557,8 +557,8 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleNone` | not exposed | children take its place |
 | `RoleWindow` | Window (50032) | the root: host provider adds the Window pattern and window properties |
 | `RoleGroup` | Group (50026) | |
-| `RoleLabel` | Text (50020) | |
-| `RoleHeading` | Text (50020) | `HeadingLevel` from `Level` |
+| `RoleLabel` | Text (50020) | Text when the node has a `Text`; no Value, as the name is the text |
+| `RoleHeading` | Text (50020) | `HeadingLevel` from `Level`; Text as for `RoleLabel` |
 | `RoleButton` | Button (50000) | Invoke; ExpandCollapse when `Expandable`/`HasPopup` |
 | `RoleToggleButton` | Button (50000) | Toggle (`Pressed`) |
 | `RoleCheckBox` | CheckBox (50002) | Toggle |

@@ -48,6 +48,9 @@ func TestScanRegistered(t *testing.T) {
 			"arial.ttf", "", text, tmp,
 			// A network path, written with forward slashes.
 			`\\server\share\far.ttf`, "/" + filepath.ToSlash(far),
+			// The same on Windows, where the form above isn't a full
+			// path: a double slash that names a file without a network.
+			"//?/" + filepath.ToSlash(far),
 		}
 	}
 

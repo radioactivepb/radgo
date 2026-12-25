@@ -150,16 +150,22 @@ func (u userNames) of(h syscall.Handle) string {
 	return n
 }
 
-// fill adds what an open handle tells about p.
-func fill(p *Process, users userNames) {
+// fill adds what an open handle tells about p. It returns false when p has
+// ended: a snapshot can still hold a process for a moment after its end.
+func fill(p *Process, users userNames) bool {
 	if p.PID == 0 {
-		return // the System Idle Process cannot be opened
+		return true // the System Idle Process cannot be opened
 	}
 	h, err := openProcess(p.PID, processQueryLimitedInformation|processVMRead, processQueryLimitedInformation)
 	if err != nil {
-		return
+		return true
 	}
 	defer syscall.CloseHandle(h)
+	const stillActive = 259 // STILL_ACTIVE
+	var code uint32
+	if syscall.GetExitCodeProcess(h, &code) == nil && code != stillActive {
+		return false
+	}
 	var creation, exit, kernel, user syscall.Filetime
 	if syscall.GetProcessTimes(h, &creation, &exit, &kernel, &user) == nil {
 		p.Start = time.Unix(0, creation.Nanoseconds())
@@ -179,6 +185,7 @@ func fill(p *Process, users userNames) {
 	if cl, ok := commandLine(h); ok {
 		p.Args, p.ArgsTruncated = capArgs(splitCommandLine(cl), MaxArgBytes)
 	}
+	return true
 }
 
 func ftTicks(f syscall.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
@@ -225,16 +232,19 @@ func utf16Runes(b []byte) []rune {
 }
 
 func list(ctx context.Context) ([]Process, error) {
-	out, err := snapshot(ctx)
+	all, err := snapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
 	users := userNames{}
-	for i := range out {
+	out := all[:0]
+	for _, p := range all {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("proc: list: %w", err)
 		}
-		fill(&out[i], users)
+		if fill(&p, users) {
+			out = append(out, p)
+		}
 	}
 	return out, nil
 }
@@ -245,8 +255,7 @@ func find(pid int) (Process, error) {
 		return Process{}, err
 	}
 	for _, p := range all {
-		if p.PID == pid {
-			fill(&p, userNames{})
+		if p.PID == pid && fill(&p, userNames{}) {
 			return p, nil
 		}
 	}

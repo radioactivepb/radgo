@@ -3,6 +3,7 @@ package proc
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -192,6 +193,23 @@ func ownsConsoleWindow(pid int) bool {
 		visible, _, _ := procIsWindowVisible.Call(w)
 		if int(owner) == pid && visible != 0 && winshell.IsConsole(win32.HWND(w)) {
 			return true
+		}
+	}
+}
+
+// Windows can list a process for a moment after it has ended.
+func TestFindJustEnded(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		cmd := exec.Command(exe, "-test.run=^$")
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if p, err := Find(cmd.Process.Pid); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("round %d: %+v, %v", i, p, err)
 		}
 	}
 }

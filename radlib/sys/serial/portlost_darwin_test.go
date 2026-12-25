@@ -11,7 +11,7 @@ import (
 )
 
 // A revoked pseudo-terminal stands in for a device that has gone: every
-// method but Read, which ends the stream with io.EOF, reports a lost port.
+// method reports a lost port, and Read's error matches io.EOF too.
 // (Closing the pty's other end does not do: macOS goes on answering most
 // requests then.)
 func TestPortLostAfterRevoke(t *testing.T) {
@@ -42,8 +42,8 @@ func TestPortLostAfterRevoke(t *testing.T) {
 			t.Errorf("%s after revoke: %v, want ErrPortLost", name, err)
 		}
 	}
-	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
-		t.Errorf("Read after revoke: n=%d err=%v, want io.EOF", n, err)
+	if n, err := p.Read(make([]byte, 4)); n != 0 || !errors.Is(err, ErrPortLost) || !errors.Is(err, io.EOF) {
+		t.Errorf("Read after revoke: n=%d err=%v, want ErrPortLost and io.EOF", n, err)
 	}
 	p.Close()
 	for name, f := range calls {

@@ -55,16 +55,26 @@
 //
 // # Status
 //
-// Experimental: Nil and Max may become functions, as they are in the uuid
-// package that the standard library has since Go 1.27, so that a program
-// can move to it by changing the import. That package has no NewV5,
-// Version, Time or URN. NewV5 is checked against the RFC 9562 Appendix A.4
-// example and against Python 3.13's uuid module for every predefined
-// namespace; NewV7's layout is checked against the Appendix A.6 example.
-// In a one-off check (not a test), Python's uuid module read back the
-// version, variant and millisecond time of NewV7 output and the version
-// and variant of NewV4 output. The package has no platform-specific code; it has been run
-// only on Linux (amd64 and 386).
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// NewV5 is checked against the RFC 9562 Appendix A.4 example and against
+// Python 3.13's uuid module for every predefined namespace; NewV7's layout
+// is checked against the Appendix A.6 example. In a one-off check (not a
+// test), Python's uuid module read back the version, variant and
+// millisecond time of NewV7 output and the version and variant of NewV4
+// output. The package has no platform-specific code; it has been run only
+// on Linux (amd64 and 386).
+//
+// # The standard library's uuid
+//
+// Go 1.27 has a uuid package in the standard library. UUID, Nil, Max,
+// NewV4, NewV7, Parse, MustParse, Compare, String and the text marshaling
+// methods have the same signatures here, so a program that uses only these
+// can move to it by changing the import. Its Parse refuses the
+// "urn:uuid:" prefix in upper case, which this one accepts, and its errors
+// are its own. It has no NewV5 or namespaces, no Version, Time, URN or
+// binary marshaling, and no ErrInvalid.
 package uuid
 
 import (
@@ -82,12 +92,17 @@ import (
 // order (RFC 9562 section 4). The zero value is the Nil UUID.
 type UUID [16]byte
 
-// Nil and Max are the special UUIDs of RFC 9562 sections 5.9 and 5.10:
-// all bits zero and all bits one. Do not change them.
-var (
-	Nil = UUID{}
-	Max = UUID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
-)
+// Nil returns the Nil UUID of RFC 9562 section 5.9, all bits zero:
+// 00000000-0000-0000-0000-000000000000. It is the zero value of UUID.
+func Nil() UUID {
+	return UUID{}
+}
+
+// Max returns the Max UUID of RFC 9562 section 5.10, all bits one:
+// ffffffff-ffff-ffff-ffff-ffffffffffff.
+func Max() UUID {
+	return UUID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
+}
 
 // Namespaces for NewV5 defined in RFC 9562 section 6.6: the name is a
 // fully qualified domain name, a URL, an ISO OID in dotted form, or an
@@ -294,7 +309,7 @@ func (u *UUID) UnmarshalBinary(b []byte) error {
 func Parse(s string) (UUID, error) {
 	u, ok := parse(s)
 	if !ok {
-		return Nil, invalid(s)
+		return UUID{}, invalid(s)
 	}
 	return u, nil
 }
@@ -326,7 +341,7 @@ func parse[T string | []byte](b T) (u UUID, ok bool) {
 			hi, ok1 := fromHex(b[2*i])
 			lo, ok2 := fromHex(b[2*i+1])
 			if !ok1 || !ok2 {
-				return Nil, false
+				return UUID{}, false
 			}
 			u[i] = hi<<4 | lo
 		}
@@ -334,19 +349,19 @@ func parse[T string | []byte](b T) (u UUID, ok bool) {
 	case 36:
 	case 38:
 		if b[0] != '{' || b[37] != '}' {
-			return Nil, false
+			return UUID{}, false
 		}
 		b = b[1:37]
 	case 45:
 		if !hasPrefixFold(b, "urn:uuid:") {
-			return Nil, false
+			return UUID{}, false
 		}
 		b = b[9:]
 	default:
-		return Nil, false
+		return UUID{}, false
 	}
 	if b[8] != '-' || b[13] != '-' || b[18] != '-' || b[23] != '-' {
-		return Nil, false
+		return UUID{}, false
 	}
 	j := 0
 	for i := range u {
@@ -356,7 +371,7 @@ func parse[T string | []byte](b T) (u UUID, ok bool) {
 		hi, ok1 := fromHex(b[j])
 		lo, ok2 := fromHex(b[j+1])
 		if !ok1 || !ok2 {
-			return Nil, false
+			return UUID{}, false
 		}
 		u[i] = hi<<4 | lo
 		j += 2

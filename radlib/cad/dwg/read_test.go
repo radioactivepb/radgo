@@ -108,14 +108,15 @@ func TestReadRoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(got.Linetypes, want.Linetypes) {
 				t.Errorf("linetypes:\n got %+v\nwant %+v", got.Linetypes, want.Linetypes)
 			}
-			if name != "implicit" && !reflect.DeepEqual(got.TextStyles, want.TextStyles) {
+			if !reflect.DeepEqual(got.TextStyles, want.TextStyles) {
 				t.Errorf("styles:\n got %+v\nwant %+v", got.TextStyles, want.TextStyles)
 			}
 			if got.Units != want.Units || got.Min != want.Min || got.Max != want.Max {
 				t.Errorf("header: units %v min %v max %v", got.Units, got.Min, got.Max)
 			}
 			if name == "implicit" {
-				want.Entities[1].EntityStyle().Layer = "NEW" // the first spelling
+				want.Entities[1].EntityStyle().Layer = "NEW"    // the first spelling
+				want.Entities[2].(*drawing.Text).TextStyle = "" // not listed
 			}
 			if len(got.Layouts) != len(want.Layouts) {
 				t.Errorf("%d layouts, want %d", len(got.Layouts), len(want.Layouts))

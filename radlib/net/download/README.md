@@ -17,9 +17,9 @@ res, err := download.File(ctx, "https://example.org/big.iso", "/home/me/Download
 })
 ```
 
-The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target and URL picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server that ignores If\-Range is caught by the size, ETag or date of its answer. A Last\-Modified date counts only when it lies before the response's Date, since a file may be written again within the same second (section 8.8.2.2). Without a validator there is no resume: the download starts over, and a failed one leaves no ".part" file. It also starts over when the ".part" file came from another URL, since two servers can use the same validator for different files; the query does not count, so a signed link that is new each time still resumes.
+The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target and URL picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server that ignores If\-Range is caught by the size, ETag or date of its answer. A Last\-Modified date counts only when it lies before the response's Date, since a file may be written again within the same second (section 8.8.2.2). Without a validator there is no resume: the download starts over, and a failed one leaves no ".part" file. It also starts over when the ".part" file came from another URL, since two servers can use the same validator for different files. A URL that differs only in the query is continued by a strong ETag, so a signed link that is new each time still resumes, but not by a date.
 
-A validator is only as good as the server's: two versions of a file that it gives the same ETag, date and size are joined. nginx makes its ETag from the size and the modification time in whole seconds. Give Options.Integrity or Sum where that matters.
+A validator is only as good as the server's: two versions of a file that it gives the same ETag, date and size are joined. nginx makes its ETag from the size and the modification time in whole seconds. The same goes for two files of one path that differ only in the query, such as /get?id=1 and /get?id=2, if the server gives them the same strong ETag. Give Options.Integrity or Sum where that matters.
 
 Network errors and transient statuses (408, 429, 5xx) are retried with net/retry, honouring Retry\-After; each retry resumes from the bytes already written, and the backoff starts over whenever an attempt got further than any before it. Options.Limiter caps the bandwidth (a net/retry Limiter, so one limiter can be shared by several downloads), and Options.OnProgress reports bytes, rate and estimated time left.
 
@@ -243,9 +243,9 @@ type Options struct {
     Limiter *retry.Limiter
 
     // Integrity is Subresource Integrity metadata (web/sri) that the file
-    // must match, such as "sha256-<base64>". Empty means no check. As in
-    // the SRI specification, metadata with no known algorithm accepts any
-    // file.
+    // must match, such as "sha256-<base64>". Empty means no check.
+    // Metadata with no known algorithm is an error, where a web page's
+    // would accept any file.
     Integrity string
 
     // Hash and Sum check the file with any hash: Hash makes a new hash

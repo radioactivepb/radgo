@@ -124,7 +124,7 @@ func FuzzDownloadDisposition(f *testing.F) {
 
 func FuzzDownloadMeta(f *testing.F) {
 	f.Add([]byte(validator{etag: `"x"`, length: 5, source: sourceOf("https://example.org/f")}.marshal()))
-	f.Add([]byte(validator{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: -1, source: sourceOf("https://example.org/f")}.marshal()))
+	f.Add([]byte(validator{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: -1, source: sourceOf("https://example.org/f"), query: queryOf("https://example.org/f?a=1")}.marshal()))
 	f.Add([]byte("bytes 0-5/10"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		if v, ok := parseMeta(b); ok {

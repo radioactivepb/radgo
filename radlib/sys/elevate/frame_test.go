@@ -49,6 +49,12 @@ func TestFrameRefused(t *testing.T) {
 		"trailing data":          raw(`{"kind":"call","id":1,"cmd":"x"} {}`),
 		"unknown kind":           raw(`{"kind":"exec","id":1}`),
 		"hello other version":    raw(`{"kind":"hello","version":2,"pid":1}`),
+		"hello without version":  raw(`{"kind":"hello","pid":1}`),
+		"hello other case":       raw(`{"kind":"hello","version":1,"pid":1,"EUID":0}`),
+		"hello other case new":   raw(`{"kind":"hello","version":1,"pid":1,"new":1,"Pid":2}`),
+		"hello repeated new":     raw(`{"kind":"hello","version":1,"pid":1,"new":1,"new":2}`),
+		"hello hidden":           raw(`{"kind":"call","kind":"hello","version":1,"pid":1,"new":1}`),
+		"unknown in result":      raw(`{"kind":"result","id":1,"new":1}`),
 		"hello without pid":      raw(`{"kind":"hello","version":1}`),
 		"call without id":        raw(`{"kind":"call","cmd":"x"}`),
 		"call without cmd":       raw(`{"kind":"call","id":1}`),
@@ -76,10 +82,34 @@ func TestFrameRefused(t *testing.T) {
 	}
 }
 
+// TestHelloLater: what a helper built with a later version may say.
+func TestHelloLater(t *testing.T) {
+	h, err := handshake(bytes.NewReader(raw(`{"features":["x",{"y":1}],"kind":"hello","version":1,"pid":7,"max":9,"":null}`)), nopCloser{io.Discard}, DefaultMaxMessage, nil)
+	if err != nil || h.pid != 7 || h.peer != 9 {
+		t.Errorf("a hello with new fields: %+v, %v", h, err)
+	}
+	for _, b := range []string{
+		`{"kind":"hello","version":2,"pid":7}`,
+		`{"kind":"hello","version":2,"pid":7,"new":1}`,
+		`{"kind":"hello","version":2,"pid":"not a number"}`,
+	} {
+		_, err := handshake(bytes.NewReader(raw(b)), nopCloser{io.Discard}, DefaultMaxMessage, nil)
+		if !errors.Is(err, ErrVersion) || !errors.Is(err, errProtocol) {
+			t.Errorf("%s: %v, want ErrVersion", b, err)
+		}
+	}
+	for _, b := range []string{`{"kind":"hello","version":1}`, `{"kind":"hello","pid":1}`, `{"kind":"call","version":2,"id":1,"cmd":"x","new":1}`} {
+		if _, err := readFrame(bytes.NewReader(raw(b)), DefaultMaxMessage); err == nil || errors.Is(err, ErrVersion) {
+			t.Errorf("%s: %v, want an error other than ErrVersion", b, err)
+		}
+	}
+}
+
 // FuzzReadFrame: the helper's side reading what the caller sends.
 func FuzzReadFrame(f *testing.F) {
 	f.Add(raw(`{"kind":"call","id":1,"cmd":"x","args":{"a":[1,2]}}`))
 	f.Add(raw(`{"kind":"hello","version":1,"pid":3}`))
+	f.Add(raw(`{"kind":"hello","version":1,"pid":3,"new":[1]}`))
 	f.Add(raw(""))
 	f.Add([]byte{0xff, 0xff, 0xff, 0xff})
 	f.Fuzz(func(t *testing.T, b []byte) {

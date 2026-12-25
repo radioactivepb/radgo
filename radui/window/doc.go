@@ -399,5 +399,6 @@
 // (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet,
 // drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed),
 // the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock
-// and custom cursors.
+// and custom cursors, Option as Alt (Window.SetOptionAsAlt and OptionAsAlt),
+// NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
 package window

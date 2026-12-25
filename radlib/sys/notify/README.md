@@ -262,6 +262,9 @@ const DefaultCallTimeout = 25 * time.Second
 
 ```go
 var (
+    // ErrUnavailable: there is no notification service, or it cannot be
+    // used. On macOS it also matches when the program may not notify (see
+    // "macOS" in the package documentation). Windows does not report that.
     ErrUnavailable = errors.New("notify: no notification service")
     ErrClosed      = errors.New("notify: notifier closed")
     ErrUnknownID   = errors.New("notify: no such notification")
@@ -485,7 +488,7 @@ Events delivers clicks and closes. It is closed by Close. The channel holds 64 e
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error)
 ```
 
-Send shows a notification and returns its ID. It returns an error when the system does not take it; for what macOS refuses, see "macOS" in the package doc.
+Send shows a notification and returns its ID. It returns an error when the system does not take it; for what macOS refuses, see "macOS" in the package doc. With the WinRT backend of Windows it also succeeds when notifications are turned off, and nothing shows.
 
 <details><summary>Example (Replace)</summary>
 <p>

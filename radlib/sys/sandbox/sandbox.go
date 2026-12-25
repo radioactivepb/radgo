@@ -56,7 +56,9 @@ func Flatpak() bool { return real.flatpak() }
 // lies inside $SNAP, the folder the snap is mounted on. A snap with
 // classic confinement is one too, though nothing confines it (see Any).
 // A program a snap runs from another folder, such as a helper copied to
-// $SNAP_USER_DATA, is not recognised.
+// $SNAP_USER_DATA, is not recognised. It says how the program is packaged,
+// not that it is confined: a snap with classic confinement counts too, and
+// is not sandboxed.
 func Snap() bool { return real.snap() }
 
 // Any reports whether this process is sandboxed: it runs inside a

@@ -50,6 +50,9 @@ type Conditions struct {
 	IfMatch string
 	// IfNoneMatch makes the write happen only if nothing exists at the
 	// path yet (If-None-Match: *), so a create never overwrites.
+	//
+	// Experimental: it may be renamed MustNotExist, as a conditional GET
+	// wants IfNoneMatch to be an ETag.
 	IfNoneMatch bool
 	// LockToken is a token from Lock, sent in an If header so a locked
 	// resource can be written.
@@ -508,6 +511,8 @@ type MkcolOptions struct {
 	Props []Prop
 	// Calendar sends MKCALENDAR (RFC 4791 section 5.3.1) instead of MKCOL,
 	// with Props in its body; leave DAV:resourcetype out.
+	//
+	// Experimental: it is there for net/webdav/caldav, which is Experimental.
 	Calendar bool
 	// Cond are preconditions, such as the token of a locked parent
 	// collection with its LockPath.
@@ -567,6 +572,8 @@ func (c *Client) Mkcol(ctx context.Context, p string, opt *MkcolOptions) error {
 // The caller closes the body; ctx bounds the whole download. The resource
 // is asked for as stored (Accept-Encoding: identity): a compressed answer
 // has another ETag (Apache appends "-gzip") that If-Match would refuse.
+//
+// Experimental: it may take options, such as for a conditional GET.
 func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, error) {
 	req, err := c.request(ctx, http.MethodGet, p, nil)
 	if err != nil {
@@ -608,6 +615,9 @@ func (c *Client) headerResource(resp *http.Response) *Resource {
 // returns ErrNoRange when the server sends the whole resource instead, and
 // a *StatusError with status 416 when off is at or past the end. The
 // caller closes the body.
+//
+// Experimental: its arguments may move into options, and n == 0 may come
+// to mean no bytes.
 func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, error) {
 	rc, _, err := c.getRange(ctx, p, off, n, etag, weakETag(etag))
 	return rc, err

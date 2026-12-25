@@ -27,7 +27,9 @@ const (
 // maxText caps error texts that cross the channel or come from pkexec.
 const maxText = 1024
 
-// protocolVersion is the channel's version; hello must match it exactly.
+// protocolVersion is the channel's version; hello must match it exactly (else
+// ErrVersion). A field added to hello needs no new version: a caller ignores
+// the ones that it does not know.
 const protocolVersion = 1
 
 // helloTimeout (a variable for tests) is how long Start waits for the
@@ -101,6 +103,11 @@ var (
 	ErrUnsafeEnv    = errors.New("elevate: GODEBUG is set; the helper refuses to start")
 	ErrTooLarge     = errors.New("elevate: message too large")
 	ErrClosed       = errors.New("elevate: helper closed")
+	// ErrVersion is returned by Start when the helper was built with a
+	// version of this package whose channel this program does not speak,
+	// such as after an update of only one of them. The user has answered the
+	// prompt by then.
+	ErrVersion = errs.Kind("elevate: the helper and the app were built with different versions of radgo", errProtocol)
 )
 
 // errProtocol is any frame that breaks the channel's rules.

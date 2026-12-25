@@ -286,6 +286,8 @@ The file is the Pty's own, not a copy: closing it closes the Pty. Its Read retur
 
 On macOS with Options.NoCtty, call File only when ready to read: it closes Start's copy of the terminal side (see Start).
 
+Experimental: a later version may read the terminal in the background, so that macOS loses no output, and then has no file to give.
+
 <a name="Pty.ForegroundPgrp"></a>
 ### func (\*Pty) ForegroundPgrp
 

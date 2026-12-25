@@ -1,0 +1,85 @@
+# The tests of kitty 0.48.2 for its parser, screen, text sizes, graphics and keys, by test and
+# screen, and by key.
+# 689 of 738 are the same. These are not:
+
+not supported: 132 columns (DECCOLM); it clears nothing either
+	screen.test_margins/0
+
+not supported: more than one cursor (CSI > SP q)
+	screen.test_multi_cursors/0
+
+not supported: placements relative to another (P, Q, H, V)
+	graphics.test_image_parents/0 graphics.test_image_parents/1
+
+not supported: rectangles (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA)
+	parser.test_deccara/0
+
+not supported: reports whether the window can be seen (mode 2033)
+	screen.test_visibility_reports/0
+
+not supported: scrolling rows back from the history (CSI n + T)
+	screen.test_scrollback_fill_after_resize/0
+
+on purpose: CUB, BS and IND after a full row as xterm
+	screen.test_cursor_movement/1
+
+on purpose: Ctrl with - and Ctrl+Shift+I as xterm
+	keys/-,mods=4,flags=0 keys/-,mods=6,flags=0 keys/i,mods=5,flags=0
+
+on purpose: F3 with modifiers is CSI 1 ; n R without the kitty protocol, as in xterm
+	keys/F3,mods=1,flags=0 keys/F3,mods=3,flags=0 keys/F3,mods=4,flags=0 keys/F3,mods=5,flags=0
+	keys/F3,mods=6,flags=0
+
+on purpose: ICH takes no second parameter
+	parser.test_csi_codes/0
+
+on purpose: XTGETTCAP answers in upper-case hex
+	parser.test_dcs_codes/0
+
+on purpose: XTREPORTCOLORS counts from 1, as xterm
+	screen.test_color_stack/0
+
+on purpose: a cell keeps 16 combining characters
+	screen.test_variation_selectors/2
+
+on purpose: a larger screen gets rows back from the history
+	screen.test_prompt_marking/6 screen.test_prompt_marking/8 screen.test_resize/0 screen.test_resize/1
+	screen.test_resize/3 screen.test_resize/5
+
+on purpose: a letter and its accent are composed
+	screen.test_draw_char/0 screen.test_text_cache_garbage_collection/1
+
+on purpose: a new size of the alternate screen cuts text of other sizes
+	multicell.test_multicell/5
+
+on purpose: a soft hyphen is one cell wide
+	multicell.test_multicell/2 screen.test_soft_hyphen/0
+
+on purpose: a zero width space is dropped
+	screen.test_zwj/0
+
+on purpose: an unknown ESC sequence takes its last character with it
+	parser.test_esc_codes/0 parser.test_simple_parsing/0
+
+on purpose: at the end of a row the cursor stays there after an image
+	graphics.test_image_put/0
+
+on purpose: columns that a new size adds have no tab stops once all were cleared, as in xterm
+	screen.test_tab_stops/4
+
+on purpose: half a flag is one cell wide
+	screen.test_regional_indicators/1
+
+on purpose: ids given to images that came with a number start at 2147483649
+	graphics.test_gr_operations_with_numbers/0
+
+on purpose: the answer for a new frame does not give its number
+	graphics.test_animation_frame_loading/0 graphics.test_suppressing_gr_command_responses/1
+
+the tool: a key that types without its text
+	keys/KP_0,mods=0,flags=1 keys/a,mods=0,flags=2,action=2 keys/a,mods=0,flags=4,alternate_key=65
+	keys/a,mods=1,flags=4 keys/a,mods=1,flags=4,alternate_key=98
+
+the tool: what the test sets or needs outside of the terminal
+	graphics.test_graphics_quota_enforcement/0 graphics.test_load_images/0 screen.test_char_manipulation/0
+	screen.test_sgr/0

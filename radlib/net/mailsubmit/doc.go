@@ -70,8 +70,10 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Tried against Postfix 3.8.6 (with Cyrus SASL
+// Experimental: how a message is sent (Send, SendMessage, SendMail) may
+// still change.
+//
+// Tried against Postfix 3.8.6 (with Cyrus SASL
 // 2.1.28 and with Dovecot 2.3.21 authentication), Dovecot 2.3.21's
 // submission server and aiosmtpd 1.4.6, each with STARTTLS and implicit
 // TLS, beside swaks and curl: AUTH PLAIN, LOGIN and CRAM-MD5, XOAUTH2 and

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -121,19 +122,26 @@ func TestCloseUnblocksRead(t *testing.T) {
 	}
 }
 
-// A hang-up (a USB adapter unplugged; here the pty's master closing) ends
-// the stream: Read must return io.EOF itself, as io.Reader requires, so
-// io.Copy, io.ReadFull and bufio see the end rather than an error.
-func TestReadEOFAtHangup(t *testing.T) {
+// A hang-up (a USB adapter unplugged; here the pty's master closing) is a
+// lost port, not the end of a transfer: io.ReadAll must not succeed. The
+// error matches io.EOF too, for programs that test it with errors.Is.
+func TestReadAtHangup(t *testing.T) {
 	m, name := openPty(t)
 	p, err := Open(name, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	m.Close()
-	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
-		t.Fatalf("read after hang-up: n=%d err=%v, want io.EOF", n, err)
+	if _, err := m.Write([]byte("part")); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { m.Close() }) // a Read is waiting
+	b, err := io.ReadAll(p)
+	if string(b) != "part" || !errors.Is(err, ErrPortLost) || !errors.Is(err, io.EOF) {
+		t.Errorf("ReadAll at the hang-up: %q, %v", b, err)
+	}
+	if n, err := p.Read(make([]byte, 4)); n != 0 || !errors.Is(err, ErrPortLost) || !errors.Is(err, io.EOF) || !strings.Contains(err.Error(), name) {
+		t.Errorf("Read after the hang-up: n=%d err=%v", n, err)
 	}
 }
 
@@ -347,8 +355,8 @@ func TestWriteDrainAtHangup(t *testing.T) {
 	}
 }
 
-// After a hang-up every method but Read, which ends the stream with
-// io.EOF, reports a lost port and keeps the system's error. While the
+// After a hang-up every method reports a lost port and keeps the system's
+// error, which is io.EOF for Read. While the
 // device is there, a request it does not take is not a lost port: a pty
 // has no modem lines.
 func TestPortLostAtHangup(t *testing.T) {
@@ -372,8 +380,8 @@ func TestPortLostAtHangup(t *testing.T) {
 			t.Errorf("%s after the hang-up: %v, want ErrPortLost and EIO", name, err)
 		}
 	}
-	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
-		t.Errorf("Read after the hang-up: n=%d err=%v, want io.EOF", n, err)
+	if n, err := p.Read(make([]byte, 4)); n != 0 || !errors.Is(err, ErrPortLost) || !errors.Is(err, io.EOF) {
+		t.Errorf("Read after the hang-up: n=%d err=%v, want ErrPortLost and io.EOF", n, err)
 	}
 	p.Close()
 	for name, f := range calls {

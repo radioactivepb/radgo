@@ -61,8 +61,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: it is built on sys/ffi, which is Experimental, and its
+// AddArgs takes that package's Frame.
 //
 // The live smoke tests in objc_darwin_test.go run on GitHub's Macs (Apple
 // silicon) and have passed on a real Mac (macOS 27). Intel Macs (amd64)

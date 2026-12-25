@@ -93,7 +93,7 @@ The checks are against accidents, not attacks: do not sync a folder in which som
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Experimental: no app uses it yet, and the default limits, Folder and what DeleteError reports are not settled; they may change when folders on servers are added.
 
 Checked with a simulated user against a plain model, with errors, full disks and power cuts at any step, and with a sync in another process that is killed again and again while users work in both folders (TestKillModel), on Linux with ext4, XFS, Btrfs, tmpfs, NTFS (ntfs\-3g, ignoring case), exFAT (exfat\-fuse) and ciopfs, and on small disks that get full. On macOS and Windows the tests with real folders were run before the last changes, which are for FUSE drives, but not yet TestKillModel. Not tried: folders on file servers (SMB, NFS), a real power cut, and another sync program at work in the same folders.
 

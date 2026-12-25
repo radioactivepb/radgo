@@ -610,6 +610,7 @@ type kittyCmd struct {
 	z         int32
 	stay      bool  // C=1
 	virtual   bool  // U=1
+	relative  bool  // P: placed relative to another placement
 	from, to  int64 // x and y again, for a range of ids
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
@@ -679,6 +680,8 @@ func parseKitty(ctrl string) *kittyCmd {
 			c.z = int32(n)
 		case 'C':
 			c.stay = n == 1
+		case 'P':
+			c.relative = n != 0
 		case 'U':
 			c.virtual = n == 1
 		case 'd':
@@ -767,6 +770,10 @@ func (s *Screen) apc(data []byte) {
 		return
 	}
 
+	if c.id != 0 && c.num != 0 {
+		s.kittyReply(c, "EINVAL:both an image id and a number")
+		return
+	}
 	switch c.action {
 	case 't', 'T', 'q':
 		s.kittyLoad(c, payload, func(img *Image, err error) { s.kittyShow(c, img, err) })
@@ -1280,6 +1287,10 @@ func mediumPathAllowed(path string) bool {
 }
 
 func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
+	if c.relative {
+		// At the cursor it would be in a wrong place.
+		return fmt.Errorf("ENOTSUP:relative placements are not supported")
+	}
 	b := img.Pix.Bounds()
 	src := image.Rect(c.x, c.y, c.x+c.sw, c.y+c.sh)
 	if c.sw <= 0 {

@@ -67,8 +67,8 @@
 //
 // The text of text boxes and shapes is in runs with a TextBox. Write
 // writes a rectangular text box, in the line or floating at a position,
-// with a fill and an outline (TextBox.Width, Height, Float, Fill and
-// Outline; Read fills them for a single box). Text and Markdown leave
+// with a fill and an outline (TextBox.Width, Height, Float, Fill, Outline
+// and NoOutline; Read fills them for a single box). Text and Markdown leave
 // comments and text boxes out (Markdown keeps the pictures in boxes);
 // TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes.
 //

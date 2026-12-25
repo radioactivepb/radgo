@@ -92,9 +92,10 @@ type startupInfoEx struct {
 // conpty is the state behind one controller: the pseudo console and
 // the size it was last given (ConPTY cannot be asked for its size).
 type conpty struct {
-	mu   sync.Mutex
-	hpc  uintptr // 0 once closed
-	size Winsize
+	mu     sync.Mutex
+	hpc    uintptr // 0 once closed
+	size   Winsize
+	closed bool // the Pty was closed
 }
 
 // close closes the pseudo console once. ClosePseudoConsole can block
@@ -117,9 +118,18 @@ type sysPty struct{ con *conpty }
 // file is nil: the pipe would take none of the calls File is for.
 func (p *Pty) file() *os.File { return nil }
 
-// A pseudo console has no terminal side for Start to keep.
-func (p *Pty) release()                    {}
-func (p *Pty) readKept([]byte) (int, bool) { return 0, false }
+// release is Close's last step. A pseudo console has no terminal side
+// for Start to keep; it notes the Close, so that SetSize and Size answer
+// as they do on the other systems.
+func (p *Pty) release() {
+	if p.con != nil {
+		p.con.mu.Lock()
+		p.con.closed = true
+		p.con.mu.Unlock()
+	}
+}
+
+func (p *Pty) readKept([]byte) (int, bool, error) { return 0, false, nil }
 
 // isEnd: package os makes io.EOF of a pipe whose other end has closed.
 func isEnd(error) bool { return false }
@@ -145,6 +155,9 @@ func (p *conpty) setSize(ws Winsize) error {
 	ws = fillSize(ws)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return os.ErrClosed
+	}
 	if p.hpc == 0 {
 		return errEnded
 	}
@@ -162,6 +175,9 @@ func (p *Pty) size() (Winsize, error) {
 	}
 	p.con.mu.Lock()
 	defer p.con.mu.Unlock()
+	if p.con.closed {
+		return Winsize{}, os.ErrClosed
+	}
 	if p.con.hpc == 0 {
 		return Winsize{}, errEnded
 	}

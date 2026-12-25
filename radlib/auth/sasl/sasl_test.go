@@ -24,13 +24,36 @@ func TestChoose(t *testing.T) {
 		{nil, pw, ""},
 	}
 	for _, c := range cases {
-		if got := Choose(c.offered, c.c); got != c.out {
-			t.Errorf("Choose(%v, %+v) = %q, want %q", c.offered, c.c, got, c.out)
+		if got := Choose(c.offered, c.c, true); got != c.out {
+			t.Errorf("Choose(%v, %+v, true) = %q, want %q", c.offered, c.c, got, c.out)
 		}
 	}
 }
 
-func start(t *testing.T, mech string, c Credentials) (Client, []byte) {
+// Without encryption nothing that sends the password or token is picked.
+func TestChooseUnencrypted(t *testing.T) {
+	all := []string{"login", "plain", "cram-md5", "xoauth2", "oauthbearer"}
+	noCRAM := []string{"LOGIN", "PLAIN", "XOAUTH2", "OAUTHBEARER"}
+	cases := []struct {
+		offered []string
+		c       Credentials
+		out     string
+	}{
+		{all, Credentials{Username: "u", Password: "p"}, CRAMMD5},
+		{noCRAM, Credentials{Username: "u", Password: "p"}, ""},
+		{all, Credentials{Username: "u", Token: "t"}, ""},
+		{all, Credentials{Username: "u", Password: "p", Token: "t"}, ""},
+		{all, Credentials{Token: "t"}, ""},
+		{all, Credentials{Password: "p"}, ""},
+	}
+	for _, c := range cases {
+		if got := Choose(c.offered, c.c, false); got != c.out {
+			t.Errorf("Choose(%v, %+v, false) = %q, want %q", c.offered, c.c, got, c.out)
+		}
+	}
+}
+
+func start(t *testing.T, mech string, c Credentials) (*Client, []byte) {
 	t.Helper()
 	cl, err := NewClient(mech, c)
 	if err != nil {

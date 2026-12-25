@@ -182,7 +182,7 @@ func (k *KnownHosts) Algorithms(host string, port int) []string {
 	if len(algs) == 0 {
 		return nil
 	}
-	add(DefaultHostKeyAlgorithms...)
+	add(DefaultHostKeyAlgorithms()...)
 	return algs
 }
 

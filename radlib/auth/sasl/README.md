@@ -11,7 +11,8 @@ Package sasl implements the client side of the SASL mechanisms (RFC 4422) that m
 A [Client](<#Client>) produces the bytes of one authentication exchange; the protocol around it (SMTP and POP3 "AUTH" with "334" challenges, IMAP "AUTHENTICATE" with "\+" continuations, XMPP, LDAP) stays with the caller, and so does the base64 encoding those protocols put on the wire.
 
 ```
-mech := sasl.Choose(serverMechs, creds) // e.g. from SMTP's EHLO "AUTH" line
+// serverMechs is, e.g., from SMTP's EHLO "AUTH" line.
+mech := sasl.Choose(serverMechs, creds, true) // true: over TLS
 c, err := sasl.NewClient(mech, creds)
 if err != nil {
 	return err
@@ -34,7 +35,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 <details><summary>Example</summary>
 <p>
 
-Authenticate to an SMTP server that offers LOGIN and PLAIN.
+Authenticate to an SMTP server that offers LOGIN and PLAIN, over TLS.
 
 ```go
 package main
@@ -49,7 +50,7 @@ import (
 
 func main() {
 	creds := sasl.Credentials{Username: "alice", Password: "pw"}
-	mech := sasl.Choose([]string{"LOGIN", "PLAIN"}, creds)
+	mech := sasl.Choose([]string{"LOGIN", "PLAIN"}, creds, true)
 	c, err := sasl.NewClient(mech, creds)
 	if err != nil {
 		log.Fatal(err)
@@ -75,9 +76,11 @@ AUTH PLAIN AGFsaWNlAHB3
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Choose(offered []string, c Credentials) string](<#Choose>)
+- [func Choose(offered []string, c Credentials, encrypted bool) string](<#Choose>)
 - [type Client](<#Client>)
-  - [func NewClient(mech string, c Credentials) (Client, error)](<#NewClient>)
+  - [func NewClient(mech string, c Credentials) (\*Client, error)](<#NewClient>)
+  - [func (c \*Client) Next(challenge []byte) (response []byte, err error)](<#Client.Next>)
+  - [func (c \*Client) Start() (mech string, ir []byte, err error)](<#Client.Start>)
 - [type Credentials](<#Credentials>)
 
 
@@ -97,7 +100,7 @@ const (
 
 ## Variables
 
-<a name="ErrUnsupported"></a>Errors returned by [NewClient](<#NewClient>) and [Client.Next].
+<a name="ErrUnsupported"></a>Errors returned by [NewClient](<#NewClient>) and [Client.Next](<#Client.Next>).
 
 ```go
 var (
@@ -120,27 +123,19 @@ var (
 ## func Choose
 
 ```go
-func Choose(offered []string, c Credentials) string
+func Choose(offered []string, c Credentials, encrypted bool) string
 ```
 
-Choose returns the mechanism to use from those the server offers (case\-insensitive), given the credentials, or "" when none fits. With a Token it picks OAUTHBEARER, then XOAUTH2; otherwise, with a Username, it picks CRAM\-MD5, PLAIN, then LOGIN. Callers that know the connection is not encrypted may prefer to refuse PLAIN and LOGIN instead.
+Choose returns the mechanism to use from those the server offers (case\-insensitive), given the credentials, or "" when none fits. encrypted says whether the connection is encrypted (TLS). With a Token it picks OAUTHBEARER, then XOAUTH2; otherwise, with a Username, it picks CRAM\-MD5, PLAIN, then LOGIN. When encrypted is false, only CRAM\-MD5 is considered, as the others send the password or token itself: Choose picks it with a Username and no Token, and returns "" otherwise. The order may change when mechanisms are added.
 
 <a name="Client"></a>
 ## type Client
 
-Client is the client side of one authentication exchange. A Client is used once, from one goroutine.
+Client is the client side of one authentication exchange. Get one from [NewClient](<#NewClient>); the zero value cannot be used. A Client is used once, from one goroutine.
 
 ```go
-type Client interface {
-    // Start returns the mechanism name and the initial response, nil
-    // when the mechanism has none. Send the initial response with the
-    // command when the protocol allows it; otherwise the server answers
-    // with an empty challenge, and Next returns it then.
-    Start() (mech string, ir []byte, err error)
-    // Next returns the response to a server challenge (decoded from the
-    // protocol's base64). It returns ErrUnexpectedChallenge when the
-    // mechanism has no response left.
-    Next(challenge []byte) (response []byte, err error)
+type Client struct {
+    // contains filtered or unexported fields
 }
 ```
 
@@ -148,7 +143,7 @@ type Client interface {
 ### func NewClient
 
 ```go
-func NewClient(mech string, c Credentials) (Client, error)
+func NewClient(mech string, c Credentials) (*Client, error)
 ```
 
 NewClient returns a Client for the mechanism mech (case\-insensitive) with credentials c. It returns an error matching [ErrUnsupported](<#ErrUnsupported>) for a mechanism this package does not implement and [ErrInvalidCredentials](<#ErrUnsupported>) for credentials the mechanism cannot use.
@@ -175,7 +170,9 @@ func main() {
 	_, err = sasl.NewClient(sasl.XOAuth2, sasl.Credentials{Username: "a"}) // no token
 	fmt.Println(errors.Is(err, sasl.ErrInvalidCredentials))
 
-	fmt.Printf("%q\n", sasl.Choose([]string{"GSSAPI"}, sasl.Credentials{Username: "a"}))
+	fmt.Printf("%q\n", sasl.Choose([]string{"GSSAPI"}, sasl.Credentials{Username: "a"}, true))
+	// Without TLS, PLAIN would send the password in the clear.
+	fmt.Printf("%q\n", sasl.Choose([]string{"PLAIN"}, sasl.Credentials{Username: "a", Password: "b"}, false))
 }
 ```
 
@@ -184,6 +181,7 @@ func main() {
 ```
 true
 true
+""
 ""
 ```
 
@@ -261,6 +259,24 @@ XOAUTH2 "user=alice@example.com\x01auth=Bearer tok\x01\x01"
 
 </p>
 </details>
+
+<a name="Client.Next"></a>
+### func (\*Client) Next
+
+```go
+func (c *Client) Next(challenge []byte) (response []byte, err error)
+```
+
+Next returns the response to a server challenge (decoded from the protocol's base64). It returns [ErrUnexpectedChallenge](<#ErrUnsupported>) when the mechanism has no response left.
+
+<a name="Client.Start"></a>
+### func (\*Client) Start
+
+```go
+func (c *Client) Start() (mech string, ir []byte, err error)
+```
+
+Start returns the mechanism name and the initial response, nil when the mechanism has none. Send the initial response with the command when the protocol allows it; otherwise the server answers with an empty challenge, and Next returns it then.
 
 <a name="Credentials"></a>
 ## type Credentials

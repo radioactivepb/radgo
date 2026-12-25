@@ -2,8 +2,8 @@
 
 package hpack
 
-// StaticTable is the HPACK static table (index 1 is StaticTable[0]).
-var StaticTable = []HeaderField{
+// staticTable is the HPACK static table (index 1 is staticTable[0]).
+var staticTable = []HeaderField{
 	{Name: ":authority", Value: ""},
 	{Name: ":method", Value: "GET"},
 	{Name: ":method", Value: "POST"},
@@ -67,9 +67,9 @@ var StaticTable = []HeaderField{
 	{Name: "www-authenticate", Value: ""},
 }
 
-// HuffmanCodes is the canonical Huffman code of RFC 7541 appendix B: the
-// code of each byte value, right-aligned; HuffmanCodeLen holds the lengths.
-var HuffmanCodes = [256]uint32{
+// huffmanCodes is the canonical Huffman code of RFC 7541 appendix B: the
+// code of each byte value, right-aligned; huffmanCodeLen holds the lengths.
+var huffmanCodes = [256]uint32{
 	0x1ff8,
 	0x7fffd8,
 	0xfffffe2,
@@ -328,8 +328,8 @@ var HuffmanCodes = [256]uint32{
 	0x3ffffee,
 }
 
-// HuffmanCodeLen is the length in bits of each code in HuffmanCodes.
-var HuffmanCodeLen = [256]uint8{
+// huffmanCodeLen is the length in bits of each code in huffmanCodes.
+var huffmanCodeLen = [256]uint8{
 	13, 23, 28, 28, 28, 28, 28, 28, 28, 24, 30, 28, 28, 30, 28, 28,
 	28, 28, 28, 28, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 28,
 	6, 10, 10, 12, 13, 6, 8, 11, 10, 10, 8, 11, 8, 6, 6, 6,

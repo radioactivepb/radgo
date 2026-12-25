@@ -21,15 +21,15 @@ func TestAccessRowsOutOfView(t *testing.T) {
 			if n.Role != a11y.RoleTableRow {
 				continue
 			}
-			if n.Rows != 1000 || n.Row < 1 || n.Name[:len(fmt.Sprint("a", n.Row-1))] != fmt.Sprint("a", n.Row-1) {
-				t.Errorf("row %q is %d of %d", n.Name, n.Row, n.Rows)
+			if n.SetSize != 1000 || n.Pos < 1 || n.Name[:len(fmt.Sprint("a", n.Pos-1))] != fmt.Sprint("a", n.Pos-1) {
+				t.Errorf("row %q is %d of %d", n.Name, n.Pos, n.SetSize)
 			}
 			if n.States&a11y.Offscreen != 0 {
 				out++
 			} else {
 				in++
 			}
-			if last == nil || n.Row > last.Row {
+			if last == nil || n.Pos > last.Pos {
 				last = n
 			}
 			for _, id := range n.Children {
@@ -45,8 +45,8 @@ func TestAccessRowsOutOfView(t *testing.T) {
 	}
 	r.accMore, r.accCells, r.accTree = true, true, nil
 	in, out, last := count()
-	if out != 2*in+2 || last.Row != 1000 {
-		t.Errorf("%d rows in view and %d not, the last %d; want a page more on each side, and the ends", in, out, last.Row)
+	if out != 2*in+2 || last.Pos != 1000 {
+		t.Errorf("%d rows in view and %d not, the last %d; want a page more on each side, and the ends", in, out, last.Pos)
 	}
 	r.HandleAccess(a11y.Request{Node: last.Children[0], Kind: a11y.ScrollIntoView})
 	n := r.AccessTree("w").Nodes[last.ID]
@@ -107,7 +107,7 @@ func TestAccessTreeRowsKeepIDs(t *testing.T) {
 			t.Fatalf("%v: docs opened: %v", c.role, open)
 		}
 		open = act(c.src, a11y.Expand)
-		if len(open) != 8 || open[c.docs].ID != first[c.docs].ID || open[c.docs].Row != 5 || open[c.src].ID != first[c.src].ID {
+		if len(open) != 8 || open[c.docs].ID != first[c.docs].ID || open[c.docs].Pos != 5 || open[c.src].ID != first[c.src].ID {
 			t.Errorf("%v: with src open docs is %+v, was %+v", c.role, open[c.docs], first[c.docs])
 		}
 		if act(c.docs, a11y.Collapse); c.is("docs") || !c.is("src") {
@@ -139,7 +139,7 @@ func TestAccessTreeRequestRow(t *testing.T) {
 	r.accMore = true
 	row := func(i int) *a11y.Node {
 		for _, n := range r.AccessTree("w").Nodes {
-			if n.Row == i+1 {
+			if n.Pos == i+1 {
 				return n
 			}
 		}
@@ -235,7 +235,7 @@ func TestAccessWidgetRows(t *testing.T) {
 	}
 	for k, id := range kids {
 		i := first + k
-		if n, want := tr.Nodes[id], fmt.Sprintf("task %d, Edit", i); n.Role != a11y.RoleListItem || n.Name != want || n.Row != i+1 || n.Rows != 500 || len(n.Children) != 2 {
+		if n, want := tr.Nodes[id], fmt.Sprintf("task %d, Edit", i); n.Role != a11y.RoleListItem || n.Name != want || n.Pos != i+1 || n.SetSize != 500 || len(n.Children) != 2 {
 			t.Errorf("without the macOS adapter row %d is %+v", i, n)
 		}
 	}
@@ -247,11 +247,11 @@ func TestAccessWidgetRows(t *testing.T) {
 		last := 0
 		for _, id := range find(tr, a11y.RoleList, "").Children {
 			n := tr.Nodes[id]
-			if n.Role != a11y.RoleListItem || n.Rows != 500 || n.Row <= last {
+			if n.Role != a11y.RoleListItem || n.SetSize != 500 || n.Pos <= last {
 				t.Fatalf("after row %d: %+v", last, n)
 			}
-			last = n.Row
-			out[n.Row-1] = n
+			last = n.Pos
+			out[n.Pos-1] = n
 		}
 		return out
 	}
@@ -378,20 +378,20 @@ func testAccessWidgetRowsChange(t *testing.T, mac bool) {
 		seen := map[int]bool{}
 		for _, id := range list.Children {
 			n := full.Nodes[id]
-			if n.Row == 0 || seen[n.Row] {
+			if n.Pos == 0 || seen[n.Pos] {
 				t.Fatalf("step %d: %+v in the list", step, n)
 			}
-			seen[n.Row] = true
-			if head := l.IsSectionHeader(n.Row - 1); head != (n.Role == a11y.RoleHeading) {
-				t.Errorf("step %d: row %d is a %v", step, n.Row, n.Role)
+			seen[n.Pos] = true
+			if head := l.IsSectionHeader(n.Pos - 1); head != (n.Role == a11y.RoleHeading) {
+				t.Errorf("step %d: row %d is a %v", step, n.Pos, n.Role)
 			}
 			for _, k := range n.Children {
-				if want := fmt.Sprint("w", n.Row-1); full.Nodes[k].Name != want {
-					t.Errorf("step %d: row %d has %q in it", step, n.Row, full.Nodes[k].Name)
+				if want := fmt.Sprint("w", n.Pos-1); full.Nodes[k].Name != want {
+					t.Errorf("step %d: row %d has %q in it", step, n.Pos, full.Nodes[k].Name)
 				}
 			}
 			if n.Name == "" && len(n.Children) == 0 {
-				t.Errorf("step %d: row %d says nothing", step, n.Row)
+				t.Errorf("step %d: row %d says nothing", step, n.Pos)
 			}
 		}
 		if len(seen) == 0 != (l.count == 0) {
@@ -414,8 +414,8 @@ func TestAccessPickListStaysList(t *testing.T) {
 	for _, it := range r.AccessTree("w").Nodes {
 		if it.Role == a11y.RoleListItem {
 			n++
-			if it.Row == 0 || it.Rows != 0 {
-				t.Errorf("%q is row %d of %d, want one of unknown", it.Name, it.Row, it.Rows)
+			if it.Pos == 0 || it.SetSize != 0 {
+				t.Errorf("%q is row %d of %d, want one of unknown", it.Name, it.Pos, it.SetSize)
 			}
 		}
 	}
@@ -453,7 +453,7 @@ func TestAccessWidgetRowsSelection(t *testing.T) {
 		for i := 2; i < 4; i++ {
 			tr := r.AccessTree("x")
 			n := tr.Nodes[tr.Focus]
-			if n.Role != a11y.RoleListItem || n.Name != mail(i) || n.Row != i+1 || n.Rows != c.items ||
+			if n.Role != a11y.RoleListItem || n.Name != mail(i) || n.Pos != i+1 || n.SetSize != c.items ||
 				n.States&(a11y.Selected|a11y.Focused) != a11y.Selected|a11y.Focused {
 				t.Fatalf("%T: the focus is %+v, want the selected item %d", c.w, n, i)
 			}

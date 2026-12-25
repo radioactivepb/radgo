@@ -243,3 +243,37 @@ func conptyRunes(b []uint16) []rune {
 	}
 	return r
 }
+
+// An empty Write does nothing. Passed on to the pipe it read as the end of
+// the input, which ended the console and then the program.
+func TestConPTYEmptyWrite(t *testing.T) {
+	c := exec.Command(conptyCmdExe(t), "/q", "/k")
+	ptm := conptyStart(t, c, nil)
+	defer ptm.Close()
+	go io.Copy(io.Discard, ptm)
+	if _, err := ptm.Write(nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if _, err := ptm.Size(); err != nil {
+		t.Errorf("an empty Write ended the console: %v", err)
+	}
+}
+
+// After Close the methods say so, as on the other systems.
+func TestConPTYClosedErrors(t *testing.T) {
+	c := exec.Command(conptyCmdExe(t), "/q", "/k")
+	ptm := conptyStart(t, c, nil)
+	if err := ptm.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ptm.Size(); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Size = %v, want os.ErrClosed", err)
+	}
+	if err := ptm.SetSize(Winsize{Col: 80, Row: 24}); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("SetSize = %v, want os.ErrClosed", err)
+	}
+	if _, err := ptm.Read(make([]byte, 8)); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Read = %v, want os.ErrClosed", err)
+	}
+}

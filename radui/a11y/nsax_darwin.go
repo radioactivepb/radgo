@@ -940,14 +940,14 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		case RoleColumnHeader:
 			heads = append(heads, k)
 		case RoleTreeItem, RoleTableRow, RoleListItem, RoleHeading:
-			if n.Row == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
+			if n.Pos == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
 				continue // not among the rows (tableRow)
 			}
 			place := len(rows)
-			if n.Row > 0 {
-				place = n.Row - 1
+			if n.Pos > 0 {
+				place = n.Pos - 1
 			}
-			count = max(count, n.Rows, place+1)
+			count = max(count, n.SetSize, place+1)
 			level := n.Level
 			if n.Role == RoleHeading {
 				level = 0 // a heading's level is not a depth in the tree

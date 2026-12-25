@@ -45,8 +45,8 @@ type lookHost struct {
 	look textLook
 }
 
-func (h *lookHost) TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter) {
-	return h.look.hinting, h.look.subpixel, h.look.filter
+func (h *lookHost) TextRendering() TextRendering {
+	return TextRendering{h.look.hinting, h.look.subpixel, h.look.filter}
 }
 
 func coloured(s *gfx.Surface) bool {
@@ -135,8 +135,8 @@ func TestTextRenderingHost(t *testing.T) {
 
 type lookPopHost struct{ *popupHost }
 
-func (h *lookPopHost) TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter) {
-	return text.HintingSlight, text.SubpixelRGB, 0
+func (h *lookPopHost) TextRendering() TextRendering {
+	return TextRendering{Hinting: text.HintingSlight, Subpixel: text.SubpixelRGB}
 }
 
 // A popup opened by a frame's own layout has the look from its first frame.

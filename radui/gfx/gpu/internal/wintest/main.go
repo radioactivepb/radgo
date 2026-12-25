@@ -21,9 +21,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -326,6 +324,8 @@ func (t *test) theme(s widget.Scheme, scrim float64) {
 
 func (t *test) scenes() []scene {
 	const sec = time.Second
+	const hitch = 500 * time.Millisecond // for the CPU renderer to take over
+	var stop func(most time.Duration)
 	var closeMenu func()
 	var dialog *widget.Dialog
 	var second *widget.Root
@@ -396,13 +396,19 @@ func (t *test) scenes() []scene {
 			o.Translucent, o.Width, o.Height = true, 500, 400
 			open(o)
 		}, still: true, end: func() { second.Window().Close() }},
-		{name: "helper killed", took: sec, begin: func() { show(gradient)(); t.kill() }, each: each, cpu: true, still: true},
+		{name: "helper killed", took: sec, begin: func() { show(gradient)(); stop = t.watch(); t.kill() }, each: each, cpu: true, still: true,
+			end: func() { stop(hitch) }},
 		{name: "after that", took: 8 * sec, each: each},
+		// Its last frame may be lost, and nothing moves.
+		{name: "helper killed at rest", took: sec, begin: func() { show(shadows)(); t.root.Invalidate(); t.root.After(sec/2, t.kill) }, cpu: true, still: true},
+		{name: "after that", took: 8 * sec, each: each},
+		{name: "helper hangs", took: 7 * sec, begin: func() { show(gradient)(); stop = t.watch(); t.harm("stopped", suspend) }, each: each, cpu: true, still: true,
+			end: func() { stop(5 * sec) }},
 	}
-	if t.round >= 2 || runtime.GOOS != "linux" {
-		// A card that is lost more often is given up. Elsewhere the driver
-		// has no process of its own.
-		all = slices.DeleteFunc(all, func(s scene) bool { return s.name == "helper killed" || s.name == "after that" })
+	if t.round > 0 {
+		// A card that is lost more often is given up.
+		i := slices.IndexFunc(all, func(s scene) bool { return s.name == "helper killed" })
+		all = all[:i]
 	}
 	return all
 }
@@ -410,57 +416,59 @@ func (t *test) scenes() []scene {
 // kill ends the process that runs the graphics driver, as if that had
 // crashed.
 func (t *test) kill() {
+	t.harm("killed", func(pid int) error {
+		p, err := os.FindProcess(pid)
+		if err == nil {
+			err = p.Kill()
+		}
+		return err
+	})
+}
+
+// harm does something bad to the helper.
+func (t *test) harm(what string, do func(pid int) error) {
 	if t.renderer == nil {
 		return
 	}
-	n := 0
-	for _, pid := range helpers() {
-		if p, err := os.FindProcess(pid); err == nil && p.Kill() == nil {
-			n++
+	pids := helpers()
+	for _, pid := range pids {
+		if err := do(pid); err != nil {
+			t.fail("the helper can't be %s: %v", what, err)
 		}
 	}
-	log.Printf("killed %d helpers", n)
-	if n != 1 {
-		t.fail("there were %d helpers", n)
+	log.Printf("%s %d helpers", what, len(pids))
+	if len(pids) != 1 {
+		t.fail("there were %d helpers", len(pids))
 	}
 }
 
-// helpers returns the ids of this process's children.
-func helpers() []int {
-	var pids []int
-	all, _ := filepath.Glob("/proc/[0-9]*/stat")
-	for _, f := range all {
-		b, _ := os.ReadFile(f)
-		i := strings.LastIndexByte(string(b), ')')
-		if i < 0 {
-			continue
-		}
-		f := strings.Fields(string(b[i+1:]))
-		if len(f) < 2 || f[1] != strconv.Itoa(os.Getpid()) {
-			continue
-		}
-		if pid, err := strconv.Atoi(string(b[:strings.IndexByte(string(b), ' ')])); err == nil {
-			pids = append(pids, pid)
+// watch measures how long the app is too busy to do anything else, until the
+// function that it returns is called with what may be the longest.
+func (t *test) watch() (stop func(most time.Duration)) {
+	worst, last, on := time.Duration(0), time.Now(), true
+	var tick func()
+	tick = func() {
+		worst = max(worst, time.Since(last)-5*time.Millisecond)
+		if last = time.Now(); on {
+			t.root.After(5*time.Millisecond, tick)
 		}
 	}
-	return pids
+	t.root.After(5*time.Millisecond, tick)
+	return func(most time.Duration) {
+		on = false
+		worst = max(worst, time.Since(last)-5*time.Millisecond)
+		log.Printf("the app stood still for %v at most", worst.Round(time.Millisecond))
+		if worst > most {
+			t.fail("the app stood still for %v", worst)
+		}
+	}
 }
 
 // memory logs what this process and its helpers have in use.
 func (t *test) memory() {
-	use := func(pid int) string {
-		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
-		for l := range strings.Lines(string(b)) {
-			if v, ok := strings.CutPrefix(l, "VmRSS:"); ok {
-				files, _ := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
-				return fmt.Sprintf("%s, %d files", strings.TrimSpace(v), len(files))
-			}
-		}
-		return "?"
-	}
-	log.Print("memory: the program ", use(os.Getpid()))
+	log.Print("memory: the program ", memory(os.Getpid()))
 	for _, pid := range helpers() {
-		log.Print("memory: the helper ", use(pid))
+		log.Print("memory: the helper ", memory(pid))
 	}
 }
 

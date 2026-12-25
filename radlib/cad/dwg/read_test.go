@@ -108,14 +108,15 @@ func TestReadRoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(got.Linetypes, want.Linetypes) {
 				t.Errorf("linetypes:\n got %+v\nwant %+v", got.Linetypes, want.Linetypes)
 			}
-			if name != "implicit" && !reflect.DeepEqual(got.TextStyles, want.TextStyles) {
+			if !reflect.DeepEqual(got.TextStyles, want.TextStyles) {
 				t.Errorf("styles:\n got %+v\nwant %+v", got.TextStyles, want.TextStyles)
 			}
 			if got.Units != want.Units || got.Min != want.Min || got.Max != want.Max {
 				t.Errorf("header: units %v min %v max %v", got.Units, got.Min, got.Max)
 			}
 			if name == "implicit" {
-				want.Entities[1].EntityStyle().Layer = "NEW" // the first spelling
+				want.Entities[1].EntityStyle().Layer = "NEW"    // the first spelling
+				want.Entities[2].(*drawing.Text).TextStyle = "" // not listed
 			}
 			if len(got.Layouts) != len(want.Layouts) {
 				t.Errorf("%d layouts, want %d", len(got.Layouts), len(want.Layouts))
@@ -163,14 +164,13 @@ func TestReadFile(t *testing.T) {
 
 // A drawing read from its DWG equals the same drawing read from its DXF,
 // up to what the formats store differently: DWG stores angles in
-// radians and a text width factor of 0 as 1. The writers also differ in two known ways, which
-// are left out here: cad/dwg adds the text styles that entities name
-// but the drawing does not list (cad/dxf writes Standard instead), and it keeps an arc that sweeps nothing (equal
-// angles), which cad/dxf leaves out. DXF strings are shorter, so the
+// radians and a text width factor of 0 as 1. The writers also differ in one
+// known way, which is left out here: cad/dwg keeps an arc that sweeps nothing
+// (equal angles), which cad/dxf leaves out. DXF strings are shorter, so the
 // long text is left out too.
 func TestReadMatchesDXF(t *testing.T) {
 	for name, d := range writerDrawings() {
-		if name == "many lines" || name == "implicit" || name == "long text" {
+		if name == "many lines" || name == "long text" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

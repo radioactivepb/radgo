@@ -28,7 +28,7 @@ for ev := range n.Events() {
 
 With a context that has no deadline, such as context.Background(), New, Send, Withdraw and Capabilities are bounded by Options.CallTimeout, which defaults to DefaultCallTimeout (25 seconds): on a stuck server, Send, Withdraw and Capabilities stop after CallTimeout with context.DeadlineExceeded rather than hang; the bound covers the whole method call. A negative CallTimeout turns the bound off. New bounds each setup request to the server separately (so a stuck portal does not use up the time the freedesktop fallback needs), and reports a server that does not answer in time as ErrUnavailable. A deadline on the context replaces the bound, longer or shorter.
 
-Clicks on the notification's body arrive as the action DefaultAction. Which features show depends on the notification server: some ignore actions, images, sounds or urgency, and Capabilities lists what the server says it supports.
+Clicks on the notification's body arrive as the action DefaultAction (not on macOS outside an .app bundle). Which features show depends on the notification server: some ignore actions, images, sounds or urgency, and Capabilities lists what the server says it supports.
 
 ### Status
 
@@ -37,6 +37,14 @@ Experimental: the freedesktop.org and portal backends are tested against a fake 
 ### macOS
 
 From an .app bundle, Send waits for macOS's answer. It returns an error matching ErrUnavailable when macOS does not let the program notify, and that error also matches fs.ErrPermission when macOS has said no: the user turned the program's notifications off, or macOS refused it without asking, as it can do for an ad hoc signed program. New succeeds all the same, so that a later Send works once notifications are turned on in System Settings. New asks for permission and does not wait for the reply. While the user has not answered, Send returns an error matching ErrUnavailable and shows nothing; send again later. In the first 2 seconds after New, Send may wait that long for macOS's reply. A bundled program that macOS refuses does not fall back to AppleScript.
+
+In an .app bundle a click on the notification arrives as DefaultAction and one on a button as its action, each followed by a close with ClosedDismissed. A click on the notification brings the program to the front; one on a button does not, so raise the window for it if it should. Where macOS shows the buttons is up to the user's choice of banners or alerts: they may be behind a menu. macOS does not tell when a notification times out, or is dismissed without a click. Clicks need a program whose main thread runs an event loop, as one with a window does. Clicks on notifications of an earlier run, or of a Notifier that is closed, are not reported.
+
+macOS shows no banner for the program in front unless the program asks for it. The Notifier does, so notifications show then too, as on the other systems.
+
+For all this New sets the delegate of the program's UNUserNotificationCenter, and the last Close takes it away. A program that has set a delegate of its own keeps it: clicks go there, none to Events, and notifications show without buttons.
+
+Outside a bundle, with AppleScript, no clicks are reported and no buttons shown.
 
 ### Windows
 
@@ -244,7 +252,7 @@ Experimental: new in 0.4.
 const ActivationArg = "--radlib-notification"
 ```
 
-<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks; macOS and the portal always report them.
+<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks on every system; the portal, Windows and, in an .app bundle, macOS report them without it.
 
 ```go
 const DefaultAction = "default"

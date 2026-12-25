@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,4 +103,71 @@ func TestMacSendBounded(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMacEvents(t *testing.T) {
+	closed := Event{ID: "a", Closed: true, Reason: ClosedDismissed}
+	for _, tc := range []struct {
+		action string
+		want   []Event
+	}{
+		{"com.apple.UNNotificationDefaultActionIdentifier", []Event{{ID: "a", Action: DefaultAction}, closed}},
+		{"open", []Event{{ID: "a", Action: "open"}, closed}},
+		{"com.apple.UNNotificationDismissActionIdentifier", []Event{closed}},
+	} {
+		if got := macEvents("a", tc.action); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %+v, want %+v", tc.action, got, tc.want)
+		}
+	}
+}
+
+func TestMacButtons(t *testing.T) {
+	if b := macButtonsOf([]Action{{ID: DefaultAction, Label: "Show"}, {Label: "no ID"}}); b.category != "" || b.actions != nil {
+		t.Errorf("buttons for the body's click: %+v", b)
+	}
+	b := macButtonsOf([]Action{{ID: "open", Label: "Open"}, {ID: DefaultAction}, {ID: "later"}, {ID: "open", Label: "Again"}})
+	if want := []Action{{"open", "Open"}, {"later", "later"}}; !slices.Equal(b.actions, want) {
+		t.Errorf("actions %+v, want %+v", b.actions, want)
+	}
+	same := macButtonsOf([]Action{{"open", "Open"}, {"later", "later"}})
+	if b.category == "" || same.category != b.category {
+		t.Errorf("the same buttons have categories %q and %q", b.category, same.category)
+	}
+	for _, other := range [][]Action{
+		{{"open", "Open"}},
+		{{"later", "later"}, {"open", "Open"}},
+		{{"open", "Open it"}, {"later", "later"}},
+	} {
+		if o := macButtonsOf(other); o.category == b.category {
+			t.Errorf("%v has the category of %v", other, b.actions)
+		}
+	}
+}
+
+func TestMacCategoryList(t *testing.T) {
+	l := categoryList{busy: make(chan struct{}, 1)}
+	id := func(i int) string { return macCategoryPrefix + strconv.Itoa(i) }
+	l.use(id(0))
+	for i := range maxMacCategories {
+		l.use(id(0)) // stays in use
+		l.use(id(i + 1))
+	}
+	if len(l.ids) != maxMacCategories {
+		t.Errorf("%d sets kept", len(l.ids))
+	}
+	if !l.keep(id(0)) || l.keep(id(1)) || !l.keep(id(maxMacCategories)) {
+		t.Errorf("the wrong sets were dropped: %v", l.ids)
+	}
+	if !l.keep("the program's own") || l.keep(macCategoryPrefix+"of an earlier run") {
+		t.Error("keep: another's category goes, or an old one stays")
+	}
+	if err := l.lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := l.lock(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("waiting for a stuck macOS: %v", err)
+	}
+	l.unlock()
 }

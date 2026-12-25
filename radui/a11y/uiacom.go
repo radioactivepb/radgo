@@ -47,6 +47,7 @@ package a11y
 
 import (
 	"fmt"
+	"os"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
@@ -278,7 +279,14 @@ type elemKey struct {
 // UIA to call a window's providers on its UI thread (section 9.2).
 // Without UseComThreading, Narrator often read nothing back after a text
 // field changed, and said no finished word and no deleted letter (#317).
-var providerOpts int32 = providerOptionsServerSide | providerOptionsUseComThreading
+var providerOpts int32 = zzOpts()
+
+func zzOpts() int32 {
+	if os.Getenv("ZZ_V") == "nocom" {
+		return providerOptionsServerSide
+	}
+	return providerOptionsServerSide | providerOptionsUseComThreading
+}
 
 var (
 	liveMu     sync.Mutex // leaf: guards live and freeBlocks, calls nothing

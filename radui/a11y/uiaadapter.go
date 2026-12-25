@@ -70,6 +70,7 @@ type uiaWin struct {
 	root     *comObject
 	elems    map[elemKey]*comObject
 	popRoots map[uintptr]*comObject
+	zzActive bool
 }
 
 // screen is the coordinate map of node id's fragment: the window's, or
@@ -511,6 +512,22 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	}
 	if listen {
 		evs = ad.events(rec, old, snap, first)
+		act := activeWindow(t)
+		if act && !rec.zzActive && !first {
+			if fid := t.Focus; zzV == "focus" && fid != 0 && fid != t.Root && snap.node(fid) != nil {
+				if o := ad.objLocked(rec, snap, fid); o != nil {
+					evs = append(evs, uiaEv{kind: evAutomation, o: o, id: uiaAutomationFocusChangedEventID})
+					zzLog("focus event raised again")
+				}
+			}
+			if zzV == "struct" {
+				if o := ad.objLocked(rec, snap, t.Root); o != nil {
+					evs = append(evs, uiaEv{kind: evStructure, o: o, id: structureChangeChildrenInvalidated})
+					zzLog("structure invalidated")
+				}
+			}
+		}
+		rec.zzActive = act
 		var was *Tree
 		if old != nil && !first {
 			was = old.tree
@@ -593,6 +610,10 @@ func (ad *uiaAdapter) speak() {
 	o := ad.objLocked(w, w.snap.Load(), ad.speech.id)
 	if o == nil {
 		return
+	}
+	if zzV == "root" && w.root.addRef() {
+		o.release()
+		o = w.root
 	}
 	// Posted with ad.mu held, so before the job that ends the thread
 	// (Close).

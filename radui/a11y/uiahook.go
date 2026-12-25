@@ -71,6 +71,10 @@ func uiaHook(f hookFuncs) winhook.Hook {
 			if outside == nil || get == nil {
 				return 0, false
 			}
+			if (zzV == "only25" && int32(lp) != uiaRootObjectID) ||
+				(zzV == "only25and4" && int32(lp) != uiaRootObjectID && int32(lp) != -4) {
+				return 0, false
+			}
 			r := get(hwnd)
 			zzLog("WM_GETOBJECT %d, answered %v", int32(lp), r != nil)
 			if r == nil {

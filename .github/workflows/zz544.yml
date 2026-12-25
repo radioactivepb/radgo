@@ -30,16 +30,17 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
-          foreach ($a in @(@('-appfirst=false'), @('-appfirst'), @('-narrator'), @('-narrator', '-appfirst'))) {
+          foreach ($v in @('base', 'only25', 'only25and4', 'focus', 'struct', 'root', 'nocom', 'base')) {
             $n++
-            "=================== scenario $n $a"
+            "=================== variant $n $v"
+            $env:ZZ_V = $v
             $env:RADUI_UIA_LOG = "$PWD\uia-$n.log"
-            ./zzuiac.exe @a
-            "--- what radgo did (without WM_GETOBJECT)"
+            ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|front|Narrator running'
             if (Test-Path $env:RADUI_UIA_LOG) {
-              Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -notmatch 'WM_GETOBJECT' }
+              Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -notmatch 'WM_GETOBJECT' } | ForEach-Object { $_ -replace 'notification .*: hr', 'notification: hr' }
               "WM_GETOBJECT lines: $((Get-Content $env:RADUI_UIA_LOG | Select-String 'WM_GETOBJECT').Count)"
             }
             Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
           }
           exit 0

@@ -18,6 +18,9 @@ var (
 	zzListening         atomic.Int32
 )
 
+// zzV is the variant being tried.
+var zzV = os.Getenv("ZZ_V")
+
 func zzLog(format string, a ...any) {
 	name := os.Getenv("RADUI_UIA_LOG")
 	if name == "" {

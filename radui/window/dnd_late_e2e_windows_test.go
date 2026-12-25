@@ -48,9 +48,9 @@ func TestWinLateDropE2E(t *testing.T) {
 				case stranger == "":
 					t.Fatal(failure)
 				case try == 3:
-					t.Fatalf("%s\n%s took the front, in each of %d tries", failure, stranger, try)
+					t.Fatalf("%s\n%s, the last of %d tries", failure, stranger, try)
 				}
-				t.Logf("try %d: %s took the front; the try failed with:\n%s", try, stranger, failure)
+				t.Logf("try %d: %s; the try failed with:\n%s", try, stranger, failure)
 			}
 		})
 	}
@@ -62,9 +62,10 @@ type lateDropCase struct {
 	remove        bool // the list is gone by then
 }
 
-// tryLateDrop runs c once. It returns what went wrong, and the window of
-// neither program that was in front meanwhile, if one was. Only the first
-// try may skip the test: a later skip would hide the failure before it.
+// tryLateDrop runs c once. It returns what went wrong, and what outside of
+// the package can have caused it, such as a window of neither program that was
+// in front meanwhile. Only the first try may skip the test: a later skip would
+// hide the failure before it.
 func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger string) {
 	file := filepath.Join(t.TempDir(), "a mail.eml")
 	if err := os.WriteFile(file, []byte("Subject: test\r\n\r\nHello\r\n"), 0o600); err != nil {
@@ -115,7 +116,8 @@ func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger st
 	}
 	r := widget.NewRoot(w, theme)
 	r.SetContent(widget.Row(widget.Grow(left, 1), widget.Grow(right, 1)).WithPadding(widget.Pad(10)))
-	source := 0 // the other program's process, once the test drags
+	source := 0    // the other program's process, once the test drags
+	heard := false // whether the window has heard of its drag
 	run := func(d time.Duration) {
 		for end := time.Now().Add(d); time.Now().Before(end); {
 			for ev := range a.PollTimeout(10 * time.Millisecond) {
@@ -125,6 +127,7 @@ func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger st
 				case window.ButtonEvent:
 					tell("button %v at %.0f,%.0f", e.Pressed, e.X, e.Y)
 				case window.DropEvent:
+					heard = true
 					if e.Kind != window.DropMove || e.Released {
 						tell("drop event %v, released %v", e.Kind, e.Released)
 					}
@@ -142,8 +145,8 @@ func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger st
 			}
 			if source != 0 && stranger == "" {
 				if pid, class := window.Foreground(); pid != 0 && pid != os.Getpid() && pid != source {
-					stranger = fmt.Sprintf("a window of class %q of another program", class)
-					tell("in front is %s", stranger)
+					stranger = fmt.Sprintf("a window of class %q of another program took the front", class)
+					tell("%s", stranger)
 				}
 			}
 		}
@@ -236,6 +239,11 @@ func tryLateDrop(t *testing.T, c lateDropCase, first bool) (failure, stranger st
 	// Not for the end of its DoDragDrop: it can be asked before that
 	// has returned, which it then does only once it has answered.
 	if f := wait("asked"); f != "" {
+		if !heard && stranger == "" {
+			// The other program was so slow that its drag began only
+			// after the button had gone up, seen once on windows-11-arm.
+			stranger = "the window heard nothing of the drag"
+		}
 		return failed("%s", f)
 	}
 	if r.DropTarget() != widget.Widget(right) {

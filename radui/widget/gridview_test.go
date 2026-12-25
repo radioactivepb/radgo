@@ -502,7 +502,7 @@ func TestGridViewAccessPosition(t *testing.T) {
 		if mac {
 			row, rows = 0, 0
 		}
-		if n == nil || n.Row != row || n.Rows != rows {
+		if n == nil || n.Pos != row || n.SetSize != rows {
 			t.Fatalf("macOS %v: tile 500 is %+v, want Row %d of %d", mac, n, row, rows)
 		}
 	}

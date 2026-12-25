@@ -75,6 +75,8 @@ radlib/auth/sasl: Choose: signature changed, it takes encrypted, and without it 
 radlib/net/ssh: DefaultHostKeyAlgorithms: became a function that returns a new slice — v0.7.0 — a variable can be overwritten by any package of the program, which would change what every connection accepts
 radlib/net/hpack: StaticTable and HuffmanCodes and HuffmanCodeLen: unexported — v0.7.0 — the codec reads them on every call, so no other package may change them
 radlib/net/qpack: StaticTable: unexported — v0.7.0 — the codec reads it on every call, so no other package may change it
+radui/window: Mods: became a uint32 instead of a uint8 — v0.7.0 — two bits were left, and no other release can widen it; code that keeps a Mods in a uint8 needs a conversion
+radui/a11y: State: became a uint64 instead of a uint32 — v0.7.0 — eight bits were left, and no other release can widen it; code that keeps a State in a uint32 needs a conversion
 
 # radgo 0.7: changes of behaviour in Stable packages.
 radlib/doc/odf: Sheet.Rows: each row now goes on to its last cell with content or a look (Cell.Style), not only content, so rows can be longer and there can be more of them; a look that reaches column 1,024 or row 65,536 is given only as far as the rest of the sheet reaches — v0.7.0 — coloured empty cells were lost when a spreadsheet was read and written again (#503)

@@ -420,7 +420,7 @@ func (e ButtonEvent) Target() *Window { return e.Window }
 func (e ScrollEvent) Target() *Window { return e.Window }
 
 // Mods is a set of modifier keys.
-type Mods uint8
+type Mods uint32
 
 // Mods values.
 const (

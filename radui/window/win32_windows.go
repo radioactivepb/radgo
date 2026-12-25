@@ -158,6 +158,9 @@ type winBackend struct {
 	primary string
 	desk    *winDesktop
 
+	sessionWin win32.HWND // hidden, for the end of the session (winsession_windows.go)
+	end        endSession
+
 	refreshes frameClock
 
 	clock msClock // of scroll events
@@ -306,6 +309,9 @@ func (b *winBackend) close() {
 	if b.dialog == nil { // else its timer still has to close the dialog (runDialog)
 		win32.DestroyWindow(b.msgWin)
 	}
+	if !b.end.busy { // else it goes when the message is answered
+		b.closeSession()
+	}
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
 	// on quit, back at the top level (oleDone).
@@ -318,6 +324,9 @@ func (b *winBackend) close() {
 // DispatchMessage may answer the wait and take a newer one (modalTick);
 // pump then goes on for that one.
 func (b *winBackend) pump() error {
+	if b.sessionWin == 0 && !b.closed {
+		b.openSession()
+	}
 	var m win32.Msg
 	for {
 		if b.drag != nil && !b.ui.quit {
@@ -592,6 +601,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
 		return 0, true
+	case wmQueryEndSession, wmEndSession:
+		return b.endSessionMessage(msg, wp, lp), true
 	case win32.WM_CREATE:
 		// Every window of the backend, top-level or popup, is a drop
 		// target from its creation on (dnd_windows.go); registering

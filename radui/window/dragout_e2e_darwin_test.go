@@ -383,7 +383,11 @@ func dropFromRefusing(t *testing.T, all bool, drops <-chan string) {
 		case <-drops:
 			landed++
 		default:
-			if all {
+			// With no rest at all the button may be up before macOS has
+			// asked about the new place, and then the answer for the old
+			// one stands, whatever the areas say. GitHub's Mac loses
+			// such drops, so they are only counted.
+			if all && rest > 0 {
 				t.Errorf("drop %d, let go %v after the pointer reached the half that takes it, is lost", i, rest)
 			}
 		}

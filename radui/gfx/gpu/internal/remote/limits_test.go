@@ -4,6 +4,7 @@ package remote
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,5 +108,76 @@ func TestBusyCard(t *testing.T) {
 	d.mu.Unlock()
 	if !k.Wait(10*time.Second) || d.Err() != nil {
 		t.Errorf("the frame isn't drawn: %v", d.Err())
+	}
+}
+
+// Answers to other things don't hide that the card draws nothing.
+func TestDrawingLimit(t *testing.T) {
+	d := limited(t, "hang draw 1", limits{quiet: time.Minute, drawing: time.Second, texture: time.Minute, slot: time.Minute})
+	x := texture8(t, d, 10, 10)
+	if _, err := paint(d, x, 1); err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	for {
+		if _, err := d.NewTexture(device.BGRA8, 10, 10, true); errors.Is(err, ErrEnded) {
+			return
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(begin) > 10*time.Second {
+			t.Fatal("nobody noticed")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A helper that has lost its mind isn't believed.
+func TestLostWithoutReason(t *testing.T) {
+	t.Setenv(fakeVariable, "loses")
+	d, err := Open(Options{})
+	if err == nil {
+		t.Cleanup(d.Close)
+		select {
+		case <-d.Lost():
+			err = d.Err()
+		case <-time.After(10 * time.Second):
+			t.Fatal("not lost")
+		}
+	}
+	if !errors.Is(err, ErrEnded) || !strings.Contains(err.Error(), "not why") {
+		t.Errorf("lost because of %v", err)
+	}
+}
+
+// The memory of a frame that is dropped can still be on its way.
+func TestDropEarly(t *testing.T) {
+	d := openFake(t, "slow texture 1")
+	made := make(chan error, 1)
+	go func() {
+		_, err := d.NewTexture(device.BGRA8, 10, 10, true)
+		made <- err
+	}()
+	f, err := d.NewFrame()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Texels.Append(70 << 10)
+	f.Texels.Append(200 << 10)
+	d.Drop(f)
+	if err := <-made; err != nil {
+		t.Fatal(err)
+	}
+	texture8(t, d, 10, 10)
+}
+
+func TestErrorText(t *testing.T) {
+	e := &errorText{}
+	for range 5000 {
+		_, _ = e.Write([]byte("driver: warning: something is slow here\n"))
+	}
+	_, _ = e.Write([]byte("panic: the reason\nmore\n"))
+	if got := e.reason(); got != "panic: the reason" {
+		t.Errorf("the reason is %q", got)
 	}
 }

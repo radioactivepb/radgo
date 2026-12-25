@@ -47,6 +47,7 @@ func (ww *winWindow) newRender() (render.Window, error) {
 	if ww.stuck() {
 		return nil, nil // for the next Renderer it would be no better
 	}
+	ww.showKept() // this Renderer may not have a frame to show for long
 	b := ww.b
 	ww.gpu.alpha = ww.gpu.alpha || ww.w.translucent
 	d := b.renderers.get(ww.w.renderer, func(k *render.Renderer) render.Display {
@@ -87,13 +88,10 @@ func (ww *winWindow) stuck() bool {
 // showKept shows the frame that was kept while the window was stuck.
 func (ww *winWindow) showKept() {
 	g := &ww.gpu
-	if !g.kept || ww.stuck() {
+	if !g.kept || g.r != nil || ww.stuck() {
 		return
 	}
 	g.kept = false
-	if g.r != nil {
-		return // its frames come next
-	}
 	if ww.framebufferAge() == 1 {
 		ww.copyOut(nil)
 	} else {
@@ -237,7 +235,7 @@ func (ww *winWindow) repeatMissed() {
 // that isn't there and the app has to draw.
 func (ww *winWindow) repaint(dc win32.HDC) bool {
 	r, ok := ww.gpu.r.(render.WindowsWindow)
-	if !ok || !ww.gpu.shown {
+	if !ok || !ww.gpu.shown || r.Late() {
 		return false
 	}
 	fw, fh := ww.gpu.shownAt.X, ww.gpu.shownAt.Y
@@ -269,7 +267,7 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 // as soon as it has grown: Windows shows it in black until something is
 // drawn there, and the app's next frame takes some milliseconds.
 func (ww *winWindow) cover() {
-	if g := &ww.gpu; g.r == nil || !g.shown {
+	if r, ok := ww.gpu.r.(render.WindowsWindow); !ok || !ww.gpu.shown || r.Late() {
 		return
 	}
 	rc, err := win32.GetClientRect(ww.hwnd)

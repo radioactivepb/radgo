@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -74,11 +75,12 @@ type Device struct {
 	// stand still for each of them.
 	stuck bool
 
-	// The watch for a helper that hangs.
-	watching bool
-	heard    bool // from the helper, since the last look
-	quiet    time.Duration
-	looked   time.Time
+	// The watch for a helper that hangs, and for a card that does: other
+	// answers say nothing about that.
+	watching     bool
+	heard, drew  bool          // from the helper, and that a frame is drawn, since the last look
+	quiet, still time.Duration // for so long not
+	looked       time.Time
 
 	outMu sync.Mutex
 	out   []byte // messages that haven't gone out yet
@@ -123,6 +125,17 @@ func Open(o Options) (*Device, error) {
 	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool()}
 	d.lim = lim
 	d.mu.Unlock()
+	if r.Over {
+		d.Close()
+		return nil, fmt.Errorf("remote: %w: it says too little of the card", ErrEnded)
+	}
+	go func() {
+		// The end of the pipe says it first, unless a program that the app
+		// has started got hold of the other end.
+		<-p.ended
+		time.Sleep(endLimit)
+		d.lose(d.proc.why(io.EOF))
+	}()
 	had.Store(true)
 	return d, nil
 }
@@ -158,7 +171,7 @@ func (d *Device) post(op Op, body Body) {
 // a goroutine that hears of nothing else until it returns. d.mu is held.
 func (d *Device) ask(op Op, body Body, then func(*Reader, error)) {
 	if len(d.owed) == 0 {
-		d.quiet = 0 // until now it only drew
+		d.quiet = 0 // until now it owed nothing
 	}
 	d.owed = append(d.owed, then)
 	d.post(op, body)
@@ -283,13 +296,14 @@ func (d *Device) read() {
 	in := bufio.NewReaderSize(d.proc.out, 4<<10)
 	for {
 		op, body, err := readMessage(in)
-		if err == nil {
-			err = d.hear(op, &Reader{b: body})
-		}
 		if err != nil {
-			// It has ended, or has lost its mind.
 			d.proc.kill()
 			d.lose(d.proc.why(err))
+		} else if err = d.hear(op, &Reader{b: body}); err != nil { // it has lost its mind
+			d.fail(fmt.Errorf("remote: %w: %w", ErrEnded, err))
+		}
+		if err != nil {
+			_ = d.proc.out.Close()
 			return
 		}
 	}
@@ -311,7 +325,7 @@ func (d *Device) hear(op Op, r *Reader) error {
 	switch op {
 	case sayAnswer:
 		if len(d.owed) == 0 {
-			return errors.New("remote: an answer to nothing")
+			return errors.New("an answer to nothing")
 		}
 		then := d.owed[0]
 		d.owed[0] = nil
@@ -324,9 +338,10 @@ func (d *Device) hear(op Op, r *Reader) error {
 		d.mu.Lock()
 	case sayDrawn:
 		if d.drawn == d.sent {
-			return errors.New("remote: a frame that nobody sent is drawn")
+			return errors.New("a frame that nobody sent is drawn")
 		}
 		d.drawn++
+		d.drew = true
 		d.flying[0].recycle()
 		copy(d.flying, d.flying[1:])
 		d.flying[len(d.flying)-1] = nil
@@ -339,9 +354,13 @@ func (d *Device) hear(op Op, r *Reader) error {
 		}
 		d.change()
 	case sayLost:
-		go d.fail(r.Err())
+		err := r.Err()
+		if err == nil || r.Over {
+			return errors.New("the card is lost, but not why")
+		}
+		go d.fail(err)
 	default:
-		return fmt.Errorf("remote: what does %d mean", op)
+		return fmt.Errorf("what does %d mean", op)
 	}
 	return nil
 }
@@ -349,8 +368,8 @@ func (d *Device) hear(op Op, r *Reader) error {
 // fail notes that the device is lost, unless it was before, and ends the
 // helper.
 func (d *Device) fail(err error) {
+	d.lose(err) // first, or read finds that it was killed
 	d.proc.kill()
-	d.lose(err)
 }
 
 func (d *Device) lose(err error) {
@@ -382,7 +401,7 @@ func (d *Device) watch() {
 	if d.watching || d.err != nil {
 		return
 	}
-	d.watching, d.heard, d.quiet, d.looked = true, false, 0, time.Now()
+	d.watching, d.heard, d.drew, d.quiet, d.still, d.looked = true, false, false, 0, 0, time.Now()
 	time.AfterFunc(d.pause(), d.look)
 }
 
@@ -394,22 +413,29 @@ func (d *Device) pause() time.Duration { return min(d.lim.quiet/8, 250*time.Mill
 func (d *Device) look() {
 	d.mu.Lock()
 	pause := d.pause()
-	switch {
-	case d.err != nil || len(d.owed) == 0 && d.drawn == d.sent:
+	if d.err != nil || len(d.owed) == 0 && d.drawn == d.sent {
 		d.watching = false
 		d.mu.Unlock()
 		return
-	case d.heard:
-		d.heard, d.quiet = false, 0
-	default:
-		d.quiet += min(time.Since(d.looked), 2*pause)
 	}
-	hung := d.quiet >= d.lim.quiet && len(d.owed) > 0 || d.quiet >= d.lim.drawing
-	quiet := d.quiet
-	d.looked = time.Now()
+	since := min(time.Since(d.looked), 2*pause)
+	d.quiet, d.still, d.looked = d.quiet+since, d.still+since, time.Now()
+	if d.heard {
+		d.quiet = 0
+	}
+	if d.drew || d.drawn == d.sent {
+		d.still = 0
+	}
+	d.heard, d.drew = false, false
+	quiet, still := d.quiet, d.still
+	hung := len(d.owed) > 0 && quiet >= d.lim.quiet
 	d.mu.Unlock()
-	if hung {
+	switch {
+	case hung:
 		d.fail(fmt.Errorf("remote: %w: it hadn't answered for %v", ErrEnded, quiet.Round(100*time.Millisecond)))
+		return
+	case still >= d.lim.drawing:
+		d.fail(fmt.Errorf("remote: %w: the card hadn't drawn anything for %v", ErrEnded, still.Round(100*time.Millisecond)))
 		return
 	}
 	time.AfterFunc(pause, d.look)

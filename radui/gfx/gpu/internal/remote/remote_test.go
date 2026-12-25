@@ -46,6 +46,24 @@ func init() {
 		b.Text("an older program")
 		(&Server{out: out}).say(sayHello, b)
 		time.Sleep(time.Hour)
+	case "loses":
+		in, out, err := inherited(os.Getenv(variable))
+		if err != nil {
+			panic(err)
+		}
+		s := &Server{out: out}
+		var hello, card Body
+		hello.Text(version())
+		s.say(sayHello, hello)
+		_, _, _ = readMessage(in)
+		card.Err(nil, nil)
+		card.Text("fake")
+		card.Bool(true)
+		card.Int(5000)
+		card.Bool(false)
+		s.say(sayAnswer, card)
+		s.say(sayLost, nil) // without saying why
+		time.Sleep(time.Hour)
 	}
 	Serve(System{
 		Open: func(o Options) (device.Device, error) {
@@ -404,6 +422,9 @@ func TestDriverTrouble(t *testing.T) {
 	for _, where := range []string{"texture 2", "frame 3", "draw 3", "read 1", "order 1"} {
 		for how, text := range why {
 			t.Run(how+" "+where, func(t *testing.T) {
+				if how == "hang" && where == "draw 3" {
+					text = "the card hadn't drawn anything for"
+				}
 				if how == "lose" && where == "read 1" {
 					t.Skip("a read that fails takes nothing along")
 				}
@@ -446,11 +467,14 @@ func TestDriverTrouble(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), text) {
 					t.Errorf("%v, want %q", err, text)
 				}
-				if how == "lose" && where != "frame 3" && where != "draw 3" {
-					return // the app goes on until the driver says so itself
-				}
 				if ended := errors.Is(err, ErrEnded); ended != (how != "lose") {
 					t.Errorf("%v is ErrEnded: %v", err, ended)
+				}
+				if how == "lose" { // that comes after the answer
+					select {
+					case <-d.Lost():
+					case <-time.After(5 * time.Second):
+					}
 				}
 				select {
 				case <-d.Lost():
@@ -535,6 +559,16 @@ func TestNoStart(t *testing.T) {
 	}
 	t.Setenv(fakeVariable, "quits")
 	if d, err := Open(Options{}); d != nil || !errors.Is(err, ErrStart) || errors.Is(err, ErrEnded) {
+		t.Errorf("Open: %v", err)
+	}
+	// A program that isn't the app any more isn't started at all.
+	other, err := os.Stat(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(p os.FileInfo) { program = p }(program)
+	program = other
+	if d, err := Open(Options{}); d != nil || !errors.Is(err, ErrStart) || !errors.Is(err, errChanged) {
 		t.Errorf("Open: %v", err)
 	}
 }

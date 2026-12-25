@@ -112,6 +112,8 @@ func (w windowsWindow) Finish(timeout time.Duration) error {
 	return w.chain.chain.Finish(timeout)
 }
 
+func (w windowsWindow) Late() bool { return w.chain.chain != nil && w.chain.chain.Late() }
+
 func (w windowsWindow) Gone() <-chan struct{} { return w.chain.gone }
 
 // windowsChain is the picture that a window is shown from. There is only

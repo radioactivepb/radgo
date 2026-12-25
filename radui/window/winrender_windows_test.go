@@ -49,6 +49,7 @@ type winFakeRenderer struct {
 	repaintErr, finishErr              error
 	gone                               bool          // Repaint has no last frame
 	missed                             bool          // Windows leaves frames out
+	late                               bool          // Late
 	hangs                              chan struct{} // what Gone returns, if not nil
 	translucent                        bool          // what new windows are to be
 	notReady                           atomic.Bool
@@ -310,6 +311,8 @@ func (w *winFakeWindow) Repaint() (bool, error) {
 }
 
 func (w *winFakeWindow) Missed() bool { return w.d.r.missed }
+
+func (w *winFakeWindow) Late() bool { return w.d.r.late }
 
 func (w *winFakeWindow) Gone() <-chan struct{} {
 	if w.d.r.hangs != nil {
@@ -718,6 +721,46 @@ func TestWinRenderStuck(t *testing.T) {
 	if f.w.BeginFrame() == nil {
 		t.Error("no canvas afterwards")
 	}
+}
+
+// The last frame isn't lost if the app asks for the next Renderer before the
+// UI thread has seen that the window is free again.
+func TestWinRenderStuckThenReady(t *testing.T) {
+	f := newWinRenderFixture(t)
+	hangs := make(chan struct{})
+	f.r.hangs = hangs
+	f.frame()
+	f.settle()
+	f.r.readyErr = errors.New("hung")
+	if f.w.BeginFrame() != nil {
+		t.Fatal("a canvas")
+	}
+	f.cpu()
+	f.r.readyErr = nil
+	f.ui(func() { f.ww.gpu.after = time.Time{} })
+	close(hangs)
+	f.w.FramePending()
+	f.settle()
+	f.pixel(f.w, 100, 100, winCPUColor)
+}
+
+// While a driver may hang, a window that grows isn't touched with GDI.
+func TestWinRenderLate(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.frame()
+	f.settle()
+	f.r.late = true
+	f.setSize(f.ww.gpu.shownAt.X+60, f.ww.gpu.shownAt.Y+60)
+	f.ui(func() {
+		dc := win32.GetDC(f.ww.hwnd)
+		defer win32.ReleaseDC(f.ww.hwnd, dc)
+		if f.ww.repaint(dc) {
+			t.Error("repainted")
+		}
+		if f.ww.gpu.hasEdge {
+			t.Error("the window's corner was read")
+		}
+	})
 }
 
 // FramePending is true while the Renderer has no picture free, and Poll

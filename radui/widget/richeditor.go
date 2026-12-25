@@ -56,7 +56,10 @@ type RichEditorOptions struct {
 // indent and outdent list items and insert a tab in code; elsewhere
 // they move the focus, as they always do after Escape. The format
 // actions' shortcuts (FormatActions) work while the editor has the
-// focus. Primary+click follows a link; clicking a task box ticks it.
+// focus. Primary+click follows a link; clicking a task box ticks it, as
+// Primary+Enter does with the caret in the item (Primary+Shift+Enter
+// too, for an editor whose Primary+Enter submits). Screen readers get a
+// check box for each item, named after it, which they can tick.
 //
 // Copy puts Markdown (text/markdown), HTML and plain text on the
 // clipboard. Paste takes Markdown first, then HTML (converted with

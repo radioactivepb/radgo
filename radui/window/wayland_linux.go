@@ -573,7 +573,9 @@ func (ww *wlWindow) applyConfigure() {
 	if first && ww.ownSessionSize() || ww.frameLeftOther() {
 		nw, nh = ww.ownSize(first)
 	} else if ww.holdSize() {
-		// The title bar has just come or gone.
+		// The title bar has just come or gone. A window that also leaves
+		// fullscreen floats at the size it had before.
+		nw, nh = ww.ownSize(false)
 	} else if ww.keepSetSize() {
 		// The compositor repeats the size of its last configure while
 		// the window floats; SetSize has replaced it.

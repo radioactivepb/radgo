@@ -2,8 +2,126 @@ package a11y
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
+
+// AT-SPI relation numbers.
+const (
+	relLabelFor   uint32 = 1
+	relLabelledBy uint32 = 2
+)
+
+// actionNames are t's actions by their AT-SPI names. A link's click is
+// "jump", as GTK's and Firefox's links have it: Orca says a link that
+// takes no focus and has no jump as static text (#468). A link in a
+// text has it also when it can't be followed; doing it then fails.
+func (a *Adapter) actionNames(t target) []string {
+	if t.root {
+		return nil
+	}
+	var out []string
+	for _, ac := range t.n.Actions {
+		if ac == Click && t.n.Role == RoleLink {
+			out = append(out, "jump")
+		} else {
+			out = append(out, ac.String())
+		}
+	}
+	if out == nil {
+		if _, _, ok := a.linkOf(t); ok {
+			out = []string{"jump"}
+		}
+	}
+	return out
+}
+
+// relations are t's relations, as GetRelationSet returns them.
+//
+// Orca's flat review leaves out an object that is the label for another
+// one it shows. A link is marked as the label for the text it is in, so
+// that its words are read once, with the text, while object navigation
+// still finds the link (#468). A label is left alone, as Orca does not
+// look inside one, and so is a link whose words are not all in the
+// text, such as a picture there as U+FFFC.
+//
+// A check box and the text that names it are related both ways, as a
+// label and its control.
+func (a *Adapter) relations(t target) []any {
+	out := []any{}
+	add := func(kind uint32, id uint64) {
+		out = append(out, []any{kind, []any{a.ref(t.win, id)}})
+	}
+	if t.root {
+		return out
+	}
+	switch t.n.Role {
+	case RoleLink:
+		tx, l, ok := a.linkOf(t)
+		if !ok || strings.ContainsRune(tx.Value[l.start:l.end], '\uFFFC') {
+			break
+		}
+		if id, p, _ := t.parent(); p.Role != RoleLabel || p.Name == "" {
+			add(relLabelFor, id)
+		}
+	case RoleCheckBox:
+		if id, ok := captionOf(t); ok {
+			add(relLabelledBy, id)
+		}
+	case RoleLabel, RoleListItem:
+		if id, ok := captioned(t); ok {
+			add(relLabelFor, id)
+		}
+	}
+	return out
+}
+
+// captionOf returns the node whose text names the check box t: the list
+// item the box is in, or else the label that follows the box, if its
+// text is the box's name.
+func captionOf(t target) (uint64, bool) {
+	id, p, ok := t.parent()
+	if !ok || t.n.Name == "" {
+		return 0, false
+	}
+	if p.Role == RoleListItem && p.Text != nil && p.Text.Value == t.n.Name {
+		return id, true
+	}
+	i := slices.Index(p.Children, t.n.ID)
+	if i < 0 || i+1 >= len(p.Children) {
+		return 0, false
+	}
+	n := t.w.tree.Nodes[p.Children[i+1]]
+	if n == nil || n.Role != RoleLabel || n.Name != t.n.Name {
+		return 0, false
+	}
+	return n.ID, true
+}
+
+// captioned returns the check box that t's text names (captionOf).
+func captioned(t target) (uint64, bool) {
+	// A list item holds its box, and a label follows its own.
+	near := t.n.Children
+	if t.n.Role == RoleLabel {
+		near = nil
+		if _, p, ok := t.parent(); ok {
+			if i := slices.Index(p.Children, t.n.ID); i > 0 {
+				near = p.Children[i-1 : i]
+			}
+		}
+	}
+	for _, c := range near {
+		n := t.w.tree.Nodes[c]
+		if n == nil || n.Role != RoleCheckBox {
+			continue
+		}
+		box := target{win: t.win, w: t.w, n: n}
+		if id, ok := captionOf(box); ok && id == t.n.ID {
+			return c, true
+		}
+	}
+	return 0, false
+}
 
 // attrs are the AT-SPI text attributes of a run, by ATK's names. Heading
 // levels and list and quote blocks have no attribute there.

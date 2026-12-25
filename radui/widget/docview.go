@@ -85,6 +85,10 @@ type Block struct {
 // rendering half of a Markdown preview, and fits any markup that
 // converts to Blocks. Put it in a ScrollView for long documents.
 //
+// Screen readers know a task's checkbox by the task: its name is the
+// text of the item's first paragraph, or Strings.Done for a task with no
+// text.
+//
 // Set the hooks before SetBlocks (or call Rebuild after changing
 // LoadImage, Highlight or Custom); OnLink and OnTask may change at any
 // time.
@@ -903,7 +907,6 @@ func (d *DocView) list(b *Block) Widget {
 		case it.Task:
 			cb := NewCheckbox("", nil)
 			cb.SetChecked(it.Checked)
-			cb.Label = stringsOf(d).Done
 			cb.OnChange = func(v bool) {
 				it := e.b // the widget may now show a later, equal block
 				it.Checked = v
@@ -934,7 +937,11 @@ func (d *DocView) list(b *Block) Widget {
 		e.w = body
 		d.addBuilt(e)
 		row := &docItem{marker: marker, body: body, digits: digits, ordered: b.Ordered, task: it.Task}
+		if it.Task && len(it.Children) > 0 {
+			row.text = joinSpans(it.Children[0].Spans)
+		}
 		row.SetChildren(marker, body)
+		row.nameTask()
 		rows = append(rows, row)
 	}
 	items.SetChildren(rows...)
@@ -1253,13 +1260,31 @@ type docItem struct {
 	marker, body  Widget
 	digits        int
 	ordered, task bool
+	text          string // the text of a task's first block
 }
 
-// stringsChanged names a task's checkbox from the Root's Strings.
-func (it *docItem) stringsChanged() {
-	if cb, ok := it.marker.(*Checkbox); ok && it.task {
-		cb.Label = stringsOf(it).Done
+// stringsChanged names a task's checkbox again, for one that the Root's
+// Strings names.
+func (it *docItem) stringsChanged() { it.nameTask() }
+
+// nameTask names a task's checkbox after its task: the first paragraph
+// as screen readers read it, or with a Custom body the text of the
+// item's first block, or, with neither, Strings.Done.
+func (it *docItem) nameTask() {
+	cb, ok := it.marker.(*Checkbox)
+	if !ok || !it.task {
+		return
 	}
+	name := it.text
+	if col, ok := it.body.(*docColumn); ok && len(col.children) > 0 {
+		if t, ok := col.children[0].(*RichText); ok {
+			name = t.accString()
+		}
+	}
+	if strings.TrimSpace(name) == "" {
+		name = stringsOf(it).Done
+	}
+	cb.Label = name
 }
 
 func (it *docItem) markerW() float64 {
@@ -1283,6 +1308,7 @@ func (it *docItem) Measure(c Constraints) Size {
 // Arrange places the marker, lined up with the body's first line, and the
 // body.
 func (it *docItem) Arrange() {
+	it.nameTask() // a picture that came in the text may have changed it
 	mw := it.markerW()
 	gap := 0.5 * it.Theme().FontSize
 	ms := MeasureChild(it.marker, Loose(Size{mw, Inf}))

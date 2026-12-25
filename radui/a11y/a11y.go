@@ -85,6 +85,18 @@
 // heard with Orca, Narrator or VoiceOver yet. Package widget's
 // RichEditor gives its text this way.
 //
+// On Linux a link's words stay in the text they are in, as in GTK. So
+// that Orca reads them once in flat review, the link node is related to
+// that text as its label (AT-SPI's label-for), unless the text is a
+// RoleLabel with a name, which Orca does not look inside, or has the
+// link as a picture (U+FFFC). A link's click action is named "jump" and
+// every link in a text has it, also one that can't be followed, as Orca
+// says a link without it as static text. A check box followed by a
+// RoleLabel with the same name, or in a RoleListItem whose text is that
+// name, is labelled by it, so that the name is not read twice. Orca
+// releases before these rules (46, for one) still repeat the words in
+// flat review.
+//
 // # Scrolling and tables
 //
 // Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how

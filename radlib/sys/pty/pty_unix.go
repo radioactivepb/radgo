@@ -39,21 +39,34 @@ func (p *Pty) release() {
 	}
 }
 
-// releaseIfRead closes the kept terminal side once no output waits in
-// it. Read calls it first: with output waiting the read returns at once
-// and a later one comes here again, however slow the reader is.
-func (p *Pty) releaseIfRead() {
+// readKept is Read while Start's copy of the terminal side is still open.
+// It takes what waits, without blocking. When there is nothing, the
+// reading has caught up: the copy is closed. done is false then, and when
+// there is no copy, and Read goes on as usual.
+func (p *Pty) readKept(b []byte) (n int, done bool) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.kept == nil {
-		return
+	kept := p.kept != nil
+	p.mu.Unlock()
+	if !kept || len(b) == 0 {
+		return 0, false
 	}
-	var n int32
-	if err := ioctl(p.kept, syscall.TIOCOUTQ, unsafe.Pointer(&n)); err == nil && n > 0 {
-		return
+	if rc, err := p.f.SyscallConn(); err == nil {
+		// The callback returns true whatever it got: never wait here.
+		rc.Read(func(fd uintptr) bool {
+			for {
+				m, err := syscall.Read(int(fd), b)
+				if err != syscall.EINTR {
+					n = m
+					return true
+				}
+			}
+		})
 	}
-	go p.kept.Close()
-	p.kept = nil
+	if n > 0 {
+		return n, true
+	}
+	p.release()
+	return 0, false
 }
 
 // file gives the controller's file to a caller who may read it directly,

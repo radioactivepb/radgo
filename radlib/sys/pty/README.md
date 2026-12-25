@@ -178,7 +178,7 @@ Start opens a pty, sizes it, and starts c with the pty as its standard input, ou
 
 Keep reading the controller while c runs, and do not leave the reads until c.Wait returns: on macOS a session leader's exit waits until the output it left in the terminal (an echo of input, say) has been read, so c.Wait does not return while that output sits unread and the controller is open. Closing the controller releases it.
 
-With opt.NoCtty there is no session leader to hold the output that way, and macOS drops it about half a second after the last close of the terminal side. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing. One that ends while the reader is busy elsewhere for longer can still lose its last output, so keep reading.
+With opt.NoCtty there is no session leader to hold the output that way, and macOS drops it within about half a second of the last close of the terminal side, or at once if the program made the terminal non\-blocking. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing, unless File was called first. Until then a Write after the program has ended does not fail, and a large one waits for a Read or Close. A program that ends while the reader is busy elsewhere can still lose its last output, so keep reading.
 
 Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux, macOS and Windows. On Windows it creates the process itself, with different rules for c: see the package doc.
 
@@ -282,6 +282,8 @@ func (p *Pty) File() *os.File
 File returns the controller's file on Linux and macOS, for what Pty has no method for, such as SetReadDeadline or an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
 
 The file is the Pty's own, not a copy: closing it closes the Pty. Its Read returns the system's own error at the end of the output, EIO on Linux. Reach the descriptor through SyscallConn, not Fd: Fd (which os/exec also calls, for a file in a command's ExtraFiles) turns it to blocking mode, and from then on Close does not end a waiting Read. The descriptor stays open under that Read, so the program is not hung up either.
+
+On macOS with Options.NoCtty, call File only when ready to read: it closes Start's copy of the terminal side (see Start).
 
 <a name="Pty.ForegroundPgrp"></a>
 ### func (\*Pty) ForegroundPgrp

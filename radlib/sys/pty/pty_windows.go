@@ -118,8 +118,8 @@ type sysPty struct{ con *conpty }
 func (p *Pty) file() *os.File { return nil }
 
 // A pseudo console has no terminal side for Start to keep.
-func (p *Pty) release()       {}
-func (p *Pty) releaseIfRead() {}
+func (p *Pty) release()                    {}
+func (p *Pty) readKept([]byte) (int, bool) { return 0, false }
 
 // isEnd: package os makes io.EOF of a pipe whose other end has closed.
 func isEnd(error) bool { return false }

@@ -275,6 +275,48 @@ func TestStartNoCttyReadLate(t *testing.T) {
 	}
 }
 
+// Two reads at once both see the end, whichever of them gets the output,
+// while Start still keeps the terminal side.
+func TestStartNoCttyTwoReaders(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	c := helper(t, "bye")
+	ptm, err := Start(c, &Options{NoCtty: true})
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	if err := wait(t, c, ptm); err != nil {
+		t.Fatal(err)
+	}
+	ends := make(chan error, 2)
+	for range 2 {
+		go func() {
+			b := make([]byte, 8)
+			for {
+				if _, err := ptm.Read(b); err != nil {
+					ends <- err
+					return
+				}
+			}
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-ends:
+			if err != io.EOF {
+				t.Errorf("Read = %v, want io.EOF", err)
+			}
+		case <-time.After(deadline):
+			t.Fatal("a Read did not end")
+		}
+	}
+}
+
 // No method of Pty takes the descriptor off the poller, as os.File's Fd
 // does: Close still ends a Read that is waiting.
 func TestCloseUnblocksReadAfterMethods(t *testing.T) {

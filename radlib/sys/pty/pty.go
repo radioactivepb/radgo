@@ -160,7 +160,9 @@ type Pty struct {
 // terminal and what they wrote has been read. After Close it returns an
 // error matching os.ErrClosed.
 func (p *Pty) Read(b []byte) (int, error) {
-	p.releaseIfRead()
+	if n, done := p.readKept(b); done {
+		return n, nil
+	}
 	n, err := p.f.Read(b)
 	if err != nil && isEnd(err) {
 		err = io.EOF
@@ -215,6 +217,9 @@ func (p *Pty) Canonical() (bool, error) { return p.canonical() }
 // blocking mode, and from then on Close does not end a waiting Read. The
 // descriptor stays open under that Read, so the program is not hung up
 // either.
+//
+// On macOS with Options.NoCtty, call File only when ready to read: it
+// closes Start's copy of the terminal side (see Start).
 func (p *Pty) File() *os.File { return p.file() }
 
 // Open opens a new pty pair: ptm, the controller side, and tty, the
@@ -253,12 +258,15 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // controller is open. Closing the controller releases it.
 //
 // With opt.NoCtty there is no session leader to hold the output that way,
-// and macOS drops it about half a second after the last close of the
-// terminal side. So on macOS Start keeps its own copy of that side open
+// and macOS drops it within about half a second of the last close of the
+// terminal side, or at once if the program made the terminal
+// non-blocking. So on macOS Start keeps its own copy of that side open
 // until a Read finds nothing waiting, or File or Close is called: a
-// program that has ended before the reading starts loses nothing. One
-// that ends while the reader is busy elsewhere for longer can still lose
-// its last output, so keep reading.
+// program that has ended before the reading starts loses nothing, unless
+// File was called first. Until then a Write after the program has ended
+// does not fail, and a large one waits for a Read or Close. A program
+// that ends while the reader is busy elsewhere can still lose its last
+// output, so keep reading.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
 // ErrUnsupported on systems other than Linux, macOS and Windows. On

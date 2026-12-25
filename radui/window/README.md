@@ -1808,7 +1808,7 @@ const (
     KeyLeftSuper
     KeyRightShift
     KeyRightCtrl
-    KeyRightAlt
+    KeyRightAlt // also AltGr (ISO_Level3_Shift on Linux), whatever the layout calls it
     KeyRightSuper
 )
 ```

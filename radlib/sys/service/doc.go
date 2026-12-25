@@ -239,7 +239,11 @@
 //
 // # Status
 //
-// Experimental: end-to-end tests run against the real service manager on
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"),
+// but for bundled services, whose names are marked Experimental.
+//
+// End-to-end tests run against the real service manager on
 // GitHub's Linux, macOS and Windows machines. Those of Windows User services
 // and of sockets on macOS, both new in 0.6, have also passed on a real
 // Windows 11 PC and Mac. A bundled service has not been registered from a

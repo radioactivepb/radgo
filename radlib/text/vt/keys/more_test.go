@@ -69,8 +69,8 @@ func TestEncodeRuneMore(t *testing.T) {
 		{'a', true, true, "\x1b\x01"},
 		{'€', false, false, "€"},
 	} {
-		if got := string(EncodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
-			t.Errorf("EncodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
+		if got := string(encodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
+			t.Errorf("encodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}
 }

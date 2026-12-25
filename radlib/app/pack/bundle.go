@@ -53,25 +53,37 @@ type App struct {
 	// Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
 	// be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
 	// itself (share/applications/ID.desktop) replaces it.
+	//
+	// Experimental: new in 0.6.
 	LinuxFiles map[string]string
 	// Programs are further programs shipped beside the main one, such as
 	// a command-line tool: paths of built files, copied under their own
 	// names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
 	// an AppImage and a Flatpak. Each must be a build for the same
 	// platform as the program.
+	//
+	// Experimental: new in 0.6.
 	Programs []string
 	// SVGIcon is an SVG drawing of the icon, installed beside the PNG
 	// Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
+	//
+	// Experimental: new in 0.6.
 	SVGIcon string
 	// GenericName says what kind of program it is ("Terminal"), for the
 	// desktop entry.
+	//
+	// Experimental: new in 0.6.
 	GenericName string
 	// DesktopKeys are more keys for the desktop entry, such as "TryExec"
 	// or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
 	// too.
+	//
+	// Experimental: new in 0.6.
 	DesktopKeys map[string]string
 	// Actions are what a menu or task bar offers besides starting the
 	// program ("New Window"), on Linux.
+	//
+	// Experimental: new in 0.6.
 	Actions []DesktopAction
 	// Linux and AppStream details (Freedesktop desktop entry and
 	// metainfo, used by AppImage and Flatpak).
@@ -104,7 +116,28 @@ func (a *App) check() error {
 	if strings.ContainsAny(a.Name, "/\\\x00") {
 		return errors.New("pack: App.Name must not contain '/', '\\' or NUL")
 	}
+	// The ID names a group of the desktop entry, and is one item of a list
+	// there.
+	seen := map[string]bool{}
+	for _, act := range a.Actions {
+		if !validActionID(act.ID) || seen[act.ID] {
+			return fmt.Errorf("pack: App.Actions: ID %q: it must be letters, digits and '-', and no two the same", act.ID)
+		}
+		seen[act.ID] = true
+		if act.Name == "" {
+			return fmt.Errorf("pack: App.Actions: action %q has no Name", act.ID)
+		}
+	}
 	return nil
+}
+
+func validActionID(id string) bool {
+	for _, c := range id {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return id != ""
 }
 
 // validID reports whether id is two or more dot-separated parts of ASCII
@@ -139,7 +172,10 @@ func (a *App) checkProgram(src, main string) error {
 // exeName is the file name inside Contents/MacOS.
 func (a *App) exeName() string { return filepath.Base(a.Executable) }
 
-// DesktopAction is one entry of App.Actions.
+// DesktopAction is one entry of App.Actions. Each needs a Name and an ID
+// of its own.
+//
+// Experimental: new in 0.6.
 type DesktopAction struct {
 	ID   string   // letters, digits and "-" ("new-window")
 	Name string   // shown to people ("New Window")

@@ -150,6 +150,8 @@ type ExeOptions struct {
 	// SignWindows, when not nil, signs each program built for Windows in
 	// place, for example by running signtool with [Run.Command]. With
 	// several Windows targets it is called for them at the same time.
+	//
+	// Experimental: new in 0.6.
 	SignWindows func(ctx context.Context, r *Run, file string) error
 }
 

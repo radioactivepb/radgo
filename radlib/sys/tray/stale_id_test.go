@@ -13,15 +13,15 @@ func TestStaleMenuID(t *testing.T) {
 	open := &MenuItem{Label: "Open", OnClick: func() { ran = "Open" }}
 	del := &MenuItem{Label: "Delete everything", OnClick: func() { ran = "Delete everything" }}
 	tr := &Tray{}
-	tr.buildMenu([]*MenuItem{open, del}) // as New does
+	tr.showTree(tr.newTree([]*MenuItem{open, del})) // as New does
 	var openID int32
 	for id, n := range tr.nodes {
 		if n.item.Label == "Open" {
 			openID = id
 		}
 	}
-	tr.buildMenu([]*MenuItem{del}) // as SetMenu does: the app dropped "Open"
-	err := tr.click(openID)        // the host's click on "Open", sent before it saw LayoutUpdated
+	tr.showTree(tr.newTree([]*MenuItem{del})) // as SetMenu does: the app dropped "Open"
+	err := tr.click(openID)                   // the host's click on "Open", sent before it saw LayoutUpdated
 	if ran != "Open" || err != nil {
 		t.Fatalf("a click on the old menu's %q (id %d) ran %q after SetMenu; err=%v", "Open", openID, ran, err)
 	}
@@ -30,7 +30,7 @@ func TestStaleMenuID(t *testing.T) {
 	}
 	// It is forgotten after enough further menus, and finds nothing then.
 	for range replacedKept {
-		tr.buildMenu([]*MenuItem{del})
+		tr.showTree(tr.newTree([]*MenuItem{del}))
 	}
 	ran = ""
 	if err := tr.click(openID); err == nil || ran != "" {

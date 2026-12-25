@@ -51,7 +51,7 @@ Branch `v0.6`.
 - media/opus (#100): the sound after a lost packet, or after an empty frame inside a packet, could be several times too loud for up to a quarter of a second. `Length` is right for Ogg files that were cut at the start and for Matroska tracks that begin later than the file.
 - media/mp4 (#441): sound is written with its sample rate as the timescale. A file copied from a Matroska file with nanosecond timestamps played as silence in ffmpeg.
 - app/build (#421): two `Checksums` steps, or two `Archive` steps that write the same file, are refused. One overwrote the other without a word. With `App`, list extra files in `AppSpec.Artifacts`.
-- app/build (#404, Experimental): `Builder.Licenses` collects the licence notices of everything linked into the programs, and Go's, into one folder.
+- app/build (#404): `Builder.Licenses`, new, collects the licence notices of everything linked into the programs, and Go's, into one folder.
 - media/opus (#100): music in packets of 2.5 or 5 ms no longer gets far too loud when several packets are lost shortly after each other.
 - app/build, app/pack (#404): a folder can be listed in `AppSpec.Files`, `ArchiveOptions.Files`, `App.LinuxFiles` and `App.Resources`. **Behaviour change**: `Archive` refuses two different files with one name.
 - text/vt (#380): `ESC c` and kitty's delete commands end a half-sent image.
@@ -72,6 +72,11 @@ Branch `v0.6`.
 - app/build (#486): `Publish` refuses a checksum file that lists a name with a folder in it (on GitHub, also a space), and fails when the server stores an upload under another name.
 - sys/dirs: `Compare` tells whether two paths name one folder, or one lies inside the other: links are followed, letter case is judged by the disk, and it works for paths that do not exist yet. Experimental (#408).
 - sys/proc: `StartDetached` starts a program that outlives this one, and reports an exit with an error in its first seconds (`DetachOptions.Wait`, `DefaultDetachWait` 2 s; `NoWait` to not watch). Experimental (#409).
+- sys/tray: `Options.OnMenu` tells when the tray's menu opens and closes (#410), `Tray.CloseMenu` closes it on Windows and macOS (panels on Linux have no call for it), and `SetMenu` changes an open menu in place when the number and kind of its items stay the same (#422). On macOS `SetMenu` may be called from any goroutine. Experimental.
+- app/build (#404), change to an experimental API: `DefaultAppImageRuntimeURL`, `DefaultFlatpakRuntimeVersion` and `DefaultFlatpakRuntimeRepo` are functions now, since what they name changes with time.
+- app/pack (#404), **behaviour change**: Flatpaks are built on runtime 26.08 by default, instead of 24.08.
+- app/pack (#404): a `DesktopAction` needs a `Name` and an `ID` of its own of letters, digits and "-". The fields new in 0.6 are Experimental.
+- app/build (#404): now Stable, under the compatibility promise from 0.6.0, except `ExeOptions.SignWindows` and publishing to GitHub, which stay Experimental.
 
 ### RadUI
 - window (#281, Experimental): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tried on KDE Plasma and macOS 27, not on Windows.
@@ -124,6 +129,8 @@ Branch `v0.6`.
 ## Unreleased (0.5.3)
 
 Branch `main`: fixes only.
+
+NOTICE had left out the notices of X.Org's keysym headers, whose names and values every RadUI program on Linux includes. Ship the new NOTICE with your program.
 
 ### RadUI
 - a11y (#317, Windows): Narrator says the finished word and the deleted letter in a text field. UI Automation now asks to be served on the window's UI thread, so a program that draws all the time may answer a screen reader slowly, and one that stops polling leaves it waiting.

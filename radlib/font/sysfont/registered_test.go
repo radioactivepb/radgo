@@ -98,3 +98,24 @@ func TestRegisteredComesAfter(t *testing.T) {
 		t.Errorf("Match(%q) = %s, %v; want the file in a font directory", family, got.Path, ok)
 	}
 }
+
+// A fallback comes from a font directory where one has the text, also when
+// a font that only the system's list names sorts before it.
+func TestFallbackPrefersFolders(t *testing.T) {
+	tmp := t.TempDir()
+	listed := Font{Path: fontCopy(t, "dejavu-subset.ttf", filepath.Join(tmp, "a.ttf")), registered: true}
+	listed.Family, listed.Style.Weight = "A", 400
+	own := Font{Path: fontCopy(t, "dejavu-subset.ttf", filepath.Join(tmp, "b.ttf"))}
+	own.Family, own.Style.Weight = "B", 400
+	x := NewIndex([]Font{listed, own}, nil)
+	if f, ok := x.Match('A', nil, 400, false); !ok || f.Family != "B" {
+		t.Errorf("fallback = %q, %v, want B", f.Family, ok)
+	}
+	if f, ok := x.Match('A', []string{"A"}, 400, false); !ok || f.Family != "A" {
+		t.Errorf("by name = %q, %v, want A", f.Family, ok)
+	}
+	x = NewIndex([]Font{listed}, nil)
+	if f, ok := x.Match('A', nil, 400, false); !ok || f.Family != "A" {
+		t.Errorf("only listed = %q, %v, want A", f.Family, ok)
+	}
+}

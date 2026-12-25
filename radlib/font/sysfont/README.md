@@ -86,7 +86,7 @@ Families returns the distinct family names in fonts, in order.
 func Monospace() []string
 ```
 
-Monospace lists monospace families for the running platform, in order of preference. It is Preferred("monospace", ""): on Linux and the BSDs the desktop's monospace font and fontconfig's choices come first. Its first call in a process has the cost SansSerif's has.
+Monospace lists monospace families for the running platform, in order of preference. It is Preferred("monospace", ""): on Linux and the BSDs the desktop's monospace font and fontconfig's choices come first, and its first call in a process has the cost SansSerif's has. On Windows it has Cascadia Mono only from a font directory, and its first call scans the fonts where Scan has not run yet.
 
 <a name="Preferred"></a>
 ## func Preferred
@@ -99,7 +99,7 @@ Preferred returns the font families to try, best first, for family (a generic fa
 
 On Linux and the BSDs it follows the user's settings, read once per process on first use (font/fontconfig, no cgo and no programs run): for "system\-ui" and "monospace" the UI or monospace font chosen in the desktop's settings (GNOME through the settings portal, KDE from kdeglobals) comes first, and after a UI font that is not installed its substitutes in fontconfig's order, as \`fc\-match\` picks them; then the families fontconfig's configuration (/etc/fonts/fonts.conf, its conf.d and the user's \~/.config/fontconfig) substitutes for the name and language, in the order fontconfig's own matcher (\`fc\-match\`) ranks them: strongly bound families, then weakly bound ones (most of them) and the built\-in names, and last those of these whose installed fonts lack the letters of lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the default for English text, and for "ja" a Japanese font comes before a Latin one. Whether a font has the letters is judged by the common letters of the language's script, not by every letter of the language.
 
-For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists.
+For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists. On Windows the monospace list has Cascadia Mono only where it is installed in a font directory: where just an app package shares it, it is used when asked for by name. Asking for that list looks at the fonts of the last Scan without arguments too, or scans once itself.
 
 The result is a fresh slice.
 

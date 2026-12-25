@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -258,6 +259,13 @@ func (x *Index) match(s string, families []string, weight int, italic bool) (Fon
 				cand = append(cand, int(i))
 			}
 		}
+	}
+	// A font that only the system's list names serves as a fallback only
+	// where no font directory has one, so that text is drawn as it was
+	// before those were found (#525).
+	listed := func(i int) bool { return x.fonts[i].registered }
+	if own := slices.DeleteFunc(slices.Clone(cand), listed); len(own) > 0 {
+		cand = own
 	}
 	if i := closest(x.fonts, cand, weight, italic); i >= 0 {
 		return x.fonts[i], true

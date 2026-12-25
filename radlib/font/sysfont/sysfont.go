@@ -160,7 +160,7 @@ func Scan(dirs ...string) []Font {
 			cmp.Compare(a.Index, b.Index),
 		)
 	})
-	if all && usesFontconfig(runtime.GOOS) {
+	if all && (usesFontconfig(runtime.GOOS) || runtime.GOOS == "windows") {
 		// For Preferred. The caller may change out.
 		installed.Store(NewIndex(slices.Clone(out), nil))
 	}
@@ -456,8 +456,10 @@ func SansSerif() []string { return Preferred("system-ui", "") }
 
 // Monospace lists monospace families for the running platform, in order
 // of preference. It is Preferred("monospace", ""): on Linux and the BSDs
-// the desktop's monospace font and fontconfig's choices come first. Its
-// first call in a process has the cost SansSerif's has.
+// the desktop's monospace font and fontconfig's choices come first, and
+// its first call in a process has the cost SansSerif's has. On Windows it
+// has Cascadia Mono only from a font directory, and its first call scans
+// the fonts where Scan has not run yet.
 func Monospace() []string { return Preferred("monospace", "") }
 
 func sansFor(goos string) []string {
@@ -471,12 +473,15 @@ func sansFor(goos string) []string {
 		"Ubuntu", "Open Sans", "Roboto", "Fira Sans", "Source Sans 3", "FreeSans", "Arial"}
 }
 
+const cascadiaMono = "Cascadia Mono"
+
 func monoFor(goos string) []string {
 	switch goos {
 	case "darwin", "ios":
 		return []string{"Menlo", "Monaco", "Courier New"}
 	case "windows":
-		return []string{"Cascadia Mono", "Consolas", "Courier New"}
+		// Cascadia Mono only from a font directory: see Preferred.
+		return []string{cascadiaMono, "Consolas", "Courier New"}
 	}
 	return []string{"Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Source Code Pro",
 		"Fira Mono", "Ubuntu Mono", "Hack", "JetBrains Mono", "FreeMono"}

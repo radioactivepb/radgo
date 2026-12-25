@@ -243,9 +243,9 @@ type Options struct {
     Limiter *retry.Limiter
 
     // Integrity is Subresource Integrity metadata (web/sri) that the file
-    // must match, such as "sha256-<base64>". Empty means no check. As in
-    // the SRI specification, metadata with no known algorithm accepts any
-    // file.
+    // must match, such as "sha256-<base64>". Empty means no check.
+    // Metadata with no known algorithm is an error, where a web page's
+    // would accept any file.
     Integrity string
 
     // Hash and Sum check the file with any hash: Hash makes a new hash

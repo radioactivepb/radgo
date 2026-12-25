@@ -3,6 +3,7 @@ package odf
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -19,10 +20,20 @@ type node struct {
 
 var errTooComplex = errors.New("odf: XML nested too deeply or too large")
 
+// errTooMany is errTooComplex for more nodes or attributes than allowed.
+var errTooMany = fmt.Errorf("%w: too many nodes", errTooComplex)
+
 // maxSpaceBudget bounds the total spaces a part's text:s elements expand to.
 const maxSpaceBudget = 16 << 20
 
 func parseTree(r io.Reader, maxNodes int) (*node, error) {
+	t, _, err := parseTreeCount(r, maxNodes)
+	return t, err
+}
+
+// parseTreeCount is parseTree also returning how many nodes it made, when
+// it fails too.
+func parseTreeCount(r io.Reader, maxNodes int) (*node, int, error) {
 	d := xml.NewDecoder(opc.GuardXML(r))
 	d.Strict = false
 	root := &node{}
@@ -35,7 +46,7 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, n, err
 		}
 		top := stack[len(stack)-1]
 		switch t := tok.(type) {
@@ -45,13 +56,16 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 			// elements. A formula cell has five, or six with a currency,
 			// in two elements.
 			attrs += len(t.Attr)
-			if len(stack) > 512 || n > maxNodes || attrs > 3*maxNodes+1024 {
-				return nil, errTooComplex
+			if len(stack) > 512 {
+				return nil, n, errTooComplex
+			}
+			if n > maxNodes || attrs > 3*maxNodes+1024 {
+				return nil, n, errTooMany
 			}
 			e := &node{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}
 			if e.is(nsText, "s") {
 				if budget -= spaces(e); budget < 0 {
-					return nil, errTooComplex
+					return nil, n, errTooComplex
 				}
 			}
 			top.kids = append(top.kids, e)
@@ -63,12 +77,12 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 		case xml.CharData:
 			n++
 			if n > maxNodes {
-				return nil, errTooComplex
+				return nil, n, errTooMany
 			}
 			top.kids = append(top.kids, &node{text: string(t)})
 		}
 	}
-	return root, nil
+	return root, n, nil
 }
 
 const (

@@ -28,9 +28,11 @@
 // NetworkManager and a fake NetworkMonitor portal on a private bus, not
 // against the real services. The routing-table fallback is tested
 // against /proc fixtures. The macOS and BSD routing-socket backend
-// compiles but has never run on a Mac. The Windows backend is new in 0.3;
-// its tests run on GitHub's Windows machines, and going offline and back
-// was tried by hand on Windows 11.
+// reported an online Mac and got the kernel's routing messages (macOS
+// 27, before 0.7.0); going offline has not been tried there, and nothing
+// has run on a BSD. The Windows backend is new in 0.3; its tests run on
+// GitHub's Windows machines, and going offline and back was tried by
+// hand on Windows 11.
 package netmon
 
 import (

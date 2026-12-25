@@ -38,7 +38,7 @@ Policy. A Checker wraps an Updater with what every self\-updating program needs 
 
 Limits: a version is offered only when it is newer than the running one (Compare), and by a Checker only when it is not older than one installed and awaiting restart, which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
-Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on real Windows or macOS machines.
+Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on a real Windows machine. The tests, the bundle fixture among them, have also passed on a real Mac (Apple silicon, macOS 27); updating an installed app has not been tried there.
 
 ### Status
 

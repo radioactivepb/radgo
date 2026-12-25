@@ -21,7 +21,7 @@ On Linux idle time comes from GNOME's Mutter IdleMonitor, org.freedesktop.Screen
 
 ### Status
 
-Experimental: the Linux backend (built on every Unix except macOS, so on the BSDs too) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. The macOS backend compiles but has never run on a Mac; there locks are noticed by polling. The Windows backend is new in 0.3; its idle\-time and watch tests run on GitHub's Windows machines, and lock, unlock, idle and active again were tried by hand on Windows 11.
+Experimental: the Linux backend (built on every Unix except macOS, so on the BSDs too) has been tested against fake Mutter, screen saver and logind services on a private bus, not against the real ones. On a Mac (Apple silicon, macOS 27) the idle time agreed with the system's own and Watch reported it, before 0.7.0; locking and unlocking have not been tried there, where locks are noticed by polling. The Windows backend is new in 0.3; its idle\-time and watch tests run on GitHub's Windows machines, and lock, unlock, idle and active again were tried by hand on Windows 11.
 
 ## Index
 

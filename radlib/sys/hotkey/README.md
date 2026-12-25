@@ -27,7 +27,7 @@ Keys are written as modifiers and a key joined by "\+": modifiers are Ctrl, Alt 
 
 ### Status
 
-Experimental: the GlobalShortcuts portal path has been tested against a fake portal on a private bus, not against xdg\-desktop\-portal or a real compositor. The macOS Carbon path compiles but has never run on a Mac. The Windows backend is new in 0.3; one hotkey was tried by hand on Windows 11 (press and release).
+Experimental: the GlobalShortcuts portal path has been tested against a fake portal on a private bus, not against xdg\-desktop\-portal or a real compositor. On a Mac (Apple silicon, macOS 27) made\-up key presses set off registered hotkeys in a radui app, in front and behind, before 0.7.0; nobody has pressed one on a keyboard there. The Windows backend is new in 0.3; one hotkey was tried by hand on Windows 11 (press and release).
 
 <details><summary>Example</summary>
 <p>

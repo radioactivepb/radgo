@@ -91,7 +91,8 @@
 // # Status
 //
 // Experimental: tested on Linux, macOS and Windows (the last two on
-// GitHub's machines), with cross-device moves simulated. The cross-device
+// GitHub's machines, macOS on a real Mac with Apple silicon too), with
+// cross-device moves simulated. The cross-device
 // fallback across real drives on Windows (ERROR_NOT_SAME_DEVICE) and
 // macOS, Windows rename rules (read-only or open files, junctions) and
 // real removable or network file systems have not been checked. A

@@ -33,7 +33,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 The Windows registration (Register, Unregister, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default and IsDefault have run on a Windows 11 PC; ShowDefaultAppsSettings has not been run there.
 
-Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
+Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. On macOS, Handlers, HandlersForFile and Default ran on a Mac (macOS 27) before 0.7.0; OpenWith and Reveal have not. The Windows code (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) has only been compiled and vetted, not run.
 
 <details><summary>Example</summary>
 <p>

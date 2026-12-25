@@ -83,6 +83,25 @@ func cstr(b []int8) string {
 	return string(s)
 }
 
+// holding asks the system which volume real is on. A path on macOS can
+// lead into another volume without saying so (#598), so its name alone
+// does not tell; it is used only if the system's answer is not in vols.
+func holding(vols []Volume, real string) (Volume, bool) {
+	var st syscall.Statfs_t
+	for {
+		err := syscall.Statfs(real, &st)
+		if err == syscall.EINTR {
+			continue
+		}
+		if err == nil {
+			if v, ok := mountedAt(vols, cstr(st.Mntonname[:])); ok {
+				return v, true
+			}
+		}
+		return containing(vols, real, false)
+	}
+}
+
 func spaceOf(path string) (Space, error) {
 	var st syscall.Statfs_t
 	for {

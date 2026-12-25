@@ -1,8 +1,9 @@
 # VoiceOver checklist for the macOS adapter
 
-The NSAccessibility adapter (`a11y/nsax_darwin.go`) has only been tested
-in-process (`RADUI_E2E=1 go test ./a11y`). This is the first run with
-VoiceOver itself. Every step is numbered: report failures as "step 14
+The NSAccessibility adapter (`a11y/nsax_darwin.go`) is tested in-process
+(`RADUI_E2E=1 go test ./a11y`). This list is for a run with VoiceOver
+itself; [radui/README.md](../README.md) says what the last runs covered,
+under Known gaps. Every step is numbered: report failures as "step 14
 failed: VoiceOver said ..., expected ...". "VO" below means Control-Option
 held together.
 
@@ -15,9 +16,7 @@ is that the role, name, value and state are all there and right.
 
 1. On the branch, check the adapter's pure tests pass on the Mac:
    `CGO_ENABLED=0 go test ./a11y ./widget` (the darwin-only
-   `TestAXDisclosureTriangle` and `TestAXAnnouncement` run here). The
-   known font-metric failures in widget (`TestParaLayoutMatchesLayout`)
-   are not part of this checklist.
+   `TestAXDisclosureTriangle` and `TestAXAnnouncement` run here).
 2. Run the in-process AppKit test: `CGO_ENABLED=0 RADUI_E2E=1 go test
    -run TestNSAccessibility -v ./a11y`. Expected: PASS (it now also
    checks that elements are accessibility elements).

@@ -237,6 +237,8 @@ func FindRoot(dir string, markers ...string) (root string, ok bool)
 
 FindRoot returns the project root of the folder dir: the nearest folder at or above dir that holds markers[0] (a file or a folder), else the nearest one that holds markers[1], and so on. So the order of markers is their priority: with \{"go.work", "go.mod"\} a go.work further up wins over a nearer go.mod. When no folder holds any marker, it returns dir and false.
 
+On Unix a marker does not count in a folder that every user may write to, such as /tmp, when it belongs to somebody else than this user, root or the folder's owner: any user could put it there to have the files below taken for a project of theirs.
+
 Experimental: new in 0.4.
 
 <a name="Client"></a>

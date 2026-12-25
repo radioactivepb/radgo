@@ -2203,6 +2203,8 @@ func (u URI) Path() (string, error)
 
 Path returns the local file path of a file: URI. Other schemes give an error wrapping ErrUnsupported.
 
+On Windows the path can name another computer or a device, such as \\\\server\\share\\x.go. Only looking at such a file connects to that computer and signs in there with the user's account, so check a path that comes from a server before using it: one on this computer starts with a drive, as in C:\\x.go.
+
 <a name="WorkspaceEdit"></a>
 ## type WorkspaceEdit
 

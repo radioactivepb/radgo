@@ -30,11 +30,11 @@ func (g *GridView) pressTile(i int, e *PointerEvent) {
 	if g.OnDragStart != nil {
 		g.dnd.press = i
 		g.dnd.pressAt = gfx.Point{X: e.Pos.X, Y: e.Pos.Y + g.s.off.Y}
-		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && e.Mods&(window.ModShift|window.ModPrimary) == 0
 	}
 	if !g.dnd.deferred {
 		n := g.count
-		g.pick(i, e.Mods, e.Mods.Has(ModCommand))
+		g.pick(i, e.Mods, e.Mods.Has(window.ModPrimary))
 		if g.count != n {
 			g.dnd.press = -1 // OnSelect changed the tiles: no drag (#324)
 		}

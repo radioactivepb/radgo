@@ -147,8 +147,8 @@ func TestTreeReorderKeepsNode(t *testing.T) {
 		t.Errorf("rows %v: selected %q, cursor %q, want A", tr.rowNodes(), got, nodeAt(tr, tr.cursor))
 	}
 	// Alt+Up on a cursor row outside the selection selects what moved.
-	press(r, window.KeyHome, 0)          // B
-	press(r, window.KeyDown, ModCommand) // the cursor alone to C
+	press(r, window.KeyHome, 0)                 // B
+	press(r, window.KeyDown, window.ModPrimary) // the cursor alone to C
 	order = []string{"C", "B", "A"}
 	press(r, window.KeyUp, window.ModAlt)
 	if got := tr.SelectedNodes(); !slices.Equal(got, []string{"C"}) || nodeAt(tr, tr.cursor) != "C" {

@@ -69,10 +69,10 @@ func TestPasteLateOrder(t *testing.T) {
 	l := newLateRoot(t, 300, 60, f)
 	l.SetFocus(f)
 	l.typeText("a")
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("bc")
 	l.press(window.KeyEnter, 0)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.Handle(window.IMEEvent{Preedit: "é", CursorBegin: -1, CursorEnd: -1})
 	l.Handle(window.IMEEvent{Commit: "é", CursorBegin: -1, CursorEnd: -1})
 	if f.Text() != "a" || len(sent) != 0 || len(l.h.asked) != 1 {
@@ -82,17 +82,17 @@ func TestPasteLateOrder(t *testing.T) {
 	if f.Text() != "aONE xbc" || !slices.Equal(sent, []string{"aONE xbc"}) || len(l.h.asked) != 2 {
 		t.Fatalf("first paste: %q, sent %q, %d requests", f.Text(), sent, len(l.h.asked))
 	}
-	l.press(window.KeyA, ModCommand)
-	l.press(window.KeyC, ModCommand)
+	l.press(window.KeyA, window.ModPrimary)
+	l.press(window.KeyC, window.ModPrimary)
 	l.typeText("z")
-	l.press(window.KeyZ, ModCommand)
+	l.press(window.KeyZ, window.ModPrimary)
 	l.send(2, "TWO")
 	if f.Text() != "aONE xbcTWOé" || l.Clipboard() != "aONE xbcTWOé" {
 		t.Fatalf("second paste: %q, copied %q", f.Text(), l.Clipboard())
 	}
 	// The pastes are undo steps of their own, as ever.
 	for _, want := range []string{"aONE xbcTWO", "aONE xbc", "aONE x", "a", ""} {
-		if l.press(window.KeyZ, ModCommand); f.Text() != want {
+		if l.press(window.KeyZ, window.ModPrimary); f.Text() != want {
 			t.Fatalf("undo: %q, want %q", f.Text(), want)
 		}
 	}
@@ -175,13 +175,13 @@ func TestPasteLateSameAsAtOnce(t *testing.T) {
 		for range 60 {
 			switch in.IntN(12) {
 			case 0, 1:
-				l.press(window.KeyV, ModCommand)
+				l.press(window.KeyV, window.ModPrimary)
 			case 2:
 				l.press(window.KeyInsert, window.ModShift)
 			case 3:
-				l.press(window.KeyZ, ModCommand)
+				l.press(window.KeyZ, window.ModPrimary)
 			case 4:
-				l.press(window.KeyZ, ModCommand|window.ModShift)
+				l.press(window.KeyZ, window.ModPrimary|window.ModShift)
 			case 5:
 				l.press(window.KeyEnter, 0)
 			case 6:
@@ -196,7 +196,7 @@ func TestPasteLateSameAsAtOnce(t *testing.T) {
 				l.now = l.now.Add(time.Second / 1000)
 			case 10:
 				if in.IntN(4) == 0 {
-					l.press(window.KeyA, ModCommand)
+					l.press(window.KeyA, window.ModPrimary)
 				}
 			default:
 				l.typeText(string(rune('a' + in.IntN(26))))
@@ -216,7 +216,7 @@ func TestPasteLateSameAsAtOnce(t *testing.T) {
 		l.pass(t, 0)
 		out := dump()
 		for range 8 {
-			l.press(window.KeyZ, ModCommand)
+			l.press(window.KeyZ, window.ModPrimary)
 			out += "\n" + dump()
 		}
 		return out
@@ -237,7 +237,7 @@ func TestPasteGivenUp(t *testing.T) {
 	l := newLateRoot(t, 300, 60, f)
 	l.SetFocus(f)
 	l.pass(t, 0)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.Handle(window.PointerEvent{Kind: window.PointerMove, X: 5, Y: 5})
 	l.Handle(window.KeyEvent{Key: window.KeyLeftCtrl})
 	l.pass(t, time.Minute)
@@ -253,7 +253,7 @@ func TestPasteGivenUp(t *testing.T) {
 	if d := l.Deadline(); d != time.Millisecond {
 		t.Errorf("Deadline %v, want 1ms", d)
 	}
-	l.press(window.KeyV, ModCommand) // held just before
+	l.press(window.KeyV, window.ModPrimary) // held just before
 	l.typeText("c")
 	l.pass(t, time.Millisecond)
 	if f.Text() != "ab" || !slices.Equal(l.h.cancelled, []int{1}) {
@@ -269,7 +269,7 @@ func TestPasteGivenUp(t *testing.T) {
 	// waits longer than that.
 	f.SetText("")
 	for range 30 {
-		l.press(window.KeyV, ModCommand)
+		l.press(window.KeyV, window.ModPrimary)
 	}
 	l.typeText("x")
 	l.pass(t, pasteHold)
@@ -277,7 +277,7 @@ func TestPasteGivenUp(t *testing.T) {
 		t.Errorf("30 pastes: %q", f.Text())
 	}
 	// An answer that comes with the frame that would give up counts.
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("y")
 	l.now = l.now.Add(pasteHold)
 	l.send(len(l.h.asked), "P")
@@ -285,7 +285,7 @@ func TestPasteGivenUp(t *testing.T) {
 		t.Errorf("just in time: %q", f.Text())
 	}
 	// Nothing to paste.
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("z")
 	l.Handle(window.ClipboardEvent{ID: len(l.h.asked), Err: window.ErrNoClipboardData})
 	if f.Text() != "xPyz" {
@@ -328,7 +328,7 @@ func TestPasteLateProgramChanges(t *testing.T) {
 			e.f.SetText("123")
 			e.l.SetFocus(e.f)
 			e.f.Select(2, 2)
-			e.l.press(window.KeyV, ModCommand)
+			e.l.press(window.KeyV, window.ModPrimary)
 			e.l.typeText("ab")
 			tc.do(e)
 			e.l.pass(t, 0)
@@ -358,7 +358,7 @@ func TestPasteLateFocusByUser(t *testing.T) {
 	btn := NewButton("Send", func() { clicks++ })
 	l := newLateRoot(t, 300, 200, Column(a, b, btn))
 	l.SetFocus(a)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.press(window.KeyTab, 0)
 	l.typeText("b")
 	r := btn.WindowRect()
@@ -376,7 +376,7 @@ func TestPasteLateFocusByUser(t *testing.T) {
 	b.SetText("")
 	a.OnChange = func(string) { l.SetFocus(b) }
 	l.SetFocus(a)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("2")
 	l.send(2, "1")
 	if a.Text() != "1" || b.Text() != "2" {
@@ -396,7 +396,7 @@ func TestPasteLateValidates(t *testing.T) {
 	}
 	l := newLateRoot(t, 300, 200, Column(f, other))
 	l.SetFocus(f)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.SetFocus(other)
 	l.send(1, "x")
 	if f.Err() == nil {
@@ -410,7 +410,7 @@ func TestPasteLateClose(t *testing.T) {
 	f := NewTextField("")
 	l := newLateRoot(t, 300, 60, f)
 	l.SetFocus(f)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("a")
 	var seen []string
 	l.OnClose = func() bool { seen = append(seen, f.Text()); return false }
@@ -421,7 +421,7 @@ func TestPasteLateClose(t *testing.T) {
 	if !slices.Equal(seen, []string{"Pa"}) {
 		t.Errorf("OnClose saw %q", seen)
 	}
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("b")
 	l.frameClosed()
 	l.send(2, "Q")
@@ -461,7 +461,7 @@ func TestPasteLateMethods(t *testing.T) {
 	}
 	a.SetReadOnly(true)
 	l.SetFocus(a)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	if len(l.h.asked) != 4 {
 		t.Error("a read-only area asked for the clipboard")
 	}
@@ -486,7 +486,7 @@ func TestRichPasteLateTypes(t *testing.T) {
 	l := newLateRoot(t, 300, 200, e)
 	l.host = picturesHost{l.h}
 	e.Focus()
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("z")
 	q := l.h.asked[0].Types
 	if len(q) < 4 || q[0] != mimeMarkdown || q[1] != window.MimeHTML || q[2] != window.MimePNG || q[len(q)-1] != window.MimeText {
@@ -500,12 +500,12 @@ func TestRichPasteLateTypes(t *testing.T) {
 	if e.Text() != "*t*z" {
 		t.Errorf("text %q", e.Text())
 	}
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.Handle(window.ClipboardEvent{ID: 3, Type: "image/gif", Data: []byte("GIF")})
 	if pic != "image/gif" {
 		t.Errorf("picture %q", pic)
 	}
-	l.press(window.KeyV, ModCommand|window.ModShift)
+	l.press(window.KeyV, window.ModPrimary|window.ModShift)
 	if got := l.h.asked[3].Types; len(got) != 0 {
 		t.Errorf("without formats: asked for %q", got)
 	}
@@ -568,7 +568,7 @@ func TestPasteLateIMEAfterTab(t *testing.T) {
 	r.SetFocus(a)
 	r.Frame()
 	ime := func(s string) { r.Handle(window.IMEEvent{Commit: s, CursorBegin: -1, CursorEnd: -1}) }
-	r.Handle(window.KeyEvent{Key: window.KeyV, Pressed: true, Mods: ModCommand})
+	r.Handle(window.KeyEvent{Key: window.KeyV, Pressed: true, Mods: window.ModPrimary})
 	ime("é")
 	r.Handle(window.KeyEvent{Key: window.KeyTab, Pressed: true})
 	ime("ü")
@@ -584,7 +584,7 @@ func TestPasteLateIMEFocusMoved(t *testing.T) {
 	a, b := NewTextField(""), NewTextField("")
 	l := newLateRoot(t, 300, 200, Column(a, b))
 	l.SetFocus(a)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.Handle(window.IMEEvent{Commit: "é", Preedit: "x", CursorBegin: -1, CursorEnd: -1})
 	l.SetFocus(b)
 	l.Handle(window.IMEEvent{Commit: "ü", CursorBegin: -1, CursorEnd: -1})
@@ -599,9 +599,9 @@ func TestPasteSecondIsWaitedFor(t *testing.T) {
 	f := NewTextArea()
 	l := newLateRoot(t, 300, 60, f)
 	l.SetFocus(f)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
 	l.typeText("-")
-	l.press(window.KeyV, ModCommand) // held
+	l.press(window.KeyV, window.ModPrimary) // held
 	l.pass(t, 1900*time.Millisecond)
 	l.send(1, "ONE") // within 2 s: the second is asked for now
 	l.pass(t, 200*time.Millisecond)
@@ -617,8 +617,8 @@ func TestPasteTwiceSlowly(t *testing.T) {
 	f := NewTextArea()
 	l := newLateRoot(t, 300, 60, f)
 	l.SetFocus(f)
-	l.press(window.KeyV, ModCommand)
-	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, window.ModPrimary)
+	l.press(window.KeyV, window.ModPrimary)
 	l.pass(t, 1100*time.Millisecond)
 	l.send(1, "ONE")
 	l.pass(t, 1000*time.Millisecond)

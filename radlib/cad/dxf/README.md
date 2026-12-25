@@ -85,7 +85,6 @@ func main() {
 - [func ReadFile(path string, opt \*ReadOptions) (\*drawing.Drawing, error)](<#ReadFile>)
 - [func Write(out io.Writer, d \*drawing.Drawing, opt \*WriteOptions) error](<#Write>)
 - [func WriteFile(path string, d \*drawing.Drawing, opt \*WriteOptions) error](<#WriteFile>)
-- [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
 - [type SyntaxError](<#SyntaxError>)
   - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
@@ -207,17 +206,6 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error
 WriteFile writes d to a new file at path, as [Write](<#Write>) does.
 
 The drawing is checked before the file is created, so an invalid drawing leaves an existing file alone; a file left incomplete by a failed write is removed.
-
-<a name="Options"></a>
-## type Options
-
-Options is the old name of [WriteOptions](<#WriteOptions>).
-
-Deprecated: use WriteOptions instead.
-
-```go
-type Options = WriteOptions
-```
 
 <a name="ReadOptions"></a>
 ## type ReadOptions

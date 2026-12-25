@@ -22,7 +22,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
-// env is where Register writes, so tests can redirect it.
+// env is where RegisterContext writes, so tests can redirect it.
 var env = dirs.Default
 
 // RegisterContext makes the program the default handler of the types.

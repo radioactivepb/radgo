@@ -5,8 +5,7 @@
 //
 // xdg-activation-v1, xdg-dialog-v1 and xdg-toplevel-icon-v1 have
 // graduated: package wayland has them, and package window uses them. The
-// names here stay for code written against them; those of the first two are
-// the same types.
+// toplevel icon names here stay for code written against them.
 //
 // The bindings are written by hand on the exported raw layer of package
 // wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so

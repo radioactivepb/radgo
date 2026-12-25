@@ -363,7 +363,7 @@ func TestTrailingSpacesKeepCaretInView(t *testing.T) {
 		r.SetContent(a)
 		r.Frame()
 		a.Focus()
-		press(r, window.KeyEnd, ModCommand)
+		press(r, window.KeyEnd, window.ModPrimary)
 		typeText(r, spaces)
 		r.Frame()
 		if x := a.CaretRect().X - a.WindowRect().X; x < 0 || x > a.rect.W {

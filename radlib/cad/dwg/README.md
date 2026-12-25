@@ -257,6 +257,8 @@ A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as
 
 An entity whose linetype the drawing does not list is written as ByLayer, as [drawing.Style] says, and a TEXT whose style it does not list has the Standard style.
 
+The characters that AutoCAD does not allow in the name of a layer, linetype or text style (\<\>/\\":;?\*|,=\`\) become underscores, and spaces around it are dropped, as in cad/dxf. Of names that are the same after that, the first is kept.
+
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.

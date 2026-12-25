@@ -489,6 +489,10 @@ func (l *List) panAxes() (x, y bool)        { return l.s.axes() }
 func (a *TextArea) panAxes() (x, y bool)    { return a.s.axes() }
 func (c *CodeEditor) panAxes() (x, y bool)  { return c.s.axes() }
 func (g *GridView) panAxes() (x, y bool)    { return g.s.axes() }
+func (m *menu) panAxes() (x, y bool)        { return false, m.maxScroll() > 0 }
+func (p *suggestPopup) panAxes() (x, y bool) {
+	return false, len(p.f.sug.items) > p.rows()
+}
 
 // panAxes reports the ways a finger can scroll w now.
 func panAxes(w Widget) (x, y bool) {

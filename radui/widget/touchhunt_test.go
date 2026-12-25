@@ -386,3 +386,64 @@ func TestTouchRestOnControl(t *testing.T) {
 		}
 	})
 }
+
+// A finger swipes a long drop-down list and a list of suggestions to
+// scroll them; it picks nothing until it taps.
+func TestTouchScrollsPopupLists(t *testing.T) {
+	var items []string
+	for i := range 60 {
+		items = append(items, fmt.Sprint("item ", i))
+	}
+	t.Run("drop-down", func(t *testing.T) {
+		picked := -1
+		d := NewDropdown(items, 0, func(i int) { picked = i })
+		r, _ := newTestRoot(t, 300, 300, Column(d))
+		f := &fingers{r: r}
+		x, y := pointIn(d, 0.5, 0.5)
+		tapTouch(f, 1, x, y)
+		r.Layout()
+		if len(r.layers) != 1 {
+			t.Fatalf("%d layers", len(r.layers))
+		}
+		m := r.layers[0].Widget.(*menu)
+		x, y = pointIn(m, 0.5, 0.8)
+		swipeTouch(f, 2, x, y, x, y-120)
+		if picked != -1 || len(r.layers) != 1 || m.scroll < 80 {
+			t.Fatalf("a swipe: picked %d, %d layers, scrolled %v", picked, len(r.layers), m.scroll)
+		}
+		r.stopGlide()
+		tapTouch(f, 3, x, y-100)
+		if picked < 1 || len(r.layers) != 0 {
+			t.Errorf("a tap: picked %d, %d layers", picked, len(r.layers))
+		}
+	})
+	t.Run("suggestions", func(t *testing.T) {
+		e := NewTextField("")
+		e.Suggest = func(string, int) []Suggestion {
+			var s []Suggestion
+			for _, i := range items {
+				s = append(s, Suggestion{Text: i})
+			}
+			return s
+		}
+		r, _ := newTestRoot(t, 300, 400, Column(e))
+		e.Focus()
+		r.Handle(window.TextEvent{Text: "i"})
+		r.Layout()
+		if len(r.layers) != 1 {
+			t.Fatalf("%d layers", len(r.layers))
+		}
+		p := r.layers[0].Widget.(*suggestPopup)
+		f := &fingers{r: r}
+		x, y := pointIn(p, 0.3, 0.8)
+		swipeTouch(f, 1, x, y, x, y-120)
+		if e.Text() != "i" || len(r.layers) != 1 || e.sug.top == 0 {
+			t.Fatalf("a swipe: text %q, %d layers, top row %d", e.Text(), len(r.layers), e.sug.top)
+		}
+		r.stopGlide()
+		tapTouch(f, 2, x, y-100)
+		if e.Text() == "i" || len(r.layers) != 0 {
+			t.Errorf("a tap: text %q, %d layers", e.Text(), len(r.layers))
+		}
+	})
+}

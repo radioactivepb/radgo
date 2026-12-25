@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -216,8 +217,14 @@ func TestReadEOF(t *testing.T) {
 }
 
 // What a short program wrote is all there, even when the reading starts
-// after it has nothing left to do but exit.
+// after it has nothing left to do but exit. macOS waits only about 0.6 s
+// for that (see Start), so there the reading starts sooner. (With -race
+// the program itself lingers a second before it exits.)
 func TestStartReadLate(t *testing.T) {
+	late := time.Second
+	if runtime.GOOS == "darwin" {
+		late = 200 * time.Millisecond
+	}
 	ptm, err := Start(helper(t, "bye"), nil)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 		t.Skip("no ptys here:", err)
@@ -228,7 +235,7 @@ func TestStartReadLate(t *testing.T) {
 	defer ptm.Close()
 	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
 	defer watchdog.Stop()
-	time.Sleep(time.Second)
+	time.Sleep(late)
 	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
 		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
 	}

@@ -68,20 +68,6 @@ type Options struct {
 	// Experimental: new in 0.6.
 	TextSizing bool
 
-	// LineEditorWidth, if set, is how many cells the shell's line editor
-	// counts for a character. It is asked for the characters after ASCII
-	// that are printed at a prompt, from OSC 133 ; A to C on the main
-	// screen, while mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2
-	// are taken as they are; anything else means the usual width. A shell
-	// that counts otherwise than the terminal puts the cursor in the wrong
-	// place: zsh on macOS, for one, takes 2 cells for each of a flag's two
-	// letters, where wcwidth has 1. Programs that the shell runs, one on
-	// another machine among them, are not asked about. Nil is the usual
-	// width for all.
-	//
-	// Experimental: new in 0.7.
-	LineEditorWidth func(r rune) int
-
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name
 	// and a version such as "myterm 1.2". Empty means "vt".
 	Version string

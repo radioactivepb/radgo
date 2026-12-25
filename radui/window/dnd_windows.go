@@ -66,7 +66,8 @@ import (
 // loop until the drop, so it does not run inside StartDrag: it starts
 // when the app next waits in Poll (pump), and while it runs a timer on the
 // source window lets the app draw, as during a live resize (modalTick).
-// The DragEndEvent follows when DoDragDrop returns.
+// The loop serves no timer before its first mouse message, so it is given one
+// (dragNudge). The DragEndEvent follows when DoDragDrop returns.
 //
 // One pass of pump can take a drag's last move and its release together,
 // when the app was busy. The button is then up when the app answers the
@@ -805,6 +806,8 @@ type winDrag struct {
 	over   *winWindow
 	pt     win32.Point
 	effect uint32
+
+	nudge dragNudge
 }
 
 // winRelease is what a late StartDrag needs to know of a release
@@ -1050,8 +1053,18 @@ func (b *winBackend) runDrag() {
 	b.dragging, b.running = true, d
 	b.modal++
 	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.pace.interval.Milliseconds(), 1)))
+	keys := d.buttons
+	mods := b.mods()
+	if mods.Has(ModCtrl) {
+		keys |= win32.MK_CONTROL
+	}
+	if mods.Has(ModShift) {
+		keys |= win32.MK_SHIFT
+	}
+	d.nudge.start(d.ww.hwnd, keys)
 	var effect uint32
 	hr, _, _ := procDoDragDrop.Call(d.data, src, uintptr(d.allowed), uintptr(unsafe.Pointer(&effect)))
+	d.nudge.stop()
 	if !d.ww.destroyed {
 		_ = win32.KillTimer(d.ww.hwnd, dragTimer)
 	}

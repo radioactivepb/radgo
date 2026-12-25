@@ -105,4 +105,9 @@ func TestKeypadNav(t *testing.T) {
 	if got := KeyUp.Nav(); got != KeyUp {
 		t.Errorf("Up without Num Lock is %d", got)
 	}
+	for c, want := range map[Code]Code{KeyKP7.Nav(): KeyHome, KeyKPLeft: KeyLeft, KeyKPDelete: KeyDelete, KeyKPBegin: KeyKPBegin, KeyKP7: KeyKP7, KeyKPEnter: KeyKPEnter, KeyA: KeyA} {
+		if got := c.Main(); got != want {
+			t.Errorf("key %d is %d in the main block, want %d", c, got, want)
+		}
+	}
 }

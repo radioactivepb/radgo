@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"cmp"
 	"unicode"
 	"unicode/utf8"
 )
@@ -73,12 +74,17 @@ func USKey(code Code, m Mods) Key {
 // With Ctrl or Alt it sends what xterm does: a control character, ESC before
 // the character, or a sequence with the modifiers in it. Ctrl with a letter of
 // another script counts as the Latin letter of the same key, so that Ctrl+C
-// works on a Russian keyboard.
+// works on a Russian keyboard. The keypad has no control characters: Ctrl with
+// a key of it that types sends what the key types, as in xterm.
 //
 // The kitty keyboard protocol (Modes.KittyFlags) comes first where it is on,
-// then the application keypad (ESC O p for the 0; not with Num Lock, as then
-// the keypad types numbers, also in programs such as vim that turn the mode
-// on), then the text, then xterm's modifyOtherKeys.
+// then the application keypad, then the text, then xterm's modifyOtherKeys.
+//
+// The application keypad (Modes.AppKeypad) is only used without Num Lock, as
+// with it the keypad types numbers, also in programs such as vim that turn the
+// mode on. The + sends ESC O k then, and so on. The 0 sends ESC O p, but only
+// as KeyKP0: from a keyboard without Num Lock it is KeyKPInsert (see Code.Nav),
+// which sends what Insert does in this mode too.
 func Encode(k Key, m Modes) []byte {
 	mods := k.Mods
 	mods.Ctrl = mods.Ctrl && !k.Used.Ctrl
@@ -106,6 +112,15 @@ func Encode(k Key, m Modes) []byte {
 	}
 	if types && !shortcut {
 		return bytesOrNil(text)
+	}
+	if mods.Ctrl && onKeypad(k.Code) {
+		// Not the control character of the same key in the main block: for
+		// the 4 that is ^\, which ends a program.
+		if text != "" && !mods.Alt {
+			return []byte(text)
+		}
+		r := cmp.Or(k.Typed, k.Plain, USRune(k.Code))
+		return encodeRune(r, Mods{Alt: mods.Alt})
 	}
 
 	r := k.Typed

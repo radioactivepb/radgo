@@ -50,6 +50,7 @@ var shellRC = map[string]string{
 	// A shell with no line editor: it draws nothing again, and gets
 	// what any program that is not a known shell gets.
 	"dash": "PS1='rad@go $ '\n",
+	"fish": "function fish_prompt; printf 'rad@go > '; end\nfunction fish_greeting; end\n",
 }
 
 // drawTwice is for a .zshrc; the hundredths of a second that zsh waits
@@ -80,6 +81,12 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
 	rc := filepath.Join(home, "."+name+"rc")
+	if name == "fish" {
+		rc = filepath.Join(home, ".config", "fish", "config.fish")
+		if err := os.MkdirAll(filepath.Dir(rc), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(rc, []byte(shellRC[kind]), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +260,39 @@ func TestViewResizeShellPrompt(t *testing.T) {
 					r.waitFor("\nstill here\n")
 				})
 			}
+		}
+	}
+}
+
+// A shell started from another one, and no size given before: the View has
+// not seen the outer shell. That one used bracketed paste and the inner one
+// does not, as bash 3.2 typed into zsh on a Mac. The output above its prompt
+// stays, also with a line taller than the window.
+func TestViewResizeShellInShell(t *testing.T) {
+	for _, outer := range []string{"bash", "zsh", "fish"} {
+		for tn, line := range map[string]string{"wraps": longLine(30), "tall": longLine(400)} {
+			t.Run(outer+"/"+tn, func(t *testing.T) {
+				t.Parallel()
+				r := newShellRig(t, outer, "")
+				r.v.Send([]byte("env PS1='in $ ' bash --norc -i\r"))
+				r.waitFor("\nin $")
+				r.v.Send([]byte("bind 'set enable-bracketed-paste off'\r"))
+				r.settle()
+				r.v.Send([]byte("seq 50 89 | sed 's/.*/line & of the output/'\r"))
+				r.waitFor("line 89 of the output\n")
+				r.v.Send([]byte(line))
+				r.waitFor(line)
+				r.settle()
+				want := r.text()
+				for range 3 {
+					r.drag(rigMinW, rigMinH, 12, 4*time.Millisecond)
+					r.drag(rigW, rigH, 12, 4*time.Millisecond)
+				}
+				r.settle()
+				if got := r.text(); got != want {
+					t.Errorf("after the drags: %s", firstDiff(got, want))
+				}
+			})
 		}
 	}
 }

@@ -53,7 +53,8 @@ func runBundleChild(out string) {
 	}
 	defer n.Close()
 	r.Backend = n.Backend()
-	msg := Notification{Title: "radlib test", Body: "You can dismiss this.", Silent: true}
+	msg := Notification{Title: "radlib test", Body: "You can dismiss this.", Silent: true,
+		Actions: []Action{{ID: "ok", Label: "OK"}}}
 	start := time.Now()
 	id, err := n.Send(ctx, msg)
 	defer n.Withdraw(ctx, id)

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // helperEnv makes the test binary act as a child program instead of
@@ -31,11 +32,17 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperEnv) {
 	case "":
 		os.Exit(m.Run())
+	case "quiet":
+		os.Exit(0)
+	case "bye":
+		os.Stdout.WriteString("bye")
+		os.Exit(0)
 	case "ctty":
 		// Whether standard output is a terminal, and whether the
 		// process has a controlling terminal (/dev/tty opens only
 		// then, and opening it never makes one).
-		if _, err := Size(os.Stdout); err == nil {
+		var ws Winsize
+		if ioctl(os.Stdout, syscall.TIOCGWINSZ, unsafe.Pointer(&ws)) == nil {
 			os.Stdout.WriteString("tty\n")
 		}
 		if f, err := os.Open("/dev/tty"); err == nil {
@@ -65,7 +72,7 @@ func helper(t *testing.T, mode string) *exec.Cmd {
 // wait waits for c, killing it and failing the test if it has not
 // exited by the deadline. ptm is closed on the deadline too, which
 // releases a child stuck in exit on macOS (see run).
-func wait(t *testing.T, c *exec.Cmd, ptm *os.File) error {
+func wait(t *testing.T, c *exec.Cmd, ptm *Pty) error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
@@ -82,7 +89,7 @@ func wait(t *testing.T, c *exec.Cmd, ptm *os.File) error {
 }
 
 // openOrSkip opens a pair, skipping where the sandbox has no ptys.
-func openOrSkip(t *testing.T) (ptm, tty *os.File) {
+func openOrSkip(t *testing.T) (ptm *Pty, tty *os.File) {
 	t.Helper()
 	ptm, tty, err := Open()
 	if err != nil {
@@ -108,7 +115,7 @@ func shOrSkip(t *testing.T) string {
 // runs: on macOS a session leader's exit waits until the output it left
 // in the terminal (an echo, say) has been read, or the controller is
 // closed, so a caller that waits before it reads never sees the exit.
-func drain(t *testing.T, ptm *os.File) func() string {
+func drain(t *testing.T, ptm *Pty) func() string {
 	t.Helper()
 	var out bytes.Buffer
 	done := make(chan error, 1)
@@ -117,9 +124,9 @@ func drain(t *testing.T, ptm *os.File) func() string {
 		t.Helper()
 		select {
 		case err := <-done:
-			// The read ends once the child's side is closed
-			// everywhere: EIO on Linux.
-			if err != nil && !errors.Is(err, syscall.EIO) {
+			// The output ends once the child's side is closed
+			// everywhere, and that is no error on any system.
+			if err != nil {
 				t.Errorf("read: %v", err)
 			}
 		case <-time.After(deadline):
@@ -149,11 +156,11 @@ func run(t *testing.T, c *exec.Cmd, opt *Options) string {
 // A pty pair carries bytes both ways and its size reaches the other side.
 func TestOpen(t *testing.T) {
 	ptm, tty := openOrSkip(t)
-	if err := SetSize(ptm, Winsize{Col: 91, Row: 33, Xpixel: 910, Ypixel: 660}); err != nil {
+	if err := ptm.SetSize(Winsize{Col: 91, Row: 33, Xpixel: 910, Ypixel: 660}); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := Size(tty)
-	if err != nil {
+	var ws Winsize
+	if err := ioctl(tty, syscall.TIOCGWINSZ, unsafe.Pointer(&ws)); err != nil {
 		t.Fatal(err)
 	}
 	if ws != (Winsize{Col: 91, Row: 33, Xpixel: 910, Ypixel: 660}) {
@@ -181,6 +188,188 @@ func TestOpen(t *testing.T) {
 	}
 	if string(got) != "hi\r\nback\r\n" {
 		t.Errorf("controller read %q", got)
+	}
+}
+
+// The end of the output is io.EOF itself, after all that was written, and
+// stays so.
+func TestReadEOF(t *testing.T) {
+	ptm, tty := openOrSkip(t)
+	// Blocking, as the terminal side a program gets is (os/exec calls Fd):
+	// macOS drops what is unread when a non-blocking one is closed. The
+	// blocking close waits for the reader, so it runs beside it.
+	tty.Fd()
+	go func() {
+		tty.WriteString("bye")
+		tty.Close()
+	}()
+	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+	defer watchdog.Stop()
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
+	}
+	for range 2 {
+		if n, err := ptm.Read(make([]byte, 8)); n != 0 || err != io.EOF {
+			t.Errorf("Read at the end = %d, %v; want 0, io.EOF", n, err)
+		}
+	}
+}
+
+// What a short program wrote is all there, even when the reading starts
+// after it has nothing left to do but exit.
+func TestStartReadLate(t *testing.T) {
+	ptm, err := Start(helper(t, "bye"), nil)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+	defer watchdog.Stop()
+	time.Sleep(time.Second)
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
+	}
+}
+
+// With NoCtty a program's exit does not wait for its output to be read,
+// and macOS would drop it. It is there however late the reading starts,
+// and the end still comes. Start keeps the terminal side for this on
+// macOS; the test turns that on everywhere, to run it on Linux too.
+func TestStartNoCttyReadLate(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	for _, tc := range []struct {
+		mode, want string
+		viaFile    bool
+	}{{"bye", "bye", false}, {"bye", "bye", true}, {"quiet", "", false}, {"quiet", "", true}} {
+		c := helper(t, tc.mode)
+		ptm, err := Start(c, &Options{NoCtty: true})
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			t.Skip("no ptys here:", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wait(t, c, ptm); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+		var r io.Reader = ptm
+		if tc.viaFile {
+			r = ptm.File()
+		}
+		got, err := io.ReadAll(r)
+		if tc.viaFile && errors.Is(err, syscall.EIO) {
+			err = nil // the system's own end, on Linux
+		}
+		if string(got) != tc.want || err != nil {
+			t.Errorf("%s, File %v: ReadAll = %q, %v; want %q and no error", tc.mode, tc.viaFile, got, err, tc.want)
+		}
+		watchdog.Stop()
+		ptm.Close()
+	}
+}
+
+// Two reads at once both see the end, whichever of them gets the output,
+// while Start still keeps the terminal side.
+func TestStartNoCttyTwoReaders(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	c := helper(t, "bye")
+	ptm, err := Start(c, &Options{NoCtty: true})
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	if err := wait(t, c, ptm); err != nil {
+		t.Fatal(err)
+	}
+	ends := make(chan error, 2)
+	for range 2 {
+		go func() {
+			b := make([]byte, 8)
+			for {
+				if _, err := ptm.Read(b); err != nil {
+					ends <- err
+					return
+				}
+			}
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-ends:
+			if err != io.EOF {
+				t.Errorf("Read = %v, want io.EOF", err)
+			}
+		case <-time.After(deadline):
+			t.Fatal("a Read did not end")
+		}
+	}
+}
+
+// No method of Pty takes the descriptor off the poller, as os.File's Fd
+// does: Close still ends a Read that is waiting.
+func TestCloseUnblocksReadAfterMethods(t *testing.T) {
+	ptm, _ := openOrSkip(t)
+	if err := ptm.SetSize(Winsize{Col: 80, Row: 24}); err != nil {
+		t.Error(err)
+	}
+	if ws, err := ptm.Size(); err != nil || ws != (Winsize{Col: 80, Row: 24}) {
+		t.Errorf("Size = %+v, %v", ws, err)
+	}
+	if on, err := ptm.Canonical(); err != nil || !on {
+		t.Errorf("Canonical = %v, %v; a new terminal reads lines", on, err)
+	}
+	ptm.ForegroundPgrp() // no session has this terminal: any answer will do
+	if f := ptm.File(); f == nil {
+		t.Error("File is nil")
+	} else if _, err := f.SyscallConn(); err != nil {
+		t.Error(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := ptm.Read(make([]byte, 1)); done <- err }()
+	time.Sleep(50 * time.Millisecond) // the Read is waiting now
+	closed := make(chan error, 1)
+	go func() { closed <- ptm.Close() }()
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, os.ErrClosed) {
+				t.Errorf("Read = %v, want os.ErrClosed", err)
+			}
+		case err := <-closed:
+			if err != nil {
+				t.Errorf("Close: %v", err)
+			}
+		case <-time.After(deadline):
+			t.Fatal("Close did not end the Read")
+		}
+	}
+	if err := ptm.SetSize(Winsize{Col: 1, Row: 1}); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("SetSize after Close = %v, want os.ErrClosed", err)
+	}
+}
+
+// The zero Pty gives errors, not panics.
+func TestZeroPty(t *testing.T) {
+	var p Pty
+	_, e1 := p.Read(make([]byte, 1))
+	_, e2 := p.Write([]byte("x"))
+	_, e3 := p.Size()
+	for i, err := range []error{e1, e2, e3, p.SetSize(Winsize{}), p.Close()} {
+		if !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("call %d: %v, want os.ErrInvalid", i, err)
+		}
 	}
 }
 
@@ -255,7 +444,7 @@ func TestForegroundPgrp(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ptm.Close()
-	pgrp, err := ForegroundPgrp(ptm)
+	pgrp, err := ptm.ForegroundPgrp()
 	if err != nil {
 		t.Error(err)
 	} else if pgrp != c.Process.Pid {

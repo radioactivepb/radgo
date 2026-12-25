@@ -308,7 +308,7 @@ type authItems struct {
 func authError(what string, status int32) error {
 	switch status {
 	case authCanceled:
-		return ErrCanceled
+		return ErrCancelled
 	case authDenied:
 		return ErrDenied
 	case authInteractionNotAllowed:

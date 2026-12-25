@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/archive/extract"
 
 Package extract unpacks archives into a directory safely: ZIP (with the methods and encryption of archive/zipx), 7z, tar, and tar or single files compressed with gzip, bzip2, xz, Zstandard or LZ4. The format is detected from the content.
 
-Nothing is written outside the destination: paths are checked with filepath.IsLocal and files are created through an os.Root, so ".." components, absolute paths and symlinks that point outside are refused. Symlinks are skipped unless Options.Symlinks is set, and then only ones that stay inside are created. Limits on total size and file count stop decompression bombs; they are on by default (DefaultMaxBytes, DefaultMaxFiles), and only a negative Options value turns one off.
+Nothing is written outside the destination: paths are checked with filepath.IsLocal and files are created through an os.Root, so ".." components, absolute paths and symlinks that point outside are refused. Symlinks are skipped unless Options.Symlinks is set, and then only ones that stay inside are created. On Windows a symlink whose path or target has a name that Windows does not keep as written (one that ends in a dot or a space, for example) is refused too. Limits on total size and file count stop decompression bombs; they are on by default (DefaultMaxBytes, DefaultMaxFiles), and only a negative Options value turns one off. A path of more than 255 names fails with ErrTooMany.
 
 ### Quick start
 
@@ -230,10 +230,11 @@ type Options struct {
     // many. Archive entries count, including directories, links and
     // entries OnEntry skips; 7z anti-items, a single compressed file and
     // directories created implicitly for an entry's deep path do not
-    // (one entry can create many). Zero means DefaultMaxFiles; a
-    // negative value means no limit. For 7z it also bounds the entries
-    // the archive's header may declare (anti-items included), checked
-    // before any entry is read.
+    // (one entry can create many): those have a count of their own, which
+    // stops with ErrTooMany after MaxFiles or DefaultMaxFiles, whichever
+    // is larger. Zero means DefaultMaxFiles; a negative value means no
+    // limit. For 7z it also bounds the entries the archive's header may
+    // declare (anti-items included), checked before any entry is read.
     MaxFiles  int
     Overwrite bool // replace existing files instead of failing
     Symlinks  bool // create symlinks that stay inside the destination

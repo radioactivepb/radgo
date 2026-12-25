@@ -10,7 +10,7 @@ Package a11y describes a user interface to assistive technologies such as screen
 
 The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests (press this button, move the caret) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine (with window.App.Post, say).
 
-On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A terminal (RoleTerminal) takes no selection, so VoiceOver may not read the letter its cursor moves to. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
+On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
 
 On Windows the adapter is a UI Automation provider, written in Go without cgo. It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input. On a Windows 11 PC Narrator was heard reading a document and following typing in text fields; the rest of NARRATOR\_CHECKLIST.md, NVDA and Accessibility Insights have not been tried (issue \#51).
 
@@ -18,15 +18,19 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo. I
 
 Text.Runs, which is Experimental, says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. With a screen reader only part of this has been checked: on Windows 11 Narrator reported a document's heading with its level and a link in a paragraph (saying "link" once too often); Orca 51 said "link" for a link in a Markdown list item in object navigation only, and VoiceOver did not say that one. The text attributes have not been checked with a screen reader. Package widget's RichEditor gives its text this way.
 
+Experimental, new in 0.7: a run also says where a picture is in the text (TextRun.Image), and each such picture is a child node (RoleImage) of the text's node, tied to its place as a link is. Linux gives the place as the picture's Hyperlink, Windows gives it as a child of the ranges that hold it and as their enclosing element when they hold nothing else, and macOS puts it in attributed strings as the attachment of its characters. No screen reader check of this has run yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1 and 51.0, from its source) says "link" after every entry there; Orca says a picture's name when its node is reached, not when it reads the line.
+
 ### Lists
 
 A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
+
+On Linux a link's words stay in the text they are in, as in GTK. So that Orca reads them once in flat review, the link node is related to that text as its label (AT\-SPI's label\-for), unless the text is a RoleLabel with a name, which Orca does not look inside, or has the link as a picture (U\+FFFC). A link's click action is named "jump" and every link in a text has it, also one that can't be followed, as Orca says a link without it as static text. A check box followed by a RoleLabel with the same name, or in a RoleListItem whose text is that name, is labelled by it, so that the name is not read twice; a link in such a list item is the label for the box. Orca releases before these rules (46, for one) still repeat the words in flat review.
 
 ### Scrolling and tables
 
 Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
 
-Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems its rows are the widgets alone.
+Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems it has them for the rows in view, named by that text, else by what the row's widgets say.
 
 The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
 
@@ -46,6 +50,18 @@ go func() {
 ```
 
 Such a goroutine also ends when the program itself calls Close, so it must tell the two apart (the event above is ignored for an adapter already closed). Package widget stops building trees for a lost bus and does not reconnect either.
+
+### Terminals
+
+The adapter works out what a terminal (RoleTerminal) printed from one tree to the next, and has the screen reader say it while the terminal is Tree.Focus in a window whose root is Active: an app does not Announce output. Output is what ends at Text.Caret, which must be at the cursor, with the prompt that follows it. Not said are:
+
+- what the user typed, which the reader echoes itself;
+- what is added to a row that has text, if the app does not fill in Text.Typed, as nothing tells it from typed letters then. With it, a name completed with Tab is said, a recalled command as far as it differs from what was there, pasted text, and the "ok" that comes after "Checking... ". Still not said are a single letter no key asked for, what a key takes away, and a row that a program writes over without a key, as progress bars and spinners do;
+- what is not in the Text, such as a password typed without echo;
+- what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
+- what is at the caret again after the size or the scroll position changed.
+
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. What is said is tested, on Windows against the package's fake UI Automation; neither has been heard yet with Narrator, NVDA or VoiceOver.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -156,6 +172,11 @@ func main() {
 - [type TextLine](<#TextLine>)
 - [type TextRun](<#TextRun>)
 - [type Tree](<#Tree>)
+- [type TypedKeys](<#TypedKeys>)
+  - [func (t \*TypedKeys) Enter()](<#TypedKeys.Enter>)
+  - [func (t \*TypedKeys) Key()](<#TypedKeys.Key>)
+  - [func (t \*TypedKeys) Tab()](<#TypedKeys.Tab>)
+  - [func (t \*TypedKeys) Text(s string)](<#TypedKeys.Text>)
 - [type Value](<#Value>)
 
 
@@ -344,7 +365,10 @@ type Node struct {
     //
     // It is for these nodes above all:
     //   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
-    //     unless the app can type and select for a client.
+    //     unless the app can type and select for a client. On macOS an
+    //     Editable terminal still says that its selection can be set, as
+    //     VoiceOver reads no letter at the caret otherwise; the request is
+    //     dropped.
     //   - RolePassword: InsertText, DeleteText and SetSelection. Keep
     //     SetText, which password managers use.
     //   - A slider, spin button or splitter whose value only its own keys
@@ -646,6 +670,8 @@ const (
     // holds the text it shows (the visible rows, and scrollback if the
     // app exposes it), one line per row, with the caret at the cursor.
     // Set Focusable and Multiline, and Editable when typing goes to it.
+    // The adapters have screen readers say what it prints: see
+    // "Terminals" in the package documentation.
     // AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
     // expose. macOS: AXTextArea (NSAccessibility has no terminal role),
     // as Terminal.app exposes its screen. Windows (UIA): Edit with the
@@ -745,6 +771,13 @@ type Text struct {
     //
     // Experimental: how it tells of pictures in the text may change (#436).
     Runs []TextRun
+    // Typed, for a terminal (RoleTerminal) that takes keys, tells how
+    // much of its text the user may have typed. With it, readers also say
+    // what a program adds to a row that has text, such as a completed
+    // name: see "Terminals" in the package documentation.
+    //
+    // Experimental: new in v0.7.
+    Typed TypedKeys
 }
 ```
 
@@ -836,6 +869,14 @@ type TextRun struct {
     // Link is the ID of the RoleLink node, a child of the text's node,
     // that the run is part of, or 0.
     Link uint64
+    // Image is the ID of the RoleImage node, a child of the text's
+    // node, for the picture that the run stands for, or 0. The run is
+    // what holds the picture's place in Value, such as U+FFFC, and the
+    // node's name says what the picture shows. A run has a Link or an
+    // Image: with both, only the Link counts.
+    //
+    // Experimental: new in 0.7.
+    Image uint64
 }
 ```
 
@@ -898,6 +939,55 @@ Clear [click focus]
 
 </p>
 </details>
+
+<a name="TypedKeys"></a>
+## type TypedKeys
+
+TypedKeys counts what the user typed into a terminal, for Text.Typed: how many letters, and what kind of key came last. It does not hold the letters, which may be a password. Keep one for each terminal, tell it of each key as that goes to the program, and copy it to the Text of every tree. The zero value is ready to use.
+
+Experimental: new in v0.7.
+
+```go
+type TypedKeys struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="TypedKeys.Enter"></a>
+### func (\*TypedKeys) Enter
+
+```go
+func (t *TypedKeys) Enter()
+```
+
+Enter notes the Enter key.
+
+<a name="TypedKeys.Key"></a>
+### func (\*TypedKeys) Key
+
+```go
+func (t *TypedKeys) Key()
+```
+
+Key notes any other key, or a paste. What the program shows next in the cursor's row answers it.
+
+<a name="TypedKeys.Tab"></a>
+### func (\*TypedKeys) Tab
+
+```go
+func (t *TypedKeys) Tab()
+```
+
+Tab notes the Tab key.
+
+<a name="TypedKeys.Text"></a>
+### func (\*TypedKeys) Text
+
+```go
+func (t *TypedKeys) Text(s string)
+```
+
+Text notes that a key press or an input method typed s, which the reader echoes itself. Pasted text is not typed: use Key for it.
 
 <a name="Value"></a>
 ## type Value

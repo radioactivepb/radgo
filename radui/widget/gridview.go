@@ -293,6 +293,9 @@ func (g *GridView) Refresh() {
 	g.textCache = nil
 	for i, w := range g.tiles {
 		delete(g.tiles, i)
+		if i < g.count {
+			g.root.heir(w, g.self)
+		}
 		g.spare = append(g.spare, w)
 	}
 	g.Relayout()
@@ -604,6 +607,7 @@ func (g *GridView) syncTiles() {
 				focusTile = i
 			}
 			delete(g.tiles, i)
+			r.heir(w, g.self)
 			g.spare = append(g.spare, w)
 		}
 	}
@@ -888,7 +892,7 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		g.setHover(-1)
 	case PointerDown:
 		i := g.TileAt(e.Pos)
-		cmd, shift := e.Mods.Has(ModCommand), e.Mods.Has(window.ModShift)
+		cmd, shift := e.Mods.Has(window.ModPrimary), e.Mods.Has(window.ModShift)
 		if e.Button == window.ButtonRight {
 			// Pick for the context menu, then let it through so the
 			// Root opens Base.ContextMenu.
@@ -1151,13 +1155,13 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	case window.KeyEnd:
 		next = g.shownFrom(g.count-1, -1)
 	case window.KeySpace:
-		if g.Multi && m.Has(ModCommand) {
+		if g.Multi && m.Has(window.ModPrimary) {
 			g.pick(cur, 0, true)
 			return true
 		}
 		return false
 	case window.KeyA:
-		if g.Multi && m == ModCommand {
+		if g.Multi && m == window.ModPrimary {
 			for k := 0; k < g.count; k++ {
 				g.selected[k] = true
 			}
@@ -1171,7 +1175,7 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 		return false
 	}
 	next = max(0, min(next, g.count-1))
-	if m.Has(ModCommand) && g.Multi {
+	if m.Has(window.ModPrimary) && g.Multi {
 		g.cursor = next // move the cursor without selecting
 		g.ScrollToTile(next)
 		g.Invalidate()
@@ -1183,8 +1187,10 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 }
 
 // Access describes the GridView to assistive technology (Accessible):
-// a list whose visible tiles are list items, or, when tiles are
-// widgets (Tile), those widgets.
+// a list whose visible tiles are list items, which say which are
+// selected, where the cursor is and how many tiles there are. Tiles that
+// are widgets (Tile) have those widgets under their items, named by Text,
+// else by the names of what is in them.
 func (g *GridView) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleList
 	if g.Multi {
@@ -1192,9 +1198,6 @@ func (g *GridView) Access(c *AccessContext) {
 	}
 	g.accessSections(c)
 	c.Node.Scroll = g.s.access(g.tileH() + g.gap())
-	if g.Tile != nil {
-		return
-	}
 	shown := g.shownTiles()
 	for _, i := range shown {
 		r := g.tileRect(i)
@@ -1204,11 +1207,23 @@ func (g *GridView) Access(c *AccessContext) {
 		if g.Text != nil {
 			n.Name = g.Text(i)
 		}
+		if !c.root.accMore {
+			// The place in the set. Not on macOS (accMore): its adapter
+			// makes a table of a list whose items say it, and a grid of
+			// tiles stays a list there.
+			n.Row, n.Rows = i+1, g.count
+		}
 		n.States |= a11y.Selectable
 		if g.selected[i] {
 			n.States |= a11y.Selected
 		}
 		n.Actions = []a11y.Action{a11y.Click}
+		if w := g.tiles[i]; w != nil {
+			if c.rowOf == nil {
+				c.rowOf = map[Widget]*a11y.Node{}
+			}
+			c.rowOf[w] = n
+		}
 	}
 	if _, in := slices.BinarySearch(shown, g.cursor); in {
 		c.FocusVirtual(g.cursor)

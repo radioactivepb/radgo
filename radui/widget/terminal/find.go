@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 )
 
@@ -63,8 +65,8 @@ func markOf(spans []markSpan, p vt.Pos) int {
 // findMarks are the highlighted matches, in order, worked out for the
 // text version ver.
 type findMarks struct {
-	at    time.Time // when the spans were worked out
-	later bool      // a look again is scheduled
+	at    time.Time    // when the spans were worked out
+	later *widget.Root // where a look again is scheduled
 	re    *regexp.Regexp
 	cur   [2]int
 	ver   uint64
@@ -218,10 +220,10 @@ func (c *core) updateMarks() {
 	// While output streams in, look again at most every markDelay: the
 	// spans are on stable lines, so the old ones stay on their text.
 	if fm.ok && time.Since(fm.at) < markDelay {
-		if r := c.base.Root(); r != nil && !fm.later {
-			fm.later = true
+		if r := c.base.Root(); r != nil && fm.later != r {
+			fm.later = r
 			r.After(markDelay, func() {
-				fm.later = false
+				fm.later = nil
 				c.refresh()
 			})
 		}
@@ -233,7 +235,7 @@ func (c *core) updateMarks() {
 	// Line by line, as the FindBar matches, so ^ and $ mean the same.
 	f := finder{c: c}
 	f.Lines(0, func(ls int, line []byte) bool {
-		for _, loc := range fm.re.FindAllIndex(line, maxMarks-len(fm.spans)) {
+		for _, loc := range findword.All(fm.re, line, maxMarks-len(fm.spans)) {
 			if loc[0] == loc[1] {
 				continue
 			}
@@ -251,6 +253,11 @@ func (c *core) updateMarks() {
 type finder struct {
 	c *core
 	w any
+	// shown is the match Show last selected in the text of version ver,
+	// and sel the text of the cells it selected, which is more when a
+	// match starts or ends inside a cell.
+	shown, sel [2]int
+	ver        uint64
 }
 
 func (f *finder) Lines(from int, fn func(int, []byte) bool) {
@@ -292,7 +299,11 @@ func (f *finder) Selection() (int, int) {
 		return o, o
 	}
 	lo, hi := c.sel.ordered()
-	return c.offsetAt(m, lo), c.offsetAt(m, hi)
+	a, b := c.offsetAt(m, lo), c.offsetAt(m, hi)
+	if a < b && f.sel == [2]int{a, b} && f.ver == c.ver {
+		return f.shown[0], f.shown[1]
+	}
+	return a, b
 }
 
 func (f *finder) Show(s, e int) {
@@ -300,6 +311,7 @@ func (f *finder) Show(s, e int) {
 	m := c.textMap()
 	a, b := c.posAt(m, s, s < e), c.posAt(m, e, false)
 	c.sel = selection{on: true, a: a, b: b, wa: a, wb: b}
+	f.shown, f.sel, f.ver = [2]int{s, e}, [2]int{c.offsetAt(m, a), c.offsetAt(m, b)}, c.ver
 	c.reveal(a.Line)
 	c.refresh()
 }

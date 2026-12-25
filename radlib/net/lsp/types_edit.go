@@ -3,6 +3,7 @@ package lsp
 import (
 	"encoding/json"
 	"errors"
+	"math"
 )
 
 // FormattingOptions says how to format.
@@ -75,7 +76,11 @@ type CodeAction struct {
 
 // UnmarshalJSON accepts a CodeAction or a bare Command. An action whose
 // edit creates, renames or deletes files comes with Disabled set.
-func (a *CodeAction) UnmarshalJSON(b []byte) error {
+func (a *CodeAction) UnmarshalJSON(b []byte) error { return a.decode(b, math.MaxInt) }
+
+// decode is UnmarshalJSON for an action of at most limit edits; for more
+// it fails with ErrTooLarge.
+func (a *CodeAction) decode(b []byte, limit int) error {
 	var probe struct {
 		Command json.RawMessage `json:"command"`
 	}
@@ -104,7 +109,7 @@ func (a *CodeAction) UnmarshalJSON(b []byte) error {
 	*a = CodeAction(w.plain)
 	if !isNull(w.Edit) {
 		var e WorkspaceEdit
-		switch err := json.Unmarshal(w.Edit, &e); {
+		switch err := e.decode(w.Edit, limit); {
 		case errors.Is(err, ErrUnsupported):
 			w.Disabled = &struct {
 				Reason string `json:"reason"`

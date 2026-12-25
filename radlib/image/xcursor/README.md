@@ -30,7 +30,9 @@ Files come from the user's disk and are treated as untrusted. Decode checks ever
 
 ### Status
 
-Experimental: new in this release. Decode was compared with libXcursor 1.2 (XcursorFilenameLoadImages) and Theme with XcursorLibraryPath and XcursorLibraryLoadImages over the Adwaita theme; animated cursors from other themes and odd index.theme files have not been compared.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked against libXcursor 1.2.1 on the cursor themes of ten distribution packages (2,469 cursor files, 132 of them animated): at 19 sizes Decode and File.Best give the same frames, sizes, hotspots, delays and pixels, and Theme loads the same cursor for every name in every one of those themes. On 20,000 random small theme trees with odd index.theme files the lookups differ only where libXcursor finds nothing and Theme finds a cursor: libXcursor gives up the whole search when a parent list leads back to the theme it started from, or goes 32 themes deep, and takes a CR at the end of a line as part of a name. Theme also searches \$XDG\_DATA\_DIRS (see SearchPath), which libXcursor does not.
 
 <details><summary>Example</summary>
 <p>
@@ -300,7 +302,7 @@ type Theme struct {
 func (t *Theme) Find(name string) (string, error)
 ```
 
-Find returns the path of the cursor file called name. It looks for \<dir\>/\<theme\>/cursors/\<name\> in each directory of the path, then in the themes the first \<dir\>/\<theme\>/index.theme found inherits from, depth first in the order listed, then the same way from the "default" theme. A theme already visited is skipped, so Inherits cycles end. It returns an error wrapping ErrNotFound when no theme has the cursor.
+Find returns the path of the cursor file called name. It looks for \<dir\>/\<theme\>/cursors/\<name\> in each directory of the path, then in the themes that theme inherits from, depth first in the order listed, then the same way from the "default" theme. What a theme inherits from is the first line starting "Inherits=" of the first of its index.theme files on the path that has one, read as libXcursor reads it: in any group, names split at commas, semicolons, colons and white space. A theme already visited is skipped, so Inherits cycles end. It returns an error wrapping ErrNotFound when no theme has the cursor.
 
 <a name="Theme.FindAny"></a>
 ### func (\*Theme) FindAny

@@ -210,7 +210,7 @@ func TestPromptMarkTwoRowsNewSize(t *testing.T) {
 	for name, a := range map[string][2]string{"before the prompt": {markA, ""}, "in the prompt": {"", markA}} {
 		s := NewScreen(40, 8, &Options{Scrollback: 100})
 		s.SetShellEditing(true)
-		s.SetRedrawSign(RedrawErases)
+		s.SetShell(ShellBash)
 		s.Write([]byte("one\r\n" + a[0] + pasteOn + a[1] + twoRows + "ls"))
 		for i, cols := range []int{30, 50, 20} {
 			s.ResizeAtRedraw(cols, 8)
@@ -231,7 +231,7 @@ func TestPromptMarkTwoRowsNewSize(t *testing.T) {
 // same prompt, and its mark comes back.
 func TestPromptMarkEraseStartsPrompt(t *testing.T) {
 	s := NewScreen(40, 8, &Options{Scrollback: 100})
-	s.SetEraseStartsPrompt(true)
+	s.SetShell(ShellZsh)
 	s.Write([]byte(markA + "\r\x1b[J" + drawn + pasteOn + "ls" + ctrlL + "\r\x1b[J" + drawn + "ls"))
 	if got := marksAt(s); !slices.Equal(got, []int{0}) {
 		t.Errorf("marks on rows %v", got)

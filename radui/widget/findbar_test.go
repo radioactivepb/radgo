@@ -342,7 +342,11 @@ func TestFindBarAreaFind(t *testing.T) {
 		for _, pat := range pats {
 			re := regexp.MustCompile(pat)
 			ms := refMatches(re, text)
-			for from := 0; from <= len(text); from += 1 + len(text)/60 {
+			step := 1 + len(text)/60
+			if smallRuns() {
+				step = 1 + len(text)/15
+			}
+			for from := 0; from <= len(text); from += step {
 				var want [2]int
 				ok := false
 				for _, m := range ms {
@@ -466,5 +470,54 @@ func TestFindBarLazyStyler(t *testing.T) {
 	styles, lazy := c.lineStyles(line, "needle here")
 	if !lazy || len(styles) != 1 || styles[0].Start != 0 || styles[0].End != 6 || styles[0].Background.A == 0 {
 		t.Fatalf("lazy line styles = %+v (lazy %v), want a background on [0, 6)", styles, lazy)
+	}
+}
+
+// A match that ends inside a grapheme cluster selects the whole
+// cluster: Next moved the end back to the cluster's start instead,
+// which left an empty selection and held it on that match.
+func TestFindBarCodeEditorMatchInCluster(t *testing.T) {
+	for _, tc := range []struct{ name, src, query string }{
+		{"NFD accent", "cafe\u0301 one\nbe two\n", "e"},
+		{"skin tone", "a 👍🏽 b 👍 c\n", "👍"},
+		{"devanagari", "कि x क y\n", "क"},
+		{"family", "👨‍👩‍👧 then 👨 end\n", "👨"},
+		{"inside", "cafe\u0301 and e\u0301\n", "\u0301"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, c, r := newFindCode(t, tc.src)
+			f.Open()
+			f.SetQuery(tc.query)
+			_, total := f.Matches()
+			for _, key := range []window.Mods{0, window.ModShift} {
+				seen := map[int]bool{}
+				for range total {
+					press(r, window.KeyF3, key)
+					if a, b := c.Selection(); a == b {
+						t.Fatalf("mods %v: empty selection at %d", key, a)
+					}
+					cur, _ := f.Matches()
+					seen[cur] = true
+				}
+				if len(seen) != total || seen[0] {
+					t.Errorf("mods %v: went through matches %v of %d", key, seen, total)
+				}
+			}
+		})
+	}
+}
+
+// Replace replaces a match that ends inside a grapheme cluster, and
+// only the match.
+func TestFindBarCodeEditorReplaceInCluster(t *testing.T) {
+	f, c, _ := newFindCode(t, "cafe\u0301 be\n")
+	f.OpenReplace()
+	f.SetQuery("e")
+	f.SetReplacement("E")
+	for range 2 {
+		f.Replace()
+	}
+	if got := c.Text(); got != "cafE\u0301 bE\n" {
+		t.Errorf("after 2 Replace: %q", got)
 	}
 }

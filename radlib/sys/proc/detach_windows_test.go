@@ -94,7 +94,18 @@ func TestStartDetachedJob(t *testing.T) {
 			}
 			defer p.Kill()
 			closeJob()
-			time.Sleep(500 * time.Millisecond)
+			// A process that goes with its job may take a while to; one that
+			// outlives it is given time to show that it does.
+			end := time.Now().Add(30 * time.Second)
+			if c.outlive {
+				end = time.Now().Add(500 * time.Millisecond)
+			}
+			for time.Now().Before(end) {
+				if _, err := Find(pid); err != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			if _, err := Find(pid); (err == nil) != c.outlive {
 				t.Errorf("after the job ended: %v; want it running: %v", err, c.outlive)
 			}

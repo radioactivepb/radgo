@@ -135,6 +135,12 @@ func TestOAuthBearer(t *testing.T) {
 	if _, err := NewClient(OAuthBearer, Credentials{Token: "t\x01"}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("0x01 accepted: %v", err)
 	}
+	// RFC 5801's saslname has no NUL.
+	for _, c := range []Credentials{{Username: "a\x00", Token: "t"}, {Authzid: "a\x00", Token: "t"}} {
+		if _, err := NewClient(OAuthBearer, c); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("NUL accepted in %q %q: %v", c.Username, c.Authzid, err)
+		}
+	}
 }
 
 func TestUnsupported(t *testing.T) {

@@ -31,8 +31,9 @@ type Suggestion struct {
 }
 
 const (
-	// maxSuggestions bounds the suggestions a list keeps; more are
-	// dropped.
+	// maxSuggestions bounds the suggestions a list keeps from Suggest
+	// (more are dropped; a ComboBox's list of every item is whole) and
+	// the rows of a longer list that screen readers get at a time.
 	maxSuggestions = 500
 	// suggestRows is how many rows the list shows before it scrolls.
 	suggestRows = 8
@@ -46,6 +47,7 @@ type suggestState struct {
 	items []Suggestion
 	sel   int // the highlighted row, or -1
 	top   int // the first row shown
+	shown int // the rows the list had room for at its last Arrange
 	// scroll is the touchpad movement in pixels that is not yet a
 	// whole row.
 	scroll float64
@@ -78,27 +80,28 @@ func (f *TextField) suggestEdited() {
 // querySuggest calls Suggest for the text and caret and shows the
 // result, closing the list when it is empty.
 func (f *TextField) querySuggest() {
-	if f.Suggest == nil {
+	if f.Suggest == nil || f.ed.password {
 		f.closeSuggest()
 		return
 	}
-	f.showSuggest(f.Suggest(f.ed.text, f.ed.caret), -1)
+	items := f.Suggest(f.ed.text, f.ed.caret)
+	if f.combo == nil && len(items) > maxSuggestions {
+		items = items[:maxSuggestions]
+	}
+	f.showSuggest(items, -1)
 }
 
 // showSuggest shows items with row sel highlighted (-1 for none), or
 // closes the list for none. Only a focused field in a Root shows one.
 func (f *TextField) showSuggest(items []Suggestion, sel int) {
 	r := f.root
-	if len(items) == 0 || r == nil || !f.focused || f.ed.readOnly {
+	if len(items) == 0 || r == nil || !f.focused || f.ed.readOnly || f.ed.password {
 		f.closeSuggest()
 		return
 	}
-	if len(items) > maxSuggestions {
-		items = items[:maxSuggestions]
-	}
 	s := &f.sug
 	s.items = items
-	s.top, s.scroll = 0, 0
+	s.top, s.scroll, s.shown = 0, 0, 0
 	s.setSel(max(-1, min(sel, len(items)-1)))
 	s.rest, s.resting = r.Pointer(), true
 	if s.layer == nil {
@@ -149,10 +152,14 @@ func (s *suggestState) setSel(i int) {
 	if i < 0 {
 		return
 	}
+	n := suggestRows
+	if s.shown > 0 { // else not laid out yet: Arrange looks again
+		n = s.pop.rows()
+	}
 	if i < s.top {
 		s.top = i
-	} else if i >= s.top+suggestRows {
-		s.top = i - suggestRows + 1
+	} else if i >= s.top+n {
+		s.top = i - n + 1
 	}
 	if s.pop != nil {
 		s.pop.Invalidate()
@@ -202,7 +209,7 @@ func (f *TextField) pickSuggest(i int) {
 // highlight, Enter puts the highlighted suggestion in, and Escape
 // closes the list.
 func (f *TextField) suggestKeyEvent(e *KeyEvent) bool {
-	if f.Suggest == nil || !e.Pressed || f.ed.readOnly {
+	if f.Suggest == nil || !e.Pressed || f.ed.readOnly || f.ed.password {
 		return false
 	}
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
@@ -233,9 +240,9 @@ func (f *TextField) suggestKeyEvent(e *KeyEvent) bool {
 	case e.Key == window.KeyUp && m == 0:
 		s.setSel(max(s.sel-1, -1))
 	case e.Key == window.KeyPageDown && m == 0:
-		s.setSel(min(max(s.sel, 0)+suggestRows-1, n-1))
+		s.setSel(min(max(s.sel, 0)+max(1, s.pop.rows()-1), n-1))
 	case e.Key == window.KeyPageUp && m == 0:
-		s.setSel(max(s.sel-(suggestRows-1), 0))
+		s.setSel(max(s.sel-max(1, s.pop.rows()-1), 0))
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0 && s.sel >= 0:
 		f.pickSuggest(s.sel)
 	default:
@@ -266,9 +273,17 @@ func (f *TextField) accessSuggest(c *AccessContext) {
 		pr = p.WindowRect()
 	}
 	fr := f.WindowRect()
-	for i, it := range s.items {
+	rows := suggestRows
+	if s.pop != nil {
+		rows = s.pop.rows()
+	}
+	// A long list is described in a window around what shows: a node
+	// each for thousands of items, rebuilt at every move, is too slow.
+	lo := max(0, min(max(s.top, s.sel)-maxSuggestions/2, len(s.items)-maxSuggestions))
+	for i := lo; i < min(len(s.items), lo+maxSuggestions); i++ {
+		it := s.items[i]
 		var b gfx.Rect
-		if k := i - s.top; k >= 0 && k < suggestRows && !pr.Empty() {
+		if k := i - s.top; k >= 0 && k < rows && !pr.Empty() {
 			rh := s.pop.rowH()
 			b = gfx.Rect{X: pr.X - fr.X, Y: pr.Y - fr.Y + suggestPad + float64(k)*rh, W: pr.W, H: rh}
 		}
@@ -322,13 +337,40 @@ func (p *suggestPopup) rowH() float64 {
 	return 30
 }
 
+// rows is how many rows show: suggestRows, or what the list had room
+// for at its last layout.
+func (p *suggestPopup) rows() int {
+	if p.rect.H <= 0 {
+		return suggestRows
+	}
+	return max(1, min(suggestRows, int((p.rect.H-2*suggestPad)/p.rowH()+1e-6)))
+}
+
 // Measure returns the size the list wants within c (Widget): as wide
 // as the field's box (at least 160), and as tall as its rows, up to
-// suggestRows.
+// suggestRows and to what fits below or above the field, so that it
+// lies over neither the field nor the window's edge.
 func (p *suggestPopup) Measure(c Constraints) Size {
 	n := min(len(p.f.sug.items), suggestRows)
+	if r := p.f.sug.root; r != nil {
+		a, win := p.f.boxRect(), r.windowRect()
+		room := max(win.H-(a.Y+a.H), a.Y)
+		n = min(n, max(1, int((room-2*suggestPad)/p.rowH()+1e-6)))
+	}
 	w := max(160, p.f.rect.W)
 	return c.Clamp(Size{w, float64(n)*p.rowH() + 2*suggestPad})
+}
+
+// Arrange keeps the highlighted row in view when the room for rows
+// changes (Widget).
+func (p *suggestPopup) Arrange() {
+	s := &p.f.sug
+	n := p.rows()
+	if n != s.shown {
+		s.shown = n
+		s.top = max(0, min(s.top, len(s.items)-n))
+		s.setSel(s.sel)
+	}
 }
 
 // Overflows reports that the list's shadow is outside it (Overflower).
@@ -345,7 +387,7 @@ func (p *suggestPopup) rowAt(pt gfx.Point) int {
 		return -1
 	}
 	i := s.top + int((pt.Y-suggestPad)/p.rowH())
-	if i >= len(s.items) || i >= s.top+suggestRows {
+	if i >= len(s.items) || i >= s.top+p.rows() {
 		return -1
 	}
 	return i
@@ -365,7 +407,7 @@ func (p *suggestPopup) Paint(pt *Painter) {
 	pt.Save()
 	pt.Clip(r.Inset(1))
 	defer pt.Restore()
-	for k := 0; k < suggestRows && s.top+k < len(s.items); k++ {
+	for k := 0; k < p.rows() && s.top+k < len(s.items); k++ {
 		i := s.top + k
 		it := s.items[i]
 		row := gfx.Rect{X: 2, Y: suggestPad + float64(k)*rh, W: r.W - 4, H: rh}
@@ -435,7 +477,7 @@ func (p *suggestPopup) Event(e Event) bool {
 // add up until they make a row.
 func (p *suggestPopup) scroll(pe *PointerEvent) {
 	s := &p.f.sug
-	last := len(s.items) - suggestRows // the highest first row
+	last := len(s.items) - p.rows() // the highest first row
 	if last <= 0 || pe.Scroll.Y == 0 {
 		return
 	}

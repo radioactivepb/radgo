@@ -48,6 +48,18 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	TextSizing bool
+	// Pictures says whether to draw the pictures that programs show with
+	// kitty's graphics protocol, sixel or iTerm2's inline images. Where
+	// they are not drawn their place is blank.
+	//
+	// Experimental: new in 0.7.
+	Pictures PictureMode
+	// PromptMarks puts a mark in the scroll bar for each prompt in the
+	// history, a red one if its command failed, when the shell has
+	// integration (OSC 133).
+	//
+	// Experimental: new in 0.7.
+	PromptMarks bool
 	// Palette is the colours to draw with. Nil means DarkPalette or
 	// LightPalette, following the theme's Scheme.
 	Palette *Palette

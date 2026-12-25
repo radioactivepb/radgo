@@ -28,6 +28,12 @@ type AppOptions struct {
 	// Window is the window to open: title, size, app ID. Zero fields
 	// mean window.Options' defaults.
 	Window window.Options
+	// App is window.NewAppWithOptions' settings for the app as a whole,
+	// such as turning off the window tab items macOS adds to menus. The
+	// zero value leaves all as window.NewApp has it.
+	//
+	// Experimental: new in 0.7.
+	App window.AppOptions
 	// Scheme is the scheme of the theme RunApp makes when Theme is nil.
 	// Zero means Light. While the Root follows the desktop
 	// (NoFollowSystem false), the desktop's preference replaces it once the desktop
@@ -99,8 +105,8 @@ type AppOptions struct {
 	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit
 	// makes it return nil instead. Quit in the
 	// macOS app menu ends it too, once every window has closed, and
-	// from 0.6 so do Quit in the Dock menu and a log out (see
-	// window.QuitEvent).
+	// from 0.6 so do Quit in the Dock menu and a log out, and from 0.7 a
+	// sign-out or shut down on Windows (see window.QuitEvent).
 	LastWindow LastWindowPolicy
 	// OnReopen is called on the UI goroutine when the user asks the
 	// running app to come forward: on macOS, a click on its Dock icon
@@ -151,11 +157,14 @@ func (a *App) wireLastWindow(app interface{ SetKeepRunning(bool) }, opt *AppOpti
 	a.set.onReopen = a.reopen
 }
 
+// newWindowApp makes RunApp's window.App; tests look at what it is given.
+var newWindowApp = window.NewAppWithOptions
+
 // RunApp is the short path from main to a running window: it connects
-// to the window system (window.NewApp), loads the theme, opens one
-// window, makes its Root, sets the Root's content to what build
-// returns, and runs the loop (RunWith) until the last window is closed
-// or ctx is done. It closes the app before it returns.
+// to the window system (window.NewAppWithOptions, with opt.App), loads
+// the theme, opens one window, makes its Root, sets the Root's content
+// to what build returns, and runs the loop (RunWith) until the last
+// window is closed or ctx is done. It closes the app before it returns.
 //
 // build is called once, on the UI goroutine, before the first frame,
 // with the new Root; it may set Root fields such as OnClose and
@@ -210,7 +219,7 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 			defer inst.Close()
 		}
 	}
-	app := window.NewApp()
+	app := newWindowApp(&opt.App)
 	defer app.Close()
 	if err := app.Err(); err != nil {
 		return err

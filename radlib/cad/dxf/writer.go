@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -72,11 +73,6 @@ type WriteOptions struct {
 	// non-finite values are ErrInvalid.
 	TextHeight float64
 }
-
-// Options is the old name of [WriteOptions].
-//
-// Deprecated: use WriteOptions instead.
-type Options = WriteOptions
 
 // textHeight returns the height Write gives TEXT of height 0 (see
 // WriteOptions.TextHeight).
@@ -309,9 +305,10 @@ type writer struct {
 	ltypeIdx map[string]string // upper-case name to name
 	styles   []drawing.TextStyle
 	styleIdx map[string]bool
-	extra    uint64        // handles the file needs besides the fixed ones
-	seed     uint64        // above every handle the file uses
-	lo, hi   drawing.Point // the extents, lo the smaller
+	names    map[string]string // see name
+	extra    uint64            // handles the file needs besides the fixed ones
+	seed     uint64            // above every handle the file uses
+	lo, hi   drawing.Point     // the extents, lo the smaller
 
 	sheets []sheet // paper space, at least one
 
@@ -422,9 +419,21 @@ func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueL
 // name encodes a layer, linetype or style name: characters that DXF and
 // AutoCAD do not allow in a name (< > / \ " : ; ? * | , = and `) become
 // underscores and surrounding spaces are dropped. It returns "" for a name
-// with nothing left.
+// with nothing left. It keeps those of long names, which many entities of a
+// drawing from a file can share: each costs as long as the name is.
 func (w *writer) name(s string) string {
-	return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	if len(s) <= maxNameLen {
+		return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	}
+	n, ok := w.names[s]
+	if !ok {
+		if w.names == nil {
+			w.names = map[string]string{}
+		}
+		n = trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+		w.names[s] = n
+	}
+	return n
 }
 
 // trimName drops the spaces around an encoded name, but not the one that belongs
@@ -818,10 +827,9 @@ func (w *writer) tables() {
 		w.pair(42, 2.5)
 		w.pair(3, w.text(s.FontFile))
 		w.pair(4, "")
-		if strings.HasSuffix(strings.ToLower(s.FontFile), ".ttf") {
+		if fam, ok := fontfile.TrueType(s.FontFile); ok {
 			// Font family + style flags so AutoCAD picks the right TrueType face.
 			w.pair(1001, "ACAD")
-			fam := strings.TrimSuffix(s.FontFile, ".ttf")
 			if s.Family != "" {
 				fam = s.Family
 			}

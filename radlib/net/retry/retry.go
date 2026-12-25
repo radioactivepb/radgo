@@ -44,9 +44,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radlib #466). Checked by its own tests with a
-// fake clock; not yet compared with another implementation or used by an
-// app.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package retry
 
 import (

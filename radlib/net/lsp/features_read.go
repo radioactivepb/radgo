@@ -32,11 +32,11 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 	}
 	return request(d, "textDocument/completion", d.posParams(off, map[string]any{"context": cc}), func(raw json.RawMessage, t *docsync.Text, v int32) (*CompletionList, error) {
 		var l CompletionList
-		var items []json.RawMessage
-		if json.Unmarshal(raw, &items) != nil {
+		list, editRange := raw, json.RawMessage(nil)
+		if raw[0] != '[' {
 			var w struct {
-				IsIncomplete bool              `json:"isIncomplete"`
-				Items        []json.RawMessage `json:"items"`
+				IsIncomplete bool            `json:"isIncomplete"`
+				Items        json.RawMessage `json:"items"`
 				ItemDefaults *struct {
 					EditRange json.RawMessage `json:"editRange"`
 				} `json:"itemDefaults"`
@@ -44,12 +44,13 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 			if err := json.Unmarshal(raw, &w); err != nil {
 				return nil, err
 			}
-			l.IsIncomplete, items = w.IsIncomplete, w.Items
+			l.IsIncomplete, list = w.IsIncomplete, w.Items
 			if w.ItemDefaults != nil {
-				defer applyEditRange(&l, w.ItemDefaults.EditRange, t)
+				editRange = w.ItemDefaults.EditRange
 			}
 		}
-		if err := d.tooMany(len(items)); err != nil {
+		items, err := elements(list, d.c.opt.MaxItems)
+		if err != nil {
 			return nil, err
 		}
 		l.Items = make([]CompletionItem, 0, len(items))
@@ -58,9 +59,19 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 			if json.Unmarshal(x, &it) != nil {
 				continue // one bad item does not spoil the list
 			}
-			it.span(t)
 			it.version = v
 			l.Items = append(l.Items, it)
+		}
+		applyEditRange(&l, editRange)
+		var with []*CompletionItem // those with a range
+		for i := range l.Items {
+			if it := &l.Items[i]; it.TextEdit != nil {
+				with = append(with, it)
+			}
+		}
+		for i, s := range offsetsOf(t, len(with), func(i int) Range { return with[i].TextEdit.Range }) {
+			s.End = max(s.Start, s.End)
+			with[i].Span, with[i].HasSpan = s, true
 		}
 		return &l, nil
 	})
@@ -68,7 +79,7 @@ func (d *Document) Completion(off int, cc CompletionContext) *Pending[*Completio
 
 // applyEditRange gives items without a TextEdit the list's default edit
 // range (CompletionList.itemDefaults.editRange).
-func applyEditRange(l *CompletionList, raw json.RawMessage, t *docsync.Text) {
+func applyEditRange(l *CompletionList, raw json.RawMessage) {
 	if isNull(raw) {
 		return
 	}
@@ -89,14 +100,7 @@ func applyEditRange(l *CompletionList, raw json.RawMessage, t *docsync.Text) {
 				text = it.Label
 			}
 			it.TextEdit = &TextEdit{Range: r, NewText: text}
-			it.span(t)
 		}
-	}
-}
-
-func (it *CompletionItem) span(t *docsync.Text) {
-	if it.TextEdit != nil {
-		it.Span, it.HasSpan = spanOf(t, it.TextEdit.Range), true
 	}
 }
 
@@ -220,18 +224,15 @@ func (d *Document) locations(method string, ok bool, what string, params func(fu
 		return unsupported[[]Location](d, what)
 	}
 	return request(d, method, params, func(raw json.RawMessage, t *docsync.Text, _ int32) ([]Location, error) {
-		var list []json.RawMessage
+		list := []json.RawMessage{raw}
 		if raw[0] == '[' {
-			if err := json.Unmarshal(raw, &list); err != nil {
+			var err error
+			if list, err = elements(raw, d.c.opt.MaxItems); err != nil {
 				return nil, err
 			}
-		} else {
-			list = []json.RawMessage{raw}
-		}
-		if err := d.tooMany(len(list)); err != nil {
-			return nil, err
 		}
 		out := make([]Location, 0, len(list))
+		var here []int // those in this document
 		for _, x := range list {
 			var l struct {
 				URI                  URI    `json:"uri"`
@@ -255,9 +256,13 @@ func (d *Document) locations(method string, ok bool, what string, params func(fu
 				continue
 			}
 			if loc.URI.Normalize() == d.key {
-				loc.Span, loc.HasSpan = spanOf(t, loc.Range), true
+				here = append(here, len(out))
 			}
 			out = append(out, loc)
+		}
+		for i, s := range offsetsOf(t, len(here), func(i int) Range { return out[here[i]].Range }) {
+			s.End = max(s.Start, s.End)
+			out[here[i]].Span, out[here[i]].HasSpan = s, true
 		}
 		return out, nil
 	})

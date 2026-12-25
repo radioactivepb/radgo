@@ -26,6 +26,10 @@ import (
 
 // Install downloads, verifies and applies the release: Download followed
 // by Apply. progress, if not nil, is called as bytes arrive.
+//
+// A Release knows only the running version. A program that keeps running
+// after an install and checks again should use a Checker, which remembers
+// the installed version and refuses an older one.
 func (r *Release) Install(ctx context.Context, progress func(done, total int64)) error {
 	if err := r.Download(ctx, progress); err != nil {
 		return err

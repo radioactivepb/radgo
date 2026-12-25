@@ -70,8 +70,10 @@ func TestFiles(t *testing.T) {
 					}
 					for y := range c.Rect.Dy() {
 						row := c.Pix[y*c.Stride : y*c.Stride+4*c.Rect.Dx()]
-						if !bytes.Equal(row, raw[len(row)*y:len(row)*(y+1)]) {
-							t.Fatalf("page %d row %d differs", i, y)
+						for x, v := range raw[len(row)*y : len(row)*(y+1)] {
+							if d := int(row[x]) - int(v); d > me.Tol || -d > me.Tol {
+								t.Fatalf("page %d row %d byte %d = %d, want %d (tolerance %d)", i, y, x, row[x], v, me.Tol)
+							}
 						}
 					}
 					continue

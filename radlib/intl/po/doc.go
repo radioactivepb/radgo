@@ -7,7 +7,8 @@
 // fuzzy entries, contexts (msgctxt), plural forms and obsolete ("#~")
 // entries, so WritePO can write it back. ReadMO and WriteMO read and
 // write the binary form (WriteMO leaves out fuzzy and untranslated
-// entries, as msgfmt does). Both readers take untrusted input: sizes and
+// entries and the header's creation date, as msgfmt does). Both readers
+// take untrusted input: sizes and
 // item counts are bounded by Options, MO table offsets are checked, and
 // Plural-Forms expressions by MaxPluralExprLength and a nesting limit.
 //
@@ -39,11 +40,16 @@
 //
 // # Status
 //
-// Experimental: MO files written here were read back with Python's
-// gettext module, MO files from an independent packer
-// (testdata/mkmo.py, with and without a hash table, both byte orders)
-// are read, and Plural-Forms evaluation matches Python's gettext.c2py
-// on 19 expressions (testdata/ref.py: the rules in the gettext manual
-// and a few unusual ones) for 308 counts. Files have not been checked
-// against GNU msgfmt, msgmerge or Weblate output yet.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked against GNU gettext 0.21 on the 1,801 PO and POT files of the
+// gettext, GLib and GTK sources. ReadPO reads every one msgfmt accepts.
+// WriteMO gives the bytes of msgfmt --no-hash for the 1,788 without
+// system-dependent strings that msgfmt compiles to a file, and glibc's
+// gettext finds every message and plural form in the files it writes.
+// WritePO rewrites msgcat's layout byte for byte for 1,736 of them; in
+// the others a few long lines wrap elsewhere, or a control character is
+// escaped that msgcat writes raw. Files that Weblate or other tools
+// wrote have not been compared.
 package po

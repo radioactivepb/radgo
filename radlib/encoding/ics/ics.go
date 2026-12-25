@@ -87,18 +87,26 @@
 //
 // # Status
 //
-// Experimental: parsing is checked against the examples of RFC 5545 and
-// hand-written files in the shape of common calendar exports, not yet
-// against a corpus of real files. Recurrence expansion passes every
-// example of RFC 5545 3.8.5.3 and agrees with python-dateutil 2.9.0 on
-// 400 random rules (testdata/rrule-dateutil.txt) and on all but 2 of a
-// further 2500, both dateutil errors (BYWEEKNO near the turn of a year);
-// it differs from dateutil on purpose where dateutil departs from
-// RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and
-// WEEKLY BYSETPOS counts the whole first week. VTIMEZONE interpretation
-// is checked against the IANA zones for the RFC's US Eastern and an
-// Outlook-style Berlin definition, 1997 to 2200. Not yet checked
-// against libical.
+// Experimental: the API may still change. Rule's zero WeekStart is
+// Sunday where RFC 5545's default is Monday; Time embeds time.Time,
+// whose JSON and text encodings drop Date and Floating; and the only
+// package using this one, net/webdav/caldav, is experimental too.
+//
+// Behaviour is checked against libical 3.0.17. Of the 164 .ics files in
+// the tests of the Python icalendar library 7.3.3, Parse reads 149 and
+// refuses 15 that are malformed (libical skips their bad lines).
+// VTIMEZONEs libical makes for 312 IANA zones give the same offsets,
+// 1971 to 2037. Of 12000 random rules of the shapes calendar apps write,
+// 99 expand differently, all WEEKLY ones where libical leaves out the
+// first week.
+//
+// Recurrence expansion also passes every example of RFC 5545 3.8.5.3
+// and agrees with python-dateutil 2.9.0 on 400 random rules
+// (testdata/rrule-dateutil.txt) and on all but 2 of a further 2500, both
+// dateutil errors (BYWEEKNO near the turn of a year); it differs from
+// dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing
+// plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the
+// whole first week.
 package ics
 
 import (
@@ -129,7 +137,8 @@ func (e *SyntaxError) Error() string {
 
 // Params holds a property's parameters. Keys are upper case; each key
 // may have several values (a comma-separated list), in the order they
-// appeared. Values are unquoted and RFC 6868 escapes are undone.
+// appeared. Spaces around a value outside quotes are dropped, then
+// quotes are removed and RFC 6868 escapes undone.
 type Params map[string][]string
 
 // Get returns the first value of the parameter key (any case), or "".

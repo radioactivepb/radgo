@@ -12,28 +12,28 @@ import (
 
 var pdfLetter = pdf.Letter
 
-func TestPrintPageSize(t *testing.T) {
+func TestPageSize(t *testing.T) {
 	a4 := pdf.Size{Width: 210 * 72 / 25.4, Height: 297 * 72 / 25.4}
+	turned := pdf.Size{Width: a4.Height, Height: a4.Width}
 	for _, c := range []struct {
 		name string
-		page map[string]any
+		w, h float64
+		o    Orientation
 		want pdf.Size
 		ok   bool
 	}{
-		{"portrait", map[string]any{"Width": 210.0, "Height": 297.0, "Orientation": "portrait"}, a4, true},
-		{"no orientation", map[string]any{"Width": 210.0, "Height": 297.0}, a4, true},
-		{"landscape", map[string]any{"Width": 210.0, "Height": 297.0, "Orientation": "landscape"}, pdf.Size{Width: a4.Height, Height: a4.Width}, true},
-		{"reverse landscape", map[string]any{"Width": 210.0, "Height": 297.0, "Orientation": "reverse_landscape"}, pdf.Size{Width: a4.Height, Height: a4.Width}, true},
-		{"empty", map[string]any{}, pdf.Size{}, false},
-		{"nil", nil, pdf.Size{}, false},
-		{"strings", map[string]any{"Width": "210", "Height": "297"}, pdf.Size{}, false},
-		{"NaN", map[string]any{"Width": math.NaN(), "Height": 297.0}, pdf.Size{}, false},
-		{"Inf", map[string]any{"Width": 210.0, "Height": math.Inf(1)}, pdf.Size{}, false},
-		{"negative", map[string]any{"Width": -210.0, "Height": 297.0}, pdf.Size{}, false},
-		{"tiny", map[string]any{"Width": 1.0, "Height": 297.0}, pdf.Size{}, false},
-		{"huge", map[string]any{"Width": 210.0, "Height": 1e7}, pdf.Size{}, false},
+		{"portrait", 210, 297, Portrait, a4, true},
+		{"no orientation", 210, 297, "", a4, true},
+		{"landscape", 210, 297, Landscape, turned, true},
+		{"reverse landscape", 210, 297, ReverseLandscape, turned, true},
+		{"empty", 0, 0, "", pdf.Size{}, false},
+		{"NaN", math.NaN(), 297, "", pdf.Size{}, false},
+		{"Inf", 210, math.Inf(1), "", pdf.Size{}, false},
+		{"negative", -210, 297, "", pdf.Size{}, false},
+		{"tiny", 1, 297, "", pdf.Size{}, false},
+		{"huge", 210, 1e7, "", pdf.Size{}, false},
 	} {
-		got, ok := (&Setup{PageSetup: c.page}).PageSize()
+		got, ok := (&Setup{Paper: Paper{Width: c.w, Height: c.h}, Orientation: c.o}).PageSize()
 		if ok != c.ok || math.Abs(got.Width-c.want.Width) > 1e-9 || math.Abs(got.Height-c.want.Height) > 1e-9 {
 			t.Errorf("%s: %v %v, want %v %v", c.name, got, ok, c.want, c.ok)
 		}

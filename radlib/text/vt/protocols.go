@@ -142,7 +142,7 @@ func (s *Screen) osc1337(p []byte) {
 		}
 	case "CurrentDir":
 		if strings.HasPrefix(val, "/") {
-			s.cwdHost, s.cwdPath = "", val
+			s.setWorkingDir("", val)
 		} else {
 			s.unknown()
 		}

@@ -47,8 +47,7 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except Compare and Relation, which are
-// experimental.
+// experimental packages").
 package dirs
 
 import (

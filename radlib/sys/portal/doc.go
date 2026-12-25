@@ -11,7 +11,7 @@
 //
 // Connect once and share the Portal:
 //
-//	p, err := portal.OpenContext(ctx)
+//	p, err := portal.Open(ctx)
 //	if err != nil {
 //		return err // wraps ErrUnavailable and the D-Bus error
 //	}

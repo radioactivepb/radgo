@@ -365,7 +365,7 @@ func TestWriteTextBoxes(t *testing.T) {
 	if h := boxesOf(back.Section.Header.Default); len(h) != 1 || blocksText(h[0].Blocks) != "Header box" || h[0].Float == nil || h[0].Float.X != 380 {
 		t.Errorf("header boxes %+v", h)
 	}
-	if strings.Contains(back.Text(), "Inside the inline") || !strings.Contains(back.TextWith(TextOptions{TextBoxes: true}), "Inside the inline") {
+	if strings.Contains(back.Text(), "Inside the inline") || !strings.Contains(back.TextWith(&TextOptions{TextBoxes: true}), "Inside the inline") {
 		t.Errorf("text %q", back.Text())
 	}
 }
@@ -409,7 +409,7 @@ func TestTextBoxesLibreOffice(t *testing.T) {
 	txt := string(soffice.Convert(t, "boxes.docx", data, "txt:Text (encoded):UTF8"))
 	re := soffice.Convert(t, "boxes.docx", data, "docx")
 	keep(t, "boxes-lo.docx", re)
-	got := readBytes(t, re).TextWith(TextOptions{TextBoxes: true})
+	got := readBytes(t, re).TextWith(&TextOptions{TextBoxes: true})
 	for _, want := range []string{"Inside the inline box.", "Box heading", "first item", "A link in a box"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("after LibreOffice %q lacks %q (txt %q)", got, want, txt)

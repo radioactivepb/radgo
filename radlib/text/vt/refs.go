@@ -46,6 +46,7 @@ func (s *Screen) collectRefs() {
 		markLines(s.editStash.rows)
 	}
 	markLines(s.prompt.held)
+	markLines([][]Cell{s.prompt.turn.row})
 	markLines(s.cleared.rows)
 	markLink(s.cur.link)
 	markRune(s.lastCell)

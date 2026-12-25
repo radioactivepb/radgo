@@ -276,6 +276,7 @@ func (b *x11Backend) takeGrab(ww *x11Window) {
 	}
 	b.ptrGrab = b.grabPointer(ww.id)
 	if b.ptrGrab {
+		b.heldGrab = nil          // replaced
 		b.dnd.pressGrabbed = true // a held button's implicit grab is over
 	}
 	st, err := b.c.GrabKeyboard(ww.id)
@@ -298,7 +299,7 @@ func (b *x11Backend) releaseGrab(ww *x11Window) {
 			return
 		}
 	}
-	if b.ptrGrab {
+	if b.ptrGrab && !b.holdPointer(ww) {
 		b.ungrabPointer()
 	}
 	if b.kbGrab {

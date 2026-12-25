@@ -2,6 +2,7 @@ package a11y
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"unsafe"
 )
@@ -188,6 +189,84 @@ func TestUIATextAttributes(t *testing.T) {
 	}
 }
 
+// A picture is tied to its place as a link is (#436): a child of the
+// ranges that hold it, their enclosing element when they hold nothing
+// else, and RangeFromChild gives its place.
+func TestUIAPicture(t *testing.T) {
+	r := newRig(t)
+	const s = "See \ufffc now"
+	const pic = 100
+	tr := testTree()
+	n := tr.Nodes[7]
+	n.Text = &Text{Value: s, Runs: []TextRun{{Start: 4, End: 7, Image: pic}}}
+	n.Children = []uint64{pic}
+	tr.Nodes[pic] = &Node{ID: pic, Role: RoleImage, Name: "A red kite"}
+	r.ad.Update(1, tr)
+	r.flush()
+	root := r.root(rigHWND)
+	tp := r.pattern(r.element(root, 7), uiaTextPatternID)
+	out := testMem.alloc(ptrSize)
+	text := func(rg uintptr) string {
+		t.Helper()
+		if hr := hresult(comCall(rg, 12, uintptr(math.MaxUint32), out)); hr != sOK {
+			t.Fatalf("GetText: %#x", hr)
+		}
+		v, _ := bstrString(readWord(out), 1000)
+		outside.freeBSTR(readWord(out))
+		return v
+	}
+	children := func(rg uintptr) (ids []uint64, objs []uintptr) {
+		t.Helper()
+		if hr := hresult(comCall(rg, 20, out)); hr != sOK {
+			t.Fatalf("GetChildren: %#x", hr)
+		}
+		sa := readWord(out)
+		kids := arrayWords(sa)
+		for _, k := range kids {
+			clientAddRef(k)
+		}
+		outside.destroyArray(sa)
+		for _, k := range kids {
+			q, hr := clientQI(k, &iidIRawElementProviderSimple)
+			if hr != sOK {
+				t.Fatalf("child: %#x", hr)
+			}
+			r.keep(q)
+			clientRelease(k)
+			ids, objs = append(ids, r.nodeID(q)), append(objs, q)
+		}
+		return ids, objs
+	}
+	enclosing := func(rg uintptr) uint64 {
+		t.Helper()
+		comCall(rg, 11, out) // GetEnclosingElement
+		return r.nodeID(r.keep(readWord(out)))
+	}
+
+	comCall(tp, 7, out)
+	doc := r.keep(readWord(out))
+	ids, objs := children(doc)
+	if !slices.Equal(ids, []uint64{pic}) {
+		t.Fatalf("children of the text %v, want the picture", ids)
+	}
+	if hr := hresult(comCall(tp, 5, objs[0], out)); hr != sOK { // RangeFromChild
+		t.Fatalf("RangeFromChild: %#x", hr)
+	}
+	in := r.keep(readWord(out))
+	if got := text(in); got != "\ufffc" {
+		t.Errorf("RangeFromChild %q", got)
+	}
+	if id := enclosing(in); id != pic {
+		t.Errorf("enclosing element of the picture is %d", id)
+	}
+	if ids, _ := children(in); len(ids) != 0 {
+		t.Errorf("children of the picture's own range %v", ids)
+	}
+	if id := enclosing(doc); id != 7 {
+		t.Errorf("enclosing element of the text is %d", id)
+	}
+}
+
 // TestFormatSpan: offsets from a widget that are out of order or past
 // the end never panic or give a span that misses b.
 func TestFormatSpan(t *testing.T) {
@@ -215,7 +294,7 @@ func TestTextSpanWholeCharacters(t *testing.T) {
 			t.Errorf("textSpan(%d) = %d, %d", at, r.Start, r.End)
 		}
 	}
-	if l := textLinks(tx); len(l) != 1 || l[0].start != 1 || l[0].end != 6 {
+	if l := textParts(tx); len(l) != 1 || l[0].start != 1 || l[0].end != 6 {
 		t.Errorf("links %+v", l)
 	}
 	for _, st := range axStyles(tx, 0, len(tx.Value)) {

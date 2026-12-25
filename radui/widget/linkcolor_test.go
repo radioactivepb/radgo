@@ -292,11 +292,13 @@ func TestLinkColorFilledMemory(t *testing.T) {
 		if got := alloc(); got > plain+2<<20 {
 			t.Errorf("%s: a paint allocates %d KB, %d KB without", name, got>>10, plain>>10)
 		}
+		// Each colour takes much arithmetic: not once for every pixel.
+		onSel, onFind := th.linkColor(th.Selection), th.linkColor(matchBackground(&th))
 		ink := false
 		for y := 0; y < fb.H && !ink; y++ {
 			for x := 0; x < fb.W && !ink; x++ {
 				c := fb.Pixel(x, y)
-				ink = c == th.linkColor(th.Selection) || c == th.linkColor(matchBackground(&th))
+				ink = c == onSel || c == onFind
 			}
 		}
 		if !ink {

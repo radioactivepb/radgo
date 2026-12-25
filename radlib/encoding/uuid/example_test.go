@@ -22,8 +22,8 @@ func ExampleNewV7() {
 // The same namespace and name always give the same version 5 UUID: the
 // first line is the example of RFC 9562 Appendix A.4.
 func ExampleNewV5() {
-	fmt.Println(uuid.NewV5(uuid.NamespaceDNS, []byte("www.example.com")))
-	fmt.Println(uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/notes/1")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceDNS(), []byte("www.example.com")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/notes/1")))
 	// Output:
 	// 2ed6657d-e927-568b-95e1-2665a8aea6a2
 	// 45bf87c2-fc40-52fe-9190-8d7522f6b2a3

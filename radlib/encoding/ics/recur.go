@@ -860,13 +860,15 @@ func componentLength(c *Component, start Time, f frame, resolve func(string) (*t
 		if err != nil {
 			return length{}, err
 		}
-		if d < 0 {
-			d = 0
+		if d <= 0 {
+			return length{}, nil
 		}
-		if !strings.Contains(strings.ToUpper(dp.Value), "T") && d%(24*time.Hour) == 0 {
-			return length{days: int64(d / (24 * time.Hour))}, nil
+		// RFC 5545 3.3.6: the days are calendar days, the time exact.
+		var days time.Duration
+		if date, _, _ := strings.Cut(strings.TrimSpace(dp.Value), "T"); strings.HasSuffix(date, "D") || strings.HasSuffix(date, "W") {
+			days, _ = ParseDuration(date) // d parsed, so this does
 		}
-		return length{secs: int64(d / time.Second)}, nil
+		return length{days: int64(days / (24 * time.Hour)), secs: int64((d - days) / time.Second)}, nil
 	}
 	if f.date && c.Name == "VEVENT" {
 		return length{days: 1}, nil
@@ -875,9 +877,8 @@ func componentLength(c *Component, start Time, f frame, resolve func(string) (*t
 }
 
 // propTime is Property.Time that keeps the wall clock written: it also
-// returns the value's wall seconds, and a zoned time in a daylight
-// saving gap, which time.Date moves backward, moves forward by the gap
-// (RFC 5545 3.3.5).
+// returns the value's wall seconds, which for a zoned time in a daylight
+// saving gap are not those of the time (moved forward by the gap).
 func propTime(p *Property, resolve func(string) (*time.Location, error)) (Time, int64, error) {
 	t, err := p.Time(resolve)
 	if err != nil {
@@ -887,18 +888,13 @@ func propTime(p *Property, resolve func(string) (*time.Location, error)) (Time, 
 	return t, w, nil
 }
 
-// propTimes is Property.Times with propTime's gap handling.
+// propTimes is Property.Times for a recurrence: an empty value, which
+// some programs write, names no time.
 func propTimes(p *Property, resolve func(string) (*time.Location, error)) ([]Time, error) {
-	ts, err := p.Times(resolve)
-	if err != nil {
-		return nil, err
+	if strings.TrimSpace(p.Value) == "" {
+		return nil, nil
 	}
-	for i, v := range strings.Split(p.Value, ",") {
-		if i < len(ts) {
-			ts[i], _ = keepWall(ts[i], v)
-		}
-	}
-	return ts, nil
+	return p.Times(resolve)
 }
 
 func keepWall(t Time, text string) (Time, int64) {
@@ -910,16 +906,12 @@ func keepWall(t Time, text string) (Time, int64) {
 	if err != nil {
 		return t, wallOf(t)
 	}
-	w := u.Unix()
-	if loc := t.Location(); wallOf(t) != w {
-		t.Time = time.Unix(wallToInstant(w, loc), 0).In(loc)
-	}
-	return t, w
+	return t, u.Unix()
 }
 
 // rdateTimes reads an RDATE, taking the start of each PERIOD value.
 func rdateTimes(p *Property, resolve func(string) (*time.Location, error)) ([]Time, error) {
-	if !strings.EqualFold(p.Params.Get("VALUE"), "PERIOD") {
+	if !strings.EqualFold(p.Params.Get("VALUE"), "PERIOD") || strings.TrimSpace(p.Value) == "" {
 		return propTimes(p, resolve)
 	}
 	var out []Time

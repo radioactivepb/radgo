@@ -189,12 +189,54 @@ func (ww *wlWindow) monitor() (Monitor, bool) {
 // SetSize set, and records the configure's size.
 func (ww *wlWindow) keepSetSize() bool {
 	keep := ww.sizeSet && !ww.maximized && !ww.fullscreen && !ww.tiled &&
-		ww.pendW == ww.cfgW && ww.pendH == ww.cfgH
+		(ww.pendW == ww.cfgW && ww.pendH == ww.cfgH || !ww.resizing && ww.geoms.has(ww.pendW, ww.pendH))
 	if !keep {
 		ww.sizeSet = false
 	}
 	ww.cfgW, ww.cfgH = ww.pendW, ww.pendH
 	return keep
+}
+
+// wlGeoms are the sizes of a toplevel's window geometry that the compositor may
+// still have for the present one: that of the last frame, and those before it
+// until the compositor has seen what replaced them. When it gives the window
+// the focus, say, it sends that size along, and SetSize may have asked for
+// another one by then.
+type wlGeoms struct {
+	shown  [2]int
+	old    [][2]int
+	margin int // around the geometry in that frame
+	title  int // the title bar in it
+}
+
+func (g *wlGeoms) has(w, h int) bool {
+	s := [2]int{w, h}
+	return w > 0 && h > 0 && (s == g.shown || slices.Contains(g.old, s))
+}
+
+// geomShown notes the geometry of the frame that was just committed.
+func (ww *wlWindow) geomShown() {
+	g := &ww.geoms
+	g.margin = ww.marginW()
+	if t := ww.titleH(); t != g.title {
+		g.title = t
+		ww.popupsMoved()
+	}
+	now := [2]int{ww.w.width, ww.w.height + ww.titleH()}
+	if now == g.shown {
+		return
+	}
+	old := g.shown
+	g.shown = now
+	if old == [2]int{} {
+		return
+	}
+	cb, err := ww.b.conn.Sync()
+	if err != nil {
+		return
+	}
+	g.old = append(g.old, old)
+	cb.OnDone = func(uint32) { g.old = g.old[1:] }
 }
 
 func (ww *wlWindow) setSize(width, height int) error {

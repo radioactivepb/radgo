@@ -157,3 +157,74 @@ func TestWindowsDragStillE2E(t *testing.T) {
 		t.Errorf("dropped %v, %d ends, want a drop and one end", dropped, ends)
 	}
 }
+
+// The button goes up right after the move that begins the drag, while the first
+// move of ours may still say that it is held: the drag ends at once (#592). It
+// uses the real mouse.
+func TestWindowsDragQuickReleaseE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1; it uses the mouse")
+	}
+	testutil.NeedMouse(t)
+	a := NewApp()
+	if err := a.Err(); err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	w, err := a.NewWindow(Options{Title: "radui drag release", Width: 400, Height: 300, Positioned: true, ScreenX: 200, ScreenY: 150})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := win32.HWND(w.Native())
+	const asyncWindowPos = 0x4000 // SWP_ASYNCWINDOWPOS: our UI thread runs only while the app polls
+	win32.SetWindowPos(h, win32.HWND_TOPMOST, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|asyncWindowPos)
+	at := func(k testutil.MouseType, x int32) {
+		o := win32.ClientToScreen(h, win32.Point{X: x, Y: 60})
+		testutil.PostMouse(k, float64(o.X), float64(o.Y))
+	}
+	defer at(testutil.MouseUp, 80)
+	// How long after StartDrag the button goes up.
+	for _, wait := range []time.Duration{0, 5 * time.Millisecond, 10 * time.Millisecond, 15 * time.Millisecond, 30 * time.Millisecond} {
+		var ended time.Time
+		up := make(chan time.Time, 1)
+		pressed, began, ends := false, false, 0
+		run := func(d time.Duration) {
+			for end := time.Now().Add(d); time.Now().Before(end); {
+				for e := range a.PollTimeout(10 * time.Millisecond) {
+					switch e := e.(type) {
+					case ButtonEvent:
+						pressed = e.Pressed
+					case PointerEvent:
+						if pressed && !began && e.Kind == PointerMove {
+							began = w.StartDrag(map[string][]byte{MimeText: []byte("x")})
+							go func() {
+								time.Sleep(wait)
+								at(testutil.MouseUp, 80)
+								up <- time.Now()
+							}()
+						}
+					case DragEndEvent:
+						ends++
+						ended = time.Now()
+					}
+				}
+			}
+		}
+		run(200 * time.Millisecond)
+		at(testutil.MouseMove, 60)
+		run(100 * time.Millisecond)
+		at(testutil.MouseDown, 60)
+		run(150 * time.Millisecond)
+		at(testutil.MouseMove, 80)
+		rescue := time.AfterFunc(3*time.Second, func() { at(testutil.MouseMove, 81) })
+		run(time.Second)
+		rescue.Stop()
+		if !began {
+			t.Fatalf("released after %v: no drag", wait)
+		}
+		released := <-up
+		if ends != 1 || ended.Sub(released) > 300*time.Millisecond {
+			t.Errorf("released after %v: %d ends, %v later, want one at once", wait, ends, ended.Sub(released))
+		}
+	}
+}

@@ -499,6 +499,8 @@ func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, e
 
 Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Size (\-1 when unknown), Modified and ContentType. The caller closes the body; ctx bounds the whole download. The resource is asked for as stored (Accept\-Encoding: identity): a compressed answer has another ETag (Apache appends "\-gzip") that If\-Match would refuse.
 
+Experimental: it may take options, such as for a conditional GET.
+
 <a name="Client.GetRange"></a>
 ### func (\*Client) GetRange
 
@@ -507,6 +509,8 @@ func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag stri
 ```
 
 GetRange reads n bytes of p from byte offset off (n \<= 0: to the end) with a Range request. A non\-empty etag, as Resource.ETag has it, makes a resource that changed fail with ErrPreconditionFailed: it is sent as If\-Match and compared with the ETag of the answer, because some servers (Radicale, Xandikos) ignore If\-Match on GET. A weak ETag, as Apache gives for a file just written, cannot be sent and is only compared. It returns ErrNoRange when the server sends the whole resource instead, and a \*StatusError with status 416 when off is at or past the end. The caller closes the body.
+
+Experimental: its arguments may move into options, and n == 0 may come to mean no bytes.
 
 <a name="Client.List"></a>
 ### func (\*Client) List
@@ -754,6 +758,9 @@ type Conditions struct {
     IfMatch string
     // IfNoneMatch makes the write happen only if nothing exists at the
     // path yet (If-None-Match: *), so a create never overwrites.
+    //
+    // Experimental: it may be renamed MustNotExist, as a conditional GET
+    // wants IfNoneMatch to be an ETag.
     IfNoneMatch bool
     // LockToken is a token from Lock, sent in an If header so a locked
     // resource can be written.

@@ -222,6 +222,9 @@ func fetchManifest(ctx context.Context, manifestURL string, o *Options) ([]Icon,
 // case-sensitively and ignores what has the wrong type (a number for
 // sizes, an entry that is not an object) rather than the whole manifest.
 // Only data that is not a JSON object is an error.
+//
+// Experimental: it returns only the icons; it may come to return a
+// manifest with the name and colors too.
 func ParseManifest(data []byte, manifestURL *url.URL) ([]Icon, error) {
 	data = bytes.TrimPrefix(data, []byte("\ufeff"))
 	var m map[string]json.RawMessage

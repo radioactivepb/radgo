@@ -30,8 +30,10 @@ const endSettle = 2 * time.Second
 // signal p but p is gone shortly afterwards; the refusal is returned (one
 // matching fs.ErrPermission for lack of rights) only if p stays. A p with
 // a zero Start cannot be told from another process under its PID: End
-// leaves it alone and returns an error matching fs.ErrInvalid. If ctx ends
-// first, the error wraps ctx.Err(), and p may still be running.
+// leaves it alone and returns an error matching fs.ErrInvalid. That is also
+// the answer, in place of fs.ErrPermission, for a process on Windows that the
+// caller may not even query, as its Start is zero. If ctx ends first, the
+// error wraps ctx.Err(), and p may still be running.
 //
 // Take p from this program's own List or Find. Linux counts start times
 // from the system's boot time, which shifts when the clock is set, so a

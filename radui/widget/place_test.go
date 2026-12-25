@@ -185,3 +185,22 @@ func TestScrollViewKeepsDocumentPlace(t *testing.T) {
 		}
 	}
 }
+
+// Code lenses that arrive are not a font change: a resize after them
+// does not move the view.
+func TestCodeLensesDoNotMoveTheView(t *testing.T) {
+	h := widgettest.New(t, nil, &widgettest.Options{Width: 800, Height: 600})
+	c := NewCodeEditor()
+	c.SetText(numberedDoc(600))
+	h.Root().SetContent(c)
+	h.Frame()
+	c.ScrollTo(gfx.Point{Y: 300 * c.CaretRect().H})
+	h.Frame()
+	c.SetCodeLenses([]CodeLens{{Line: 0, Title: "run"}, {Line: 2, Title: "run"}})
+	h.Frame()
+	off := c.Offset()
+	h.Resize(700, 600)
+	if got := c.Offset(); got != off {
+		t.Errorf("offset %v after a resize, was %v", got, off)
+	}
+}

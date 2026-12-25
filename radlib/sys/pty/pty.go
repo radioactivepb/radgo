@@ -19,8 +19,9 @@
 // modes and reads its size.
 //
 // Once every process has closed the terminal side (the program and its
-// children have exited), Read returns what is left and then io.EOF, on
-// every system, so io.Copy and io.ReadAll end without an error.
+// children have exited; on Windows, once the started program has
+// exited), Read returns what is left and then io.EOF, on every system, so
+// io.Copy and io.ReadAll end without an error.
 //
 // Systems:
 //
@@ -79,7 +80,8 @@
 // # Status
 //
 // Experimental: the Pty type is new in 0.7, in place of an *os.File. It
-// has run on a Mac (macOS, Apple silicon) but not yet on Windows.
+// has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize],
+// which the Stable sys/term uses, stays as it is.
 //
 // The package comes from RadTerm (radterm #32, #52), where the Linux code
 // runs every shell. Before 0.7, with the *os.File API, the tests, Close
@@ -94,6 +96,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -157,11 +160,12 @@ type Pty struct {
 
 // Read reads the terminal's output. It waits until there is some, and
 // returns io.EOF, on every system, once every process has closed the
-// terminal and what they wrote has been read. After Close it returns an
-// error matching os.ErrClosed.
+// terminal and what they wrote has been read (on Windows, once the
+// started program has exited). After Close it returns an error matching
+// os.ErrClosed.
 func (p *Pty) Read(b []byte) (int, error) {
-	if n, done := p.readKept(b); done {
-		return n, nil
+	if n, done, err := p.readKept(b); done {
+		return n, err
 	}
 	n, err := p.f.Read(b)
 	if err != nil && isEnd(err) {
@@ -171,7 +175,17 @@ func (p *Pty) Read(b []byte) (int, error) {
 }
 
 // Write writes b to the terminal as typed input.
-func (p *Pty) Write(b []byte) (int, error) { return p.f.Write(b) }
+func (p *Pty) Write(b []byte) (int, error) {
+	if len(b) == 0 && p.f != nil {
+		return 0, nil // on Windows an empty write would read as the end of the input
+	}
+	return p.f.Write(b)
+}
+
+// SetReadDeadline sets the time after which Read returns an error
+// matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero
+// time means never.
+func (p *Pty) SetReadDeadline(t time.Time) error { return p.f.SetReadDeadline(t) }
 
 // Close closes the controller. A Read that is waiting returns, with an
 // error matching os.ErrClosed (but see File). Programs still on the
@@ -207,7 +221,7 @@ func (p *Pty) ForegroundPgrp() (int, error) { return p.foregroundPgrp() }
 func (p *Pty) Canonical() (bool, error) { return p.canonical() }
 
 // File returns the controller's file on Linux and macOS, for what Pty
-// has no method for, such as SetReadDeadline or an ioctl of your own. It
+// has no method for, such as an ioctl of your own. It
 // is nil on Windows, where a pseudo console is not one file.
 //
 // The file is the Pty's own, not a copy: closing it closes the Pty. Its

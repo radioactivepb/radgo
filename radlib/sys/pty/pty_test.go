@@ -317,6 +317,42 @@ func TestStartNoCttyTwoReaders(t *testing.T) {
 	}
 }
 
+// A read deadline ends a Read, also while Start keeps the terminal side,
+// and the output is still there afterwards.
+func TestReadDeadline(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	c := helper(t, "bye")
+	ptm, err := Start(c, &Options{NoCtty: true})
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	if err := wait(t, c, ptm); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ptm.Write(nil); n != 0 || err != nil {
+		t.Errorf("Write(nil) = %d, %v", n, err)
+	}
+	if err := ptm.SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ptm.Read(make([]byte, 8)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("Read = %v, want os.ErrDeadlineExceeded", err)
+	}
+	time.Sleep(time.Second)
+	if err := ptm.SetReadDeadline(time.Now().Add(deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
+	}
+}
+
 // No method of Pty takes the descriptor off the poller, as os.File's Fd
 // does: Close still ends a Read that is waiting.
 func TestCloseUnblocksReadAfterMethods(t *testing.T) {

@@ -406,11 +406,12 @@ func TestTerminalE2E(t *testing.T) {
 		pool := darwin.PoolPush()
 		defer darwin.PoolPop(pool)
 
+		var typed a11y.TypedKeys
 		show := func(s string, caret int) {
 			ad.Update(1, &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
 				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", States: a11y.Active, Children: []uint64{2}},
 				2: {ID: 2, Role: a11y.RoleTerminal, Name: "Terminal", States: a11y.Focusable | a11y.Focused | a11y.Editable | a11y.Multiline,
-					Bounds: gfx.Rect{W: 300, H: 200}, Text: &a11y.Text{Value: s, Caret: caret, SelStart: caret, SelEnd: caret},
+					Bounds: gfx.Rect{W: 300, H: 200}, Text: &a11y.Text{Value: s, Caret: caret, SelStart: caret, SelEnd: caret, Typed: typed},
 					Refuses: a11y.KindsOf(a11y.SetText, a11y.InsertText, a11y.DeleteText, a11y.SetSelection)},
 			}})
 		}
@@ -456,6 +457,15 @@ func TestTerminalE2E(t *testing.T) {
 		if got, want := names(time.Second), []string{"AXAnnouncementRequested build failed\n$", "AXValueChanged", "AXSelectedTextChanged"}; !slices.Equal(got, want) {
 			t.Errorf("output: %q, want %q", got, want)
 		}
+		// What Tab completed is said before the row tells of itself.
+		typed.Tab()
+		show(out+"Documents/", len(out)+10)
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested Documents/", "AXValueChanged", "AXSelectedTextChanged"}; !slices.Equal(got, want) {
+			t.Errorf("completed: %q, want %q", got, want)
+		}
+		typed = a11y.TypedKeys{}
+		show(out, len(out))
+		names(0)
 		show(out, len(out)-1)
 		if got, want := names(0), []string{"AXSelectedTextChanged"}; !slices.Equal(got, want) {
 			t.Errorf("the caret moved: %q, want %q", got, want)

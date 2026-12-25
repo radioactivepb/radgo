@@ -7,10 +7,9 @@ package a11y
 //
 // What is new comes from the same comparison as Linux's events
 // (terminalEdit, isOutput, losesOutput). Output is what ends at the
-// cursor: programs that draw a whole screen change text elsewhere. A
-// letter shown in the cursor's row is the reader's own to say, and
-// nothing that isn't on the screen is ever said, such as a password typed
-// without echo.
+// cursor: programs that draw a whole screen change text elsewhere. What
+// was typed is the reader's own to say (termrow.go), and nothing that
+// isn't on the screen is ever said, such as a password typed without echo.
 
 import (
 	"slices"
@@ -69,6 +68,12 @@ type termSpeech struct {
 	wait        []string // rows not said yet
 	first, last time.Time
 	said        int // rows of this burst
+	// change is what waits, and skip how many letters at its start were
+	// typed.
+	change rowChange
+	skip   int
+
+	keys rowKeys
 
 	// screens are the texts that a whole other screen took the place of,
 	// newest last: a pager gives the shell's back when it ends.
@@ -108,43 +113,65 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	o := focusedTerminal(old)
 	if o == nil || o.ID != n.ID {
 		s.drop() // the reader reads the field it came to
+		s.keys = rowKeys{seen: n.Text.Typed, echoed: n.Text.Typed.chars}
 		return
 	}
 	if n == o {
 		return
 	}
-	typed := typedLetter(o.Text, n.Text)
-	out := !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
-	if blank(n.Text.Value) || !typed && !out && screenChanged(o.Text.Value, n.Text.Value) {
+	typed, out, change, skip := false, false, rowNone, 0
+	if n.Text.Typed.told() {
+		typed, out, change, skip = s.keys.change(o.Text, n.Text, now)
+	} else {
+		typed = typedLetter(o.Text, n.Text)
+		out = !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
+	}
+	if blank(n.Text.Value) || !typed && !out && change == rowNone && screenChanged(o.Text.Value, n.Text.Value) {
 		s.keepScreen(o.Text) // a program draws its own, the caret in the first row
 	}
+	inRow := s.told != nil && s.change != rowNone
 	switch {
 	case s.told == nil:
-		if !out {
+		if !out && change == rowNone {
 			return
 		}
 		if now.Sub(s.last) >= speechPause {
 			s.said = 0
 		}
-		s.told, s.first = o.Text, now
+		s.told, s.first, s.change, s.skip = o.Text, now, change, skip
 	case typed:
 		s.take(o.Text)
-		s.told = n.Text
-	case losesOutput(s.told.Value, o.Text.Value, n.Text.Value):
+		s.told, s.change = n.Text, rowNone
+	case out:
+		if !inRow && losesOutput(s.told.Value, o.Text.Value, n.Text.Value) ||
+			inRow && scrolledOff(o.Text.Value, n.Text.Value) != "" {
+			s.take(o.Text)
+		}
+		if inRow {
+			s.first, s.change = now, rowNone
+		}
+	case change == rowKeyed && s.change != rowKeyed:
+		// What waited is said without it.
+		s.take(o.Text)
+		s.first, s.change, s.skip = now, change, skip
+	case !inRow && losesOutput(s.told.Value, o.Text.Value, n.Text.Value):
 		s.take(o.Text)
 	}
 	s.cur = n.Text
-	if out {
+	if out || change != rowNone || s.change == rowLate && o.Text.Value != n.Text.Value {
 		s.last = now
 	}
 }
 
 // drop forgets what waits.
-func (s *termSpeech) drop() { s.told, s.cur, s.wait = nil, nil, nil }
+func (s *termSpeech) drop() {
+	s.told, s.cur, s.wait, s.change, s.skip = nil, nil, nil, rowNone, 0
+}
 
-// waits reports whether node id of window win has output that waits.
+// waits reports whether node id of window win has output that waits, not
+// counting what may be progress: that can go on for long.
 func (s *termSpeech) waits(win uint32, id uint64) bool {
-	return s.told != nil && s.win == win && s.id == id
+	return s.told != nil && s.change != rowLate && s.win == win && s.id == id
 }
 
 // due returns when say is to be called, or false when nothing waits. More
@@ -154,6 +181,9 @@ func (s *termSpeech) due() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	if s.said >= speechRows {
+		return s.last.Add(speechPause), true
+	}
+	if s.change == rowLate {
 		return s.last.Add(speechPause), true
 	}
 	at := s.last.Add(s.quiet)
@@ -181,7 +211,7 @@ func (s *termSpeech) say() (rows []string) {
 // said.
 func (s *termSpeech) take(n *Text) {
 	s.wait = append(s.wait, outputRows(s.output(s.told, n))...)
-	s.told = n
+	s.told, s.skip = n, 0
 	head, tail := max(0, speechRows-s.said), speechTail
 	if s.latest && head > 0 {
 		head, tail = 0, speechRows
@@ -194,18 +224,21 @@ func (s *termSpeech) take(n *Text) {
 // output is terminalOutput, but for a screen that an earlier one is back
 // on, as when a pager ends: only what is new on that is output.
 func (s *termSpeech) output(o, n *Text) string {
+	if s.change != rowNone {
+		return s.keys.output(o, n, s.change, s.skip)
+	}
 	if !screenChanged(o.Value, n.Value) {
-		return terminalOutput(o, n)
+		return terminalOutput(o, n, s.skip)
 	}
 	for _, b := range slices.Backward(s.screens) {
 		if b = screenBack(b, n); b != nil {
-			return terminalOutput(b, n)
+			return terminalOutput(b, n, 0)
 		}
 	}
 	if !pageTurned(o, n) { // a pager's pages are not worth keeping
 		s.keepScreen(o)
 	}
-	return terminalOutput(o, n)
+	return terminalOutput(o, n, s.skip)
 }
 
 // keepScreen remembers o, which another screen takes the place of.
@@ -247,8 +280,9 @@ func screenBack(b, n *Text) *Text {
 }
 
 // terminalOutput returns what a terminal printed when its text o became n,
-// or "".
-func terminalOutput(o, n *Text) string {
+// or "". Up to typed letters at the end of the caret's row were typed just
+// before it.
+func terminalOutput(o, n *Text, typed int) string {
 	o, n = aboveStatus(o, n)
 	oc, nc := charStart(o.Value, o.Caret), charStart(n.Value, n.Caret)
 	if oc == 0 && rowText(o.Value, 0) != "" {
@@ -268,7 +302,8 @@ func terminalOutput(o, n *Text) string {
 		// Not written at the cursor, but over a row that starts the same:
 		// "123" over "100".
 		ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
-	} else if row, rest, ok := strings.Cut(ins, "\n"); ok && oneLetter(row) && rowText(o.Value, oc) != "" {
+	} else if row, rest, ok := strings.Cut(ins, "\n"); ok &&
+		(oneLetter(row) && rowText(o.Value, oc) != "" || letters(row) <= typed) {
 		return rest
 	}
 	if oneLetter(strings.TrimLeft(ins, " \n")) {

@@ -118,9 +118,9 @@ type uiaAdapter struct {
 	// a later window that reuses the handle is served.
 	gone map[uint32]map[uintptr]bool
 	// speech is what the focused terminal printed and is not said yet;
-	// speechSet is whether speak is going to be called.
-	speech    termSpeech
-	speechSet bool
+	// speechAt is when speak is going to be called next, or zero.
+	speech   termSpeech
+	speechAt time.Time
 
 	reqs      chan uiaQueued
 	stop      chan struct{} // closed by Close: the callback goroutine ends
@@ -549,8 +549,8 @@ const outputActivity = "TerminalTextOutput"
 // setSpeech has speak called when the terminal's output is due. The
 // caller holds ad.mu.
 func (ad *uiaAdapter) setSpeech(now time.Time) {
-	if at, ok := ad.speech.due(); ok && !ad.speechSet {
-		ad.speechSet = true
+	if at, ok := ad.speech.due(); ok && (ad.speechAt.IsZero() || at.Before(ad.speechAt)) {
+		ad.speechAt = at
 		time.AfterFunc(at.Sub(now), ad.speak)
 	}
 }
@@ -561,7 +561,7 @@ func (ad *uiaAdapter) setSpeech(now time.Time) {
 func (ad *uiaAdapter) speak() {
 	ad.mu.Lock()
 	defer ad.mu.Unlock()
-	ad.speechSet = false
+	ad.speechAt = time.Time{}
 	now := time.Now()
 	w := ad.wins[ad.speech.win]
 	if ad.closed.Load() || w == nil {

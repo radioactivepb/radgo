@@ -156,3 +156,13 @@ Use the check program (`check544`, a shell in a
 38. Run a command that lists 300 lines. The first 100 rows are read and
     then the last 20. Any key stops it, and the terminal is not slow. y/n
 39. Left arrow through a typed command: each letter is said. y/n
+40. In PowerShell, in a folder with only `Documents` starting with
+    "Doc", type `cd Doc` and Tab. The name is read once ("Documents"),
+    and no typed letter twice, also when you type fast. y/n
+41. Erase it and press Up. The recalled command is read, or its words
+    that differ from what was there. y/n
+42. Copy `echo pasted` and paste it (Ctrl+Shift+V): it is read once. y/n
+43. Run `Write-Host -NoNewline "Checking... "; sleep 2; Write-Host "ok"`.
+    "Checking..." is read, and 2 seconds later "ok" and the prompt. y/n
+44. Run `1..20 | % { Write-Host -NoNewline "`r$_ MB"; sleep 1 }`. No more
+    than the first number is read, and then the prompt. y/n

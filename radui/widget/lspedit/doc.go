@@ -54,6 +54,13 @@
 // workspace has a written file, or whose folders are not known (Attach),
 // is told (lsp.Client.FilesChanged).
 //
+// Many servers, clangd among them, do not say which version of a document
+// their edits are for, and may read the other open documents at any time
+// before they answer. So a rename, quick fix or server command is refused
+// as a whole, with a toast, when a document it changes, other than the one
+// it was asked from, was typed in while the server worked, and when one
+// was opened or closed since the server was asked.
+//
 // # Semantic tokens
 //
 // Names get the colour of what the server says they are (a parameter, a

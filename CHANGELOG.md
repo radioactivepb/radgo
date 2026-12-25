@@ -57,6 +57,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (#97): while a `CodeEditor`'s completion list is open, moving the keyboard elsewhere, as a command palette does, now works; typing went on into the editor before.
 - window (macOS): a Cmd+Q the app refuses no longer closes the panels in floating windows (#475).
 - widget/CodeEditor (#469): with the completion list open, moving the caret or changing the text from the program (Select, SelectAll, Go to Definition, Replace, Undo, buffer edits) no longer makes Enter, Tab or a click delete text or panic, and a late answer's item no longer deletes a line break or program text put inside its range.
+- widget/lspedit (#470), **behaviour change**: with a server that names no versions, such as clangd, a rename, quick fix or server command no longer puts edits in the wrong place in another open document that was typed in while the server worked: the whole edit is now refused with a toast, also when a document it names was opened or closed meanwhile.
+- widget/lspedit (#471): Format Document asked twice no longer formats twice; a completion's import is no longer lost or misplaced when resolving the item fails or gives the edit again; a code action that turns out disabled on resolve says why and no longer runs its command.
 
 ## 0.5.1 (2026-12-24)
 

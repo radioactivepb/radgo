@@ -314,6 +314,12 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 // appImageRuntime returns the runtime's path for arch, downloading it
 // into the cache when needed.
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
+	if o.RuntimeURL == DefaultAppImageRuntimeURL {
+		// Naming the default is the default: its sums are checked.
+		c := *o
+		c.RuntimeURL = ""
+		o = &c
+	}
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
 	cache := filepath.Join(b.cacheDir, "appimage")
@@ -512,7 +518,10 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
-	if o.Runtime == "" && o.RuntimeVersion == "" {
+	if o.RuntimeVersion == "" {
+		if o.Runtime != "" && o.Runtime != "org.freedesktop.Platform" {
+			panic(fmt.Sprintf("build: Flatpak: Runtime %s needs a RuntimeVersion", o.Runtime))
+		}
 		o.RuntimeVersion = DefaultFlatpakRuntimeVersion
 	}
 	o.Programs = programSteps(o.Programs)

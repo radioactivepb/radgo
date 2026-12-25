@@ -278,7 +278,7 @@ ColumnName returns the letters of a column, from 0: 0 is "A", 26 is "AA".
 func FormatNumber(v float64, code string, date1904 bool) string
 ```
 
-FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored, and fractions are shown as decimals. A code longer than 1024 bytes (Excel allows 255 characters) is treated as General.
+FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, fractions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored. A code longer than 1024 bytes (Excel allows 255 characters) is treated as General.
 
 <details><summary>Example</summary>
 <p>
@@ -446,7 +446,7 @@ Name returns the cell's A1\-style name.
 func (c Cell) String() string
 ```
 
-String returns the cell's value as Excel shows it: numbers and dates through their format, booleans as TRUE or FALSE, text as is.
+String returns the cell's value as Excel shows it: numbers and dates through their format, booleans as TRUE or FALSE, text as is or through its format's text section. A format that shows the text several times leaves it as it is when the result would pass 64 KiB.
 
 <a name="Cell.Time"></a>
 ### func (Cell) Time
@@ -823,7 +823,7 @@ type Row struct {
 func (r Row) Strings() []string
 ```
 
-Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last column that has one.
+Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last column that has one. Once number formats have made 64 MiB of text for the row, cells with text show their value as it is.
 
 <a name="Rows"></a>
 ## type Rows
@@ -1076,7 +1076,7 @@ Experimental: new in 0.3.
 func (s *Sheet) ReadAll() ([][]string, error)
 ```
 
-ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells.
+ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or whose number formats would make more than 256 MiB of text.
 
 <a name="Sheet.Rows"></a>
 ### func (\*Sheet) Rows

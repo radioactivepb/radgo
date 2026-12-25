@@ -2,6 +2,7 @@ package vt
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -185,5 +186,110 @@ func TestResizeFarPromptStart(t *testing.T) {
 	})
 	if allocs > 1000 {
 		t.Errorf("%.0f allocations for a resize", allocs)
+	}
+}
+
+// zsh goes one row too far up after it has drawn in a window of one or two
+// rows, and erases from there. With a plain Resize too, that is not to take the
+// output above the prompt (#635). All of this is what zsh 5.9 sent.
+func TestZshGoesUpTooFar(t *testing.T) {
+	const (
+		erase  = "\r\r" + zshPrompt
+		up     = "\r\r\x1b[A" + zshPrompt
+		prompt = "\x1b]133;A\a~/out% \x1b]133;B\a"
+		typed  = "echo typed text here"
+	)
+	tests := []struct {
+		name    string
+		typed   string
+		answers []answer
+		line    string // what the shell's line is then
+	}{
+		{"nothing drawn in two rows", "", []answer{{14, 2, erase}, {24, 6, up + prompt}}, "~/out%"},
+		{"another height", "", []answer{{14, 2, erase}, {14, 3, up + prompt}}, "~/out%"},
+		{"too low for the prompt", typed, []answer{{22, 1, erase + "<text\x1b[1Chere"}, {6, 3, erase + "<e"},
+			{6, 3, up + prompt + ">....\r\ntext here\x1b[K"}}, "~/out% >...."},
+		{"drawn twice for a size", typed, []answer{{27, 6, erase + prompt + typed + "\x1b[K\x1b[A" + erase + prompt + typed + " \x1b[K\r"}},
+			"~/out% " + typed},
+	}
+	for _, tt := range tests {
+		for _, marks := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, marks %v", tt.name, marks), func(t *testing.T) {
+				s, _ := newTest(30, 8)
+				s.SetScrollback(100)
+				s.SetShell(ShellZsh)
+				s.SetShellEditing(true)
+				s.PtySized(30)
+				write := func(out string) {
+					if !marks {
+						out = strings.NewReplacer("\x1b]133;A\a", "", "\x1b]133;B\a", "").Replace(out)
+					}
+					feed(s, out)
+				}
+				write("one\r\ntwo\r\nthree\r\n\r" + zshPrompt + prompt + "\x1b[K\x1b[?2004h" + tt.typed)
+				for _, a := range tt.answers {
+					s.Resize(a.cols, a.rows)
+					s.PtySized(a.cols)
+					write(a.out)
+				}
+				got, want := logicalLines(s), []string{"one", "two", "three"}
+				if len(got) < 4 || !slices.Equal(got[:3], want) || !slices.Contains(got[3:], tt.line) {
+					t.Errorf("lines are %q, want %q and %q", got, want, tt.line)
+				}
+			})
+		}
+	}
+}
+
+// bash 5.2 draws twice when the size changes again while it draws, and goes up
+// by the rows its line would have had at the size before. What it then erases
+// above its prompt is output (#635).
+func TestBashGoesUpTooFar(t *testing.T) {
+	const (
+		line = "\x1b]133;A\a~/out# \x1b]133;B\aecho typed text here"
+		up   = "\r\x1b[K\r\x1b[A\x1b[K\r"
+	)
+	for _, tt := range []struct {
+		name    string
+		answers []answer
+	}{
+		{"in one go", []answer{{30, 4, "\r\x1b[K\r" + line + up + line}}},
+		{"in a low window", []answer{{15, 3, "\r\x1b[K\r" + line}, {21, 2, ""}, {44, 5, up + line + up + line}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTest(30, 8)
+			s.SetScrollback(100)
+			s.SetShell(ShellBash)
+			s.SetShellEditing(true)
+			s.PtySized(30)
+			feed(s, "one\r\ntwo\r\nthree\r\n\x1b[?2004h"+line)
+			for _, a := range tt.answers {
+				s.Resize(a.cols, a.rows)
+				s.PtySized(a.cols)
+				feed(s, a.out)
+			}
+			got := logicalLines(s)
+			if want := []string{"one", "two", "three"}; len(got) < 4 || !slices.Equal(got[:3], want) || !strings.HasPrefix(got[3], "~/out#") {
+				t.Errorf("lines are %q, want %q and the prompt", got, want)
+			}
+		})
+	}
+}
+
+// A job may go up from the prompt to write above it, also after a new size.
+func TestJobGoesUpAfterResize(t *testing.T) {
+	for _, shell := range []ShellKind{ShellOther, ShellBash, ShellZsh} {
+		s, _ := newTest(30, 8)
+		s.SetShell(shell)
+		s.SetShellEditing(true)
+		s.PtySized(30)
+		const prompt = "\x1b]133;A\a$ \x1b]133;B\a"
+		feed(s, "one\r\njob 10%\r\n\r\x1b[J"+prompt+"\x1b[?2004h")
+		s.Resize(40, 8)
+		s.PtySized(40)
+		feed(s, "\r\x1b[J"+prompt+"\x1b7\x1b[A\rjob 20%\x1b8")
+		if got, want := logicalLines(s), []string{"one", "job 20%", "$"}; !slices.Equal(got, want) {
+			t.Errorf("shell %v: lines are %q, want %q", shell, got, want)
+		}
 	}
 }

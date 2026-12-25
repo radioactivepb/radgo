@@ -60,6 +60,7 @@ func newContentView() darwin.ID {
 		return darwin.Alloc("NSView")
 	}
 	setIMEDefaults()
+	installDropAreas(cls)
 	return cls.Send("alloc").Send("init")
 }
 

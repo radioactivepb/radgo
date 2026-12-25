@@ -185,3 +185,28 @@ func TestPixelSizeReports(t *testing.T) {
 		t.Fatalf("got %q want %q", *rep, want)
 	}
 }
+
+// TestKittyChunkPadding sends an image in chunks that each are base64 of
+// their own, as chafa does, with every length of chunk.
+func TestKittyChunkPadding(t *testing.T) {
+	want := make([]byte, 7*5*4)
+	for i := range want {
+		want[i] = byte(i * 3)
+		if i%4 == 3 {
+			want[i] = 255
+		}
+	}
+	for size := 1; size <= len(want); size++ {
+		s, reply := newGfxScreen(20, 10)
+		s.Write([]byte("\x1b_Ga=T,i=1,f=32,s=7,v=5,m=1\x1b\\"))
+		for p := want; len(p) > 0; {
+			n := min(size, len(p))
+			s.Write([]byte("\x1b_Gm=1;" + base64.StdEncoding.EncodeToString(p[:n]) + "\x1b\\"))
+			p = p[n:]
+		}
+		s.Write([]byte("\x1b_Gm=0;\x1b\\"))
+		if im := s.Images(0); len(im) != 1 || !bytes.Equal(im[0].Image.Pix.Pix, want) {
+			t.Fatalf("chunks of %d bytes: %d images, reply %q", size, len(im), *reply)
+		}
+	}
+}

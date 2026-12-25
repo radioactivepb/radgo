@@ -23,12 +23,19 @@ import (
 //     them, as a touchpad pinch does.
 //   - long-presses: a finger held still for touchHold is a right click
 //     (a context menu).
+//   - holds the press back over what scrolls: a list, a slider or a tab
+//     acts as the pointer goes down, so there the press waits until the
+//     finger is known not to scroll: until it lifts (a tap), rests for
+//     touchPressDelay, or drags. Widgets that act only on the release
+//     (releaseActs) get it at once and show it.
 
 const (
 	touchSlop     = 10                     // logical pixels a finger moves before it pans
 	touchHold     = 500 * time.Millisecond // a still finger this long is a right click
 	touchFriction = 3.0                    // glide decay, per second
 	touchMinGlide = 30.0                   // logical pixels per second below which a glide stops
+
+	touchPressDelay = 150 * time.Millisecond // a finger resting this long presses what scrolls
 )
 
 // GestureEvent is a pinch over a widget: from a touchpad
@@ -83,6 +90,19 @@ type rootTouch struct {
 	// lost their TouchUp (#302).
 	fresh   touchPt
 	freshOn bool
+	press   *heldPress // the primary's press, not yet delivered
+	drop    bool       // the primary's release is to be dropped: its press was
+	thumb   bool       // the primary went down on a scroll bar's thumb
+}
+
+// heldPress is a finger's press held back until it is known not to
+// scroll.
+type heldPress struct {
+	at     gfx.Point
+	win    *window.Window
+	mods   window.Mods
+	target Widget // what was under it when the finger went down
+	cancel func() // the touchPressDelay timer
 }
 
 type touchPt struct {
@@ -148,9 +168,97 @@ func (r *Root) touchFilter(ev window.Event, off gfx.Point) bool {
 			return true
 		}
 		t.afterUp = 0
-		return e.Button == window.ButtonLeft && r.touchEmulated(p)
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		return r.touchEmulated(p) || r.touchButton(e, p)
 	}
 	return false
+}
+
+// touchButton handles the left button event the window emulates for a
+// finger that has neither panned nor pinched, and reports whether it
+// keeps it from the widgets for now, or for good.
+func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
+	t := &r.touch
+	if e.Pressed {
+		r.dropPress()
+		i := t.find(t.primary)
+		if !t.emu || i < 0 || t.pts[i].pos != p || !holdsPress(t.target) || t.thumb {
+			return false // the mouse, or a finger where nothing scrolls
+		}
+		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
+		t.press, t.drop = h, false
+		h.cancel = r.After(touchPressDelay, r.flushPress)
+		return true
+	}
+	if t.emu || t.upPos != p {
+		r.dropPress() // the mouse took over
+		return false
+	}
+	r.flushPress() // a tap: the press, then this release
+	drop := t.drop
+	t.drop = false
+	return drop
+}
+
+// releaseActs is implemented by the widgets that do nothing until the
+// release: a finger's press reaches them at once, so they show it.
+type releaseActs interface{ actsOnRelease() }
+
+func (*Button) actsOnRelease()         {}
+func (*toggle) actsOnRelease()         {}
+func (*Chip) actsOnRelease()           {}
+func (*Breadcrumb) actsOnRelease()     {}
+func (*Calendar) actsOnRelease()       {}
+func (*expanderHeader) actsOnRelease() {}
+func (*navRow) actsOnRelease()         {}
+
+// holdsPress reports whether a finger's press on w is held back: it is
+// on or in something that scrolls, and on nothing that waits for the
+// release anyway.
+func holdsPress(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(releaseActs); ok {
+			return false
+		}
+		if x, y := panAxes(w); x || y {
+			return true
+		}
+	}
+	return false
+}
+
+// flushPress delivers the held press, unless what was under the finger
+// is no longer there (a dialog or menu opened, the widget was removed):
+// then the press and its release are dropped.
+func (r *Root) flushPress() {
+	t := &r.touch
+	h := t.press
+	if h == nil {
+		return
+	}
+	r.dropPress()
+	if r.hitTest(h.at) != h.target {
+		t.drop = true
+		return
+	}
+	r.hold()
+	defer r.release()
+	r.mods = h.mods
+	var from *Layer
+	if host, ok := r.host.(*window.Window); ok && h.win != nil && h.win != host {
+		from = r.layerOfWindow(h.win)
+	}
+	r.buttonOn(from, h.at, window.ButtonLeft, true)
+}
+
+// dropPress forgets a held press.
+func (r *Root) dropPress() {
+	if t := &r.touch; t.press != nil {
+		t.press.cancel()
+		t.press = nil
+	}
 }
 
 // touchEmulated reports whether a pointer move or left button event at
@@ -167,11 +275,12 @@ func (r *Root) touchEmulated(p gfx.Point) bool {
 	return i >= 0 && t.pts[i].pos == p
 }
 
-// touchHeld reports whether a finger that pans or pinches has the
-// pointer: its pointer moves are dropped, so r.pointer is where it went
-// down, and what scrolls there is not under it. The hover stays as it is
-// until the finger's PointerLeave.
-func (r *Root) touchHeld() bool { return r.touch.emu && r.touch.claimed }
+// touchHeld reports whether a finger that pans or pinches, or may yet
+// (its press is held back), has the pointer: a panning finger's pointer
+// moves are dropped, so r.pointer is where it went down, and what
+// scrolls there is not under it. The hover stays as it is until the
+// finger's PointerLeave.
+func (r *Root) touchHeld() bool { return r.touch.emu && (r.touch.claimed || r.touch.press != nil) }
 
 // touchRestart starts the touch again from finger f alone: the window
 // emulates f as the pointer, so it has no other finger down, and the
@@ -198,6 +307,7 @@ func (r *Root) touchRestart(f touchPt) {
 	r.stopGlide()
 	t.primary, t.emu, t.claimed, t.panning, t.held = f.id, true, false, false, false
 	t.target, t.panner, t.vel, t.lastAt = r.hitTest(f.pos), nil, gfx.Point{}, r.now()
+	t.thumb, t.drop = onThumb(t.target, f.pos), false
 	t.afterUp = 0
 	id := f.id
 	t.hold = r.After(touchHold, func() { r.longPress(id) })
@@ -233,8 +343,11 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 		t.pts = append(t.pts, touchPt{id: e.ID, pos: p, start: p, win: e.Window})
 		switch len(t.pts) {
 		case 1:
+			r.dropPress()
+			t.drop = false
 			t.primary, t.emu, t.claimed, t.panning, t.held = e.ID, true, false, false, false
 			t.target, t.panner, t.vel, t.lastAt = r.hitTest(p), nil, gfx.Point{}, r.now()
+			t.thumb = onThumb(t.target, p)
 			t.afterUp = 0
 			id := e.ID
 			t.hold = r.After(touchHold, func() { r.longPress(id) })
@@ -269,8 +382,11 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 				return
 			}
 			// Scroll the whole way from where the finger went down, so
-			// the content point under it stays under it.
-			if w := r.panStart(t.target, p, d); w != nil {
+			// the content point under it stays under it. A finger on a
+			// scroll bar drags that instead.
+			if t.thumb {
+				t.held = true
+			} else if w := r.panStart(t.target, p, d); w != nil {
 				t.panning, t.panner = true, w
 				r.claimTouch()
 			} else if w := panEnd(t.target, d); w != nil {
@@ -278,6 +394,7 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 				r.claimTouch()
 			} else {
 				t.held = true // nothing scrolls: the finger stays a pointer drag
+				r.flushPress()
 			}
 			t.lastAt = r.now()
 			return
@@ -301,13 +418,14 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 		}
 		if e.ID == t.primary && t.emu {
 			r.cancelHold()
+			t.upPos = p
 			if e.Kind == window.TouchCancel {
 				// The system took the finger over: cancel its press
 				// rather than let the emulated release click.
 				r.claimTouch()
 			}
 			if t.claimed {
-				t.afterUp, t.upPos = 2, p // drop the window's release and leave
+				t.afterUp = 2 // drop the window's release and leave
 			}
 			if t.panning && e.Kind == window.TouchUp && r.now().Sub(t.lastAt) < 100*time.Millisecond {
 				r.startGlide()
@@ -325,6 +443,7 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 // emulated pointer events are dropped from now on.
 func (r *Root) claimTouch() {
 	t := &r.touch
+	r.dropPress()
 	if t.claimed {
 		return
 	}
@@ -354,20 +473,73 @@ func (r *Root) slop() float64 {
 
 // touchPanner is implemented by the widgets a finger pans: those that
 // scroll their content (not a slider or spin box, whose wheel input
-// changes a value).
-type touchPanner interface{ pansByTouch() }
+// changes a value). panAxes reports the ways they can scroll now.
+type touchPanner interface{ panAxes() (x, y bool) }
 
-func (*ScrollView) pansByTouch() {}
-func (*List) pansByTouch()       {}
-func (*TextArea) pansByTouch()   {}
-func (*CodeEditor) pansByTouch() {}
+// axes reports the ways the content reaches past the view.
+func (s *scrollState) axes() (x, y bool) {
+	return s.h && s.content.W > s.view.W+0.5, s.v && s.content.H > s.view.H+0.5
+}
+
+func (sv *ScrollView) panAxes() (x, y bool) { return sv.s.axes() }
+func (l *List) panAxes() (x, y bool)        { return l.s.axes() }
+func (a *TextArea) panAxes() (x, y bool)    { return a.s.axes() }
+func (c *CodeEditor) panAxes() (x, y bool)  { return c.s.axes() }
+func (g *GridView) panAxes() (x, y bool)    { return g.s.axes() }
+
+// panAxes reports the ways a finger can scroll w now.
+func panAxes(w Widget) (x, y bool) {
+	if w.WidgetBase().Disabled() {
+		return false, false
+	}
+	if p, ok := w.(touchPanner); ok {
+		return p.panAxes()
+	}
+	return false, false
+}
+
+// onThumb reports whether p (window coordinates) is on the scroll bar's
+// thumb of w or a widget around it.
+func onThumb(w Widget, p gfx.Point) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		var s *scrollState
+		switch v := w.(type) {
+		case *ScrollView:
+			s = &v.s
+		case *List:
+			s = &v.s
+		case *GridView:
+			s = &v.s
+		case *TextArea:
+			s = &v.s
+		case *CodeEditor:
+			s = &v.s
+		}
+		if s != nil && s.onThumb(w.WidgetBase().ToLocal(p)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *scrollState) onThumb(p gfx.Point) bool {
+	axis := s.barAt(p)
+	if axis == 0 {
+		return false
+	}
+	_, th, _ := s.thumb(axis)
+	if axis == 2 {
+		return p.X >= th.X && p.X < th.X+th.W
+	}
+	return p.Y >= th.Y && p.Y < th.Y+th.H
+}
 
 // panStart scrolls the innermost panning widget at or above w that can
 // scroll by a finger's motion d, and returns it, or nil.
 func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
 	e := PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
 	for ; w != nil; w = w.WidgetBase().parent {
-		if _, ok := w.(touchPanner); !ok || w.WidgetBase().Disabled() {
+		if x, y := panAxes(w); !x && !y {
 			continue
 		}
 		if r.pointerEvent(w, e) {
@@ -377,28 +549,16 @@ func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
 	return nil
 }
 
-// panEnd returns the view that a finger's motion d, up or down on rows or
-// tiles that drag, would scroll if it were not at its end already; nil if
-// there is none. Such a swipe must not drag the rows: the user pulls at
-// the end of a list without looking where it is. Where nothing scrolls up
-// or down, and sideways, a finger does drag them; and one on the scroll
-// bar drags that.
+// panEnd returns the view that a finger's motion d would scroll if it
+// were not at its end already; nil if there is none. Such a swipe must
+// not turn into a pointer drag (of rows, or a text selection): the user
+// pulls at the end of a list without looking where it is. Where nothing
+// scrolls that way a finger does drag; and one on a scroll bar drags
+// that.
 func panEnd(w Widget, d gfx.Point) Widget {
-	if math.Abs(d.Y) < math.Abs(d.X) {
-		return nil
-	}
-	drags := false
+	side := math.Abs(d.Y) < math.Abs(d.X)
 	for ; w != nil; w = w.WidgetBase().parent {
-		var s *scrollState
-		switch v := w.(type) {
-		case *List:
-			s, drags = &v.s, drags || v.usesDrag() && v.pressRow >= 0
-		case *GridView:
-			s, drags = &v.s, drags || v.OnDragStart != nil && v.dnd.press >= 0
-		case *ScrollView:
-			s = &v.s
-		}
-		if s != nil && drags && s.v && s.content.H > s.view.H && !w.WidgetBase().Disabled() {
+		if x, y := panAxes(w); side && x || !side && y {
 			return w
 		}
 	}

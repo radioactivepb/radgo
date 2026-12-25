@@ -237,8 +237,6 @@ func NewGridView(n int, label func(i int) string) *GridView {
 	return g
 }
 
-func (*GridView) pansByTouch() {}
-
 // Count returns the number of tiles set by NewGridView or SetCount.
 func (g *GridView) Count() int { return g.count }
 

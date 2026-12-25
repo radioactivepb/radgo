@@ -63,7 +63,7 @@ var (
 var settingsTimeout = 5 * time.Second
 
 func (d *portalDesktop) start() {
-	d.p, d.err = portal.Open()
+	d.p, d.err = portal.Open(d.ctx)
 	close(d.ready)
 	if d.err != nil {
 		return
@@ -259,9 +259,9 @@ func (d *portalDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	if portalDebug {
 		log.Printf("radui: file dialog %d: parent %q after %v", id, parent, time.Since(start))
 	}
-	o := portal.FileOptions{
+	o := &portal.FileOptions{
 		Parent: parent, Title: fd.Title, AcceptLabel: fd.AcceptLabel,
-		Filter: fd.Filter, Folder: fd.Folder,
+		Filter: fd.Filter, Folder: fd.Folder, Multiple: fd.Mode == OpenFiles,
 	}
 	for _, f := range fd.Filters {
 		o.Filters = append(o.Filters, portal.Filter{Name: f.Name, Patterns: f.Patterns, MIMEs: f.MIMEs})
@@ -289,14 +289,12 @@ func (d *portalDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 			err = ErrNoFileDialogs
 		default:
 			switch fd.Mode {
-			case OpenFiles:
-				res, err = d.p.OpenFile(ctx, o, true)
 			case OpenFolder:
 				res, err = d.p.OpenFolder(ctx, o)
 			case SaveFile:
 				res, err = d.p.SaveFile(ctx, o, fd.Name, fd.File)
 			default:
-				res, err = d.p.OpenFile(ctx, o, false)
+				res, err = d.p.OpenFile(ctx, o)
 			}
 		}
 		if portalDebug {

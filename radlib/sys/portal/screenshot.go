@@ -13,8 +13,9 @@ import (
 
 const ifScreenshot = "org.freedesktop.portal.Screenshot"
 
-// ScreenshotOptions configure Screenshot. The zero value takes the
-// whole desktop with a modal dialog, if the desktop shows one.
+// ScreenshotOptions configure Screenshot. The zero value, which a nil
+// *ScreenshotOptions is the same as, takes the whole desktop with a
+// modal dialog, if the desktop shows one.
 type ScreenshotOptions struct {
 	// Interactive lets the user choose what to capture (the screen, a
 	// window or an area) in the desktop's own dialog. False asks for the
@@ -42,7 +43,10 @@ type ScreenshotOptions struct {
 // screenshot the user has not allowed), ErrUnavailable (wrapped in the
 // D-Bus error) when no Screenshot portal runs, and an error when the
 // portal answers with anything but a local file: URI.
-func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error) {
+func (p *Portal) Screenshot(ctx context.Context, parent string, o *ScreenshotOptions) (path string, err error) {
+	if o == nil {
+		o = &ScreenshotOptions{}
+	}
 	opts := map[string]any{"interactive": o.Interactive}
 	if o.NotModal {
 		opts["modal"] = false

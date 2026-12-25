@@ -980,14 +980,14 @@ bus.RequestName(ctx, "org.example.App", dbus.NameFlagDoNotQueue)
 ### Desktop portal
 
 ```go
-p, err := portal.OpenContext(ctx) // errors wrap ErrUnavailable and the D-Bus error
+p, err := portal.Open(ctx) // errors wrap ErrUnavailable and the D-Bus error
 defer p.Close()
 dark, _ := p.ColorScheme(ctx) // portal.Dark, portal.Light or portal.NoPreference
 stop := p.WatchColorScheme(func(c portal.ColorScheme) { /* restyle */ })
-res, err := p.OpenFile(ctx, portal.FileOptions{
+res, err := p.OpenFile(ctx, &portal.FileOptions{
 	Title:   "Open image",
 	Filters: []portal.Filter{{Name: "Images", MIMEs: []string{"image/*"}}},
-}, false)
+})
 if err == portal.ErrCancelled { /* the user closed the dialog */ }
 fmt.Println(res.Paths)
 ```

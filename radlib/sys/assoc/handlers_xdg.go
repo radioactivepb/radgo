@@ -573,7 +573,7 @@ func startupID() string {
 }
 
 func revealPortal(ctx context.Context, path string) error {
-	p, err := portal.OpenContext(ctx)
+	p, err := portal.Open(ctx)
 	if err != nil {
 		return err
 	}

@@ -69,7 +69,7 @@ func (f *fakePortal) screenshotCall(m *dbus.Message, vs []any) {
 func TestScreenshot(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestScreenshot(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
 	defer cancel()
 
-	path, err := p.Screenshot(ctx, "x11:1a", ScreenshotOptions{})
+	path, err := p.Screenshot(ctx, "x11:1a", &ScreenshotOptions{})
 	if err != nil || path != "/tmp/Screenshot from now.png" {
 		t.Fatalf("Screenshot = %q, %v", path, err)
 	}
@@ -89,7 +89,10 @@ func TestScreenshot(t *testing.T) {
 		t.Errorf("modal sent without NotModal: %v", c.opts)
 	}
 
-	if _, err := p.Screenshot(ctx, "", ScreenshotOptions{Interactive: true, NotModal: true}); err != nil {
+	if _, err := p.Screenshot(ctx, "", nil); err != nil {
+		t.Errorf("nil options: %v", err)
+	}
+	if _, err := p.Screenshot(ctx, "", &ScreenshotOptions{Interactive: true, NotModal: true}); err != nil {
 		t.Fatal(err)
 	}
 	c = f.lastCall()
@@ -98,12 +101,12 @@ func TestScreenshot(t *testing.T) {
 	}
 
 	for parent, want := range map[string]error{"cancel": ErrCancelled, "refuse": ErrFailed, "code7": ErrFailed} {
-		if _, err := p.Screenshot(ctx, parent, ScreenshotOptions{}); !errors.Is(err, want) {
+		if _, err := p.Screenshot(ctx, parent, &ScreenshotOptions{}); !errors.Is(err, want) {
 			t.Errorf("%s: err = %v, want %v", parent, err, want)
 		}
 	}
 	for _, parent := range []string{"remote", "opaque", "http", "nouri"} {
-		if path, err := p.Screenshot(ctx, parent, ScreenshotOptions{}); err == nil {
+		if path, err := p.Screenshot(ctx, parent, &ScreenshotOptions{}); err == nil {
 			t.Errorf("%s: path %q accepted", parent, path)
 		}
 	}
@@ -112,14 +115,14 @@ func TestScreenshot(t *testing.T) {
 func TestScreenshotContext(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if _, err := p.Screenshot(ctx, "hang", ScreenshotOptions{Interactive: true}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := p.Screenshot(ctx, "hang", &ScreenshotOptions{Interactive: true}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)
 	}
 	// The dialog is closed when ctx ends.
@@ -141,7 +144,7 @@ func TestScreenshotContext(t *testing.T) {
 func TestPickColor(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

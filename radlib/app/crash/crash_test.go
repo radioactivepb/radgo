@@ -157,6 +157,14 @@ func TestPanicReport(t *testing.T) {
 	if s := string(js); !strings.Contains(s, `"start":`) || !strings.Contains(s, `"time":`) || strings.Contains(s, `"uptime":`) || strings.Contains(s, `"Uptime":`) {
 		t.Errorf("JSON = %s", s)
 	}
+	// A report read back from JSON reads as the one written.
+	var back Report
+	if err := json.Unmarshal(js, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got := back.String(); got != txt {
+		t.Errorf("text after JSON:\n%s\nwant:\n%s", got, txt)
+	}
 	if err := rep.Delete(); err != nil {
 		t.Fatal(err)
 	}

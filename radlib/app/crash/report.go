@@ -273,7 +273,7 @@ func (rep *Report) WriteTo(w io.Writer) (int64, error) {
 	}
 	fmt.Fprintf(&b, "Crashed: %s", rep.Time.UTC().Format(time.RFC3339))
 	if !rep.Start.IsZero() {
-		fmt.Fprintf(&b, " (after %s)", rep.Uptime.Round(time.Second))
+		fmt.Fprintf(&b, " (after %s)", rep.Time.Sub(rep.Start).Round(time.Second))
 	}
 	b.WriteString("\n")
 	if rep.Panic != "" {

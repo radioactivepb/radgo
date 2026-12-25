@@ -21,7 +21,7 @@ defer ptm.Close()
 
 Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. Both return the controller side as a \*Pty, an io.ReadWriteCloser with the size and the foreground job of its terminal. The terminal side, which only Open returns, is an ordinary \*os.File; package sys/term sets its modes and reads its size.
 
-Once every process has closed the terminal side (the program and its children have exited), Read returns what is left and then io.EOF, on every system, so io.Copy and io.ReadAll end without an error.
+Once every process has closed the terminal side (the program and its children have exited; on Windows, once the started program has exited), Read returns what is left and then io.EOF, on every system, so io.Copy and io.ReadAll end without an error.
 
 Systems:
 
@@ -40,7 +40,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) but not yet on Windows.
+Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize](<#Winsize>), which the Stable sys/term uses, stays as it is.
 
 The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. Before 0.7, with the \*os.File API, the tests, Close unblocking a pending Read among them, ran on GitHub's Macs and passed on a real Mac, and the Windows ConPTY backend was tested on the GitHub Windows runners and tried by hand on Windows 11 through widget/terminal (0.3).
 
@@ -91,6 +91,7 @@ func main() {
   - [func (p \*Pty) File() \*os.File](<#Pty.File>)
   - [func (p \*Pty) ForegroundPgrp() (int, error)](<#Pty.ForegroundPgrp>)
   - [func (p \*Pty) Read(b []byte) (int, error)](<#Pty.Read>)
+  - [func (p \*Pty) SetReadDeadline(t time.Time) error](<#Pty.SetReadDeadline>)
   - [func (p \*Pty) SetSize(ws Winsize) error](<#Pty.SetSize>)
   - [func (p \*Pty) Size() (Winsize, error)](<#Pty.Size>)
   - [func (p \*Pty) Write(b []byte) (int, error)](<#Pty.Write>)
@@ -279,7 +280,7 @@ Close closes the controller. A Read that is waiting returns, with an error match
 func (p *Pty) File() *os.File
 ```
 
-File returns the controller's file on Linux and macOS, for what Pty has no method for, such as SetReadDeadline or an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
+File returns the controller's file on Linux and macOS, for what Pty has no method for, such as an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
 
 The file is the Pty's own, not a copy: closing it closes the Pty. Its Read returns the system's own error at the end of the output, EIO on Linux. Reach the descriptor through SyscallConn, not Fd: Fd (which os/exec also calls, for a file in a command's ExtraFiles) turns it to blocking mode, and from then on Close does not end a waiting Read. The descriptor stays open under that Read, so the program is not hung up either.
 
@@ -301,7 +302,16 @@ ForegroundPgrp returns the process group in the foreground of the terminal (TIOC
 func (p *Pty) Read(b []byte) (int, error)
 ```
 
-Read reads the terminal's output. It waits until there is some, and returns io.EOF, on every system, once every process has closed the terminal and what they wrote has been read. After Close it returns an error matching os.ErrClosed.
+Read reads the terminal's output. It waits until there is some, and returns io.EOF, on every system, once every process has closed the terminal and what they wrote has been read (on Windows, once the started program has exited). After Close it returns an error matching os.ErrClosed.
+
+<a name="Pty.SetReadDeadline"></a>
+### func (\*Pty) SetReadDeadline
+
+```go
+func (p *Pty) SetReadDeadline(t time.Time) error
+```
+
+SetReadDeadline sets the time after which Read returns an error matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero time means never.
 
 <a name="Pty.SetSize"></a>
 ### func (\*Pty) SetSize

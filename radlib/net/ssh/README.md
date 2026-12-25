@@ -187,7 +187,7 @@ var ErrPassphraseRequired = errors.New("ssh: private key is encrypted; a passphr
 func DefaultHostKeyAlgorithms() []string
 ```
 
-DefaultHostKeyAlgorithms returns the default host key preference, the most preferred first: what an empty Config.HostKeyAlgorithms means. The slice is the caller's own.
+DefaultHostKeyAlgorithms returns the default host key preference, the most preferred first: what an empty ClientConfig.HostKeyAlgorithms means. The slice is the caller's own.
 
 <a name="FingerprintMD5"></a>
 ## func FingerprintMD5

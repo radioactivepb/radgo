@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 )
@@ -154,5 +155,29 @@ func TestRichEditorAccessLinkIDsReplaced(t *testing.T) {
 	e.InsertText("")
 	if got := links(); !slices.Equal(got, ids[1:]) {
 		t.Errorf("after delete: %v, want %v", got, ids[1:])
+	}
+}
+
+// Links that were replaced are found again by target, not by going
+// through them all for each new one, which took many seconds here.
+func TestRichAccessManyReplacedLinks(t *testing.T) {
+	var ax richAccess
+	for i := range maxGone {
+		ax.key(i, i)
+	}
+	ax.shift(0, maxGone, 0)
+	start := time.Now()
+	for i := range maxGone {
+		ax.key(i, -1-i)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%d new links after %d replaced ones took %v", maxGone, maxGone, d)
+	}
+	// Two links to one target take their keys back in order.
+	ax = richAccess{}
+	a, b := ax.key(0, "u"), ax.key(2, "u")
+	ax.shift(0, 4, 4)
+	if x, y := ax.key(0, "u"), ax.key(2, "u"); x != a || y != b {
+		t.Errorf("keys %d, %d after the links came back, want %d, %d", x, y, a, b)
 	}
 }

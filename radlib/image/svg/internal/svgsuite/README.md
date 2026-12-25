@@ -9,7 +9,7 @@ most 0.1 % of the pixels differ by more than 40 of 255 in a channel.
 
 | Files | Compared | Like Chrome |
 |---|---:|---:|
-| web-platform-tests `19b197d4`: svg, css/filter-effects, css/css-masking | 764 | 708 |
+| web-platform-tests `19b197d4`: svg, css/filter-effects, css/css-masking | 760 | 704 |
 | Oxygen, Breeze, Devicon, OpenMoji, PlantUML, Mermaid, Matplotlib | 694 | 633 |
 | Fluent Emoji, country-flags, flag-icons, Noto Emoji, logos, svgwg, draw.io, Kubernetes' website | 554 | 491 |
 | ggplot2, SVGO, Batik, OpenStreetMap Carto, D2, Vega-Lite, Papirus, Adwaita | 524 | 363 |
@@ -33,9 +33,10 @@ Drawings from other repositories find more than the suites do: a set of
 
 ## What still differs from Chrome
 
-In the W3C's tests, 33 files are about text in several lines
-(`inline-size` and forced line breaks) or are the pictures that such
-tests are compared with. The other 23:
+In the W3C's tests, 22 files are about text in several lines
+(`inline-size` and forced line breaks), and 11 are pictures that other
+tests are compared with: one has a `<foreignObject>`, the others differ
+for the reasons given here for their tests. The other 23:
 
 | Files | Why |
 |---|---|

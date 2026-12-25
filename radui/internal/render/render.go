@@ -63,5 +63,9 @@ type Window interface {
 	End(damage []image.Rectangle, border *gfx.Surface) error
 	// Drop ends the frame without showing it.
 	Drop()
+	// Err returns why nothing more can be drawn, or nil. The display's wake
+	// function is called when that changes between frames: what was drawn
+	// last may be lost too.
+	Err() error
 	Close()
 }

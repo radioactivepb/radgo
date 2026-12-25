@@ -241,8 +241,13 @@ func (t *texture) Free() {
 	defer t.d.mu.Unlock()
 	if !t.freed {
 		t.freed = true
-		var b Body
-		b.U32(t.id)
-		t.d.post(opFree, b)
+		t.d.forget(t)
 	}
+}
+
+// forget has the helper free a texture. d.mu is held.
+func (d *Device) forget(t *texture) {
+	var b Body
+	b.U32(t.id)
+	d.post(opFree, b)
 }

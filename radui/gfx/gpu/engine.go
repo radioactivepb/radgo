@@ -76,6 +76,7 @@ type display struct {
 // another one.
 type engine struct {
 	card    *openedCard
+	display *display
 	painter *paint.Painter
 	users   int  // windows, and the display
 	worked  bool // the screen took a frame of some window
@@ -83,6 +84,7 @@ type engine struct {
 
 func (e *engine) drop() {
 	if e.users--; e.users == 0 {
+		e.card.forget(e)
 		go func() { // a driver can take its time to end
 			e.painter.Close()
 			e.card.drop()
@@ -137,7 +139,8 @@ func (d *display) open() error {
 	}
 	if card != nil {
 		d.opening, d.name = nil, card.Info().Name
-		d.engine = &engine{card: card, painter: paint.New(card, d.cacheBytes), users: 1}
+		d.engine = &engine{card: card, display: d, painter: paint.New(card, d.cacheBytes), users: 1}
+		card.remember(d.engine)
 	}
 	return nil
 }
@@ -170,13 +173,12 @@ func (d *display) newWindow(o render.WindowOptions, newChain func(card device.De
 		return nil, err
 	}
 	d.engine.users++
-	return &surface{engine: d.engine, display: d, chain: chain, options: o}, nil
+	return &surface{engine: d.engine, chain: chain, options: o}, nil
 }
 
 // surface draws a window.
 type surface struct {
 	*engine
-	display *display
 	chain   chain
 	options render.WindowOptions
 	canvas  *paint.Canvas
@@ -338,6 +340,8 @@ func around(all, in image.Rectangle) []image.Rectangle {
 		image.Rect(all.Min.X, in.Max.Y, all.Max.X, all.Max.Y),
 	}
 }
+
+func (s *surface) Err() error { return s.card.Err() }
 
 func (s *surface) Drop() {
 	s.picture = nil

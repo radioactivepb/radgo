@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -22,7 +23,13 @@ type Options struct {
 	// Log gets the mistakes that the system's own checks find. They are
 	// slow, so they are on only if Log isn't nil.
 	Log func(string)
+
+	// Had says, to the helper, that the app has had a card before.
+	Had bool
 }
+
+// had is Options.Had.
+var had atomic.Bool
 
 // limits are how long the helper may take.
 type limits struct {
@@ -47,6 +54,7 @@ type Device struct {
 
 	mu       sync.Mutex
 	err      error         // why the device is lost
+	lost     chan struct{} // closed then
 	changed  chan struct{} // closed at the next answer; nil if nobody waits
 	lim      limits
 	numbers  uint32 // the last number of a texture or memory
@@ -86,7 +94,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("remote: %w: %w", ErrStart, err)
 	}
-	d := &Device{proc: p, log: o.Log, lim: cardLimits, wakers: map[waker]func(){}, more: make(chan struct{}, 1)}
+	d := &Device{proc: p, log: o.Log, lim: cardLimits, lost: make(chan struct{}), wakers: map[waker]func(){}, more: make(chan struct{}, 1)}
 	if o.Software {
 		d.lim = softwareLimits
 	}
@@ -98,6 +106,7 @@ func Open(o Options) (*Device, error) {
 	b.Bool(o.Software)
 	b.Bool(o.Log != nil)
 	b.Text(o.Name)
+	b.Bool(had.Load())
 	r, err := d.call(opOpen, b)
 	if err != nil {
 		d.Close()
@@ -107,6 +116,7 @@ func Open(o Options) (*Device, error) {
 	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool()}
 	d.lim = lim
 	d.mu.Unlock()
+	had.Store(true)
 	return d, nil
 }
 
@@ -118,6 +128,9 @@ func (d *Device) Err() error {
 	defer d.mu.Unlock()
 	return d.err
 }
+
+// Lost returns a channel that is closed when the device is lost or closed.
+func (d *Device) Lost() <-chan struct{} { return d.lost }
 
 // post sends an order. It never waits. d.mu is held, so that orders go out
 // in the order in which their numbers were given.
@@ -307,6 +320,7 @@ func (d *Device) lose(err error) {
 		return
 	}
 	d.err = err
+	close(d.lost)
 	owed, wakers := d.owed, d.wakers
 	d.owed, d.wakers = nil, map[waker]func(){}
 	for _, f := range d.flying {

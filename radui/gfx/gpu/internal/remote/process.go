@@ -66,12 +66,12 @@ func start(limit time.Duration) (*process, error) {
 		Env:       append(os.Environ(), "GOTRACEBACK=single"),
 		WaitDelay: endLimit,
 	}
-	theirs, in, err := os.Pipe()
+	theirs, in, err := newPipe()
 	if err != nil {
 		return nil, err
 	}
 	defer theirs.Close()
-	out, theirs2, err := os.Pipe()
+	out, theirs2, err := newPipe()
 	if err != nil {
 		in.Close()
 		return nil, err

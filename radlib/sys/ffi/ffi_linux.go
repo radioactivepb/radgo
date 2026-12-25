@@ -41,6 +41,8 @@ func trampoline()
 var trampolineABI0 uintptr // set by trampoline_linux_$GOARCH.s
 
 // ErrNoLoader is returned when sys/ffi/dynlink is not linked in.
+//
+// Experimental: part of the Linux backend, which is not finished.
 var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink\"")
 
 // dlopen modes (glibc values).
@@ -52,6 +54,9 @@ const (
 )
 
 // RTLD_DEFAULT searches the global scope in Sym.
+//
+// Experimental: on macOS it is a uintptr and here a Library; the two
+// will be made one. Library(RTLD_DEFAULT) works with both.
 const RTLD_DEFAULT = Library(0)
 
 // Ptr adds a pointer argument. What p points to is moved to the heap, so
@@ -91,6 +96,8 @@ func (f *Frame) Bool(v bool) *Frame {
 // Errno is the C errno of the thread right after the last Call. The
 // trampoline sets errno to 0 before calling and reads it back on the
 // same thread, so it belongs to this call only.
+//
+// Experimental: part of the Linux backend, which is not finished.
 func (f *Frame) Errno() syscall.Errno { return syscall.Errno(f.errno) }
 
 // Call invokes fn with the arguments added so far and stores the results

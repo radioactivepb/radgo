@@ -46,6 +46,10 @@ func movePortal(ctx context.Context, abs string) error {
 	}
 	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			// Not ErrNoTrash, which has apps offer to delete for good.
+			return fmt.Errorf("trash: %s: %w (portal: %v)", abs, cerr, err)
+		}
 		return fmt.Errorf("trash: %s: %w (portal: %v)", abs, ErrNoTrash, err)
 	}
 	defer bus.Close()
@@ -116,7 +120,7 @@ func trashPortal(ctx context.Context, bus *dbus.Client, abs string) error {
 	if cerr := ctx.Err(); cerr != nil {
 		// The call may have been in flight when ctx ended, so the item may
 		// or may not have been trashed.
-		return fmt.Errorf("trash: %s: %w, %w (portal: %v; the item may or may not have been moved)", abs, ErrNoTrash, cerr, last)
+		return fmt.Errorf("trash: %s: %w (portal: %v; the item may or may not have been moved)", abs, cerr, last)
 	}
 	return fmt.Errorf("trash: %s: %w (portal: %v)", abs, ErrNoTrash, last)
 }

@@ -59,6 +59,7 @@ type Tray struct {
 	mu       sync.Mutex
 	o        Options
 	pixmap   []any // IconPixmap value
+	imageSet bool  // by SetImage: Options.Icon is not shown
 	attnPix  []any
 	revision uint32
 	nodes    map[int32]*node
@@ -403,7 +404,7 @@ func (t *Tray) itemInterface() *dbus.Interface {
 			"Title":               str(func() string { return t.o.Title }),
 			"Status":              str(t.status),
 			"WindowId":            {Sig: "i", Get: func() any { return int32(0) }},
-			"IconName":            str(func() string { return t.o.Icon }),
+			"IconName":            str(t.iconName),
 			"IconPixmap":          {Sig: "a(iiay)", Get: get(func() any { return t.pixmap })},
 			"OverlayIconName":     str(func() string { return "" }),
 			"OverlayIconPixmap":   {Sig: "a(iiay)", Get: func() any { return []any{} }},
@@ -477,16 +478,25 @@ func (t *Tray) SetTitle(title string) {
 // SetIcon changes the icon to a theme icon, dropping any Image.
 func (t *Tray) SetIcon(name string) {
 	t.mu.Lock()
-	t.o.Icon, t.o.Image, t.pixmap = name, nil, []any{}
+	t.o.Icon, t.o.Image, t.pixmap, t.imageSet = name, nil, []any{}, false
 	t.mu.Unlock()
 	t.emit("NewIcon")
 }
 
-// SetImage changes the icon to a picture. Template marks a monochrome
-// image that macOS should tint for the menu bar.
+// iconName is the item's IconName. Called with t.mu held.
+func (t *Tray) iconName() string {
+	if t.imageSet {
+		return "" // panels take a name before a picture
+	}
+	return t.o.Icon
+}
+
+// SetImage changes the icon to a picture, in place of Options.Icon; nil goes
+// back to that. Template marks a monochrome image that macOS should tint for
+// the menu bar.
 func (t *Tray) SetImage(img image.Image, template bool) {
 	t.mu.Lock()
-	t.o.Image, t.o.Template, t.pixmap = img, template, pixmapOf(img)
+	t.o.Image, t.o.Template, t.pixmap, t.imageSet = img, template, pixmapOf(img), img != nil
 	t.mu.Unlock()
 	t.emit("NewIcon")
 }

@@ -728,3 +728,35 @@ func TestAboutToShowEcho(t *testing.T) {
 	h.layout()
 	h.told()
 }
+
+// Panels take a name before a picture, so SetImage must take the name back
+// (seen in Plasma's source), and SetImage(nil) give it again, as on Windows.
+func TestSetImageShows(t *testing.T) {
+	startBus(t)
+	host, reg := startWatcher(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	tr, err := New(context.Background(), &Options{ID: "x", Icon: "mail-unread", Image: img})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	svc := recv(t, reg)
+	check := func(what, name string, pictures int) {
+		t.Helper()
+		props, err := host.GetAllProperties(context.Background(), svc, itemPath, itemIface)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(props["IconPixmap"].([]any)); props["IconName"] != name || n != pictures {
+			t.Errorf("%s: IconName %q and %d pictures, want %q and %d", what, props["IconName"], n, name, pictures)
+		}
+	}
+	check("Options with both", "mail-unread", 1)
+	tr.SetImage(img, false)
+	check("SetImage", "", 1)
+	tr.SetImage(nil, false)
+	check("SetImage(nil)", "mail-unread", 0)
+	tr.SetImage(img, false)
+	tr.SetIcon("mail-read")
+	check("SetIcon", "mail-read", 0)
+}

@@ -116,9 +116,10 @@ func (cw *cocoaWindow) beginFrame() FrameCanvas {
 // time for it, or the card isn't done with those before.
 func (cw *cocoaWindow) waitsForFrame() bool { return cw.pace.waiting || cw.gpu.waiting }
 
-// pollRender makes the window ready for a frame that waited for the card.
+// pollRender makes the window ready for a frame that waited for the card, and
+// has it drawn again if that was lost.
 func (cw *cocoaWindow) pollRender() {
-	if cw.gpu.waiting && renderReady(cw) && !cw.pace.waiting {
+	if renderPoll(cw) && !cw.pace.waiting {
 		cw.w.frameReady = true
 	}
 }

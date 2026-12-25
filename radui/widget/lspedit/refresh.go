@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radui/widget"
 )
 
 // What a Binding asks for besides semantic tokens: diagnostics (pulled),
@@ -21,13 +22,14 @@ const askDelay = semDelay
 
 // puller asks for one of those things.
 type puller struct {
-	ask    func() // sends the request; nil when the feature is off
-	timer  func() // stops the timer that asks, nil for none
-	cancel func() // cancels the request that waits
-	seq    int    // of that request
-	busy   bool   // a request waits for its answer
-	again  bool   // ask again once it has come
-	tries  int    // failures in a row
+	ask    func()       // sends the request; nil when the feature is off
+	timer  func()       // stops the timer that asks, nil for none
+	on     *widget.Root // whose timer it is
+	cancel func()       // cancels the request that waits
+	seq    int          // of that request
+	busy   bool         // a request waits for its answer
+	again  bool         // ask again once it has come
+	tries  int          // failures in a row
 }
 
 // extras is the state of those pullers for one server.
@@ -45,6 +47,7 @@ type extras struct {
 	hintWhole, hintSplit bool
 	// scrollTimer stops the timer that follows a scroll, nil for none.
 	scrollTimer func()
+	scrollOn    *widget.Root // whose timer it is
 
 	lensState
 }
@@ -131,15 +134,18 @@ func (b *Binding) extrasEdited() {
 }
 
 // later has p ask after d. A timer that runs already stays, unless restart
-// is set.
+// is set or its window is not the editor's any more: it may have closed,
+// and drops its timers then.
 func (b *Binding) later(p *puller, d time.Duration, restart bool) {
-	if p.ask == nil || p.timer != nil && !restart {
+	r := b.ui()
+	if p.ask == nil || p.timer != nil && p.on == r && !restart {
 		return
 	}
 	if p.timer != nil {
 		p.timer()
 	}
-	p.timer = b.r.After(d, func() {
+	p.on = r
+	p.timer = r.After(d, func() {
 		p.timer = nil
 		switch {
 		case b.doc == nil || p.ask == nil:

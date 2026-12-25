@@ -74,8 +74,7 @@ type Block struct {
 // from the image and pass the crop to Recognize.
 //
 // It uses Options.MaxPixels, MinHeight, MaxHeight (the cap height
-// range of text to find) and MaxWork; MinConfidence and Language are
-// ignored. A nil opt gives the defaults.
+// range of text to find) and MaxWork; Language is ignored. A nil opt gives the defaults.
 //
 // FindText cannot tell vertical text that reads bottom to top (turned
 // 90° counterclockwise, the usual drawing convention) from text that
@@ -227,9 +226,6 @@ func (o Options) withDefaults() Options {
 	}
 	if !(o.MaxHeight > 0) || math.IsInf(o.MaxHeight, 0) {
 		o.MaxHeight = 200
-	}
-	if !(o.MinConfidence > 0) || math.IsInf(o.MinConfidence, 0) {
-		o.MinConfidence = 0.3
 	}
 	switch {
 	case o.MaxWork == 0:

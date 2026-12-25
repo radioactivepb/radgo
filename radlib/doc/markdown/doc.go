@@ -28,7 +28,8 @@
 // at the end of the line); <em>/<i>, <strong>/<b> and, for GFM,
 // <del>/<s> emphasis and strikethrough; <code>, <kbd> and <samp> code
 // spans; <pre> a fenced code block, its language taken from a
-// "language-x" or "lang-x" class; <a href> and <img src> links and
+// "language-x" or "lang-x" class, in which a <br> and a block inside
+// start new lines; <a href> and <img src> links and
 // images with their titles and alt text; <ul> and <ol> (with start)
 // lists, loose when an item holds a <p>, with a leading checkbox as a
 // GFM task; <blockquote>, <hr>, and <table> a GFM table whose first row

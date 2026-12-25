@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	_ "git.radon.win/radon/radgo/radui/gfx/gpu/internal/helper"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 
@@ -27,15 +29,26 @@ var validate = sync.OnceFunc(func() {
 	}
 })
 
+// remotely has the tests draw through a helper, as on Windows and macOS.
+var remotely = os.Getenv("RADUI_GPU_REMOTE") != ""
+
 func openDevice(name string, checked bool, log func(string)) (device.Device, error) {
 	if checked {
 		validate()
 	}
-	d, err := vulkan.Open(vulkan.Options{Software: true, Name: name, Log: func(s string) {
+	filter := func(s string) {
 		if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 			log(s)
 		}
-	}})
+	}
+	if remotely {
+		d, err := remote.Open(remote.Options{Software: true, Name: name, Log: filter})
+		if err != nil {
+			return nil, err // not a nil *remote.Device
+		}
+		return d, nil
+	}
+	d, err := vulkan.Open(vulkan.Options{Software: true, Name: name, Log: filter})
 	if err != nil {
 		return nil, err // not a nil *vulkan.Device
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -18,25 +19,24 @@ import (
 // Thread is a threaded comment on a cell: what Excel 365 calls a comment,
 // with replies (the older kind, Comment, it calls a note). [MS-XLSX]
 // describes the parts that hold them.
-//
-// Experimental: new in 0.6.
 type Thread struct {
 	Col, Row int // 0-based
-	// Posts are the comment and the replies to it, oldest first.
+	// Posts are the comment and the replies to it, the replies in the order
+	// of the file, which Excel keeps oldest first.
 	Posts []Post
 	// Done marks the thread as resolved.
 	Done bool
 }
 
 // Post is one message of a Thread.
-//
-// Experimental: new in 0.6.
 type Post struct {
 	// Author is the name shown with the message. Threads gives "" when the
 	// file does not name the person; AddThread needs a name, of at most
 	// 255 characters.
 	Author string
-	// Date is when it was written; zero when not recorded.
+	// Date is when it was written; zero when not recorded. A time without
+	// a zone, as Excel writes it, reads as UTC. AddThread stores it in UTC,
+	// to hundredths of a second.
 	Date time.Time
 	// Text is the message, plain text; mentions read as their names.
 	// AddThread needs one, of at most 32,767 characters.
@@ -63,8 +63,6 @@ const (
 // older Excel and LibreOffice among them, show the plain note that is
 // written with each thread, holding its messages, cut at the 32,767
 // characters a note can have.
-//
-// Experimental: new in 0.6.
 func (s *SheetWriter) AddThread(t Thread) error {
 	if s.w.closed {
 		return ErrClosed
@@ -168,7 +166,7 @@ func writePersons(p *opc.Writer, persons []string) error {
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n")
 	b.WriteString(`<personList xmlns="` + nsThreads + `" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
 	for _, name := range persons {
-		n := opc.Escape(name)
+		n := opc.Escape(escapeXString(name))
 		fmt.Fprintf(&b, `<person displayName="%s" id="%s" userId="%s" providerId="None"/>`, n, guid("person", name), n)
 	}
 	b.WriteString("</personList>")
@@ -185,8 +183,6 @@ func writePersons(p *opc.Writer, persons []string) error {
 //
 // To copy a sheet's comments, leave out those of Comments whose Author
 // starts with "tc=": AddThread writes them itself.
-//
-// Experimental: new in 0.6.
 func (s *Sheet) Threads() ([]Thread, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
@@ -198,6 +194,9 @@ func (s *Sheet) Threads() ([]Thread, error) {
 	for _, rel := range rels {
 		if !rel.External && rel.HasType("/threadedComment") && pkg.Has(rel.Target) && !seen[partKey(rel.Target)] {
 			seen[partKey(rel.Target)] = true
+			if err := s.sharedPart(rel.Target); err != nil {
+				return nil, err
+			}
 			parts = append(parts, rel.Target)
 		}
 	}
@@ -205,22 +204,21 @@ func (s *Sheet) Threads() ([]Thread, error) {
 		return nil, nil
 	}
 	rd := &threadReader{byID: map[string]int{}, budget: s.wb.maxPart}
-	if s.wb.personsPart != "" && pkg.Has(s.wb.personsPart) {
-		if rd.names, err = readPersons(pkg, s.wb.personsPart); err != nil {
-			return nil, err
-		}
+	if rd.names, err = s.wb.persons(); err != nil {
+		return nil, err
 	}
 	for _, part := range parts {
-		if err := rd.read(pkg, part); err != nil {
-			return rd.out, err
+		if err = rd.read(pkg, part); err != nil {
+			break
 		}
 	}
-	return rd.out, nil
+	// Without the replies that joined their first message.
+	return slices.DeleteFunc(rd.out, func(t Thread) bool { return t.Posts == nil }), err
 }
 
 // readPersons returns the names of the persons part by ID.
 func readPersons(pkg *opc.Reader, part string) (map[string]string, error) {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return nil, partErr("part", err)
 	}
@@ -236,9 +234,12 @@ func readPersons(pkg *opc.Reader, part string) (map[string]string, error) {
 			return nil, partErr("persons", err)
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "person" {
-			// Longer names than Write takes are not real.
-			if name, id := attr(se, "displayName"), threadID(attr(se, "id")); len(name) <= 4*maxAuthor && id != "" {
-				names[id] = name
+			// Longer names than Write takes are not real. An escape in
+			// the file takes up to 7 bytes a character.
+			if name, id := attr(se, "displayName"), threadID(attr(se, "id")); len(name) <= 7*maxAuthor && id != "" {
+				if name = unescapeX(name); len(name) <= 4*maxAuthor {
+					names[id] = name
+				}
 			}
 		}
 	}
@@ -257,13 +258,21 @@ func threadID(s string) string {
 type threadReader struct {
 	out    []Thread
 	byID   map[string]int // thread index by its first message's ID
+	early  map[string][]earlyReply
 	names  map[string]string
 	posts  int
 	budget int64
 }
 
+// earlyReply is a reply that stands before the message it replies to. It
+// is a thread of its own until that message comes.
+type earlyReply struct {
+	at int    // its thread in out
+	id string // its own ID, or ""
+}
+
 func (rd *threadReader) read(pkg *opc.Reader, part string) error {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return partErr("part", err)
 	}
@@ -337,17 +346,39 @@ func (rd *threadReader) read(pkg *opc.Reader, part string) error {
 				if rd.budget -= int64(len(post.Text) + len(post.Author)); rd.budget < 0 {
 					return fmt.Errorf("%w: comment text", ErrTooLarge)
 				}
-				if parent := threadID(attr(se, "parentId")); parent != "" {
-					if i, ok := rd.byID[parent]; ok {
-						rd.out[i].Posts = append(rd.out[i].Posts, post)
-						continue
-					}
-				}
-				if id := threadID(attr(se, "id")); id != "" {
-					rd.byID[id] = len(rd.out)
-				}
-				rd.out = append(rd.out, Thread{Col: place.FromCol, Row: place.FromRow, Posts: []Post{post}, Done: xmlBool(attr(se, "done"))})
+				rd.add(post, place, threadID(attr(se, "id")), threadID(attr(se, "parentId")), xmlBool(attr(se, "done")))
 			}
 		}
 	}
+}
+
+// add puts a message into its thread: a reply after the messages there,
+// a first message before the replies that came ahead of it.
+func (rd *threadReader) add(post Post, place Range, id, parent string, done bool) {
+	if i, ok := rd.byID[parent]; ok && parent != "" {
+		rd.out[i].Posts = append(rd.out[i].Posts, post)
+		return
+	}
+	n := len(rd.out)
+	t := Thread{Col: place.FromCol, Row: place.FromRow, Posts: []Post{post}, Done: done}
+	if id != "" {
+		rd.byID[id] = n
+	}
+	switch {
+	case parent != "":
+		if rd.early == nil {
+			rd.early = map[string][]earlyReply{}
+		}
+		rd.early[parent] = append(rd.early[parent], earlyReply{n, id})
+	case id != "":
+		for _, e := range rd.early[id] {
+			t.Posts = append(t.Posts, rd.out[e.at].Posts...)
+			rd.out[e.at].Posts = nil
+			if e.id != "" && e.id != id {
+				rd.byID[e.id] = n
+			}
+		}
+		delete(rd.early, id)
+	}
+	rd.out = append(rd.out, t)
 }

@@ -10,11 +10,11 @@ import (
 	_ "image/jpeg" // JPEG pictures for ImageCache
 	"io"
 	"math"
-	"os"
 	"reflect"
 	"runtime"
 	"sync"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	"git.radon.win/radon/radgo/radlib/image/exif"
 	"git.radon.win/radon/radgo/radlib/image/meta"
 	"git.radon.win/radon/radgo/radlib/storage/lru"
@@ -52,7 +52,8 @@ type ImageCacheOptions struct {
 	// Open, if set, opens a source for reading: a URL, an archive
 	// entry, a key into the app's store. It is called on a background
 	// goroutine and should stop when ctx is done. Nil opens a string
-	// source as a file path (os.Open) and refuses others with
+	// source as the path of a regular file (not a named pipe or a
+	// device, which could keep it waiting) and refuses others with
 	// ErrImageSource. ImageCache has no HTTP client of its own, to keep
 	// net/http out of apps that show only local pictures; an Open that
 	// fetches with http.NewRequestWithContext is a few lines.
@@ -152,7 +153,7 @@ func openImageFile(_ context.Context, src any) (io.ReadCloser, error) {
 	if !ok || p == "" {
 		return nil, fmt.Errorf("%w %T", ErrImageSource, src)
 	}
-	return os.Open(p)
+	return regfile.Open(p)
 }
 
 func surfaceBytes(s *gfx.Surface) int64 { return int64(s.W) * int64(s.H) * 4 }

@@ -35,6 +35,8 @@ for app.Running() {
 
 SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window.
 
+At a scale such as 125% many sizes are no whole number of device pixels. KDE Plasma and GNOME still show each pixel of the framebuffer as one pixel of the screen, wherever the window is. sway draws such a window a pixel larger or smaller in some places, and then all of it is a little soft, whichever toolkit made it. Sizes that come out whole don't have this: at 125%, multiples of 4. Screenshots that KDE Plasma takes of a single window can be stretched by a pixel too, while the screen is sharp; to compare pixels, take the whole screen.
+
 SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager). On Windows and macOS tests set sizes and read positions, on GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and SetMaxSize have no test on a window there.
 
 ### Opening as it was
@@ -919,7 +921,7 @@ It fails for an empty map, an empty type name or one over 255 bytes, and after C
 func (a *App) SetKeepRunning(on bool)
 ```
 
-SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (from 0.6, see QuitEvent).
+SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS and Windows a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (see QuitEvent).
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -1806,6 +1808,8 @@ KeyEvent reports a key press, release or auto\-repeat. Keys still down when the 
 
 A release reported because the focus went ends the press and should not act on it: package widget's buttons don't click then.
 
+The text that a press types, a repeated one too, comes as a TextEvent right behind its KeyEvent: from the same Poll, with no other event between the two. A press with anything else behind it, or nothing, types no text. That is so for shortcuts, for keys such as Enter and the arrows, and for a dead key, whose accent comes with the text of the press after it. A press that an input method takes for itself has no TextEvent either, and on most systems no KeyEvent: what it does comes as IMEEvents.
+
 ```go
 type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
@@ -2495,11 +2499,15 @@ Mirror returns the side a popup takes in a right\-to\-left layout: Right and Lef
 <a name="QuitEvent"></a>
 ## type QuitEvent
 
-QuitEvent means the user or the system asked the app to quit. Only macOS sends it: for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
+QuitEvent means the user or the system asked the app to quit. macOS sends it for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. Windows sends it, from 0.7, when the user signs out, restarts or shuts down, and when an installer asks the program to close (the Restart Manager). It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
 
-The event does not end the process. The app does, so it can save first. A log out, restart or shut down waits for the process to end. macOS gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed.
+The event does not end the process. The app does, so it can save first, and a log out, restart or shut down waits for it, within the limits below.
 
-In one case the process is still ended for the app. An app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
+On macOS the system gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed. In one case the process is still ended for the app: an app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
+
+Windows asks the program first and waits for the answer, which this package gives when the app polls again after the events. While it waits, Windows may show a screen that names the program, from which the user can end it anyway or call the sign\-out off. So an app saves before its next Poll or PollTimeout. If it then still shows a window (Window.Visible), because it asks the user or did not close on the CloseEvent, the answer is no, and Windows shows that screen. If it shows none, the answer is yes and the app has 4 seconds to end. That is the time for the code that follows App.Close, and also for an app that ignored the event and polls on: Windows ends it then, and no deferred function runs. A forced shut down is answered yes at once, before the events, so the app cannot refuse it.
+
+An app gets the events only while it polls. One that has quit stays quit when another program then calls the sign\-out off.
 
 ```go
 type QuitEvent struct{}
@@ -2572,6 +2580,13 @@ type RendererInfo struct {
     GPU bool
     // Card is the name of the graphics card, once it is known.
     Card string
+    // NoHelper says why the card's driver runs inside the app, once the
+    // card is known. It is nil when it runs in a process of its own, as it
+    // should: then a driver that crashes or hangs doesn't harm the app. An
+    // app may want to log it.
+    //
+    // Experimental: new in 0.7.
+    NoHelper error
     // Err says why the window's Renderer doesn't draw it. It is nil when it
     // does, while it is being readied, and for a window without a Renderer.
     // It is ErrNoBeginFrame if the app doesn't ask for canvases.
@@ -2649,7 +2664,14 @@ Target returns the window the event is for (Event).
 <a name="ScrollEvent"></a>
 ## type ScrollEvent
 
-ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch is 1); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
+ScrollEvent reports scrolling. Positive DY scrolls down, positive DX right.
+
+What DX and DY count depends on the device:
+
+- A wheel gives 1 for each notch. How far a notch scrolls is up to the app; about 3 lines of text are usual. A wheel with finer steps gives parts of a notch, and macOS makes a notch count more or less with the speed of the wheel.
+- A touchpad gives lines of 10 logical pixels, usually parts of one, so DY\*10 is how far the content moves under the fingers. On Windows, and on X11, a touchpad counts in notches as a wheel does.
+
+Precise tells the two apart where the system does. It is set for touchpads and other smooth sources on Wayland and macOS. X11 and Windows don't name the device: there it is set for a delta that is not a whole number of notches.
 
 An app that scrolls on after the fingers left a touchpad (kinetic scrolling) takes their speed from the DX, DY and Time of the latest events and starts at one with End && \!Momentum. Not every scroll has an End, and an End can come long after the last movement: the fingers rested, so there is no speed left.
 
@@ -2869,6 +2891,8 @@ Target returns the window the event is for (Event).
 ## type TextEvent
 
 TextEvent carries text typed by a key press, after layout, modifiers and dead keys are applied. Control characters are not included.
+
+It comes right behind the KeyEvent of that press (see there). Text can also come without a press, from the Character Viewer of macOS, an on\-screen keyboard, Alt with a number on the keypad on Windows, or another program: the event before it is then something else than a press.
 
 ```go
 type TextEvent struct {
@@ -3961,6 +3985,8 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 ```
 
 SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
+
+The new areas hold from the next press, also when the pointer has not moved since. On Wayland, where the pointer over a TitleBarDrag area is not over the content, new areas that change which of the two a still pointer is on send the PointerEnter or PointerLeave at once.
 
 <a name="Window.SetTranslucent"></a>
 ### func (\*Window) SetTranslucent

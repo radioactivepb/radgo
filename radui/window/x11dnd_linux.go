@@ -681,6 +681,7 @@ func (b *x11Backend) dragReleased(ie x11.InputEvent) {
 	d.released, d.relTime = true, ie.Time
 	d.relX, d.relY = ie.RootX, ie.RootY
 	ww := d.win
+	b.endHeldGrab(ww)
 	if !d.inside || b.windows[ww.id] != ww {
 		return
 	}

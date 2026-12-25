@@ -19,8 +19,11 @@ const (
 // Write writes s as an OpenDocument spreadsheet (.ods): the sheets with
 // their names and hidden flags, typed cells (numbers, percentages,
 // currency, dates, times, booleans, strings) with their formulas, and
-// merged ranges and the cells' Style. Runs of empty cells and empty rows
-// are written repeated. A cell's Text is the text shown until the file is
+// merged ranges and the cells' Style. Runs of empty cells, of cells that
+// only look the same, and of empty rows are written repeated. A look that
+// reaches column 1,024 or row 65,536 on cells without content is written
+// but read back only as far as the rest of the sheet reaches (see
+// Sheet.Rows). A cell's Text is the text shown until the file is
 // recalculated; when it is empty, Write makes it from Value. Dates,
 // times, percentages and currency get number formats so applications
 // show them as such. A spreadsheet with no sheets is written with one
@@ -29,7 +32,8 @@ const (
 // Write takes trusted input, but checks it so the file reads back:
 // sheet names must be unique and valid in LibreOffice, numbers and
 // booleans must be valid for their types, dates and times must be
-// given, and a spreadsheet may hold at most MaxCells cells
+// given, styles must hold valid values (see CellStyle), and a spreadsheet
+// may hold at most MaxCells cells
 // (counting empty cells before the last one of each row and empty rows
 // before the last row), or Write returns ErrTooLarge.
 func (s *Spreadsheet) Write(w io.Writer) error {
@@ -58,8 +62,6 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 // writes, as one XML file. A flat file is one part to a reader, so
 // ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by
 // default) unless given a larger one.
-//
-// Experimental: new in 0.6.
 func (s *Spreadsheet) WriteFlat(w io.Writer) error {
 	p, err := s.parts()
 	if err != nil {
@@ -191,9 +193,17 @@ func (ow *odsWriter) sheet(b *strings.Builder, sh *Sheet) error {
 			}
 			writeBlank(b, blank)
 			blank = 0
-			if err := ow.cell(b, c); err != nil {
+			// Cells that are only a look, side by side, are one element.
+			n := 1
+			if c == (Cell{Style: c.Style}) {
+				for j+n < end && r[j+n] == c {
+					n++
+				}
+			}
+			if err := ow.cell(b, c, n); err != nil {
 				return fmt.Errorf("odf: sheet %q cell %d,%d: %w", sh.Name, j, i, err)
 			}
+			j += n - 1
 		}
 		b.WriteString(`</table:table-row>`)
 	}
@@ -227,12 +237,16 @@ func writeBlank(b *strings.Builder, n int) {
 // the code.
 var currencySymbols = map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥", "INR": "₹", "KRW": "₩", "CHF": "CHF"}
 
-func (ow *odsWriter) cell(b *strings.Builder, c Cell) error {
+// cell writes c, standing for repeat cells.
+func (ow *odsWriter) cell(b *strings.Builder, c Cell, repeat int) error {
 	tag := "table:table-cell"
 	if c.Covered {
 		tag = "table:covered-table-cell"
 	}
 	b.WriteString("<" + tag)
+	if repeat > 1 {
+		fmt.Fprintf(b, ` table:number-columns-repeated="%d"`, repeat)
+	}
 	text := c.Text
 	var styleKey string
 	switch c.Type {

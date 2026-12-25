@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -14,6 +15,9 @@ import (
 
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
+	if b == '\r' {
+		s.rowTurns()
+	}
 	s.lastAtEdge = false
 	s.breakStep(b)
 	switch b {
@@ -137,6 +141,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.prompt.turn.set = false
 	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
@@ -324,6 +329,7 @@ func (s *Screen) saveCursor() {
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
+	s.prompt.turn.set = false
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
 	if s.cur.origin {
@@ -443,6 +449,7 @@ func (s *Screen) moveTo(x, y int) {
 		minY, maxY = s.top, s.bot
 	}
 	s.cur.y = clamp(y, minY, maxY)
+	s.prompt.turn.set = false
 	s.moveToColumn(x)
 }
 
@@ -886,7 +893,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.modes.BracketedPaste = on
 			if on && s.buf == s.primary {
 				s.pasteSeen = true
-				if d := &s.prompt; d.set && s.eraseStartsPrompt && s.cur.x != 0 {
+				if d := &s.prompt; d.set && s.shell == ShellZsh && s.cur.x != 0 {
 					// zsh turns it on when it has drawn its prompt: the
 					// line breaks since the erase it started with are
 					// the prompt's own.
@@ -921,13 +928,12 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 		case 1004:
 			s.modes.FocusReport = on
 		case 1005, 1006, 1015, 1016:
-			enc := map[int]MouseEncoding{1005: MouseUTF8, 1006: MouseSGREnc, 1015: MouseURXVT, 1016: MouseSGRPixels}[p.vals[i]]
+			enc := map[int]keys.MouseFormat{1005: keys.FormatUTF8, 1006: keys.FormatSGR, 1015: keys.FormatURXVT, 1016: keys.FormatSGRPixels}[p.vals[i]]
 			if on {
 				s.modes.MouseEncoding = enc
 			} else if s.modes.MouseEncoding == enc {
-				s.modes.MouseEncoding = MouseX10
+				s.modes.MouseEncoding = keys.FormatX10
 			}
-			s.modes.MouseSGR = s.modes.MouseEncoding == MouseSGREnc
 		case 1007:
 			s.modes.AltScroll = on
 		case 2031:
@@ -1009,8 +1015,8 @@ func (s *Screen) eraseDisplay(mode int) {
 	case 0:
 		if s.cur.x == 0 {
 			s.backToPrompt()
-			s.redrawStarts(RedrawErasesScreen)
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErasesScreen)
+			s.redrawStarts(redrawErases)
 		}
 		if s.cur.x == 0 {
 			s.promptLFs = 0 // counted from here: see promptOwn
@@ -1019,7 +1025,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		// zsh erases there before it lists completions.
 		s.drawnAgain()
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
+		if s.shell == ShellZsh && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
 			d := s.prompt
@@ -1040,7 +1046,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
 		}
-		if s.pend.armed && s.redrawSign == RedrawErasesScreen && s.buf == s.primary {
+		if s.pend.armed && s.redrawSign() == redrawErasesScreen && s.buf == s.primary {
 			// That was the last the shell did by its old count of
 			// rows. What it draws next, a line break or nothing at
 			// all as much as a character, is for the new size.
@@ -1076,6 +1082,12 @@ func (s *Screen) eraseDisplay(mode int) {
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
 				s.prompt.unmarked = d.marked
+				if s.cleared.sure {
+					// Now, while the history still ends right above the rows:
+					// a line that goes on in them would be cut there once the
+					// shell's drawing has scrolled into it.
+					s.settleCleared(0)
+				}
 			} else if again {
 				s.promptStarts(d.partial)
 				s.prompt.marked, s.prompt.unmarked = true, true
@@ -1138,11 +1150,14 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if t := &s.prompt.turn; t.set && from == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) == s.prompt.at.Line+t.below {
+			t.erased = true
+		}
 		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
 			s.repaintFirstRow()
 			from, to = min(from, s.cols), s.cols
 		} else if from == 0 && !s.inErase {
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErases)
 		}
 	case 1:
 		to = s.cur.x + 1
@@ -1201,16 +1216,16 @@ func (s *Screen) sgr(p *params) {
 			end++
 		}
 		sub := p.vals[i+1 : end]
-		switch {
-		case v == 0:
+		switch v {
+		case 0:
 			*st = Style{Attr: st.Attr & AttrProtected} // DECSCA isn't SGR
-		case v == 1:
+		case 1:
 			st.Attr |= AttrBold
-		case v == 2:
+		case 2:
 			st.Attr |= AttrFaint
-		case v == 3:
+		case 3:
 			st.Attr |= AttrItalic
-		case v == 4:
+		case 4:
 			// 4:0 none, 4:1 single, 4:2 double, 4:3 curly, 4:4 dotted,
 			// 4:5 dashed; plain 4 is single, unknown styles too.
 			u := UnderlineSingle
@@ -1220,62 +1235,62 @@ func (s *Screen) sgr(p *params) {
 				}
 			}
 			st.Attr = st.Attr.WithUnderline(u)
-		case v == 5 || v == 6:
+		case 5, 6:
 			st.Attr |= AttrBlink
-		case v == 7:
+		case 7:
 			st.Attr |= AttrReverse
-		case v == 8:
+		case 8:
 			st.Attr |= AttrInvisible
-		case v == 9:
+		case 9:
 			st.Attr |= AttrStrike
-		case v == 21:
+		case 21:
 			st.Attr = st.Attr.WithUnderline(UnderlineDouble)
-		case v == 22:
+		case 22:
 			st.Attr &^= AttrBold | AttrFaint
-		case v == 23:
+		case 23:
 			st.Attr &^= AttrItalic
-		case v == 24:
+		case 24:
 			st.Attr = st.Attr.WithUnderline(UnderlineNone)
-		case v == 25:
+		case 25:
 			st.Attr &^= AttrBlink
-		case v == 27:
+		case 27:
 			st.Attr &^= AttrReverse
-		case v == 28:
+		case 28:
 			st.Attr &^= AttrInvisible
-		case v == 29:
+		case 29:
 			st.Attr &^= AttrStrike
-		case v >= 30 && v <= 37:
+		case 30, 31, 32, 33, 34, 35, 36, 37:
 			st.FG = Indexed(uint8(v - 30))
-		case v == 38:
+		case 38:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.FG = c
 			}
-		case v == 39:
+		case 39:
 			st.FG = DefaultColor
-		case v >= 40 && v <= 47:
+		case 40, 41, 42, 43, 44, 45, 46, 47:
 			st.BG = Indexed(uint8(v - 40))
-		case v == 48:
+		case 48:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.BG = c
 			}
-		case v == 49:
+		case 49:
 			st.BG = DefaultColor
-		case v == 53:
+		case 53:
 			st.Attr |= AttrOverline
-		case v == 55:
+		case 55:
 			st.Attr &^= AttrOverline
-		case v == 58:
+		case 58:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.UL = s.internUnderline(c)
 			}
-		case v == 59:
+		case 59:
 			st.UL = 0
-		case v >= 90 && v <= 97:
+		case 90, 91, 92, 93, 94, 95, 96, 97:
 			st.FG = Indexed(uint8(v - 90 + 8))
-		case v >= 100 && v <= 107:
+		case 100, 101, 102, 103, 104, 105, 106, 107:
 			st.BG = Indexed(uint8(v - 100 + 8))
 		default:
 			other++

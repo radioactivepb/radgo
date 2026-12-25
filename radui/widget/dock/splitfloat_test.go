@@ -520,3 +520,22 @@ func TestFloatSplitTearFails(t *testing.T) {
 		t.Errorf("a failed Float changed the layout from\n%+v to\n%+v", before, got)
 	}
 }
+
+// A screen reader hears a floating panel's new title on all its controls.
+func TestFloatTitleAccess(t *testing.T) {
+	a := &Panel{ID: "a", Title: "Untitled", Content: widget.NewTextField("")}
+	d := New([]*Panel{a}, Layout{Root: lay(t, "H([a] C)")}, &Options{Center: widget.NewTextField("c"), Floating: FloatWindowsOrInside})
+	h := widgettest.New(t, d, &widgettest.Options{Width: 800, Height: 600})
+	if !d.Float("a") {
+		t.Fatal("not floated")
+	}
+	h.Frame()
+	h.Tree()
+	d.SetTitle("a", "notes.txt")
+	h.Frame()
+	for _, n := range h.Tree().Nodes {
+		if strings.Contains(n.Name, "Untitled") || strings.Contains(n.Description, "Untitled") {
+			t.Errorf("stale %v: name %q description %q", n.Role, n.Name, n.Description)
+		}
+	}
+}

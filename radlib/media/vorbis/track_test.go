@@ -403,9 +403,90 @@ func TestChainedHeaders(t *testing.T) {
 	if n, _, err := read(chain(t, 1, different...)); n != 0 || !errors.Is(err, ErrTooLarge) {
 		t.Errorf("large setups: %d samples, %v", n, err)
 	}
+	// So do setups that fail only at their end, after the codebooks.
+	var broken []func(*synth) []byte
+	for i := range 300 {
+		broken = append(broken, func(s *synth) []byte {
+			b := largeSetup(1<<16, i)(s)
+			b[len(b)-1] = 0 // the framing bit
+			return b
+		})
+	}
+	sound := []func(*synth) []byte{largeSetup(1<<10, 0)}
+	r, err := NewReader(bytes.NewReader(chain(t, 1, append(sound, broken...)...)), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for buf := make([]float32, 8192); err == nil || errors.Is(err, errDamaged); {
+		_, err = r.ReadFloat32(buf)
+	}
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("broken setups: %v", err)
+	}
 	// Short pieces of sound with their own setup are fine.
 	if n, _, err := read(chain(t, 41, small...)); n != 300*40*128 || err != io.EOF {
 		t.Errorf("small setups: %d samples, %v", n, err)
+	}
+}
+
+// TestManyStreams: a stream of a chained file cost a look at every one
+// before it, which took 18 s here.
+func TestManyStreams(t *testing.T) {
+	setups := make([]func(*synth) []byte, 40000)
+	for i := range setups {
+		setups[i] = largeSetup(4, 0)
+	}
+	file := chain(t, 2, setups...)
+	start := time.Now()
+	r, err := NewReader(bytes.NewReader(file), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, buf := 0, make([]float32, 8192)
+	for err == nil {
+		var n int
+		n, err = r.ReadFloat32(buf)
+		samples += n
+	}
+	if d := time.Since(start); err != io.EOF || samples != len(setups)*128 || d > 12*time.Second {
+		t.Errorf("%d samples, %v after %v", samples, err, d)
+	}
+}
+
+// TestOtherStreams has packets of an Opus stream that began long before many
+// others in a chained file. Each cost a look at all of those.
+func TestOtherStreams(t *testing.T) {
+	const streams = 60000
+	b := bytes.NewBuffer(chain(t, 2, largeSetup(4, 0)))
+	w := ogg.NewPageWriter(b)
+	page := func(serial, seq, flags int, p string) {
+		g := &ogg.Page{Serial: uint32(serial), Sequence: uint32(seq), Flags: uint8(flags), Granule: int64(max(seq-1, 0)) * 120, Segments: []byte{byte(len(p))}, Data: []byte(p)}
+		if err := w.WritePage(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range streams {
+		page(i+2, 0, ogg.FlagBOS, "OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\x00")
+		page(i+2, 1, 0, "OpusTags\x00\x00\x00\x00\x00\x00\x00\x00")
+		page(2, i+2, 0, "\x80\x00")
+	}
+	for i := range streams {
+		page(2, streams+i+2, 0, "\x80\x00")
+	}
+	b.Write(chain(t, 3, largeSetup(4, 0)))
+	start := time.Now()
+	r, err := NewReader(b, &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, buf := 0, make([]float32, 8192)
+	for err == nil {
+		var n int
+		n, err = r.ReadFloat32(buf)
+		samples += n
+	}
+	if d := time.Since(start); err != io.EOF || samples != 128+2*128 || d > 5*time.Second {
+		t.Errorf("%d samples, %v after %v", samples, err, d)
 	}
 }
 

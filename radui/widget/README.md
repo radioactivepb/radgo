@@ -15732,7 +15732,7 @@ HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it w
 func (e *RichEditor) IndentList()
 ```
 
-IndentList moves the selection's list items a level deeper.
+IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is.
 
 <a name="RichEditor.InsertImage"></a>
 ### func (\*RichEditor) InsertImage
@@ -22601,7 +22601,7 @@ Wrap reports whether long lines wrap (see SetWrap).
 func (a *TextArea) WrapSelection(before, after, placeholder string)
 ```
 
-WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). It is one undo step and does nothing on a read\-only area.
+WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). A "\*" or "\_" marker is not found in "\*\*" or "\_\_" (bold), so Italic on bold text adds to it. It is one undo step and does nothing on a read\-only area.
 
 <details><summary>Example</summary>
 <p>

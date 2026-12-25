@@ -27,8 +27,8 @@ Nothing in it is specific to one application. It is layered so an app can
 take as much as it needs: only the rasterizer (headless), a window with a
 framebuffer, text on top of both, or the widgets.
 
-Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
-wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
+Linux on Wayland works today: used on KDE Plasma, and tested without a
+screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, its tests run on
 GitHub's Macs, and its accessibility adapter (NSAccessibility) is
 tested in-process and tried twice by hand with VoiceOver: a short
@@ -74,7 +74,7 @@ the rest.
 | Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
-| Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux and Windows). |
+| Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux with Wayland, Windows, and Macs with Apple silicon). |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
@@ -113,7 +113,7 @@ short quick start; `go doc` on it is the reference.
 | `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
-| `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, and with the system's Vulkan 1.3 driver, which runs in a small helper process, on Linux. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
+| `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS, and with the system's Vulkan 1.3 driver, which runs in a small helper process, on Linux. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
@@ -864,7 +864,7 @@ useful under a headless compositor.
   (0.3) found faults, which are fixed since but not heard again (see
   Accessibility below). Content is redrawn while the
   user drags a window's border, but not while a window is moved.
-- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file

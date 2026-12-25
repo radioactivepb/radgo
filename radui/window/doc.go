@@ -73,8 +73,8 @@
 // compositors without xdg-session-management-v1), the names do nothing; an
 // app that wants its size back there saves Size and State itself. These are
 // experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11
-// with Openbox and, for Windows, under Wine; sessions against a fake compositor
-// only.
+// with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and
+// against a fake compositor.
 //
 // # Debugging input on macOS
 //
@@ -156,7 +156,8 @@
 // desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
 // return on macOS are fixed since (#111). Sheets (Options.Sheet) are
 // newer: the macOS code is cross-compiled and vetted, and its tests are
-// written for GitHub's Mac runners; nobody has tried it by hand.
+// written for GitHub's Mac runners; they were also tried on macOS 27,
+// driven by a script.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -278,8 +279,9 @@
 // touchpad, so that an app can scroll on: it starts at an End without
 // Momentum (macOS scrolls on itself, and sets it). Windows never says
 // that the fingers left. Experimental: the Wayland and X11 parts are
-// checked against a fake compositor and made-up XInput events only, and
-// the macOS and Windows parts are built and vetted only.
+// checked against a fake compositor and made-up XInput events only, the
+// macOS part was tried with a Mac's touchpad, and the Windows part is built
+// and vetted only.
 //
 // # Touch, pens and gestures
 //

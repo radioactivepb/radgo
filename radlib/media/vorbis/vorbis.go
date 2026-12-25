@@ -4,8 +4,8 @@
 //
 // It decodes the whole format: 1 to 255 channels, every sample rate, both
 // kinds of floor and all kinds of residue, codebook and channel coupling.
-// Its output is float32, without dither. Seeking is exact to the sample.
-// There is no encoder.
+// Its output is float32, without dither. Seeking is exact to the sample in
+// Ogg files. There is no encoder.
 //
 // Reader is an audio.Decoder (package media/audio), so everything that
 // takes an audio.Source can play or convert it: sys/sound plays it, and the
@@ -82,7 +82,7 @@
 // too; NewReader refuses a file with more than 32 MiB of them. One byte can
 // stand for 4,096 samples per channel, and one packet with a later time for
 // 2^20 of silence, so a program that stores what it decodes needs its own
-// limit.
+// limit. These limits cannot be changed.
 //
 // # Status
 //

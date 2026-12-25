@@ -35,7 +35,7 @@ type CellImage struct {
 	// Data is a PNG or JPEG file. It is nil when read with
 	// Options.NoImages.
 	Data []byte
-	// ContentType is the MIME type; Write takes it from the data.
+	// ContentType is the MIME type; WriteRow takes it from the data.
 	ContentType string
 	// AltText describes the picture for screen readers.
 	AltText string

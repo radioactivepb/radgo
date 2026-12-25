@@ -10,7 +10,8 @@ import (
 )
 
 // CellStyle is how a spreadsheet cell looks. The zero value is a plain
-// cell.
+// cell. Reading keeps only a border's colour: a thick, dashed or double
+// line becomes a thin one when written.
 //
 // Experimental: new in 0.6.
 type CellStyle struct {

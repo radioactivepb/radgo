@@ -2,6 +2,7 @@ package widget
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -105,6 +106,13 @@ func openAccess(ctx context.Context, post func(window.Event), opt *AccessOptions
 // way. A failed opening leaves the Access without an adapter (no
 // accessibility; Add and Close still work) and is reported by Err.
 // Call it on the UI goroutine.
+//
+// On Windows, where opening does not wait, the adapter is open when
+// StartAccess returns. A loop of the app's own should then call Step(nil)
+// for each new window's Root before the next Poll, as Run does while a
+// screen reader listens: Windows asks a window for its accessibility tree
+// as soon as it takes messages, and Narrator does not read a focused text
+// field whose tree came later.
 func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Access {
 	return startAccess(ctx, app.Post, opt)
 }
@@ -113,7 +121,7 @@ func startAccess(ctx context.Context, post func(window.Event), opt *AccessOption
 	a := newAccess(post)
 	o := a.adapterOptions(opt)
 	ctx, a.cancel = context.WithCancel(ctx)
-	go func() {
+	open := func() {
 		defer close(a.done)
 		defer a.cancel()
 		ad, err := openAdapter(ctx, o)
@@ -127,9 +135,19 @@ func startAccess(ctx context.Context, post func(window.Event), opt *AccessOption
 		if err == nil {
 			post(accessReady{a}) // wake the loop to attach it
 		}
-	}()
+	}
+	if accessOpensAtOnce {
+		open()
+	} else {
+		go open()
+	}
 	return a
 }
+
+// accessOpensAtOnce is true where opening the adapter does not block, and
+// where the first tree has to be there before the window takes messages
+// (#317): on Windows. Tests change it.
+var accessOpensAtOnce = runtime.GOOS == "windows"
 
 func newAccess(post func(window.Event)) *Access {
 	return &Access{post: post, done: make(chan struct{}), byWin: map[uint32]*Root{}}
@@ -229,6 +247,12 @@ func (a *Access) isClosed() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.closed
+}
+
+// listening reports whether the adapter is open and someone listens.
+func (a *Access) listening() bool {
+	ad := a.adapter()
+	return ad != nil && ad.Active()
 }
 
 // adapter returns the attached adapter, attaching one opened in the

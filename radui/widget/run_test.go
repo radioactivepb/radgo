@@ -130,9 +130,11 @@ func (f *fakeAdapter) closed() int {
 
 // useAdapter makes openAdapter call open for the rest of the test.
 func useAdapter(t *testing.T, open func(ctx context.Context, o *a11y.Options) (accessAdapter, error)) {
-	old := openAdapter
+	old, atOnce := openAdapter, accessOpensAtOnce
 	openAdapter = open
-	t.Cleanup(func() { openAdapter = old })
+	// In the background on every system, unless the test says otherwise.
+	accessOpensAtOnce = false
+	t.Cleanup(func() { openAdapter, accessOpensAtOnce = old, atOnce })
 }
 
 // fixedAdapter makes openAdapter return ad at once and records the
@@ -458,6 +460,46 @@ func TestRunWithOwnAccess(t *testing.T) {
 		app.mu.Lock()
 		app.running = true
 		app.mu.Unlock()
+	}
+}
+
+// firstPoll records what had happened when the loop first asked for events.
+type firstPoll struct {
+	*fakeApp
+	first func()
+}
+
+func (f *firstPoll) PollTimeout(timeout time.Duration) iter.Seq[window.Event] {
+	if f.first != nil {
+		f.first()
+		f.first = nil
+	}
+	return f.fakeApp.PollTimeout(timeout)
+}
+
+// Where the adapter opens at once (Windows) and someone listens, the first
+// tree is sent before the first Poll: a screen reader asks for it there
+// (#317). With nobody listening nothing is drawn early.
+func TestRunSendsTreeBeforeFirstPoll(t *testing.T) {
+	for _, listening := range []bool{true, false} {
+		ad := &fakeAdapter{active: listening}
+		fixedAdapter(t, ad)
+		accessOpensAtOnce = true
+		app := &firstPoll{fakeApp: newFakeApp()}
+		r, host := newTestRoot(t, 50, 50, NewLabel("x"))
+		trees, frames := -1, -1
+		app.first = func() { trees, frames = ad.count(1), host.presents }
+		app.Post(wakeEvent{}) // so the poll returns and OnTick stops the run
+		if err := runLoop(context.Background(), app, &RunOptions{OnTick: app.stop}, []*Root{r}); err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		if listening {
+			want = 1
+		}
+		if trees != want || frames != want {
+			t.Errorf("listening %v: %d trees and %d frames before the first Poll, want %d of each", listening, trees, frames, want)
+		}
 	}
 }
 

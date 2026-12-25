@@ -22,5 +22,5 @@ $timer.Add_Tick({
         "$_" | Add-Content control.err
     }
 })
-$window.Add_ContentRendered({ $box.Focus() | Out-Null; $timer.Start() })
+$window.Add_ContentRendered({ $box.Focus() | Out-Null; if (-not $env:CONTROL_QUIET) { $timer.Start() } })
 $window.ShowDialog() | Out-Null

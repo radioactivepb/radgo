@@ -584,9 +584,9 @@ func dispatch(i ifaceIndex, slot int, this uintptr, words []uintptr) (r uintptr)
 	if o.dead.Load() && !m.identity {
 		return uintptr(uiaEElementNotAvailable)
 	}
-	if zzV == "calls" && m.name != "QueryInterface" && m.name != "AddRef" && m.name != "Release" {
+	if (zzV == "calls" || zzV == "advise") && m.name != "QueryInterface" && m.name != "AddRef" && m.name != "Release" {
 		arg := ""
-		if (m.name == "GetPropertyValue" || m.name == "GetPatternProvider" || m.name == "Navigate") && len(words) > 0 {
+		if (m.name == "GetPropertyValue" || m.name == "GetPatternProvider" || m.name == "Navigate" || m.name == "GetAttributeValue") && len(words) > 0 {
 			arg = fmt.Sprint(int32(words[0]))
 		}
 		zzLog("call %d.%s role %d %s", i, m.name, o.key.role, arg)

@@ -296,7 +296,11 @@ func run(appFirst, narrator bool) error {
 	}
 	hello("first", hwnd, narrator)
 	hello("second", hwnd, narrator)
-	other, stop, err := start(`.\zzsr.exe`, "controls")
+	exe, mode := `.\zzsr.exe`, "controls"
+	if viaWPF {
+		exe, mode = `control.ps1`, "quiet"
+	}
+	other, stop, err := start(exe, mode)
 	if err != nil {
 		return err
 	}
@@ -318,7 +322,7 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
-var control, reshow, scoped, newwin bool
+var control, reshow, scoped, newwin, viaWPF bool
 
 var findWindow = user32.NewProc("FindWindowW")
 
@@ -414,6 +418,7 @@ func main() {
 	flag.BoolVar(&reshow, "reshow", false, "hide and show the window once the client is there")
 	flag.BoolVar(&scoped, "scoped", false, "listen under the window's element only, once it is there")
 	flag.BoolVar(&newwin, "newwin", false, "have the program open a second window once the client is there")
+	flag.BoolVar(&viaWPF, "viawpf", false, "switch to another toolkit's window and back")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

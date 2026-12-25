@@ -33,26 +33,20 @@ jobs:
           $n = 0
           function unused($file) { Get-Content $file | Where-Object { $_ -match ' call | WM_GETOBJECT ' } | ForEach-Object { $_ -replace '^\S+ pid \d+ ', '' } | Sort-Object -Unique }
           function stopAll { Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
-          Remove-Item newwin.flag -ErrorAction SilentlyContinue
-          $env:ZZ_V = "base"
-          "=================== appfirst, then a second window of the same process"
-          $env:RADUI_UIA_LOG = "$PWD\uia-newwin.log"
-          ./zzuiac.exe -narrator -appfirst -newwin | Select-String 'RESULT|scenario|front|second window' | ForEach-Object { "$_" }
-          Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          function trimmed($lines) { $lines | ForEach-Object { $_ -replace ' pid \d+', '' -replace ' notification .*', ' notification' -replace '(props \[60001).*(role)', '$1..] $2' } }
           $env:ZZ_V = "advise"
-          foreach ($o in @('-appfirst', '-appfirst=false')) {
-            "=================== advise $o"
-            $env:RADUI_UIA_LOG = "$PWD\advise$o.log"
-            ./zzuiac.exe -narrator $o | Select-String 'RESULT|scenario|typing|subscribed|Narrator running|app started' | ForEach-Object { "$_" }
-            Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise | notification ' } | ForEach-Object { $_ -replace ' notification .*', ' notification' }
-            Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep 3
-          }
-          foreach ($v in @('p1', 'p2', 'p3')) {
-            $env:ZZ_V = $v
-            "=================== pictures $v"
-            ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT walk|first: Narrator' | ForEach-Object { "$_" }
-            Get-Process zz436, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep 3
-          }
+          "=================== appfirst: what Narrator asks around the drop"
+          $env:RADUI_UIA_LOG = "$PWD\drop.log"
+          ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|Narrator running|app started|subscribed' | ForEach-Object { "$_" }
+          stopAll
+          $lines = @(Get-Content $env:RADUI_UIA_LOG)
+          $add = 0; while ($add -lt $lines.Count -and $lines[$add] -notmatch 'advise added event 20024') { $add++ }
+          $end = $add; while ($end -lt $lines.Count -and $lines[$end] -notmatch 'advise removed event 20004 props \[30010') { $end++ }
+          "drop: $add to $end of $($lines.Count)"
+          trimmed $lines[([Math]::Max(0, $add - 250))..([Math]::Min($lines.Count - 1, $end + 120))]
+          "=================== spoken order, then to another toolkit's window and back"
+          $env:RADUI_UIA_LOG = "$PWD\via.log"
+          ./zzuiac.exe -narrator -viawpf | Select-String 'RESULT|scenario|typing|front' | ForEach-Object { "$_" }
+          trimmed @(Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise .* event (20035|20024|20015|20005) | notification ' })
+          stopAll
           exit 0

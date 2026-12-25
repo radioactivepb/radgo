@@ -252,6 +252,10 @@ func start(exe, mode string) (hwnd uintptr, stop func(), err error) {
 			"--user-data-dir="+dir, "--no-first-run", "--no-default-browser-check",
 			"--app=file:///"+filepath.ToSlash(page))
 	}
+	if mode == "quiet" {
+		cmd = exec.Command("pwsh", "-NoProfile", "-STA", "-File", exe)
+		cmd.Env = append(os.Environ(), "CONTROL_QUIET=1")
+	}
 	if mode == "control" {
 		cmd = exec.Command("pwsh", "-NoProfile", "-STA", "-File", exe)
 	}

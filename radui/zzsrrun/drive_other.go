@@ -4,6 +4,6 @@ package main
 
 import "errors"
 
-func drive(exe, out string, steps []step) error {
+func drive(exe, out string, rs []run) error {
 	return errors.New("only for Windows; -list prints the steps to do by hand")
 }

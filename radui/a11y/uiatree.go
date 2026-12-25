@@ -512,6 +512,9 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 		if n.Role == RoleSplitPane {
 			return pStr("splitter")
 		}
+		if n.Role == RolePassword && zzTry == "lct" { // zzprobe
+			return pStr("password box")
+		}
 	case uiaHeadingLevelPropertyID:
 		if n.Role == RoleHeading && n.Level > 0 {
 			return pI4(uiaHeadingLevel1 + int32(min(max(n.Level, 1), 9)) - 1)

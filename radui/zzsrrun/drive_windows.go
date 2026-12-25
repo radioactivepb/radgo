@@ -242,9 +242,11 @@ func front(hwnd uintptr) bool {
 	return false
 }
 
-// start starts the window in a mode; stop closes it.
-func start(exe, mode string) (hwnd uintptr, stop func(), err error) {
+// start starts the window in a mode, with RADGO_TRY as try; stop closes it.
+func start(exe, mode, try string) (hwnd uintptr, stop func(), err error) {
 	cmd := exec.Command(exe, "-mode", mode)
+	cmd.Env = childEnv(os.Environ(), try)
+	cmd.Stderr = os.Stderr // why a window did not open
 	if err := cmd.Start(); err != nil {
 		return 0, nil, err
 	}
@@ -276,8 +278,8 @@ var named = map[string]key{
 	"backspace": {"backspace", 0x08, 0}, "escape": {"escape", 0x1B, 0},
 }
 
-// drive goes through the steps and reports what Narrator said at each.
-func drive(exe, out string, steps []step) error {
+// drive goes through the runs and reports what Narrator said at each step.
+func drive(exe, out string, rs []run) error {
 	exe, err := filepath.Abs(exe)
 	if err != nil {
 		return err
@@ -318,9 +320,9 @@ func drive(exe, out string, steps []step) error {
 		}
 	}()
 	pass, bad := 0, 0
-	for _, mode := range []string{"controls", "terminal"} {
+	for _, r := range rs {
 		err := func() error {
-			hwnd, stop, err := start(exe, mode)
+			hwnd, stop, err := start(exe, r.mode, r.try)
 			if err != nil {
 				return fail("%v", err)
 			}
@@ -340,15 +342,12 @@ func drive(exe, out string, steps []step) error {
 				}
 			}
 			time.Sleep(4 * time.Second)
-			say("%s, opening: %s", mode, said())
-			for i, s := range steps {
-				if s.mode != mode {
-					continue
-				}
+			say("%s, opening: %s", r.label, said())
+			for _, s := range r.steps {
 				var heard []string
 				for n, k := range s.keys {
 					if !isFront(hwnd) {
-						return fail("step %d: the window is not in front; no more keys sent", i+1)
+						return fail("%s step %d: the window is not in front; no more keys sent", r.label, s.n)
 					}
 					kk, ok := named[k]
 					if !ok {
@@ -372,7 +371,7 @@ func drive(exe, out string, steps []step) error {
 				if s.want == "" {
 					verdict = "NOTE"
 				} else if ok, err := regexp.MatchString("(?i)"+s.want, all); err != nil {
-					return fail("step %d: %v", i+1, err)
+					return fail("step %d: %v", s.n, err)
 				} else if ok == s.not {
 					verdict = "FAIL"
 				}
@@ -382,7 +381,11 @@ func drive(exe, out string, steps []step) error {
 				case "FAIL":
 					bad++
 				}
-				say("%2d %s %s [%s] wanted %s%q; said: %s", i+1, verdict, mode, strings.Join(s.keys, " "), map[bool]string{true: "NOT "}[s.not], s.want, all)
+				asked := "(" + s.what + ")"
+				if s.want != "" {
+					asked = fmt.Sprintf("wanted %s%q", map[bool]string{true: "NOT "}[s.not], s.want)
+				}
+				say("%2d %s %s [%s] %s; said: %s", s.n, verdict, r.label, strings.Join(s.keys, " "), asked, all)
 			}
 			return nil
 		}()

@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-Images (kitty graphics, sixel, iTerm2) are not drawn; their cells show as blanks. A large one is decoded on another goroutine, and what the program prints after it shows once that is done; the window goes on meanwhile.
+Pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images are drawn, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Repainting
 
@@ -25,7 +25,7 @@ After a change the widgets repaint only the rows that look different, and rows t
 
 ### Security
 
-Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
+Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 16 screenfuls, are not drawn. The copies made of pictures in view take up to 128 MiB, besides what vt keeps (64 MiB). A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
 
 ### Platforms
 

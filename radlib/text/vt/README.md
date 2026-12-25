@@ -1413,7 +1413,7 @@ Experimental: new in 0.7.
 func (s *Screen) SetCellPixels(w, h int)
 ```
 
-SetCellPixels tells the screen the size of a cell in pixels, so images can be sized in cells and size queries answered.
+SetCellPixels tells the screen the size of a cell in pixels, so images can be sized in cells and size queries answered. Images that are shown already get larger or smaller with the cells, so that they stay on the cells they cover.
 
 <a name="Screen.SetClearKeeps"></a>
 ### func (\*Screen) SetClearKeeps

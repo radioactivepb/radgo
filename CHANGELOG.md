@@ -98,6 +98,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
 - image/vectorize: a short stroke between two others, such as the top of a small loop in lettering, no longer shrinks to a point and is lost, and no line turns up at the image's edge in its place.
 - image/vectorize: a nick or bump in a stroke, or a flat crossing with another, no longer leaves it in several bent pieces.
+- image/vectorize: strokes 1 px wide in a drawing of wider ones, such as dimension lines and hatching on a plan scanned at 200 dpi, are traced when they are at least 7 px and 2.5 stroke widths long, and straight or four times as long. They were lost with no error.
 - doc/docx, doc/xlsx, doc/odf, doc/pdf: the names marked Experimental are now Stable, but for the two new ones of #585 below.
 - doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
 - doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.

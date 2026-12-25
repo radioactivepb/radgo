@@ -114,7 +114,7 @@ func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer p.Close()
-	path, err := p.Screenshot(ctx, o.parent(), &portal.ScreenshotOptions{Interactive: interactive})
+	path, err := p.Screenshot(ctx, &portal.ScreenshotOptions{Parent: o.parent(), Interactive: interactive})
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:

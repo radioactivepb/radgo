@@ -110,7 +110,7 @@ func main() {
   - [func (p \*Portal) Print(ctx context.Context, parent, title string, doc \*os.File, opt \*PrintOptions) error](<#Portal.Print>)
   - [func (p \*Portal) RequestBackground(ctx context.Context, o \*BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
   - [func (p \*Portal) SaveFile(ctx context.Context, o \*FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
-  - [func (p \*Portal) Screenshot(ctx context.Context, parent string, o \*ScreenshotOptions) (path string, err error)](<#Portal.Screenshot>)
+  - [func (p \*Portal) Screenshot(ctx context.Context, o \*ScreenshotOptions) (path string, err error)](<#Portal.Screenshot>)
   - [func (p \*Portal) SetBackgroundStatus(ctx context.Context, message string) error](<#Portal.SetBackgroundStatus>)
   - [func (p \*Portal) Setting(ctx context.Context, namespace, key string) (any, error)](<#Portal.Setting>)
   - [func (p \*Portal) Version(ctx context.Context, iface string) (uint32, error)](<#Portal.Version>)
@@ -790,10 +790,10 @@ func main() {
 ### func (\*Portal) Screenshot
 
 ```go
-func (p *Portal) Screenshot(ctx context.Context, parent string, o *ScreenshotOptions) (path string, err error)
+func (p *Portal) Screenshot(ctx context.Context, o *ScreenshotOptions) (path string, err error)
 ```
 
-Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG. parent identifies the window the dialog belongs to, as FileOptions.Parent does; empty means none.
+Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG.
 
 The file belongs to the desktop: some desktops write it into the user's Pictures folder, others into a temporary folder. Screenshot does not open, read or delete it. Treat its contents as untrusted input (another process wrote it): check its size before decoding.
 
@@ -823,7 +823,7 @@ func main() {
 		return
 	}
 	defer p.Close()
-	path, err := p.Screenshot(ctx, "", &portal.ScreenshotOptions{Interactive: true})
+	path, err := p.Screenshot(ctx, &portal.ScreenshotOptions{Interactive: true})
 	if err != nil {
 		log.Print(err) // portal.ErrCancelled when the user closes the dialog
 		return
@@ -970,6 +970,9 @@ type ScreenshotOptions struct {
     // portal's modal option set to false). False keeps the portal's
     // default, a modal dialog.
     NotModal bool
+    // Parent identifies the window the dialog belongs to, as
+    // FileOptions.Parent does; empty means none.
+    Parent string
 }
 ```
 

@@ -13,6 +13,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/highlight"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/viewhook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -92,6 +93,7 @@ type Binding struct {
 	plain   [2]*highlight.Theme // semTheme's light and dark themes
 
 	saved   savedHooks
+	onView  func() // the hook for the lines in view before hook (viewhook)
 	actions []*widget.Action
 	closed  bool
 }
@@ -170,6 +172,7 @@ func (b *Binding) hook() {
 	ed.OnTyped = b.typed
 	ed.OnTextClick = b.textClick
 	ed.OnScroll = b.scrolled
+	b.onView = viewhook.Swap(ed, b.viewChanged)
 }
 
 // Workspace returns the workspace the binding is in, or nil for one that
@@ -206,6 +209,7 @@ func (b *Binding) Detach() {
 	ed.OnComplete, ed.CompleteOn, ed.OnCompleted = s.onComplete, s.completeOn, s.onCompleted
 	ed.OnRest, ed.OnTyped, ed.OnTextClick, ed.AutoComplete = s.onRest, s.onTyped, s.onTextClick, s.autoComplete
 	ed.OnScroll = s.onScroll
+	viewhook.Swap(ed, b.onView)
 	ed.SetGutterMarks(MarkSet, nil)
 	ed.SetDecorations(MarkSet, nil)
 	ed.CloseInfo(HoverInfo)

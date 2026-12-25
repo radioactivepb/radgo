@@ -22,13 +22,13 @@
 // line, user, start time, CPU time and resident memory. Fields the
 // system does not let the caller read (another user's command line on
 // macOS, a protected process on Windows) are left at their zero value;
-// that is not an error. Descendants walks the parent links of a
-// snapshot. Cwd reads a process's working directory.
+// that is not an error. Descendants and Ancestors walk the parent links
+// of a snapshot, down and up. Cwd reads a process's working directory.
 //
 // A snapshot is not atomic: processes start and end while it is taken,
 // so a parent may be missing and a PID may already belong to another
 // process by the time the caller acts on it. Start time tells two
-// processes with the same PID apart, and EndTree and Group check it
+// processes with the same PID apart, and End, EndTree and Group check it
 // before they signal.
 //
 // # Ending trees
@@ -40,8 +40,9 @@
 // grace period, then forces the rest and waits, with a context, until
 // every member is gone. Group.Kill forces at once. EndTree does the same
 // for a process not started with Start (another program's, or a shell
-// started with sys/pty.Start), following parent links only. WaitExit
-// waits for any process to end.
+// started with sys/pty.Start), following parent links only. End ends one
+// process from a snapshot, without its descendants, and only if it is
+// still the same one. WaitExit waits for any process to end.
 //
 // Graceful means SIGTERM on Linux and macOS. On Windows, which has no
 // such signal, it means WM_CLOSE to each process's visible top-level

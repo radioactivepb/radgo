@@ -82,7 +82,8 @@ type TextField struct {
 	// Suggest, if set, offers completions in a list under the field as
 	// the user types: after each edit of the user's it is called with
 	// the text and the caret's byte offset, and the list shows what it
-	// returns (none closes it; at most 500 are kept). Down or Alt+Down
+	// returns (none closes it; at most 500 are kept). The list shows
+	// as many rows as fit below or above the field. Down or Alt+Down
 	// asks for and opens the list without an edit. While it shows, Up
 	// and Down move the highlight, Enter or a click puts the
 	// highlighted suggestion in (Suggestion.Insert over its Start..End,

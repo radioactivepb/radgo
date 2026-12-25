@@ -51,6 +51,29 @@ func readThumb(p string, src Source, size Size) ([]byte, error) {
 	return b, nil
 }
 
+// find returns the valid thumbnail of src at size and its path: the one
+// under src.URI's name, else the one KDE keeps under its own spelling of
+// the URI (see kdeURI).
+func (c *Cache) find(src Source, size Size) (string, []byte, error) {
+	p, err := c.lookup(src, size)
+	if err != nil {
+		return "", nil, err
+	}
+	b, err := readThumb(p, src, size)
+	if k := kdeURI(src.URI); k != "" && errors.Is(err, ErrNotFound) {
+		ks := src
+		ks.URI = k
+		kp := c.Path(k, size)
+		if kb, kerr := readThumb(kp, ks, size); kerr == nil {
+			return kp, kb, nil
+		}
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return p, b, nil
+}
+
 // Find returns the path of a valid thumbnail of src at size, for a
 // program that hands paths to an image loader. It checks the
 // thumbnail's chunks and size but does not decode its pixels.
@@ -58,14 +81,8 @@ func readThumb(p string, src Source, size Size) ([]byte, error) {
 // Errors: ErrNotFound when there is no valid thumbnail, ErrSize, and
 // errors from reading the file.
 func (c *Cache) Find(src Source, size Size) (string, error) {
-	p, err := c.lookup(src, size)
-	if err != nil {
-		return "", err
-	}
-	if _, err := readThumb(p, src, size); err != nil {
-		return "", err
-	}
-	return p, nil
+	p, _, err := c.find(src, size)
+	return p, err
 }
 
 func (c *Cache) lookup(src Source, size Size) (string, error) {
@@ -85,11 +102,7 @@ func (c *Cache) lookup(src Source, size Size) (string, error) {
 // Errors: ErrNotFound when there is no valid thumbnail (none, out of
 // date or damaged), ErrSize, and errors from reading the file.
 func (c *Cache) Load(src Source, size Size) (image.Image, error) {
-	p, err := c.lookup(src, size)
-	if err != nil {
-		return nil, err
-	}
-	b, err := readThumb(p, src, size)
+	p, b, err := c.find(src, size)
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +196,12 @@ func (c *Cache) SaveFailure(src Source) error {
 // that do not exist are not an error.
 func (c *Cache) Delete(uri string) error {
 	paths := []string{c.failPath(uri)}
+	k := kdeURI(uri)
 	for _, s := range sizes {
 		paths = append(paths, c.Path(uri, s))
+		if k != "" {
+			paths = append(paths, c.Path(k, s))
+		}
 	}
 	var errs []error
 	for _, p := range paths {

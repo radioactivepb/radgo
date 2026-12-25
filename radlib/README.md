@@ -473,7 +473,7 @@ containers or into the codecs works the same for every format.
 | `sys/recent` | Linux/BSD, macOS, Windows | **Experimental.** The desktop's list of recently used files, and an app's own "Open Recent" list. |
 | `sys/mimeinfo` | Linux/BSD, macOS, Windows | **Experimental.** The type of a file as the desktop sees it (shared-mime-info, the registry, Uniform Type Identifiers), with descriptions and icon names. |
 | `sys/icontheme` | Linux/BSD | **Experimental.** Finds icons by name in the freedesktop.org icon theme. |
-| `sys/thumbnail` | Linux/BSD, macOS, Windows | **Experimental.** The freedesktop.org shared thumbnail cache (a private one on macOS and Windows), and making thumbnails. |
+| `sys/thumbnail` | Linux/BSD, macOS, Windows | The freedesktop.org shared thumbnail cache (a private one on macOS and Windows), and making thumbnails. Shared on Linux with Tumbler, KDE's previews and GIO; the macOS and Windows cache has run on GitHub's machines only. |
 
 ### app
 

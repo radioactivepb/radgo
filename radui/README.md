@@ -31,13 +31,12 @@ Linux on Wayland works today: used on KDE Plasma, and tested without a
 screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, its tests run on
 GitHub's Macs, and its accessibility adapter (NSAccessibility) is
-tested in-process and tried twice by hand with VoiceOver: a short
-check passed (1.0), and a longer one (0.3) found faults, which are
-fixed since but not heard again. Windows support is **experimental** too: it is tested on
-GitHub's Windows machines and has had little time on real Windows;
-popups and drag and drop were tried there with 0.3, inline input methods
-and accessibility (UI Automation with a screen reader) were not (see
-Known gaps).
+tested in-process and has been tried with VoiceOver in parts only (see
+Known gaps). Windows support is **experimental** too: it is tested on
+GitHub's Windows machines and has had little time on real Windows.
+Popups and drag and drop were tried there with 0.3, and Narrator has
+read a document and followed typing; inline input methods and NVDA were
+not tried (see Known gaps).
 [PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
@@ -129,9 +128,9 @@ short quick start; `go doc` on it is the reference.
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process and tried twice by hand with VoiceOver: a short check passed (1.0), and a longer one (0.3) found faults, which are fixed since but not heard again), and on Windows a UI Automation adapter (tested against a fake UI Automation core, not yet with Narrator or NVDA); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process; tried with VoiceOver in parts only), and on Windows a UI Automation adapter (tested against a fake UI Automation core and on GitHub's Windows machines; on Windows 11 Narrator has read a document and followed typing, NVDA has not been tried); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1, xdg-dialog-v1 and, Experimental, linux-dmabuf-v1, presentation-time and linux-drm-syncobj-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
-| `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML; not yet run from radui against a compositor. |
+| `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML. Session management and a window blur have run from radui against KWin (KDE Plasma 6.8); no other compositor has been tried. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
 | `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
@@ -860,10 +859,8 @@ useful under a headless compositor.
   (NSTextInputClient, NSDraggingDestination/Source) are answered by
   `ffi.Stub` from replies set beforehand and recorded for the backend to
   turn into events after the AppKit call returns. Accessibility
-  (NSAccessibility) is experimental: tested in-process and tried twice
-  by hand with VoiceOver: a short check passed (1.0), and a longer one
-  (0.3) found faults, which are fixed since but not heard again (see
-  Accessibility below). Content is redrawn while the
+  (NSAccessibility) is experimental: tested in-process and tried with
+  VoiceOver in parts only (see Accessibility below). Content is redrawn while the
   user drags a window's border, but not while a window is moved.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
@@ -886,12 +883,15 @@ useful under a headless compositor.
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
-  experimental and has not met Narrator or NVDA yet
-  (a11y/NARRATOR_CHECKLIST.md); native popups are served from their own
-  windows (#36), checked against a fake UI Automation only. Content is redrawn during a live resize or move
-  (the windows run on their own UI thread); this has not yet been run on
-  real Windows. PLAN.md "Windows backend" has
-  the plan.
+  experimental. On Windows 11 (x64) Narrator was heard reading a
+  document and following typing in text fields; the rest of
+  a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights have not
+  been tried. Native popups are served from their own windows (#36),
+  checked against a fake UI Automation and on GitHub's Windows machines,
+  not with a screen reader. Content is redrawn during a live resize or
+  move (the windows run on their own UI thread); this was checked by
+  hand on Windows 11 on Arm with 1.0. PLAN.md "Windows
+  backend" has the plan.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
@@ -936,11 +936,20 @@ useful under a headless compositor.
   shape, so at fractional scales a repaint's edge could leave faint
   seams across a button).
 - **Fractional scales.** Fractional-scale buffers and keyboard focus
-  are tested in-process only: not yet on real KDE at 125% or 150%,
-  Windows or macOS.
+  are tested in-process. On real machines fractional scales have had
+  only a short look by hand, with 0.2: at 125% and 150% on
+  KDE Plasma and on Windows 11 on Arm. An Apple silicon Mac was looked
+  at on its Retina display at two sizes. Pixel checks of 0.7 on KDE
+  Plasma 6.8.4, on a virtual screen with no monitor, passed at 150% and
+  200%, and at 125% in pictures of the whole screen (pictures of a single
+  window came out resampled).
 - **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
-  Experimental (tested in-process and tried twice by hand with VoiceOver,
-  as above). Text exposes characters, words, sentences and visual lines
+  Experimental (tested in-process). With VoiceOver a short check passed
+  (1.0), and a longer one (0.3) found faults, which are fixed since; that
+  one has not been repeated. Later checks on macOS 27, driven by a script
+  that read VoiceOver's caption panel, covered trees, tables and calendar
+  days, long lists and Markdown lists; a link inside a Markdown list item
+  was not said. Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
   from the layout; password fields expose neither. While an assistive
   technology listens, the tree is updated after each painted frame,
@@ -950,8 +959,9 @@ useful under a headless compositor.
   rebuild). A widget whose `Label` or `Tooltip` changes after it is
   shown should call `Invalidate`. On macOS, Expand and Collapse reach
   tree rows only, through VoiceOver's disclosure command (VO-\, which
-  sets the row's AXDisclosing); an expander's header is pressed. Not
-  yet tried with VoiceOver on a Mac (issue #9). Scroll positions and
+  sets the row's AXDisclosing); an expander's header is pressed. With
+  VoiceOver on macOS 27 a `Tree` row was expanded and collapsed this way
+  (0.4); an expander has not been tried (issue #9). Scroll positions and
   table row and column numbers are served on Windows only (Experimental,
   new in 0.4, untried with Narrator and NVDA): AT-SPI and
   NSAccessibility ignore them. On Windows a table cell scrolled out of

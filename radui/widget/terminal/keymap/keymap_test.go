@@ -55,8 +55,29 @@ func TestKey(t *testing.T) {
 			continue
 		}
 		c.e.Pressed = true
-		if key, mods := Key(c.e); key != c.key || mods != c.mods {
-			t.Errorf("%s: key %d with %+v, want %d with %+v", c.name, key, mods, c.key, c.mods)
+		if k := Key(c.e); k.Code != c.key || k.Mods != c.mods || k.Event != keys.Press {
+			t.Errorf("%s: %+v, want %d with %+v", c.name, k, c.key, c.mods)
 		}
+	}
+}
+
+func TestKeyLayout(t *testing.T) {
+	e := window.KeyEvent{Key: window.KeyQ, Pressed: true, Repeat: true, Mods: window.ModCtrl | window.ModAlt | window.ModSuper,
+		Layout: window.KeyLayout{Position: window.KeyA, Plain: 'q', Shifted: 'Q', Typed: '@', Consumed: window.ModCtrl | window.ModAlt}}
+	want := keys.Key{Code: keys.KeyQ, Position: keys.KeyA, Plain: 'q', Shifted: 'Q', Typed: '@',
+		Mods: keys.Mods{Ctrl: true, Alt: true, Super: true}, Used: keys.Mods{Ctrl: true, Alt: true}, Event: keys.Repeat}
+	if k := Key(e); k != want {
+		t.Errorf("%+v, want %+v", k, want)
+	}
+	e = window.KeyEvent{Key: window.KeyLeft, Pressed: true, Mods: window.ModAlt}
+	if k := Key(e); k.Used != (keys.Mods{Alt: runtime.GOOS == "darwin"}) {
+		t.Errorf("Alt used up: %v", k.Used.Alt)
+	}
+	e.Pressed = false
+	if k := Key(e); k != (keys.Key{Code: keys.KeyLeft, Mods: keys.Mods{Alt: true}, Event: keys.Release}) {
+		t.Errorf("a release: %+v", k)
+	}
+	if k := Nav(window.KeyEvent{Key: window.KeyKP0, Mods: window.ModNumLock | window.ModShift}); k != (keys.Key{Code: keys.KeyKPInsert, Mods: keys.Mods{Num: true}, Event: keys.Release}) {
+		t.Errorf("Nav: %+v", k)
 	}
 }

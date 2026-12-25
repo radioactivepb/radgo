@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 // Target returns what an update replaces for the running program: the

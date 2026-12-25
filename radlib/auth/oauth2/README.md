@@ -76,6 +76,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 ## Variables
 
+<a name="ErrInsecureAuth"></a>ErrInsecureAuth is matched by the error for an endpoint that is neither https nor http on "localhost" or a loopback IP address, when Config.AllowInsecureAuth is false. Nothing has been sent then.
+
+```go
+var ErrInsecureAuth = errors.New("oauth2: refusing to send credentials without TLS")
+```
+
 <a name="ErrNoRefreshToken"></a>ErrNoRefreshToken is returned by Refresh with an empty refresh token, and by a RefreshingSource whose token has expired and has none. The user has to sign in again.
 
 ```go
@@ -123,6 +129,8 @@ func ParseRedirect(u *url.URL, state, issuer string) (string, error)
 ```
 
 ParseRedirect checks an authorization redirect (the request to the redirect URI) and returns the code. It checks state, which must not be empty, reports an error response as \*Error, and, when issuer is not empty, checks the RFC 9207 "iss" parameter against it (a mix\-up attack defence). A redirect without "iss" is accepted, since many servers send none.
+
+Experimental: its arguments may move into an options struct, so that a missing "iss" can be refused (RFC 9207 section 2.4).
 
 <a name="S256Challenge"></a>
 ## func S256Challenge
@@ -223,6 +231,20 @@ type Config struct {
     // AuthStyleAuto.
     AuthStyle AuthStyle
 
+    // RequireIssuer makes AuthorizeLoopback refuse a redirect without an
+    // "iss" parameter, which then must equal Issuer (RFC 9207 section
+    // 2.4). ServerMetadata.Config sets it when the server says that it
+    // sends one. An app that receives the redirect itself and calls
+    // ParseRedirect has to check that "iss" is there.
+    RequireIssuer bool
+
+    // AllowInsecureAuth allows requests to the token, device
+    // authorization, revocation and introspection endpoints over plain
+    // http to a host other than loopback. False refuses them with
+    // ErrInsecureAuth, since they carry the client secret, tokens and
+    // codes.
+    AllowInsecureAuth bool
+
     // HTTPClient sends the requests; nil means http.DefaultClient. A
     // client stored in the context under HTTPClientKey takes precedence.
     HTTPClient *http.Client
@@ -294,7 +316,7 @@ func main() {
 func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error)
 ```
 
-AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it (open the system browser there), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used. opt is as for NewLoopback, and may be nil; an empty opt.Issuer means c.Issuer. opts are added to the authorization URL only.
+AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it (open the system browser there), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used. opt is as for NewLoopback, and may be nil; an empty opt.Issuer means c.Issuer, and either RequireIssuer counts. opts are added to the authorization URL only.
 
 <a name="Config.Client"></a>
 ### func (\*Config) Client
@@ -410,6 +432,8 @@ func (c *Config) PasswordCredentials(ctx context.Context, username, password str
 
 PasswordCredentials uses the resource owner password grant. It is deprecated by OAuth 2.1 and only here for legacy servers.
 
+Experimental: it may be removed, as RFC 9700 section 2.4 says that this grant must not be used.
+
 <a name="Config.Refresh"></a>
 ### func (\*Config) Refresh
 
@@ -518,6 +542,9 @@ type Loopback struct {
     // redirect. Defaults say the window can be closed. A "%s" in
     // FailureHTML is replaced with the error, escaped for HTML. Change
     // them before the browser is opened.
+    //
+    // Experimental: they may move to LoopbackOptions, as setting them on a
+    // running server races with its requests.
     SuccessHTML, FailureHTML string
     // contains filtered or unexported fields
 }
@@ -560,6 +587,10 @@ type LoopbackOptions struct {
     // Issuer, if not empty, is the server's issuer identifier: a redirect
     // whose "iss" parameter (RFC 9207) names another fails.
     Issuer string
+    // RequireIssuer makes a redirect without "iss" fail, for a server whose
+    // metadata says that it sends one (RFC 9207 section 2.4). It needs an
+    // Issuer.
+    RequireIssuer bool
 }
 ```
 
@@ -576,6 +607,9 @@ type RefreshingSource struct {
     // used. It is called one token at a time, on the refresh's own
     // goroutine, before any caller gets the token; it must not call back
     // into the source.
+    //
+    // Experimental: it may take a context and return an error, so that a
+    // failed save of the token can be reported.
     OnRefresh func(*Token)
     // contains filtered or unexported fields
 }
@@ -638,6 +672,8 @@ FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "
 
 RFC 8414 inserts the well\-known path before the issuer's path; OpenID Connect appends it. For an issuer with a path, both are tried.
 
+Experimental: its arguments may move into an options struct, as a parameter cannot be added later.
+
 <a name="ServerMetadata.Config"></a>
 ### func (\*ServerMetadata) Config
 
@@ -645,7 +681,7 @@ RFC 8414 inserts the well\-known path before the issuer's path; OpenID Connect a
 func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config
 ```
 
-Config returns a client Config for this server.
+Config returns a client Config for this server, with RequireIssuer set when AuthorizationResponseIssParameterSupported is.
 
 <a name="Token"></a>
 ## type Token

@@ -113,8 +113,8 @@ type Options struct {
 
 	// MaxRetryAfter is the longest server-requested delay (from After or a
 	// StatusError) that is waited for; a longer request ends the retries
-	// with an error wrapping ErrExhausted. Zero or negative means
-	// DefaultMaxRetryAfter.
+	// with an error wrapping ErrExhausted. Zero means
+	// DefaultMaxRetryAfter; a negative value means no limit.
 	MaxRetryAfter time.Duration
 
 	// OnRetry, if not nil, is called on the waiting goroutine before each
@@ -254,8 +254,10 @@ func NewBackoff(opt *Options) *Backoff {
 	if o.MaxAttempts == 0 {
 		o.MaxAttempts = DefaultMaxAttempts
 	}
-	if o.MaxRetryAfter <= 0 {
+	if o.MaxRetryAfter == 0 {
 		o.MaxRetryAfter = DefaultMaxRetryAfter
+	} else if o.MaxRetryAfter < 0 {
+		o.MaxRetryAfter = math.MaxInt64
 	}
 	if o.Clock == nil {
 		o.Clock = systemClock{}

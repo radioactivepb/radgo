@@ -16,7 +16,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 
 **Design: primitives, not a framework**
 
-RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3 and still Experimental), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
+RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
@@ -103,7 +103,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging` and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7) and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging` and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -117,7 +117,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
-| `widget/tray` | Stable | Opt-in tray glue over `radlib/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows and macOS run by test and not looked at). |
+| `widget/tray` | Experimental | Opt-in tray glue over `radlib/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows and macOS run by test and not looked at). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
@@ -263,7 +263,7 @@ Wayland has no way to read back "minimized".
 A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
 can be seen (minimized, covered, on another workspace, screen locked),
 so that an app can stop blinking and animating; on X11 and Windows that
-is little more than minimized. It is experimental.
+is little more than minimized.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
@@ -278,9 +278,8 @@ user's attention without taking the focus
 with no input serial on Wayland, `FlashWindowEx` on Windows,
 `requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
 a second launch hands its arguments to `OnOpen` in the first and the
-window is raised with the launch's activation token. All of this is
-experimental; on Windows and macOS only parts of it are tested (see the
-package documentation).
+window is raised with the launch's activation token. On Windows and
+macOS only parts of this are tested (see the package documentation).
 
 ### Popups
 
@@ -866,7 +865,7 @@ that is untried may work, and nobody has seen it work.
 | Clipboard | Supported. The rich clipboard was tried by hand only in part |
 | Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
 | Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
-| Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
+| Graphics card drawing (`gfx/gpu`) | Supported, and off unless the app asks for it. Popups are drawn by the CPU. Direct3D 12 (`RADUI_GPU=d3d12`) is for trying out only |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
 | Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
 | Printing (`widget/print`) | Experimental, and untried on a PC |
@@ -998,9 +997,10 @@ that is untried may work, and nobody has seen it work.
   sets the row's AXDisclosing); an expander's header is pressed. With
   VoiceOver on macOS 27 a `Tree` row was expanded and collapsed this way
   (0.4); an expander has not been tried (issue #9). Scroll positions and
-  table row and column numbers are served on Windows only (Experimental,
-  new in 0.4, untried with Narrator and NVDA): AT-SPI and
-  NSAccessibility ignore them. On Windows a table cell scrolled out of
+  table row and column numbers are served on Windows (new in 0.4, untried
+  with Narrator and NVDA); the macOS adapter counts rows and columns by
+  them and says which column a cell of a row is in, and AT-SPI ignores
+  them. On Windows a table cell scrolled out of
   view is not offered until it is scrolled into view, rows drawn with
   their own widgets (`List.Row`) get no cells, and there are no row
   headers.

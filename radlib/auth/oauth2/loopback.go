@@ -23,6 +23,9 @@ type Loopback struct {
 	// redirect. Defaults say the window can be closed. A "%s" in
 	// FailureHTML is replaced with the error, escaped for HTML. Change
 	// them before the browser is opened.
+	//
+	// Experimental: they may move to LoopbackOptions, as setting them on a
+	// running server races with its requests.
 	SuccessHTML, FailureHTML string
 
 	ln     net.Listener
@@ -31,6 +34,7 @@ type Loopback struct {
 	once   sync.Once
 	state  string
 	issuer string
+	reqIss bool // RequireIssuer
 }
 
 type loopbackResult struct {
@@ -44,6 +48,10 @@ type LoopbackOptions struct {
 	// Issuer, if not empty, is the server's issuer identifier: a redirect
 	// whose "iss" parameter (RFC 9207) names another fails.
 	Issuer string
+	// RequireIssuer makes a redirect without "iss" fail, for a server whose
+	// metadata says that it sends one (RFC 9207 section 2.4). It needs an
+	// Issuer.
+	RequireIssuer bool
 }
 
 // NewLoopback listens on 127.0.0.1 on a free port. state is the value the
@@ -57,6 +65,9 @@ func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error) {
 	if opt != nil {
 		o = *opt
 	}
+	if o.RequireIssuer && o.Issuer == "" {
+		return nil, errors.New("oauth2: RequireIssuer needs an Issuer")
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("oauth2: loopback listener: %w", err)
@@ -67,6 +78,7 @@ func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error) {
 		result:      make(chan loopbackResult, 1),
 		state:       state,
 		issuer:      o.Issuer,
+		reqIss:      o.RequireIssuer,
 		SuccessHTML: "<!doctype html><title>Signed in</title><p>You are signed in. You can close this window.</p>",
 		FailureHTML: "<!doctype html><title>Sign-in failed</title><p>Sign-in failed: %s</p>",
 	}
@@ -78,7 +90,7 @@ func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error) {
 }
 
 func (l *Loopback) handle(w http.ResponseWriter, r *http.Request) {
-	code, err := ParseRedirect(r.URL, l.state, l.issuer)
+	code, err := parseRedirect(r.URL, l.state, l.issuer, l.reqIss)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
@@ -127,11 +139,15 @@ func (l *Loopback) Close() error {
 // with it (open the system browser there), waits for the redirect and
 // exchanges the code. The Config's RedirectURL is ignored; a copy with
 // the loopback URL is used. opt is as for NewLoopback, and may be nil; an
-// empty opt.Issuer means c.Issuer. opts are added to the authorization URL
+// empty opt.Issuer means c.Issuer, and either RequireIssuer counts. opts are added to the authorization URL
 // only.
 func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error) {
 	if open == nil {
 		return nil, errors.New("oauth2: AuthorizeLoopback needs an open function")
+	}
+	// Before the user signs in for nothing.
+	if err := c.checkSecure(c.TokenURL); c.TokenURL != "" && err != nil {
+		return nil, err
 	}
 	var o LoopbackOptions
 	if opt != nil {
@@ -140,6 +156,7 @@ func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string
 	if o.Issuer == "" {
 		o.Issuer = c.Issuer
 	}
+	o.RequireIssuer = o.RequireIssuer || c.RequireIssuer
 	state := GenerateState()
 	l, err := NewLoopback(state, &o)
 	if err != nil {

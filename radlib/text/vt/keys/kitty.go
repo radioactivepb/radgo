@@ -10,8 +10,6 @@ import "unicode/utf8"
 
 // KittyFlags are the enhancements of the kitty keyboard protocol that a
 // program has turned on, or'ed together.
-//
-// Experimental: new in 0.7.
 type KittyFlags uint32
 
 // The protocol's enhancement flags.

@@ -28,7 +28,7 @@ if cerr := r.Close(); err == nil {
 }
 ```
 
-Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active](<#Options>). Connections go through [Options.Dial](<#Options>), so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
+Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active]. Connections go through [Options.Dial], so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
@@ -38,13 +38,13 @@ Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine li
 
 ### Security
 
-Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress](<#Options>) is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize](<#Options>) and listings by [Options.MaxListSize](<#Options>); file downloads are not bounded (wrap the reader in an io.LimitReader).
+Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. Dial refuses to send a named user's password that way, except to a loopback address, with [ErrInsecureAuth](<#ErrTooLarge>) unless [Options.AllowInsecureAuth] is set. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress] is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize] and listings by [Options.MaxListSize]; file downloads are not bounded (wrap the reader in an io.LimitReader).
 
 A download can end early without an error: crypto/tls reports a TCP close at a record boundary like a TLS close\_notify, and many FTP servers send none, so an attacker on the path can cut a TLS data connection short, and the server may still answer 226 since it wrote everything. Plain FTP has the same weakness. Check the length with [Conn.Size](<#Conn.Size>) when it matters.
 
 In active mode, the client accepts exactly one data connection, and only from the control connection's server. A connection from any other address fails the transfer and closes the Conn, so active mode is for trusted networks (EPRT and PORT travel in clear text without TLS). A server that cannot connect usually answers 425 on the control connection; that reply ends the wait for the data connection. [Conn.Close](<#Conn.Close>) may be called from another goroutine to stop a call that waits on a silent server. A [Conn.Retrieve](<#Conn.Retrieve>) reader's Close may also be called from another goroutine to abort a blocked Read.
 
-A server reply the client did not ask for, such as a 1xx reply to a command that has no data transfer, makes the Conn unusable (its next call returns the error) rather than read later replies out of step.
+A server reply the client did not ask for, such as a 1xx reply to a command that has no data transfer, makes the Conn unusable (its next call returns an error matching [ErrClosed](<#ErrTooLarge>)) rather than read later replies out of step.
 
 ### Status
 
@@ -177,15 +177,21 @@ var (
     // ErrInvalidArg is returned for a path or command containing CR, LF
     // or NUL, which would let it add commands of its own.
     ErrInvalidArg = errors.New("ftp: CR, LF or NUL in argument")
-    // ErrClosed is returned by calls on a closed Conn.
+    // ErrClosed is returned by calls on a closed Conn, and matched by the
+    // error of every call after one that made the Conn unusable: Dial again.
     ErrClosed = errors.New("ftp: connection closed")
+    // ErrInsecureAuth is returned by Dial when Options.User names a user
+    // other than "anonymous" or "ftp", TLS is NoTLS, the connection is not to
+    // a loopback address through the default dialer, and AllowInsecureAuth
+    // is false. Nothing has been sent then.
+    ErrInsecureAuth = errors.New("ftp: refusing to send a password without TLS")
 )
 ```
 
 <a name="Conn"></a>
 ## type Conn
 
-Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the middle of a command, the Conn is unusable and every call returns that error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
+Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the middle of a command, the Conn is unusable: every later call returns an error that matches ErrClosed and says what happened, but does not match the earlier call's ctx error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
 
 ```go
 type Conn struct {
@@ -200,7 +206,7 @@ type Conn struct {
 func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error)
 ```
 
-Dial connects to the FTP server at addr ("host:port", or "host" for the default port), and logs in. ctx bounds the connection and login; Dial returns an error wrapping ctx.Err() when it ends first. A refused login or TLS upgrade is a \*[ReplyError](<#ReplyError>).
+Dial connects to the FTP server at addr ("host:port", or "host" for the default port), and logs in. ctx bounds the connection and login; Dial returns an error wrapping ctx.Err() when it ends first. A refused login or TLS upgrade is a \*[ReplyError](<#ReplyError>). A password is not sent over plain FTP to another machine unless Options.AllowInsecureAuth is set (see ErrInsecureAuth).
 
 <a name="Conn.Append"></a>
 ### func (\*Conn) Append
@@ -267,6 +273,8 @@ List returns the lines of a directory listing (LIST) of path, or of the current 
 
 A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
 
+Experimental: it may be renamed ListLines, which leaves List for a parsed listing.
+
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
 
@@ -293,6 +301,8 @@ func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
 NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
+
+Experimental: it may be renamed or changed together with List.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit
@@ -409,8 +419,16 @@ type Options struct {
     // Empty means a server that asks fails the login.
     Account string
 
-    // TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS.
+    // TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS,
+    // with which Dial refuses a User and Password with ErrInsecureAuth
+    // unless the default dialer reached a loopback address or
+    // AllowInsecureAuth is set.
     TLS TLSMode
+    // AllowInsecureAuth allows logging in as User over plain FTP (NoTLS) to
+    // a host that is not loopback, where anyone on the way can read the
+    // password. False refuses it with ErrInsecureAuth. Anonymous logins
+    // are always allowed.
+    AllowInsecureAuth bool
     // TLSConfig configures TLS. Nil means a default configuration.
     // It is cloned; an empty ServerName becomes the host of addr, and a
     // nil ClientSessionCache gets one, so data connections can resume the
@@ -438,6 +456,8 @@ type Options struct {
     // ListHidden makes List and NameList ask for hidden files too, with
     // the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
     // leave out otherwise. The listing may then have "." and ".." entries.
+    //
+    // Experimental: it may move into options of List.
     ListHidden bool
     // DisableEPSV makes passive mode use only PASV.
     DisableEPSV bool

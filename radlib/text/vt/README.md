@@ -43,6 +43,45 @@ Writing over or erasing a cell of a block removes the block. What of it is in th
 
 One text has at most 4096 bytes, as the protocol says; a longer one is shown at the normal size. A Screen keeps 16 MiB of different texts and sizes, with 128 bytes counted for each besides its text, which is about 130,000 short ones. Those that no cell refers to are reclaimed, and if that does not make room, new text is shown at the normal size.
 
+### Differences from xterm and kitty
+
+What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. internal/vtsuite runs them, and its testdata names each test.
+
+Not supported:
+
+```
+CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
+CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
+CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
+CSI ? 2 l, ESC Z            VT52 mode, DECID
+CSI ... " p                 operating levels (DECSCL); ESC SP G and 8-bit controls
+ESC # 3 to ESC # 6          lines of double width and height
+ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
+ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
+OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
+DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
+CSI n + T                   scrolling back rows from the history (kitty)
+CSI > ... SP q              more than one cursor (kitty)
+CSI ? 2033 h                reports whether the window can be seen (kitty)
+APC G ... P= Q= H= V=       images placed relative to others (kitty)
+```
+
+On purpose:
+
+```
+CSI ... t, CSI 20 t, 21 t   programs neither move the window nor read its title
+CSI ... * y, CSI ... # |    nor what others have written (DECRQCRA, XTREPORTSGR)
+CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
+CSI n b                     REP repeats the last character also after a control
+OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
+F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
+a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
+letters and their accents   are composed (NFC); a cell keeps 16 combining characters
+U+00AD, U+200B              a soft hyphen takes a cell, a zero width space is dropped
+images with a number (I=)   get ids from 2147483649 on
+```
+
 ### Security
 
 Everything Write receives is untrusted: a program on another machine (over ssh) controls it. Write must not panic on it, and what it keeps is bounded:
@@ -63,7 +102,9 @@ Because ids are reclaimed once no cell of the Screen uses them, a Cell copied ou
 
 ### Status
 
-Experimental: contributed from RadTerm (internal/vt), where it is the terminal every RadTerm window runs. It is checked against RadTerm's own tests and daily use, not against xterm's or kitty's test suites; sixel and kitty graphics, reflow and the shell integration heuristics are the least checked parts.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>) and what belongs to it) or say which shell that is ([Screen.SetShell](<#Screen.SetShell>)), which still change with the shells they follow.
+
+The package comes from RadTerm (internal/vt), where it is the terminal every window runs. Besides RadTerm's own tests and daily use it is checked with the public test suites esctest and vttest and with kitty's own tests: what differs is not supported or on purpose, and listed under "Differences from xterm and kitty". They don't cover sixel and iTerm2 pictures, the shell integration, and most of reflow, which are the least checked parts. How a sequence is taken may still get closer to what xterm does.
 
 <details><summary>Example</summary>
 <p>
@@ -597,7 +638,7 @@ type Modes struct {
     FocusReport bool // 1004: send CSI I / CSI O when focus changes
     SyncOutput  bool // 2026: the program is mid-update; see SyncHold
     // 2027: a grapheme cluster takes one cell group, as wide as the
-    // cluster; see Screen.cluster. Off, every character advances the
+    // cluster. Off, every character advances the
     // cursor by its own width, as wcwidth has it.
     GraphemeCluster bool
     // 2031: report the theme turning dark or light (CSI ? 997 ; 1|2 n).
@@ -630,8 +671,6 @@ func (m Modes) Keys() keys.Modes
 ```
 
 Keys returns the modes that change what keys send, for keys.Encode.
-
-Experimental: new in 0.7.
 
 <a name="MouseMode"></a>
 ## type MouseMode
@@ -842,7 +881,7 @@ Experimental: new in 1.0.
 <a name="Pos"></a>
 ## type Pos
 
-Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the first screen row is line History.total, the newest history line is total\-1, and so on. A change of width renumbers them; see Resize.
+Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the bottom screen row is [Screen.LastLine](<#Screen.LastLine>), the row above it one less, and so on up into the history, whose oldest line is [Screen.FirstLine](<#Screen.FirstLine>). A change of width renumbers them; see [Screen.Resize](<#Screen.Resize>).
 
 ```go
 type Pos struct {
@@ -908,8 +947,6 @@ type PromptMark struct {
     // Out is where the command's output starts (the 133 C mark), also
     // when it starts with blank lines. Without Ran, Out.Line is -1; it is
     // below FirstLine if that row is no longer in the history.
-    //
-    // Experimental: new in 0.6.
     Out Pos
 }
 ```
@@ -991,6 +1028,8 @@ func (s *Screen) CancelResize()
 ```
 
 CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.CancelWait"></a>
 ### func (\*Screen) CancelWait
@@ -1104,6 +1143,8 @@ func (s *Screen) FinishResize() bool
 
 FinishResize takes the size given to ResizeAtRedraw now, if the sign of the redraw has come and only its first character has not: a shell with no room to draw its prompt in, one column wide for one, erases and prints nothing. It reports whether the size was taken.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.FirstLine"></a>
 ### func (\*Screen) FirstLine
 
@@ -1121,8 +1162,6 @@ func (s *Screen) HistoryEdits() int
 ```
 
 HistoryEdits counts the changes to lines that were in the history already: a reflow, or rows of a shell's prompt taken out of it or put back (see ResizeAtRedraw). As long as it stays the same, the line of a number (see Pos) never changes, so a drawing of it can be kept. Lines that come in at the end or are dropped at the start do not count.
-
-Experimental: new in 0.4.
 
 <a name="Screen.HistoryLen"></a>
 ### func (\*Screen) HistoryLen
@@ -1306,6 +1345,8 @@ func (s *Screen) RepaintDone()
 
 RepaintDone says that nothing more of the repaint a pseudo console answered the last size with is on its way (see SetRepaintsOnResize). The front end calls it a moment after TakeResized has reported the size. A cursor address before that is taken for more of the repaint.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.ReportSize"></a>
 ### func (\*Screen) ReportSize
 
@@ -1322,7 +1363,7 @@ ReportSize sends the size in\-band (mode 2048: CSI 48 ; rows ; cols ; height px 
 func (s *Screen) Resize(cols, rows int, track ...*Pos)
 ```
 
-Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
+Resize changes the grid size. When the width changes, the primary screen and its history are reflowed: wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
 
 Reflowing renumbers lines, so a Pos from before means something else after. Pass pointers to the positions to keep (each once): they are changed to where their text is now. Lines that scroll into history during a reflow are not counted by TakeScrolled; pass the position of the top of a scrolled\-back view instead.
 
@@ -1333,7 +1374,9 @@ Reflowing renumbers lines, so a Pos from before means something else after. Pass
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)
 ```
 
-ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size: see pendingSize. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.ResizePending"></a>
 ### func (\*Screen) ResizePending
@@ -1343,6 +1386,8 @@ func (s *Screen) ResizePending() bool
 ```
 
 ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.Resume"></a>
 ### func (\*Screen) Resume
@@ -1440,6 +1485,8 @@ func (s *Screen) SetRepaintsOnResize(on bool)
 
 SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when that repaint has come, and the history then ends where it starts. Call RepaintDone a moment after TakeResized has reported the size. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.SetScrollback"></a>
 ### func (\*Screen) SetScrollback
 
@@ -1459,6 +1506,8 @@ func (s *Screen) SetShell(k ShellKind)
 SetShell says which shell is at the prompt. How a shell draws its prompt again after a new size differs from one to the next, and the screen needs to tell its drawing from output (see Resize and ResizeAtRedraw). zsh erases to the end of the screen from where it is about to draw, so its prompt's first row is known without OSC 133 marks too.
 
 Call it when a shell comes to the foreground; while a command of its own runs, the kind stays that of the shell. Saying the same kind again changes nothing. When another shell takes over, ShellChanged is to be called too.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.SetShellEditing"></a>
 ### func (\*Screen) SetShellEditing
@@ -1502,6 +1551,8 @@ func (s *Screen) SettleRedraw()
 
 SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that are probably copies of the prompt are held back until the new drawing shows their text, and go back into the history now if it has not. Call it a moment after TakeResized has reported the size, when the shell has had time to draw.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.ShellChanged"></a>
 ### func (\*Screen) ShellChanged
 
@@ -1510,6 +1561,8 @@ func (s *Screen) ShellChanged()
 ```
 
 ShellChanged says that another shell edits at the terminal than the one before, as when one was started from the other: call it then besides SetShell, also when both are of the same kind. Whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted
@@ -1593,6 +1646,8 @@ func (s *Screen) TakeResized() bool
 ```
 
 TakeResized reports whether the screen has taken a size given to ResizeAtRedraw since the last call.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.TakeScrolled"></a>
 ### func (\*Screen) TakeScrolled
@@ -1708,6 +1763,8 @@ Write feeds program output into the terminal. It takes all of p and never fails.
 ## type ShellKind
 
 ShellKind is a shell whose way of drawing its prompt the screen knows.
+
+Experimental: how a shell's redraw is followed may still change.
 
 ```go
 type ShellKind uint8

@@ -46,16 +46,25 @@ These packages were Experimental in 0.6 and are Stable now, so from 1.0 they cha
 - `radlib/image/tiff`, `xcursor`
 - `radlib/intl/po`
 - `radlib/media/audio`, `flac`, `mp3`, `opus`, `vorbis`, `wav`
-- `radlib/net/download`, `ftp`, `mailsubmit`, `netrc`, `retry`, `socks`, `webdav`, `webdav/caldav`, `webdav/carddav`
-- `radlib/storage/filesync`, `kv/table`, `lru`
-- `radlib/sys/ffi` (on macOS only), `objc`, `proc`, `serial`, `sound`, `term`, `trash`, `tray`
+- `radlib/net/download`, `ftp`, `netrc`, `retry`, `socks`, `webdav`
+- `radlib/storage/lru`
+- `radlib/sys/proc`, `serial`, `sound`, `term`, `trash`, `tray`
 - `radlib/text/ansi`, `columns`, `editorconfig`, `fuzzy`
 - `radlib/web/html/sanitize`, `web/pagemeta`
-- `radui/widget/tray`
 
-Some names in them are still marked Experimental: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `OnMenu`, `CloseMenu` and `WaitForHost` of `sys/tray`; `NewBadge` and `NotifyEvents` of `widget/tray`; and `Stub` and what goes with it in `sys/ffi`. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
+Some names in them are still marked Experimental, among them: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `Cache.AddTTL` and `Unlocked.AddTTL` of `storage/lru`; `Config.PasswordCredentials` and `ParseRedirect` of `auth/oauth2`; `Decoder` of `media/opus`; `Port.Drain` of `sys/serial`; `Options.Path` of `net/netrc`; `Options.ListHidden` of `net/ftp`; `DiscoverService` of `net/webdav`; and in `sys/tray` `OnMenu`, `CloseMenu`, `WaitForHost`, `OnScroll`, the status and the attention icon. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
 
 The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marked Experimental, a package or a name, can change in any minor release. A package says so under "Status" in its documentation, and a name in its own comment.
+
+## What 1.0 changes after 0.7
+
+- `radlib/auth/oauth2`: for a server reached over plain http that is not on this machine (such as `http://keycloak:8080` between containers), set `Config.AllowInsecureAuth`, or better use https. `Config` values from `ServerMetadata.Config` or `oidc.Provider.OAuth2Config` need it set as well.
+- `radlib/net/ftp`: set `Options.TLS` to `ftp.ExplicitTLS`. For a server without TLS, or a connection through `Options.Dial` without TLS, set `Options.AllowInsecureAuth`; the password then goes in clear text. To see whether a `Conn` must be dialled again, test `errors.Is(err, ftp.ErrClosed)`.
+- `radlib/sys/serial`: write `errors.Is(err, serial.ErrPortLost)` in place of `err == io.EOF`.
+- `radlib/storage/kv/table`: to drop a unique index, rename it or make it one that is not unique, append a migration that returns each record as it is.
+- `radlib/sys/trash`, only for apps that tested both errors: look at `ctx.Err()` first; the item may have been moved.
+- `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
+- `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 
 ## New
 

@@ -41,7 +41,9 @@ A Client is safe for concurrent use.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no sync\-collection, and fails a whole multiget with 404 when one of its paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it applies query filters wrongly and answers 500 to a bad sync token. Not tried against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is untested.
+Experimental: how to ask for a vCard version, and the options of Sync, are not settled.
+
+Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no sync\-collection, and fails a whole multiget with 404 when one of its paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it applies query filters wrongly and answers 500 to a bad sync token. Not tried against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is untested.
 
 <details><summary>Example</summary>
 <p>
@@ -291,6 +293,8 @@ func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, err
 ```
 
 Sync returns the changes to address book book since token ("" for all cards): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed card that the multiget answers 404 Not Found for is in Removed; one it does not return, or returns with another error status or without card data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
+
+Experimental: it may take options, such as to read only hrefs and ETags.
 
 <a name="Client.WebDAV"></a>
 ### func (\*Client) WebDAV

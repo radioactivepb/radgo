@@ -66,7 +66,8 @@ func killSchema(version, variant int) table.Schema[killRec] {
 		}})
 	}
 	if variant%3 == 0 {
-		// Once unique and once not: it is rebuilt.
+		// Once unique and once not: it is rebuilt when it becomes unique, and
+		// after a migration.
 		s.Indexes = append(s.Indexes, table.Index[killRec]{Name: "size", Unique: variant%2 == 0, Key: func(r killRec) []byte {
 			if variant%2 == 0 {
 				return table.Tuple(table.Int64(int64(len(r.Body))), []byte(r.ID))
@@ -85,6 +86,17 @@ func killSchema(version, variant int) table.Schema[killRec] {
 		})
 	}
 	return s
+}
+
+// killNew opens the collection with a set of indexes, or with set 0, which
+// has them all, when the file has a unique index that the set lacks: that
+// goes only with a migration.
+func killNew(db *kv.DB, version, variant int) (*table.Collection[killRec], error) {
+	c, err := table.New(db, killSchema(version, variant))
+	if errors.Is(err, table.ErrNewerSchema) {
+		c, err = table.New(db, killSchema(version, 0))
+	}
+	return c, err
 }
 
 // killOpen is kv.Open after a kill: Linux can take a moment to drop the lock
@@ -204,7 +216,7 @@ func TestTableKillChild(t *testing.T) {
 	open := func() bool {
 		mu.Lock()
 		defer mu.Unlock()
-		next, err := table.New(db, killSchema(version, r.Intn(6)))
+		next, err := killNew(db, version, r.Intn(6))
 		if isFull(err) {
 			return false
 		}
@@ -390,9 +402,9 @@ func tableKill(t *testing.T, seed int64) {
 		if err := db.Check(); err != nil {
 			t.Fatalf("round %d: %v", round, err)
 		}
-		c, err := table.New(db, killSchema(version, 0))
+		c, err := killNew(db, version, 4)
 		for tries := 0; isFull(err) && tries < 6; tries++ {
-			c, err = table.New(db, killSchema(version, tries))
+			c, err = killNew(db, version, tries)
 		}
 		if isFull(err) {
 			db.Close()

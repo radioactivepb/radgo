@@ -180,10 +180,11 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return n, ErrTimeout
 	}
-	if errors.Is(s.lost(err), ErrPortLost) {
-		// A lost port is the end of the stream, whether the system says so
-		// or fails the read, as macOS does now and then for a revoked tty.
-		return n, io.EOF
+	if err != io.EOF && errors.Is(s.lost(err), ErrPortLost) {
+		// The system reports a lost port as the end of the file, or fails
+		// the read, as macOS does now and then for a revoked tty. The error
+		// matches io.EOF either way.
+		err = fmt.Errorf("%w: %w", io.EOF, err)
 	}
 	return n, err
 }
@@ -231,7 +232,9 @@ func (s *sysPort) close() error { return s.f.Close() }
 // device, still there, refused a request such as setting DTR, and a revoked
 // tty on macOS gives ENOENT or ENOTTY. So for those lost reads the terminal
 // settings, which the kernel answers without asking the device. That worked
-// when the port was opened, so if it fails now the port is lost.
+// when the port was opened, so if it fails now the port is lost. A read that
+// meets the end of the file, which only a tty that has hung up has, is a lost
+// port too.
 func (s *sysPort) lost(err error) error {
 	return lostErr(err, func() error {
 		var t syscall.Termios
@@ -241,6 +244,9 @@ func (s *sysPort) lost(err error) error {
 
 // lostErr is lost with the settings request as a parameter, for the tests.
 func lostErr(err error, settings func() error) error {
+	if err == io.EOF {
+		return fmt.Errorf("%w: %w", ErrPortLost, err)
+	}
 	var code syscall.Errno
 	if !errors.As(err, &code) {
 		return err

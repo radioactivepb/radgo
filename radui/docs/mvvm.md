@@ -12,8 +12,8 @@ go run ./examples/mvvm
 go test ./examples/mvvm
 ```
 
-`Value`, `Bind` and the `Bind...` methods are new in 0.3 and marked
-Experimental: they may still change before they are declared stable.
+`Value`, `Bind` and the `Bind...` methods are new in 0.3 and, from 0.7,
+inside the compatibility promise.
 See "Data binding" in the `widget` package doc for the rules this page
 relies on.
 

@@ -220,6 +220,13 @@ func (s *Screen) decrqss(pt string) {
 		v = strconv.Itoa(s.left+1) + ";" + strconv.Itoa(s.right+1) + "s"
 	case " q": // DECSCUSR
 		v = strconv.Itoa(s.decscusrParam()) + " q"
+	case "\"q": // DECSCA
+		v = "0\"q"
+		if s.cur.style.Attr&AttrProtected != 0 {
+			v = "1\"q"
+		}
+	case "\"p": // DECSCL: a VT220 with 7-bit controls, as DA1 says
+		v = "62;1\"p"
 	default:
 		s.send("\x1bP0$r\x1b\\")
 		return

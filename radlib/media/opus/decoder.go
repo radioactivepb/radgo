@@ -173,17 +173,26 @@ const MaxPacketSamples = maxPacket
 // over a network (RTP, WebRTC). For files, use Reader. Make one with
 // NewDecoder; the zero value is not usable. Use it from one goroutine at a
 // time.
+//
+// Experimental: no program has received Opus over a network with it yet, and
+// in-band FEC is missing.
 type Decoder struct {
 	m *multi
 }
 
 // DecoderOptions configures a Decoder. There are no settings yet; pass nil.
+//
+// Experimental: no program has received Opus over a network with it yet, and
+// in-band FEC is missing.
 type DecoderOptions struct{}
 
 // NewDecoder returns a Decoder that gives 1 or 2 channels; for another
 // number the error matches ErrUnsupported. The Decoder takes mono and
 // stereo packets alike: a mono packet is given to both channels, and a
 // stereo packet is mixed to one. opt may be nil.
+//
+// Experimental: no program has received Opus over a network with it yet, and
+// in-band FEC is missing.
 func NewDecoder(channels int, opt *DecoderOptions) (*Decoder, error) {
 	if channels != 1 && channels != 2 {
 		return nil, fmt.Errorf("%w: a Decoder for %d channels", ErrUnsupported, channels)

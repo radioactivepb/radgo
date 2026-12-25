@@ -311,7 +311,7 @@ func (c *Conn) accept(ctx context.Context, ln net.Listener, verb string) (net.Co
 
 // acceptResult reports the outcome of an Accept bounded by ctx.
 func acceptResult(ctx context.Context, conn net.Conn, err error) (net.Conn, error) {
-	cerr := ctx.Err() // also catches a cancel whose deadline accept replaced
+	cerr := ctxErr(ctx) // also catches a cancel whose deadline accept replaced
 	if err == nil && cerr == nil {
 		return conn, nil
 	}
@@ -549,7 +549,7 @@ func (r *reader) Read(p []byte) (int, error) {
 			err = io.EOF
 		}
 	} else {
-		if cerr := r.ctx.Err(); cerr != nil {
+		if cerr := ctxErr(r.ctx); cerr != nil {
 			err = cerr
 		}
 		if r.c.isClosed() {
@@ -622,7 +622,7 @@ func (r *reader) doFinish(complete bool) error {
 	}
 	// After SetDeadline, which can replace the one the watch set when
 	// ctx ended.
-	if cerr := r.ctx.Err(); cerr != nil {
+	if cerr := ctxErr(r.ctx); cerr != nil {
 		r.stop()
 		r.data.Close()
 		err := fmt.Errorf("ftp: %w", cerr)
@@ -639,7 +639,7 @@ func (r *reader) doFinish(complete bool) error {
 	if err != nil {
 		var re *ReplyError
 		if !errors.As(err, &re) {
-			if cerr := r.ctx.Err(); cerr != nil {
+			if cerr := ctxErr(r.ctx); cerr != nil {
 				err = fmt.Errorf("ftp: %w", cerr)
 			}
 			c.fail(err)
@@ -690,7 +690,7 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 			werr = cerr
 		}
 		if werr != nil {
-			if ctx.Err() != nil {
+			if ctxErr(ctx) != nil {
 				return werr // end reports ctx
 			}
 			// the server answers the cut-short upload; after that the
@@ -741,7 +741,7 @@ func (c *Conn) finishTLSUpload(ctx context.Context, verb string, data *tls.Conn)
 	case werr != nil:
 		data.Close()
 		close(drained)
-		if ctx.Err() != nil {
+		if ctxErr(ctx) != nil {
 			return werr // end reports ctx
 		}
 	case halfClosed:
@@ -802,6 +802,9 @@ func (s *sourceReader) Read(p []byte) (int, error) {
 // useful). Many servers expand wildcards in path, and Pure-FTPd also splits
 // it at spaces: for a directory with such a name, ChangeDir to it and list
 // "".
+//
+// Experimental: it may be renamed ListLines, which leaves List for a
+// parsed listing.
 func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "LIST", path)
 }
@@ -811,6 +814,8 @@ func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
 // path, servers usually give each name with the path in front of it, as in
 // "path/name"; Pure-FTPd adds "path/." and "path/.." too. Some leave out
 // directories or broken links.
+//
+// Experimental: it may be renamed or changed together with List.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "NLST", path)
 }

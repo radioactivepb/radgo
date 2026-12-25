@@ -56,7 +56,7 @@ An index function sees a time.Time as the codec returns it, with CBOR in the off
 
 ### Schema changes
 
-Indexes are identified by name. When New finds a declared index that the file lacks, it builds it from the records; an index no longer declared is dropped; one whose Unique flag changed is rebuilt. To change what an index holds, rename it. Record layouts change through Migrations: the schema version is their number, and New runs the missing ones on every stored record, then rebuilds the indexes. All this happens in one write transaction, so a failed migration or a unique index that the records violate leaves the file as it was. A file written by a schema with more migrations fails with ErrNewerSchema.
+Indexes are identified by name. When New finds a declared index that the file lacks, it builds it from the records; an index no longer declared is dropped; one that became unique is rebuilt. To change what an index holds, rename it. A unique index is given up, renamed or made one that is not unique only with one more migration; without one New fails with ErrNewerSchema, as it cannot tell an app that dropped the index from an older version that never had it. Record layouts change through Migrations: the schema version is their number, and New runs the missing ones on every stored record, then rebuilds the indexes. All this happens in one write transaction, so a failed migration or a unique index that the records violate leaves the file as it was. A file written by a schema with more migrations, or in a layout of a later version of this package, fails with ErrNewerSchema too.
 
 ### Records that no longer decode
 
@@ -66,7 +66,7 @@ Open each collection once for a DB. A second New with other indexes changes the 
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Experimental: no app uses it yet; what New does with indexes it does not know, and the form of migrations, may change. The file layout may change too, but later versions read what this one writes.
 
 Checked with random operations against a Go map, and with a writer process that is killed again and again, also while it builds indexes and migrates records, and on a small disk that gets full (TestTableKill): on Linux, with tmpfs, ext4 and XFS. A real power cut was not tried; kv's own tests simulate them.
 
@@ -215,9 +215,14 @@ var (
     // ErrUnknownIndex reports a Query or GetBy that names an index the
     // schema does not declare.
     ErrUnknownIndex = errors.New("table: unknown index")
-    // ErrNewerSchema reports a collection last written by a schema with
-    // more migrations than this one: a newer version of the program.
+    // ErrNewerSchema reports a collection last written by a newer version of
+    // the program: by a schema with more migrations than this one, by one
+    // with a unique index that this one does not declare as such, or by a
+    // later version of this package that lays it out differently.
     ErrNewerSchema = errors.New("table: collection was written by a newer schema")
+    // ErrAfter reports a Query.After that is not from a page of the same
+    // index as it is now.
+    ErrAfter = errors.New("table: page is no longer valid")
     // ErrInconsistent is wrapped by the errors of Check and of reads that
     // find an index entry without its record.
     ErrInconsistent = errors.New("table: index and records disagree")
@@ -328,7 +333,11 @@ type Collection[T any] struct {
 func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error)
 ```
 
-New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any whose Unique flag changed and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError. On a read\-only DB the collection must already be up to date. Do not call it inside a write transaction of db: it waits for that one for ever.
+New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any whose Unique flag changed and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError.
+
+A unique index that the schema does not declare as unique is not dropped, since an older version of the program would then let in records that the newer one's index refuses: New returns ErrNewerSchema. To give up a unique index, append a Migration, which may return every record as it is: all indexes are built anew after one, and older versions stay out.
+
+On a read\-only DB the collection must already be up to date. Do not call New inside a write transaction of db: it waits for that one for ever.
 
 <a name="Collection[T].Check"></a>
 ### func (\*Collection[T]) Check
@@ -337,7 +346,7 @@ New opens the collection described by s in db, creating its bucket if needed. In
 func (c *Collection[T]) Check(tx *kv.Tx) error
 ```
 
-Check reports whether the stored records and index entries agree: every record decodes and is stored under its own key, every index entry it should have is there, and there are no others (entries of an index the schema does not declare count as others; New drops them, except on a read\-only DB). Errors it finds wrap ErrInconsistent.
+Check reports whether the stored records and index entries agree: every record decodes and is stored under its own key, every index entry it should have is there, and there are no others (entries of an index the schema does not declare count as others; on a DB that is not read\-only New drops them or fails). Errors it finds wrap ErrInconsistent.
 
 <a name="Collection[T].Delete"></a>
 ### func (\*Collection[T]) Delete
@@ -546,6 +555,8 @@ type Index[T any] struct {
     // Name identifies the index in queries and in the file: 1 to 128
     // bytes. To change what an index holds, give it a new name: the old
     // index is dropped and the new one built when the collection opens.
+    // A unique index is dropped, or made one that is not unique, only
+    // together with a new migration (see New).
     Name string
     // Unique makes Put fail with a *DuplicateError when another record
     // already has the value.
@@ -617,8 +628,11 @@ type Query struct {
     Reverse bool
     // Limit is the most records to return; 0 means no limit.
     Limit int
-    // After continues a paged query: the next value Page returned. The
-    // other fields must be the same as for that page.
+    // After continues a paged query: the next value Page returned; empty
+    // is the first page. The
+    // other fields must be the same as for that page. A value from another
+    // index, or from before New built the index again (after a migration, or
+    // a change of Unique), gives ErrAfter: start again from the first page.
     After []byte
 }
 ```

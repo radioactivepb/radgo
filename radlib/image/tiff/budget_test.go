@@ -179,7 +179,7 @@ func jpegStrips(stream, tables []byte, strips int, shared bool) []byte {
 		data = binary.LittleEndian.AppendUint32(data, uint32(len(stream)))
 	}
 	return build(data, [][4]uint32{
-		{256, 4, 1, 8}, {257, 4, 1, uint32(8 * strips)}, {258, 3, 1, 8}, {259, 3, 1, 7}, {262, 3, 1, 2},
+		{256, 4, 1, 8}, {257, 4, 1, uint32(8 * strips)}, {258, 3, 1, 8}, {259, 3, 1, 7}, {262, 3, 1, 6},
 		{273, 4, uint32(strips), uint32(soff)}, {277, 3, 1, 3}, {278, 4, 1, 8},
 		{279, 4, uint32(strips), uint32(coff)}, {347, 7, uint32(len(tables)), 8},
 	})

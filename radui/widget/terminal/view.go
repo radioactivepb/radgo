@@ -20,6 +20,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -70,7 +71,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Make one with NewView; the zero View is not usable. The callbacks run
 // on the UI goroutine. Call Close when the View is removed for good: a
-// View out of a window takes no output, so its program would block.
+// View out of a window takes no output, so its program would block. In a
+// background or auto-hidden tab of a dock.Dock it is still in the window:
+// the program's output is taken and its queries are answered.
 type View struct {
 	widget.Base
 	// OnTitle is called when the program sets the window title (at
@@ -160,6 +163,11 @@ func NewView(opt *Options) *View {
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
+	treehook.OnPark(v, func() {
+		if r := v.c.parked(); r != nil {
+			v.q.attached(r)
+		}
+	})
 	v.SetLabel("Terminal")
 	return v
 }
@@ -467,7 +475,7 @@ func (v *View) clipboard(req vt.ClipboardRequest) {
 	if !v.clipOK {
 		return
 	}
-	r := v.Root()
+	r := v.c.root()
 	if r == nil {
 		return
 	}

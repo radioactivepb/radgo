@@ -38,9 +38,14 @@ type RichEditorOptions struct {
 // delimiters for, such as bold "(b)" in "a(b)", is written as <strong>,
 // <em> or <del> tags, which the editor reads as the formats.
 //
+// A code block holds no pictures: where a paragraph with one becomes or
+// joins code, its alternative text stands in. A heading of level 3 to 6
+// is one line, as Markdown writes it: its line breaks become spaces.
+//
 // Keys: Enter splits the paragraph; on an empty list item it outdents,
 // and at the top level ends the list; on an empty last code line it
-// leaves the code block. Shift+Enter inserts a line break. Backspace at
+// leaves the code block. Shift+Enter inserts a line break (in a heading
+// of level 3 to 6 it splits the paragraph, as Enter does). Backspace at
 // a paragraph's start first takes its format off (list marker, quote,
 // heading), then joins it to the paragraph before. Tab and Shift+Tab
 // indent and outdent list items and insert a tab in code; elsewhere
@@ -55,7 +60,13 @@ type RichEditorOptions struct {
 // Online and Google Docs it keeps bold, italic and struck text, text in
 // a typewriter font as code, links, headings, lists with their levels
 // and numbers, checklists and tables; comments and hidden text are left
-// out.
+// out. Text whose white space the HTML keeps (white-space: pre or
+// pre-wrap) keeps its line breaks and indentation, and a block of it in
+// a typewriter font, as code editors copy code, is pasted as code.
+//
+// A screen reader or automation tool that sets the whole text changes
+// only the words that differ, as one undo step, so that formats, links
+// and pictures stay on the rest.
 //
 // Markdown typed in the text becomes formats (Autoformat). SetStyler
 // takes a spellcheck.Checker to underline misspelled words, and its
@@ -131,6 +142,11 @@ type RichEditor struct {
 	// runs after the model follows that edit (inside the undo step).
 	ins  *richRun
 	post func(text string, at int, s string)
+	// exact makes the next edit go in as it is (see fit): its post sets
+	// the formats.
+	exact bool
+	// wide is the edit fit widened, for changed.
+	wide *richWide
 
 	acts    []*Action
 	actFor  map[string]*Action
@@ -159,8 +175,11 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	a.ed.rich = &richHook{
 		para:    e.para,
 		changed: e.changed,
+		fit:     e.fit,
+		plain:   func(a, b int) string { return e.doc.plainText(e.Text(), a, b) },
 		access:  e.access,
 		follow:  e.accessFollow,
+		setText: e.accSetText,
 		state:   func() any { return e.doc.state() },
 		restore: func(s any) { e.doc.restore(s); e.autoLast = nil },
 		size:    func(s any) int { return e.doc.stateSize(s) },
@@ -285,6 +304,11 @@ func (e *RichEditor) load(t string, d *richDoc) {
 func (e *RichEditor) changed(a, b int, s string) {
 	e.ax.shift(a, b, len(s))
 	t := e.area.ed.text
+	w := e.wide
+	if w != nil {
+		e.wide = nil
+		b, s = w.b, w.s
+	}
 	if e.loading {
 		e.last = t
 		return
@@ -294,7 +318,16 @@ func (e *RichEditor) changed(a, b int, s string) {
 		ins = *e.ins
 		e.ins = nil
 	}
-	e.doc.changed(t, a, b, e.last[a:b], s, ins)
+	if w != nil {
+		// The edit asked for, then those it brings with it, which keep
+		// the formats of the text around them.
+		mid := e.last[:a] + s + e.last[b:]
+		e.doc.changed(mid, a, b, e.last[a:b], s, ins)
+		e.doc.runs = e.doc.refit(mid, w.edits)
+		e.doc.normalize(t)
+	} else {
+		e.doc.changed(t, a, b, e.last[a:b], s, ins)
+	}
 	// A kept-source block whose text is all gone is no longer source.
 	if k := richParaOf(t, a); k < len(e.doc.paras) && e.doc.paras[k].Source {
 		f := e.doc.paras[k]
@@ -779,7 +812,8 @@ func (e *RichEditor) SetMaxLength(n int) { e.area.SetMaxLength(n) }
 // MaxLength returns the limit SetMaxLength set.
 func (e *RichEditor) MaxLength() int { return e.area.MaxLength() }
 
-// CaretRect returns the caret in window coordinates.
+// CaretRect returns the caret in window coordinates. It is empty while
+// the editor is not in a Root.
 func (e *RichEditor) CaretRect() gfx.Rect { return e.area.CaretRect() }
 
 // TextRect returns the caret rectangle before byte offset i, in the
@@ -1079,21 +1113,60 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	}
 	a, b := e.Selection()
 	t := e.Text()
-	before := e.doc.state()
-	e.doc.setParas(t, richParaOf(t, a), richParaOf(t, b), fn)
-	e.area.ed.stateStep(before)
+	ka, kb := richParaOf(t, a), richParaOf(t, b)
+	// fn once for each paragraph, then what the new formats cannot hold.
+	var next []ParagraphFormat
+	var edits []richEdit
+	same := true
+	for p := ka; p <= kb && p < len(e.doc.paras); p++ {
+		f := e.doc.paras[p]
+		wasSrc := f.Source
+		fn(&f)
+		f.Source = f.Source && !wasSrc
+		next = append(next, f)
+		same = same && f.normal() == e.doc.paras[p]
+		x, y := e.bounds(p)
+		edits = append(edits, e.doc.unfit(t, x, y, f.normal())...)
+	}
+	set := func(t string) {
+		i := 0
+		e.doc.setParas(t, ka, kb, func(f *ParagraphFormat) { *f = next[i]; i++ })
+	}
+	switch {
+	case len(edits) > 0:
+		e.replaceMany(edits, set)
+	case !same: // else there is nothing to undo
+		before := e.doc.state()
+		set(t)
+		e.area.ed.stateStep(before)
+	}
 	e.area.sync(true)
 	e.syncActions()
 	e.kindNow = e.kindName(e.ParagraphFormat())
 	e.announce(e.kindNow)
 }
 
-// IndentList moves the selection's list items a level deeper.
+// IndentList moves the selection's list items a level deeper, at most one
+// below the item before: Markdown has no deeper form, so the first item of
+// a list stays where it is.
 func (e *RichEditor) IndentList() {
+	a, _ := e.Selection()
+	var prev ParagraphFormat // the paragraph before, as it will be
+	if k := richParaOf(e.Text(), a); k > 0 && k <= len(e.doc.paras) {
+		prev = e.doc.paras[k-1]
+	}
 	e.setParas(func(f *ParagraphFormat) {
 		if f.Kind == BlockItem || f.Continue {
-			f.Indent = min(f.Indent+1, MaxRichIndent-1)
+			deepest := 0
+			if (prev.Kind == BlockItem || prev.Continue) && prev.Quote == f.Quote {
+				deepest = prev.Indent
+				if f.Kind == BlockItem {
+					deepest++
+				}
+			}
+			f.Indent = max(f.Indent, min(f.Indent+1, deepest, MaxRichIndent-1))
 		}
+		prev = *f
 	})
 }
 

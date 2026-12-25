@@ -293,6 +293,9 @@ func (g *GridView) Refresh() {
 	g.textCache = nil
 	for i, w := range g.tiles {
 		delete(g.tiles, i)
+		if i < g.count {
+			g.root.heir(w, g.self)
+		}
 		g.spare = append(g.spare, w)
 	}
 	g.Relayout()
@@ -604,6 +607,7 @@ func (g *GridView) syncTiles() {
 				focusTile = i
 			}
 			delete(g.tiles, i)
+			r.heir(w, g.self)
 			g.spare = append(g.spare, w)
 		}
 	}

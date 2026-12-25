@@ -2,6 +2,7 @@ package progress
 
 import (
 	"fmt"
+	"math/bits"
 	"strings"
 	"time"
 
@@ -98,7 +99,7 @@ func nonEmpty(p []string) []string {
 func (d *Display) bar(b *Bar, w int) string {
 	fill := 0
 	if b.total > 0 {
-		fill = int(min(max(b.done, 0), b.total) * int64(w) / b.total)
+		fill = part(b.done, b.total, w)
 	}
 	if d.ascii {
 		return "[" + strings.Repeat("#", fill) + strings.Repeat("-", w-fill) + "]"
@@ -110,8 +111,15 @@ func percent(b *Bar) string {
 	if b.total <= 0 {
 		return ""
 	}
-	p := min(max(b.done, 0), b.total) * 100 / b.total
-	return fmt.Sprintf("%3d%%", p)
+	return fmt.Sprintf("%3d%%", part(b.done, b.total, 100))
+}
+
+// part is done out of total as a part of whole, from 0 to whole, rounded
+// down. total is above 0; done times whole may be past int64.
+func part(done, total int64, whole int) int {
+	hi, lo := bits.Mul64(uint64(min(max(done, 0), total)), uint64(whole))
+	q, _ := bits.Div64(hi, lo, uint64(total))
+	return int(q)
 }
 
 func counts(b *Bar) string {
@@ -189,7 +197,8 @@ func size(n int64) string {
 	f := float64(n)
 	for _, u := range []string{"KiB", "MiB", "GiB", "TiB", "PiB"} {
 		f /= 1024
-		if f < 1024 || u == "PiB" {
+		// From 1023.95 on, one decimal would show "1024.0".
+		if f < 1023.95 || u == "PiB" {
 			return fmt.Sprintf("%.1f %s", f, u)
 		}
 	}

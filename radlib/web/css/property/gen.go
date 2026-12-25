@@ -7,9 +7,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +168,10 @@ func main() {
 			}
 		}
 	}
+	aliases := map[string]string{}
+	for _, n := range moreAliases {
+		aliases["-webkit-"+n] = n
+	}
 	for _, n := range lnames {
 		l := longhands[n]
 		target := ""
@@ -176,8 +182,11 @@ func main() {
 		}
 		// page-break-* map "always" to "page", so they are shorthands.
 		if target != "" && !strings.HasPrefix(n, "page-break-") {
-			fmt.Printf("\t%q: %q,\n", n, target)
+			aliases[n] = target
 		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(aliases)) {
+		fmt.Printf("\t%q: %q,\n", n, aliases[n])
 	}
 	fmt.Println("}")
 	fmt.Println()
@@ -191,6 +200,32 @@ func main() {
 		fmt.Printf("\t{%q, %q},\n", n, clean(types[n].value))
 	}
 	fmt.Println("}")
+}
+
+// moreAliases are the properties that Chrome also takes with -webkit- in
+// front, though the lists above don't tell.
+var moreAliases = []string{
+	"clip-path",
+	"column-count",
+	"column-gap",
+	"column-rule",
+	"column-rule-color",
+	"column-rule-style",
+	"column-rule-width",
+	"column-span",
+	"column-width",
+	"columns",
+	"font-feature-settings",
+	"hyphenate-character",
+	"opacity",
+	"print-color-adjust",
+	"shape-image-threshold",
+	"shape-margin",
+	"shape-outside",
+	"text-emphasis",
+	"text-emphasis-color",
+	"text-emphasis-position",
+	"text-emphasis-style",
 }
 
 func clean(s string) string {

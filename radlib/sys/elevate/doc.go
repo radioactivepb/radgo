@@ -176,8 +176,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved
-// and cancelled the real dialog; on Windows a person has approved the
-// real prompt but not cancelled it; the prompts of Linux have not been
-// tried that way.
+// Experimental: new in 0.3 (macOS in 0.4). A person has approved and
+// cancelled the real dialog on macOS and, on Linux, KDE Plasma's prompt
+// (no other desktop's); on Windows a person has approved the real prompt
+// but not cancelled it.
 package elevate

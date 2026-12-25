@@ -87,7 +87,13 @@ type Options struct {
 
 // Errors.
 var (
-	ErrCanceled     = errors.New("elevate: the user canceled the request")
+	// ErrCancelled is returned when the user cancels the platform's
+	// prompt. KDE Plasma's prompt is the exception: see ErrDenied.
+	ErrCancelled = errors.New("elevate: the user cancelled the request")
+	// ErrDenied is returned when the user is not authorized, the password
+	// is not accepted or the session has no password prompt. On KDE
+	// Plasma a prompt that the user cancels gives ErrDenied too: it does
+	// not say that it was cancelled.
 	ErrDenied       = errors.New("elevate: not authorized")
 	ErrUnsupported  = errs.Unsupported("elevate: not supported on this system")
 	ErrInsecurePath = errors.New("elevate: helper is in a location the user can change")

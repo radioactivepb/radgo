@@ -7370,7 +7370,7 @@ NewColorButton returns a button showing c.
 func (b *ColorButton) Access(c *AccessContext)
 ```
 
-Access describes the button as one that opens a colour picker, named by its colour in hex (such as \#1a73e8), expandable, and expanded while the picker shows.
+Access describes the button as one that opens a colour picker, named by its colour in hex (such as \#1a73e8; with a Label or form label, by that, its value the hex), expandable, and expanded while the picker shows.
 
 <a name="ColorButton.AccessRequest"></a>
 ### func (\*ColorButton) AccessRequest
@@ -8133,7 +8133,7 @@ NewDatePicker returns a picker showing sel; a zero sel shows the placeholder unt
 func (d *DatePicker) Access(c *AccessContext)
 ```
 
-Access describes the picker as a combo box named by its date, expandable, and expanded while the calendar shows.
+Access describes the picker as a combo box named by its date (with a Label or form label, named by that, its value the date), expandable, and expanded while the calendar shows.
 
 <a name="DatePicker.AccessRequest"></a>
 ### func (\*DatePicker) AccessRequest
@@ -9679,7 +9679,7 @@ NewDropdown returns a dropdown with option sel chosen; a sel outside options sho
 func (d *Dropdown) Access(c *AccessContext)
 ```
 
-Access describes the Dropdown to assistive technology (Accessible): a combo box named by its chosen option, expandable, and expanded while its menu shows.
+Access describes the Dropdown to assistive technology (Accessible): a combo box named by its chosen option (with a Label or form label, named by that, its value the option), expandable, and expanded while its menu shows.
 
 <a name="Dropdown.AccessRequest"></a>
 ### func (\*Dropdown) AccessRequest

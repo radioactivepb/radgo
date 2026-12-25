@@ -17,9 +17,13 @@ import (
 // is no such element. Element values are compared with ==, so use a
 // comparable type such as a pointer.
 type Element interface {
+	// Parent returns the parent element, or nil.
 	Parent() Element
+	// FirstChild returns the first child element, or nil.
 	FirstChild() Element
+	// PrevSibling returns the sibling element before this one, or nil.
 	PrevSibling() Element
+	// NextSibling returns the sibling element after this one, or nil.
 	NextSibling() Element
 	// LocalName is the element's local name, as stored (HTML parsers
 	// lowercase HTML element names).

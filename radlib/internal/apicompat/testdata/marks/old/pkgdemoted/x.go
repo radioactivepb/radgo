@@ -1,0 +1,3 @@
+package pkgdemoted
+
+func F() {}

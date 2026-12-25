@@ -4,6 +4,7 @@ package tray
 
 import (
 	"context"
+	"errors"
 	"image"
 	"strings"
 	"sync"
@@ -30,9 +31,16 @@ type Tray struct {
 // It returns ErrUnavailable when the shell refuses the icon, as when no
 // taskbar runs (a service, or Explorer replaced or not started yet).
 // ctx bounds the wait for the icon to be added.
-func New(ctx context.Context, o *Options) (*Tray, error) {
+//
+// With Options.WaitForHost, New tries again while the shell refuses the
+// icon, and a ctx that ends during the wait gives an error wrapping both
+// ErrUnavailable and ctx.Err().
+func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 	if o == nil {
 		o = &Options{}
+	}
+	if o.WaitForHost {
+		defer func() { err = unavailableAfterWait(ctx, err) }()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -40,15 +48,28 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	api := &winAPI{shared: map[win32.HICON]bool{}}
 	st := &shellTray{api: api, o: *o}
 	st.setMenu(copyMenu(o.Menu))
+	if o.WaitForHost {
+		st.restarted = make(chan struct{}, 1)
+	}
 	w, err := winshell.Start(shellCallback, st.handle)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	err = w.Call(ctx, func() error {
+	call := func(f func() error) error {
+		err := w.Call(ctx, f)
+		if errors.Is(err, winshell.ErrClosed) {
+			return errWindowGone
+		}
+		return err
+	}
+	err = call(func() error {
 		st.hwnd, api.hwnd = w.HWND(), w.HWND()
 		st.taskbarMsg = winshell.TaskbarCreated()
 		return st.add()
 	})
+	if err != nil && o.WaitForHost && !errors.Is(err, errWindowGone) {
+		err = st.waitAdded(ctx, call)
+	}
 	if err != nil {
 		w.Close(st.remove)
 		if cerr := ctx.Err(); cerr != nil {

@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"git.radon.win/radon/radgo/radlib/internal/winname"
+	"git.radon.win/radon/radgo/radlib/sys/winname"
 )
 
 // This file holds the Windows install's decisions as pure functions, so

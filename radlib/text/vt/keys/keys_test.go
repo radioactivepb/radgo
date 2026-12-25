@@ -5,7 +5,7 @@ import "testing"
 func TestEncode(t *testing.T) {
 	tests := []struct {
 		name string
-		key  uint32
+		key  Code
 		m    Mods
 		o    Modes
 		want string
@@ -53,7 +53,7 @@ func TestEncodeRune(t *testing.T) {
 		{'й', true, false, ""},
 	}
 	for _, c := range cases {
-		if got := string(EncodeRune(c.r, c.ctrl, c.alt)); got != c.want {
+		if got := string(EncodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
 			t.Errorf("%q ctrl=%v alt=%v: got %q want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}

@@ -8,16 +8,22 @@ import (
 )
 
 // tokenizerSeesBody reports whether web/html's tokenizer, switched into
-// raw text as the tree builder switches it, finds a <body start tag.
+// raw text as the tree builder switches it, finds a <body start tag
+// outside a <template>.
 func tokenizerSeesBody(s string) bool {
 	z := html.NewTokenizerString(s)
+	templates := 0
 	for {
 		t := z.Next()
 		switch {
 		case t.Type == html.EOFToken:
 			return false
+		case t.Type == html.EndTagToken && t.Data == "template":
+			templates = max(templates-1, 0)
 		case t.Type != html.StartTagToken:
-		case t.Data == "body":
+		case t.Data == "template":
+			templates++
+		case t.Data == "body" && templates == 0:
 			return true
 		case t.Data == "title" || t.Data == "textarea":
 			z.SetState(html.RCDATAState)
@@ -40,6 +46,7 @@ func FuzzBodyStart(f *testing.F) {
 		`<!--><title></title ><body/>`, `<?x <body>?><body >`, `</ <body><!x<body>`,
 		`<a b='>' c=d>e</a x=">"><style></stylex></style><BODY a>`,
 		`<plaintext></plaintext><body>`, `<a =">"<body>`, `<a/b=<body> ><body>`,
+		`<template><template></template><body></template><body>`, `</template><body>`,
 	} {
 		f.Add(s, 3)
 	}

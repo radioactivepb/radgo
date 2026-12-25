@@ -29,9 +29,9 @@ const DefaultMaxManifestBytes = 256 << 10
 // value.
 type Options struct {
 	// MaxBytes caps how much of the page is read, in bytes; reading
-	// also stops at the first <body start tag. Zero means
-	// DefaultMaxBytes; a negative value means no limit. A page cut off
-	// by the limit is not an error.
+	// also stops at the first <body start tag outside a <template>.
+	// Zero means DefaultMaxBytes; a negative value means no limit. A
+	// page cut off by the limit is not an error.
 	MaxBytes int64
 	// Encoding is the page's character encoding from the transport
 	// layer (the Content-Type charset). Parse uses it; Fetch sets it
@@ -70,7 +70,7 @@ func (o *Options) maxBytes() int64 {
 // Parse reads the head of a page from r and returns its metadata.
 // pageURL resolves relative URLs, as for FromDocument (nil is allowed).
 // It reads at most Options.MaxBytes and stops at the first <body start
-// tag; only read errors are returned.
+// tag outside a <template>; only read errors are returned.
 func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error) {
 	b, err := readHead(r, opts.maxBytes())
 	if err != nil {
@@ -84,8 +84,8 @@ func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error) {
 	return FromDocument(doc, pageURL), nil
 }
 
-// readHead reads r until max bytes, EOF or the <body start tag (which
-// is cut off with what follows).
+// readHead reads r until max bytes, EOF or the page's <body start tag
+// (which is cut off with what follows).
 func readHead(r io.Reader, max int64) ([]byte, error) {
 	var buf []byte
 	var scan headScanner
@@ -248,7 +248,7 @@ func ParseManifest(data []byte, manifestURL *url.URL) ([]Icon, error) {
 			}
 			return s
 		}
-		u := c.resolve(member("src"))
+		u := c.resolveImage(member("src"))
 		if u == "" {
 			continue
 		}

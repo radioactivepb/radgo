@@ -72,8 +72,10 @@
 // Serialized HTML does not always parse back to the tree it came from:
 // a div inside a p, table content outside a cell, or text that looks
 // like markup inside raw-text elements. Sanitize therefore re-parses its
-// own output and sanitizes it again until nothing changes, so the returned string parses, as the
-// contents of a body element, to exactly the tree that was checked.
+// own output and sanitizes it again until nothing changes, so the returned
+// string parses, as the contents of a body element, to exactly the tree
+// that was checked. (The HTML serialization drops a newline that starts a
+// pre or listing; Sanitize writes a second one so that it stays.)
 // "Parses" means by the HTML Standard. A browser that lags it may nest
 // the same elements differently (Chrome 159 does around <search>, which
 // no preset allows), but every element and attribute it builds is one

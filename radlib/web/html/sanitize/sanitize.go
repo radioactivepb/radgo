@@ -8,7 +8,8 @@ import (
 )
 
 // maxPasses bounds the re-parse loop that makes the output a fixed point.
-// Fuzzing has found no input that needs more than this.
+// Markup that the parser restructures more times than this ends up as
+// plain text.
 const maxPasses = 4
 
 // alwaysDrop are HTML elements removed with everything inside them, even
@@ -46,10 +47,13 @@ var breakElements = map[string]bool{
 
 // Sanitize parses s as an HTML fragment (the contents of a body element,
 // as innerHTML does), removes everything the policy does not allow and
-// returns the serialized result. The result is a fixed point: parsing it
-// as a body fragment and serializing again gives the same string, and
-// sanitizing it again changes nothing. It returns ErrTooLarge when s is
-// over MaxBytes or holds more than MaxNodes nodes.
+// returns the serialized result. The result is a fixed point: sanitizing
+// it again changes nothing, and parsing it as a body fragment gives the
+// tree that was checked. It returns ErrTooLarge when s is over MaxBytes
+// or holds more than MaxNodes nodes.
+//
+// Where the text of a pre or listing element starts with a newline, the
+// result has one more, because parsing drops the first.
 func (p *Policy) Sanitize(s string) (string, error) {
 	if mb := p.maxBytes(); mb > 0 && len(s) > mb {
 		return "", ErrTooLarge
@@ -70,7 +74,10 @@ func (p *Policy) SanitizeNodes(nodes ...*html.Node) (string, error) {
 
 // ParseFragment sanitizes s like Sanitize and returns the result as
 // detached nodes, parsed as the children of a body element. Rendering
-// them in order gives exactly the string Sanitize returns.
+// them in order gives the string Sanitize returns, with one exception:
+// the HTML serialization does not put back the newline that parsing
+// drops at the start of a pre or listing, so a rendering of text that
+// begins with one loses it. Use Sanitize when a string is wanted.
 func (p *Policy) ParseFragment(s string) ([]*html.Node, error) {
 	out, err := p.Sanitize(s)
 	if err != nil {
@@ -102,8 +109,8 @@ func (p *Policy) settle(nodes []*html.Node) (string, error) {
 		}
 		out = again
 	}
-	// Not reached by any input found so far; plain escaped text is
-	// always a fixed point.
+	// The markup is still changing: give it up and keep the text, which
+	// the parser has nothing to restructure in.
 	return html.OuterHTML(&html.Node{Type: html.TextNode, Data: PlainText(parseFragment(out)...)}), nil
 }
 
@@ -132,6 +139,7 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 	}
 	count := 0
 	var owed *html.Node // the node owed a word break before its next content
+	var pres []*html.Node
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -169,6 +177,9 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 				}
 				owed = nil
 				it.dst.AppendChild(e)
+				if n.Data == "pre" || n.Data == "listing" {
+					pres = append(pres, e)
+				}
 				pushChildren(n, e, it.depth+1)
 				continue
 			}
@@ -181,6 +192,15 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 			}
 		}
 		// Comments, doctypes and processing instructions are dropped.
+	}
+	// Parsing drops a newline that starts a pre or listing, and the
+	// serialization does not put it back: without a second one the text
+	// would lose a line at every pass. A carriage return, which only a
+	// character reference leaves in text, parses back as a newline.
+	for _, e := range pres {
+		if t := e.FirstChild; t != nil && t.Type == html.TextNode && (t.Data[0] == '\n' || t.Data[0] == '\r') {
+			e.InsertBefore(&html.Node{Type: html.TextNode, Data: "\n"}, t)
+		}
 	}
 	out := html.OuterHTML(root)
 	if mb := p.maxBytes(); mb > 0 && len(out) > mb {

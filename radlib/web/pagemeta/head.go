@@ -3,7 +3,8 @@ package pagemeta
 // headScanner finds where the body starts in a page that arrives piece
 // by piece: the first <body start tag as an HTML tokenizer sees it, so
 // "<body" in a comment, an attribute value, a script, a style sheet or
-// the title does not count. It looks at every byte once. (A <script>
+// the title does not count, nor does a tag inside a <template>, which
+// the parser ignores. It looks at every byte once. (A <script>
 // that writes another <script> inside an HTML comment may end its raw
 // text early here.)
 type headScanner struct {
@@ -15,6 +16,8 @@ type headScanner struct {
 	raw   string // the element whose raw text we are in, or ""
 	quote byte   // the quote of the current attribute value
 	dash  int    // the "-" run that may end a comment
+	// templates is how many <template> elements are open.
+	templates int
 }
 
 type scanState uint8
@@ -48,8 +51,8 @@ var rawTextElements = map[string]bool{
 	"title": true, "xmp": true,
 }
 
-// bodyStart returns the offset of the <body start tag in b, or -1 when
-// b has none yet. Each call takes the whole page read so far.
+// bodyStart returns the offset of the page's <body start tag in b, or
+// -1 when b has none yet. Each call takes the whole page read so far.
 func (s *headScanner) bodyStart(b []byte) int {
 	for ; s.pos < len(b); s.pos++ {
 		c := b[s.pos]
@@ -125,8 +128,17 @@ func (s *headScanner) bodyStart(b []byte) int {
 				}
 				continue
 			}
-			if !s.end && string(s.name) == "body" {
-				return s.tag
+			switch string(s.name) {
+			case "body":
+				if !s.end && s.templates == 0 {
+					return s.tag
+				}
+			case "template":
+				if !s.end {
+					s.templates++
+				} else if s.templates > 0 {
+					s.templates--
+				}
 			}
 			if c == '>' {
 				s.closeTag()

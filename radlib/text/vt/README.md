@@ -202,6 +202,7 @@ func main() {
   - [func (s \*Screen) ColorOverrides() (\*ColorOverrides, uint64)](<#Screen.ColorOverrides>)
   - [func (s \*Screen) Cursor() (x, y int)](<#Screen.Cursor>)
   - [func (s \*Screen) Dirty(y int) bool](<#Screen.Dirty>)
+  - [func (s \*Screen) DroppedImageBytes() int64](<#Screen.DroppedImageBytes>)
   - [func (s \*Screen) Find(m \*Matcher, from Pos, dir int) (Match, bool)](<#Screen.Find>)
   - [func (s \*Screen) FindIn(m \*Matcher, a, b int64, buf []Match) []Match](<#Screen.FindIn>)
   - [func (s \*Screen) FinishResize() bool](<#Screen.FinishResize>)
@@ -1115,6 +1116,17 @@ func (s *Screen) Dirty(y int) bool
 ```
 
 Dirty reports whether row y changed since the last ClearDirty.
+
+<a name="Screen.DroppedImageBytes"></a>
+### func (\*Screen) DroppedImageBytes
+
+```go
+func (s *Screen) DroppedImageBytes() int64
+```
+
+DroppedImageBytes counts the bytes of decoded pixels, frames included, of all images that the screen has let go of since it was made: deleted by the program, cleared away, or pushed out by newer ones. It only grows.
+
+The Go runtime collects when more memory is asked for, so a program with nothing to do keeps such pixels. One that sees this number grow by a lot can call [runtime/debug.FreeOSMemory](<https://pkg.go.dev/runtime/debug/#FreeOSMemory>) when it is idle.
 
 <a name="Screen.Find"></a>
 ### func (\*Screen) Find

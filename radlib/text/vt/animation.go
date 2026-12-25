@@ -298,10 +298,12 @@ func (s *Screen) deleteFrames(img *Image) {
 	if a == nil {
 		return
 	}
-	s.gfx.bytes -= img.size()
+	all := img.size()
 	img.animation = nil
 	img.Pix = a.frames[0].pix
-	s.gfx.bytes += img.size()
+	gone := all - img.size()
+	s.gfx.bytes -= gone
+	s.gfx.dropped += int64(gone)
 	s.frameChanged(img)
 }
 

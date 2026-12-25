@@ -90,8 +90,10 @@ func (w *Window) CustomTitleBar() bool { return w.customTitle }
 // SystemButtons returns the part of a custom title bar that the
 // platform's own window buttons cover, in logical content coordinates,
 // so the app leaves it empty: macOS keeps its close, minimize and zoom
-// buttons at the top left. It is empty elsewhere, where the app draws
-// its own buttons, and for other windows.
+// buttons at the top left, or at the top right where the system lays the
+// window out right to left, and the rectangle reaches from the window's
+// edge on that side. It is empty elsewhere, where the app draws its own
+// buttons, and for other windows.
 func (w *Window) SystemButtons() gfx.Rect {
 	if !w.customTitle || w.closed || w.be == nil {
 		return gfx.Rect{}
@@ -100,6 +102,18 @@ func (w *Window) SystemButtons() gfx.Rect {
 		return sb.systemButtons()
 	}
 	return gfx.Rect{}
+}
+
+// systemButtonsRect is the area to leave empty for window buttons that
+// span left to right in a title bar h tall, in a window width wide: from
+// the window's nearer edge to 8 past them.
+func systemButtonsRect(left, right, width, h float64) gfx.Rect {
+	const past = 8
+	if left+right > width { // on the right
+		x := max(left-past, 0)
+		return gfx.Rect{X: x, W: width - x, H: h}
+	}
+	return gfx.Rect{W: right + past, H: h}
 }
 
 // systemButtonser is implemented by backends whose custom title bars

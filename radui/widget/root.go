@@ -1627,7 +1627,7 @@ type preediter interface {
 }
 
 // endComposition runs when w, the focused widget, loses the focus or
-// leaves the tree (#62). As a native edit control does, the composition
+// leaves the tree (#62), or the window loses the focus. As a native edit control does, the composition
 // the field shows is committed into it, and the host is told to turn
 // text input off at once, which cancels the input method's composition
 // (macOS discardMarkedText, IMM32 CPS_CANCEL, text-input-v3 disable), so
@@ -1648,9 +1648,9 @@ type preediter interface {
 // to; TextField and TextArea check that in commitHeld. An outside
 // TextInputClient gets IME(IMEEvent{Commit: preedit}) unchecked.
 //
-// When the window loses the focus, syncTextInput turns text input off
-// but the field keeps showing its preedit; it is committed here at the
-// next focus change, as that is the text the user sees.
+// The window losing the focus ends a composition too, as input methods
+// drop theirs then: the field would go on showing text that the next key
+// makes vanish.
 func (r *Root) endComposition(w Widget) {
 	c, ok := w.(TextInputClient)
 	if !ok {
@@ -1661,11 +1661,7 @@ func (r *Root) endComposition(w Widget) {
 	if held {
 		pre = p.holdPreedit()
 	}
-	r.tiPreedit = ""
-	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
-		h.DisableTextInput()
-		r.tiSent = false
-	}
+	r.stopTextInput()
 	if pre == "" {
 		return
 	}
@@ -1676,6 +1672,26 @@ func (r *Root) endComposition(w Widget) {
 	}
 	// Every caller holds. Should one not, Deadline asks for a Frame
 	// while the queue is not empty, and Frame delivers it.
+}
+
+// stopTextInput turns text input off, which cancels the input method's
+// composition. The next Frame turns it on again for the field that has the
+// focus then.
+func (r *Root) stopTextInput() {
+	r.tiPreedit = ""
+	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
+		h.DisableTextInput()
+		r.tiSent = false
+	}
+}
+
+// cancelComposition is stopTextInput for the text field b, which has taken
+// what was composed in it as its text: what the input method still says of
+// that composition is dropped. It does nothing without the focus.
+func (r *Root) cancelComposition(b *Base) {
+	if r != nil && r.focus != nil && r.focus.WidgetBase() == b {
+		r.stopTextInput()
+	}
 }
 
 // hold marks the start of something during which user code must not run
@@ -2579,8 +2595,8 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // that has a window: Step hands those of its dialogs to their Roots.
 //
 // If a field that was composing with an input method loses the focus
-// while the event is handled (a click, Tab, or a Focus or SetFocus call
-// from a handler), the composed text is committed into it and its
+// while the event is handled (a click, Tab, a Focus or SetFocus call from a
+// handler, or the window losing it), the composed text is committed into it and its
 // OnChange is called when Handle is about to return, after the
 // handler, not inside it. Outside Handle the commit is immediate.
 //
@@ -2665,6 +2681,9 @@ func (r *Root) handle(ev window.Event) {
 		if !focused {
 			r.mods = 0
 			r.cancelDrag()
+			if r.focus != nil {
+				r.endComposition(r.focus)
+			}
 		}
 	case window.PointerEvent:
 		r.mods = e.Mods

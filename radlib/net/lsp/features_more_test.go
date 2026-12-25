@@ -274,6 +274,12 @@ func TestInlayHints(t *testing.T) {
 	if _, err := d2.InlayHints(0, 1).Wait(ctx); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("too many: %v", err)
 	}
+	// Those outside the range do not count, as gopls gives the whole file's.
+	far := `{"position":{"line":7,"character":0},"label":"far"}`
+	reply(s2, "textDocument/inlayHint", `[`+far+`,`+one+`,`+far+`,5,`+one+`,`+far+`]`)
+	if hs, err := d2.InlayHints(0, 1).Wait(ctx); err != nil || len(hs) != 2 || hs[0].Text() != "a" || hs[1].Text() != "a" {
+		t.Errorf("too many outside the range: %+v %v", hs, err)
+	}
 	reply(s2, "textDocument/inlayHint", `[{"position":{"line":0,"character":0},"label":[`+strings.Repeat(`{"value":"a"},`, 30)+`{"value":"a"}]}]`)
 	if _, err := d2.InlayHints(0, 1).Wait(ctx); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("too many parts: %v", err)

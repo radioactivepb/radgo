@@ -48,6 +48,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Added
 
+- sys/serial (#631): `Options.RS485` (Experimental) makes RTS the transmit enable of an RS-485 adapter.
 - image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
 - text/vt/keys (Experimental, #594): `Code.Main` gives the main block's key for one of the keypad that navigates; widget/terminal/keymap: `WindowKey` gives the `window.Key` for a `keys.Code`.
 - doc/docx: `PageSetup.ZeroMargins`, `ZeroHeader` and `ZeroFooter` say that 0 means none.
@@ -55,6 +56,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- image/svg: checked against the public suites; masks, clips, filters, gradients, text spaces, markers and nested images are drawn as in Chrome.
+- image/gfx: round joins no longer show past the end of a line, and curves are drawn as thin as they should be, so icons, chart lines and curly underlines are slightly lighter (#611). Dashes join where a closed path starts (#608).
 - sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
 - net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
 - sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
@@ -85,6 +88,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Added
 
+- widget: `TextField.OnSuggestion` says which suggestion was picked and can leave the field's text alone (#628). `SegmentedControl.SetSegmentDisabled` and `SegmentDisabled` disable single segments (#629). `Flex` has `BorderColor` and `BorderWidth` (#630).
 - gfx/gpu (Windows, #510, Experimental): a Direct3D 12 renderer, off unless asked for; see gfx/gpu/DESIGN.md.
 
 #### Fixed

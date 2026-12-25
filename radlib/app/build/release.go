@@ -39,15 +39,37 @@ func (b *Builder) ownAll(ts []*Step) []*Step {
 	return out
 }
 
-// Checksums adds a step that writes OutDir/SHA256SUMS, in the format
+// ChecksumsOptions configure [Builder.Checksums]. The zero value writes
+// OutDir/SHA256SUMS.
+type ChecksumsOptions struct {
+	// File is the file to write, as a slash-separated path below OutDir,
+	// such as "SHA256SUMS.txt" or "windows/SHA256SUMS". Empty means
+	// "SHA256SUMS". A release holds its files by name alone, so sums
+	// files that are published together need different names.
+	File string
+}
+
+// Checksums adds a step that writes a file of SHA-256 sums, in the format
 // sha256sum -c reads, for the regular files the steps in from output
-// (directories are skipped), named relative to OutDir. It depends on
-// from and is cacheable. There can be one: as a second would overwrite the
-// file, [Builder.Run] fails when it is to run. It panics like
-// [Builder.Step].
-func (b *Builder) Checksums(name string, from ...*Step) *Step {
+// (directories are skipped), named relative to the folder of the sums
+// file, so that sha256sum -c works there. It depends on from and is
+// cacheable. A build can have several, each with its own
+// ChecksumsOptions.File: of two that write one file, [Builder.Run] fails
+// when the one made later is to run. It panics if File is not a path
+// below OutDir, and like [Builder.Step].
+func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *Step {
+	o := ChecksumsOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if o.File == "" {
+		o.File = "SHA256SUMS"
+	}
+	if !insideFolder(o.File) {
+		panic(fmt.Sprintf("build: Checksums: File %q is not below the output directory", o.File))
+	}
 	deps := b.ownAll(from)
-	out := filepath.Join(b.outDir, "SHA256SUMS")
+	out := filepath.Join(b.outDir, filepath.FromSlash(o.File))
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		var sb strings.Builder
 		for _, p := range files(deps) {
@@ -58,7 +80,7 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 			if err != nil {
 				return err
 			}
-			rel, err := filepath.Rel(b.outDir, p)
+			rel, err := filepath.Rel(filepath.Dir(out), p)
 			if err != nil {
 				return err
 			}
@@ -66,8 +88,9 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 		}
 		return writeAtomic(out, []byte(sb.String()), 0o644)
 	})
-	s.DependOn(from...).Key().Outputs(out)
-	s.claim(out, "give one step the files of both")
+	s.DependOn(from...).Key(o.File).Outputs(out)
+	s.claim(out, "set ChecksumsOptions.File for one of them, or give one step the files of both")
+	s.sums = true
 	return s
 }
 
@@ -203,7 +226,7 @@ type Release struct {
 // release keeps its title and notes; an asset with the same name as an
 // upload is replaced, unless Release.KeepExisting is set. A release lists
 // files by name alone, so the step fails before any request if two of its
-// files have the same name; SHA256SUMS, signatures and .zsync files are
+// files have the same name; the files of Checksums steps, signatures and .zsync files are
 // uploaded last. When rel.Tag
 // holds [Builder.Version] and that is not a tagged, unmodified commit
 // (and no -Dversion was given), the step fails, so that a stray run
@@ -232,7 +255,7 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 			return fmt.Errorf("publish: server %w", err)
 		}
 		c := &forge{rel: &r, client: r.Client, github: isGitHub(r.Server)}
-		uploads, err := releaseFiles(files(deps), c.github)
+		uploads, err := releaseFiles(files(deps), b.sumsFiles(), c.github)
 		if err != nil {
 			return err
 		}
@@ -281,11 +304,24 @@ func assetName(name string, github bool) string {
 	return name
 }
 
+// sumsFiles are the files the Checksums steps write.
+func (b *Builder) sumsFiles() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range b.order {
+		if s.sums {
+			for _, p := range s.outputsNow() {
+				out[p] = true
+			}
+		}
+	}
+	return out
+}
+
 // releaseFiles returns paths in the order to upload them. A release holds
 // its files by name alone, so two of one name are an error. Checksums,
 // signatures and .zsync files go last: after a failed upload the release
 // then lacks them, and does not name files it does not have.
-func releaseFiles(paths []string, github bool) ([]string, error) {
+func releaseFiles(paths []string, sums map[string]bool, github bool) ([]string, error) {
 	seen := map[string]string{}
 	var first, last []string
 	for _, p := range paths {
@@ -298,7 +334,7 @@ func releaseFiles(paths []string, github bool) ([]string, error) {
 			return nil, fmt.Errorf("publish: %s and %s would both be %s on the release", q, p, asset)
 		}
 		seen[asset] = p
-		if n == "SHA256SUMS" || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
+		if sums[p] || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
 			last = append(last, p)
 		} else {
 			first = append(first, p)

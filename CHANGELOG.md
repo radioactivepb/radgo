@@ -75,23 +75,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window, gfx/gpu: a window whose graphics card failed five times in a row tries it again every ten minutes. Before, it stayed with the CPU until it was closed.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 
-## 0.7.2 (unreleased)
-
-Fixes only: no name of the API is new, changed or gone.
-
-### RadLib
-
-#### Fixed
-
-- sys/serial (Linux, macOS, #637): a virtual port (a pseudo-terminal, as socat makes them) can be opened again after `Close`; the exclusive use lasted until its other end was closed.
-
-### RadUI
-
-#### Fixed
-
-- gfx/gpu (macOS, #632): the graphics helper process costs much less: scrolling took 9 to 58% less energy on an M5, because the helper no longer waits for the card at every frame. Windows has the same change, not measured there.
-
-
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).
@@ -137,6 +120,8 @@ Fixes only: no name of the API is new, changed or gone.
 - sys/recent: KDE programs and this package no longer lose each other's entries.
 - sys/proc (Windows): `Find` and `List` no longer return a process that has just ended, which Windows can still list for a moment. sys/appctl then said `ErrNoApp` instead of `proc.ErrNotFound`.
 - text/vt: after a plain `Resize`, bash and zsh no longer erase lines of output above their prompt when they go up too far to draw it again, as zsh does after a window only one or two rows high (#635).
+- text/vt: a stray "%" no longer stays at the top of a new terminal window when the window gets its size while zsh is still starting.
+- sys/serial (Linux, macOS, #637): a virtual port (a pseudo-terminal, as socat makes them) can be opened again after `Close`; the exclusive use lasted until its other end was closed.
 
 ### RadUI
 
@@ -159,6 +144,7 @@ Fixes only: no name of the API is new, changed or gone.
 - gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
 - widget/print (Linux): a chosen page range prints only those pages, and KDE prints are no longer reported as cancelled; a job the print system refuses is an error.
 - gfx/gpu (Windows): the graphics driver's helper of a program built for the console no longer has a hidden console, which was one more process beside it.
+- gfx/gpu (macOS, #632): the graphics helper process costs much less: scrolling took 9 to 58% less energy on an M5, because the helper no longer waits for the card at every frame. Windows has the same change, not measured there.
 
 ## 0.7.0 (2026-12-25)
 

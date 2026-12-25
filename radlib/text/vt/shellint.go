@@ -868,6 +868,40 @@ func (s *Screen) backToPrompt() {
 	}
 }
 
+// backToEndMark is called at an erase to the end of the screen from column 0,
+// as zsh starts its prompt with. Before that zsh writes a "%", or "#" for root,
+// in reverse, and as many spaces as go up to the end of the row, and goes back to
+// the first column. After output without a line break that is a row further
+// down, else the mark's own row, which the erase clears. But when the window
+// has become narrower since zsh looked, as a new one can while zsh starts, the
+// spaces go on in the next row, and the mark would stay above the prompt. The
+// erase then starts at the mark. (A program's line is taken for one only if it
+// is no more than that: the character in reverse, and spaces for the whole row.)
+func (s *Screen) backToEndMark() {
+	if s.buf != s.primary || s.cur.y == 0 || !blankRow(s.buf.lines[s.cur.y]) {
+		return
+	}
+	b := blank(Style{})
+	for y := s.cur.y - 1; y >= 0 && wrappedLine(s.buf.lines[y]); y-- {
+		row := s.buf.lines[y]
+		for x := len(row) - 1; x >= 0; x-- {
+			c := row[x]
+			c.Wrapped = false
+			if c == b {
+				continue
+			}
+			if x > 0 || c.Rune != '%' && c.Rune != '#' || c.Style.Attr&AttrReverse == 0 || y > 0 && wrappedLine(s.buf.lines[y-1]) {
+				return
+			}
+			s.cur.y = y
+			if at := (Pos{Line: s.hist.total + int64(y)}); s.outputState == 2 && s.output[1].Line > at.Line {
+				s.output[1] = at // an OSC 133 D has come since
+			}
+			return
+		}
+	}
+}
+
 // longerThan reports whether the shell, which has just gone up over its
 // last drawing to draw again, counted fewer rows in that than there are
 // from line on: some of them are then not its own. A window one column wide

@@ -615,7 +615,16 @@ func (b *Base) Focus() {
 }
 
 // SetClip makes the widget clip its children to its bounds.
-func (b *Base) SetClip(c bool) { b.clip = c }
+func (b *Base) SetClip(c bool) {
+	if c == b.clip {
+		return
+	}
+	b.clip = c
+	b.Invalidate()
+	if b.root != nil {
+		b.root.Invalidate() // the children may reach far out
+	}
+}
 
 // Invalidate asks for the widget to be repainted. It also marks the
 // widget's accessibility description as changed: a widget whose
@@ -692,6 +701,7 @@ func (b *Base) invalidate(part gfx.Rect, reach func(Widget) float64) {
 	}
 	if len(b.root.shifts) == 0 { // see Root.shows
 		if r = b.clipped(r); r.Empty() {
+			b.root.unseen++
 			return
 		}
 	}

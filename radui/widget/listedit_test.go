@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -417,5 +418,180 @@ func TestRenameFollowsItem(t *testing.T) {
 		if renamed != c.want {
 			t.Errorf("%q: renamed %q, want %q", c.items, renamed, c.want)
 		}
+	}
+}
+
+// rightClickOn presses and releases the right button on w.
+func rightClickOn(r *Root, w Widget) {
+	wr := w.WidgetBase().WindowRect()
+	x, y := wr.X+5, wr.Y+wr.H/2
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonRight, X: x, Y: y})
+	r.Layout()
+}
+
+// menuItem chooses the item labeled label of the open menu.
+func menuItem(t *testing.T, r *Root, label string) {
+	t.Helper()
+	if len(r.layers) == 0 {
+		t.Fatal("no menu")
+	}
+	m := r.layers[len(r.layers)-1].Widget.(*menu)
+	for i, it := range m.items {
+		if it.Label == label && !it.Disabled {
+			m.activate(i)
+			r.Layout()
+			return
+		}
+	}
+	t.Fatalf("no enabled %q item", label)
+}
+
+// The editor's context menu takes the keyboard for a while: that does
+// not end the edit, whichever way the menu was opened.
+func TestInPlaceEditorContextMenu(t *testing.T) {
+	for how, open := range map[string]func(*Root, *TextField){
+		"right click": func(r *Root, f *TextField) { rightClickOn(r, f) },
+		"Shift+F10":   func(r *Root, _ *TextField) { press(r, window.KeyF10, window.ModShift); r.Layout() },
+		"Menu key":    func(r *Root, _ *TextField) { press(r, window.KeyMenu, 0); r.Layout() },
+	} {
+		var got []string
+		tb, r, data := tableEditFixture(t, &got)
+		r.SetClipboard("PASTED")
+		tb.EditCell(1, 0) // all of "a1" is selected
+		r.Layout()
+		f := tb.list.rename.field
+		open(r, f)
+		if _, c := tb.EditingCell(); c < 0 || len(r.layers) != 1 || got != nil {
+			t.Fatalf("%s: editing column %d, %d menus, OnEdit %q; want the menu over an open editor", how, c, len(r.layers), got)
+		}
+		menuItem(t, r, "Paste")
+		if r.Focus() != Widget(f) || f.Text() != "PASTED" {
+			t.Fatalf("%s: after Paste the focus is %T and the field says %q", how, r.Focus(), f.Text())
+		}
+		press(r, window.KeyEnter, 0)
+		if data[1][0] != "PASTED" {
+			t.Fatalf("%s: cell = %q, want PASTED", how, data[1][0])
+		}
+
+		var names []string
+		l := NewList(3, func(int) string { return "report.txt" })
+		l.OnRename = func(_ int, s string) { names = append(names, s) }
+		r, _ = newTestRoot(t, 300, 200, l)
+		l.Focus()
+		l.BeginEdit(0)
+		r.Layout()
+		typeText(r, "draf")
+		f = l.rename.field
+		open(r, f)
+		if l.EditingRow() != 0 || len(r.layers) != 1 || names != nil {
+			t.Fatalf("%s: renaming row %d, %d menus, OnRename %q", how, l.EditingRow(), len(r.layers), names)
+		}
+		press(r, window.KeyEscape, 0) // closes the menu only
+		if l.EditingRow() != 0 || len(r.layers) != 0 || r.Focus() != Widget(f) || names != nil {
+			t.Fatalf("%s: after Escape: renaming row %d, focus %T, OnRename %q", how, l.EditingRow(), r.Focus(), names)
+		}
+		click(r, 100, 100) // another row
+		if l.EditingRow() != -1 || !slices.Equal(names, []string{"draf"}) {
+			t.Fatalf("%s: a click elsewhere: renaming row %d, OnRename %q", how, l.EditingRow(), names)
+		}
+
+		g := NewGridView(3, func(int) string { return "photo" })
+		g.OnRename = func(int, string) {}
+		r, _ = newTestRoot(t, 400, 300, g)
+		g.Focus()
+		g.BeginEdit(0)
+		r.Layout()
+		open(r, g.rename.field)
+		if g.EditingTile() != 0 || len(r.layers) != 1 {
+			t.Fatalf("%s: renaming tile %d with %d menus", how, g.EditingTile(), len(r.layers))
+		}
+	}
+}
+
+// The edit ends when the focus is not back after the field's menu closed,
+// and the menu closes when the edit ends first.
+func TestInPlaceEditorMenuAndTheEditsEnd(t *testing.T) {
+	var names []string
+	l := NewList(3, func(int) string { return "old" })
+	l.OnRename = func(_ int, s string) { names = append(names, s) }
+	other := NewTextField("")
+	r, _ := newTestRoot(t, 300, 300, Column(Grow(l, 1), other))
+	begin := func() *TextField {
+		l.Focus()
+		l.BeginEdit(0)
+		r.Layout()
+		typeText(r, "new")
+		rightClickOn(r, l.rename.field)
+		if l.EditingRow() != 0 || len(r.layers) != 1 {
+			t.Fatalf("renaming row %d with %d menus", l.EditingRow(), len(r.layers))
+		}
+		return l.rename.field
+	}
+
+	begin()
+	other.Focus() // the program moves the focus
+	r.layers[0].Dismiss()
+	if l.EditingRow() != -1 || !slices.Equal(names, []string{"new"}) || r.Focus() != Widget(other) {
+		t.Fatalf("focus moved away: renaming row %d, OnRename %q, focus %T", l.EditingRow(), names, r.Focus())
+	}
+
+	names = nil
+	begin()
+	l.EndEdit(false)
+	if len(r.layers) != 0 || names != nil || r.Focus() != Widget(l) {
+		t.Fatalf("EndEdit: %d menus, OnRename %q, focus %T", len(r.layers), names, r.Focus())
+	}
+}
+
+// A click elsewhere commits an edit while an input method composes: the
+// composed text is part of it, once.
+func TestInPlaceEditCommitsComposition(t *testing.T) {
+	compose := func(r *Root) {
+		r.Layout()
+		typeText(r, "abc")
+		r.Handle(window.IMEEvent{Preedit: "にほん", CursorBegin: -1, CursorEnd: -1})
+		r.Layout()
+	}
+	const want = "abcにほん"
+
+	var got []string
+	tb, r, data := tableEditFixture(t, &got)
+	tb.EditCell(1, 0)
+	compose(r)
+	click(r, 350, 250) // empty space below the rows
+	if data[1][0] != want || len(got) != 1 {
+		t.Errorf("click elsewhere: cell = %q, OnEdit %q", data[1][0], got)
+	}
+	tb.EditCell(2, 0)
+	compose(r)
+	tb.EndEdit(true) // the program commits
+	if data[2][0] != want {
+		t.Errorf("EndEdit: cell = %q", data[2][0])
+	}
+
+	var names []string
+	l := NewList(3, func(int) string { return "old" })
+	l.OnRename = func(_ int, s string) { names = append(names, s) }
+	r, _ = newTestRoot(t, 300, 200, l)
+	l.Focus()
+	l.BeginEdit(0)
+	compose(r)
+	click(r, 100, 100) // another row
+	if !slices.Equal(names, []string{want}) {
+		t.Errorf("rename: OnRename %q", names)
+	}
+
+	var values []float64
+	s := NewSpinBox(0, 1000, 1, 1, func(v float64) { values = append(values, v) })
+	other := NewTextField("")
+	r, _ = newTestRoot(t, 300, 200, Column(s, other))
+	s.field.Focus()
+	s.field.Select(0, 1)
+	r.Handle(window.IMEEvent{Preedit: "42", CursorBegin: -1, CursorEnd: -1})
+	other.Focus()
+	r.Layout()
+	if s.Value() != 42 || s.field.Text() != "42" || !slices.Equal(values, []float64{42}) {
+		t.Errorf("spin box: value %v, text %q, OnChange %v", s.Value(), s.field.Text(), values)
 	}
 }

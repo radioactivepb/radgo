@@ -739,6 +739,22 @@ func (r *Root) pushMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side w
 	return m
 }
 
+// menuTookFocus reports whether the keyboard has left w for a menu that
+// w opened (its context menu), to come back when that closes. closed
+// then runs once the menu is gone and the focus is back, or was put
+// elsewhere.
+func (r *Root) menuTookFocus(w Widget, closed func()) bool {
+	if r == nil {
+		return false
+	}
+	l := r.keyLayer()
+	if l == nil || l.Owner != w || l.prevFocus != w {
+		return false
+	}
+	l.popped = closed
+	return true
+}
+
 // MenuBar is a row of menu titles, each opening a menu. In a
 // right-to-left layout (Base.Direction) the titles run from the right
 // edge, each menu hangs from the right edge of its title, submenus open

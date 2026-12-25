@@ -128,12 +128,18 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 		if a.On && own && l.selected[a.Index] {
 			return window.DragNone, false // onto a row it drags
 		}
+		// A Tree's folder dragged onto or between what is in it can be
+		// copied there, as OnDragOver sees fit, but not moved.
+		into := own && l.intoItself(a.Index, movingRows(l.dnd.outRows))
 		if l.OnDragOver != nil {
 			if act := l.OnDragOver(d, a); act != window.DragNone {
+				if into && act != window.DragCopy {
+					return window.DragNone, false
+				}
 				return act, false
 			}
 		}
-		if own && !a.On {
+		if own && !a.On && !into {
 			return window.DragMove, true
 		}
 		return window.DragNone, false

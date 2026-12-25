@@ -8,7 +8,9 @@ package recent
 // one run adds, a second one (a new process) reads the list back from
 // macOS, and the last one clears it. The list is that identifier's alone,
 // so clearing it removes only what the test added. The test also reads the list's file
-// in com.apple.sharedfilelist itself. Run it in a graphical session with
+// in com.apple.sharedfilelist itself. The system's own list (the Apple
+// menu's) has a length limit, so the test adds nothing unless that list
+// has room for both its files. Run it in a graphical session with
 // RADLIB_RECENT_LIVE=1.
 
 import (
@@ -18,6 +20,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -46,6 +49,7 @@ type liveReport struct {
 	Max            uint64   // maximumRecentDocumentCount
 	Before, After  []string // the app's recent documents, as paths
 	System         []string // the system-wide recent documents with the token
+	SystemCount    int      // how many the system-wide list held before
 	SystemNote     string
 	Errors         []string
 	Skip           string
@@ -112,6 +116,13 @@ func runLiveChild() {
 			r.Errors = append(r.Errors, "want two files")
 			return
 		}
+		// A full list would drop the user's oldest entries for good. An
+		// empty one cannot be told from one that is not readable.
+		r.SystemCount = liveSystemCount()
+		if r.SystemCount <= 0 || uint64(r.SystemCount)+uint64(len(files)) > r.Max {
+			r.Skip = fmt.Sprintf("the system's recent documents list holds %d of %d: adding could drop the user's entries, or it cannot be read", r.SystemCount, r.Max)
+			return
+		}
 		// On the main thread, and from another goroutine, which queues
 		// the call to the main thread.
 		if err := Add(context.Background(), files[0], nil); err != nil {
@@ -146,6 +157,32 @@ func livePump(d time.Duration) {
 		objc.Class("NSRunLoop").Send("currentRunLoop").Send("runUntilDate:", date)
 		objc.PoolPop(pool)
 	}
+}
+
+// liveSystemCount returns the length of the system-wide recent documents
+// list, or -1 when it cannot be read.
+func liveSystemCount() int {
+	if objc.Framework("CoreServices") != nil {
+		return -1
+	}
+	kind := objc.Global("kLSSharedFileListRecentDocumentItems")
+	if kind == 0 {
+		return -1
+	}
+	list, err := objc.CallFunc("LSSharedFileListCreate", objc.ID(0), kind, objc.ID(0))
+	if err != nil || list == 0 {
+		return -1
+	}
+	defer objc.CallFunc("CFRelease", list)
+	var seed uint32
+	snap, err := objc.CallFunc("LSSharedFileListCopySnapshot", list, unsafe.Pointer(&seed))
+	if err != nil || snap == 0 {
+		return -1
+	}
+	defer objc.CallFunc("CFRelease", snap)
+	n := len(objc.ID(snap).Items())
+	runtime.KeepAlive(&seed)
+	return n
 }
 
 // liveSystemList returns the entries of the system-wide recent documents

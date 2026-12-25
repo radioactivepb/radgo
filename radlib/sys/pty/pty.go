@@ -82,10 +82,11 @@
 // builds for macOS and Windows but has not run there yet.
 //
 // The package comes from RadTerm (radterm #32, #52), where the Linux code
-// runs every shell. The tests, Close unblocking a pending Read among
-// them, run on GitHub's Macs and have passed on a real Mac. The
-// Windows ConPTY backend is tested on the GitHub Windows runners and was
-// tried by hand on Windows 11 through widget/terminal (0.3).
+// runs every shell. Before 0.7, with the *os.File API, the tests, Close
+// unblocking a pending Read among them, ran on GitHub's Macs and passed on
+// a real Mac, and the Windows ConPTY backend was tested on the GitHub
+// Windows runners and tried by hand on Windows 11 through widget/terminal
+// (0.3).
 package pty
 
 import (

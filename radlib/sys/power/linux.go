@@ -152,7 +152,10 @@ func powerSaver(ctx context.Context) bool {
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error) {
 	app := filepath.Base(os.Args[0])
 	if sandbox.Any() {
-		p, err := portal.Open(ctx)
+		// A bus that accepts and never answers is given 2 seconds, as before.
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		p, err := portal.Open(cctx)
+		cancel()
 		if err != nil {
 			return nil, err
 		}

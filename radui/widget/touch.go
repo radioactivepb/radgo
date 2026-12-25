@@ -195,11 +195,11 @@ func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
 		if !t.emu || i < 0 || t.pts[i].pos != p {
 			return false // the mouse
 		}
-		if t.halt {
+		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
+		if t.halt && r.inLayerOf(h.target) {
 			t.drop = true
 			return true
 		}
-		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
 		// Nothing scrolls under the finger, or the press closes a menu,
 		// which it does at once as anywhere.
 		if !holdsPress(t.target) || t.dragX && t.dragY || !r.inLayerOf(h.target) {

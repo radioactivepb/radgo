@@ -929,3 +929,28 @@ func TestTouchTapAfterFlickToEnd(t *testing.T) {
 		}
 	})
 }
+
+// A tap that lands outside an open menu closes it, though the page under
+// the menu was still gliding.
+func TestTouchOutsideClosesMenuOverGlide(t *testing.T) {
+	sv := scrollPage(NewLabel("x"))
+	r, _ := newTestRoot(t, 300, 300, sv)
+	now := time.Now()
+	r.clock = func() time.Time { return now }
+	f := &fingers{r: r}
+	f.down_(1, 20, 250)
+	for y := 230.0; y >= 50; y -= 20 {
+		now = now.Add(10 * time.Millisecond)
+		f.move(1, 20, y)
+	}
+	f.up(1, 20, 50)
+	r.PopupMenu([]*MenuItem{{Label: "One"}}, gfx.Point{X: 10, Y: 10}, nil)
+	r.Layout()
+	if len(r.layers) != 1 || r.touch.glide == nil {
+		t.Fatalf("%d layers, glide %v", len(r.layers), r.touch.glide != nil)
+	}
+	tapTouch(f, 2, 250, 250)
+	if len(r.layers) != 0 || r.buttons != 0 {
+		t.Error("the menu stayed open")
+	}
+}

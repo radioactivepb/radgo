@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -23,6 +25,13 @@ const (
 	udDrive     = udName + ".Drive"
 	udEncrypted = udName + ".Encrypted"
 )
+
+// swapsPath is the kernel's list of swap areas, changed by tests.
+var swapsPath = "/proc/swaps"
+
+// maxUnmounts bounds how often eject unmounts one file system: once for
+// each place it is mounted.
+const maxUnmounts = 64
 
 // udisks is a connection to UDisks2 for one operation.
 type udisks struct {
@@ -190,7 +199,89 @@ func unmount(ctx context.Context, device string, opt Options) error {
 	if _, err := u.call(ctx, obj, udFS, "Unmount", "a{sv}", u.options(true)); err != nil {
 		return opErr("unmount", device, err)
 	}
+	// Mounted in more than one place, it has only left one of them.
+	v, err := u.c.GetProperty(ctx, udName, obj, udFS, "MountPoints")
+	if err != nil {
+		return opErr("unmount", device, udError(err))
+	}
+	if len(byteStrings(v)) > 0 {
+		if err := u.unmountAll(ctx, obj); err != nil {
+			return opErr("unmount", device, err)
+		}
+	}
 	return nil
+}
+
+// unmountAll unmounts the file system at obj from every place it is
+// mounted: one Unmount call of UDisks2 ends one of them.
+func (u *udisks) unmountAll(ctx context.Context, obj string) error {
+	for range maxUnmounts {
+		if _, err := u.call(ctx, obj, udFS, "Unmount", "a{sv}", u.options(true)); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil // not mounted (any more)
+			}
+			return err
+		}
+		v, err := u.c.GetProperty(ctx, udName, obj, udFS, "MountPoints")
+		if err != nil {
+			return udError(err)
+		}
+		if len(byteStrings(v)) == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: still mounted", ErrBusy)
+}
+
+// inUse returns an error wrapping ErrBusy when the system uses one of
+// the blocks in a way that no Unmount or Lock ends: as swap, or with a
+// device built on it (LVM, software RAID). The cleartext devices in
+// clear, of the drive's own encrypted partitions, do not count: eject
+// locks them.
+func inUse(objs map[string]object, blocks, clear []string) error {
+	ours := map[string]bool{}
+	for _, p := range clear {
+		ours[filepath.Base(objs[p].device())] = true
+	}
+	swaps, err := swapAreas()
+	if err != nil {
+		return err
+	}
+	for _, p := range blocks {
+		dev := objs[p].device()
+		if swaps[dev] {
+			return fmt.Errorf("%w: %s is swap", ErrBusy, dev)
+		}
+		n, _ := objs[p][udBlock]["DeviceNumber"].(uint64)
+		holders, err := os.ReadDir(filepath.Join(sysBlockDir, devNumbers(n), "holders"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, h := range holders {
+			if !ours[h.Name()] {
+				return fmt.Errorf("%w: %s is used by %s", ErrBusy, dev, h.Name())
+			}
+		}
+	}
+	return nil
+}
+
+// swapAreas returns the devices and files the system swaps to.
+func swapAreas() (map[string]bool, error) {
+	b, err := os.ReadFile(swapsPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // a kernel without swap
+	}
+	if err != nil {
+		return nil, err
+	}
+	areas := map[string]bool{}
+	for _, line := range strings.Split(string(b), "\n")[1:] {
+		if f := strings.Fields(line); len(f) > 0 {
+			areas[f[0]] = true
+		}
+	}
+	return areas, nil
 }
 
 // object is one object of GetManagedObjects: interface → property → value.
@@ -199,6 +290,12 @@ type object map[string]map[string]any
 func (o object) str(iface, prop string) string {
 	s, _ := o[iface][prop].(string)
 	return s
+}
+
+// device is the block's device file, such as "/dev/sdb1".
+func (o object) device() string {
+	b, _ := o[udBlock]["Device"].([]byte)
+	return trimNUL(b)
 }
 
 func (o object) flag(iface, prop string) bool {
@@ -272,12 +369,16 @@ func eject(ctx context.Context, device string, opt Options) error {
 	}
 	sort.Strings(clear)
 	sort.Strings(parts)
-	for _, p := range append(clear, parts...) {
-		fs, ok := objs[p][udFS]
-		if !ok || len(byteStrings(fs["MountPoints"])) == 0 {
+	blocks := append(append([]string{}, clear...), parts...)
+	// Before anything is changed: what Eject cannot end.
+	if err := inUse(objs, blocks, clear); err != nil {
+		return opErr("eject", device, err)
+	}
+	for _, p := range blocks {
+		if len(byteStrings(objs[p][udFS]["MountPoints"])) == 0 {
 			continue
 		}
-		if _, err := u.call(ctx, p, udFS, "Unmount", "a{sv}", u.options(true)); err != nil {
+		if err := u.unmountAll(ctx, p); err != nil {
 			return opErr("eject", device, err)
 		}
 	}
@@ -296,8 +397,11 @@ func eject(ctx context.Context, device string, opt Options) error {
 	}
 	if d.flag(udDrive, "CanPowerOff") {
 		// The file systems are unmounted, so the drive is safe to
-		// unplug even if the system will not power it off.
-		u.call(ctx, drive, udDrive, "PowerOff", "a{sv}", u.options(false))
+		// unplug even if the system will not or cannot power it off.
+		// Not so when it says the drive is busy.
+		if _, err := u.call(ctx, drive, udDrive, "PowerOff", "a{sv}", u.options(false)); errors.Is(err, ErrBusy) {
+			return opErr("eject", device, err)
+		}
 	}
 	return nil
 }

@@ -21,7 +21,7 @@ On Linux the state comes from the XDG desktop portal's NetworkMonitor or Network
 
 ### Status
 
-Experimental: the Linux backend was tried against NetworkManager 1.46.0 and xdg\-desktop\-portal 1.18.4 on virtual Ethernet links in a network namespace (connect and disconnect, captive portal, limited, metered, cable out), and its routing\-table fallback on the same links; not on Wi\-Fi, a phone hotspot, a VPN or IPv6. The macOS and BSD routing\-socket backend reported an online Mac and got the kernel's routing messages (macOS 27, before 0.7.0); going offline has not been tried there, and nothing has run on a BSD. The Windows backend is new in 0.3; its tests run on GitHub's Windows machines, and going offline and back was tried by hand on Windows 11.
+Experimental: "Online" does not mean the same on every system, and it has not been seen to turn false on a Mac. The Linux backend was tried against NetworkManager 1.46.0 and xdg\-desktop\-portal 1.18.4 on virtual Ethernet links (connect, disconnect, captive portal, limited, metered, cable out), and its routing\-table fallback on the same links; not on Wi\-Fi, a phone hotspot, a VPN or IPv6. On a Windows 11 x64 PC and a Mac (Apple silicon, macOS 27) the state agreed with the system's own tools, and on Windows going offline and back was tried by hand. Nothing has run on a BSD.
 
 <details><summary>Example</summary>
 <p>
@@ -181,7 +181,7 @@ New starts watching. ctx bounds only the setup.
 func (m *Monitor) Changes() <-chan Status
 ```
 
-Changes delivers each new state. It is closed by Close.
+Changes delivers new states. It holds 8: a reader that falls further behind loses the oldest, and always gets the latest. It is closed by Close.
 
 <a name="Monitor.Close"></a>
 ### func (\*Monitor) Close

@@ -4,6 +4,7 @@ package power
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -152,7 +153,8 @@ func powerSaver(ctx context.Context) bool {
 
 // Inhibit keeps the system from going idle or sleeping until release
 // is called. reason is shown to the user (in the desktop's power
-// settings or a logout dialog).
+// settings or a logout dialog). ctx bounds only the call; the inhibition
+// lasts until release.
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error) {
 	app := filepath.Base(os.Args[0])
 	if sandbox.Any() {
@@ -222,6 +224,9 @@ func logindInhibit(ctx context.Context, kind, app, reason string) (func(), error
 	vs, err := bus.Call(ctx, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
 		"Inhibit", "ssss", kind, app, reason, "block")
 	if err != nil {
+		if dbus.NoService(err) {
+			return nil, fmt.Errorf("%w: %w", ErrUnsupported, err) // no logind
+		}
 		return nil, err
 	}
 	var f *os.File

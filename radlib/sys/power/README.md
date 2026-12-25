@@ -29,7 +29,7 @@ On Linux the battery comes from /sys/class/power\_supply, sleep events from syst
 
 ### Status
 
-Experimental: on Linux the battery was compared with UPower 1.90.3 over made\-up power supplies (no real battery); power saver mode was read from power\-profiles\-daemon 0.21 and through xdg\-desktop\-portal 1.18; inhibitors were checked in systemd\-logind 255, GNOME's session manager 46 and KDE's PowerDevil 5.27. Sleep events have only come from a fake logind: no machine was suspended. On a Mac (Apple silicon, macOS 27) reading the battery and power saver mode and holding an idle inhibitor worked, before 0.7.0; sleep and wake, noticed there by polling, have not been tried. The Windows backend is new in 0.3; its tests run on GitHub's Windows machines, and a change between charger and battery was seen by hand on Windows 11. Sleep and resume have not been tried. On systems with Modern Standby, Windows may not send the suspend and resume messages, and such a sleep is then not reported. On other systems Read returns an empty Status with a nil error rather than ErrUnsupported.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). On Linux the battery was compared with UPower 1.90.3 over made\-up power supplies (no real battery), power saver mode read from power\-profiles\-daemon 0.21 and the portal, and inhibitors checked in systemd\-logind 255, GNOME's session manager 46 and KDE's PowerDevil 5.27. On a Windows 11 x64 PC and a Mac (Apple silicon, macOS 27) the status and inhibitors agreed with the system's own tools, and on Windows a change between charger and battery was seen by hand. No real suspend or resume has been tried on any system, so Sleeping, Resumed and Event.Slept are Experimental. On systems with Modern Standby, Windows may not send the suspend and resume messages, and such a sleep is then not reported. On other systems Read and Inhibit return ErrUnsupported.
 
 ## Index
 
@@ -61,7 +61,7 @@ var ErrUnsupported = errs.Unsupported("power: not supported on this system")
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error)
 ```
 
-Inhibit keeps the system from going idle or sleeping until release is called. reason is shown to the user (in the desktop's power settings or a logout dialog).
+Inhibit keeps the system from going idle or sleeping until release is called. reason is shown to the user (in the desktop's power settings or a logout dialog). ctx bounds only the call; the inhibition lasts until release.
 
 <details><summary>Example</summary>
 <p>
@@ -166,7 +166,10 @@ Event is a change in the power state.
 type Event struct {
     Kind   EventKind
     Status Status
-    Slept  time.Duration
+    // Slept is how long a Resumed event's sleep was, or 0 when unknown.
+    //
+    // Experimental: no real suspend has been tried on any system.
+    Slept time.Duration
 }
 ```
 
@@ -185,9 +188,13 @@ type EventKind int
 const (
     // Sleeping: the system is about to suspend (Linux with logind,
     // Windows).
+    //
+    // Experimental: no real suspend has been tried on any system.
     Sleeping EventKind = iota
     // Resumed: the system woke up. Event.Slept says for how long, when
     // known.
+    //
+    // Experimental: no real suspend has been tried on any system.
     Resumed
     // Changed: the power status changed (Event.Status).
     Changed

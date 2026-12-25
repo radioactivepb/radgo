@@ -67,7 +67,8 @@ func Read(context.Context) (Status, error) {
 
 // Inhibit keeps the display on (InhibitIdle) or the system awake
 // (InhibitSleep) through a power request with reason as its text, which
-// "powercfg /requests" shows. Release ends it.
+// "powercfg /requests" shows. Release ends it. ctx bounds only the call;
+// the inhibition lasts until release.
 func Inhibit(_ context.Context, what Inhibition, reason string) (release func(), err error) {
 	if reason == "" {
 		reason = filepath.Base(os.Args[0])

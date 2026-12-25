@@ -1625,7 +1625,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter. A key that types "\+" with no modifier held, as on a German layout, is KeyEqual; the Czech 1 key, which does too, stays Key1 on Windows and macOS.
 
 ```go
 type Key uint16

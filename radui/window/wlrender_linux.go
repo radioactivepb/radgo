@@ -138,6 +138,11 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	}
 	g.fresh = false
 	ww.judge(nil, nil)
+	if ww.w.translucent && !g.alpha {
+		// SetTranslucent came while this frame was drawn: it is opaque,
+		// and only the next one can show what is behind.
+		ww.w.wantFrame()
+	}
 	if err := ww.commitFrame(damage, at, bw, bh); err != nil {
 		return err
 	}

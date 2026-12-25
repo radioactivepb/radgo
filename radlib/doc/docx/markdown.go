@@ -16,15 +16,15 @@ import (
 // all monospaced, and footnotes. Images are written with imageURL's
 // result as their address; when imageURL is nil they become data: URIs.
 // Short table rows are padded to the widest row with at most 65,536
-// empty cells in all; past that they are written as they are.
+// empty cells in all; past that they are written as they are. A picture
+// shown more than once is repeated as a data: URI for at most 64 MiB of
+// picture data in all; past that its later places have an empty address.
 func (d *Document) Markdown(imageURL func(*Image) string) string {
-	return d.MarkdownWith(imageURL, TextOptions{})
+	return d.MarkdownWith(imageURL, nil)
 }
 
 // TextOptions choose what TextWith and MarkdownWith add to the output of
-// Text and Markdown.
-//
-// Experimental: new in 0.3.
+// Text and Markdown. The zero value adds nothing.
 type TextOptions struct {
 	// TextBoxes adds the text of text boxes and shapes (Run.TextBox)
 	// after the paragraph that anchors them, as blocks of their own (in a
@@ -34,17 +34,20 @@ type TextOptions struct {
 	TextBoxes bool
 }
 
-// MarkdownWith is Markdown with options; MarkdownWith(imageURL,
-// TextOptions{}) is Markdown(imageURL).
-//
-// Experimental: new in 0.3.
-func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string {
+// MarkdownWith is Markdown with options; nil means the defaults, which is
+// Markdown(imageURL).
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt *TextOptions) string {
+	var o TextOptions
+	if opt != nil {
+		o = *opt
+	}
 	pad := maxPaddedCells
-	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, opt: opt}
+	inline := &inlined{seen: map[dataKey]bool{}, left: maxRepeatedData}
+	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, inline: inline, opt: o}
 	m.blocks(d.Blocks, "")
 	for i := 0; i < len(m.notes.order); i++ {
 		var nb strings.Builder
-		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad, opt: opt}
+		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad, inline: inline, opt: o}
 		sub.blocks(d.note(m.notes.order[i]), "")
 		m.notes = sub.notes
 		body := strings.TrimSpace(sub.b.String())
@@ -65,6 +68,7 @@ type mdWriter struct {
 	lastList *List
 	inCode   bool
 	pad      *int // empty cells left for padding short table rows (#392)
+	inline   *inlined
 	opt      TextOptions
 	tbDepth  int // text boxes open around the blocks being written
 }
@@ -75,6 +79,40 @@ type mdWriter struct {
 // short ones give rows x columns of output from a small file (#392). Past
 // the bound short rows are written unpadded, which GFM readers pad.
 const maxPaddedCells = 1 << 16
+
+// maxRepeatedData bounds the bytes of pictures Markdown writes as data:
+// URIs again. A file holds a picture once and can show it any number of
+// times.
+const maxRepeatedData = 64 << 20
+
+// dataKey names picture data by its memory, as Read shares it between the
+// places that show one picture.
+type dataKey struct {
+	first *byte
+	n     int
+}
+
+func keyOf(data []byte) dataKey { return dataKey{&data[0], len(data)} }
+
+// inlined is what Markdown has written of pictures as data: URIs.
+type inlined struct {
+	seen map[dataKey]bool
+	left int // bytes that may still be repeated
+}
+
+// allow reports whether data may be written: always the first time.
+func (in *inlined) allow(data []byte) bool {
+	k := keyOf(data)
+	if !in.seen[k] {
+		in.seen[k] = true
+		return true
+	}
+	if len(data) > in.left {
+		return false
+	}
+	in.left -= len(data)
+	return true
+}
 
 // sep starts a new block: a blank line unless at the start.
 func (m *mdWriter) sep() {
@@ -312,7 +350,7 @@ func (m *mdWriter) inlines(runs []Run) string {
 			url := ""
 			if m.imageURL != nil {
 				url = m.imageURL(r.Image)
-			} else if len(r.Image.Data) > 0 {
+			} else if len(r.Image.Data) > 0 && m.inline.allow(r.Image.Data) {
 				url = "data:" + dataType(r.Image.ContentType) + ";base64," + base64.StdEncoding.EncodeToString(r.Image.Data)
 			}
 			b.WriteString("![" + escapeMD(r.Image.AltText) + "](" + url + ")")
@@ -413,7 +451,7 @@ func (m *mdWriter) table(t *Table, prefix string) {
 		m.b.WriteString(prefix + "|")
 		n := 0
 		for _, c := range r.Cells {
-			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes, pad: m.pad, opt: m.opt}
+			sub := &mdWriter{doc: m.doc, imageURL: m.imageURL, notes: m.notes, pad: m.pad, inline: m.inline, opt: m.opt}
 			sub.cell(c.Blocks, i == 0, 0)
 			m.notes = sub.notes
 			m.b.WriteString(" " + strings.ReplaceAll(sub.b.String(), "\n", " ") + " |")

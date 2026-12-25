@@ -55,14 +55,14 @@ func TestMimeappsLink(t *testing.T) {
 				}
 			}
 			ctx := context.Background()
-			if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); err != nil {
+			if err := Register(ctx, mimeappsApp, mimeappsTypes); err != nil {
 				t.Fatal(err)
 			}
 			checkLinks()
 			if b, err := os.ReadFile(file); err != nil || !strings.Contains(string(b), "org.example.Pad.desktop") {
 				t.Errorf("not written through the link: %q %v", b, err)
 			}
-			if err := UnregisterContext(ctx, mimeappsApp); err != nil {
+			if err := Unregister(ctx, mimeappsApp); err != nil {
 				t.Fatal(err)
 			}
 			checkLinks()
@@ -88,7 +88,7 @@ func TestMimeappsLink(t *testing.T) {
 func TestMimeappsMovedBehindLink(t *testing.T) {
 	path := mimeappsHome(t)
 	ctx := context.Background()
-	if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); err != nil {
+	if err := Register(ctx, mimeappsApp, mimeappsTypes); err != nil {
 		t.Fatal(err)
 	}
 	file := path + ".mine"
@@ -98,7 +98,7 @@ func TestMimeappsMovedBehindLink(t *testing.T) {
 	if err := os.Symlink(file, path); err != nil {
 		t.Fatal(err)
 	}
-	if err := UnregisterContext(ctx, mimeappsApp); err != nil {
+	if err := Unregister(ctx, mimeappsApp); err != nil {
 		t.Fatal(err)
 	}
 	if fi, err := os.Lstat(path); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
@@ -119,8 +119,8 @@ func TestMimeappsBadLink(t *testing.T) {
 			if err := os.Symlink(to, path); err != nil {
 				t.Fatal(err)
 			}
-			if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); !errors.Is(err, ErrDefaults) {
-				t.Errorf("RegisterContext = %v", err)
+			if err := Register(ctx, mimeappsApp, mimeappsTypes); !errors.Is(err, ErrDefaults) {
+				t.Errorf("Register = %v", err)
 			}
 			if got, err := os.Readlink(path); err != nil || got != to {
 				t.Errorf("link: %q %v", got, err)
@@ -128,13 +128,13 @@ func TestMimeappsBadLink(t *testing.T) {
 		})
 	}
 	path := mimeappsHome(t)
-	if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); err != nil {
+	if err := Register(ctx, mimeappsApp, mimeappsTypes); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(path)
 	os.Symlink("mimeapps.list", path)
-	if err := UnregisterContext(ctx, mimeappsApp); !errors.Is(err, ErrDefaults) {
-		t.Errorf("UnregisterContext = %v", err)
+	if err := Unregister(ctx, mimeappsApp); !errors.Is(err, ErrDefaults) {
+		t.Errorf("Unregister = %v", err)
 	}
 	desktop := filepath.Join(os.Getenv("XDG_DATA_HOME"), "applications", "org.example.Pad.desktop")
 	if _, err := os.Stat(desktop); !errors.Is(err, fs.ErrNotExist) {
@@ -197,11 +197,11 @@ func TestMimeappsLinkMissingFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); !errors.Is(err, ErrDefaults) {
-		t.Errorf("RegisterContext = %v", err)
+	if err := Register(ctx, mimeappsApp, mimeappsTypes); !errors.Is(err, ErrDefaults) {
+		t.Errorf("Register = %v", err)
 	}
-	if err := UnregisterContext(ctx, mimeappsApp); err != nil {
-		t.Errorf("UnregisterContext = %v", err)
+	if err := Unregister(ctx, mimeappsApp); err != nil {
+		t.Errorf("Unregister = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(home, "mnt")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("folder made: %v", err)
@@ -242,18 +242,18 @@ func TestMimeappsLinkReadOnly(t *testing.T) {
 			os.Chmod(store, c.dir)
 			t.Cleanup(func() { os.Chmod(store, 0o755) })
 			ctx := context.Background()
-			err := RegisterContext(ctx, mimeappsApp, mimeappsTypes)
+			err := Register(ctx, mimeappsApp, mimeappsTypes)
 			if c.already && err != nil || !c.already && !errors.Is(err, ErrDefaults) {
-				t.Errorf("RegisterContext = %v", err)
+				t.Errorf("Register = %v", err)
 			}
 			desktop := filepath.Join(os.Getenv("XDG_DATA_HOME"), "applications", "org.example.Pad.desktop")
 			if _, err := os.Stat(desktop); err != nil {
 				t.Error(err)
 			}
 			// Only a list that names the program is a problem for removal.
-			err = UnregisterContext(ctx, mimeappsApp)
+			err = Unregister(ctx, mimeappsApp)
 			if !c.already && err != nil || c.already && !errors.Is(err, ErrDefaults) {
-				t.Errorf("UnregisterContext = %v", err)
+				t.Errorf("Unregister = %v", err)
 			}
 			if _, err := os.Stat(desktop); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("desktop file left: %v", err)

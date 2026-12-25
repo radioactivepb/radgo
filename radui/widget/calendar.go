@@ -38,7 +38,8 @@ type DayState struct {
 // Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start
 // and end of the week, Page Up and Page Down move a month (with Shift,
 // a year), and Enter or Space picks the day. The scroll wheel changes
-// the month.
+// the month. From a month with no day inside Min and Max (today's, when
+// Max is years back), a step toward them goes straight there.
 //
 // Days are time.Time values at midnight in the location of the day
 // given to NewCalendar or SetSelected (time.Local if none); only their
@@ -75,7 +76,8 @@ type Calendar struct {
 	year   int
 	month  time.Month
 	loc    *time.Location
-	hover  int                 // cell index, calPrev, calNext, or -1
+	hover  int // cell index, calPrev, calNext, or -1
+	wheel  scrollSteps
 	bound  bindSlot[time.Time] // BindSelected
 
 	names *calNames
@@ -462,16 +464,21 @@ func (c *Calendar) hitTest(p gfx.Point) int {
 	return -1
 }
 
-// canShow reports whether the month offset by d from the shown one has
-// any day inside Min and Max.
+// canShow reports whether a step of d months can be taken: the month
+// offset by d from the shown one has a day inside Min and Max, or the
+// step goes toward them from a month with none, and then lands there.
 func (c *Calendar) canShow(d int) bool {
 	first := c.date(c.year, c.month+time.Month(d), 1)
 	last := c.date(first.Year(), first.Month()+1, 0)
+	// From a month before or after the whole range, a step that goes
+	// past it (a year at a time) is a step toward it too.
+	shownFirst := c.date(c.year, c.month, 1)
+	shownLast := c.date(c.year, c.month+1, 0)
 	if !c.Min.IsZero() && last.Before(c.dayOf(c.Min)) {
-		return false
+		return d > 0 || !c.Max.IsZero() && shownFirst.After(c.dayOf(c.Max))
 	}
 	if !c.Max.IsZero() && first.After(c.dayOf(c.Max)) {
-		return false
+		return d < 0 || !c.Min.IsZero() && shownLast.Before(c.dayOf(c.Min))
 	}
 	return true
 }
@@ -683,10 +690,8 @@ func (c *Calendar) Event(e Event) bool {
 			}
 			return true
 		case PointerScroll:
-			if e.Scroll.Y > 0 {
-				c.step(1)
-			} else if e.Scroll.Y < 0 {
-				c.step(-1)
+			for n := c.wheel.take(e); n != 0; n -= sign(n) {
+				c.step(sign(n))
 			}
 			return true
 		}

@@ -16,11 +16,12 @@
 // default [GNU] syntax cli adds two things around FlagSet.Parse:
 //
 //   - Grouped short flags. A token such as -abc (one dash, more than one
-//     letter, no '=') that is not itself a flag name, and whose letters
-//     are one-letter flags, is passed to Parse as -a -b -c. The first
-//     letter that takes a value gets the rest of the token: -ofile is
-//     -o=file. A token cli cannot expand goes to Parse unchanged, which
-//     reports it.
+//     letter) that is not itself a flag name, and whose letters are
+//     one-letter flags, is passed to Parse as -a -b -c. The first letter
+//     that takes a value gets the rest of the token, as in getopt: -ofile
+//     is -o=file and -Dkey=value is -D=key=value. A token cli cannot
+//     expand goes to Parse unchanged, which reads -o=file itself and
+//     reports the rest.
 //   - Flags after positional arguments. flag stops at the first argument
 //     that is not a flag; cli takes that argument and calls Parse again on
 //     what follows, until "--" or the end.
@@ -92,9 +93,10 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radgo #16). The completion scripts were run
-// on Linux with bash 5.2, zsh 5.9 (with stub completion functions), fish
-// 3.7 and PowerShell 7.4. On macOS the bash 3.2 and zsh tests also pass,
-// on GitHub's Macs and a real Mac. Windows PowerShell 5.1 and PowerShell
-// on Windows are untested. Help output may change.
+// Experimental: new in 0.3 (radgo #16), and no app uses it yet. Flag
+// parsing is checked against the flag package and getopt_long, [Split]
+// against dash and bash, and completion at real prompts of bash 5.2 and
+// 3.2, zsh 5.9, fish 3.7 and PowerShell 7.4 on Linux. Not checked:
+// completion in Windows PowerShell 5.1, and the scripts of 0.7 on Windows
+// and macOS. Help output may change.
 package cli

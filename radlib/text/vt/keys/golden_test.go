@@ -91,7 +91,7 @@ func TestGoldenKeys(t *testing.T) {
 				want = *r.app
 			}
 			for i, gm := range goldenMods {
-				got := string(Encode(r.key, gm.m, Modes{AppCursor: app == 1}))
+				got := string(legacy(r.key, gm.m, Modes{AppCursor: app == 1}))
 				if got != want[i] {
 					t.Errorf("%s %s app=%v: got %q, want %q", gm.name, r.name, app == 1, got, want[i])
 				}
@@ -99,7 +99,7 @@ func TestGoldenKeys(t *testing.T) {
 		}
 	}
 	// Alt+Shift+Tab.
-	if got := string(Encode(KeyTab, Mods{Alt: true, Shift: true}, Modes{})); got != "\x1b\x1b[Z" {
+	if got := string(legacy(KeyTab, Mods{Alt: true, Shift: true}, Modes{})); got != "\x1b\x1b[Z" {
 		t.Errorf("alt+shift tab: got %q", got)
 	}
 }
@@ -111,10 +111,10 @@ func TestGoldenKeypad(t *testing.T) {
 		KeyKPEnter: "\x1bOM", KeyKPMultiply: "\x1bOj", KeyKPAdd: "\x1bOk", KeyKPSubtract: "\x1bOm",
 		KeyKPDecimal: "\x1bOn", KeyKPDivide: "\x1bOo", KeyKPEqual: "\x1bOX", KeyKPSeparator: "\x1bOl",
 	} {
-		if got := string(EncodeKeypad(key, Mods{}, app)); got != want {
+		if got := string(encodeKeypad(key, Mods{}, app)); got != want {
 			t.Errorf("key %d: got %q, want %q", key, got, want)
 		}
-		if got := EncodeKeypad(key, Mods{Shift: true}, app); string(got) != want {
+		if got := encodeKeypad(key, Mods{Shift: true}, app); string(got) != want {
 			t.Errorf("shift key %d: got %q, want %q", key, got, want)
 		}
 		// Normal keypad mode, NumLock on (#364), or Ctrl/Alt held: the
@@ -123,14 +123,14 @@ func TestGoldenKeypad(t *testing.T) {
 			m Mods
 			o Modes
 		}{{Mods{}, Modes{}}, {Mods{Num: true}, app}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
-			if got := EncodeKeypad(key, c.m, c.o); got != nil {
+			if got := encodeKeypad(key, c.m, c.o); got != nil {
 				t.Errorf("key %d %+v %+v: got %q, want nil", key, c.m, c.o, got)
 			}
 		}
 	}
 	// NumLock off: KP_Home and KP_Up keep their cursor-key meaning.
 	for _, key := range []Code{KeyKPHome, KeyKPUp, KeyKPBegin, Key1} {
-		if got := EncodeKeypad(key, Mods{}, app); got != nil {
+		if got := encodeKeypad(key, Mods{}, app); got != nil {
 			t.Errorf("key %d: got %q, want nil", key, got)
 		}
 	}
@@ -138,34 +138,38 @@ func TestGoldenKeypad(t *testing.T) {
 
 func TestGoldenMouse(t *testing.T) {
 	cases := []struct {
-		name           string
-		code, col, row int
-		press, sgr     bool
-		want           string
+		name   string
+		m      Mouse
+		format MouseFormat
+		want   string
 	}{
-		{"sgr left press", MouseLeft, 0, 0, true, true, "\x1b[<0;1;1M"},
-		{"sgr left release", MouseLeft, 0, 0, false, true, "\x1b[<0;1;1m"},
-		{"sgr right release keeps button", MouseRight, 9, 4, false, true, "\x1b[<2;10;5m"},
-		{"sgr ctrl+shift middle", MouseMiddle | MouseCtrl | MouseShift, 2, 3, true, true, "\x1b[<21;3;4M"},
-		{"sgr drag", MouseLeft | MouseMotion, 5, 6, true, true, "\x1b[<32;6;7M"},
-		{"sgr motion no button", MouseNone | MouseMotion, 5, 6, true, true, "\x1b[<35;6;7M"},
-		{"sgr wheel up", MouseWheelUp, 1, 1, true, true, "\x1b[<64;2;2M"},
-		{"sgr wheel down alt", MouseWheelDown | MouseAlt, 1, 1, true, true, "\x1b[<73;2;2M"},
-		{"sgr back", MouseBack, 0, 0, true, true, "\x1b[<128;1;1M"},
-		{"sgr beyond 223", MouseLeft, 299, 499, true, true, "\x1b[<0;300;500M"},
-		{"legacy left press", MouseLeft, 0, 0, true, false, "\x1b[M !!"},
-		{"legacy release", MouseRight, 0, 0, false, false, "\x1b[M#!!"},
-		{"legacy release keeps mods", MouseLeft | MouseCtrl, 0, 0, false, false, "\x1b[M3!!"},
-		{"legacy wheel down", MouseWheelDown, 2, 1, true, false, "\x1b[Ma#\""},
-		{"legacy wheel release", MouseWheelUp, 0, 0, false, false, ""},
-		{"legacy drag", MouseLeft | MouseMotion, 0, 0, true, false, "\x1b[M@!!"},
-		{"legacy last cell", MouseLeft, 222, 222, true, false, "\x1b[M \xff\xff"},
-		{"legacy past 223", MouseLeft, 223, 0, true, false, ""},
-		{"legacy back", MouseBack, 0, 0, true, false, "\x1b[M\xa0!!"},
-		{"legacy back release", MouseBack, 0, 0, false, false, "\x1b[M#!!"},
+		{"sgr left press", Mouse{Button: MouseLeft}, FormatSGR, "\x1b[<0;1;1M"},
+		{"sgr left release", Mouse{Button: MouseLeft, Release: true}, FormatSGR, "\x1b[<0;1;1m"},
+		{"sgr right release keeps button", Mouse{Button: MouseRight, X: 9, Y: 4, Release: true}, FormatSGR, "\x1b[<2;10;5m"},
+		{"sgr ctrl+shift middle", Mouse{Button: MouseMiddle, Mods: Mods{Ctrl: true, Shift: true}, X: 2, Y: 3}, FormatSGR, "\x1b[<21;3;4M"},
+		{"sgr drag", Mouse{Button: MouseLeft, Motion: true, X: 5, Y: 6}, FormatSGR, "\x1b[<32;6;7M"},
+		{"sgr motion no button", Mouse{Button: MouseNone, Motion: true, X: 5, Y: 6}, FormatSGR, "\x1b[<35;6;7M"},
+		{"sgr wheel up", Mouse{Button: MouseWheelUp, X: 1, Y: 1}, FormatSGR, "\x1b[<64;2;2M"},
+		{"sgr wheel down alt", Mouse{Button: MouseWheelDown, Mods: Mods{Alt: true}, X: 1, Y: 1}, FormatSGR, "\x1b[<73;2;2M"},
+		{"sgr back", Mouse{Button: MouseBack}, FormatSGR, "\x1b[<128;1;1M"},
+		{"sgr beyond 223", Mouse{Button: MouseLeft, X: 299, Y: 499}, FormatSGR, "\x1b[<0;300;500M"},
+		{"legacy left press", Mouse{Button: MouseLeft}, FormatX10, "\x1b[M !!"},
+		{"legacy release", Mouse{Button: MouseRight, Release: true}, FormatX10, "\x1b[M#!!"},
+		{"legacy release keeps mods", Mouse{Button: MouseLeft, Mods: Mods{Ctrl: true}, Release: true}, FormatX10, "\x1b[M3!!"},
+		{"legacy wheel down", Mouse{Button: MouseWheelDown, X: 2, Y: 1}, FormatX10, "\x1b[Ma#\""},
+		{"legacy wheel release", Mouse{Button: MouseWheelUp, Release: true}, FormatX10, ""},
+		{"legacy drag", Mouse{Button: MouseLeft, Motion: true}, FormatX10, "\x1b[M@!!"},
+		{"legacy last cell", Mouse{Button: MouseLeft, X: 222, Y: 222}, FormatX10, "\x1b[M \xff\xff"},
+		{"legacy past 223", Mouse{Button: MouseLeft, X: 223}, FormatX10, ""},
+		{"legacy back", Mouse{Button: MouseBack}, FormatX10, "\x1b[M\xa0!!"},
+		{"sgr left of the screen", Mouse{X: -1}, FormatSGR, ""},
+		{"sgr above the screen", Mouse{Y: -1}, FormatSGR, ""},
+		{"legacy left of the screen", Mouse{X: -30}, FormatX10, ""},
+		{"sgr takes no pixels", Mouse{X: 3, PixelX: 40}, FormatSGR, "\x1b[<0;4;1M"},
+		{"legacy back release", Mouse{Button: MouseBack, Release: true}, FormatX10, "\x1b[M#!!"},
 	}
 	for _, c := range cases {
-		if got := string(EncodeMouse(c.code, c.col, c.row, c.press, c.sgr)); got != c.want {
+		if got := string(EncodeMouse(c.m, c.format)); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}

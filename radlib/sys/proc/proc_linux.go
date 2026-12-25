@@ -88,8 +88,13 @@ func list(ctx context.Context) ([]Process, error) {
 			return nil, fmt.Errorf("proc: list: %w", err)
 		}
 		p, err := read(pid, users)
+		if errors.Is(err, ErrNotFound) || errors.Is(err, fs.ErrPermission) {
+			continue // ended while listing, or hidden from us (hidepid)
+		}
 		if err != nil {
-			continue // ended while listing
+			// Without it the list would pass for complete, and EndTree
+			// would take a live process for an ended one.
+			return nil, fmt.Errorf("proc: list: %w", err)
 		}
 		out = append(out, p)
 	}

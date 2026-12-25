@@ -163,10 +163,14 @@ func checkLongCarets(t *testing.T, c *CodeEditor, what string) {
 // in long lines laid out in chunks against the line laid out whole,
 // before and after edits (radui-go issue #114).
 func TestCodeEditorLongLineCarets(t *testing.T) {
+	mixed, wide, ascii := 40000, 1500, 30000
+	if smallRuns() {
+		mixed, wide, ascii = 14000, 800, 14000 // still several chunks
+	}
 	cases := map[string]string{
-		"mixed": mixedLine(40000, 1, false),
-		"wide":  strings.Repeat("日本語の文字列", 1500), // no ASCII: cut every codeChunkMax bytes
-		"ascii": longLine(30000),
+		"mixed": mixedLine(mixed, 1, false),
+		"wide":  strings.Repeat("日本語の文字列", wide), // no ASCII: cut every codeChunkMax bytes
+		"ascii": longLine(ascii),
 	}
 	for name, src := range cases {
 		c, r, _ := newTestCode(t, src+"\nshort line")
@@ -428,8 +432,14 @@ func TestCodeEditorLongLineChunkTrim(t *testing.T) {
 	c.Select(mid, mid)
 	r.Frame()
 	r.Paint(h.Framebuffer())
+	// Enough keys that the cache would be far over the limit if the chunks
+	// left behind stayed: twice as far in a full run.
+	keys := 2*codeChunkSlack + 100
+	if smallRuns() {
+		keys = codeChunkSlack + 100
+	}
 	worst := 0
-	for i := 0; i < 2*codeChunkSlack+100; i++ {
+	for i := 0; i < keys; i++ {
 		typeText(r, "x")
 		r.Frame()
 		r.Paint(h.Framebuffer())

@@ -14,13 +14,14 @@ import (
 
 // Ask where to save a file, with a file type filter.
 func ExamplePortal_SaveFile() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	res, err := p.SaveFile(context.Background(), portal.FileOptions{
+	res, err := p.SaveFile(ctx, &portal.FileOptions{
 		Title:   "Save the picture",
 		Filters: []portal.Filter{{Name: "PNG images", Patterns: []string{"*.png"}}},
 	}, "picture.png", "")
@@ -33,13 +34,14 @@ func ExamplePortal_SaveFile() {
 
 // Keep the system from sleeping while something long runs.
 func ExamplePortal_Inhibit() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	release, err := p.Inhibit(context.Background(), "", portal.InhibitLogout, "Exporting video")
+	release, err := p.Inhibit(ctx, "", portal.InhibitLogout, "Exporting video")
 	if err != nil {
 		log.Print(err)
 		return
@@ -50,13 +52,13 @@ func ExamplePortal_Inhibit() {
 
 // Open a link in the user's browser, and check the network first.
 func ExamplePortal_OpenURI() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
 	if ns, err := p.NetworkStatus(ctx); err == nil && !ns.Available {
 		fmt.Println("offline")
 		return
@@ -69,7 +71,8 @@ func ExamplePortal_OpenURI() {
 // Show a file in its folder from inside a sandbox, with it selected
 // where the file manager supports that.
 func ExamplePortal_OpenDirectory() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
@@ -81,7 +84,7 @@ func ExamplePortal_OpenDirectory() {
 		return
 	}
 	defer f.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := p.OpenDirectory(ctx, "", f); err != nil {
 		log.Print(err)
@@ -95,13 +98,13 @@ var savedPrintSetup *portal.PrintSetup
 // first (starting from last time's choices), lay out the pages to fit
 // it, then hand the file to the desktop.
 func ExamplePortal_Print() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
 
 	opt := &portal.PrintOptions{}
 	if last := savedPrintSetup; last != nil {
@@ -133,14 +136,14 @@ func ExamplePortal_Print() {
 // Let the user pick what to capture, then pick a colour from the screen.
 // Package sys/screenshot decodes the file and works on every desktop.
 func ExamplePortal_Screenshot() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
-	path, err := p.Screenshot(ctx, "", portal.ScreenshotOptions{Interactive: true})
+	path, err := p.Screenshot(ctx, &portal.ScreenshotOptions{Interactive: true})
 	if err != nil {
 		log.Print(err) // portal.ErrCancelled when the user closes the dialog
 		return

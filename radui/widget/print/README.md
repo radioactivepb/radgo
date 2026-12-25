@@ -55,7 +55,14 @@ Experimental: new in 0.3, the API may change before it is marked stable. Linux (
 
 - [Variables](<#variables>)
 - [func ParentOf(w \*window.Window) string](<#ParentOf>)
+- [type Collation](<#Collation>)
+- [type Duplex](<#Duplex>)
+- [type Margins](<#Margins>)
 - [type Options](<#Options>)
+- [type Orientation](<#Orientation>)
+- [type PageRange](<#PageRange>)
+- [type Paper](<#Paper>)
+- [type PortalSetup](<#PortalSetup>)
 - [type Setup](<#Setup>)
   - [func PDF(ctx context.Context, doc io.Reader, opt \*Options) (\*Setup, error)](<#PDF>)
   - [func Widget(ctx context.Context, content widget.Widget, opt \*Options) (\*Setup, error)](<#Widget>)
@@ -122,6 +129,60 @@ func main() {
 </p>
 </details>
 
+<a name="Collation"></a>
+## type Collation
+
+Collation is Setup's choice between whole documents and stacks of each page when there are several copies.
+
+```go
+type Collation string
+```
+
+<a name="Collated"></a>The collations; the zero Collation is the printer's default.
+
+```go
+const (
+    Collated   Collation = "collated"
+    Uncollated Collation = "uncollated"
+)
+```
+
+<a name="Duplex"></a>
+## type Duplex
+
+Duplex is which sides of the paper are printed.
+
+```go
+type Duplex string
+```
+
+<a name="OneSided"></a>The duplex modes; the zero Duplex is the printer's default.
+
+```go
+const (
+    OneSided Duplex = "one-sided"
+    // LongEdge prints both sides, turned over the long edge like a
+    // book page in portrait.
+    LongEdge Duplex = "long-edge"
+    // ShortEdge prints both sides, turned over the short edge.
+    ShortEdge Duplex = "short-edge"
+)
+```
+
+<a name="Margins"></a>
+## type Margins
+
+Margins are page margins in millimetres.
+
+```go
+type Margins struct {
+    Top    float64 `json:"top"`
+    Bottom float64 `json:"bottom"`
+    Left   float64 `json:"left"`
+    Right  float64 `json:"right"`
+}
+```
+
 <a name="Options"></a>
 ## type Options
 
@@ -157,24 +218,150 @@ type Options struct {
 }
 ```
 
+<a name="Orientation"></a>
+## type Orientation
+
+Orientation is how pages lie on the paper.
+
+```go
+type Orientation string
+```
+
+<a name="Portrait"></a>The orientations; the zero Orientation is the default.
+
+```go
+const (
+    Portrait         Orientation = "portrait"
+    Landscape        Orientation = "landscape"
+    ReversePortrait  Orientation = "reverse-portrait"
+    ReverseLandscape Orientation = "reverse-landscape"
+)
+```
+
+<a name="PageRange"></a>
+## type PageRange
+
+PageRange is the pages From to To, both included, counted from 1.
+
+```go
+type PageRange struct {
+    From int `json:"from"`
+    To   int `json:"to"`
+}
+```
+
+<a name="Paper"></a>
+## type Paper
+
+Paper is a paper size. Width and Height are those of the sheet held upright, in millimetres, whatever the Orientation. Both may be left 0 when Name is one of iso\_a3, iso\_a4, iso\_a5, iso\_b5, jis\_b5, na\_letter, na\_legal or na\_executive. To choose another paper, replace the whole struct, so that no name of the old one stays.
+
+```go
+type Paper struct {
+    // Name is the paper's PWG name, such as "iso_a4" or "na_letter";
+    // "" when the system gave none, which is common on Linux: go by
+    // Width and Height there.
+    Name   string  `json:"name,omitempty"`
+    Width  float64 `json:"width,omitempty"`
+    Height float64 `json:"height,omitempty"`
+    // DisplayName is the name to show the user, and PPDName the CUPS
+    // driver's name for the paper. Only the portal reports them.
+    DisplayName string `json:"display_name,omitempty"`
+    PPDName     string `json:"ppd_name,omitempty"`
+}
+```
+
+<a name="PortalSetup"></a>
+## type PortalSetup
+
+PortalSetup holds the print settings and page setup of the XDG portal that Setup has no field for, under GTK's keys and as the portal sent them, such as "resolution", "use\-color" or "output\-bin". Its strings and float64s survive a round trip through JSON. A field of Setup that is set wins over a key here that says the same. A later version may move a key from here into a new field of Setup.
+
+```go
+type PortalSetup struct {
+    Settings  map[string]any `json:"settings,omitempty"`
+    PageSetup map[string]any `json:"page_setup,omitempty"`
+}
+```
+
 <a name="Setup"></a>
 ## type Setup
 
-Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices. Its maps are the portal's, as they came; their string and float64 values survive a round trip through JSON, so an app may keep them between runs. On Windows they are filled with the same keys from the printer's settings: Settings "printer", "n\-copies", "collate", "orientation" and "duplex", and PageSetup "Width", "Height", "Orientation" and, for common papers, "Name". On macOS the same, with "print\-pages" and "page\-ranges" too, where several ranges become the one from the first to the last page.
+Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices; it survives a round trip through JSON, so an app may keep it between runs. A zero field means that nothing is said, and the dialog keeps the system's default for it. Values the dialog can't use (a negative count, a constant this package doesn't define, a paper size outside 10 mm to 10 m) are ignored.
+
+Not every system takes or reports every field; each field says where it does not. More fields may be added to Setup and to the types in it, so build them with named fields.
 
 ```go
 type Setup struct {
-    // Settings are the print settings: string values under GTK's print
-    // settings keys, such as "printer", "n-copies", "page-ranges",
-    // "duplex" and "orientation".
-    Settings map[string]any
-    // PageSetup is the paper: "Width" and "Height" (portrait, in
-    // millimetres, float64), "Orientation" ("portrait", "landscape",
-    // "reverse_portrait", "reverse_landscape"), margins and the paper's
-    // names. It may be empty.
-    PageSetup map[string]any
+    // Printer is the printer's name; "" is the default printer.
+    Printer string `json:"printer,omitempty"`
+    // Copies is the number of copies, at most 999; 0 is not said.
+    Copies int `json:"copies,omitempty"`
+    // Collate says whether copies come out as whole documents.
+    Collate Collation `json:"collate,omitempty"`
+    // Duplex says whether both sides of the paper are printed.
+    Duplex Duplex `json:"duplex,omitempty"`
+    // Orientation turns the pages on the paper. Windows and macOS have
+    // no reversed ones: they read them as Portrait and Landscape, and
+    // never report them.
+    Orientation Orientation `json:"orientation,omitempty"`
+    // Paper is the paper.
+    Paper Paper `json:"paper,omitzero"`
+    // Margins are the margins of the portal's page setup, or nil when
+    // none were reported. Widget lays content out with
+    // Options.PDF.Margin, not with these. Windows and macOS neither
+    // report nor take them.
+    Margins *Margins `json:"margins,omitempty"`
+    // Pages are the pages to print; none means all, unless Portal says
+    // "current" or "selection" under "print-pages". macOS takes and
+    // reports only one range, so several become the one from the first
+    // page to the last. The Windows dialog starts with all pages when
+    // given more than 16 ranges or a page past 9999.
+    Pages []PageRange `json:"pages,omitempty"`
+    // Portal is what only the XDG portal has (Linux and other Unix
+    // systems); nil elsewhere, and ignored there.
+    Portal *PortalSetup `json:"portal,omitempty"`
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Keep the user's choices between runs, and change one before the next print.
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget/print"
+)
+
+func main() {
+	saved, err := json.Marshal(&print.Setup{Printer: "Office", Copies: 2, Duplex: print.LongEdge})
+	if err != nil {
+		return
+	}
+	fmt.Println(string(saved))
+
+	var last print.Setup
+	if err := json.Unmarshal(saved, &last); err != nil {
+		return
+	}
+	last.Copies = 1
+	fmt.Println(last.Printer, last.Copies, last.Duplex)
+}
+```
+
+#### Output
+
+```
+{"printer":"Office","copies":2,"duplex":"long-edge"}
+Office 1 long-edge
+```
+
+</p>
+</details>
 
 <a name="PDF"></a>
 ### func PDF
@@ -283,7 +470,7 @@ func main() {
 func (s *Setup) PageSize() (size pdf.Size, ok bool)
 ```
 
-PageSize is the size of the paper in s.PageSetup, in points, turned for a landscape orientation. ok is false when the setup holds no usable paper size (missing, not a number, or outside 10 mm to 10 m).
+PageSize is the size of s.Paper in points, turned for a landscape orientation. ok is false when the setup holds no usable paper size (missing, or outside 10 mm to 10 m).
 
 <details><summary>Example</summary>
 <p>
@@ -301,9 +488,10 @@ import (
 )
 
 func main() {
-	s := &print.Setup{PageSetup: map[string]any{
-		"Width": 215.9, "Height": 279.4, "Orientation": "landscape",
-	}}
+	s := &print.Setup{
+		Paper:       print.Paper{Name: "na_letter", Width: 215.9, Height: 279.4},
+		Orientation: print.Landscape,
+	}
 	size, ok := s.PageSize()
 	fmt.Printf("%.0f x %.0f pt %v, Letter: %v\n", size.Width, size.Height, ok, pdf.Letter)
 }

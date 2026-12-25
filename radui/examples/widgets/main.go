@@ -290,6 +290,12 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		return []string{f.name, fmt.Sprint(f.size), f.kind}[c]
 	})
 	table.OnSort = func(col int, asc bool) {
+		// The table selects by row number: note the selected files, to
+		// select them where the sort puts them.
+		var picked []string
+		for _, i := range table.List().Selected() {
+			picked = append(picked, files[i].name)
+		}
 		sort.SliceStable(files, func(i, j int) bool {
 			a, b := files[i], files[j]
 			var c int
@@ -307,6 +313,13 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 			return c < 0
 		})
 		table.Refresh()
+		var rows []int
+		for i, f := range files {
+			if slices.Contains(picked, f.name) {
+				rows = append(rows, i)
+			}
+		}
+		table.List().SetSelected(rows)
 	}
 	// Double-click a name (or press Enter or F2) to rename it in place;
 	// Tab moves to the next editable cell. Size and Kind are read-only.

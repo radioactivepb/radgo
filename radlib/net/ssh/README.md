@@ -87,6 +87,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func DefaultHostKeyAlgorithms() []string](<#DefaultHostKeyAlgorithms>)
 - [func FingerprintMD5(k PublicKey) string](<#FingerprintMD5>)
 - [func FingerprintSHA256(k PublicKey) string](<#FingerprintSHA256>)
 - [func KnownHostsLine(host string, port int, key PublicKey) string](<#KnownHostsLine>)
@@ -161,13 +162,6 @@ func main() {
 
 ## Variables
 
-<a name="DefaultHostKeyAlgorithms"></a>DefaultHostKeyAlgorithms is the default host key preference.
-
-```go
-var DefaultHostKeyAlgorithms = []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"}
-```
-
 <a name="ErrBadPassphrase"></a>ErrBadPassphrase is returned when decryption fails.
 
 ```go
@@ -185,6 +179,15 @@ var ErrKeyRevoked = errors.New("ssh: host key is revoked in known_hosts")
 ```go
 var ErrPassphraseRequired = errors.New("ssh: private key is encrypted; a passphrase is required")
 ```
+
+<a name="DefaultHostKeyAlgorithms"></a>
+## func DefaultHostKeyAlgorithms
+
+```go
+func DefaultHostKeyAlgorithms() []string
+```
+
+DefaultHostKeyAlgorithms returns the default host key preference, the most preferred first: what an empty ClientConfig.HostKeyAlgorithms means. The slice is the caller's own.
 
 <a name="FingerprintMD5"></a>
 ## func FingerprintMD5
@@ -927,7 +930,7 @@ Addr returns HostName and Port as "host:port".
 <a name="KeyMismatchError"></a>
 ## type KeyMismatchError
 
-KeyMismatchError means the host presented a key other than the recorded ones.
+KeyMismatchError means keys are recorded for the host, but not the one it presented. That includes a key of a type not recorded for it. File and Line name a recorded key, one of the presented type if there is any.
 
 ```go
 type KeyMismatchError struct {
@@ -1000,7 +1003,7 @@ LoadKnownHosts reads known\_hosts files; missing files are skipped. A read error
 func (k *KnownHosts) Algorithms(host string, port int) []string
 ```
 
-Algorithms returns host key algorithms to prefer for host:port so that the server picks a key type that is recorded.
+Algorithms returns host key algorithms to prefer for host:port so that the server picks a key type that is recorded, or nil if none is. Set ClientConfig.HostKeyAlgorithms to it: a server that has several key types may otherwise present one that is not recorded, which Check refuses.
 
 <a name="KnownHosts.Check"></a>
 ### func (\*KnownHosts) Check
@@ -1009,7 +1012,7 @@ Algorithms returns host key algorithms to prefer for host:port so that the serve
 func (k *KnownHosts) Check(host string, port int, key PublicKey) error
 ```
 
-Check verifies key for host:port.
+Check verifies key for host:port. It returns nil if the key is recorded, ErrKeyRevoked if it is marked @revoked, a \*KeyMismatchError if only other keys are recorded for the host, whatever their type, and a \*KeyUnknownError if none is.
 
 <a name="KnownHosts.HostKeyCallback"></a>
 ### func (\*KnownHosts) HostKeyCallback
@@ -1018,7 +1021,7 @@ Check verifies key for host:port.
 func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error
 ```
 
-HostKeyCallback returns a ClientConfig.HostKeyCallback that checks the server's key with Check. The hostname it receives is NewClient's addr: "host:port", or a bare host for port 22.
+HostKeyCallback returns a ClientConfig.HostKeyCallback that checks the server's key with Check. The hostname it receives is NewClient's addr: "host:port", or a bare host for port 22. Set ClientConfig.HostKeyAlgorithms too, see Algorithms.
 
 <a name="KnownHosts.Keys"></a>
 ### func (\*KnownHosts) Keys

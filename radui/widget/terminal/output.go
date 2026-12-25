@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -46,6 +47,11 @@ func NewOutput(opt *Options) *Output {
 		}
 	}
 	o.q = newInbox(o.c, maxPending(opt), onlcr)
+	treehook.OnPark(o, func() {
+		if r := o.c.parked(); r != nil {
+			o.q.attached(r)
+		}
+	})
 	o.SetLabel("Output")
 	return o
 }
@@ -64,7 +70,7 @@ func onlcr(p []byte) []byte {
 // shown, so it keeps its place. It is for the UI goroutine; from another goroutine use
 // Writer. It never fails.
 func (o *Output) Write(p []byte) (int, error) {
-	if len(o.c.queue) > 0 || len(p) > feedPiece {
+	if len(o.c.queue) > 0 || len(p) > feedPiece || o.c.scr.Waiting() {
 		o.c.enqueue(onlcr(bytes.Clone(p)), nil)
 	} else {
 		o.c.write(onlcr(p))
@@ -87,7 +93,9 @@ func (o *Output) WriteString(s string) (int, error) {
 // Write blocked on the queue returns at once. Output from writers is
 // taken only while the Output is in a window: while it is not (removed
 // from the tree, or its window closed), writes block once the queue is
-// full, until it is shown again or the writer is closed.
+// full, until it is shown again or the writer is closed. In a background
+// or auto-hidden tab of a dock.Dock it is still in the window, and takes
+// output.
 func (o *Output) Writer() io.WriteCloser { return &outWriter{o: o} }
 
 // outWriter is a writer of an Output.
@@ -227,7 +235,8 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 }
 
 // Access describes the Output as a read-only terminal: its visible
-// rows, one line per row.
+// rows, one line per row. It has no cursor, so screen readers read it when
+// asked, not as it grows.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
 
 // AccessRequest carries out an assistive technology request

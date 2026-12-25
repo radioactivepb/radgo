@@ -20,6 +20,7 @@ type frame struct {
 	buffers [3]objc.ID // MTLBuffers, the memory of the streams; 0 for none yet
 	old     []objc.ID  // what the streams have outgrown
 	err     error      // no memory for a stream
+	lent    bool       // a stream has memory from Import
 	small   int        // uses in a row that needed little of the memory
 	ticket  *ticket    // once it is submitted
 	sent    time.Time
@@ -45,6 +46,15 @@ const maxStream = 128 << 20
 
 func (f *frame) streams() [3]*device.Stream {
 	return [...]*device.Stream{instances: &f.f.Instances, paints: &f.f.Paints, texels: &f.f.Texels}
+}
+
+// held returns the bytes of memory that the frame keeps for its next use.
+func (f *frame) held() int {
+	n := 0
+	for _, s := range f.streams() {
+		n += s.Cap()
+	}
+	return n
 }
 
 // NewFrame returns an empty frame. If the card is behind it waits for a
@@ -118,10 +128,9 @@ func (f *frame) recycle() {
 		return
 	}
 	const large, often = 4 << 20, 100
-	need, have := 0, 0
+	need, have := 0, f.held()
 	for _, s := range f.streams() {
 		need += s.Len()
-		have += s.Cap()
 	}
 	if need > have/16 {
 		f.small = 0
@@ -129,10 +138,17 @@ func (f *frame) recycle() {
 		f.small++
 	}
 	f.f.Reset()
-	if f.err != nil || have > large && f.small > often {
+	if f.err != nil || f.lent || have > large && f.small > often {
 		pooled(f.release)
 	} else if len(f.old) > 0 {
 		pooled(f.releaseOld)
+	}
+	// The frame that came back last is used first, so those below it may
+	// rest for good. This use counts for them too.
+	for _, r := range f.d.free {
+		if r.small++; r.small > often && r.held() > large {
+			pooled(r.release)
+		}
 	}
 	f.d.free = append(f.d.free, f)
 }
@@ -146,7 +162,7 @@ func (f *frame) release() {
 		f.buffers[i] = 0
 	}
 	f.releaseOld()
-	f.err, f.small = nil, 0
+	f.err, f.lent, f.small = nil, false, 0
 }
 
 func (f *frame) releaseOld() {
@@ -259,6 +275,15 @@ func (d *Device) await(n int) (bool, error) {
 		t.Wait(left)
 		d.mu.Lock()
 	}
+}
+
+// Idle reports whether the card has drawn all frames. The error says if it
+// failed.
+func (d *Device) Idle() (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	err := d.collect()
+	return len(d.flying) == 0, err
 }
 
 // Ready reports whether NewFrame would return without waiting for the

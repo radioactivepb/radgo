@@ -35,7 +35,7 @@ func Example() {
 		}
 		idt, err := verifier.Verify(r.Context(), tok.IDToken)
 		if err == nil {
-			err = idt.CheckNonce(nonce)
+			err = idt.VerifyNonce(nonce)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), 401)

@@ -311,7 +311,7 @@ func TestWaylandDropE2E(t *testing.T) {
 		t.Fatal(a.Err())
 	}
 	defer a.Close()
-	w, err := a.NewWindow(Options{Title: "drop"})
+	w, err := a.NewWindow(Options{Title: "drop", Maximized: true}) // under the pointer on any screen
 	if err != nil {
 		t.Fatal(err)
 	}

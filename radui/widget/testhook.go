@@ -17,4 +17,5 @@ func init() {
 		return nil
 	}
 	testhook.DropMime = func(root any) string { return root.(*Root).dropMime }
+	testhook.Animating = func(root any) bool { return root.(*Root).animating() }
 }

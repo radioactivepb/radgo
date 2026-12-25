@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 // sysfsRoot is /sys/class/power_supply, changed by tests.
@@ -123,7 +123,7 @@ func readSysfs(root string) (Status, []float64) {
 func powerSaver(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if p, err := portal.Open(); err == nil {
+	if p, err := portal.Open(ctx); err == nil {
 		on, err := p.PowerSaver(ctx)
 		p.Close()
 		if err == nil {
@@ -152,7 +152,10 @@ func powerSaver(ctx context.Context) bool {
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error) {
 	app := filepath.Base(os.Args[0])
 	if sandbox.Any() {
-		p, err := portal.Open()
+		// A bus that accepts and never answers is given 2 seconds, as before.
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		p, err := portal.Open(cctx)
+		cancel()
 		if err != nil {
 			return nil, err
 		}

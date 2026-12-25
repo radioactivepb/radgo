@@ -46,15 +46,33 @@
 //
 // # Status
 //
-// Experimental: the freedesktop.org and portal backends have been tested
-// against a fake notification server and a fake portal on a private bus,
-// not against KDE Plasma, GNOME Shell, dunst, mako or xdg-desktop-portal
-// themselves. On macOS only the AppleScript route, for a program outside
-// an app bundle, has been tried by hand: a banner showed on a real Mac
-// (0.2). The Windows balloon backend's message handling is tested with a
-// fake shell. The Windows backends compile for 386, amd64 and arm64. A
-// WinRT toast with a picture and a button was tried by hand on Windows 11
-// (0.3); the balloon backend has not been tried by hand.
+// Experimental: the freedesktop.org and portal backends are tested against
+// a fake notification server and a fake portal on a private bus. On KDE
+// Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a
+// click on a button and one on the body arrived, and so did the close when
+// the user dismissed a notification. It has not been tried with GNOME
+// Shell, dunst or mako, and the portal backend has not run against
+// xdg-desktop-portal itself. On macOS only the AppleScript route, for a
+// program outside an app bundle, has been tried by hand: a banner showed
+// on a real Mac (0.2). The Windows balloon backend's message handling is
+// tested with a fake shell. The Windows backends compile for 386, amd64
+// and arm64. A WinRT toast with a picture and a button was tried by hand
+// on Windows 11 (0.3); the balloon backend has not been tried by hand.
+//
+// # macOS
+//
+// From an .app bundle, Send waits for macOS's answer. It returns an error
+// matching ErrUnavailable when macOS does not let the program notify, and
+// that error also matches fs.ErrPermission when macOS has said no: the
+// user turned the program's notifications off, or macOS refused it
+// without asking, as it can do for an ad hoc signed program. New succeeds
+// all the same, so that a later Send works once notifications are turned
+// on in System Settings. New asks for permission and does not wait for
+// the reply. While the user has not answered, Send returns an error
+// matching ErrUnavailable and shows nothing; send again later. In the
+// first 2 seconds after New, Send may wait that long for macOS's reply.
+// A bundled program that macOS refuses does not fall back to
+// AppleScript.
 //
 // # Windows
 //
@@ -464,7 +482,9 @@ func (n *Notifier) emit(e Event) {
 // holds 64 events; past that the oldest are dropped.
 func (n *Notifier) Events() <-chan Event { return n.events }
 
-// Send shows a notification and returns its ID.
+// Send shows a notification and returns its ID. It returns an error when
+// the system does not take it; for what macOS refuses, see "macOS" in the
+// package doc.
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 	n.mu.Lock()
 	closed := n.closed

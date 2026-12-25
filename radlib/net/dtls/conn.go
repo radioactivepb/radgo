@@ -84,6 +84,9 @@ type Config struct {
 	InsecureSkipVerify bool
 	// VerifyPeerCertificate, if set, is called after normal verification
 	// (or instead of it with InsecureSkipVerify) with the peer's raw chain.
+	// An error ends the handshake. As in crypto/tls, rawCerts may be empty
+	// on a server whose ClientAuth is RequestClientCert or
+	// VerifyClientCertIfGiven: the client then sent no certificate.
 	VerifyPeerCertificate func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error
 	// CipherSuites lists acceptable suites in preference order; nil or
 	// empty uses all supported suites (AES-128-GCM first). IDs this package

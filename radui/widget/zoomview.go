@@ -321,14 +321,24 @@ func (v *ZoomView) fitZoom(f Fit) float64 {
 	return min(b.W/s.W, b.H/s.H)
 }
 
+// zoomUnsized is the least zoom while the widget or its content has no
+// size.
+const zoomUnsized = 1e-6
+
 // zoomRange returns the zoom bounds in force.
 func (v *ZoomView) zoomRange() (lo, hi float64) {
 	lo, hi = v.MinZoom, v.MaxZoom
 	fc, fv := v.fitZoom(FitContain), v.fitZoom(FitCover)
 	if !(lo > 0) || math.IsInf(lo, 0) {
-		lo = 1
-		if fc > 0 {
+		switch {
+		case fc > 0:
 			lo = min(fc, 1)
+		case v.rect.Empty() || v.size.W <= 0 || v.size.H <= 0:
+			// The fit is not known yet: a zoom set now, to restore a
+			// saved view, is kept for Arrange to clamp once it is.
+			lo = zoomUnsized
+		default:
+			lo = 1
 		}
 	}
 	if !(hi > 0) || math.IsInf(hi, 0) {
@@ -440,6 +450,17 @@ func (v *ZoomView) edited(was zoomState) bool {
 	return true
 }
 
+// panAxes: a finger pans a picture that reaches past the view (touch.go).
+func (v *ZoomView) panAxes() (x, y bool) {
+	if v.size.W <= 0 || v.size.H <= 0 {
+		return false, false
+	}
+	a := v.ContentToView(gfx.Point{})
+	c := v.ContentToView(gfx.Point{X: v.size.W, Y: v.size.H})
+	b := v.Bounds()
+	return math.Abs(c.X-a.X) > b.W+0.5, math.Abs(c.Y-a.Y) > b.H+0.5
+}
+
 // userZoom zooms by factor k about at and reports whether the view
 // changed.
 func (v *ZoomView) userZoom(k float64, at gfx.Point) bool {
@@ -505,9 +526,6 @@ func (v *ZoomView) userCorner(end bool) bool {
 	v.Invalidate()
 	return v.edited(was)
 }
-
-// pansByTouch lets a finger pan the view, with a glide (touch.go).
-func (*ZoomView) pansByTouch() {}
 
 // Event handles zooming and panning input (Widget).
 func (v *ZoomView) Event(e Event) bool {

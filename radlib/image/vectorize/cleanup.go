@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-// mergeBudget is how many pairwise comparisons mergeArcs and mergeCollinear may
+// mergeBudget is how many comparisons mergeArcs, mendNicks and mergeCollinear may
 // make in one Trace, together: four times maxShapes squared, enough for about
 // eight full passes (each pass compares every pair once, about maxShapes
 // squared over two) over the most shapes Trace accepts. Merging repeats until
@@ -95,7 +95,10 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 	lines = removeSpurs(lines, other, sw)
 	lines = mergeCollinear(lines, sw, tol, &budget)
 	snap()
-	lines = closeJoints(lines, reach)
+	lines = mendNicks(lines, sw, tol, &budget)
+	lines = closeJoints(lines, sw, reach)
+	// A line that shrank to a point has no direction to merge by.
+	lines = slices.DeleteFunc(lines, func(l Shape) bool { return l.Length() < 0.01 })
 	lines = mergeCollinear(lines, sw, tol, &budget)
 	// Drop small free-standing pieces.
 	all := append(lines, other...)
@@ -444,19 +447,135 @@ func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 	return out
 }
 
+// mendNicks joins two lines on one line that a nick or a bump in the stroke
+// keeps apart: thinning bends the centre line there, so that a few short lines
+// lead from the one to the other. None of them is further than half a stroke
+// from the line, inside its ink. Two lines that cross can share one.
+// Each line end looked at spends one unit of budget; when it runs out the rest
+// are left as they are.
+func mendNicks(lines []Shape, sw, tol float64, budget *int64) []Shape {
+	const most = 4 // short lines in a row
+	short := 4 * sw
+	type end struct {
+		line int
+		far  bool // P1
+	}
+	side := math.Max(1, sw)
+	key := func(p Point) [2]int { return [2]int{int(math.Floor(p.X / side)), int(math.Floor(p.Y / side))} }
+	ends := map[[2]int][]end{}
+	at := func(e end) Point {
+		if e.far {
+			return lines[e.line].P1
+		}
+		return lines[e.line].P0
+	}
+	for i := range lines {
+		for _, far := range []bool{false, true} {
+			e := end{i, far}
+			k := key(at(e))
+			ends[k] = append(ends[k], e)
+		}
+	}
+	dead := make([]bool, len(lines))
+	for i := range lines {
+		for _, far := range []bool{false, true} {
+			if lines[i].Length() <= short {
+				continue
+			}
+			a := lines[i]
+			if !far {
+				a.P0, a.P1 = a.P1, a.P0
+			}
+			n := a.Length()
+			ux, uy := (a.P1.X-a.P0.X)/n, (a.P1.Y-a.P0.Y)/n
+			// off is how far p lies from a's line, on how far along it.
+			off := func(p Point) float64 { return math.Abs((p.X-a.P1.X)*uy - (p.Y-a.P1.Y)*ux) }
+			on := func(p Point) float64 { return (p.X-a.P1.X)*ux + (p.Y-a.P1.Y)*uy }
+			var chain [most]int
+			links, from, p, last := 0, i, a.P1, -1
+			for last < 0 && *budget > 0 {
+				// the nearest line that starts here and stays on a's
+				next, d := end{line: -1}, sw/2+1
+				k := key(p)
+				for y := k[1] - 1; y <= k[1]+1; y++ {
+					for x := k[0] - 1; x <= k[0]+1; x++ {
+						here := ends[[2]int{x, y}]
+						*budget -= int64(len(here))
+						for _, e := range here {
+							o := at(end{e.line, !e.far})
+							if e.line == from || on(o) <= on(p) || off(o) > sw/2 || off(at(e)) > sw/2 {
+								continue
+							}
+							if q := dist(at(e), p); q < d || q == d && next.line >= 0 && e.line < next.line {
+								next, d = e, q
+							}
+						}
+					}
+				}
+				if next.line < 0 {
+					break
+				}
+				b := &lines[next.line]
+				if b.Length() > short {
+					if links > 0 && off(b.P0) <= tol+0.5 && off(b.P1) <= tol+0.5 {
+						last = next.line
+					}
+					break
+				}
+				if links == most {
+					break
+				}
+				chain[links] = next.line
+				links++
+				from, p = next.line, at(end{next.line, !next.far})
+			}
+			if last < 0 {
+				continue
+			}
+			for _, c := range chain[:links] {
+				dead[c] = true
+			}
+			// Up to the other one; mergeCollinear makes them one line.
+			b := &lines[last]
+			e := b.P0
+			if on(b.P1) < on(e) {
+				e = b.P1
+			}
+			if t := on(e); t > 0 {
+				q := Point{a.P1.X + t*ux, a.P1.Y + t*uy}
+				if far {
+					lines[i].P1 = q
+				} else {
+					lines[i].P0 = q
+				}
+			}
+		}
+	}
+	keep := lines[:0]
+	for i, l := range lines {
+		if !dead[i] {
+			keep = append(keep, l)
+		}
+	}
+	return keep
+}
+
 // closeJoints moves each line end that stops near another line onto the
-// intersection with it, closing corners and T-junctions exactly.
+// intersection with it, closing corners and T-junctions exactly. Only a stub,
+// no longer than the stroke is wide or than what thinning leaves between two
+// close junctions, may shrink to a point that way.
 //
 // An end moves along its line by reach at most, so an index of the lines as
 // they are at first finds what is near it.
-func closeJoints(lines []Shape, reach float64) []Shape {
+func closeJoints(lines []Shape, sw, reach float64) []Shape {
 	ix := newTouchIndex(lines, 2*reach+1)
+	stub := math.Max(sw, 2.5)
 	for i := range lines {
 		for end := 0; end < 2; end++ {
 			l := &lines[i]
-			e := l.P0
+			e, far := l.P0, l.P1
 			if end == 1 {
-				e = l.P1
+				e, far = far, e
 			}
 			best, bestD, bestJ := Point{}, math.Inf(1), -1
 			try := func(j int) {
@@ -475,6 +594,11 @@ func closeJoints(lines []Shape, reach float64) []Shape {
 				// the intersection must be near the end, and on m or
 				// just past its end
 				if d > reach || segDist(p, m.P0, m.P1) > reach {
+					return
+				}
+				// nor nearer the other end, whose joint it is: the line
+				// would shrink to that point
+				if dist(p, far) < d && dist(e, far) > stub {
 					return
 				}
 				// the first of the lines that are as near

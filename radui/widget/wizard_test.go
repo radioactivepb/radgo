@@ -332,3 +332,240 @@ func TestWizardEmpty(t *testing.T) {
 	}
 	r.Frame()
 }
+
+func TestWizardButtonFollowsBranchChoice(t *testing.T) {
+	express := NewCheckbox("Express install", nil)
+	finished := 0
+	w := NewWizard(
+		WizardPage{Title: "Type", Content: express, Next: func() int {
+			if express.Checked() {
+				return -1
+			}
+			return 1
+		}},
+		WizardPage{Title: "Custom options", Content: NewLabel("x")},
+	)
+	w.OnFinish = func() { finished++ }
+	r, _ := newTestRoot(t, 500, 300, w)
+	check := func(label string, steps int) {
+		t.Helper()
+		r.Frame()
+		if got := w.next.Text(); got != label || len(w.steps.plan) != steps {
+			t.Errorf("button %q with %d steps, want %q with %d", got, len(w.steps.plan), label, steps)
+		}
+	}
+	check("Next", 2)
+	r.SetFocus(express)
+	press(r, window.KeySpace, 0)
+	check("Finish", 1)
+	press(r, window.KeySpace, 0)
+	check("Next", 2)
+	press(r, window.KeySpace, 0)
+	check("Finish", 1)
+	wizardClick(r, w.next)
+	if finished != 1 {
+		t.Errorf("Finish finished %d times", finished)
+	}
+}
+
+// A click or Enter that comes before the frame that would relabel the
+// button relabels it and does no more.
+func TestWizardNeverFinishesOnNext(t *testing.T) {
+	for _, how := range []string{"click", "enter"} {
+		for _, reads := range []string{"Next", "Finish"} {
+			t.Run(how+" on "+reads, func(t *testing.T) {
+				last := reads == "Finish"
+				finished := false
+				w := NewWizard(
+					WizardPage{Title: "Type", Next: func() int {
+						if last {
+							return -1
+						}
+						return 1
+					}},
+					WizardPage{Title: "Custom options"},
+				)
+				w.OnFinish = func() { finished = true }
+				r, _ := newTestRoot(t, 500, 300, w)
+				r.Frame()
+				last = !last // the answer changes under the button
+				act := func() {
+					if how == "click" {
+						wizardClick(r, w.next)
+					} else {
+						r.SetFocus(w)
+						press(r, window.KeyEnter, 0)
+					}
+				}
+				act()
+				if finished || w.Current() != 0 {
+					t.Fatalf("button read %q: finished %v, page %d", reads, finished, w.Current())
+				}
+				if got := w.next.Text(); got == reads {
+					t.Fatalf("button still reads %q", got)
+				}
+				r.Frame()
+				act()
+				if finished != last || (w.Current() == 1) == last {
+					t.Errorf("second %s: finished %v, page %d", how, finished, w.Current())
+				}
+			})
+		}
+	}
+}
+
+// A Validate that changes what Next answers is held to the same rule.
+func TestWizardValidateChangesBranch(t *testing.T) {
+	express, finished := false, false
+	w := NewWizard(
+		WizardPage{Title: "Type", Validate: func() error { express = true; return nil }, Next: func() int {
+			if express {
+				return -1
+			}
+			return 1
+		}},
+		WizardPage{Title: "Custom options"},
+	)
+	w.OnFinish = func() { finished = true }
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.Frame()
+	wizardClick(r, w.next)
+	if finished || w.next.Text() != "Finish" {
+		t.Fatalf("finished %v from a button that read Next; now %q", finished, w.next.Text())
+	}
+	wizardClick(r, w.next)
+	if !finished {
+		t.Error("Finish did not finish")
+	}
+}
+
+func TestWizardKeepsKeysWhileWorking(t *testing.T) {
+	cancelled := false
+	release := make(chan struct{})
+	defer close(release)
+	w := NewWizard(
+		WizardPage{Title: "Welcome", Content: NewLabel("hi")},
+		WizardPage{Title: "Install", Work: func(ctx context.Context, _ func(TaskProgress)) error {
+			select {
+			case <-ctx.Done():
+			case <-release:
+			}
+			return ctx.Err()
+		}},
+	)
+	w.OnCancel = func() { cancelled = true }
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.SetFocus(w.next)
+	press(r, window.KeyEnter, 0)
+	r.Frame()
+	if !w.Busy() {
+		t.Fatal("not working")
+	}
+	// An impatient second Enter must not cancel the install.
+	press(r, window.KeyEnter, 0)
+	if cancelled || !w.Busy() {
+		t.Fatal("a second Enter cancelled the work")
+	}
+	press(r, window.KeyEscape, 0)
+	if !cancelled {
+		t.Errorf("Escape did not cancel the running work (focus %v)", r.Focus())
+	}
+}
+
+func TestWizardFocusReturnsToNextAfterWork(t *testing.T) {
+	w := NewWizard(
+		WizardPage{Title: "Welcome", Content: NewLabel("hi")},
+		WizardPage{Title: "Copy", Work: func(context.Context, func(TaskProgress)) error { return nil }},
+		WizardPage{Title: "Done", Content: NewLabel("done")},
+	)
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.SetFocus(w.next)
+	press(r, window.KeyEnter, 0)
+	wizardFrameUntil(t, r, w)
+	if w.Busy() || r.Focus() != Widget(w.next) || w.Focusable() {
+		t.Fatalf("after the work: busy %v, focus %T, wizard focusable %v", w.Busy(), r.Focus(), w.Focusable())
+	}
+	press(r, window.KeyEnter, 0)
+	if w.Current() != 2 {
+		t.Errorf("Enter did nothing after the work (page %d)", w.Current())
+	}
+}
+
+// Back to the first page disables Back, which had the focus.
+func TestWizardBackKeepsFocus(t *testing.T) {
+	w := NewWizard(WizardPage{Title: "a"}, WizardPage{Title: "b"})
+	r, _ := newTestRoot(t, 500, 300, w)
+	w.Next()
+	r.Frame()
+	r.SetFocus(w.back)
+	press(r, window.KeyEnter, 0)
+	if w.Current() != 0 || r.Focus() != Widget(w.next) {
+		t.Errorf("page %d, focus %T, want page 0 with Next focused", w.Current(), r.Focus())
+	}
+}
+
+func TestWizardIgnoresHeldEnter(t *testing.T) {
+	a, b, c := NewTextField(""), NewTextField(""), NewTextField("")
+	finished := false
+	w := NewWizard(WizardPage{Title: "a", Content: a}, WizardPage{Title: "b", Content: b}, WizardPage{Title: "c", Content: c})
+	w.OnFinish = func() { finished = true }
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.SetFocus(a)
+	r.Handle(window.KeyEvent{Key: window.KeyEnter, Pressed: true})
+	for range 5 {
+		r.Handle(window.KeyEvent{Key: window.KeyEnter, Pressed: true, Repeat: true})
+	}
+	r.Handle(window.KeyEvent{Key: window.KeyEnter})
+	if finished || w.Current() != 1 {
+		t.Errorf("one held Enter: finished %v, page %d, want page 1", finished, w.Current())
+	}
+}
+
+// A text field's Enter that opens a dialog is often still held: the
+// repeat must not answer it.
+func TestDialogIgnoresHeldEnter(t *testing.T) {
+	r, _ := newTestRoot(t, 500, 300, NewSpacer())
+	d := NewDialog("Delete?", NewLabel("All of it."))
+	clicked := 0
+	d.Default = d.AddButton("Delete", ButtonDanger, func() bool { clicked++; return false })
+	r.ShowDialog(d)
+	r.Frame()
+	r.SetFocus(d)
+	r.Handle(window.KeyEvent{Key: window.KeyEnter, Pressed: true, Repeat: true})
+	if clicked != 0 {
+		t.Fatal("a repeated Enter clicked Default")
+	}
+	press(r, window.KeyEnter, 0)
+	if clicked != 1 {
+		t.Errorf("Enter clicked Default %d times", clicked)
+	}
+}
+
+// Work that ends while a dialog is open: closing the dialog gives the
+// keys to Next, not to the Wizard that held them and no longer does.
+func TestWizardFocusAfterWorkEndsUnderDialog(t *testing.T) {
+	release := make(chan struct{})
+	w := NewWizard(
+		WizardPage{Title: "Welcome", Content: NewLabel("hi")},
+		WizardPage{Title: "Copy", Work: func(context.Context, func(TaskProgress)) error { <-release; return nil }},
+		WizardPage{Title: "Done", Content: NewLabel("done")},
+	)
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.SetFocus(w.next)
+	press(r, window.KeyEnter, 0)
+	r.Frame()
+	task := w.task
+	d := NewDialog("Note", NewLabel("Copying takes a while."))
+	r.ShowDialog(d)
+	r.Frame()
+	close(release)
+	<-task.Done()
+	for w.Busy() {
+		r.Frame()
+	}
+	d.Close()
+	r.Frame()
+	if r.Focus() != Widget(w.next) {
+		t.Errorf("focus %T after the dialog, want Next", r.Focus())
+	}
+}

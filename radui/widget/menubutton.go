@@ -226,9 +226,12 @@ func openButtonMenu(b *Button, owner Widget, items []*MenuItem, open func(), onC
 	}
 	b.endOpen = true
 	b.Invalidate()
-	return b.Root().popupMenu(owner, items, b.WindowRect(), window.PopupBelow, func() {
+	r := b.Root()
+	m := r.pushMenu(owner, items, b.WindowRect(), window.PopupBelow, func() {
 		b.endOpen = false
 		b.Invalidate()
 		onClosed()
 	})
+	r.reanchor(m.layer, b.self, b.WindowRect)
+	return m.onDone
 }

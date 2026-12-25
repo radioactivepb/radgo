@@ -9,11 +9,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 func userPath(id string) string {
@@ -73,12 +74,15 @@ func writeFile(path string, b []byte) error {
 }
 
 func viaPortal(ctx context.Context, a App, on bool) error {
-	p, err := portal.Open()
+	// A bus that accepts and never answers is given 2 seconds, as before.
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	p, err := portal.Open(cctx)
+	cancel()
 	if err != nil {
 		return err
 	}
 	defer p.Close()
-	o := portal.BackgroundOptions{Reason: a.Reason, Autostart: on}
+	o := &portal.BackgroundOptions{Reason: a.Reason, Autostart: on}
 	if len(a.Exec) > 0 || len(a.Args) > 0 {
 		cmd := a.Exec
 		if len(cmd) == 0 {

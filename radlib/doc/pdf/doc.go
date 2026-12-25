@@ -11,9 +11,9 @@
 //   - get vector geometry (paths, colours) out of pages: there is no
 //     public interpreter. Decode the page with Page.Contents, split it
 //     with ParseContent and interpret the operators yourself.
-//   - decode JPEG 2000 or JBIG2 images: Reader.DecodeImage decodes the
-//     other embedded images, but for these take Reader.RawStream and
-//     another decoder.
+//   - decode JPEG 2000 images: Reader.DecodeImage decodes the other
+//     embedded images, but for these take Reader.RawStream and another
+//     decoder.
 //   - edit or append to an existing file: Writer only writes new
 //     documents.
 //
@@ -85,13 +85,14 @@
 //     predictors, and CCITTFaxDecode (Group 3 and Group 4 fax, every
 //     parameter; data in uncompressed mode gives *UnsupportedFilterError).
 //     A CCITTFaxDecode stream decodes to packed 1-bit rows, as the filter
-//     defines them; without a Rows parameter the stream's Height is used.
+//     defines them; the stream's Height is used without a Rows parameter,
+//     and when Rows is less but an end-of-block code ends the data.
 //     DCT (JPEG), JPX and JBIG2 streams are
 //     images; ReadStream reports them with ErrImageFilter.
 //   - Images: DecodeImage turns an image into an image.Image: 1 to 16 bits
 //     per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB,
 //     ICCBased and Indexed colours, Decode arrays, stencil and soft masks
-//     and colour keys, from any filter above or DCT (JPEG).
+//     and colour keys, from any filter above, DCT (JPEG) or JBIG2.
 //   - Page trees with inherited attributes (Resources, MediaBox, CropBox
 //     and Rotate), page boxes, rotation and UserUnit; annotation
 //     appearances (for Page.Chars and Page.Text).
@@ -176,7 +177,5 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what is marked Experimental:
-// Reader.DecodeImage, Reader.ImageICC, ImageOptions,
-// DefaultMaxImagePixels and ErrUnsupportedImage.
+// experimental packages").
 package pdf

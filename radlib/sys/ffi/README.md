@@ -50,7 +50,7 @@ On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every 
 
 ### Status
 
-Stable: on macOS inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental: Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and SetStubTrigger, which exist for radui's macOS backend, and the type of RTLD\_DEFAULT. The Linux backend is outside the promise as a whole (see "Linux" above), also where it has the same names.
+Stable: on macOS inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental: Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and SetStubTrigger, which exist for radui's macOS backend. The Linux backend is outside the promise as a whole (see "Linux" above), also where it has the same names.
 
 A new Go release can break the package, on every system: it calls C through functions of the Go runtime that are not public.
 
@@ -149,9 +149,7 @@ const (
 const MaxCallbacks = 1024
 ```
 
-<a name="RTLD_DEFAULT"></a>RTLD\_DEFAULT searches the global scope in Sym.
-
-Experimental: on macOS it is a uintptr and here a Library; the two will be made one. Library(RTLD\_DEFAULT) works with both.
+<a name="RTLD_DEFAULT"></a>RTLD\_DEFAULT is a pseudo\-handle: its Sym searches the global scope.
 
 ```go
 const RTLD_DEFAULT = Library(0)

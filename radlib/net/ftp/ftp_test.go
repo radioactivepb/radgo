@@ -1102,7 +1102,12 @@ func TestParsers(t *testing.T) {
 	if ip, p := parsePASV("=192,168,1,2,4,1"); ip != "192.168.1.2" || p != 1025 {
 		t.Errorf("PASV without parentheses = %s %d", ip, p)
 	}
-	for in, want := range map[string]string{`"/"`: "/", `"/a ""b"""`: `/a "b"`, `"/x" is cwd`: "/x"} {
+	for in, want := range map[string]string{`"/"`: "/", `"/a ""b"""`: `/a "b"`, `"/x" is cwd`: "/x",
+		`"/data/d"q" is your current location`: `/data/d"q`, // Pure-FTPd
+		`"/home".`:                             "/home",
+		`"/"is cwd`:                            "/",
+		"\"/srv\"\tis the current directory":   "/srv",
+	} {
 		if got, err := parsePWD(in); err != nil || got != want {
 			t.Errorf("parsePWD(%q) = %q %v", in, got, err)
 		}

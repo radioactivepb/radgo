@@ -3,6 +3,7 @@ package sysproxy
 import (
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/idna"
 )
 
 // gnomeDesktops are the XDG_CURRENT_DESKTOP names whose proxy settings
@@ -33,33 +36,43 @@ func isGNOME(getenv func(string) string) bool {
 type gnomeSettings struct {
 	mode               string // "none", "manual" or "auto"
 	pac                string // autoconfig-url
-	ignore             bypass
+	ignore             gnomeIgnore
 	http, https, socks *url.URL // nil when not configured
+	ftp                bool     // an FTP proxy is set, which nothing here speaks
 }
 
 func (g *gnomeSettings) manual() bool { return g.mode == "manual" }
 func (g *gnomeSettings) auto() bool   { return g.mode == "auto" }
 
-// proxy picks the proxy for u from manual settings, as the schema says:
-// the http proxy for http, the https proxy for https (else the http
-// proxy), and the SOCKS proxy for anything those leave out, other
-// schemes included. The result is the caller's own copy.
+// proxy picks the proxy for u from manual settings, as GLib's GNOME
+// resolver does: the http proxy for http, the https proxy for https
+// (else the http proxy), and for anything those leave out, other schemes
+// (ws and wss too) included, the SOCKS proxy, else the http proxy. An
+// ftp URL with an FTP proxy set gets none. The result is the caller's
+// own copy.
 func (g *gnomeSettings) proxy(u *url.URL) *url.URL {
 	if g.ignore.match(u) {
 		return nil
 	}
 	var p *url.URL
 	switch u.Scheme {
-	case "http", "ws":
+	case "http":
 		p = g.http
-	case "https", "wss":
+	case "https":
 		p = g.https
 		if p == nil {
 			p = g.http
 		}
+	case "ftp":
+		if g.ftp {
+			return nil
+		}
 	}
 	if p == nil {
 		p = g.socks
+	}
+	if p == nil {
+		p = g.http
 	}
 	if p == nil {
 		return nil
@@ -68,6 +81,110 @@ func (g *gnomeSettings) proxy(u *url.URL) *url.URL {
 	// settings. url.Userinfo is immutable, so sharing it is safe.
 	c := *p
 	return &c
+}
+
+// gnomeIgnore is GNOME's ignore-hosts as GLib's GSimpleProxyResolver
+// reads it, which is what GNOME applications and the portal go by:
+//
+//   - "192.0.2.1", "2001:db8::1", "10.0.0.0/8": that address or network,
+//     for URLs that name an address (a host name is not looked up).
+//   - "example.com", ".example.com", "*.example.com": the domain and its
+//     subdomains.
+//   - "example.com:8080", "[2001:db8::1]:8080": only for URLs that write
+//     that port; a default port does not count. An empty or 0 port is any
+//     port.
+//
+// A URL's non-ASCII host is compared in its ASCII ("xn--") form, so
+// entries have to be written that way.
+//
+// Nothing else is special: "*", "<local>", other wildcards, spaces and
+// trailing dots are taken as part of a name, and so match nothing.
+type gnomeIgnore []gnomeHost
+
+// gnomeHost is one ignore-hosts entry: a network, or else a domain name
+// with a port (0 for any).
+type gnomeHost struct {
+	net  netip.Prefix
+	name string
+	port int
+}
+
+func parseGNOMEIgnore(list []string) gnomeIgnore {
+	var ig gnomeIgnore
+	for _, e := range list {
+		if len(ig) == maxIgnoreHosts {
+			break
+		}
+		e = strings.ToLower(e)
+		// GLib refuses a network with host bits set.
+		if p, err := netip.ParsePrefix(e); err == nil && p == p.Masked() {
+			ig = append(ig, gnomeHost{net: p})
+			continue
+		}
+		if a, err := netip.ParseAddr(e); err == nil && a.Zone() == "" {
+			ig = append(ig, gnomeHost{net: netip.PrefixFrom(a, a.BitLen())})
+			continue
+		}
+		name, port := e, ""
+		if rest, ok := strings.CutPrefix(e, "["); ok {
+			if name, port, ok = strings.Cut(rest, "]:"); !ok {
+				continue
+			}
+		} else if strings.Count(e, ":") == 1 {
+			name, port, _ = strings.Cut(e, ":")
+		}
+		h := gnomeHost{name: name}
+		if port != "" {
+			n, err := strconv.ParseUint(port, 10, 16)
+			if err != nil {
+				continue
+			}
+			h.port = int(n)
+		}
+		if rest, ok := strings.CutPrefix(h.name, "*."); ok {
+			h.name = rest
+		} else {
+			h.name = strings.TrimPrefix(h.name, ".")
+		}
+		if h.name != "" {
+			ig = append(ig, h)
+		}
+	}
+	return ig
+}
+
+// match reports whether u goes direct.
+func (ig gnomeIgnore) match(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	port, _ := strconv.Atoi(u.Port()) // 0: the URL writes none
+	addr, addrErr := netip.ParseAddr(host)
+	if addrErr != nil && !isASCII(host) {
+		if a, err := idna.WHATWG.ToASCII(host); err == nil {
+			host = a
+		}
+	}
+	for _, h := range ig {
+		switch {
+		case h.net.IsValid():
+			if addrErr == nil && h.net.Contains(addr) {
+				return true
+			}
+		case h.port == 0 || h.port == port:
+			if host == h.name || strings.HasSuffix(host, "."+h.name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // dconfDB is one database of the dconf profile.
@@ -89,10 +206,12 @@ type dconfReader struct {
 	ok  bool // g is current for the files as last seen
 }
 
-// maxDconfProfile bounds the profile read and the databases it names.
+// maxDconfProfile bounds the profile read and the databases it names,
+// maxIgnoreHosts the ignore-hosts entries taken.
 const (
 	maxDconfProfile = 64 << 10
 	maxDconfDBs     = 16
+	maxIgnoreHosts  = 4096
 )
 
 // newDconf opens the dconf profile, as dconf finds it: $DCONF_PROFILE
@@ -283,19 +402,8 @@ func (r *dconfReader) read() gnomeSettings {
 	if !g.manual() {
 		return g
 	}
-	// GLib's ignore-hosts: "example.com", ".example.com" and
-	// "*.example.com" all mean the domain and its subdomains.
-	for _, h := range r.strs(dir+"ignore-hosts", []string{"localhost", "127.0.0.0/8", "::1"}) {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if rest, ok := strings.CutPrefix(h, "*."); ok && !strings.Contains(rest, "*") {
-			h = rest
-		} else if rest, ok := strings.CutPrefix(h, "."); ok {
-			h = rest
-		}
-		if h != "" {
-			g.ignore = append(g.ignore, h)
-		}
-	}
+	g.ignore = parseGNOMEIgnore(r.strs(dir+"ignore-hosts", []string{"localhost", "127.0.0.0/8", "::1"}))
+	g.ftp = gnomeProxy(r.str(dir+"ftp/host", ""), r.num(dir+"ftp/port", 0), "http") != nil
 	g.http = gnomeProxy(r.str(dir+"http/host", ""), r.num(dir+"http/port", 8080), "http")
 	if g.http != nil && r.flag(dir+"http/use-authentication", false) {
 		if user := r.str(dir+"http/authentication-user", ""); user != "" {

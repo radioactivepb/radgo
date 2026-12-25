@@ -35,15 +35,15 @@ func TestIssue429ParamBareCR(t *testing.T) {
 // versions still refuse them.
 func TestIssue429ParamLineBreaks(t *testing.T) {
 	for _, in := range []string{"a\rb", "a\nb", "a\r\nb"} {
-		got, err := paramValue(in, true)
+		got, err := paramValue(in, true, false)
 		if err != nil || got != "a^nb" {
 			t.Errorf("4.0 %q: got %q, %v", in, got, err)
 		}
-		if _, err := paramValue(in, false); err == nil {
+		if _, err := paramValue(in, false, false); err == nil {
 			t.Errorf("3.0 %q: no error", in)
 		}
 	}
-	if got, _ := paramValue("a\r\rb", true); got != "a^n^nb" {
+	if got, _ := paramValue("a\r\rb", true, false); got != "a^n^nb" {
 		t.Errorf("two CRs: %q", got)
 	}
 }

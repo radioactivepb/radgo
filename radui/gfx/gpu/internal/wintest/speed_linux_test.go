@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
@@ -44,3 +45,8 @@ func BenchmarkResize(b *testing.B) {
 		s.Free()
 	}
 }
+
+var began = time.Now()
+
+// now returns the time on a clock that is good for short times.
+func now() time.Duration { return time.Since(began) }

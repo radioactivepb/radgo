@@ -16,12 +16,12 @@ if err != nil {
 }
 defer ptm.Close()
 // Read the program's output from ptm, write its input to ptm, and
-// call pty.SetSize when the window changes.
+// call ptm.SetSize when the window changes.
 ```
 
-Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. The controller side is an ordinary \*os.File on the runtime's poller, and Close unblocks a pending Read, unless the file's Fd method has been called: on Linux and macOS that takes the file off the poller, and Close then waits for the Read to end. Use SyscallConn to reach the descriptor.
+Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. Both return the controller side as a \*Pty, an io.ReadWriteCloser with the size and the foreground job of its terminal. The terminal side, which only Open returns, is an ordinary \*os.File; package sys/term sets its modes and reads its size.
 
-Once every process has closed the terminal side (the program and its children have exited), reads from the controller end: on Linux with an error matching syscall.EIO, on Windows with io.EOF. A program for every system takes either as the end of the stream.
+Once every process has closed the terminal side (the program and its children have exited; on Windows, once the started program has exited), Read returns what is left and then io.EOF, on every system, so io.Copy and io.ReadAll end without an error.
 
 Systems:
 
@@ -30,19 +30,19 @@ Systems:
 - Windows 10 1809 and later: pseudo consoles (ConPTY), when built with Go 1.25 or later. Start, SetSize and Size work; Open, Canonical and ForegroundPgrp return ErrUnsupported. See "Windows" below. Written to the Win32 documentation; builds and vets for 386, amd64 and arm64, and runs on the GitHub Windows runners; on a Windows desktop it has been tried by hand through widget/terminal (0.3).
 - Older Windows, Windows built with Go 1.24, and every other system: every function returns ErrUnsupported.
 
-The functions are safe for concurrent use.
+The functions, and the methods of a Pty, are safe for concurrent use.
 
 ### Windows
 
 A pseudo console has no terminal side a program can open, and os/exec cannot attach one to a child, so on Windows Start creates the process itself (CreateProcess with PROC\_THREAD\_ATTRIBUTE\_PSEUDOCONSOLE) and sets c.Process, after which c.Wait and c.Process.Kill work as usual. It honours c.Path, c.Args, c.Env, c.Dir and SysProcAttr's CmdLine, CreationFlags, HideWindow, ProcessAttributes and ThreadAttributes. It returns an error matching ErrUnsupported if c.Stdin, c.Stdout, c.Stderr, c.ExtraFiles or c.Cancel (set by exec.CommandContext) is set, or SysProcAttr's Token, ParentProcess or AdditionalInheritedHandles, or if SysProcAttr.CreationFlags includes CREATE\_NEW\_CONSOLE, DETACHED\_PROCESS or CREATE\_NO\_WINDOW: the program's standard streams and console are always the pseudo console, and no Context is watched. Options.NoCtty is ignored.
 
-The controller is one end of a private named pipe, which refuses remote clients and whose DACL lets only the current user and SYSTEM open it; goroutines copy between it and the console's input and output pipes. Output is ConPTY's rendering of the console: UTF\-8 text and VT sequences, not the program's bytes as written. When the started program exits, the pseudo console is closed, which ends any other program still attached to it, and reads return what is left and then io.EOF. Closing the controller closes the pseudo console too, which sends the programs attached to it CTRL\_CLOSE\_EVENT. Some programs ignore it (cmd.exe /k does), so if the started program is still running 5 seconds after the controller was closed, it is ended with TerminateProcess (exit code 1): closing the controller always ends it, as a hangup does on Unix. Close itself does not wait for that. Other programs the started one ran in the same console get only CTRL\_CLOSE\_EVENT. Size returns the size last set, since ConPTY cannot be asked; zero fields of a size mean 80 columns or 24 rows, and fields above 32767 are clamped. SetSize and Size return an error matching os.ErrInvalid for a file that is not a controller from Start, or once its pseudo console has ended.
+The controller is one end of a private named pipe, which refuses remote clients and whose DACL lets only the current user and SYSTEM open it; goroutines copy between it and the console's input and output pipes. Output is ConPTY's rendering of the console: UTF\-8 text and VT sequences, not the program's bytes as written. When the started program exits, the pseudo console is closed, which ends any other program still attached to it, and reads return what is left and then io.EOF. Closing the controller closes the pseudo console too, which sends the programs attached to it CTRL\_CLOSE\_EVENT. Some programs ignore it (cmd.exe /k does), so if the started program is still running 5 seconds after the controller was closed, it is ended with TerminateProcess (exit code 1): closing the controller always ends it, as a hangup does on Unix. Close itself does not wait for that. Other programs the started one ran in the same console get only CTRL\_CLOSE\_EVENT. Size returns the size last set, since ConPTY cannot be asked; zero fields of a size mean 80 columns or 24 rows, and fields above 32767 are clamped. SetSize and Size return an error matching os.ErrInvalid once the pseudo console has ended.
 
 ### Status
 
-Experimental: Open and Start may come to return a type of this package in place of an \*os.File, with SetSize, Size, ForegroundPgrp and Canonical as its methods. On Windows those functions know only the very \*os.File that Start returned, and the end of the output is not the same error on every system. Winsize, which sys/term uses, and Options stay as they are.
+Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize](<#Winsize>), which the Stable sys/term uses, stays as it is.
 
-The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. The tests, Close unblocking a pending Read among them, run on GitHub's Macs and have passed on a real Mac. The Windows ConPTY backend is tested on the GitHub Windows runners and was tried by hand on Windows 11 through widget/terminal (0.3).
+The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. Before 0.7, with the \*os.File API, the tests, Close unblocking a pending Read among them, ran on GitHub's Macs and passed on a real Mac, and the Windows ConPTY backend was tested on the GitHub Windows runners and tried by hand on Windows 11 through widget/terminal (0.3).
 
 <details><summary>Example</summary>
 <p>
@@ -70,8 +70,8 @@ func main() {
 	}
 	defer ptm.Close()
 	// When the window changes size:
-	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
-	io.Copy(os.Stdout, ptm) // ends with an error (EIO on Linux, none on Windows) when the program is done; treat EIO as EOF
+	ptm.SetSize(pty.Winsize{Col: 100, Row: 30})
+	io.Copy(os.Stdout, ptm) // until the program is done
 	c.Wait()
 }
 ```
@@ -82,14 +82,20 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
-- [func Canonical(f \*os.File) (bool, error)](<#Canonical>)
-- [func ForegroundPgrp(f \*os.File) (int, error)](<#ForegroundPgrp>)
-- [func Open() (ptm, tty \*os.File, err error)](<#Open>)
-- [func SetSize(f \*os.File, ws Winsize) error](<#SetSize>)
-- [func Start(c \*exec.Cmd, opt \*Options) (\*os.File, error)](<#Start>)
 - [type Options](<#Options>)
+- [type Pty](<#Pty>)
+  - [func Open() (ptm \*Pty, tty \*os.File, err error)](<#Open>)
+  - [func Start(c \*exec.Cmd, opt \*Options) (\*Pty, error)](<#Start>)
+  - [func (p \*Pty) Canonical() (bool, error)](<#Pty.Canonical>)
+  - [func (p \*Pty) Close() error](<#Pty.Close>)
+  - [func (p \*Pty) File() \*os.File](<#Pty.File>)
+  - [func (p \*Pty) ForegroundPgrp() (int, error)](<#Pty.ForegroundPgrp>)
+  - [func (p \*Pty) Read(b []byte) (int, error)](<#Pty.Read>)
+  - [func (p \*Pty) SetReadDeadline(t time.Time) error](<#Pty.SetReadDeadline>)
+  - [func (p \*Pty) SetSize(ws Winsize) error](<#Pty.SetSize>)
+  - [func (p \*Pty) Size() (Winsize, error)](<#Pty.Size>)
+  - [func (p \*Pty) Write(b []byte) (int, error)](<#Pty.Write>)
 - [type Winsize](<#Winsize>)
-  - [func Size(f \*os.File) (Winsize, error)](<#Size>)
 
 
 ## Variables
@@ -100,7 +106,7 @@ func main() {
 var (
     // ErrUnsupported is returned by every function on systems other
     // than Linux, macOS and Windows, and on Windows by Open,
-    // ForegroundPgrp and what Start cannot do there (see the package
+    // ForegroundPgrp, Canonical and what Start cannot do there (see the package
     // doc). It matches errors.ErrUnsupported.
     ErrUnsupported = errs.Unsupported("pty: not supported on this system")
     // ErrStdin is returned by Start when c.Stdin is set and the pty is
@@ -110,87 +116,70 @@ var (
 )
 ```
 
-<a name="Canonical"></a>
-## func Canonical
+<a name="Options"></a>
+## type Options
+
+Options are Start's settings. A nil \*Options means all defaults.
 
 ```go
-func Canonical(f *os.File) (bool, error)
+type Options struct {
+    // Size is the pty's size before the program starts. The zero value
+    // leaves the system's default, 0 by 0 on Linux and macOS, which many
+    // programs take as 80 by 24; on Windows it is 80 by 24.
+    Size Winsize
+    // NoCtty leaves the pty free instead of making it the program's
+    // controlling terminal, for a program that hands the pty on to a
+    // process it starts elsewhere, such as flatpak-spawn --host. The
+    // program is still a session leader. False (the default) makes the
+    // pty its controlling terminal.
+    //
+    // NoCtty only keeps Start from making the pty the controlling
+    // terminal. The program leads a session with none, so if it opens
+    // the pty (or any terminal) without O_NOCTTY, that terminal becomes
+    // its controlling terminal, on Linux and macOS alike; bash does
+    // this at startup when standard input is a terminal.
+    //
+    // Windows has no controlling terminal and ignores NoCtty.
+    NoCtty bool
+}
 ```
 
-Canonical reports whether the terminal of a pty hands its input over a line at a time (the ICANON flag of its termios). f may be either side. A program that reads keys itself, as a shell's line editor does while it shows its prompt, has turned this off; a program that reads lines, or does not read at all, has left it on. On Windows it returns ErrUnsupported.
+<a name="Pty"></a>
+## type Pty
 
-<a name="ForegroundPgrp"></a>
-## func ForegroundPgrp
+Pty is the controller side of a pseudo\-terminal, the side a terminal emulator holds: Read gives what programs write to the terminal, and Write is what is typed. Open and Start make one; the zero Pty is not usable, and its methods return errors. Close it when done.
+
+Read, Write and every other method may be called at the same time from different goroutines.
 
 ```go
-func ForegroundPgrp(f *os.File) (int, error)
+type Pty struct {
+    // contains filtered or unexported fields
+}
 ```
-
-ForegroundPgrp returns the process group in the foreground of the terminal (TIOCGPGRP): the job a shell is running, or the shell itself at its prompt. f may be either side; on the controller side it needs the terminal to be some session's controlling terminal. Windows has no process groups, so it returns ErrUnsupported there.
 
 <a name="Open"></a>
-## func Open
+### func Open
 
 ```go
-func Open() (ptm, tty *os.File, err error)
+func Open() (ptm *Pty, tty *os.File, err error)
 ```
 
 Open opens a new pty pair: ptm, the controller side, and tty, the terminal side a program reads and writes as its terminal. tty is opened with O\_NOCTTY, so it does not become the caller's controlling terminal. The caller closes both. Windows has no terminal side, so Open returns ErrUnsupported there.
 
-<a name="SetSize"></a>
-## func SetSize
-
-```go
-func SetSize(f *os.File, ws Winsize) error
-```
-
-SetSize sets a pty's size (TIOCSWINSZ), which sends the foreground process group SIGWINCH. f may be either side. On Windows f is a controller from Start (the \*os.File itself, not another one made from its handle), and SetSize calls ResizePseudoConsole.
-
-<details><summary>Example</summary>
-<p>
-
-Tell the program inside the terminal when its window is resized.
-
-```go
-package main
-
-import (
-	"fmt"
-	"log"
-
-	"git.radon.win/radon/radgo/radlib/sys/pty"
-)
-
-func main() {
-	ptm, tty, err := pty.Open()
-	if err != nil {
-		log.Print(err)
-		return
-	}
-	defer ptm.Close()
-	defer tty.Close()
-	if err := pty.SetSize(ptm, pty.Winsize{Row: 40, Col: 120}); err != nil {
-		log.Print(err)
-		return
-	}
-	ws, _ := pty.Size(ptm)
-	fmt.Println(ws.Row, ws.Col)
-}
-```
-
-</p>
-</details>
+On macOS, closing tty drops what the controller has not read yet, unless tty is in blocking mode, as it is once a program has been given it (os/exec calls Fd). After writing to tty yourself, call tty.Fd before Close: Close then waits a moment for the reader, so keep reading while it does.
 
 <a name="Start"></a>
-## func Start
+### func Start
 
 ```go
-func Start(c *exec.Cmd, opt *Options) (*os.File, error)
+func Start(c *exec.Cmd, opt *Options) (*Pty, error)
 ```
 
-Start opens a pty, sizes it, and starts c with the pty as its standard input, output and error (those c already sets are kept) in a new session (Setsid), with the pty as its controlling terminal unless opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which it allocates if nil, and keeps its other fields. It returns the controller side; its own copy of the terminal side is closed once c has started. If Start returns an error, c is unusable (its standard streams may point at a closed terminal). The caller waits for c with c.Wait and closes the controller.
+Start opens a pty, sizes it, and starts c with the pty as its standard input, output and error (those c already sets are kept) in a new session (Setsid), with the pty as its controlling terminal unless opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which it allocates if nil, and keeps its other fields. It returns the controller side; its own copy of the terminal side is closed once c has started (but see NoCtty on macOS, below). If Start returns an error, c is unusable (its standard streams may point at a closed terminal). The caller waits for c with c.Wait and closes the controller.
 
-Keep reading the controller while c runs, and do not leave the reads until c.Wait returns: on macOS a session leader's exit waits until the output it left in the terminal (an echo of input, say) has been read, so c.Wait does not return while that output sits unread and the controller is open. Closing the controller releases it.
+Keep reading the controller while c runs, and do not leave the reads until c.Wait returns. On macOS output that is still unread when the program exits can be lost. A shell stays in its exit until the output is read (an echo of input too), so c.Wait does not return while that output sits unread and the controller is open; closing the controller releases it. Other programs, /bin/echo among them, leave the reader about 0.6 seconds and then the output is dropped, so a reader that is busy elsewhere that long misses the end.
+
+With opt.NoCtty, macOS drops unread output within about half a second of the last close of the terminal side, or at once if the program made the terminal non\-blocking. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing, unless File was called first. Until then a Write after the program has ended does not fail, and a large one waits for a Read or Close. A program that ends while the reader is busy elsewhere can still lose its last output, so keep reading.
 
 Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux, macOS and Windows. On Windows it creates the process itself, with different rules for c: see the package doc.
 
@@ -219,7 +208,10 @@ func main() {
 		return
 	}
 	defer ptm.Close()
-	out, _ := io.ReadAll(ptm) // returns an error at the end on Linux; ignore it
+	out, err := io.ReadAll(ptm) // ends when the program does
+	if err != nil {
+		log.Print(err)
+	}
 	_ = cmd.Wait()
 	fmt.Printf("%d bytes\n", len(out))
 }
@@ -253,7 +245,7 @@ func main() {
 		return
 	}
 	defer ptm.Close()
-	pty.SetSize(ptm, pty.Winsize{Col: 120, Row: 40}) // when the window changes size
+	ptm.SetSize(pty.Winsize{Col: 120, Row: 40}) // when the window changes size
 	io.WriteString(ptm, "dir\r\nexit\r\n")
 	io.Copy(os.Stdout, ptm) // UTF-8 text and VT sequences; ends with io.EOF once cmd.exe exits
 	c.Wait()
@@ -263,33 +255,125 @@ func main() {
 </p>
 </details>
 
-<a name="Options"></a>
-## type Options
-
-Options are Start's settings. A nil \*Options means all defaults.
+<a name="Pty.Canonical"></a>
+### func (\*Pty) Canonical
 
 ```go
-type Options struct {
-    // Size is the pty's size before the program starts. The zero value
-    // leaves the system's default, 0 by 0 on Linux and macOS, which many
-    // programs take as 80 by 24; on Windows it is 80 by 24.
-    Size Winsize
-    // NoCtty leaves the pty free instead of making it the program's
-    // controlling terminal, for a program that hands the pty on to a
-    // process it starts elsewhere, such as flatpak-spawn --host. The
-    // program is still a session leader. False (the default) makes the
-    // pty its controlling terminal.
-    //
-    // NoCtty only keeps Start from making the pty the controlling
-    // terminal. The program leads a session with none, so if it opens
-    // the pty (or any terminal) without O_NOCTTY, that terminal becomes
-    // its controlling terminal, on Linux and macOS alike; bash does
-    // this at startup when standard input is a terminal.
-    //
-    // Windows has no controlling terminal and ignores NoCtty.
-    NoCtty bool
+func (p *Pty) Canonical() (bool, error)
+```
+
+Canonical reports whether the terminal hands its input over a line at a time (the ICANON flag of its termios). A program that reads keys itself, as a shell's line editor does while it shows its prompt, has turned this off; a program that reads lines, or does not read at all, has left it on. On Windows it returns ErrUnsupported.
+
+<a name="Pty.Close"></a>
+### func (\*Pty) Close
+
+```go
+func (p *Pty) Close() error
+```
+
+Close closes the controller. A Read that is waiting returns, with an error matching os.ErrClosed (but see File). Programs still on the terminal are hung up: on Linux and macOS the session leader gets SIGHUP; for Windows see the package doc.
+
+<a name="Pty.File"></a>
+### func (\*Pty) File
+
+```go
+func (p *Pty) File() *os.File
+```
+
+File returns the controller's file on Linux and macOS, for what Pty has no method for, such as an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
+
+The file is the Pty's own, not a copy: closing it closes the Pty. Its Read returns the system's own error at the end of the output, EIO on Linux. Reach the descriptor through SyscallConn, not Fd: Fd (which os/exec also calls, for a file in a command's ExtraFiles) turns it to blocking mode, and from then on Close does not end a waiting Read. The descriptor stays open under that Read, so the program is not hung up either.
+
+On macOS with Options.NoCtty, call File only when ready to read: it closes Start's copy of the terminal side (see Start).
+
+<a name="Pty.ForegroundPgrp"></a>
+### func (\*Pty) ForegroundPgrp
+
+```go
+func (p *Pty) ForegroundPgrp() (int, error)
+```
+
+ForegroundPgrp returns the process group in the foreground of the terminal (TIOCGPGRP): the job a shell is running, or the shell itself at its prompt. The terminal has to be some session's controlling terminal. Windows has no process groups, so it returns ErrUnsupported there.
+
+<a name="Pty.Read"></a>
+### func (\*Pty) Read
+
+```go
+func (p *Pty) Read(b []byte) (int, error)
+```
+
+Read reads the terminal's output. It waits until there is some, and returns io.EOF, on every system, once every process has closed the terminal and what they wrote has been read (on Windows, once the started program has exited). After Close it returns an error matching os.ErrClosed.
+
+<a name="Pty.SetReadDeadline"></a>
+### func (\*Pty) SetReadDeadline
+
+```go
+func (p *Pty) SetReadDeadline(t time.Time) error
+```
+
+SetReadDeadline sets the time after which Read returns an error matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero time means never.
+
+<a name="Pty.SetSize"></a>
+### func (\*Pty) SetSize
+
+```go
+func (p *Pty) SetSize(ws Winsize) error
+```
+
+SetSize sets the terminal's size. On Linux and macOS (TIOCSWINSZ) the foreground process group gets SIGWINCH if the size changed; on Windows it calls ResizePseudoConsole.
+
+<details><summary>Example</summary>
+<p>
+
+Tell the program inside the terminal when its window is resized.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/pty"
+)
+
+func main() {
+	ptm, tty, err := pty.Open()
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer ptm.Close()
+	defer tty.Close()
+	if err := ptm.SetSize(pty.Winsize{Row: 40, Col: 120}); err != nil {
+		log.Print(err)
+		return
+	}
+	ws, _ := ptm.Size()
+	fmt.Println(ws.Row, ws.Col)
 }
 ```
+
+</p>
+</details>
+
+<a name="Pty.Size"></a>
+### func (\*Pty) Size
+
+```go
+func (p *Pty) Size() (Winsize, error)
+```
+
+Size returns the terminal's size (TIOCGWINSZ), which a program in it can change too. On Windows it is the size last set.
+
+<a name="Pty.Write"></a>
+### func (\*Pty) Write
+
+```go
+func (p *Pty) Write(b []byte) (int, error)
+```
+
+Write writes b to the terminal as typed input.
 
 <a name="Winsize"></a>
 ## type Winsize
@@ -304,14 +388,5 @@ type Winsize struct {
     Ypixel uint16 // height, in pixels; 0 if unknown
 }
 ```
-
-<a name="Size"></a>
-### func Size
-
-```go
-func Size(f *os.File) (Winsize, error)
-```
-
-Size returns a pty's size (TIOCGWINSZ). f may be either side. On Windows f is a controller from Start whose pseudo console has not ended, and Size returns the size last set.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

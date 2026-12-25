@@ -12,8 +12,11 @@ package documentation (README.md).
 | `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
+| `internal/d3d12` | `device.Device` with Direct3D 12, tried with `RADUI_GPU=d3d12`. |
 | `internal/metal` | `device.Device` with Metal, for Apple silicon. |
-| `internal/chelper` | Calls C functions without cgo, in a helper process. |
+| `internal/remote` | `device.Device` whose driver runs in a helper process, on Windows and macOS: both sides of it. |
+| `internal/helper` | Turns the app's program into that helper. |
+| `internal/chelper` | Calls C functions without cgo, in the helper process on Linux. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
 | `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
@@ -39,19 +42,73 @@ a system call.
   CPU renderer and tries the card again later, a few times.
 - What the driver allocates stays in the helper.
 
+## The helper on Windows and macOS
+
+There Go can call the system's libraries without cgo, but a driver that
+crashes would still take the app along, and one that hangs would hold the UI
+thread for as long as it likes: after a reset that can be a minute. So the
+app starts its own program again (`internal/helper`), and `internal/remote`
+stands for the card in the app. It is a `device.Device` like the others:
+nothing above it knows of the helper.
+
+- **`internal/helper` serves in its `init`**, before `main`. It imports
+  little, but Go may set up other packages first (see README.md). The
+  environment variable `RADGO_GPU_HELPER` makes the process a helper; it
+  carries the numbers of two pipes' ends and is not passed on.
+- **The first messages compare the versions of both sides**, since the
+  program's file may have been replaced since the app started. Different ones
+  don't work together: the driver runs inside the app then, as it does
+  whenever no helper can be started. `RendererInfo.NoHelper` has the reason.
+- **What a frame draws goes through shared memory, orders go through the
+  pipes.** The app makes the memory, so it never waits for the helper to get
+  more. The helper has the card read it directly if the driver can
+  (`device.Importer`), or copies it.
+- **The app doesn't wait for a frame.** `Submit` sends it off, and two
+  answers come later: that the driver has taken it, and that it is drawn. An
+  error in between counts as the loss of the card. The app does wait where it
+  needs an answer: up to a second for a new texture or chain, up to 100 ms
+  for the first picture of a new size, and for pixels that it reads. After
+  one wait was in vain the next ones aren't tried until the helper says
+  something. That is `device.ErrBusy`: the CPU draws the frame.
+- **A hung driver is found by its silence.** The helper owes an answer to
+  everything it gets. If it owes one and says nothing for four seconds (30
+  with a software driver), or if the card alone is at work and needs more than
+  ten, the app ends it. The time is counted in short
+  steps, so that a computer that slept doesn't look like a hung driver.
+- **Any end of the helper is a loss of the card**: the window goes on with
+  the CPU renderer and tries again later, as on Linux. A window at rest is
+  woken for that, since on Windows its picture may have gone with the helper.
+- A driver that crashed or hung in a helper is not opened inside the app
+  afterwards, also when no other helper can be started: the CPU draws then.
+- `RADUI_GPU_HELPER=off` opens the driver inside the app, to compare.
+  `RADUI_GPU_REMOTE=1` makes the tests of `gpu` and `internal/paint` draw
+  through a helper, also on Linux, where apps never do.
+
 ## Windows
 
-Direct3D is part of the system and Go can call the system's libraries
-without cgo, so there is no helper: `internal/d3d11` calls the methods of
-the COM objects inside the app.
+`internal/d3d11` calls the methods of Direct3D's COM objects in the helper
+process. The swap chain is made there too, on the app's window: Windows allows
+that for another process's window.
 
 - **The swap chain is of the old kind** (bitblt model), for one reason: the
   CPU renderer has to be able to take over between two frames, and Windows
   never lets GDI draw again on a window that has had a chain of the newer
   kind (flip model). The price is one copy a frame on the card. `Present`
   doesn't wait for the screen; `radui/window/frameclock.go` times frames.
-- **All calls of a chain are made on the UI thread**, since DXGI sends the
-  window messages.
+- **After a reset of the driver GDI waits too**, on each window that a hung
+  driver still has its hands on, until the system has got rid of the helper.
+  That can take ten seconds and more, and the app would wait with it. So until
+  `WindowChain.Gone` another thread copies the CPU renderer's frames to the
+  window, one at a time. If it has to wait, the app goes on, and its last frame
+  is shown afterwards.
+- **The helper knows of the screen's scale**, as the app does. If it didn't,
+  Windows would tell its swap chain a smaller window at 150 %, and `Present1`
+  would show a changed part of a frame at two thirds of its size. Only a real
+  Windows shows that, with a scale set.
+- **The helper leaves the app's messages alone.** DXGI can't hook the window
+  procedure of another process, so what it does about Alt+Enter otherwise
+  doesn't happen. Inside the app all calls of a chain are made on the UI
+  thread, since DXGI sends the window messages.
 - **Frames in flight** (`frame.go`, `ticket.go`): a frame's memory is used
   again once the card has drawn it, which an event for each frame says. A
   window is at most two frames ahead of the card. A card that doesn't
@@ -80,11 +137,40 @@ the COM objects inside the app.
   `go run ./radui/gfx/gpu/internal/d3d11/compile` on Windows. A test fails if
   a source has changed since. They must stay the same as the GLSL ones.
 
+### Direct3D 12
+`internal/d3d12` draws the same frames with Direct3D 12. It is used only with
+`RADUI_GPU=d3d12`, in 64-bit programs, and Direct3D 11 takes over where it
+can't be opened (`internal/helper/helper_windows.go`).
+
+- **Direct3D 11 shows the pictures** (`shared_windows.go`). A window that has
+  had a frame of Direct3D 12 can never be drawn on by GDI again, as with the
+  flip model. So the two share a texture on the same card: Direct3D 12 draws
+  the window's picture there, and Direct3D 11 copies what has changed to its
+  chain. Two fences that they share keep the order, on the card: the program
+  waits for neither.
+- **The shaders are Direct3D 11's**, byte for byte, but for those that copy.
+- **The words of `Paints` are bound through a descriptor table**, not as a
+  root descriptor. The compiled shader reads some of them before it knows
+  that it needs them, at any index. Only a view in a table has its size
+  checked; the other way drivers crash.
+- **Textures share heaps of 16 MB** (`memory.go`), as a texture of its own
+  needs a system call and at least 64 KB. Larger ones have their own memory.
+  What a frame uses is let go once the card has drawn it, since Direct3D 12
+  keeps nothing alive.
+- **Copies to a target are drawn**, with two small shaders of its own: cards
+  keep a target compressed only while it is drawn on. On a Radeon 780M that
+  takes a sixth off a 4K frame that scrolls.
+- **The app writes a frame's instances and words where the card reads them**,
+  in memory that stays mapped. Texels are copied once more, because each row
+  has to begin at a multiple of 256 bytes.
+- The debug layer (`Options.Log`, and in every test if Windows has the
+  feature "Graphics Tools") finds most mistakes.
+
 ## macOS
 
-Metal is part of the system as Direct3D is on Windows, so `internal/metal`
-calls it inside the app too, through `radlib/sys/objc`. Only Macs with Apple
-silicon have it: Intel Macs keep the CPU renderer.
+`internal/metal` calls Metal, a part of the system, through
+`radlib/sys/objc`. That happens in the helper process (`internal/remote`).
+Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 
 - **A window's pictures are IOSurfaces** (`cocoa.go`) that become the
   contents of its layer, as the CPU renderer's do, so the two can take turns.
@@ -92,10 +178,21 @@ silicon have it: Intel Macs keep the CPU renderer.
   when it has no picture free. `IOSurfaceIsInUse` says when the screen has
   given one back; nothing tells of it, so the window asks again after a
   millisecond while it waits.
+- **The app makes the pictures and shows them; the helper only draws.** An
+  IOSurface goes to the helper once, as a Mach port in a message
+  (`internal/mach`), since a pipe can't carry one. So does the memory of a
+  frame's streams. The app finds the helper by a name that it has registered
+  with the system and that can't be guessed; the kernel says which process a
+  message came from.
 - **Nobody waits for the card.** Once the driver has taken a frame over
-  (`waitUntilScheduled`), the system lets the screen wait for it.
-- **The app and the card share memory**, so a frame's streams are Metal
-  buffers that the app writes to directly.
+  (`waitUntilScheduled`), the system lets the screen wait for it. The app does
+  wait for that, a second at most: a picture that no driver has yet would be
+  shown as it was before.
+- **The app, the helper and the card share memory**, so a frame's streams are
+  Metal buffers over the memory that the app writes to
+  (`newBufferWithBytesNoCopy`). Nothing is copied.
+- **In Apple's App Sandbox** an app may not register a name, so no helper can
+  be started, and the driver runs in the app.
 - **Frames in flight** (`frame_darwin.go`, `ticket_darwin.go`): a shared
   event gets the number of each frame that is drawn. A command buffer keeps
   what it uses, so textures are let go at once.

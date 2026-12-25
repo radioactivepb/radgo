@@ -152,7 +152,8 @@ type Strings struct {
 	// Swatches is the accessible name of ColorPicker's swatch grid.
 	Swatches string // "Swatches"
 
-	// Done is the accessible name of a DocView task list checkbox.
+	// Done is the accessible name of a DocView task list checkbox
+	// whose task has no text; others are named after their task.
 	Done string // "Done"
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
@@ -275,6 +276,14 @@ type Strings struct {
 	RichNotItalic        string // "Not italic"
 	RichNotStrikethrough string // "Not strikethrough"
 	RichNotCode          string // "Not code"
+	// RichEditor: the levels of heading its actions do not set, and a
+	// checklist item ticked or unticked from the keyboard.
+	// Experimental.
+	RichHeading4       string // "Heading 4". Experimental.
+	RichHeading5       string // "Heading 5". Experimental.
+	RichHeading6       string // "Heading 6". Experimental.
+	RichTaskChecked    string // "Checked". Experimental.
+	RichTaskNotChecked string // "Not checked". Experimental.
 }
 
 // englishStrings is the default table.
@@ -414,6 +423,11 @@ var englishStrings = Strings{
 	RichNotItalic:             "Not italic",
 	RichNotStrikethrough:      "Not strikethrough",
 	RichNotCode:               "Not code",
+	RichHeading4:              "Heading 4",
+	RichHeading5:              "Heading 5",
+	RichHeading6:              "Heading 6",
+	RichTaskChecked:           "Checked",
+	RichTaskNotChecked:        "Not checked",
 }
 
 // fillStrings returns s with every empty field taken from def. It

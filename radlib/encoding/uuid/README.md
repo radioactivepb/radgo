@@ -12,7 +12,7 @@ Package uuid generates, parses and formats UUIDs (RFC 9562): random version 4, t
 id := uuid.NewV7()                 // a new note or message id, sorts by creation time
 s := id.String()                   // "01890a5d-ac96-774b-bcce-b302099a8057"
 back, err := uuid.Parse(s)         // also urn:uuid:..., {...} and 32 bare hex digits
-doc := uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/a")) // same name, same UUID
+doc := uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/a")) // same name, same UUID
 ```
 
 A UUID is a [16]byte array: it is comparable, can be a map key, and its zero value is the Nil UUID. It implements encoding.TextMarshaler and encoding.BinaryMarshaler (and their Append and Unmarshal forms), so encoding/json and similar encoders write it as its canonical string.
@@ -35,16 +35,28 @@ Parse and UnmarshalText accept, with hex digits in either case, the canonical fo
 
 ### Status
 
-Experimental: Nil and Max may become functions, as they are in the uuid package that the standard library has since Go 1.27, so that a program can move to it by changing the import. That package has no NewV5, Version, Time or URN. NewV5 is checked against the RFC 9562 Appendix A.4 example and against Python 3.13's uuid module for every predefined namespace; NewV7's layout is checked against the Appendix A.6 example. In a one\-off check (not a test), Python's uuid module read back the version, variant and millisecond time of NewV7 output and the version and variant of NewV4 output. The package has no platform\-specific code; it has been run only on Linux (amd64 and 386).
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+NewV5 is checked against the RFC 9562 Appendix A.4 example and against Python 3.13's uuid module for every predefined namespace; NewV7's layout is checked against the Appendix A.6 example. In a one\-off check (not a test), Python's uuid module read back the version, variant and millisecond time of NewV7 output and the version and variant of NewV4 output. The package has no platform\-specific code; it has been run only on Linux (amd64 and 386).
+
+### The standard library's uuid
+
+Go 1.27 has a uuid package in the standard library. UUID, Nil, Max, NewV4, NewV7, Parse, MustParse, Compare, String and the text marshaling methods have the same signatures here, so a program that uses only these can move to it by changing the import. Its Parse refuses the "urn:uuid:" prefix in upper case, which this one accepts, and its errors are its own. It has no NewV5 or namespaces, no Version, Time, URN or binary marshaling, and no ErrInvalid.
 
 ## Index
 
 - [Variables](<#variables>)
 - [type UUID](<#UUID>)
+  - [func Max() UUID](<#Max>)
   - [func MustParse(s string) UUID](<#MustParse>)
+  - [func NamespaceDNS() UUID](<#NamespaceDNS>)
+  - [func NamespaceOID() UUID](<#NamespaceOID>)
+  - [func NamespaceURL() UUID](<#NamespaceURL>)
+  - [func NamespaceX500() UUID](<#NamespaceX500>)
   - [func NewV4() UUID](<#NewV4>)
   - [func NewV5(namespace UUID, name []byte) UUID](<#NewV5>)
   - [func NewV7() UUID](<#NewV7>)
+  - [func Nil() UUID](<#Nil>)
   - [func Parse(s string) (UUID, error)](<#Parse>)
   - [func (u UUID) AppendBinary(b []byte) ([]byte, error)](<#UUID.AppendBinary>)
   - [func (u UUID) AppendText(b []byte) ([]byte, error)](<#UUID.AppendText>)
@@ -61,26 +73,6 @@ Experimental: Nil and Max may become functions, as they are in the uuid package 
 
 ## Variables
 
-<a name="Nil"></a>Nil and Max are the special UUIDs of RFC 9562 sections 5.9 and 5.10: all bits zero and all bits one. Do not change them.
-
-```go
-var (
-    Nil = UUID{}
-    Max = UUID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
-)
-```
-
-<a name="NamespaceDNS"></a>Namespaces for NewV5 defined in RFC 9562 section 6.6: the name is a fully qualified domain name, a URL, an ISO OID in dotted form, or an X.500 distinguished name (DER or text).
-
-```go
-var (
-    NamespaceDNS  = MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceURL  = MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceOID  = MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceX500 = MustParse("6ba7b814-9dad-11d1-80b4-00c04fd430c8")
-)
-```
-
 <a name="ErrInvalid"></a>ErrInvalid is wrapped by the errors of Parse, MustParse, UnmarshalText and UnmarshalBinary when the input is not a UUID.
 
 ```go
@@ -96,6 +88,15 @@ A UUID is a 128\-bit universally unique identifier, in network byte order (RFC 9
 type UUID [16]byte
 ```
 
+<a name="Max"></a>
+### func Max
+
+```go
+func Max() UUID
+```
+
+Max returns the Max UUID of RFC 9562 section 5.10, all bits one: ffffffff\-ffff\-ffff\-ffff\-ffffffffffff.
+
 <a name="MustParse"></a>
 ### func MustParse
 
@@ -104,6 +105,42 @@ func MustParse(s string) UUID
 ```
 
 MustParse is Parse for literals: it panics if s is not a UUID.
+
+<a name="NamespaceDNS"></a>
+### func NamespaceDNS
+
+```go
+func NamespaceDNS() UUID
+```
+
+NamespaceDNS returns the namespace of RFC 9562 section 6.6 for NewV5 names that are fully qualified domain names.
+
+<a name="NamespaceOID"></a>
+### func NamespaceOID
+
+```go
+func NamespaceOID() UUID
+```
+
+NamespaceOID returns the namespace for names that are ISO OIDs in dotted form.
+
+<a name="NamespaceURL"></a>
+### func NamespaceURL
+
+```go
+func NamespaceURL() UUID
+```
+
+NamespaceURL returns the namespace for names that are URLs.
+
+<a name="NamespaceX500"></a>
+### func NamespaceX500
+
+```go
+func NamespaceX500() UUID
+```
+
+NamespaceX500 returns the namespace for names that are X.500 distinguished names (DER or text).
 
 <a name="NewV4"></a>
 ### func NewV4
@@ -138,8 +175,8 @@ import (
 )
 
 func main() {
-	fmt.Println(uuid.NewV5(uuid.NamespaceDNS, []byte("www.example.com")))
-	fmt.Println(uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/notes/1")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceDNS(), []byte("www.example.com")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/notes/1")))
 }
 ```
 
@@ -194,6 +231,15 @@ true 7
 
 </p>
 </details>
+
+<a name="Nil"></a>
+### func Nil
+
+```go
+func Nil() UUID
+```
+
+Nil returns the Nil UUID of RFC 9562 section 5.9, all bits zero: 00000000\-0000\-0000\-0000\-000000000000. It is the zero value of UUID.
 
 <a name="Parse"></a>
 ### func Parse

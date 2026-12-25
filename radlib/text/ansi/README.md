@@ -16,7 +16,7 @@ Terminals do not agree on the width of emoji sequences. [Runes](<#Runes>) adds u
 
 ### Escape sequences
 
-A sequence is ESC followed by: '[' and a CSI (parameters, intermediates and a final byte); ']', 'P', '\_', '^' or 'X' and a string ended by BEL or ESC '\\' (OSC, DCS, APC, PM, SOS); or intermediates and one final byte (such as ESC '(' 'B' or ESC '7'). A sequence that is not complete, is malformed, or is longer than [MaxSequence](<#MaxSequence>) bytes is not treated as a sequence: its ESC counts 0 cells and is dropped from the results of Strip, Truncate and Wrap (a terminal would read it together with what follows), and the rest counts as text. 8\-bit C1 controls (such as U\+009B) are not read as sequence starts; they count 0 cells like other controls.
+A sequence is ESC followed by: '[' and a CSI (parameters, intermediates and a final byte); ']' and an OSC string ended by BEL or ESC '\\'; 'P', '\_', '^' or 'X' and a DCS, APC, PM or SOS string ended by ESC '\\' (BEL is part of these); or intermediates and one final byte (such as ESC '(' 'B' or ESC '7'). A sequence that is not complete, is malformed, or is longer than [MaxSequence](<#MaxSequence>) bytes is not treated as a sequence: its ESC counts 0 cells and is dropped from the results of Strip and Wrap, and of Truncate when it cuts (a terminal would read it together with what follows), and the rest counts as text. So a long sixel or kitty picture is counted as text, and tmux's passthrough, which doubles the ESC inside a DCS, is not read. 8\-bit C1 controls (such as U\+009B) are not read as sequence starts; they count 0 cells like other controls.
 
 Controls such as tab and newline count 0 cells: Width does not move a cursor. [Wrap](<#Wrap>) ends a line at each newline.
 
@@ -26,7 +26,7 @@ Widths are terminal cells. Input is UTF\-8; invalid bytes count 1 cell each. All
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#15). Checked by unit and fuzz tests; not yet compared with another implementation.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except [Cut](<#Cut>), whose doc says why it is not.
 
 <details><summary>Example</summary>
 <p>
@@ -91,6 +91,8 @@ func Cut(s string, cells int, m Model) []string
 
 Cut splits s into pieces of at most cells cells in model m, between grapheme clusters, the way a terminal wraps a long line (not at word boundaries). Escape sequences stay in the piece where they appear and styling is not closed or repeated: the pieces are meant to be written one after another, as rows. Newlines are not treated specially. A cluster wider than cells takes a piece of its own; cells \< 1 means no limit. Empty s gives one empty piece.
 
+Experimental: the name may change. [strings.Cut](<https://pkg.go.dev/strings/#Cut>), and Cut in other packages for terminal text, take one part out of a string; this splits s into rows.
+
 <a name="Isolate"></a>
 ## func Isolate
 
@@ -105,8 +107,6 @@ for line := range ansi.Isolate(strings.SplitSeq(s, "\n")) { ... }
 ```
 
 The result yields one string for each piece, before it asks for the next piece. Escape sequences are read within one piece, so a sequence that a split cut in two is dropped as an incomplete one is (see the package comment). Many pieces inside one long sequence of styling repeat it in each: a caller with a limit on its output counts the bytes it receives and stops, as with [WrapSeq](<#WrapSeq>).
-
-Experimental: new in 0.4.
 
 <a name="Strip"></a>
 ## func Strip
@@ -183,8 +183,6 @@ func WrapSeq(s string, cells int, m Model) iter.Seq[string]
 ```
 
 WrapSeq yields the lines of [Wrap](<#Wrap>) one at a time. A line can repeat all the styling open at its start, so a short s with a long link can give far more text than s holds: a caller with a limit on its output counts the bytes it receives and stops.
-
-Experimental: new in 0.4.
 
 <a name="Model"></a>
 ## type Model

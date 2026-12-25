@@ -98,7 +98,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"math"
 	"runtime"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
@@ -174,61 +173,6 @@ type Options struct {
 	Setup *Setup
 	// Strings are the dialog's texts; empty fields are English.
 	Strings Strings
-}
-
-// Setup is what the user chose in the print dialog: printer, copies,
-// pages and paper. Pass it back in Options.Setup to start the next
-// dialog with the same choices. Its maps are the portal's, as they came;
-// their string and float64 values survive a round trip through JSON, so
-// an app may keep them between runs. On Windows they are filled with
-// the same keys from the printer's settings: Settings "printer",
-// "n-copies", "collate", "orientation" and "duplex", and PageSetup
-// "Width", "Height", "Orientation" and, for common papers, "Name". On
-// macOS the same, with "print-pages" and "page-ranges" too, where
-// several ranges become the one from the first to the last page.
-type Setup struct {
-	// Settings are the print settings: string values under GTK's print
-	// settings keys, such as "printer", "n-copies", "page-ranges",
-	// "duplex" and "orientation".
-	Settings map[string]any
-	// PageSetup is the paper: "Width" and "Height" (portrait, in
-	// millimetres, float64), "Orientation" ("portrait", "landscape",
-	// "reverse_portrait", "reverse_landscape"), margins and the paper's
-	// names. It may be empty.
-	PageSetup map[string]any
-}
-
-// Limits on the paper size PageSize accepts from the dialog, in
-// millimetres: anything outside them is not a paper size.
-const (
-	minPaperMM = 10
-	maxPaperMM = 10000
-)
-
-// PageSize is the size of the paper in s.PageSetup, in points, turned
-// for a landscape orientation. ok is false when the setup holds no
-// usable paper size (missing, not a number, or outside 10 mm to 10 m).
-func (s *Setup) PageSize() (size pdf.Size, ok bool) {
-	if s == nil {
-		return pdf.Size{}, false
-	}
-	w, wok := s.PageSetup["Width"].(float64)
-	h, hok := s.PageSetup["Height"].(float64)
-	if !wok || !hok || !paperMM(w) || !paperMM(h) {
-		return pdf.Size{}, false
-	}
-	size = pdf.Size{Width: w * 72 / 25.4, Height: h * 72 / 25.4}
-	switch o, _ := s.PageSetup["Orientation"].(string); o {
-	case "landscape", "reverse_landscape":
-		if size.Width < size.Height {
-			size.Width, size.Height = size.Height, size.Width
-		}
-	}
-	return size, true
-}
-
-func paperMM(v float64) bool {
-	return !math.IsNaN(v) && v >= minPaperMM && v <= maxPaperMM
 }
 
 // Widget shows the print dialog, lays content out on pages of the

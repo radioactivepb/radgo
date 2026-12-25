@@ -69,31 +69,30 @@ func TestEncodeRuneMore(t *testing.T) {
 		{'a', true, true, "\x1b\x01"},
 		{'€', false, false, "€"},
 	} {
-		if got := string(EncodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
-			t.Errorf("EncodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
+		if got := string(encodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
+			t.Errorf("encodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}
 }
 
 func TestEncodeMouseFormats(t *testing.T) {
 	tests := []struct {
-		f          MouseFormat
-		code, x, y int
-		press      bool
-		want       string
+		f    MouseFormat
+		m    Mouse
+		want string
 	}{
-		{FormatURXVT, MouseLeft, 4, 2, true, "\x1b[32;5;3M"},
-		{FormatURXVT, MouseLeft, 4, 2, false, "\x1b[35;5;3M"},
-		{FormatURXVT, MouseWheelUp, 4, 2, false, ""},
-		{FormatUTF8, MouseLeft, 300, 2, true, "\x1b[M ō#"},
-		{FormatUTF8, MouseLeft, 2100, 2, true, ""},
-		{FormatSGRPixels, MouseRight, 120, 33, true, "\x1b[<2;121;34M"},
-		{FormatSGRPixels, MouseRight, 120, 33, false, "\x1b[<2;121;34m"},
-		{FormatX10, MouseWheelLeft, 0, 0, true, "\x1b[Mb!!"},
+		{FormatURXVT, Mouse{Button: MouseLeft, X: 4, Y: 2}, "\x1b[32;5;3M"},
+		{FormatURXVT, Mouse{Button: MouseLeft, X: 4, Y: 2, Release: true}, "\x1b[35;5;3M"},
+		{FormatURXVT, Mouse{Button: MouseWheelUp, X: 4, Y: 2, Release: true}, ""},
+		{FormatUTF8, Mouse{Button: MouseLeft, X: 300, Y: 2}, "\x1b[M ō#"},
+		{FormatUTF8, Mouse{Button: MouseLeft, X: 2100, Y: 2}, ""},
+		{FormatSGRPixels, Mouse{Button: MouseRight, PixelX: 120, PixelY: 33}, "\x1b[<2;121;34M"},
+		{FormatSGRPixels, Mouse{Button: MouseRight, PixelX: 120, PixelY: 33, Release: true}, "\x1b[<2;121;34m"},
+		{FormatX10, Mouse{Button: MouseWheelLeft}, "\x1b[Mb!!"},
 	}
 	for _, tt := range tests {
-		if got := string(EncodeMouseAs(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
-			t.Errorf("%d %d at %d,%d press %v: %q, want %q", tt.f, tt.code, tt.x, tt.y, tt.press, got, tt.want)
+		if got := string(EncodeMouse(tt.m, tt.f)); got != tt.want {
+			t.Errorf("%d %+v: %q, want %q", tt.f, tt.m, got, tt.want)
 		}
 	}
 }

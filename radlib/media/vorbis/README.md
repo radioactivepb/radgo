@@ -60,7 +60,9 @@ media/ogg skips pages whose checksum is wrong. When a part of the file is lost i
 
 ### Untrusted input
 
-Memory does not depend on what the file claims: an open Reader has less than 60 MB for the largest setup that it accepts, and about 1 MB for a usual one. A setup header over 1 MiB, or one with more than 2^20 codebook entries, is refused with ErrTooLarge; those of known encoders are about a hundred times smaller. Of an Ogg file, media/ogg keeps the header packets too; NewReader refuses a file with more than 32 MiB of them. One byte can stand for 4,096 samples per channel, and one packet with a later time for 2^20 of silence, so a program that stores what it decodes needs its own limit. These limits cannot be changed.
+Memory does not depend on what the file claims: an open Reader has less than 60 MB for the largest setup that it accepts, and about 1 MB for a usual one. A setup header over 1 MiB, or one with more than 2^20 codebook entries, is refused with ErrTooLarge; those of known encoders are about a hundred times smaller. Of an Ogg file, media/ogg keeps the header packets too; NewReader refuses a file with more than 32 MiB of them.
+
+One byte can stand for 4,096 samples per channel, and one packet with a later time for 2^20 of silence, so a program that stores what it decodes needs its own limit. The silence of a Reader in all, counted over all channels, is limited to 2^28 samples (50 minutes of stereo at 44.1 kHz) and 8,192 more for each byte of the input read so far, far more than the lost parts of a real recording take. A gap past that is left out: a read gives an error that matches audio.ErrDamaged and ErrTooLarge, and the reads after it go on with the sound behind the gap. SeekFrame starts the count again. These limits cannot be changed.
 
 ### Status
 
@@ -167,7 +169,9 @@ var (
     // errors.ErrUnsupported.
     ErrUnsupported = errs.Kind("vorbis: unsupported feature", media.ErrUnsupported)
     // ErrTooLarge means that the headers are larger than the limits in the
-    // package documentation. It matches media.ErrTooLarge.
+    // package documentation. A read also gives it, together with
+    // audio.ErrDamaged, for a gap that is not filled in since the file is
+    // too small for so much silence. It matches media.ErrTooLarge.
     ErrTooLarge = errs.Kind("vorbis: too large", media.ErrTooLarge)
 )
 ```

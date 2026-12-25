@@ -22,8 +22,8 @@ import (
 // connection plays the window manager and the user: it reads pixels back,
 // resizes and closes the window, and types and clicks through XTEST.
 func TestX11E2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server (the supported target; Xwayland under a tiling compositor fails the resize step)")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	for _, mode := range []string{"shm", "putimage"} {
 		t.Run(mode, func(t *testing.T) {

@@ -155,7 +155,7 @@ func ExampleReader_DecodeImage() {
 		}
 		m, err := r.DecodeImage(s, nil)
 		if errors.Is(err, errors.ErrUnsupported) {
-			continue // JPEG 2000 or JBIG2, for example
+			continue // JPEG 2000, for example
 		}
 		if err != nil {
 			log.Fatal(err)

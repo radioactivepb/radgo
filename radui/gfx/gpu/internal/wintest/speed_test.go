@@ -1,4 +1,4 @@
-//go:build (linux && (amd64 || arm64)) || (darwin && arm64)
+//go:build (linux && (amd64 || arm64)) || (darwin && arm64) || (windows && (amd64 || arm64))
 
 package main
 
@@ -191,14 +191,14 @@ func measure(b *testing.B, s speedCase, h widget.Host, wait func()) {
 	frame := func() {
 		at += 7 * time.Millisecond // 144 a second
 		step(at)
-		start := time.Now()
+		start := now()
 		if err := r.Frame(); err != nil {
 			b.Fatal(err)
 		}
-		drawn = append(drawn, time.Since(start))
+		drawn = append(drawn, now()-start)
 		if wait != nil {
 			wait()
-			done = append(done, time.Since(start))
+			done = append(done, now()-start)
 		}
 	}
 	for range 10 { // caches fill
@@ -226,9 +226,9 @@ func BenchmarkOpen(b *testing.B) {
 	var closing time.Duration
 	for b.Loop() {
 		d := openCard(b)
-		start := time.Now()
+		start := now()
 		d.Close()
-		closing += time.Since(start)
+		closing += now() - start
 	}
 	b.ReportMetric(closing.Seconds()*1000/float64(b.N), "ms/close")
 }

@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 const (
@@ -101,7 +99,7 @@ func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run, fallback *elem) {
 				shape.Fill = vml.Fill
 			}
 			if th.line {
-				shape.Outline = vml.Outline
+				shape.Outline, shape.NoOutline = vml.Outline, vml.NoOutline
 			}
 		}
 	}
@@ -141,11 +139,7 @@ func (rd *reader) readComments(part string) map[string]int {
 	if cs == nil {
 		return nil
 	}
-	rels, _ := rd.pkg.Rels(part)
-	relMap := map[string]opc.Rel{}
-	for _, r := range rels {
-		relMap[r.ID] = r
-	}
+	relMap := rd.partRels(part)
 	out := map[int]*Comment{}
 	paraIDs := map[string]int{}
 	for _, c := range cs.kids {

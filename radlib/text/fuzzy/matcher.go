@@ -1,5 +1,7 @@
 package fuzzy
 
+import "slices"
+
 // Matcher matches a Pattern against many candidates, reusing scratch
 // buffers (the folded candidate, its byte-offset map and the score
 // table) so that, once warmed up, a match usually allocates nothing
@@ -14,19 +16,33 @@ package fuzzy
 // term's rune count and n the candidate's. The candidate is folded once
 // per distinct (case, diacritics) mode among the terms, at most four
 // times. Memory is bounded by the limits: at most about
-// 50 × MaxCandidateBytes + 4 × MaxCells bytes (about 3.6 MB with the
-// defaults), kept until the Matcher is garbage collected. A negative
-// MaxCandidateBytes or MaxCells lifts that bound.
+// 25 × MaxCandidateBytes for each of those modes, plus as much again for
+// the tables, plus 4 × MaxCells bytes (about 3.6 MB with the defaults
+// and one mode, 9 MB with four), kept until the Matcher is garbage
+// collected. A negative MaxCandidateBytes or MaxCells lifts that bound.
 type Matcher struct {
-	p   *Pattern
-	f   folder
-	t   text
-	s   scratch
-	kmp []int32
-	pos []int
+	p     *Pattern
+	f     folder
+	texts [4]text // the candidate folded, one per mode
+	built uint8   // bit i: texts[i] holds the current candidate
+	s     scratch
+	kmp   []int32
+	tpos  []int // folded positions of one term
+	pos   []int // byte offsets of the matched runes
 
-	// The last match's term result, in folded-rune indexes, for Rank.
-	last termResult
+	last found // where the last match was, for Rank
+}
+
+// found is where the terms of the last match are in the candidate, as
+// fzf's tie-breaks see it: the smallest start and end and the largest end
+// among them, in runes and, for the first and last, in bytes. ok is false
+// when no term matched any text.
+type found struct {
+	ok                  bool
+	begin, minEnd, end  int
+	beginByte, endByte  int
+	searched            int // bytes of the candidate searched
+	truncated, anyGreed bool
 }
 
 // NewMatcher returns a new Matcher for p. It panics if p is nil.
@@ -53,8 +69,7 @@ func (m *Matcher) Reset(p *Pattern) {
 // no positions, which is the fast path for ranking. candidate is not
 // retained.
 func (m *Matcher) Match(candidate string) (Result, bool) {
-	r, _, ok := m.match(candidate, nil, m.p.forward)
-	return r, ok
+	return m.match(candidate, false, m.p.forward)
 }
 
 // MatchPositions is Match that also reports which characters matched,
@@ -73,42 +88,113 @@ func (m *Matcher) Match(candidate string) (Result, bool) {
 // the same.
 func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool) {
 	m.pos = m.pos[:0]
-	r, _, ok = m.match(candidate, &m.pos, m.p.forward)
+	r, ok = m.match(candidate, true, m.p.forward)
 	if !ok {
 		return r, pos, false
 	}
-	n := len(pos)
-	for _, i := range m.pos {
-		o := int(m.t.off[i])
-		if len(pos) > n && pos[len(pos)-1] >= o {
-			continue
-		}
-		pos = append(pos, o)
-	}
-	return r, pos, true
+	slices.Sort(m.pos)
+	return r, append(pos, slices.Compact(m.pos)...), true
 }
 
-// match runs the pattern over candidate. fpos, when non-nil, receives
-// folded-rune positions. forward selects fzf's search direction.
-func (m *Matcher) match(candidate string, fpos *[]int, forward bool) (Result, termResult, bool) {
-	p := m.p
-	m.last = termResult{}
-	if p.empty {
-		m.t.reset()
-		return Result{}, termResult{}, true
+// text returns candidate folded under md, folding it on first use.
+func (m *Matcher) text(candidate string, md mode) *text {
+	i := 0
+	if md.ignoreCase {
+		i = 1
 	}
-	m.f.build(&m.t, candidate, p.term.mode, p.sc, p.opt.MaxCandidateBytes)
-	var tr termResult
-	var ok bool
-	switch p.term.kind {
+	if md.fold {
+		i += 2
+	}
+	t := &m.texts[i]
+	if m.built&(1<<i) == 0 {
+		m.built |= 1 << i
+		m.f.build(t, candidate, md, m.p.sc, m.p.opt.MaxCandidateBytes)
+		m.last.searched = max(m.last.searched, t.srcBytes)
+		m.last.truncated = m.last.truncated || t.truncated
+	}
+	return t
+}
+
+// matchTerm matches one term. pos, when non-nil, receives the folded
+// positions of a fuzzy or exact term.
+func (m *Matcher) matchTerm(t *text, x *term, pos *[]int, forward bool) (termResult, bool) {
+	sc := m.p.sc
+	switch x.kind {
 	case termExact:
-		tr, ok = matchExact(&m.t, p.sc, p.term.runes, &m.kmp, fpos, forward)
-	default:
-		tr, ok = matchFuzzy(&m.t, p.sc, p.term.runes, p.opt.MaxCells, &m.s, fpos, forward)
+		return matchExact(t, sc, x.runes, &m.kmp, pos, forward, false)
+	case termBoundary:
+		return matchExact(t, sc, x.runes, &m.kmp, pos, forward, true)
+	case termPrefix:
+		return matchPrefix(t, sc, x.runes, pos)
+	case termSuffix:
+		return matchSuffix(t, sc, x.runes, pos)
+	case termEqual:
+		return matchEqual(t, sc, x.runes, pos)
 	}
-	if !ok {
-		return Result{}, termResult{}, false
+	return matchFuzzy(t, sc, x.runes, m.p.opt.MaxCells, &m.s, pos, forward)
+}
+
+// match runs the pattern over candidate. withPos collects the matched
+// byte offsets in m.pos; forward selects fzf's search direction. The
+// groups combine as in fzf's extendedMatch.
+func (m *Matcher) match(candidate string, withPos bool, forward bool) (Result, bool) {
+	m.last, m.built = found{}, 0
+	score := 0
+	for _, group := range m.p.groups {
+		matched := false // and if by a positive term, in is its text
+		var at termResult
+		var in *text
+		for i := range group {
+			x := &group[i]
+			t := m.text(candidate, x.mode)
+			var tpos *[]int
+			if withPos && !x.neg {
+				m.tpos = m.tpos[:0]
+				tpos = &m.tpos
+			}
+			r, ok := m.matchTerm(t, x, tpos, forward)
+			m.last.anyGreed = m.last.anyGreed || r.greedy
+			if x.neg {
+				// An alternative that holds satisfies the group; a
+				// later one may still match and add its score.
+				matched = matched || !ok
+				continue
+			}
+			if !ok {
+				continue
+			}
+			matched, at, in = true, r, t
+			if tpos != nil {
+				for _, p := range *tpos {
+					m.pos = append(m.pos, int(t.off[p]))
+				}
+			}
+			break
+		}
+		if !matched {
+			return Result{}, false
+		}
+		if in != nil {
+			score += at.score
+			m.last.add(in, at)
+		}
 	}
-	m.last = tr
-	return Result{Score: min(max(tr.score, 0), 65535), Truncated: m.t.truncated, Greedy: tr.greedy}, tr, true
+	return Result{Score: min(max(score, 0), 65535), Truncated: m.last.truncated, Greedy: m.last.anyGreed}, true
+}
+
+// add takes one term's match into what the tie-breaks see.
+func (f *found) add(t *text, r termResult) {
+	begin, end := int(t.ri[r.start]), int(t.riEnd[r.end-1])
+	if !f.ok {
+		f.ok, f.begin, f.minEnd, f.end = true, begin, end, end
+		f.beginByte, f.endByte = int(t.off[r.start]), int(t.offEnd[r.end-1])
+		return
+	}
+	if begin < f.begin {
+		f.begin, f.beginByte = begin, int(t.off[r.start])
+	}
+	f.minEnd = min(f.minEnd, end)
+	if end > f.end {
+		f.end, f.endByte = end, int(t.offEnd[r.end-1])
+	}
 }

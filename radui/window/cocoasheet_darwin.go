@@ -2,7 +2,10 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/platform/darwin"
+import (
+	"git.radon.win/radon/radgo/internal/nsevent"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
 
 // Native sheets: panels of AppKit's own that hang on a window's title
 // bar, such as the print panel widget/print opens. The loop goes on
@@ -136,6 +139,9 @@ func (cw *cocoaWindow) endSheets() {
 		pool := darwin.PoolPush()
 		date := darwin.Class("NSDate").Send("dateWithTimeIntervalSinceNow:", 0.05)
 		ev := b.nsapp.Send("nextEventMatchingMask:untilDate:inMode:dequeue:", ^uint64(0), date, b.mode, true)
+		if ev != 0 && ev.SendUint("type") == evSystemDefined {
+			nsevent.Pass(uintptr(ev)) // as handle does
+		}
 		// The app is not reading any input: only the sheet gets some.
 		if ev != 0 && (b.windowFor(ev.Send("window")) == nil || !isInput(ev.SendUint("type"))) {
 			b.nsapp.Send("sendEvent:", ev)

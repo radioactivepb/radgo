@@ -33,11 +33,6 @@ var (
 	// ErrTooLarge reports a font whose decoded size exceeds the limit
 	// (Options.MaxSize).
 	ErrTooLarge = errors.New("woff: decoded font too large")
-	// ErrTooBig is the old name of ErrTooLarge; both hold the same value,
-	// so errors.Is matches either.
-	//
-	// Deprecated: use ErrTooLarge.
-	ErrTooBig = ErrTooLarge
 )
 
 // Options limit decoding. Nil or the zero value means the defaults.
@@ -91,13 +86,6 @@ func IsWOFF(b []byte) bool {
 func Decode(b []byte, maxSize int) ([]byte, error) {
 	out, _, err := DecodeOptions(b, &Options{MaxSize: maxSize})
 	return out, err
-}
-
-// DecodeMetadata is Decode that also returns the metadata blocks.
-//
-// Deprecated: use DecodeOptions.
-func DecodeMetadata(b []byte, maxSize int) ([]byte, *Metadata, error) {
-	return DecodeOptions(b, &Options{MaxSize: maxSize})
 }
 
 // DecodeOptions returns the sfnt bytes of a WOFF or WOFF2 font and its

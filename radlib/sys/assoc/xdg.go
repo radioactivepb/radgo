@@ -25,14 +25,14 @@ import (
 // env is where Register writes, so tests can redirect it.
 var env = dirs.Default
 
-// RegisterContext makes the program the default handler of the types.
+// Register makes the program the default handler of the types.
 // On Linux it writes (or updates) the program's desktop file under
 // ~/.local/share/applications, a shared-mime-info package for file types
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
 // refreshes the desktop's caches when the tools are installed. In
 // mimeapps.list the program goes first in each type's list, ahead of the
 // earlier choice, and nothing else changes; a group added for it carries
-// a comment, so that UnregisterContext can take it away again. That is
+// a comment, so that Unregister can take it away again. That is
 // best effort: a program that rewrites the file may drop the comment, and
 // the empty group then stays. If mimeapps.list is a symbolic link, the
 // file it points to is edited, and the link stays. If that file cannot be
@@ -48,7 +48,7 @@ var env = dirs.Default
 // update-mime-database (each also capped at 20 seconds). If ctx ends, the
 // tools are stopped and the error wraps ctx.Err(); the files written
 // before that stay in place, and desktops pick them up on their own.
-func RegisterContext(ctx context.Context, app App, t Types) error {
+func Register(ctx context.Context, app App, t Types) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
 	}
@@ -94,15 +94,15 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 	return errors.Join(listErr, refresh(ctx, d))
 }
 
-// UnregisterContext removes what RegisterContext wrote: the defaults
+// Unregister removes what Register wrote: the defaults
 // pointing at the program, its MIME package, and the desktop file if
-// RegisterContext created it. The other entries of mimeapps.list stay as
+// Register created it. The other entries of mimeapps.list stay as
 // they are, byte for byte; an entry that named the program before it
 // registered is removed too. A symbolic link there is never removed or
 // replaced. If mimeapps.list names the program but cannot be written, the
 // rest is still removed and the error matches ErrDefaults. ctx bounds the
-// cache refresh, as for RegisterContext.
-func UnregisterContext(ctx context.Context, app App) error {
+// cache refresh, as for Register.
+func Unregister(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
 	}
@@ -497,6 +497,11 @@ func IsDefault(app App, t Types) (bool, error) {
 
 // Open opens a URL or file with its default handler: through the XDG
 // desktop portal when it runs, else xdg-open.
+//
+// Open does not judge the target: any URL scheme reaches its handler, and
+// a handler may run a program. Check a target that comes from a document,
+// a message or another program first, and open only the schemes you expect
+// (http, https and mailto for a link).
 func Open(ctx context.Context, target string) error {
 	if p, err := exec.LookPath("xdg-open"); err == nil {
 		var stderr bytes.Buffer

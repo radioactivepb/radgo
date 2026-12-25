@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -27,6 +28,11 @@ type Options struct {
 	// Log gets the mistakes that Direct3D's debug layer finds, if that is
 	// installed. It is slow, so it is on only if Log isn't nil.
 	Log func(string)
+	// Adapter, if not zero, is the IDXGIAdapter of the card to open. The
+	// other options but Log have no meaning then.
+	Adapter uintptr
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with one graphics card. It is a [device.Device].
@@ -50,7 +56,8 @@ type Device struct {
 	args     arguments
 	lim      limits
 	free     []*frame
-	flying   []flying // in the order they were submitted
+	flying   []flying  // in the order they were submitted
+	looked   time.Time // at them, the last time
 	wakers   map[waker]func()
 	released bool
 
@@ -90,7 +97,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}
-	d := &Device{blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	err = d.open(o)
@@ -113,6 +120,16 @@ func Open(o Options) (*Device, error) {
 func (d *Device) open(o Options) error {
 	if err := createDevice.Find(); err != nil {
 		return err
+	}
+	if a := object(o.Adapter); a != 0 {
+		var err error
+		if d.info.Name, d.info.Software, err = describe(a); err != nil {
+			return err
+		}
+		if d.info.Software {
+			d.lim = softwareLimits
+		}
+		return d.create(a, driverUnknown, o.Log != nil)
 	}
 	if err := createDXGIFactory.Find(); err != nil {
 		return err

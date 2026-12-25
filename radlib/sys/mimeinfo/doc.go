@@ -88,8 +88,9 @@
 // Experimental: new in 0.3. The freedesktop code was written from the
 // specification and checked against GIO's answers (gio info) for sample
 // files on one Debian system with shared-mime-info 2.4; it has not been
-// compared over a wide range of files. The Windows registry and macOS
-// Uniform Type Identifier code compiles but has not been run on either
-// system. Changes to the database are noticed by the package-level
-// functions within CheckInterval; a DB from Open does not change.
+// compared over a wide range of files. The Windows registry code has
+// run on a Windows 11 PC for .txt, .png and .pdf. The macOS Uniform
+// Type Identifier code compiles but has not been run on a Mac. Changes
+// to the database are noticed by the package-level functions within
+// CheckInterval; a DB from Open does not change.
 package mimeinfo

@@ -448,6 +448,16 @@ func (s *scrollState) reveal(r gfx.Rect) {
 	s.target = s.off
 }
 
+// jump moves to p at once, ending a glide.
+func (s *scrollState) jump(p gfx.Point) {
+	if s.stopAnim != nil {
+		s.stopAnim()
+		s.stopAnim = nil
+	}
+	s.setOffset(p)
+	s.target = s.off
+}
+
 // keyScroll handles Page Up/Down, Home and End, and arrows when allowed.
 func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 	if !e.Pressed {
@@ -496,6 +506,10 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 // at the left edge, and a view that scrolls sideways starts at the
 // content's right edge: Offset().X then counts from the right.
 //
+// A document (a DocView or MarkdownView) in the view keeps its reader's
+// place when a resize, the UI scale or a font change wraps it anew: the
+// block at the top stays at the top. Other content keeps its offset.
+//
 // Make one with NewScrollView; the zero ScrollView is not usable.
 type ScrollView struct {
 	Base
@@ -508,6 +522,7 @@ type ScrollView struct {
 	// content, scrolled with it. Both are a Dialog's (dialogbody.go).
 	plain bool
 	pad   Insets
+	place viewPlace // a document reader's place, kept across a rewrap
 }
 
 // NewScrollView returns a vertically scrolling view of w.
@@ -601,9 +616,17 @@ func (sv *ScrollView) Arrange() {
 	if !sv.s.v {
 		cs.H = view.H
 	}
-	sv.children[0].WidgetBase().SetRect(sv.pad.Shrink(gfx.Rect{W: cs.W, H: cs.H}))
+	r := sv.pad.Shrink(gfx.Rect{W: cs.W, H: cs.H})
+	if w := sv.children[0].WidgetBase().rect.W; w > 0 && w != r.W {
+		sv.holdPlace() // it wraps at another width now
+	}
+	sv.children[0].WidgetBase().SetRect(r)
+	if sv.place.pending && sv.s.off.Y != sv.place.off {
+		sv.place.pending, sv.place.ok = false, false // scrolled since: that wins
+	}
 	sv.s.content, sv.s.view = cs, view
 	sv.s.clampNow()
+	sv.place.clamped = sv.s.off.Y
 }
 
 // withMin makes the content at least fill the view along fixed axes.

@@ -11,7 +11,9 @@
 // continue a run of matched characters earn more, and skipped
 // characters cost a little. The scoring is that of fzf, the
 // command-line fuzzy finder (its "version 2" algorithm, release
-// v0.65.0), so results sort the way fzf users expect.
+// v0.76.0), so results sort the way fzf users expect. Options.Extended
+// reads fzf's search syntax: several words, "^start", "end$", "'exact"
+// and "!not".
 //
 // # Quick start
 //
@@ -96,13 +98,12 @@
 // delimiter under SchemePath). A rune's bonus depends on its class and
 // the previous rune's class:
 //
-//   - a delimiter, letter or number after white space: 10; after a
+//   - any rune but white space, after white space: 10; after a
 //     delimiter: 9; after other non-word: 8 (word starts);
 //   - otherwise, upper after lower, or number after non-number: 7
 //     (camelCase and letter-to-digit humps);
-//   - otherwise a non-word or delimiter rune: 8 (so "." after a space
-//     earns 8, not 10: "x .b" scores 56 for ".b" where "x /b" scores
-//     62 for "/b"); a white-space rune: 10;
+//   - otherwise a non-word or delimiter rune: 8; a white-space rune:
+//     10;
 //   - otherwise 0.
 //
 // A matched rune scores 16 plus its bonus; the first pattern rune's
@@ -139,13 +140,14 @@
 // RankOptions.Tiebreak when given, so its scores can then differ from
 // Match's.
 //
-// Other term kinds (Options.Extended, not implemented yet: see Status; this
-// is the planned scoring) score as follows. An exact term
+// The other term kinds of Options.Extended (and Options.Exact) score as
+// follows. An exact term
 // takes the first occurrence whose first rune's bonus is 8 or more, or
 // failing that the earliest occurrence with the highest first-rune bonus
 // (at the very start of the candidate that bonus is 10, or 8 under
 // SchemePath and SchemeHistory), and scores it with the rules above.
-// Prefix and suffix terms score their matched text the same way. An
+// Prefix and suffix terms score their matched text the same way, after
+// skipping white space at that end unless the term has some there. An
 // equal term scores 26m+10 for m runes (24m+8 under SchemePath and
 // SchemeHistory). A boundary term of m runes scores 16m + w(m+1) + b,
 // where w is the white-space word-start bonus (10, or 8 under
@@ -182,16 +184,20 @@
 //
 // # Concurrency
 //
-// Compile, AppendSpans and WithinDistance are safe for concurrent use,
-// as are all methods of Pattern. A Matcher is for one goroutine at a
-// time. The package has no global state.
+// Compile and AppendSpans are safe for concurrent use, as are all
+// methods of Pattern. A Matcher is for one goroutine at a time. The
+// package has no global state.
 //
 // # Status
 //
-// Experimental: the core is implemented and checked against fzf
-// v0.65.0 (plain fuzzy and exact patterns, the three schemes, case and
-// diacritic modes, Rank and its tie-breaks, positions and spans). Not
-// implemented yet: Options.Extended (Compile returns an error matching
-// errors.ErrUnsupported) and WithinDistance (returns such an error).
-// Differences from fzf are listed in DESIGN.md.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Which candidates match follows the syntax
+// documented here and will not change; scores, and so the order of
+// hits, are fzf v0.76.0's and may change in a later release as fzf's
+// do, so don't store a score or compare it with a fixed number.
+//
+// Checked against fzf v0.76.0: every term kind in the three schemes and
+// both search directions, plain and extended patterns, and the order of
+// Rank under each tie-break (see DESIGN.md for where folding differs on
+// purpose).
 package fuzzy

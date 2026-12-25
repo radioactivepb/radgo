@@ -60,6 +60,13 @@ const (
 	pathCarbon     = "/System/Library/Frameworks/Carbon.framework/Carbon"
 )
 
+// The program is linked with AppKit though Load opens it too. An app gets its
+// entry in the system's list of apps while it starts, but only if AppKit is
+// loaded by then. Later it has to ask for one, which the App Sandbox forbids,
+// and AppKit ends the process.
+//
+//go:cgo_import_dynamic _ _ "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit"
+
 // Load opens the system libraries and frameworks. Every other function
 // needs it to have succeeded; it is cheap to call again, from any
 // goroutine, and returns the same result each time. The error is the

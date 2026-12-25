@@ -71,9 +71,9 @@ func occurList(t *testing.T, cal *Component, from, to time.Time, opt *ExpandOpti
 			errs = append(errs, err)
 			continue
 		}
-		s := oc.Component.Get("SUMMARY").Text() + " " + oc.Start.UTC().Format("Jan 2 15:04") + "-" + oc.End.UTC().Format("Jan 2 15:04")
-		if !oc.RecurrenceID.Equal(oc.Start.Time) {
-			s += " rid " + oc.RecurrenceID.UTC().Format("Jan 2 15:04")
+		s := oc.Component.Get("SUMMARY").Text() + " " + oc.Start.Time.UTC().Format("Jan 2 15:04") + "-" + oc.End.Time.UTC().Format("Jan 2 15:04")
+		if !oc.RecurrenceID.Time.Equal(oc.Start.Time) {
+			s += " rid " + oc.RecurrenceID.Time.UTC().Format("Jan 2 15:04")
 		}
 		out = append(out, s)
 	}
@@ -182,7 +182,7 @@ func TestOccurrencesOverrideSequenceAndErrors(t *testing.T) {
 			errs = append(errs, oc.Component.Get("SUMMARY").Value)
 			continue
 		}
-		got = append(got, oc.Start.UTC().Format("02T15")+" "+oc.Component.Get("SUMMARY").Value)
+		got = append(got, oc.Start.Time.UTC().Format("02T15")+" "+oc.Component.Get("SUMMARY").Value)
 	}
 	if s := strings.Join(got, ", "); s != "05T10 master, 06T12 seq2, 08T10 master" {
 		t.Errorf("occurrences: %s", s)

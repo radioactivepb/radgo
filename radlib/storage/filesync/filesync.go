@@ -380,6 +380,9 @@ type Options struct {
 
 // Folder is one side of a sync. Dir makes one from a local folder. The
 // interface cannot be implemented outside this package yet.
+//
+// What the package documentation says of disks and file systems is about
+// folders made by Dir. Other kinds, when added, say what differs.
 type Folder interface {
 	// id identifies the folder in the state file.
 	id() string

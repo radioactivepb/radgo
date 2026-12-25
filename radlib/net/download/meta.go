@@ -2,8 +2,11 @@ package download
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -21,6 +24,27 @@ type validator struct {
 	etag         string // strong entity tag, quotes included; "" if none
 	lastModified string // "" if none
 	length       int64  // the file's size, -1 when unknown
+	source       string // sourceOf the URL asked for; "" for a Reader's
+}
+
+// sourceOf returns the hash of rawURL that a ".part.meta" file keeps, so
+// that the bytes one URL gave are never continued from another, whose
+// server may use the same validator by chance or on purpose. The query is
+// left out, since signed download links change it for each request; so are
+// the user name and password. It is a hash because a path may be private.
+func sourceOf(rawURL string) string {
+	id := rawURL
+	if u, err := url.Parse(rawURL); err == nil {
+		id = strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + u.EscapedPath()
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
+// isSource reports whether s looks like a result of sourceOf.
+func isSource(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == sha256.Size
 }
 
 // validatorOf returns the validators of a full (200) response that If-Range
@@ -75,6 +99,9 @@ func (v validator) ifRange() string {
 }
 
 // matches reports whether a full response is for the same remote file as v.
+// A date is compared also when the response has an entity tag: v has none
+// when the server's tag was weak then, as Apache's is for a file written in
+// the last second.
 func (v validator) matches(resp *http.Response) bool {
 	w := validatorOf(resp)
 	if !v.ok() || (v.length >= 0 && w.length >= 0 && v.length != w.length) {
@@ -83,7 +110,29 @@ func (v validator) matches(resp *http.Response) bool {
 	if v.etag != "" {
 		return v.etag == w.etag
 	}
-	return w.etag == "" && v.lastModified == w.lastModified
+	return v.lastModified == w.lastModified
+}
+
+// conflicts reports whether a partial response shows that it is of another
+// version of the file than v: not every server honours If-Range.
+func (v validator) conflicts(resp *http.Response) bool {
+	w := validatorOf(resp)
+	if v.etag != "" {
+		return w.etag != "" && w.etag != v.etag
+	}
+	return v.lastModified != "" && w.lastModified != "" && w.lastModified != v.lastModified
+}
+
+// strongDate reports whether a response's Last-Modified can validate a
+// resume (RFC 9110, section 8.8.2.2): it lies before the response's Date.
+// Otherwise the file may change again within the second the date names.
+func strongDate(h http.Header) bool {
+	modified, err := http.ParseTime(h.Get("Last-Modified"))
+	if err != nil {
+		return false
+	}
+	sent, err := http.ParseTime(h.Get("Date"))
+	return err == nil && modified.Before(sent)
 }
 
 func (v validator) marshal() []byte {
@@ -95,6 +144,7 @@ func (v validator) marshal() []byte {
 	if v.lastModified != "" {
 		b.WriteString("last-modified " + v.lastModified + "\n")
 	}
+	b.WriteString("source " + v.source + "\n")
 	b.WriteString("length " + strconv.FormatInt(v.length, 10) + "\n")
 	return b.Bytes()
 }
@@ -125,6 +175,11 @@ func parseMeta(data []byte) (v validator, ok bool) {
 				return validator{}, false
 			}
 			v.lastModified = val
+		case "source":
+			if !isSource(val) {
+				return validator{}, false
+			}
+			v.source = val
 		case "length":
 			n, err := strconv.ParseInt(val, 10, 64)
 			if err != nil || n < -1 {
@@ -135,15 +190,15 @@ func parseMeta(data []byte) (v validator, ok bool) {
 			return validator{}, false
 		}
 	}
-	if !haveLength || !v.ok() {
+	if !haveLength || v.source == "" || !v.ok() {
 		return validator{}, false
 	}
 	return v, true
 }
 
-// readMeta reads the validator file name. Anything but a regular file
-// there is no validator.
-func readMeta(name string) (validator, bool) {
+// readMeta reads the validator file name, for bytes that came from source.
+// Anything but a regular file there is no validator.
+func readMeta(name, source string) (validator, bool) {
 	lfi, err := os.Lstat(name)
 	if err != nil || !lfi.Mode().IsRegular() {
 		return validator{}, false
@@ -160,7 +215,11 @@ func readMeta(name string) (validator, bool) {
 	if err != nil {
 		return validator{}, false
 	}
-	return parseMeta(data)
+	v, ok := parseMeta(data)
+	if !ok || v.source != source {
+		return validator{}, false
+	}
+	return v, true
 }
 
 // parseContentRange parses a Content-Range value (RFC 9110, section

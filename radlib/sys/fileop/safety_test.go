@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Data-loss regression tests from the takeover of radlib PR 133. Every
@@ -86,6 +87,44 @@ func TestCrossDeviceMoveKeepsChangedSource(t *testing.T) {
 	}
 	if read(t, filepath.Join(d, "dst/tree/b")) != "second" {
 		t.Fatal("copy missing")
+	}
+}
+
+// The same for a source that another file has replaced, even one of the
+// same size and time.
+func TestCrossDeviceMoveKeepsReplacedSource(t *testing.T) {
+	d := t.TempDir()
+	src := filepath.Join(d, "src/a")
+	write(t, src, "first")
+	os.Mkdir(filepath.Join(d, "dst"), 0o755)
+	crossDeviceRename(t)
+	replaced := false
+	real := syncFolder
+	t.Cleanup(func() { syncFolder = real })
+	syncFolder = func(dir string) error { // after the copy, before src goes
+		if err := real(dir); err != nil || replaced {
+			return err
+		}
+		replaced = true
+		was := mustStat(t, src)
+		if err := os.Rename(src, filepath.Join(d, "src/old")); err != nil {
+			t.Error(err)
+		}
+		write(t, src, "other")
+		if err := os.Chtimes(src, time.Time{}, was.ModTime()); err != nil {
+			t.Error(err)
+		}
+		return nil
+	}
+	err := Move(bg, []string{src}, filepath.Join(d, "dst"), nil)
+	if !replaced || !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("replaced=%v err=%v", replaced, err)
+	}
+	if got := read(t, src); got != "other" {
+		t.Fatalf("new source = %q", got)
+	}
+	if got := read(t, filepath.Join(d, "dst/a")); got != "first" {
+		t.Fatalf("copy = %q", got)
 	}
 }
 

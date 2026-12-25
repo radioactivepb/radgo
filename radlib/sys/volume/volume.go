@@ -51,8 +51,10 @@
 // tested against the running kernel, including a tmpfs mounted in a
 // private user and mount namespace where the kernel allows that; Mount,
 // Unmount and Eject are tested only against a fake UDisks2 on a private
-// bus, not the real service. The macOS and Windows code compiles but has
-// never run on those systems. Other systems return ErrUnsupported.
+// bus, not the real service. The Windows code has listed volumes and read
+// free space on a Windows 11 PC; no change was seen by Watch there. The
+// macOS code compiles but has never run on a Mac. Other systems return
+// ErrUnsupported.
 package volume
 
 import (

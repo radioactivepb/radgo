@@ -13,17 +13,17 @@ import (
 
 // ColorOverrides are the colours a program set, on top of the theme.
 type ColorOverrides struct {
-	Foreground, Background, Cursor       uint32
-	HasForeground, HasBackground, HasCur bool
-	Selection, SelectionFG               uint32 // OSC 17, 19
-	HasSelection, HasSelectionFG         bool
-	Palette                              [256]uint32
-	HasPalette                           [256]bool
+	Foreground, Background, Cursor          uint32
+	HasForeground, HasBackground, HasCursor bool
+	Selection, SelectionFG                  uint32 // OSC 17, 19
+	HasSelection, HasSelectionFG            bool
+	Palette                                 [256]uint32
+	HasPalette                              [256]bool
 }
 
 // empty reports whether nothing is overridden.
 func (o *ColorOverrides) empty() bool {
-	if o.HasForeground || o.HasBackground || o.HasCur || o.HasSelection || o.HasSelectionFG {
+	if o.HasForeground || o.HasBackground || o.HasCursor || o.HasSelection || o.HasSelectionFG {
 		return false
 	}
 	for _, h := range o.HasPalette {
@@ -128,7 +128,7 @@ func (s *Screen) dynamicColor(code int) (uint32, bool) {
 			return s.colors.Background, true
 		}
 	case 12:
-		if o != nil && o.HasCur {
+		if o != nil && o.HasCursor {
 			return o.Cursor, true
 		}
 		if s.colors != nil {
@@ -170,7 +170,7 @@ func (s *Screen) paletteEntry(n int) (uint32, bool) {
 // of "?" asks for the colour.
 func (s *Screen) oscColor(code int, args []byte) {
 	fields := bytes.Split(args, []byte{';'})
-	changed := false
+	changed, asks := false, false
 	if code == 4 {
 		for i := 0; i+1 < len(fields); i += 2 {
 			n, err := strconv.Atoi(string(fields[i]))
@@ -178,6 +178,7 @@ func (s *Screen) oscColor(code int, args []byte) {
 				continue
 			}
 			if string(fields[i+1]) == "?" {
+				asks = true
 				if c, ok := s.paletteEntry(n); ok {
 					s.send("\x1b]4;" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 				}
@@ -199,6 +200,7 @@ func (s *Screen) oscColor(code int, args []byte) {
 				continue
 			}
 			if string(f) == "?" {
+				asks = true
 				if c, ok := s.dynamicColor(n); ok {
 					s.send("\x1b]" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 				}
@@ -215,7 +217,7 @@ func (s *Screen) oscColor(code int, args []byte) {
 			case 11:
 				o.Background, o.HasBackground = c, true
 			case 12:
-				o.Cursor, o.HasCur = c, true
+				o.Cursor, o.HasCursor = c, true
 			case 17:
 				o.Selection, o.HasSelection = c, true
 			case 19:
@@ -226,6 +228,8 @@ func (s *Screen) oscColor(code int, args []byte) {
 	}
 	if changed {
 		s.changedColors()
+	} else if !asks {
+		s.unknown()
 	}
 }
 
@@ -252,7 +256,7 @@ func (s *Screen) oscResetColor(code int, args []byte) {
 	case 111:
 		o.HasBackground = false
 	case 112:
-		o.HasCur = false
+		o.HasCursor = false
 	case 117:
 		o.HasSelection = false
 	case 119:

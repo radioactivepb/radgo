@@ -50,11 +50,15 @@ The rules for commands:
 - Package init functions and package\-level variables run before main, so before Serve resets the environment. Nothing they do in the helper program, or in a package it imports, may depend on the environment, start a program or open a file.
 - Bound every count, size and loop, and respect ctx: when the caller goes away, Serve cancels it and exits 5 s later regardless.
 
-Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / (System32 on Windows) and the umask to 022. On Linux and macOS it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off (and refuses to start where root may not do that); the limit on open files stays the caller's, so an open can fail. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
+Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / (System32 on Windows) and the umask to 022. On Linux and macOS it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off (and refuses to start where root may not do that); the limit on open files stays the caller's, so an open can fail. It leaves the caller's terminal, which then cannot stop or kill it. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
 
 ### Windows
 
-Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each open only to the user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name as arguments, and checks that the started process runs that path (QueryFullProcessImageNameW), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only a pipe name of exactly that form, opens both pipes so the caller can identify it but not act as it (SECURITY\_IDENTIFICATION), and exits when the caller's process ends. When an administrator approves the prompt with their own account, the helper runs as that account; if Windows does not let it open the user's process, the closed pipes end it. A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
+Start creates two one\-way pipes, \\\\.\\pipe\\radlib\-elevate\-\<32 random hex digits\> to the helper and the same name with "\-r" back, each owned by the user who runs the app and open only to that user and Administrators, local clients only, one instance. It then runs ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name with that user's SID as arguments, and checks that the started process runs that path (QueryFullProcessImageNameW), that it is the client of both pipes, and that its first frame names its own process ID. The helper accepts only an argument of exactly that form, opens both pipes so the caller can identify it but not act as it (SECURITY\_IDENTIFICATION), refuses them unless that user owns both, and exits when the caller's process ends. So another account that makes pipes of the same name, once the app has gone while the prompt was open, is not served. When an administrator approves the prompt with their own account, the helper runs as that account; if Windows does not let it open the user's process, the closed pipes end it. The owner is still checked: it is the app's user, not the administrator.
+
+The app and its helper must agree on this argument. Both have the owner check, or neither: if only one of them is built with radgo 0.7 or later, the helper refuses to start, and after the prompt Start returns an error that says that the helper exited before it answered. This happens when a separate helper program is not updated with the app, and when an update replaces the program file while the old app still runs: restart the app first.
+
+A 32\-bit program on 64\-bit Windows sees System32 redirected, so a helper there is refused: use Program Files. The Windows backend needs Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
 
 ### macOS
 
@@ -72,7 +76,7 @@ Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxM
 
 ### Status
 
-Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved and cancelled the real dialog; on Windows a person has approved the real prompt but not cancelled it; the prompts of Linux have not been tried that way.
+Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved and cancelled the real dialog. On Windows 11 a person has approved the real prompt, and in 0.4 answered No to it, which was reported as canceled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with 0.5: with the right password the helper ran as root, and Cancel arrived as ErrDenied, not ErrCancelled, because KDE's agent does not tell polkit that the user canceled. Wrong passwords, a session without a polkit agent and GNOME's prompt have not been tried.
 
 <details><summary>Example</summary>
 <p>
@@ -144,10 +148,10 @@ func main() {
 	ctx := context.Background()
 	h, err := elevate.Start(ctx, nil) // the system asks the user
 	switch {
-	case errors.Is(err, elevate.ErrCanceled):
+	case errors.Is(err, elevate.ErrCancelled):
 		return // the user said no: not an error to show
 	case errors.Is(err, elevate.ErrDenied):
-		// Also a prompt that was canceled, on KDE Plasma.
+		// Also a prompt that was cancelled, on KDE Plasma.
 		fmt.Println("nothing was done:", err)
 		return
 	case errors.Is(err, elevate.ErrInsecurePath):
@@ -222,11 +226,17 @@ const HelperArg = privilege.HelperArg
 
 ## Variables
 
-<a name="ErrCanceled"></a>Errors.
+<a name="ErrCancelled"></a>Errors.
 
 ```go
 var (
-    ErrCanceled     = errors.New("elevate: the user canceled the request")
+    // ErrCancelled is returned when the user cancels the platform's
+    // prompt. KDE Plasma's prompt is the exception: see ErrDenied.
+    ErrCancelled = errors.New("elevate: the user cancelled the request")
+    // ErrDenied is returned when the user is not authorized, the password
+    // is not accepted or the session has no password prompt. On KDE
+    // Plasma a prompt that the user cancels gives ErrDenied too: it does
+    // not say that it was cancelled.
     ErrDenied       = errors.New("elevate: not authorized")
     ErrUnsupported  = errs.Unsupported("elevate: not supported on this system")
     ErrInsecurePath = errors.New("elevate: helper is in a location the user can change")
@@ -262,7 +272,7 @@ IsHelper reports whether args (os.Args) start a helper: args[1] is HelperArg. Ca
 func Serve(ctx context.Context, s *Server) error
 ```
 
-Serve runs the helper. Call it first in main when IsHelper(os.Args) says so, before flags, settings, logging or crash setup (SR0 I4); then exit. In order it: refuses a set GODEBUG (ErrUnsafeEnv), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs (none allowed when nil), checks IsElevated (ErrNotElevated), sets the working folder to /, the umask to 022 and the resource limits (Linux and macOS; see the package doc), opens the channel (stdin and stdout on Linux and macOS, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
+Serve runs the helper. Call it first in main when IsHelper(os.Args) says so, before flags, settings, logging or crash setup (SR0 I4); then exit. In order it: refuses a set GODEBUG (ErrUnsafeEnv), clears the environment and sets a fixed one, checks the arguments after HelperArg with s.CheckArgs (none allowed when nil), checks IsElevated (ErrNotElevated), sets the working folder to /, the umask to 022 and the resource limits (Linux and macOS; see the package doc), opens the channel (stdin and stdout on Linux and macOS, then points stdout at stderr, so a stray print cannot corrupt it; on Windows the pipe named after HelperArg, which must have exactly the form Start makes and belong to the user named with it), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx ends. It returns nil on a clean end.
 
 When the caller goes away while a handler runs, Serve cancels the handler's ctx and exits the process with status 2 if the handler has not returned 5 s later. Serve writes no files and no logs. On macOS it first starts the program again in place (see the package doc).
 
@@ -305,9 +315,9 @@ type Helper struct {
 func Start(ctx context.Context, opt *Options) (*Helper, error)
 ```
 
-Start asks for administrator rights through the platform's prompt and starts the helper. It returns once the helper has answered on the channel, or with ErrCanceled (the user said no), ErrDenied (not authorized, wrong password, no polkit agent), ErrUnsupported (no pkexec, inside Flatpak or Snap, or a system this build does not support), a \*PathError wrapping ErrInsecurePath, or ctx's error. When ctx ends after the helper started, its channel is closed and it exits.
+Start asks for administrator rights through the platform's prompt and starts the helper. It returns once the helper has answered on the channel, or with ErrCancelled (the user said no), ErrDenied (not authorized, wrong password, no polkit agent), ErrUnsupported (no pkexec, inside Flatpak or Snap, or a system this build does not support), a \*PathError wrapping ErrInsecurePath, or ctx's error. When ctx ends after the helper started, its channel is closed and it exits.
 
-On KDE Plasma a prompt that the user cancels gives ErrDenied: its password prompt does not say that it was canceled. So show ErrDenied as "nothing was done", not as a fault.
+On KDE Plasma a prompt that the user cancels gives ErrDenied: its password prompt does not say that it was cancelled. So show ErrDenied as "nothing was done", not as a fault.
 
 On Linux and macOS the prompt runs inside the platform's tool, so Start has no timeout of its own while the prompt is open: give ctx one if the caller should not wait for the user indefinitely.
 

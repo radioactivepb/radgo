@@ -24,8 +24,9 @@ var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLar
 
 // ErrImageFilter is returned by ReadStream for streams whose last filter
 // produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather
-// than samples. Reader.DecodeImage decodes the DCTDecode ones to pixels;
-// Reader.RawStream returns the data as stored, for another image decoder.
+// than samples. Reader.DecodeImage decodes the DCTDecode and JBIG2Decode
+// ones to pixels; Reader.RawStream returns the data as stored, for another
+// image decoder.
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 
 // UnsupportedFilterError is returned, as a *UnsupportedFilterError, for
@@ -124,10 +125,10 @@ func (r *Reader) plan(s *Stream) streamPlan {
 			}
 			d = rd
 		}
-		if n == "CCITTFaxDecode" && d["Rows"] == nil {
-			// An image's Height is its row count: decoding stops there,
-			// so bytes after the last row (the separator before an
-			// inline image's EI, padding) are not read as rows.
+		if n == "CCITTFaxDecode" {
+			// ccittDecode needs an image's Height, which is no
+			// parameter of the filter; d is a copy.
+			delete(d, "Height")
 			h := s.Dict["Height"]
 			if h == nil && s.Ref.Num == 0 {
 				h = s.Dict["H"]
@@ -136,7 +137,7 @@ func (r *Reader) plan(s *Stream) streamPlan {
 				if d == nil {
 					d = Dict{}
 				}
-				d["Rows"] = v
+				d["Height"] = v
 			}
 		}
 		p.steps = append(p.steps, filterStep{n, d})
@@ -418,8 +419,8 @@ func inflate(data []byte, max int64) ([]byte, error) {
 		defer zlibReaders.Put(zr)
 	}
 	if err == nil {
-		out, err := limitedReadAll(zr, max)
-		if err == nil || err == ErrTooLarge {
+		var out []byte
+		if out, err = limitedReadAll(zr, max); err == nil || err == ErrTooLarge {
 			return out, err
 		}
 	}
@@ -429,18 +430,19 @@ func inflate(data []byte, max int64) ([]byte, error) {
 		if skip > len(data) {
 			break
 		}
-		out, err := limitedReadAll(flate.NewReader(bytes.NewReader(data[skip:])), max)
-		if err == ErrTooLarge {
-			return nil, err
+		out, rawErr := limitedReadAll(flate.NewReader(bytes.NewReader(data[skip:])), max)
+		if rawErr == ErrTooLarge {
+			return nil, rawErr
 		}
-		if err == nil && len(out) > 0 {
+		if rawErr == nil && len(out) > 0 {
 			return out, nil
 		}
 	}
 	if len(data) == 0 {
 		return nil, nil
 	}
-	return nil, fmt.Errorf("pdf: flate: %v", err)
+	// err is from the zlib stream, the form the file should have.
+	return nil, fmt.Errorf("%w: flate: %w", ErrMalformed, err)
 }
 
 func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {
@@ -628,12 +630,12 @@ func predict(data []byte, d Dict) ([]byte, error) {
 	bpc := intParm(d, "BitsPerComponent", 8)
 	cols := intParm(d, "Columns", 1)
 	if colors < 1 || colors > 32 || cols < 1 || cols > 1<<24 {
-		return nil, fmt.Errorf("pdf: bad predictor parameters")
+		return nil, fmt.Errorf("%w: bad predictor parameters", ErrMalformed)
 	}
 	switch bpc {
 	case 1, 2, 4, 8, 16:
 	default:
-		return nil, fmt.Errorf("pdf: bad predictor BitsPerComponent %d", bpc)
+		return nil, fmt.Errorf("%w: bad predictor BitsPerComponent %d", ErrMalformed, bpc)
 	}
 	bpp := (colors*bpc + 7) / 8 // of the pixel to the left, rounded up as in PNG
 	// The row length is computed in 64 bits (colors*bpc*cols reaches 2^33,

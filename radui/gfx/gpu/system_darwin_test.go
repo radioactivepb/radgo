@@ -52,7 +52,13 @@ func left(*testing.T) int { return 0 }
 // held counts files and the rights to Mach ports, which shared memory and
 // pictures are.
 func held(t *testing.T) int {
-	l, err := os.ReadDir("/dev/fd")
+	// Names only: ReadDir looks at each, and one may be closed by then.
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	l, err := dir.Readdirnames(-1)
 	if err != nil {
 		t.Fatal(err)
 	}

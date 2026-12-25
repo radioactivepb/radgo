@@ -61,3 +61,6 @@ radui/widget/tray: Status and Active and Passive and NeedsAttention: became sys/
 
 # radgo 0.7: the breaks of the API list.
 radlib/encoding/uuid: Nil and Max: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program; the standard library's uuid has functions, and the package becomes Stable
+
+# radgo 0.7: the breaks of the API list.
+radlib/sys/ffi: RTLD_DEFAULT: became a Library on macOS, as it is on Linux — v0.7.0 — one type on every system, so RTLD_DEFAULT.Sym works on both

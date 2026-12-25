@@ -122,9 +122,9 @@
 // Stable: on macOS inside the compatibility promise (API.md, "Stability
 // and experimental packages"), except for what is marked Experimental:
 // Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and
-// SetStubTrigger, which exist for radui's macOS backend, and the type of
-// RTLD_DEFAULT. The Linux backend is outside the promise as a whole (see
-// "Linux" above), also where it has the same names.
+// SetStubTrigger, which exist for radui's macOS backend. The Linux backend
+// is outside the promise as a whole (see "Linux" above), also where it has
+// the same names.
 //
 // A new Go release can break the package, on every system: it calls C
 // through functions of the Go runtime that are not public.

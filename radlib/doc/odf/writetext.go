@@ -40,8 +40,8 @@ const maxWriteDepth = 32
 // The page, headers and footers are those of the last section
 // (Document.Section); earlier sections are not written. Left out, as
 // ReadText does not read them: table styles. Comments that no run
-// marks are left out, but for replies, which go with the comment they
-// answer. A reply (docx.Comment.Parent) and a resolved comment
+// marks are left out, but for replies, which go with their thread's
+// first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment
 // (Done) are written as LibreOffice writes them, in its extension
 // attributes; a reply to a reply answers the thread's first comment, as
 // in Word. ODF comments hold paragraphs and lists only, so

@@ -201,6 +201,13 @@ func (s *Store) Write(rel, text string) error {
 // such file exists and the name may be used (CON on Windows may not, so
 // a note titled CON is "CON 2.md" there).
 func (s *Store) unique(dir, base, ext string) (string, error) {
+	return s.free(dir, base, ext, "")
+}
+
+// free is unique for an item that is already there as self ("" for a
+// new one): self's own name is free for it, also one that differs from
+// it only in case where the file system takes both for the same file.
+func (s *Store) free(dir, base, ext, self string) (string, error) {
 	for i := 1; i < 10000; i++ {
 		name := base + ext
 		if i > 1 {
@@ -214,8 +221,19 @@ func (s *Store) unique(dir, base, ext string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+		if rel == self {
 			return rel, nil
+		}
+		di, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return rel, nil
+		}
+		if err == nil && self != "" && strings.EqualFold(rel, self) {
+			if src, err := s.abs(self); err == nil {
+				if si, err := os.Lstat(src); err == nil && os.SameFile(si, di) {
+					return rel, nil
+				}
+			}
 		}
 	}
 	return "", errors.New("notes: no free name")
@@ -247,14 +265,47 @@ func (s *Store) CreateFolder(dir, name string) (string, error) {
 	return rel, os.Mkdir(p, 0o755)
 }
 
+// Retitle renames the note rel after title, in its folder, and returns
+// its new path. Unlike Rename it does not fail over a taken name: it
+// adds " 2", " 3"... as Create does, and never writes over another
+// file. A title that holds nothing for a name leaves the note as it is.
+func (s *Store) Retitle(rel, title string) (string, error) {
+	base := safeName(title, "")
+	if base == "" {
+		return rel, nil
+	}
+	src, err := s.abs(rel)
+	if err != nil {
+		return "", err
+	}
+	dir := path.Dir(rel)
+	if dir == "." {
+		dir = ""
+	}
+	to, err := s.free(dir, base, ".md", rel)
+	if err != nil || to == rel {
+		return rel, err
+	}
+	dst, err := s.abs(to)
+	if err != nil {
+		return "", err
+	}
+	return to, os.Rename(src, dst)
+}
+
+// windowsNames tells whether file names follow Windows's rules. It is a
+// variable so tests on every system can stand in for Windows.
+var windowsNames = os.PathSeparator == '\\'
+
 // safeName turns a title into a file name: no slashes or control
-// characters, no leading dots, not empty.
+// characters (on Windows, none of the characters it refuses in a name),
+// no leading dots, not empty.
 func safeName(s, fallback string) string {
 	s = strings.Map(func(r rune) rune {
 		switch {
 		case r == '/' || r == '\\' || r < 0x20 || r == 0x7f:
 			return ' '
-		case r == ':' && os.PathSeparator == '\\':
+		case windowsNames && strings.ContainsRune(`<>:"|?*`, r):
 			return ' '
 		}
 		return r

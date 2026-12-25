@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperEnv) {
 	case "":
 		os.Exit(m.Run())
+	case "quiet":
+		os.Exit(0)
 	case "bye":
 		os.Stdout.WriteString("bye")
 		os.Exit(0)
@@ -229,6 +231,47 @@ func TestStartReadLate(t *testing.T) {
 	time.Sleep(time.Second)
 	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
 		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
+	}
+}
+
+// With NoCtty a program's exit does not wait for its output to be read,
+// and macOS would drop it. It is there however late the reading starts,
+// and the end still comes. Start keeps the terminal side for this on
+// macOS; the test turns that on everywhere, to run it on Linux too.
+func TestStartNoCttyReadLate(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	for _, tc := range []struct {
+		mode, want string
+		viaFile    bool
+	}{{"bye", "bye", false}, {"bye", "bye", true}, {"quiet", "", false}, {"quiet", "", true}} {
+		c := helper(t, tc.mode)
+		ptm, err := Start(c, &Options{NoCtty: true})
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			t.Skip("no ptys here:", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wait(t, c, ptm); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+		var r io.Reader = ptm
+		if tc.viaFile {
+			r = ptm.File()
+		}
+		got, err := io.ReadAll(r)
+		if tc.viaFile && errors.Is(err, syscall.EIO) {
+			err = nil // the system's own end, on Linux
+		}
+		if string(got) != tc.want || err != nil {
+			t.Errorf("%s, File %v: ReadAll = %q, %v; want %q and no error", tc.mode, tc.viaFile, got, err, tc.want)
+		}
+		watchdog.Stop()
+		ptm.Close()
 	}
 }
 

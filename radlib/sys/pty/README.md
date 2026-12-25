@@ -40,7 +40,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: the Pty type is new in 0.7, in place of an \*os.File. It builds for macOS and Windows but has not run there yet.
+Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) but not yet on Windows.
 
 The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. Before 0.7, with the \*os.File API, the tests, Close unblocking a pending Read among them, ran on GitHub's Macs and passed on a real Mac, and the Windows ConPTY backend was tested on the GitHub Windows runners and tried by hand on Windows 11 through widget/terminal (0.3).
 
@@ -165,6 +165,8 @@ func Open() (ptm *Pty, tty *os.File, err error)
 
 Open opens a new pty pair: ptm, the controller side, and tty, the terminal side a program reads and writes as its terminal. tty is opened with O\_NOCTTY, so it does not become the caller's controlling terminal. The caller closes both. Windows has no terminal side, so Open returns ErrUnsupported there.
 
+On macOS, closing tty drops what the controller has not read yet, unless tty is in blocking mode, as it is once a program has been given it (os/exec calls Fd). After writing to tty yourself, call tty.Fd before Close: Close then waits a moment for the reader, so keep reading while it does.
+
 <a name="Start"></a>
 ### func Start
 
@@ -172,9 +174,11 @@ Open opens a new pty pair: ptm, the controller side, and tty, the terminal side 
 func Start(c *exec.Cmd, opt *Options) (*Pty, error)
 ```
 
-Start opens a pty, sizes it, and starts c with the pty as its standard input, output and error (those c already sets are kept) in a new session (Setsid), with the pty as its controlling terminal unless opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which it allocates if nil, and keeps its other fields. It returns the controller side; its own copy of the terminal side is closed once c has started. If Start returns an error, c is unusable (its standard streams may point at a closed terminal). The caller waits for c with c.Wait and closes the controller.
+Start opens a pty, sizes it, and starts c with the pty as its standard input, output and error (those c already sets are kept) in a new session (Setsid), with the pty as its controlling terminal unless opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which it allocates if nil, and keeps its other fields. It returns the controller side; its own copy of the terminal side is closed once c has started (but see NoCtty on macOS, below). If Start returns an error, c is unusable (its standard streams may point at a closed terminal). The caller waits for c with c.Wait and closes the controller.
 
 Keep reading the controller while c runs, and do not leave the reads until c.Wait returns: on macOS a session leader's exit waits until the output it left in the terminal (an echo of input, say) has been read, so c.Wait does not return while that output sits unread and the controller is open. Closing the controller releases it.
+
+With opt.NoCtty there is no session leader to hold the output that way, and macOS drops it about half a second after the last close of the terminal side. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing. One that ends while the reader is busy elsewhere for longer can still lose its last output, so keep reading.
 
 Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux, macOS and Windows. On Windows it creates the process itself, with different rules for c: see the package doc.
 

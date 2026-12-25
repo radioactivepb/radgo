@@ -79,7 +79,7 @@
 // # Status
 //
 // Experimental: the Pty type is new in 0.7, in place of an *os.File. It
-// builds for macOS and Windows but has not run there yet.
+// has run on a Mac (macOS, Apple silicon) but not yet on Windows.
 //
 // The package comes from RadTerm (radterm #32, #52), where the Linux code
 // runs every shell. Before 0.7, with the *os.File API, the tests, Close
@@ -160,6 +160,7 @@ type Pty struct {
 // terminal and what they wrote has been read. After Close it returns an
 // error matching os.ErrClosed.
 func (p *Pty) Read(b []byte) (int, error) {
+	p.releaseIfRead()
 	n, err := p.f.Read(b)
 	if err != nil && isEnd(err) {
 		err = io.EOF
@@ -174,7 +175,11 @@ func (p *Pty) Write(b []byte) (int, error) { return p.f.Write(b) }
 // error matching os.ErrClosed (but see File). Programs still on the
 // terminal are hung up: on Linux and macOS the session leader gets
 // SIGHUP; for Windows see the package doc.
-func (p *Pty) Close() error { return p.f.Close() }
+func (p *Pty) Close() error {
+	err := p.f.Close()
+	p.release()
+	return err
+}
 
 // SetSize sets the terminal's size. On Linux and macOS (TIOCSWINSZ) the
 // foreground process group gets SIGWINCH if the size changed; on Windows
@@ -237,7 +242,7 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which
 // it allocates if nil, and keeps its other fields. It returns the
 // controller side; its own copy of the terminal side is closed once c
-// has started. If Start returns an error, c is unusable (its standard
+// has started (but see NoCtty on macOS, below). If Start returns an error, c is unusable (its standard
 // streams may point at a closed terminal). The caller waits for c with c.Wait and closes the
 // controller.
 //
@@ -245,9 +250,15 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // until c.Wait returns: on macOS a session leader's exit waits until
 // the output it left in the terminal (an echo of input, say) has been
 // read, so c.Wait does not return while that output sits unread and the
-// controller is open. Closing the controller releases it. With
-// opt.NoCtty there is no session leader's exit to hold the output:
-// macOS waits only a moment at the last close, then drops it.
+// controller is open. Closing the controller releases it.
+//
+// With opt.NoCtty there is no session leader to hold the output that way,
+// and macOS drops it about half a second after the last close of the
+// terminal side. So on macOS Start keeps its own copy of that side open
+// until a Read finds nothing waiting, or File or Close is called: a
+// program that has ended before the reading starts loses nothing. One
+// that ends while the reader is busy elsewhere for longer can still lose
+// its last output, so keep reading.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
 // ErrUnsupported on systems other than Linux, macOS and Windows. On

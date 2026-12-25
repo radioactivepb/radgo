@@ -50,7 +50,7 @@ type winFakeRenderer struct {
 	gone                               bool          // Repaint has no last frame
 	missed                             bool          // Windows leaves frames out
 	late                               bool          // Late
-	hangs                              chan struct{} // what Gone returns, if not nil
+	hangs                              chan struct{} // what the next window's Gone returns, if not nil
 	translucent                        bool          // what new windows are to be
 	notReady                           atomic.Bool
 	refused                            chan struct{} // Ready has said no
@@ -165,7 +165,11 @@ func (d *winFakeDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render
 	if d.r.opening {
 		return nil, nil
 	}
-	w := &winFakeWindow{d: d, hwnd: win32.HWND(hwnd)}
+	w := &winFakeWindow{d: d, hwnd: win32.HWND(hwnd), over: d.r.hangs}
+	if w.over == nil {
+		over := make(chan struct{})
+		w.over, w.end = over, func() { close(over) }
+	}
 	d.windows = append(d.windows, w)
 	return w, nil
 }
@@ -190,6 +194,9 @@ type winFakeWindow struct {
 	ends                                               []winFakeEnd
 	finishes                                           []time.Duration
 	log                                                []string // "end" and "finish", in order
+
+	over <-chan struct{} // what Gone returns
+	end  func()          // closes that, unless the driver hangs
 }
 
 func (w *winFakeWindow) use(what string) {
@@ -290,6 +297,8 @@ func (w *winFakeWindow) Close() {
 	w.d.r.onUI("Close")
 	if w.closes++; w.closes > 1 {
 		w.d.r.t.Error("closed twice")
+	} else if w.end != nil {
+		w.end()
 	}
 	w.open = false
 }
@@ -315,12 +324,7 @@ func (w *winFakeWindow) Missed() bool { return w.d.r.missed }
 func (w *winFakeWindow) Late() bool { return w.d.r.late }
 
 func (w *winFakeWindow) Gone() <-chan struct{} {
-	if w.d.r.hangs != nil {
-		return w.d.r.hangs
-	}
-	c := make(chan struct{})
-	close(c)
-	return c
+	return w.over
 }
 
 func (w *winFakeWindow) Finish(timeout time.Duration) error {
@@ -704,6 +708,7 @@ func (f *winRenderFixture) hang() (over chan struct{}) {
 	over = make(chan struct{})
 	f.r.hangs = over
 	f.frame()
+	f.r.hangs = nil
 	f.r.readyErr = errors.New("hung")
 	if f.w.BeginFrame() != nil {
 		f.t.Fatal("a canvas")
@@ -829,6 +834,59 @@ func TestWinRenderLate(t *testing.T) {
 			t.Error("the window's corner was read")
 		}
 	})
+}
+
+// Nor is one whose next Renderer draws while the driver before it still hangs.
+func TestWinRenderLateBefore(t *testing.T) {
+	f := newWinRenderFixture(t)
+	over := f.hang()
+	defer close(over)
+	f.ui(func() { f.ww.gpu.after = time.Time{} })
+	f.frame()
+	f.settle()
+	f.setSize(f.ww.gpu.shownAt.X+60, f.ww.gpu.shownAt.Y+60)
+	f.ui(func() {
+		dc := win32.GetDC(f.ww.hwnd)
+		defer win32.ReleaseDC(f.ww.hwnd, dc)
+		if f.ww.repaint(dc) {
+			t.Error("repainted")
+		}
+		if f.ww.gpu.hasEdge {
+			t.Error("the window's corner was read")
+		}
+	})
+}
+
+// A Renderer's first frame isn't overtaken by one of the CPU renderer, which
+// Windows asks for between the two.
+func TestWinRenderFirstFrameStays(t *testing.T) {
+	for _, hung := range []bool{false, true} {
+		f := newWinRenderFixture(t)
+		if hung {
+			defer close(f.hang())
+			f.clear(winCPUColor)
+			f.shows(winCPUColor)
+			f.ui(func() { f.ww.gpu.after = time.Time{} })
+		} else {
+			f.clear(winCPUColor)
+		}
+		begun, let := slowCopies(t)
+		f.ui(func() { f.ww.renderPending() })
+		if !f.w.RendererInfo().GPU {
+			t.Fatal("no Renderer")
+		}
+		f.ui(func() {
+			win32.InvalidateRect(f.ww.hwnd, nil, false)
+			win32.UpdateWindow(f.ww.hwnd)
+		})
+		close(let)
+		if n := begun.Load(); n != 0 {
+			t.Errorf("hung %v: %d copies while a Renderer draws", hung, n)
+		}
+		f.frame()
+		f.settle()
+		f.pixel(f.w, 100, 100, winFrameColor)
+	}
 }
 
 // FramePending is true while the Renderer has no picture free, and Poll

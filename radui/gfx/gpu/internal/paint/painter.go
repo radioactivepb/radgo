@@ -10,6 +10,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -34,9 +35,13 @@ type Painter struct {
 	spare    []spare
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
-	dead     []spare            // to be freed when no open frame can use them
-	aged     uint64             // the clock when old shadows were last dropped
-	clock    uint64             // counts frames, and what is sent off in them
+	now      time.Time          // when the last frame began
+	resting  *time.Timer        // calls rest, or nil
+	restIn   time.Duration      // is restAfter
+	closed   bool
+	dead     []spare // to be freed when no open frame can use them
+	aged     uint64  // the clock when old shadows were last dropped
+	clock    uint64  // counts frames, and what is sent off in them
 
 	coverage atlas
 	colours  atlas
@@ -62,6 +67,7 @@ type picture struct {
 	at      image.Point     // its place in the texture
 	size    int             // in bytes; 0 on a page
 	used    uint64          // clock; open frames that began later don't have it
+	seen    time.Time       // when that was
 	by      *Canvas         // whose frame makes it and isn't submitted yet
 	once    bool            // it goes when that frame is sent off
 	full    image.Rectangle // of a shadow: see paintShadow
@@ -73,6 +79,15 @@ type picture struct {
 const (
 	shadowLimit = 32 << 20 // bytes that shadows are kept in
 	leastSize   = 64 << 10 // a card gives out no less
+)
+
+// Pictures that weren't drawn for restAfter are given back, also when the app
+// draws nothing at all. The last ones stay, up to a share of the limit, and
+// those of the last frame that had any, however large: a window at rest shows
+// them, and is to go on at once.
+const (
+	restAfter = 30 * time.Second
+	restShare = 4
 )
 
 type spare struct {
@@ -88,7 +103,7 @@ type spare struct {
 // masks, up to 16 MiB, are extra.
 func New(dev device.Device, limit int) *Painter {
 	return &Painter{
-		dev: dev, limit: limit, seed: maphash.MakeSeed(),
+		dev: dev, limit: limit, seed: maphash.MakeSeed(), restIn: restAfter,
 		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
 		pictures: map[pictureKey]*picture{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
@@ -99,7 +114,7 @@ func (p *Painter) begin(c *Canvas) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.clock++
-	p.open[c] = p.clock
+	p.open[c], p.now = p.clock, time.Now()
 }
 
 // end is the end of c's frame. ok means that it was submitted.
@@ -128,10 +143,34 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	}
 	// Less than the limits, so that this doesn't happen in every frame.
 	if p.size > p.limit {
-		p.evict(false, p.limit*3/4)
+		p.evict(false, p.limit*3/4, time.Time{})
 	}
 	if p.shadows > shadowLimit {
-		p.evict(true, shadowLimit*3/4)
+		p.evict(true, shadowLimit*3/4, time.Time{})
+	}
+	if p.size > p.limit/restShare && p.resting == nil && !p.closed {
+		p.resting = time.AfterFunc(p.restIn, p.rest)
+	}
+}
+
+// rest gives back the pictures that weren't drawn for a while, and comes
+// again as long as there are too many.
+func (p *Painter) rest() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	size := p.size
+	p.evict(false, p.limit/restShare, time.Now().Add(-p.restIn))
+	if p.size != size {
+		// Without another frame nobody else would have the card do it.
+		if d, ok := p.dev.(interface{ Idle() (bool, error) }); ok {
+			_, _ = d.Idle() // whoever draws finds out about an error
+		}
+	}
+	if p.resting = nil; p.size > p.limit/restShare {
+		p.resting = time.AfterFunc(p.restIn/4, p.rest)
 	}
 }
 
@@ -193,10 +232,12 @@ func (p *Painter) freeSpares(before uint64) {
 
 // evict drops pictures, or shadows, those first that weren't used for
 // longest, until the others have at most size bytes. Pages of pictures go
-// as a whole.
-func (p *Painter) evict(shadows bool, size int) {
+// as a whole. If before isn't zero, those that were used since then stay, and
+// so do those that were used last.
+func (p *Painter) evict(shadows bool, size int, before time.Time) {
 	type old struct {
 		used uint64
+		seen time.Time
 		key  pictureKey
 		page *page // or nil
 	}
@@ -204,7 +245,7 @@ func (p *Painter) evict(shadows bool, size int) {
 	unused := p.unused()
 	for k, x := range p.pictures {
 		if x.page == nil && x.used < unused && (k.sigma != 0) == shadows {
-			all = append(all, old{used: x.used, key: k})
+			all = append(all, old{used: x.used, seen: x.seen, key: k})
 		}
 	}
 	total := &p.shadows
@@ -212,13 +253,13 @@ func (p *Painter) evict(shadows bool, size int) {
 		total = &p.size
 		for _, g := range p.colours.pages {
 			if g.used < unused {
-				all = append(all, old{used: g.used, page: g})
+				all = append(all, old{used: g.used, seen: g.seen, page: g})
 			}
 		}
 	}
 	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(a.used, b.used) })
 	for _, x := range all {
-		if *total <= size {
+		if *total <= size || !before.IsZero() && (!x.seen.Before(before) || x.used == all[len(all)-1].used) {
 			break
 		}
 		if x.page != nil {
@@ -229,6 +270,25 @@ func (p *Painter) evict(shadows bool, size int) {
 	}
 }
 
+// reuse returns the texture of the picture of w x h pixels that wasn't used
+// for longest, which is then forgotten, or nil. When pictures of one size
+// follow each other, as in a slide show, the driver would have to find memory
+// for each new one while it still holds that of the old ones: some then hold
+// twice as much.
+func (p *Painter) reuse(w, h int) device.Texture {
+	var old *picture
+	unused := p.unused()
+	for k, x := range p.pictures {
+		if k.w == w && k.h == h && k.sigma == 0 && x.page == nil && x.by == nil && x.used < unused && (old == nil || x.used < old.used) {
+			old = x
+		}
+	}
+	if old == nil {
+		return nil
+	}
+	return p.forget(old.key)
+}
+
 // newTexture makes a texture, if need be with the memory of textures that
 // no open frame uses.
 func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
@@ -237,8 +297,8 @@ func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Tex
 		return t, err
 	}
 	p.freeSpares(p.clock + 1)
-	p.evict(false, 0)
-	p.evict(true, 0)
+	p.evict(false, 0, time.Time{})
+	p.evict(true, 0, time.Time{})
 	unused := p.unused()
 	for _, g := range slices.Clone(p.coverage.pages) {
 		if g.used < unused {
@@ -299,6 +359,9 @@ func (p *Painter) forget(k pictureKey) device.Texture {
 func (p *Painter) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed = true; p.resting != nil {
+		p.resting.Stop()
+	}
 	for _, a := range []*atlas{&p.coverage, &p.colours} {
 		for len(a.pages) > 0 {
 			p.drop(a, a.pages[0])
@@ -347,11 +410,18 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (devi
 			}
 		}
 		if x == nil {
-			t, err := p.newTexture(device.BGRA8, s.W, s.H, false)
-			if err != nil {
-				return nil, image.Point{}, err
+			var t device.Texture
+			size := max(s.W*s.H*4, leastSize)
+			if !once && p.size+size > p.limit { // one that goes at once mustn't cost another its place
+				t = p.reuse(s.W, s.H)
 			}
-			x = &picture{texture: t, size: max(s.W*s.H*4, leastSize), by: c, once: once}
+			if t == nil {
+				var err error
+				if t, err = p.newTexture(device.BGRA8, s.W, s.H, false); err != nil {
+					return nil, image.Point{}, err
+				}
+			}
+			x = &picture{texture: t, size: size, by: c, once: once}
 		}
 		x.key, x.tiles = k, tiles
 		p.pictures[k] = x
@@ -365,9 +435,7 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (devi
 			uploadPicture(c.f, x.texture, x.at, s, true)
 		}
 	}
-	if x.used = p.clock; x.page != nil {
-		x.page.used = p.clock
-	}
+	p.use(x)
 	if large || frozen != 0 {
 		if len(p.places) >= mostPlaces {
 			clear(p.places)
@@ -387,7 +455,14 @@ func (p *Painter) kept(c *Canvas, k pictureKey) *picture {
 	if x == nil || x.by != nil && x.by != c && !c.uploaded[x] {
 		return nil
 	}
-	x.used = p.clock
+	return p.use(x)
+}
+
+// use notes that the current frame uses x, and returns it.
+func (p *Painter) use(x *picture) *picture {
+	if x.used, x.seen = p.clock, p.now; x.page != nil {
+		x.page.used, x.page.seen = p.clock, p.now
+	}
 	return x
 }
 
@@ -412,7 +487,7 @@ func (p *Painter) keep(c *Canvas, k pictureKey, t device.Texture, size image.Poi
 	default:
 		c.uploaded[x] = true
 	}
-	x.used = p.clock
+	p.use(x)
 	c.pass = nil
 	c.f.Copy(x.texture, image.Point{}, t, image.Rectangle{Max: size})
 }

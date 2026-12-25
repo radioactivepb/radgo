@@ -5,7 +5,9 @@ import (
 	"math"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/net/url"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 	"git.radon.win/radon/radgo/radlib/web/css/media"
@@ -20,9 +22,9 @@ type Options struct {
 	// Env is the media environment for @media rules; nil means a
 	// screen the size of the image.
 	Env *media.Env
-	// Load fetches the resources that <image> elements reference
-	// (url is resolved against BaseURL). When nil, only data: URLs
-	// load.
+	// Load fetches the images, fonts and style sheets that the document
+	// refers to (url is resolved against BaseURL). When nil, only data:
+	// URLs load.
 	Load func(url string) ([]byte, error)
 	// BaseURL is the document's address.
 	BaseURL string
@@ -129,38 +131,48 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	index(root)
 	c.root = root
 
-	// The root's size: width and height, else the viewBox's, else 100.
+	// The root's size: width and height, else the viewBox's, else 100. A
+	// viewBox gives the ratio when only one of the two is set.
 	vb, hasVB := parseViewBox(root)
 	w, h := 100.0, 100.0
 	if hasVB {
 		w, h = vb.W, vb.H
+	} else if opts.nest != nil {
+		w, h = opts.nest.w, opts.nest.h
 	}
-	c.st = newStyler(root, opts)
+	c.st = newStyler(root, opts, c.img)
 	if opts.Env == nil {
 		c.st.c.SetEnv(media.Screen(w, h))
 	}
 	rs := c.st.style(root, nil)
 	c.rootFontSize = numPx(rs.Value("font-size"), 16)
 	c.vp = []gfx.Rect{{W: w, H: h}}
-	// A zero width or height disables rendering; a negative one is an
-	// error, treated the same way. The size stays usable.
-	disabled := false
-	if v, ok := root.attr("width"); ok {
-		if l, ok := c.attrLength(v, rs, axisX); ok {
-			if l > 0 {
-				w = l
-			} else {
-				disabled = true
-			}
+	c.size = c.vp[0]
+	rw, wOK := c.geomLength(root, rs, "width", axisX)
+	rh, hOK := c.geomLength(root, rs, "height", axisY)
+	// A zero width or height disables rendering, but the size stays
+	// usable; a negative one is an error, as if there were none.
+	disabled := wOK && rw == 0 || hOK && rh == 0 || viewBoxDisables(root)
+	wOK, hOK = wOK && rw >= 0, hOK && rh >= 0
+	if wOK && rw > 0 {
+		w = rw
+		if hasVB && !hOK {
+			h = w * vb.H / vb.W
 		}
 	}
-	if v, ok := root.attr("height"); ok {
-		if l, ok := c.attrLength(v, rs, axisY); ok {
-			if l > 0 {
-				h = l
-			} else {
-				disabled = true
-			}
+	if hOK && rh > 0 {
+		h = rh
+		if hasVB && !wOK {
+			w = h * vb.W / vb.H
+		}
+	}
+	if size := (gfx.Rect{W: w, H: h}); size != c.size {
+		c.size = size
+		if opts.Env == nil {
+			// Media queries are about the picture's size.
+			c.st.setEnv(media.Screen(w, h))
+			rs = c.st.style(root, nil)
+			c.rootFontSize = numPx(rs.Value("font-size"), 16)
 		}
 	}
 	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
@@ -172,7 +184,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	} else {
 		c.vp[0] = gfx.Rect{W: w, H: h}
 	}
-	if t, ok := c.rawTransform(root, rs); ok {
+	if t, ok := c.rawTransform(root, rs, gfx.Rect{W: w, H: h}); ok {
 		// The root's transform-origin defaults to its center.
 		g.Transform = g.Transform.Then(c.aroundOrigin(t, rs, gfx.Rect{W: w, H: h}, true))
 	}
@@ -190,6 +202,9 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	if !c.finish(g) {
 		g.Children = nil
 	}
+	if c.fixedStrokes {
+		(&settler{}).group(doc.Root, gfx.Identity)
+	}
 	return doc, nil
 }
 
@@ -199,20 +214,22 @@ type conv struct {
 	st          *styler
 	ids         map[string]*Element
 	vp          []gfx.Rect   // viewport stack, for percentages
+	size        gfx.Rect     // the picture's size, for vw and vh
 	budget      *int         // nodes left, shared with nested SVG images
 	img         *imageBudget // <image> content left, shared likewise
 	textChars   *int         // characters of text left, shared likewise
 	tcache      *textCache   // fonts and glyph outlines used so far
 	rules       *fontRules   // @font-face rules, nil when none
 	rulesRead   bool
-	anc         map[ancKey]ancVal           // inherited text attributes
-	decoMemo    map[*cascade.Style]uint8    // decorations in force per style
-	filterCosts map[*Element]int            // conversion cost of filter elements
-	read        map[*Element]bool           // big elements read once already, for spendRepeat
-	docStyles   map[*Element]*cascade.Style // styles in document position
+	anc         map[ancKey]ancVal                    // inherited text attributes
+	decoMemo    map[*cascade.Style][3]*cascade.Style // who sets the decorations in force
+	filterCosts map[*Element]int                     // conversion cost of filter elements
+	read        map[*Element]bool                    // big elements read once already, for spendRepeat
+	docStyles   map[*Element]*cascade.Style          // styles in document position
 	root        *Element
 	order       map[*Element][2]int32 // pre-order number and last descendant's, for isAncestor
 	images      map[string]*loaded
+	views       map[svgView]*loaded
 	bounds      map[*Group]gfx.Rect  // finished groups' bounding boxes
 	visual      map[*Group]visualBox // and the boxes they draw inside
 	clipMemo    map[fxKey]clipResult
@@ -232,10 +249,14 @@ type conv struct {
 	inClip bool
 	// rootFontSize is the root element's font size, for rem.
 	rootFontSize float64
-	// ctxPath is the shape a marker is drawn for, for context-fill and
-	// context-stroke.
-	ctxPath *Path
-	ctxUsed bool // set when context-fill or context-stroke is resolved
+	// context is the element whose paints context-fill and context-stroke
+	// are, nil when there is none.
+	context *paintContext
+	// fixedStrokes is set when a path has vector-effect:
+	// non-scaling-stroke.
+	fixedStrokes bool
+	// unitFace is the font that ch and ex are of, where it is known.
+	unitFace *sfnt.Font
 	// listEntries counts the entries of position lists read, so that
 	// tests can bound them.
 	listEntries int
@@ -250,65 +271,24 @@ const (
 	axisOther
 )
 
-// viewport returns the current viewport.
-func (c *conv) viewport() gfx.Rect { return c.vp[len(c.vp)-1] }
+// viewport returns the current viewport, a zero one outside of Build.
+func (c *conv) viewport() gfx.Rect {
+	if len(c.vp) == 0 {
+		return gfx.Rect{}
+	}
+	return c.vp[len(c.vp)-1]
+}
 
 // lengthOf resolves one length token.
 func (c *conv) lengthOf(v css.Value, s *cascade.Style, ax axis) (float64, bool) {
-	switch v.Type {
-	case css.Number:
-		return v.Num, true
-	case css.Percentage:
-		vp := c.viewport()
-		switch ax {
-		case axisX:
-			return v.Num / 100 * vp.W, true
-		case axisY:
-			return v.Num / 100 * vp.H, true
-		}
-		return v.Num / 100 * math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2), true
-	case css.Dimension:
-		fs := 16.0
-		if s != nil {
-			fs = numPx(s.Value("font-size"), 16)
-		}
-		if strings.EqualFold(v.Unit, "rem") {
-			return v.Num * c.rootFontSize, true
-		}
-		if f, ok := absLength(v.Num, v.Unit, fs); ok {
-			return f, true
-		}
-		vp := c.viewport()
-		switch strings.ToLower(v.Unit) {
-		case "vw":
-			return v.Num / 100 * vp.W, true
-		case "vh":
-			return v.Num / 100 * vp.H, true
-		case "vmin":
-			return v.Num / 100 * math.Min(vp.W, vp.H), true
-		case "vmax":
-			return v.Num / 100 * math.Max(vp.W, vp.H), true
-		}
-	case css.Function:
-		if m, err := css.ParseMath(v); err == nil {
-			fs := 16.0
-			if s != nil {
-				fs = numPx(s.Value("font-size"), 16)
-			}
-			pct := c.viewport().W
-			if ax == axisY {
-				pct = c.viewport().H
-			}
-			env := &css.MathEnv{
-				Percent: &css.Quantity{Value: pct, Unit: "px"},
-				Length:  func(n float64, unit string) (float64, bool) { return absLength(n, unit, fs) },
-			}
-			if q, err := m.Eval(env); err == nil && (q.Unit == "px" || q.Unit == "") {
-				return q.Value, true
-			}
-		}
+	vp := c.viewport()
+	switch ax {
+	case axisX:
+		return c.lengthIn(v, s, vp.W)
+	case axisY:
+		return c.lengthIn(v, s, vp.H)
 	}
-	return 0, false
+	return c.lengthIn(v, s, math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2))
 }
 
 // attrLength parses a length attribute.
@@ -476,10 +456,12 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 	}
 }
 
-// isRenderable reports whether a switch child can be chosen.
+// isRenderable reports whether a switch child can be chosen. A foreignObject
+// can't: it is not drawn, and what comes after it is there for that case
+// (diagrams.net writes the text of its boxes twice like this).
 func isRenderable(e *Element) bool {
 	switch e.Name {
-	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text", "foreignObject":
+	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text":
 		return true
 	}
 	return false
@@ -559,38 +541,71 @@ var blendModes = map[string]gfx.BlendMode{
 	"color-burn": gfx.ColorBurn, "hard-light": gfx.HardLight, "soft-light": gfx.SoftLight,
 	"difference": gfx.Difference, "exclusion": gfx.Exclusion, "hue": gfx.Hue,
 	"saturation": gfx.Saturation, "color": gfx.ColorMode, "luminosity": gfx.Luminosity,
+	"plus-lighter": gfx.Plus,
 }
 
 // transform returns an element's transform: the CSS transform property
 // when a style rule or the style attribute sets it, else the transform
 // attribute, with transform-origin applied.
 func (c *conv) transform(e *Element, s *cascade.Style) gfx.Affine {
-	m, ok := c.rawTransform(e, s)
+	vp := c.viewport()
+	return c.transformIn(e, s, gfx.Rect{W: vp.W, H: vp.H})
+}
+
+// transformIn is transform with the reference box given.
+func (c *conv) transformIn(e *Element, s *cascade.Style, box gfx.Rect) gfx.Affine {
+	m, ok := c.rawTransform(e, s, box)
 	if !ok {
 		return gfx.Identity
 	}
-	vp := c.viewport()
-	return c.aroundOrigin(m, s, gfx.Rect{W: vp.W, H: vp.H}, false)
+	return c.aroundOrigin(m, s, box, false)
 }
 
 // rawTransform returns an element's transform without its origin.
-func (c *conv) rawTransform(e *Element, s *cascade.Style) (gfx.Affine, bool) {
-	m := gfx.Identity
-	if d := s.Declared("transform"); d != nil && d.Source != cascade.FromHint {
-		t, ok := cssTransform(s.Value("transform"), func(v css.Value) (float64, bool) { return c.lengthOf(v, s, axisOther) })
-		if ok {
-			m = t
+// Percentages are of the reference box.
+func (c *conv) rawTransform(e *Element, s *cascade.Style, box gfx.Rect) (gfx.Affine, bool) {
+	t, ok := c.namedTransform(e, s, "transform", box)
+	if !hasDeclared(s, "translate") && !hasDeclared(s, "rotate") && !hasDeclared(s, "scale") {
+		return t, ok
+	}
+	m := inSpace(t)
+	if n, good := cssScale(s.Value("scale")); good {
+		m = m.then(n)
+	}
+	if n, good := cssRotate(s.Value("rotate")); good {
+		m = m.then(n)
+	}
+	if n, good := cssTranslate(s.Value("translate"), c.lengthsIn(s, box)); good {
+		m = m.then(n)
+	}
+	return m.flat(), true
+}
+
+// lengthsIn resolves lengths with percentages of the box.
+func (c *conv) lengthsIn(s *cascade.Style, box gfx.Rect) func(css.Value, axis) (float64, bool) {
+	return func(v css.Value, ax axis) (float64, bool) {
+		if ax == axisY {
+			return c.lengthIn(v, s, box.H)
 		}
-	} else if v, ok := e.attr("transform"); ok {
-		t, ok := ParseTransform(v)
+		return c.lengthIn(v, s, box.W)
+	}
+}
+
+// namedTransform is rawTransform for an element with another name for its
+// transform attribute: gradientTransform or patternTransform.
+func (c *conv) namedTransform(e *Element, s *cascade.Style, attr string, box gfx.Rect) (gfx.Affine, bool) {
+	if hasDeclared(s, "transform") {
+		t, ok := cssTransform(s.Value("transform"), c.lengthsIn(s, box))
 		if !ok {
-			return gfx.Identity, false
+			t = gfx.Identity
 		}
-		m = t
-	} else {
+		return t, true
+	}
+	v, ok := e.attr(attr)
+	if !ok {
 		return gfx.Identity, false
 	}
-	return m, true
+	return ParseTransform(v)
 }
 
 // aroundOrigin applies m around the element's transform-origin, with
@@ -704,37 +719,17 @@ func (c *conv) shape(e *Element, s *cascade.Style, out *Group) {
 func (c *conv) shapePath(e *Element, s *cascade.Style) *gfx.Path {
 	switch e.Name {
 	case "path":
-		d, _ := e.attr("d")
-		p, _ := ParsePathData(d)
+		p, _ := ParsePathData(pathData(e, s))
 		return p
 	case "rect":
-		x := c.length(e, "x", s, axisX, 0)
-		y := c.length(e, "y", s, axisY, 0)
-		w := c.length(e, "width", s, axisX, 0)
-		h := c.length(e, "height", s, axisY, 0)
+		x := c.geom(e, s, "x", axisX, 0)
+		y := c.geom(e, s, "y", axisY, 0)
+		w := c.geom(e, s, "width", axisX, 0)
+		h := c.geom(e, s, "height", axisY, 0)
 		if w <= 0 || h <= 0 {
 			return nil
 		}
-		rx, rxOK := e.attr("rx")
-		ry, ryOK := e.attr("ry")
-		var rxv, ryv float64
-		var okx, oky bool
-		if rxOK {
-			rxv, okx = c.attrLength(rx, s, axisX)
-			okx = okx && rxv >= 0
-		}
-		if ryOK {
-			ryv, oky = c.attrLength(ry, s, axisY)
-			oky = oky && ryv >= 0
-		}
-		switch {
-		case okx && !oky:
-			ryv = rxv
-		case oky && !okx:
-			rxv = ryv
-		case !okx && !oky:
-			rxv, ryv = 0, 0
-		}
+		rxv, ryv := c.radii(e, s)
 		rxv = math.Min(rxv, w/2)
 		ryv = math.Min(ryv, h/2)
 		p := gfx.NewPath()
@@ -753,34 +748,17 @@ func (c *conv) shapePath(e *Element, s *cascade.Style) *gfx.Path {
 		p.CubicTo(x, y+ryv-k*ryv, x+rxv-k*rxv, y, x+rxv, y)
 		return p.Close()
 	case "circle":
-		cx := c.length(e, "cx", s, axisX, 0)
-		cy := c.length(e, "cy", s, axisY, 0)
-		r := c.length(e, "r", s, axisOther, 0)
+		cx := c.geom(e, s, "cx", axisX, 0)
+		cy := c.geom(e, s, "cy", axisY, 0)
+		r := c.geom(e, s, "r", axisOther, 0)
 		if r <= 0 {
 			return nil
 		}
 		return ellipsePath(cx, cy, r, r)
 	case "ellipse":
-		cx := c.length(e, "cx", s, axisX, 0)
-		cy := c.length(e, "cy", s, axisY, 0)
-		rx, okx := e.attr("rx")
-		ry, oky := e.attr("ry")
-		var rxv, ryv float64
-		var gx, gy bool
-		if okx {
-			rxv, gx = c.attrLength(rx, s, axisX)
-			gx = gx && rxv >= 0
-		}
-		if oky {
-			ryv, gy = c.attrLength(ry, s, axisY)
-			gy = gy && ryv >= 0
-		}
-		switch {
-		case gx && !gy:
-			ryv = rxv
-		case gy && !gx:
-			rxv = ryv
-		}
+		cx := c.geom(e, s, "cx", axisX, 0)
+		cy := c.geom(e, s, "cy", axisY, 0)
+		rxv, ryv := c.radii(e, s)
 		if rxv <= 0 || ryv <= 0 {
 			return nil
 		}
@@ -837,6 +815,18 @@ func parseViewBox(e *Element) (gfx.Rect, bool) {
 		return gfx.Rect{}, false
 	}
 	return gfx.Rect{X: n[0], Y: n[1], W: n[2], H: n[3]}, true
+}
+
+// viewBoxDisables reports a viewBox without a width or height, which
+// keeps the element from being drawn. One that is negative is an error, as
+// if there were none.
+func viewBoxDisables(e *Element) bool {
+	v, ok := e.attr("viewBox")
+	if !ok {
+		return false
+	}
+	n, ok := parseNumbers(v)
+	return ok && len(n) == 4 && n[2] >= 0 && n[3] >= 0 && (n[2] == 0 || n[3] == 0)
 }
 
 // aspect is a parsed preserveAspectRatio.
@@ -901,16 +891,10 @@ func viewBoxTransform(vb gfx.Rect, a aspect, w, h float64) gfx.Affine {
 // nestedSVG resolves an inner <svg>: a new viewport, clipped unless
 // overflow is visible.
 func (c *conv) nestedSVG(e *Element, s *cascade.Style, out *Group) {
-	x := c.length(e, "x", s, axisX, 0)
-	y := c.length(e, "y", s, axisY, 0)
-	w := c.length(e, "width", s, axisX, c.viewport().W)
-	h := c.length(e, "height", s, axisY, c.viewport().H)
-	if v, ok := e.attr("width"); ok && strings.TrimSpace(v) == "auto" {
-		w = c.viewport().W
-	}
-	if v, ok := e.attr("height"); ok && strings.TrimSpace(v) == "auto" {
-		h = c.viewport().H
-	}
+	x := c.geom(e, s, "x", axisX, 0)
+	y := c.geom(e, s, "y", axisY, 0)
+	w := c.geom(e, s, "width", axisX, c.viewport().W)
+	h := c.geom(e, s, "height", axisY, c.viewport().H)
 	if w <= 0 || h <= 0 {
 		return
 	}
@@ -943,6 +927,9 @@ func (c *conv) viewportGroup(e *Element, s *cascade.Style, out *Group, x, y, w, 
 }
 
 func (c *conv) viewportContent(e *Element, s *cascade.Style, g *Group, x, y, w, h float64) {
+	if viewBoxDisables(e) {
+		return
+	}
 	inner := &Group{Transform: gfx.Translate(x, y), Opacity: 1}
 	vp := gfx.Rect{W: w, H: h}
 	if vb, ok := parseViewBox(e); ok {
@@ -965,15 +952,19 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	c.active[e] = true
 	c.active[ref] = true
 	defer func() { delete(c.active, ref); delete(c.active, e) }()
-	x := c.length(e, "x", s, axisX, 0)
-	y := c.length(e, "y", s, axisY, 0)
+	x := c.geom(e, s, "x", axisX, 0)
+	y := c.geom(e, s, "y", axisY, 0)
 	g := c.group(e, s)
 	g.Transform = gfx.Translate(x, y).Then(g.Transform)
+	c.pending[g] = c.pending[g].after(gfx.Translate(x, y))
 	build := func(g *Group) {
 		switch {
 		case ref.is("symbol"):
 			c.spendRepeat(ref)
 			rs := c.st.style(ref, s)
+			if hiddenSymbol(rs) {
+				return
+			}
 			w := c.length(e, "width", s, axisX, 0)
 			h := c.length(e, "height", s, axisY, 0)
 			if _, ok := e.attr("width"); !ok {
@@ -997,8 +988,8 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 			if ident(rs, "display") == "none" {
 				return
 			}
-			w := c.length(ref, "width", rs, axisX, c.viewport().W)
-			h := c.length(ref, "height", rs, axisY, c.viewport().H)
+			w := c.geom(ref, rs, "width", axisX, c.viewport().W)
+			h := c.geom(ref, rs, "height", axisY, c.viewport().H)
 			if v, ok := e.attr("width"); ok {
 				if f, ok := c.attrLength(v, s, axisX); ok {
 					w = f
@@ -1012,31 +1003,40 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 			if w <= 0 || h <= 0 {
 				return
 			}
-			rx := c.length(ref, "x", rs, axisX, 0)
-			ry := c.length(ref, "y", rs, axisY, 0)
+			rx := c.geom(ref, rs, "x", axisX, 0)
+			ry := c.geom(ref, rs, "y", axisY, 0)
 			c.viewportGroup(ref, rs, g, rx, ry, w, h, nil)
 		default:
 			c.element(ref, s, g)
 		}
 	}
 	// The use element is the context element for context-fill and
-	// context-stroke in its content. Their paint servers need its
-	// bounding box, which is only known once the content is built, so
-	// content that uses them is built twice.
+	// context-stroke in its content. Their paint servers need its bounding
+	// box, which is only known once the content is built.
 	content := &Group{Transform: gfx.Identity, Opacity: 1}
-	saveCtx, saveUsed := c.ctxPath, c.ctxUsed
-	c.ctxPath, c.ctxUsed = nil, false
-	build(content)
-	if c.ctxUsed {
-		ctx := &Path{Data: gfx.NewPath().Rect(groupBounds(content))}
-		c.paint(ctx, e, s)
-		c.ctxPath = ctx
-		content = &Group{Transform: gfx.Identity, Opacity: 1}
+	ctx := &paintContext{path: &Path{}, s: s}
+	c.inContext(ctx, func() *Group {
 		build(content)
-	}
-	c.ctxPath, c.ctxUsed = saveCtx, saveUsed
+		return content
+	}, func(*Group) {
+		ctx.path.Data = gfx.NewPath().Rect(groupBounds(content))
+		c.paint(ctx.path, e, s)
+	})
 	g.Children = append(g.Children, content.Children...)
 	c.attach(out, g)
+}
+
+// hiddenSymbol reports whether the document gives a symbol display: none.
+// The user agent style sheet does so for all of them, but not where use
+// draws one.
+func hiddenSymbol(s *cascade.Style) bool {
+	for _, d := range s.Declarations("display") {
+		if d.Origin != cascade.UserAgent {
+			v := css.TrimWhitespace(d.Value)
+			return len(v) == 1 && v[0].Type == css.Ident && strings.EqualFold(v[0].Value, "none")
+		}
+	}
+	return false
 }
 
 // symbol resolves a symbol instantiated by use.
@@ -1061,7 +1061,13 @@ func (c *conv) lookup(href string) *Element {
 	} else {
 		return nil
 	}
-	return c.ids[href]
+	if e, ok := c.ids[href]; ok {
+		return e
+	}
+	if strings.IndexByte(href, '%') >= 0 {
+		return c.ids[string(url.PercentDecode(href))]
+	}
+	return nil
 }
 
 // isAncestor reports whether a is an ancestor of e.

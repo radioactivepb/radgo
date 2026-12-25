@@ -53,6 +53,10 @@ type Group struct {
 	// children draw the text as outlines, and colour glyphs (emoji) as
 	// Glyph nodes.
 	Text string
+
+	// markerAt is where a marker is whose size is in stroke widths, in the
+	// coordinates of the parent.
+	markerAt *gfx.Point
 }
 
 func (*Group) isNode() {}
@@ -79,6 +83,11 @@ type Path struct {
 	// Aliased turns anti-aliasing off (shape-rendering: crispEdges or
 	// optimizeSpeed).
 	Aliased bool
+
+	// fixedStroke is vector-effect: non-scaling-stroke, and fixedDash that
+	// the dashes are in parts of the path's length. The finished tree has
+	// the path in coordinates where the stroke is right.
+	fixedStroke, fixedDash bool
 }
 
 func (*Path) isNode() {}

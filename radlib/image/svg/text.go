@@ -33,6 +33,7 @@ type textEl struct {
 	depth       int       // nesting inside the text element
 	// textLength, when the element has one, and whether lengthAdjust
 	// is spacingAndGlyphs.
+	hasLength  bool
 	textLength float64
 	glyphsToo  bool
 }
@@ -41,7 +42,7 @@ type textEl struct {
 type textPiece struct {
 	el       int
 	runes    []rune
-	preserve bool // xml:space="preserve"
+	preserve bool // its white space stays
 }
 
 // textDoc is a collected <text> element.
@@ -69,9 +70,10 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 	if left := *c.textChars; left < (math.MaxInt-1<<16)/4 {
 		rawMax = 4*left + 1<<16
 	}
-	var walk func(idx int, preserve bool)
-	walk = func(idx int, preserve bool) {
-		el := d.els[idx].e
+	var cases caser
+	var walk func(idx int)
+	walk = func(idx int) {
+		el, preserve := d.els[idx].e, keepsSpaces(d.els[idx].s)
 		for _, ct := range el.Content {
 			if d.over {
 				return
@@ -83,7 +85,7 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 						d.over = true
 						return
 					}
-					d.pieces = append(d.pieces, textPiece{el: idx, runes: []rune(ct.Text), preserve: preserve})
+					d.pieces = append(d.pieces, textPiece{el: idx, runes: []rune(cases.transform(ct.Text, d.els[idx].s)), preserve: preserve})
 				}
 				continue
 			}
@@ -116,11 +118,11 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 			}
 			d.els = append(d.els, te)
 			ci := len(d.els) - 1
-			walk(ci, xmlSpace(ch, preserve))
+			walk(ci)
 			d.els[ci].last = len(d.pieces)
 		}
 	}
-	walk(0, xmlSpace(e, c.inheritedSpace(e)))
+	walk(0)
 	if d.over {
 		return d
 	}
@@ -139,22 +141,56 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 	return d
 }
 
-// xmlSpace reads xml:space, defaulting to the enclosing value.
-func xmlSpace(e *Element, def bool) bool {
-	v, ok := e.Attrib(XMLNS, "space")
-	if !ok {
-		return def
+// keepsSpaces reports whether an element's text keeps its white space:
+// xml:space="preserve", or white-space.
+func keepsSpaces(s *cascade.Style) bool {
+	switch ident(s, "white-space-collapse") {
+	case "preserve", "preserve-spaces", "break-spaces":
+		return true
 	}
-	return strings.TrimSpace(v) == "preserve"
+	return false
 }
 
-// inheritedSpace is the xml:space value from e's ancestors.
-func (c *conv) inheritedSpace(e *Element) bool {
-	if e.parent == nil {
-		return false
+// A caser applies text-transform to the text of an element after another.
+type caser struct {
+	inWord bool
+}
+
+func (cr *caser) transform(text string, s *cascade.Style) string {
+	how := ""
+	for _, v := range s.Value("text-transform") {
+		if v.Type == css.Ident {
+			switch h := strings.ToLower(v.Value); h {
+			case "uppercase", "lowercase", "capitalize":
+				how = h
+			}
+		}
 	}
-	v, _ := c.inherited(e.parent, ancSpace)
-	return v == "preserve"
+	switch how {
+	case "uppercase":
+		text = strings.ReplaceAll(strings.ToUpper(text), "\u00df", "SS")
+	case "lowercase":
+		text = strings.ToLower(text)
+	}
+	if how != "capitalize" {
+		if text != "" {
+			r, _ := utf8.DecodeLastRuneInString(text)
+			cr.inWord = inWord(r)
+		}
+		return text
+	}
+	return strings.Map(func(r rune) rune {
+		was := cr.inWord
+		cr.inWord = inWord(r)
+		if !was {
+			return unicode.ToTitle(r)
+		}
+		return r
+	}, text)
+}
+
+func inWord(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) || r == '\'' || r == '\u2019'
 }
 
 // whiteSpace applies the xml:space rules as resvg does (matching

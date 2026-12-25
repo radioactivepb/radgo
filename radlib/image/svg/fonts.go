@@ -157,13 +157,31 @@ func SystemFonts() *FontSet {
 	return systemFonts
 }
 
-// families expands generic names into family lists.
+// sameMetrics lists the families that have the same widths as the ones that
+// documents name most, for systems without those. Browsers take them on
+// Linux too, through fontconfig.
+var sameMetrics = map[string][]string{
+	"arial":           {"Liberation Sans", "Arimo", "Helvetica"},
+	"helvetica":       {"Arial", "Liberation Sans", "Arimo", "Nimbus Sans", "TeX Gyre Heros"},
+	"arial narrow":    {"Liberation Sans Narrow"},
+	"times new roman": {"Liberation Serif", "Tinos", "Times"},
+	"times":           {"Times New Roman", "Liberation Serif", "Tinos", "Nimbus Roman", "TeX Gyre Termes"},
+	"courier new":     {"Liberation Mono", "Cousine", "Courier"},
+	"courier":         {"Courier New", "Liberation Mono", "Cousine", "Nimbus Mono PS", "TeX Gyre Cursor"},
+	"calibri":         {"Carlito"},
+	"cambria":         {"Caladea"},
+	"georgia":         {"Gelasio"},
+}
+
+// families expands generic names into family lists, and puts the families
+// with the same metrics behind a named one.
 func (s *FontSet) families(req FontRequest) []string {
 	var out []string
 	for _, f := range req.Families {
 		lf := strings.ToLower(strings.TrimSpace(f))
 		if !genericFamilies[lf] {
 			out = append(out, f)
+			out = append(out, sameMetrics[lf]...)
 			continue
 		}
 		if s.generic != nil {

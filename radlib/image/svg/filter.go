@@ -618,7 +618,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = fg.Merge{Inputs: ins}
 	case "feBlend":
 		mode := gfx.SrcOver
-		if m, ok := blendModes[attrOr(e, "mode", "normal")]; ok {
+		if m, ok := blendModes[attrOr(e, "mode", "normal")]; ok && m != gfx.Plus {
 			mode = m
 		}
 		n.Op = fg.Blend{Mode: mode}
@@ -859,7 +859,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 			return fg.Flood{}
 		}
 		root := &Group{Transform: gfx.Translate(box.X, box.Y), Opacity: 1}
-		c.element(ref, c.docStyle(ref.parent), root)
+		c.withoutContext(func() { c.element(ref, c.docStyle(ref.parent), root) })
 		if len(root.Children) == 0 {
 			return fg.Flood{}
 		}
@@ -869,7 +869,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		pc.images[pc.index] = root
 		return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, root) }}
 	}
-	src := c.loadImage(href)
+	src := c.loadImage(href, box.W, box.H)
 	if src == nil {
 		return fg.Flood{}
 	}

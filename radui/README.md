@@ -505,7 +505,7 @@ preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
 editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 ```
 
-`RichEditor` (new in 0.3, Experimental) is the editing side: styled
+`RichEditor` (new in 0.3) is the editing side: styled
 text for a mail or chat composer, with bold, italic, strikethrough and
 code, links and pictures, headings, bulleted, numbered and task lists,
 quotes and code blocks. It reads and writes Markdown, `Block`s and HTML,
@@ -1086,6 +1086,8 @@ libxkbcommon. Neither is needed to build or test.
 - An exported API change that breaks code built against the last tag is
   listed in [api-breaks.txt](../api-breaks.txt). Check from the radgo root
   with `go run ./radlib/internal/apicompat -only-breaks` (CI runs the same).
+  A new name of a Stable package also fails it unless its doc comment says
+  `Experimental:` or [api-new.txt](../api-new.txt) lists it.
 - Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 

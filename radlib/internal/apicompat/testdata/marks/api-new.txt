@@ -1,0 +1,7 @@
+# Accepted new names.
+added: New, T.Field
+fresh: -
+joined: -
+added: -
+added: Gone
+added: MarkedFunc

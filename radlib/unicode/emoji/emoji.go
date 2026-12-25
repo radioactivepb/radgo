@@ -69,8 +69,7 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what is marked
-// Experimental. The data is checked against emoji-test.txt and CLDR's JSON
+// experimental packages"). The data is checked against emoji-test.txt and CLDR's JSON
 // at generation and in the tests; the search ranking is this package's own
 // and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji
 // 15.0 and earlier, base emoji only); newer emoji have none. Names for

@@ -283,6 +283,7 @@ Marshaler is implemented by types that encode themselves as a YAML value: Marsha
 
 ```go
 type Marshaler interface {
+    // MarshalYAML returns the value to encode in the receiver's place.
     MarshalYAML() (any, error)
 }
 ```
@@ -435,6 +436,7 @@ Unmarshaler is implemented by types that decode themselves from a YAML node.
 
 ```go
 type Unmarshaler interface {
+    // UnmarshalYAML sets the receiver from n.
     UnmarshalYAML(n *Node) error
 }
 ```

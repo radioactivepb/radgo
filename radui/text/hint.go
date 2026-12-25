@@ -27,8 +27,7 @@ import (
 // Everything is integer arithmetic (font units in 1/64, device pixels in
 // 26.6, scales in 16.16), so all architectures give the same pixels.
 
-// Hinting is how a Renderer fits glyphs to the pixel grid. Experimental:
-// new in 0.4.
+// Hinting is how a Renderer fits glyphs to the pixel grid.
 type Hinting uint8
 
 const (

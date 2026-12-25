@@ -34,8 +34,6 @@ type effectsBackend interface {
 // an app can draw a solid background where it can't. On X11 it does nothing
 // and returns false. So it does for a popup, which is always translucent
 // where the platform can, and for a closed window.
-//
-// Experimental: new in 0.6.
 func (w *Window) SetTranslucent(on bool) bool {
 	b, ok := w.be.(effectsBackend)
 	if !ok || w.closed || w.parent != nil {
@@ -52,8 +50,6 @@ func (w *Window) SetTranslucent(on bool) bool {
 // the app leaves the background partly transparent: what Options.Translucent
 // or the last SetTranslucent said, and true for a popup. It is always false
 // on X11, where nothing shows through.
-//
-// Experimental: new in 0.6.
 func (w *Window) Translucent() bool {
 	_, ok := w.be.(effectsBackend)
 	return ok && w.translucent
@@ -78,8 +74,6 @@ func (w *Window) Translucent() bool {
 // it off with Transparency effects. On macOS and Windows it needs a
 // translucent window. On X11 and older systems, for a popup and for a closed
 // window, it does nothing and returns false.
-//
-// Experimental: new in 0.6.
 func (w *Window) SetBlur(on bool) bool {
 	if w.closed || w.parent != nil {
 		return false

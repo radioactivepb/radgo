@@ -10,13 +10,13 @@ Package gfx is a CPU rasterizer that draws into a 32\-bit framebuffer.
 
 A Surface holds premultiplied\-alpha pixels in B, G, R, A byte order (a little\-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and CoreGraphics' premultiplied\-first, 32\-bit little\-endian layout, so a window can hand its framebuffer to the compositor without converting it. Surface also implements image.Image and draw.Image.
 
-Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering (or, through DrawImageResampled and Resize, area\-average and Catmull\-Rom filtering for clean downscaling). Shapes are painted with a Color, a LinearGradient, RadialGradient (the canvas's two\-circle model), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. RasterizeMask turns a path into an 8\-bit coverage Mask (for glyph caches); RasterizeMaskClip bounds it to a clip rectangle however large the path, and a Rasterizer reuses its buffers across calls. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer (for example a GPU one) can be swapped in later.
+Drawing covers filled, stroked and dashed paths made of lines, quadratic and cubic Béziers and arcs, with analytic anti\-aliasing, the non\-zero and even\-odd fill rules, rectangular and anti\-aliased path clips, affine transforms and image drawing with bilinear filtering (or, through DrawImageResampled and Resize, area\-average and Catmull\-Rom filtering for clean downscaling). Shapes are painted with a Color, a LinearGradient, RadialGradient (the canvas's two\-circle model), ConicGradient, or an image Pattern, with a global alpha and any of the W3C blend modes. SaveLayer groups drawing for group opacity and blending; Blur and DrawShadow give Gaussian blurs and soft shadows. RasterizeMask turns a path into an 8\-bit coverage Mask (for glyph caches); RasterizeMaskClip bounds it to a clip rectangle however large the path, and a Rasterizer reuses its buffers across calls. All drawing goes through the Canvas interface, which \*Surface implements, so another renderer (such as radui's gfx/gpu) can take its place.
 
 Coordinates are float64 in device pixels before any transform. Pixel (x, y) covers the square from (x, y) to (x\+1, y\+1), so a rectangle with integer edges fills whole pixels exactly.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -410,42 +410,63 @@ func main() {
 <a name="Canvas"></a>
 ## type Canvas
 
-Canvas is the drawing interface apps program against. \*Surface is the CPU implementation; a GPU renderer can implement the same interface later without apps changing.
+Canvas is the drawing interface apps program against. \*Surface is the CPU implementation, radui's gfx/gpu draws on the graphics card and gfx/pdfcanvas into a PDF page. The methods of Surface say in detail what each call draws.
+
+The state is a transform, a clip, an opacity and a blend mode; Save and Restore keep it. Lengths are in user coordinates, which the transform maps to device pixels, unless a method says otherwise.
 
 ```go
 type Canvas interface {
     // Size returns the drawable size in device pixels.
     Size() (w, h int)
 
+    // Save pushes the current transform, clip, opacity and blend mode.
     Save()
+    // Restore pops the state of the matching Save, and ends the layer of a
+    // matching SaveLayer or SaveFilterLayer. Extra calls are ignored.
     Restore()
     // SaveLayer is Save plus an offscreen layer composited at Restore.
     SaveLayer(alpha float64, mode BlendMode)
     // SaveFilterLayer is SaveLayer with a filter (CSS filter) run over
     // the layer at Restore.
     SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
+    // SetAlpha sets the opacity of what is drawn from now on, from 0 to 1.
     SetAlpha(float64)
     // SetBlendMode sets how what is drawn from now on is put on what is
     // there. Some modes clear all of the clip around it: see BlendMode.
     SetBlendMode(BlendMode)
+    // Transform returns the current transform.
     Transform() Affine
+    // SetTransform replaces the current transform.
     SetTransform(Affine)
+    // Concat applies a transform before the current one: later coordinates
+    // pass through it first.
     Concat(Affine)
+    // Translate moves the origin to (x, y).
     Translate(x, y float64)
+    // Scale scales later drawing by sx across and sy down.
     Scale(sx, sy float64)
+    // Rotate rotates later drawing by rad radians, clockwise on screen.
     Rotate(rad float64)
+    // ClipRect intersects the clip with a rectangle, rounded to whole
+    // device pixels; under a rotation, with the box around it.
     ClipRect(Rect)
     // ClipPath intersects the clip with the inside of a path, with
     // anti-aliased edges.
     ClipPath(*Path)
+    // ResetClip makes the clip the whole canvas, or the whole layer inside
+    // one.
     ResetClip()
 
     // Clear replaces every pixel in the clip by the color, whatever the
     // opacity and the blend mode.
     Clear(Color)
+    // FillRect fills a rectangle.
     FillRect(Rect, Paint)
+    // Fill fills a path by its fill rule. An empty path draws nothing.
     Fill(*Path, Paint)
+    // Stroke draws the outline of a path; the transform scales its width.
     Stroke(*Path, StrokeStyle, Paint)
+    // DrawImage draws all of src scaled into dst.
     DrawImage(src *Surface, dst Rect)
     // DrawMask paints through a coverage mask placed at a device pixel,
     // ignoring the transform. Text uses it for cached glyphs.
@@ -657,7 +678,7 @@ func (f Filter) Steps() ([]FilterStep, int)
 
 Steps returns the steps of f that do something, in order, and how far in device pixels the filter can move content, at most MaxFilterReach. It is for running filters on another backend.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 <a name="FilterFunc"></a>
 ## type FilterFunc
@@ -774,7 +795,7 @@ Sepia is CSS sepia(): 1 is fully sepia.
 
 FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 ```go
 type FilterStep struct {
@@ -792,7 +813,7 @@ type FilterStep struct {
 
 GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 ```go
 type GradientTable struct {
@@ -821,14 +842,14 @@ func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable
 
 NewGradientTable returns the colours of a gradient with these stops. A nil opt stands for a gradient that sets neither field. It returns nil when there are no stops, as such a gradient paints nothing.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 <a name="GradientTableOptions"></a>
 ## type GradientTableOptions
 
 GradientTableOptions are the fields of a gradient, such as a [LinearGradient](<#LinearGradient>), that a GradientTable depends on besides the stops.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 ```go
 type GradientTableOptions struct {
@@ -891,7 +912,7 @@ type Mask struct {
     // coverage where the surface is opaque, and by the mean of the three
     // elsewhere, as it does for paints that are not a Color and in blend
     // modes other than SrcOver. Canvases other than a Surface may not
-    // know LCD masks. Experimental: new in 0.4.
+    // know LCD masks.
     LCD bool
 }
 ```
@@ -1321,7 +1342,7 @@ func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle
 
 PathBounds returns the device pixels around p under m, flattened as Runs does it: the box that Surface.BackdropFilter works on. It is false for a path with no lines.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 <a name="Rasterizer.Rasterize"></a>
 ### func (\*Rasterizer) Rasterize
@@ -1358,7 +1379,7 @@ The result is false if p has no line at all, not even outside of clip, such as a
 
 Runs allocates nothing once z's buffers have grown.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 <details><summary>Example</summary>
 <p>
@@ -1408,7 +1429,7 @@ func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, 
 
 StrokeRuns is Runs for the outline that Surface.Stroke paints along p with style st. Unlike Runs it allocates, to build the outline.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 <a name="Rect"></a>
 ## type Rect

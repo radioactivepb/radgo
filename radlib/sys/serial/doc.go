@@ -35,6 +35,10 @@
 // Open asks for exclusive use of the port (TIOCEXCL on Unix; Windows
 // ports are always exclusive).
 //
+// On Linux and macOS the system itself raises DTR and RTS as a port opens,
+// before Open can put them in the state Options asks for, so a device sees
+// a short pulse on a line that is to be off.
+//
 // Ports lists /sys/class/tty devices that have a driver (skipping legacy
 // 8250 UARTs whose type is unknown, as setserial does) on Linux,
 // /dev/cu.* on macOS, and HKLM\HARDWARE\DEVICEMAP\SERIALCOMM on Windows.
@@ -47,7 +51,10 @@
 //
 // # Status
 //
-// Experimental: the Linux backend is tested against pseudo-terminals,
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// What it has run on: the Linux backend is tested against pseudo-terminals,
 // which accept but do not act on baud rate, parity and modem lines. The
 // Windows backend has run against real hardware (a USB RS-232 adapter
 // talking to a drive at 4800 baud, 7E1), and with one that was unplugged

@@ -103,7 +103,8 @@ func (d *Reader) count() int64 {
 
 // SeekFrame moves to a position in samples per channel, counted from 0. A
 // position past the end is the end. It returns an error that matches
-// audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
+// audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A
+// negative position is an error and changes nothing either.
 //
 // The next samples are bit for bit those that reading up to there would
 // give. MP3 has no table that is exact enough for that, so the headers of

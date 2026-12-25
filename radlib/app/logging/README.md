@@ -46,7 +46,9 @@ with the level coloured when the output takes colour. With the default ColorAuto
 
 ### Status
 
-Experimental: new in v0.3. The File is tested on Linux, including rotation by another File on the same path and concurrent writers in one process; the macOS and Windows tests run only on the GitHub CI. On Windows the log is opened with delete sharing, so a File can rotate it while another File (in this or another process) has it open. A program that opens the log without delete sharing, as many editors do, still makes rotation fail while it has it open (the error is returned and writing carries on in the same file). The terminal handler's output format is this package's own; colour detection is that of sys/term.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The File is tested on Linux, including rotation by another File on the same path and concurrent writers in one process; the macOS and Windows tests run only on the GitHub CI. On Windows the log is opened with delete sharing, so a File can rotate it while another File (in this or another process) has it open. A program that opens the log without delete sharing, as many editors do, still makes rotation fail while it has it open (the error is returned and writing carries on in the same file). The terminal handler's output format is this package's own; colour detection is that of sys/term.
 
 ## Index
 

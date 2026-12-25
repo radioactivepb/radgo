@@ -126,8 +126,6 @@ func (g *GridView) ScrollToSection(s int) {
 // view is above the first section (over tiles that have no header). A
 // short last section may never reach the top: after ScrollToSection to
 // it, TopSection can report an earlier one.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (g *GridView) TopSection() int {
 	if len(g.secStarts) == 0 {
 		return -1

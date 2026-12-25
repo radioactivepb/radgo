@@ -29,8 +29,6 @@ const (
 	// on ignore it. It goes to the widget that took the scroll and, if
 	// that one does not use it, up through its parents. Where it comes is
 	// as for window.ScrollEvent's End: never for a wheel, nor on Windows.
-	//
-	// Experimental: new in 0.6.
 	PointerScrollEnd
 )
 
@@ -52,8 +50,6 @@ type PointerEvent struct {
 	// good for differences and zero where unknown, as for the pans of a
 	// touchscreen; Momentum says that the system scrolls on by itself
 	// after the fingers left. Zero for other kinds.
-	//
-	// Experimental: new in 0.6.
 	Time     time.Duration
 	Momentum bool
 }
@@ -75,8 +71,6 @@ type KeyEvent struct {
 	Mods    window.Mods
 	// Layout is what the key means on the active layout beyond Key, as in
 	// window.KeyEvent.
-	//
-	// Experimental: new in 0.6.
 	Layout window.KeyLayout
 }
 
@@ -85,8 +79,6 @@ type KeyEvent struct {
 // window.KeyEvent.NavKey. A keypad press that no widget or shortcut used
 // is sent again with that Key (see Root.OnKey), so most widgets need no
 // NavKey: only one that uses every key it gets does.
-//
-// Experimental: new in 0.6.
 func (e *KeyEvent) NavKey() window.Key {
 	return window.KeyEvent{Key: e.Key, Pressed: e.Pressed, Mods: e.Mods, Layout: e.Layout}.NavKey()
 }

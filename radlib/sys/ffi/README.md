@@ -22,7 +22,7 @@ Structs: on arm64 a homogeneous float aggregate of up to four doubles (CGRect, C
 
 ### Callbacks
 
-NewCallback (EXPERIMENTAL; design in CALLBACKS.md) returns a C function pointer that runs a Go function, on darwin/arm64, darwin/amd64, linux/amd64 and linux/arm64. C never runs Go code: the call is handed to a goroutine and the calling thread waits for the results (two thread switches per call). The handler therefore runs on a goroutine, not on the calling thread, and must not wait for anything that needs that thread (on macOS, the main thread when AppKit calls back there), nor call into a library that holds a lock while it calls back: the handler is on another thread, so even a recursive lock deadlocks. The handler sees the argument registers and sets the result registers (CallbackArgs), a panic in it is recovered (Callback.Err), and at most MaxCallbacks are live at once. On linux/386 NewCallback returns an error matching errors.ErrUnsupported. On Windows, which has no backend here, use syscall.NewCallback.
+NewCallback (design in CALLBACKS.md) returns a C function pointer that runs a Go function, on darwin/arm64, darwin/amd64, linux/amd64 and linux/arm64. C never runs Go code: the call is handed to a goroutine and the calling thread waits for the results (two thread switches per call). The handler therefore runs on a goroutine, not on the calling thread, and must not wait for anything that needs that thread (on macOS, the main thread when AppKit calls back there), nor call into a library that holds a lock while it calls back: the handler is on another thread, so even a recursive lock deadlocks. The handler sees the argument registers and sets the result registers (CallbackArgs), a panic in it is recovered (Callback.Err), and at most MaxCallbacks are live at once. On linux/386 NewCallback returns an error matching errors.ErrUnsupported. On Windows, which has no backend here, use syscall.NewCallback.
 
 ### Panics
 
@@ -50,7 +50,11 @@ On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every 
 
 ### Status
 
-Experimental: a low\-level binding for the packages built on it. Live tests (live\_darwin\_test.go and callback\_darwin\_test.go), with callbacks (NewCallback) and 32\-bit float and integer arguments and results, run on GitHub's Macs, arm64 and amd64; the live tests without them have also passed on macOS 27. The darwin/arm64 packing of arguments on the stack is checked only at frame level. The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation (glibc 2.39), with fake cgo and real cgo, and on GitHub's arm64 machines with real cgo only. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
+Stable: on macOS inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental: Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and SetStubTrigger, which exist for radui's macOS backend, and the type of RTLD\_DEFAULT. The Linux backend is outside the promise as a whole (see "Linux" above), also where it has the same names.
+
+A new Go release can break the package, on every system: it calls C through functions of the Go runtime that are not public.
+
+Live tests (live\_darwin\_test.go and callback\_darwin\_test.go), with callbacks (NewCallback) and 32\-bit float and integer arguments and results, run on GitHub's Macs, arm64 and amd64; the live tests without them have also passed on macOS 27. The darwin/arm64 packing of arguments on the stack is checked only at frame level. The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation (glibc 2.39), with fake cgo and real cgo, and on GitHub's arm64 machines with real cgo only. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
 
 <details><summary>Example</summary>
 <p>
@@ -147,6 +151,8 @@ const MaxCallbacks = 1024
 
 <a name="RTLD_DEFAULT"></a>RTLD\_DEFAULT searches the global scope in Sym.
 
+Experimental: on macOS it is a uintptr and here a Library; the two will be made one. Library(RTLD\_DEFAULT) works with both.
+
 ```go
 const RTLD_DEFAULT = Library(0)
 ```
@@ -154,6 +160,8 @@ const RTLD_DEFAULT = Library(0)
 ## Variables
 
 <a name="ErrNoLoader"></a>ErrNoLoader is returned when sys/ffi/dynlink is not linked in.
+
+Experimental: part of the Linux backend, which is not finished.
 
 ```go
 var ErrNoLoader = errors.New("ffi: no dynamic loader in this program; import _ \"git.radon.win/radon/radgo/radlib/sys/ffi/dynlink\"")
@@ -461,6 +469,8 @@ func (f *Frame) Errno() syscall.Errno
 
 Errno is the C errno of the thread right after the last Call. The trampoline sets errno to 0 before calling and reads it back on the same thread, so it belongs to this call only.
 
+Experimental: part of the Linux backend, which is not finished.
+
 <a name="Frame.Float"></a>
 ### func (\*Frame) Float
 
@@ -524,6 +534,8 @@ func (f *Frame) Int64(v int64) *Frame
 
 Int64 adds a 64\-bit integer argument: one integer argument on amd64 and arm64, two 4\-byte stack slots (low half first) on 386.
 
+Experimental: part of the Linux backend, which is not finished.
+
 <a name="Frame.Int64Result"></a>
 ### func (\*Frame) Int64Result
 
@@ -532,6 +544,8 @@ func (f *Frame) Int64Result() int64
 ```
 
 Int64Result is a 64\-bit integer result: R0 on amd64 and arm64, R1:R0 (EDX:EAX) on 386.
+
+Experimental: part of the Linux backend, which is not finished.
 
 <a name="Frame.Ptr"></a>
 ### func (\*Frame) Ptr

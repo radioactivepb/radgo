@@ -17,6 +17,7 @@ import (
 // Unmarshaler is implemented by types that decode themselves from a YAML
 // node.
 type Unmarshaler interface {
+	// UnmarshalYAML sets the receiver from n.
 	UnmarshalYAML(n *Node) error
 }
 

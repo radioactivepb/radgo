@@ -14,6 +14,22 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.2 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadLib
+
+#### Fixed
+
+- text/vt: after a plain `Resize`, bash and zsh no longer erase lines of output above their prompt when they go up too far to draw it again, as zsh does after a window only one or two rows high (#635).
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu (Windows): the graphics driver's helper of a program built for the console no longer has a hidden console, which was one more process beside it.
+
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).

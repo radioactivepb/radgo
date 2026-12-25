@@ -39,6 +39,8 @@ On Windows and on Macs with Apple silicon, a program that imports this package i
 
 The second process shows up beside the app in the system's list of processes, with the app's name and the argument "gpu\-helper". It has no window and no icon in the taskbar or the Dock.
 
+It costs little memory, although the lists of processes suggest more. A small window on Windows 11 with an integrated card uses about 12 MB of memory in the app and 17 MB in the helper, against 27 MB in the app when the driver runs there. What the system only reserves, "private bytes" or "commit size", grows by about 50 MB: 34 MB of that are a table in Go's crypto packages, which each process has and only programs in FIPS 140 mode use.
+
 ### Status
 
 Experimental: new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7.

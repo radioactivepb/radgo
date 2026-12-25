@@ -65,10 +65,10 @@ func TestTextAttributesAndLinks(t *testing.T) {
 		cl.call(app, field, ifText, "GetAttributeRun", "ib", o, true)
 	}
 
-	if n := cl.call(app, field, ifHyper, "GetNLinks", "")[0]; n != int32(2) {
+	if n := cl.call(app, field, ifHyper, "GetNLinks", "")[0]; n != int32(1) {
 		t.Errorf("links %v", n)
 	}
-	for i, want := range map[int32]int32{10: 0, 13: 0, 9: -1, 14: -1, 18: -1, 19: 1, 20: -1} {
+	for i, want := range map[int32]int32{10: 0, 13: 0, 9: -1, 14: -1, 19: -1} {
 		if got := cl.call(app, field, ifHyper, "GetLinkIndex", "i", i)[0]; got != want {
 			t.Errorf("link at %d = %v, want %d", i, got, want)
 		}
@@ -88,10 +88,9 @@ func TestTextAttributesAndLinks(t *testing.T) {
 		t.Errorf("URI %v", u)
 	}
 
-	// The picture is a hyperlink too, with its place and no address.
-	if v, _ := cl.call(app, field, ifHyper, "GetLink", "i", int32(1))[0].([]any); len(v) != 2 || v[1] != pic {
-		t.Errorf("hyperlink 1 is %v, want the picture", v)
-	}
+	// The picture has its place as a Hyperlink, with no address. The text
+	// does not list it above: Orca would say "link" after it. Nor has it
+	// a link's action.
 	if v, _ := cl.call(app, pic, ifLink, "GetObject", "i", int32(0))[0].([]any); len(v) != 2 || v[1] != pic {
 		t.Errorf("its object is %v", v)
 	}
@@ -101,7 +100,7 @@ func TestTextAttributesAndLinks(t *testing.T) {
 	if u := cl.call(app, pic, ifLink, "GetURI", "i", int32(0))[0]; u != "" {
 		t.Errorf("picture URI %q", u)
 	}
-	if v, _ := cl.call(app, pic, ifAcc, "GetInterfaces", "")[0].([]string); !slices.Contains(v, ifLink) {
+	if v, _ := cl.call(app, pic, ifAcc, "GetInterfaces", "")[0].([]string); !slices.Contains(v, ifLink) || slices.Contains(v, ifAction) {
 		t.Errorf("picture interfaces %v", v)
 	}
 

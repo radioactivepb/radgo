@@ -36,11 +36,13 @@ func attributeRun(tx *Text, at int) (map[string]any, int32, int32) {
 	return r.attrs(), int32(start), int32(start + utf8.RuneCountInString(s[r.Start:max(r.Start, r.End)]))
 }
 
-// hypertext answers the Hypertext interface of a text with links and
-// pictures: both are its "links" there.
+// hypertext answers the Hypertext interface of a text with links.
+// Its pictures are not listed: for a native program Orca (46.1, 51.0)
+// says "link" after every entry, whatever its role, and does not say a
+// picture's name for one. A picture's own Hyperlink has its place.
 func (a *Adapter) hypertext(t target, member string, vs []any) (string, []any, bool) {
 	tx := t.n.Text
-	links := textParts(tx)
+	links := textLinks(tx)
 	switch member {
 	case "GetNLinks":
 		return "i", []any{int32(len(links))}, true

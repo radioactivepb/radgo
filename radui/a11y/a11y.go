@@ -88,13 +88,13 @@
 // Experimental, new in 0.7: a run also says where a picture is in the
 // text (TextRun.Image), and each such picture is a child node
 // (RoleImage) of the text's node, tied to its place as a link is. Linux
-// lists it in Hypertext with the links, Windows gives it as a child of
+// gives the place as the picture's Hyperlink, Windows gives it as a child of
 // the ranges that hold it and as their enclosing element when they hold
 // nothing else, and macOS puts it in attributed strings as the
 // attachment of its characters. No screen reader check of this has run
-// yet. Orca decides what it says: 50.3 does not replace U+FFFC when it
-// reads a line of a native program, and 48 and earlier say "link" after
-// every Hypertext entry, a picture too.
+// yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1
+// and 51.0, from its source) says "link" after every entry there; Orca says
+// a picture's name when its node is reached, not when it reads the line.
 //
 // # Lists
 //

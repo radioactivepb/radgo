@@ -10,6 +10,10 @@ import "context"
 // support), a *PathError wrapping ErrInsecurePath, or ctx's error. When
 // ctx ends after the helper started, its channel is closed and it exits.
 //
+// On KDE Plasma a prompt that the user cancels gives ErrDenied: its
+// password prompt does not say that it was canceled. So show ErrDenied as
+// "nothing was done", not as a fault.
+//
 // On Linux and macOS the prompt runs inside the platform's tool, so
 // Start has no timeout of its own while the prompt is open: give ctx one
 // if the caller should not wait for the user indefinitely.

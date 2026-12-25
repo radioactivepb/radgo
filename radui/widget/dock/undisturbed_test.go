@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -153,5 +154,48 @@ func TestChangeDetachesWhatGoes(t *testing.T) {
 	h.Frame()
 	if center.Root() != nil || a.Root() == nil || b.Root() == nil {
 		t.Errorf("center %v a %v b %v", center.Root() != nil, a.Root() != nil, b.Root() != nil)
+	}
+}
+
+// The open list of a Dropdown stays beside it when the Dock changes around
+// its panel.
+func TestChangeMovesOpenList(t *testing.T) {
+	dd := widget.NewDropdown([]string{"one", "two", "three"}, 0, nil)
+	ps := []*Panel{{ID: "a", Title: "a", Content: widget.Column(dd)}, {ID: "o", Title: "o", Content: widget.NewLabel("o")}}
+	d := New(ps, Layout{Root: lay(t, "H([a] C)")}, &Options{Center: widget.NewTextField("")})
+	h := widgettest.New(t, d, &widgettest.Options{Width: 900, Height: 600})
+	dd.Focus()
+	h.Frame()
+	h.Press(window.KeySpace, 0)
+	h.Frame()
+	gap := func() float64 {
+		it := h.FindAll(a11y.RoleNone, "two")
+		if len(it) != 1 {
+			t.Fatalf("%d list items: the list is not open", len(it))
+		}
+		return it[0].Node().Bounds.Y - dd.WindowRect().Y
+	}
+	was, y := gap(), dd.WindowRect().Y
+	d.Move("o", "", Top)
+	h.Frame()
+	if dd.WindowRect().Y == y {
+		t.Fatal("the panel did not move")
+	}
+	if now := gap(); now != was {
+		t.Errorf("the item is %v below the dropdown, was %v", now, was)
+	}
+}
+
+// A panel that comes back from a linked Dock into a background tab is held
+// for its own Dock's window, though the other Dock let go of it last.
+func TestParkedAfterLinkedReset(t *testing.T) {
+	one, two := twoWindows(t)
+	if !two.d.Move("b", "", End) {
+		t.Fatal("b did not move")
+	}
+	one.d.ResetLayout()
+	wantLayout(t, one, "H([a b] C)")
+	if r := treehook.WorkRoot(one.field["b"]).(*widget.Root); r != one.r {
+		t.Errorf("b is not held for its window: %p", r)
 	}
 }

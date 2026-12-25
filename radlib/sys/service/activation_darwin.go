@@ -22,7 +22,7 @@ func inheritSockets() ([]Socket, error) {
 	if names == "" {
 		return nil, nil
 	}
-	libc := ffi.Library(ffi.RTLD_DEFAULT)
+	libc := ffi.RTLD_DEFAULT
 	activate, err := libc.Sym("launch_activate_socket")
 	if err != nil {
 		return nil, fmt.Errorf("service: %w", err)

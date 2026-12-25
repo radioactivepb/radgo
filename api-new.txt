@@ -10,3 +10,5 @@
 #
 # The lines are deleted at the release that ships the names.
 radlib/sys/objc: ID.Format
+radlib/sys/dirs: Unknown
+radui/widget: SnippetRange

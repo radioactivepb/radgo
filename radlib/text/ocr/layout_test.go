@@ -341,12 +341,12 @@ func TestFindLinesMatchesReference(t *testing.T) {
 	}
 }
 
-// refFindLines is Builtin's line finder as it was before #73 (the
+// refFindLines is the builtin engine's line finder as it was before #73 (the
 // quadratic scan), kept to check that the strip-indexed finder groups
 // the same components. Two changes make it deterministic, as the new
 // finder is: ties in x sort by component index, and groups are taken in
 // the order of their leftmost component instead of map order.
-func refFindLines(e *Builtin, p *page) []lineGroup {
+func refFindLines(e *builtin, p *page) []lineGroup {
 	minH, maxH := e.o.MinHeight, e.o.MaxHeight*1.4
 	// "tall" components: letters and digits of plausible size
 	var tall []int

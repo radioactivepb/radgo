@@ -114,7 +114,7 @@ func doElevate(args []string) {
 		fmt.Println("refused:", strings.TrimPrefix(err.Error(), "elevate: "))
 		result("NOTRUN", "elevate %s: refused before any prompt", cmd)
 		return
-	case errors.Is(err, elevate.ErrCanceled):
+	case errors.Is(err, elevate.ErrCancelled):
 		fmt.Println("canceled")
 		result("NOTRUN", "elevate %s: canceled in the dialog", cmd)
 		return

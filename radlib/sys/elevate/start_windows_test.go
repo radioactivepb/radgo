@@ -544,7 +544,7 @@ func TestStartRefusalsWindows(t *testing.T) {
 		c <- runasResult{err: syscall.Errno(win32.ERROR_CANCELLED)}
 		return c
 	}
-	if _, err := Start(ctx, &Options{Path: who}); !errors.Is(err, ErrCanceled) {
+	if _, err := Start(ctx, &Options{Path: who}); !errors.Is(err, ErrCancelled) {
 		t.Errorf("canceled: %v", err)
 	}
 

@@ -207,7 +207,7 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 				return fail(r.err) // a helper that sent a bad first frame
 			}
 			if r.err != nil {
-				// No frame at all: usually pkexec has exited (canceled,
+				// No frame at all: usually pkexec has exited (cancelled,
 				// denied). Closing stdin ends a helper that did start.
 				inW.Close()
 				select {
@@ -279,14 +279,14 @@ func pkexecError(waitErr error, stderr string, readErr error) error {
 	}
 	switch ee.ExitCode() {
 	case 126:
-		return ErrCanceled
+		return ErrCancelled
 	case 127:
 		// pkexec does not translate these texts.
 		switch {
 		case strings.HasSuffix(stderr, ": Not authorized"):
-			// A canceled prompt ends like this too with KDE's agent, which
-			// does not tell polkit that the user canceled (#493).
-			return fmt.Errorf("%w: the password prompt was canceled, or the password was not accepted", ErrDenied)
+			// A cancelled prompt ends like this too with KDE's agent, which
+			// does not tell polkit that the user cancelled (#493).
+			return fmt.Errorf("%w: the password prompt was cancelled, or the password was not accepted", ErrDenied)
 		case strings.Contains(stderr, "No authentication agent found"),
 			strings.Contains(stderr, "Error creating textual authentication agent"):
 			return fmt.Errorf("%w: this session has no password prompt", ErrDenied)

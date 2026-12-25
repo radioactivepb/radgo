@@ -18,12 +18,37 @@ var (
 	ErrUnsupported = errs.Unsupported("ocr: engine not available on this system")
 	// ErrTooLarge is returned for images over Options.MaxPixels.
 	ErrTooLarge = errors.New("ocr: image too large")
-	// ErrModel is returned when the embedded model cannot be loaded.
-	ErrModel = errors.New("ocr: bad model")
 )
+
+// errModel is returned by loadNet for a missing or damaged model.
+var errModel = errors.New("ocr: bad model")
 
 // DefaultMaxPixels is the default limit on input size: 2²⁷ pixels.
 const DefaultMaxPixels = 1 << 27
+
+// Options adjusts the engines. The zero value (or nil) gives the
+// defaults.
+type Options struct {
+	// MaxPixels limits the input size, in pixels. Zero means
+	// DefaultMaxPixels. A negative value means no limit beyond the most
+	// pixels the engines' buffers can index (2^31 - 1; 2^29 - 1 on
+	// 32-bit platforms), for trusted images only: an image with huge
+	// bounds, such as one that draws its pixels on demand, then makes the
+	// engine allocate several bytes per pixel and work through them all.
+	MaxPixels int
+	// MinHeight and MaxHeight bound the cap height of text to read, in
+	// pixels. Zero or negative means 6 and 200.
+	MinHeight, MaxHeight float64
+	// Language is the BCP-47 tag of the language to read, such as
+	// "en-US". Empty means the user's profile languages. Windows only.
+	Language string
+	// MaxWork limits the work of finding the text layout, counted in
+	// comparisons between ink shapes and between lines; past it
+	// FindText returns ErrWorkBudget. Zero means DefaultMaxWork. A
+	// negative value means no limit, for trusted images only: a page crowded with small shapes can then keep a call busy for
+	// minutes, stopped only by its context. Windows ignores it.
+	MaxWork int
+}
 
 // Engine reads lines of text from an image.
 type Engine interface {

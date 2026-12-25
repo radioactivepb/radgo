@@ -1027,7 +1027,7 @@ func TestIPC(t *testing.T) {
 // blob: cases there assume a live blob URL entry created by the origin the
 // URL names, which innerStore models.
 func TestWPTURLOrigin(t *testing.T) {
-	data, err := os.ReadFile("../../net/url/testdata/urltestdata.json")
+	data, err := os.ReadFile("../../../../net/url/testdata/urltestdata.json")
 	if err != nil {
 		t.Fatal(err)
 	}

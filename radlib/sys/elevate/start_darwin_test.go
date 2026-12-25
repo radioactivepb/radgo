@@ -481,7 +481,7 @@ func TestDarwinCancelE2E(t *testing.T) {
 	if e2e(t) != "ask" {
 		t.Skip("needs somebody to press Cancel")
 	}
-	if _, err := Start(context.Background(), &Options{Prompt: "This is the radgo test, please press Cancel."}); !errors.Is(err, ErrCanceled) {
-		t.Errorf("Start: %v, want ErrCanceled", err)
+	if _, err := Start(context.Background(), &Options{Prompt: "This is the radgo test, please press Cancel."}); !errors.Is(err, ErrCancelled) {
+		t.Errorf("Start: %v, want ErrCancelled", err)
 	}
 }

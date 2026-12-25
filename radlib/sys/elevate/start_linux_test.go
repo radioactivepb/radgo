@@ -170,9 +170,9 @@ func TestStartServe(t *testing.T) {
 
 func TestStartExitMapping(t *testing.T) {
 	for mode, check := range map[string]func(error) bool{
-		"cancel": func(err error) bool { return errors.Is(err, ErrCanceled) },
+		"cancel": func(err error) bool { return errors.Is(err, ErrCancelled) },
 		"deny": func(err error) bool {
-			return errors.Is(err, ErrDenied) && strings.HasSuffix(err.Error(), "the password prompt was canceled, or the password was not accepted")
+			return errors.Is(err, ErrDenied) && strings.HasSuffix(err.Error(), "the password prompt was cancelled, or the password was not accepted")
 		},
 		"noagent": func(err error) bool {
 			return errors.Is(err, ErrDenied) && strings.HasSuffix(err.Error(), "this session has no password prompt")

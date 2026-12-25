@@ -64,8 +64,10 @@
 // vt's FileMedia off, and feed output to the screen in chunks of a
 // bounded size each frame, so a flood cannot freeze the window. Nor can
 // many pictures upon each other: those that are hidden, and any below 16
-// screenfuls, are not drawn. The copies made of pictures in view take up to
-// 128 MiB, besides what vt keeps (64 MiB). A View
+// screenfuls, are not drawn. The copies made of pictures take up to
+// 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size
+// takes meanwhile, at most two at a time; pictures for which there is no room
+// are not drawn. A View
 // lets a program set the clipboard only through View.OnClipboard and
 // never lets it read the clipboard, passes the title on cut to 256
 // bytes, removes ESC [201~ from pastes so a paste cannot end bracketed

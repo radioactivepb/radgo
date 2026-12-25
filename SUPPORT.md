@@ -30,7 +30,7 @@ Anything not listed may build, but no fixes are promised.
 | Version | Support |
 | --- | --- |
 | radgo 1.x (latest minor) | bug fixes and security fixes |
-| radgo 0.x | none: move to 1.0 ([upgrade guide](docs/upgrading-from-0.6.md)) |
+| radgo 0.x | fixes after 1.0: not decided yet, no promise either way ([upgrade guide](docs/upgrading-from-0.6.md) to 1.0) |
 | radlib-go and radui-go (the old repos) | none: everything that uses radlib and radui moves to radgo |
 
 Vulnerabilities: see [SECURITY.md](SECURITY.md).

@@ -111,6 +111,7 @@ type CallbackPanic struct {
 	Stack []byte // the handler goroutine's stack when it panicked
 }
 
+// Error returns "ffi: callback panicked: " and Value, without the stack.
 func (p *CallbackPanic) Error() string { return fmt.Sprintf("ffi: callback panicked: %v", p.Value) }
 
 // Callback is a Go function that C can call through Addr.

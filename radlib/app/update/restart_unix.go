@@ -15,7 +15,9 @@ import (
 // update takes effect. It returns only on failure. Close files, sockets
 // and single-instance locks first (exec keeps the process ID, and
 // descriptors without close-on-exec stay open). From an AppImage it
-// starts the AppImage file again, as Target names it.
+// starts the AppImage file again, as Target names it. If windows draw with
+// the graphics card, its helper process is ended first, and after a failure
+// they start another one.
 func Restart() error {
 	exe, ok := appimage.Path() // not an $APPIMAGE inherited from a launcher (#74)
 	if !ok {

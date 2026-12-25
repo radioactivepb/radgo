@@ -145,9 +145,10 @@ func (s *Surface) row(x, y, n int) []byte {
 		i := (y-l.box.Min.Y)*l.stride + (x-l.box.Min.X)*4
 		return l.pix[i : i+n*4 : i+n*4]
 	}
-	s.frozen = 0
-	i := y*s.Stride + x*4
-	return s.Pix[i : i+n*4 : i+n*4]
+	if s.frozen != 0 {
+		s.frozen = 0
+	}
+	return s.Pix[y*s.Stride+x*4:][: n*4 : n*4]
 }
 
 // popLayer composites the innermost layer onto the target below it.

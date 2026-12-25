@@ -362,7 +362,9 @@ func (s *Surface) Set(x, y int, c color.Color) {
 		return
 	}
 	p := fromStd(c)
-	s.frozen = 0
+	if s.frozen != 0 {
+		s.frozen = 0
+	}
 	i := y*s.Stride + x*4
 	s.Pix[i], s.Pix[i+1], s.Pix[i+2], s.Pix[i+3] = p.b, p.g, p.r, p.a
 }
@@ -410,7 +412,9 @@ func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int) {
 	if w <= 0 || h <= 0 {
 		return
 	}
-	s.frozen = 0
+	if s.frozen != 0 {
+		s.frozen = 0
+	}
 	n := w * 4
 	if src == s && dy > sy {
 		// Moving down within one surface: copy bottom rows first.

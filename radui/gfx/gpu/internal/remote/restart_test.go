@@ -15,6 +15,7 @@ import (
 // An app that starts itself anew in the same process has to leave no helper
 // to the new program, which wouldn't know of it.
 func TestRestartEndsHelpers(t *testing.T) {
+	failed.Store(false)
 	a, b := openFake(t, ""), openFake(t, "")
 	no := errors.New("no")
 	err := restart.Run(func() error {
@@ -29,6 +30,15 @@ func TestRestartEndsHelpers(t *testing.T) {
 	})
 	if err != no {
 		t.Error(err)
+	}
+	for _, d := range []*Device{a, b} {
+		<-d.Lost()
+		if err := d.Err(); !errors.Is(err, ErrEnded) {
+			t.Errorf("Err = %v", err)
+		}
+	}
+	if Failed() {
+		t.Error("that counts as a fault of the driver's")
 	}
 	openFake(t, "") // goes on working if the restart fails
 }

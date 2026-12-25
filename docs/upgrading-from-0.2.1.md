@@ -1,6 +1,6 @@
-# Upgrading from radgo 0.2.1 to 0.7
+# Upgrading radgo, from 0.2.1 up to 0.7
 
-For an app that requires `git.radon.win/radon/radgo v0.2.1`. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). From 0.6.x, read the steps and [0.7](#07). Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
 ## Steps
 
@@ -102,15 +102,16 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 
 What breaks:
 
-- **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`. The `Key...` constants (`KeyUp`, `KeyEnter`, `KeyF1` and the rest) have the type `keys.Code` now: where you used one as an `int` or a `uint32`, convert it.
-  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. Ctrl+Shift with 3, 4, 5, 7, 8, the backquote or "/" now sends what xterm sends for the shifted character, not the control code of the key: Ctrl+Shift+3 was ESC and is "#".
+- **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`.
+  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. With Ctrl+Shift some keys send what xterm sends now: `#`, `$`, `%`, `&` and `*` for 3, 4, 5, 7 and 8, where a control character came, 0x7f for `/` (it was 0x1f), and 0x1e for `` ` `` (it was `~`).
+  - `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Text: string(r), Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`. `EncodeRune` returned nil for Ctrl with a character that has no control code, and callers went on to `Encode` with the key's code. `Encode` does all of that itself: give the `Code` and `Position` too, and Ctrl with a Cyrillic letter sends the control character of that key; for other characters it sends the character.
   - A key that types needs its `Text`. Without it, and without Ctrl or Alt, `Encode` sends nothing. This holds for the keypad's digits too.
-  - `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Text: string(r), Mods: keys.Mods{Ctrl: ctrl, Alt: alt}}, modes)`. `EncodeRune` returned nil for Ctrl with a character that has no control code. `Encode` sends the character, so drop your fallback. For a letter of another script, set `Code` too (such as `keys.KeyC`), so that Ctrl+C works.
-  - `EncodeKitty(k, flags)` is `Encode(k, keys.Modes{KittyFlags: flags})`. There is no `ok` to test: `Encode` does the usual encoding itself. `vt.Modes.Keys()` gives all the modes of the screen. `EncodeModifyOther` is `Encode` with `Modes.ModifyOtherKeys`; give Enter, Tab, Esc and Backspace by their `Code`. `EncodeKeypad(sym, mods, modes)` took an X11 keysym; it is `Encode(USKey(code, mods), modes)` with `Modes.AppKeypad`, such as `keys.KeyKP0` for 0xffb0.
+  - `EncodeKitty(k, flags)` is `Encode` with `Modes.KittyFlags`, `EncodeModifyOther` with `Modes.ModifyOtherKeys` and `EncodeKeypad` with `Modes.AppKeypad`. `KittyKey`, `KittyKeypadText`, `KittyModifier`, `KittyCodeForSym` and the constants `KittyEscape` to `KittyISOLevel5Shift` are gone: give the `Code`.
+  - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - The new `Key` has other fields than the old one. `Code` is the key, not its character, and `Base` is gone. The old `Key{Code: 'a', Shifted: 'A', Text: "a"}` is `Key{Code: keys.KeyA, Position: keys.KeyA, Plain: 'a', Shifted: 'A', Typed: 'a', Text: "a"}`. Look for `Code: 'a'`: it still compiles and means another key.
   - `KittyKey(code, mods)` is `USKey(code, mods)`. `KittyKeypadText` of a keypad key is `USKey(code, keys.Mods{}).Text`. `KittyModifier(code)` is `IsModifier(code) || code == keys.KeyNumLock || code == keys.KeyScrollLock`. `KittyCodeForSym` has no replacement: pick the `Code` yourself. `USText(code, shift)` is `USKey(code, keys.Mods{Shift: shift}).Text`.
   - The `Kitty...` constants are gone. `KittyEscape` is `KeyEscape`, `KittyLeftControl` and `KittyRightControl` are `KeyLeftCtrl` and `KeyRightCtrl`, and each of these is the `Code` with `Key` in place of `Kitty`: `KittyEnter`, `KittyTab`, `KittyBackspace`, `KittyInsert`, `KittyDelete`, `KittyLeft`, `KittyRight`, `KittyUp`, `KittyDown`, `KittyPageUp`, `KittyPageDown`, `KittyHome`, `KittyEnd`, `KittyCapsLock`, `KittyScrollLock`, `KittyNumLock`, `KittyPrintScreen`, `KittyPause`, `KittyMenu`, `KittyF1`, `KittyF13`, `KittyKP0`, `KittyKPDecimal`, `KittyKPDivide`, `KittyKPMultiply`, `KittyKPSubtract`, `KittyKPAdd`, `KittyKPEnter`, `KittyKPEqual`, `KittyKPSeparator`, `KittyKPLeft`, `KittyKPRight`, `KittyKPUp`, `KittyKPDown`, `KittyKPPageUp`, `KittyKPPageDown`, `KittyKPHome`, `KittyKPEnd`, `KittyKPInsert`, `KittyKPDelete`, `KittyKPBegin`, `KittyMediaPlay`, `KittyMediaPause`, `KittyMediaPlayPause`, `KittyMediaStop`, `KittyMediaFastForward`, `KittyMediaRewind`, `KittyMediaTrackNext`, `KittyMediaTrackPrevious`, `KittyMediaRecord`, `KittyLowerVolume`, `KittyRaiseVolume`, `KittyMuteVolume`, `KittyLeftShift`, `KittyLeftAlt`, `KittyLeftSuper`, `KittyRightShift`, `KittyRightAlt`, `KittyRightSuper`.
-  - The Codes are not in a row where the old numbers were, so `KittyF1+n` or `KittyKP0+n` needs a table. There is no `Code` for `KittyF25` to `KittyF35`, `KittyMediaReverse`, `KittyLeftHyper`, `KittyRightHyper`, `KittyLeftMeta`, `KittyRightMeta`, `KittyISOLevel3Shift` and `KittyISOLevel5Shift`: 0.7 cannot send these keys.
+  - The Codes are not in a row where the old numbers were, so `KittyF1+n` or `KittyKP0+n` needs a table. `KittyF25` to `KittyF35`, `KittyMediaReverse`, the left and right Hyper and Meta keys and the ISO Level3 and Level5 Shift keys have a `Code` too; `Encode` sends them under the kitty protocol only.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **text/vt and text/vt/keys, names** (#547):
 
@@ -118,10 +119,15 @@ What breaks:
   |---|---|
   | `vt.MouseEncoding`, `vt.MouseX10`, `MouseUTF8`, `MouseSGREnc`, `MouseURXVT`, `MouseSGRPixels` | `keys.MouseFormat`, `keys.FormatX10`, `FormatUTF8`, `FormatSGR`, `FormatURXVT`, `FormatSGRPixels` |
   | `vt.Modes.MouseSGR` | `MouseEncoding == keys.FormatSGR` |
-  | `keys.EncodeMouseAs(f, …)` | `keys.EncodeMouse(f, …)` |
-  | `keys.EncodeMouse(…, press, sgr)` | pass `keys.FormatSGR` or `keys.FormatX10` first |
+  | `vt.Modes.KeyFlags`, a `uint8` | `vt.Modes.KittyFlags`, a `keys.KittyFlags` |
   | `vt.KeyDisambiguate`, `KeyEventTypes`, `KeyAlternates`, `KeyAllAsEscapes`, `KeyText` | `keys.KittyDisambiguate`, `KittyEventTypes`, `KittyAlternates`, `KittyAllKeys`, `KittyText` |
   | `vt.ColorOverrides.HasCur` | `HasCursor` |
+- **text/vt/keys** (Experimental), the mouse: `EncodeMouse(code, x, y, press, sgr)` and `EncodeMouseAs(f, code, x, y, press)` are `EncodeMouse(Mouse{…}, f)`, with `keys.FormatSGR` or `keys.FormatX10` for `sgr`. The button is a `MouseButton`. `MouseShift`, `MouseAlt`, `MouseCtrl` and `MouseMotion` are gone: set `Mods` and `Motion`, and `Release` where `press` was false. For `FormatSGRPixels` the position goes in `PixelX` and `PixelY`; both can always be given.
+
+  ```go
+  keys.EncodeMouseAs(f, keys.MouseLeft|keys.MouseMotion|keys.MouseShift, col, row, true)                          // before
+  keys.EncodeMouse(keys.Mouse{Button: keys.MouseLeft, Motion: true, Mods: keys.Mods{Shift: true}, X: col, Y: row}, f) // now
+  ```
 - **text/vt** (#548): `SetEraseStartsPrompt(true)` and `SetRedrawSign(RedrawErasesScreen)` are `SetShell(ShellZsh)`. `SetEraseStartsPrompt(false)` and `SetRedrawSign(RedrawErases)` are `SetShell(ShellBash)` for bash, else `SetShell(ShellOther)`. The type `vt.RedrawSign` is gone with them.
 - **sys/elevate** on Windows: an app and its helper must both be built with 0.7. With only one of them, `Start` fails after the prompt.
 - **sys/atomicfile**: a link that another user put in a shared folder such as /tmp is refused with an error matching `fs.ErrPermission`.

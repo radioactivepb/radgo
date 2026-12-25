@@ -129,7 +129,8 @@ func TestStartDetachedRefuses(t *testing.T) {
 			t.Errorf("%s: started, %v", name, err)
 		}
 	}
-	missing := exec.Command(filepath.Join(t.TempDir(), "missing"))
+	// With an extension: without one, Windows says exec.ErrNotFound.
+	missing := exec.Command(filepath.Join(t.TempDir(), "missing.exe"))
 	if err := StartDetached(ctx, missing, time.Second); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing program: %v", err)
 	}

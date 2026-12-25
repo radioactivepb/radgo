@@ -42,6 +42,7 @@ func TestMain(m *testing.M) {
 //
 //	sleep          sleep
 //	launch         start a sleeper with StartDetached, print its PID, exit
+//	launchwait     the same, once a line has come on stdin
 //	succeed        exit with status 0
 //	complain       say why on stderr and exit with status 1
 //	ignoreterm     ignore SIGTERM, then sleep
@@ -58,7 +59,10 @@ func procHelper(mode string) {
 	switch {
 	case mode == "sleep":
 		fmt.Println("ready")
-	case mode == "launch":
+	case mode == "launch", mode == "launchwait":
+		if mode == "launchwait" {
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
 		c := procHelperCmd("sleep")
 		if err := StartDetached(context.Background(), c, 100*time.Millisecond); err != nil {
 			fmt.Println("error", err)

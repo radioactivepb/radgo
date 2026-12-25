@@ -12,6 +12,7 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,9 @@ type Placement struct {
 	// The size and offset as placed, with the cell of that time, for
 	// SetCellPixels.
 	was struct{ w, h, x, y, cellW, cellH int }
+	// The top and bottom of Src before rounding, once a scroll region has
+	// cut it (see cut).
+	srcY [2]float64
 }
 
 // ImageView is a placement as seen in a (possibly scrolled) view.
@@ -223,9 +227,10 @@ func (s *Screen) deletePlacements(del func(*Placement) bool) {
 }
 
 // shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
-// up), deleting those pushed outside the region. One that is partly above
-// the top of the screen already goes on moving up. With left and right
-// margins only those move that lie between them.
+// up), cutting off what is pushed outside the region. Those that are only
+// partly in the region stay, but one that is partly above the top of the
+// screen already goes on moving up. With left and right margins only those
+// move that lie between them.
 func (s *Screen) shiftPlacements(top, bot, n int) {
 	if len(s.gfx.placements) == 0 {
 		return
@@ -247,7 +252,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
 			return false
 		}
-		if !s.moves(p) {
+		if row+p.Rows-1 > bot && bot < s.rows-1 || !s.moves(p) {
 			return false
 		}
 		empty = emptyRows{} // it moves, also into rows that were empty
@@ -256,9 +261,45 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 			return true
 		}
 		p.line = base + int64(row)
-		return false
+		from, rows := 0, p.Rows
+		if row < top && top > 0 {
+			from = top - row
+		}
+		if bot < s.rows-1 {
+			rows = min(rows, bot-row+1)
+		}
+		return !p.cut(from, rows, s.cellW, s.cellH)
 	})
 	s.gfx.empty = empty
+}
+
+// cut leaves of p only the rows of cells from the given one up to end. It
+// reports false when they show nothing of the image.
+func (p *Placement) cut(from, end, cellW, cellH int) bool {
+	if from <= 0 && end >= p.Rows {
+		return true
+	}
+	top, bottom := max(p.Y, from*cellH), min(p.Y+p.H, end*cellH)
+	if top >= bottom {
+		return false
+	}
+	if p.srcY == [2]float64{} {
+		p.srcY = [2]float64{float64(p.Src.Min.Y), float64(p.Src.Max.Y)}
+	}
+	// In fractions of a pixel: row by row, rounding would add up.
+	at, scale := p.srcY[0], (p.srcY[1]-p.srcY[0])/float64(p.H)
+	p.srcY = [2]float64{at + float64(top-p.Y)*scale, at + float64(bottom-p.Y)*scale}
+	p.Src.Max.Y = min(int(math.Ceil(p.srcY[1])), p.Src.Max.Y)
+	p.Src.Min.Y = min(int(p.srcY[0]), p.Src.Max.Y-1)
+	p.Y, p.H = top-from*cellH, bottom-top
+	p.Rows, p.line = end-from, p.line+int64(from)
+	p.wasNow(cellW, cellH)
+	return true
+}
+
+// wasNow keeps the size of p for scale.
+func (p *Placement) wasNow(cellW, cellH int) {
+	p.was.w, p.was.h, p.was.x, p.was.y, p.was.cellW, p.was.cellH = p.W, p.H, p.X, p.Y, cellW, cellH
 }
 
 // imageLimit is the most bytes of RGBA pixels one image may take: the
@@ -438,7 +479,7 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
-	p.was.w, p.was.h, p.was.x, p.was.y, p.was.cellW, p.was.cellH = p.W, p.H, p.X, p.Y, s.cellW, s.cellH
+	p.wasNow(s.cellW, s.cellH)
 	if p.ID != 0 && p.Image.placed > 0 {
 		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
 		s.markPlaced(old)
@@ -617,7 +658,7 @@ func (s *Screen) apc(data []byte) {
 	}
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
-		g.pendingBuf = append(g.pendingBuf, payload...)
+		g.addChunk(payload)
 		if int64(len(g.pendingBuf)) > s.base64Limit(g.pending) {
 			first := g.pending
 			g.pending, g.pendingBuf = nil, nil
@@ -631,7 +672,8 @@ func (s *Screen) apc(data []byte) {
 		g.pending, g.pendingBuf = nil, nil
 	} else if c.more && c.sendsImage() && !c.namesFile() {
 		g.pending = c
-		g.pendingBuf = append([]byte(nil), payload...)
+		g.pendingBuf = nil
+		g.addChunk(payload)
 		return
 	}
 
@@ -667,6 +709,16 @@ func (s *Screen) apc(data []byte) {
 		}
 	default:
 		s.unknown()
+	}
+}
+
+// addChunk adds a part of an image's base64. Parts that are each encoded on
+// their own can come without padding: then a "=" marks where one ends, for
+// decodeChunks.
+func (g *graphics) addChunk(payload []byte) {
+	g.pendingBuf = append(g.pendingBuf, payload...)
+	if n := len(payload); n%4 != 0 && payload[n-1] != '=' {
+		g.pendingBuf = append(g.pendingBuf, '=')
 	}
 }
 
@@ -1210,6 +1262,20 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	case 'z':
 		del = func(p *Placement) bool { return onScreen(p) && p.Z == c.z }
+	case 'r': // images by a range of ids
+		in := func(img *Image) bool { return int64(img.ID) >= int64(c.x) && int64(img.ID) <= int64(c.y) }
+		if free {
+			for im := s.gfx.oldest; im != nil; {
+				next := im.newer
+				if in(im) {
+					s.deleteImage(im)
+				}
+				im = next
+			}
+			return
+		}
+		del = func(p *Placement) bool { return in(p.Image) }
+		s.deleteVirtual(del)
 	case 'f': // the animation frames, not the placements
 		if img := s.findImage(c); img != nil {
 			s.deleteFrames(img)
@@ -1238,7 +1304,7 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 
 // decodeChunks decodes base64 that is joined from the chunks of an image.
 // Most programs cut up the base64 of the whole image, but some (chafa) encode
-// each chunk on its own, with padding at its end.
+// each chunk on its own, with padding at its end (or see addChunk).
 func decodeChunks(b64 []byte) ([]byte, error) {
 	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(b64)))
 	n := 0

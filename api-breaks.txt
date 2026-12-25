@@ -46,3 +46,5 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
+# radgo 0.7
+radlib/sys/hotkey: Register: takes *Options instead of Options; nil means all defaults — v0.7.0 — as other calls with an options struct, so a caller with nothing to set passes nil

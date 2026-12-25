@@ -108,3 +108,4 @@ What breaks:
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
+- **sys/hotkey** (Experimental): `Register` takes `*Options`. Write `&hotkey.Options{...}` where you passed `hotkey.Options{...}`, or `nil` for `hotkey.Options{}`.

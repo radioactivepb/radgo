@@ -29,6 +29,7 @@ const (
 	wlSeat     = 4
 	wlNotifier = 5
 	wlNotify   = 6
+	wlBound    = 7
 )
 
 // waylandIdle is an idle notification of the compositor.
@@ -84,7 +85,8 @@ func dialWaylandIdle(ctx context.Context, threshold time.Duration, changed chan 
 	conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
-	if err := setupWaylandIdle(conn, threshold); err != nil {
+	since, err := setupWaylandIdle(conn, threshold)
+	if err != nil {
 		conn.Close()
 		return nil, err
 	}
@@ -93,29 +95,33 @@ func dialWaylandIdle(ctx context.Context, threshold time.Duration, changed chan 
 		return nil, ctx.Err()
 	}
 	conn.SetDeadline(time.Time{})
-	w := &waylandIdle{conn: conn, changed: changed}
+	w := &waylandIdle{conn: conn, changed: changed, since: since}
 	go w.read()
 	return w, nil
 }
 
-func setupWaylandIdle(conn net.Conn, threshold time.Duration) error {
+// setupWaylandIdle asks for the notification and returns once the
+// compositor has taken the request: ErrUnsupported when it has no such
+// notifications or refuses this one. since is set if the user went idle
+// meanwhile.
+func setupWaylandIdle(conn net.Conn, threshold time.Duration) (since time.Time, err error) {
 	// wl_display.get_registry and sync: the globals, then done.
 	req := wlMessage(nil, wlDisplay, 1, wlUint(wlRegistry))
 	req = wlMessage(req, wlDisplay, 0, wlUint(wlCallback))
 	if _, err := conn.Write(req); err != nil {
-		return err
+		return since, err
 	}
 	var seat, notifier, version uint32
 	for {
 		obj, op, args, err := wlRead(conn)
 		if err != nil {
-			return err
+			return since, err
 		}
 		if obj == wlCallback {
 			break
 		}
 		if obj == wlDisplay && op == 0 {
-			return errors.New("idle: wayland protocol error")
+			return since, errors.New("idle: wayland protocol error")
 		}
 		if obj != wlRegistry || op != 0 || len(args) < 8 {
 			continue
@@ -135,7 +141,7 @@ func setupWaylandIdle(conn net.Conn, threshold time.Duration) error {
 		}
 	}
 	if seat == 0 || notifier == 0 {
-		return ErrUnsupported
+		return since, ErrUnsupported
 	}
 	ms := max(min(threshold.Milliseconds(), math.MaxUint32), 1)
 	// Version 2 can leave idle inhibitors out: a video playing does not
@@ -150,8 +156,37 @@ func setupWaylandIdle(conn net.Conn, threshold time.Duration) error {
 	req = bind(nil, seat, "wl_seat", 1, wlSeat)
 	req = bind(req, notifier, notifierIface, version, wlNotifier)
 	req = wlMessage(req, wlNotifier, get, wlUint(wlNotify), wlUint(uint32(ms)), wlUint(wlSeat))
-	_, err := conn.Write(req)
-	return err
+	// A second sync: a compositor that will not have the requests above
+	// says so, or hangs up, before it answers this.
+	req = wlMessage(req, wlDisplay, 0, wlUint(wlBound))
+	if _, err := conn.Write(req); err != nil {
+		return since, refused(err)
+	}
+	for {
+		obj, op, _, err := wlRead(conn)
+		switch {
+		case err != nil:
+			return since, refused(err)
+		case obj == wlDisplay && op == 0:
+			return since, ErrUnsupported
+		case obj == wlBound:
+			return since, nil
+		case obj == wlNotify && op == 0:
+			since = time.Now()
+		case obj == wlNotify && op == 1:
+			since = time.Time{}
+		}
+	}
+}
+
+// refused is what err, from a connection that has just asked for the
+// notification, means: ErrUnsupported, unless the compositor was merely
+// too slow.
+func refused(err error) error {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	return ErrUnsupported
 }
 
 func (w *waylandIdle) read() {

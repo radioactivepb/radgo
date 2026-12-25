@@ -27,6 +27,11 @@ type compositor struct {
 	l       net.Listener
 	version uint32
 	conns   chan *compositorConn
+	// after says what follows the notification request's sync: "" answers
+	// it, "error" sends wl_display.error, "close" hangs up, "drop"
+	// answers and then hangs up.
+	after    string
+	accepted atomic.Int32
 }
 
 type compositorConn struct {
@@ -37,6 +42,11 @@ type compositorConn struct {
 
 func startCompositor(t *testing.T, version uint32) *compositor {
 	t.Helper()
+	return startCompositorAfter(t, version, "")
+}
+
+func startCompositorAfter(t *testing.T, version uint32, after string) *compositor {
+	t.Helper()
 	sock := filepath.Join(testutil.IsolateSession(t), "wl")
 	l, err := net.Listen("unix", sock)
 	if err != nil {
@@ -44,13 +54,14 @@ func startCompositor(t *testing.T, version uint32) *compositor {
 	}
 	t.Cleanup(func() { l.Close() })
 	t.Setenv("WAYLAND_DISPLAY", sock)
-	c := &compositor{l: l, version: version, conns: make(chan *compositorConn, 8)}
+	c := &compositor{l: l, version: version, after: after, conns: make(chan *compositorConn, 8)}
 	go func() {
 		for {
 			conn, err := l.Accept()
 			if err != nil {
 				return
 			}
+			c.accepted.Add(1)
 			t.Cleanup(func() { conn.Close() })
 			go c.serve(conn)
 		}
@@ -65,6 +76,19 @@ func (c *compositor) serve(conn net.Conn) {
 			return
 		}
 		switch {
+		case obj == wlDisplay && op == 0 && binary.NativeEndian.Uint32(args) != wlCallback:
+			// The sync after the notification request.
+			switch c.after {
+			case "error":
+				conn.Write(wlMessage(nil, wlDisplay, 0, wlUint(wlNotifier), wlUint(0), wlString("no")))
+			case "close":
+				conn.Close()
+			case "drop":
+				conn.Write(wlMessage(nil, wlBound, 0, wlUint(0)))
+				conn.Close()
+			default:
+				conn.Write(wlMessage(nil, wlBound, 0, wlUint(0)))
+			}
 		case obj == wlDisplay && op == 0: // sync, after get_registry
 			var b []byte
 			for i, g := range []struct {
@@ -77,7 +101,7 @@ func (c *compositor) serve(conn net.Conn) {
 			}
 			conn.Write(wlMessage(b, wlCallback, 0, wlUint(0)))
 		case obj == wlNotifier:
-			if len(args) == 12 {
+			if len(args) == 12 && (c.after == "" || c.after == "drop") {
 				c.conns <- &compositorConn{conn, op, binary.NativeEndian.Uint32(args[4:])}
 			}
 		}
@@ -237,6 +261,53 @@ func TestHintIdle(t *testing.T) {
 		if err != c.err || d < c.min || d > c.min+time.Minute/2 {
 			t.Errorf("%s %v %d: %v %v", c.kind, c.hint, c.since, d, err)
 		}
+	}
+}
+
+// A compositor that refuses the notification, with an error or by
+// hanging up, has none to give: it is not asked again.
+func TestWaylandRefused(t *testing.T) {
+	for _, after := range []string{"error", "close"} {
+		t.Run(after, func(t *testing.T) {
+			comp := startCompositorAfter(t, 1, after)
+			if _, err := dialWaylandIdle(context.Background(), time.Minute, make(chan struct{}, 1)); err != ErrUnsupported {
+				t.Errorf("dial: %v, want ErrUnsupported", err)
+			}
+			b := &buses{threshold: time.Minute, changed: make(chan struct{}, 1)}
+			defer b.close()
+			for range 3 {
+				if _, ok := b.compositor(context.Background()); ok {
+					t.Error("a refused notification counts")
+				}
+			}
+			if n := comp.accepted.Load(); n != 2 {
+				t.Errorf("%d connections, want 2", n)
+			}
+		})
+	}
+}
+
+// A compositor that drops the connection later is dialed again, but not
+// at once.
+func TestWaylandRedialWaits(t *testing.T) {
+	comp := startCompositorAfter(t, 1, "drop")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b := &buses{threshold: time.Hour, changed: make(chan struct{}, 1)}
+	defer b.close()
+	if _, ok := b.compositor(ctx); !ok {
+		t.Fatal("no notification")
+	}
+	<-b.changed // the connection has ended
+	for range 100 {
+		b.compositor(ctx)
+	}
+	if n := comp.accepted.Load(); n != 1 {
+		t.Errorf("%d connections within %v, want 1", n, waylandRedial)
+	}
+	b.dialed = time.Now().Add(-waylandRedial)
+	if _, ok := b.compositor(ctx); !ok || comp.accepted.Load() != 2 {
+		t.Errorf("not dialed again: %d connections", comp.accepted.Load())
 	}
 }
 

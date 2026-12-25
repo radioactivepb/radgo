@@ -48,8 +48,13 @@ type buses struct {
 	threshold time.Duration // Watch's; 0 in Time and Locked
 	changed   chan struct{}
 	wl        *waylandIdle
-	noWayland bool // the compositor has no idle notifications
+	noWayland bool      // the compositor has no idle notifications
+	dialed    time.Time // when the compositor was last dialed
 }
+
+// waylandRedial is the least time between two connections to the
+// compositor, so that one which keeps dropping them is not hammered.
+const waylandRedial = 5 * time.Second
 
 func (b *buses) session() *dbus.Client { b.sess = redial(b.sess, dbus.SessionClient); return b.sess }
 func (b *buses) system() *dbus.Client  { b.sys = redial(b.sys, dbus.SystemClient); return b.sys }
@@ -122,13 +127,21 @@ func (b *buses) compositor(ctx context.Context) (time.Duration, bool) {
 		}
 		b.wl = nil // the compositor went away: connect again
 	}
+	if time.Since(b.dialed) < waylandRedial {
+		return 0, false // a later poll connects
+	}
+	b.dialed = time.Now()
 	wl, err := dialWaylandIdle(ctx, b.threshold, b.changed)
 	if err != nil {
 		b.noWayland = errors.Is(err, ErrUnsupported)
 		return 0, false
 	}
 	b.wl = wl
-	return 0, true
+	past, idle, _ := wl.state()
+	if !idle {
+		return 0, true
+	}
+	return b.threshold + past, true
 }
 
 func (b *buses) idleTime(ctx context.Context) (time.Duration, error) {

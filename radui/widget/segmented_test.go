@@ -184,3 +184,91 @@ func TestSegmentedClickEnds(t *testing.T) {
 		}
 	}
 }
+
+// A disabled segment (#629) takes no press, the keys pass over it and
+// assistive technologies see it as disabled.
+func TestSegmentedDisabledSegment(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		var got []int
+		s := NewSegmentedControl(func(i int) { got = append(got, i) }, "A", "B", "C", "D")
+		s.SetLabel("Page")
+		s.SetSegmentDisabled(1, true)
+		s.SetSegmentDisabled(3, true)
+		if !s.SegmentDisabled(1) || s.SegmentDisabled(2) {
+			t.Fatalf("SegmentDisabled: %v %v", s.SegmentDisabled(1), s.SegmentDisabled(2))
+		}
+		r, _ := segmentedRoot(t, s, rtl)
+		s.Focus()
+		next, prev := window.KeyRight, window.KeyLeft
+		if rtl {
+			next, prev = prev, next
+		}
+		check := func(what string, want int) {
+			t.Helper()
+			if s.Selected() != want {
+				t.Errorf("rtl %v: %s selected %d, want %d", rtl, what, s.Selected(), want)
+			}
+		}
+		press(r, next, 0)
+		check("next over a disabled segment", 2)
+		press(r, next, 0)
+		check("next before a disabled end", 2)
+		press(r, prev, 0)
+		check("previous", 0)
+		press(r, window.KeyEnd, 0)
+		check("End", 2)
+		press(r, window.KeyHome, 0)
+		check("Home", 0)
+
+		o, sr := s.WidgetBase().WindowRect(), s.segRect(1)
+		click(r, o.X+sr.X+sr.W/2, o.Y+sr.Y+sr.H/2)
+		check("a click on a disabled segment", 0)
+
+		tree := r.AccessTree("w")
+		b, c := find(tree, a11y.RoleRadioButton, "B"), find(tree, a11y.RoleRadioButton, "C")
+		if b == nil || c == nil {
+			t.Fatalf("nodes missing:\n%s", dump(tree))
+		}
+		if b.States&a11y.Disabled == 0 || len(b.Actions) != 0 {
+			t.Errorf("disabled segment's node: states %v, actions %v", b.States, b.Actions)
+		}
+		if c.States&a11y.Disabled != 0 || len(c.Actions) == 0 {
+			t.Errorf("enabled segment's node: states %v, actions %v", c.States, c.Actions)
+		}
+		if s.AccessRequest(1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Click}) || s.Selected() != 0 {
+			t.Errorf("rtl %v: an assistive technology selected a disabled segment (%d)", rtl, s.Selected())
+		}
+
+		// The app may still select one; the keys leave it either way.
+		n := len(got)
+		s.Select(1)
+		check("Select", 1)
+		if len(got) != n {
+			t.Errorf("Select called OnChange: %v", got)
+		}
+		press(r, next, 0)
+		check("next from a disabled segment", 2)
+		s.Select(3)
+		press(r, next, 0)
+		check("next from a disabled last segment", 3)
+		press(r, prev, 0)
+		check("previous from a disabled segment", 2)
+		s.Select(-1)
+		s.SetSegmentDisabled(0, true)
+		press(r, prev, 0)
+		check("a key with no selection", 2)
+
+		// With every segment disabled, keys change nothing.
+		s.SetSegmentDisabled(2, true)
+		n = len(got)
+		for _, k := range []window.Key{next, prev, window.KeyHome, window.KeyEnd} {
+			press(r, k, 0)
+		}
+		if s.Selected() != 2 || len(got) != n {
+			t.Errorf("rtl %v: all disabled: selected %d, OnChange %v", rtl, s.Selected(), got[n:])
+		}
+		s.SetSegmentDisabled(1, false)
+		press(r, prev, 0)
+		check("previous to a segment enabled again", 1)
+	}
+}

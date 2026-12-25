@@ -1282,9 +1282,11 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*SegmentedControl) Overflows() bool](<#SegmentedControl.Overflows>)
   - [func (s \*SegmentedControl) Paint(p \*Painter)](<#SegmentedControl.Paint>)
   - [func (s \*SegmentedControl) PaintsHover() bool](<#SegmentedControl.PaintsHover>)
+  - [func (s \*SegmentedControl) SegmentDisabled(i int) bool](<#SegmentedControl.SegmentDisabled>)
   - [func (s \*SegmentedControl) SegmentLabel(i int) string](<#SegmentedControl.SegmentLabel>)
   - [func (s \*SegmentedControl) Select(i int)](<#SegmentedControl.Select>)
   - [func (s \*SegmentedControl) Selected() int](<#SegmentedControl.Selected>)
+  - [func (s \*SegmentedControl) SetSegmentDisabled(i int, disabled bool)](<#SegmentedControl.SetSegmentDisabled>)
   - [func (s \*SegmentedControl) SetSegmentIcon(i int, ic Icon)](<#SegmentedControl.SetSegmentIcon>)
   - [func (s \*SegmentedControl) SetSegmentLabel(i int, label string)](<#SegmentedControl.SetSegmentLabel>)
   - [func (s \*SegmentedControl) ThemeChanged()](<#SegmentedControl.ThemeChanged>)
@@ -10606,6 +10608,13 @@ type Flex struct {
     // corners of radius Radius.
     Background gfx.Color
     Radius     float64
+    // BorderColor, if not transparent, outlines the container, with
+    // corners of radius Radius. BorderWidth is the line's width in
+    // logical pixels; 0 means the theme's BorderWidth. The border is
+    // drawn inside the edges and under the children, and takes no room:
+    // keep Padding at least as wide so children do not cover it.
+    BorderColor gfx.Color
+    BorderWidth float64
     // Wrap, when set and the main axis is bounded, starts a new line (a
     // new column, for a vertical Flex) whenever the next child would
     // not fit, CSS flex-wrap style. Lines are Gap apart and stacked
@@ -18308,7 +18317,9 @@ All segments are as wide as the widest, so the control's natural width is that t
 
 Mouse and touch: a press on a segment selects it. Keyboard: the control is one Tab stop; Left and Right (mirrored in a right\-to\-left layout) select the previous and next segment, without wrapping, and Home and End the first and last. Each change made by the user calls OnChange; Select does not. A disabled control does nothing.
 
-Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
+SetSegmentDisabled turns single segments off, for a choice that is not there at the moment: the user cannot select one, and the arrow, Home and End keys pass over it.
+
+Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label. A disabled segment's button is there too, marked disabled.
 
 Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
 
@@ -18462,6 +18473,15 @@ func (s *SegmentedControl) PaintsHover() bool
 
 PaintsHover reports that the control paints its hover state.
 
+<a name="SegmentedControl.SegmentDisabled"></a>
+### func (\*SegmentedControl) SegmentDisabled
+
+```go
+func (s *SegmentedControl) SegmentDisabled(i int) bool
+```
+
+SegmentDisabled reports whether SetSegmentDisabled has disabled segment i. It panics if i is out of range.
+
 <a name="SegmentedControl.SegmentLabel"></a>
 ### func (\*SegmentedControl) SegmentLabel
 
@@ -18488,6 +18508,15 @@ func (s *SegmentedControl) Selected() int
 ```
 
 Selected returns the index of the selected segment, or \-1 when there are no segments or Select(\-1) cleared the selection.
+
+<a name="SegmentedControl.SetSegmentDisabled"></a>
+### func (\*SegmentedControl) SetSegmentDisabled
+
+```go
+func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool)
+```
+
+SetSegmentDisabled says whether the user is kept from selecting segment i, which is then drawn muted. Select and a bound value can still select it, and disabling the selected segment leaves it selected. It panics if i is out of range.
 
 <a name="SegmentedControl.SetSegmentIcon"></a>
 ### func (\*SegmentedControl) SetSegmentIcon
@@ -20452,7 +20481,8 @@ type Suggestion struct {
     // folder, an emoji's name, a person's address).
     Detail string
     // Insert is what picking the suggestion puts in the field; empty
-    // means Text.
+    // means Text. See TextField.OnSuggestion for a field that takes
+    // nothing.
     Insert string
     // Start and End are the byte range of the field's text that Insert
     // replaces, such as the word at the caret for a mention or a tag.
@@ -22629,6 +22659,17 @@ type TextField struct {
     // suggestion is its active descendant. It is ignored in a password
     // field. New in 0.3.
     Suggest func(text string, caret int) []Suggestion
+    // OnSuggestion, if set, is called when the user picks a suggestion
+    // of Suggest's list, by a click, Enter or a screen reader, with the
+    // Suggestion as Suggest returned it, after the list has closed and
+    // before the field changes. It reports whether the field takes the
+    // text: true puts it in as without OnSuggestion (OnChange follows),
+    // false leaves the text and caret alone and calls no OnChange, such
+    // as for a search field whose results jump to a place. A field that
+    // leaves its text alone has no use for Suggestion.Insert, which can
+    // then carry a key that tells apart results with the same Text.
+    // Typing and SetText do not call it.
+    OnSuggestion func(s Suggestion) (insert bool)
     // contains filtered or unexported fields
 }
 ```

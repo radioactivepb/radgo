@@ -58,6 +58,13 @@ type Flex struct {
 	// corners of radius Radius.
 	Background gfx.Color
 	Radius     float64
+	// BorderColor, if not transparent, outlines the container, with
+	// corners of radius Radius. BorderWidth is the line's width in
+	// logical pixels; 0 means the theme's BorderWidth. The border is
+	// drawn inside the edges and under the children, and takes no room:
+	// keep Padding at least as wide so children do not cover it.
+	BorderColor gfx.Color
+	BorderWidth float64
 	// Wrap, when set and the main axis is bounded, starts a new line (a
 	// new column, for a vertical Flex) whenever the next child would
 	// not fit, CSS flex-wrap style. Lines are Gap apart and stacked
@@ -454,6 +461,13 @@ func (f *Flex) arrangeLines(lines [][]Widget, inner gfx.Rect) {
 func (f *Flex) Paint(p *Painter) {
 	if f.Background.A > 0 {
 		p.FillRound(f.Bounds(), f.Radius, f.Background)
+	}
+	if f.BorderColor.A > 0 {
+		w := f.BorderWidth
+		if w <= 0 {
+			w = p.Theme.BorderWidth
+		}
+		p.StrokeRound(f.Bounds(), f.Radius, w, f.BorderColor)
 	}
 }
 

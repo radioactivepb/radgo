@@ -21,7 +21,8 @@ type Suggestion struct {
 	// folder, an emoji's name, a person's address).
 	Detail string
 	// Insert is what picking the suggestion puts in the field; empty
-	// means Text.
+	// means Text. See TextField.OnSuggestion for a field that takes
+	// nothing.
 	Insert string
 	// Start and End are the byte range of the field's text that Insert
 	// replaces, such as the word at the caret for a mention or a tag.
@@ -166,9 +167,9 @@ func (s *suggestState) setSel(i int) {
 	}
 }
 
-// pickSuggest puts suggestion i into the field, as a user edit (one
-// undo step, OnChange called), with the caret after it, and closes the
-// list.
+// pickSuggest closes the list and puts suggestion i into the field, as
+// a user edit (one undo step, OnChange called), with the caret after
+// it, unless OnSuggestion keeps the text as it is.
 func (f *TextField) pickSuggest(i int) {
 	s := &f.sug
 	if i < 0 || i >= len(s.items) {
@@ -176,6 +177,9 @@ func (f *TextField) pickSuggest(i int) {
 	}
 	it := s.items[i]
 	f.closeSuggest()
+	if f.OnSuggestion != nil && (!f.OnSuggestion(it) || f.ed.readOnly) {
+		return
+	}
 	ins := it.Insert
 	if ins == "" {
 		ins = it.Text

@@ -261,6 +261,7 @@ func TestWaylandDropFails392(t *testing.T) {
 	d.drop(o, wayland.DndCopy)
 	d.want("dropped", "released 10,50")
 	d.c.send(o, 2, uint32(wayland.DndNone))
+	d.want("action taken back") // before the data, which comes another way
 	release()
 	d.want("no action", "leave 10,50")
 	d.wantOps("no action", o, 1, 2)

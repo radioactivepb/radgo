@@ -540,3 +540,32 @@ func TestDialogIgnoresHeldEnter(t *testing.T) {
 		t.Errorf("Enter clicked Default %d times", clicked)
 	}
 }
+
+// Work that ends while a dialog is open: closing the dialog gives the
+// keys to Next, not to the Wizard that held them and no longer does.
+func TestWizardFocusAfterWorkEndsUnderDialog(t *testing.T) {
+	release := make(chan struct{})
+	w := NewWizard(
+		WizardPage{Title: "Welcome", Content: NewLabel("hi")},
+		WizardPage{Title: "Copy", Work: func(context.Context, func(TaskProgress)) error { <-release; return nil }},
+		WizardPage{Title: "Done", Content: NewLabel("done")},
+	)
+	r, _ := newTestRoot(t, 500, 300, w)
+	r.SetFocus(w.next)
+	press(r, window.KeyEnter, 0)
+	r.Frame()
+	task := w.task
+	d := NewDialog("Note", NewLabel("Copying takes a while."))
+	r.ShowDialog(d)
+	r.Frame()
+	close(release)
+	<-task.Done()
+	for w.Busy() {
+		r.Frame()
+	}
+	d.Close()
+	r.Frame()
+	if r.Focus() != Widget(w.next) {
+		t.Errorf("focus %T after the dialog, want Next", r.Focus())
+	}
+}

@@ -17,7 +17,7 @@ import (
 // protocol changes with everything below that the app and the helper have to
 // agree on. They are two runs of one program, unless that was updated while
 // the app was running.
-const protocol = 1
+const protocol = 2
 
 // Op says what a message is.
 type Op uint32
@@ -29,15 +29,16 @@ const (
 	opForget                // a memory
 	opTexture               // a new texture; answered
 	opFree                  // a texture
-	opFrame                 // answered once the driver has it, and by sayDrawn
+	opFrame                 // answered once the driver has it, with how many frames are drawn
 	opRead                  // a part of a texture into a memory; answered
+	opTell                  // the number of a frame: say it when that one is drawn
 )
 
 // What the helper says.
 const (
 	sayHello  Op = iota + 1 // the version, first of all
 	sayAnswer               // to the oldest order that hasn't got one: an error, and what belongs to it
-	sayDrawn                // the oldest frame that wasn't
+	sayDrawn                // how many frames are drawn, after opTell
 	sayLost                 // why the card is lost
 	sayLog                  // a line for Options.Log
 )

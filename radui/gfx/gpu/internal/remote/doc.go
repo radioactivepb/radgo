@@ -10,9 +10,10 @@
 // isn't copied.
 //
 // The app only waits for the helper where it needs an answer to go on, which
-// is for a new texture and when it reads one. Frames are sent off. For each
-// the helper answers twice: "taken" when the driver has it, and "drawn" when
-// the card is done.
+// is for a new texture and when it reads one. Frames are sent off. The helper
+// answers each when the driver has it, and says with that how many frames the
+// card has drawn by then. The app asks if it has to know earlier, and a moment
+// after the last frame. So a helper doesn't wait for the card at every frame.
 //
 // If the helper ends, or owes an answer and says nothing for some seconds, it
 // is ended and the device is lost, as after a failure of the driver in

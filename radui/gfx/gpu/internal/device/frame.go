@@ -118,10 +118,6 @@ func (s *Stream) Set(b []byte, n int) { s.buf, s.n = b, n }
 // Release empties the stream and forgets its memory.
 func (s *Stream) Release() { s.buf, s.n = nil, 0 }
 
-// Set has the stream hold the first n bytes of b, which is the stream's
-// memory from then on.
-func (s *Stream) Set(b []byte, n int) { s.buf, s.n = b, n }
-
 // Len returns the bytes in use.
 func (s *Stream) Len() int { return s.n }
 

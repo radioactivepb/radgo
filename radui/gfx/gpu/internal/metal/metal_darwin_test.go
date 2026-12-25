@@ -741,11 +741,14 @@ func TestImport(t *testing.T) {
 		"no such stream":   d.Import(f, 3, mem, 1),
 		"more than all":    d.Import(f, 0, mem, len(mem)+1),
 		"a part of a page": d.Import(f, 0, mem[1:], 1),
-		"no memory":        d.Import(f, 0, nil, 0),
+		"no memory":        d.Import(f, 0, nil, 1),
 	} {
 		if err == nil {
 			t.Errorf("Import succeeds: %s", name)
 		}
+	}
+	if err := d.Import(f, 0, nil, 0); err != nil {
+		t.Errorf("Import of nothing: %v", err)
 	}
 	d.Drop(f)
 }
@@ -766,17 +769,17 @@ func TestImportGrows(t *testing.T) {
 	}
 	x := texture2(t, d, device.BGRA8, side, side, true)
 	f := newFrame(t, d)
-	if err := d.Import(f, 2, shared.Bytes(), 0); err != nil {
+	for i := range shared.Bytes() {
+		shared.Bytes()[i] = 50
+	}
+	if err := d.Import(f, 2, shared.Bytes(), 4); err != nil {
 		t.Fatal(err)
 	}
-	up := f.Upload(x, image.Rect(0, 0, side, 1), false)
-	for i := range up {
-		up[i] = 50
-	}
-	if shared.Bytes()[0] != 50 {
+	f.Texels.Set(shared.Bytes(), 0) // the first upload fits
+	if up := f.Upload(x, image.Rect(0, 0, side, 1), false); up[0] != 50 {
 		t.Error("the upload isn't in the shared memory")
 	}
-	up = f.Upload(x, image.Rect(0, 1, side, side), false)
+	up := f.Upload(x, image.Rect(0, 1, side, side), false)
 	for i := range up {
 		up[i] = 200
 	}

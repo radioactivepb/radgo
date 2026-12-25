@@ -33,6 +33,10 @@ func (d *Device) Import(f *device.Frame, i int, mem []byte, n int) error {
 	if i < instances || i > texels || n < 0 || n > len(mem) {
 		return errors.New("metal: import of a stream that isn't there, or of too much")
 	}
+	if n == 0 {
+		x.streams()[i].Set(nil, 0)
+		return nil // whatever mem is
+	}
 	b, err := d.imported(mem)
 	if err != nil {
 		return err

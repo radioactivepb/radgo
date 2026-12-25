@@ -1,11 +1,9 @@
 package remote
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"syscall"
 	"time"
 
@@ -32,25 +30,6 @@ func (l *link) take(token uint64) (handle, error) {
 	fd, err := syscall.Open(fmt.Sprintf("/proc/%d/fd/%d", os.Getppid(), token), syscall.O_RDWR|syscall.O_CLOEXEC, 0)
 	return handle(fd), err
 }
-
-// inherit gives the process its ends of the pipes.
-func inherit(c *exec.Cmd, in, out *os.File) string {
-	c.ExtraFiles = []*os.File{in, out}
-	return "3,4"
-}
-
-func inherited(s string) (in, out *os.File, err error) {
-	if s != "3,4" {
-		return nil, nil, errors.New("no pipes")
-	}
-	syscall.CloseOnExec(3)
-	syscall.CloseOnExec(4)
-	return os.NewFile(3, "orders"), os.NewFile(4, "answers"), nil
-}
-
-// leaveAlone keeps signals that are for the app from ending the helper: a
-// terminal sends them to both.
-func leaveAlone() { signal.Ignore(syscall.SIGINT, syscall.SIGQUIT, syscall.SIGHUP) }
 
 // memory is shared by the app and the helper.
 type memory struct{ f *memfd.File }

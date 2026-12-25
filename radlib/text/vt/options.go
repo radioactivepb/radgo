@@ -14,6 +14,20 @@ type Options struct {
 	// renders output.
 	OnReply func(reply []byte)
 
+	// OnResume lets Write leave a picture that takes long to decode, a PNG
+	// of 4K for example, to another goroutine, so that the front end can take
+	// keys and draw meanwhile. Write then returns, and the screen keeps what
+	// is written to it until the front end calls Screen.Resume. OnResume is
+	// called on the other goroutine when it is time for that: have the
+	// goroutine that owns the Screen call Resume then. It can come before the
+	// Write that found the picture has returned, and once more after the
+	// Screen is no longer used. It must not call the Screen itself.
+	//
+	// Nil, the default, has Write decode every picture before it returns.
+	//
+	// Experimental: new in 0.7.
+	OnResume func()
+
 	// Scrollback is how many lines of history the primary screen keeps.
 	// Zero means none; SetScrollback changes it later.
 	Scrollback int

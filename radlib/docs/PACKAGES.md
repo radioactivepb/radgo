@@ -180,6 +180,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
 | [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
+| [`sys/appctl`](../sys/appctl) | asks another running program to do something with itself, as the person using the desktop could: to quit, so that it can save first, or to come to the front. |
 | [`sys/assoc`](../sys/assoc) | makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers. |
 | [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
@@ -199,6 +200,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/memfd`](../sys/memfd) | creates anonymous, memory-backed files with memfd_create and maps them into the process. |
 | [`sys/mimeinfo`](../sys/mimeinfo) | tells what type of file a file is, as the desktop sees it: "text/x-go", "image/png" or "application/vnd.oasis.opendocument.text", with a description to show ("Go source code"), icon names for an icon theme, and the type tree ("application/x-shellscript" is a kind of "text/plain"). |
 | [`sys/mpris`](../sys/mpris) | makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command-line tools such as playerctl. |
+| [`sys/msix`](../sys/msix) | answers what a desktop program needs to know about Windows' packaged (MSIX, Store) apps: whether it runs inside one, whether its writes to AppData go somewhere else, and whether a given package is installed and by which command it can be started. |
 | [`sys/netmon`](../sys/netmon) | tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns. |
 | [`sys/notify`](../sys/notify) | shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click. |
 | [`sys/nowplaying`](../sys/nowplaying) | shows what a media program plays in the system's media controls and receives their commands. |
@@ -208,6 +210,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/proc`](../sys/proc) | lists the system's processes (parent, name, executable, command line, user, start time, CPU and memory), reads a process's working directory, and ends a program together with everything it started: gracefully, then by force, through process groups on Linux and macOS and job objects on Windows. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
+| [`sys/sandbox`](../sys/sandbox) | tells whether the program runs inside a Flatpak or Snap sandbox. |
 | [`sys/screenshot`](../sys/screenshot) | takes still screenshots: the whole desktop, an area of it, one window, or what the user picks. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
@@ -222,6 +225,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/volume`](../sys/volume) | lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media-import tools, and installers. |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
+| [`sys/winname`](../sys/winname) | tells whether a name can be used as a file name on Windows. |
 | [`text/ansi`](../text/ansi) | measures and cuts text that may hold terminal escape sequences, such as SGR colour codes and OSC 8 links. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/columns`](../text/columns) | lines up tab-separated cells into columns by display width, for the output of command-line programs. |

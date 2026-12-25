@@ -87,6 +87,9 @@ func (s *Screen) internLink(params, uri []byte) uint16 {
 func (s *Screen) oscLink(data []byte) {
 	params, uri, ok := bytes.Cut(data, []byte(";"))
 	if !ok || len(uri) == 0 || len(uri) > maxLinkURI || !printableURI(uri) {
+		if !ok || len(uri) > 0 {
+			s.unknown()
+		}
 		s.cur.link = 0
 		return
 	}

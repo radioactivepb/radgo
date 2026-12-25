@@ -126,6 +126,67 @@ func Unregister(ctx context.Context, app App) error {
 	return errors.Join(listErr, refresh(ctx, d))
 }
 
+// installed reports whether the desktop file ID names a program that can
+// be a default: the first file with that ID in the applications folders
+// (a "vendor-app.desktop" may be vendor/app.desktop), unless it is Hidden
+// or its TryExec program is missing, as GIO and xdg-mime decide.
+func installed(d *dirs.Dirs, id string) bool {
+	if id == "" || strings.ContainsAny(id, "/\\") {
+		return false
+	}
+	for _, dir := range append([]string{d.DataHome()}, d.DataDirs()...) {
+		if dir == "" {
+			continue
+		}
+		path := desktopPath(filepath.Join(dir, "applications"), id, maxDesktopDepth)
+		if path == "" {
+			continue
+		}
+		b, err := readLimited(path, maxDesktopSize)
+		if err != nil {
+			return false
+		}
+		f, err := desktopentry.ParseBytes(b)
+		if err != nil {
+			return false
+		}
+		g := f.Group("Desktop Entry")
+		if g == nil {
+			return true
+		}
+		if g.Bool("Hidden") {
+			return false
+		}
+		if te, _ := g.Get("TryExec"); te != "" {
+			if _, err := exec.LookPath(te); err != nil {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// desktopPath returns the file of a desktop file ID under root, or "".
+func desktopPath(root, id string, depth int) string {
+	p := filepath.Join(root, id)
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+		return p
+	}
+	for i := 1; depth > 0 && i < len(id)-1; i++ {
+		if id[i] != '-' || id[:i] == ".." || id[:i] == "." {
+			continue
+		}
+		sub := filepath.Join(root, id[:i])
+		if fi, err := os.Stat(sub); err == nil && fi.IsDir() {
+			if p := desktopPath(sub, id[i+1:], depth-1); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
 // findDesktop finds an installed desktop file by name.
 func findDesktop(d *dirs.Dirs, name string) string {
 	if name == "" { // an empty item of a list
@@ -452,7 +513,11 @@ func mimeappsFiles(d *dirs.Dirs) []string {
 // Default returns the desktop file name (or bundle identifier on macOS)
 // of the default handler for a MIME type or "x-scheme-handler/<scheme>",
 // or "" if there is none. On Linux it follows the mimeapps.list lookup
-// order and skips handlers that aren't installed.
+// order, counting an alias of the type as the type, and skips handlers
+// that aren't installed, are Hidden or whose TryExec program is missing.
+// It answers from the [Default Applications] groups only: where those
+// have nothing, GIO and xdg-mime go on to the first program that lists
+// the type, which Handlers returns first.
 func Default(mime string) (string, error) {
 	d := env()
 	for _, path := range mimeappsFiles(d) {
@@ -468,8 +533,8 @@ func Default(mime string) (string, error) {
 		if g == nil {
 			continue
 		}
-		for _, name := range g.Strings(mime) {
-			if findDesktop(d, name) != "" {
+		for _, name := range lookupMIME(g, mime) {
+			if installed(d, name) {
 				return name, nil
 			}
 		}

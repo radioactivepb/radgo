@@ -318,6 +318,18 @@ func TestLargePictureRests(t *testing.T) {
 	if draw(); b.made != made {
 		t.Error("the picture had gone")
 	}
+	// Nothing else can go, so the program can sleep until the next frame.
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		p.mu.Lock()
+		resting := p.resting != nil
+		p.mu.Unlock()
+		if !resting {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("it keeps looking")
+		}
+	}
 }
 
 // A texture is taken for another picture while the card may not have drawn the

@@ -239,6 +239,7 @@ func readF64(f func(*Value) float64) func(*comObject, *callArgs) uintptr {
 // --- IRawElementProviderSimple ---
 
 func getPatternProvider(o *comObject, a *callArgs) uintptr {
+	zzPatterns.Add(1)
 	c, hr := uiaTarget(o)
 	if hr != sOK {
 		return uintptr(hr)
@@ -252,6 +253,7 @@ func getPatternProvider(o *comObject, a *callArgs) uintptr {
 }
 
 func getPropertyValue(o *comObject, a *callArgs) uintptr {
+	zzProps.Add(1)
 	c, hr := uiaTarget(o)
 	if hr != sOK {
 		return uintptr(hr)

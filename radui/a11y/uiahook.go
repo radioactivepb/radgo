@@ -72,6 +72,7 @@ func uiaHook(f hookFuncs) winhook.Hook {
 				return 0, false
 			}
 			r := get(hwnd)
+			zzLog("WM_GETOBJECT %d, answered %v", int32(lp), r != nil)
 			if r == nil {
 				return 0, false
 			}

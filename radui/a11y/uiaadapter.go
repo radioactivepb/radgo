@@ -388,6 +388,9 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 		return // no window to serve it on
 	}
 	listen := listening()
+	if v := map[bool]int32{false: 1, true: 2}[listen]; zzListening.Swap(v) != v {
+		zzLog("Update: clients listening %v", listen)
+	}
 	snap := newSnap(t)
 	ad.mu.Lock()
 	snap.setPopups(ad.popups[win])
@@ -595,7 +598,8 @@ func (ad *uiaAdapter) speak() {
 	// (Close).
 	ad.post(func() bool {
 		for _, s := range parts {
-			raiseNotificationAs(o, s, notificationKindActionCompleted, notificationProcessingAll, outputActivity)
+			hr := raiseNotificationAs(o, s, notificationKindActionCompleted, notificationProcessingAll, outputActivity)
+			zzLog("notification %q: hr %#x, listening %v, asked so far: %d properties, %d patterns", s, uint32(hr), listening(), zzProps.Load(), zzPatterns.Load())
 		}
 		o.release()
 		return false

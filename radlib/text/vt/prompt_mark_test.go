@@ -256,3 +256,33 @@ func TestPromptMarkTallLineTwoRows(t *testing.T) {
 		}
 	}
 }
+
+// bash 5.3 clears the screen before it draws for a new size in which its
+// prompt is taller than what it takes for the window. A line of output that
+// began in the history and went on at the top of the screen is one line still,
+// also when A came before the prompt and is not in it.
+func TestPromptMarkClearForNewSize(t *testing.T) {
+	const (
+		a      = "\x1b]133;A;redraw=0\a"
+		prompt = "radon@radon ~/some/long/directory/name/for/wrapping (git-branch-name) $ \x1b]133;B\a"
+		// The same as bash draws it 10 columns wide.
+		narrow = "radon@rado\r\n\rn ~/some/l\r\n\rong/directory/name/for/wrapping (git-branch-name) $ \x1b]133;B\a"
+	)
+	long := strings.Repeat("abcdefg ", 7) + "z"
+	for name, c := range map[string]struct{ before, in string }{"before the prompt": {a, ""}, "in the prompt": {"", a}} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.PtySized(40)
+		s.SetShellEditing(true)
+		s.Write([]byte("one\r\n" + long + "\r\ntwo\r\nthree\r\n" + c.before + pasteOn + c.in + prompt))
+		want := logicalLines(s)
+		s.Resize(10, 6)
+		s.PtySized(10)
+		s.Write([]byte("\r\x1b[K\r\x1b[A\x1b[K\r" + ctrlL + c.in + narrow))
+		s.Resize(40, 6)
+		s.PtySized(40)
+		s.Write([]byte("\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", 7) + "\r" + c.in + prompt))
+		if got := logicalLines(s); !slices.Equal(got, want) {
+			t.Errorf("%s: the lines are\n%q, want\n%q", name, got, want)
+		}
+	}
+}

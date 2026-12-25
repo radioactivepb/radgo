@@ -575,7 +575,14 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	img := image.NewNRGBA(image.Rect(0, 0, m.W, m.H))
 	for j := 0; j < m.H; j++ {
 		for i := 0; i < m.W; i++ {
-			a := uint32(m.Pix[j*m.Stride+i]) * uint32(col.A) / 255
+			var a uint32
+			if m.LCD { // three coverages a pixel; a PDF has no subpixels
+				p := m.Pix[j*m.Stride+3*i:][:3]
+				a = (uint32(p[0]) + uint32(p[1]) + uint32(p[2]) + 1) / 3
+			} else {
+				a = uint32(m.Pix[j*m.Stride+i])
+			}
+			a = a * uint32(col.A) / 255
 			img.Pix[j*img.Stride+4*i+0] = col.R
 			img.Pix[j*img.Stride+4*i+1] = col.G
 			img.Pix[j*img.Stride+4*i+2] = col.B

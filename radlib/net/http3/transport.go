@@ -618,6 +618,7 @@ func (b *bodyAdapter) Close() error {
 // connect, before anything is sent, must be a [*DialError]. *Transport
 // implements it.
 type AltRoundTripper interface {
+	// RoundTripAlt sends req to addr and returns the response.
 	RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
 }
 

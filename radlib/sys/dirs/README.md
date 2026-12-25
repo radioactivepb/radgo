@@ -515,7 +515,7 @@ const (
 
 Relation says how two paths lie to each other; see Compare.
 
-Experimental: new in 0.6.
+Experimental: another value than Apart may become the zero value, which Compare also returns with an error.
 
 ```go
 type Relation int
@@ -523,7 +523,7 @@ type Relation int
 
 <a name="Apart"></a>The relations Compare reports. They read as "a is Same as, Inside or Holds b".
 
-Experimental: new in 0.6.
+Experimental: another value than Apart may become the zero value, which Compare also returns with an error.
 
 ```go
 const (
@@ -551,7 +551,7 @@ A folder reached twice by a means that is not a link, such as a Linux bind mount
 
 The answer is about the disk as it is now. An error means it could not be told: a path is empty, runs through a file or a loop of links, or may not be looked at.
 
-Experimental: new in 0.6.
+Experimental: another value than Apart may become the zero value, which Compare also returns with an error.
 
 <details><summary>Example</summary>
 <p>

@@ -48,7 +48,7 @@ type CompletionItem struct {
 	// tab stops, as InsertSnippet does: a language server's snippet,
 	// parsed.
 	//
-	// Experimental: new in 0.6.
+	// Experimental: see Snippet.
 	Snippet *Snippet
 	// Filter, if set, is matched against the typed word in place of
 	// Label.

@@ -3,7 +3,6 @@ package x11
 import (
 	"errors"
 	"io"
-	"os"
 	"testing"
 	"time"
 )
@@ -138,8 +137,8 @@ func TestImageStride(t *testing.T) {
 // RADUI_E2E=1 and DISPLAY set) and reads it back with the capture
 // requests.
 func TestX11CaptureE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	c, err := Dial()
 	if err != nil {

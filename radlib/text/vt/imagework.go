@@ -3,6 +3,8 @@ package vt
 import (
 	"errors"
 	"math"
+	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -97,4 +99,100 @@ func (s *Screen) scrollWork(n int) int64 {
 		return 0
 	}
 	return int64(max(n-(s.bot-s.cur.y), 0)) * int64(s.cols) * cellWork
+}
+
+// Files are read on a goroutine of their own, because the file system may
+// never answer: a path in a network mount whose server is gone holds
+// whoever looks at it, also in calls that take no time limit (#495).
+const (
+	maxLateReads = 2                      // reads without an answer yet; more are refused at once
+	freeWait     = 100 * time.Millisecond // of waiting for a file that is not counted as work
+	waitWork     = 4 * workPerSec         // for a second of it past that: at most a quarter of the time is spent waiting
+)
+
+// fileWait is how long a file is waited for. A variable for tests.
+var fileWait = time.Second
+
+// resolveMedium is the first to look at a path. A variable for tests.
+var resolveMedium = filepath.EvalSymlinks
+
+// fileReads counts the goroutines that are still at a file.
+type fileReads struct{ late *atomic.Int32 }
+
+func (r *fileReads) counter() *atomic.Int32 {
+	if r.late == nil {
+		r.late = new(atomic.Int32)
+	}
+	return r.late
+}
+
+// inTime runs f, which works with files, on a goroutine of its own, and
+// reports whether it came back in time. If not, or if too many before it
+// have not come back either, the caller must not look at what f sets. If
+// Write waits for it (holds), waiting is work.
+func (l *kittyLoader) inTime(f func()) bool {
+	late := l.reads // not l, which would stay for as long as f takes
+	if late.Load() >= maxLateReads {
+		return false
+	}
+	late.Add(1)
+	start := time.Now()
+	done := make(chan struct{})
+	go func() {
+		f()
+		late.Add(-1)
+		close(done)
+	}()
+	limit := time.NewTimer(fileWait)
+	defer limit.Stop()
+	ok := false
+	select {
+	case <-done:
+		ok = true
+	case <-limit.C:
+	}
+	if l.holds {
+		l.c.work += int64(max(time.Since(start)-freeWait, 0).Seconds() * waitWork)
+	}
+	return ok
+}
+
+// readMedium is readMedium with a time limit, for it and for consume.
+func (l *kittyLoader) readMedium(name string, limit int64) ([]byte, func(used int) bool, error) {
+	type result struct {
+		data    []byte
+		consume func(int) bool
+		err     error
+	}
+	r, cmd := new(result), l.c // the read may outlast this call
+	if !l.inTime(func() { r.data, r.consume, r.err = readMedium(&cmd, name, limit) }) {
+		return nil, nil, errMedium
+	}
+	if r.err != nil {
+		return nil, nil, r.err
+	}
+	return r.data, func(used int) bool {
+		removed := new(bool)
+		return l.inTime(func() { *removed = r.consume(used) }) && *removed
+	}, nil
+}
+
+// workCount counts work that is done beside the screen, which adds it to
+// what is owed afterwards.
+type workCount struct {
+	done, left int64
+}
+
+// workCount returns one that has all the work left that the screen has.
+func (s *Screen) workCount() workCount { return workCount{left: s.workLimit() - s.gfx.work.debt} }
+
+func (w *workCount) add(n int64) { w.done += n }
+
+// charge is Screen.chargeWork.
+func (w *workCount) charge(n int64) bool {
+	if n > 0 && w.done+n > w.left {
+		return false
+	}
+	w.done += n
+	return true
 }

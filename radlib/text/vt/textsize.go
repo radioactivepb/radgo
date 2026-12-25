@@ -20,6 +20,9 @@ import (
 // effect.
 func (s *Screen) oscTextSize(data []byte) {
 	meta, raw, ok := bytes.Cut(data, []byte{';'})
+	if !ok {
+		s.unknown()
+	}
 	if !ok || !s.textSizing && string(meta) == "w=1" && string(raw) == " " {
 		return
 	}

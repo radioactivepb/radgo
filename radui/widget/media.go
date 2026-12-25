@@ -108,8 +108,6 @@ func (s *SeekBar) clampPos(pos time.Duration) time.Duration {
 // seeks set v before OnSeek is called. A player that reports its
 // position from another goroutine sets v with Value.PostSet. Binding
 // again (or BindPosition(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func()) {
 	return s.bound.bind(v, s.SetPosition)
 }
@@ -514,8 +512,6 @@ func (v *VolumeControl) SetMuted(m bool) {
 // and the user's changes set v before OnChange is called. Moving the
 // slider also unmutes, which a BindMuted binding reports. Binding again
 // (or BindVolume(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func()) {
 	return v.boundV.bind(val, v.SetVolume)
 }
@@ -525,8 +521,6 @@ func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func()) {
 // and the user's mutes and unmutes set v before OnChange is called.
 // Binding again (or BindMuted(nil)) ends the previous binding. See
 // Bind.
-//
-// Experimental: see Value.
 func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func()) {
 	return v.boundM.bind(val, v.SetMuted)
 }
@@ -658,8 +652,6 @@ func (t *TransportControls) SetPlaying(on bool) {
 // and the user's presses of Play or Pause set v before OnPlayPause is
 // called. Binding again (or BindPlaying(nil)) ends the previous
 // binding. See Bind.
-//
-// Experimental: see Value.
 func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func()) {
 	return t.bound.bind(v, t.SetPlaying)
 }

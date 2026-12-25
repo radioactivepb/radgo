@@ -219,8 +219,6 @@ func winIcon(exe string, icons ...string) string {
 // on any system: for a build that makes a Windows package. Whether
 // Windows knows an extension for a file type without Patterns cannot be
 // told elsewhere, so that is not reported.
-//
-// Experimental: new in 0.4.
 func CheckWindows(t Types) error {
 	known := func(string) ([]string, error) { return []string{".x"}, nil }
 	_, _, err := winRegisterPlan(App{ID: "a.b"}, []string{`C:\a.exe`}, t, known, winManifest{})

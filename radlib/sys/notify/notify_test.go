@@ -42,6 +42,9 @@ type fakeServer struct {
 	calls []notifyCall
 	next  uint32
 	caps  []string // the defaults if nil
+	// quiet closes each notification before Notify answers, as a server
+	// that shows nothing now does.
+	quiet bool
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -70,6 +73,10 @@ func newFakeServer(t *testing.T) *fakeServer {
 			if id == 0 {
 				f.next++
 				id = f.next
+			}
+			if f.quiet {
+				bus.Emit(fdPath, fdIface, "NotificationClosed", "uu", id, uint32(1))
+				time.Sleep(10 * time.Millisecond) // it is handled before the answer
 			}
 			return []any{id}, nil
 		}},
@@ -166,6 +173,79 @@ func TestFreedesktop(t *testing.T) {
 
 // Body is plain text: a server that reads markup gets it escaped, one that
 // does not gets it as it is, also when it took the other's place (#359).
+// After the server restarted (the desktop's panel crashed), the numbers of
+// the old one name other programs' notifications: nothing is replaced or
+// withdrawn by them, and the old notifications are told of as closed.
+func TestServerRestart(t *testing.T) {
+	startBus(t)
+	old := newFakeServer(t)
+	ctx := context.Background()
+	n, err := New(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	for _, id := range []string{"a", "b"} {
+		if _, err := n.Send(ctx, Notification{ID: id, Title: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old.bus.Close()
+	for _, id := range []string{"a", "b"} {
+		if e := next(t, n); e != (Event{ID: id, Closed: true}) {
+			t.Errorf("event %+v, want %s closed", e, id)
+		}
+	}
+	srv := newFakeServer(t)
+	srv.mu.Lock()
+	srv.next = 1 // 1 is another program's now
+	srv.mu.Unlock()
+	if err := n.Withdraw(ctx, "a"); !errors.Is(err, ErrUnknownID) {
+		t.Errorf("withdraw: %v, want ErrUnknownID", err)
+	}
+	if _, err := n.Send(ctx, Notification{ID: "a", Title: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := srv.last(); c.replaces != 0 {
+		t.Errorf("replaces number %d of the old server", c.replaces)
+	}
+	// The new server's events arrive.
+	srv.bus.Emit(fdPath, fdIface, "ActionInvoked", "us", uint32(2), DefaultAction)
+	if e := next(t, n); e != (Event{ID: "a", Action: DefaultAction}) {
+		t.Errorf("event %+v, want a click on a", e)
+	}
+}
+
+// A notification that the server closes before it answers is told of as
+// closed and not kept.
+func TestClosedAtOnce(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	srv.mu.Lock()
+	srv.quiet = true
+	srv.mu.Unlock()
+	n, err := New(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	for range 5 {
+		id, err := n.Send(context.Background(), Notification{Title: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := next(t, n); e != (Event{ID: id, Closed: true, Reason: ClosedExpired}) {
+			t.Fatalf("event %+v, want %s expired", e, id)
+		}
+	}
+	f := n.b.(*freedesktop)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.ours)+len(f.server)+len(f.early) != 0 {
+		t.Errorf("kept %v %v %v", f.ours, f.server, f.early)
+	}
+}
+
 func TestBodyMarkup(t *testing.T) {
 	startBus(t)
 	srv := newFakeServer(t)

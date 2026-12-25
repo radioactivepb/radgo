@@ -68,11 +68,16 @@ const DefaultBaudRate = 9600
 // bits, no parity, one stop bit, no flow control, DTR and RTS on, and no
 // read timeout.
 type Options struct {
-	// BaudRate in bits per second. Zero means DefaultBaudRate.
+	// BaudRate in bits per second. Zero means DefaultBaudRate. Linux
+	// takes only the rates it has constants for (50 to 4000000, 115200
+	// among them) and gives ErrUnsupported for others; on macOS and
+	// Windows the driver decides.
 	BaudRate int
 	// DataBits per character, 5 to 8. Zero means 8.
 	DataBits int
-	Parity   Parity
+	// Parity is None, the zero value, if not set.
+	Parity Parity
+	// StopBits is OneStopBit, the zero value, if not set.
 	StopBits StopBits
 	// HardwareFlowControl turns on RTS/CTS handshaking. RTS is then driven
 	// by the driver and SetRTS returns an error on Windows.
@@ -189,7 +194,8 @@ func normalize(o Options) (Options, error) {
 // Name returns the name the port was opened with.
 func (p *Port) Name() string { return p.name }
 
-// Options returns the port's current settings.
+// Options returns the port's current settings. DTR and RTS are the states
+// given to Open: SetDTR and SetRTS do not change them.
 func (p *Port) Options() Options {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -224,7 +230,8 @@ func (p *Port) SetOptions(opt *Options) error {
 // SetReadTimeout sets how long Read waits for the first byte before it
 // returns ErrTimeout. Zero or less means Read waits until data arrives or
 // the port is closed. Once a byte has arrived, Read returns what is
-// buffered without waiting for more.
+// buffered without waiting for more. A Read in progress keeps the timeout
+// it started with. The error is always nil.
 func (p *Port) SetReadTimeout(d time.Duration) error {
 	p.mu.Lock()
 	p.timeout = d

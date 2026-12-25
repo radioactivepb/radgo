@@ -4,6 +4,7 @@ package a11y
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,19 +33,20 @@ func TestTextAttributesAndLinks(t *testing.T) {
 	cl := newClient(t, nil)
 	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
 
-	const value = "\U0001F600 e\u0301 bold link end"
+	const value = "\U0001F600 e\u0301 bold link end \ufffc"
 	// Bytes: emoji 0-4, space, e + accent 5-8, space, "bold" 9-13,
-	// space, "link" 14-18.
+	// space, "link" 14-18, " end " and the picture's U+FFFC 23-26.
 	tree := func(bold TextAttr) *Tree {
 		tr := sampleTree("OK", value, 2)
-		tr.Nodes[3].Children = []uint64{9}
-		tr.Nodes[3].Text.Runs = []TextRun{{Start: 9, End: 13, Attrs: bold}, {Start: 14, End: 18, Link: 9}}
+		tr.Nodes[3].Children = []uint64{9, 10}
+		tr.Nodes[3].Text.Runs = []TextRun{{Start: 9, End: 13, Attrs: bold}, {Start: 14, End: 18, Link: 9}, {Start: 23, End: 26, Image: 10}}
+		tr.Nodes[10] = &Node{ID: 10, Role: RoleImage, Name: "A red kite", Description: "not an address"}
 		tr.Nodes[9] = &Node{ID: 9, Role: RoleLink, Name: "link", Description: "https://x.org"}
 		return tr
 	}
 	a.Update(7, tree(TextBold))
 	<-cl.sig
-	field, link := nodePath(7, 3), nodePath(7, 9)
+	field, link, pic := nodePath(7, 3), nodePath(7, 9), nodePath(7, 10)
 
 	// Character 7 is in "bold": characters 5 to 9.
 	got := cl.call(app, field, ifText, "GetAttributeRun", "ib", int32(7), true)
@@ -66,7 +68,7 @@ func TestTextAttributesAndLinks(t *testing.T) {
 	if n := cl.call(app, field, ifHyper, "GetNLinks", "")[0]; n != int32(1) {
 		t.Errorf("links %v", n)
 	}
-	for i, want := range map[int32]int32{10: 0, 13: 0, 9: -1, 14: -1} {
+	for i, want := range map[int32]int32{10: 0, 13: 0, 9: -1, 14: -1, 19: -1} {
 		if got := cl.call(app, field, ifHyper, "GetLinkIndex", "i", i)[0]; got != want {
 			t.Errorf("link at %d = %v, want %d", i, got, want)
 		}
@@ -84,6 +86,22 @@ func TestTextAttributesAndLinks(t *testing.T) {
 	}
 	if u := cl.call(app, link, ifLink, "GetURI", "i", int32(0))[0]; u != "https://x.org" {
 		t.Errorf("URI %v", u)
+	}
+
+	// The picture has its place as a Hyperlink, with no address. The text
+	// does not list it above: Orca would say "link" after it. Nor has it
+	// a link's action.
+	if v, _ := cl.call(app, pic, ifLink, "GetObject", "i", int32(0))[0].([]any); len(v) != 2 || v[1] != pic {
+		t.Errorf("its object is %v", v)
+	}
+	if s, e := cl.prop(app, pic, ifLink, "StartIndex"), cl.prop(app, pic, ifLink, "EndIndex"); s != int32(19) || e != int32(20) {
+		t.Errorf("picture range %v to %v", s, e)
+	}
+	if u := cl.call(app, pic, ifLink, "GetURI", "i", int32(0))[0]; u != "" {
+		t.Errorf("picture URI %q", u)
+	}
+	if v, _ := cl.call(app, pic, ifAcc, "GetInterfaces", "")[0].([]string); !slices.Contains(v, ifLink) || slices.Contains(v, ifAction) {
+		t.Errorf("picture interfaces %v", v)
 	}
 
 	// The format alone changes: an event says so.

@@ -27,7 +27,7 @@ type richAccess struct {
 	// runs and spans are built once for each revision of the text.
 	built bool
 	rev   uint64
-	runs  []a11y.TextRun // Link is a span's index plus 1
+	runs  []a11y.TextRun // Link is a span's index plus 1, Image a picture's
 	spans []axSpan
 	pics  []axPic // the pictures outside links that have a name
 }
@@ -192,7 +192,7 @@ func (e *RichEditor) buildAccess() {
 			}
 		}
 		next := 0 // the first mark that may still matter
-		add := func(from, to int, attrs a11y.TextAttr, link int) {
+		add := func(from, to int, attrs a11y.TextAttr, link, pic int) {
 			// Split where the marks start and end.
 			for from < to {
 				end, marked := to, a11y.TextAttr(0)
@@ -208,8 +208,9 @@ func (e *RichEditor) buildAccess() {
 					}
 				}
 				r := block
-				r.Start, r.End, r.Attrs, r.Link = from, end, block.Attrs|attrs|marked, uint64(link)
-				if r.Attrs != 0 || r.Link != 0 || r.Heading != 0 || r.Block != 0 {
+				r.Start, r.End, r.Attrs = from, end, block.Attrs|attrs|marked
+				r.Link, r.Image = uint64(link), uint64(pic)
+				if r != (a11y.TextRun{Start: from, End: end}) {
 					ax.runs = append(ax.runs, r)
 				}
 				from = end
@@ -219,7 +220,7 @@ func (e *RichEditor) buildAccess() {
 		for _, r := range e.doc.runsIn(a, b) {
 			from, to := max(r.start, a), min(r.end, b)
 			if from > pos {
-				add(pos, from, 0, 0)
+				add(pos, from, 0, 0, 0)
 				last = nil
 			}
 			var attrs a11y.TextAttr
@@ -250,18 +251,20 @@ func (e *RichEditor) buildAccess() {
 			}
 			// A picture with no alternative text is decoration, as in
 			// RichText. In a link it is part of the link's node.
+			pic := 0
 			if r.img != nil && r.link == nil && strings.TrimSpace(r.alt) != "" {
 				img := weak.Make(r.img)
 				key := ax.key(from, img)
 				kept = append(kept, axLink{from, key, img})
 				ax.pics = append(ax.pics, axPic{from, to, key, r.alt})
+				pic = len(ax.pics)
 			}
 			last = r.link
-			add(from, to, attrs, link)
+			add(from, to, attrs, link, pic)
 			pos = to
 		}
 		if pos < b {
-			add(pos, b, 0, 0)
+			add(pos, b, 0, 0, 0)
 			last = nil
 		}
 		a, last = min(b+1, len(t)), nil
@@ -270,7 +273,8 @@ func (e *RichEditor) buildAccess() {
 }
 
 // access adds the text's runs and a node for each link and named
-// picture to the editing area's node (richHook).
+// picture to the editing area's node (richHook). The runs say where in
+// the text each of them is.
 func (e *RichEditor) access(c *AccessContext) {
 	n := c.Node
 	if n.Text == nil || e.area.ed.password {
@@ -281,6 +285,7 @@ func (e *RichEditor) access(c *AccessContext) {
 	// Never nil: it says the formatting is known, if there is none.
 	runs := append([]a11y.TextRun{}, ax.runs...)
 	ids := make([]uint64, len(ax.spans))
+	picIDs := make([]uint64, len(ax.pics))
 	t := e.area.ed.text
 	wr := e.area.WindowRect()
 	// The box of text[a:b]: from the lines described, or, for a link or
@@ -311,6 +316,7 @@ func (e *RichEditor) access(c *AccessContext) {
 			}
 			v := c.Virtual(p.key, box)
 			v.Role, v.Name = a11y.RoleImage, p.name
+			picIDs[pic] = v.ID
 		}
 	}
 	for k, s := range ax.spans {
@@ -338,6 +344,9 @@ func (e *RichEditor) access(c *AccessContext) {
 	for i := range runs {
 		if l := runs[i].Link; l != 0 {
 			runs[i].Link = ids[l-1]
+		}
+		if p := runs[i].Image; p != 0 {
+			runs[i].Image = picIDs[p-1]
 		}
 	}
 	n.Text.Runs = runs

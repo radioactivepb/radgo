@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -306,6 +307,11 @@ func TestSheetsSharingALargePart(t *testing.T) {
 			}
 		}
 	})
+	// No limit: every sheet has its comments.
+	wb.maxPart = math.MaxInt64
+	if c, err := wb.Sheets[1].Comments(); err != nil || len(c) != 1 {
+		t.Errorf("no limit: %d comments, %v", len(c), err)
+	}
 }
 
 // The bounds leave room for the largest ordinary sheets.
@@ -514,7 +520,30 @@ func TestFormattedTextIsFree(t *testing.T) {
 }
 
 // A negative MaxPartSize, for trusted files, lifts the fixed totals too.
+// (The total on over-long formulas, a constant, is tested with them: a
+// shared formula of 9,000 bytes on 8,000 rows passes 64 MiB.)
 func TestNoLimitLiftsTotals(t *testing.T) {
+	long := ampBook(t, ampSheet, `<row><c><f t="shared" si="0">"`+strings.Repeat("x", 9000)+`"</f></c></row>`+
+		strings.Repeat(`<row><c><f t="shared" si="0"/></c></row>`, 8000), "", "0")
+	for _, max := range []int64{0, -1} {
+		wb, err := Open(bytes.NewReader(long), int64(len(long)), &Options{MaxPartSize: max})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := wb.Sheets[0].Rows()
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for rows.Next() {
+			n++
+		}
+		rows.Close()
+		if err := rows.Err(); max == 0 && !errors.Is(err, ErrTooLarge) || max < 0 && (err != nil || n != 8001) {
+			t.Errorf("long shared formulas, MaxPartSize %d: %d rows, %v", max, n, err)
+		}
+	}
+
 	shared, text := maxSharedBytes, maxReadAllText
 	t.Cleanup(func() { maxSharedBytes, maxReadAllText = shared, text })
 	maxSharedBytes, maxReadAllText = 1<<16, 1<<16

@@ -45,10 +45,11 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // that is repeated, or sits in a repeated row, is read once and the
 // copies share its content (do not modify it); a document whose tables
 // expand to more than MaxCells cells, rows, spanned columns and nested
-// tables included, or whose copies would hold more than 128 MiB of text
-// and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets
-// over 256 bytes add up to more than 64 MiB, or whose images
-// decompress past the total of Options.MaxPartSize. An image file that several draw:image
+// tables included, fails with ErrTooLarge, as does one whose images
+// decompress past the total of Options.MaxPartSize. Unless MaxPartSize
+// is negative, so does one whose copies would hold more than 128 MiB of
+// text and formatting (not counting 128 bytes for each), or whose link
+// targets over 256 bytes add up to more than 64 MiB. An image file that several draw:image
 // elements refer to is likewise read once and shared. Text boxes are
 // read at most 8 deep.
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {

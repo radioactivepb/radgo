@@ -9620,14 +9620,14 @@ type DropTarget interface {
 <a name="Dropdown"></a>
 ## type Dropdown
 
-Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. Validate and SetError show an error or warning under the box, as on a TextField.
+Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. A choice too wide for the box is cut with an ellipsis. Typing goes to the next option that starts with what was typed, as type\-ahead in a List does: it picks the option while the menu is closed and highlights it while the menu shows. Validate and SetError show an error or warning under the box, as on a TextField.
 
 ```go
 type Dropdown struct {
     Button
 
-    // OnChange, if set, is called when the user picks another option
-    // from the menu. Select does not call it.
+    // OnChange, if set, is called when the user picks another option,
+    // from the menu or by typing. Select does not call it.
     OnChange func(index int)
     // Validate, if set, checks the chosen index (-1 or another index
     // outside the options when none is chosen), as TextField.Validate

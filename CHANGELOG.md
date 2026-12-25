@@ -108,6 +108,7 @@ Branch `v0.6`.
 - widget, terminal: pasting into text fields, editors and the terminal no longer stops the window on Linux while another program sends the text; what is typed meanwhile follows the paste, after at most 2 seconds. `Paste` of TextArea, CodeEditor and RichEditor can return before the text is in. (#391)
 - widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours. Code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
 - widget/lspedit: a snippet's `TM_CURRENT_LINE` and `TM_CURRENT_WORD` no longer put half a character into the file when the line or word is over 4096 bytes.
+- widget (#432): a Dropdown cuts a choice too wide for it with an ellipsis before the arrow. Typing in a Dropdown goes to the next option that starts with what was typed, closed and open.
 
 ## Unreleased (0.5.2)
 

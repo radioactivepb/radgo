@@ -48,7 +48,8 @@ type RichEditorOptions struct {
 //
 // Keys: Enter splits the paragraph; on an empty list item it outdents,
 // and at the top level ends the list; on an empty last code line it
-// leaves the code block. Shift+Enter inserts a line break (in a heading
+// leaves the code block, and so does a second empty last line of kept
+// source. Shift+Enter inserts a line break (in a heading
 // of level 3 to 6 it splits the paragraph, as Enter does). Backspace at
 // a paragraph's start first takes its format off (list marker, quote,
 // heading), then joins it to the paragraph before. Tab and Shift+Tab

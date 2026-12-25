@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -442,30 +443,101 @@ func TestPrintChosenPages(t *testing.T) {
 	}
 }
 
-// KDE's backend answers a job that lp took with "cancelled" (Plasma 5)
-// or "failed" (Plasma 6).
+// printKWin answers as KWin does, naming version.
+func printKWin(t *testing.T, version string) {
+	t.Helper()
+	c, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.Export("/KWin", "org.kde.KWin", &dbus.Interface{Methods: map[string]dbus.Method{
+		"supportInformation": {Out: "s", Call: func(*dbus.Message, []any) ([]any, error) {
+			// The start of KWin 5.27.11's answer.
+			return []any{"KWin Support Information:\n\nVersion\n=======\nKWin version: " + version +
+				"\nQt Version: 5.15.13\n"}, nil
+		}},
+	}})
+	if _, err := c.RequestName(context.Background(), "org.kde.KWin", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// KDE's backend answers a job that lp took with "cancelled" up to Plasma
+// 6.3 and with "failed" from 6.4, and the Print step there is never the
+// user's cancel.
 func TestPrintKDEAnswer(t *testing.T) {
+	refused := portal.ErrFailed
 	for _, c := range []struct {
-		yes, version string // how the settings say yes, $KDE_SESSION_VERSION
-		code         uint32
-		want         error
+		yes     string // how the settings say yes
+		env     string // $KDE_SESSION_VERSION
+		kwin    string // KWin's version; "" for no KWin
+		code    uint32
+		printed bool
+		want    error
 	}{
-		{"yes", "5", 1, nil},
-		{"yes", "5", 2, nil},
-		{"yes", "", 1, nil},
-		{"yes", "6", 2, nil},
-		{"yes", "6", 1, ErrCancelled},
-		{"true", "5", 1, ErrCancelled},
-		{"true", "5", 2, portal.ErrFailed},
+		{"yes", "5", "", 1, true, nil},
+		{"yes", "5", "", 2, false, refused},
+		{"yes", "6", "6.0.0", 1, true, nil},
+		{"yes", "6", "6.3.6", 1, true, nil},
+		{"yes", "6", "6.3.6", 2, false, refused},
+		{"yes", "6", "6.4.0", 2, true, nil},
+		{"yes", "6", "6.4.0", 1, false, refused},
+		{"yes", "6", "6.10.1", 2, true, nil},
+		{"yes", "6", "7.0.0", 2, false, refused},
+		{"yes", "6", "7.0.0", 1, false, refused},
+		{"yes", "7", "", 2, false, refused},
+		{"yes", "6", "", 1, true, nil},
+		{"yes", "6", "", 2, true, nil},
+		{"yes", "6", "garbled", 2, true, nil},
+		{"yes", "", "", 1, true, nil},
+		{"yes", "", "6.4.0", 1, true, nil},
+		{"true", "5", "", 1, false, ErrCancelled}, // GTK's
+		{"true", "5", "", 2, false, portal.ErrFailed},
 	} {
-		f := printFakeStart(t)
-		t.Setenv("KDE_SESSION_VERSION", c.version)
-		f.mu.Lock()
-		f.extra, f.printCode = map[string]any{"collate": c.yes}, c.code
-		f.mu.Unlock()
-		setup, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil)
-		if !errors.Is(err, c.want) || (c.want == nil) != (setup != nil) {
-			t.Errorf("%+v: %v, %v", c, setup, err)
-		}
+		t.Run(fmt.Sprintf("%s env=%s kwin=%s code=%d", c.yes, c.env, c.kwin, c.code), func(t *testing.T) {
+			f := printFakeStart(t)
+			t.Setenv("KDE_SESSION_VERSION", c.env)
+			if c.kwin != "" {
+				printKWin(t, c.kwin)
+			}
+			f.mu.Lock()
+			f.extra, f.printCode = map[string]any{"collate": c.yes}, c.code
+			f.mu.Unlock()
+			setup, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil)
+			if c.printed {
+				if err != nil || setup == nil {
+					t.Fatalf("%v, %v, want printed", setup, err)
+				}
+				return
+			}
+			if !errors.Is(err, c.want) || setup != nil {
+				t.Fatalf("%v, %v, want %v", setup, err, c.want)
+			}
+			if c.yes == "yes" && errors.Is(err, ErrCancelled) {
+				t.Errorf("KDE's refusal reads as the user's cancel: %v", err)
+			}
+		})
+	}
+}
+
+// A KWin that does not answer leaves the version unknown.
+func TestPrintKDEHungKWin(t *testing.T) {
+	f := printFakeStart(t)
+	t.Setenv("KDE_SESSION_VERSION", "6")
+	kwin, err := dbus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { kwin.Close() })
+	if _, err := kwin.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+		"RequestName", "su", false, "org.kde.KWin", uint32(4)); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.extra, f.printCode = map[string]any{"collate": "yes"}, 2
+	f.mu.Unlock()
+	if _, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil); err != nil {
+		t.Fatal(err)
 	}
 }

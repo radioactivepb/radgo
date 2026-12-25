@@ -115,6 +115,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
 	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
+	b.setQuitHandler() // after AppKit has installed its own
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	b.loop = mainloop.Open(b.wake, b.runModal)
 	return b, nil
@@ -216,6 +217,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	b.startQuitGrace()
 	for {
 		pool := darwin.PoolPush()
 		// Wait for the first event, no longer than the timeout, the next
@@ -268,6 +270,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		}
 		b.finishOwnDrag()
 		b.settleDrop()
+		b.endIgnoredQuit()
 		darwin.PoolPop(pool)
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
@@ -969,6 +972,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	}
 	b.windows = append(b.windows, cw)
+	b.delegate.quit.opened()
 	b.observeWindow(win)
 	w.width, w.height = 0, 0 // so sync reports the first size
 	cw.sync()

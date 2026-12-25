@@ -17,9 +17,13 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.7)
 
 ### RadLib
+- text/vt/keys (#546, breaking; the package is Experimental): a key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key and codes of their own for the keypad's navigation keys. `EncodeRune` and `USText` take `Mods`.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
+
+### RadUI
+- widget/terminal/keymap (#546, new, Experimental): turns window's key events into the keys that radlib/text/vt/keys encodes.
 
 ## 0.6.2 (2026-12-25)
 

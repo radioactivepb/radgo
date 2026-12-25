@@ -320,7 +320,11 @@ func (b *Binding) semAskRuns(runs []lsp.Span, done func(error)) (cancel func()) 
 			}
 			if from, to, ok := b.span(v, sp); err == nil && ok {
 				if toks, ok := b.semTokens(r, p.Version(), b.sem.changes-changes); ok {
-					b.ed.SetTokens(joinTokens(b.ed.Tokens(), toks, from, to), b.semLook)
+					old := b.ed.Tokens()
+					if len(old)+len(toks) > semMaxTokens {
+						old = b.tokensIn(old, v, runs)
+					}
+					b.ed.SetTokens(joinTokens(old, toks, from, to), b.semLook)
 				}
 			}
 			if failed == nil {
@@ -503,6 +507,25 @@ func covered(cover, view []lsp.Span) bool {
 		}
 	}
 	return true
+}
+
+// tokensIn returns those of toks, which are in order, that are in one of
+// runs, spans in the text of version v.
+func (b *Binding) tokensIn(toks []widget.CodeToken, v int32, runs []lsp.Span) []widget.CodeToken {
+	var out []widget.CodeToken
+	i := 0
+	for _, r := range runs {
+		from, to, ok := b.span(v, r)
+		if !ok {
+			return nil
+		}
+		for ; i < len(toks) && toks[i].Start < to; i++ {
+			if toks[i].End > from {
+				out = append(out, toks[i])
+			}
+		}
+	}
+	return out
 }
 
 // joinTokens puts toks, the tokens of [from, to) and some near it, in

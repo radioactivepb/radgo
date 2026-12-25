@@ -100,6 +100,9 @@ func keepsLine(snap buffer.Snapshot, r lsp.FoldingRange) bool {
 func (b *Binding) askHints() {
 	x := &b.ext
 	runs := b.askRuns()
+	if n := len(runs); n > 1 && x.hintWhole && !x.hintSplit {
+		runs = []lsp.Span{{Start: runs[0].Start, End: runs[n-1].End}}
+	}
 	x.hintCover, x.hintVer = runs, b.doc.Version()
 	ps := make([]*lsp.Pending[[]lsp.InlayHint], len(runs))
 	for i, sp := range runs {
@@ -110,8 +113,11 @@ func (b *Binding) askHints() {
 		for k, hs := range answers {
 			for i := range hs {
 				// With several runs, one must not give what is another's.
-				if o := hs[i].Offset; len(runs) == 1 || o >= runs[k].Start && o <= runs[k].End {
+				o := hs[i].Offset
+				if len(runs) == 1 || o >= runs[k].Start && o <= runs[k].End {
 					out = append(out, inlayHint(&hs[i]))
+				} else if k > 0 && o < runs[k-1].End || k+1 < len(runs) && o > runs[k+1].Start {
+					x.hintWhole = true
 				}
 			}
 		}
@@ -120,6 +126,12 @@ func (b *Binding) askHints() {
 		}
 		b.hintsSet = true
 		b.ed.SetInlayHints(out)
+	}, func() bool {
+		if !x.hintWhole || x.hintSplit {
+			return false
+		}
+		x.hintSplit = true
+		return true
 	})
 }
 

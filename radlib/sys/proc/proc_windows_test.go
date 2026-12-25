@@ -109,7 +109,10 @@ func TestProcEndConsoleWindow(t *testing.T) {
 func TestProcEndKeepsConsole(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "pids")
 	helper := procHelperCmd("tree:1:sleep")
-	host := filepath.Join(os.Getenv("SystemRoot"), "System32", "conhost.exe")
+	host := filepath.Join(os.Getenv("SystemRoot"), "Sysnative", "conhost.exe")
+	if _, err := os.Stat(host); err != nil { // Sysnative is there for 32-bit programs on 64-bit Windows only
+		host = filepath.Join(os.Getenv("SystemRoot"), "System32", "conhost.exe")
+	}
 	cmd := exec.Command(host, helper.Args...)
 	cmd.Env = append(helper.Env, procHelperOutEnv+"="+file)
 	if err := cmd.Start(); err != nil {

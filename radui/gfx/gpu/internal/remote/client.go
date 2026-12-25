@@ -438,12 +438,13 @@ func (d *Device) look() {
 	d.heard, d.drew = false, false
 	quiet, still := d.quiet, d.still
 	hung := len(d.owed) > 0 && quiet >= d.lim.quiet
+	idle := still >= d.lim.drawing
 	d.mu.Unlock()
 	switch {
 	case hung:
 		d.fail(fmt.Errorf("remote: %w: it hadn't answered for %v", ErrEnded, quiet.Round(100*time.Millisecond)))
 		return
-	case still >= d.lim.drawing:
+	case idle:
 		d.fail(fmt.Errorf("remote: %w: the card hadn't drawn anything for %v", ErrEnded, still.Round(100*time.Millisecond)))
 		return
 	}

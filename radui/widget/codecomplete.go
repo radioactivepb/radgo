@@ -178,6 +178,9 @@ func (c *CodeEditor) Complete() {
 // last ask. A client drops answers to earlier asks, and calls Complete
 // again to replace a list the server marked incomplete.
 //
+// An answer to an ask is dropped when the editor has lost the keyboard
+// since, and the list does not open over what has it now.
+//
 // The list is dropped, and one showing is kept, when it no longer fits
 // the text: the caret has gone before offset or off its line, what was
 // typed since is not a word, or the caret is past text that the program
@@ -307,9 +310,12 @@ func (c *CodeEditor) CompletionsShown() bool { return c.comp != nil }
 // focusLost closes the list when the editor loses the keyboard, but for
 // a press on the list itself, which clears the focus (the list cannot
 // take it): the focus comes back when the list closes, or now when the
-// press picked nothing.
+// press picked nothing. An answer still on its way is dropped.
 func (c *CodeEditor) focusLost() {
 	cp, r := c.comp, c.root
+	if r == nil || r.buttons == 0 || cp == nil || !cp.list.hovered {
+		c.compAsk.reset = true
+	}
 	if cp == nil {
 		return
 	}
@@ -479,6 +485,11 @@ func (c *CodeEditor) typedForCompletion(s string) {
 	}
 }
 
+// completionPreselecter is the Data of an item that is selected, not the
+// first, while nothing of the word is typed: widget/lspedit's for the
+// item a language server preselects.
+type completionPreselecter interface{ CompletionPreselected() bool }
+
 // refilterCompletions narrows the list to the items that match the
 // word typed so far. It closes the list and reports false when none
 // match.
@@ -523,7 +534,14 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 	l := cp.list
 	l.RowHeight = c.lineH() + 6
 	l.SetCount(len(cp.hits))
-	l.Select(0)
+	sel := 0
+	if q == "" {
+		sel = max(0, slices.IndexFunc(cp.hits, func(i int) bool {
+			p, ok := cp.items[i].Data.(completionPreselecter)
+			return ok && p.CompletionPreselected()
+		}))
+	}
+	l.Select(sel)
 	cp.moved = false
 	h := float64(min(len(cp.hits), codeCompRows)) * l.RowHeight
 	cols := 16

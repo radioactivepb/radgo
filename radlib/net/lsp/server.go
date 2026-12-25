@@ -98,10 +98,11 @@ func (s *ServerConfig) Find(ctx context.Context) (string, error) {
 
 // Start finds the server's program and runs it for the project in the
 // folder root, as the function Start does. The server gets the
-// environment of the user's login shell. opt.RootURI is set to root
-// when it is empty. With root "" the server has no project: it runs in
-// the home folder and no RootURI is sent. opt may be nil and is not
-// changed.
+// environment of the user's login shell, without the relative folders of
+// its PATH, which would name folders of the project. opt.RootURI is set
+// to root when it is empty. With root "" the server has no project: it
+// runs in the home folder and no RootURI is sent. opt may be nil and is
+// not changed.
 //
 // A language server runs code that the project chooses (build scripts,
 // plugins, a project's own compiler), so start one only for folders the
@@ -117,6 +118,7 @@ func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*C
 	}
 	cmd := exec.Command(exe, s.Args...)
 	env, _ := shellenv.Environ(ctx) // the process's own when the shell fails
+	env = absolutePATH(env)
 	if runtime.GOOS == "windows" {
 		// cmd.exe, which runs .cmd servers such as npm's, would look for
 		// programs such as node in the project's folder first.
@@ -132,6 +134,36 @@ func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*C
 		cmd.Dir = home
 	}
 	return Start(ctx, cmd, &o)
+}
+
+// absolutePATH returns env without the relative folders of its PATH, an
+// empty one included, which means the current folder. The server runs in
+// the project's folder, and the programs that it starts by name (also the
+// interpreter in "#!/usr/bin/env node") must not come from there.
+func absolutePATH(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		key, list, _ := strings.Cut(kv, "=")
+		if key != "PATH" && (runtime.GOOS != "windows" || !strings.EqualFold(key, "PATH")) {
+			out = append(out, kv)
+			continue
+		}
+		var dirs []string
+		for _, d := range filepath.SplitList(list) {
+			if !filepath.IsAbs(d) {
+				continue
+			}
+			if strings.ContainsRune(d, filepath.ListSeparator) {
+				d = `"` + d + `"` // it was quoted, on Windows
+			}
+			dirs = append(dirs, d)
+		}
+		// With none left it goes: an empty PATH is the current folder too.
+		if len(dirs) > 0 {
+			out = append(out, key+"="+strings.Join(dirs, string(filepath.ListSeparator)))
+		}
+	}
+	return out
 }
 
 // FindRoot returns the project root of the folder dir: the nearest

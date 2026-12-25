@@ -20,6 +20,7 @@ type parkState struct {
 func init() {
 	treehook.Park = func(w, by, root any) { park(w.(Widget), by, root.(*Root)) }
 	treehook.WorkRoot = func(w any) any { return workRoot(w.(Widget).WidgetBase()) }
+	treehook.Outlive = func(w any) { w.(Widget).WidgetBase().outlives = true }
 	treehook.OnPark = func(w any, changed func()) { w.(Widget).WidgetBase().onPark = changed }
 	treehook.Move = func(ws []any, fn func()) {
 		kept := make([]Widget, len(ws))

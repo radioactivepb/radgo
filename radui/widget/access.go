@@ -533,6 +533,7 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		req.X, req.Y = req.X/z, req.Y/z
 	}
 	below := len(r.layers)
+	defer r.actOn(w)()
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		r.accessOpened(w, below)
 		return

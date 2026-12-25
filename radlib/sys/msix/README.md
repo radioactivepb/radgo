@@ -95,7 +95,9 @@ type Package struct {
     // Family is the package family name, "Name_publisherid".
     Family string
     // Aliases are the full paths of the package's execution aliases that
-    // are turned on, sorted by name; empty when there are none.
+    // are turned on, sorted by name; empty when there are none. They are
+    // the files Windows keeps for them; that one turned off in Settings has
+    // none has not been checked.
     Aliases []string
 }
 ```

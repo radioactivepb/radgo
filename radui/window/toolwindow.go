@@ -17,8 +17,6 @@ import (
 
 // ToolWindow reports whether the window was opened with
 // Options.ToolWindow and an Owner.
-//
-// Experimental: new in 0.3.
 func (w *Window) ToolWindow() bool { return w.tool }
 
 // placeStart keeps a start position (Options.Positioned) inside the

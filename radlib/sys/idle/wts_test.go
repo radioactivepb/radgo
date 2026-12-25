@@ -14,6 +14,9 @@ func TestIdleSince(t *testing.T) {
 		{1000, 400, 600 * time.Millisecond},
 		{5, 0xFFFFFFFB, 10 * time.Millisecond}, // across the 49.7-day wrap
 		{7, 7, 0},
+		{1000, 1016, 0},     // the input's tick a little ahead of now
+		{0xFFFFFFF0, 16, 0}, // and across the wrap
+		{100_000, 160_001, (1<<32 - 60_001) * time.Millisecond}, // past the margin
 	} {
 		if got := idleSince(tc.now, tc.last); got != tc.want {
 			t.Errorf("idleSince(%d, %d) = %v, want %v", tc.now, tc.last, got, tc.want)

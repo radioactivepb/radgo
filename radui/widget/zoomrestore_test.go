@@ -25,3 +25,18 @@ func TestZoomViewSetZoomBeforeLayout(t *testing.T) {
 		}
 	}
 }
+
+// So is one restored while the picture is still loading, in a view that
+// is already laid out.
+func TestZoomViewSetZoomBeforeImage(t *testing.T) {
+	v := NewZoomView()
+	r, h := newTestRoot(t, 400, 300, v)
+	r.Paint(h.Framebuffer())
+	v.SetZoom(0.25)
+	r.Paint(h.Framebuffer())
+	v.SetImage(gfx.NewSurface(4000, 3000))
+	r.Layout()
+	if v.Zoom() != 0.25 {
+		t.Errorf("zoom %v, want 0.25", v.Zoom())
+	}
+}

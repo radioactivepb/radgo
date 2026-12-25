@@ -683,65 +683,133 @@ func TestWinRenderLostAtRest(t *testing.T) {
 	}
 }
 
-// While a driver that hangs still holds the window, GDI isn't used on it, the
-// app goes on, and its last frame comes to the window afterwards.
-func TestWinRenderStuck(t *testing.T) {
-	f := newWinRenderFixture(t)
-	hangs := make(chan struct{})
-	f.r.hangs = hangs
+// slowCopies has the copies that another thread makes wait for the test. It
+// returns how many were begun.
+func slowCopies(t *testing.T) (begun *atomic.Int32, let chan struct{}) {
+	begun, let = new(atomic.Int32), make(chan struct{})
+	old := copyFrame
+	copyFrame = func(hwnd win32.HWND, pix []byte, w, h int) {
+		begun.Add(1)
+		<-let
+		old(hwnd, pix, w, h)
+	}
+	t.Cleanup(func() { copyFrame = old })
+	return begun, let
+}
+
+// hang has the Renderer fail, whose driver hangs until the test closes the
+// channel.
+func (f *winRenderFixture) hang() (over chan struct{}) {
+	f.t.Helper()
+	over = make(chan struct{})
+	f.r.hangs = over
 	f.frame()
-	f.settle()
 	f.r.readyErr = errors.New("hung")
 	if f.w.BeginFrame() != nil {
-		t.Fatal("a canvas")
+		f.t.Fatal("a canvas")
 	}
-	for _, c := range []gfx.Color{winEdgeColor, winCPUColor} {
-		f.w.Framebuffer().Clear(c)
-		f.present()
-		f.settle()
-		if age := f.w.FramebufferAge(); age != 1 {
-			t.Errorf("FramebufferAge = %d, want 1", age)
+	f.r.readyErr = nil
+	return over
+}
+
+func (f *winRenderFixture) clear(c gfx.Color, damage ...gfx.Rect) {
+	f.t.Helper()
+	f.w.Framebuffer().Clear(c)
+	f.present(damage...)
+	f.settle()
+	if age := f.w.FramebufferAge(); age != 1 {
+		f.t.Errorf("FramebufferAge = %d, want 1", age)
+	}
+}
+
+// shows waits until the window shows the colour.
+func (f *winRenderFixture) shows(c gfx.Color) {
+	f.t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+		f.events()
+		var got uint32
+		f.ui(func() {
+			dc := win32.GetDC(f.ww.hwnd)
+			got, _ = win32.GetPixel(dc, 100, 100)
+			win32.ReleaseDC(f.ww.hwnd, dc)
+		})
+		if got == colorRef(c) {
+			return
 		}
 	}
+	f.pixel(f.w, 100, 100, c)
+}
+
+// While a driver that hangs still has its hands on the window, another thread
+// draws on it. If that has to wait for the driver the app goes on, and its
+// last frame comes to the window afterwards.
+func TestWinRenderStuck(t *testing.T) {
+	f := newWinRenderFixture(t)
+	begun, let := slowCopies(t)
+	over := f.hang()
+	f.clear(winEdgeColor)
+	f.clear(winCPUColor, gfx.Rect{W: 1, H: 1})
 	f.ui(func() {
 		win32.InvalidateRect(f.ww.hwnd, nil, false)
 		win32.UpdateWindow(f.ww.hwnd)
 	})
 	f.pixel(f.w, 100, 100, winFrameColor)
-	// Another Renderer's window would have to wait as well.
-	f.r.readyErr = nil
+	if n := begun.Load(); n != 1 {
+		t.Errorf("%d copies at once", n)
+	}
+	// Another Renderer's frames could come to the window first.
 	f.ui(func() { f.ww.gpu.after = time.Time{} })
 	if f.w.BeginFrame() != nil {
-		t.Error("a canvas on a window that is stuck")
+		t.Error("a canvas during a copy")
 	}
-	close(hangs)
+	let <- struct{}{} // the first one
+	close(let)
+	f.shows(winCPUColor)
+	close(over)
 	f.r.displays[0].wake()
 	f.settle()
-	f.pixel(f.w, 100, 100, winCPUColor)
+	f.clear(winEdgeColor)
+	f.pixel(f.w, 100, 100, winEdgeColor)
+	if n := begun.Load(); n != 2 {
+		t.Errorf("%d copies", n)
+	}
 	if f.w.BeginFrame() == nil {
 		t.Error("no canvas afterwards")
 	}
 }
 
+// If GDI doesn't have to wait, the window isn't behind.
+func TestWinRenderStuckNot(t *testing.T) {
+	f := newWinRenderFixture(t)
+	over := f.hang()
+	for _, c := range []gfx.Color{winCPUColor, winEdgeColor, winCPUColor} {
+		f.clear(c)
+		f.shows(c)
+	}
+	// The card can be tried again before the system has ended the helper.
+	f.ui(func() { f.ww.gpu.after = time.Time{} })
+	f.frame()
+	f.pixel(f.w, 100, 100, winFrameColor)
+	close(over)
+	f.r.displays[0].wake()
+	f.settle()
+	f.pixel(f.w, 100, 100, winFrameColor)
+}
+
 // The last frame isn't lost if the app asks for the next Renderer before the
-// UI thread has seen that the window is free again.
+// UI thread has seen that the copy is made.
 func TestWinRenderStuckThenReady(t *testing.T) {
 	f := newWinRenderFixture(t)
-	hangs := make(chan struct{})
-	f.r.hangs = hangs
-	f.frame()
-	f.settle()
-	f.r.readyErr = errors.New("hung")
-	if f.w.BeginFrame() != nil {
-		t.Fatal("a canvas")
-	}
-	f.cpu()
-	f.r.readyErr = nil
+	_, let := slowCopies(t)
+	over := f.hang()
+	f.clear(winEdgeColor)
+	f.clear(winCPUColor)
 	f.ui(func() { f.ww.gpu.after = time.Time{} })
-	close(hangs)
+	close(over)
+	close(let)
 	f.w.FramePending()
 	f.settle()
-	f.pixel(f.w, 100, 100, winCPUColor)
+	f.shows(winCPUColor)
 }
 
 // While a driver may hang, a window that grows isn't touched with GDI.

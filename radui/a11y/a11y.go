@@ -83,7 +83,12 @@
 // code, strikethrough, spelling errors and links in attributed strings,
 // and nothing about headings, lists or quotes. None of this has been
 // heard with Orca, Narrator or VoiceOver yet. Package widget's
-// RichEditor gives its text this way.
+// RichEditor gives its text this way. VoiceOver does not look into
+// static text, so the macOS adapter shows a label (RoleLabel) that has
+// links as its stretches of plain text and its links, one after another.
+// Those stretches take no SetSelection request. A label that also has
+// the keyboard focus, or takes it, or has a Description, is a group
+// named by the whole text around them.
 //
 // # Lists
 //

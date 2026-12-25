@@ -6,11 +6,13 @@ import (
 )
 
 // A change is one key whose value differs between two documents: a
-// value to set, or del for a key that is gone.
+// value to set, del for a key that is gone, or table for a table that is
+// there though it has no keys.
 type change struct {
-	path []string
-	val  any
-	del  bool
+	path  []string
+	val   any
+	del   bool
+	table bool
 }
 
 // diff appends to out the keys whose values differ between old and new.
@@ -22,7 +24,7 @@ func diff(old, new map[string]any, path []string, out *[]change) {
 		ov, ok := old[k]
 		nsub, nIsMap := nv.(map[string]any)
 		if nIsMap {
-			osub, _ := ov.(map[string]any)
+			osub, wasMap := ov.(map[string]any)
 			if !ok || osub == nil {
 				osub = map[string]any{}
 				if ok {
@@ -31,6 +33,10 @@ func diff(old, new map[string]any, path []string, out *[]change) {
 				}
 			}
 			diff(osub, nsub, p, out)
+			if len(nsub) == 0 && (!wasMap || len(osub) > 0) {
+				// After the keys that went, which take an empty table along.
+				*out = append(*out, change{path: p, table: true})
+			}
 			continue
 		}
 		if !ok || !reflect.DeepEqual(ov, nv) {
@@ -69,6 +75,14 @@ func setPath(m map[string]any, path []string, v any) {
 		m = t
 	}
 	m[path[len(path)-1]] = v
+}
+
+// makeTable makes the table at path if there is none.
+func makeTable(m map[string]any, path []string) {
+	v, _ := getPath(m, path)
+	if _, ok := v.(map[string]any); !ok {
+		setPath(m, path, map[string]any{})
+	}
 }
 
 // delPath removes the key at path and any table it leaves empty.

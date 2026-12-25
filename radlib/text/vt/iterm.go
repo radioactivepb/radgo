@@ -40,6 +40,7 @@ func (s *Screen) osc1337File(p []byte) bool {
 		s.gfx.file = nil
 		args, data, ok := bytes.Cut(val, []byte{':'})
 		if !ok || !itermInline(args) || !s.workLeft() {
+			s.unknown()
 			return true
 		}
 		f := &itermFile{args: args}
@@ -134,15 +135,30 @@ func (s *Screen) showItermFile(f *itermFile) {
 		f.decode(f.rest)
 	}
 	if f.bad || !s.workLeft() {
+		s.unknown()
 		return
 	}
-	pix, err := s.decodePicture(f.data)
-	if err != nil {
-		return
-	}
+	var pix *image.RGBA
+	work, limit, data := s.workCount(), s.imageLimit(), f.data
+	args := bytes.Clone(f.args) // they may be part of a string of the parser
+	s.besides(func() { pix, _ = decodePicture(data, limit, &work) }, func(ok bool) {
+		if !ok {
+			return
+		}
+		s.addWork(work.done)
+		if pix == nil {
+			s.unknown()
+			return
+		}
+		s.placeItermFile(args, pix)
+	})
+}
+
+// placeItermFile shows the picture of a file at the cursor.
+func (s *Screen) placeItermFile(args []byte, pix *image.RGBA) {
 	var width, height string
 	keep, stay := true, false
-	eachItermArg(f.args, func(k, v string) {
+	eachItermArg(args, func(k, v string) {
 		switch k {
 		case "width":
 			width = v
@@ -232,10 +248,9 @@ var errNoPicture = errors.New("not a PNG, JPEG, GIF or uncompressed TIFF")
 // decodePicture decodes a PNG, a JPEG, upright as its EXIF data says, the
 // first picture of a GIF, or the first page of a TIFF without compression,
 // which is what chafa sends. One whose pixels, as RGBA, take more than the
-// limit is refused before it is decoded. The work counts, done in vain or
-// not.
-func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
-	limit := s.imageLimit()
+// limit, in bytes, is refused before it is decoded. The work counts, done in
+// vain or not.
+func decodePicture(raw []byte, limit int64, work *workCount) (*image.RGBA, error) {
 	fits := func(w, h int) bool {
 		return w > 0 && h > 0 && w <= maxImageSide && h <= maxImageSide && fitsLimit(w, h, 4, limit)
 	}
@@ -246,7 +261,7 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 	case bytes.HasPrefix(raw, []byte("\x89PNG")):
 		c := &kittyCmd{format: 100}
 		png, err := decodeImage(c, raw, limit)
-		s.addWork(c.work)
+		work.add(c.work)
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +276,7 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 		if !fits(info.Width, info.Height) || cost.scans > cost.maxScans() || cost.memory(turn > 1) > 4*limit {
 			return nil, errImageTooLarge
 		}
-		if !s.chargeWork(cost.work()) {
+		if !work.charge(cost.work()) {
 			return nil, errImageBusy
 		}
 		if img, err = jpeg.Decode(bytes.NewReader(raw)); err != nil {
@@ -276,7 +291,7 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 		if !fits(cfg.Width, cfg.Height) {
 			return nil, errImageTooLarge
 		}
-		s.addWork(int64(cfg.Width) * int64(cfg.Height) * 8)
+		work.add(int64(cfg.Width) * int64(cfg.Height) * 8)
 		if img, err = gif.Decode(bytes.NewReader(raw)); err != nil {
 			return nil, err
 		}
@@ -284,7 +299,7 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 		canvas = image.Rect(0, 0, cfg.Width, cfg.Height)
 	case bytes.HasPrefix(raw, []byte("II*\x00")), bytes.HasPrefix(raw, []byte("MM\x00*")):
 		var err error
-		if img, err = s.decodeTIFF(raw, limit); err != nil {
+		if img, err = decodeTIFF(raw, limit, work); err != nil {
 			return nil, err
 		}
 		canvas = img.Bounds()
@@ -304,9 +319,9 @@ func (s *Screen) decodePicture(raw []byte) (*image.RGBA, error) {
 const maxTIFFPages = 16
 
 // decodeTIFF decodes the first page of a TIFF without compression.
-func (s *Screen) decodeTIFF(raw []byte, limit int64) (image.Image, error) {
+func decodeTIFF(raw []byte, limit int64, work *workCount) (image.Image, error) {
 	size := int64(len(raw))
-	if !s.chargeWork(2 * maxTIFFPages * min(size, 64<<10)) {
+	if !work.charge(2 * maxTIFFPages * min(size, 64<<10)) {
 		return nil, errImageBusy
 	}
 	d := tiff.Decoder{MaxPixels: int(limit / 4), MaxPages: maxTIFFPages}
@@ -331,7 +346,7 @@ func (s *Screen) decodeTIFF(raw []byte, limit int64) (image.Image, error) {
 	if pixels*4 > limit || tile+min(2*tile, size)+pixels*8 > 4*limit+64<<10 {
 		return nil, errImageTooLarge
 	}
-	if !s.chargeWork(int64(across)*int64(down)*(tile+1<<10) + pixels*8) {
+	if !work.charge(int64(across)*int64(down)*(tile+1<<10) + pixels*8) {
 		return nil, errImageBusy
 	}
 	return f.Decode(0)

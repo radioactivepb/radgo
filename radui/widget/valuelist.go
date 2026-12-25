@@ -107,8 +107,6 @@ func (d *DropdownOf[T]) SelectItem(v T) bool {
 // user's picks set v before OnChange is called. The embedded Dropdown's
 // BindSelected binds the index instead. Binding again (or
 // BindSelectedItem(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func()) {
 	return d.bound.bind(v, func(x T) {
 		if cur, ok := d.SelectedItem(); !ok || cur != x {
@@ -348,8 +346,6 @@ func (l *ListOf[T]) SetItems(items []T) {
 // place: SetItems copies what v holds, so a change in place is not seen.
 // Binding again (or BindItems(nil)) ends the previous binding. See
 // Bind.
-//
-// Experimental: see Value.
 func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func()) {
 	return l.bound.bind(v, func(items []T) {
 		if !slices.Equal(l.items, items) {

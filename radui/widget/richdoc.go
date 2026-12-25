@@ -11,14 +11,9 @@ import (
 )
 
 // TextFormat is a set of inline formats of a RichEditor's text.
-//
-// Experimental: new in 0.3; RichEditor's API may grow or change before
-// it is declared stable.
 type TextFormat uint8
 
 // Inline formats.
-//
-// Experimental: new in 0.3, with TextFormat.
 const (
 	FormatBold TextFormat = 1 << iota
 	FormatItalic
@@ -28,15 +23,10 @@ const (
 
 // MaxRichIndent is how deep RichEditor nests lists. A Markdown list
 // nested deeper is kept as source.
-//
-// Experimental: new in 0.3, with RichEditor.
 const MaxRichIndent = 8
 
 // ParagraphFormat is the block-level format of one paragraph of a
 // RichEditor. The zero value is a plain paragraph.
-//
-// Experimental: new in 0.3; fields may be added before it is declared
-// stable.
 type ParagraphFormat struct {
 	// Kind is BlockParagraph, BlockHeading, BlockItem or BlockCode;
 	// other kinds read as BlockParagraph.

@@ -15,6 +15,12 @@ import (
 // default platform, with the allowlist at allowPath ("" for none).
 func checkDirs(t *testing.T, name, allowPath string) *Report {
 	t.Helper()
+	return checkDirsAccept(t, name, allowPath, "")
+}
+
+// checkDirsAccept is checkDirs with a list of accepted new names.
+func checkDirsAccept(t *testing.T, name, allowPath, acceptPath string) *Report {
+	t.Helper()
 	res := &resolver{noDownload: true, modSrc: map[string]string{}}
 	defer res.Close()
 	trees := make([]*tree, 2)
@@ -34,7 +40,14 @@ func checkDirs(t *testing.T, name, allowPath string) *Report {
 			t.Fatal(err)
 		}
 	}
-	r, err := check(trees[0], trees[1], defaultPlatforms, allow)
+	var accept []*newEntry
+	if acceptPath != "" {
+		var err error
+		if accept, err = readNewNames(acceptPath, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := check(trees[0], trees[1], defaultPlatforms, allow, accept)
 	if err != nil {
 		t.Fatal(err)
 	}

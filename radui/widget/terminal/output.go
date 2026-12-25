@@ -64,7 +64,7 @@ func onlcr(p []byte) []byte {
 // shown, so it keeps its place. It is for the UI goroutine; from another goroutine use
 // Writer. It never fails.
 func (o *Output) Write(p []byte) (int, error) {
-	if len(o.c.queue) > 0 || len(p) > feedPiece {
+	if len(o.c.queue) > 0 || len(p) > feedPiece || o.c.scr.Waiting() {
 		o.c.enqueue(onlcr(bytes.Clone(p)), nil)
 	} else {
 		o.c.write(onlcr(p))

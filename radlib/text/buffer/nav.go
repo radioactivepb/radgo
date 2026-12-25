@@ -157,8 +157,6 @@ func (s Snapshot) NextWord(off int) int { return s.NextWordOptions(off, nil) }
 
 // NextWordOptions is [Snapshot.NextWord] with options for finding words,
 // such as a dictionary for Thai. A nil o is the same as NextWord.
-//
-// Experimental: new in 0.4.
 func (s Snapshot) NextWordOptions(off int, o *segment.Options) int {
 	off = s.clamp(off)
 	line, st, end := s.lineBounds(off)
@@ -184,8 +182,6 @@ func (s Snapshot) PrevWord(off int) int { return s.PrevWordOptions(off, nil) }
 
 // PrevWordOptions is [Snapshot.PrevWord] with options for finding words. A
 // nil o is the same as PrevWord.
-//
-// Experimental: new in 0.4.
 func (s Snapshot) PrevWordOptions(off int, o *segment.Options) int {
 	off = s.clamp(off)
 	line, st, end := s.lineBounds(off)
@@ -219,8 +215,6 @@ func (s Snapshot) WordAt(off int) (start, end int) { return s.WordAtOptions(off,
 
 // WordAtOptions is [Snapshot.WordAt] with options for finding words. A nil
 // o is the same as WordAt.
-//
-// Experimental: new in 0.4.
 func (s Snapshot) WordAtOptions(off int, o *segment.Options) (start, end int) {
 	off = s.clamp(off)
 	_, st, e := s.lineBounds(off)

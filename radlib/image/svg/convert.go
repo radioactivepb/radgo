@@ -24,19 +24,20 @@ type Options struct {
 	// !important.
 	Sheets []*cascade.Sheet
 	// Parent is the style of the element around an inline SVG, from the
-	// page's own cascade. The <svg> inherits from it (its color, which
-	// currentColor means, fonts, custom properties and language), rem, vw
-	// and vh are the page's, and the rules in Sheets match as in the page:
-	// they see the elements around the <svg>, though its siblings only with
-	// FromHTML, and the cascade's own pseudo-classes (its
-	// Context.PseudoClass) are asked. When nil, the <svg> is styled as if it
-	// stood alone. A Style isn't safe for concurrent use: neither are two
-	// builds with styles of the same page.
+	// page's own cascade. The <svg> inherits from it: its color, which
+	// currentColor means, fonts, custom properties and language. If the
+	// cascade has a Compute function, the values are those it gives. rem, vw
+	// and vh are the page's, but vw and vh are Env's if that is set. When
+	// nil, the <svg> is styled as if it stood alone.
 	//
-	//	page.SetEnv(window)               // page is a *cascade.Cascade
-	//	page.Add(sheets...)
-	//	styles := page.StyleDocument(doc)
-	//	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+	// Parent brings no rules of the page: those are in Sheets, and match as
+	// in the page. They see the elements around the <svg>, though its
+	// siblings only with FromHTML, and the cascade's own pseudo-classes (its
+	// Context.PseudoClass) are asked, about elements inside the <svg> only
+	// with FromHTML.
+	//
+	// A Style isn't safe for concurrent use: neither are two builds with
+	// styles of the same page.
 	Parent *cascade.Style
 	// Env is the media environment for @media rules. Nil means that of
 	// Parent's cascade, and without one a screen the size of the image.
@@ -166,10 +167,11 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	index(root)
 	c.root = root
 
-	// The root's size: width and height, else the viewBox's, else 100. A
-	// viewBox gives the ratio when only one of the two is set.
+	// The root's size: width and height, else the viewBox's, else that of CSS
+	// for what has none. A viewBox gives the ratio when only one of the two is
+	// set.
 	vb, hasVB := parseViewBox(root)
-	w, h := 100.0, 100.0
+	w, h := 300.0, 150.0
 	if hasVB {
 		w, h = vb.W, vb.H
 	} else if opts.nest != nil {

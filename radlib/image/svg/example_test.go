@@ -8,6 +8,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/image/svg"
+	"git.radon.win/radon/radgo/radlib/web/css/cascade"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">
@@ -114,4 +117,32 @@ func ExampleElement() {
 	}
 	fmt.Println(stars, "stars,", len(doc.Root.Children[0].(*svg.Group).Children), "left")
 	// Output: 3 stars, 1 left
+}
+
+// An icon in a web page takes the size of the text around it and its color.
+func ExampleFromHTML() {
+	doc, err := html.Parse(strings.NewReader(`<!doctype html>
+<style>
+	h1 { color: #0a0; font-size: 20px }
+	.icon { width: 1em; height: 1em; fill: currentColor }
+</style>
+<h1><svg class="icon" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4"/></svg> Done</h1>`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	sheets := cascade.DocumentSheets(doc, "", nil)
+	page := cascade.New(nil)
+	page.SetEnv(media.Screen(800, 600))
+	page.Add(cascade.UserAgentSheets(false)...)
+	page.Add(sheets...)
+	styles := page.StyleDocument(doc)
+
+	n := doc.Find(func(n *html.Node) bool { return n.Data == "svg" })
+	icon, err := svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+	if err != nil {
+		log.Fatal(err)
+	}
+	pic := icon.Rasterize(int(icon.Width), int(icon.Height))
+	fmt.Println(icon.Width, icon.Height, pic.At(10, 10))
+	// Output: 20 20 {0 170 0 255}
 }

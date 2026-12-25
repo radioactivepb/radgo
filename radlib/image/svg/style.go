@@ -71,9 +71,7 @@ type styleKey struct {
 }
 
 // svgProperties are the standard properties, with the names that SVG 1.1
-// gave the writing modes, and with bare numbers for the stroke's lengths:
-// SVG allows them there in style sheets too, unlike anywhere else, and
-// Illustrator, matplotlib and others write them.
+// gave the writing modes.
 var svgProperties = sync.OnceValue(func() *property.Registry {
 	r := property.NewRegistry(property.Standard())
 	also := func(name, syntax string) {
@@ -81,9 +79,6 @@ var svgProperties = sync.OnceValue(func() *property.Registry {
 		r.Add(property.NewProperty(p.Name, p.Syntax().String()+" | "+syntax, p.Initial, p.Inherited))
 	}
 	also("writing-mode", "lr | lr-tb | rl | rl-tb | tb | tb-rl")
-	also("stroke-width", "<number>")
-	also("stroke-dashoffset", "<number>")
-	also("stroke-dasharray", "[ <length-percentage> | <number> ]+#")
 	also("d", "<path()>") // SVG 2 has d: path("..."), as browsers do
 	return r
 })
@@ -333,9 +328,9 @@ func (u scopedElement) IsEmpty() bool     { return u.e.IsEmpty() }
 func (u scopedElement) EachAttr(fn func(namespace, name, value string) bool) { u.e.EachAttr(fn) }
 
 // MatchPseudoClass implements selector.StateMatcher: the top of such a tree
-// isn't the document's root.
+// isn't the document's root, unless it is an SVG with nothing around it.
 func (u scopedElement) MatchPseudoClass(s *selector.Simple, _ *selector.Context) (match, known bool) {
-	return false, s.Name == "root"
+	return false, s.Name == "root" && (u.around == nil || u.around.parent != nil)
 }
 
 // presentationDecl parses a presentation attribute as a declaration.

@@ -52,6 +52,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
 - text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
 - text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
 - text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
@@ -161,6 +162,57 @@ From a bug hunt.
 - lspedit's refresh timers and the server restart after a crash no longer stop when the window the editor was first in closes.
 - a TabBar narrower than one tab no longer jumps at every layout.
 - RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
+
+#### Widgets
+From a second round of the same hunt: rich editor, lists, tables, trees, popups, dialogs and forms.
+- RichEditor: a format or link command that changes nothing no longer drops the redo history.
+- RichEditor: Bold, Italic and the like no longer stay pressed after their shortcut in code.
+- RichEditor: the link editor keeps a link's title and target when its address is left as it was.
+- RichEditor: text selected right after a link is no longer offered that link.
+- RichEditor: after Apply or Remove Link the keyboard is in the editor.
+- RichEditor: code blocks and tables are left to right in right-to-left apps and with right-to-left text, as in CodeEditor.
+- RichEditor: screen readers hear headings of level 4 to 6 by their level, not "Heading 3".
+- RichEditor: Enter on a second empty last line of a table or HTML block leaves it.
+- RichEditor: screen readers get a check box for each checklist item, saying whether it is ticked.
+- RichEditor: Primary+Enter (Primary+Shift+Enter) ticks the checklist item with the caret.
+- FindBar: Whole word finds words with non-ASCII letters, and no longer matches part of one.
+- Forms: clicking a button right after editing a field with Validate now works the first time; the message no longer pushes the button away during the click.
+- Slider: End and dragging to the end now reach Max when it is not a multiple of Step (they stopped one step short).
+- SpinBox, TimePicker, Calendar and Tabs no longer race under a touchpad swipe, and a touchpad can now move a Slider that has a Step.
+- SpinBox: Enter now also clicks a dialog's default button.
+- SpinBox: a number still being composed when the focus moves is now taken as the value.
+- SpinBox no longer shows "-0".
+- TimePicker: in the hour that repeats when daylight saving time ends, stepping the minutes or seconds no longer jumps back an hour.
+- Screen readers on Linux and Windows now follow the selection in a List with Row widgets and a GridView with Tile widgets.
+- Screen readers on Linux and Windows say where a GridView tile is among all of them.
+- In a List with section headers, the keyboard cursor no longer goes under the pinned header.
+- New List.SetSelected (Experimental) selects several rows, for keeping a selection across a table sort.
+- A table column can no longer be dragged so wide that its edge cannot be reached again.
+- SelectedIndex on a List with a very large selection is much faster.
+- TreeTable: Tab after an edit that re-sorts the tree opens the cell of the node just edited.
+- Tree: Right on an open empty folder no longer selects the next item.
+- New Tree.SetExpandedNodes (Experimental) makes "Expand All" fast on large trees.
+- Opening a ComboBox with more than 500 items no longer replaces the text with item 500; the list holds every item.
+- The ComboBox and suggestion list shows only the rows that fit beside the field, so it no longer covers the field or runs out of a low window.
+- A password field with TextField.Suggest set no longer calls it or opens a list.
+- Screen readers hear both the label and the choice of a labelled Dropdown, DatePicker or ColorButton (also with a Form label).
+- A ColorPicker's colour field no longer keeps text that is no colour after it loses the keyboard or the picker is opened again.
+- Left or Right in the menu of a MenuBar that was removed no longer panics.
+- Context menus, popovers and button menus close when the widget they belong to is removed or hidden.
+- A toast shown while a dialog is open is drawn above it and can be clicked.
+- Clicking a toast, or the room beside one, no longer takes the keyboard from the field being typed in.
+- Typing into a text field no longer runs menu or action shortcuts that are a character, such as "N" or "Space".
+- A modal dialog closes an open popover, except one it was opened from, which stays below it.
+- A click on a disabled row or the scroll bar of the command palette, or on a dialog's background, keeps the keyboard where it was.
+- A toast with Content is announced by screen readers with its text.
+- A screen reader's click on an open Dropdown no longer opens a second menu.
+- A nil item in a menu is left out instead of panicking.
+- The command palette highlights the best match that is enabled.
+- Cell editors and rename fields: Cut, Copy and Paste from the context menu work instead of ending the edit, and the Menu key and Shift+F10 open the menu.
+- Text being composed with an input method is no longer lost when a click elsewhere commits a cell edit, a rename or a SpinBox.
+- A reorderable Tree no longer offers to move a folder into itself by dragging or Alt+Down.
+- Calendar and DatePicker: with Max years back or Min far ahead, the month arrows, wheel and Page keys now go to the range instead of doing nothing.
+- RichEditor: indenting a list no longer turns a table below it into plain text.
 
 ## 0.6.3 (2026-12-25)
 

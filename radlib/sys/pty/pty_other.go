@@ -17,7 +17,7 @@ func isEnd(error) bool { return false }
 
 func (p *Pty) file() *os.File               { return nil }
 func (p *Pty) release()                     {}
-func (p *Pty) releaseIfRead()               {}
+func (p *Pty) readKept([]byte) (int, bool)  { return 0, false }
 func (p *Pty) setSize(Winsize) error        { return ErrUnsupported }
 func (p *Pty) size() (Winsize, error)       { return Winsize{}, ErrUnsupported }
 func (p *Pty) foregroundPgrp() (int, error) { return 0, ErrUnsupported }

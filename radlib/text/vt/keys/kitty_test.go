@@ -31,7 +31,7 @@ func TestGoldenKitty(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		flags uint8
+		flags KittyFlags
 		key   kittyKey
 		want  string
 	}{

@@ -103,7 +103,8 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 What breaks:
 
 - **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`.
-  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`.
+  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. With Ctrl+Shift some keys send what xterm sends now: `#`, `$`, `%`, `&` and `*` for 3, 4, 5, 7 and 8, where a control character came, 0x7f for `/` (it was 0x1f), and 0x1e for `` ` `` (it was `~`).
+  - `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Text: string(r), Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`. `EncodeRune` returned nil for Ctrl with a character that has no control code, and callers went on to `Encode` with the key's code. `Encode` does all of that itself: give the `Code` and `Position` too, and Ctrl with a Cyrillic letter sends the control character of that key; for other characters it sends the character.
   - `EncodeKitty(k, flags)` is `Encode` with `Modes.KittyFlags`, `EncodeModifyOther` with `Modes.ModifyOtherKeys` and `EncodeKeypad` with `Modes.AppKeypad`. `KittyKey`, `KittyKeypadText`, `KittyModifier`, `KittyCodeForSym` and the constants `KittyEscape` to `KittyISOLevel5Shift` are gone: give the `Code`.
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
@@ -113,10 +114,15 @@ What breaks:
   |---|---|
   | `vt.MouseEncoding`, `vt.MouseX10`, `MouseUTF8`, `MouseSGREnc`, `MouseURXVT`, `MouseSGRPixels` | `keys.MouseFormat`, `keys.FormatX10`, `FormatUTF8`, `FormatSGR`, `FormatURXVT`, `FormatSGRPixels` |
   | `vt.Modes.MouseSGR` | `MouseEncoding == keys.FormatSGR` |
-  | `keys.EncodeMouseAs(f, …)` | `keys.EncodeMouse(f, …)` |
-  | `keys.EncodeMouse(…, press, sgr)` | pass `keys.FormatSGR` or `keys.FormatX10` first |
+  | `vt.Modes.KeyFlags`, a `uint8` | `vt.Modes.KittyFlags`, a `keys.KittyFlags` |
   | `vt.KeyDisambiguate`, `KeyEventTypes`, `KeyAlternates`, `KeyAllAsEscapes`, `KeyText` | `keys.KittyDisambiguate`, `KittyEventTypes`, `KittyAlternates`, `KittyAllKeys`, `KittyText` |
   | `vt.ColorOverrides.HasCur` | `HasCursor` |
+- **text/vt/keys** (Experimental), the mouse: `EncodeMouse(code, x, y, press, sgr)` and `EncodeMouseAs(f, code, x, y, press)` are `EncodeMouse(Mouse{…}, f)`, with `keys.FormatSGR` or `keys.FormatX10` for `sgr`. The button is a `MouseButton`. `MouseShift`, `MouseAlt`, `MouseCtrl` and `MouseMotion` are gone: set `Mods` and `Motion`, and `Release` where `press` was false. For `FormatSGRPixels` the position goes in `PixelX` and `PixelY`; both can always be given.
+
+  ```go
+  keys.EncodeMouseAs(f, keys.MouseLeft|keys.MouseMotion|keys.MouseShift, col, row, true)                          // before
+  keys.EncodeMouse(keys.Mouse{Button: keys.MouseLeft, Motion: true, Mods: keys.Mods{Shift: true}, X: col, Y: row}, f) // now
+  ```
 - **text/vt** (#548): `SetEraseStartsPrompt(true)` and `SetRedrawSign(RedrawErasesScreen)` are `SetShell(ShellZsh)`. `SetEraseStartsPrompt(false)` and `SetRedrawSign(RedrawErases)` are `SetShell(ShellBash)` for bash, else `SetShell(ShellOther)`.
 - **sys/elevate** on Windows: an app and its helper must both be built with 0.7. With only one of them, `Start` fails after the prompt.
 - **sys/atomicfile**: a link that another user put in a shared folder such as /tmp is refused with an error matching `fs.ErrPermission`.

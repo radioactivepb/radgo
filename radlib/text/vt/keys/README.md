@@ -53,7 +53,7 @@ func main() {
 
 - [Constants](<#constants>)
 - [func Encode(k Key, m Modes) []byte](<#Encode>)
-- [func EncodeMouse(f MouseFormat, code, x, y int, press bool) []byte](<#EncodeMouse>)
+- [func EncodeMouse(m Mouse, f MouseFormat) []byte](<#EncodeMouse>)
 - [func IsModifier(key Code) bool](<#IsModifier>)
 - [func USRune(key Code) rune](<#USRune>)
 - [type Code](<#Code>)
@@ -71,8 +71,11 @@ func main() {
 - [type Input](<#Input>)
 - [type Key](<#Key>)
   - [func USKey(code Code, m Mods) Key](<#USKey>)
+- [type KittyFlags](<#KittyFlags>)
 - [type Modes](<#Modes>)
 - [type Mods](<#Mods>)
+- [type Mouse](<#Mouse>)
+- [type MouseButton](<#MouseButton>)
 - [type MouseFormat](<#MouseFormat>)
 
 
@@ -87,40 +90,6 @@ const (
     // MaxInputSequence is the longest CSI, SS3 or reply the decoder
     // reads, in bytes; a longer one is dropped.
     MaxInputSequence = 256
-)
-```
-
-<a name="KittyDisambiguate"></a>The protocol's enhancement flags.
-
-```go
-const (
-    KittyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
-    KittyEventTypes                     // repeats and releases
-    KittyAlternates                     // shifted and base-layout key
-    KittyAllKeys                        // text keys and modifier keys as CSI u too
-    KittyText                           // the text a key types, in the sequence
-)
-```
-
-<a name="MouseLeft"></a>Mouse button codes as xterm reports them, before modifier and motion bits.
-
-```go
-const (
-    MouseLeft       = 0
-    MouseMiddle     = 1
-    MouseRight      = 2
-    MouseNone       = 3 // motion with no button held
-    MouseWheelUp    = 64
-    MouseWheelDown  = 65
-    MouseWheelLeft  = 66
-    MouseWheelRight = 67
-    MouseBack       = 128 // button 8
-    MouseForward    = 129 // button 9
-
-    MouseShift  = 4
-    MouseAlt    = 8
-    MouseCtrl   = 16
-    MouseMotion = 32
 )
 ```
 
@@ -175,10 +144,12 @@ func main() {
 ## func EncodeMouse
 
 ```go
-func EncodeMouse(f MouseFormat, code, x, y int, press bool) []byte
+func EncodeMouse(m Mouse, f MouseFormat) []byte
 ```
 
-EncodeMouse returns the report for a mouse event in format f: code is a button code above plus modifier and motion bits, x and y are 0\-based cells, or pixels for FormatSGRPixels, and press is false for a button release. The SGR formats tell releases apart by their final byte and have no size limit; the others report every release as button 3, have no wheel "releases" (nil), and the byte formats can't express positions past 223 (2015 in UTF\-8): nil there.
+EncodeMouse returns the report of m in format f, or nil if there is none. The SGR formats tell releases apart by their final byte and have no size limit. The others report every release as button 3, have none for the wheel, and the byte formats can't express positions past 223 (2015 in UTF\-8). No format has positions left of or above the screen.
+
+Experimental: new in 0.7.
 
 <details><summary>Example</summary>
 <p>
@@ -195,8 +166,8 @@ import (
 )
 
 func main() {
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, true))
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, false))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.Mouse{Button: keys.MouseLeft, X: 10, Y: 5}, keys.FormatSGR))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.Mouse{Button: keys.MouseLeft, X: 10, Y: 5, Release: true}, keys.FormatSGR))
 }
 ```
 
@@ -231,7 +202,7 @@ USRune returns the character the key types on a US layout without modifiers, or 
 <a name="Code"></a>
 ## type Code
 
-Code is a key by its place on a US keyboard: KeyQ is the key right of Tab, also where it types "a". The numbers are this package's own on every system. They are those of Linux's evdev, but for the keypad's navigation keys.
+Code names a key as on a US keyboard. Key says whether it is meant by what is printed on it (Key.Code: KeyQ is the key that types "q") or by its place (Key.Position: KeyQ is the key right of Tab, also where it types "a"). The numbers are this package's own on every system. They are those of Linux's evdev, but for the keypad's navigation keys.
 
 ```go
 type Code uint32
@@ -560,8 +531,12 @@ type Key struct {
     // Plain is the character the key types alone, Shifted with Shift, and
     // Typed with all the modifiers held, except those that make it a shortcut
     // (Ctrl, Alt, Super). All are 0 when the layout is not known, and for a key
-    // that types none; for a dead key Typed is.
+    // that types none. If only Typed is 0, the key counts as typing Plain, or
+    // Shifted with Shift, unless it is Dead.
     Plain, Shifted, Typed rune
+    // Dead says that with the modifiers held the key types no character of its
+    // own: a dead key, such as Option+E on a Mac. Typed is 0 then.
+    Dead bool
 
     // Text is what the key has typed: empty for a dead key and for one that
     // types nothing, such as Enter. It can be several characters. With Ctrl or
@@ -624,6 +599,29 @@ USKey returns the press of a key with m held on a US keyboard, with the text it 
 
 Experimental: new in 0.7.
 
+<a name="KittyFlags"></a>
+## type KittyFlags
+
+KittyFlags are the enhancements of the kitty keyboard protocol that a program has turned on, or'ed together.
+
+Experimental: new in 0.7.
+
+```go
+type KittyFlags uint32
+```
+
+<a name="KittyDisambiguate"></a>The protocol's enhancement flags.
+
+```go
+const (
+    KittyDisambiguate KittyFlags = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
+    KittyEventTypes                          // repeats and releases
+    KittyAlternates                          // shifted and base-layout key
+    KittyAllKeys                             // text keys and modifier keys as CSI u too
+    KittyText                                // the text a key types, in the sequence
+)
+```
+
 <a name="Modes"></a>
 ## type Modes
 
@@ -638,8 +636,8 @@ type Modes struct {
     Newline   bool // LNM: Enter sends CR LF
 
     // KittyFlags are the enhancements of the kitty keyboard protocol that the
-    // program has turned on (KittyDisambiguate and so on).
-    KittyFlags uint8
+    // program has turned on.
+    KittyFlags KittyFlags
     // ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2: keys
     // with modifiers that have no sequence of their own are sent as
     // CSI 27 ; modifiers ; character ~.
@@ -659,6 +657,55 @@ type Mods struct {
     // it and to the application keypad.
     Super, Num bool
 }
+```
+
+<a name="Mouse"></a>
+## type Mouse
+
+Mouse is something that a mouse did: a button that was pressed or released, a step of the wheel, or a movement.
+
+Experimental: new in 0.7.
+
+```go
+type Mouse struct {
+    Button MouseButton // for a movement the one held, or MouseNone
+    // Motion says that the mouse has moved, and Release that Button was
+    // released. Without either it was pressed, or the wheel turned.
+    Motion, Release bool
+    // Mods are the modifiers held. Shift, Ctrl and Alt are reported.
+    Mods Mods
+    // X and Y are the cell under the pointer, and PixelX and PixelY the pixel,
+    // for FormatSGRPixels. All count from 0 in the top left corner.
+    X, Y, PixelX, PixelY int
+}
+```
+
+<a name="MouseButton"></a>
+## type MouseButton
+
+MouseButton is a button of a mouse, or a step of its wheel, by the number that xterm reports.
+
+Experimental: new in 0.7.
+
+```go
+type MouseButton uint8
+```
+
+<a name="MouseLeft"></a>
+
+```go
+const (
+    MouseLeft       MouseButton = 0
+    MouseMiddle     MouseButton = 1
+    MouseRight      MouseButton = 2
+    MouseNone       MouseButton = 3 // motion with no button held
+    MouseWheelUp    MouseButton = 64
+    MouseWheelDown  MouseButton = 65
+    MouseWheelLeft  MouseButton = 66
+    MouseWheelRight MouseButton = 67
+    MouseBack       MouseButton = 128 // button 8
+    MouseForward    MouseButton = 129 // button 9
+)
 ```
 
 <a name="MouseFormat"></a>

@@ -70,9 +70,10 @@ func Mods(m window.Mods) keys.Mods {
 //
 // A key of the keypad that navigates now (see window.KeyEvent.NavKey) is that
 // navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. On
-// macOS Option chooses characters, so with a press it is among the modifiers
-// used up, unless e.Layout says that it made no difference. That is so while
-// the window has Option act as Alt (window.Window.SetOptionAsAlt).
+// macOS Option chooses characters, so with the press of a key that types it is
+// among the modifiers used up, unless e.Layout says that it made no difference.
+// That is so while the window has Option act as Alt
+// (window.Window.SetOptionAsAlt).
 func Key(e window.KeyEvent) keys.Key {
 	probe := e
 	if e.Key == window.KeyKP5 { // NavKey has none for it
@@ -90,6 +91,7 @@ func key(e window.KeyEvent) keys.Key {
 	k := keys.Key{
 		Code: Code(e.Key), Position: Code(l.Position), Plain: l.Plain, Shifted: l.Shifted, Typed: l.Typed,
 		Mods: Mods(e.Mods), Used: Mods(l.Consumed),
+		Dead: e.Pressed && l.Plain != 0 && l.Typed == 0,
 	}
 	switch {
 	case !e.Pressed:
@@ -102,9 +104,10 @@ func key(e window.KeyEvent) keys.Key {
 }
 
 // optionChooses reports whether e is the press of a key on a Mac with an Option held
-// that chooses a character: one that is not Alt.
+// that chooses a character: one that is not Alt. With an arrow or Backspace it is Alt.
 func optionChooses(e window.KeyEvent) bool {
-	return e.Pressed && e.Mods.Has(window.ModAlt) && (e.Layout.Typed == 0 || e.Layout.Consumed.Has(window.ModAlt))
+	return e.Pressed && e.Mods.Has(window.ModAlt) && (e.Layout.Consumed.Has(window.ModAlt) ||
+		e.Layout.Typed == 0 && (e.Layout.Plain != 0 || keys.USRune(Code(e.Key)) != 0))
 }
 
 // Nav is Key for a key of the keypad that is known to navigate, as one is

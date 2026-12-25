@@ -29,7 +29,7 @@ func TestDownloadParseDisposition(t *testing.T) {
 		{`attachment; size=5; filename=x; ;`, "attachment", "x"},
 		{`attachment`, "attachment", ""},
 		{``, "", ""},
-		{"attachment; filename=" + strings.Repeat("a", DefaultMaxDispositionLength), "", ""},
+		{"attachment; filename=" + strings.Repeat("a", MaxDispositionLength), "", ""},
 	} {
 		typ, name := ParseDisposition(tc.in)
 		if typ != tc.typ || name != tc.name {

@@ -50,6 +50,8 @@ type Adapter struct {
 	unhook  func()
 	replies focusReplies  // what each window's view answers for its focused element
 	done    chan struct{} // closed by Close
+	watch   axWatch       // hears VoiceOver start and stop (nsaxactive_darwin.go)
+	running func() bool   // whether one runs; tests change it
 	// speech is what the focused terminal printed and is not said yet,
 	// and hushed that terminal's element while it has not told that its
 	// text changed (hush). clock is the object that sayOutputSel is sent
@@ -273,7 +275,8 @@ const (
 // the runtime loader's error when the Objective-C runtime cannot be
 // loaded. *opt is copied, and its zero fields mean the defaults listed
 // in Options. The callbacks in opt run on the main thread, while the
-// window package polls.
+// window package polls; OnActive can be called from the first poll on,
+// so when Open runs on another goroutine, even before it returns.
 func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if ctx.Err() != nil {
 		return nil, cancelled(ctx)
@@ -285,7 +288,8 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if err := darwin.Load(); err != nil {
 		return nil, fmt.Errorf("a11y: %w", err)
 	}
-	return &Adapter{
+	a := &Adapter{
+		running: running,
 		done:    make(chan struct{}),
 		o:       o,
 		force:   forcedActive(),
@@ -295,24 +299,22 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		views:   map[darwin.ID]bool{},
 		replies: focusReplies{set: setFocusReply},
 		speech:  termSpeech{quiet: outputQuiet, most: outputMost, latest: true},
-	}, nil
+	}
+	a.watchActive()
+	return a, nil
 }
 
 // Active reports whether an assistive technology is running: VoiceOver
 // or Switch Control, or RADUI_A11Y is set to a true value. OnActive is
-// called when this changes. Call it on the main thread.
+// called when this changes, from here or from the window package's poll.
+// Call it on the main thread.
 func (a *Adapter) Active() bool {
 	if a.closed {
 		return false
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	on := a.force
-	if !on {
-		ws := darwin.Class("NSWorkspace").Send("sharedWorkspace")
-		on = ws.SendBool("isVoiceOverEnabled") ||
-			(ws.SendBool("respondsToSelector:", darwin.Sel("isSwitchControlEnabled")) && ws.SendBool("isSwitchControlEnabled"))
-	}
+	on := a.force || a.running()
 	if on != a.on {
 		a.on = on
 		if a.o.OnActive != nil {
@@ -512,6 +514,7 @@ func (a *Adapter) Close() {
 	if a.unhook != nil {
 		a.unhook()
 	}
+	a.unwatch()
 	for win, w := range a.windows {
 		a.release(win, w)
 	}

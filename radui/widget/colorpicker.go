@@ -54,6 +54,11 @@ func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker {
 	p.SetChildren(p.plane, p.hue, p.alpha, p.field, p.swatches)
 	p.stringsChanged()
 	p.setColor(c, false)
+	p.field.focusHook = func(focused bool) {
+		if !focused {
+			p.showHex() // text that is no colour does not stay
+		}
+	}
 	return p
 }
 
@@ -764,6 +769,7 @@ func (b *ColorButton) Open() {
 	if b.close != nil || b.Root() == nil {
 		return
 	}
+	b.picker.showHex() // drop what was left in the field last time
 	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() {
 		b.close = nil
 		b.Invalidate() // no longer expanded
@@ -809,12 +815,13 @@ func (b *ColorButton) Event(e Event) bool {
 }
 
 // Access describes the button as one that opens a colour picker, named
-// by its colour in hex (such as #1a73e8), expandable, and expanded while the picker
+// by its colour in hex (such as #1a73e8; with a Label or form label, by
+// that, its value the hex), expandable, and expanded while the picker
 // shows.
 func (b *ColorButton) Access(c *AccessContext) {
 	col := b.Color()
 	c.Node.Role = a11y.RoleButton
-	c.Node.Name = toRGB(col).Hex()
+	accessChoice(c, &b.Base, toRGB(col).Hex())
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if b.close != nil {
 		c.Node.States |= a11y.Expanded

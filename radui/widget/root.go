@@ -152,6 +152,9 @@ type Layer struct {
 	Dismiss func()
 	// Owner, if set, is the widget the layer belongs to, such as the
 	// button that opened it: the layer inherits its theme (Base.Theme).
+	// A layer with a Dismiss is dismissed when an Owner that was shown
+	// at Push has left the tree or been hidden, so a context menu or a
+	// popover does not outlive its row or dialog.
 	Owner Widget
 	// Place, if set, positions the layer instead of Anchor, Pos and
 	// Center: it gets the layer's measured size and the window's size
@@ -188,6 +191,11 @@ type Layer struct {
 	// layer below this one hands this one that layer's prevFocus when
 	// this one's points into it (or is nil).
 	prevFocus Widget
+	// ownerShown says Owner was shown in this Root's tree at Push: the
+	// layer is dismissed once it no longer is (closeOrphans).
+	ownerShown bool
+	// from is the layers that the input that pushed this one went to.
+	from []*Layer
 	// cleared is set when SetFocus(nil) was called while this was the
 	// top layer taking the keyboard, and reset by focusing a widget: the
 	// focus was cleared on purpose, so Pop does not restore it.
@@ -326,6 +334,8 @@ type Root struct {
 	text      *text.Renderer
 	content   Widget
 	layers    []*Layer
+	// actingIn is the layers that the input being handled went to.
+	actingIn []*Layer
 	// titleBar is the TitleBar that last gave the window its title bar
 	// areas; it adds the layers over it after each layout and Pop.
 	titleBar *TitleBar
@@ -495,6 +505,11 @@ type Root struct {
 	// actions registered with AddActions, then Tab moves focus, the
 	// Menu key and Shift+F10 open the focused widget's context menu,
 	// Escape dismisses a layer).
+	//
+	// A press that types a character into the focused text widget (a
+	// TextInputClient that is not read-only) runs no shortcut: a menu
+	// item or action bound to "N" or "Space" waits until the keyboard is
+	// elsewhere. OnKey still sees it.
 	//
 	// A keypad key keeps its own Key (KeyKP7) here and in every widget
 	// and shortcut first. When none of them used a press that navigates
@@ -800,13 +815,20 @@ func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 // remembers the focused widget for Pop. A Modal layer also clears the
 // focus when it is on a widget below the layer, so keys cannot reach
 // what the layer covers; Tab then moves into the layer. It closes the
-// menus that are open, which would lie over it or be stuck below it. Push
+// menus that are open, which would lie over it or be stuck below it, and
+// dismisses the popovers, except those that the user's input opened it
+// from (a button in a popover that asks "Delete?"). Push
 // does not focus anything in the layer itself: call Focus on one of its
 // widgets, or let the user press Tab.
 func (r *Root) Push(l *Layer) {
 	if l.Modal {
 		r.closeMenus(func(*Layer) bool { return true })
+		r.dismissUnderModal()
 	}
+	o := l.Owner
+	l.ownerShown = o != nil && o.WidgetBase().root == r && shownInTree(o)
+	// Only those still shown, so that a chain of dialogs holds none back.
+	l.from = slices.DeleteFunc(slices.Clone(r.actingIn), func(x *Layer) bool { return !r.hasLayer(x) })
 	if !l.passive && !l.Overlay {
 		l.prevFocus = r.focus
 	}
@@ -848,16 +870,6 @@ func (r *Root) closeMenus(which func(*Layer) bool) {
 			m.onDone()
 		}
 	}
-}
-
-// orphanMenu reports whether l is the menu of a Dropdown that has left
-// the tree or is hidden, as when the program closes its dialog.
-func orphanMenu(l *Layer) bool {
-	switch l.Owner.(type) {
-	case *Dropdown:
-		return l.Owner.WidgetBase().root == nil || !shownInTree(l.Owner)
-	}
-	return false
 }
 
 // Pop removes l and detaches its widget.
@@ -2013,7 +2025,7 @@ func (r *Root) Layout() {
 	// composition; the commit (OnChange) waits until the pass is over.
 	r.hold()
 	defer r.release()
-	r.closeMenus(orphanMenu)
+	r.closeOrphans()
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
@@ -2683,7 +2695,7 @@ func (r *Root) handle(ev window.Event) {
 	case window.CloseEvent:
 		if from != nil { // the desktop dismissed the popup
 			if from.Dismiss != nil {
-				from.Dismiss()
+				r.dismissLayer(from)
 			} else {
 				r.Pop(from)
 			}
@@ -3254,13 +3266,14 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		// A click on a part of a layer that cannot take focus clears the
 		// focus, but through setFocus: it is not the app clearing it on
 		// purpose, so Pop of the layer still restores the saved focus.
-		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) {
+		if (f != nil || target != nil) && !inMenuBar(target) && !keepsFocus(target) && !r.pressKeepsFocus(target, f) {
 			if f != nil {
 				r.pressFocus(f)
 			} else {
 				r.setFocus(nil)
 			}
 		}
+		defer r.actOn(target)()
 		got := r.bubble(target, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
 		if got == nil && btn == window.ButtonRight {
 			for w := target; w != nil; w = w.WidgetBase().parent {
@@ -3294,6 +3307,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			c.WidgetBase().pressed = false
 			c.WidgetBase().Invalidate()
 		}
+		defer r.actOn(c)()
 		r.pointerEvent(c, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: r.lastClick.count})
 		if r.capture == nil {
 			r.updateHover()
@@ -3325,6 +3339,7 @@ func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 				cp.WidgetBase().pressed = false
 				cp.WidgetBase().Invalidate()
 			}
+			defer r.actOn(m)()
 			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})
 			r.updateHover()
 			return true
@@ -3371,7 +3386,7 @@ func (r *Root) dismissOutside(target Widget) bool {
 			continue
 		}
 		if l.Dismiss != nil && !l.passive && r.hasLayer(l) {
-			l.Dismiss()
+			r.dismissLayer(l)
 			used = true
 		}
 	}
@@ -3445,6 +3460,7 @@ func (r *Root) key(e *KeyEvent) { r.keyTo(r.focus, e) }
 
 // keyTo handles a key that was pressed with the focus on f.
 func (r *Root) keyTo(f Widget, e *KeyEvent) {
+	defer r.actOn(f)()
 	if e.Pressed {
 		r.hideTooltip()
 		defer r.showTyping()()
@@ -3503,7 +3519,7 @@ func (r *Root) keyTo(f Widget, e *KeyEvent) {
 				continue
 			}
 			if l.Dismiss != nil {
-				l.Dismiss()
+				r.dismissLayer(l)
 				return
 			}
 			if l.Modal {
@@ -3526,6 +3542,9 @@ func (r *Root) sendKey(f Widget, e *KeyEvent) bool {
 	}
 	if r.OnKey != nil && r.OnKey(e) {
 		return true
+	}
+	if typesText(f, e) {
+		return false // the character is the field's (a TextEvent)
 	}
 	if !r.modalOpen() && menuShortcut(r.content, e) {
 		return true
@@ -3577,6 +3596,7 @@ func (r *Root) textInput(s string) { r.textTo(r.focus, s) }
 
 func (r *Root) textTo(f Widget, s string) {
 	defer r.showTyping()()
+	defer r.actOn(f)()
 	e := &TextEvent{Text: s}
 	for w := f; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {

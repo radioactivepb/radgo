@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -507,7 +508,8 @@ func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 // formName names node n by the label Form put beside its widget. A
 // field's own name is only its placeholder, a hint, so the label takes
 // its place and the hint becomes the description. Other widgets keep a
-// name of their own (a checkbox's text, a combo box's choice).
+// name of their own (a checkbox's text); a button that shows a choice
+// sees to its label itself (accessChoice).
 func formName(n *a11y.Node, label string) {
 	switch n.Role {
 	case a11y.RoleTextField, a11y.RoleTextArea, a11y.RolePassword, a11y.RoleSpinButton:
@@ -554,6 +556,7 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		req.X, req.Y = req.X/z, req.Y/z
 	}
 	below := len(r.layers)
+	defer r.actOn(w)()
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		r.accessOpened(w, below)
 		return
@@ -655,12 +658,24 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// accessChoice names the node of a button that shows a choice, such as
+// a Dropdown: by the choice, or, when b has a Label or a form label, by
+// that with the choice as the node's text, so that both are read.
+func accessChoice(c *AccessContext, b *Base, choice string) {
+	c.Node.Name = choice
+	if label := cmp.Or(b.Label, b.formLabel); label != "" {
+		c.Node.Name = label
+		c.Node.Text = &a11y.Text{Value: choice}
+	}
+}
+
 // Access describes the Dropdown to assistive technology (Accessible):
-// a combo box named by its chosen option, expandable, and expanded while
+// a combo box named by its chosen option (with a Label or form label,
+// named by that, its value the option), expandable, and expanded while
 // its menu shows.
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
-	c.Node.Name = d.label()
+	accessChoice(c, &d.Base, d.label())
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.menuOpen {
 		c.Node.States |= a11y.Expanded

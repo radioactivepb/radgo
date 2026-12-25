@@ -62,3 +62,26 @@ func TestRightToLeftBadgeAndDragLabelWidth(t *testing.T) {
 		r.cancelDrag()
 	}
 }
+
+// A wrapped label asks for its widest line in either script, and keeps
+// its lines at that width.
+func TestWrappedLabelRightToLeftNaturalWidth(t *testing.T) {
+	for _, dir := range []Direction{DirLTR, DirRTL} {
+		for _, s := range []string{"Are you sure?", "האם אתה בטוח?",
+			"פסקה ארוכה מאוד שנשברת על פני יותר משורה אחת כי היא ארוכה מספיק כדי לעשות זאת בכל תיבה ברוחב שלוש מאות פיקסלים"} {
+			l := NewParagraph(s)
+			col := Column(l)
+			col.Align = AlignStart
+			col.SetDirection(dir)
+			newTestRoot(t, 300, 400, col)
+			lines := len(l.layoutFor(300).Lines)
+			need := widestLine(l.layoutFor(300))
+			if w := l.Rect().W; w > need+0.5 || w < need-0.5 {
+				t.Errorf("%v %q: %v wide for %v of text", dir, s, w, need)
+			}
+			if got := len(l.layoutFor(l.Rect().W).Lines); got != lines {
+				t.Errorf("%v %q: %d lines at its own width, %d at the column's", dir, s, got, lines)
+			}
+		}
+	}
+}

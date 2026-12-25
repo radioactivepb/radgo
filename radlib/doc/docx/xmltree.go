@@ -3,6 +3,7 @@ package docx
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -19,6 +20,9 @@ type elem struct {
 }
 
 var errTooComplex = errors.New("docx: XML nested too deeply or too large")
+
+// errTooMany is errTooComplex for more nodes or attributes than allowed.
+var errTooMany = fmt.Errorf("%w: too many nodes", errTooComplex)
 
 // parseTree reads an XML document into a tree, bounded in depth, node
 // count and attributes: three times the nodes (a plain paragraph with
@@ -67,8 +71,11 @@ func parseTreeCount(r io.Reader, maxNodes int) (_ *elem, nodes int, _ error) {
 		case xml.StartElement:
 			nodes++
 			attrs += len(t.Attr)
-			if len(stack) > 256 || nodes > maxNodes || attrs > 3*maxNodes+1024 {
+			if len(stack) > 256 {
 				return nil, nodes, errTooComplex
+			}
+			if nodes > maxNodes || attrs > 3*maxNodes+1024 {
+				return nil, nodes, errTooMany
 			}
 			e := &elem{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}
 			top := stack[len(stack)-1].e

@@ -117,7 +117,7 @@ func TestDisplaysLostAtRest(t *testing.T) {
 	defer b.d.Close()
 	defer y.Close()
 	defer x.Close()
-	if x.card.Device.(*testCard).Lost() == nil {
+	if _, ok := x.card.Device.(*testCard).Device.(losable); !ok {
 		t.Skip("the driver runs in the app")
 	}
 	for _, f := range []*fixture{a, b, gone} {

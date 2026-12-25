@@ -8960,7 +8960,9 @@ Make one with NewDocView; the zero DocView is not usable.
 ```go
 type DocView struct {
     Flex
-    // OnLink is called with a link span's target when it is clicked.
+    // OnLink is called with a link span's target when it is clicked. When
+    // the document comes from elsewhere, treat the target as untrusted:
+    // check its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // OnTask is called when the user ticks or unticks a task item's box.
     OnTask func(item *Block, checked bool)
@@ -15558,7 +15560,9 @@ type RichEditor struct {
     OnSelect func(start, end int)
     // OnLink is called with a link's target on Primary+click, on Enter
     // in a read-only editor, and from the "Open Link" menu item. Nil:
-    // links are not followed.
+    // links are not followed. When the text comes from elsewhere, treat
+    // the target as untrusted: check its scheme (http, https, mailto)
+    // before opening it.
     OnLink func(target any)
     // OnSubmit, if set, makes Enter submit, as in a chat composer:
     // Enter calls it, except inside a list item or code block, where
@@ -16091,7 +16095,9 @@ RichText is a wrapped paragraph of spans in several styles: bold, italic, code, 
 type RichText struct {
     Base
     // OnLink is called with a link span's Link when it is clicked, or
-    // activated with Enter while focused and the link is selected.
+    // activated with Enter while focused and the link is selected. When
+    // the text comes from elsewhere, treat the target as untrusted: check
+    // its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // Align aligns the lines.
     Align text.Align

@@ -314,7 +314,8 @@ type Screen struct {
 	modes       Modes
 	// graphemeDef is mode 2027's state after a reset (SetGraphemeDefault).
 	graphemeDef bool
-	tabs        []bool
+	tabs        []bool // for the widest the grid has been, or more
+	noTabs      bool   // TBC 3 cleared them all: a wider grid gets none
 	lastRune    rune
 	// Grapheme cluster segmentation of the text being printed: the state
 	// after the last character, and what the cell it went to then held.
@@ -462,9 +463,19 @@ func (s *Screen) softReset() {
 }
 
 func (s *Screen) resetTabs() {
-	s.tabs = make([]bool, s.cols)
-	for i := 8; i < s.cols; i += 8 {
+	clear(s.tabs)
+	for i := 8; i < len(s.tabs); i += 8 {
 		s.tabs[i] = true
+	}
+	s.noTabs = false
+	s.growTabs()
+}
+
+// growTabs makes tab stops for the columns of a wider grid. Those that are
+// there stay as they are, also when the grid gets narrower.
+func (s *Screen) growTabs() {
+	for x := len(s.tabs); x < s.cols; x++ {
+		s.tabs = append(s.tabs, x > 0 && x%8 == 0 && !s.noTabs)
 	}
 }
 
@@ -626,7 +637,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.cols, s.rows = cols, rows
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()
-	s.resetTabs()
+	s.growTabs()
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()
 	s.cur.y = clamp(s.cur.y, 0, rows-1)

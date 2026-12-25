@@ -30,8 +30,6 @@ type MenuItem struct {
 	// unless Disabled is set. The Quit item then still answers its keys
 	// while the dialog is open on macOS (see MenuRole). widget.MenuBar sets
 	// it.
-	//
-	// Experimental: new in 0.4.
 	ForModal bool
 	// Checked shows a check mark beside the item.
 	Checked bool
@@ -169,8 +167,6 @@ func copyMenu(items []MenuItem) []MenuItem {
 // menu bar: macOS only. Elsewhere, and on a closed window, it does
 // nothing and returns false. On a popup it applies to the window the
 // popup belongs to.
-//
-// Experimental: this method may change in a later release.
 func (w *Window) SetShortcutCapture(on bool) bool {
 	t := w.Toplevel()
 	if w.closed || t.closed || t.be == nil {

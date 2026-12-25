@@ -363,7 +363,7 @@ type AppImageOptions struct {
     // AppImageUpdate, such as
     // "gh-releases-zsync|owner|repo|latest|Notes-*x86_64.AppImage.zsync".
     UpdateInfo string
-    // Compression of the image; zero means Zstd.
+    // Compression of the image; zero means Zstd, at level 19.
     Compression squashfs.Compression
     // ModTime fixes every timestamp, for reproducible builds.
     ModTime time.Time

@@ -41,7 +41,7 @@
 #
 # Shards. The slow jobs run as two or three jobs each, every one with a part
 # of the packages (scripts/ci-shard.sh splits them by the times in
-# scripts/ci-weights.txt, so together they test what one job did). Steps
+# scripts/ci-weights*.txt, so together they test what one job did). Steps
 # that run once per platform (the build, the end-to-end tests, the office
 # interop step) run in shard 1, which gets fewer packages for it ("first":
 # the percent of the whole that those steps take). "Re-run failed jobs"
@@ -189,7 +189,7 @@ jobs:
           # header. A radlib change always sets radui too
           # (scripts/ci-changes.sh).
           all='[
-            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false,"shards":2,"first":8},
+            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false,"shards":2,"first":3},
             {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false,"shards":2,"first":0},
             {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
             {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":15},
@@ -444,6 +444,8 @@ jobs:
             fi
           fi
           # This shard's part of the packages ($PKGS names the trees).
+          # Windows has its own times.
+          if [ "$RUNNER_OS" = Windows ]; then export CI_WEIGHTS=scripts/ci-weights-windows.txt; fi
           list=$(go list $PKGS | scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }})
           echo "go test ${args[*]} (CGO_ENABLED=$CGO_ENABLED) $(wc -w <<<"$list") packages of $PKGS:"
           echo "$list"

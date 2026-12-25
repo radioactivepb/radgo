@@ -750,3 +750,13 @@ func TestMediaRelsTooLarge(t *testing.T) {
 		t.Errorf("Images: %v", err)
 	}
 }
+
+func TestAddImageWrapsDecodeError(t *testing.T) {
+	s, err := NewWriter(io.Discard, nil).NewSheet("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddImage(Image{Data: []byte("not a picture")}); !errors.Is(err, image.ErrFormat) {
+		t.Errorf("error %v does not wrap image.ErrFormat", err)
+	}
+}

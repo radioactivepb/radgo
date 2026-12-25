@@ -51,6 +51,13 @@ type Rel struct {
 // strict OOXML URIs.
 func (r Rel) HasType(suffix string) bool { return strings.HasSuffix(r.Type, suffix) }
 
+// Names a package may use; real ones are far shorter. A file can give one
+// long name to many references, each of which would copy and look it up.
+const (
+	maxPartName    = 1024 // of an internal relationship's target, in bytes
+	maxContentType = 255
+)
+
 // Reader reads a package.
 type Reader struct {
 	zr    *zip.Reader
@@ -78,12 +85,15 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	case maxPart < 0:
 		maxPart = math.MaxInt64 // no limit
 	}
+	if Overlapping(zr.File) {
+		return nil, fmt.Errorf("%w: entries overlap", ErrFormat)
+	}
 	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart}
 	for _, f := range zr.File {
 		r.files[strings.ToLower(Clean(f.Name))] = f
 	}
 	r.types = contentTypes{defaults: map[string]string{}, overrides: map[string]string{}}
-	if b, err := r.Read("[Content_Types].xml"); err == nil {
+	if b, err := r.ReadXML("[Content_Types].xml"); err == nil {
 		var ct struct {
 			Default []struct {
 				Extension   string `xml:"Extension,attr"`
@@ -96,14 +106,41 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 		}
 		if xml.Unmarshal(b, &ct) == nil {
 			for _, d := range ct.Default {
-				r.types.defaults[strings.ToLower(d.Extension)] = d.ContentType
+				if len(d.ContentType) <= maxContentType {
+					r.types.defaults[strings.ToLower(d.Extension)] = d.ContentType
+				}
 			}
 			for _, o := range ct.Override {
-				r.types.overrides[strings.ToLower(Clean(o.PartName))] = o.ContentType
+				if len(o.ContentType) <= maxContentType {
+					r.types.overrides[strings.ToLower(Clean(o.PartName))] = o.ContentType
+				}
 			}
 		}
 	}
 	return r, nil
+}
+
+// Overlapping reports entries whose compressed data shares bytes of the
+// file. No program writes such a ZIP, and it lets a small one hold any
+// number of parts that each decompress to the size limit. An entry whose
+// header cannot be read is passed over: opening it fails.
+func Overlapping(files []*zip.File) bool {
+	type span struct{ from, to int64 }
+	spans := make([]span, 0, len(files))
+	for _, f := range files {
+		off, err := f.DataOffset()
+		if err != nil || f.CompressedSize64 == 0 || f.CompressedSize64 > math.MaxInt64/2 {
+			continue
+		}
+		spans = append(spans, span{off, off + int64(f.CompressedSize64)})
+	}
+	sort.Slice(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
+	for i := 1; i < len(spans); i++ {
+		if spans[i].from < spans[i-1].to {
+			return true
+		}
+	}
+	return false
 }
 
 // Clean returns a part name in the form this package uses: no leading
@@ -179,6 +216,125 @@ func (r *Reader) Read(name string) ([]byte, error) {
 	return io.ReadAll(rc)
 }
 
+// OpenXML is Open for a part that will be parsed as XML: reading a tag
+// with more attributes than any document has returns ErrTooLarge (see
+// GuardXML).
+func (r *Reader) OpenXML(name string) (io.ReadCloser, error) {
+	rc, err := r.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{GuardXML(rc), rc}, nil
+}
+
+// ReadXML is Read for a part that will be parsed as XML; see OpenXML.
+func (r *Reader) ReadXML(name string) ([]byte, error) {
+	rc, err := r.OpenXML(name)
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(rc)
+}
+
+// freeInflation is how many times its compressed size a file may grow
+// before Inflation counts it. Photos do not grow and drawings and
+// uncompressed bitmaps grow some tens of times; DEFLATE allows 1032.
+const freeInflation = 32
+
+// Inflation returns the bytes a ZIP entry decompresses to beyond 32 for
+// each byte it takes in the file. A total over many entries counts these,
+// not their sizes: a large document that really holds its data is not what
+// such a total is for.
+func Inflation(f *zip.File) int64 {
+	size := min(f.UncompressedSize64, math.MaxInt64)
+	if f.CompressedSize64 > size/freeInflation {
+		return 0
+	}
+	return int64(size - freeInflation*f.CompressedSize64)
+}
+
+// Inflation is Inflation of a part, 0 for none.
+func (r *Reader) Inflation(name string) int64 {
+	if f, ok := r.files[strings.ToLower(Clean(name))]; ok {
+		return Inflation(f)
+	}
+	return 0
+}
+
+// Size returns the decompressed size the ZIP directory states for a part,
+// or 0 for none. Reading fails rather than give more.
+func (r *Reader) Size(name string) int64 {
+	f, ok := r.files[strings.ToLower(Clean(name))]
+	if !ok {
+		return 0
+	}
+	return int64(min(f.UncompressedSize64, math.MaxInt64))
+}
+
+// RelsInflation is Inflation of the part holding the relationships of
+// source.
+func (r *Reader) RelsInflation(source string) int64 { return r.Inflation(relsName(source)) }
+
+// maxTagSeparators bounds the white space and "=" in one XML tag, outside
+// its quoted values.
+const maxTagSeparators = 1 << 20
+
+// GuardXML returns a reader of r that fails with ErrTooLarge at an XML tag
+// with a million attributes: encoding/xml builds a whole tag before its
+// caller sees it, at many times the bytes read, so a limit on the part's
+// size does not bound it. Every attribute takes white space or an "="
+// outside quotes.
+func GuardXML(r io.Reader) io.Reader { return &xmlGuard{r: r, text: true} }
+
+type xmlGuard struct {
+	r     io.Reader
+	n     int  // separators in the open tag
+	quote byte // the quote of an open attribute value, or 0
+	first bool // at the first byte of a tag
+	text  bool // past the last tag's ">", or in a comment or CDATA
+}
+
+// guardChunk is the most xmlGuard looks at in one call: a tag that starts
+// and ends within a chunk is not counted, so chunks are small. (Callers
+// such as io.ReadAll ask for megabytes.)
+const guardChunk = 4096
+
+func (g *xmlGuard) Read(p []byte) (int, error) {
+	n, err := g.r.Read(p[:min(len(p), guardChunk)])
+	b := p[:n]
+	// A tag holds no "<", so only what follows the last one is looked at.
+	if i := bytes.LastIndexByte(b, '<'); i >= 0 {
+		g.n, g.quote, g.first, g.text, b = 0, 0, true, false, b[i+1:]
+	}
+	for i := 0; i < len(b) && !g.text; i++ {
+		c, first := b[i], g.first
+		g.first = false
+		switch {
+		case first && c == '!':
+			g.text = true // no attributes, and any amount of text
+		case g.quote != 0:
+			if j := bytes.IndexByte(b[i:], g.quote); j >= 0 {
+				g.quote, i = 0, i+j
+			} else {
+				i = len(b)
+			}
+		case c == '"' || c == '\'':
+			g.quote = c
+		case c == '>':
+			g.text = true
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '=':
+			if g.n++; g.n > maxTagSeparators {
+				return 0, ErrTooLarge
+			}
+		}
+	}
+	return n, err
+}
+
 // ContentType returns a part's content type from [Content_Types].xml.
 func (r *Reader) ContentType(name string) string {
 	n := strings.ToLower(Clean(name))
@@ -200,14 +356,15 @@ func relsName(source string) string {
 }
 
 // Rels returns the relationships of a part, or of the package when source
-// is "". Internal targets are resolved to absolute part names. A part
-// without relationships gives none and no error.
+// is "". Internal targets are resolved to absolute part names; one of over
+// 1024 bytes is left out. A part without relationships gives none and no
+// error.
 func (r *Reader) Rels(source string) ([]Rel, error) {
 	name := relsName(source)
 	if !r.Has(name) {
 		return nil, nil
 	}
-	b, err := r.Read(name)
+	b, err := r.ReadXML(name)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +389,9 @@ func (r *Reader) Rels(source string) ([]Rel, error) {
 				t = path.Join(base, t)
 			}
 			rel.Target = Clean(t)
+			if len(rel.Target) > maxPartName {
+				continue // no part has such a name
+			}
 		}
 		out = append(out, rel)
 	}

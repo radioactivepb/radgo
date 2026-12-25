@@ -17,7 +17,7 @@ type Display interface {
 	// It returns nil without an error while the graphics card is being
 	// opened, which goes on in the background.
 	NewWindow(show func(surface uintptr), o WindowOptions) (Window, error)
-	// Card returns the graphics card's name once it is known.
-	Card() string
+	// Card tells of the graphics card once it is known.
+	Card() Card
 	Close()
 }

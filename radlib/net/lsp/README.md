@@ -847,7 +847,7 @@ type Document struct {
 func (d *Document) Apply(from int32, edits []TextEdit) error
 ```
 
-Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces several lines or most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change since from to a line it leaves alone does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
+Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces several lines or most of the text, as some formatters send, is first split into what really changes in its lines (text/diff), so that marks and the cursor stay in their lines, also in ones that only get other white space or line ends, and a change since from to text it leaves alone does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
 
 <a name="Document.CanApply"></a>
 ### func (\*Document) CanApply

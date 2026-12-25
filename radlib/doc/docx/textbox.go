@@ -417,10 +417,10 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 	var hAlign, vAlign string
 	f.HFrom, hAlign, f.X = pos(child("positionH"))
 	f.VFrom, vAlign, f.Y = pos(child("positionV"))
-	if boxAlign[hAlign] {
+	if boxHAlign[HAlign(hAlign)] {
 		f.HAlign = HAlign(hAlign)
 	}
-	if boxAlign[vAlign] {
+	if boxVAlign[VAlign(vAlign)] {
 		f.VAlign = VAlign(vAlign)
 	}
 	switch {
@@ -433,7 +433,12 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 	return t, th
 }
 
-var boxAlign = map[string]bool{"left": true, "center": true, "right": true, "top": true, "bottom": true}
+// The alignments of each axis: a file can give one the other's, which is
+// no value of its type.
+var (
+	boxHAlign = map[HAlign]bool{HAlignLeft: true, HAlignCenter: true, HAlignRight: true}
+	boxVAlign = map[VAlign]bool{VAlignTop: true, VAlignMiddle: true, VAlignBottom: true}
+)
 
 // vmlColors are the colour names VML takes from HTML, and orange.
 var vmlColors = map[string]string{
@@ -536,10 +541,10 @@ func vmlBox(e *elem) TextBox {
 	}
 	f.HFrom = from(style["mso-position-horizontal-relative"])
 	f.VFrom = from(style["mso-position-vertical-relative"])
-	if a := style["mso-position-horizontal"]; boxAlign[a] {
+	if a := style["mso-position-horizontal"]; boxHAlign[HAlign(a)] {
 		f.HAlign, f.X = HAlign(a), 0
 	}
-	if a := style["mso-position-vertical"]; boxAlign[a] {
+	if a := style["mso-position-vertical"]; boxVAlign[VAlign(a)] {
 		f.VAlign, f.Y = VAlign(a), 0
 	}
 	// No w10:wrap is no wrapping.

@@ -40,7 +40,14 @@
 //
 // Everything runs on the UI goroutine: a Binding asks the server from
 // there and gets the answers back through Root.Post, dropping answers
-// that a newer request or an edit made stale. Hover text and diagnostics
+// that a newer request or an edit made stale. An answer that would move
+// the caret or take the keyboard (Go to Definition, Find References, the
+// Rename prompt, the Quick Fix menu, the symbol list) is dropped when the
+// user has typed, moved the caret or left the editor since asking, and so
+// are a completion list and signature help that the keyboard has left.
+// Completions are listed in the order of their sortText (the label when
+// they have none), and the one the server preselects is selected while
+// nothing of the word is typed. Hover text and diagnostics
 // show together in one box when the pointer rests on the text; signature
 // help shows above the caret as the server's trigger characters are
 // typed. Ctrl+click (Command+click on macOS) goes to a definition.

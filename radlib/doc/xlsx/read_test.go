@@ -3,6 +3,7 @@ package xlsx
 import (
 	"bytes"
 	"encoding/csv"
+	"errors"
 	"math"
 	"os"
 	"strconv"
@@ -120,6 +121,9 @@ func TestShiftFormula(t *testing.T) {
 		{`"A1"&A1`, `"A1"&B3`},
 		{"'My Sheet'!A1+Sheet2!B1", "'My Sheet'!B3+Sheet2!C3"},
 		{"ATAN2(A1,1)", "ATAN2(B3,1)"},
+		{`"say ""A1"" to "&A1&"A1`, `"say ""A1"" to "&B3&"A1`},
+		{"XFD1048576+$XFD$1048576", "#REF!+$XFD$1048576"},
+		{"x_A1+A1B+ABCD1+A0+É1+A1.B1", "x_A1+A1B+ABCD1+A0+É1+A1.B1"},
 	} {
 		if got := shiftFormula(c.in, 1, 2); got != c.want {
 			t.Errorf("shiftFormula(%q) = %q, want %q", c.in, got, c.want)
@@ -235,4 +239,41 @@ func FuzzOpen(f *testing.F) {
 			rows.Close()
 		}
 	})
+}
+
+// A part past MaxPartSize is ErrTooLarge wherever it is met, and still
+// ErrFormat from Open, Rows and ReadAll, as before.
+func TestPartOverLimit(t *testing.T) {
+	long := strings.Repeat("x", 2000)
+	both := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	b := ampBook(t, ampSheet, "", `<si><t>`+long+`</t></si>`, "0")
+	for what, limit := range map[string]int64{"relationships": 10, "shared strings": 1000} {
+		_, err := Open(bytes.NewReader(b), int64(len(b)), &Options{MaxPartSize: limit})
+		both(what, err)
+	}
+	for what, data := range map[string]string{
+		"between rows": strings.Repeat(" ", 2000) + `<row/>`,
+		"in a row":     `<row><c t="inlineStr"><is><t>` + long + `</t></is></c></row>`,
+	} {
+		b := ampBook(t, ampSheet, data, "", "0")
+		wb, err := Open(bytes.NewReader(b), int64(len(b)), &Options{MaxPartSize: 1000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := wb.Sheets[0].Rows()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+		}
+		both(what, rows.Err())
+		rows.Close()
+		_, err = wb.Sheets[0].ReadAll()
+		both(what+", ReadAll", err)
+	}
 }

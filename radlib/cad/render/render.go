@@ -33,6 +33,8 @@ const (
 	mmPerInch   = 25.4          //
 	maxCanvas   = 1 << 24       // the longest side of a View
 	maxDashes   = 1 << 22       // in one drawing; dashed lines are solid after that
+	styleCost   = 1 << 11       // what a text style counts against maxLetters, for its font has to be found
+	rareCost    = 1 << 6        // what a letter counts where the drawing has more than the caches hold
 	guard       = 1 << 14       // how far past the view coordinates may go, in device pixels
 	far         = float64(1e60) // larger coordinates are taken for damage
 )

@@ -7,8 +7,8 @@ import (
 	"image/color"
 	"io"
 	"math/rand/v2"
-	"strings"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 

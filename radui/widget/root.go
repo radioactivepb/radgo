@@ -2199,6 +2199,9 @@ func arrangeTree(w Widget) {
 	for _, c := range b.children {
 		arrangeTree(c)
 	}
+	if a, ok := w.(interface{ arranged() }); ok {
+		a.arranged() // what needs all of its content laid out
+	}
 }
 
 // followAnchors moves the layers whose anchor follows a widget

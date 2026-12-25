@@ -93,16 +93,16 @@ func decorationsE2E(t *testing.T, a *App, hold time.Duration, o Options) {
 	start := !o.Undecorated
 	check("opened", start, 420, 310)
 	if start {
-		if !w.SetDecorations(false) {
-			t.Error("SetDecorations(false) refused")
+		if !w.SetDecorated(false) {
+			t.Error("SetDecorated(false) refused")
 		}
 		check("off", false, 420, 310)
 	}
-	w.SetDecorations(true)
+	w.SetDecorated(true)
 	check("on", true, 420, 310)
 	for range 3 { // faster than the desktop answers
-		w.SetDecorations(false)
-		w.SetDecorations(true)
+		w.SetDecorated(false)
+		w.SetDecorated(true)
 		run(hold / 8)
 	}
 	check("off and on three times", true, 420, 310)
@@ -115,20 +115,20 @@ func decorationsE2E(t *testing.T, a *App, hold time.Duration, o Options) {
 	}
 	check("maximized", true, 0, 0)
 	mw, mh := w.Size()
-	w.SetDecorations(false)
+	w.SetDecorated(false)
 	check("maximized, off", false, 0, 0)
 	if gw, gh := w.Size(); gw < mw || gh < mh {
 		t.Errorf("maximized without decorations the content is smaller: %dx%d, was %dx%d", gw, gh, mw, mh)
 	}
-	w.SetDecorations(true)
+	w.SetDecorated(true)
 	check("maximized, on", true, mw, mh)
-	w.SetDecorations(false)
+	w.SetDecorated(false)
 	w.SetMaximized(false)
 	run(hold)
 	check("restored, off", false, 420, 310)
-	w.SetDecorations(true)
+	w.SetDecorated(true)
 	check("restored, on", true, 420, 310)
-	w.SetDecorations(false)
+	w.SetDecorated(false)
 	w.Hide()
 	run(hold / 4)
 	w.Show()

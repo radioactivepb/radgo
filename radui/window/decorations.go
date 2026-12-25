@@ -12,9 +12,20 @@ type decorationsBackend interface {
 	decorationsChanged()
 }
 
+// bareBackend is implemented by backends with windows that never have
+// decorations: macOS, for its sheets.
+type bareBackend interface {
+	neverDecorated() bool
+}
+
+func (w *Window) neverDecorated() bool {
+	b, ok := w.be.(bareBackend)
+	return ok && b.neverDecorated()
+}
+
 // TitleBarEvent reports that the app has to draw the title bar from now on,
 // or no longer: Window.CustomTitleBar has changed. That happens with
-// SetDecorations and, in a window with Options.PreferSystemTitleBar, when the
+// SetDecorated and, in a window with Options.PreferSystemTitleBar, when the
 // desktop takes the title bar over or gives it up. Package widget's TitleBar
 // follows it.
 //
@@ -30,7 +41,7 @@ type TitleBarEvent struct {
 // Target returns the window the event is for (Event).
 func (e TitleBarEvent) Target() *Window { return e.Window }
 
-// SetDecorations takes the window's title bar and border away, or puts them
+// SetDecorated takes the window's title bar and border away, or puts them
 // back, while it is open; Options.Undecorated opens it without. Without
 // decorations nobody draws a title bar, so CustomTitleBar is false, and the
 // window has no edges to resize it by; what the desktop itself has for moving
@@ -39,15 +50,15 @@ func (e TitleBarEvent) Target() *Window { return e.Window }
 // The content of a floating window keeps its size. In a maximized or tiled
 // window it takes the title bar's room.
 //
-// It reports whether the platform can do it, which all of them can; false is
-// for a popup and a closed window. A macOS sheet (Options.Sheet) never has
-// any. A Wayland compositor or a window manager on X11 may ignore the
+// It reports whether the platform can do it, which all of them can. False is
+// for a popup, a closed window and a macOS sheet (Options.Sheet), which never
+// has any. A Wayland compositor or a window manager on X11 may ignore the
 // request. On macOS the window keeps its shadow and its round corners, and
 // can still be resized at its edges; Windows 11 may round the corners.
 //
 // Experimental: new in 0.6.
-func (w *Window) SetDecorations(on bool) bool {
-	if w.closed || w.parent != nil {
+func (w *Window) SetDecorated(on bool) bool {
+	if w.closed || w.parent != nil || w.neverDecorated() {
 		return false
 	}
 	b, ok := w.be.(decorationsBackend)
@@ -61,12 +72,14 @@ func (w *Window) SetDecorations(on bool) bool {
 	return true
 }
 
-// Decorations reports whether the window is to have a title bar and border:
-// what Options.Undecorated or the last SetDecorations said. It is false for a
-// popup.
+// Decorated reports whether the window is to have a title bar and border:
+// what Options.Undecorated or the last SetDecorated said. It is false for a
+// popup and a macOS sheet.
 //
 // Experimental: new in 0.6.
-func (w *Window) Decorations() bool { return !w.undecorated && w.parent == nil }
+func (w *Window) Decorated() bool {
+	return !w.undecorated && w.parent == nil && !w.neverDecorated()
+}
 
 // appTitleBar reports whether the app draws the title bar of a window for
 // which the desktop has one (system) or hasn't.

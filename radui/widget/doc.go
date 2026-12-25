@@ -288,6 +288,12 @@
 // menu's full-screen command still acts on the owner while a dialog
 // window is open.
 //
+// A program with no window of its own, such as a tray program, makes a
+// Root with NewDialogRoot, and one run by RunApp asks App.DialogRoot.
+// Such a Root has no window: its Alert, Confirm, Prompt and ShowDialog
+// each open a dialog window with no owner, not modal, and bring it to
+// the front. Experimental: new in 0.6.
+//
 // # Tool windows
 //
 // Root.OpenToolWindow shows a widget in a tool window owned by the

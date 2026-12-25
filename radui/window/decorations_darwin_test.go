@@ -47,7 +47,7 @@ func TestCocoaDecorationsZoomE2E(t *testing.T) {
 			if !on {
 				titled = cw.view.SendRect("frame").Size
 			}
-			w.SetDecorations(on)
+			w.SetDecorated(on)
 			check("title bar changed", true, 0, 0)
 			if got := cw.view.SendRect("frame").Size; (got == titled) != on {
 				t.Errorf("title bar %v: the maximized content is %v, with one it was %v", on, got, titled)

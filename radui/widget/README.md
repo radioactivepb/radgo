@@ -98,6 +98,8 @@ The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunA
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
 
+A program with no window of its own, such as a tray program, makes a Root with NewDialogRoot, and one run by RunApp asks App.DialogRoot. Such a Root has no window: its Alert, Confirm, Prompt and ShowDialog each open a dialog window with no owner, not modal, and bring it to the front. Experimental: new in 0.6.
+
 ### Tool windows
 
 Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; dock's floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested.
@@ -240,6 +242,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type AnimationOptions](<#AnimationOptions>)
 - [type App](<#App>)
   - [func (a \*App) Active() \*Root](<#App.Active>)
+  - [func (a \*App) DialogRoot() \*Root](<#App.DialogRoot>)
   - [func (a \*App) OpenWindow(o window.Options, build func(r \*Root) Widget) (\*Root, error)](<#App.OpenWindow>)
   - [func (a \*App) Quit()](<#App.Quit>)
   - [func (a \*App) Roots() []\*Root](<#App.Roots>)
@@ -1141,6 +1144,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*RichText) Text() string](<#RichText.Text>)
   - [func (t \*RichText) ThemeChanged()](<#RichText.ThemeChanged>)
 - [type Root](<#Root>)
+  - [func NewDialogRoot(app \*window.App, theme \*Theme) \*Root](<#NewDialogRoot>)
   - [func NewRoot(h Host, t \*Theme) \*Root](<#NewRoot>)
   - [func (r \*Root) AccessTree(title string) \*a11y.Tree](<#Root.AccessTree>)
   - [func (r \*Root) ActionByID(id string) \*Action](<#Root.ActionByID>)
@@ -2896,7 +2900,7 @@ func main() {
 func (a *Access) Add(r *Root)
 ```
 
-Add makes r accessible. Adding a root that is already in a is harmless; a root in another Access moves to a. A root leaves its Access by itself when its window closes: at once when Root.Step closes it on a close request, else (the app closed the window itself) at the root's next Step(nil), which Run calls every turn. After Close, and on a nil \*Access, Add does nothing.
+Add makes r accessible. Adding a root that is already in a is harmless; a root in another Access moves to a. A root leaves its Access by itself when its window closes: at once when Root.Step closes it on a close request, else (the app closed the window itself) at the root's next Step(nil), which Run calls every turn. After Close, and on a nil \*Access, Add does nothing. A Root without a window (NewDialogRoot) is not shown to assistive technologies itself; its dialog windows are.
 
 <a name="Access.Close"></a>
 ### func (\*Access) Close
@@ -3366,6 +3370,21 @@ func (a *App) Active() *Root
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
 
 Experimental: new in 0.3.
+
+<a name="App.DialogRoot"></a>
+### func (\*App) DialogRoot
+
+```go
+func (a *App) DialogRoot() *Root
+```
+
+DialogRoot returns the App's Root without a window (see NewDialogRoot), for messages and questions that belong to no window, such as those of a tray menu while the windows are hidden or closed. Its Alert, Confirm, Prompt and ShowDialog each open a dialog window with no owner.
+
+It is made on the first call and then kept. It has the App's theme, locale, FollowSystem setting and accessibility, which SetTheme, SetLocale and SetFollowSystem change too, and RunApp's loop drives it. It is not in Roots and is never Active, and by itself it does not keep the app running or hold up a quit. An open dialog window of it is a window like any other: RunApp does not return for a closed last window while one is open.
+
+Call it on the UI goroutine.
+
+Experimental: new in 0.6.
 
 <a name="App.OpenWindow"></a>
 ### func (\*App) OpenWindow
@@ -16362,6 +16381,105 @@ type Root struct {
 }
 ```
 
+<a name="NewDialogRoot"></a>
+### func NewDialogRoot
+
+```go
+func NewDialogRoot(app *window.App, theme *Theme) *Root
+```
+
+NewDialogRoot returns a Root that has no window, for a program that has none of its own, such as a tray program, and still needs to show a message or ask something. Its Alert, Confirm, Prompt, ShowDialog and ShowDialogWindow each open a dialog window of their own: an ordinary window with no owner, not modal and never a sheet, placed by the window system (centered on the primary monitor on Windows) and brought to the front (window.Window.Activate). Several may be open at once. A dialog shown from one of these dialogs (through its own Root, d.Root()) belongs to its window, as usual.
+
+The Root must be driven like any other: by Run, RunWith or a loop of your own with Step and Deadline. A tray program has no window that keeps window.App.Running true, so it calls SetKeepRunning:
+
+```
+app := window.NewApp()
+defer app.Close()
+app.SetKeepRunning(true)
+root := widget.NewDialogRoot(app, theme)
+go func() { // later, from any goroutine
+	<-backupDone
+	root.Post(func() { root.Alert("Backup", "The backup finished.", nil) })
+}()
+return widget.Run(app, root)
+```
+
+In a program run by RunApp, use App.DialogRoot instead.
+
+The desktop's light, dark and accent settings are followed as for NewRoot (FollowSystem), and are applied at the latest when the first dialog is shown. SetTheme, SetLocale, SetStrings, SetUIScale and SetDirection reach the open dialogs.
+
+When a dialog's window cannot open (no display, or NewWindow fails), there is no window to show it in: ShowDialog, Alert, Confirm and Prompt then post the dialog's OnCancel (Post), so Alert's onOK runs and Confirm's and Prompt's callbacks get false. It runs only while the loop still runs. ShowDialogWindow returns the error and calls nothing.
+
+Window returns nil. What needs a window, such as content set with SetContent, menus, toasts and tool windows, is never seen.
+
+app and theme must not be nil. Call it on the goroutine that made app.
+
+Experimental: new in 0.6.
+
+<details><summary>Example</summary>
+<p>
+
+A tray program: it has no window, and asks a question from its tray menu in a window of the dialog's own.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/tray"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	run := func() error {
+		app := window.NewApp()
+		defer app.Close()
+		if err := app.Err(); err != nil {
+			return err
+		}
+		app.SetKeepRunning(true) // no window keeps the loop going
+		theme, err := widget.NewTheme(widget.Light)
+		if err != nil {
+			return err
+		}
+		root := widget.NewDialogRoot(app, theme)
+		ctx, quit := context.WithCancel(context.Background())
+		defer quit()
+		icon, err := tray.New(ctx, root, &tray.Options{
+			ID:    "org.example.Backup",
+			Title: "Backup",
+			Icon:  "drive-harddisk",
+			Menu: []*widget.MenuItem{
+				// The menu's actions run on the UI goroutine.
+				{Label: "Remove Account", Action: func() {
+					root.Confirm("Remove this account?", "Its backups stay on the server.", "Remove", "", func(ok bool) {
+						if ok {
+							root.Alert("Account removed", "Backups of this computer have stopped.", nil)
+						}
+					})
+				}},
+				{Label: "Quit", Action: quit},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		defer icon.Close()
+		if err := widget.RunWith(ctx, app, nil, root); !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return nil // Quit
+	}
+	_ = run
+}
+```
+
+</p>
+</details>
+
 <a name="NewRoot"></a>
 ### func NewRoot
 
@@ -16486,7 +16604,7 @@ Experimental: new in 0.6.
 func (r *Root) Alert(title, message string, onOK func()) *Dialog
 ```
 
-Alert shows a message with an OK button (the Root's Strings.OK). OK and Escape close it and call onOK, if set.
+Alert shows a message with an OK button (the Root's Strings.OK). OK and Escape close it and call onOK, if set. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Animate"></a>
 ### func (\*Root) Animate
@@ -16627,7 +16745,7 @@ On a Host that is not a \*window.Window, Close calls the Host's Close method, if
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
 ```
 
-Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself.
+Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself. The keyboard focus starts on the cancel button, so that an Enter meant for something else confirms nothing; Tab moves it to the confirm button. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Content"></a>
 ### func (\*Root) Content
@@ -16800,7 +16918,7 @@ func main() {
 func (r *Root) Handle(ev window.Event)
 ```
 
-Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event.
+Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event. A Root without a window (NewDialogRoot) ignores every event that has a window: Step hands those of its dialogs to their Roots.
 
 If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, or a Focus or SetFocus call from a handler), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
 
@@ -16879,6 +16997,8 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 ```
 
 OpenToolWindow shows content in a tool window owned by r's window (window.Options Owner and ToolWindow) and returns the window's Root. That Root is driven by r's Step, as a dialog window's is: it takes r's theme, Strings, locale, UI scale and direction each frame, joins r's Access as a window of its own, and is in no App's Roots. Key presses its widgets leave unused go on to r's menu shortcuts and Actions, so the app's shortcuts work while the tool window has the focus. While r shows a modal dialog the tool window takes no input, as r's own window does not: input under way ends (a held press is cancelled, the focus leaves and comes back after). Work started with its Go runs on r, as for a dialog window.
+
+The window opens opaque, also when r's window is translucent (window.Options.Translucent), and so do dialog windows and the floats of package dock. If the theme's Window colour is see\-through, call Window().SetTranslucent(true) on the new Root.
 
 Close it with Window().Close(); it also closes with r's window. Once closed, its content is taken out of it (SetContent(nil)), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error (such as window.ErrBadOwner for a hidden window) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree (a Root, or another widget's children): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 
@@ -16969,7 +17089,7 @@ PrimarySelection returns the primary selection.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog
 ```
 
-Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for the Root's Strings.OK). The dialog closes itself.
+Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for the Root's Strings.OK). The dialog closes itself. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Push"></a>
 ### func (\*Root) Push
@@ -17274,7 +17394,7 @@ ShowCommandPalette shows p near the top of the window, centred, with the search 
 func (r *Root) ShowDialog(d *Dialog)
 ```
 
-ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first. With DialogWindows on, it shows d in a window of its own (ShowDialogWindow) where it can.
+ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first. With DialogWindows on, it shows d in a window of its own (ShowDialogWindow) where it can. A Root without a window (NewDialogRoot) always does, and posts d.OnCancel when the window cannot open.
 
 <a name="Root.ShowDialogWindow"></a>
 ### func (\*Root) ShowDialogWindow
@@ -17283,7 +17403,7 @@ ShowDialog shows d centered over the content and focuses its first focusable wid
 func (r *Root) ShowDialogWindow(d *Dialog) error
 ```
 
-ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it, sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; the body of a dialog taller than that scrolls, as in a dialog that is taller than r's window (see Dialog). d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
+ShowDialogWindow shows d in a window of its own, owned by r's window and modal to it (no owner and not modal for a Root without a window, see NewDialogRoot), sized to d's content (at least 320 logical pixels wide, at most the owner's monitor work area), titled with d's title. The user can resize the window, but not below the height d's content needs (up to the work area's). When the content grows (a Prompt showing a validation message), the window grows with it, again up to the work area's height; the body of a dialog taller than that scrolls, as in a dialog that is taller than r's window (see Dialog). d gets its own Root, driven by r's Step, with r's theme, locale, Strings, UI scale and direction; r's window gets no input until d closes. Escape and the window's close button run OnCancel (a close request with no OnCancel is refused). It focuses d's first focusable widget, as ShowDialog does.
 
 It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.NewWindow's error when the window cannot open; then nothing is shown, and the caller may call ShowDialog instead. Showing a dialog that is already showing in r (in a window or a layer) does nothing; one showing in another Root is closed there first. Call it on the UI goroutine.
 
@@ -17404,7 +17524,7 @@ StartDrag starts dragging data, MIME type to contents, out of the window; call i
 func (r *Root) Step(ev window.Event) error
 ```
 
-Step advances r. With an event, it only handles ev, if ev belongs to r's window or one of its popups, or to no window (desktop settings and posted events): a close request for r's window closes it when r.OnClose allows (which also takes r out of its Access), an accessibility request for r is carried out, radui's own wake\-ups are dropped, and everything else goes to Handle. When r's host is a \*window.Window, events for other windows are ignored; any other host cannot tell windows apart, so Step hands every event with a window to Handle (a close request then asks no OnClose and closes nothing). It draws nothing and returns nil.
+Step advances r. With an event, it only handles ev, if ev belongs to r's window or one of its popups, or to no window (desktop settings and posted events): a close request for r's window closes it when r.OnClose allows (which also takes r out of its Access), an accessibility request for r is carried out, radui's own wake\-ups are dropped, and everything else goes to Handle. When r's host is a \*window.Window, events for other windows are ignored; any other host cannot tell windows apart, so Step hands every event with a window to Handle (a close request then asks no OnClose and closes nothing). A Root without a window (NewDialogRoot) takes the events of its dialog windows and ignores those of every other window. It draws nothing and returns nil.
 
 With a nil event, Step runs the frame: Frame (due timers and animations, layout, paint), and then, when r was added to an Access and an assistive technology listens, sends r's tree if it changed. It returns Frame's error. Call it once after each poll, so a burst of events costs one frame. Once r's window has closed there is no Frame: Step(nil) only runs the functions given to Post, and drops r's timers and animations, so r.Deadline() is \-1 from then on and a loop that serves several windows sleeps.
 
@@ -23730,7 +23850,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorations change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

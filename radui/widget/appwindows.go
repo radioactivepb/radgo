@@ -51,6 +51,10 @@ type App struct {
 	// ending reports, inside the loop, that this is its last turn:
 	// App.Quit was called or no window is left. Nil outside App.run.
 	ending func() bool
+	// wa is the window.App, and dialogs DialogRoot's Root, nil until
+	// asked for.
+	wa      *window.App
+	dialogs *Root
 }
 
 // reopen answers a window.ReopenEvent: OnReopen, or by default, when
@@ -79,7 +83,7 @@ func (a *App) reopen(e window.ReopenEvent) {
 // newApp is the App for RunApp's loop: windows from wa, theme th,
 // FollowSystem off when noFollow.
 func newApp(wa *window.App, th *Theme, noFollow bool) *App {
-	a := &App{set: newRootSet(nil), theme: th, noFollow: noFollow}
+	a := &App{set: newRootSet(nil), theme: th, noFollow: noFollow, wa: wa}
 	a.set.shed = true
 	a.newHost = func(o window.Options) (Host, error) {
 		w, err := wa.NewWindow(o)
@@ -123,12 +127,55 @@ func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, e
 		return nil, err
 	}
 	r := a.newRoot(h)
+	a.giveLocale(r)
+	r.SetContent(build(r))
+	return r, nil
+}
+
+// giveLocale gives a new Root the App's locale, if SetLocale set one.
+func (a *App) giveLocale(r *Root) {
 	if a.locale != nil {
 		t := *a.locale
 		r.locale, r.localeSet = &t, true
 	}
-	r.SetContent(build(r))
-	return r, nil
+}
+
+// DialogRoot returns the App's Root without a window (see
+// NewDialogRoot), for messages and questions that belong to no window,
+// such as those of a tray menu while the windows are hidden or closed.
+// Its Alert, Confirm, Prompt and ShowDialog each open a dialog window
+// with no owner.
+//
+// It is made on the first call and then kept. It has the App's theme,
+// locale, FollowSystem setting and accessibility, which SetTheme,
+// SetLocale and SetFollowSystem change too, and RunApp's loop drives
+// it. It is not in Roots and is never Active, and by itself it does not
+// keep the app running or hold up a quit. An open dialog window of it
+// is a window like any other: RunApp does not return for a closed last
+// window while one is open.
+//
+// Call it on the UI goroutine.
+//
+// Experimental: new in 0.6.
+func (a *App) DialogRoot() *Root {
+	if a.dialogs == nil {
+		r := NewDialogRoot(a.wa, a.theme)
+		r.app = a
+		r.SetFollowSystem(!a.noFollow)
+		a.giveLocale(r)
+		a.dialogs = r
+		a.set.add(r)
+	}
+	return a.dialogs
+}
+
+// allRoots returns Roots and DialogRoot's, which the App's settings
+// reach as well.
+func (a *App) allRoots() []*Root {
+	if a.dialogs == nil {
+		return a.Roots()
+	}
+	return append(a.Roots(), a.dialogs)
 }
 
 // newRoot makes the App's Root for h, with the App's theme and
@@ -153,7 +200,7 @@ func (a *App) newRoot(h Host) *Root {
 func (a *App) Roots() []*Root {
 	var out []*Root
 	for _, r := range a.set.roots {
-		if !r.hostClosed() {
+		if !r.hostClosed() && !r.windowless() {
 			out = append(out, r)
 		}
 	}
@@ -194,7 +241,7 @@ func (a *App) SetTheme(t *Theme) {
 		return
 	}
 	a.theme = t
-	for _, r := range a.Roots() {
+	for _, r := range a.allRoots() {
 		r.SetTheme(t)
 	}
 }
@@ -207,7 +254,7 @@ func (a *App) SetTheme(t *Theme) {
 // Experimental: new in 0.3.
 func (a *App) SetFollowSystem(on bool) {
 	a.noFollow = !on
-	for _, r := range a.Roots() {
+	for _, r := range a.allRoots() {
 		r.SetFollowSystem(on)
 	}
 }
@@ -219,7 +266,7 @@ func (a *App) SetFollowSystem(on bool) {
 // Experimental: new in 0.3.
 func (a *App) SetLocale(t locale.Tag) {
 	a.locale = &t
-	for _, r := range a.Roots() {
+	for _, r := range a.allRoots() {
 		r.SetLocale(t)
 	}
 }
@@ -266,7 +313,7 @@ func (s *rootSet) endIfQuitAsked() {
 		return
 	}
 	for _, r := range s.roots {
-		if !r.hostClosed() {
+		if !r.hostClosed() && !r.windowless() { // it has no window to close
 			return
 		}
 	}
@@ -275,9 +322,9 @@ func (s *rootSet) endIfQuitAsked() {
 }
 
 // rootOf returns the Root of w's top-level window or, for a dialog
-// window (ShowDialogWindow, nested ones too), of the Root that drives
-// it; nil for a window no Root drives, such as an owned window the app
-// opened itself.
+// window (ShowDialogWindow, nested ones too, and those of a Root without
+// a window), of the Root that drives it; nil for a window no Root
+// drives, such as an owned window the app opened itself.
 func (s *rootSet) rootOf(w *window.Window) *Root {
 	t := w.Toplevel()
 	if r := s.byWin[t]; r != nil {
@@ -289,6 +336,13 @@ func (s *rootSet) rootOf(w *window.Window) *Root {
 				return r
 			}
 			return nil // a window the app opened itself
+		}
+	}
+	// The dialogs of a Root without a window have no owner that leads to
+	// it (NewDialogRoot).
+	for _, r := range s.roots {
+		if r.windowless() && r.drivesDialogWindow(t) {
+			return r
 		}
 	}
 	return nil

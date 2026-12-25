@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -129,6 +130,13 @@ func TestLiveScreenshotCapture(t *testing.T) {
 	ms := liveMonitors(t)
 	if !HasPermission() {
 		t.Skip("screen recording is not allowed: nothing is captured")
+	}
+	// From macOS 15 a capture that is allowed can still show the alert
+	// about bypassing the window picker.
+	v, err := syscall.Sysctl("kern.osproductversion")
+	major, _, _ := strings.Cut(v, ".")
+	if n, aerr := strconv.Atoi(major); (err != nil || aerr != nil || n >= 15) && os.Getenv("RADLIB_SCREENSHOT_CAPTURE") != "1" {
+		t.Skipf("macOS %s may show an alert on a capture: set RADLIB_SCREENSHOT_CAPTURE=1 with someone at the Mac", v)
 	}
 	ctx := context.Background()
 	var all image.Rectangle
@@ -259,7 +267,7 @@ func TestLiveScreenshotColorProfile(t *testing.T) {
 		{"Display P3", p3, color.RGBA{255, 0, 0, 255}},
 		{"no profile", nil, red},
 	} {
-		img, err := decodeSRGB(livePNG(t, red, c.profile), 64)
+		img, err := decodeSRGB(livePNG(t, red, c.profile), 128)
 		if err != nil {
 			t.Fatal(c.name, err)
 		}

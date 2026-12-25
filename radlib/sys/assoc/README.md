@@ -33,7 +33,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 The Windows registration (Register, Unregister, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run there.
 
-Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
+Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux, Handlers, Default and what RegisterContext writes were compared with gio mime (GLib 2.80) and xdg\-mime 1.1.3 over desktop files and mimeapps.list files made for the comparison. Otherwise they are tested against temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
 
 <details><summary>Example</summary>
 <p>
@@ -144,7 +144,7 @@ CheckWindows reports what Register would refuse in t on Windows, on any system: 
 func Default(mime string) (string, error)
 ```
 
-Default returns the desktop file name (or bundle identifier on macOS) of the default handler for a MIME type or "x\-scheme\-handler/\<scheme\>", or "" if there is none. On Linux it follows the mimeapps.list lookup order and skips handlers that aren't installed.
+Default returns the desktop file name (or bundle identifier on macOS) of the default handler for a MIME type or "x\-scheme\-handler/\<scheme\>", or "" if there is none. On Linux it follows the mimeapps.list lookup order, counting an alias of the type as the type, and skips handlers that aren't installed, are Hidden or whose TryExec program is missing. It answers from the [Default Applications] groups only: where those have nothing, GIO and xdg\-mime go on to the first program that lists the type, which Handlers returns first.
 
 <details><summary>Example</summary>
 <p>
@@ -472,7 +472,7 @@ type Handler struct {
 func Handlers(mime string) ([]Handler, error)
 ```
 
-Handlers returns the programs that can open the MIME type ("image/png") or URL scheme ("x\-scheme\-handler/https"), best first, for an "Open with" menu: the default handler, then the user's added associations, then the programs whose desktop files list the type, then those added or listed for a type it is a kind of (a text editor for "text/plain" also opens "text/x\-go"; "application/octet\-stream" counts only when asked for). A program the user removed from the type's list in mimeapps.list is left out; as in GIO, a file's Removed Associations apply to files of lower precedence and to desktop files, not to the same file's Added Associations. On Linux it reads the desktop files and mimeapps.list files as GIO does, skipping hidden entries and those whose TryExec program is missing. The list is empty when nothing handles the type.
+Handlers returns the programs that can open the MIME type ("image/png") or URL scheme ("x\-scheme\-handler/https"), best first, for an "Open with" menu: the default handler, then the user's added associations, then the programs whose desktop files list the type (the user's before the system's, then by name), then those added or listed for a type it is a kind of (a text editor for "text/plain" also opens "text/x\-go"; "application/octet\-stream" counts only when asked for). A program the user removed from the type's list in mimeapps.list is left out; as in GIO, a file's Removed Associations apply to files of lower precedence and to desktop files, not to the same file's Added Associations. Aliases of the type count as the type. A desktop's own mimeapps.list file (gnome\-mimeapps.list) only chooses defaults. On Linux it reads the desktop files and mimeapps.list files as GIO does, skipping hidden entries and those whose TryExec program is missing. The list is empty when nothing handles the type.
 
 Inside a Flatpak or Snap sandbox only the programs visible in the sandbox are listed; Open with the portal (which lets the user choose) is the way to reach the host's programs there.
 

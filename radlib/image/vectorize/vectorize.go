@@ -749,41 +749,15 @@ func unstair(bm []uint8, w int, pts []int) {
 // way because thinning turns them into a few pixels on either side of
 // a junction, too few to fit.
 func findRings(bm []uint8, w, h int, sw float64) []Shape {
-	seen := make([]bool, len(bm))
 	var rings []Shape
-	var stack []int
 	maxArea := w * h / 4
-	for i, v := range bm {
-		if v != 0 || seen[i] {
+	for _, p := range pieces(bm, w, h) {
+		n := float64(p.n)
+		if p.border || p.n < 3 || p.n > maxArea {
 			continue
 		}
-		stack = append(stack[:0], i)
-		seen[i] = true
-		var sx, sy, n float64
-		border := false
-		minX, minY, maxX, maxY := w, h, 0, 0
-		for len(stack) > 0 {
-			p := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			x, y := p%w, p/w
-			if x == 0 || y == 0 || x == w-1 || y == h-1 {
-				border = true
-				continue
-			}
-			sx += float64(x)
-			sy += float64(y)
-			n++
-			minX, minY, maxX, maxY = min(minX, x), min(minY, y), max(maxX, x), max(maxY, y)
-			for _, q := range [4]int{p - 1, p + 1, p - w, p + w} {
-				if !seen[q] && bm[q] == 0 {
-					seen[q] = true
-					stack = append(stack, q)
-				}
-			}
-		}
-		if border || n < 3 || int(n) > maxArea {
-			continue
-		}
+		sx, sy := float64(p.sx), float64(p.sy)
+		minX, minY, maxX, maxY := p.minX, p.minY, p.maxX, p.maxY
 		bw, bh := float64(maxX-minX+1), float64(maxY-minY+1)
 		if bw > 1.3*bh || bh > 1.3*bw {
 			continue
@@ -820,6 +794,96 @@ func findRings(bm []uint8, w, h int, sw float64) []Shape {
 		rings = append(rings, Shape{Kind: Circle, Center: Point{cx, cy}, Radius: R})
 	}
 	return rings
+}
+
+// piece is a connected piece of paper, but for the pixels at the image's edge.
+type piece struct {
+	n, sx, sy              int // pixels, and the sums of their places
+	minX, minY, maxX, maxY int
+	border                 bool // it goes on at the edge
+}
+
+// pieces returns the 4-connected pieces of paper inside bm, from the top and
+// in each row from the left. It goes by runs of pixels, as most of a sheet is
+// one piece of paper.
+func pieces(bm []uint8, w, h int) []piece {
+	type run struct {
+		x0, x1 int32 // from x0 to before x1
+		up     int32 // a run before it of the same piece, or itself
+	}
+	var runs []run
+	first := func(i int32) int32 {
+		for runs[i].up != i {
+			runs[i].up = runs[runs[i].up].up
+			i = runs[i].up
+		}
+		return i
+	}
+	rows := make([]int, 1, h) // where the runs of each inner row begin
+	for y := 1; y < h-1; y++ {
+		row := bm[y*w:][:w]
+		now := len(runs)
+		k := 0 // the runs above
+		if y > 1 {
+			k = rows[y-2]
+		}
+		for x := 1; x < w-1; x++ {
+			if row[x] != 0 {
+				continue
+			}
+			x0 := x
+			for x < w-1 && row[x] == 0 {
+				x++
+			}
+			i := int32(len(runs))
+			runs = append(runs, run{int32(x0), int32(x), i})
+			for ; k < now && int(runs[k].x0) < x; k++ {
+				if int(runs[k].x1) <= x0 {
+					continue
+				}
+				a, b := first(int32(k)), first(i)
+				runs[max(a, b)].up = min(a, b)
+				if int(runs[k].x1) > x {
+					break // it may touch the next one too
+				}
+			}
+		}
+		rows = append(rows, len(runs))
+	}
+	var out []piece
+	at := make([]int32, len(runs)) // the piece of each run
+	for y := 1; y < h-1; y++ {
+		for i := rows[y-1]; i < rows[y]; i++ {
+			r := &runs[i]
+			x0, x1 := int(r.x0), int(r.x1)
+			if f := first(int32(i)); int(f) != i {
+				at[i] = at[f]
+			} else {
+				at[i] = int32(len(out))
+				out = append(out, piece{minX: x0, maxX: x1 - 1, minY: y, maxY: y})
+			}
+			p := &out[at[i]]
+			p.n += x1 - x0
+			p.sx += (x0 + x1 - 1) * (x1 - x0) / 2
+			p.sy += y * (x1 - x0)
+			p.minX, p.maxX, p.maxY = min(p.minX, x0), max(p.maxX, x1-1), y
+			// The edges above it and to the left of its first row have been
+			// passed before it is found.
+			if x1 == w-1 && bm[y*w+w-1] == 0 || x0 == 1 && y > p.minY && bm[y*w] == 0 || y == h-2 && !allInk(bm[(h-1)*w+x0:(h-1)*w+x1]) {
+				p.border = true
+			}
+		}
+	}
+	return out
+}
+
+func allInk(row []uint8) bool {
+	for _, v := range row {
+		if v == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // onRing reports whether every point of c lies on one of the rings.

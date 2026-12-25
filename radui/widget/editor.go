@@ -79,6 +79,11 @@ type editor struct {
 	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
 	tabEsc bool   // Escape was just pressed: the next Tab moves focus
 
+	// sets counts setText's calls: a paste on its way (askPaste) is for
+	// the text it was asked for. late, if set, is its pasteWait.late.
+	sets uint64
+	late func(apply func())
+
 	// rich, if set, makes this the core of a RichEditor (richHook).
 	rich *richHook
 }
@@ -591,6 +596,7 @@ func (ed *editor) setText(s string) {
 	}
 	old := len(ed.text)
 	ed.text = s
+	ed.sets++
 	ed.textChanged(0, old, s)
 	ed.caret, ed.anchor = len(s), len(s)
 	ed.undo, ed.redo = nil, nil
@@ -875,9 +881,7 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 			ed.insert("", kindNone)
 		}
 	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
-		if r != nil {
-			ed.paste(r.Clipboard())
-		}
+		ed.askPaste(false)
 	case e.Key == window.KeyZ && m == ModCommand:
 		ed.doUndo(shift)
 	case e.Key == window.KeyY && m == ModCommand && !macKeys:
@@ -898,6 +902,29 @@ func (ed *editor) publishPrimary() {
 	if ed.hasSelection() && !ed.password && ed.owner.root != nil {
 		ed.owner.root.SetPrimarySelection(ed.selectedText())
 	}
+}
+
+// askPaste pastes the clipboard's text, or the primary selection's, once
+// it is there (Root.paste).
+func (ed *editor) askPaste(primary bool) {
+	ed.await(primary, func(e window.ClipboardEvent) []string {
+		ed.paste(string(e.Data))
+		return nil
+	})
+}
+
+// await has apply called with the clipboard's data of one of types (none
+// means text), unless the text can't be edited or is replaced first.
+func (ed *editor) await(primary bool, apply func(window.ClipboardEvent) (again []string), types ...string) {
+	r := ed.owner.root
+	if r == nil || ed.readOnly {
+		return
+	}
+	sets := ed.sets
+	r.paste(&pasteWait{
+		w: ed.owner, primary: primary, apply: apply, late: ed.late,
+		still: func() bool { return !ed.readOnly && ed.sets == sets },
+	}, types...)
 }
 
 func (ed *editor) paste(s string) {
@@ -1020,7 +1047,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 	case PointerUp:
 		if e.Button == window.ButtonMiddle && ed.owner.root != nil && !ed.readOnly {
 			ed.move(at(), false)
-			ed.paste(ed.owner.root.PrimarySelection())
+			ed.askPaste(true)
 		}
 		ed.dragUnit = 0
 		ed.publishPrimary()
@@ -1237,7 +1264,7 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 				r.SetClipboard(ed.selectedText())
 			}
 		})},
-		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.askPaste(false) })},
 		Sep(),
 		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {
 			ed.anchor, ed.caret = 0, len(ed.text)

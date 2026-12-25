@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -722,9 +723,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		v.Copy()
 		return true
 	case e.Shortcut(pasteMods, window.KeyV):
-		if r := v.Root(); r != nil {
-			v.Paste(r.Clipboard())
-		}
+		clipwait.PasteText(v, false, v.Paste)
 		return true
 	case nav.Shortcut(window.ModShift, window.KeyPageUp):
 		v.c.scrollLines(-page)

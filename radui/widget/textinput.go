@@ -94,8 +94,8 @@ type TextField struct {
 	scrollX float64
 	vmsg    fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
-	// ended with a focus move, so onChange validates it if the focus
-	// has left.
+	// ended with a focus move, or a paste comes that was waited for, so
+	// onChange validates it if the focus has left.
 	lateCommit bool
 
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
@@ -141,7 +141,7 @@ func (f *TextField) init(placeholder string) {
 	f.sug.sel = -1
 	f.ed.onChange = func(s string) {
 		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
-			// A composition committed once the focus had moved on:
+			// A composition or paste that came once the focus had moved on:
 			// validate as leaving after the edit would have.
 			f.Check()
 		} else {
@@ -156,6 +156,12 @@ func (f *TextField) init(placeholder string) {
 			}
 		})
 		f.suggestEdited()
+	}
+	f.ed.late = func(paste func()) {
+		f.lateCommit = true
+		defer func() { f.lateCommit = false }()
+		paste()
+		f.reveal()
 	}
 	f.SetFocusable(true)
 }
@@ -842,6 +848,11 @@ func NewTextArea() *TextArea {
 			}
 		})
 	}
+	a.ed.late = func(paste func()) {
+		paste()
+		a.sync(true)
+		a.selMoved()
+	}
 	a.s.owner = &a.Base
 	a.s.area = func() gfx.Rect { return fieldScrollArea(&a.Base) }
 	a.s.v = true
@@ -936,10 +947,12 @@ func (a *TextArea) Copy() {
 	}
 }
 
-// Paste inserts the clipboard's text at the caret, as Ctrl+V does.
+// Paste inserts the clipboard's text at the caret, as Ctrl+V does. On
+// Linux, text that another program copied goes in after Paste returned,
+// when that program has sent it.
 func (a *TextArea) Paste() {
-	if r := a.root; r != nil && !a.ed.readOnly {
-		a.ed.paste(r.Clipboard())
+	if a.root != nil && !a.ed.readOnly {
+		a.ed.askPaste(false)
 		a.sync(true)
 	}
 }

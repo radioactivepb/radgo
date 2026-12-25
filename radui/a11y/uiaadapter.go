@@ -27,6 +27,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
 )
@@ -108,7 +109,7 @@ type uiaAdapter struct {
 	closed atomic.Bool
 	asked  atomic.Bool
 
-	mu     sync.Mutex // guards wins, popups, gone and every record's root, elems and popRoots
+	mu     sync.Mutex // guards wins, popups, gone, speech and every record's root, elems and popRoots
 	wins   map[uint32]*uiaWin
 	popups map[uint32][]a11ypopup.Popup // from a11ypopup.Set, for the next Update
 	// gone holds, per window, popup windows destroyed while listed in
@@ -116,6 +117,10 @@ type uiaAdapter struct {
 	// names one is filtered; one that no longer does ends the entry, so
 	// a later window that reuses the handle is served.
 	gone map[uint32]map[uintptr]bool
+	// speech is what the focused terminal printed and is not said yet;
+	// speechSet is whether speak is going to be called.
+	speech    termSpeech
+	speechSet bool
 
 	reqs      chan uiaQueued
 	stop      chan struct{} // closed by Close: the callback goroutine ends
@@ -146,6 +151,7 @@ func newUIAAdapter(opt *Options) *uiaAdapter {
 		popups:   map[uint32][]a11ypopup.Popup{},
 		reqs:     make(chan uiaQueued, maxQueuedRequests),
 		stop:     make(chan struct{}),
+		speech:   termSpeech{quiet: terminalHold, most: terminalHold}, // All queues
 		jobReady: make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}
@@ -502,6 +508,15 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	}
 	if listen {
 		evs = ad.events(rec, old, snap, first)
+		var was *Tree
+		if old != nil && !first {
+			was = old.tree
+		}
+		now := time.Now()
+		ad.speech.update(win, was, t, now)
+		ad.setSpeech(now)
+	} else {
+		ad.speech.drop()
 	}
 	ad.mu.Unlock()
 
@@ -521,6 +536,58 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 		for _, o := range drop {
 			o.release()
 		}
+		return false
+	})
+}
+
+// outputActivity is the activity ID of a terminal's output, that of
+// Windows Terminal, whose notifications are the same (kind
+// ActionCompleted, processing All: read one after another until a key is
+// pressed).
+const outputActivity = "TerminalTextOutput"
+
+// setSpeech has speak called when the terminal's output is due. The
+// caller holds ad.mu.
+func (ad *uiaAdapter) setSpeech(now time.Time) {
+	if at, ok := ad.speech.due(); ok && !ad.speechSet {
+		ad.speechSet = true
+		time.AfterFunc(at.Sub(now), ad.speak)
+	}
+}
+
+// speak raises notifications with what the focused terminal printed, if
+// that is due. They go to the adapter thread after the events of the
+// updates the output came with.
+func (ad *uiaAdapter) speak() {
+	ad.mu.Lock()
+	defer ad.mu.Unlock()
+	ad.speechSet = false
+	now := time.Now()
+	w := ad.wins[ad.speech.win]
+	if ad.closed.Load() || w == nil {
+		ad.speech.drop()
+		return
+	}
+	if at, ok := ad.speech.due(); !ok || now.Before(at) {
+		ad.setSpeech(now)
+		return
+	}
+	parts := speechParts(ad.speech.say())
+	ad.setSpeech(now)
+	if len(parts) == 0 {
+		return
+	}
+	o := ad.objLocked(w, w.snap.Load(), ad.speech.id)
+	if o == nil {
+		return
+	}
+	// Posted with ad.mu held, so before the job that ends the thread
+	// (Close).
+	ad.post(func() bool {
+		for _, s := range parts {
+			raiseNotificationAs(o, s, notificationKindActionCompleted, notificationProcessingAll, outputActivity)
+		}
+		o.release()
 		return false
 	})
 }
@@ -601,6 +668,9 @@ func (ad *uiaAdapter) Remove(win uint32) {
 	delete(ad.wins, win)
 	delete(ad.popups, win)
 	delete(ad.gone, win)
+	if ad.speech.win == win {
+		ad.speech.drop()
+	}
 	ad.mu.Unlock()
 	if w == nil {
 		return

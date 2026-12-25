@@ -199,6 +199,7 @@ type fakeUIA struct {
 	props    []string
 	notes    []string
 	noteHow  []string // "kind processing activity" of each notification
+	noteBy   string   // the runtime ID of the provider of the last one
 	quiet    bool
 	noNotify bool
 	// origin and scale are what windowOrigin answers for every window
@@ -417,13 +418,15 @@ func (u *fakeUIA) raiseNotificationEvent(p uintptr, kind, processing int32, text
 	if u.noNotify {
 		return uiaENotSupported
 	}
-	if _, _, hr := u.identify(p); hr != sOK {
+	_, rid, hr := u.identify(p)
+	if hr != sOK {
 		return hr
 	}
 	s, _ := bstrString(text, maxInUnits)
 	act, _ := bstrString(activity, maxInUnits)
 	u.mu.Lock()
 	u.notes = append(u.notes, s)
+	u.noteBy = rid
 	u.noteHow = append(u.noteHow, fmt.Sprint(kind, " ", processing, " ", act))
 	u.mu.Unlock()
 	return sOK

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
@@ -46,6 +48,14 @@ type Adapter struct {
 	unhook  func()
 	replies focusReplies  // what each window's view answers for its focused element
 	done    chan struct{} // closed by Close
+	// speech is what the focused terminal printed and is not said yet,
+	// and hushed that terminal's element while it has not told that its
+	// text changed (hush). clock is the object that sayOutputSel is sent
+	// to, and ticking whether it is going to be.
+	speech  termSpeech
+	hushed  darwin.ID
+	clock   darwin.ID
+	ticking bool
 }
 
 type axRef struct {
@@ -235,6 +245,16 @@ const (
 	sayDialogDelay = 1.0 // seconds
 )
 
+// sayOutputSel is sent to Adapter.clock when a terminal's output is to be
+// said. An announcement cuts off the one before it, so output is said once
+// it has paused, as in iTerm2: after outputQuiet, and if it goes on, after
+// outputMost.
+const (
+	sayOutputSel = "raduiSayOutput:"
+	outputQuiet  = 150 * time.Millisecond
+	outputMost   = 2 * time.Second
+)
+
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
 //
@@ -269,6 +289,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		classes: map[uint8]darwin.ID{},
 		views:   map[darwin.ID]bool{},
 		replies: focusReplies{set: setFocusReply},
+		speech:  termSpeech{quiet: outputQuiet, most: outputMost, latest: true},
 	}, nil
 }
 
@@ -314,6 +335,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		w = &axWindow{view: view, elems: map[uint64]*axElem{}}
 		a.windows[win] = w
 	}
+	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
 	size := w.view.SendRect("bounds").Size
@@ -353,6 +375,58 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		a.syncFocus()
 	}
 	a.syncPicked(w)
+	a.setClock()
+}
+
+// setClock has sayOutput called when the terminal's output is due, or
+// ends the hush when none waits.
+func (a *Adapter) setClock() {
+	at, ok := a.speech.due()
+	if !ok {
+		a.unhush()
+		return
+	}
+	if a.ticking {
+		return
+	}
+	if a.clock == 0 {
+		a.clock = a.class(0).Send("alloc").Send("init")
+	}
+	a.ticking = true
+	a.clock.Send("performSelector:withObject:afterDelay:", darwin.Sel(sayOutputSel), darwin.ID(0), max(0, time.Until(at).Seconds()))
+}
+
+// sayOutput announces what the focused terminal printed, if that is due,
+// at high priority: VoiceOver may be saying what the Return key did.
+func (a *Adapter) sayOutput() {
+	a.ticking = false
+	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
+		announce(strings.Join(a.speech.say(), "\n"), axPriorityHigh)
+	}
+	a.setClock()
+}
+
+// hush reports whether the element obj of node n is not to tell of its
+// new text and caret yet, because it is a terminal whose output waits:
+// VoiceOver would read the caret's row, the prompt, before the output.
+func (a *Adapter) hush(win uint32, n *Node, obj darwin.ID) bool {
+	if !a.speech.waits(win, n.ID) {
+		return false
+	}
+	if a.hushed != obj {
+		a.unhush() // another terminal's
+	}
+	a.hushed = obj
+	return true
+}
+
+// unhush has the terminal tell what hush kept back.
+func (a *Adapter) unhush() {
+	if obj := a.hushed; obj != 0 {
+		a.hushed = 0
+		post(obj, "AXValueChanged")
+		post(obj, "AXSelectedTextChanged")
+	}
 }
 
 // syncPicked tells the list holding the focused item that the item is
@@ -396,6 +470,9 @@ func (a *Adapter) Remove(win uint32) {
 	defer darwin.PoolPop(pool)
 	delete(a.windows, win)
 	a.release(win, w)
+	if a.speech.win == win {
+		a.speech.drop()
+	}
 }
 
 // Done returns a channel that is closed when the adapter no longer
@@ -423,6 +500,12 @@ func (a *Adapter) Close() {
 		a.release(win, w)
 	}
 	a.windows = nil
+	if a.clock != 0 {
+		darwin.Class("NSObject").Send("cancelPreviousPerformRequestsWithTarget:", a.clock)
+		axSettables.Delete(a.clock)
+		a.clock.Release()
+		a.clock = 0
+	}
 }
 
 // release undoes what the adapter did for window win: it releases the
@@ -472,6 +555,7 @@ func (a *Adapter) install(view darwin.ID) {
 		darwin.SetReply(focusedSel, darwin.Reply{Record: true})
 		darwin.SetReply(revealSel, darwin.Reply{Record: true})
 		darwin.SetReply(sayDialogSel, darwin.Reply{Record: true})
+		darwin.SetReply(sayOutputSel, darwin.Reply{Record: true})
 		darwin.SetReply(selectSel, darwin.Reply{Record: true})
 		darwin.SetReply(valueSel, darwin.Reply{Record: true, Copy: 1 << 2})
 	}
@@ -552,6 +636,10 @@ func (a *Adapter) ask(win uint32, n *Node, r Request) {
 // handle turns a recorded action call on one of the elements into a
 // Request.
 func (a *Adapter) handle(c darwin.Call) bool {
+	if c.Self == a.clock && c.Self != 0 {
+		a.sayOutput()
+		return true
+	}
 	ref, ok := a.elems[c.Self]
 	if !ok {
 		return false
@@ -610,6 +698,9 @@ func (a *Adapter) handle(c darwin.Call) bool {
 
 func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	post(e.obj, "AXUIElementDestroyed")
+	if a.hushed == e.obj {
+		a.hushed = 0
+	}
 	if w.focus == e.obj {
 		w.focus = 0
 	}
@@ -765,7 +856,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		// Before the notifications, which make VoiceOver ask.
 		axTexts.Store(e.obj, &axShown{text: n.Text, bounds: n.Bounds})
 	}
-	applyProps(e.obj, old, &p)
+	applyProps(e.obj, old, &p, old != nil && a.hush(win, n, e.obj))
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
 	}
@@ -930,7 +1021,7 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 	if c := a.classes[mask]; c != 0 {
 		return c
 	}
-	methods := []darwin.Method{{Sel: sayDialogSel, Types: "v@:@"}, {Sel: focusedSel, Types: "v@:" + boolType}}
+	methods := []darwin.Method{{Sel: sayDialogSel, Types: "v@:@"}, {Sel: sayOutputSel, Types: "v@:@"}, {Sel: focusedSel, Types: "v@:" + boolType}}
 	for _, act := range axActions {
 		if mask&act.bit != 0 {
 			methods = append(methods, darwin.Method{Sel: act.sel, Types: "B@:"})
@@ -1179,8 +1270,9 @@ func axRole(n *Node) (role, subrole string, static bool) {
 }
 
 // applyProps sets the properties of p that differ from old (all of them
-// when old is nil) and posts the notifications the changes call for.
-func applyProps(obj darwin.ID, old, p *axProps) {
+// when old is nil) and posts the notifications the changes call for, but
+// not those of the text and caret if hush is set.
+func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 	isNew := old == nil
 	if isNew {
 		old = &axProps{enabled: true, level: -1}
@@ -1259,10 +1351,10 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 		}
 	}
 	// Once everything is set, in the order NSTextField posts them.
-	if selChanged {
+	if selChanged && !hush {
 		post(obj, "AXSelectedTextChanged")
 	}
-	if valueChanged && !isNew {
+	if valueChanged && !isNew && !hush {
 		post(obj, "AXValueChanged")
 	}
 	if !isNew && toggled(old, p) {

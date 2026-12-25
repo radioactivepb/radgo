@@ -537,7 +537,9 @@ func (v *View) Cursor() window.Cursor {
 }
 
 // Access describes the View as an editable terminal: its visible rows,
-// one line per row, with the caret at the cursor.
+// one line per row, with the caret at the cursor. While the View has the
+// keyboard, screen readers say what the program prints (package a11y,
+// "Terminals").
 func (v *View) Access(ac *widget.AccessContext) { v.c.access(ac, true) }
 
 // AccessRequest carries out an assistive technology request

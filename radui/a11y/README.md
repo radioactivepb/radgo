@@ -10,7 +10,7 @@ Package a11y describes a user interface to assistive technologies such as screen
 
 The toolkit describes each window as a Tree of Nodes and hands a new tree to the Adapter whenever it changes. The adapter answers the assistive technology's questions from the latest tree on its own goroutine, sends events for what changed between trees, and passes the assistive technology's requests (press this button, move the caret) back through a callback, which runs on the adapter's goroutine: forward them to the UI goroutine (with window.App.Post, say).
 
-On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A terminal (RoleTerminal) takes no selection, so VoiceOver may not read the letter its cursor moves to. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
+On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
 
 On Windows the adapter is a UI Automation provider, written in Go without cgo. It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input. On a Windows 11 PC Narrator was heard reading a document and following typing in text fields; the rest of NARRATOR\_CHECKLIST.md, NVDA and Accessibility Insights have not been tried (issue \#51).
 
@@ -48,6 +48,17 @@ go func() {
 ```
 
 Such a goroutine also ends when the program itself calls Close, so it must tell the two apart (the event above is ignored for an adapter already closed). Package widget stops building trees for a lost bus and does not reconnect either.
+
+### Terminals
+
+The adapter works out what a terminal (RoleTerminal) printed from one tree to the next, and has the screen reader say it while the terminal is Tree.Focus in a window whose root is Active: an app does not Announce output. Output is what ends at Text.Caret, which must be at the cursor, with the prompt that follows it. Not said are:
+
+- a letter typed in the cursor's row, which the reader echoes itself. The same goes for anything else a program adds to a row that has text, such as a completed name;
+- what is not in the Text, such as a password typed without echo;
+- what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
+- what is at the caret again after the size or the scroll position changed.
+
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. What is said is tested, on Windows against the package's fake UI Automation; neither has been heard yet with Narrator, NVDA or VoiceOver.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -346,7 +357,10 @@ type Node struct {
     //
     // It is for these nodes above all:
     //   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
-    //     unless the app can type and select for a client.
+    //     unless the app can type and select for a client. On macOS an
+    //     Editable terminal still says that its selection can be set, as
+    //     VoiceOver reads no letter at the caret otherwise; the request is
+    //     dropped.
     //   - RolePassword: InsertText, DeleteText and SetSelection. Keep
     //     SetText, which password managers use.
     //   - A slider, spin button or splitter whose value only its own keys
@@ -648,6 +662,8 @@ const (
     // holds the text it shows (the visible rows, and scrollback if the
     // app exposes it), one line per row, with the caret at the cursor.
     // Set Focusable and Multiline, and Editable when typing goes to it.
+    // The adapters have screen readers say what it prints: see
+    // "Terminals" in the package documentation.
     // AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
     // expose. macOS: AXTextArea (NSAccessibility has no terminal role),
     // as Terminal.app exposes its screen. Windows (UIA): Edit with the

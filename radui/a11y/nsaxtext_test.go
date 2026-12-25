@@ -127,7 +127,8 @@ func TestAXSettable(t *testing.T) {
 		{"read-only", &Node{Role: RoleTextArea, States: ReadOnly, Text: text}, true, false},
 		{"disabled", &Node{Role: RoleTextField, States: Editable | Disabled, Text: text}, false, false},
 		{"spin button", &Node{Role: RoleSpinButton, States: Editable, Text: text, Value: &Value{}}, true, false},
-		{"terminal", &Node{Role: RoleTerminal, States: Editable, Text: text}, false, false},
+		{"terminal", &Node{Role: RoleTerminal, States: Editable, Text: text}, true, false},
+		{"terminal that shows a log", &Node{Role: RoleTerminal, States: ReadOnly, Text: text, Refuses: KindsOf(SetSelection)}, false, false},
 		{"password", &Node{Role: RolePassword, States: Editable, Text: text}, false, false},
 		{"button", &Node{Role: RoleButton}, false, false},
 		{"refuses edits", &Node{Role: RoleTextField, States: Editable, Text: text, Refuses: KindsOf(SetText)}, true, false},
@@ -140,6 +141,20 @@ func TestAXSettable(t *testing.T) {
 		if ok != c.selects {
 			t.Errorf("%s: selectRequest %v, want %v", c.name, ok, c.selects)
 		}
+	}
+	// A terminal that refuses selections says that it can have one, or
+	// VoiceOver reads no letter at its cursor, and drops the request
+	// (radgo #545).
+	term := &Node{Role: RoleTerminal, States: Editable, Text: text, Refuses: KindsOf(SetText, InsertText, DeleteText, SetSelection)}
+	if s := settableOf(term); !s.selection || s.text {
+		t.Errorf("terminal: %+v, want its selection settable and its text not", s)
+	}
+	if r, ok := selectRequest(term, nil, axRange{1, 1}); ok {
+		t.Errorf("a terminal that refuses selections took %+v", r)
+	}
+	term.States |= Disabled
+	if canSelectText(term) {
+		t.Error("a disabled terminal's selection is settable")
 	}
 	f := &Node{ID: 7, Role: RoleTextField, Text: text}
 	if r, ok := selectRequest(f, nil, axRange{2, 2}); !ok || r != (Request{Node: 7, Kind: SetSelection, Start: 3, End: 7}) {

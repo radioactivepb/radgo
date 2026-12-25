@@ -1,10 +1,10 @@
 package widget
 
 import (
-	"bytes"
 	"regexp"
 
 	"git.radon.win/radon/radgo/radlib/text/buffer"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 )
 
 // Search in a CodeEditor (radui-go issue #115): Find and ReplaceAll
@@ -65,23 +65,13 @@ func trimCR(line []byte) []byte {
 	return line
 }
 
-// codeMayMatch reports whether re matches in line. For a pattern that
-// is a plain string it looks for the string, several times quicker
-// than the regexp machinery on lines that do not hold it.
-func codeMayMatch(re *regexp.Regexp, line []byte) bool {
-	if lit, whole := re.LiteralPrefix(); whole {
-		return lit != "" && bytes.Contains(line, []byte(lit))
-	}
-	return re.Match(line)
-}
-
 // lineMatches returns the non-empty matches of re in line, as
 // MatchStyler marks them.
 func lineMatches(re *regexp.Regexp, line []byte) [][]int {
-	if !codeMayMatch(re, line) {
+	if !findword.Match(re, line) {
 		return nil
 	}
-	all := re.FindAllIndex(line, -1)
+	all := findword.All(re, line, -1)
 	out := all[:0]
 	for _, m := range all {
 		if m[0] < m[1] {
@@ -165,10 +155,10 @@ func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int {
 	var edits []buffer.Edit
 	tmpl := []byte(repl)
 	codeLines(snap, 0, snap.Len(), func(ls int, line []byte) bool {
-		if !codeMayMatch(re, line) {
+		if !findword.Match(re, line) {
 			return true
 		}
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if m[0] == m[1] {
 				continue
 			}

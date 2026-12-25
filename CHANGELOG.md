@@ -48,7 +48,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Added
 
-- app/update (Experimental): `Forge` finds the newest release of a repository on GitHub, Forgejo or Gitea for a program that only says a newer version is out, and `NewForgeChecker` runs it on the Checker's schedule with Skip and Later. Nothing is signed or installed; the release's page must be on the server's host. `radui/widget/updateprompt` offers "Open release page" instead of "Install" for a release with no download.
+- app/update (Experimental): `Forge` finds the newest release of a repository on GitHub, Forgejo or Gitea for a program that only says a newer version is out, and `NewForgeChecker` runs it on the Checker's schedule with Skip and Later. Nothing is signed or installed; the release's page must be on the server's host. A tag with a suffix (v0.4.0-2) is offered only to a running version that has a suffix too. `radui/widget/updateprompt` offers "Open release page" instead of "Install" for a release with no download.
 - image/gfx/filtergraph (Experimental): `Image` has a field `Content` for the caller.
 - doc/pdf: `Reader.ReadStreamInfo` returns what `ReadStream` does, the stored length, what each filter read and wrote, and whether its data was cut short, damaged or failed its checksum (#617, #618); its `ReadOptions.MaxStreamSize` and `ImageOptions.MaxStreamSize` set a stream limit for one call (#619).
 - image/tiff: `Page` has `Orientation`, `Reduced`, `Mask`, `HasSubIFDs`, `DNG` and, Experimental, `Camera` (#624).

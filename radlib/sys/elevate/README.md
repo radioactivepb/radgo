@@ -72,7 +72,7 @@ The system starts the helper as root with the caller's environment, real user ID
 
 ### The channel
 
-Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxMessage bytes (Options.MaxMessage the other way). The helper speaks first with its protocol version and process ID; then the caller sends one call at a time and the helper answers with progress reports and one result. A frame that breaks the rules (too large, empty, not a JSON object, an unknown, repeated or differently spelled field, an unknown kind, an unknown command, a second call before the result, a call ID that does not increase) ends the session. The helper exits when the channel closes, when the caller exits, after Server.IdleTimeout without a call, and takes no new call after Server.MaxLifetime. Nothing stays running and nothing is installed.
+Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxMessage bytes (Options.MaxMessage the other way). The helper speaks first with its protocol version and process ID; then the caller sends one call at a time and the helper answers with progress reports and one result. A frame that breaks the rules (too large, empty, not a JSON object, an unknown, repeated or differently spelled field, an unknown kind, an unknown command, a second call before the result, a call ID that does not increase) ends the session. Only the helper's first frame may have fields that the caller does not know, as a helper built with a later version of this package may send; one with another protocol version makes Start fail with ErrVersion. The helper exits when the channel closes, when the caller exits, after Server.IdleTimeout without a call, and takes no new call after Server.MaxLifetime. Nothing stays running and nothing is installed.
 
 ### Status
 
@@ -246,6 +246,11 @@ var (
     ErrUnsafeEnv    = errors.New("elevate: GODEBUG is set; the helper refuses to start")
     ErrTooLarge     = errors.New("elevate: message too large")
     ErrClosed       = errors.New("elevate: helper closed")
+    // ErrVersion is returned by Start when the helper was built with a
+    // version of this package whose channel this program does not speak,
+    // such as after an update of only one of them. The user has answered the
+    // prompt by then.
+    ErrVersion = errs.Kind("elevate: the helper and the app were built with different versions of radgo", errProtocol)
 )
 ```
 

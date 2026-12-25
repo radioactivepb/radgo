@@ -103,8 +103,7 @@ var (
     // every method of an open Port that talks to the system, once the
     // device has gone, as when a USB adapter is unplugged. The port is not
     // usable again, even if the device comes back: Close it and Open it
-    // anew. The one exception is Read on Linux and macOS, where a lost
-    // port is the end of the stream, io.EOF; see Read.
+    // anew. Read's error matches io.EOF as well on Linux and macOS.
     //
     // Open does not return it. An operation ended by Close gives
     // os.ErrClosed instead, and a Write cut short by ResetOutputBuffer
@@ -388,7 +387,7 @@ func (p *Port) Read(b []byte) (int, error)
 
 Read reads up to len(b) bytes. It waits for the first byte for at most the read timeout, returning 0 and ErrTimeout if none came, and returns an error matching os.ErrClosed after Close.
 
-When the device goes away (a USB adapter unplugged), the platforms differ. On Linux and macOS Read returns 0 and a bare io.EOF, not wrapped, as io.Reader asks, so err == io.EOF holds; on macOS this has been run on pseudo\-terminals only, not with an adapter. On Windows there is no end of file: the driver fails the pending read, and Read returns an error matching ErrPortLost. Either way, Close the port and Open it again.
+When the device goes away (a USB adapter unplugged), Read returns 0 and an error matching ErrPortLost. It is never a bare io.EOF: a serial line has no end, and io.ReadAll or io.Copy would take a cable pulled out for a complete transfer. On Linux and macOS, where the system reports it as an end of file, the error matches io.EOF too, with errors.Is; on macOS this has been run on pseudo\-terminals only, not with an adapter. Close the port and Open it again.
 
 <a name="Port.ResetInputBuffer"></a>
 ### func (\*Port) ResetInputBuffer

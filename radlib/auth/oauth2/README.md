@@ -76,6 +76,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 ## Variables
 
+<a name="ErrInsecureAuth"></a>ErrInsecureAuth is matched by the error for an endpoint that is neither https nor http on "localhost" or a loopback IP address, when Config.AllowInsecureAuth is false. Nothing has been sent then.
+
+```go
+var ErrInsecureAuth = errors.New("oauth2: refusing to send credentials without TLS")
+```
+
 <a name="ErrNoRefreshToken"></a>ErrNoRefreshToken is returned by Refresh with an empty refresh token, and by a RefreshingSource whose token has expired and has none. The user has to sign in again.
 
 ```go
@@ -225,6 +231,20 @@ type Config struct {
     // AuthStyleAuto.
     AuthStyle AuthStyle
 
+    // RequireIssuer makes AuthorizeLoopback refuse a redirect without an
+    // "iss" parameter, which then must equal Issuer (RFC 9207 section
+    // 2.4). ServerMetadata.Config sets it when the server says that it
+    // sends one. An app that receives the redirect itself and calls
+    // ParseRedirect has to check that "iss" is there.
+    RequireIssuer bool
+
+    // AllowInsecureAuth allows requests to the token, device
+    // authorization, revocation and introspection endpoints over plain
+    // http to a host other than loopback. False refuses them with
+    // ErrInsecureAuth, since they carry the client secret, tokens and
+    // codes.
+    AllowInsecureAuth bool
+
     // HTTPClient sends the requests; nil means http.DefaultClient. A
     // client stored in the context under HTTPClientKey takes precedence.
     HTTPClient *http.Client
@@ -296,7 +316,7 @@ func main() {
 func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error)
 ```
 
-AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it (open the system browser there), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used. opt is as for NewLoopback, and may be nil; an empty opt.Issuer means c.Issuer. opts are added to the authorization URL only.
+AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener, builds an authorization URL with state and PKCE, calls open with it (open the system browser there), waits for the redirect and exchanges the code. The Config's RedirectURL is ignored; a copy with the loopback URL is used. opt is as for NewLoopback, and may be nil; an empty opt.Issuer means c.Issuer, and either RequireIssuer counts. opts are added to the authorization URL only.
 
 <a name="Config.Client"></a>
 ### func (\*Config) Client
@@ -567,6 +587,10 @@ type LoopbackOptions struct {
     // Issuer, if not empty, is the server's issuer identifier: a redirect
     // whose "iss" parameter (RFC 9207) names another fails.
     Issuer string
+    // RequireIssuer makes a redirect without "iss" fail, for a server whose
+    // metadata says that it sends one (RFC 9207 section 2.4). It needs an
+    // Issuer.
+    RequireIssuer bool
 }
 ```
 
@@ -657,7 +681,7 @@ Experimental: its arguments may move into an options struct, as a parameter cann
 func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config
 ```
 
-Config returns a client Config for this server.
+Config returns a client Config for this server, with RequireIssuer set when AuthorizationResponseIssParameterSupported is.
 
 <a name="Token"></a>
 ## type Token

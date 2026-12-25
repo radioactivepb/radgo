@@ -922,7 +922,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	win.Send("setAcceptsMouseMovedEvents:", true)
 	if sheetWanted(o) {
 		// A sheet has no title bar to drag or double-click, also after
-		// SetDecorations.
+		// SetDecorated.
 		w.customOption, w.customTitle = false, false
 	}
 	if cw.title = w.titleStyle(); cw.title != titleSystem {

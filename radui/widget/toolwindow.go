@@ -95,6 +95,11 @@ type toolRoot struct {
 // leaves and comes back after). Work
 // started with its Go runs on r, as for a dialog window.
 //
+// The window opens opaque, also when r's window is translucent
+// (window.Options.Translucent), and so do dialog windows and the floats of
+// package dock. If the theme's Window colour is see-through, call
+// Window().SetTranslucent(true) on the new Root.
+//
 // Close it with Window().Close(); it also closes with r's window. Once
 // closed, its content is taken out of it (SetContent(nil)), so the
 // widget can be shown again elsewhere; content that OnClose already

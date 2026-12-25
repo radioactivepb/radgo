@@ -688,9 +688,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.wrapNext = false
 	case 'b': // REP
 		if s.lastRune != 0 {
-			for n := s.repeats(min(p.get(0, 1), 65535)); n > 0; n-- {
-				s.print(s.lastRune)
-			}
+			s.repeat(min(p.get(0, 1), 65535))
 		}
 	case 'c': // DA: VT220 with ANSI colour and sixel graphics
 		if p.get(0, 0) != 0 {

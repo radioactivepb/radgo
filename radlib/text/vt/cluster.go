@@ -30,6 +30,9 @@ type clusterTable struct {
 	wait int    // misses to let pass before collecting again (see refill)
 }
 
+// full reports whether a new cluster needs the id of another.
+func (t *clusterTable) full() bool { return len(t.free) == 0 && len(t.text) >= maxClusters }
+
 // IsCluster reports whether r stands for a cluster rather than a rune, or
 // for sized text (see Screen.SizedText).
 func IsCluster(r rune) bool { return r >= clusterBase }
@@ -123,7 +126,7 @@ func (s *Screen) combine(r, mark rune) rune {
 	if id, ok := t.ids[string(text)]; ok {
 		return id
 	}
-	if len(t.free) == 0 && len(t.text) >= maxClusters {
+	if t.full() {
 		s.refill(&t.wait)
 		if len(t.free) == 0 {
 			return r

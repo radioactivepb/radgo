@@ -352,3 +352,26 @@ func FuzzRichPasteHTML(f *testing.F) {
 		}
 	})
 }
+
+// Text whose white space is kept, as code editors and web chat apps put
+// it on the clipboard, keeps its line breaks and indentation.
+func TestRichPasteWhiteSpace(t *testing.T) {
+	const vscode = `<div style="color:#ccc;font-family: Consolas, 'Courier New', monospace;white-space: pre;">`
+	const own = `<div style="font-family: 'My Font', monospace;white-space: pre;">`
+	code := `<div><span style="color:#569cd6">if</span><span> x:</span></div><div><span>    y  = 1</span></div><br><div><span>    z = 2</span></div></div>`
+	for _, c := range []struct{ name, html, want string }{
+		{"VS Code", vscode + code, "```\nif x:\n    y  = 1\n\n    z = 2\n```\n"},
+		{"font of one's own", own + code, "```\nif x:\n    y  = 1\n\n    z = 2\n```\n"},
+		{"one line of code", vscode + `<div><span>a := 1</span></div></div>`, "`a := 1`\n"},
+		{"lines in <pre>", `<pre>a := 1<br>b := 2</pre>`, "```\na := 1\nb := 2\n```\n"},
+		{"pre-wrap", "<div style=\"white-space: pre-wrap;\">first line\n  second <b>bold\nthird</b></div>",
+			"first line\\\n\u00a0\u00a0second **bold\\\nthird**\n"},
+		{"pre-wrap span", "<p><span style=\"white-space:pre-wrap\">one\ntwo</span></p>", "one\\\ntwo\n"},
+		{"pre-line", "<div style=\"white-space: pre-line\">one\n   two</div>", "one\\\ntwo\n"},
+		{"normal again", "<div style=\"white-space:pre-wrap\"><p style=\"white-space: normal\">one\ntwo</p></div>", "one two\n"},
+	} {
+		if got := pasteInto(t, c.html).Markdown(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

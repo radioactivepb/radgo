@@ -313,6 +313,18 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		paras = append(paras, tail)
 	}
 	n := len(paras)
+	// A paragraph that stays a heading of one line takes the breaks
+	// pasted into it as spaces.
+	if a > pa && oneLineHeading(e.doc.paras[ka]) && plainPara(paras[0]) {
+		end := strings.IndexByte(s, '\n')
+		if end < 0 {
+			end = len(s)
+		}
+		s, runs = flattenBreaks(s, runs, 0, end)
+	}
+	if b < pb && oneLineHeading(tail) && plainPara(paras[n-1]) {
+		s, runs = flattenBreaks(s, runs, strings.LastIndexByte(s, '\n')+1, len(s))
+	}
 	// The first paragraph's own format goes when the paste starts it
 	// and it was empty or wholly replaced, or the paste brings one.
 	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
@@ -323,6 +335,9 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		e.userEdit(a, b, alt.altText(s, 0, len(s)), &richRun{}, nil)
 		return
 	}
+	// Offsets into s must hold.
+	e.exact = strings.Contains(s, hardBreak)
+	defer func() { e.exact = false }()
 	e.userEdit(a, b, s, &richRun{}, func(t string, at int, _ string) {
 		for _, r := range runs {
 			r.start += at
@@ -564,7 +579,14 @@ func (m *blkIn) blocks(bs []Block, f ParagraphFormat, depth int) {
 		case BlockHeading:
 			g.Kind, g.Level = BlockHeading, b.Level
 			m.para(g)
-			m.spans(b.Spans)
+			ss := b.Spans
+			if oneLineHeading(g) {
+				ss = append([]Span(nil), ss...)
+				for i := range ss {
+					ss[i].Text = oneLine(ss[i].Text)
+				}
+			}
+			m.spans(ss)
 		case BlockCode:
 			g.Kind, g.Lang, g.first = BlockCode, oneLine(cleanInput(b.Lang)), true
 			for _, line := range strings.Split(strings.TrimSuffix(cleanInput(b.Code), "\n"), "\n") {

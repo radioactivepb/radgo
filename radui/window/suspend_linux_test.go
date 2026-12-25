@@ -147,7 +147,7 @@ func TestSuspendPassesModal(t *testing.T) {
 	if owner.modalBlocker() == nil {
 		t.Fatal("no modal window")
 	}
-	if _, ok := a.admit(SuspendEvent{owner, true}); !ok {
+	if _, ok := a.admit(SuspendEvent{Window: owner, Suspended: true}); !ok {
 		t.Error("SuspendEvent held back")
 	}
 }

@@ -76,7 +76,15 @@ func (a winApp) clipboardData(mime string) (d []byte, ok bool) {
 	return d, ok
 }
 
-var _ clipboardBackend = winApp{}
+func (a winApp) readClipboardData(mime string) (d []byte, err error) {
+	a.b.ui.call(func() { d, err = a.b.readClipboardData(mime) })
+	return d, err
+}
+
+var (
+	_ clipboardBackend = winApp{}
+	_ clipboardReader  = winApp{}
+)
 
 func (a winApp) wait(timeout time.Duration) error { return a.b.ui.waitEvents(timeout) }
 

@@ -84,25 +84,25 @@ func putClip(f uint32, d []byte) error {
 }
 
 // getClip reads format f from the open clipboard, at most maxClipboardData
-// bytes.
-func getClip(f uint32) ([]byte, bool) {
+// bytes: more is ErrClipboardTooLarge, and no data ErrNoClipboardData.
+func getClip(f uint32) ([]byte, error) {
 	if f == 0 || !win32.IsClipboardFormatAvailable(f) {
-		return nil, false
+		return nil, ErrNoClipboardData
 	}
 	h, err := win32.GetClipboardData(f)
 	if err != nil {
-		return nil, false
+		return nil, ErrNoClipboardData
 	}
 	n := win32.GlobalSize(h)
-	if n > maxClipboardData {
-		return nil, false
+	if n > uintptr(maxClipboardData) {
+		return nil, ErrClipboardTooLarge
 	}
 	p, err := win32.GlobalLock(h)
 	if err != nil {
-		return nil, false
+		return nil, ErrNoClipboardData
 	}
 	defer win32.GlobalUnlock(h)
-	return bytes.Clone(unsafe.Slice((*byte)(p), n)), true
+	return bytes.Clone(unsafe.Slice((*byte)(p), n)), nil
 }
 
 func (b *winBackend) setClipboardData(data map[string][]byte) error {
@@ -168,22 +168,52 @@ func (b *winBackend) clipboardTypes() []string {
 }
 
 func (b *winBackend) clipboardData(mime string) ([]byte, bool) {
-	if mime == MimeText {
-		s, ok := b.clipboard(false)
-		return []byte(s), ok
-	}
-	if b.openClipboard() != nil {
-		return nil, false
-	}
-	defer win32.CloseClipboard()
-	for _, f := range readFormats(mime) {
-		if d, ok := getClip(winFormatID(f)); ok {
-			if out, ok := decodeFormat(f, d, ansiString); ok {
-				return out, true
-			}
-		}
-	}
-	return nil, false
+	d, err := b.readClipboardData(mime)
+	return d, err == nil
 }
 
-var _ clipboardBackend = (*winBackend)(nil)
+func (b *winBackend) readClipboardData(mime string) ([]byte, error) {
+	if mime == MimeText {
+		if b.textTooLarge() {
+			return nil, ErrClipboardTooLarge // clipboard would cut it short
+		}
+		if s, ok := b.clipboard(false); ok {
+			return []byte(s), nil
+		}
+		return nil, ErrNoClipboardData
+	}
+	if b.openClipboard() != nil {
+		return nil, ErrNoClipboardData
+	}
+	defer win32.CloseClipboard()
+	none := ErrNoClipboardData
+	for _, f := range readFormats(mime) {
+		d, err := getClip(winFormatID(f))
+		if err != nil {
+			if err == ErrClipboardTooLarge {
+				none = err
+			}
+			continue
+		}
+		if out, ok := decodeFormat(f, d, ansiString); ok {
+			return out, nil
+		}
+	}
+	return nil, none
+}
+
+// textTooLarge reports whether the clipboard's text takes more memory
+// than is read.
+func (b *winBackend) textTooLarge() bool {
+	if !win32.IsClipboardFormatAvailable(win32.CF_UNICODETEXT) || b.openClipboard() != nil {
+		return false
+	}
+	defer win32.CloseClipboard()
+	h, err := win32.GetClipboardData(win32.CF_UNICODETEXT)
+	return err == nil && win32.GlobalSize(h) > uintptr(min(maxClipboardData, 2*win32.DefaultMaxClipboardText))
+}
+
+var (
+	_ clipboardBackend = (*winBackend)(nil)
+	_ clipboardReader  = (*winBackend)(nil)
+)

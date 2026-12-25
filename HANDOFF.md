@@ -43,7 +43,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
-| none | 0.6.x | `v0.6.1` | `main` |
+| none | 0.6.x | `v0.6.2` | `main` |
 
 - **`main` = the 0.6.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.7` = the integration line of 0.7.0, cut from `main` right after v0.6.0.** Work branches are `v0.7-<issue>-<slug>`, cut from `v0.7`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` to `v0.6` ended with their releases.
@@ -95,6 +95,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 - **v0.6.0 released Dec 25, 2026** with Josh's yes (Dec 24, 10:34 PM CT: "same with 0.6.0", after "release 0.5.3 when green"). Notes: [release/v0.6.0-notes.md](release/v0.6.0-notes.md); they list what was tried on real machines and the known limits.
 - **v0.6.1 released Dec 25, 2026** with Josh's yes (Dec 24, 11:49 PM CT: "0.6.0 can be released when ci is green. same goes for 0.6.1"). Fixes only: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
+- **v0.6.2 released Dec 25, 2026** with Josh's yes (Dec 25, 1:28 AM CT: "express permission to do releases if ci is green"). Fixes only: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 

@@ -115,7 +115,27 @@ func (h *history) push(l []Cell) []Cell {
 	if h.limit == 0 {
 		return l
 	}
-	cl := h.encode(l)
+	h.add(h.encode(l))
+	return l
+}
+
+// again adds the newest line n more times, which share what it holds.
+func (h *history) again(n int) {
+	if h.limit == 0 {
+		h.total += int64(n)
+		return
+	}
+	cl := *h.ringLine(h.ringLen() - 1)
+	// Once the history holds nothing else, more of them change only the
+	// numbers.
+	for range min(n, h.limit) {
+		h.add(cl)
+	}
+	h.total += int64(n)
+}
+
+// add puts cl at the end of the history, which has a limit above 0.
+func (h *history) add(cl cline) {
 	if h.cold != nil && h.n == h.limit {
 		h.dropCold()
 	}
@@ -126,11 +146,10 @@ func (h *history) push(l []Cell) []Cell {
 	if n < len(h.lines) {
 		h.lines[(h.start+n)%len(h.lines)] = cl
 		h.n++
-		return l
+		return
 	}
 	h.lines[h.start] = cl
 	h.start = (h.start + 1) % len(h.lines)
-	return l
 }
 
 // historyChunk is how many lines the ring starts with.
@@ -164,40 +183,51 @@ func (h *history) encode(l []Cell) cline {
 	return h.encodeCells(l, k, tail)
 }
 
+// maxCellBytes is the most that one cell takes: cellOther, its flags and
+// a rune.
+const maxCellBytes = 2 + binary.MaxVarintLen32
+
 // encodeCells encodes l, whose cells from k on are blanks on tail.
 func (h *history) encodeCells(l []Cell, k int, tail Color) cline {
 	// One pass over the cells: their bytes go to cells, and a style run
 	// is written to runs whenever the style or link changes.
-	runs, cells := h.encRuns[:0], h.encCells[:0]
-	if cap(cells) < k {
-		cells = make([]byte, 0, 2*k)
+	runs, cells := h.encRuns[:0], h.encCells
+	if len(cells) < k*maxCellBytes {
+		cells = make([]byte, 2*k*maxCellBytes)
 	}
 	nruns, plain, ascii := 0, true, true
 	var flags uint8
-	runStart := 0
+	runStart, o := 0, 0
 	var cur *Cell
-	var key [4]uint32 // the current run's link and style words
 	for i := 0; i < k; {
-		c := &l[i]
-		w := cellWords(c)
-		// Word 1 is Width, Wrapped and Link; words 2-4 the style.
-		if cur == nil || w[1]>>16 != key[0] || w[2] != key[1] || w[3] != key[2] || w[4] != key[3] {
-			if cur != nil {
-				runs = appendRun(runs, cur, i-runStart)
-				nruns++
-			}
-			cur, runStart = c, i
-			key = [4]uint32{w[1] >> 16, w[2], w[3], w[4]}
+		if cur != nil {
+			runs = appendRun(runs, cur, i-runStart)
+			nruns++
 		}
-		switch {
-		case w[1]&0xffff == 1 && w[0]-0x20 < 0x5f: // Width 1, not Wrapped, ASCII
-			cells = append(cells, byte(w[0]))
-		case c.Width == 0 && !c.Wrapped && c.Rune == 0:
-			cells = append(cells, cellHalf)
+		cur, runStart = &l[i], i
+		// Word 1 is Width, Wrapped and Link; words 2-4 the style.
+		key := *cellWords(cur)
+		link := key[1] >> 16
+		for ; i < k; i++ {
+			c := &l[i]
+			w := cellWords(c)
+			// One test for all of them: they are nearly always equal.
+			if (w[1]>>16^link)|(w[2]^key[2])|(w[3]^key[3])|(w[4]^key[4]) != 0 {
+				break
+			}
+			if w[1]&0xffff == 1 && w[0]-0x20 < 0x5f { // Width 1, not Wrapped, ASCII
+				n := asciiRun(cells[o:], l[i:k], w)
+				o += n
+				i += n - 1
+				continue
+			}
 			ascii = false
-			flags |= clineWide
-		default:
-			ascii = false
+			if c.Width == 0 && !c.Wrapped && c.Rune == 0 {
+				cells[o] = cellHalf
+				o++
+				flags |= clineWide
+				continue
+			}
 			f := c.Width & 0x7f
 			if c.Wrapped {
 				f |= 0x80
@@ -208,13 +238,9 @@ func (h *history) encodeCells(l []Cell, k int, tail Color) cline {
 			if c.Width != 1 || isSized(c.Rune) {
 				flags |= clineWide
 			}
-			cells = append(cells, cellOther, f)
-			cells = binary.AppendUvarint(cells, uint64(uint32(c.Rune)))
+			cells[o], cells[o+1] = cellOther, f
+			o += 2 + binary.PutUvarint(cells[o+2:], uint64(uint32(c.Rune)))
 		}
-		i++
-		// The common case, in a loop of its own: more ASCII in the same
-		// style.
-		cells, i = asciiRun(cells, l[:k], i, key[0]<<16|1, key[1], key[2], key[3])
 	}
 	if cur != nil {
 		plain = nruns == 0 && cur.Link == 0 && cur.Style == (Style{})
@@ -224,6 +250,7 @@ func (h *history) encodeCells(l []Cell, k int, tail Color) cline {
 		}
 	}
 	h.encRuns, h.encCells = runs, cells
+	cells = cells[:o]
 
 	var hdr [2 * binary.MaxVarintLen64]byte
 	b := binary.AppendUvarint(hdr[:0], uint64(tail))
@@ -298,18 +325,21 @@ func (h *history) trimFill(l []Cell) int {
 	return k
 }
 
-// asciiRun appends the ASCII characters of l from i on that have word 1
-// w1 (Width 1, not wrapped, the run's link) and the run's style, and
-// returns where they stop.
-func asciiRun(cells []byte, l []Cell, i int, w1, s0, s1, s2 uint32) ([]byte, int) {
-	for ; i < len(l); i++ {
+// asciiRun puts the characters of l into to, which has room for them, as
+// long as they are ASCII and the cells are otherwise as first, l's first
+// one, is. It returns how many that was. In a function of its own the loop
+// has the registers it needs.
+func asciiRun(to []byte, l []Cell, first *[5]uint32) int {
+	w1, w2, w3, w4 := first[1], first[2], first[3], first[4]
+	to = to[:len(l)]
+	for i := range l {
 		w := cellWords(&l[i])
-		if w[1] != w1 || w[2] != s0 || w[3] != s1 || w[4] != s2 || w[0]-0x20 >= 0x5f {
-			break
+		if w[1] != w1 || w[2] != w2 || w[3] != w3 || w[4] != w4 || w[0]-0x20 >= 0x5f {
+			return i
 		}
-		cells = append(cells, byte(w[0]))
+		to[i] = byte(w[0])
 	}
-	return cells, i
+	return len(l)
 }
 
 func appendRun(b []byte, c *Cell, n int) []byte {

@@ -22,7 +22,7 @@ func ExampleParse() {
 	for _, ev := range cals[0].Subs("VEVENT") {
 		start, _ := ev.Get("DTSTART").Time(nil)
 		length, _ := ev.Get("DURATION").Duration()
-		fmt.Println(ev.Get("SUMMARY").Text(), start.Format(time.RFC3339), length, len(ev.Subs("VALARM")))
+		fmt.Println(ev.Get("SUMMARY").Text(), start.Time.Format(time.RFC3339), length, len(ev.Subs("VALARM")))
 	}
 	// Output: Lunch, with friends 2026-12-14T12:00:00Z 1h0m0s 1
 }
@@ -54,7 +54,7 @@ func ExampleComponent_WriteTo() {
 // Build "every second Tuesday of the month" for a repeat picker, write
 // it as an RRULE and preview the next dates.
 func ExampleRule() {
-	r := ics.Rule{Freq: ics.Monthly, ByDay: []ics.WeekdayNum{{N: 2, Day: time.Tuesday}}, Count: 3, WeekStart: time.Monday}
+	r := ics.Rule{Freq: ics.Monthly, ByDay: []ics.WeekdayNum{{N: 2, Day: time.Tuesday}}, Count: 3}
 	fmt.Println(ics.RuleProperty("RRULE", r).Value)
 
 	berlin := time.FixedZone("CET", 3600)
@@ -64,7 +64,7 @@ func ExampleRule() {
 			fmt.Println(err)
 			return
 		}
-		fmt.Println(t.Format("Mon Jan 2 15:04"))
+		fmt.Println(t.Time.Format("Mon Jan 2 15:04"))
 	}
 	// Output:
 	// FREQ=MONTHLY;COUNT=3;BYDAY=2TU
@@ -77,14 +77,14 @@ func ExampleRule() {
 // but COUNT counts only the rule's own instances, so COUNT=2 gives three.
 func ExampleRecurrence() {
 	start := time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC) // a Monday
-	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2, WeekStart: time.Monday}
+	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2}
 	rec := ics.Recurrence{Start: ics.Time{Time: start}, Rules: []ics.Rule{r}}
 	for t, err := range rec.Between(time.Time{}, time.Time{}, nil) {
 		if err != nil {
 			fmt.Println(err)
 			return
 		}
-		fmt.Println(t.Format("Mon Jan 2 15:04"))
+		fmt.Println(t.Time.Format("Mon Jan 2 15:04"))
 	}
 	// Output:
 	// Mon Jan 4 09:00
@@ -117,7 +117,7 @@ func ExampleOccurrences() {
 			fmt.Println(err)
 			continue
 		}
-		fmt.Println(oc.Start.Format("Mon Jan 2 15:04 MST"), oc.Component.Get("SUMMARY").Text())
+		fmt.Println(oc.Start.Time.Format("Mon Jan 2 15:04 MST"), oc.Component.Get("SUMMARY").Text())
 	}
 	// Output:
 	// Mon Mar 15 09:00 CET Sync

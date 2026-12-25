@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/intl/message"
 	"git.radon.win/radon/radgo/radlib/text/diff"
 	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -81,7 +82,8 @@ type DiffAction struct {
 //
 // NextChange and PrevChange (Alt+Down and Alt+Up, or F7 and Shift+F7)
 // step through the changes, a change being a run of removed and added
-// lines, and scroll each into view.
+// lines, and scroll each into view. A screen reader is told the step's
+// number and the lines of the change.
 //
 // Apps act on the diff through HunkActions, shown as buttons on each
 // hunk's header row and in the context menu, and LineActions, in the
@@ -136,6 +138,12 @@ type DiffView struct {
 	changes []diffRange // runs of changed rows
 	cur     int         // current change, or -1
 	maxCols int         // widest shown line, in columns
+	// revealDue is one more than a change to scroll to once there is a
+	// layout to do it in, or 0.
+	revealDue int
+	// rowH and rowPad are the line height and padding the offset was
+	// last laid out with: a font change keeps the same row at the top.
+	rowH, rowPad float64
 
 	sel    map[diffKey]bool
 	anchor diffKey
@@ -150,6 +158,7 @@ type DiffView struct {
 	cacheTab  int
 	digits    [10]*text.Layout
 	idleStop  func()
+	idleOn    *Root // whose timer idleStop stops
 	lazyShown bool
 	// base[h] is the accessibility key of hunk h's header; its lines
 	// follow it.
@@ -313,7 +322,7 @@ func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string, patch bool) 
 	d.btnPress = [2]int{-1, -1}
 	d.cache = nil
 	d.buildRows()
-	d.cur = -1
+	d.cur, d.revealDue = -1, 0
 	d.s.off, d.s.target = gfx.Point{}, gfx.Point{}
 	d.accessChanged()
 	d.Relayout()
@@ -595,7 +604,7 @@ func (d *DiffView) CurrentChange() int { return d.cur }
 func (d *DiffView) SetCurrentChange(i int) {
 	d.menuHunk = -1 // the menu follows the new current change
 	if i < 0 || i >= len(d.changes) {
-		d.cur = -1
+		d.cur, d.revealDue = -1, 0
 		d.Invalidate()
 		return
 	}
@@ -616,6 +625,7 @@ func (d *DiffView) NextChange() bool {
 		return false
 	}
 	d.SetCurrentChange(i)
+	d.announceChange()
 	return true
 }
 
@@ -628,7 +638,53 @@ func (d *DiffView) PrevChange() bool {
 		return false
 	}
 	d.SetCurrentChange(i)
+	d.announceChange()
 	return true
+}
+
+// diffSpoken is how many lines of a change a screen reader is told.
+const diffSpoken = 4
+
+// announceChange has a screen reader say which change a step went to:
+// its number and the lines it removes and adds. The accessibility tree
+// has only the lines, none of them marked as current.
+func (d *DiffView) announceChange() {
+	r := d.root
+	if r == nil || r.acc == nil || d.cur < 0 {
+		return
+	}
+	str := stringsOf(d)
+	ch := d.changes[d.cur]
+	var removed, added []string
+	// A change may be a whole new file: only as many as are said, and one.
+	for i := ch.first; i <= ch.last && len(removed) <= diffSpoken; i++ {
+		row := d.rows[i]
+		for _, k := range [2]int{row.a, row.b} {
+			if k < 0 {
+				continue
+			}
+			switch l := d.hunks[row.hunk].lines[k]; l.op {
+			case diff.Delete:
+				removed = append(removed, str.LineRemoved+": "+l.shown)
+			case diff.Insert:
+				if len(added) > diffSpoken {
+					break
+				}
+				added = append(added, str.LineAdded+": "+l.shown)
+			}
+			if row.a == row.b {
+				break
+			}
+		}
+	}
+	said := []string{formatString(d, func(s *Strings) string { return s.FindPosition },
+		message.Args{"current": d.cur + 1, "total": len(d.changes), "more": ""})}
+	lines := append(removed, added...)
+	said = append(said, lines[:min(len(lines), diffSpoken)]...)
+	if len(lines) > diffSpoken {
+		said = append(said, "…")
+	}
+	r.Announce(oneLine(strings.Join(said, ". ")), a11y.Polite)
 }
 
 func (d *DiffView) stepChange(dir int) int {
@@ -675,9 +731,12 @@ func (d *DiffView) changeShown(i int) bool {
 // view already, a third of the way down, or at the top when it is too
 // tall for that.
 func (d *DiffView) revealChange(i int) {
-	if d.Theme() == nil {
+	if d.Theme() == nil || d.rect.Empty() {
+		d.revealDue = i + 1 // at the first layout
 		return
 	}
+	d.revealDue = 0
+	d.scrollRange() // the texts may be new since the last layout
 	c := d.changes[i]
 	lh := d.lineH()
 	top := d.pad() + float64(c.first)*lh
@@ -898,7 +957,12 @@ func (d *DiffView) Measure(c Constraints) Size {
 }
 
 // Arrange updates the scroll range (Widget).
-func (d *DiffView) Arrange() { d.scrollRange() }
+func (d *DiffView) Arrange() {
+	d.scrollRange()
+	if i := d.revealDue - 1; i >= 0 && i < len(d.changes) && !d.rect.Empty() {
+		d.revealChange(i)
+	}
+}
 
 func (d *DiffView) scrollRange() {
 	if d.Theme() == nil {
@@ -910,6 +974,11 @@ func (d *DiffView) scrollRange() {
 		W: float64(d.maxCols+2)*cw + barWide,
 		H: float64(len(d.rows))*d.lineH() + 2*d.pad() + barWide,
 	}
+	lh, pad := d.lineH(), d.pad()
+	if y := d.s.off.Y; y > 0 && d.rowH > 0 && d.rowH != lh {
+		d.s.jump(gfx.Point{X: d.s.off.X, Y: pad + (y-d.rowPad)*lh/d.rowH})
+	}
+	d.rowH, d.rowPad = lh, pad
 	d.s.clampNow()
 }
 
@@ -1138,10 +1207,8 @@ func (d *DiffView) paintLine(p *Painter, h, li int, x0, w, y float64, both bool)
 	p.Save()
 	p.Clip(gfx.Rect{X: x0 + gw, Y: y, W: max(0, w-gw), H: lh})
 	for _, wd := range l.words {
-		a := cr.caretAt(cr.toDisp(wd[0]))
-		b := cr.caretAt(cr.toDisp(wd[1]))
-		if b > a {
-			p.Fill(gfx.Rect{X: ox + a, Y: y, W: b - a, H: lh}, wordBg)
+		for _, s := range cr.spans(cr.toDisp(wd[0]), cr.toDisp(wd[1])) {
+			p.Fill(gfx.Rect{X: ox + s.lo, Y: y, W: s.hi - s.lo, H: lh}, wordBg)
 		}
 	}
 	ty := y + (lh-cr.height())/2
@@ -1259,9 +1326,10 @@ func (d *DiffView) trimCache() {
 // styled, for LazyStylers.
 func (d *DiffView) styleLater() {
 	r := d.root
-	if d.idleStop != nil || r == nil {
-		return
+	if r == nil || d.idleStop != nil && d.idleOn == r {
+		return // a step on a window since closed never runs
 	}
+	d.idleOn = r
 	var step func()
 	step = func() {
 		d.idleStop = nil

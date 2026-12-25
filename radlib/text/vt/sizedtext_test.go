@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unicode"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func sizedScreen(cols, rows int) *Screen {
@@ -615,9 +617,7 @@ func TestSizedResizeTime(t *testing.T) {
 func TestSizedMarks(t *testing.T) {
 	s := sizedScreen(10, 4)
 	in := sizedSeq("s=2", "x") + strings.Repeat("\u0301\u0302", 200_000)
-	start := time.Now()
-	feed(s, in)
-	if d := time.Since(start); d > Slowly(3*time.Second) { // it was 8 s, and is 0.1 s
+	if d := testutil.Cost(func() { feed(s, in) }); d > Slowly(3*time.Second) { // it was 8 s, and is 0.1 s
 		t.Error(d)
 	}
 	z, _ := s.SizedText(s.Cell(0, 0))

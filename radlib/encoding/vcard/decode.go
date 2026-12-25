@@ -48,7 +48,8 @@ type Options struct {
 	MaxProperties int
 	// MaxParams is the most parameters per card, counting those of all
 	// its properties: each non-empty ';'-separated field after the
-	// property name counts once. Zero means DefaultMaxParams, negative no
+	// property name counts once, and so does each further value of a
+	// quoted list (TYPE="a","b"). Zero means DefaultMaxParams, negative no
 	// limit.
 	MaxParams int
 	// MaxCards is the most cards Parse accepts; the Decoder does not use
@@ -283,7 +284,9 @@ func (d *Decoder) physical() ([]byte, int, error) {
 	}
 	d.line++
 	line = bytes.TrimSuffix(line, []byte("\n"))
-	line = bytes.TrimSuffix(line, []byte("\r"))
+	// Every CR: files that went through a text-mode conversion twice
+	// end their lines in CR CR LF.
+	line = bytes.TrimRight(line, "\r")
 	if d.line == 1 {
 		line = bytes.TrimPrefix(line, []byte("\ufeff"))
 	}
@@ -382,11 +385,8 @@ func isQP(b []byte) bool {
 		if k != "ENCODING" {
 			continue
 		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
-			v = v[1 : len(v)-1]
-		}
-		return strings.EqualFold(v, "QUOTED-PRINTABLE")
+		first, _ := paramValues(strings.TrimSpace(v), 1)
+		return strings.EqualFold(first[0], "QUOTED-PRINTABLE")
 	}
 	return false
 }
@@ -452,17 +452,27 @@ func parseLine(s string, v4 bool, maxParams int) (p *Property, msg string, n int
 		if k == "" {
 			return nil, "empty parameter name", n
 		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
-			v = v[1 : len(v)-1]
+		// The field has counted once; further values of a quoted list
+		// count too.
+		max := -1
+		if maxParams >= 0 {
+			max = maxParams - n + 1
 		}
-		if v4 {
-			v = caretDecode(v)
+		values, over := paramValues(strings.TrimSpace(v), max)
+		if over {
+			return nil, "", maxParams + 1
 		}
-		p.addParam(k, v)
+		n += len(values) - 1
+		for _, v := range values {
+			if v4 {
+				v = caretDecode(v)
+			}
+			p.addParam(k, v)
+		}
 	}
 	raw := []byte(val)
-	if strings.EqualFold(p.Params.Get("ENCODING"), "QUOTED-PRINTABLE") {
+	qp := strings.EqualFold(p.Params.Get("ENCODING"), "QUOTED-PRINTABLE")
+	if qp {
 		raw = decodeQP(raw)
 		p.delParam("ENCODING")
 	}
@@ -477,6 +487,9 @@ func parseLine(s string, v4 bool, maxParams int) (p *Property, msg string, n int
 		p.Value = string(raw)
 	} else {
 		p.Value = textenc.Lookup("windows-1252").DecodeString(raw)
+	}
+	if qp { // 2.1 writes line breaks as =0D=0A
+		p.Value = strings.ReplaceAll(p.Value, "\r\n", "\n")
 	}
 	return p, "", n
 }
@@ -513,6 +526,38 @@ func truncate(s string) string {
 		return s[:40] + "..."
 	}
 	return s
+}
+
+// paramValues returns the values in a parameter's text: one, with its
+// quotes removed, or several for a comma-separated list that has quoted
+// members (RFC 6350 section 3.3). A list without quotes is left whole.
+// It stops and reports over when there are more than max values (unless
+// max is -1).
+func paramValues(v string, max int) (values []string, over bool) {
+	if strings.IndexByte(v, '"') < 0 {
+		return []string{v}, false
+	}
+	rest, more := v, true
+	for more {
+		var f string
+		f, rest, more = cutQuoted(rest, ',')
+		switch {
+		case len(f) >= 2 && f[0] == '"' && f[len(f)-1] == '"' && strings.Count(f, `"`) == 2:
+			f = f[1 : len(f)-1]
+		case strings.IndexByte(f, '"') >= 0:
+			// Not a well-formed list: keep the text, without the
+			// outer quotes.
+			if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+				v = v[1 : len(v)-1]
+			}
+			return []string{v}, false
+		}
+		if len(values) == max {
+			return nil, true
+		}
+		values = append(values, f)
+	}
+	return values, false
 }
 
 // cutQuoted cuts s at the first sep outside double quotes, returning

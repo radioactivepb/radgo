@@ -159,7 +159,7 @@ func BenchmarkCodeEditorBig(b *testing.B) {
 				benchFrame(b, r, h)
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					press(r, window.KeyA, ModCommand)
+					press(r, window.KeyA, window.ModPrimary)
 					press(r, window.KeyDelete, 0)
 					benchFrame(b, r, h)
 					b.StopTimer()
@@ -222,11 +222,17 @@ func checkLongRow(t *testing.T, c *CodeEditor, ln int, what string) {
 // line was not laid out again.
 func TestCodeEditorLongLinePatch(t *testing.T) {
 	ins := []string{"x", "語", "\u0301", "=>", "abc def", "👍🏽", " ", strings.Repeat("q", 5000), "a(b)", "\t", "+", ")"}
+	// Every edit lays the whole line out afresh to compare: shorter lines
+	// under the race detector, still many chunks each.
+	n := 60000
+	if smallRuns() {
+		n = 20000
+	}
 	for name, src := range map[string]string{
-		"ascii":  longLine(60000),
-		"mixed":  strings.ReplaceAll(mixedLine(60000, 5, true), "\t", " "),
-		"wide":   strings.Repeat("日本語の文字列", 3000),
-		"styled": longLine(60000),
+		"ascii":  longLine(n),
+		"mixed":  strings.ReplaceAll(mixedLine(n, 5, true), "\t", " "),
+		"wide":   strings.Repeat("日本語の文字列", n/20),
+		"styled": longLine(n),
 	} {
 		c, r, h := newTestCode(t, "first\n"+src+"\nlast")
 		if name == "styled" {
@@ -265,7 +271,7 @@ func TestCodeEditorLongLinePatch(t *testing.T) {
 				typeText(r, s)
 				press(r, window.KeyBackspace, 0)
 				if k%8 == 3 {
-					press(r, window.KeyZ, ModCommand)
+					press(r, window.KeyZ, window.ModPrimary)
 				}
 			}
 			if strings.Contains(c.lineText(ln), "\t") {
@@ -306,7 +312,7 @@ func TestCodeEditorLongLineWorkEnds(t *testing.T) {
 			press(r, window.KeyBackspace, 0)
 			benchFrame(nil, r, h)
 		}
-		press(r, window.KeyZ, ModCommand)
+		press(r, window.KeyZ, window.ModPrimary)
 		benchFrame(nil, r, h)
 		if c.longLays != lays {
 			t.Errorf("caret at %d: the line was laid out whole %d times", p, c.longLays-lays)

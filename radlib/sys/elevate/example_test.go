@@ -65,10 +65,10 @@ func Example() {
 	ctx := context.Background()
 	h, err := elevate.Start(ctx, nil) // the system asks the user
 	switch {
-	case errors.Is(err, elevate.ErrCanceled):
+	case errors.Is(err, elevate.ErrCancelled):
 		return // the user said no: not an error to show
 	case errors.Is(err, elevate.ErrDenied):
-		// Also a prompt that was canceled, on KDE Plasma.
+		// Also a prompt that was cancelled, on KDE Plasma.
 		fmt.Println("nothing was done:", err)
 		return
 	case errors.Is(err, elevate.ErrInsecurePath):

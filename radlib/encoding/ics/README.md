@@ -20,7 +20,7 @@ for _, ev := range cals[0].Subs("VEVENT") {
 	if err != nil {
 		continue
 	}
-	fmt.Println(ev.Get("SUMMARY").Text(), start.Format(time.RFC3339))
+	fmt.Println(ev.Get("SUMMARY").Text(), start.Time.Format(time.RFC3339))
 }
 ```
 
@@ -41,26 +41,32 @@ Reading undoes line folding (lines may be folded in the middle of a UTF\-8 seque
 
 ### Recurrence
 
-Occurrences expands the events, to\-dos and journal entries of a calendar into the instances that overlap a time window, in order: RRULE, RDATE and EXDATE make the recurrence set, and components with a RECURRENCE\-ID replace the instance they name. TZIDs resolve through the calendar's VTIMEZONE components (TimeZone turns one into a time.Location) and then time.LoadLocation; ZoneResolver gives the same resolver for Property.Time. Rule is a typed RRULE (ParseRule, String) for apps that offer "repeat every second Tuesday", and Recurrence expands a DTSTART with rules and dates without a Component.
+Occurrences expands the events, to\-dos and journal entries of a calendar into the instances that overlap a time window, in order: RRULE, RDATE and EXDATE make the recurrence set, and components with a RECURRENCE\-ID replace the instance they name, or with RANGE=THISANDFUTURE that one and the later ones. TZIDs resolve through the calendar's VTIMEZONE components (TimeZone turns one into a time.Location) and then time.LoadLocation; ZoneResolver gives the same resolver for Property.Time. Rule is a typed RRULE (ParseRule, String) for apps that offer "repeat every second Tuesday", and Recurrence expands a DTSTART with rules and dates without a Component.
 
 ```
 for oc, err := range ics.Occurrences(cal, from, to, nil) {
 	if err != nil {
 		continue // one bad component; limits end the loop
 	}
-	fmt.Println(oc.Start, oc.Component.Get("SUMMARY").Text())
+	fmt.Println(oc.Start.Time, oc.Component.Get("SUMMARY").Text())
 }
 ```
 
 Rules repeat in local time across daylight saving changes, in the Gregorian calendar only (no RFC 7529 RSCALE). A local time a rule makes in a daylight saving gap does not exist and is left out, not counted toward COUNT (RFC 5545 3.3.10): FREQ=HOURLY from midnight on the day New York goes from 02:00 to 03:00 gives 00:00, 01:00, 03:00. A time that occurs twice is the first. A DTSTART, RDATE, EXDATE or RECURRENCE\-ID written in a gap moves forward by the gap (3.3.5), and a series starting in a gap keeps its written time on later days. The moved DTSTART still counts as the first instance toward COUNT, a rule time at the same instant is the same instance, and rule times between the written and the moved start come first: FREQ=MINUTELY;INTERVAL=30; COUNT=6 from 02:30 that day gives 03:00, 03:30, 04:00, 04:30, 05:00, 05:30. Expansion work is bounded (ExpandOptions.MaxSteps and MaxOccurrences), so hostile rules such as FREQ=SECONDLY with every BYxxx value end with ErrTooLarge instead of running for hours; a window far from DTSTART is reached without walking there unless the rule has a COUNT.
 
-Not supported: RANGE=THISANDFUTURE overrides (applied to their own instance only), the end of RDATE PERIOD values (their start is used), EXRULE, the PERIOD value type elsewhere, and the vCard\-style encodings of iCalendar 1.0 (vCalendar).
+Not supported: EXRULE, the PERIOD value type outside RDATE, and the vCard\-style encodings of iCalendar 1.0 (vCalendar). Parse refuses a file with a line it cannot read rather than skip the line. A TZID that has no VTIMEZONE and is not in the system's zone database, such as a Windows zone name, is an error unless ExpandOptions.Resolve knows it.
 
 Every limit on untrusted input has a DefaultMax constant and an Options or ExpandOptions field; going over one returns an error wrapping ErrTooLarge.
 
 ### Status
 
-Experimental: parsing is checked against the examples of RFC 5545 and hand\-written files in the shape of common calendar exports, not yet against a corpus of real files. Recurrence expansion passes every example of RFC 5545 3.8.5.3 and agrees with python\-dateutil 2.9.0 on 400 random rules (testdata/rrule\-dateutil.txt) and on all but 2 of a further 2500, both dateutil errors (BYWEEKNO near the turn of a year); it differs from dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the whole first week. VTIMEZONE interpretation is checked against the IANA zones for the RFC's US Eastern and an Outlook\-style Berlin definition, 1997 to 2200. Not yet checked against libical.
+Experimental: the shapes of Time and Rule changed shortly before radgo 1.0, and no app has used them; the one package that uses this one, net/webdav/caldav, is experimental too.
+
+Behaviour is checked against libical 3.0.17. Of the 164 .ics files in the tests of the Python icalendar library 7.3.3, Parse reads 149 and refuses 15 that are malformed (libical skips their bad lines). VTIMEZONEs libical makes for 312 IANA zones give the same offsets, 1971 to 2037. Of 12000 random rules of the shapes calendar apps write, 99 expand differently, all WEEKLY ones where libical leaves out the first week.
+
+Recurrence expansion also passes every example of RFC 5545 3.8.5.3 and agrees with python\-dateutil 2.9.0 on 400 random rules (testdata/rrule\-dateutil.txt) and on all but 2 of a further 2500, both dateutil errors (BYWEEKNO near the turn of a year); it differs from dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the whole first week.
+
+Overrides are compared with python recurring\-ical\-events 3.10.3: of 8000 random calendars with RANGE=THISANDFUTURE, 7992 give the same instances, and the others differ only in the end of an instance across a clock change, where this package adds a DURATION's hours exactly (3.3.6). Also on the .ics files in the tests of that library, ical.js, node\-ical, golang\-ical and go\-ical, among them exports of Google, Thunderbird, Exchange, Outlook, Evolution and DAVx5. Known differences there, on purpose: a VTIMEZONE is believed even where the system knows the zone better, so one that starts after an event gives it the offset from before its first rule (pass a Resolve that tries time.LoadLocation first to prefer the system's); a DTSTART that the rule does not make is still an instance; an override is listed even when an EXDATE names its instance; and X\-WR\-TIMEZONE is not read. No files from a user's own accounts have been tried.
 
 ## Index
 
@@ -117,6 +123,11 @@ Experimental: parsing is checked against the examples of RFC 5545 and hand\-writ
 - [type SyntaxError](<#SyntaxError>)
   - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
 - [type Time](<#Time>)
+  - [func (t Time) IsZero() bool](<#Time.IsZero>)
+- [type WeekStart](<#WeekStart>)
+  - [func WeekStartOn(d time.Weekday) WeekStart](<#WeekStartOn>)
+  - [func (w WeekStart) String() string](<#WeekStart.String>)
+  - [func (w WeekStart) Weekday() time.Weekday](<#WeekStart.Weekday>)
 - [type WeekdayNum](<#WeekdayNum>)
   - [func (w WeekdayNum) String() string](<#WeekdayNum.String>)
 
@@ -224,7 +235,11 @@ func Occurrences(cal *Component, from, to time.Time, opt *ExpandOptions) iter.Se
 
 Occurrences returns the occurrences of the events, to\-dos and journal entries of cal (a VCALENDAR, or one such component) that overlap [from, to): those that start before to and end after from (or, when they take no time, start at or after from), in order of start.
 
-Recurring components are expanded with Recurrence; components with the same UID and a RECURRENCE\-ID replace the instance they name. A RANGE=THISANDFUTURE parameter is not applied: such an override replaces only its own instance. When several overrides name the same instance, the one with the highest SEQUENCE wins (the later one on a tie). Components without a DTSTART are skipped. A zero to means no end.
+Recurring components are expanded with Recurrence; components with the same UID and a RECURRENCE\-ID replace the instance they name. When several name the same instance, the one with the highest SEQUENCE wins (the later one on a tie). Components with one UID and no RECURRENCE\-ID, which RFC 5545 doesn't allow, are all expanded. An RDATE period gives its instance its own end. An override is listed even when an EXDATE names its instance, as some programs write both for a moved one. A zero to means no end.
+
+A component without a DTSTART is skipped, except a to\-do with a DUE: it is at its DUE, taking no time, and its rules repeat from there.
+
+An override whose RECURRENCE\-ID has RANGE=THISANDFUTURE also stands for every later instance, up to the next such override (RFC 5545 3.8.4.4): each moves by the difference between the override's DTSTART and RECURRENCE\-ID, takes the override's length, and has the override as its Component, while RecurrenceID stays the instance's original start. The move is measured on the wall clock of the series' zone, so that a meeting moved from 09:00 to 11:00 stays at 11:00 across daylight saving changes; an override that turns dates into times, or floating times into zoned ones, gives the later instances its own kind and zone. An override of one instance still replaces that one. RANGE=THISANDFUTURE without a DTSTART, or on an override whose master is missing, applies to its own instance only; RANGE=THISANDPRIOR, which RFC 5545 withdrew, is not read.
 
 DTSTART, RDATE, EXDATE and RECURRENCE\-ID are read as written: a series whose DTSTART is in a daylight saving gap starts at the time moved forward by the gap and repeats the written time on later days (see Recurrence).
 
@@ -267,7 +282,7 @@ func main() {
 			fmt.Println(err)
 			continue
 		}
-		fmt.Println(oc.Start.Format("Mon Jan 2 15:04 MST"), oc.Component.Get("SUMMARY").Text())
+		fmt.Println(oc.Start.Time.Format("Mon Jan 2 15:04 MST"), oc.Component.Get("SUMMARY").Text())
 	}
 }
 ```
@@ -300,7 +315,7 @@ ParseDate parses a DATE value such as 20261214 and returns midnight UTC of that 
 func ParseDateTime(s string, loc *time.Location) (time.Time, error)
 ```
 
-ParseDateTime parses a DATE\-TIME value such as 20261214T120000 (floating) or 20261214T120000Z (UTC). A floating value is read in loc; a nil loc means UTC. The result is in loc for a floating value and in UTC for one with Z.
+ParseDateTime parses a DATE\-TIME value such as 20261214T120000 (floating) or 20261214T120000Z (UTC). A floating value is read in loc; a nil loc means UTC. The result is in loc for a floating value and in UTC for one with Z. A wall time that loc's clocks skip (a daylight saving gap) is read with the offset from before the gap, so it moves forward, and one that occurs twice is the first (RFC 5545 3.3.5).
 
 <a name="ParseDuration"></a>
 ## func ParseDuration
@@ -327,7 +342,7 @@ TimeZone interprets a VTIMEZONE component: its STANDARD and DAYLIGHT observances
 func ZoneResolver(cal *Component) func(tzid string) (*time.Location, error)
 ```
 
-ZoneResolver returns a TZID resolver for Property.Time and ExpandOptions.Resolve that reads the VTIMEZONE components of cal (with TimeZone) and falls back to time.LoadLocation for a TZID that has none, or whose VTIMEZONE cannot be read. Results are cached; the resolver is safe for concurrent use.
+ZoneResolver returns a TZID resolver for Property.Time and ExpandOptions.Resolve that reads the VTIMEZONE components of cal (with TimeZone) and falls back to time.LoadLocation for a TZID that has none, or whose VTIMEZONE cannot be read. The VTIMEZONEs are those cal holds at the first call. Results are cached; the resolver is safe for concurrent use.
 
 <a name="Component"></a>
 ## type Component
@@ -391,7 +406,7 @@ func main() {
 	for _, ev := range cals[0].Subs("VEVENT") {
 		start, _ := ev.Get("DTSTART").Time(nil)
 		length, _ := ev.Get("DURATION").Duration()
-		fmt.Println(ev.Get("SUMMARY").Text(), start.Format(time.RFC3339), length, len(ev.Subs("VALARM")))
+		fmt.Println(ev.Get("SUMMARY").Text(), start.Time.Format(time.RFC3339), length, len(ev.Subs("VALARM")))
 	}
 }
 ```
@@ -684,7 +699,7 @@ type Options struct {
 <a name="Params"></a>
 ## type Params
 
-Params holds a property's parameters. Keys are upper case; each key may have several values (a comma\-separated list), in the order they appeared. Values are unquoted and RFC 6868 escapes are undone.
+Params holds a property's parameters. Keys are upper case; each key may have several values (a comma\-separated list), in the order they appeared. Spaces around a value outside quotes are dropped, then quotes are removed and RFC 6868 escapes undone.
 
 ```go
 type Params map[string][]string
@@ -741,7 +756,7 @@ RuleProperty returns a property called name (normally RRULE) holding r as String
 func TimeProperty(name string, t Time) *Property
 ```
 
-TimeProperty returns a property called name holding t. A Date is written with VALUE=DATE; a Floating time as its wall clock reading; a time in UTC with a Z; any other with a TZID parameter set to the location's name and the wall clock reading in it. A time in time.Local (such as one from time.Now) or in a zone without a name is written in UTC with a Z, since "Local" and "" name no zone a reader can find. The TZID is only meaningful to readers that know the zone: add a matching VTIMEZONE to the calendar, or write UTC.
+TimeProperty returns a property called name holding t. A Date is written with VALUE=DATE; a Floating time as its wall clock reading; a time in UTC with a Z; any other with a TZID parameter set to the location's name and the wall clock reading in it. A time in time.Local (such as one from time.Now) or in a zone without a name is written in UTC with a Z, since "Local" and "" name no zone a reader can find; so is the second of a wall time that occurs twice, which a TZID cannot say. The TZID is only meaningful to readers that know the zone: add a matching VTIMEZONE to the calendar, or write UTC.
 
 <a name="Property.Duration"></a>
 ### func (\*Property) Duration
@@ -777,7 +792,7 @@ Text returns Value as a TEXT value: \\n and \\N become a newline, and \\\\, \\; 
 func (p *Property) Time(resolve func(tzid string) (*time.Location, error)) (Time, error)
 ```
 
-Time reads the property as a DATE or DATE\-TIME value. It is a DATE if VALUE=DATE is set (or, with no VALUE, if the value has eight digits). A DATE\-TIME with Z is UTC; one with a TZID parameter is read in the zone resolve returns for that name; any other is floating. A nil resolve uses time.LoadLocation, which needs the system's zone database; pass ZoneResolver(cal) to use the calendar's VTIMEZONE components too, or a function of your own (for Windows zone names). For a list value (EXDATE) use Times.
+Time reads the property as a DATE or DATE\-TIME value. It is a DATE if VALUE=DATE is set (or, with no VALUE, if the value has eight digits). A DATE\-TIME with Z is UTC; one with a TZID parameter is read in the zone resolve returns for that name, as ParseDateTime reads it; any other is floating. A nil resolve uses time.LoadLocation, which needs the system's zone database; pass ZoneResolver(cal) to use the calendar's VTIMEZONE components too, or a function of your own (for Windows zone names). For a list value (EXDATE) use Times.
 
 <a name="Property.Times"></a>
 ### func (\*Property) Times
@@ -842,14 +857,14 @@ import (
 
 func main() {
 	start := time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC) // a Monday
-	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2, WeekStart: time.Monday}
+	r := ics.Rule{Freq: ics.Weekly, ByDay: []ics.WeekdayNum{{Day: time.Tuesday}}, Count: 2}
 	rec := ics.Recurrence{Start: ics.Time{Time: start}, Rules: []ics.Rule{r}}
 	for t, err := range rec.Between(time.Time{}, time.Time{}, nil) {
 		if err != nil {
 			fmt.Println(err)
 			return
 		}
-		fmt.Println(t.Format("Mon Jan 2 15:04"))
+		fmt.Println(t.Time.Format("Mon Jan 2 15:04"))
 	}
 }
 ```
@@ -897,11 +912,9 @@ type Rule struct {
     // on a date, floating when the start is floating, and UTC otherwise.
     Until Time
     // WeekStart is the first day of the week (WKST), which matters for
-    // WEEKLY rules with an Interval over 1 and for BYWEEKNO. RFC 5545's
-    // default is Monday: ParseRule sets time.Monday when WKST is absent,
-    // and String leaves WKST out for Monday. The zero value is Sunday, so
-    // set it when building a Rule by hand.
-    WeekStart time.Weekday
+    // WEEKLY rules with an Interval over 1 or a BySetPos, and for
+    // BYWEEKNO. The zero value is Monday; String leaves WKST out then.
+    WeekStart WeekStart
 
     BySecond   []int // 0 to 60
     ByMinute   []int // 0 to 59
@@ -931,7 +944,7 @@ import (
 )
 
 func main() {
-	r := ics.Rule{Freq: ics.Monthly, ByDay: []ics.WeekdayNum{{N: 2, Day: time.Tuesday}}, Count: 3, WeekStart: time.Monday}
+	r := ics.Rule{Freq: ics.Monthly, ByDay: []ics.WeekdayNum{{N: 2, Day: time.Tuesday}}, Count: 3}
 	fmt.Println(ics.RuleProperty("RRULE", r).Value)
 
 	berlin := time.FixedZone("CET", 3600)
@@ -941,7 +954,7 @@ func main() {
 			fmt.Println(err)
 			return
 		}
-		fmt.Println(t.Format("Mon Jan 2 15:04"))
+		fmt.Println(t.Time.Format("Mon Jan 2 15:04"))
 	}
 }
 ```
@@ -983,7 +996,7 @@ String formats r as an RRULE value (without the "RRULE:" name), with the parts i
 func (r Rule) Validate() error
 ```
 
-Validate reports whether r is a rule RFC 5545 allows: a Freq, values in range, not both Count and Until, ordinals in ByDay only with MONTHLY or YEARLY (and not with ByWeekNo), ByMonthDay not with WEEKLY, ByYearDay not with DAILY, WEEKLY or MONTHLY, and ByWeekNo only with YEARLY.
+Validate reports whether r is a rule RFC 5545 allows: a Freq, values in range, an Interval of at most 2147483647, not both Count and Until, ordinals in ByDay only with MONTHLY or YEARLY (and not with ByWeekNo), ByMonthDay not with WEEKLY, ByYearDay not with DAILY, WEEKLY or MONTHLY, and ByWeekNo only with YEARLY.
 
 <a name="SyntaxError"></a>
 ## type SyntaxError
@@ -1009,22 +1022,71 @@ func (e *SyntaxError) Error() string
 <a name="Time"></a>
 ## type Time
 
-Time is a DATE or DATE\-TIME value.
+Time is a DATE or DATE\-TIME value: a time.Time and how to read it. The zero Time holds no value.
 
-The embedded time.Time is in UTC for a DATE\-TIME with a Z suffix (and for a DATE, at midnight, and for floating times), and in the zone the resolver returned for a TZID.
+With encoding/json it is an object of its three fields. As for any time.Time, the JSON form keeps the offset from UTC but not the name of a TZID's zone; to keep that, store the Property that TimeProperty makes.
 
 ```go
 type Time struct {
-    time.Time
+    // Time is in UTC for a DATE-TIME with a Z suffix and in the zone the
+    // resolver returned for a TZID. A DATE is midnight UTC and a
+    // floating time is its wall clock reading in UTC, as read by this
+    // package; in a value the caller builds, only the reading Time shows
+    // in its own zone matters for those two.
+    Time time.Time
     // Date is true for a DATE value (VALUE=DATE, an all-day date). Only
     // the year, month and day of Time are meaningful.
     Date bool
     // Floating is true for a DATE-TIME with neither Z nor TZID: a wall
-    // clock time that means the same reading in any zone. Time holds it
-    // as that reading in UTC.
+    // clock time that means the same reading in any zone.
     Floating bool
 }
 ```
+
+<a name="Time.IsZero"></a>
+### func (Time) IsZero
+
+```go
+func (t Time) IsZero() bool
+```
+
+IsZero reports whether t holds no value: Time is the zero time.Time. An optional Time field tagged \`json:",omitzero"\` is left out then (Go 1.24).
+
+<a name="WeekStart"></a>
+## type WeekStart
+
+WeekStart is the day a recurrence rule's weeks begin on (WKST). The zero value is Monday, RFC 5545's default; WeekStartOn makes the others.
+
+```go
+type WeekStart uint8
+```
+
+<a name="WeekStartOn"></a>
+### func WeekStartOn
+
+```go
+func WeekStartOn(d time.Weekday) WeekStart
+```
+
+WeekStartOn returns the WeekStart for weeks that begin on d. For a d outside time.Sunday to time.Saturday it returns a value that Rule.Validate rejects.
+
+<a name="WeekStart.String"></a>
+### func (WeekStart) String
+
+```go
+func (w WeekStart) String() string
+```
+
+String returns the WKST value, such as "MO" or "SU", or "" for an invalid WeekStart.
+
+<a name="WeekStart.Weekday"></a>
+### func (WeekStart) Weekday
+
+```go
+func (w WeekStart) Weekday() time.Weekday
+```
+
+Weekday returns the day the weeks begin on, or \-1 for an invalid WeekStart.
 
 <a name="WeekdayNum"></a>
 ## type WeekdayNum

@@ -93,3 +93,25 @@ func ExamplePattern_Refines() {
 	// alpha
 	// alphabet
 }
+
+// A search box that takes several words and fzf's operators: paths that
+// start with "src", end in ".go" and are no tests.
+func ExampleOptions_extended() {
+	p, err := fuzzy.Compile("^src .go$ !test", &fuzzy.Options{Extended: true, Scheme: fuzzy.SchemePath})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	paths := []string{"src/main.go", "src/main_test.go", "docs/src.go", "src/app/menu.go", "src/go.mod"}
+	hits, err := p.NewMatcher().Rank(paths, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, h := range hits {
+		fmt.Println(paths[h.Index])
+	}
+	// Output:
+	// src/main.go
+	// src/app/menu.go
+}

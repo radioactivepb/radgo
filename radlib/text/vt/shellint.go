@@ -2,6 +2,8 @@ package vt
 
 import (
 	"net/url"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,12 +44,33 @@ func (s *Screen) oscCwd(data []byte) {
 		s.unknown()
 		return
 	}
-	s.cwdHost, s.cwdPath = host, path
+	s.setWorkingDir(host, path)
+}
+
+func (s *Screen) setWorkingDir(host, path string) {
+	s.cwdHost, s.cwdPath = host, reportedDir(path, runtime.GOOS == "windows")
+}
+
+// reportedDir is the directory to keep for a reported path that starts
+// with /. More than one / is the same as one, as on Unix, except that
+// Windows takes a path that starts with two separators for a share on the
+// server named next, or for a device: that is not a directory of the host
+// it was reported for, and only looking at it connects to the server, so
+// it is "", for no directory known.
+func reportedDir(path string, windows bool) string {
+	rest := strings.TrimLeft(path, "/")
+	if windows && (len(path)-len(rest) > 1 || strings.HasPrefix(rest, `\`) || strings.HasPrefix(rest, "??")) {
+		return ""
+	}
+	return "/" + rest
 }
 
 // WorkingDir is the directory the shell last reported with OSC 7, and the
 // host it is on ("" or "localhost" for this machine, if the shell left it
-// out). ok is false when nothing was reported.
+// out). ok is false when nothing was reported, and on Windows also when the
+// path was that of a network share or device (//server/share). The path is
+// what the program sent: it need not exist, and may hold any character but
+// NUL.
 func (s *Screen) WorkingDir() (host, path string, ok bool) {
 	return s.cwdHost, s.cwdPath, s.cwdPath != ""
 }
@@ -113,9 +136,9 @@ func (s *Screen) oscPrompt(data []byte) {
 	case 'C':
 		s.settleHeld(true)
 		s.settleCleared(0)
-		s.prompt = promptDraw{} // the prompt is done with
+		s.prompt, s.backTo.set = promptDraw{}, false // the prompt is done with
 		s.output = [2]Pos{here, here}
-		s.outputState, s.innerShell = 1, false
+		s.outputState, s.innerShell, s.atEditor = 1, false, false
 		s.inputSet = false
 		if in := last(); in != nil && in.out.Line < 0 {
 			in.out = here
@@ -142,6 +165,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.commandEvent(e)
 		return
 	case 'A':
+		s.atEditor = true
 		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
@@ -218,7 +242,7 @@ func (s *Screen) alignMarks() {
 
 // promptDraw is where the shell last started drawing its prompt: at an
 // OSC 133 A or, for a shell known to erase from there down first (see
-// SetEraseStartsPrompt), at that erase.
+// SetShell), at that erase.
 type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
@@ -240,6 +264,7 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
+	turn          rowTurn
 	// moved: more line breaks have come since (lfs) than the drawing
 	// has itself (own). bash draws its line without one. zsh ends each
 	// row of its prompt but the last with one; how many that is, is
@@ -288,6 +313,102 @@ type promptDraw struct {
 	copyBurst        bool // the drawing after the clear may still be coming
 }
 
+// rowTurn is what the row under the cursor held when the shell went back to
+// its first column, on a grid of another width than the shell drew for.
+// The shell means the first column of its own row then, which can start
+// further on in the text: after a line that exactly fills its last row zsh
+// sends a space, CR and EL 0, to be on an empty row, while here the end of
+// the line may be on that row. unturned puts this right at the next layout.
+type rowTurn struct {
+	set    bool
+	below  int64  // the row, counted from promptDraw.at
+	row    []Cell // what it held
+	x      int    // the column the cursor was at, len(row) past a full row
+	erased bool   // what was there is off the shell's own row, and the row is that one now
+}
+
+// rowTurns is called before a CR.
+func (s *Screen) rowTurns() {
+	p := &s.prompt
+	if p.cols == p.forCols || p.cols != s.cols || !p.set || s.buf != s.primary {
+		return
+	}
+	x := s.cur.x
+	if s.cur.wrapNext || s.lastAtEdge && x == s.cols-1 {
+		x++ // (zsh erases to the end of the row before the CR.)
+	}
+	n := s.hist.total + int64(s.cur.y) - p.at.Line
+	if t := &p.turn; x > 0 || t.set && t.below != n {
+		*t = rowTurn{set: x > 0 && n >= 0 && s.fullRow(x), below: n, row: append(t.row[:0], s.primary.lines[s.cur.y]...), x: x}
+	}
+}
+
+// fullRow reports whether what the shell has written, up to column x of the
+// cursor's row, fills its rows and has one space more. Other shells go back to
+// the first column too, fish each time it places its cursor.
+func (s *Screen) fullRow(x int) bool {
+	n, here := x, s.hist.total+int64(s.cur.y)
+	for a := s.cur.y - 1; a >= 0 && here > s.prompt.at.Line && wrappedLine(s.buf.lines[a]); a-- {
+		n += textEnd(s.buf.lines[a])
+		here--
+	}
+	return n%s.prompt.forCols == 1 && blankRow(s.buf.lines[s.cur.y][x-1:x])
+}
+
+// turnDraws is called before a character is printed. At the turn it is the
+// first of the shell's own row. When that was a new one to the shell, with
+// nothing on it, but here has text from before, that text is not to be taken
+// for what the shell writes over.
+func (s *Screen) turnDraws() {
+	t := &s.prompt.turn
+	here := s.hist.total + int64(s.cur.y)
+	if t.erased || s.cur.x > 0 || s.buf != s.primary || here != s.prompt.at.Line+t.below {
+		return
+	}
+	n := t.x
+	for a := s.cur.y - 1; a >= 0 && here > s.prompt.at.Line && wrappedLine(s.buf.lines[a]); a-- {
+		n += textEnd(s.buf.lines[a])
+		here--
+	}
+	n %= s.prompt.forCols
+	if n == 0 || n >= t.x || !blankRow(t.row[t.x-n:]) {
+		return
+	}
+	t.erased = true
+	s.clearLine(s.cur.y)
+}
+
+// unturned lays out st at cols, the width the shell drew it at, with the
+// shell's own row for what came after a rowTurn. It returns false, and leaves
+// st as it is, if there is none that counts. from and pts are as for rewrap.
+func (s *Screen) unturned(st *editStash, cols int, from int64, pts []*Pos) bool {
+	t := &s.prompt.turn
+	i := int(s.prompt.at.Line + t.below - from)
+	if !t.set || i < 0 || i > st.cy || !t.erased && (i < st.cy || st.cx > 0 || !slices.Equal(st.rows[i], t.row)) {
+		return false
+	}
+	if !t.erased {
+		// Only the cursor's place is another.
+		st.rows, st.cy, _ = rewrap(st.rows, i, t.x, cols, from, pts)
+		st.cx = 0
+		return true
+	}
+	split := 0
+	for split < len(pts) && pts[split].Line <= from+int64(i) { // on the row: from before it was erased
+		split++
+	}
+	rows, y, _ := rewrap(append(slices.Clone(st.rows[:i]), slices.Clone(t.row)), i, t.x, cols, from, pts[:split])
+	for _, p := range pts[:split] {
+		p.Line = min(p.Line, from+int64(y))
+	}
+	for _, p := range pts[split:] {
+		p.Line += int64(y - i)
+	}
+	below, cy, cx := rewrap(st.rows[i:], st.cy-i, st.cx, cols, from+int64(y), pts[split:])
+	st.rows, st.cy, st.cx = append(rows[:y], below...), y+cy, cx
+	return true
+}
+
 // drawingBegins sees the first character of zsh's drawing. A window
 // with no room for the prompt gets only the end of the typed line,
 // after a "<", and none of the prompt's line breaks: one that comes
@@ -310,18 +431,57 @@ func (s *Screen) promptStarts(partial bool) {
 	}
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
-		cols: s.cols, forCols: s.cols,
+		at: Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
 	}
+	s.promptDrawn()
+}
+
+// promptDrawn notes the width that the shell starts to draw for.
+func (s *Screen) promptDrawn() {
+	p := &s.prompt
+	p.cols, p.forCols, p.turn.set = s.cols, s.cols, false
 	if s.ptyCols > 0 {
-		s.prompt.forCols = s.ptyCols
+		p.forCols = s.ptyCols
 	}
 }
 
-// SetEraseStartsPrompt says that the shell erases to the end of the
-// screen from where it is about to draw its prompt, as zsh does, so that
-// the prompt's first row is known without OSC 133 marks.
-func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
+// ShellKind is a shell whose way of drawing its prompt the screen knows.
+type ShellKind uint8
+
+const (
+	// ShellOther is any other shell, or none: only what every shell does
+	// is counted on. It is what a new Screen starts with.
+	ShellOther ShellKind = iota
+	ShellBash
+	ShellZsh
+)
+
+// SetLineEditorWidth sets how many cells the line editor of the shell at the
+// prompt counts for a character. width is asked for the characters after ASCII
+// that are printed at a prompt, from OSC 133 ; A to C on the main screen, while
+// mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2 are taken as they are;
+// anything else means the usual width. A shell that counts otherwise than the
+// terminal puts the cursor in the wrong place: zsh on macOS, for one, takes 2
+// cells for each of a flag's two letters, where wcwidth has 1. Programs that the
+// shell runs, one on another machine among them, are not asked about. Nil, as in
+// a new Screen, is the usual width for all.
+//
+// Set it when another shell comes to the prompt, as with SetShell. What is on
+// the screen already stays as it is.
+//
+// Experimental: new in 0.7.
+func (s *Screen) SetLineEditorWidth(width func(r rune) int) { s.editorWidth = width }
+
+// SetShell says which shell is at the prompt. How a shell draws its prompt
+// again after a new size differs from one to the next, and the screen needs
+// to tell its drawing from output (see Resize and ResizeAtRedraw). zsh
+// erases to the end of the screen from where it is about to draw, so its
+// prompt's first row is known without OSC 133 marks too.
+//
+// Call it when a shell comes to the foreground; while a command of its own
+// runs, the kind stays that of the shell. Saying the same kind again changes
+// nothing. When another shell takes over, ShellChanged is to be called too.
+func (s *Screen) SetShell(k ShellKind) { s.shell = k }
 
 // PtySized tells the screen that the pty has been given cols columns, the
 // width programs now believe. The front end resizes the grid at once but
@@ -368,10 +528,19 @@ func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell
 // where a prompt with colours wraps. When it has begun to draw for a new
 // size (editRows.answers) it is stopped at the first row it was seen to
 // draw on. Not before: a job may go up to write on rows of its own.
+//
+// fish counts the rows its last drawing took at the width it had then. After a
+// Resize to a wider window there can be fewer here, so it is stopped at the first
+// row of its prompt too: see goesBackTo.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
+	if p := &s.prompt; (s.pend.set || p.sized && s.shell != ShellZsh && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	if line, ok := s.goesBackTo(); ok {
+		if r := line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
 	}
@@ -381,6 +550,48 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
+}
+
+// goesBackTo returns the first row of the prompt if a shell such as fish may
+// be about to go back to it, to draw for a new size, and it is known. bash and
+// zsh have rules of their own.
+func (s *Screen) goesBackTo() (line int64, ok bool) {
+	switch p := &s.prompt; {
+	case s.shell != ShellOther || s.buf != s.primary || s.repaints:
+		return 0, false
+	case s.backTo.set:
+		return s.backTo.at.Line, true
+	default:
+		// (One that erases a row first is bash, on a host where it isn't known.)
+		return p.at.Line, s.edit.due && !s.edit.answers && p.startKnown() && s.atReadline()
+	}
+}
+
+// startKnown reports whether at is where the shell started to draw, and will
+// again.
+func (p *promptDraw) startKnown() bool { return p.set && !p.partial && (p.drawn || p.marked) }
+
+// pasteEnds is called when bracketed paste is turned off. A shell does that
+// when the line is entered: the prompt is done with (see reflow). But fish 4
+// also does it when it is told of a new size, and turns it on again right before
+// or after it draws. Until something is printed it can still go back to its
+// prompt. (In the first column a line break has come first, as when bash runs a
+// command, unless a new size is due.)
+func (s *Screen) pasteEnds() {
+	if s.buf == s.primary && s.prompt.startKnown() && (s.edit.due || s.cur.x > 0) {
+		s.backTo = promptBack{set: true, at: s.prompt.at}
+	}
+	s.settleHeld(true)
+	s.settleCleared(0)
+	s.prompt = promptDraw{}
+	s.edit = editRows{}
+}
+
+// promptBack is where the prompt started that a shell has left, until it
+// prints something or ends a row. See Screen.pasteEnds.
+type promptBack struct {
+	set bool
+	at  Pos
 }
 
 // editRows are the rows a shell without prompt marks (bash) has drawn its
@@ -468,6 +679,7 @@ func (s *Screen) editDraws() {
 			// The last row of the prompt, and the line, are drawn from
 			// here. What is above is not the shell's to draw again.
 			p.at, p.lfs, p.breaks, p.drawn = e.from, p.own, 0, false
+			s.promptDrawn()
 		}
 	} else if e.step == 3 {
 		s.rowBreak()
@@ -583,7 +795,7 @@ func (s *Screen) rowBreak() {
 // One in the middle of the rows known is only a change to the line.
 func (s *Screen) editErases(row bool) {
 	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
-		s.edit.answers, s.edit.byRow = true, row && !s.eraseStartsPrompt
+		s.edit.answers, s.edit.byRow = true, row && s.shell != ShellZsh
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true
@@ -601,6 +813,7 @@ type upMove struct {
 
 // cursorUp moves the cursor up n rows.
 func (s *Screen) cursorUp(n int) {
+	s.prompt.turn.set = false
 	line := func() int64 { return s.hist.total + int64(s.cur.y) }
 	if u := &s.up; u.to != line() || u.by == 0 {
 		*u = upMove{from: line()}
@@ -623,7 +836,7 @@ func (s *Screen) cursorUp(n int) {
 // promptBound: something else may go up from the prompt to write above it.)
 func (s *Screen) backToPrompt() {
 	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
-	if p.sized && s.eraseStartsPrompt && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
+	if p.sized && s.shell == ShellZsh && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
 		s.up.to == here && here < p.at.Line && s.up.from >= p.at.Line && p.at.Line < s.hist.total+int64(s.rows) {
 		s.cur.y = int(p.at.Line - s.hist.total)
 	}

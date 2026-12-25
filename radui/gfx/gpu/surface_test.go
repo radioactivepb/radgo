@@ -39,7 +39,11 @@ var need = os.Getenv("RADUI_GPU_TEST")
 //
 //	left(t *testing.T) int
 //
-// how many things still run or are open that belong to cards; and
+// how many things still run or are open that belong to cards;
+//
+//	held(t *testing.T) int
+//
+// how many files, handles and the like this process has open; and
 //
 //	lose(t *testing.T, d device.Device)
 //
@@ -49,6 +53,24 @@ var need = os.Getenv("RADUI_GPU_TEST")
 type testCard struct {
 	device.Device
 	once sync.Once
+	fate atomic.Pointer[error] // of the last frame, which Idle finds out
+	lost atomic.Pointer[error]
+	shut chan struct{} // closed with the card
+}
+
+func (c *testCard) Idle() (bool, error) {
+	if e := c.fate.Load(); e != nil {
+		c.lost.Store(e)
+		return true, *e
+	}
+	return c.Device.(interface{ Idle() (bool, error) }).Idle()
+}
+
+func (c *testCard) Err() error {
+	if e := c.lost.Load(); e != nil {
+		return *e
+	}
+	return c.Device.Err()
 }
 
 var testCards atomic.Int32
@@ -56,6 +78,16 @@ var testCards atomic.Int32
 func (c *testCard) Close() {
 	c.Device.Close()
 	c.gone()
+	close(c.shut)
+}
+
+// Lost is for cards that say when they are lost. The channel of others is only
+// closed with the card.
+func (c *testCard) Lost() <-chan struct{} {
+	if l, ok := c.Device.(losable); ok {
+		return l.Lost()
+	}
+	return c.shut
 }
 
 func (c *testCard) gone() { c.once.Do(func() { testCards.Add(-1) }) }
@@ -77,7 +109,7 @@ func software(t *testing.T) {
 			return nil, err
 		}
 		testCards.Add(1)
-		return &testCard{Device: d}, nil
+		return &testCard{Device: d, shut: make(chan struct{})}, nil
 	}
 	t.Cleanup(func() {
 		openCard = old
@@ -337,12 +369,22 @@ func (f *fixture) window(o render.WindowOptions) *surface {
 	}
 }
 
+// wait waits until the display is woken because the card is open or can't be.
+// It is also woken when a card is lost.
 func (f *fixture) wait() {
 	f.t.Helper()
-	select {
-	case <-f.woken:
-	case <-time.After(30 * time.Second):
-		f.t.Fatal("the card wasn't opened")
+	for late := time.After(30 * time.Second); ; {
+		select {
+		case <-f.woken:
+		case <-late:
+			f.t.Fatal("the card wasn't opened")
+		}
+		if f.d.opening == nil {
+			return
+		}
+		if c, err := f.d.cards.opened(f.d.opening); c != nil || err != nil {
+			return
+		}
 	}
 }
 
@@ -725,11 +767,11 @@ func TestDisplayOpening(t *testing.T) {
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
 	}
-	if f.d.Card() != "" {
+	if f.d.Card().Name != "" {
 		t.Errorf("Card = %q while opening", f.d.Card())
 	}
 	s := f.window(render.WindowOptions{})
-	if f.d.Card() == "" {
+	if f.d.Card().Name == "" {
 		t.Error("no name of the card")
 	}
 	if f.d.opens() != 1 {
@@ -799,7 +841,7 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 	gone(t)
 }
 
-// A lost card is opened again, twice; then the display gives up.
+// A lost card is opened again a few times; then the display gives up.
 func TestDisplayLostCard(t *testing.T) {
 	f := newFixture(t, 1)
 	defer f.d.Close()

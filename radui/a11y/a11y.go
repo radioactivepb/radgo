@@ -29,10 +29,8 @@
 // and assistive technologies can set the keyboard focus and a text
 // field's selection and text but not values; they press, increment and
 // decrement. A
-// password field gives none of its text, not even its length. A terminal
-// (RoleTerminal) takes no selection, so VoiceOver may not read the
-// letter its cursor moves to. A dialog's title and message are announced
-// when it opens. Expand and Collapse have no NSAccessibility
+// password field gives none of its text, not even its length. A dialog's
+// title and message are announced when it opens. Expand and Collapse have no NSAccessibility
 // action of their own: a tree item that offers them takes VoiceOver's
 // disclosure command (VO-\), which sets the row's disclosed attribute,
 // and an expander's header is a disclosure triangle, which VoiceOver
@@ -89,10 +87,27 @@
 // have not been checked with a screen reader. Package widget's RichEditor
 // gives its text this way.
 //
+// VoiceOver does not look into static text, so the macOS adapter shows a
+// label (RoleLabel) that has links as its stretches of plain text and its
+// links, one after another. Those stretches take no SetSelection request.
+// A label that also has the keyboard focus, or takes it, or has a
+// Description, is a group named by the whole text around them.
+//
+// Experimental, new in 0.7: a run also says where a picture is in the
+// text (TextRun.Image), and each such picture is a child node
+// (RoleImage) of the text's node, tied to its place as a link is. Linux
+// gives the place as the picture's Hyperlink, Windows gives it as a child of
+// the ranges that hold it and as their enclosing element when they hold
+// nothing else, and macOS puts it in attributed strings as the
+// attachment of its characters. No screen reader check of this has run
+// yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1
+// and 51.0, from its source) says "link" after every entry there; Orca says
+// a picture's name when its node is reached, not when it reads the line.
+//
 // # Lists
 //
-// A RoleListItem's Row and Rows are its place in its list, from 1, and
-// the list's size: Windows serves them as PositionInSet and SizeOfSet
+// A RoleListItem's Pos and SetSize are its place in its list, from 1,
+// and the list's size: Windows serves them as PositionInSet and SizeOfSet
 // and Linux as the posinset and setsize attributes; the macOS adapter
 // shows only a list to pick from by them, as a table (see below), and
 // does not say a document's item's place. A list that takes no focus and
@@ -100,6 +115,19 @@
 // list, and others its list box. A list item may have a Text, which then
 // begins with its marker, as a DocView's does. This was heard with Orca
 // and VoiceOver, not with Narrator yet.
+//
+// On Linux a link's words stay in the text they are in, as in GTK. So
+// that Orca reads them once in flat review, the link node is related to
+// that text as its label (AT-SPI's label-for), unless the text is a
+// RoleLabel with a name, which Orca does not look inside, or has the
+// link as a picture (U+FFFC). A link's click action is named "jump" and
+// every link in a text has it, also one that can't be followed, as Orca
+// says a link without it as static text. A check box followed by a
+// RoleLabel with the same name, or in a RoleListItem whose text is that
+// name, is labelled by it, so that the name is not read twice; a link
+// in such a list item is the label for the box. Orca
+// releases before these rules (46, for one) still repeat the words in
+// flat review.
 //
 // # Scrolling and tables
 //
@@ -120,10 +148,11 @@
 // the keyboard is on, where that cursor can jump to. A List whose rows are
 // widgets then has a RoleListItem for each row, with the widgets under it
 // while it is in view, and only its text (List.Text) or number else; on the
-// other systems its rows are the widgets alone.
+// other systems it has them for the rows in view, named by that text, else
+// by what the row's widgets say.
 //
 // The macOS adapter shows a RoleList as a table of one column, called a
-// list, if its items have Node.Rows, because VoiceOver goes past the last
+// list, if its items have Node.SetSize, because VoiceOver goes past the last
 // child of a native list only where that is a table. A list whose items
 // don't say how many they are, or have a Text, stays a list.
 //
@@ -161,6 +190,40 @@
 // must tell the two apart (the event above is ignored for an adapter
 // already closed). Package widget stops building trees for a lost bus
 // and does not reconnect either.
+//
+// # Terminals
+//
+// The adapter works out what a terminal (RoleTerminal) printed from one
+// tree to the next, and has the screen reader say it while the terminal is
+// Tree.Focus in a window whose root is Active: an app does not Announce
+// output. Output is what ends at Text.Caret, which must be at the cursor,
+// with the prompt that follows it. Not said are:
+//   - what the user typed, which the reader echoes itself;
+//   - what is added to a row that has text, if the app does not fill in
+//     Text.Typed, as nothing tells it from typed letters then. With it, a
+//     name completed with Tab is said, a recalled command as far as it
+//     differs from what was there, pasted text, and the "ok" that comes
+//     after "Checking... ". Still not said are a single letter no key asked
+//     for, what a key takes away, and a row that a program writes over
+//     without a key, as progress bars and spinners do;
+//   - what is not in the Text, such as a password typed without echo;
+//   - what a full-screen program draws away from its cursor, and the
+//     screen that comes back when it ends;
+//   - what is at the caret again after the size or the scroll position
+//     changed.
+//
+// On Linux the adapter sends text events and Orca decides. On Windows it
+// raises the notification that Windows Terminal does (TerminalTextOutput)
+// once the output has paused for 450 ms (or gone on for a second), as
+// Narrator drops one that comes while it reads the caret's row, and on
+// macOS an announcement once it has paused for 150 ms (or gone on for 2
+// seconds), since each cuts off the one before it. While output keeps
+// coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and
+// caret that came with announced output: VoiceOver would read the caret's
+// row over the announcement. A braille display may show the old row until
+// the next change. What is said is tested, on Windows against the package's
+// fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only
+// in part.
 //
 // # Announcements, invalid and busy states, and checking names
 //
@@ -298,6 +361,8 @@ const (
 	// holds the text it shows (the visible rows, and scrollback if the
 	// app exposes it), one line per row, with the caret at the cursor.
 	// Set Focusable and Multiline, and Editable when typing goes to it.
+	// The adapters have screen readers say what it prints: see
+	// "Terminals" in the package documentation.
 	// AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
 	// expose. macOS: AXTextArea (NSAccessibility has no terminal role),
 	// as Terminal.app exposes its screen. Windows (UIA): Edit with the
@@ -307,7 +372,7 @@ const (
 )
 
 // State is a set of state flags.
-type State uint32
+type State uint64
 
 // dialogWindow reports whether n is a window root served as a dialog:
 // RoleWindow with the Modal state (a modal dialog in a window of its
@@ -445,6 +510,13 @@ type Text struct {
 	//
 	// Experimental: how it tells of pictures in the text may change (#436).
 	Runs []TextRun
+	// Typed, for a terminal (RoleTerminal) that takes keys, tells how
+	// much of its text the user may have typed. With it, readers also say
+	// what a program adds to a row that has text, such as a completed
+	// name: see "Terminals" in the package documentation.
+	//
+	// Experimental: new in v0.7.
+	Typed TypedKeys
 }
 
 // TextAttr is the set of attributes of a TextRun.
@@ -488,6 +560,14 @@ type TextRun struct {
 	// Link is the ID of the RoleLink node, a child of the text's node,
 	// that the run is part of, or 0.
 	Link uint64
+	// Image is the ID of the RoleImage node, a child of the text's
+	// node, for the picture that the run stands for, or 0. The run is
+	// what holds the picture's place in Value, such as U+FFFC, and the
+	// node's name says what the picture shows. A run has a Link or an
+	// Image: with both, only the Link counts.
+	//
+	// Experimental: new in 0.7.
+	Image uint64
 }
 
 // TextLine is one visual line of a Text. Offsets are bytes of Value.
@@ -558,13 +638,13 @@ type Node struct {
 	Value    *Value // sliders and progress bars
 	Text     *Text  // text to go through (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
-	// Row is which row of a list, tree or table the node is, from 1, and
-	// Rows how many there are, also counting those with no node because
-	// they are out of view; 0 when not known. The macOS adapter uses them
-	// for trees, tables and lists (see "Scrolling and tables"), and the
-	// Windows and Linux adapters give a list item's as its position in the
-	// list.
-	Row, Rows int
+	// Pos is the node's place in its list, tree or table, from 1, and
+	// SetSize how many there are, also counting those with no node
+	// because they are out of view; 0 when not known. The macOS adapter
+	// uses them for trees, tables and lists (see "Scrolling and tables"),
+	// and the Windows and Linux adapters give a list item's as its
+	// position in the list.
+	Pos, SetSize int
 
 	// Refuses are the requests this node can't carry out although its
 	// role, states and content suggest them. A client that asks is told
@@ -575,7 +655,10 @@ type Node struct {
 	//
 	// It is for these nodes above all:
 	//   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
-	//     unless the app can type and select for a client.
+	//     unless the app can type and select for a client. On macOS an
+	//     Editable terminal still says that its selection can be set, as
+	//     VoiceOver reads no letter at the caret otherwise; the request is
+	//     dropped.
 	//   - RolePassword: InsertText, DeleteText and SetSelection. Keep
 	//     SetText, which password managers use.
 	//   - A slider, spin button or splitter whose value only its own keys
@@ -591,9 +674,9 @@ type Node struct {
 }
 
 // placeInList is a list item's place in its list, from 1, and the
-// list's size, if Row and Rows give them.
+// list's size, if Pos and SetSize give them.
 func placeInList(n *Node) (pos, size int, ok bool) {
-	return n.Row, n.Rows, n.Role == RoleListItem && n.Row > 0 && n.Rows >= n.Row
+	return n.Pos, n.SetSize, n.Role == RoleListItem && n.Pos > 0 && n.SetSize >= n.Pos
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is

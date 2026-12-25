@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/unicode/norm"
 )
 
 // item is one path as found on one side.
@@ -215,6 +217,11 @@ func (r *run) probe(side Side, dir *item, name string) (*item, error) {
 	}
 	for _, k := range dir.kids {
 		if !t.same(n, k.node) {
+			if ok, err := r.respells(side, dir.path, k.node, n); err != nil {
+				return nil, err
+			} else if ok {
+				return k, nil
+			}
 			continue
 		}
 		// The same file: another spelling, or a hard link made since the
@@ -234,4 +241,33 @@ func (r *run) probe(side Side, dir *item, name string) (*item, error) {
 		return k, nil
 	}
 	return nil, ErrChanged
+}
+
+// respells reports whether n, which lstat found in the folder dir, is the
+// listed entry k under another spelling of its name. It is for file systems
+// where tree.same cannot tell: some FUSE drivers, such as that for exFAT, give
+// each spelling a file number of its own.
+func (r *run) respells(side Side, dir string, k, n node) (bool, error) {
+	if !n.loose || !k.loose || !sameName(k.name, n.name) || !n.sameStamp(k) {
+		return false, nil
+	}
+	list, err := r.trees[side].list(dir)
+	if err != nil {
+		return false, err
+	}
+	// What is there, but not in the list, is there by another name.
+	there := false
+	for _, e := range list {
+		if e.name == n.name {
+			return false, nil
+		}
+		there = there || e.name == k.name
+	}
+	return there, nil
+}
+
+// sameName reports whether two names differ only in upper and lower case or
+// in how accents are written.
+func sameName(a, b string) bool {
+	return strings.EqualFold(norm.NFC.String(a), norm.NFC.String(b))
 }

@@ -41,12 +41,45 @@ const (
 	hrDragDropSDefaultCursors = 0x00040102 // DRAGDROP_S_USEDEFAULTCURSORS
 )
 
-// MK_ key-state bits of grfKeyState (winuser.h).
+// MK_ key-state bits of grfKeyState (winuser.h and oleidl.h).
 const (
 	mkLButton = 0x0001
 	mkRButton = 0x0002
+	mkShift   = 0x0004
+	mkControl = 0x0008
 	mkMButton = 0x0010
+	mkAlt     = 0x0020
 )
+
+// keyStateMods are the modifiers in a grfKeyState.
+func keyStateMods(keys uint32) Mods {
+	var m Mods
+	if keys&mkShift != 0 {
+		m |= ModShift
+	}
+	if keys&mkControl != 0 {
+		m |= ModCtrl
+	}
+	if keys&mkAlt != 0 {
+		m |= ModAlt
+	}
+	return m
+}
+
+// modsKeyState is keyStateMods' inverse.
+func modsKeyState(m Mods) uint32 {
+	var keys uint32
+	if m.Has(ModShift) {
+		keys |= mkShift
+	}
+	if m.Has(ModCtrl) {
+		keys |= mkControl
+	}
+	if m.Has(ModAlt) {
+		keys |= mkAlt
+	}
+	return keys
+}
 
 // Vtable sizes: IUnknown's three methods, then the interface's own.
 const (

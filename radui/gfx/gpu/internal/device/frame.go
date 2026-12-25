@@ -112,6 +112,9 @@ type Stream struct {
 	Grow func(n int) []byte
 }
 
+// Set has the stream hold the first n bytes of b, and grow into the rest.
+func (s *Stream) Set(b []byte, n int) { s.buf, s.n = b, n }
+
 // Release empties the stream and forgets its memory.
 func (s *Stream) Release() { s.buf, s.n = nil, 0 }
 

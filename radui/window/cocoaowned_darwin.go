@@ -66,7 +66,6 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 		return false
 	}
 	cw.owner = ow
-	const tabbingDisallowed = 2 // NSWindowTabbingModeDisallowed
 	cw.win.Send("setTabbingMode:", int64(tabbingDisallowed))
 	if sheetWanted(o) { // AppKit places it, at the next Poll
 		cw.sheetSetup()

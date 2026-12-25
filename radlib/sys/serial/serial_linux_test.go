@@ -226,8 +226,12 @@ func TestSetOptionsAndFlush(t *testing.T) {
 	if o := p.Options(); o.BaudRate != 115200 || o.StopBits != TwoStopBits {
 		t.Fatalf("options %+v", o)
 	}
-	m.Write([]byte("stale"))
-	time.Sleep(20 * time.Millisecond)
+	// Reading the first byte shows that the rest has arrived too.
+	m.Write([]byte("xstale"))
+	p.SetReadTimeout(10 * time.Second)
+	if _, err := io.ReadFull(p, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
 	if err := p.ResetInputBuffer(); err != nil {
 		t.Fatal(err)
 	}

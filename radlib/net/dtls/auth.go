@@ -170,7 +170,9 @@ func curveFor(g uint16) ecdh.Curve {
 	return nil
 }
 
-// verifyChain checks the peer chain per cfg and returns the parsed chain.
+// verifyChain checks the peer chain per cfg and records it in c.state. raw
+// is empty when a client asked for a certificate sent none, which only
+// VerifyPeerCertificate can refuse.
 func (c *Conn) verifyChain(raw [][]byte, server bool) error {
 	certs := make([]*x509.Certificate, len(raw))
 	for i, r := range raw {
@@ -217,7 +219,9 @@ func (c *Conn) verifyChain(raw [][]byte, server bool) error {
 			return localAlertCause(alertBadCertificate, err)
 		}
 	}
-	c.state.PeerCertificates = certs
-	c.state.VerifiedChains = chains
+	if len(certs) > 0 {
+		c.state.PeerCertificates = certs
+		c.state.VerifiedChains = chains
+	}
 	return nil
 }

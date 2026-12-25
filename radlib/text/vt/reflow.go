@@ -623,6 +623,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		s.input.Line = min(s.input.Line, oldLast)
 		pts = append(pts, &s.input)
 	}
+	if s.backTo.set {
+		s.backTo.at.Line = min(s.backTo.at.Line, oldLast)
+		pts = append(pts, &s.backTo.at)
+	}
 	if s.prompt.set {
 		s.prompt.at.Line = min(s.prompt.at.Line, oldLast)
 		pts = append(pts, &s.prompt.at)
@@ -854,7 +858,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 					tk++
 				}
 				if redo != 0 && redo != s.cols {
-					stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, redo, keepFrom, pts[ti:tk])
+					if !s.unturned(stash, redo, keepFrom, pts[ti:tk]) {
+						stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, redo, keepFrom, pts[ti:tk])
+					}
 				}
 				stash.at = w.next // (keep ends a row being filled, which has its number)
 				w.keep(stash.rows, stash.cy, stash.cx, keepFrom, pts[ti:tk], &curPos)
@@ -902,6 +908,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		w.line(l, wrappedLine(l) && i < n-1, need, pts[ti:tj])
 		ti = tj
 	}
+	s.prompt.turn.set = false
 	// Positions on the blank rows below stay as far below the text.
 	for _, p := range pts[ti:] {
 		p.Line += w.next - (first + int64(n))
@@ -990,9 +997,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	s.marks, s.markInfo = out, info
 	s.gfx.empty = emptyRows{}
 	for i, p := range s.gfx.placements {
-		if p.alt {
+		switch {
+		case p.alt && s.modes.AltScreen:
 			p.line += total - oldTotal
-		} else {
+		case !p.alt:
 			p.line, p.Col = places[i].Line, min(places[i].Col, cols-1)
 		}
 	}

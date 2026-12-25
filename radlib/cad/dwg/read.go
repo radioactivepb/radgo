@@ -134,11 +134,17 @@ type ReadOptions struct {
 	// what was a block or a dimension.
 	//
 	// Every copy of a block counts, with all in it, against MaxEntities and
-	// MaxVertices. MaxEntities also limits the blocks that are read, with their
+	// MaxVertices; against MaxVertices also the bytes beyond 256 of its
+	// names and text. MaxEntities also limits the blocks that are read, with their
 	// entities, and the work: a file whose copies hold more than four times as
 	// many things to look at is ErrTooLarge even if they give no entity. The
 	// cap on vertices that grows with the file limits what is read from it,
 	// not the copies.
+	//
+	// Where MaxEntities or MaxVertices is zero, the copies are also limited
+	// by the size of the file: 262,144 entities and 16 for each byte, and
+	// 2,097,152 vertices and 256 for each byte. CAD programs write far fewer;
+	// set the limit to read a small file that stands for more.
 	//
 	// Experimental: may change or be removed in a minor release.
 	Expand bool
@@ -366,6 +372,9 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	if err != nil {
 		return nil, err
 	}
+	f.fileSize = int64(len(b))
+	f.anyEntities = opt == nil || opt.MaxEntities == 0
+	f.anyVertices = opt == nil || opt.MaxVertices == 0
 	return f.toDrawing()
 }
 
@@ -546,13 +555,16 @@ type rdFile struct {
 	// longSizes: the sizes of the header and classes sections have 64 bits
 	// (§9 p. 70, §10.2 p. 85).
 	longSizes bool
-	backed    int64            // bytes of b that pages of the file hold: all but R2004's pages of zeros
-	work      int64            // bytes left in the decode budget
-	verts     int              // vertices left
-	vertsMax  int              // the limit they started from
-	books     map[uint64]color // the colour objects read, by handle
-	claimed   map[uint64]bool  // R2004: the objects found in a list of owned ones
-	tab       *tables          // for tests
+	backed    int64 // bytes of b that pages of the file hold: all but R2004's pages of zeros
+	fileSize  int64 // bytes of the file
+	// The caller set no limit, so copies of blocks go by the file's size.
+	anyEntities, anyVertices bool
+	work                     int64            // bytes left in the decode budget
+	verts                    int              // vertices left
+	vertsMax                 int              // the limit they started from
+	books                    map[uint64]color // the colour objects read, by handle
+	claimed                  map[uint64]bool  // R2004: the objects found in a list of owned ones
+	tab                      *tables          // for tests
 	// Filled by the strict test reader only.
 	objs map[uint64]objInfo
 	refs []href // every handle reference seen
@@ -1814,6 +1826,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		ms = rdBlock{}
 	}
+	// By type number: a name of the file can be long, and there can be
+	// millions of entities.
+	left := map[int]int{}
 	err = f.walk(ms, func(o *rdObj) error {
 		h := o.handle
 		if !o.entity || o.mode != 2 {
@@ -1824,10 +1839,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		e, err := f.entity(o, t)
 		if f.lim.SkipUnsupported && errors.Is(err, ErrUnsupported) {
-			if skipped == nil {
-				skipped = map[string]int{}
-			}
-			skipped[f.typeName(o.typ)]++
+			left[o.typ]++
 			return nil
 		}
 		if err != nil {
@@ -1845,6 +1857,12 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	}
 	if f.strict && f.ver < R2004 && (ms.first == 0 && ms.last != 0 || ms.first != 0 && len(d.Entities) == 0) {
 		return nil, formatErr("first/last %X/%X", ms.first, ms.last)
+	}
+	for typ, n := range left {
+		if skipped == nil {
+			skipped = map[string]int{}
+		}
+		skipped[f.typeName(typ)] += n
 	}
 	if d.Layouts, err = f.layouts(); err != nil {
 		return nil, err
@@ -2396,7 +2414,8 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		}
 		e = h
 	default:
-		return nil, unsupported("entity type %#x %s", o.typ, f.classes[o.typ].dxf)
+		// The name is the file's, and can be long.
+		return nil, unsupported("entity type %#x %.64s", o.typ, f.classes[o.typ].dxf)
 	}
 	if err := o.done(); err != nil {
 		return nil, err

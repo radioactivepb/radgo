@@ -288,6 +288,8 @@ func FindRoot(dir string, markers ...string) (root string, ok bool)
 
 FindRoot returns the project root of the folder dir: the nearest folder at or above dir that holds markers[0] (a file or a folder), else the nearest one that holds markers[1], and so on. So the order of markers is their priority: with \{"go.work", "go.mod"\} a go.work further up wins over a nearer go.mod. When no folder holds any marker, it returns dir and false.
 
+On Unix a marker does not count in a folder that every user may write to, such as /tmp, when it belongs to somebody else than this user, root or the folder's owner: any user could put it there to have the files below taken for a project of theirs.
+
 Experimental: new in 0.4.
 
 <a name="Client"></a>
@@ -845,7 +847,7 @@ type Document struct {
 func (d *Document) Apply(from int32, edits []TextEdit) error
 ```
 
-Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces several lines or most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change since from to a line it leaves alone does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
+Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces several lines or most of the text, as some formatters send, is first split into what really changes in its lines (text/diff), so that marks and the cursor stay in their lines, also in ones that only get other white space or line ends, and a change since from to text it leaves alone does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
 
 <a name="Document.CanApply"></a>
 ### func (\*Document) CanApply
@@ -1935,7 +1937,7 @@ LanguageID returns the language ID of the file at path, and whether the server t
 func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
 ```
 
-Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
+Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell, without the relative folders of its PATH, which would name folders of the project. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
 
 A language server runs code that the project chooses (build scripts, plugins, a project's own compiler), so start one only for folders the user trusts.
 
@@ -2202,6 +2204,8 @@ func (u URI) Path() (string, error)
 ```
 
 Path returns the local file path of a file: URI. Other schemes give an error wrapping ErrUnsupported.
+
+On Windows the path can name another computer or a device, such as \\\\server\\share\\x.go. Only looking at such a file connects to that computer and signs in there with the user's account, so check a path that comes from a server before using it: one on this computer starts with a drive, as in C:\\x.go.
 
 <a name="WorkspaceEdit"></a>
 ## type WorkspaceEdit

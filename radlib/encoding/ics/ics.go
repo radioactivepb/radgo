@@ -19,7 +19,7 @@
 //		if err != nil {
 //			continue
 //		}
-//		fmt.Println(ev.Get("SUMMARY").Text(), start.Format(time.RFC3339))
+//		fmt.Println(ev.Get("SUMMARY").Text(), start.Time.Format(time.RFC3339))
 //	}
 //
 // Writing:
@@ -45,7 +45,8 @@
 // Occurrences expands the events, to-dos and journal entries of a
 // calendar into the instances that overlap a time window, in order:
 // RRULE, RDATE and EXDATE make the recurrence set, and components with a
-// RECURRENCE-ID replace the instance they name. TZIDs resolve through
+// RECURRENCE-ID replace the instance they name, or with
+// RANGE=THISANDFUTURE that one and the later ones. TZIDs resolve through
 // the calendar's VTIMEZONE components (TimeZone turns one into a
 // time.Location) and then time.LoadLocation; ZoneResolver gives the same
 // resolver for Property.Time. Rule is a typed RRULE (ParseRule, String)
@@ -56,7 +57,7 @@
 //		if err != nil {
 //			continue // one bad component; limits end the loop
 //		}
-//		fmt.Println(oc.Start, oc.Component.Get("SUMMARY").Text())
+//		fmt.Println(oc.Start.Time, oc.Component.Get("SUMMARY").Text())
 //	}
 //
 // Rules repeat in local time across daylight saving changes, in the
@@ -76,10 +77,11 @@
 // instead of running for hours; a window far from DTSTART is reached
 // without walking there unless the rule has a COUNT.
 //
-// Not supported: RANGE=THISANDFUTURE overrides (applied to their own
-// instance only), the end of RDATE PERIOD values (their start is used),
-// EXRULE, the PERIOD value type elsewhere, and the vCard-style encodings
-// of iCalendar 1.0 (vCalendar).
+// Not supported: EXRULE, the PERIOD value type outside RDATE, and the
+// vCard-style encodings of iCalendar 1.0 (vCalendar). Parse refuses a
+// file with a line it cannot read rather than skip the line. A TZID that
+// has no VTIMEZONE and is not in the system's zone database, such as a
+// Windows zone name, is an error unless ExpandOptions.Resolve knows it.
 //
 // Every limit on untrusted input has a DefaultMax constant and an
 // Options or ExpandOptions field; going over one returns an error
@@ -87,18 +89,40 @@
 //
 // # Status
 //
-// Experimental: parsing is checked against the examples of RFC 5545 and
-// hand-written files in the shape of common calendar exports, not yet
-// against a corpus of real files. Recurrence expansion passes every
-// example of RFC 5545 3.8.5.3 and agrees with python-dateutil 2.9.0 on
-// 400 random rules (testdata/rrule-dateutil.txt) and on all but 2 of a
-// further 2500, both dateutil errors (BYWEEKNO near the turn of a year);
-// it differs from dateutil on purpose where dateutil departs from
-// RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and
-// WEEKLY BYSETPOS counts the whole first week. VTIMEZONE interpretation
-// is checked against the IANA zones for the RFC's US Eastern and an
-// Outlook-style Berlin definition, 1997 to 2200. Not yet checked
-// against libical.
+// Experimental: the shapes of Time and Rule changed shortly before radgo
+// 1.0, and no app has used them; the one package that uses this one,
+// net/webdav/caldav, is experimental too.
+//
+// Behaviour is checked against libical 3.0.17. Of the 164 .ics files in
+// the tests of the Python icalendar library 7.3.3, Parse reads 149 and
+// refuses 15 that are malformed (libical skips their bad lines).
+// VTIMEZONEs libical makes for 312 IANA zones give the same offsets,
+// 1971 to 2037. Of 12000 random rules of the shapes calendar apps write,
+// 99 expand differently, all WEEKLY ones where libical leaves out the
+// first week.
+//
+// Recurrence expansion also passes every example of RFC 5545 3.8.5.3
+// and agrees with python-dateutil 2.9.0 on 400 random rules
+// (testdata/rrule-dateutil.txt) and on all but 2 of a further 2500, both
+// dateutil errors (BYWEEKNO near the turn of a year); it differs from
+// dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing
+// plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the
+// whole first week.
+//
+// Overrides are compared with python recurring-ical-events 3.10.3: of
+// 8000 random calendars with RANGE=THISANDFUTURE, 7992 give the same
+// instances, and the others differ only in the end of an instance across
+// a clock change, where this package adds a DURATION's hours exactly
+// (3.3.6). Also on the .ics files in the tests of that library, ical.js,
+// node-ical, golang-ical and go-ical, among them exports of Google,
+// Thunderbird, Exchange, Outlook, Evolution and DAVx5. Known differences
+// there, on purpose: a VTIMEZONE is believed even where the system knows
+// the zone better, so one that starts after an event gives it the offset
+// from before its first rule (pass a Resolve that tries
+// time.LoadLocation first to prefer the system's); a DTSTART that the
+// rule does not make is still an instance; an override is listed even
+// when an EXDATE names its instance; and X-WR-TIMEZONE is not read. No
+// files from a user's own accounts have been tried.
 package ics
 
 import (
@@ -129,7 +153,8 @@ func (e *SyntaxError) Error() string {
 
 // Params holds a property's parameters. Keys are upper case; each key
 // may have several values (a comma-separated list), in the order they
-// appeared. Values are unquoted and RFC 6868 escapes are undone.
+// appeared. Spaces around a value outside quotes are dropped, then
+// quotes are removed and RFC 6868 escapes undone.
 type Params map[string][]string
 
 // Get returns the first value of the parameter key (any case), or "".

@@ -6,72 +6,28 @@ import (
 	"image"
 	"math"
 	"sort"
-	"sync"
 	"unicode"
 )
 
-// Options adjusts the engines. The zero value (or nil) gives the
-// defaults.
-type Options struct {
-	// MaxPixels limits the input size, in pixels. Zero means
-	// DefaultMaxPixels. A negative value means no limit beyond the most
-	// pixels the engines' buffers can index (2^31 - 1; 2^29 - 1 on
-	// 32-bit platforms), for trusted images only: an image with huge
-	// bounds, such as one that draws its pixels on demand, then makes the
-	// engine allocate several bytes per pixel and work through them all.
-	MaxPixels int
-	// MinHeight and MaxHeight bound the cap height of text to read, in
-	// pixels. Zero or negative means 6 and 200.
-	MinHeight, MaxHeight float64
-	// MinConfidence drops characters the model is less sure of (0 to
-	// 1). Zero or negative means 0.3. Builtin only.
-	MinConfidence float64
-	// Language is the BCP-47 tag of the language to read, such as
-	// "en-US". Empty means the user's profile languages. Windows only.
-	Language string
-	// MaxWork limits the work of finding the text layout, counted in
-	// comparisons between ink shapes and between lines; past it
-	// FindText and Builtin.Recognize return ErrWorkBudget. Zero means
-	// DefaultMaxWork. A negative value means no limit, for trusted images
-	// only: a page crowded with small shapes can then keep a call busy for
-	// minutes, stopped only by its context. Windows ignores it.
-	MaxWork int
-}
-
-// Builtin is the pure-Go engine. It is safe for concurrent use.
-type Builtin struct {
+// builtin is the pure-Go engine. It is safe for concurrent use. It is
+// not part of the API until there is a trained model for it: nothing
+// outside the tests makes one.
+type builtin struct {
 	o   Options
 	net *net
 	// forward runs the classifier: net.forward, or a cheap stand-in
 	// in fuzz tests so they can cover the image code quickly.
 	forward func(in []float32) []float32
+	// minConf drops characters the model is less sure of (0 to 1).
+	minConf float64
 }
 
-var (
-	netOnce sync.Once
-	netVal  *net
-	netErr  error
-)
+var _ Engine = (*builtin)(nil)
 
-// NewBuiltin returns the pure-Go engine. It fails with ErrModel if the
-// embedded model is missing or damaged. No model has been trained yet,
-// so for now it always returns ErrModel.
-func NewBuiltin(opt *Options) (*Builtin, error) {
-	var o Options
-	if opt != nil {
-		o = *opt
-	}
-	netOnce.Do(func() { netVal, netErr = loadNet(modelData) })
-	if netErr != nil {
-		return nil, netErr
-	}
-	return newBuiltin(o, netVal), nil
-}
-
-// newBuiltin fills in the option defaults; tests use it to run the
-// engine with a stand-in network.
-func newBuiltin(o Options, n *net) *Builtin {
-	return &Builtin{o: o.withDefaults(), net: n, forward: n.forward}
+// newBuiltin fills in the defaults; tests use it to run the engine with
+// a stand-in network.
+func newBuiltin(o Options, n *net) *builtin {
+	return &builtin{o: o.withDefaults(), net: n, forward: n.forward, minConf: 0.3}
 }
 
 // comp is a connected ink component.
@@ -99,7 +55,7 @@ type page struct {
 // when finding the lines needs more than Options.MaxWork comparisons,
 // an error wrapping ctx.Err() when ctx ends, and an error for a nil or
 // malformed image.
-func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error) {
+func (e *builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error) {
 	b, err := checkImage(img, e.o.MaxPixels)
 	if err != nil {
 		return nil, err
@@ -274,7 +230,7 @@ type glyph struct {
 	conf   float64
 }
 
-func (e *Builtin) readLine(p *page, l lineGroup) (Line, bool) {
+func (e *builtin) readLine(p *page, l lineGroup) (Line, bool) {
 	// order components and merge the ones stacked above each other
 	cs := append([]int(nil), l.comps...)
 	sort.Slice(cs, func(a, b int) bool { return p.comps[cs[a]].x0 < p.comps[cs[b]].x0 })
@@ -306,7 +262,7 @@ func (e *Builtin) readLine(p *page, l lineGroup) (Line, bool) {
 	// drop rejects and low-confidence characters
 	keep := out[:0]
 	for _, g := range out {
-		if g.r != 0 && g.conf >= e.o.MinConfidence {
+		if g.r != 0 && g.conf >= e.minConf {
 			keep = append(keep, g)
 		}
 	}
@@ -347,7 +303,7 @@ func (e *Builtin) readLine(p *page, l lineGroup) (Line, bool) {
 	return line, true
 }
 
-func (e *Builtin) glyphBox(p *page, g glyph) image.Rectangle {
+func (e *builtin) glyphBox(p *page, g glyph) image.Rectangle {
 	y0, y1 := p.h, 0
 	for _, i := range g.comps {
 		y0 = min(y0, p.comps[i].y0)
@@ -358,7 +314,7 @@ func (e *Builtin) glyphBox(p *page, g glyph) image.Rectangle {
 
 // split cuts a wide glyph (touching characters) at the columns that give
 // the most confident sequence of characters.
-func (e *Builtin) split(p *page, l lineGroup, g glyph) []glyph {
+func (e *builtin) split(p *page, l lineGroup, g glyph) []glyph {
 	// column ink profile
 	prof := make([]int, g.x1-g.x0)
 	in := map[int32]bool{}
@@ -450,7 +406,7 @@ func (e *Builtin) split(p *page, l lineGroup, g glyph) []glyph {
 
 // classify cuts the glyph out exactly as the training data was made and
 // runs the network. It returns rune 0 for "not a character".
-func (e *Builtin) classify(p *page, l lineGroup, g glyph) (rune, float64) {
+func (e *builtin) classify(p *page, l lineGroup, g glyph) (rune, float64) {
 	in := e.normalize(p, l, g)
 	if in == nil {
 		return 0, 0
@@ -473,7 +429,7 @@ const (
 	bandBot = 0.35 // band below the baseline
 )
 
-func (e *Builtin) normalize(p *page, l lineGroup, g glyph) []float32 {
+func (e *builtin) normalize(p *page, l lineGroup, g glyph) []float32 {
 	in := map[int32]bool{}
 	for _, i := range g.comps {
 		in[p.comps[i].id] = true

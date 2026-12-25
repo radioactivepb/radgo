@@ -327,3 +327,59 @@ func TestScrollSync(t *testing.T) {
 		t.Error("preview followed with Enabled false")
 	}
 }
+
+// A single * or _ is Italic: the two of a bold text are not taken for it.
+func TestWrapSelectionItalicOnBold(t *testing.T) {
+	for _, c := range []struct {
+		text       string
+		a, b       int
+		mark, want string
+	}{
+		{"a **world**", 4, 9, "*", "a ***world***"},
+		{"a **world**", 2, 11, "*", "a ***world***"},
+		{"a __world__", 4, 9, "_", "a ___world___"},
+		{"a ***world***", 5, 10, "*", "a **world**"},
+		{"a ***world***", 2, 13, "*", "a **world**"},
+		{"a *world*", 3, 8, "*", "a world"},
+		{"a *world*", 2, 9, "*", "a world"},
+		{"a *world*", 3, 8, "**", "a ***world***"},
+		{"a ***world***", 5, 10, "**", "a *world*"},
+	} {
+		area := NewTextArea()
+		area.SetText(c.text)
+		area.Select(c.a, c.b)
+		area.WrapSelection(c.mark, c.mark, "x")
+		code := NewCodeEditor()
+		code.SetText(c.text)
+		code.Select(c.a, c.b)
+		code.WrapSelection(c.mark, c.mark, "x")
+		if area.Text() != c.want || code.Text() != c.want {
+			t.Errorf("%q [%d:%d] %q: %q and %q, want %q", c.text, c.a, c.b, c.mark, area.Text(), code.Text(), c.want)
+		}
+	}
+}
+
+// A right-to-left line ends at its left edge: probed there, the newline
+// skip took the next block.
+func TestScrollSyncTopLineRightToLeft(t *testing.T) {
+	const n = 10 // the heading put at the editor's top
+	for _, block := range []string{"## word\n\n", "## מילה\n\n", "## مرحبا\n\n", "## word מילה\n\n", "## מילה word\n\n"} {
+		src := strings.Repeat(block, 60)
+		ed := NewTextArea()
+		ed.SetText(src)
+		pv := NewMarkdownView(src)
+		sc := NewScrollView(pv)
+		ed.Grow, sc.Grow = 1, 1
+		s := NewScrollSync(ed, pv, sc)
+		r, _ := newTestRoot(t, 600, 300, Row(ed, sc))
+		at := n * len(block)
+		ed.ScrollTo(gfx.Point{Y: ed.TextRect(at).Y + ed.Offset().Y})
+		r.Layout()
+		s.EditorScrolled()
+		top := sc.Offset().Y - s.previewTop() + 2
+		b, _, ok := pv.BlockAt(gfx.Point{X: pv.Bounds().W / 2, Y: top})
+		if !ok || b.Source != at {
+			t.Errorf("%q: the editor's top heading is at byte %d, the preview's at %d (%v)", block, at, b.Source, ok)
+		}
+	}
+}

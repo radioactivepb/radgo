@@ -42,8 +42,9 @@ func fxCheckSettings(t *testing.T, w *Window, translucent, blur bool) {
 	}
 }
 
-// The effects follow the frames: Options.Translucent with the first one, a
-// change with the next, and each change asks for just one.
+// Options.Translucent is in effect before the first frame (#507). Later
+// effects follow the frames: a change with the next, and each change asks
+// for just one.
 func TestEffectsWindowsApplied(t *testing.T) {
 	a := NewApp()
 	if a.Err() != nil {
@@ -54,8 +55,11 @@ func TestEffectsWindowsApplied(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fxDrawFront(w, 0)
 	h := w.be.(winWin)
+	if !h.ww.fx.translucent {
+		t.Errorf("before its first frame a window opened Translucent has %+v", h.ww.fx)
+	}
+	fxDrawFront(w, 0)
 	if !h.ww.fx.translucent || h.ww.fx.blur {
 		t.Fatalf("a window opened Translucent has %+v", h.ww.fx)
 	}

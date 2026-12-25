@@ -47,7 +47,7 @@
 // heads are parsed once and converted, never re-parsed.
 package parser
 
-import "git.radon.win/radon/radgo/radlib/script/js/ast"
+import "git.radon.win/radon/radgo/radlib/internal/sketch/script/js/ast"
 
 // Goal is the grammar goal symbol.
 type Goal uint8

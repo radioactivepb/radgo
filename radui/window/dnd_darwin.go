@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/internal/droparea"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -31,6 +32,15 @@ import (
 // frame. A drop waits until the app has handled the drag's last event
 // (settleDrop); when it does not accept, the drop is a DropLeave, though
 // the source was told of a copy.
+//
+// The answer for a place the drag has just reached is thus the app's for
+// the place before. Where that was "none" and the new one takes the drag, a
+// drop let go before AppKit asks again would be lost. package widget
+// therefore says beforehand where a drop may be taken (setDropAreas), and
+// the method that answers draggingUpdated: goes by the place of the drag
+// (installDropAreas): "copy" there, until the app has answered (#273).
+// That answer counts only if AppKit asks: a drop let go within a few
+// milliseconds of reaching the place can still be lost on a slow Mac.
 //
 // That works for drags from other applications. While a drag session of
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit
@@ -69,6 +79,46 @@ var dragTypes = []string{
 // type and is offered to no one.
 const utiOurDrag = "win.radon.radgo.drag"
 
+// installDropAreas makes droparea's method the draggingUpdated: of the
+// content view's class cls, in front of the stub: where the reply set for
+// the stub is "none", it says "copy" in an area that may take the drop. No
+// Go code runs in it. The stub's reply is one for all windows: after a drag
+// goes from a refusing part of one window straight to another window, this can
+// say "none" there until the loop has read draggingEntered:.
+func installDropAreas(cls darwin.ID) {
+	const sel, types = "draggingUpdated:", "Q@:@"
+	stub, err := ffi.Stub()
+	if err != nil {
+		return // the class has no stub methods either
+	}
+	imp := droparea.Method(stub, darwin.Func("objc_msgSend"), uintptr(darwin.Sel("draggingLocation")))
+	ty := ffi.CString(types)
+	ffi.Call(darwin.Func("class_replaceMethod"), uintptr(cls), uintptr(darwin.Sel(sel)), imp, uintptr(unsafe.Pointer(&ty[0])))
+	runtime.KeepAlive(ty)
+	droparea.Set = func(host any, areas []droparea.Area) {
+		if w, ok := host.(*Window); ok && !w.closed {
+			if cw, ok := w.be.(*cocoaWindow); ok {
+				cw.setDropAreas(areas)
+			}
+		}
+	}
+}
+
+// setDropAreas sets where in the window the drag from another application
+// that is over it may be taken, until the next call or the end of the drag
+// there.
+func (cw *cocoaWindow) setDropAreas(areas []droparea.Area) {
+	d := &cw.b.dnd
+	if d.own != nil || d.win != cw || cw.b.app.unseen(d.entered) {
+		return // no drag, or an answer to one that is gone
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	// The inverse of dragPos.
+	top := cw.view.SendPoint("convertPoint:toView:", darwin.Point{Y: cw.view.SendRect("bounds").Size.H}, darwin.ID(0))
+	droparea.Show(uintptr(cw.view), top.X, top.Y, areas, dragOpCopy)
+}
+
 func setDnDDefaults() {
 	setDropReplies(dragOpCopy)
 	darwin.SetReply("draggingExited:", darwin.Reply{Record: true})
@@ -94,6 +144,7 @@ type dndState struct {
 	accepted string // MIME type the app accepted, "" for none
 	types    map[string]string
 	x, y     float64
+	mods     Mods         // held at x, y
 	seq      uint64       // the app has seen the drag's last event when it has handled this many
 	entered  uint64       // the number of the DropEnter (App.unseen)
 	asked    bool         // the app has not dealt with the DropEnter yet
@@ -153,6 +204,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 					b.finishDrop() // the app is slower than the user
 				}
 				d.win, d.accepted, d.asked = cw, "", true
+				droparea.Clear()
 				setDragReply(dragOpCopy)
 				d.types = map[string]string{}
 				var mimes []string
@@ -167,7 +219,8 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 					}
 				}
 				d.x, d.y = cw.dragPos(sender)
-				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes})
+				d.mods = currentMods()
+				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes, Mods: d.mods, ModsKnown: true})
 				d.seq, d.entered = b.app.pushed, b.app.pushed
 			}
 			sender.Release()
@@ -191,7 +244,12 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				x, y := cw.dragPos(sender)
 				b.droppedBack(cw, cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation")), x, y)
 			} else if cw != nil && cw == d.win && d.pb == 0 {
+				// A key held at the last place, or still held, was held
+				// at the release: the app may get here after it went up,
+				// and a copy taken for a move loses the original.
+				last := d.mods
 				b.moveDrop(sender)
+				d.mods |= last
 				d.pb = sender.Send("draggingPasteboard").Retain()
 				d.pbCount = d.pb.SendUint("changeCount")
 				// The source may take its data back when its drag has
@@ -298,13 +356,20 @@ func setDragReply(op uintptr) {
 	darwin.SetReply("draggingUpdated:", darwin.Reply{R0: op, Record: true, Retain: 1 << 2})
 }
 
+// currentMods are the modifiers held now. The app gets no key events for a
+// drag from another application, so they are asked for.
+func currentMods() Mods {
+	return modsFromFlags(darwin.Class("NSEvent").SendUint("modifierFlags"))
+}
+
 // moveDrop tells the app of a new place of the drag from another
-// application.
+// application, or new modifiers there.
 func (b *cocoaBackend) moveDrop(sender darwin.ID) {
 	d := &b.dnd
-	if x, y := d.win.dragPos(sender); x != d.x || y != d.y {
-		d.x, d.y = x, y
-		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: x, Y: y})
+	mods := currentMods()
+	if x, y := d.win.dragPos(sender); x != d.x || y != d.y || mods != d.mods {
+		d.x, d.y, d.mods = x, y, mods
+		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: x, Y: y, Mods: mods, ModsKnown: true})
 		d.seq = b.app.pushed
 	}
 }
@@ -340,9 +405,11 @@ func (b *cocoaBackend) finishDrop() {
 	ev := DropEvent{Window: d.win.w, Kind: DropLeave, X: d.x, Y: d.y}
 	if d.accepted != "" && d.accepted == d.early {
 		ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.early, d.data, DragCopy
+		ev.Mods, ev.ModsKnown = d.mods, true
 	} else if d.accepted != "" && d.pb.SendUint("changeCount") == d.pbCount { // else it holds another drag by now
 		if data, ok := readDrop(d.pb, d.accepted, d.types[d.accepted]); ok {
 			ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.accepted, data, DragCopy
+			ev.Mods, ev.ModsKnown = d.mods, true
 		}
 	}
 	if cocoaDebug {
@@ -360,6 +427,7 @@ func (b *cocoaBackend) forgetDrop() {
 		d.pb = 0
 	}
 	d.win, d.asked, d.early, d.data = nil, false, "", nil
+	droparea.Clear()
 	setDragReply(dragOpCopy)
 }
 
@@ -696,7 +764,7 @@ func (b *cocoaBackend) takeBack() {
 		}
 	}
 	o.picture.open(o.data, sp)
-	b.moveOwnDrag(sp)
+	b.moveOwnDrag(sp, currentMods())
 	if !d.inEvent && b.buttonsDown(0)&1 == 0 {
 		b.endOwnDrag(DragEndDropped) // the session took the release
 	}
@@ -711,7 +779,7 @@ func (b *cocoaBackend) droppedBack(cw *cocoaWindow, at darwin.Point, x, y float6
 	o, src := b.endSession()
 	o.src = src
 	b.dnd.own = o
-	o.at = at
+	o.at, o.mods = at, currentMods()
 	o.enter(cw, x, y)
 	b.endOwnDrag(DragEndDropped)
 }

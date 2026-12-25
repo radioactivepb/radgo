@@ -13,7 +13,7 @@ const testKeys = "Ctrl+Alt+Shift+F23"
 
 func registerOrSkip(t *testing.T, keys ...Hotkey) *Manager {
 	t.Helper()
-	m, err := Register(context.Background(), Options{AppID: "org.radon.radlib.hotkeytest"}, keys...)
+	m, err := Register(context.Background(), &Options{AppID: "org.radon.radlib.hotkeytest"}, keys...)
 	if errors.Is(err, ErrUnavailable) {
 		t.Skip("no hotkeys in this session:", err)
 	}
@@ -54,7 +54,7 @@ func TestWindowsRegister(t *testing.T) {
 func TestWindowsInUse(t *testing.T) {
 	m := registerOrSkip(t, Hotkey{ID: "a", Keys: testKeys})
 	defer m.Close()
-	_, err := Register(context.Background(), Options{},
+	_, err := Register(context.Background(), nil,
 		Hotkey{ID: "b", Keys: "Ctrl+Alt+Shift+F22"},
 		Hotkey{ID: "a", Keys: testKeys})
 	if !errors.Is(err, ErrInUse) {
@@ -65,7 +65,7 @@ func TestWindowsInUse(t *testing.T) {
 }
 
 func TestWindowsBadKeys(t *testing.T) {
-	if _, err := Register(context.Background(), Options{}, Hotkey{ID: "x", Keys: "Ctrl+Nope"}); !errors.Is(err, ErrBadKeys) {
+	if _, err := Register(context.Background(), nil, Hotkey{ID: "x", Keys: "Ctrl+Nope"}); !errors.Is(err, ErrBadKeys) {
 		t.Errorf("Register(Ctrl+Nope) = %v, want ErrBadKeys", err)
 	}
 }

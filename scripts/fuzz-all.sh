@@ -16,6 +16,9 @@
 # the bug is fixed. Coverage-guided corpus growth lives only in GOCACHE and
 # is not kept between CI runs.
 #
+# It also exits 1 if go cannot list a package or its targets, or if the
+# patterns hold no fuzz target at all.
+#
 # Environment: FUZZTIME (same as -t), FUZZ_MINIMIZETIME (default 5x:
 # more leaves large inputs, such as media files, hardly any time to fuzz).
 set -u
@@ -48,15 +51,28 @@ ran=0
 seen=0
 
 # Packages with at least one Fuzz function in their test files.
-pkgs=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' "$@" 2>/dev/null |
-	while read -r p; do
-		d=$(go list -f '{{.Dir}}' "$p")
-		if grep -qE '^func Fuzz[A-Za-z0-9_]*\(' "$d"/*_test.go 2>/dev/null; then echo "$p"; fi
-	done)
+if ! tested=$(go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' "$@"); then
+	echo "fuzz-all.sh: go list failed for: $*" >&2
+	exit 1
+fi
+pkgs=
+for p in $tested; do
+	if ! d=$(go list -f '{{.Dir}}' "$p"); then
+		echo "fuzz-all.sh: go list failed for $p" >&2
+		exit 1
+	fi
+	if grep -qE '^func Fuzz[A-Za-z0-9_]*\(' "$d"/*_test.go 2>/dev/null; then pkgs="$pkgs $p"; fi
+done
 
 for pkg in $pkgs; do
-	targets=$(go test -run '^$' -list '^Fuzz' "$pkg" 2>/dev/null | grep '^Fuzz')
-	dir=$(go list -f '{{.Dir}}' "$pkg")
+	# A package that cannot be listed fails the run; the others still fuzz.
+	if ! list=$(go test -run '^$' -list '^Fuzz' "$pkg") || ! dir=$(go list -f '{{.Dir}}' "$pkg"); then
+		printf '%s\n' "$list" >&2
+		echo "fuzz-all.sh: cannot list the fuzz targets of $pkg" >&2
+		fail=1
+		continue
+	fi
+	targets=$(grep '^Fuzz' <<<"$list")
 	for target in $targets; do
 		((seen++ % n == k - 1)) || continue
 		echo "== fuzz $pkg $target for $fuzztime"
@@ -76,5 +92,9 @@ for pkg in $pkgs; do
 		fi
 	done
 done
+if ((seen == 0)); then
+	echo "fuzz-all.sh: no fuzz target found in: $*" >&2
+	fail=1
+fi
 echo "fuzzed $ran of $seen target(s) (part $part), failures: $fail"
 exit "$fail"

@@ -17,6 +17,7 @@ func FuzzSanitize(f *testing.F) {
 	}
 	f.Add(`<p><div>a</div><table><tr><td><b><p>x</b></table>`)
 	f.Add(`<ul><li><a href="a b" style="color:red">x</a></ul><pre>` + "\n\n" + `y</pre>`)
+	f.Add("<p>a</p><pre>\n\n\n\n\n\ncode</pre><pre>&#13;x</pre>")
 	base, _ := url.Parse("https://base.example/dir/")
 	ugc := UGC()
 	ugc.BaseURL = base

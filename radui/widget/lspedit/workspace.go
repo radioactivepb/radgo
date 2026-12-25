@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -70,7 +71,8 @@ type WorkspaceOptions struct {
 	// EditFolders are the folders in which rename, code actions and the
 	// server's own edits (workspace/applyEdit) may change files that no
 	// editor holds; they replace each Binding's Options.EditFolders.
-	// Nil refuses every file that is not open.
+	// Nil refuses every file that is not open. Files in .git, .hg and
+	// .svn folders are never changed (see the package comment).
 	EditFolders []string
 }
 
@@ -305,7 +307,30 @@ func (w *Workspace) crashed(detail string) {
 	if w.closed || gen != w.gen {
 		return
 	}
-	w.timer = w.r.After(restartDelay<<(n-1), w.launch)
+	w.timer = w.after(restartDelay<<(n-1), w.launch)
+}
+
+// after runs fn once d has passed, on the Root of NewWorkspace or of a
+// window that an editor is in: a closed window drops its timers, and the
+// Workspace may outlive the one it was made in. It returns a function
+// that cancels it.
+func (w *Workspace) after(d time.Duration, fn func()) (stop func()) {
+	roots := []*widget.Root{w.r}
+	for _, b := range w.bindings {
+		if r := b.ui(); !slices.Contains(roots, r) {
+			roots = append(roots, r)
+		}
+	}
+	stops := make([]func(), len(roots))
+	stop = func() {
+		for _, s := range stops {
+			s()
+		}
+	}
+	for i, r := range roots {
+		stops[i] = r.After(d, func() { stop(); fn() })
+	}
+	return stop
 }
 
 // Attach binds ed, whose buffer holds the document uri, to the

@@ -45,9 +45,9 @@ func (s *Screen) dcs(data []byte) {
 func (s *Screen) showSixel(img *image.RGBA) {
 	im := &Image{ID: s.gfx.newID(), Pix: img, own: true}
 	x := s.cur.x
-	p := &Placement{Image: im, Src: img.Bounds()}
-	cols := (img.Bounds().Dx() + s.cellW - 1) / s.cellW
-	rows := (img.Bounds().Dy() + s.cellH - 1) / s.cellH
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	cols, rows := (w+s.cellW-1)/s.cellW, (h+s.cellH-1)/s.cellH
+	p := &Placement{Image: im, Src: img.Bounds(), W: w, H: h, Cols: cols, Rows: rows}
 	s.replaceOwn(cols, rows)
 	// Drawing one can paint each pixel several times. All of it is counted
 	// once it is done, so an image is either whole or not there.
@@ -55,10 +55,9 @@ func (s *Screen) showSixel(img *image.RGBA) {
 	if !s.addImage(im) {
 		return
 	}
-	s.place(p, true)
 	// The text cursor ends up on the line below the image, in the column
 	// where the image started.
-	s.indexN(p.Rows)
+	s.show(p, rows)
 	s.cur.x = x
 	s.cur.wrapNext = false
 }

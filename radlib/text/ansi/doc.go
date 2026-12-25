@@ -19,13 +19,16 @@
 // # Escape sequences
 //
 // A sequence is ESC followed by: '[' and a CSI (parameters, intermediates
-// and a final byte); ']', 'P', '_', '^' or 'X' and a string ended by BEL or
-// ESC '\' (OSC, DCS, APC, PM, SOS); or intermediates and one final byte
-// (such as ESC '(' 'B' or ESC '7'). A sequence that is not complete, is
-// malformed, or is longer than [MaxSequence] bytes is not treated as a
-// sequence: its ESC counts 0 cells and is dropped from the results of
-// Strip, Truncate and Wrap (a terminal would read it together with what
-// follows), and the rest counts as text.
+// and a final byte); ']' and an OSC string ended by BEL or ESC '\'; 'P',
+// '_', '^' or 'X' and a DCS, APC, PM or SOS string ended by ESC '\' (BEL
+// is part of these); or intermediates and one final byte (such as ESC '('
+// 'B' or ESC '7'). A sequence that is not complete, is malformed, or is
+// longer than [MaxSequence] bytes is not treated as a sequence: its ESC
+// counts 0 cells and is dropped from the results of Strip and Wrap, and of
+// Truncate when it cuts (a terminal would read it together with what
+// follows), and the rest counts as text. So a long sixel or kitty picture
+// is counted as text, and tmux's passthrough, which doubles the ESC inside
+// a DCS, is not read.
 // 8-bit C1 controls (such as U+009B) are not read as sequence starts; they
 // count 0 cells like other controls.
 //
@@ -40,6 +43,6 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radgo #15). Checked by unit and fuzz tests;
-// not yet compared with another implementation.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except [Cut], whose doc says why it is not.
 package ansi

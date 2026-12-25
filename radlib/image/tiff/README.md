@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/image/tiff"
 ```
 
-Package tiff reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and 1\- to 16\-bit samples.
+Package tiff reads and writes TIFF images (TIFF 6.0 baseline plus the common extensions): every page of a file, strips and tiles, the usual compressions, and samples of 1, 2, 4, 8 and 16 bits.
 
 ```
 f, err := new(tiff.Decoder).Open(file, size) // an io.ReaderAt
@@ -20,15 +20,17 @@ err = tiff.Encode(w, img, &tiff.Options{Compression: tiff.CompressionLZW, Predic
 
 Importing the package registers it with the standard image package under the name "tiff" (both byte orders), so image.Decode reads the first page of a TIFF file.
 
-Decoded: strips and tiles; no compression, PackBits, LZW (with the horizontal predictor), Deflate (8 and the old 32946), JPEG (compression 7, TIFF Technical Note 2, through the standard library's image/jpeg) and CCITT fax (compressions 2, 3 and 4: one\-dimensional, Group 3 with 1D or 2D rows, and Group 4) for bilevel pages; chunky and planar layouts; FillOrder 2; bilevel and grey (WhiteIsZero or BlackIsZero; 1, 2, 4, 8, 16 bits), palette (1 to 8 bits), RGB and CMYK (8 or 16 bits), with associated or unassociated alpha. The image type follows the page: \*image.Gray (1 to 8 bits, scaled), \*image.Gray16, \*image.Paletted, \*image.RGBA (no alpha, or associated alpha), \*image.NRGBA (unassociated alpha, including grey with alpha), \*image.RGBA64 and \*image.NRGBA64 for 16 bits, and \*image.CMYK (16\-bit CMYK is rounded to 8 bits: the standard library has no 16\-bit CMYK type). JPEG pages give \*image.Gray or \*image.RGBA.
+Decoded: strips and tiles; no compression, PackBits, LZW (with the horizontal predictor), Deflate (8 and the old 32946), JPEG (compression 7, TIFF Technical Note 2, through the standard library's image/jpeg) and CCITT fax (compressions 2, 3 and 4: one\-dimensional, Group 3 with 1D or 2D rows, and Group 4) for bilevel pages; chunky and planar layouts; FillOrder 2; bilevel and grey (WhiteIsZero or BlackIsZero; 1, 2, 4, 8, 16 bits), palette (1 to 8 bits), RGB and CMYK (8 or 16 bits), with associated or unassociated alpha. A page with no PhotometricInterpretation tag is read as libtiff reads it: RGB with three colour samples, otherwise grey (WhiteIsZero for CCITT, BlackIsZero for the rest). The image type follows the page: \*image.Gray (1 to 8 bits, scaled), \*image.Gray16, \*image.Paletted, \*image.RGBA (no alpha, or associated alpha), \*image.NRGBA (unassociated alpha, including grey with alpha), \*image.RGBA64 and \*image.NRGBA64 for 16 bits, and \*image.CMYK (16\-bit CMYK is rounded to 8 bits: the standard library has no 16\-bit CMYK type). JPEG pages (8 bits) give \*image.Gray, \*image.RGBA, \*image.NRGBA or \*image.CMYK. Their colour space is the one the PhotometricInterpretation tag names, whatever the JPEG stream's own markers say, as in libtiff. Subsampled chroma is upsampled as image/jpeg does it, by repeating samples; libjpeg smooths them, so colours at sharp edges differ from what libtiff shows.
+
+Pixels are returned as stored: the Orientation tag is not applied (image/exif reads it from the file's bytes). A fourth sample of an RGB page with no ExtraSamples tag is ignored; TIFF does not say what it is.
 
 Encoded ([Encode](<#Encode>)): one page in strips, uncompressed, LZW or Deflate, optionally with the predictor, in the layout of the image's type (see Encode).
 
 Metadata: [File.ICC](<#File.ICC>) and [File.XMP](<#File.XMP>) read a page's ICC profile and XMP packet when asked for (Open records only where they are). For EXIF, pass the file's bytes to image/exif's Parse: a TIFF file is the TIFF structure it reads, and IFD0's EXIF and GPS IFDs are found from there. Colours are returned as stored; convert with image/icc and File.ICC.
 
-In CCITT data a damaged Group 3 row repeats the row above it (a row that damage made too long is cut), and rows that are missing at the end are white where 0 is white. Other damage is ErrFormat.
+Runs of no pixels in CCITT data, which the standard does not have but some writers make, are read as libtiff reads them. A damaged Group 3 row repeats the row above it (a row that damage made too long is cut), and rows that are missing at the end are white where 0 is white. Other damage is ErrFormat.
 
-Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), the uncompressed mode of CCITT data, old\-style (pre\-5.0) LZW, floating\-point and signed samples, mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, JPEG with other than 8\-bit samples or 1, 3 or 4 of them, and writing tiles, several pages, JPEG, CCITT or PackBits.
+Not supported (ErrUnsupported): BigTIFF, old\-style JPEG (compression 6), other compressions (LZMA, Zstandard, WebP, JBIG, ThunderScan, SGILog and the rest), the uncompressed mode of CCITT data, old\-style (pre\-5.0) LZW, floating\-point and signed samples, other sample sizes (such as 10, 12, 14, 24 or 32 bits, or 2 and 4 bits of RGB), mixed bit depths, YCbCr without JPEG, CIELab, planar JPEG, lossless or 12\-bit JPEG, and writing tiles, several pages, JPEG, CCITT or PackBits.
 
 image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 chroma, and some with a component sampled 2 where another is sampled 4. A strip or tile like that is rewritten, without loss, as a single scan without restart markers, and decoded then. That needs sampling factors that fit one scan (a sum of h\*v of at most 10); a valid one with larger factors, such as 2x2 for all three components, is still ErrFormat.
 
@@ -49,7 +51,9 @@ A Decoder is not changed by its methods. A File may be used from many goroutines
 
 ### Status
 
-Experimental: new in 0.3.0 (\#342). Checked against files written by libtiff 4.5, directly and through Pillow 13 and ImageMagick 6.9 (decoded by Pillow), and Pillow reads every layout Encode writes; not yet against libtiff's pics\-3.8.0 set (DESIGN.md).
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked against libtiff 4.5.1, called directly, on its own test images, its picture set (libtiff\-pics) and Pillow 13's test files, and on rewrites of libtiff's images by tiffcp into the layouts and compressions read here. Every page decoded has libtiff's samples, but for JPEG (IDCT rounding, and the upsampling above) and for a damaged file that libtiff gives up on, which is read as far as it goes. libtiff reads what Encode writes, from each of those pages, with the same samples.
 
 <details><summary>Example</summary>
 <p>

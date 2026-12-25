@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync/atomic"
 )
 
 // DefaultTolerance is the default maximum distance, in device pixels,
@@ -29,7 +30,30 @@ type Surface struct {
 	mp      maskedPainter // reused by wrap
 	lcdFull []uint8       // full coverage, for drawLCD
 	layer   *layer        // innermost SaveLayer target, nil for the surface
+	frozen  uint64        // see Freeze
 }
+
+var freezes atomic.Uint64
+
+// Freeze promises that the pixels stay as they are, also those that are
+// written to Pix directly. A renderer that has a copy of the picture on the
+// graphics card then needn't read it each time it is drawn, only to find out
+// whether it is still the same. That pays for large pictures that are drawn
+// in many frames, such as the background of a window. Nothing else changes,
+// and without the promise the picture is right too.
+//
+// After changing the pixels all the same, call Freeze again before the next
+// time the picture is drawn, or the old one may be shown.
+//
+// Experimental: new in 0.7.
+func (s *Surface) Freeze() { s.frozen = freezes.Add(1) }
+
+// Frozen returns a number for the pixels that Freeze was called for last, or
+// 0 if it never was. No other call of Freeze in this process gives the same
+// one. It is for renderers.
+//
+// Experimental: new in 0.7.
+func (s *Surface) Frozen() uint64 { return s.frozen }
 
 type state struct {
 	xf   Affine

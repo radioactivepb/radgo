@@ -82,7 +82,7 @@ func TestStz2LargeBox(t *testing.T) {
 	if err := ts.parseStbl(ss, 1<<20, 1<<26); err != nil {
 		t.Fatal(err)
 	}
-	if len(ts.samples) != 1 {
-		t.Errorf("%d samples, want 1", len(ts.samples))
+	if ts.count != 1 {
+		t.Errorf("%d samples, want 1", ts.count)
 	}
 }

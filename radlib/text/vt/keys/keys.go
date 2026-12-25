@@ -191,6 +191,20 @@ func ctrlByte(c byte) (byte, bool) {
 		return 0x1f, true
 	case c == '8':
 		return 0x7f, true
+	// The characters above as Shift types them on a US keyboard, and "?",
+	// as in xterm.
+	case c == '{':
+		return 0x1b, true
+	case c == '|':
+		return 0x1c, true
+	case c == '}':
+		return 0x1d, true
+	case c == '^' || c == '~':
+		return 0x1e, true
+	case c == '_':
+		return 0x1f, true
+	case c == '?':
+		return 0x7f, true
 	}
 	return 0, false
 }

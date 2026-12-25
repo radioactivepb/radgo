@@ -198,6 +198,8 @@ func x11ScrollE2E(t *testing.T, wantXI bool) {
 		// Another slave: new baselines from the event, then one notch.
 		dc,
 		xiTestEvent(op, x11.XIMotion, dev, 0, id, 50, 35, 0, map[uint16]int64{2: 315 * unit}),
+		// The fingers leave, as the libinput driver says it: no change.
+		xiTestEvent(op, x11.XIMotion, dev, 0, id, 50, 35, 0, map[uint16]int64{2: 315 * unit}),
 	})
 	poll(100 * time.Millisecond)
 	var moves int
@@ -214,13 +216,16 @@ func x11ScrollE2E(t *testing.T, wantXI bool) {
 		dx, dy  float64
 		precise bool
 	}
-	wantS := []sc{{0, 0.5, true}, {1.5, 0, true}, {0, -1, false}, {0, 1, false}}
+	wantS := []sc{{0, 0.5, true}, {1.5, 0, true}, {0, -1, false}, {0, 1, false}, {0, 0, true}}
 	if len(ss) != len(wantS) {
 		t.Fatalf("%d smooth scroll events, want %d: %+v", len(ss), len(wantS), ss)
 	}
 	for i, s := range ss {
 		if (sc{s.DX, s.DY, s.Precise}) != wantS[i] {
 			t.Errorf("smooth scroll %d = %+v, want %+v", i, s, wantS[i])
+		}
+		if s.End != (i == len(wantS)-1) {
+			t.Errorf("smooth scroll %d: End %v", i, s.End)
 		}
 	}
 
@@ -307,7 +312,7 @@ func TestX11CursorE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := map[uint32]Cursor{}
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 		if err := xb.c.Sync(); err != nil {
 			t.Fatal(err)
@@ -325,10 +330,10 @@ func TestX11CursorE2E(t *testing.T) {
 		ids[id] = c
 	}
 	// Cached per connection: setting them again makes none.
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 	}
-	if len(xb.cursors) != int(CursorHidden)+1 {
+	if len(xb.cursors) != len(cursorTable) {
 		t.Errorf("%d cursors cached", len(xb.cursors))
 	}
 	xb.c.Sync()
@@ -356,7 +361,7 @@ func TestX11CursorNoFontE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for c := CursorDefault; c <= CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
 		w.SetCursor(c)
 		if c == CursorDefault {
 			if !xb.noCursorFont {
@@ -374,7 +379,10 @@ func TestX11CursorNoFontE2E(t *testing.T) {
 	if xb.cursorFont != 0 {
 		t.Errorf("cursor font %#x opened", xb.cursorFont)
 	}
-	for c := CursorDefault; c < CursorHidden; c++ {
+	for c := CursorDefault; int(c) < len(cursorTable); c++ {
+		if c == CursorHidden {
+			continue
+		}
 		if id, ok := xb.cursors[c]; !ok || id != 0 {
 			t.Errorf("cursor %d: %#x %v, want the parent's (0)", c, id, ok)
 		}

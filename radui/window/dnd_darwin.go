@@ -648,6 +648,11 @@ func (b *cocoaBackend) giveToAppKit() bool {
 	// held, and takeBack goes on.
 	b.armEscape()
 	d.unwatch = b.watchRelease()
+	// Nobody reads the recorded calls until then, so the screen's
+	// refreshes would fill the table.
+	for _, cw := range b.windows {
+		cw.clock.rest()
+	}
 	// If the button is released before that, the drop is taken and
 	// droppedBack asks the app afterwards whether it accepts it.
 	b.forgetDrop()

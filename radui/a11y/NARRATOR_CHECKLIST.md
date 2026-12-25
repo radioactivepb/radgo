@@ -127,3 +127,18 @@ with F.
     the scroll bar follows. y/n
 31. Select a row that is partly out of view and call ScrollIntoView. The
     row comes into view, and the selection and focus stay. y/n
+
+## H. Lists in a document (radgo #300, Narrator and NVDA)
+
+On the Markdown tab of the gallery, add this to the end of the source:
+`- first item`, `- see [the docs](https://example.com)`, then
+`  - nested` (two spaces first) and `1. one`, each on a line of its own
+with a blank line before the `1.`.
+
+32. In scan mode, go Down through the preview. Each item is one stop, as
+    "bullet, first item, 1 of 2" (order and wording may differ), with no
+    stop on a bullet or number alone. y/n
+33. The same Up. Scan mode stays on at every item. y/n
+34. The second item says its link, and the link is found with scan
+    mode's link key (K) and followed with Enter. The nested item and
+    "1. one" are read once each. y/n

@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -181,8 +182,9 @@ func (x *Index) Fonts(r rune) []Font {
 // Match returns a font that contains r. It tries the families in order
 // first, comparing names as the package-level Match does, and then every
 // font; in each case it picks the face closest to weight and italic, as
-// Match does, and among equally close faces the first in the slice given
-// to NewIndex. Only the cmaps of the named families are read when one of
+// Match does (which says how a variable font counts and how to draw it at
+// weight), and among faces equal in that the first in the slice given to
+// NewIndex. Only the cmaps of the named families are read when one of
 // them contains r. r is looked for also where MatchText would pass over
 // it: Match of a joiner such as U+200D returns a font that has it.
 func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font, bool) {
@@ -258,6 +260,13 @@ func (x *Index) match(s string, families []string, weight int, italic bool) (Fon
 				cand = append(cand, int(i))
 			}
 		}
+	}
+	// A font that only the system's list names serves as a fallback only
+	// where no font directory has one, so that text is drawn as it was
+	// before those were found (#525).
+	listed := func(i int) bool { return x.fonts[i].registered }
+	if own := slices.DeleteFunc(slices.Clone(cand), listed); len(own) > 0 {
+		cand = own
 	}
 	if i := closest(x.fonts, cand, weight, italic); i >= 0 {
 		return x.fonts[i], true

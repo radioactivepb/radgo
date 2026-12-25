@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -204,4 +205,207 @@ func TestAccessStickyHeaderInView(t *testing.T) {
 		}
 	}
 	t.Error("no pinned header")
+}
+
+// widgetList is a list of n rows of widgets, a check box and a button each.
+func widgetList(n int, name func(i int) string) *List {
+	l := NewList(n, name)
+	l.RowHeight = 24
+	l.Row = func(i int, _ Widget) Widget {
+		return Row(NewCheckbox(fmt.Sprint("task ", i), nil), NewButton("Edit", nil))
+	}
+	l.Grow = 1
+	return l
+}
+
+// The rows of a list that are widgets are in rows on macOS, with those out
+// of view around them and the ends, which have a text to stop on (#272).
+// Without the macOS adapter the tree has the widgets alone.
+func TestAccessWidgetRows(t *testing.T) {
+	l := widgetList(500, nil)
+	r, _ := newTestRoot(t, 300, 240, Column(l))
+	l.ScrollToRow(200)
+	tr := r.AccessTree("w")
+	for _, id := range find(tr, a11y.RoleList, "").Children {
+		if n := tr.Nodes[id]; n.Role != a11y.RoleCheckBox && n.Role != a11y.RoleButton {
+			t.Errorf("without the macOS adapter the list has a %v %q", n.Role, n.Name)
+		}
+	}
+
+	r.accMore, r.accCells, r.accTree = true, true, nil
+	rows := func() map[int]*a11y.Node {
+		tr = r.AccessTree("w")
+		out := map[int]*a11y.Node{}
+		last := 0
+		for _, id := range find(tr, a11y.RoleList, "").Children {
+			n := tr.Nodes[id]
+			if n.Role != a11y.RoleListItem || n.Rows != 500 || n.Row <= last {
+				t.Fatalf("after row %d: %+v", last, n)
+			}
+			last = n.Row
+			out[n.Row-1] = n
+		}
+		return out
+	}
+	check := func(what string, l *List, name func(i int) string) map[int]*a11y.Node {
+		t.Helper()
+		all := rows()
+		first, last := l.visible()
+		for i, n := range all {
+			var kids []string
+			for _, id := range n.Children {
+				kids = append(kids, tr.Nodes[id].Name)
+			}
+			in, want := i >= first && i < last, "[]"
+			if in {
+				want = fmt.Sprintf("[task %d Edit]", i)
+			}
+			if got := fmt.Sprint(kids); got != want || in != (n.States&a11y.Offscreen == 0) {
+				t.Errorf("%s: row %d has %s, states %v; want %s", what, i, got, n.States, want)
+			}
+			if want := name(i); !in && n.Name != want {
+				t.Errorf("%s: row %d is called %q, want %q", what, i, n.Name, want)
+			}
+		}
+		page := last - first
+		for i := max(first-page, 0); i < min(last+page, 500); i++ {
+			if all[i] == nil {
+				t.Errorf("%s: no row %d", what, i)
+			}
+		}
+		if all[0] == nil || all[499] == nil {
+			t.Errorf("%s: the ends are missing", what)
+		}
+		if len(all) > 3*page+3 {
+			t.Errorf("%s: %d rows for %d in view", what, len(all), page)
+		}
+		return all
+	}
+	number := func(i int) string { return fmt.Sprint(i + 1) }
+	all := check("numbers", l, number)
+	if n := all[200]; n.Name != "" {
+		t.Errorf("a row in view is called %q; its widgets say it", n.Name)
+	}
+
+	// VoiceOver's cursor goes to the first row out of view, and to the end.
+	_, next := l.visible()
+	id := all[next].ID
+	for _, i := range []int{next, 499, 0} {
+		r.HandleAccess(a11y.Request{Node: rows()[i].ID, Kind: a11y.ScrollIntoView})
+		if n := check("scrolled", l, number)[i]; n.States&a11y.Offscreen != 0 || len(n.Children) != 2 {
+			t.Errorf("row %d after the scroll: %+v", i, n)
+		}
+	}
+	l.ScrollToRow(next)
+	if n := rows()[next]; n.ID != id {
+		t.Errorf("row %d was %d, now %d", next, id, n.ID)
+	}
+	r.HandleAccess(a11y.Request{Node: id, Kind: a11y.DoAction, Action: a11y.Click})
+	if got := l.SelectedIndex(); got != next || rows()[next].States&a11y.Selected == 0 {
+		t.Errorf("a click selects row %d, want %d", got, next)
+	}
+
+	// The keyboard's row keeps the focus when the view has left it.
+	l.Focus()
+	r.winFocus = true
+	l.ScrollToRow(400)
+	if all := rows(); all[next] == nil || tr.Focus != id {
+		t.Errorf("the focus is on %d, want row %d, %d", tr.Focus, next, id)
+	}
+
+	l.Text = func(i int) string { return fmt.Sprint("Task ", i) }
+	l.Refresh()
+	all = check("text", l, l.Text)
+	if n := all[400]; n.Name != "Task 400" {
+		t.Errorf("a row in view with a text is called %q", n.Name)
+	}
+}
+
+// Rows of widgets with nothing to say, headers and recycled rows, and a
+// build after a change is the same as one from nothing.
+func TestAccessWidgetRowsChange(t *testing.T) {
+	l := NewList(300, nil)
+	l.RowHeight = 24
+	l.Grow = 1
+	l.Row = func(i int, reuse Widget) Widget {
+		if i == 3 {
+			return Column()
+		}
+		lb, ok := reuse.(*Label)
+		if !ok {
+			lb = NewLabel("")
+		}
+		lb.SetText(fmt.Sprint("w", i))
+		return lb
+	}
+	l.SetSectionHeaders([]int{0, 40, 200})
+	r, _ := newTestRoot(t, 300, 240, Column(l))
+	r.accMore = true
+	for step, do := range []func(){
+		func() {},
+		func() { l.ScrollToRow(30) }, // row 0 is pinned
+		func() { l.ScrollToRow(150) },
+		func() { l.RemoveRows(100, 20) },
+		func() { l.Refresh() },
+		func() { l.SetVariableHeight(true) },
+		func() { l.ScrollToRow(5) },
+		func() { l.SetCount(4) },
+		func() { l.SetCount(0) },
+		func() { l.SetCount(300) },
+	} {
+		do()
+		inc := r.AccessTree("w")
+		r.accTree = nil
+		full := r.AccessTree("w")
+		if !reflect.DeepEqual(inc.Nodes, full.Nodes) || inc.Focus != full.Focus {
+			t.Fatalf("step %d: the tree after the change is not the one from nothing", step)
+		}
+		list := find(full, a11y.RoleList, "")
+		seen := map[int]bool{}
+		for _, id := range list.Children {
+			n := full.Nodes[id]
+			if n.Row == 0 || seen[n.Row] {
+				t.Fatalf("step %d: %+v in the list", step, n)
+			}
+			seen[n.Row] = true
+			if head := l.IsSectionHeader(n.Row - 1); head != (n.Role == a11y.RoleHeading) {
+				t.Errorf("step %d: row %d is a %v", step, n.Row, n.Role)
+			}
+			for _, k := range n.Children {
+				if want := fmt.Sprint("w", n.Row-1); full.Nodes[k].Name != want {
+					t.Errorf("step %d: row %d has %q in it", step, n.Row, full.Nodes[k].Name)
+				}
+			}
+			if n.Name == "" && len(n.Children) == 0 {
+				t.Errorf("step %d: row %d says nothing", step, n.Row)
+			}
+		}
+		if len(seen) == 0 != (l.count == 0) {
+			t.Errorf("step %d: %d rows of %d", step, len(seen), l.count)
+		}
+	}
+}
+
+// Rows that run something when picked don't say how many they are, by which
+// macOS shows a list as a table: a menu stays a list.
+func TestAccessPickListStaysList(t *testing.T) {
+	var cmds []Command
+	for i := range 40 {
+		cmds = append(cmds, Command{Title: fmt.Sprint("command ", i)})
+	}
+	p := NewCommandPalette(cmds)
+	r, _ := newTestRoot(t, 400, 400, p)
+	r.accMore = true
+	n := 0
+	for _, it := range r.AccessTree("w").Nodes {
+		if it.Role == a11y.RoleListItem {
+			n++
+			if it.Row == 0 || it.Rows != 0 {
+				t.Errorf("%q is row %d of %d, want one of unknown", it.Name, it.Row, it.Rows)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no commands")
+	}
 }

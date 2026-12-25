@@ -28,9 +28,9 @@ func (d *Document) Markdown(imageURL func(*Image) string) string {
 type TextOptions struct {
 	// TextBoxes adds the text of text boxes and shapes (Run.TextBox)
 	// after the paragraph that anchors them, as blocks of their own (in a
-	// table cell, as lines of the cell). A picture inside a text box is
-	// the image of the anchoring paragraph, as before text boxes were
-	// read, and is not repeated.
+	// table cell, as lines of the cell). Without it, Markdown still shows
+	// the pictures in a text box, in the anchoring paragraph at the box's
+	// place.
 	TextBoxes bool
 }
 
@@ -131,7 +131,65 @@ func (m *mdWriter) endCode() {
 	}
 }
 
+// withBoxPictures returns p with the pictures of each of its text boxes
+// in the box's place: Markdown without TextBoxes shows them, as it did
+// when Read returned them as the paragraph's own runs.
+func withBoxPictures(p *Paragraph) *Paragraph {
+	var runs []Run
+	for i, r := range p.Runs {
+		if r.TextBox != nil {
+			if pics := pictureRuns(nil, r.TextBox.Blocks, 0); pics != nil {
+				if runs == nil {
+					runs = append(make([]Run, 0, len(p.Runs)), p.Runs[:i]...)
+				}
+				runs = append(runs, pics...)
+				continue
+			}
+		}
+		if runs != nil {
+			runs = append(runs, r)
+		}
+	}
+	if runs == nil {
+		return p
+	}
+	q := *p
+	q.Runs = runs
+	return &q
+}
+
+// pictureRuns appends the image runs of blocks, and of the text boxes and
+// tables in them, to out.
+func pictureRuns(out []Run, blocks []Block, depth int) []Run {
+	if depth >= maxTextBoxDepth {
+		return out
+	}
+	for _, bl := range blocks {
+		switch x := bl.(type) {
+		case *Paragraph:
+			for _, r := range x.Runs {
+				if r.Image != nil {
+					out = append(out, Run{Image: r.Image})
+				}
+				if r.TextBox != nil {
+					out = pictureRuns(out, r.TextBox.Blocks, depth+1)
+				}
+			}
+		case *Table:
+			for _, row := range x.Rows {
+				for _, c := range row.Cells {
+					out = pictureRuns(out, c.Blocks, depth+1)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (m *mdWriter) paragraph(p *Paragraph, prefix string) {
+	if !m.opt.TextBoxes {
+		p = withBoxPictures(p)
+	}
 	if q := outputPara(p); q != nil {
 		p = q
 	}
@@ -394,8 +452,12 @@ func (m *mdWriter) cell(blocks []Block, header bool, depth int) {
 		if m.b.Len() > 0 {
 			m.b.WriteString("<br>")
 		}
-		runs := p.Runs
-		if q := outputPara(p); q != nil {
+		shown := p
+		if !m.opt.TextBoxes {
+			shown = withBoxPictures(p)
+		}
+		runs := shown.Runs
+		if q := outputPara(shown); q != nil {
 			runs = q.Runs
 		}
 		if header && allBold(runs) {

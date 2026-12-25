@@ -44,10 +44,13 @@ const maxTitleBarAreas = 256
 // with Options.CustomTitleBar act as its title bar. A point takes the
 // part of the last area that holds it, so list the drag area first and
 // the controls on it after; points in no area are TitleBarClient. Call
-// it again when the layout changes (package widget's TitleBar does). It
-// does nothing for other windows; areas past the 256th are ignored.
+// it again when the layout changes (package widget's TitleBar does).
+// While CustomTitleBar is false, because the desktop draws the title bar
+// (Options.PreferSystemTitleBar) or the window has no decorations, the areas
+// are kept and have no effect. It does nothing for other windows; areas
+// past the 256th are ignored.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea) {
-	if !w.customTitle || w.closed {
+	if !w.customOption || w.closed {
 		return
 	}
 	w.titleMu.Lock()
@@ -62,8 +65,10 @@ func (w *Window) TitleBarAreas() []TitleBarArea {
 	return append([]TitleBarArea(nil), w.titleAreas...)
 }
 
-// CustomTitleBar reports whether the window was opened with
-// Options.CustomTitleBar.
+// CustomTitleBar reports whether the app draws the window's title bar: it was
+// opened with Options.CustomTitleBar, and neither has the desktop a title bar
+// for it that Options.PreferSystemTitleBar prefers, nor is it without
+// decorations (SetDecorated). A TitleBarEvent reports a change.
 func (w *Window) CustomTitleBar() bool { return w.customTitle }
 
 // SystemButtons returns the part of a custom title bar that the
@@ -90,13 +95,13 @@ type systemButtonser interface {
 // titleBarPart returns the part of the custom title bar at content point
 // (x, y), logical; TitleBarClient for windows without one.
 func (w *Window) titleBarPart(x, y float64) TitleBarPart {
-	if !w.customTitle {
-		return TitleBarClient
-	}
 	// The Windows backend asks from its UI thread (WM_NCHITTEST) while
 	// SetTitleBarAreas runs on the app's goroutine.
 	w.titleMu.Lock()
 	defer w.titleMu.Unlock()
+	if !w.customTitle {
+		return TitleBarClient
+	}
 	for i := len(w.titleAreas) - 1; i >= 0; i-- {
 		a := w.titleAreas[i]
 		if x >= a.Rect.X && y >= a.Rect.Y && x < a.Rect.X+a.Rect.W && y < a.Rect.Y+a.Rect.H {

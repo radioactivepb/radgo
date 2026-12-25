@@ -39,8 +39,9 @@ type ServersOptions struct {
 	Allow func(command, root string) bool
 	// Configure, if set, changes a server's options before each start:
 	// InitializationOptions, Settings, ClientName, OnMessage and so on.
-	// Leave OnApplyEdit alone. It runs off the UI goroutine, and for
-	// several servers at once.
+	// Snippets and PullDiagnostics are set already, as the bindings handle
+	// both; clear them to turn them off. Leave OnApplyEdit alone. It runs
+	// off the UI goroutine, and for several servers at once.
 	Configure func(command, root string, opt *lsp.Options)
 }
 

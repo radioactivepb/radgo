@@ -94,3 +94,29 @@ func TestCaretPairs(t *testing.T) {
 		}
 	}
 }
+
+// With Expand the names of blocks and what an attribute shows are read the
+// same way: AutoCAD writes the ^ in both as "^ ".
+func TestCaretExpand(t *testing.T) {
+	file := strings.Join(strings.Split("0|SECTION|2|BLOCKS|0|BLOCK|8|0|2|P^ Q|10|0|20|0|0|LINE|8|A^ B|10|0|20|0|11|1|21|0|0|ENDBLK|8|0|0|ENDSEC|"+
+		"0|SECTION|2|ENTITIES|0|INSERT|8|0|66|1|2|P^ Q|10|5|20|0|"+
+		"0|ATTRIB|8|0|10|0|20|0|40|1|1|10^ 3^Ix|2|T|70|0|7|S^ T|0|SEQEND|8|0|"+
+		"0|ATTDEF|8|0|10|0|20|0|40|1|1|v|3|p|2|N^ O|70|0|"+
+		"0|MTEXT|8|0|10|0|20|0|40|1|71|1|7|S^ T|1|m^ n|0|ENDSEC|0|EOF|", "|"), "\n")
+	d, err := dxf.Read(strings.NewReader(file), &dxf.ReadOptions{Expand: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range d.Entities {
+		switch e := e.(type) {
+		case *drawing.Line:
+			got = append(got, "line on "+e.Layer)
+		case *drawing.Text:
+			got = append(got, e.Value+" in "+e.TextStyle)
+		}
+	}
+	if want := "line on A^B|10^3 x in S^T|N^O in |m^n in S^T"; strings.Join(got, "|") != want {
+		t.Errorf("got %q, want %q", strings.Join(got, "|"), want)
+	}
+}

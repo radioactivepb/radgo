@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build (linux && (amd64 || arm64)) || windows || (darwin && arm64)
 
 package gpu
 
@@ -8,81 +8,124 @@ import (
 	"fmt"
 	"image"
 	"math/rand/v2"
-	"net"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/present"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
-	"git.radon.win/radon/radgo/radui/platform/wayland"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Tests of display and surface on the software driver, with chains whose
 // pictures are ordinary textures.
 
-// need is RADUI_GPU_TEST, as in the tests of package vulkan.
+// need is RADUI_GPU_TEST: need fails tests where there is nothing to draw
+// with, other values are the name of a card to test.
 var need = os.Getenv("RADUI_GPU_TEST")
 
-// validate turns on the validation layer, if it is installed, once, before
-// the first helper starts.
-var validate = sync.OnceFunc(func() {
-	if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil {
-		os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1")
-	}
-})
+// Each system's file has
+//
+//	openTest(name string, log func(mistake string)) (device.Device, error)
+//
+// which opens a software driver, or the card with that name if there is one,
+// and tells log what the system's own checks find;
+//
+//	left(t *testing.T) int
+//
+// how many things still run or are open that belong to cards; and
+//
+//	lose(t *testing.T, d device.Device)
+//
+// which has a card be lost.
 
-// software makes displays open the software driver, and fails the test
-// when the validation layer complains.
+// testCard is an open card that is counted.
+type testCard struct {
+	device.Device
+	once sync.Once
+}
+
+var testCards atomic.Int32
+
+func (c *testCard) Close() {
+	c.Device.Close()
+	c.gone()
+}
+
+func (c *testCard) gone() { c.once.Do(func() { testCards.Add(-1) }) }
+
+// software makes displays open what openTest does, and fails the test when
+// mistakes are found.
 func software(t *testing.T) {
 	t.Helper()
-	validate()
 	var mu sync.Mutex
 	var log []string
 	old := openCard
-	openCard = func(o vulkan.Options) (*vulkan.Device, error) {
-		o.Software, o.Card = true, 0
-		if need != "need" {
-			o.Name = need
+	openCard = func(uint64) (device.Device, error) {
+		name := need
+		if name == "need" {
+			name = ""
 		}
-		o.Log = func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() }
-		return vulkan.Open(o)
+		d, err := openTest(name, func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() })
+		if err != nil {
+			return nil, err
+		}
+		testCards.Add(1)
+		return &testCard{Device: d}, nil
 	}
 	t.Cleanup(func() {
 		openCard = old
 		mu.Lock()
 		defer mu.Unlock()
 		for _, s := range log {
-			if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
-				t.Error(s)
-			}
+			t.Error(s)
 		}
 	})
+}
+
+// gone waits until no card is open.
+func gone(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); testCards.Load() > 0 || left(t) > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d cards are open, %d things left", testCards.Load(), left(t))
+		}
+	}
+}
+
+// kill has a card be lost.
+func kill(t *testing.T, d device.Device) {
+	t.Helper()
+	c := d.(*testCard)
+	lose(t, c.Device)
+	c.gone()
+	for end := time.Now().Add(10 * time.Second); d.Err() == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the card isn't lost")
+		}
+	}
 }
 
 // testPicture is a picture of a testChain, and where it differs from the
 // last frame.
 type testPicture struct {
-	p     present.Picture
+	tex   device.Texture
+	size  image.Point
 	stale []bool
 }
 
 // testChain hands out ordinary textures in turn and brings them up to date
-// by the same rule as a present.Chain: what changed since a picture was
+// by the same rule as a chain on Wayland: what changed since a picture was
 // shown is copied into it.
 type testChain struct {
 	t           *testing.T
-	card        *vulkan.Device
+	card        device.Device
 	ring        int
 	translucent bool
 
@@ -97,14 +140,14 @@ type testChain struct {
 	closed             int
 }
 
-func (c *testChain) Next(size image.Point) (*present.Picture, error) {
+func (c *testChain) Next(size image.Point) (picture, error) {
 	if c.closed > 0 {
 		c.t.Error("Next after Close")
 	}
 	if c.nextErr != nil || c.busy {
 		return nil, c.nextErr
 	}
-	if len(c.pictures) > 0 && c.pictures[0].p.Size != size {
+	if len(c.pictures) > 0 && c.pictures[0].size != size {
 		c.free()
 	}
 	for len(c.pictures) <= c.turn {
@@ -112,37 +155,37 @@ func (c *testChain) Next(size image.Point) (*present.Picture, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := &testPicture{p: present.Picture{Texture: &vulkan.Shared{Texture: tex}, Size: size}, stale: make([]bool, size.X*size.Y)}
+		p := &testPicture{tex: tex, size: size, stale: make([]bool, size.X*size.Y)}
 		for i := range p.stale {
 			p.stale[i] = true
 		}
 		c.pictures = append(c.pictures, p)
 	}
-	return &c.pictures[c.turn].p, nil
+	return c.pictures[c.turn], nil
 }
 
-func (c *testChain) picture(p *present.Picture) *testPicture {
-	i := slices.IndexFunc(c.pictures, func(q *testPicture) bool { return &q.p == p })
-	if i < 0 {
+func (c *testChain) picture(p picture) *testPicture {
+	q, _ := p.(*testPicture)
+	if !slices.Contains(c.pictures, q) {
 		c.t.Fatal("a picture that isn't the chain's")
 	}
-	return c.pictures[i]
+	return q
 }
 
-func (c *testChain) Copy(f *device.Frame, p *present.Picture, damage []image.Rectangle, parts ...present.Part) {
+func (c *testChain) Copy(f *device.Frame, to picture, damage []image.Rectangle, parts ...device.Part) {
 	c.damage = append([]image.Rectangle{}, damage...)
 	c.wrote = nil
 	for _, q := range c.pictures {
 		for _, r := range damage {
-			r = r.Intersect(image.Rectangle{Max: q.p.Size})
+			r = r.Intersect(image.Rectangle{Max: q.size})
 			for y := r.Min.Y; y < r.Max.Y; y++ {
 				for x := r.Min.X; x < r.Max.X; x++ {
-					q.stale[y*q.p.Size.X+x] = true
+					q.stale[y*q.size.X+x] = true
 				}
 			}
 		}
 	}
-	q := c.picture(p)
+	p := c.picture(to)
 	covered := 0
 	for _, x := range parts {
 		by := x.At.Sub(x.From.Min)
@@ -150,33 +193,33 @@ func (c *testChain) Copy(f *device.Frame, p *present.Picture, damage []image.Rec
 		if x.From.Empty() {
 			continue
 		}
-		if !x.From.In(image.Rectangle{Max: x.Texture.Size()}) || !dst.In(image.Rectangle{Max: p.Size}) {
-			c.t.Fatalf("part %v of a texture of %v at %v in a picture of %v", x.From, x.Texture.Size(), x.At, p.Size)
+		if !x.From.In(image.Rectangle{Max: x.Texture.Size()}) || !dst.In(image.Rectangle{Max: p.size}) {
+			c.t.Fatalf("part %v of a texture of %v at %v in a picture of %v", x.From, x.Texture.Size(), x.At, p.size)
 		}
 		covered += dst.Dx() * dst.Dy()
 		for y := dst.Min.Y; y < dst.Max.Y; y++ {
 			for x0 := dst.Min.X; x0 < dst.Max.X; {
-				if !q.stale[y*p.Size.X+x0] {
+				if !p.stale[y*p.size.X+x0] {
 					x0++
 					continue
 				}
 				x1 := x0
-				for x1 < dst.Max.X && q.stale[y*p.Size.X+x1] {
+				for x1 < dst.Max.X && p.stale[y*p.size.X+x1] {
 					x1++
 				}
 				run := image.Rect(x0, y, x1, y+1)
-				f.Copy(p.Texture.Texture, run.Min, x.Texture, run.Sub(by))
+				f.Copy(p.tex, run.Min, x.Texture, run.Sub(by))
 				c.wrote = append(c.wrote, run)
 				x0 = x1
 			}
 		}
 	}
-	if len(parts) > 0 && covered != p.Size.X*p.Size.Y {
-		c.t.Errorf("the parts have %d pixels, the picture %d", covered, p.Size.X*p.Size.Y)
+	if len(parts) > 0 && covered != p.size.X*p.size.Y {
+		c.t.Errorf("the parts have %d pixels, the picture %d", covered, p.size.X*p.size.Y)
 	}
 }
 
-func (c *testChain) Attach(p *present.Picture, t device.Ticket) error {
+func (c *testChain) Show(p picture, t device.Ticket) error {
 	if c.attachErr != nil {
 		return c.attachErr
 	}
@@ -192,7 +235,7 @@ func (c *testChain) Attach(p *present.Picture, t device.Ticket) error {
 
 func (c *testChain) free() {
 	for _, q := range c.pictures {
-		q.p.Texture.Texture.Free()
+		q.tex.Free()
 	}
 	c.pictures, c.turn, c.shown = nil, 0, nil
 }
@@ -208,9 +251,9 @@ func (c *testChain) read() *gfx.Surface {
 	if c.shown == nil {
 		c.t.Fatal("nothing was shown")
 	}
-	z := c.shown.p.Size
+	z := c.shown.size
 	s := gfx.NewSurface(z.X, z.Y)
-	if err := c.card.Read(c.shown.p.Texture.Texture, image.Rectangle{Max: z}, s.Pix, s.Stride); err != nil {
+	if err := c.card.Read(c.shown.tex, image.Rectangle{Max: z}, s.Pix, s.Stride); err != nil {
 		c.t.Fatal(err)
 	}
 	return s
@@ -228,13 +271,18 @@ type testScreen struct {
 func (s *testScreen) Card() (uint64, error) { return 1 + s.moved, nil }
 func (s *testScreen) Close()                { s.closed++ }
 
-func (s *testScreen) NewChain(card present.Card, _ *wayland.Surface, translucent bool) (chain, error) {
+func (s *testScreen) newChain(card device.Device, translucent bool) (chain, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
-	c := &testChain{t: s.t, card: card.(*vulkan.Device), ring: s.ring, translucent: translucent}
+	c := &testChain{t: s.t, card: card, ring: s.ring, translucent: translucent}
 	s.chains = append(s.chains, c)
 	return c, nil
+}
+
+// newWindow is NewWindow of a system's display.
+func (f *fixture) newWindow(o render.WindowOptions) (render.Window, error) {
+	return f.d.newWindow(o, func(card device.Device) (chain, error) { return f.sc.newChain(card, o.Translucent || o.Decorated) })
 }
 
 // opens returns how often the display's card was opened.
@@ -275,7 +323,7 @@ func newFixture(t *testing.T, ring int) *fixture {
 func (f *fixture) window(o render.WindowOptions) *surface {
 	f.t.Helper()
 	for {
-		w, err := f.d.NewWindow(nil, o)
+		w, err := f.newWindow(o)
 		if err != nil {
 			if need == "" && f.d.engine == nil && f.d.opens() == 0 { // none was ever opened
 				f.t.Skip(err)
@@ -614,9 +662,9 @@ func TestSurfaceChainErrors(t *testing.T) {
 		t.Error("Begin without a picture")
 	}
 	c.busy = false
-	for _, e := range []error{fmt.Errorf("%w: it refused", present.ErrUnsupported), errors.New("other")} {
+	for _, e := range []error{fmt.Errorf("%w: it refused", render.ErrUnsupported), errors.New("other")} {
 		c.nextErr = e
-		unsup := errors.Is(e, present.ErrUnsupported)
+		unsup := errors.Is(e, render.ErrUnsupported)
 		if _, err := s.Ready(size); !errors.Is(err, e) || errors.Is(err, render.ErrUnsupported) != unsup {
 			t.Errorf("Ready = %v", err)
 		}
@@ -624,7 +672,7 @@ func TestSurfaceChainErrors(t *testing.T) {
 			t.Errorf("Begin = %v", err)
 		}
 		f.sc.err = e
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, e) || errors.Is(err, render.ErrUnsupported) != unsup {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, e) || errors.Is(err, render.ErrUnsupported) != unsup {
 			t.Errorf("NewWindow = %v, %v", w, err)
 		}
 		f.sc.err = nil
@@ -673,7 +721,7 @@ func TestSurfaceCloseInFrame(t *testing.T) {
 // the connection is woken then.
 func TestDisplayOpening(t *testing.T) {
 	f := newFixture(t, 1)
-	w, err := f.d.NewWindow(nil, render.WindowOptions{})
+	w, err := f.newWindow(render.WindowOptions{})
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
 	}
@@ -691,42 +739,6 @@ func TestDisplayOpening(t *testing.T) {
 	f.d.Close()
 }
 
-// helpers returns the processes that this one started and that still run.
-func helpers(t *testing.T) []int {
-	t.Helper()
-	dirs, err := os.ReadDir("/proc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pids []int
-	for _, d := range dirs {
-		pid, err := strconv.Atoi(d.Name())
-		if err != nil {
-			continue
-		}
-		b, err := os.ReadFile("/proc/" + d.Name() + "/stat")
-		if err != nil {
-			continue
-		}
-		// pid (name) state ppid ...
-		fields := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
-		if len(fields) > 1 && fields[1] == strconv.Itoa(os.Getpid()) && fields[0] != "Z" {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-// gone waits until no helper is left.
-func gone(t *testing.T) {
-	t.Helper()
-	for end := time.Now().Add(10 * time.Second); len(helpers(t)) > 0; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("helpers %v are left", helpers(t))
-		}
-	}
-}
-
 // The display and each window use the card, which closes with the last.
 func TestDisplayUsers(t *testing.T) {
 	for _, displayFirst := range []bool{true, false} {
@@ -737,8 +749,8 @@ func TestDisplayUsers(t *testing.T) {
 		if e.users != 3 || a.engine != e || b.engine != e {
 			t.Fatalf("%d users", e.users)
 		}
-		if n := len(helpers(t)); n != 1 {
-			t.Fatalf("%d helpers for one display", n)
+		if n := testCards.Load(); n != 1 {
+			t.Fatalf("%d cards for one display", n)
 		}
 		card := e.card
 		a.Close()
@@ -766,7 +778,7 @@ func TestDisplayUsers(t *testing.T) {
 			t.Errorf("%d users", e.users)
 		}
 		gone(t) // it closes in the background
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err == nil {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err == nil {
 			t.Errorf("NewWindow after Close = %v, %v", w, err)
 		}
 	}
@@ -775,7 +787,7 @@ func TestDisplayUsers(t *testing.T) {
 // A connection that closes while the card opens closes the card too.
 func TestDisplayCloseWhileOpening(t *testing.T) {
 	f := newFixture(t, 1)
-	if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+	if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v", w, err)
 	}
 	f.d.Close()
@@ -785,23 +797,6 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 		f.d.cards.mu.Unlock()
 	}
 	gone(t)
-}
-
-// kill kills the helper and waits until the card is known to be lost.
-func kill(t *testing.T, card *vulkan.Device) {
-	t.Helper()
-	pids := helpers(t)
-	if len(pids) != 1 {
-		t.Fatalf("helpers %v", pids)
-	}
-	if err := syscall.Kill(pids[0], syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	for end := time.Now().Add(10 * time.Second); card.Err() == nil; time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the card isn't lost")
-		}
-	}
 }
 
 // A lost card is opened again, twice; then the display gives up.
@@ -835,7 +830,7 @@ func TestDisplayLostCard(t *testing.T) {
 		gone(t)
 	}
 	for range 2 {
-		w, err := f.d.NewWindow(nil, render.WindowOptions{})
+		w, err := f.newWindow(render.WindowOptions{})
 		if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
@@ -866,82 +861,6 @@ func TestDisplayLostCardTwoWindows(t *testing.T) {
 	}
 	n.Close()
 	f.d.Close()
-	gone(t)
-}
-
-// testRegistry is a registry without globals on a connection that nothing
-// reads.
-func testRegistry(t *testing.T) *wayland.Registry {
-	t.Helper()
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Close(fds[1]) })
-	f := os.NewFile(uintptr(fds[0]), "")
-	defer f.Close()
-	c, err := net.FileConn(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := wayland.NewConn(c.(*net.UnixConn))
-	t.Cleanup(func() { d.Conn().Close() })
-	reg, err := d.GetRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return reg
-}
-
-// refused checks that a display of the renderer can't draw, for good, and
-// says why.
-func refused(t *testing.T, d render.Display, why string) {
-	t.Helper()
-	for range 2 {
-		w, err := d.NewWindow(nil, render.WindowOptions{})
-		if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), why) {
-			t.Errorf("NewWindow = %v, %v, want an error with %q", w, err, why)
-		}
-	}
-	if d.Card() != "" {
-		t.Errorf("Card = %q", d.Card())
-	}
-	d.Close()
-}
-
-func TestDisplayOff(t *testing.T) {
-	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
-		t.Setenv("RADUI_GPU", s)
-		refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "turned off by RADUI_GPU")
-	}
-	gone(t)
-}
-
-func TestDisplayNoDmabuf(t *testing.T) {
-	t.Setenv("RADUI_GPU", "")
-	refused(t, New(nil).WindowRenderer().Wayland(testRegistry(t)), "zwp_linux_dmabuf_v1")
-}
-
-// Without a Vulkan driver the window stays on the CPU renderer.
-func TestDisplayNoDriver(t *testing.T) {
-	t.Setenv("VK_DRIVER_FILES", "/nonexistent/driver.json")
-	t.Setenv("VK_ICD_FILENAMES", "/nonexistent/driver.json")
-	woken := make(chan struct{}, 4)
-	sc := &testScreen{t: t, ring: 1}
-	d := &display{cards: newCards(), cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}
-	w, err := d.NewWindow(nil, render.WindowOptions{})
-	if w != nil || err != nil {
-		t.Fatalf("NewWindow = %v, %v while opening", w, err)
-	}
-	select {
-	case <-woken:
-	case <-time.After(30 * time.Second):
-		t.Fatal("not woken")
-	}
-	refused(t, d, "")
-	if len(sc.chains) != 0 || d.opens() != 0 { // it wasn't lost
-		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens())
-	}
 	gone(t)
 }
 
@@ -1001,7 +920,7 @@ func TestDisplayOtherCard(t *testing.T) {
 			end(t, s, nil, nil)
 			first := f.d.engine
 			f.sc.moved = moved
-			f.last().nextErr = present.ErrUnsupported
+			f.last().nextErr = render.ErrUnsupported
 			if _, err := s.Ready(size); err == nil || errors.Is(err, render.ErrUnsupported) {
 				t.Fatalf("Ready: %v, want an error that isn't for good", err)
 			}
@@ -1011,7 +930,7 @@ func TestDisplayOtherCard(t *testing.T) {
 				t.Errorf("moved %d: the same card is open: %v", moved, same)
 			}
 			// It is for good if no window has worked with this card.
-			f.last().nextErr = present.ErrUnsupported
+			f.last().nextErr = render.ErrUnsupported
 			if _, err := s.Ready(size); err == nil || errors.Is(err, render.ErrUnsupported) != (moved == 1) {
 				t.Errorf("Ready: %v", err)
 			}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/internal/flatpakrt"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
@@ -52,6 +54,13 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry {
 		}
 	}
 	e.Exec = desktopentry.QuoteArgs([]string{exe}) + field
+	e.GenericName = a.GenericName
+	e.Extra = maps.Clone(a.DesktopKeys)
+	for _, act := range a.Actions {
+		e.Actions = append(e.Actions, desktopentry.Action{
+			ID: act.ID, Name: act.Name, Exec: desktopentry.QuoteArgs(append([]string{exe}, act.Args...)),
+		})
+	}
 	if !a.Terminal {
 		e.StartupNotify = true
 		e.StartupWMClass = a.ID
@@ -149,11 +158,8 @@ func (a *App) Metainfo(exe string) []byte {
 		}
 		m.Screenshots.List = append(m.Screenshots.List, sh)
 	}
-	if a.Version != "" {
-		r := release{Version: a.Version}
-		if !a.ReleaseDate.IsZero() {
-			r.Date = a.ReleaseDate.Format(time.DateOnly)
-		}
+	if a.Version != "" && !a.ReleaseDate.IsZero() { // AppStream needs the date
+		r := release{Version: a.Version, Date: a.ReleaseDate.Format(time.DateOnly)}
 		m.Releases = &releases{List: []release{r}}
 	}
 	b, _ := xml.MarshalIndent(m, "", "  ")
@@ -209,6 +215,23 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	if err := copyFile(filepath.Join(prefix, "bin", exe), exePath, 0o755); err != nil {
 		return "", err
 	}
+	for _, src := range a.Programs {
+		if err := a.checkProgram(src, exe); err != nil {
+			return "", err
+		}
+		if err := copyFile(filepath.Join(prefix, "bin", filepath.Base(src)), src, 0o755); err != nil {
+			return "", err
+		}
+	}
+	if a.SVGIcon != "" {
+		svg, err := os.ReadFile(a.SVGIcon)
+		if err != nil {
+			return "", err
+		}
+		if err := put("share/icons/hicolor/scalable/apps/"+a.ID+".svg", svg, 0o644); err != nil {
+			return "", err
+		}
+	}
 	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(exe).File().Bytes(), 0o644); err != nil {
 		return "", err
 	}
@@ -245,6 +268,32 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	}
 	if best >= 0 {
 		rootIcon = filepath.Join(prefix, "share/icons/hicolor", fmt.Sprintf("%dx%d", sizes[best], sizes[best]), "apps", a.ID+".png")
+	} else if a.SVGIcon != "" {
+		rootIcon = filepath.Join(prefix, "share/icons/hicolor/scalable/apps", a.ID+".svg")
+	}
+	// Last, so that they can replace what was written above.
+	for _, dst := range slices.Sorted(maps.Keys(a.LinuxFiles)) {
+		if !filepath.IsLocal(filepath.FromSlash(dst)) {
+			return "", fmt.Errorf("pack: LinuxFiles path %q leaves the package", dst)
+		}
+		files, err := sourceFiles(a.LinuxFiles[dst])
+		if err != nil {
+			return "", err
+		}
+		for _, f := range files {
+			to := path.Join(dst, f.rel)
+			mode := os.FileMode(0o644)
+			if strings.HasPrefix(to, "bin/") {
+				mode = 0o755
+			}
+			b, err := os.ReadFile(f.path)
+			if err != nil {
+				return "", err
+			}
+			if err := put(filepath.FromSlash(to), b, mode); err != nil {
+				return "", err
+			}
+		}
 	}
 	return rootIcon, fixDirs(prefix)
 }
@@ -252,7 +301,10 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 // AppDir writes an AppDir (the unpacked form of an AppImage) for the
 // Linux executable exe as dir/Name.AppDir and returns its path: AppRun,
 // the desktop entry, icon and .DirIcon at the top, and the program,
-// metainfo, icons and MIME types under usr.
+// metainfo, icons and MIME types under usr. AppRun is a /bin/sh script
+// that starts usr/bin/NAME, so that the process has the program's name
+// (os.Args[0] is that path inside the AppDir; $ARGV0 is what was typed to
+// start an AppImage).
 func (a *App) AppDir(dir, exe string) (string, error) {
 	if err := a.check(); err != nil {
 		return "", err
@@ -269,7 +321,7 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 		return "", err
 	}
 	name := filepath.Base(exe)
-	if err := appDirSymlink("usr/bin/"+name, filepath.Join(root, "AppRun")); err != nil {
+	if err := writeFile(filepath.Join(root, "AppRun"), appRun(name), 0o755); err != nil {
 		return "", err
 	}
 	if err := appDirSymlink("usr/share/applications/"+a.ID+".desktop", filepath.Join(root, a.ID+".desktop")); err != nil {
@@ -277,14 +329,23 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 	}
 	if icon != "" {
 		rel, _ := filepath.Rel(root, icon)
-		if err := appDirSymlink(rel, filepath.Join(root, a.ID+".png")); err != nil {
+		top := a.ID + filepath.Ext(icon)
+		if err := appDirSymlink(rel, filepath.Join(root, top)); err != nil {
 			return "", err
 		}
-		if err := appDirSymlink(a.ID+".png", filepath.Join(root, ".DirIcon")); err != nil {
+		if err := appDirSymlink(top, filepath.Join(root, ".DirIcon")); err != nil {
 			return "", err
 		}
 	}
 	return root, os.Chmod(root, 0o755)
+}
+
+// appRun is the AppRun script of the program usr/bin/name. The AppImage
+// runtime starts AppRun by that name: a link to the program would make
+// "AppRun" the name ps, pkill and system monitors see (#535).
+func appRun(name string) []byte {
+	quoted := "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
+	return []byte("#!/bin/sh\nhere=$(dirname \"$(readlink -f \"$0\")\")\nexec \"$here\"/usr/bin/" + quoted + " \"$@\"\n")
 }
 
 // appDirSymlink is os.Symlink with a clearer error on Windows, where a
@@ -312,7 +373,7 @@ type AppImageOptions struct {
 	// AppImageUpdate, such as
 	// "gh-releases-zsync|owner|repo|latest|Notes-*x86_64.AppImage.zsync".
 	UpdateInfo string
-	// Compression of the image; zero means Zstd.
+	// Compression of the image; zero means Zstd, at level 19.
 	Compression squashfs.Compression
 	// ModTime fixes every timestamp, for reproducible builds.
 	ModTime time.Time
@@ -321,7 +382,8 @@ type AppImageOptions struct {
 // AppImage builds a single-file AppImage at out: the runtime followed by
 // a SquashFS image of the AppDir. The program must not need shared
 // libraries the target systems lack (a CGO_ENABLED=0 Go build needs
-// none). Modes inside the image are fixed (0755 for the program and
+// none); AppRun needs /bin/sh. Modes inside the image are fixed (0755 for
+// the program, AppRun and
 // directories, 0644 for the rest) wherever it is built; on Windows the
 // AppImage file itself still needs chmod +x on Linux, as a download does.
 func (a *App) AppImage(out string, opt *AppImageOptions) error {
@@ -348,7 +410,14 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	}
 	_, err = f.Write(rt)
 	if err == nil {
-		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime})
+		o := &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime}
+		if o.Compression == 0 || o.Compression == squashfs.Zstd {
+			// Above squashfs's own 15: at the same level compress/zstd
+			// gives a larger result than libzstd, which other AppImage
+			// tools use (#537).
+			o.Level = 19
+		}
+		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, o)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -413,7 +482,9 @@ type FlatpakOptions struct {
 	// Executable is the Linux build; empty means App.Executable.
 	Executable string
 	// Runtime and RuntimeVersion name the Flatpak runtime; empty means
-	// "org.freedesktop.Platform" "24.08" (with the matching Sdk).
+	// "org.freedesktop.Platform" "26.08" (with the matching Sdk). A later
+	// version of this package may name a newer one; set RuntimeVersion to
+	// stay on one, and always with another Runtime.
 	Runtime, RuntimeVersion string
 	// Permissions are the finish-args; nil means FlatpakPermissions.
 	// Add "--share=network" for network access, "--socket=pulseaudio"
@@ -454,10 +525,10 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 		o.Executable = a.Executable
 	}
 	if o.Runtime == "" {
-		o.Runtime = "org.freedesktop.Platform"
+		o.Runtime = flatpakrt.Platform
 	}
 	if o.RuntimeVersion == "" {
-		o.RuntimeVersion = "24.08"
+		o.RuntimeVersion = flatpakrt.Version
 	}
 	if o.Permissions == nil {
 		o.Permissions = FlatpakPermissions
@@ -576,7 +647,7 @@ func packMode(name string, m fs.FileMode) fs.FileMode {
 		return fs.ModeSymlink | 0o777
 	case m.IsDir():
 		return fs.ModeDir | 0o755
-	case m.IsRegular() && path.Dir(name) == "usr/bin":
+	case m.IsRegular() && (name == "AppRun" || strings.HasPrefix(name, "usr/bin/")):
 		return 0o755
 	case m.IsRegular():
 		return 0o644

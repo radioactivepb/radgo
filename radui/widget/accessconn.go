@@ -2,6 +2,7 @@ package widget
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"sync"
 
@@ -20,7 +21,9 @@ import (
 //
 // Make one with OpenAccess or StartAccess, add roots with Add, and call
 // Close when done; whoever made the Access closes it (RunWith does not
-// close an Access it was given). Use it on the UI goroutine, the one
+// close an Access it was given). When the accessibility bus goes away
+// (a11y.Adapter.Done, Linux), no more trees are built or sent; Access
+// does not reconnect, and Err stays nil. Use it on the UI goroutine, the one
 // that polls the app; only Err may be called from any goroutine. The
 // adapter's own callbacks never call into Access: they only post events.
 //
@@ -105,6 +108,13 @@ func openAccess(ctx context.Context, post func(window.Event), opt *AccessOptions
 // way. A failed opening leaves the Access without an adapter (no
 // accessibility; Add and Close still work) and is reported by Err.
 // Call it on the UI goroutine.
+//
+// On Windows, where opening does not wait, the adapter is open when
+// StartAccess returns. A loop of the app's own should then call Step(nil)
+// for each new window's Root before the next Poll, as Run does while a
+// screen reader listens: Windows asks a window for its accessibility tree
+// as soon as it takes messages, and Narrator does not read a focused text
+// field whose tree came later.
 func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Access {
 	return startAccess(ctx, app.Post, opt)
 }
@@ -113,7 +123,7 @@ func startAccess(ctx context.Context, post func(window.Event), opt *AccessOption
 	a := newAccess(post)
 	o := a.adapterOptions(opt)
 	ctx, a.cancel = context.WithCancel(ctx)
-	go func() {
+	open := func() {
 		defer close(a.done)
 		defer a.cancel()
 		ad, err := openAdapter(ctx, o)
@@ -127,9 +137,19 @@ func startAccess(ctx context.Context, post func(window.Event), opt *AccessOption
 		if err == nil {
 			post(accessReady{a}) // wake the loop to attach it
 		}
-	}()
+	}
+	if accessOpensAtOnce {
+		open()
+	} else {
+		go open()
+	}
 	return a
 }
+
+// accessOpensAtOnce is true where opening the adapter does not block, and
+// where the first tree has to be there before the window takes messages
+// (#317): on Windows. Tests change it.
+var accessOpensAtOnce = runtime.GOOS == "windows"
 
 func newAccess(post func(window.Event)) *Access {
 	return &Access{post: post, done: make(chan struct{}), byWin: map[uint32]*Root{}}
@@ -178,7 +198,9 @@ func (a *Access) Err() error {
 // Access by itself when its window closes: at once when Root.Step
 // closes it on a close request, else (the app closed the window
 // itself) at the root's next Step(nil), which Run calls every turn.
-// After Close, and on a nil *Access, Add does nothing.
+// After Close, and on a nil *Access, Add does nothing. A Root without a
+// window (NewDialogRoot) is not shown to assistive technologies itself;
+// its dialog windows are.
 func (a *Access) Add(r *Root) {
 	if a == nil || a.isClosed() || r.acc == a {
 		return
@@ -231,6 +253,12 @@ func (a *Access) isClosed() bool {
 	return a.closed
 }
 
+// listening reports whether the adapter is open and someone listens.
+func (a *Access) listening() bool {
+	ad := a.adapter()
+	return ad != nil && ad.Active()
+}
+
 // adapter returns the attached adapter, attaching one opened in the
 // background, or nil.
 func (a *Access) adapter() accessAdapter {
@@ -270,8 +298,10 @@ func (a *Access) sync(r *Root) {
 	said := r.announced
 	r.announced = nil
 	ad := a.adapter()
-	if ad == nil || !ad.Active() {
-		return // nobody listens: announcements are dropped
+	if ad == nil || !ad.Active() || r.windowless() {
+		// Nobody listens, or r has no window to show: announcements are
+		// dropped. Its dialog windows' Roots join a on their own.
+		return
 	}
 	var cells, more bool
 	if a11ycells.Want != nil {

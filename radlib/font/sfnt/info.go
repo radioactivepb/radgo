@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"slices"
+	"sync"
 
 	"git.radon.win/radon/radgo/radlib/font/internal/sfnthook"
 )
@@ -17,11 +18,44 @@ type Info struct {
 	PSName    string // PostScript name
 	Style     Style
 	CFF       bool // outlines are CFF rather than glyf
+
+	// Monospaced reports that the font's 'i', 'l', 'W', '0', full stop
+	// and space are all equally wide (at a variable font's default), as
+	// text in a terminal needs. It is measured from the advances, not
+	// read from Style.FixedPitch, which not every fixed-width font sets.
+	// A font whose other characters are twice as wide, such as a CJK
+	// "Mono" font, is monospaced. A font that lacks one of those
+	// characters, as emoji and symbol fonts do, is not.
+	//
+	// Experimental: new in 0.6.
+	Monospaced bool
+	// Color reports a font with a table of colour glyphs: COLR, CBDT
+	// with CBLC, sbix or SVG. Plain bitmaps (EBDT) do not count. Package
+	// font/color draws all of them but SVG.
+	//
+	// Experimental: new in 0.6.
+	Color bool
+	// Variable reports a variable font: one whose Font.Axes is not nil.
+	//
+	// Experimental: new in 0.6.
+	Variable bool
+	// MinWeight and MaxWeight are the range of a variable font's weight
+	// (wght) axis, rounded, in the units of Style.Weight; Style.Weight is
+	// the weight of its default instance, and Font.Instance draws the
+	// others. Both are 0 for a font without a weight axis, and for one
+	// whose axis cannot be taken as weights: one that leaves out
+	// Style.Weight or goes outside 1 to 1000 (Skia on macOS has 0.48 to
+	// 3.2), or a font with neither a gvar nor a CFF2 table to change its
+	// outlines.
+	//
+	// Experimental: new in 0.6.
+	MinWeight, MaxWeight int
 }
 
 // infoTables lists the tables ReadInfo reads, with how much of each:
 // all of name (up to 1 MB), and the parts of the others that Info and
-// Parse's checks use.
+// Parse's checks use. For Info.Monospaced it also reads parts of cmap and
+// hmtx (see monospaced).
 var infoTables = map[uint32]int64{
 	tag("name"): 1 << 20,
 	tag("OS/2"): 96,
@@ -37,34 +71,56 @@ var infoTables = map[uint32]int64{
 	tag("EBLC"): 0,
 	tag("sbix"): 0,
 	tag("bloc"): 0,
+	tag("fvar"): maxInfoFvar,
+	tag("gvar"): 0,
+	tag("COLR"): 0,
+	tag("CBDT"): 0,
+	tag("SVG "): 0,
 }
 
+// maxInfoFvar bounds how much of fvar ReadInfo reads: enough for the
+// header and maxAxes axis records, which come first in real fonts.
+const maxInfoFvar = 4 << 10
+
 // ReadInfo reads the names and style of font i in a font file or
-// collection, loading only the table directory, the name table and the
-// headers of a few others. It also returns the number of fonts in the
-// file. This is much cheaper than Parse for scanning many fonts. It
-// refuses what Parse refuses for missing or unsupported tables, such as a
-// CFF2 table of another major version, so that a font it accepts can be
-// opened (a font whose glyph data is corrupt can still fail Parse). If r
-// has a Size() int64 method, its result is taken as the file size.
+// collection, and what kind of font it is, loading only the table
+// directory, the name table and small parts of a few others. It also
+// returns the number of fonts in the file. This is much cheaper than
+// Parse for scanning many fonts. It refuses what Parse refuses for
+// missing or unsupported tables, such as a CFF2 table of another major
+// version, so that a font it accepts can be opened (a font whose glyph
+// data is corrupt can still fail Parse). If r has a Size() int64 method,
+// its result is taken as the file size.
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 	_, info, n, err := readInfo(r, i)
 	return info, n, err
 }
 
 func init() {
-	sfnthook.ReadInfo = func(r io.ReaderAt, i int) (any, []string, int, error) {
+	sfnthook.ReadInfo = func(r io.ReaderAt, i int) (any, []string, uint8, int, error) {
 		f, info, n, err := readInfo(r, i)
 		if err != nil {
-			return info, nil, n, err
+			return info, nil, 0, n, err
 		}
-		return info, f.otherFamilies(info.Family), n, nil
+		width := uint8(0)
+		if len(f.os2) >= 8 {
+			if w := f.os2.u16(6); w >= 1 && w <= 9 {
+				width = uint8(w)
+			}
+		}
+		return info, f.otherFamilies(info.Family), width, n, nil
 	}
 }
 
 // readInfo is ReadInfo, also returning the font it read the tables into.
 func readInfo(r io.ReaderAt, i int) (*Font, Info, int, error) {
-	f, n, end, err := readDirectory(r, i, infoTables)
+	h := newHeadReader(r)
+	defer func() {
+		h.r = nil
+		headReaders.Put(h)
+	}()
+	r = h
+	f, dir, n, end, err := readDirectory(r, i, infoTables)
 	if err != nil {
 		return nil, Info{}, n, err
 	}
@@ -99,53 +155,125 @@ func readInfo(r io.ReaderAt, i int) (*Font, Info, int, error) {
 	if info.Subfamily == "" {
 		info.Subfamily = f.Name(NameSubfamily)
 	}
+	f.traits(&info)
+	info.Monospaced = monospaced(h, dir, int(f.tables[tag("maxp")].u16(4)), int(f.tables[tag("hhea")].u16(34)))
 	return f, info, n, nil
+}
+
+// infoHead is how much of a file's start headReader reads at once.
+const infoHead = 4 << 10
+
+// headReader serves reads within a file's first infoHead bytes from one
+// read of them. The directory of a font file is there, and in most fonts
+// several of the tables ReadInfo wants, which would be a system call each.
+type headReader struct {
+	r    io.ReaderAt
+	head []byte // the file's first bytes; ReadAt copies out of them
+	size int64  // of the file, -1 if not known
+	buf  [infoHead]byte
+	// scratch is where view reads to for monospaced, so that a scan does
+	// not allocate for the cmap and hmtx of every font.
+	scratch [8 << 10]byte
+}
+
+// headReaders reuses headReaders, one for each font of a scan otherwise.
+var headReaders = sync.Pool{New: func() any { return new(headReader) }}
+
+// newHeadReader reads the start of r. Pass it to headReaders.Put when
+// nothing refers to its head.
+func newHeadReader(r io.ReaderAt) *headReader {
+	h := headReaders.Get().(*headReader)
+	h.r, h.size = r, readerSize(r)
+	n := int64(infoHead)
+	if h.size >= 0 {
+		n = min(n, h.size)
+	}
+	// What the read did not give is read again, and its error reported
+	// there.
+	m, _ := r.ReadAt(h.buf[:n], 0)
+	h.head = h.buf[:max(0, min(int64(m), n))]
+	return h
+}
+
+func (h *headReader) ReadAt(p []byte, off int64) (int, error) {
+	if off >= 0 && off <= int64(len(h.head)-len(p)) {
+		return copy(p, h.head[off:]), nil
+	}
+	return h.r.ReadAt(p, off)
+}
+
+// Size is for readerSize.
+func (h *headReader) Size() int64 { return h.size }
+
+// view returns up to n bytes at off, fewer where the file ends, or nil
+// where they cannot be read. It reads into into, a part of h.scratch,
+// where they fit there. The result must not be changed, and is good until
+// into is written again or h goes back to headReaders.
+func (h *headReader) view(off, n int64, into []byte) data {
+	if off < 0 || n <= 0 {
+		return nil
+	}
+	if off <= int64(len(h.head))-n {
+		return h.head[off : off+n]
+	}
+	if n <= int64(len(into)) {
+		m, err := h.r.ReadAt(into[:n], off)
+		if err != nil && err != io.EOF {
+			return nil
+		}
+		return into[:max(0, min(int64(m), n))]
+	}
+	b, err := readTable(h, off, n, h.size)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // readDirectory reads the table directory of font i in a font file or
 // collection and, of the tables in want, the first want[tag] bytes (0:
 // none, but the table is recorded as present). It returns the font with
-// those tables, the number of fonts in the file and the furthest table
-// offset.
-func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int64, error) {
+// those tables, the directory's records (see findTable), the number of
+// fonts in the file and the furthest table offset.
+func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, data, int, int64, error) {
 	hdr, err := readAt(r, 0, 12)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, nil, 0, 0, err
 	}
 	off, n := 0, 1
 	if hdr.u32(0) == tag("ttcf") {
 		n = int(hdr.u32(8))
 		if n <= 0 || n > 1<<16 {
-			return nil, 0, 0, ErrMalformed
+			return nil, nil, 0, 0, ErrMalformed
 		}
 		if i < 0 || i >= n {
-			return nil, n, 0, fmt.Errorf("sfnt: collection has no font %d", i)
+			return nil, nil, n, 0, fmt.Errorf("sfnt: collection has no font %d", i)
 		}
 		o, err := readAt(r, int64(12+4*i), 4)
 		if err != nil {
-			return nil, n, 0, err
+			return nil, nil, n, 0, err
 		}
 		off = int(o.u32(0))
 		if hdr, err = readAt(r, int64(off), 12); err != nil {
-			return nil, n, 0, err
+			return nil, nil, n, 0, err
 		}
 	} else if i != 0 {
-		return nil, 1, 0, fmt.Errorf("sfnt: collection has no font %d", i)
+		return nil, nil, 1, 0, fmt.Errorf("sfnt: collection has no font %d", i)
 	}
 	switch hdr.u32(0) {
 	case 0x00010000, tag("true"), tag("OTTO"):
 	case tag("wOFF"), tag("wOF2"):
-		return nil, n, 0, fmt.Errorf("%w: WOFF must be decoded to sfnt first", ErrUnsupported)
+		return nil, nil, n, 0, fmt.Errorf("%w: WOFF must be decoded to sfnt first", ErrUnsupported)
 	default:
-		return nil, n, 0, ErrNotSfnt
+		return nil, nil, n, 0, ErrNotSfnt
 	}
 	nt := int(hdr.u16(4))
 	if nt == 0 {
-		return nil, n, 0, ErrMalformed
+		return nil, nil, n, 0, ErrMalformed
 	}
 	dir, err := readAt(r, int64(off+12), 16*nt)
 	if err != nil {
-		return nil, n, 0, err
+		return nil, nil, n, 0, err
 	}
 	f := &Font{tables: make(map[uint32]data, 8)}
 	size := readerSize(r)
@@ -157,7 +285,7 @@ func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int
 		// A tag may appear once (the directory is sorted by tag); Parse
 		// refuses repeats too.
 		if _, dup := seen[t]; dup {
-			return nil, n, 0, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
+			return nil, nil, n, 0, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
 		}
 		seen[t] = struct{}{}
 		toff, tlen := int64(dir.u32(rec+8)), int64(dir.u32(rec+12))
@@ -171,11 +299,11 @@ func readDirectory(r io.ReaderAt, i int, want map[uint32]int64) (*Font, int, int
 		}
 		td, err := readTable(r, toff, min(tlen, limit), size)
 		if err != nil {
-			return nil, n, 0, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
+			return nil, nil, n, 0, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
 		}
 		f.tables[t] = td
 	}
-	return f, n, end, nil
+	return f, dir, n, end, nil
 }
 
 // readTable reads up to n bytes at off: a table that runs past the end of

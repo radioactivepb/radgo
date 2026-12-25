@@ -303,6 +303,8 @@ UIA_RangeValueValuePropertyId 30047
 UIA_ExpandCollapseExpandCollapseStatePropertyId 30070
 UIA_ToggleToggleStatePropertyId 30086
 UIA_LiveSettingPropertyId 30135
+UIA_PositionInSetPropertyId 30152
+UIA_SizeOfSetPropertyId 30153
 UIA_LevelPropertyId 30154
 UIA_HeadingLevelPropertyId 30173
 UIA_IsDialogPropertyId 30174
@@ -447,6 +449,7 @@ var ourIDs = map[string]int64{
 	"UIA_ToggleToggleStatePropertyId":                 uiaToggleToggleStatePropertyID,
 	"UIA_LiveSettingPropertyId":                       uiaLiveSettingPropertyID, "UIA_LevelPropertyId": uiaLevelPropertyID,
 	"UIA_HeadingLevelPropertyId": uiaHeadingLevelPropertyID, "UIA_IsDialogPropertyId": uiaIsDialogPropertyID,
+	"UIA_PositionInSetPropertyId": uiaPositionInSetPropertyID, "UIA_SizeOfSetPropertyId": uiaSizeOfSetPropertyID,
 
 	"UIA_ButtonControlTypeId": uiaButtonControlTypeID, "UIA_CheckBoxControlTypeId": uiaCheckBoxControlTypeID,
 	"UIA_ComboBoxControlTypeId": uiaComboBoxControlTypeID, "UIA_EditControlTypeId": uiaEditControlTypeID,

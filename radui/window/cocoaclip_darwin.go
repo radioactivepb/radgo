@@ -124,15 +124,25 @@ func (b *cocoaBackend) clipboardTypes() []string {
 }
 
 func (b *cocoaBackend) clipboardData(mime string) ([]byte, bool) {
+	d, err := b.readClipboardData(mime)
+	return d, err == nil
+}
+
+func (b *cocoaBackend) readClipboardData(mime string) ([]byte, error) {
 	if mime == MimeText {
-		s, ok := b.clipboard(false)
-		return []byte(s), ok
+		if s, ok := b.clipboard(false); ok {
+			return []byte(s), nil
+		}
+		return nil, ErrNoClipboardData
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
 	if mime == MimeURIList {
-		return readDrop(pb, mime, "public.file-url")
+		if d, ok := readDrop(pb, mime, "public.file-url"); ok {
+			return d, nil
+		}
+		return nil, ErrNoClipboardData
 	}
 	var types []string
 	switch mime {
@@ -151,16 +161,19 @@ func (b *cocoaBackend) clipboardData(mime string) ([]byte, bool) {
 			continue
 		}
 		n := d.SendUint("length")
-		if n > maxClipboardData {
-			return nil, false
+		if n > uint64(maxClipboardData) {
+			return nil, ErrClipboardTooLarge
 		}
 		if n == 0 {
-			return []byte{}, true
+			return []byte{}, nil
 		}
 		p := uintptr(d.Send("bytes"))
-		return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), p)), n)...), true
+		return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), p)), n)...), nil
 	}
-	return nil, false
+	return nil, ErrNoClipboardData
 }
 
-var _ clipboardBackend = (*cocoaBackend)(nil)
+var (
+	_ clipboardBackend = (*cocoaBackend)(nil)
+	_ clipboardReader  = (*cocoaBackend)(nil)
+)

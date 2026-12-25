@@ -39,13 +39,19 @@ A document is divided into sections, each with its own page setup (size, orienta
 
 ### Comments and text boxes
 
-Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them (replies and the "done" state are not read). The text of text boxes and shapes is in runs with a TextBox; Write writes it as ordinary paragraphs. Text and Markdown leave comments and text boxes out, as before; TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3.)
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.6.)
 
-Not supported: writing text boxes and shapes, charts, equations (their text is skipped), embedded objects, page columns, line numbers and borders, the binary .doc format and encrypted files.
+The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3; writing boxes and their geometry in 0.6.)
+
+### Columns and page borders
+
+Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages. (Experimental: new in 0.6.)
+
+Not supported: writing shapes other than text boxes, linked or grouped text boxes, column breaks, picture page borders, line numbers, charts, equations (their text is skipped), embedded objects, the binary .doc format and encrypted files.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -112,6 +118,11 @@ Sales rose **12%** this quarter.
 - [Variables](<#variables>)
 - [func FieldNames() []string](<#FieldNames>)
 - [type Block](<#Block>)
+- [type Border](<#Border>)
+- [type BorderPages](<#BorderPages>)
+- [type BorderStyle](<#BorderStyle>)
+- [type Column](<#Column>)
+- [type Columns](<#Columns>)
 - [type Comment](<#Comment>)
 - [type Document](<#Document>)
   - [func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) \*Document](<#FromMarkdown>)
@@ -123,10 +134,14 @@ Sales rose **12%** this quarter.
   - [func (d \*Document) Text() string](<#Document.Text>)
   - [func (d \*Document) TextWith(opt TextOptions) string](<#Document.TextWith>)
   - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
+- [type FloatPosition](<#FloatPosition>)
+- [type HAlign](<#HAlign>)
 - [type HeaderFooter](<#HeaderFooter>)
 - [type Image](<#Image>)
 - [type List](<#List>)
 - [type Options](<#Options>)
+- [type Origin](<#Origin>)
+- [type PageBorders](<#PageBorders>)
 - [type PageMargins](<#PageMargins>)
 - [type PageSetup](<#PageSetup>)
 - [type PageSize](<#PageSize>)
@@ -150,6 +165,8 @@ Sales rose **12%** this quarter.
 - [type TableRow](<#TableRow>)
 - [type TextBox](<#TextBox>)
 - [type TextOptions](<#TextOptions>)
+- [type VAlign](<#VAlign>)
+- [type Wrap](<#Wrap>)
 
 
 ## Variables
@@ -191,6 +208,137 @@ type Block interface {
 }
 ```
 
+<a name="Border"></a>
+## type Border
+
+Border is one line of a page border.
+
+Experimental: new in 0.6.
+
+```go
+type Border struct {
+    // Style is the kind of line; BorderNone means no line. Write leaves
+    // out a line with a value that has no constant (the picture borders
+    // are not supported).
+    Style BorderStyle
+    // Width is the line's width in points, 0.25 to 12; 0 means 0.5.
+    Width float64
+    // Color is RRGGBB hex, "" for automatic.
+    Color string
+    // Space is the distance from the page's edge or the text (see
+    // PageBorders.FromPage) in points, 0 to 31.
+    Space float64
+}
+```
+
+<a name="BorderPages"></a>
+## type BorderPages
+
+BorderPages says which pages of a section have its page borders: "" all, "first" or "notFirst".
+
+Experimental: new in 0.6.
+
+```go
+type BorderPages string
+```
+
+<a name="PagesAll"></a>Pages with borders.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    PagesAll      BorderPages = ""         // every page
+    PagesFirst    BorderPages = "first"    // the first only
+    PagesNotFirst BorderPages = "notFirst" // all but the first
+)
+```
+
+<a name="BorderStyle"></a>
+## type BorderStyle
+
+BorderStyle is a page border's kind of line, by its Word name in ST\_Border: "single", "double", "dotted", "dashed", "wave" and so on.
+
+Experimental: new in 0.6.
+
+```go
+type BorderStyle string
+```
+
+<a name="BorderNone"></a>Line styles.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    BorderNone                   BorderStyle = ""                       // no line
+    BorderSingle                 BorderStyle = "single"                 // one line
+    BorderThick                  BorderStyle = "thick"                  // one thick line
+    BorderDouble                 BorderStyle = "double"                 // two lines
+    BorderDotted                 BorderStyle = "dotted"                 // dots
+    BorderDashed                 BorderStyle = "dashed"                 // dashes
+    BorderDotDash                BorderStyle = "dotDash"                // dots and dashes
+    BorderDotDotDash             BorderStyle = "dotDotDash"             // two dots and a dash
+    BorderTriple                 BorderStyle = "triple"                 // three lines
+    BorderThinThickSmallGap      BorderStyle = "thinThickSmallGap"      // a thin and a thick line, small gap
+    BorderThickThinSmallGap      BorderStyle = "thickThinSmallGap"      // a thick and a thin line, small gap
+    BorderThinThickThinSmallGap  BorderStyle = "thinThickThinSmallGap"  // a thick line between thin ones, small gaps
+    BorderThinThickMediumGap     BorderStyle = "thinThickMediumGap"     // a thin and a thick line, medium gap
+    BorderThickThinMediumGap     BorderStyle = "thickThinMediumGap"     // a thick and a thin line, medium gap
+    BorderThinThickThinMediumGap BorderStyle = "thinThickThinMediumGap" // a thick line between thin ones, medium gaps
+    BorderThinThickLargeGap      BorderStyle = "thinThickLargeGap"      // a thin and a thick line, large gap
+    BorderThickThinLargeGap      BorderStyle = "thickThinLargeGap"      // a thick and a thin line, large gap
+    BorderThinThickThinLargeGap  BorderStyle = "thinThickThinLargeGap"  // a thick line between thin ones, large gaps
+    BorderWave                   BorderStyle = "wave"                   // a wavy line
+    BorderDoubleWave             BorderStyle = "doubleWave"             // two wavy lines
+    BorderDashSmallGap           BorderStyle = "dashSmallGap"           // dashes with small gaps
+    BorderDashDotStroked         BorderStyle = "dashDotStroked"         // a line of slanted strokes
+    BorderThreeDEmboss           BorderStyle = "threeDEmboss"           // raised in relief
+    BorderThreeDEngrave          BorderStyle = "threeDEngrave"          // cut in relief
+    BorderOutset                 BorderStyle = "outset"                 // raised
+    BorderInset                  BorderStyle = "inset"                  // sunken
+)
+```
+
+<a name="Column"></a>
+## type Column
+
+Column is one of a section's unequal columns.
+
+Experimental: new in 0.6.
+
+```go
+type Column struct {
+    Width float64 // in points
+    Space float64 // the gap after it, in points; not used on the last
+}
+```
+
+<a name="Columns"></a>
+## type Columns
+
+Columns is a section's text columns. In a section with columns Write sizes tables, and text boxes of zero Width, to a column, the narrowest one when they are unequal, and shrinks only pictures wider than the widest column.
+
+Experimental: new in 0.6.
+
+```go
+type Columns struct {
+    // Count is the number of equal columns, at most 45; 0 and 1 mean one.
+    // It is not used when Widths is set.
+    Count int
+    // Space is the gap between equal columns in points; 0 means 36
+    // (Word's default). It is not used when NoSpace is set.
+    Space float64
+    // NoSpace puts equal columns against each other, with no gap.
+    NoSpace bool
+    // Line draws a line between the columns.
+    Line bool
+    // Widths, when it holds two columns or more, gives unequal columns
+    // from left to right (at most 45).
+    Widths []Column
+}
+```
+
 <a name="Comment"></a>
 ## type Comment
 
@@ -205,6 +353,19 @@ type Comment struct {
     Date time.Time
     // Blocks is the comment's text.
     Blocks []Block
+    // Parent is the ID in Document.Comments of the comment this one
+    // replies to, 0 for a comment of its own. Word threads are one level
+    // deep, so Write files a reply to a reply under the first comment. A
+    // reply whose ID no run marks is anchored over the same text as the
+    // comment it answers, so adding a reply needs no new markers. A Parent
+    // that names no comment is ignored.
+    //
+    // Experimental: new in 0.6.
+    Parent int
+    // Done marks a comment (and its thread) as resolved.
+    //
+    // Experimental: new in 0.6.
+    Done bool
 }
 ```
 
@@ -453,6 +614,58 @@ func (d *Document) Write(w io.Writer) error
 
 Write writes the document as a DOCX file. Paragraph styles the document uses from this package's set (Title, Heading1\-9, Quote, SourceCode, ListParagraph) are defined in the file; other style IDs fall back to Normal in Word. Headings get bookmarks named after their GitHub\-style slugs, so links to "\#slug" work.
 
+<a name="FloatPosition"></a>
+## type FloatPosition
+
+FloatPosition places a floating object, today a text box, on the page.
+
+Experimental: new in 0.6.
+
+```go
+type FloatPosition struct {
+    // X and Y are the box's top-left corner, in points from the origin
+    // that HFrom and VFrom name.
+    X, Y float64
+    // HFrom is what X is measured from: OriginDefault is the column.
+    // VFrom is what Y is measured from: OriginDefault is the anchoring
+    // paragraph.
+    HFrom, VFrom Origin
+    // HAlign and VAlign align the box within HFrom and VFrom; when set,
+    // X or Y is not used. Word aligns vertically only within the margin
+    // or page, so VAlign with VFrom OriginDefault means OriginMargin.
+    HAlign HAlign
+    VAlign VAlign
+    // Wrap is how text goes around the box.
+    Wrap Wrap
+    // Behind puts the box behind the text rather than in front of it.
+    Behind bool
+}
+```
+
+<a name="HAlign"></a>
+## type HAlign
+
+HAlign is the horizontal alignment of a floating object: "" (placed by X), "left", "center" or "right". The text of a paragraph has Align.
+
+Experimental: new in 0.6.
+
+```go
+type HAlign string
+```
+
+<a name="HAlignNone"></a>Horizontal alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    HAlignNone   HAlign = ""       // placed by X
+    HAlignLeft   HAlign = "left"   // at the left
+    HAlignCenter HAlign = "center" // in the middle
+    HAlignRight  HAlign = "right"  // at the right
+)
+```
+
 <a name="HeaderFooter"></a>
 ## type HeaderFooter
 
@@ -525,6 +738,47 @@ type Options struct {
     MaxPartSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool
+}
+```
+
+<a name="Origin"></a>
+## type Origin
+
+Origin is what a floating object's position is measured from: "" (the column or the anchoring paragraph), "margin" or "page".
+
+Experimental: new in 0.6.
+
+```go
+type Origin string
+```
+
+<a name="OriginDefault"></a>Origins of a position.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    OriginDefault Origin = ""       // the column for X, the anchoring paragraph for Y
+    OriginMargin  Origin = "margin" // the page's margin
+    OriginPage    Origin = "page"   // the page's edge
+)
+```
+
+<a name="PageBorders"></a>
+## type PageBorders
+
+PageBorders are the lines around a section's pages.
+
+Experimental: new in 0.6.
+
+```go
+type PageBorders struct {
+    Top, Left, Bottom, Right Border
+    // FromPage measures each Border.Space from the page's edge (Word's
+    // default when it adds borders); otherwise from the text.
+    FromPage bool
+    // Pages says which pages of the section have the borders.
+    Pages BorderPages
 }
 ```
 
@@ -706,9 +960,9 @@ type Run struct {
     // TextBox is the content of a text box or shape anchored at this run
     // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
     // the two Word writes for each box) and nests them at most 8 deep;
-    // Write writes the content as ordinary paragraphs after the run's
-    // paragraph. Text and Markdown leave text boxes out; TextWith and
-    // MarkdownWith include them.
+    // Write writes a text box (since 0.6; see TextBox). Text and Markdown
+    // leave text boxes out, except that Markdown keeps their pictures;
+    // TextWith and MarkdownWith include them.
     //
     // Experimental: new in 0.3.
     TextBox *TextBox
@@ -829,6 +1083,16 @@ type Section struct {
     // "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
     // section break types). Write ignores other values.
     Break string
+    // Columns lays the section's text out in columns; the zero value is
+    // one column.
+    //
+    // Experimental: new in 0.6.
+    Columns Columns
+    // Borders draws lines around the section's pages; the zero value
+    // draws none.
+    //
+    // Experimental: new in 0.6.
+    Borders PageBorders
 }
 ```
 
@@ -944,11 +1208,39 @@ type TableRow struct {
 
 TextBox is the content of a text box or shape.
 
+Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks; before 0.6, Read returned it as a run of the paragraph the box is anchored in. Markdown without TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline are new in 0.6 and Experimental.
+
+Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default.
+
+Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. It also keeps the file's margins around the text, which Write writes back; a box made by hand has Word's default ones (7.2 points left and right, 3.6 top and bottom).
+
 Experimental: new in 0.3.
 
 ```go
 type TextBox struct {
     Blocks []Block
+    // Width and Height are the box's size in points. A zero Width means
+    // the width of the text (the column, table or page); a zero Height
+    // makes a floating box grow to fit its text, and gives a box in the
+    // line a height estimated from its text.
+    //
+    // Experimental: new in 0.6.
+    Width, Height float64
+    // Float places the box at a position on the page, with the text
+    // wrapping around it; nil puts it in the line, as a large character.
+    //
+    // Experimental: new in 0.6.
+    Float *FloatPosition
+    // Fill is the background colour as RRGGBB hex, "" for none.
+    //
+    // Experimental: new in 0.6.
+    Fill string
+    // Outline is the border's colour as RRGGBB hex, "" for black, or
+    // "none" for no border.
+    //
+    // Experimental: new in 0.6.
+    Outline string
+    // contains filtered or unexported fields
 }
 ```
 
@@ -963,11 +1255,58 @@ Experimental: new in 0.3.
 type TextOptions struct {
     // TextBoxes adds the text of text boxes and shapes (Run.TextBox)
     // after the paragraph that anchors them, as blocks of their own (in a
-    // table cell, as lines of the cell). A picture inside a text box is
-    // the image of the anchoring paragraph, as before text boxes were
-    // read, and is not repeated.
+    // table cell, as lines of the cell). Without it, Markdown still shows
+    // the pictures in a text box, in the anchoring paragraph at the box's
+    // place.
     TextBoxes bool
 }
+```
+
+<a name="VAlign"></a>
+## type VAlign
+
+VAlign is the vertical alignment of a floating object: "" (placed by Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
+
+Experimental: new in 0.6.
+
+```go
+type VAlign string
+```
+
+<a name="VAlignNone"></a>Vertical alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    VAlignNone   VAlign = ""       // placed by Y
+    VAlignTop    VAlign = "top"    // at the top
+    VAlignMiddle VAlign = "center" // in the middle
+    VAlignBottom VAlign = "bottom" // at the bottom
+)
+```
+
+<a name="Wrap"></a>
+## type Wrap
+
+Wrap is how text goes around a floating object: "" on both sides, "topAndBottom" or "none".
+
+Experimental: new in 0.6.
+
+```go
+type Wrap string
+```
+
+<a name="WrapBothSides"></a>Ways text goes around an object.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    WrapBothSides    Wrap = ""             // on both sides of the box
+    WrapTopAndBottom Wrap = "topAndBottom" // above and below only
+    WrapNone         Wrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 ```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

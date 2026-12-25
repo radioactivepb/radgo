@@ -305,6 +305,17 @@ func TestViewKeypadModes(t *testing.T) {
 	}
 	h.Send(window.KeyEvent{Key: window.KeyKP4})
 
+	// Shift+Page Up scrolls back from the keypad as well.
+	if runtime.GOOS != "darwin" { // NavKey has the real system's answer
+		feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+		top := v.c.top
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Pressed: true, Mods: shift})
+		h.Send(window.KeyEvent{Key: window.KeyKP9, Mods: shift})
+		if v.c.top == top {
+			t.Error("Shift+keypad 9 did not scroll")
+		}
+	}
+
 	// A Mac's keypad has no Num Lock and types, in the application keypad
 	// mode too.
 	isMac = true
@@ -315,6 +326,76 @@ func TestViewKeypadModes(t *testing.T) {
 	h.Send(window.TextEvent{Text: "|"})
 	if got := p.take(t, 2); got != "7|" {
 		t.Errorf("KP7 on a Mac: %q", got)
+	}
+}
+
+// TestViewKeyLayout: keys on layouts other than US, as KeyEvent.Layout
+// tells them (#277).
+func TestViewKeyLayout(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false
+	v, h, p := newViewH(t)
+	const shift, ctrl, alt = window.ModShift, window.ModCtrl, window.ModAlt
+	lay := func(pos window.Key, plain, shifted, typed rune, consumed window.Mods) window.KeyLayout {
+		return window.KeyLayout{Position: pos, Plain: plain, Shifted: shifted, Typed: typed, Consumed: consumed}
+	}
+	fr0 := lay(window.Key0, 'à', '0', 'à', 0)
+	fr7 := lay(window.Key7, 'è', '7', '7', shift)
+	ruC := lay(window.KeyC, 'с', 'С', 'с', 0)
+	de7 := lay(window.Key7, '7', '/', '/', shift)
+	deU := lay(window.KeyLeftBracket, 'ü', 'Ü', 'ü', 0)
+	for _, c := range []struct {
+		name, mode, reset string
+		key               window.Key
+		mods              window.Mods
+		layout            window.KeyLayout
+		text, want        string
+	}{
+		{"French Alt+à", "", "", window.KeyUnknown, alt, fr0, "", "\x1bà"},
+		{"French Alt+Shift+7", "", "", window.KeyUnknown, alt | shift, fr7, "", "\x1b7"},
+		{"French à", "", "", window.KeyUnknown, 0, fr0, "à", "à"},
+		{"Russian Alt+c", "", "", window.KeyUnknown, alt, ruC, "", "\x1bс"},
+		{"Russian Ctrl+c", "", "", window.KeyUnknown, ctrl, ruC, "", "\x03"},
+		{"Russian Ctrl+a beside AZERTY", "", "", window.KeyA, ctrl, lay(window.KeyQ, 'й', 'Й', 'й', 0), "", "\x01"},
+		{"Russian Ctrl+/ beside Dvorak", "", "", window.KeySlash, ctrl, lay(window.KeyLeftBracket, 'х', 'Х', 'х', 0), "", "\x1f"},
+		{"German Ctrl+Shift+7", "", "", window.Key7, ctrl | shift, de7, "", "\x1f"},
+		{"US Ctrl+^", "", "", window.Key6, ctrl | shift, lay(window.Key6, '6', '^', '^', shift), "", "\x1e"},
+		{"US Ctrl+_", "", "", window.KeyMinus, ctrl | shift, lay(window.KeyMinus, '-', '_', '_', shift), "", "\x1f"},
+		{"US Ctrl+?", "", "", window.KeySlash, ctrl | shift, lay(window.KeySlash, '/', '?', '?', shift), "", "\x7f"},
+		{"German Ctrl+ü", "", "", window.KeyUnknown, ctrl, deU, "", "ü"},
+		{"US Ctrl+;", "", "", window.KeySemicolon, ctrl, lay(window.KeySemicolon, ';', ':', ';', 0), "", ";"},
+		{"US Ctrl+Space", "", "", window.KeySpace, ctrl, lay(window.KeySpace, ' ', ' ', ' ', 0), "", "\x00"},
+		{"German AltGr+Q on Windows", "", "", window.KeyQ, ctrl | alt, lay(window.KeyQ, 'q', 'Q', '@', ctrl|alt), "@", "@"},
+		{"Ctrl+Alt+A on Windows", "", "", window.KeyA, ctrl | alt, lay(window.KeyA, 'a', 'A', 'a', 0), "", "\x1b\x01"},
+		{"modifyOtherKeys", "\x1b[>4;2m", "\x1b[>4;0m", window.KeyUnknown, ctrl, deU, "", "\x1b[27;5;252~"},
+		{"kitty, German Ctrl+Shift+7", "\x1b[>5u", "\x1b[<u", window.Key7, ctrl | shift, de7, "", "\x1b[55:47;6u"},
+		{"kitty, German Ctrl+ü", "\x1b[>5u", "\x1b[<u", window.KeyUnknown, ctrl, deU, "", "\x1b[252::91;5u"},
+		{"kitty, Russian Ctrl+c", "\x1b[>5u", "\x1b[<u", window.KeyUnknown, ctrl, ruC, "", "\x1b[1089::99;5u"},
+		{"kitty without alternates", "\x1b[>1u", "\x1b[<u", window.KeyUnknown, ctrl, ruC, "", "\x1b[1089;5u"},
+		{"kitty, text", "\x1b[>1u", "\x1b[<u", window.KeyUnknown, 0, ruC, "с", "с"},
+		{"kitty, all keys", "\x1b[>31u", "\x1b[<u", window.Key7, shift, de7, "/", "\x1b[55:47;2;47u\x1b[55:47;2:3u"},
+		{"kitty, all keys, AltGr on Windows", "\x1b[>24u", "\x1b[<u", window.KeyQ, ctrl | alt,
+			lay(window.KeyQ, 'q', 'Q', '@', ctrl|alt), "@", "\x1b[113;;64u"},
+	} {
+		if c.mode != "" {
+			feed(t, h, p, v, c.mode)
+		}
+		h.Root().Handle(window.KeyEvent{Key: c.key, Pressed: true, Mods: c.mods, Layout: c.layout})
+		if c.text != "" {
+			h.Root().Handle(window.TextEvent{Text: c.text})
+		}
+		h.Frame()
+		up := c.layout
+		up.Typed, up.Consumed = 0, 0
+		h.Send(window.KeyEvent{Key: c.key, Mods: c.mods, Layout: up})
+		h.Send(window.TextEvent{Text: "|"}) // the end
+		if got := p.take(t, len(c.want)+1); got != c.want+"|" {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want+"|")
+		}
+		if c.reset != "" {
+			feed(t, h, p, v, c.reset)
+		}
 	}
 }
 
@@ -733,5 +814,32 @@ func TestViewPixels(t *testing.T) {
 	h.Frame()
 	if got := fmt.Sprint(log); got != want() {
 		t.Errorf("resize: %s, want %s", got, want())
+	}
+}
+
+// TestViewScrollEnd: the end of a touchpad scroll is no wheel notch for
+// a program that asked for the mouse or is on the alternate screen, and
+// leaves the history where it is (#282).
+func TestViewScrollEnd(t *testing.T) {
+	v, h, p := newViewH(t)
+	end := window.ScrollEvent{X: 100, Y: 100, Precise: true, End: true}
+	feed(t, h, p, v, strings.Repeat("line\r\n", 100))
+	h.Scroll(100, 100, 0, -1)
+	h.Settle(100) // the wheel glides
+	off := v.c.bar.Offset()
+	h.Send(end)
+	h.Settle(100)
+	if v.c.bar.Offset() != off {
+		t.Errorf("history moved from %v to %v", off, v.c.bar.Offset())
+	}
+	for _, mode := range []string{"\x1b[?1000h", "\x1b[?1000h\x1b[?1006h", "\x1b[?1000l\x1b[?1049h"} {
+		feed(t, h, p, v, mode)
+		p.take(t, 0)
+		h.Send(end)
+		h.Send(window.KeyEvent{Key: window.KeyUp, Pressed: true}) // the next thing sent
+		h.Send(window.KeyEvent{Key: window.KeyUp})
+		if got := p.take(t, 3); got != "\x1b[A" {
+			t.Errorf("after %q an end sent %q", mode, got)
+		}
 	}
 }

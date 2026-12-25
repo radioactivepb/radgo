@@ -63,8 +63,9 @@ func TestReaderOnSpecLineExample(t *testing.T) {
 	}
 }
 
-// Names that are stored alike after escaping share one table record
-// (two records with one name are invalid, ODA spec §20 p. 100).
+// Two records with one name are invalid (ODA spec §20 p. 100). A name that
+// looks like the escape of another is not stored like it: a backslash is not
+// allowed in a name. Names that differ in case share one record.
 func TestNameCollisionAfterEscaping(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{
 		&drawing.Line{Style: drawing.Style{Layer: "Ω"}, P2: drawing.Point{X: 1}},
@@ -72,7 +73,7 @@ func TestNameCollisionAfterEscaping(t *testing.T) {
 	}}
 	d.EnsureLayer(`\U+03A9`, drawing.Color{R: 255})
 	got, _ := roundTrip(t, d)
-	if len(got.Layers) != 2 {
+	if len(got.Layers) != 3 || got.Layers[1].Name != "_U+03A9" || got.Layers[2].Name != "Ω" {
 		t.Fatalf("layers %+v", got.Layers)
 	}
 }
@@ -297,7 +298,7 @@ func TestWriteFileMode(t *testing.T) {
 // The second file header is framed as AutoCAD frames it and gives its own
 // place in the file.
 func TestSecondHeaderFraming(t *testing.T) {
-	b, err := build(sample())
+	b, err := build(sample(), R2000)
 	if err != nil {
 		t.Fatal(err)
 	}

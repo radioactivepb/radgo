@@ -33,7 +33,8 @@
 // runtime (downloaded once from
 // https://github.com/AppImage/type2-runtime/releases) followed by a
 // SquashFS image (archive/squashfs) of an AppDir with the program,
-// desktop entry, icons, metainfo and MIME types:
+// desktop entry, icons, metainfo and MIME types. Its AppRun is a /bin/sh
+// script, so that the program runs under its own name:
 //
 //	err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
 //		Runtime:    "tools/runtime-x86_64",

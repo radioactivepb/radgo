@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -87,4 +88,27 @@ func checkReload(t *testing.T, scope Scope, name, what string, read func() strin
 	if info := waitState(t, scope, name, Running); info.PID != pid {
 		t.Errorf("PID %d after a reload, was %d", info.PID, pid)
 	}
+}
+
+// e2eTask is the program the Windows logon task test installs: it writes
+// what happens to it into the file log.
+func e2eTask(log string) int {
+	note := func(line string) {
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		io.WriteString(f, line+"\n")
+	}
+	err := Run(func(ctx context.Context, n *Notifier) error {
+		note("e2e started")
+		<-ctx.Done()
+		note("e2e stopping")
+		return nil
+	}, &RunOptions{OnReload: func() { note("e2e reloaded") }})
+	if err != nil {
+		return 1
+	}
+	return 0
 }

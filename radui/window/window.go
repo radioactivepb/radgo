@@ -35,6 +35,9 @@ func (e unsupportedError) Is(target error) bool { return target == errors.ErrUns
 // On Wayland the window is also kept to at most 16384 device pixels on a
 // side, title bar and margins included, so its framebuffer fits the
 // compositor's shared memory size; at scale 2 that is about 8192 logical.
+// Where the compositor suggests a largest size, usually the screen without
+// its panels, a window opens no larger than that, unless its smallest size
+// is; SetSize can still ask for more.
 //
 // On Windows a window without an Owner or Positioned opens no larger than
 // the work area of its monitor, frame included, and no MinWidth or
@@ -87,6 +90,20 @@ type Options struct {
 	// traffic-light buttons and moves the window only from the drag
 	// areas. It is ignored for popups.
 	CustomTitleBar bool
+	// PreferSystemTitleBar, with CustomTitleBar, has the app draw the title
+	// bar only where the desktop draws none for it: under GNOME on Wayland,
+	// for example. On X11, Windows and macOS, and on Wayland under KDE and
+	// others with xdg-decoration, the window then has the system's title
+	// bar. Window.CustomTitleBar says which it is, right from the start, and
+	// a TitleBarEvent when it changes. Ignored without CustomTitleBar.
+	//
+	// Experimental: new in 0.6.
+	PreferSystemTitleBar bool
+	// Undecorated opens the window without a title bar and border; see
+	// Window.SetDecorated, which changes it later.
+	//
+	// Experimental: new in 0.6.
+	Undecorated bool
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and
 	// PenEvent), for apps that handle TouchEvent and PenEvent
@@ -112,6 +129,26 @@ type Options struct {
 	// touch lifted). A press on Owner raises the modal window. It is
 	// ignored without Owner. Experimental.
 	Modal bool
+	// Sheet shows a modal owned window (Owner and Modal set, not
+	// ToolWindow) on macOS as a sheet: attached under its owner's title
+	// bar and moving with it, with no title bar or close button of its
+	// own, and not movable or resizable by the user. Give it a way out
+	// in its content, such as a Cancel button, or on Escape. The owner
+	// may be full screen, or itself a sheet. A window shows one sheet at
+	// a time: a second one waits, not yet on the screen, until the first
+	// is closed or hidden. The sheet appears with the first Poll after
+	// NewWindow or Show; it also waits while the owner is minimized or
+	// has a panel of macOS's own. Positioned, CustomTitleBar and
+	// Undecorated are ignored for it, SetScreenPosition, SetKeepAbove
+	// and SetDecorated return false, and SetMaximized, SetFullscreen and
+	// Minimize do nothing.
+	//
+	// Ignored on other platforms, where the window is an ordinary modal
+	// one, and without Owner and Modal.
+	//
+	// Experimental: new in 0.6, and tried on macOS 27; see "Owned and
+	// modal windows" in the package doc.
+	Sheet bool
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
 	// modal (Modal is ignored), the desktop types it as a utility
@@ -135,22 +172,50 @@ type Options struct {
 	//
 	// Experimental: new in 0.3.
 	Positioned bool
+	// Maximized opens the window maximized, without showing it at its normal
+	// size first. Width and Height are the size it goes back to. As after
+	// SetMaximized, the window manager may refuse; State says what it did,
+	// on X11 only once events have come in.
+	//
+	// Experimental: new in 0.6.
+	Maximized bool
+	// SessionName names the window in the app's session (App.OpenSession),
+	// such as "main": the desktop then opens it with the size and state it
+	// had when a window of that name was closed last, and in its old place
+	// where the desktop thinks that right. What it remembers goes before
+	// Width, Height and Maximized, which are for the first time. Names are
+	// UTF-8 text of at most 1024 bytes, and NewWindow fails for the name
+	// of another open window, a hidden one included. Empty, or without a
+	// session, the window is not remembered.
+	//
+	// Experimental: new in 0.6.
+	SessionName string
+	// SessionOwnSize opens a remembered window at Width x Height all the
+	// same, for an app that saves its windows' sizes itself: the desktop's
+	// may be older. The place and a maximized, fullscreen or tiled state are
+	// still the desktop's. Ignored without SessionName.
+	//
+	// Experimental: new in 0.6.
+	SessionOwnSize bool
 	// Renderer draws the window and its popups; nil is the CPU renderer,
 	// which also draws whenever this one can't (see Window.RendererInfo).
 	// Package gfx/gpu has one that uses the graphics card. It works on
-	// Wayland, for apps that use package widget or draw their frames with
-	// Window.BeginFrame, and is ignored elsewhere. All windows should share
-	// one. A window with an Owner uses the owner's unless it is given
-	// another one or CPURenderer.
+	// Wayland, on macOS and, except for popups, on Windows, for apps that
+	// use package widget or draw their frames with Window.BeginFrame, and
+	// is ignored elsewhere. All windows should share one. A window with an
+	// Owner uses the owner's unless it is given another one or CPURenderer.
 	//
 	// Experimental: new in 0.5.
 	Renderer Renderer
 	// Translucent says that the app wants what is behind the window to
-	// show through, where it leaves the background partly transparent. A
-	// Renderer needs to know that when the window opens; on a window
-	// without it, such pixels come out dark. The CPU renderer on Wayland
-	// goes by the pixels alone. It changes nothing on X11, macOS and
-	// Windows.
+	// show through, where it leaves the background partly transparent. On
+	// a window without it, such pixels come out dark, or on macOS mixed
+	// with the window's own background colour. Only the CPU renderer on
+	// Wayland goes by the pixels then and shows what is behind them. So
+	// false promises nothing, whereas SetTranslucent(false) promises that
+	// every pixel is opaque. It changes nothing on X11, where
+	// Window.Translucent stays false. SetTranslucent changes it later, and
+	// SetBlur blurs what shows through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool
@@ -177,6 +242,11 @@ type App struct {
 	at uint64
 	// moveDrops are the moves whose sources wait for the app.
 	moveDrops []*moveDrop
+
+	// clipReads are the clipboard reads not answered yet, and clipID the
+	// latest ID (clipread.go).
+	clipReads []*clipRead
+	clipID    int
 
 	desk     desktop // nil where there are no desktop services
 	dialogID int
@@ -251,10 +321,14 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	if err := a.checkOwner(o); err != nil {
 		return nil, err
 	}
+	if err := a.checkSessionName(o.SessionName); err != nil {
+		return nil, err
+	}
 	o = capOptions(o)
 	o = a.placeStart(o)
-	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customTitle: o.CustomTitleBar,
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customOption: o.CustomTitleBar, preferSystem: o.PreferSystemTitleBar, undecorated: o.Undecorated, sessionName: o.SessionName,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
+	w.customTitle = w.appTitleBar(true) // until the backend knows better
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
 		return nil, err
@@ -317,6 +391,12 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 			if !ok { // held back by a modal window (owned.go)
 				continue
 			}
+			if c, isClip := e.(ClipboardEvent); isClip && !a.clipAnswered(c) {
+				continue // cancelled since it was queued
+			}
+			if s, ok := e.(SuspendEvent); ok && !s.news() {
+				continue
+			}
 			if !yield(e) {
 				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
 				return
@@ -373,6 +453,7 @@ func (a *App) SetClipboard(text string) {
 // meanwhile the backend keeps repainting exposed parts of the windows
 // from their last frames and answering the window manager's pings, and
 // input waits for the next Poll. PrimarySelection waits the same way.
+// Window.RequestClipboard reads without a wait.
 func (a *App) Clipboard() (text string, ok bool) {
 	if a.be == nil || a.err != nil {
 		return "", false
@@ -428,8 +509,14 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
-	customTitle   bool           // Options.CustomTitleBar
-	titleMu       sync.Mutex     // guards titleAreas: read on the Windows UI thread
+	customOption  bool           // Options.CustomTitleBar
+	preferSystem  bool           // Options.PreferSystemTitleBar
+	undecorated   bool           // Options.Undecorated, SetDecorated
+	customTitle   bool           // the app draws the title bar now (decorations.go)
+	suspended     bool           // Suspended (suspend.go)
+	toldSuspended bool           // what the last SuspendEvent given to the app said
+	sessionName   string         // Options.SessionName
+	titleMu       sync.Mutex     // guards titleAreas and customTitle: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas
 	frameReady    bool           // Poll returns: a frame is wanted, or the last one is done
 	needsFrame    bool           // NeedsFrame: set by wantFrame, until the next present
@@ -469,6 +556,8 @@ type Window struct {
 
 	renderer    Renderer // Options.Renderer, or that of a popup's parent
 	translucent bool     // Options.Translucent, and always for a popup
+	opaque      bool     // the app said so with SetTranslucent(false)
+	blur        bool     // SetBlur
 }
 
 // Size returns the window's content size in logical units.
@@ -803,6 +892,7 @@ func (w *Window) Close() {
 		w.children[len(w.children)-1].Close()
 	}
 	w.app.finishDrops(w)
+	w.app.endClipReads(func(r *clipRead) bool { return r.win == w })
 	w.closed = true
 	w.leaveOwner()
 	w.popupGone()

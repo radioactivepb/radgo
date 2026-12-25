@@ -24,12 +24,14 @@ type WidgetInfo struct {
 // accessibility node is only filled in while w is in a Root's tree, and
 // building it does not disturb the Root's AccessTree. It matches the
 // node AccessTree gives w except that a11y.Offscreen is never set:
-// Inspect does not look at the clips of w's ancestors.
+// Inspect does not look at the clips of w's ancestors. A widget whose
+// content its parent's node says, the marker and first paragraph of a
+// DocView list item, has no node of its own.
 func Inspect(w Widget) WidgetInfo {
 	b := w.WidgetBase()
 	info := WidgetInfo{Constraints: b.mcC, Measured: b.mcS, MeasureValid: b.mcOK}
 	r := b.root
-	if r == nil {
+	if r == nil || b.accItem != nil && b.accItem.merged(w) {
 		return info
 	}
 	top := w

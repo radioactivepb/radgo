@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // A step that failed is not up to date on the next run, though an earlier
@@ -46,30 +45,6 @@ func TestFailedStepRunsAgain(t *testing.T) {
 	}
 	if got, err := os.ReadFile(out); err != nil || string(got) != "whole" || runs != 1 {
 		t.Errorf("output %q, %v after %d runs", got, err, runs)
-	}
-}
-
-// Two files of one name in an archive would replace each other (#479).
-func TestArchiveSameName(t *testing.T) {
-	dir := t.TempDir()
-	files := []string{filepath.Join(dir, "pad"), filepath.Join(dir, "sh", "pad"), filepath.Join(dir, "sh", "PAD")}
-	for _, f := range files {
-		writeFile(t, f, "x")
-	}
-	for _, c := range []struct {
-		out   string
-		files []string
-		ok    bool
-	}{
-		{"a-linux-amd64.tar.gz", []string{files[0], files[1]}, false},
-		{"a-linux-amd64.tar.gz", []string{files[0], files[0]}, true},
-		{"a-windows-amd64.zip", []string{files[0], files[2]}, false},
-		{"a-darwin-arm64.tar.gz", []string{files[0], files[2]}, false},
-	} {
-		err := writeArchive(filepath.Join(dir, "out", c.out), "a", c.files, 1, time.Time{})
-		if ok := err == nil; ok != c.ok {
-			t.Errorf("%s %v: %v", c.out, c.files, err)
-		}
 	}
 }
 

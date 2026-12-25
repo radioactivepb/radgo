@@ -1,5 +1,7 @@
 package window
 
+import "time"
+
 // Event is any event delivered by App.Poll. Each event names the window it
 // concerns.
 //
@@ -71,7 +73,8 @@ type KeyEvent struct {
 	// Window is the window the event concerns, as Target returns it.
 	Window *Window
 	// Key is the logical key for the current layout (what is printed on
-	// the key), or KeyUnknown.
+	// the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+	// Lock on and off alike; NavKey says when it navigates.
 	Key Key
 	// Code is the platform's physical key code (evdev code on Linux,
 	// virtual key code on macOS, scan code on Windows with 0x100 added
@@ -80,6 +83,11 @@ type KeyEvent struct {
 	Pressed bool // false for a release
 	Repeat  bool // a press repeated while the key is held
 	Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+	// Layout is what the key means on the active layout beyond Key, for
+	// programs such as terminals. A made-up event may leave it zero.
+	//
+	// Experimental: new in 0.6.
+	Layout KeyLayout
 
 	lost bool // a release the window made up (App.loseKeys)
 }
@@ -153,6 +161,12 @@ const (
 // ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch
 // is 1); positive DY scrolls down, positive DX right. Precise is true for
 // touchpads and other smooth sources, whose deltas can be fractional.
+//
+// An app that scrolls on after the fingers left a touchpad (kinetic
+// scrolling) takes their speed from the DX, DY and Time of the latest
+// events and starts at one with End && !Momentum. Not every scroll has
+// an End, and an End can come long after the last movement: the fingers
+// rested, so there is no speed left.
 type ScrollEvent struct {
 	// Window is the window the event concerns. X and Y are the
 	// pointer's position (logical pixels) and Mods the modifiers held.
@@ -161,6 +175,40 @@ type ScrollEvent struct {
 	Precise bool
 	X, Y    float64
 	Mods    Mods
+	// Time is when it happened, on the window system's own event clock,
+	// whose start is unspecified: only the difference of two
+	// ScrollEvents' times means something. Zero where unknown.
+	//
+	// Experimental: new in 0.6.
+	Time time.Duration
+	// End says that the fingers left the touchpad. DX and DY are usually
+	// 0 then. A wheel has no End.
+	//
+	// On Wayland it comes when the compositor says that the fingers
+	// lifted, and also when the pointer leaves the window during the
+	// scroll, as the lift would then not be heard of (Time is then an
+	// estimate). On X11 only the libinput driver reports the lift, and
+	// it is not heard of when the pointer is over another program by
+	// then. On macOS it is the end of the gesture. Windows does not say
+	// when the fingers leave: End never comes there.
+	//
+	// Experimental: new in 0.6.
+	End bool
+	// Momentum says that the system itself scrolls on after the fingers
+	// left, as macOS does: it is set on the events the system makes then,
+	// and on the End event before them, so that an app with kinetic
+	// scrolling of its own starts it at End && !Momentum only. macOS sets
+	// it on every End, also when no events follow (the fingers rested
+	// before they left, or the user turned that scrolling off). Always
+	// false elsewhere.
+	//
+	// Nothing marks the end of these events: they fade out, or stop short
+	// when the user puts fingers back on the touchpad. An app that must
+	// know, to settle on a row say, waits until none has come for a
+	// moment.
+	//
+	// Experimental: new in 0.6.
+	Momentum bool
 }
 
 // DropKind distinguishes drag-and-drop events.
@@ -193,6 +241,10 @@ const (
 // first drag of a mail that was not selected before, nor to Explorer then:
 // the user can select the mail first, or drag it again. An attachment
 // tried with it was not offered to other programs at all.
+//
+// On Wayland every drop is waited for in that way: the source sends the
+// data once the drag is let go, and the drop fails with DropLeave when it
+// sends nothing for 10 seconds, or more than 64 MiB.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.
@@ -213,8 +265,8 @@ type DropEvent struct {
 	late *moveDrop // a move whose source is still to be told
 	// Released is set on the DropMove that says the drag was let go and
 	// its DropDrop or DropLeave will follow. AcceptDrop does nothing
-	// after it. Only on Windows, and only when the source has yet to
-	// fetch what was dropped.
+	// after it. On Wayland every drop that the app accepted has it; on
+	// Windows only one that the source has yet to fetch; elsewhere none.
 	//
 	// Experimental: new in 0.4.1.
 	Released bool
@@ -392,4 +444,33 @@ const (
 	CursorResizeNESW
 	CursorResizeNWSE
 	CursorHidden
+
+	// The rest of the CSS cursor shapes. Where the platform has no such
+	// shape, a near one is shown: see "Pointer shapes" in the package
+	// documentation.
+	//
+	// Experimental: new in 0.6.
+	CursorHelp         // help on what is under the pointer: a question mark
+	CursorContextMenu  // a context menu can be opened here
+	CursorProgress     // busy, but the app still takes input (CursorWait: it does not)
+	CursorCell         // selects cells of a table
+	CursorVerticalText // selects vertical text
+	CursorAlias        // a drop would make a link or shortcut
+	CursorCopy         // a drop would copy
+	CursorNoDrop       // nothing can be dropped here
+	CursorGrab         // an open hand: this can be dragged
+	CursorGrabbing     // a closed hand: this is being dragged
+	CursorAllScroll    // scrolls in every direction
+	CursorResizeCol    // drags a column's edge
+	CursorResizeRow    // drags a row's edge
+	CursorResizeN      // drags the top edge
+	CursorResizeE      // drags the right edge
+	CursorResizeS      // drags the bottom edge
+	CursorResizeW      // drags the left edge
+	CursorResizeNE     // drags the top right corner
+	CursorResizeNW     // drags the top left corner
+	CursorResizeSE     // drags the bottom right corner
+	CursorResizeSW     // drags the bottom left corner
+	CursorZoomIn
+	CursorZoomOut
 )

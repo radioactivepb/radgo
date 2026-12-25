@@ -10,7 +10,7 @@
 // Stop, Reload, Query) writes and drives service definitions.
 //
 // Use sys/autostart instead to open an interactive program once at login:
-// it has no supervision, restart, stop or status. On macOS both write to
+// it has no stop or status. On macOS both write to
 // ~/Library/LaunchAgents, so give the service its own name, such as the
 // app ID plus a suffix ("org.example.Sync.agent").
 //
@@ -53,18 +53,19 @@
 //   - launchd has no such command: Reload sends SIGHUP with "launchctl
 //     kill".
 //   - Windows sends SERVICE_CONTROL_PARAMCHANGE, as "sc control <Name>
-//     paramchange" does.
+//     paramchange" does. A User service there gets an event instead.
 //
 // The package never asks for rights it does not have. It never prompts,
 // never runs pkexec, sudo or UAC, and never asks polkit for interactive
 // authorization. A call that needs root or an administrator returns
 // ErrNeedsElevation. Getting the rights is the job of a separate helper
-// process (see sys/elevate when it exists); that helper should build the
+// process (see sys/elevate); that helper should build the
 // Config from constants in the program, not from data it was sent.
 //
 // It only overwrites or removes a service definition that carries its own
 // marker (a comment line in a systemd unit, an XML comment in a launchd
-// plist, a registry value under the Windows service key). Any other
+// plist, a registry value under the Windows service key, the Source of a
+// Windows task). Any other
 // definition with the same name makes Install return ErrExists.
 //
 // # System scope safety rules
@@ -134,12 +135,18 @@
 // agent loaded in the GUI session may show as Stopped. As root, User scope
 // returns ErrUnsupported. stdout and stderr go to Config.LogPath. Run
 // handles signals only; launchd has no readiness protocol. Config.Listen
-// returns ErrUnsupported. macOS 13 and later show a "Background Items
-// Added" notice and list the job under Login Items, where the user can
-// switch it off; Start then fails with launchctl's message.
+// writes the job's Sockets; InheritedSockets reads them. A job with
+// StartManual and TCP or UDP sockets only is loaded by Install, so that the
+// sockets listen from then on and a connection starts it, as with systemd.
+// Other jobs open their sockets when launchd loads them, at Start or the
+// next login or boot. launchd starts a job with a Unix socket as soon as it
+// loads it, even with StartManual. macOS 13 and later
+// show a "Background Items Added" notice and list the job under Login
+// Items, where the user can switch it off; Start then fails with
+// launchctl's message.
 //
-// Windows uses the Service Control Manager for System scope. User scope
-// returns ErrUnsupported: use sys/autostart. Install creates a
+// Windows uses the Service Control Manager for System scope and the Task
+// Scheduler for User scope. For System scope Install creates a
 // SERVICE_WIN32_OWN_PROCESS service with the program path always quoted,
 // marks its registry key, sets the description, Environment and
 // recovery actions (restart after RestartDelay, also after a non-zero
@@ -155,13 +162,52 @@
 // (it reports a failed main as a service-specific exit code, so recovery
 // actions run); NewLogHandler writes to the Application event log.
 //
+// A Windows User service is a task named <Name>-<the user's SID> that
+// starts at the user's logon (StartAuto) with the user's own rights, and
+// needs no administrator. It is not a service to the SCM, and a task can
+// do less:
+//
+//   - It is not restarted when it fails or ends; RestartAlways is refused.
+//   - Config.Env and Config.Listen are refused, and so is "$(" in Exec,
+//     Args and WorkingDir, which the Task Scheduler would expand.
+//   - Build the program with "-ldflags -H=windowsgui", or a console
+//     window shows while it runs.
+//   - Stop and Reload reach a program that calls Run, through two named
+//     events, from the logon session it runs in. From another session
+//     (ssh, another desktop) Stop ends the process without notice and
+//     Reload returns ErrNoReload.
+//   - The events are named after the program's path and arguments, so two
+//     User services must differ in one of them: with both the same, Stop
+//     and Reload of one reach the other too.
+//   - Query gives no PID.
+//   - No event log source is registered for it, so Event Viewer puts a
+//     note of its own before what NewLogHandler writes.
+//
 // Other systems return ErrUnsupported from Install and friends; Run and
 // NewLogHandler still work there, as a plain program.
+//
+// # Bundled services (macOS)
+//
+// An app that is signed can instead ship the plist inside its bundle and
+// register it with RegisterBundled (SMAppService, macOS 13 and later). The
+// plist is written when the app is built, as
+// Contents/Library/LaunchAgents/<name>.plist for User scope or
+// Contents/Library/LaunchDaemons/<name>.plist for System scope, with
+// <name> as its Label and the program as BundleProgram, a path relative to
+// the bundle. An app with a daemon must be notarized too.
+//
+// Nothing is written at run time, macOS names the app in Login Items, and
+// the service goes away with the app. InheritedSockets does not return the
+// sockets of a bundled plist.
+// Start, Stop, Query and Uninstall do not see such a service:
+// UnregisterBundled removes it, and QueryBundled says whether the user
+// still has to allow it.
 //
 // # Status
 //
 // Experimental: end-to-end tests run against the real service manager on
-// GitHub's Linux, macOS and Windows machines. On real machines only a
-// per-user service on a Mac has been tried by hand. macOS socket
-// activation and Windows user services are not supported.
+// GitHub's Linux, macOS and Windows machines. Those of Windows User services
+// and of sockets on macOS, both new in 0.6, have also passed on a real
+// Windows 11 PC and Mac. A bundled service has not been registered from a
+// signed app yet.
 package service

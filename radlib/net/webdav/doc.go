@@ -10,7 +10,7 @@
 //		&webdav.Options{Username: "me", Password: appPassword})
 //	list, err := c.List(ctx, "Notes/")
 //	for _, r := range list {
-//		fmt.Println(r.Path, r.Length, r.ETag)
+//		fmt.Println(r.Path, r.Size, r.ETag)
 //	}
 //	body, res, err := c.Get(ctx, "Notes/todo.md")
 //	// ... read and close body, edit ...
@@ -43,9 +43,10 @@
 // server that cannot do that returns ErrNotDAV: compare the collection's
 // CS:getctag, and the members' ETags from List, instead. Lock,
 // RefreshLock and Unlock hold an exclusive write lock; pass Lock.Token
-// in Conditions.LockToken to write. Quota reads RFC 4331 quota and
-// CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds a
-// CalDAV or CardDAV server from an email address (RFC 6764). Client.FS
+// in Conditions.LockToken to write, and name a locked collection in
+// Conditions.LockPath to add a member to it. Quota reads RFC 4331 quota
+// and CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds
+// a CalDAV or CardDAV server from an email address (RFC 6764). Client.FS
 // gives a read-only fs.FS whose files support io.Seeker and io.ReaderAt
 // through Range requests.
 //
@@ -117,8 +118,17 @@
 // Unexpected statuses come back as *StatusError, which errors.Is maps to
 // ErrNotFound (also fs.ErrNotExist), ErrExists, ErrPreconditionFailed,
 // ErrLocked, ErrUnauthorized, ErrForbidden, ErrInsufficientStorage,
-// ErrSyncTokenInvalid and ErrNotDAV. A 207 answer to DELETE, COPY, MOVE
-// or PROPPATCH that names failures is a *MultiStatusError.
+// ErrSyncTokenInvalid and ErrNotDAV. A 207 answer to a write (Apache
+// also answers 424) that names failures is a *MultiStatusError.
+//
+// # Servers differ
+//
+// Some servers do less than RFC 4918 asks. nginx's dav module ignores
+// If-Match and If-None-Match on writes, sends no getetag in listings and
+// has no PROPPATCH (ErrNotDAV). The drive of Cyrus creates missing
+// parent collections and does not keep dead properties. A server that
+// ignores If-Match on GET (Radicale, Xandikos) cannot make GetRange
+// return another version: it compares the answer's ETag too.
 //
 // # Retries, proxies and large downloads
 //

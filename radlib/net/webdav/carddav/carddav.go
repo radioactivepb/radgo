@@ -241,7 +241,7 @@ func hasType(r *webdav.Resource, t xml.Name) bool {
 
 func found(r *webdav.Resource, name xml.Name) *webdav.Prop {
 	p := r.Prop(name)
-	if p == nil || (p.Status != 0 && p.Status/100 != 2) {
+	if p == nil || (p.StatusCode != 0 && p.StatusCode/100 != 2) {
 		return nil
 	}
 	return p
@@ -364,7 +364,7 @@ func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) 
 func (c *Client) objects(rs []*webdav.Resource) []*Object {
 	var out []*Object
 	for _, r := range rs {
-		if r.Collection || (r.Status != 0 && r.Status/100 != 2) {
+		if r.Collection || (r.StatusCode != 0 && r.StatusCode/100 != 2) {
 			continue
 		}
 		p := found(r, nameData)
@@ -397,17 +397,22 @@ func (c *Client) href(p string) (string, error) {
 
 // Multiget reads the cards at paths in address book book with
 // addressbook-multiget, in batches of Options.MultigetBatch. Paths that
-// do not exist are left out of the result.
+// do not exist are left out of the result. A server that cuts the answer
+// short gives what came and an error matching webdav.ErrTruncated.
 func (c *Client) Multiget(ctx context.Context, book string, paths []string) ([]*Object, error) {
-	out, _, err := c.multiget(ctx, book, paths)
+	out, _, short, err := c.multiget(ctx, book, paths)
+	if err == nil && short {
+		err = fmt.Errorf("carddav: multiget %s: %w", book, webdav.ErrTruncated)
+	}
 	return out, err
 }
 
 // multiget is Multiget that also returns the paths the server answered
-// 404 Not Found for.
-func (c *Client) multiget(ctx context.Context, book string, paths []string) ([]*Object, map[string]bool, error) {
+// 404 Not Found for, and reports whether an answer was cut short.
+func (c *Client) multiget(ctx context.Context, book string, paths []string) ([]*Object, map[string]bool, bool, error) {
 	var out []*Object
 	gone := map[string]bool{}
+	short := false
 	for len(paths) > 0 {
 		n := min(c.batch, len(paths))
 		batch := paths[:n]
@@ -421,23 +426,35 @@ func (c *Client) multiget(ctx context.Context, book string, paths []string) ([]*
 		for _, p := range batch {
 			h, err := c.href(p)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 			w.Elem(davxml.DAV("href"), h)
 		}
 		w.End()
 		rs, err := c.dav.Report(ctx, book, webdav.Depth1, w.Bytes())
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		out = append(out, c.objects(rs)...)
+		short = short || cutShort(rs)
 		for _, r := range rs {
-			if r.Status == 404 {
+			if r.StatusCode == 404 {
 				gone[r.Path] = true
 			}
 		}
 	}
-	return out, gone, nil
+	return out, gone, short, nil
+}
+
+// cutShort reports whether an answer holds the 507 by which a server says
+// that it left results out.
+func cutShort(rs []*webdav.Resource) bool {
+	for _, r := range rs {
+		if r.StatusCode == 507 {
+			return true
+		}
+	}
+	return false
 }
 
 // SyncResult is the outcome of Sync.
@@ -466,7 +483,8 @@ func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, err
 		return nil, fmt.Errorf("carddav: %w", err)
 	}
 	res := &SyncResult{Token: tok, Removed: removed}
-	objs, gone, err := c.multiget(ctx, book, changed)
+	// A change left out of a cut-short answer is reported with ErrNoData below.
+	objs, gone, _, err := c.multiget(ctx, book, changed)
 	if err != nil {
 		return nil, err
 	}
@@ -536,8 +554,9 @@ type Query struct {
 	Test Test
 	// Props are the property filters.
 	Props []PropFilter
-	// Limit asks the server for at most this many cards (CR:limit); it may
-	// return fewer. Zero means no limit.
+	// Limit asks the server for at most this many cards (CR:limit). Zero
+	// means no limit. Some servers ignore it and return every match
+	// (Radicale 3.9, Cyrus 3.8).
 	Limit int
 }
 
@@ -637,11 +656,16 @@ func queryBody(q *Query) []byte {
 }
 
 // Query returns the cards in address book book that match q, with their
-// data. q may be nil for every card.
+// data. q may be nil for every card. When q has no Limit and the server
+// cuts the answer short, it returns what came and an error matching
+// webdav.ErrTruncated.
 func (c *Client) Query(ctx context.Context, book string, q *Query) ([]*Object, error) {
 	rs, err := c.dav.Report(ctx, book, webdav.Depth1, queryBody(q))
 	if err != nil {
 		return nil, err
+	}
+	if cutShort(rs) && (q == nil || q.Limit <= 0) {
+		return c.objects(rs), fmt.Errorf("carddav: query %s: %w", book, webdav.ErrTruncated)
 	}
 	return c.objects(rs), nil
 }

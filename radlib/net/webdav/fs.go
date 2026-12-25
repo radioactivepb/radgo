@@ -28,11 +28,12 @@ import (
 // entries are sorted by name; members whose name holds "/" or NUL, or is
 // "." or "..", and members that are not direct children, are skipped.
 // Files opened with Open also implement io.Seeker and io.ReaderAt using
-// Range requests with If-Match on the ETag seen at Open (when it is a
-// strong ETag), so a file that changes while it is read fails with
-// ErrPreconditionFailed instead of mixing two versions. Servers without
-// Range support still work: the data before the offset is read and
-// dropped.
+// Range requests. A file that changes while it is read fails with
+// ErrPreconditionFailed instead of mixing two versions, as far as the
+// server's ETags tell: the one seen at Open, or else the first answer's
+// (nginx lists none), is sent as If-Match and compared with each answer's.
+// Servers without Range support still work: the data before the offset is
+// read and dropped.
 type FS struct {
 	c      *Client
 	root   string // reference ending in "/", or "" for the endpoint
@@ -242,17 +243,13 @@ func (f *FS) Open(name string) (fs.File, error) {
 	if r.Collection {
 		return &dir{fs: f, name: name, info: info}, nil
 	}
-	etag := r.ETag
-	if strings.HasPrefix(etag, "W/") {
-		etag = "" // If-Match never matches a weak ETag
-	}
 	// Read from the reference for name, not from the href the server
 	// answered with, so a file is always read from under the root.
 	ref, err := f.ref("open", name)
 	if err != nil {
 		return nil, err
 	}
-	return &file{fs: f, name: name, ref: ref, etag: etag, size: r.Length, info: info}, nil
+	return &file{fs: f, name: name, ref: ref, etag: r.ETag, size: r.Size, info: info}, nil
 }
 
 type dir struct {
@@ -309,9 +306,11 @@ type file struct {
 	fs   *FS
 	name string
 	ref  string
-	etag string
 	size int64 // -1 unknown
 	info fs.FileInfo
+
+	etagMu sync.Mutex // ReadAt calls overlap
+	etag   string     // the version being read, "" while unknown
 
 	mu      sync.Mutex
 	off     int64
@@ -330,7 +329,11 @@ func (fl *file) open(off, n int64) (io.ReadCloser, context.CancelFunc, error) {
 	var rc io.ReadCloser
 	var err error
 	if off > 0 || n > 0 {
-		rc, err = fl.fs.c.GetRange(ctx, fl.ref, off, n, fl.etag)
+		var got string
+		rc, got, err = fl.fs.c.getRange(ctx, fl.ref, off, n, fl.version())
+		if err == nil {
+			fl.saw(got)
+		}
 		if errors.Is(err, ErrNoRange) {
 			rc, err = fl.getWhole(ctx)
 			stop() // headers are in; dropping the prefix is body time
@@ -362,14 +365,28 @@ func (fl *file) open(off, n int64) (io.ReadCloser, context.CancelFunc, error) {
 	return rc, cancel, nil
 }
 
+func (fl *file) version() string {
+	fl.etagMu.Lock()
+	defer fl.etagMu.Unlock()
+	return fl.etag
+}
+
+// saw takes the first answer's ETag when the listing had none.
+func (fl *file) saw(etag string) {
+	fl.etagMu.Lock()
+	defer fl.etagMu.Unlock()
+	if fl.etag == "" {
+		fl.etag = etag
+	}
+}
+
 func (fl *file) getWhole(ctx context.Context) (io.ReadCloser, error) {
 	req, err := fl.fs.c.request(ctx, http.MethodGet, fl.ref, nil)
 	if err != nil {
 		return nil, err
 	}
-	if fl.etag != "" {
-		req.Header.Set("If-Match", fl.etag)
-	}
+	etag := fl.version()
+	ifMatch(req.Header, etag)
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := fl.fs.c.send(ctx, req)
 	if err != nil {
@@ -378,6 +395,10 @@ func (fl *file) getWhole(ctx context.Context) (io.ReadCloser, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, statusError(resp, http.MethodGet, fl.ref)
 	}
+	if err := changed(resp, fl.ref, etag); err != nil {
+		return nil, err
+	}
+	fl.saw(resp.Header.Get("ETag"))
 	return resp.Body, nil
 }
 

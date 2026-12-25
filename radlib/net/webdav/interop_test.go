@@ -48,7 +48,7 @@ func TestInterop(t *testing.T) {
 		t.Errorf("create over existing: %v", err)
 	}
 	r, err := c.Stat(ctx, name)
-	if err != nil || r.Length != 12 || r.Collection {
+	if err != nil || r.Size != 12 || r.Collection {
 		t.Fatalf("Stat %+v %v", r, err)
 	}
 	if etag == "" {
@@ -80,7 +80,7 @@ func TestInterop(t *testing.T) {
 		t.Fatalf("List %v %v", list, err)
 	}
 	dead := xml.Name{Space: "urn:radgo:test", Local: "color"}
-	if err := c.PropPatch(ctx, name, []Prop{TextProp(dead, "blue & green")}, nil); err != nil {
+	if err := c.PropPatch(ctx, name, []Prop{TextProp(dead, "blue & green")}, nil, nil); err != nil {
 		t.Errorf("PropPatch: %v", err)
 	} else if rs, err := c.PropFind(ctx, name, Depth0, []xml.Name{dead}); err != nil || rs[0].Prop(dead).Text() != "blue & green" {
 		t.Errorf("dead property: %v %v", rs, err)

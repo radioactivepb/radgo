@@ -323,3 +323,24 @@ func TestSyncMultigetGaps(t *testing.T) {
 		t.Errorf("changed %+v", res.Changed)
 	}
 }
+
+// A server that leaves results out says so with 507 for the collection
+// (RFC 6352 section 8.6.2 shows the form). What is left must not look like
+// all there is.
+func TestTruncatedAnswer(t *testing.T) {
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(207)
+		io.WriteString(w, `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">`+
+			`<D:response><D:href>/c/a.ics</D:href><D:propstat><D:prop><D:getetag>"1"</D:getetag><C:calendar-data>BEGIN:VCALENDAR`+"\n"+`VERSION:2.0`+"\n"+`END:VCALENDAR`+"\n"+`</C:calendar-data></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`+
+			`<D:response><D:href>/c/</D:href><D:status>HTTP/1.1 507 Insufficient Storage</D:status></D:response></D:multistatus>`)
+	}), nil, nil)
+	for name, do := range map[string]func() ([]*Object, error){
+		"query":    func() ([]*Object, error) { return c.Query(ctx, "c/", nil) },
+		"multiget": func() ([]*Object, error) { return c.Multiget(ctx, "c/", []string{"c/a.ics", "c/b.ics"}) },
+	} {
+		objs, err := do()
+		if len(objs) != 1 || !errors.Is(err, webdav.ErrTruncated) {
+			t.Errorf("%s: %d objects, %v", name, len(objs), err)
+		}
+	}
+}

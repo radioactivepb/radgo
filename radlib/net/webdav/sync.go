@@ -94,12 +94,12 @@ func (c *Client) Sync(ctx context.Context, p, token string, opt *SyncOptions) (*
 	for _, r := range rs {
 		switch {
 		case trimSlash(r.Path) == self:
-			if r.Status == 507 {
+			if r.StatusCode == 507 {
 				res.Truncated = true
 			}
-		case r.Status == 404:
+		case r.StatusCode == 404:
 			res.Removed = append(res.Removed, r.Path)
-		case r.Status == 0 || r.Status/100 == 2:
+		case r.StatusCode == 0 || r.StatusCode/100 == 2:
 			res.Changed = append(res.Changed, r)
 		}
 	}

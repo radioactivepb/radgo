@@ -63,6 +63,12 @@ func TestInterop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// From here, so that what goes was there at the token: a server need
+	// not report a member made and removed since.
+	full, err := c.Sync(ctx, p, start.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
 	objs, err := c.Query(ctx, p, &Query{Filter: CompFilter{Comps: []CompFilter{{Name: "VEVENT", Start: day.AddDate(0, 0, 8), End: day.AddDate(0, 0, 9)}}}})
 	if err != nil || len(objs) != 1 || objs[0].Path != p+"e0.ics" {
 		t.Errorf("time range (only the daily event): %v %v", objs, err)
@@ -89,12 +95,12 @@ func TestInterop(t *testing.T) {
 	if err := c.Delete(ctx, p+"e2.ics", nil); err != nil {
 		t.Errorf("delete: %v", err)
 	}
-	res, err := c.Sync(ctx, p, start.Token)
+	res, err := c.Sync(ctx, p, full.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Changed) != 4 || len(res.Removed) != 1 {
-		t.Errorf("sync from empty: %d changed, removed %v", len(res.Changed), res.Removed)
+	if len(res.Changed) != 1 || len(res.Removed) != 1 {
+		t.Errorf("sync: %d changed, removed %v", len(res.Changed), res.Removed)
 	}
 	if _, err := c.Sync(ctx, p, "http://radicale.org/ns/sync/bogus"); !errors.Is(err, webdav.ErrSyncTokenInvalid) {
 		t.Errorf("bogus token: %v", err)

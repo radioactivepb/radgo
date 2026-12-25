@@ -5,6 +5,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image/png"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
@@ -28,11 +30,17 @@ func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, err
 	if bundled && objc.Framework("UserNotifications") == nil {
 		center := objc.Class("UNUserNotificationCenter").Send("currentNotificationCenter")
 		if center != 0 {
-			// alert | sound | badge. The answer comes to a completion
-			// block; the no-op block ignores it, and an unauthorised
-			// program's notifications are simply not shown.
-			center.Send("requestAuthorizationWithOptions:completionHandler:", uintptr(7), objc.NoopBlock())
-			return &macUN{center: center.Retain()}, MacOS, nil
+			// alert | sound | badge. New does not wait for the reply:
+			// macOS may be asking the user, and Send looks at it.
+			perm := newPermission()
+			block, err := newBlock(func(a *ffi.CallbackArgs) {
+				perm.answer(uint8(a.Int(1)) != 0, readNSError(objc.ID(a.Int(2))))
+			})
+			if err != nil {
+				return nil, "", fmt.Errorf("%w: %w", ErrUnavailable, err)
+			}
+			center.Send("requestAuthorizationWithOptions:completionHandler:", uintptr(7), block)
+			return &macUN{center: center.Retain(), perm: perm}, MacOS, nil
 		}
 	}
 	return &macScript{}, MacOS, nil
@@ -44,6 +52,7 @@ func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, err
 // to the front instead.
 type macUN struct {
 	center objc.ID
+	perm   *permission
 	mu     sync.Mutex
 	files  map[string]string // attachment temp files by notification ID
 }
@@ -51,6 +60,29 @@ type macUN struct {
 func (m *macUN) send(ctx context.Context, id string, n *Notification) error {
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
+	err := m.perm.send(ctx, m.status, func() (<-chan *nsError, error) { return m.add(id, n) })
+	if err != nil && ctx.Err() == nil { // after a timeout macOS may still show it
+		m.removeFile(id)
+	}
+	return err
+}
+
+// status asks macOS whether the program may notify.
+func (m *macUN) status() (<-chan int, error) {
+	ch := make(chan int, 1)
+	block, err := newBlock(func(a *ffi.CallbackArgs) {
+		ch <- int(objc.ID(a.Int(1)).Send("authorizationStatus"))
+	})
+	if err != nil {
+		return nil, err
+	}
+	m.center.Send("getNotificationSettingsWithCompletionHandler:", block)
+	return ch, nil
+}
+
+// add hands the notification to macOS, which answers with nil or why
+// not. The caller holds an autorelease pool.
+func (m *macUN) add(id string, n *Notification) (<-chan *nsError, error) {
 	content := objc.New("UNMutableNotificationContent")
 	defer content.Release()
 	content.Send("setTitle:", objc.String(n.Title))
@@ -86,10 +118,15 @@ func (m *macUN) send(ctx context.Context, id string, n *Notification) error {
 	}
 	req := objc.Class("UNNotificationRequest").Send("requestWithIdentifier:content:trigger:", objc.String(id), content, objc.ID(0))
 	if req == 0 {
-		return errors.New("notify: could not make the request")
+		return nil, errors.New("notify: could not make the request")
 	}
-	m.center.Send("addNotificationRequest:withCompletionHandler:", req, objc.ID(0))
-	return nil
+	ch := make(chan *nsError, 1)
+	block, err := newBlock(func(a *ffi.CallbackArgs) { ch <- readNSError(objc.ID(a.Int(1))) })
+	if err != nil {
+		return nil, err
+	}
+	m.center.Send("addNotificationRequest:withCompletionHandler:", req, block)
+	return ch, nil
 }
 
 func writeTemp(n *Notification) (string, error) {
@@ -111,13 +148,18 @@ func (m *macUN) withdraw(ctx context.Context, id string) error {
 	ids := objc.Class("NSArray").Send("arrayWithObject:", objc.String(id))
 	m.center.Send("removeDeliveredNotificationsWithIdentifiers:", ids)
 	m.center.Send("removePendingNotificationRequestsWithIdentifiers:", ids)
+	m.removeFile(id)
+	return nil
+}
+
+// removeFile removes the notification's attachment file, if one is left.
+func (m *macUN) removeFile(id string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if p := m.files[id]; p != "" {
 		os.Remove(p)
 		delete(m.files, id)
 	}
-	m.mu.Unlock()
-	return nil
 }
 
 func (m *macUN) capabilities(context.Context) ([]string, error) {

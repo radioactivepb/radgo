@@ -47,7 +47,10 @@
 //
 // # Status
 //
-// Experimental: the freedesktop.org and portal backends are tested against
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// The freedesktop.org and portal backends are tested against
 // a fake notification server and a fake portal on a private bus. On KDE
 // Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a
 // click on a button and one on the body arrived, and so did the close when
@@ -355,8 +358,6 @@ type Options struct {
 	// with ActivationArg as its first argument. See "Clicks that start
 	// the program" in the package doc. Other systems and backends ignore
 	// it.
-	//
-	// Experimental: new in 0.4.
 	StartOnClick bool
 	// CallTimeout bounds Send, Withdraw and Capabilities, and each of
 	// New's setup requests, when the context they were given has no
@@ -406,8 +407,6 @@ const (
 // pictures, replacing by ID, Notification Center. It needs
 // Options.DesktopEntry as the AppUserModelID; see the package doc
 // "Windows".
-//
-// Experimental: new in 0.3.
 const WinRT Backend = "winrt"
 
 // Unregister removes what New registered for appID (an
@@ -417,8 +416,6 @@ const WinRT Backend = "winrt"
 // uninstallers. It returns nil when nothing is registered, and an error
 // for an appID New would not accept. It does nothing and returns nil on
 // other systems.
-//
-// Experimental: new in 0.3.
 func Unregister(appID string) error { return unregister(appID) }
 
 // Errors.
@@ -459,7 +456,7 @@ type Notifier struct {
 //
 // When ctx has no deadline and o.CallTimeout is zero, each backend
 // attempt (freedesktop, then the portal, or the other way round in a
-// sandbox) gets its own 5 seconds, as in 1.x, so a
+// sandbox) gets its own 5 seconds, so a
 // stuck server delays the fallback by 5 seconds rather than 25. A
 // positive CallTimeout instead bounds each setup request; a negative one
 // and no deadline let a stuck server block New. A deadline on ctx covers

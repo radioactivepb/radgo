@@ -508,7 +508,7 @@ func (t *Tray) Close() error {
 // long as the app's loop runs. Call it once per Notifier: it takes the
 // Notifier's events for itself.
 //
-// Experimental: it passes on the types of sys/notify, which is not Stable.
+// Experimental: no app uses it yet.
 func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event)) {
 	if r == nil || n == nil || fn == nil {
 		return

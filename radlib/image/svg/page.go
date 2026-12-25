@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/internal/cascaded"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 	"git.radon.win/radon/radgo/radlib/web/css/property"
@@ -21,8 +22,13 @@ func (st *styler) inPage(opts *Options) (window bool) {
 		st.around = &surroundings{parent: opts.Parent.Element()}
 	}
 	st.c.Context = cas.Context
-	if in := st.around; in.svg != nil {
-		doc := selector.HTMLContext(in.svg)
+	cascaded.Adopt(st.c, cas)
+	n := st.around.svg
+	if e, ok := st.around.parent.(selector.HTMLElement); ok && n == nil {
+		n = e.Node
+	}
+	if n != nil {
+		doc := selector.HTMLContext(n)
 		st.c.Context.HTML, st.c.Context.Quirks = doc.HTML, doc.Quirks
 	}
 	if ask := cas.Context.PseudoClass; ask != nil {
@@ -47,48 +53,41 @@ func (st *styler) inPage(opts *Options) (window bool) {
 }
 
 // pageStyle returns a style of st's cascade with what an inline SVG inherits
-// from the element around it, whose style is s. What the page's elements
-// declare is computed again, since its cascade may leave values such as 2em
-// as they are.
+// from the element around it, whose style is s. It has a style for each of
+// the elements around the SVG, since the page's cascade may leave values such
+// as 2em as they are, which depend on the element that they are said of.
 func (st *styler) pageStyle(s *cascade.Style) *cascade.Style {
 	var chain []*cascade.Style
 	for p := s; p != nil; p = p.Parent() {
 		chain = append(chain, p)
 	}
+	reg, cas := st.c.Registry(), s.Cascade()
 	var own *cascade.Style
-	var custom []string
 	for i, p := range slices.Backward(chain) {
-		var o cascade.Options
-		o.Parent = own
-		// A declaration with var() is as written, which can be a shorthand:
-		// it comes first, for others to override it.
-		var plain, whole []css.Declaration
-		for _, name := range p.Names() {
-			if prop := st.c.Registry().Lookup(name); prop == nil || !prop.Inherited {
+		o := cascade.Options{Parent: own}
+		names := p.Names()
+		if own == nil && (cas.Compute != nil || cas.Registry() != property.Standard()) {
+			// The page may have initial values of its own, such as the size of
+			// the user's font.
+			names = append(names, reg.Names()...)
+		}
+		for _, name := range names {
+			if strings.HasPrefix(name, "--") {
+				v, ok := p.Custom(name)
+				if !ok {
+					v = css.ParseComponentValues("initial")
+				}
+				o.Inline = append(o.Inline, css.Declaration{Name: name, Value: v})
 				continue
 			}
-			d := p.Declared(name)
-			switch {
-			case d == nil:
-			case d.Decl != nil && property.HasVar(d.Value):
-				whole = append(whole, css.Declaration{Name: d.Decl.Name, Value: d.Value})
-			default:
-				plain = append(plain, css.Declaration{Name: name, Value: d.Value})
+			if prop := reg.Lookup(name); prop == nil || !prop.Inherited || prop.IsShorthand() {
+				continue
 			}
-		}
-		o.Inline = append(whole, plain...)
-		names := p.CustomNames()
-		for _, name := range names {
-			if v, ok := p.Custom(name); ok {
+			if v, ok := cascaded.Own(p, name); ok {
 				o.Inline = append(o.Inline, css.Declaration{Name: name, Value: v})
 			}
 		}
-		for _, name := range custom {
-			if !slices.Contains(names, name) { // it isn't inherited
-				o.Inline = append(o.Inline, css.Declaration{Name: name, Value: css.ParseComponentValues("initial")})
-			}
-		}
-		own, custom = st.c.Style(nil, o), names
+		own = st.c.Style(nil, o)
 		if i == len(chain)-1 {
 			st.rem = numPx(own.Value("font-size"), 16)
 		}
@@ -133,6 +132,15 @@ func (p pageElement) Parent() selector.Element      { return p.in.wrap(p.Element
 func (p pageElement) FirstChild() selector.Element  { return p.in.wrap(p.Element.FirstChild()) }
 func (p pageElement) PrevSibling() selector.Element { return p.in.wrap(p.Element.PrevSibling()) }
 func (p pageElement) NextSibling() selector.Element { return p.in.wrap(p.Element.NextSibling()) }
+
+// MatchPseudoClass implements selector.StateMatcher: the page's element knows
+// whether it is a link, checked or disabled.
+func (p pageElement) MatchPseudoClass(s *selector.Simple, ctx *selector.Context) (match, known bool) {
+	if m, ok := p.Element.(selector.StateMatcher); ok {
+		return m.MatchPseudoClass(s, ctx)
+	}
+	return false, false
+}
 
 // original returns the page's own element for e, or nil if it has none.
 func (in *surroundings) original(e selector.Element) selector.Element {

@@ -169,6 +169,11 @@ var propertyOverrides = map[string][2]string{
 	"image-rendering": {"auto | smooth | high-quality | pixelated | crisp-edges | optimizeSpeed | optimizeQuality", "auto"},
 	"fill":            {"<paint>", "black"},
 	"stroke":          {"<paint>", "none"},
+	// Browsers take the bare numbers that SVG allows in its attributes in
+	// style sheets too, which css-fill-stroke-3 leaves out.
+	"stroke-width":      {"[ <length-percentage> | <line-width> ]# | <number>", "1px"},
+	"stroke-dashoffset": {"<length-percentage> | <number>", "0"},
+	"stroke-dasharray":  {"none | [ <length-percentage> | <number> ]+#", "none"},
 }
 
 // inheritedOverrides corrects inheritance where webref's data follows a

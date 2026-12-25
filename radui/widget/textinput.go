@@ -309,8 +309,11 @@ func (f *TextField) SetPreedit(s string, cursor int) {
 func (f *TextField) editState() editState { return f.ed.state() }
 
 // CaretRect returns the caret in window coordinates, for placing an IME
-// candidate window.
+// candidate window. It is empty while the field is not in a Root.
 func (f *TextField) CaretRect() gfx.Rect {
+	if f.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := f.ed.caretRect()
 	w := f.WindowRect()
 	x, y := f.textOrigin()
@@ -1002,8 +1005,12 @@ func (a *TextArea) SetPreedit(s string, cursor int) {
 
 func (a *TextArea) editState() editState { return a.ed.state() }
 
-// CaretRect returns the caret in window coordinates.
+// CaretRect returns the caret in window coordinates. It is empty while
+// the text area is not in a Root.
 func (a *TextArea) CaretRect() gfx.Rect {
+	if a.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := a.ed.caretRect()
 	w := a.WindowRect()
 	x, y := a.textOrigin()

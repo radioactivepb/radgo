@@ -201,7 +201,7 @@ func (f Filter) reach() int {
 // FilterStep is one step of a Filter that does something, as
 // Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 type FilterStep struct {
 	Matrix *[20]float64 // as for ColorMatrix, or nil
 	Sigma  float64      // of a blur or a shadow
@@ -215,7 +215,7 @@ type FilterStep struct {
 // in device pixels the filter can move content, at most MaxFilterReach.
 // It is for running filters on another backend.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 func (f Filter) Steps() ([]FilterStep, int) {
 	var out []FilterStep
 	for _, fn := range f {

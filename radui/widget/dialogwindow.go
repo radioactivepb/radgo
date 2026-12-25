@@ -112,8 +112,8 @@ func (d *Dialog) showingIn(r *Root) bool {
 // bar, cannot be moved or resized by the user (it still grows with its
 // content), and a second dialog of r waits until the first closes.
 //
-// Experimental: dialog windows are new in 0.3, tried by hand only on
-// Windows 11 and macOS; see "Dialog windows" in the package doc.
+// Dialog windows were tried by hand on Windows 11 and macOS only; see
+// "Dialog windows" in the package doc.
 func (r *Root) ShowDialogWindow(d *Dialog) error {
 	if d.showingIn(r) {
 		return nil

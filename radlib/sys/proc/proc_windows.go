@@ -386,10 +386,29 @@ func closeWindows(pid int) {
 	}
 }
 
-// sendSignal closes p's windows, or terminates it, if it is still the
+// sendSignal is endSignal for EndTree and Group, which look at what is
+// left afterwards: a process that is exiting answers "access is denied".
+func sendSignal(p Process, force bool) error {
+	err := endSignal(p, force)
+	if errors.Is(err, syscall.ERROR_ACCESS_DENIED) && force {
+		var opening *openError
+		if !errors.As(err, &opening) {
+			return nil
+		}
+	}
+	return err
+}
+
+// openError is a failure to open a process, before anything was done to it.
+type openError struct{ err error }
+
+func (e *openError) Error() string { return e.err.Error() }
+func (e *openError) Unwrap() error { return e.err }
+
+// endSignal closes p's windows, or terminates it, if it is still the
 // process that started at p.Start. The open handle keeps the PID from
 // being reused between the check and the action.
-func sendSignal(p Process, force bool) error {
+func endSignal(p Process, force bool) error {
 	if p.PID <= 0 { // the System Idle Process, or no process
 		return nil
 	}
@@ -398,7 +417,7 @@ func sendSignal(p Process, force bool) error {
 		if errors.Is(err, errorInvalidParameter) {
 			return nil
 		}
-		return fmt.Errorf("proc: signal %d: %w", p.PID, err)
+		return &openError{fmt.Errorf("proc: signal %d: %w", p.PID, err)}
 	}
 	defer syscall.CloseHandle(h)
 	if !p.Start.IsZero() {
@@ -412,7 +431,7 @@ func sendSignal(p Process, force bool) error {
 		closeWindows(p.PID)
 		return nil
 	}
-	if err := syscall.TerminateProcess(h, 1); err != nil && !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+	if err := syscall.TerminateProcess(h, 1); err != nil {
 		return fmt.Errorf("proc: terminate %d: %w", p.PID, err)
 	}
 	return nil

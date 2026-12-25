@@ -142,7 +142,7 @@ Rendering returns the desktop's text rendering settings for family (a generic fa
 
 It uses the settings Preferred reads, once per process, so a change in the system's settings applies at the next start. Its first call in a process has the cost SansSerif's has, without the font scan.
 
-Experimental: new in 0.4.
+Experimental: its result is a type of font/fontconfig, which is experimental.
 
 <a name="SansSerif"></a>
 ## func SansSerif
@@ -275,8 +275,6 @@ func (x *Index) MatchText(s string, families []string, weight int, italic bool) 
 MatchText is Match for text: it returns a font that contains every character of s, or false where no single font does. A few letters of a script find a font for the script.
 
 Characters that need no glyph are not looked for: the C0 and C1 controls (with tab and newline) and DEL, the line and paragraph separators, bytes that are not valid UTF\-8 (a U\+FFFD written in s is looked for), and the default ignorable characters that font/shape hides, such as ZWJ, ZWNJ, variation selectors, bidi marks, the soft hyphen and the byte order mark. An s that is empty or has only such characters is in every font.
-
-Experimental: new in 0.5.
 
 <a name="IndexOptions"></a>
 ## type IndexOptions

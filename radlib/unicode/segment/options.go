@@ -12,8 +12,6 @@ import (
 // which UAX #29 leaves to the implementation. It has the method of
 // linebreak.Dictionary, so one value serves both packages. A Dictionary
 // must be safe for concurrent use.
-//
-// Experimental: new in 0.4.
 type Dictionary interface {
 	// WordBreaks appends to dst the indexes into run (counted in runes)
 	// where a new word starts, excluding 0 and len(run), in increasing
@@ -35,8 +33,6 @@ type Dictionary interface {
 
 // Options adjusts word segmentation. A nil *Options means all defaults,
 // the behaviour of [Words].
-//
-// Experimental: new in 0.4.
 type Options struct {
 	// Dictionary, if not nil, splits runs of SA characters into words
 	// at the boundaries it reports. Nil means none: each SA character,
@@ -53,8 +49,6 @@ type Options struct {
 // start of the line: from the middle of a Thai word, the words found are
 // not those of the whole text. Segments are found as the loop asks for
 // them, so stopping early saves the rest of the work.
-//
-// Experimental: new in 0.4.
 func WordsOptions[T Text](s T, o *Options) iter.Seq[T] {
 	if o == nil || o.Dictionary == nil {
 		return Words(s)

@@ -102,8 +102,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.4, and the interfaces in media/audio may still
-// change. The resampler and the channel factors are checked against
+// Experimental: the filters may still change; the interfaces of
+// media/audio they work on are stable. The resampler and the channel factors are checked against
 // ffmpeg, the rest by measurement. Not there yet: joining sources without
 // a gap, looping, a source over samples in memory, pausing an input of a
 // Mixer, pan, dither for files of 16 bits, a limiter for the wave between

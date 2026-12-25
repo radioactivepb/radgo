@@ -47,9 +47,9 @@
 //
 // # Callbacks
 //
-// NewCallback (EXPERIMENTAL; design in CALLBACKS.md) returns a C
-// function pointer that runs a Go function, on darwin/arm64,
-// darwin/amd64, linux/amd64 and linux/arm64. C never runs Go code: the
+// NewCallback (design in CALLBACKS.md) returns a C function pointer that
+// runs a Go function, on darwin/arm64, darwin/amd64, linux/amd64 and
+// linux/arm64. C never runs Go code: the
 // call is handed to a goroutine and the calling thread waits for the
 // results (two thread switches per call). The handler therefore runs
 // on a goroutine, not on the calling thread, and must not wait for
@@ -71,11 +71,12 @@
 //
 // # State
 //
-// Stub, SetStubReply, SetStubNotify, SetStubTrigger and StubCalls share one process-global table of
-// replies and recorded calls: it belongs to the process, not to one
-// caller, so code that uses Stub must not assume it is isolated from
-// other code in the same process doing the same. The MaxCallbacks
-// callback slots are shared by the whole process in the same way.
+// Stub, SetStubReply, SetStubNotify, SetStubTrigger and StubCalls share
+// one process-global table of replies and recorded calls: it belongs to
+// the process, not to one caller, so code that uses Stub must not assume
+// it is isolated from other code in the same process doing the same. The
+// MaxCallbacks callback slots are shared by the whole process in the same
+// way.
 //
 // # Linux
 //
@@ -118,11 +119,20 @@
 //
 // # Status
 //
-// Experimental: a low-level binding for the packages built on it. Live
-// tests (live_darwin_test.go and callback_darwin_test.go), with callbacks
-// (NewCallback) and 32-bit float and integer arguments and results, run
-// on GitHub's Macs, arm64 and amd64; the live tests without them have
-// also passed on macOS 27. The darwin/arm64 packing of arguments on the
+// Stable: on macOS inside the compatibility promise (API.md, "Stability
+// and experimental packages"), except for what is marked Experimental:
+// Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and
+// SetStubTrigger, which exist for radui's macOS backend, and the type of
+// RTLD_DEFAULT. The Linux backend is outside the promise as a whole (see
+// "Linux" above), also where it has the same names.
+//
+// A new Go release can break the package, on every system: it calls C
+// through functions of the Go runtime that are not public.
+//
+// Live tests (live_darwin_test.go and callback_darwin_test.go), with
+// callbacks (NewCallback) and 32-bit float and integer arguments and
+// results, run on GitHub's Macs, arm64 and amd64; the live tests without
+// them have also passed on macOS 27. The darwin/arm64 packing of arguments on the
 // stack is checked only at frame level.
 // The Linux backend (linux/amd64, linux/arm64 and linux/386) is
 // experimental and is live-tested by sys/ffi/dynlink's tests: glibc's

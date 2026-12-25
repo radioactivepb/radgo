@@ -1,0 +1,3 @@
+package joined
+
+func Old() {}

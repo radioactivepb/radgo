@@ -139,8 +139,6 @@ func CheckWindows(t Types) error
 
 CheckWindows reports what RegisterContext would refuse in t on Windows, on any system: for a build that makes a Windows package. Whether Windows knows an extension for a file type without Patterns cannot be told elsewhere, so that is not reported.
 
-Experimental: new in 0.4.
-
 <a name="Default"></a>
 ## func Default
 

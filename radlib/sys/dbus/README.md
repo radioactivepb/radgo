@@ -1110,7 +1110,7 @@ type TooLargeError struct {
 func (e *TooLargeError) Error() string
 ```
 
-
+Error gives the message's size.
 
 <a name="TooLargeError.Unwrap"></a>
 ### func (\*TooLargeError) Unwrap
@@ -1119,7 +1119,7 @@ func (e *TooLargeError) Error() string
 func (e *TooLargeError) Unwrap() error
 ```
 
-
+Unwrap returns ErrTooLarge.
 
 <a name="Variant"></a>
 ## type Variant

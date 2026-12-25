@@ -3,6 +3,8 @@ package volume
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -250,4 +252,19 @@ func FuzzVolumeMountinfo(f *testing.F) {
 		}
 		unescapeUdev(string(b))
 	})
+}
+
+// SpaceOf takes a file as well as a folder.
+func TestSpaceOfFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sp, err := SpaceOf(file)
+	if errors.Is(err, ErrUnsupported) {
+		t.Skip(err)
+	}
+	if err != nil || sp.Total == 0 || sp.Free > sp.Total || sp.Available > sp.Total {
+		t.Errorf("SpaceOf(file) = %+v, %v", sp, err)
+	}
 }

@@ -338,7 +338,9 @@ func (c *Root) toolBlocked() bool {
 				return true
 			}
 			r = r.tool.owner
-		case r.dlg != nil && r.dlg.owner != nil:
+		// The dialogs of a Root without a window are not modal to each
+		// other.
+		case r.dlg != nil && r.dlg.owner != nil && !r.dlg.owner.windowless():
 			ds := r.dlg.owner.dialogRoots
 			if len(ds) > 0 && ds[len(ds)-1] != r {
 				return true

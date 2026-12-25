@@ -55,6 +55,7 @@ func TestTouchSwipeSelectsNothing(t *testing.T) {
 		if l.s.off.Y < 100 {
 			t.Errorf("the swipe scrolled to %v", l.s.off.Y)
 		}
+		r.stopGlide() // else the tap only stops it
 		tapTouch(f, 2, 50, 100)
 		if sel != 1 || len(l.Selected()) != 1 {
 			t.Errorf("a tap selected %v (%d OnSelect)", l.Selected(), sel)
@@ -513,5 +514,48 @@ func TestTouchSwipeOverSidewaysStrip(t *testing.T) {
 	swipeTouch(f, 2, x, y, x-100, y-3)
 	if strip.s.off.X < 90 {
 		t.Errorf("sideways: strip %v", strip.s.off.X)
+	}
+}
+
+// A tap that stops a glide does nothing else, on rows and on buttons.
+func TestTouchTapStopsGlide(t *testing.T) {
+	sel := 0
+	l := NewList(1000, func(i int) string { return fmt.Sprint("row ", i) })
+	l.OnSelect = func() { sel++ }
+	clicked := make([]int, 20)
+	for name, w := range map[string]Widget{"list": l, "buttons": tallButtons(clicked)} {
+		r, _ := newTestRoot(t, 300, 300, w)
+		now := time.Now()
+		r.clock = func() time.Time { return now }
+		f := &fingers{r: r}
+		f.down_(1, 20, 250)
+		for y := 230.0; y >= 50; y -= 20 {
+			now = now.Add(10 * time.Millisecond)
+			f.move(1, 20, y)
+		}
+		f.up(1, 20, 50)
+		if r.touch.glide == nil {
+			t.Fatal(name, ": no glide")
+		}
+		tapTouch(f, 2, 20, 100)
+		if r.touch.glide != nil {
+			t.Error(name, ": still gliding")
+		}
+		tapped := sel
+		for _, n := range clicked {
+			tapped += n
+		}
+		if tapped != 0 || r.buttons != 0 || r.capture != nil {
+			t.Errorf("%s: the tap that stopped the glide acted %d times", name, tapped)
+		}
+		tapTouch(f, 3, 20, 100)
+		for _, n := range clicked {
+			tapped += n
+		}
+		if tapped+sel == 0 {
+			t.Error(name, ": the next tap did nothing")
+		}
+		sel = 0
+		clear(clicked)
 	}
 }

@@ -35,7 +35,7 @@ On macOS, the Entry uses the application's dock tile: SetCount sets its badge la
 
 ### Status
 
-Experimental: new in 0.3. On Linux the signal was received by the real code of two launchers on a private bus, and each showed the count, the bar, the urgent flag and Close's clearing as sent: KDE Plasma 5.27.12's task manager (its SmartLauncherItem) and the LauncherEntry code of Ubuntu's dock 90ubuntu3, run under gjs 1.80 without GNOME Shell. Neither was looked at on screen, and other launchers were not tried. The Windows backend's calls have run on a Windows 11 PC by test, without errors; nobody has looked at what they show there. On a Mac (macOS 27) the badge was set and read back and the progress bar put in the Dock tile, before 0.7.0; nobody has looked at the tile.
+Experimental: new in 0.3. On Linux the signal was received by the real code of two launchers on a private bus, and each showed the count, the bar, the urgent flag and Close's clearing as sent: KDE Plasma 5.27.12's task manager (its SmartLauncherItem) and the LauncherEntry code of Ubuntu's dock 90ubuntu3, run under gjs 1.80 without GNOME Shell. Neither was looked at on screen, and other launchers were not tried. The Windows backend's count and progress bar were looked at on a Windows 11 PC. On a Mac (macOS 27) the badge was set and read back and the progress bar put in the Dock tile, before 0.7.0; nobody has looked at the tile.
 
 ## Index
 

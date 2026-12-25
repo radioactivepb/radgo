@@ -12,9 +12,20 @@ import (
 // idleSince is the time between the tick count of the last input and
 // now, both from GetTickCount: milliseconds since boot that wrap after
 // 49.7 days. The 32-bit difference is right across a wrap.
+//
+// GetLastInputInfo's tick is not promised to increase (a gap between the
+// input and desktop threads, or SendInput with its own tick), so it can
+// be a little later than now: that is input just made, not 49.7 days ago.
 func idleSince(now, last uint32) time.Duration {
+	if ahead := last - now; ahead <= maxInputAhead {
+		return 0
+	}
 	return time.Duration(now-last) * time.Millisecond
 }
+
+// maxInputAhead is how many milliseconds later than now the tick of the
+// last input may be and still be read as "now".
+const maxInputAhead = 60_000
 
 // WTSINFOEXW: DWORD Level, then the WTSINFOEX_LEVEL1_W union member,
 // which holds LARGE_INTEGERs and so starts at offset 8 on every

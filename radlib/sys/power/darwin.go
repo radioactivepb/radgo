@@ -5,6 +5,7 @@ package power
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -47,8 +48,10 @@ func Read(ctx context.Context) (Status, error) {
 		if get("Type").GoString() != "InternalBattery" {
 			continue
 		}
-		cur := float64(get("Current Capacity").Send("intValue"))
-		maxc := float64(get("Max Capacity").Send("intValue"))
+		// intValue is a C int: only the low 32 bits of the result are
+		// defined.
+		cur := float64(int32(get("Current Capacity").Send("intValue")))
+		maxc := float64(int32(get("Max Capacity").Send("intValue")))
 		b := Battery{Name: get("Name").GoString()}
 		if maxc > 0 {
 			b.Percent = min(100, 100*cur/maxc)
@@ -103,7 +106,8 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 	if int32(r) != 0 {
 		return nil, fmt.Errorf("power: IOPMAssertionCreateWithName: %#x", uint32(r))
 	}
-	return func() { objc.CallFunc("IOPMAssertionRelease", id) }, nil
+	// Once: the ID of a released assertion is not this caller's any more.
+	return sync.OnceFunc(func() { objc.CallFunc("IOPMAssertionRelease", id) }), nil
 }
 
 // sleepEvents has no source on macOS without a run loop; resumption is

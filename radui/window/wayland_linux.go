@@ -1179,11 +1179,6 @@ type heldButton struct {
 // window would never end.
 func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
 	b := ww.b
-	if ww.grab == 0 && ww.inContent && ww.w.customTitle {
-		if part, _ := ww.hit(b.ptrX, b.ptrY); part == partTitle {
-			ww.pointerMoved() // SetTitleBarAreas changed what is under the pointer
-		}
-	}
 	if ww.grab == 0 && !ww.inContent {
 		ww.decoButton(serial, button, pressed)
 		return

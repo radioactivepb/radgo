@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"os"
 	"os/user"
 	"strings"
 	"syscall"
@@ -245,12 +246,32 @@ func ShowDefaultAppsSettings(ctx context.Context) error {
 // Open opens a URL or file with its default handler, through the shell's
 // "open" verb (ShellExecute), as Explorer does on a double click. It
 // returns once the shell has started the handler.
+//
+// Open does not judge the target: a program or script is run, and any URL
+// scheme reaches its handler. Check a target that comes from a document,
+// a message or another program first, and open only the schemes you expect
+// (http, https and mailto for a link).
+//
+// In a URL, a quote, a space and a backslash at the end are
+// percent-encoded, so that the handler gets it as one argument. A target
+// with a control character, and a path with a quote, are refused. So is a
+// file without an extension (or with a space in it) that has a program of
+// the same name beside it, "report" and "report.exe", as the shell would
+// start the program.
 func Open(ctx context.Context, target string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if target == "" || strings.ContainsRune(target, 0) {
-		return errors.New("assoc: open: invalid target")
+	target, err := winOpenTarget(target)
+	if err != nil {
+		return err
+	}
+	target, err = winCheckSibling(target, func(p string) (exists, dir bool) {
+		fi, err := os.Stat(p)
+		return err == nil, err == nil && fi.IsDir()
+	})
+	if err != nil {
+		return err
 	}
 	if err := win32.ShellExecute(0, "open", target, "", "", win32.SW_SHOWNORMAL); err != nil {
 		return fmt.Errorf("assoc: open %s: %w", target, err)

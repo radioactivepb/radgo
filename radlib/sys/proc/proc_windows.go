@@ -174,11 +174,7 @@ func fill(p *Process, users userNames) bool {
 		p.Start = time.Unix(0, creation.Nanoseconds())
 		p.CPU = time.Duration(ftTicks(kernel)+ftTicks(user)) * 100
 	}
-	var buf [32768]uint16
-	n := uint32(len(buf))
-	if r, _, _ := procQueryFullProcessImageNameW.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
-		p.Exe = syscall.UTF16ToString(buf[:n])
-	}
+	p.Exe = imagePath(h)
 	var mc processMemoryCounters
 	mc.cb = uint32(unsafe.Sizeof(mc))
 	if r, _, _ := procK32GetProcessMemoryInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&mc)), uintptr(mc.cb)); r != 0 {
@@ -189,6 +185,23 @@ func fill(p *Process, users userNames) bool {
 		p.Args, p.ArgsTruncated = capArgs(splitCommandLine(cl), MaxArgBytes)
 	}
 	return true
+}
+
+// imagePath returns the path of the process's program, or "". Few need the
+// 64 KiB that the longest path takes.
+func imagePath(h syscall.Handle) string {
+	for _, size := range [...]int{512, 32768} {
+		buf := make([]uint16, size)
+		n := uint32(size)
+		r, _, err := procQueryFullProcessImageNameW.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
+		if r != 0 {
+			return syscall.UTF16ToString(buf[:n])
+		}
+		if err != syscall.ERROR_INSUFFICIENT_BUFFER {
+			break
+		}
+	}
+	return ""
 }
 
 func ftTicks(f syscall.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }

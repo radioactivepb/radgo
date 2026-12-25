@@ -20,8 +20,8 @@ func TestActionMaskDisclose(t *testing.T) {
 		{&Node{Role: RoleButton, States: Expandable, Actions: []Action{Click, Expand}}, axPress},
 		{&Node{Role: RoleSlider, Actions: []Action{Increment, Decrement}}, axIncrement | axDecrement},
 		{&Node{Role: RoleButton, Actions: []Action{ShowMenu}}, axShowMenu},
-		{&Node{Role: RoleTableRow, Level: 1, Row: 3, Actions: []Action{Expand}}, axDisclose | axReveal},
-		{&Node{Role: RoleTableRow, Row: 3, Actions: []Action{Expand}}, axReveal},
+		{&Node{Role: RoleTableRow, Level: 1, Pos: 3, Actions: []Action{Expand}}, axDisclose | axReveal},
+		{&Node{Role: RoleTableRow, Pos: 3, Actions: []Action{Expand}}, axReveal},
 		{&Node{Role: RoleTableCell, Cell: &Cell{Row: 2}, Actions: []Action{Click}}, axPress | axReveal},
 		{&Node{Role: RoleTableCell}, 0}, // a calendar's
 	} {
@@ -243,10 +243,10 @@ func TestListTable(t *testing.T) {
 		t    *Tree
 		want bool
 	}{
-		{"rows", list(&Node{Role: RoleListItem, Row: 3, Rows: 500}), true},
-		{"a header first", list(&Node{Role: RoleHeading, Row: 1, Rows: 500}, &Node{Role: RoleListItem, Row: 2, Rows: 500}), true},
+		{"rows", list(&Node{Role: RoleListItem, Pos: 3, SetSize: 500}), true},
+		{"a header first", list(&Node{Role: RoleHeading, Pos: 1, SetSize: 500}, &Node{Role: RoleListItem, Pos: 2, SetSize: 500}), true},
 		{"tiles", list(&Node{Role: RoleListItem}, &Node{Role: RoleListItem}), false},
-		{"a menu", list(&Node{Role: RoleListItem, Row: 1}, &Node{Role: RoleListItem, Row: 2}), false},
+		{"a menu", list(&Node{Role: RoleListItem, Pos: 1}, &Node{Role: RoleListItem, Pos: 2}), false},
 		{"empty", list(), false},
 		{"widgets", list(&Node{Role: RoleButton}), false},
 	} {
@@ -254,7 +254,7 @@ func TestListTable(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
-	tr := list(&Node{Role: RoleNone, Children: []uint64{3}}, &Node{Role: RoleListItem, Row: 1, Rows: 1})
+	tr := list(&Node{Role: RoleNone, Children: []uint64{3}}, &Node{Role: RoleListItem, Pos: 1, SetSize: 1})
 	tr.Nodes[1].Children = []uint64{2}
 	if !listTable(tr, tr.Nodes[1]) {
 		t.Error("rows in a node without a role do not count")
@@ -267,11 +267,11 @@ func TestTableRow(t *testing.T) {
 		n    Node
 		want Role
 	}{
-		{Node{Role: RoleListItem, Row: 1}, RoleTableRow},
-		{Node{Role: RoleHeading, Level: 2, Row: 1}, RoleTableRow},
+		{Node{Role: RoleListItem, Pos: 1}, RoleTableRow},
+		{Node{Role: RoleHeading, Level: 2, Pos: 1}, RoleTableRow},
 		{Node{Role: RoleHeading, Level: 2}, RoleHeading},
 		{Node{Role: RoleListItem}, RoleListItem},
-		{Node{Role: RoleTreeItem, Level: 2, Row: 1}, RoleTreeItem},
+		{Node{Role: RoleTreeItem, Level: 2, Pos: 1}, RoleTreeItem},
 		{Node{Role: RoleTextField}, RoleTextField},
 	} {
 		was := c.n
@@ -283,7 +283,7 @@ func TestTableRow(t *testing.T) {
 			t.Errorf("the tree's node was changed to %+v", c.n)
 		}
 	}
-	if m := partMask(actionMask(&Node{Role: RoleTableRow, Row: 1, Actions: []Action{Click, ShowMenu}})); m != axReveal|axPress {
+	if m := partMask(actionMask(&Node{Role: RoleTableRow, Pos: 1, Actions: []Action{Click, ShowMenu}})); m != axReveal|axPress {
 		t.Errorf("a row's cell offers %b, want press and scroll", m)
 	}
 }

@@ -35,10 +35,11 @@ type ToolWindowOptions struct {
 	// owner's window; zero means the content's natural size, at most
 	// the owner's monitor work area.
 	Width, Height int
-	// X and Y, with Positioned, are the frame's top left on the desktop
-	// (window.Options.ScreenX and ScreenY); ignored on Wayland.
-	X, Y       int
-	Positioned bool
+	// ScreenX and ScreenY, with Positioned, are the frame's top left on
+	// the desktop, as window.Options.ScreenX and ScreenY; ignored on
+	// Wayland.
+	ScreenX, ScreenY int
+	Positioned       bool
 	// OnClose is called when the user presses the window's close
 	// button. Nil closes the window; with OnClose set the window stays
 	// open unless OnClose closes it (Root.Window().Close()).
@@ -132,7 +133,7 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 	c.SetContent(content)
 	w, h := r.toolWindowSize(content, opt.Width, opt.Height)
 	host, err := r.newToolHost(r.host, window.Options{Title: opt.Title, Width: w, Height: h,
-		ScreenX: opt.X, ScreenY: opt.Y, Positioned: opt.Positioned})
+		ScreenX: opt.ScreenX, ScreenY: opt.ScreenY, Positioned: opt.Positioned})
 	if err != nil {
 		c.SetContent(nil)
 		c.cancelTasks()

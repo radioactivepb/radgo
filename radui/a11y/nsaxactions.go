@@ -36,7 +36,7 @@ func actionMask(n *Node) uint8 {
 	if hasAXText(n) {
 		m |= axText
 	}
-	if n.Row > 0 || n.Role == RoleTableCell && n.Cell != nil {
+	if n.Pos > 0 || n.Role == RoleTableCell && n.Cell != nil {
 		m |= axReveal
 	}
 	for _, act := range n.Actions {
@@ -95,7 +95,7 @@ func listTable(t *Tree, n *Node) bool {
 	}
 	return (n.Role == RoleList || n.Role == RoleNone) && slices.ContainsFunc(n.Children, func(id uint64) bool {
 		c := t.Nodes[id]
-		return c != nil && c != n && (c.Role == RoleListItem && c.Row > 0 && c.Rows > 0 || c.Role == RoleNone && listTable(t, c))
+		return c != nil && c != n && (c.Role == RoleListItem && c.Pos > 0 && c.SetSize > 0 || c.Role == RoleNone && listTable(t, c))
 	})
 }
 
@@ -114,7 +114,7 @@ func documentList(t *Tree, n *Node) bool {
 // table, or of a list or tree shown with rows: a row in place of an item
 // or a section's header, else n.
 func tableRow(n *Node) *Node {
-	if n.Row == 0 || n.Role != RoleListItem && n.Role != RoleHeading {
+	if n.Pos == 0 || n.Role != RoleListItem && n.Role != RoleHeading {
 		return n
 	}
 	row := *n

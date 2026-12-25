@@ -216,9 +216,13 @@ var defaultKex = []string{"curve25519-sha256", "curve25519-sha256@libssh.org",
 	"ecdh-sha2-nistp256", "ecdh-sha2-nistp384", "ecdh-sha2-nistp521",
 	"diffie-hellman-group16-sha512", "diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1"}
 
-// DefaultHostKeyAlgorithms is the default host key preference.
-var DefaultHostKeyAlgorithms = []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
-	"ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"}
+// DefaultHostKeyAlgorithms returns the default host key preference, the
+// most preferred first: what an empty ClientConfig.HostKeyAlgorithms means. The
+// slice is the caller's own.
+func DefaultHostKeyAlgorithms() []string {
+	return []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
+		"ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"}
+}
 
 func (t *transport) kexInitMsg() []byte {
 	kex := append([]string(nil), defaultKex...)
@@ -227,7 +231,7 @@ func (t *transport) kexInitMsg() []byte {
 	}
 	hk := t.cfg.HostKeyAlgorithms
 	if len(hk) == 0 {
-		hk = DefaultHostKeyAlgorithms
+		hk = DefaultHostKeyAlgorithms()
 	}
 	cookie := make([]byte, 16)
 	rand.Read(cookie)
@@ -317,7 +321,7 @@ func (t *transport) kex(serverInit []byte) error {
 	}
 	hkAlgs := t.cfg.HostKeyAlgorithms
 	if len(hkAlgs) == 0 {
-		hkAlgs = DefaultHostKeyAlgorithms
+		hkAlgs = DefaultHostKeyAlgorithms()
 	}
 	kexAlg := pick(defaultKex, sKex)
 	hkAlg := pick(hkAlgs, sHK)

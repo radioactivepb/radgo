@@ -42,17 +42,18 @@ func (p *Pty) release() {
 // readKept is Read while Start's copy of the terminal side is still open.
 // It takes what waits, without blocking. When there is nothing, the
 // reading has caught up: the copy is closed. done is false then, and when
-// there is no copy, and Read goes on as usual.
-func (p *Pty) readKept(b []byte) (n int, done bool) {
+// there is no copy, and Read goes on as usual. A deadline that has passed
+// is returned as it is, with the copy still kept.
+func (p *Pty) readKept(b []byte) (n int, done bool, err error) {
 	p.mu.Lock()
 	kept := p.kept != nil
 	p.mu.Unlock()
 	if !kept || len(b) == 0 {
-		return 0, false
+		return 0, false, nil
 	}
 	if rc, err := p.f.SyscallConn(); err == nil {
 		// The callback returns true whatever it got: never wait here.
-		rc.Read(func(fd uintptr) bool {
+		err = rc.Read(func(fd uintptr) bool {
 			for {
 				m, err := syscall.Read(int(fd), b)
 				if err != syscall.EINTR {
@@ -61,12 +62,15 @@ func (p *Pty) readKept(b []byte) (n int, done bool) {
 				}
 			}
 		})
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			return 0, true, &os.PathError{Op: "read", Path: p.f.Name(), Err: os.ErrDeadlineExceeded}
+		}
 	}
 	if n > 0 {
-		return n, true
+		return n, true, nil
 	}
 	p.release()
-	return 0, false
+	return 0, false, nil
 }
 
 // file gives the controller's file to a caller who may read it directly,

@@ -33,6 +33,7 @@ type Slider struct {
 	// click, keys, assistive technology). SetValue does not call it.
 	OnChange func(v float64)
 	dragOff  float64
+	wheel    scrollSteps
 	bound    bindSlot[float64] // BindValue
 }
 
@@ -180,7 +181,20 @@ func (s *Slider) Event(e Event) bool {
 			return true
 		case PointerScroll:
 			if s.focused {
-				s.change(s.value - e.Scroll.Y*s.keyStep())
+				y := e.Scroll.Y
+				if s.Step > 0 {
+					// Less than a step would be rounded away: a
+					// touchpad's small deltas add up to whole steps, and
+					// a part of a wheel notch is a step.
+					if e.Precise {
+						y = float64(s.wheel.take(e))
+					} else if y != 0 && math.Abs(y) < 1 {
+						y = math.Copysign(1, y)
+					}
+				}
+				if y != 0 {
+					s.nudge(-y)
+				}
 				return true
 			}
 		}

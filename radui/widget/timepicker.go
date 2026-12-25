@@ -63,6 +63,7 @@ type TimePicker struct {
 	ntyp  int // how many digits were typed, 0 for none
 	press int // +1 or -1 while an arrow button is held
 	hot   int // the arrow under the pointer
+	wheel scrollSteps
 	fm    *timeFormat
 	bound bindSlot[time.Time] // BindTime
 }
@@ -723,10 +724,8 @@ func (p *TimePicker) pointer(e *PointerEvent) bool {
 		return true
 	case PointerScroll:
 		if p.focused && e.Scroll.Y != 0 {
-			if e.Scroll.Y < 0 {
-				p.stepField(1)
-			} else {
-				p.stepField(-1)
+			for n := p.wheel.take(e); n != 0; n -= sign(n) {
+				p.stepField(-sign(n))
 			}
 			return true
 		}

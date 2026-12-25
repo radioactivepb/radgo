@@ -114,7 +114,7 @@ type View struct {
 	q *inbox
 
 	rw     io.ReadWriteCloser
-	ptyF   *os.File
+	ptyF   *pty.Pty
 	cmd    *exec.Cmd
 	waited chan error // the command's Wait result, after Start
 	out    *sender
@@ -237,9 +237,7 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 			v.exitAt.Store(time.Now().UnixNano())
 			v.waited <- err
 			if runtime.GOOS != "windows" {
-				if f, ok := rw.(*os.File); ok {
-					f.SetReadDeadline(time.Now().Add(exitGrace))
-				}
+				v.ptyF.File().SetReadDeadline(time.Now().Add(exitGrace))
 			}
 		}()
 	}
@@ -255,9 +253,7 @@ func (v *View) graceDeadline() {
 	if runtime.GOOS == "windows" || at == 0 {
 		return
 	}
-	if f, ok := v.rw.(*os.File); ok {
-		f.SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
-	}
+	v.ptyF.File().SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
 }
 
 // read copies the program's output to the screen until the stream

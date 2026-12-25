@@ -932,6 +932,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (l \*List) SetCount(n int)](<#List.SetCount>)
   - [func (l \*List) SetPlaceholder(w Widget)](<#List.SetPlaceholder>)
   - [func (l \*List) SetSectionHeaders(rows []int)](<#List.SetSectionHeaders>)
+  - [func (l \*List) SetSelected(rows []int)](<#List.SetSelected>)
   - [func (l \*List) SetVariableHeight(on bool)](<#List.SetVariableHeight>)
   - [func (l \*List) VariableHeight() bool](<#List.VariableHeight>)
 - [type ListOf](<#ListOf>)
@@ -1693,6 +1694,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*Tree[N]) SelectedNodes() []N](<#Tree[N].SelectedNodes>)
   - [func (t \*Tree[N]) SetChecked(n N, on bool) bool](<#Tree[N].SetChecked>)
   - [func (t \*Tree[N]) SetExpanded(n N, open bool)](<#Tree[N].SetExpanded>)
+  - [func (t \*Tree[N]) SetExpandedNodes(nodes []N, open bool)](<#Tree[N].SetExpandedNodes>)
   - [func (t \*Tree[N]) SetRoots(roots []N)](<#Tree[N].SetRoots>)
 - [type TreeTable](<#TreeTable>)
   - [func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) \*TreeTable[N]](<#NewTreeTable>)
@@ -11213,7 +11215,7 @@ func main() {
 func (g *GridView) Access(c *AccessContext)
 ```
 
-Access describes the GridView to assistive technology (Accessible): a list whose visible tiles are list items, or, when tiles are widgets (Tile), those widgets.
+Access describes the GridView to assistive technology (Accessible): a list whose visible tiles are list items, which say which are selected, where the cursor is and how many tiles there are. Tiles that are widgets (Tile) have those widgets under their items, named by Text, else by the names of what is in them.
 
 <a name="GridView.AccessRequest"></a>
 ### func (\*GridView) AccessRequest
@@ -13098,7 +13100,7 @@ func main() {
 func (l *List) Access(c *AccessContext)
 ```
 
-Access describes the List to assistive technology (Accessible). Rows drawn by the list itself become virtual list items; rows that are widgets are exposed as those widgets, on macOS each in a virtual list item.
+Access describes the List to assistive technology (Accessible). Its rows are virtual list items, which say which are selected, where the cursor is and how many there are; rows that are widgets have those widgets under their items. A row of widgets is named by Text, else (but on macOS, which reads what is in it) by the names of what is in it.
 
 <a name="List.AccessRequest"></a>
 ### func (\*List) AccessRequest
@@ -13367,7 +13369,7 @@ ScrollToEnd scrolls to the very end of the list, immediately; with StickToBottom
 func (l *List) ScrollToRow(i int)
 ```
 
-ScrollToRow scrolls the least distance that shows row i completely, and stops any scroll animation in progress. It does not select the row. A row taller than the list shows its top. The offset is clamped to the content.
+ScrollToRow scrolls the least distance that shows row i completely, and stops any scroll animation in progress. It does not select the row. A row taller than the list shows its top. The offset is clamped to the content. In a list with section headers the row is shown clear of the header pinned at the top.
 
 In a variable\-height list the row is measured on the way, so it lands where asked even when its height was only estimated.
 
@@ -13524,6 +13526,17 @@ func main() {
 
 </p>
 </details>
+
+<a name="List.SetSelected"></a>
+### func (\*List) SetSelected
+
+```go
+func (l *List) SetSelected(rows []int)
+```
+
+SetSelected selects the rows in rows and no others, without calling OnSelect: Select for several rows, to put a selection back after the app sorted or reloaded them, say. The cursor and the anchor of a Shift range go to the first one selected, which is scrolled into view, so give the row the cursor belongs on first. Rows outside the list and section headers are passed over, and a list without Multi takes only the first. No rows clears the selection.
+
+Experimental: new in 0.7.
 
 <a name="List.SetVariableHeight"></a>
 ### func (\*List) SetVariableHeight
@@ -20825,6 +20838,12 @@ type Table struct {
     // OnSort is called when a header is clicked, with the column and
     // direction to sort by; the app sorts its rows and calls Refresh.
     // Leave it nil for a table that does not sort.
+    //
+    // The table knows rows by their numbers only, so the selection
+    // stays on the same numbers, which now show other rows: OnSort must
+    // put it where its rows went (List().SetSelected), or a following
+    // Delete acts on the wrong ones. A TreeTable's selection follows its
+    // nodes by itself.
     OnSort func(col int, ascending bool)
     // PaintCell, if set, is called to draw each cell of a shown column
     // and reports whether it did; for false the table draws the cell's
@@ -21242,7 +21261,7 @@ Paint draws the Table (Widget).
 func (t *Table) Refresh()
 ```
 
-Refresh redraws the cells after the data changed.
+Refresh redraws the cells after the data changed. The selection and an open cell editor stay on their row numbers: if rows changed places, see OnSort about the selection, and end an edit first (EndEdit), or it commits into whatever its row shows now.
 
 <a name="Table.SetColumnOrder"></a>
 ### func (\*Table) SetColumnOrder
@@ -22011,7 +22030,7 @@ CanUndo reports whether there is an edit to undo.
 func (a *TextArea) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates. It is empty while the text area is not in a Root.
+CaretRect returns the caret in window coordinates. It is empty while the area is not in a Root.
 
 <a name="TextArea.Copy"></a>
 ### func (\*TextArea) Copy
@@ -24418,6 +24437,8 @@ In a right\-to\-left layout (Base.Direction) rows are indented from the right, t
 
 Rows drag and take drops as a List's do (OnDragStart, OnDragOver, OnDrop, with row indices; Node names a row's node). A drag of its rows carries the dragged nodes, a []N, as Drag.Items when OnDragStart leaves Items nil: rows move during a drag, so the row indices given to OnDragStart are good only there. A closed node opens when a drag rests on it, the drop line between rows is indented to the depth the drop goes in, and DropPlace says which node's children a drop between rows goes among.
 
+In a Reorderable tree a node cannot be moved into itself: neither a drag nor Alt\+Up and Alt\+Down offers a place among what is in a moved node, and Alt\+Down on an open node goes past all of it. (OnDragOver may still take such a place for a copy, window.DragCopy.)
+
 With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.
 
 Make one with NewTree; the zero Tree is not usable. Children must be set.
@@ -24680,7 +24701,18 @@ SetChecked checks or unchecks n and everything inside it, as a click on its chec
 func (t *Tree[N]) SetExpanded(n N, open bool)
 ```
 
-SetExpanded expands or collapses n, keeping the keyboard cursor on the same node. Unlike most setters it calls OnExpand, when the state changes.
+SetExpanded expands or collapses n, keeping the keyboard cursor on the same node. Unlike most setters it calls OnExpand, when the state changes. For many nodes at once use SetExpandedNodes.
+
+<a name="Tree[N].SetExpandedNodes"></a>
+### func (\*Tree[N]) SetExpandedNodes
+
+```go
+func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool)
+```
+
+SetExpandedNodes is SetExpanded for many nodes, as an "Expand All" or "Collapse All" menu item needs: the rows are rebuilt once, not once for each node, which takes seconds with thousands of them. A node need not be visible: one inside a closed node shows open when that is opened. OnExpand is called, after the rows are rebuilt, for each node whose state changed, in the order of nodes.
+
+Experimental: new in 0.7.
 
 <a name="Tree[N].SetRoots"></a>
 ### func (\*Tree[N]) SetRoots

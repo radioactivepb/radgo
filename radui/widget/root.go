@@ -2324,8 +2324,9 @@ type FrameInfo struct {
 	Painted []gfx.Rect
 }
 
-// CanvasHost hosts can have a frame drawn on a canvas of their own, such as
-// the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or
+// CanvasHost hosts can have a frame drawn on a canvas that isn't their
+// Framebuffer, such as the graphics card's: BeginFrame returns the one it
+// got from window.Window.BeginFrame, which only package window makes, or
 // nil if this frame is for the Framebuffer. A host that has a
 // *window.Window embedded is one by that; if its Framebuffer isn't the
 // window's, its BeginFrame must return nil.

@@ -187,7 +187,7 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("doh: server returned %s", resp.Status)
+		return nil, fmt.Errorf("doh: server returned %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), mimeType) {
 		return nil, fmt.Errorf("doh: unexpected content type %q", ct)

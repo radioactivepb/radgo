@@ -41,6 +41,9 @@ From an audit of the whole module. Nearly all of these are in earlier versions t
 
 ### RadUI
 - window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#559, Wayland): on GNOME, opening a menu while another window's menu was open, or over one that had just closed, no longer ends the app.
+- window (#560, Linux): a mouse button held when a drag starts, or when its window is minimized, hidden or loses a menu, is released for the app, and another program can use the pointer again. A drag always ends with a `DragEndEvent` on sway, also when a menu opens during it.
+- window (#561, Wayland): `SetSize` is no longer undone by an older size from the compositor.
 - window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
 - window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
 - platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.

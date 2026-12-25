@@ -4,6 +4,7 @@ package window
 
 import (
 	"os"
+	"runtime"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -76,6 +77,18 @@ func TestWinKeyLayout(t *testing.T) {
 		if hkl == 0 {
 			t.Errorf("layout %s: not loaded", l.id)
 			continue
+		}
+		if l.id == "00000407" {
+			// The + key has a virtual key of its own, and types "+" (#496).
+			runtime.LockOSThread()
+			activate := user32.NewProc("ActivateKeyboardLayout")
+			was, _, _ := activate.Call(hkl, 0)
+			got := winKey(0xBB, 0x1B, false)
+			activate.Call(was, 0)
+			runtime.UnlockOSThread()
+			if got != KeyEqual {
+				t.Errorf("layout %s: the + key is %v, want %v", l.id, got, KeyEqual)
+			}
 		}
 		for _, c := range l.keys {
 			if got := winLayout(hkl, c.vk, c.code, c.key, c.held); got != c.want {

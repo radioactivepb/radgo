@@ -5,8 +5,7 @@
 //
 // xdg-activation-v1, xdg-dialog-v1 and xdg-toplevel-icon-v1 have
 // graduated: package wayland has them, and package window uses them. The
-// names here stay for code written against them; those of the first two are
-// the same types.
+// toplevel icon names here stay for code written against them.
 //
 // The bindings are written by hand on the exported raw layer of package
 // wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so
@@ -47,7 +46,9 @@
 // # Status
 //
 // Experimental: the messages are checked byte for byte in tests against
-// the protocol XML, and RadTerm has used the same requests on KWin, but
-// these types have not been run from radui against a real compositor,
-// and the staging protocols may still change upstream.
+// the protocol XML, and RadTerm has used the same requests on KWin. From
+// radui, session management and a window blur (through whichever of the
+// two blur protocols was in use) have run against KWin of KDE Plasma 6.8;
+// no other compositor has been tried. The staging protocols may still
+// change upstream.
 package staging

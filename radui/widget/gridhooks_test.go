@@ -114,8 +114,8 @@ func TestGridViewOnCursor(t *testing.T) {
 	press(r, window.KeyRight, 0)
 	press(r, window.KeyDown, 0)
 	press(r, window.KeyDown, 0)
-	press(r, window.KeyDown, 0)          // no move: no call
-	press(r, window.KeyLeft, ModCommand) // cursor only
+	press(r, window.KeyDown, 0)                 // no move: no call
+	press(r, window.KeyLeft, window.ModPrimary) // cursor only
 	x, y := gridTileCenter(0)
 	gridClick(r, x, y, window.ButtonLeft, 0)
 	if want := []int{2, 6, 9, 8, 0}; !reflect.DeepEqual(got, want) {

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radui/platform/wayland/staging"
 
 Package staging has Wayland bindings for protocols that are still settling: ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
 
-xdg\-activation\-v1, xdg\-dialog\-v1 and xdg\-toplevel\-icon\-v1 have graduated: package wayland has them, and package window uses them. The names here stay for code written against them; those of the first two are the same types.
+xdg\-activation\-v1, xdg\-dialog\-v1 and xdg\-toplevel\-icon\-v1 have graduated: package wayland has them, and package window uses them. The toplevel icon names here stay for code written against them.
 
 The bindings are written by hand on the exported raw layer of package wayland (Proxy.NewChild, Proxy.SendDestructor, Encoder.NullString), so they show how to bind a protocol that package has no bindings for. Objects made by a request take their parent's version, and destroying one drops the events the compositor sent before it saw the request.
 
@@ -40,13 +40,11 @@ The opcodes, argument types, nullability and enum values follow the protocol XML
 
 ### Status
 
-Experimental: the messages are checked byte for byte in tests against the protocol XML, and RadTerm has used the same requests on KWin, but these types have not been run from radui against a real compositor, and the staging protocols may still change upstream.
+Experimental: the messages are checked byte for byte in tests against the protocol XML, and RadTerm has used the same requests on KWin. From radui, session management and a window blur (through whichever of the two blur protocols was in use) have run against KWin of KDE Plasma 6.8; no other compositor has been tried. The staging protocols may still change upstream.
 
 ## Index
 
 - [Constants](<#constants>)
-- [type Activation](<#Activation>)
-- [type ActivationToken](<#ActivationToken>)
 - [type BackgroundEffect](<#BackgroundEffect>)
   - [func (b \*BackgroundEffect) Destroy() error](<#BackgroundEffect.Destroy>)
   - [func (\*BackgroundEffect) Dispatch(uint16, \*wayland.Decoder) error](<#BackgroundEffect.Dispatch>)
@@ -55,7 +53,6 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (m \*BackgroundEffectManager) Destroy() error](<#BackgroundEffectManager.Destroy>)
   - [func (m \*BackgroundEffectManager) Dispatch(op uint16, d \*wayland.Decoder) error](<#BackgroundEffectManager.Dispatch>)
   - [func (m \*BackgroundEffectManager) GetBackgroundEffect(s \*wayland.Surface) (\*BackgroundEffect, error)](<#BackgroundEffectManager.GetBackgroundEffect>)
-- [type Dialog](<#Dialog>)
 - [type KWinBlur](<#KWinBlur>)
   - [func (k \*KWinBlur) Commit() error](<#KWinBlur.Commit>)
   - [func (\*KWinBlur) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlur.Dispatch>)
@@ -90,7 +87,6 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (t \*ToplevelSession) Destroy() error](<#ToplevelSession.Destroy>)
   - [func (t \*ToplevelSession) Dispatch(op uint16, m \*wayland.Decoder) error](<#ToplevelSession.Dispatch>)
   - [func (t \*ToplevelSession) Rename(name string) error](<#ToplevelSession.Rename>)
-- [type WmDialog](<#WmDialog>)
 
 
 ## Constants
@@ -109,93 +105,6 @@ const (
 
 ```go
 const BackgroundEffectBlur = 1
-```
-
-<a name="Activation"></a>
-## type Activation
-
-Activation is [wayland.Activation].
-
-Deprecated: use [wayland.Activation] instead.
-
-```go
-type Activation = wayland.Activation
-```
-
-<details><summary>Example</summary>
-<p>
-
-Ask the compositor to draw attention to a surface with xdg\-activation\-v1: a token made without an input serial cannot steal focus, so compositors flag the window (its taskbar entry lights up). A real app passes its window's surface instead of a new one.
-
-```go
-package main
-
-import (
-	"fmt"
-
-	"git.radon.win/radon/radgo/radui/platform/wayland"
-	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
-)
-
-func main() {
-	d, err := wayland.Dial()
-	if err != nil {
-		fmt.Println("no compositor:", err)
-		return
-	}
-	defer d.Conn().Close()
-	reg, err := d.GetRegistry()
-	if err != nil {
-		panic(err)
-	}
-	if err := d.Conn().Roundtrip(); err != nil {
-		panic(err)
-	}
-	ga, ok := reg.Find("xdg_activation_v1")
-	gc, ok2 := reg.Find("wl_compositor")
-	if !ok || !ok2 {
-		fmt.Println("no xdg-activation")
-		return
-	}
-	a, comp := &staging.Activation{}, &wayland.Compositor{}
-	if err := reg.Bind(ga, 1, &a.Proxy, a); err != nil {
-		panic(err)
-	}
-	if err := reg.Bind(gc, 4, &comp.Proxy, comp); err != nil {
-		panic(err)
-	}
-	surface, err := comp.CreateSurface()
-	if err != nil {
-		panic(err)
-	}
-	tok, err := a.GetActivationToken()
-	if err != nil {
-		panic(err)
-	}
-	tok.OnDone = func(token string) {
-		a.Activate(token, surface)
-		tok.Destroy()
-	}
-	tok.SetSurface(surface)
-	tok.Commit()
-	if err := d.Conn().Roundtrip(); err != nil { // the token arrives
-		panic(err)
-	}
-}
-```
-
-</p>
-</details>
-
-<a name="ActivationToken"></a>
-## type ActivationToken
-
-ActivationToken is [wayland.ActivationToken].
-
-Deprecated: use [wayland.ActivationToken] instead.
-
-```go
-type ActivationToken = wayland.ActivationToken
 ```
 
 <a name="BackgroundEffect"></a>
@@ -276,17 +185,6 @@ func (m *BackgroundEffectManager) GetBackgroundEffect(s *wayland.Surface) (*Back
 ```
 
 GetBackgroundEffect creates the effect object for s. A surface may have only one.
-
-<a name="Dialog"></a>
-## type Dialog
-
-Dialog is [wayland.Dialog].
-
-Deprecated: use [wayland.Dialog] instead.
-
-```go
-type Dialog = wayland.Dialog
-```
 
 <a name="KWinBlur"></a>
 ## type KWinBlur
@@ -649,16 +547,5 @@ func (t *ToplevelSession) Rename(name string) error
 ```
 
 Rename gives the toplevel a new name in the session, keeping its state.
-
-<a name="WmDialog"></a>
-## type WmDialog
-
-WmDialog is [wayland.WmDialog].
-
-Deprecated: use [wayland.WmDialog] instead.
-
-```go
-type WmDialog = wayland.WmDialog
-```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

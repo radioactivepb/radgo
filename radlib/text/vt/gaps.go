@@ -2,6 +2,7 @@ package vt
 
 import (
 	"bytes"
+	"encoding/base64"
 	"strconv"
 	"strings"
 )
@@ -20,6 +21,7 @@ func (s *Screen) selectiveEraseLine(mode int) {
 		to = s.cur.x + 1
 	case 2:
 	default:
+		s.unknown()
 		return
 	}
 	s.eraseUnprotected(s.cur.y, from, to)
@@ -45,6 +47,7 @@ func (s *Screen) selectiveEraseDisplay(mode int) {
 			s.eraseUnprotected(y, 0, s.cols)
 		}
 	default:
+		s.unknown()
 		return
 	}
 	s.cur.wrapNext = false
@@ -80,19 +83,24 @@ func (s *Screen) queryModKeys(p *params) {
 // osc22Query answers kitty's OSC 22 ; ?name,name... with 1 or 0 for each:
 // whether the shape can be shown. __current__ and __default__ ask for the
 // shape in use and the default one, __grabbed__ for the one shown while
-// the program has the mouse.
+// the program has the mouse. A shape the front end doesn't know is not the
+// one in use, whatever the program set, so its name is not in the answer.
 func (s *Screen) osc22Query(names string) {
 	var out []string
 	for _, n := range strings.Split(names, ",") {
 		switch n = strings.TrimSpace(n); n {
 		case "__current__":
-			out = append(out, cmpOr(s.pointerShape, "default"))
+			if s.pointerShape != "" && s.pointerCanShow(s.pointerShape) {
+				out = append(out, s.pointerShape)
+			} else {
+				out = append(out, "default")
+			}
 		case "__default__":
 			out = append(out, "text")
 		case "__grabbed__":
 			out = append(out, "default")
 		default:
-			if s.pointerKnown != nil && s.pointerKnown(n) {
+			if s.pointerCanShow(n) {
 				out = append(out, "1")
 			} else {
 				out = append(out, "0")
@@ -102,11 +110,15 @@ func (s *Screen) osc22Query(names string) {
 	s.send("\x1b]22;", strings.Join(out, ","), s.oscTerminator())
 }
 
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
+// pointerCanShow reports whether name has the form of a cursor name (the
+// letters, digits, - and _ of CSS and X11 names) and the front end knows it.
+func (s *Screen) pointerCanShow(name string) bool {
+	for _, r := range name {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return false
+		}
 	}
-	return b
+	return s.pointerKnown != nil && s.pointerKnown(name)
 }
 
 // oscSpecialColor handles OSC 5 ; n ; spec: xterm's colours for bold,
@@ -115,14 +127,19 @@ func cmpOr(a, b string) string {
 // set is ignored.
 func (s *Screen) oscSpecialColor(args []byte) {
 	fields := bytes.Split(args, []byte{';'})
+	asks := false
 	for i := 0; i+1 < len(fields); i += 2 {
 		n, err := strconv.Atoi(string(fields[i]))
 		if err != nil || n < 0 || n > 4 || string(fields[i+1]) != "?" {
 			continue
 		}
+		asks = true
 		if c, ok := s.dynamicColor(10); ok {
 			s.send("\x1b]5;" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 		}
+	}
+	if !asks {
+		s.unknown()
 	}
 }
 
@@ -131,6 +148,7 @@ func (s *Screen) oscSpecialColor(args []byte) {
 // with the text colours as xterm's defaults are, and not set.
 func (s *Screen) oscPointerColor(code int, args []byte) {
 	if string(args) != "?" {
+		s.unknown()
 		return
 	}
 	if c, ok := s.dynamicColor(code - 3); ok { // 13 -> 10, 14 -> 11
@@ -143,22 +161,28 @@ func (s *Screen) oscPointerColor(code int, args []byte) {
 // it. The keys known are foreground, background, cursor,
 // selection_background, selection_foreground and 0 to 255. Every query in
 // one request is answered in one reply, as kitty does; an unknown key is
-// answered with an empty value.
+// answered with unknown= and the key in base64 without padding, as kitty
+// has it, so that the reply never holds the program's own text.
 func (s *Screen) osc21(args []byte) {
 	var answers []string
-	changed := false
+	changed, known := false, false
 	for _, f := range strings.Split(string(args), ";") {
 		key, val, ok := strings.Cut(f, "=")
 		if !ok || key == "" {
 			continue
 		}
 		code, palette := osc21Code(key)
+		known = known || palette || code != 0 || val == "?" // which is answered
 		switch {
 		case val == "?":
+			if !palette && code == 0 {
+				answers = append(answers, "unknown="+base64.RawStdEncoding.EncodeToString([]byte(key)))
+				continue
+			}
 			c, ok := uint32(0), false
 			if palette {
 				c, ok = s.paletteEntry(code)
-			} else if code != 0 {
+			} else {
 				c, ok = s.dynamicColor(code)
 			}
 			a := key + "="
@@ -191,6 +215,9 @@ func (s *Screen) osc21(args []byte) {
 			}
 			changed = true
 		}
+	}
+	if !known {
+		s.unknown()
 	}
 	if len(answers) > 0 {
 		s.send("\x1b]21;", strings.Join(answers, ";"), s.oscTerminator())
@@ -242,7 +269,7 @@ func osc21Has(o *ColorOverrides, code int) *bool {
 	case 11:
 		return &o.HasBackground
 	case 12:
-		return &o.HasCur
+		return &o.HasCursor
 	case 17:
 		return &o.HasSelection
 	}

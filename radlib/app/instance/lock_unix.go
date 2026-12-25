@@ -18,6 +18,20 @@ func tryLock(f *os.File) error {
 	return err
 }
 
+// lockFlags are added when the lock file is opened: it is never a link.
+const lockFlags = syscall.O_NOFOLLOW
+
+// ownDir reports whether dir is a directory that belongs to this user and
+// that nobody else can write to.
+func ownDir(dir string) bool {
+	fi, err := os.Stat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm()&0o022 != 0 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Geteuid()
+}
+
 // connectionLost reports whether err says that the other end closed the
 // connection.
 func connectionLost(err error) bool {

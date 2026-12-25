@@ -24,7 +24,7 @@ type Unlocked[K comparable, V any] struct {
 	cost    int64
 	nodes   map[K]*entry[K, V] // resident entries and ghost keys
 	lists   [numLists]list[K, V]
-	p       int // ARC's target size of T1
+	p       float64 // ARC's target size of T1
 	expiry  expiryHeap[K, V]
 	seq     uint64        // deadlines set so far
 	pending []event[K, V] // OnEvict calls not yet made

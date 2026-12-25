@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
@@ -23,9 +25,19 @@ import (
 // of its errors count as a loss.
 var errCrash, errAway = error(nil), metal.ErrMemory
 
+// remotely has the tests draw through a helper, as windows do.
+var remotely = os.Getenv("RADUI_GPU_REMOTE") != ""
+
 // openTest opens the Mac's card, as there is no software driver. What
 // Metal's own checks find ends the test program (see package metal).
 func openTest(name string, _ func(string)) (device.Device, error) {
+	if remotely {
+		d, err := remote.Open(remote.Options{Name: name})
+		if err != nil {
+			return nil, err // not a nil *remote.Device
+		}
+		return d, nil
+	}
 	d, err := metal.Open(metal.Options{Name: name})
 	if err != nil {
 		return nil, err // not a nil *metal.Device
@@ -35,7 +47,9 @@ func openTest(name string, _ func(string)) (device.Device, error) {
 
 func left(*testing.T) int { return 0 }
 
-func lose(_ *testing.T, d device.Device) { d.(*metal.Device).Lose(errors.New("a test took it away")) }
+func lose(_ *testing.T, d device.Device) {
+	d.(interface{ Lose(error) }).Lose(errors.New("a test took it away"))
+}
 
 func TestDisplayOff(t *testing.T) {
 	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
@@ -69,7 +83,7 @@ func newCocoaWindow(t *testing.T) *cocoaWindow {
 	w := &cocoaWindow{fixture: f}
 	s, err := f.d.newWindow(render.WindowOptions{}, func(card device.Device) (chain, error) {
 		w.chain = &cocoaChain{
-			card: card.(*testCard).Device.(*metal.Device), wake: f.d.wake,
+			card: card.(*testCard).Device.(cocoaCard), wake: f.d.wake, later: &later{wake: f.d.wake},
 			show: func(s uintptr) { w.shown = append(w.shown, s) },
 		}
 		return w.chain, nil
@@ -222,4 +236,70 @@ func TestCocoaChainFull(t *testing.T) {
 	want := gfx.NewSurface(size.X, size.Y)
 	want.Clear(gfx.RGB(7, 8, 9))
 	same(t, "the new surface", w.pixels(), want)
+}
+
+// asks returns how often the windows ask for a picture in 80 ms in which the
+// screen gives none of them back. As in a window.App, a wake has all of them
+// ask, and wakes that come meanwhile are one.
+func asks(t *testing.T, card *metal.Device, windows int) int {
+	woken := make(chan struct{}, 1)
+	wake := func() {
+		select {
+		case woken <- struct{}{}:
+		default:
+		}
+	}
+	after := &later{wake: wake}
+	size := image.Pt(64, 48)
+	var cs []*cocoaChain
+	for range windows {
+		c := &cocoaChain{card: card, wake: wake, later: after, show: func(uintptr) {}}
+		defer c.Close()
+		for range maxPictures {
+			p, err := c.newPicture(size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			use(t, p.Ref, true)
+			c.pictures = append(c.pictures, p)
+		}
+		cs = append(cs, c)
+	}
+	n := 0
+	end := time.After(80 * time.Millisecond)
+	for wake(); ; {
+		select {
+		case <-woken:
+			n++
+			for _, c := range cs {
+				c.full = time.Now() // or a slow machine gets to tooLong, and a new picture
+				if p, err := c.Next(size); p != nil || err != nil {
+					t.Fatal(p, err)
+				}
+			}
+		case <-end:
+			return n
+		}
+	}
+}
+
+// Windows that wait for the screen ask about once a millisecond, however
+// many they are.
+func TestAskAgain(t *testing.T) {
+	if err := darwin.Load(); err != nil {
+		t.Fatal(err)
+	}
+	card, err := metal.Open(metal.Options{})
+	if err != nil {
+		t.Skip(err)
+	}
+	defer card.Close()
+	one := asks(t, card, 1)
+	for _, k := range []int{2, 4, 8} {
+		n := asks(t, card, k)
+		t.Logf("in 80 ms 1 window asked %d times, %d windows %d times", one, k, n)
+		if n > 160 {
+			t.Errorf("%d windows ask %d times in 80 ms", k, n)
+		}
+	}
 }

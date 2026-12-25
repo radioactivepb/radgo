@@ -21,7 +21,7 @@ func ExampleStart_windows() {
 		return
 	}
 	defer ptm.Close()
-	pty.SetSize(ptm, pty.Winsize{Col: 120, Row: 40}) // when the window changes size
+	ptm.SetSize(pty.Winsize{Col: 120, Row: 40}) // when the window changes size
 	io.WriteString(ptm, "dir\r\nexit\r\n")
 	io.Copy(os.Stdout, ptm) // UTF-8 text and VT sequences; ends with io.EOF once cmd.exe exits
 	c.Wait()

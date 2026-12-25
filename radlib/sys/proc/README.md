@@ -23,13 +23,13 @@ err = g.Stop(ctx, 2*time.Second)
 
 ### Listing
 
-List returns a snapshot of every process the caller can see and Find one by PID, each as a Process: PID, parent, name, executable, command line, user, start time, CPU time and resident memory. Fields the system does not let the caller read (another user's command line on macOS, a protected process on Windows) are left at their zero value; that is not an error. Descendants walks the parent links of a snapshot. Cwd reads a process's working directory.
+List returns a snapshot of every process the caller can see and Find one by PID, each as a Process: PID, parent, name, executable, command line, user, start time, CPU time and resident memory. Fields the system does not let the caller read (another user's command line on macOS, a protected process on Windows) are left at their zero value; that is not an error. Descendants and Ancestors walk the parent links of a snapshot, down and up. Cwd reads a process's working directory.
 
-A snapshot is not atomic: processes start and end while it is taken, so a parent may be missing and a PID may already belong to another process by the time the caller acts on it. Start time tells two processes with the same PID apart, and EndTree and Group check it before they signal.
+A snapshot is not atomic: processes start and end while it is taken, so a parent may be missing and a PID may already belong to another process by the time the caller acts on it. Start time tells two processes with the same PID apart, and End, EndTree and Group check it before they signal.
 
 ### Ending trees
 
-Start runs an exec.Cmd as the head of a group that holds everything it starts: a new process group on Linux and macOS (or the session it leads, when the command sets SysProcAttr.Setsid), a job object on Windows. Group.Stop ends the whole group gracefully, waits up to a grace period, then forces the rest and waits, with a context, until every member is gone. Group.Kill forces at once. EndTree does the same for a process not started with Start (another program's, or a shell started with sys/pty.Start), following parent links only. WaitExit waits for any process to end.
+Start runs an exec.Cmd as the head of a group that holds everything it starts: a new process group on Linux and macOS (or the session it leads, when the command sets SysProcAttr.Setsid), a job object on Windows. Group.Stop ends the whole group gracefully, waits up to a grace period, then forces the rest and waits, with a context, until every member is gone. Group.Kill forces at once. EndTree does the same for a process not started with Start (another program's, or a shell started with sys/pty.Start), following parent links only. End ends one process from a snapshot, without its descendants, and only if it is still the same one. WaitExit waits for any process to end.
 
 Graceful means SIGTERM on Linux and macOS. On Windows, which has no such signal, it means WM\_CLOSE to each process's visible top\-level windows and, for a Group, CTRL\_BREAK\_EVENT to its console process group; console programs started some other way only end when forced. Forced means SIGKILL, or TerminateProcess and TerminateJobObject with exit code 1.
 
@@ -47,7 +47,7 @@ err := proc.StartDetached(ctx, cmd, nil) // watched for DefaultDetachWait
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
-- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs.
+- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 and KERN\_PROC through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs. Another user's process, a setuid program the caller started (top) and a zombie have PID, parent, group, user, start time, executable and name, but no command line, CPU time or memory (ps is setuid root and shows those). The system keeps only 16 bytes of the name for them; when the executable's file name starts with those, Name is that file name, up to the 31 bytes it has for the caller's own processes, and else the 16 bytes (as for a zombie).
 - Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Tested on GitHub's Windows machines.
 - Every other system: every function returns an error matching errors.ErrUnsupported.
 
@@ -55,13 +55,17 @@ The functions are safe for concurrent use, and so are Group's methods.
 
 ### Status
 
-Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it.
+
+Tested on Linux, macOS and Windows. The structure offsets the package reads (proc\_taskallinfo, kinfo\_proc, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
 
 ## Index
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func CleanEnviron(env []string) []string](<#CleanEnviron>)
 - [func Cwd(pid int) (string, error)](<#Cwd>)
+- [func End(ctx context.Context, p Process, grace time.Duration) error](<#End>)
 - [func EndTree(ctx context.Context, pid int, grace time.Duration) error](<#EndTree>)
 - [func StartDetached(ctx context.Context, cmd \*exec.Cmd, opt \*DetachOptions) error](<#StartDetached>)
 - [func WaitExit(ctx context.Context, pid int) error](<#WaitExit>)
@@ -74,7 +78,10 @@ Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machi
   - [func (g \*Group) PID() int](<#Group.PID>)
   - [func (g \*Group) Stop(ctx context.Context, grace time.Duration) error](<#Group.Stop>)
   - [func (g \*Group) Wait(ctx context.Context) error](<#Group.Wait>)
+- [type Holder](<#Holder>)
+  - [func Holders(ctx context.Context, dir string) (holders []Holder, complete bool, err error)](<#Holders>)
 - [type Process](<#Process>)
+  - [func Ancestors(list []Process, pid int) []Process](<#Ancestors>)
   - [func Descendants(list []Process, pid int) []Process](<#Descendants>)
   - [func Find(pid int) (Process, error)](<#Find>)
   - [func List(ctx context.Context) ([]Process, error)](<#List>)
@@ -113,6 +120,58 @@ var (
 )
 ```
 
+<a name="CleanEnviron"></a>
+## func CleanEnviron
+
+```go
+func CleanEnviron(env []string) []string
+```
+
+CleanEnviron returns a copy of env without what the AppImage runtime set for this program, for the Env of a command that starts another program. A program started from an AppImage otherwise inherits APPIMAGE and the rest, and may take them for its own. A nil env means os.Environ(), as in exec.Cmd; the result is never nil.
+
+```
+cmd := exec.Command("xdg-open", url)
+cmd.Env = proc.CleanEnviron(cmd.Env)
+```
+
+Left out are APPIMAGE, APPDIR, ARGV0 and OWD, where env has the value this process has; another value, set by the caller, stays. The runtime sets no OWD when it unpacks the image instead of mounting it (\-\-appimage\-extract\-and\-run), so OWD then stays. Where the folder \<image\>.config or \<image\>.home made the image portable, an XDG\_CONFIG\_HOME naming the first is left out, and a HOME naming the second is changed to the home folder in the user database (it stays if that is not known).
+
+Nothing is changed unless this program itself runs from an AppImage: the variables of an AppImage that started it, such as a terminal's, are not its own to remove. So it is only Linux where anything is.
+
+What an AppRun script in the image sets, such as PATH or LD\_LIBRARY\_PATH entries below APPDIR, stays as it is. So do the file descriptors the runtime leaves open, through which a started program can keep the image mounted after this one has ended.
+
+Do not use it for a program that is part of the image and needs APPDIR.
+
+Experimental: new in 0.7.
+
+<details><summary>Example</summary>
+<p>
+
+A tray program shipped as an AppImage opens a web page without handing the browser its own APPIMAGE and APPDIR.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
+)
+
+func main() {
+	cmd := exec.Command("xdg-open", "https://example.org/")
+	cmd.Env = proc.CleanEnviron(cmd.Env)
+	if err := proc.StartDetached(context.Background(), cmd, nil); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Cwd"></a>
 ## func Cwd
 
@@ -122,6 +181,55 @@ func Cwd(pid int) (string, error)
 
 Cwd returns the working directory of the process with the given PID. Reading another user's process usually needs administrator rights; the error then matches fs.ErrPermission. On Windows a 64\-bit process cannot be read by a 32\-bit program, and the error matches ErrUnsupported.
 
+<a name="End"></a>
+## func End
+
+```go
+func End(ctx context.Context, p Process, grace time.Duration) error
+```
+
+End ends the process p, as List or Find saw it, and only that process: its descendants are left running (EndTree ends those too). It signals p gracefully (see the package doc), waits up to grace for it to end, then forces it and waits until it is gone. A grace of zero forces at once.
+
+End does nothing and returns nil when p has ended (a zombie counts as ended, and so on Linux does a process whose main thread has ended while others run on), and when p.PID now belongs to a process with another start time: that one is not p. It also returns nil when the system refuses to signal p but p is gone shortly afterwards; the refusal is returned (one matching fs.ErrPermission for lack of rights) only if p stays. A p with a zero Start cannot be told from another process under its PID: End leaves it alone and returns an error matching fs.ErrInvalid. If ctx ends first, the error wraps ctx.Err(), and p may still be running.
+
+Take p from this program's own List or Find. Linux counts start times from the system's boot time, which shifts when the clock is set, so a Process saved by an earlier run of a program may no longer match, and End then takes it for gone. On Linux before 5.3, and on macOS, a small window remains between the check of the start time and the signal.
+
+Experimental: new in 0.7.
+
+<details><summary>Example</summary>
+<p>
+
+A tray menu's "Quit" for a helper found earlier: by the time it is clicked the helper may have ended and its PID be another program's, which End leaves alone.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
+)
+
+func main() {
+	helper, err := proc.Find(4200) // kept from when the menu was built
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	// ... later, on the click:
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := proc.End(ctx, helper, 3*time.Second); err != nil {
+		fmt.Println(err)
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="EndTree"></a>
 ## func EndTree
 
@@ -130,6 +238,8 @@ func EndTree(ctx context.Context, pid int, grace time.Duration) error
 ```
 
 EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error. A PID of zero or less names no process: EndTree returns nil without signalling anything (on Unix, kill(0) and kill(\-n) would address whole process groups).
+
+On Windows only visible windows are asked, so a program that has none showing, such as one in the notification area, is forced after grace; ask it with sys/appctl.AskQuit first, which also lets it refuse.
 
 EndTree checks each process's start time before it signals, so a PID that has been recycled is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
@@ -297,6 +407,75 @@ func (g *Group) Wait(ctx context.Context) error
 
 Wait waits for the group's head to end and returns what exec.Cmd.Wait returned (an \*exec.ExitError for a non\-zero exit status), or an error wrapping ctx.Err() if ctx ends first; the processes are then left running. Wait may be called any number of times, from any goroutine. It does not wait for the head's descendants; Stop does.
 
+<a name="Holder"></a>
+## type Holder
+
+Holder is a process that holds something below a folder, as Holders found it.
+
+Experimental: may change in a later version.
+
+```go
+type Holder struct {
+    Process
+    // Paths are what the process holds: absolute paths with links
+    // resolved, sorted, without duplicates. Each is below the folder
+    // given to Holders or is that folder itself.
+    Paths []string
+}
+```
+
+<a name="Holders"></a>
+### func Holders
+
+```go
+func Holders(ctx context.Context, dir string) (holders []Holder, complete bool, err error)
+```
+
+Holders returns the processes that hold something below the folder dir, in PID order: an open file or folder, a working directory, or a memory\-mapped file (a running program and its libraries are among them). It answers what keeps a folder busy, to tell the user before it is moved or removed. A working directory or open descriptor that is dir itself counts too. When dir is a file, the processes that have it open or mapped are returned.
+
+Only the caller's own processes are looked at: those with the caller's effective user ID. Other users' processes, the administrator's included, are neither listed nor counted by complete, and root sees only root's. The calling process is left out.
+
+complete is false when one of the caller's processes could not be read, so there may be holders that are not listed; on Linux that is usual for a program that made itself non\-dumpable, such as ssh\-agent. complete true means that all of them were read, not that dir is free: processes come and go, and other users' are not looked at.
+
+Links in dir are resolved first, as the system reports resolved paths. On Linux the " (deleted)" the kernel adds to the path of a removed file is stripped, and a process in a container or sandbox with mounts of its own is matched by the path that it sees. On macOS dir is matched as the system spells it, so its case need not be right on a volume that ignores case, and a path longer than 1023 bytes is not reported by the system and so is missed.
+
+Holders returns an error matching fs.ErrNotExist when dir does not exist, an error wrapping ctx.Err() if ctx ends first, and on Windows and other systems an error matching ErrUnsupported (and so errors.ErrUnsupported). holders is nil with an error.
+
+Experimental: may change in a later version.
+
+<details><summary>Example</summary>
+<p>
+
+Before moving a folder, say what is still using it.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
+)
+
+func main() {
+	holders, complete, err := proc.Holders(context.Background(), "projects/site")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, h := range holders {
+		fmt.Printf("%s (PID %d) is using %s\n", h.Name, h.PID, h.Paths[0])
+	}
+	if !complete {
+		fmt.Println("Some of your programs could not be checked.")
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Process"></a>
 ## type Process
 
@@ -310,8 +489,9 @@ type Process struct {
     PGID int
     // Name is the system's short name for the process: the executable's
     // file name on Linux when it starts with the kernel's 15-byte comm
-    // name (else comm itself), pbi_name on macOS, the image file name
-    // ("notepad.exe") on Windows.
+    // name (else comm itself), pbi_name on macOS (for another user's
+    // process see the package doc), the image file name ("notepad.exe")
+    // on Windows.
     Name string
     // Exe is the absolute path of the executable, or "" when unreadable.
     // On Linux an executable deleted or replaced since the process
@@ -337,11 +517,64 @@ type Process struct {
     // RSS is the resident memory in bytes (the working set on Windows).
     RSS uint64
     // Zombie is set for a process that has ended but whose parent has not
-    // yet collected its exit status (Linux and macOS). Most other fields
+    // yet collected its exit status (Linux and macOS). Exe, Args and RSS
     // are then empty.
     Zombie bool
 }
 ```
+
+<a name="Ancestors"></a>
+### func Ancestors
+
+```go
+func Ancestors(list []Process, pid int) []Process
+```
+
+Ancestors returns the processes in list that pid descends from, following PPID links, nearest first: its parent, then the parent's parent, and so on. pid itself is not included, and the result is nil when list does not hold pid. list is not changed.
+
+The chain holds only what is in list. A process that has exited is missing from it: Windows leaves its children's PPID as it was, so the chain stops there, while Linux and macOS give the children a new parent, with which it goes on. Either way, not finding a process here does not prove that it did not start pid.
+
+As Descendants does, Ancestors drops a link to a parent that started after its child, which is a new process under a reused PID; when either start time is unknown the link is followed. The chain also ends at a PPID of 0 (no parent) and rather than go round a loop.
+
+Experimental: new in 0.7.
+
+<details><summary>Example</summary>
+<p>
+
+Which programs a process was started from, nearest first: was this one started from a terminal?
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/sys/proc"
+)
+
+func main() {
+	list := []proc.Process{
+		{PID: 4100, PPID: 1, Name: "terminal"},
+		{PID: 4200, PPID: 4100, Name: "bash"},
+		{PID: 4310, PPID: 4200, Name: "make"},
+	}
+	// In a real program: list, _ := proc.List(ctx), and os.Getpid().
+	for _, p := range proc.Ancestors(list, 4310) {
+		fmt.Println(p.PID, p.Name)
+	}
+
+}
+```
+
+#### Output
+
+```
+4200 bash
+4100 terminal
+```
+
+</p>
+</details>
 
 <a name="Descendants"></a>
 ### func Descendants

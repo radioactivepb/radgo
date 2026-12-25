@@ -28,7 +28,7 @@ if ok {
 }
 ```
 
-Keywords are read in any case. A keyword or a value may be double\-quoted: inside quotes white space is kept, and a backslash makes the next byte stand for itself (\\n, \\r and \\t stand for newline, carriage return and tab). A quoted token is never a keyword. A "\#" that stands where a keyword may, comments out the rest of its line; where a value is expected, as after "password", it is part of the value. (curl 8.23 reads a comment that follows other tokens on a line as tokens.) A "macdef" token ends the entry and starts a macro definition, which runs to the next empty or blank line and is skipped. Unknown tokens are ignored.
+Keywords are read in any case. A keyword or a value may be double\-quoted: inside quotes white space is kept, and a backslash makes the next byte stand for itself (\\n, \\r and \\t stand for newline, carriage return and tab). A quoted token is never a keyword, and one that does not end on its line makes the file broken, as for curl. A "\#" that stands where a keyword may comments out the rest of its line; in a value on its keyword's line it is part of the value. (curl 8.23 reads a comment that follows other tokens on a line as tokens.) A value may be on a later line than its keyword, but a line that starts with an unquoted "machine", "default" or "macdef" never holds one, so a keyword without a value takes nothing from the next entry. A "macdef" token ends the entry and starts a macro definition, which runs to the next empty or blank line and is skipped. Unknown tokens are ignored.
 
 There is no way to ask for the entry of one login among several for a host, as curl does for a URL with a user name.
 

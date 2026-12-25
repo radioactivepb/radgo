@@ -4,12 +4,15 @@ package gpu
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/stale"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
@@ -17,26 +20,41 @@ import (
 
 // openCard opens the Mac's graphics card. Those with Apple silicon have one.
 var openCard = func(uint64) (device.Device, error) {
-	d, err := metal.Open(metal.Options{})
-	if err != nil {
-		return nil, err // not a nil *metal.Device
-	}
-	return d, nil
+	return openHelped(remote.Options{}, func(why error) (device.Device, error) {
+		d, err := metal.Open(metal.Options{NoHelper: why})
+		if err != nil {
+			return nil, err // not a nil *metal.Device
+		}
+		return d, nil
+	})
 }
 
 // passing reports whether a card that couldn't be opened because of err may
-// open the next time: only if there was no memory for it.
-func passing(err error) bool { return errors.Is(err, metal.ErrMemory) }
+// open the next time: if there was no memory for it, or its driver crashed.
+func passing(err error) bool {
+	if p, ok := remotePassing(err); ok {
+		return p
+	}
+	return errors.Is(err, metal.ErrMemory)
+}
 
 // away reports whether a passing err is no loss.
-func away(err error) bool { return passing(err) }
+func away(err error) bool {
+	if a, ok := remoteAway(err); ok {
+		return a
+	}
+	return errors.Is(err, metal.ErrMemory)
+}
 
 func (r *Renderer) setup() {
 	all := newCards()
 	r.inside.Cocoa = func(wake func()) render.Display {
-		return &cocoaDisplay{display{
-			cards: all, cacheBytes: r.cacheBytes, wake: wake, show: cocoaScreen{}, err: turnedOff(),
-		}}
+		return &cocoaDisplay{
+			display: display{
+				cards: all, cacheBytes: r.cacheBytes, wake: wake, show: cocoaScreen{}, err: turnedOff(),
+			},
+			later: &later{wake: wake},
+		}
 	}
 }
 
@@ -46,22 +64,62 @@ func (cocoaScreen) Card() (uint64, error) { return 0, nil }
 func (cocoaScreen) Close()                {}
 
 // cocoaDisplay draws the windows of a window.App.
-type cocoaDisplay struct{ display }
+type cocoaDisplay struct {
+	display
+	later *later
+}
+
+// later wakes an app after askAgain. That has all of its windows ask, so
+// there is one timer for them: with one for each the timers would multiply.
+type later struct {
+	wake func()
+	set  atomic.Bool
+}
+
+func (l *later) start() {
+	if l.set.CompareAndSwap(false, true) {
+		time.AfterFunc(askAgain, func() {
+			l.set.Store(false) // first, since a window may ask at once
+			l.wake()
+		})
+	}
+}
 
 func (d *cocoaDisplay) NewWindow(show func(surface uintptr), o render.WindowOptions) (render.Window, error) {
 	return d.newWindow(o, func(card device.Device) (chain, error) {
-		return &cocoaChain{card: card.(*metal.Device), show: show, wake: d.wake}, nil
+		return &cocoaChain{card: card.(cocoaCard), show: show, wake: d.wake, later: d.later}, nil
 	})
 }
+
+// cocoaCard is a card that can draw on IOSurfaces.
+type cocoaCard interface {
+	device.Device
+	// NewShared returns a texture with the memory of an IOSurface.
+	NewShared(surface uintptr, w, h int) (device.Texture, error)
+	// Scheduled waits until the driver has taken the frame over: from then
+	// on the screen waits for it before it shows an IOSurface that the frame
+	// draws on. After an error nobody may ever draw it, or, if that is
+	// [device.ErrBusy], only later.
+	Scheduled(t device.Ticket) error
+	// Drawn reports whether the card has drawn the frame. If it hasn't,
+	// wake is called as by Ready.
+	Drawn(t device.Ticket, caller any, wake func()) (bool, error)
+}
+
+var (
+	_ cocoaCard = (*remote.Device)(nil)
+	_ cocoaCard = (*metal.Device)(nil)
+)
 
 // cocoaChain is the pictures that a window is shown from: IOSurfaces, which
 // become the contents of the window's layer in turn, as those of the CPU
 // renderer do. A CAMetalLayer would hand out pictures of its own, but only
 // from another layer, and it blocks when it has none.
 type cocoaChain struct {
-	card     *metal.Device
+	card     cocoaCard
 	show     func(surface uintptr)
 	wake     func()
+	later    *later
 	pictures []*cocoaPicture
 	next     *cocoaPicture // that Next returned, until it is shown
 	last     *cocoaPicture // the one shown last
@@ -131,7 +189,7 @@ func (c *cocoaChain) Next(size image.Point) (picture, error) {
 			c.full = time.Now()
 		}
 		if oldest == nil || time.Since(c.full) < tooLong {
-			time.AfterFunc(askAgain, c.wake)
+			c.later.start()
 			return nil, nil
 		}
 		oldest.free()
@@ -178,7 +236,11 @@ func (c *cocoaChain) Copy(f *device.Frame, p picture, damage []image.Rectangle, 
 }
 
 func (c *cocoaChain) Show(p picture, t device.Ticket) error {
-	c.card.Scheduled(t)
+	if err := c.card.Scheduled(t); errors.Is(err, device.ErrBusy) {
+		return fmt.Errorf("%w: %w", render.ErrBusy, err)
+	} else if err != nil {
+		return err // the window keeps what it shows
+	}
 	x := p.(*cocoaPicture)
 	c.show(x.Ref)
 	c.shows++

@@ -26,7 +26,8 @@ var (
 )
 
 // Split cuts line into words as a POSIX shell does, without any
-// expansion: words are separated by spaces, tabs and newlines; text in
+// expansion: words are separated by spaces, tabs, newlines and carriage
+// returns; text in
 // single quotes is taken as it is; in double quotes a backslash escapes
 // only $, `, ", \ and a newline; elsewhere a backslash escapes the next
 // character, and a backslash before a newline joins the lines. A '#' at

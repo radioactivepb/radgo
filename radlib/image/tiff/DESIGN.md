@@ -1,8 +1,8 @@
 # image/tiff: design
 
 Status: design for #342, 2026-12-17, written before the code as the
-issue asks (TIFF had no sketch). Implemented in the same branch as
-Experimental; the package doc is right where the two differ.
+issue asks (TIFF had no sketch). Implemented in the same branch, Stable
+since 2026-12-25; the package doc is right where the two differ.
 
 ## 1. Goals and non-goals
 
@@ -69,8 +69,8 @@ Decoded image types, chosen to keep the data: Gray, Gray16, Paletted
 (palette up to 8 bits), RGBA or NRGBA (associated or unassociated
 alpha), RGBA64 or NRGBA64 for 16 bits, CMYK (16-bit CMYK reduced to 8
 bits, rounding; the standard library has no 16-bit CMYK type). Bilevel
-and 2/4-bit grey give Gray scaled to 8 bits. JPEG pages give what
-image/jpeg gives.
+and 2/4-bit grey give Gray scaled to 8 bits. JPEG pages give Gray, RGBA,
+NRGBA or CMYK as the page's tags say.
 
 ## 4. Decoding
 
@@ -85,7 +85,11 @@ image/jpeg gives.
 - Tiles at the right and bottom edges are cropped.
 - JPEG: JPEGTables (347), without its EOI, is put before each chunk's
   data (without its SOI), and the result decoded by image/jpeg; the
-  decoded tile or strip must have the expected size. A valid stream that
+  decoded tile or strip must have the expected size and component count.
+  image/jpeg guesses the colour space from JFIF and Adobe markers, so the
+  stream's own are dropped and one that says what Photometric says is put
+  in (libtiff goes by the tag alone). Four components come out of
+  image/jpeg inverted, as Adobe stores CMYK, and are inverted back. A valid stream that
   image/jpeg fails on (#144) is then rewritten by internal/jpegrecode and
   decoded again. image/jpeg goes first, so what it reads stays the same.
 - CCITT: white is 0 before Photometric applies, as in libtiff. T4Options
@@ -144,8 +148,20 @@ image/jpeg gives.
   past the file, LZW and Deflate bombs.
 - Fuzz `Open` plus `Decode` of every page.
 
-## 7. Open questions
+## 7. Conformance run (2026-12-25)
 
-1. libtiff's pics-3.8.0 set (named in #342) could not be fetched from
-   the sandbox; it should be added when the host is reachable.
-2. Writing BigTIFF and multi-page files: not asked for; add when needed.
+By hand, not in `go test` (the pictures are not ours to copy): each page
+this package decodes against libtiff 4.5.1 through ctypes (decoded
+samples, mapped to the image type by the rules in the package doc), on
+libtiff 4.5.1's `test/images`, libtiff-pics (from
+gitlab.com/libtiff/libtiff-pics), Pillow 13.0.0's `Tests/images/*.tif*`,
+and `tiffcp` rewrites of libtiff's images. It found four faults, each
+now with a test: tiles listed under the strip tags read as strips; a
+missing Photometric taken for WhiteIsZero; JPEG colour space left to the
+stream's markers (GIMP's RGB pages had wrong colours, libtiff's CMYK ones
+did not open); and empty CCITT runs that libtiff keeps
+(`testfax4.tiff`).
+
+## 8. Open questions
+
+1. Writing BigTIFF and multi-page files: not asked for; add when needed.

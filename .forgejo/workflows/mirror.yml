@@ -11,6 +11,11 @@
 #
 # Every run mirrors all branches, so a push to a branch without this file is
 # picked up by the next push elsewhere or by the hourly run.
+#
+# The cleaning script is taken from main, and it checks its own result before
+# it pushes. A branch cut before that change still carries the older form of
+# this file and runs it on a push, so such branches should be brought up to
+# date or deleted.
 name: mirror
 on:
   push:
@@ -47,7 +52,11 @@ jobs:
           git config --global credential.https://github.com.helper '!f(){ echo username=x-access-token; echo "password=$MIRROR_GH_TOKEN"; };f'
           src="${{ github.server_url }}/${{ github.repository }}.git"
           git init -q .
-          git fetch -q --depth 1 "$src" "${{ github.sha }}"
+          # The script always comes from main, whatever was pushed: an old
+          # or unfinished branch must not clean the copy with its own
+          # version of the rules' handling. (A branch still runs its own
+          # copy of this file; see the note at the top.)
+          git fetch -q --depth 1 "$src" main
           git checkout -q FETCH_HEAD
           target=
           if [ -n "$MIRROR_GH_TOKEN" ]; then target=https://github.com/radioactivepb/radgo.git; fi

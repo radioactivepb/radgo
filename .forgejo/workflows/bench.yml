@@ -1,10 +1,11 @@
 # Benchmarks: a fixed set for both trees (scripts/bench-set.txt, run by
-# scripts/bench.sh, which also runs locally) on every push to main and
-# v0.4 and v0.5, and weekly. One job runs the RadLib and the RadUI benchmarks one
-# after the other, so they never compete for the runner with each other.
+# scripts/bench.sh, which also runs locally) on every push to main or a
+# release branch (vN.N), and weekly. One job runs the RadLib and the RadUI
+# benchmarks one after the other, so they never compete for the runner with
+# each other.
 #
-# Baseline: one per branch (main and v0.4 hold different code, so they must
-# not share one), kept as bench-<branch>-linux-amd64.txt on the
+# Baseline: one per branch (main and a release branch hold different code, so
+# they must not share one), kept as bench-<branch>-linux-amd64.txt on the
 # `bench-data` branch of this repository (a branch holding only results,
 # one commit per stored baseline; delete a file or the branch to start
 # over). radgo started it fresh: the old radlib-go and radui-go results are
@@ -29,7 +30,9 @@
 name: bench
 on:
   push:
-    branches: [main, "v0.7"] # not v0.7-<topic>: they fill the queue
+    # Release lines only (v0.7, v1.0, ...): work branches (v0.7-<topic>)
+    # would fill the queue.
+    branches: [main, "v[0-9]+.[0-9]+"]
     paths-ignore:
       - "*.md"
       - LICENSE
@@ -59,7 +62,8 @@ jobs:
     # Each old repository's bench job had 45 minutes; this one runs both sets.
     timeout-minutes: 90
     container:
-      image: golang:1.26.12-bookworm
+      # Image pinned by its multi-arch index digest; refresh all three workflows together with the Docker-Content-Digest of HEAD registry-1.docker.io/v2/library/golang/manifests/<tag> (OCI index Accept header).
+      image: golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0
     env:
       # bench-data file of this branch ("/" in a branch name becomes "-").
       BENCH_FILE: bench-${{ github.ref_name }}-linux-amd64.txt
@@ -111,6 +115,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           AGE: ${{ steps.base.outputs.age }}
           F: ${{ steps.base.outputs.file }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
           set -e
           if [ "$EVENT" = push ] && [ "$AGE" != none ] && [ "$AGE" -lt "$BENCH_MAX_AGE_DAYS" ]; then
@@ -128,7 +134,7 @@ jobs:
             if git fetch -q --depth 1 origin bench-data; then git reset -q --hard FETCH_HEAD; fi
             cp /tmp/new.txt "$F"
             git add "$F"
-            git -c user.name=ci -c user.email=ci@invalid commit -q -m "benchmarks ${{ github.ref_name }} ${{ github.sha }}"
+            git -c user.name=ci -c user.email=ci@invalid commit -q -m "benchmarks $REF_NAME $SHA"
             if git push -q origin bench-data; then echo "stored $F"; exit 0; fi
             sleep $((try * 5))
           done

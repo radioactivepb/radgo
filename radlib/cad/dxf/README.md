@@ -85,7 +85,6 @@ func main() {
 - [func ReadFile(path string, opt \*ReadOptions) (\*drawing.Drawing, error)](<#ReadFile>)
 - [func Write(out io.Writer, d \*drawing.Drawing, opt \*WriteOptions) error](<#Write>)
 - [func WriteFile(path string, d \*drawing.Drawing, opt \*WriteOptions) error](<#WriteFile>)
-- [type Options](<#Options>)
 - [type ReadOptions](<#ReadOptions>)
 - [type SyntaxError](<#SyntaxError>)
   - [func (e \*SyntaxError) Error() string](<#SyntaxError.Error>)
@@ -193,7 +192,7 @@ Write writes d to out as an ASCII DXF file. The file has the header variables, t
 
 Write does not modify d. Strings are written as UTF\-8 for R2007 and later, and with \\U\+XXXX escapes for non\-ASCII characters before that (a surrogate pair for a character beyond U\+FFFF). Control characters in strings become spaces, and a TEXT value is cut at 255 characters. A ^ is written as "^ ", because DXF reads a ^ as the start of a control character.
 
-The file is valid for every drawing Write accepts: names of layers, linetypes and styles lose the characters DXF forbids (they become underscores), duplicates (names compare without regard to case) and empty names are dropped, and a layer an entity uses that the drawing does not list is added. An entity that names a linetype or text style the drawing does not list is written with the ByLayer linetype or the Standard style, and a layer that does so is Continuous. Lineweights become the nearest standard weight, and a polyline's Style.LineWidth is its constant width. Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's true colour is written for R2004 and later, whatever its index. An arc whose angles differ by 360 degrees or more either way, or that is a full turn to within a rounding step of the written angles, is written as a circle, and an ellipse with a ratio over 1 with its axes swapped. Entities that have no valid form are left out: polylines with fewer than two vertices, hatches with no loop of three vertices, circles and arcs without a positive radius or a sweep, ellipses with no axis, ratio or sweep, splines whose degree, point count or knots do not fit, and text with no characters or a negative height. TEXT with height 0 (the text style's height; [Read](<#Read>) gives it the style's fixed height where the file has one) is written at [WriteOptions.TextHeight](<#WriteOptions>), since the styles Write emits have no fixed height.
+The file is valid for every drawing Write accepts: names of layers, linetypes and styles lose the characters DXF forbids (they become underscores), duplicates (names compare without regard to case) and empty names are dropped, and a layer an entity uses that the drawing does not list is added. An entity that names a linetype or text style the drawing does not list is written with the ByLayer linetype or the Standard style, and a layer that does so is Continuous. Lineweights become the nearest standard weight, and a polyline's Style.LineWidth is its constant width. Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's true colour is written for R2004 and later, whatever its index. An arc whose angles differ by 360 degrees or more either way, or that is a full turn to within a rounding step of the written angles, is written as a circle, and an ellipse with a ratio over 1 with its axes swapped. Entities that have no valid form are left out: polylines with fewer than two vertices, hatches with no loop of three vertices, circles and arcs without a positive radius or a sweep, ellipses with no axis, ratio or sweep, splines whose degree, point count or knots do not fit, and text with no characters or a negative height. TEXT with height 0 (the text style's height; [Read](<#Read>) gives it the style's fixed height where the file has one) is written at [WriteOptions.TextHeight], since the styles Write emits have no fixed height.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a non\-finite number, a polyline with a negative width or a sheet whose sizes are out of range (see [drawing.Layout]), or the error from out.
 
@@ -207,17 +206,6 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error
 WriteFile writes d to a new file at path, as [Write](<#Write>) does.
 
 The drawing is checked before the file is created, so an invalid drawing leaves an existing file alone; a file left incomplete by a failed write is removed.
-
-<a name="Options"></a>
-## type Options
-
-Options is the old name of [WriteOptions](<#WriteOptions>).
-
-Deprecated: use WriteOptions instead.
-
-```go
-type Options = WriteOptions
-```
 
 <a name="ReadOptions"></a>
 ## type ReadOptions
@@ -247,7 +235,8 @@ type ReadOptions struct {
     // drawing then no longer says what was a block or a dimension.
     //
     // Every copy of a block counts, with all in it, against MaxEntities
-    // and MaxVertices. MaxEntities also limits the block definitions with
+    // and MaxVertices; against MaxVertices also the bytes beyond 256 of
+    // its names and text. MaxEntities also limits the block definitions with
     // their entities, and the work: a file whose copies hold more than
     // four times as many things to look at is ErrTooLarge even if they
     // give no entity.

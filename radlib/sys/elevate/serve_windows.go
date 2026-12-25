@@ -12,14 +12,17 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-// splitArgs takes the pipe name that Start puts after HelperArg. Any
-// program can start the helper with any arguments (SR0 I1), so the
-// name must be exactly the form Start makes before anything opens it
-// (SR0 I3): never a UNC path, which would make the elevated helper
-// authenticate to another host, and never a file.
+// splitArgs takes the channel argument that Start puts after HelperArg:
+// the pipe name and its owner. Any program can start the helper with any
+// arguments (SR0 I1), so the name must be exactly the form Start makes
+// before anything opens it (SR0 I3): never a UNC path, which would make
+// the elevated helper authenticate to another host, and never a file.
 func splitArgs(args []string) (string, []string, error) {
-	if len(args) < 3 || !validPipeName(args[2]) {
-		return "", nil, errors.New("elevate: the helper's channel argument is not a radlib-elevate pipe name")
+	if len(args) < 3 {
+		return "", nil, errors.New("elevate: the helper has no channel argument")
+	}
+	if _, _, err := parseChannelArg(args[2]); err != nil {
+		return "", nil, err
 	}
 	return args[2], args[3:], nil
 }
@@ -45,12 +48,12 @@ func prepare() (Caller, error) {
 
 // channel opens the caller's pipe (SR0 I3) as a client that the server
 // may identify but not act as (SECURITY_IDENTIFICATION), checks it is a
-// pipe, and watches the server's process: when it exits the channel is
-// closed, so Serve ends. Without a handle on that process (openPipe),
-// the pipes alone end the channel: Windows closes the caller's ends when
-// it exits.
-func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
-	f, server, err := openPipe(name)
+// pipe and that the user named in arg owns it, and watches the server's
+// process: when it exits the channel is closed, so Serve ends. Without a
+// handle on that process (openPipe), the pipes alone end the channel:
+// Windows closes the caller's ends when it exits.
+func channel(arg string, c *Caller) (io.Reader, io.Writer, error) {
+	f, server, err := openPipe(arg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -69,16 +72,19 @@ func channel(name string, c *Caller) (io.Reader, io.Writer, error) {
 // openProcess is OpenProcess; tests make it refuse.
 var openProcess = syscall.OpenProcess
 
-// openPipe opens the channel's two pipes as the helper does: name to
-// read, replyName(name) to write. It returns them with a handle on the
+// openPipe opens the channel's two pipes as the helper does: the name in
+// arg (channelArg) to read, replyName(name) to write. Both must belong to
+// the owner in arg, which holds whether or not that user's process can be
+// opened or still runs. It returns them with a handle on the
 // server's process (SYNCHRONIZE and query rights only), which must be
 // the same process for both. The handle is 0 when this account may not
 // open that process: an administrator who approves a standard user's
 // prompt runs the helper as another user, and a process lets in only its
 // own user, SYSTEM and its logon session.
-func openPipe(name string) (*duplex, syscall.Handle, error) {
-	if !validPipeName(name) {
-		return nil, 0, errors.New("elevate: not a radlib-elevate pipe name")
+func openPipe(arg string) (*duplex, syscall.Handle, error) {
+	name, owner, err := parseChannelArg(arg)
+	if err != nil {
+		return nil, 0, err
 	}
 	const fileReadAttributes = 0x80
 	var hs [2]syscall.Handle
@@ -115,6 +121,14 @@ func openPipe(name string) (*duplex, syscall.Handle, error) {
 		hs[i] = h
 		if t, err := syscall.GetFileType(h); err != nil || t != syscall.FILE_TYPE_PIPE {
 			return fail(errors.New("elevate: the channel is not a pipe"))
+		}
+		// GENERIC_READ and GENERIC_WRITE both include READ_CONTROL.
+		sd, err := win32.GetKernelObjectSecurity(win32.Handle(h), win32.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			return fail(fmt.Errorf("elevate: the channel's owner: %w", err))
+		}
+		if err := checkPipeOwner(sd, owner); err != nil {
+			return fail(err)
 		}
 		pid, err := win32.GetNamedPipeServerProcessId(win32.Handle(h))
 		if err != nil {

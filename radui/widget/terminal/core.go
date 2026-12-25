@@ -2,14 +2,17 @@ package terminal
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/fonthook"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -72,7 +75,9 @@ type core struct {
 
 	queue    []chunk
 	stopFeed func()
-	watch    func() // the FindBar's watch, called after the text changes
+	resumes  resumes
+	feedOn   *widget.Root // whose frames stopFeed's feeding runs on
+	watch    func()       // the FindBar's watch, called after the text changes
 
 	ver       uint64  // changes with the text
 	tmap      textMap // the text for find, for ver
@@ -106,6 +111,7 @@ type core struct {
 	blinkRoot  *widget.Root // whose timer stopBlink stops
 	stopBlink  func()
 	preedit    string
+	typed      a11y.TypedKeys // what went to the program
 
 	// Repainting what changed; see dirty.go. lookGen changes with the
 	// fonts and the palette, textIDs are the texts of the screen's rows.
@@ -117,6 +123,9 @@ type core struct {
 	oldRow    map[uint64]int // storage for movedRows
 	votes     []int
 
+	pics        pictures
+	promptMarks promptMarks
+
 	ps    paintState // of the paint under way
 	looks []cellLook // storage for paintRow
 }
@@ -126,6 +135,14 @@ type core struct {
 type chunk struct {
 	b    []byte
 	done func()
+}
+
+// resumes carries vt's OnResume, which comes on any goroutine, to the UI
+// goroutine: a picture that the screen waited for is decoded.
+type resumes struct {
+	mu   sync.Mutex
+	root *widget.Root
+	due  bool
 }
 
 // runKey keys the shaped-text cache.
@@ -154,6 +171,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	}
 	o.FileMedia = false
 	o.TextSizing = c.opt.TextSizing
+	o.OnResume = c.resumeDue
 	c.scr = vt.NewScreen(c.cols, c.rows, &o)
 	c.scr.SetWordSeparators(c.opt.WordSeparators)
 	c.bar = termhook.NewScrollBar(base)
@@ -170,6 +188,14 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	return c
 }
 
+// root is the Root the widget works on: its own, or, while a dock holds
+// it out of the tree (a background or auto-hidden tab), the dock's. nil
+// for a widget out of its window for any other reason.
+func (c *core) root() *widget.Root {
+	r, _ := treehook.WorkRoot(c.self).(*widget.Root)
+	return r
+}
+
 // release lets go of the theme's fonts once the widget is out of its
 // window, which tells it of no more themes; metrics makes the faces
 // again when it is shown. A widget in a window has them follow the theme
@@ -177,6 +203,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 func (c *core) release() {
 	if c.base.Theme() == nil {
 		c.face, c.bold, c.mTheme, c.runs = nil, nil, nil, nil
+		c.dropPictures()
 	}
 }
 
@@ -288,7 +315,7 @@ func (c *core) themeColors() (fg, bg, cur, selFG, selBG gfx.Color) {
 		if ov.HasBackground {
 			bg = fromRGB24(ov.Background)
 		}
-		if ov.HasCur {
+		if ov.HasCursor {
 			cur = fromRGB24(ov.Cursor)
 		}
 		if ov.HasSelection {
@@ -527,21 +554,88 @@ func (c *core) changed() {
 // written. UI goroutine only.
 func (c *core) enqueue(p []byte, done func()) {
 	c.queue = append(c.queue, chunk{b: p, done: done})
-	if c.stopFeed != nil {
+	c.feed()
+}
+
+// feed writes queued output over the next frames of the widget's Root,
+// unless that runs already, there is no Root (then attached or parked
+// feeds it), or the screen waits for a picture it decodes (then resume
+// goes on).
+func (c *core) feed() {
+	r := c.root()
+	if c.stopFeed != nil || r == nil || len(c.queue) == 0 || c.scr.Waiting() {
 		return
 	}
-	r := c.base.Root()
-	if r == nil {
-		return // fed once the widget is attached
-	}
+	c.feedOn = r
 	c.stopFeed = r.Animate(func(time.Time) bool {
 		c.drain(feedBudget, feedTime)
-		if len(c.queue) == 0 {
-			c.stopFeed = nil
+		if c.feedOn != r {
+			return false // fed on another Root by now
+		}
+		if len(c.queue) == 0 || c.scr.Waiting() {
+			c.stopFeed, c.feedOn = nil, nil
 			return false
 		}
 		return true
 	})
+}
+
+// resumeDue has resume called on the UI goroutine. Any goroutine.
+func (c *core) resumeDue() {
+	r := &c.resumes
+	r.mu.Lock()
+	r.due = true
+	root := r.root
+	r.mu.Unlock()
+	if root != nil {
+		root.Post(c.resume)
+	}
+}
+
+// resume shows the picture the screen waited for and goes on with the
+// output after it.
+func (c *core) resume() {
+	r := &c.resumes
+	r.mu.Lock()
+	due := r.due
+	r.due = false
+	r.mu.Unlock()
+	if !due || !c.scr.Waiting() {
+		return
+	}
+	c.scr.Resume()
+	c.wrote()
+	c.feed()
+}
+
+// unfeed stops feeding.
+func (c *core) unfeed() {
+	if c.stopFeed != nil {
+		c.stopFeed()
+		c.stopFeed, c.feedOn = nil, nil
+	}
+}
+
+// parked goes on feeding output while a dock holds the widget out of the
+// tree, on the Root it holds it on, and returns that Root; nil when it is
+// not held so.
+func (c *core) parked() *widget.Root {
+	if c.base.Root() != nil {
+		return nil
+	}
+	r := c.root()
+	if r != nil {
+		// resume posts on the Root the widget works on.
+		c.resumes.mu.Lock()
+		c.resumes.root = r
+		c.resumes.mu.Unlock()
+		c.resume()
+		if c.feedOn != r {
+			c.unfeed() // that Root may no longer run animations
+		}
+		c.feed()
+	}
+	return r
 }
 
 // drain writes queued output up to budget bytes or d of time.
@@ -550,7 +644,7 @@ func (c *core) drain(budget int, d time.Duration) {
 		return
 	}
 	start := time.Now()
-	for len(c.queue) > 0 && budget > 0 {
+	for len(c.queue) > 0 && budget > 0 && !c.scr.Waiting() {
 		q := &c.queue[0]
 		n := min(len(q.b), feedPiece, budget)
 		c.scr.Write(q.b[:n])
@@ -574,18 +668,12 @@ func (c *core) drain(budget int, d time.Duration) {
 // attached restarts feeding output queued before the widget was shown.
 func (c *core) attached() {
 	c.metrics()
-	if c.stopFeed != nil {
-		// Feeding ran on a Root that may no longer run animations.
-		c.stopFeed()
-		c.stopFeed = nil
-	}
-	if len(c.queue) > 0 {
-		q := c.queue
-		c.queue = nil
-		for _, ch := range q {
-			c.enqueue(ch.b, ch.done)
-		}
-	}
+	c.unfeed() // feeding ran on a Root that may no longer run animations
+	c.resumes.mu.Lock()
+	c.resumes.root = c.base.Root()
+	c.resumes.mu.Unlock()
+	c.resume() // it may have been due while there was no window
+	c.feed()
 }
 
 // cellAt returns the cell position (its stable line and column) under

@@ -46,6 +46,9 @@ func TestDrawSnapTies(t *testing.T) {
 	same("x tie", draw(10.125, 30), draw(below(10.125), 30), 0, 0)
 	// 0.1+0.2 is 0.30000000000000004: a tie built by adding.
 	same("y tie by sum", draw(10, 30.2+0.3), draw(10, 30+0.1+0.2+0.2), 0, 0)
+	// Halfway between two steps of the first rounding, as at 150 % (#580).
+	same("y tie of the steps", draw(10, 30.498046875), draw(10, below(30.498046875)), 0, 0)
+	same("x tie of the steps", draw(10.123046875, 30), draw(below(10.123046875), 30), 0, 0)
 	same("whole-pixel move", draw(10.375, 20.5), draw(13.375, 30.5), 3, 10)
 	// A baseline above the surface; the descenders still show.
 	same("move across zero", draw(10, -0.5), draw(10, 9.5), 0, 10)

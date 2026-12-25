@@ -869,6 +869,9 @@ func TestCommandDetaches(t *testing.T) {
 
 // Snippets that take long to expand to nothing do not hold the UI up.
 func TestSnippetTimeBound(t *testing.T) {
+	// Far less than the list takes to convert on any machine.
+	defer func(d time.Duration) { maxSnippetTime = d }(maxSnippetTime)
+	maxSnippetTime = time.Millisecond
 	slow := "${2:}${1:" + strings.Repeat("$2", 60) + "}" + strings.Repeat("$1", 14)
 	const n = 10000
 	h, ed, b, _ := viewSetup(t, "func f() {\n\t\n}\n", nil, nil, func(f *fake) {

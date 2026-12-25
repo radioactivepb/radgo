@@ -5,6 +5,14 @@ import (
 	"unicode"
 )
 
+// imeModeKey reports whether a press of the macOS virtual key code is one
+// of the input mode keys of a Japanese keyboard, Eisu (kVK_JIS_Eisu) or
+// Kana (kVK_JIS_Kana), without Control, Option or Command, which could
+// make it a key equivalent.
+func imeModeKey(code uint16, mods Mods) bool {
+	return (code == 0x66 || code == 0x68) && mods&(ModCtrl|ModAlt|ModSuper) == 0
+}
+
 // imeKeyEnds decides what a key press that ended a macOS composition of
 // marked text gives, when the text system answered it with commit. command
 // reports that it also handed the key back as a command (insertNewline:

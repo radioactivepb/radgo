@@ -69,6 +69,9 @@ func FuzzReadMO(f *testing.F) {
 		}
 		f.Add(data)
 	}
+	if b, err := os.ReadFile("testdata/gettext/sysdep.mo"); err == nil {
+		f.Add(b)
+	}
 	f.Fuzz(func(t *testing.T, in []byte) {
 		file, err := ReadMO(bytes.NewReader(in), &Options{MaxSize: 1 << 16, MaxItems: 1000})
 		if err != nil {

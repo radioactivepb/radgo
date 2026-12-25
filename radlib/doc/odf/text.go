@@ -6,8 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 )
 
 // ReadTextFile reads an OpenDocument text file (.odt, .ott or flat
@@ -42,9 +44,13 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // Repeat counts let a tiny file describe vast tables, so a table cell
 // that is repeated, or sits in a repeated row, is read once and the
 // copies share its content (do not modify it); a document whose tables
-// expand to more than MaxCells cells, nested tables included, fails with
-// ErrTooLarge. An image file that several draw:image elements refer to
-// is likewise read once and shared.
+// expand to more than MaxCells cells, rows, spanned columns and nested
+// tables included, or whose copies would hold more than 128 MiB of text
+// and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets
+// over 256 bytes add up to more than 64 MiB, or whose images
+// decompress past the total of Options.MaxPartSize. An image file that several draw:image
+// elements refer to is likewise read once and shared. Text boxes are
+// read at most 8 deep.
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
@@ -65,9 +71,15 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	t.doc.Blocks = t.blocks(body, nil)
 	t.threads()
 	t.readHeaders(body)
-	if t.tooLarge {
+	switch {
+	case t.tooLarge:
 		return nil, ErrTooLarge
+	case p.imagesTooLarge:
+		return nil, fmt.Errorf("%w: images decompress past %d bytes", ErrTooLarge, p.opt.MaxPartSize)
+	case t.linkBytes > maxLinkBytes:
+		return nil, fmt.Errorf("%w: link targets repeat past %d bytes", ErrTooLarge, maxLinkBytes)
 	}
+	pagehook.MarkRead(t.doc)
 	return t.doc, nil
 }
 
@@ -87,6 +99,13 @@ type textReader struct {
 	cells    map[*node]cachedCell
 	charged  int
 	tooLarge bool
+	// weight is the size of the content made so far, and copied of what of
+	// it repeats cells already read: against maxCopied.
+	weight, copied int
+	// linkBytes counts the long link targets of the runs read.
+	linkBytes int
+	// boxDepth counts the text boxes open around the content being read.
+	boxDepth int
 
 	// ends are the names of the annotations that have an end; open maps
 	// those started to their comment. inComment and inHeader are set
@@ -104,6 +123,58 @@ type textReader struct {
 type cachedCell struct {
 	blocks []docx.Block
 	cost   int // cells charged while reading it, nested tables included
+	weight int // the size of its content
+}
+
+const (
+	// maxCopied bounds the size of the content that repeated table cells
+	// and rows hold besides the first: the copies share memory, but every
+	// one is written out again. What a copy has up to freeCopied bytes
+	// does not count, as MaxCells bounds that: a large sheet can well have
+	// millions of cells with the same short text.
+	maxCopied  = 128 << 20
+	freeCopied = 128
+	// maxLinkBytes bounds the link targets over longLink bytes that the
+	// runs of a document may have in all: a file holds a target once, and
+	// output repeats it for each link to it.
+	maxLinkBytes = 64 << 20
+	longLink     = 256
+	// maxStyleName bounds the name of a paragraph's style, in bytes, which
+	// every paragraph of the style gets.
+	maxStyleName = 1024
+	// maxBoxDepth is how deep text boxes nest before deeper ones are
+	// skipped.
+	maxBoxDepth = 8
+)
+
+// shortName cuts s to maxStyleName bytes, between two characters.
+func shortName(s string) string {
+	if len(s) <= maxStyleName {
+		return s
+	}
+	n := maxStyleName
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// count adds a paragraph to the content's size, and its long link targets,
+// once for each link output writes: one for neighbouring runs with the same
+// target, which a picture ends.
+func (t *textReader) count(p *docx.Paragraph) {
+	n := 16 + len(p.Style)
+	for i, r := range p.Runs {
+		n += 16 + len(r.Text) + len(r.Link)
+		if r.Image != nil {
+			n += len(r.Image.AltText) + len(r.Image.Name)
+		}
+		if len(r.Link) <= longLink || i > 0 && p.Runs[i-1].Link == r.Link && p.Runs[i-1].Image == nil && r.Image == nil {
+			continue
+		}
+		t.linkBytes = min(t.linkBytes+len(r.Link), maxLinkBytes+1)
+	}
+	t.weight += n
 }
 
 func (t *textReader) readMeta() {
@@ -173,10 +244,16 @@ type listCtx struct {
 }
 
 func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
+	return t.appendBlocks(nil, e, list)
+}
+
+// appendBlocks is blocks appending to out: lists and sections nest, and
+// copying their blocks at each level would cost their number times the
+// depth.
+func (t *textReader) appendBlocks(out []docx.Block, e *node, list *listCtx) []docx.Block {
 	if e == nil {
-		return nil
+		return out
 	}
-	var out []docx.Block
 	for _, k := range e.kids {
 		switch {
 		case k.is(nsText, "p"), k.is(nsText, "h"):
@@ -186,20 +263,20 @@ func (t *textReader) blocks(e *node, list *listCtx) []docx.Block {
 				list.level = -1 - list.level                                                            // marks continuation paragraphs
 			}
 		case k.is(nsText, "list"):
-			out = append(out, t.list(k, list)...)
+			out = t.appendList(out, k, list)
 		case k.is(nsTable, "table"):
 			out = append(out, t.table(k))
 		case k.is(nsText, "section"), k.is(nsText, "index-body"), k.is(nsText, "table-of-content"),
 			k.is(nsText, "illustration-index"), k.is(nsText, "alphabetical-index"), k.is(nsText, "user-index"),
 			k.is(nsText, "bibliography"), k.is(nsText, "object-index"), k.is(nsText, "table-index"),
 			k.is(nsText, "index-title"), k.is(nsText, "soft-page-break"), k.is(nsTable, "table-rows"):
-			out = append(out, t.blocks(k, list)...)
+			out = t.appendBlocks(out, k, list)
 		}
 	}
 	return out
 }
 
-func (t *textReader) list(e *node, parent *listCtx) []docx.Block {
+func (t *textReader) appendList(out []docx.Block, e *node, parent *listCtx) []docx.Block {
 	style := e.attr(nsText, "style-name")
 	l := &listCtx{style: style, levels: t.styles.lists[style]}
 	if parent != nil {
@@ -224,7 +301,6 @@ func (t *textReader) list(e *node, parent *listCtx) []docx.Block {
 		}
 		t.lastList[l.style] = l.id
 	}
-	var out []docx.Block
 	for _, item := range e.kids {
 		if !item.is(nsText, "list-item") && !item.is(nsText, "list-header") {
 			continue
@@ -236,7 +312,7 @@ func (t *textReader) list(e *node, parent *listCtx) []docx.Block {
 		if sv := item.attr(nsText, "start-value"); sv != "" {
 			il.start, _ = strconv.Atoi(sv)
 		}
-		out = append(out, t.blocks(item, &il)...)
+		out = t.appendBlocks(out, item, &il)
 	}
 	return out
 }
@@ -260,6 +336,7 @@ func (t *textReader) paragraph(e *node, list *listCtx) []docx.Block {
 				break
 			}
 		}
+		p.Style = shortName(p.Style)
 		p.StyleName = p.Style
 	}
 	if e.is(nsText, "h") {
@@ -288,15 +365,15 @@ func (t *textReader) paragraph(e *node, list *listCtx) []docx.Block {
 	}
 	base := t.styles.textProps(ps, nil)
 	var extra []docx.Block
-	p.Runs = t.inline(e, base, "", &extra)
-	p.Runs = mergeRuns(p.Runs)
+	p.Runs = mergeRuns(t.appendInline(nil, e, base, "", &extra))
+	t.count(p)
 	return append([]docx.Block{p}, extra...)
 }
 
-// inline collects the runs of a paragraph's content. Blocks found inside
+// appendInline appends the runs of a paragraph's content to out (spans
+// nest, so they are not copied from level to level). Blocks found inside
 // (tables in frames) go to extra.
-func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Block) []docx.Run {
-	var out []docx.Run
+func (t *textReader) appendInline(out []docx.Run, e *node, rp runProps, link string, extra *[]docx.Block) []docx.Run {
 	add := func(s string) {
 		if s == "" {
 			return
@@ -330,9 +407,9 @@ func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Blo
 				add("\n")
 			case "span":
 				cs := t.styles.chain("text", k.attr(nsText, "style-name"))
-				out = append(out, t.inline(k, t.styles.textProps(cs, &rp), link, extra)...)
+				out = t.appendInline(out, k, t.styles.textProps(cs, &rp), link, extra)
 			case "a":
-				out = append(out, t.inline(k, rp, k.attr(nsXlink, "href"), extra)...)
+				out = t.appendInline(out, k, rp, k.attr(nsXlink, "href"), extra)
 			case "note":
 				r := docx.Run{}
 				body := t.blocks(k.child(nsText, "note-body"), nil)
@@ -361,14 +438,14 @@ func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Blo
 			default:
 				// Fields (page numbers, dates, sequences, ...) show their
 				// current text; ruby, meta and the like their content.
-				out = append(out, t.inline(k, rp, link, extra)...)
+				out = t.appendInline(out, k, rp, link, extra)
 			}
 		case nsDraw:
 			switch k.name {
 			case "frame":
-				out = append(out, t.frame(k, rp, link, extra)...)
+				out = t.appendFrame(out, k, rp, link, extra)
 			case "a":
-				out = append(out, t.inline(k, rp, k.attr(nsXlink, "href"), extra)...)
+				out = t.appendInline(out, k, rp, k.attr(nsXlink, "href"), extra)
 			}
 		case nsOffice:
 			out = append(out, t.annotation(k, link)...)
@@ -377,16 +454,20 @@ func (t *textReader) inline(e *node, rp runProps, link string, extra *[]docx.Blo
 	return out
 }
 
-func (t *textReader) frame(f *node, rp runProps, link string, extra *[]docx.Block) []docx.Run {
-	var out []docx.Run
+func (t *textReader) appendFrame(out []docx.Run, f *node, rp runProps, link string, extra *[]docx.Block) []docx.Run {
+	start := len(out)
 	alt := strings.TrimSpace(f.child(nsSVG, "desc").textContent0())
 	if alt == "" {
 		alt = strings.TrimSpace(f.child(nsSVG, "title").textContent0())
 	}
+	// The frame's own attributes are read once, not for each picture in
+	// it that cannot be read.
+	width, height := length(f.attr(nsSVG, "width")), length(f.attr(nsSVG, "height"))
+	name := f.attr(nsDraw, "name")
 	for _, k := range f.kids {
 		switch {
 		case k.is(nsDraw, "image"):
-			img := &docx.Image{Width: length(f.attr(nsSVG, "width")), Height: length(f.attr(nsSVG, "height")), AltText: alt, Name: f.attr(nsDraw, "name")}
+			img := &docx.Image{Width: width, Height: height, AltText: alt, Name: name}
 			if !t.p.opt.NoImages {
 				img.Data, img.ContentType = t.p.image(k)
 			} else {
@@ -397,13 +478,18 @@ func (t *textReader) frame(f *node, rp runProps, link string, extra *[]docx.Bloc
 			}
 			r := rp.run()
 			r.Image, r.Link = img, link
-			out = append(out, r)
-			return out // the first usable image; others are fallbacks
+			return append(out, r) // the first usable image; others are fallbacks
 		case k.is(nsDraw, "text-box"):
-			for _, b := range t.blocks(k, nil) {
+			if t.boxDepth >= maxBoxDepth {
+				continue
+			}
+			t.boxDepth++
+			blocks := t.blocks(k, nil)
+			t.boxDepth--
+			for _, b := range blocks {
 				switch b := b.(type) {
 				case *docx.Paragraph:
-					if len(out) > 0 && len(b.Runs) > 0 {
+					if len(out) > start && len(b.Runs) > 0 {
 						out = append(out, docx.Run{Text: " "})
 					}
 					out = append(out, b.Runs...)
@@ -458,6 +544,7 @@ func (t *textReader) table(e *node) *docx.Table {
 					if len(tbl.Rows) >= 10000 || t.tooLarge {
 						return
 					}
+					t.charge(1) // a row, with or without cells
 					tbl.Rows = append(tbl.Rows, t.row(k, header, &vspan))
 				}
 			}
@@ -467,25 +554,33 @@ func (t *textReader) table(e *node) *docx.Table {
 	return tbl
 }
 
+// charge counts n cells against MaxCells.
+func (t *textReader) charge(n int) {
+	if t.charged += n; t.charged > MaxCells {
+		t.tooLarge = true
+	}
+}
+
 // cellBlocks returns the content of a table cell, reading each cell
 // element once and charging every use of it to the cell budget.
 func (t *textReader) cellBlocks(c *node) []docx.Block {
 	cc, ok := t.cells[c]
 	if ok {
-		t.charged += cc.cost
+		t.charge(cc.cost)
+		t.weight += cc.weight
+		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied {
+			t.tooLarge = true
+		}
 	} else {
-		before := t.charged
+		before, weight := t.charged, t.weight
 		cc = cachedCell{blocks: t.blocks(c, nil)}
-		cc.cost = t.charged - before
+		cc.cost, cc.weight = t.charged-before, t.weight-weight
 		if t.cells == nil {
 			t.cells = map[*node]cachedCell{}
 		}
 		t.cells[c] = cc
 	}
-	t.charged++
-	if t.charged > MaxCells {
-		t.tooLarge = true
-	}
+	t.charge(1)
 	return cc.blocks
 }
 
@@ -501,6 +596,14 @@ func (t *textReader) row(e *node, header bool, vspan *[]int) docx.TableRow {
 		if n, err := strconv.Atoi(c.attr(nsTable, "number-columns-repeated")); err == nil && n > 1 {
 			rep = min(n, 64)
 		}
+		// Read once, not for each repeat.
+		span, rs := 0, 0
+		if !covered {
+			if n, err := strconv.Atoi(c.attr(nsTable, "number-columns-spanned")); err == nil && n > 1 {
+				span = min(n, 1000)
+			}
+			rs, _ = strconv.Atoi(c.attr(nsTable, "number-rows-spanned"))
+		}
 		for range rep {
 			if t.tooLarge {
 				return row
@@ -512,17 +615,15 @@ func (t *textReader) row(e *node, header bool, vspan *[]int) docx.TableRow {
 				if (*vspan)[col] > 0 {
 					(*vspan)[col]--
 					row.Cells = append(row.Cells, docx.TableCell{Merged: true})
-					t.charged++
+					t.charge(1)
 				}
 				// Covered by a horizontal span: the spanning cell holds it.
 				col++
 				continue
 			}
-			cell := docx.TableCell{Blocks: t.cellBlocks(c)}
-			if n, err := strconv.Atoi(c.attr(nsTable, "number-columns-spanned")); err == nil && n > 1 {
-				cell.Span = min(n, 1000)
-			}
-			rs, _ := strconv.Atoi(c.attr(nsTable, "number-rows-spanned"))
+			cell := docx.TableCell{Blocks: t.cellBlocks(c), Span: span}
+			// The grid columns spanned are cells too to what is written.
+			t.charge(max(span-1, 0))
 			for k := 0; k < max(cell.Span, 1); k++ {
 				for len(*vspan) <= col+k {
 					*vspan = append(*vspan, 0)

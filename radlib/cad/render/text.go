@@ -16,6 +16,15 @@ const (
 // descent is how far letters reach below the baseline, for capitals 1 high.
 const descent = 0.3
 
+// maxLetters is how much text of one drawing is set, in bytes, so that the
+// time doesn't grow with entities times their length. The rest is grey bars.
+// The first shortText bytes of each text are free, as an entity has a cost
+// anyway: a map with a million lot numbers is drawn like any other.
+// A variable for the tests.
+var maxLetters = 1 << 23
+
+const shortText = 32
+
 // place says where a line of text is, in drawing units: a point (x, y) of the
 // layout, whose capitals are 1 high, is at start + x·along + y·up.
 type place struct{ start, along, up drawing.Point }
@@ -91,17 +100,74 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	return p, !badPoint(p.start) && !badPoint(p.along) && !badPoint(p.up)
 }
 
+// spend counts s against maxLetters and reports whether there is room for it.
+// A drawing with more different characters than the caches of Fonts hold has
+// many of its letters loaded each time, which takes a hundred times as long.
+func (p *plotter) spend(s string) bool {
+	full := p.letters >= maxLetters
+	if full && len(s) > shortText {
+		return false // don't go through it
+	}
+	others, n := 0, 0
+	for i, r := range s {
+		if n++; n > maxRunes {
+			s = s[:i] // the rest isn't set
+			break
+		}
+		if r >= 0x80 {
+			others++
+			if p.runes == nil {
+				p.runes = map[rune]bool{}
+			}
+			p.runes[r] = true
+		}
+	}
+	cost := max(len(s)-shortText, 0)
+	if len(p.runes) > maxGlyphs {
+		cost += others * rareCost
+	}
+	p.letters += cost
+	return !full || cost == 0
+}
+
+// spendStyle is spend for the font of ts, which has to be found once.
+func (p *plotter) spendStyle(ts *drawing.TextStyle) bool {
+	if _, ok := p.faces[ts]; ok {
+		return true
+	}
+	if p.letters >= maxLetters {
+		return false
+	}
+	p.letters += styleCost
+	return true
+}
+
 func (p *plotter) text(e *drawing.Text) {
-	if strings.TrimSpace(e.Value) == "" || p.check() {
+	if p.check() {
 		return
 	}
 	k, ok := p.st.look(&e.Style)
 	if !ok {
 		return
 	}
-	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle), p.check)
-	if p.err != nil {
+	rough, head := !p.spend(e.Value), e.Value
+	if rough {
+		head = head[:min(len(head), 256)] // it can be long
+	}
+	if strings.TrimSpace(head) == "" {
 		return
+	}
+	ts := p.st.textStyle(e.TextStyle)
+	rough = rough || !p.spendStyle(ts)
+	var letters []letter
+	var width float64
+	if rough {
+		width = 0.8 * float64(min(len(e.Value), maxRunes)) // about
+	} else {
+		letters, width = p.o.Fonts.layout(e.Value, ts, p.faces, p.check)
+		if p.err != nil {
+			return
+		}
 	}
 	pl, ok := placeText(e, width)
 	if !ok {
@@ -133,8 +199,8 @@ func (p *plotter) text(e *drawing.Text) {
 	if !around(-0.5, width+0.5, -1, 2).meets(p.reach) {
 		return
 	}
-	if high := math.Abs(along.Cross(up)) / along.Len(); !(high*p.dev >= 1.5) {
-		// Too small to read: a grey bar.
+	if high := math.Abs(along.Cross(up)) / along.Len(); rough || !(high*p.dev >= 1.5) {
+		// Too small to read, or too much of it: a grey bar.
 		if along.Len()*width*p.dev < 0.5 {
 			return
 		}

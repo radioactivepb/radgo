@@ -394,3 +394,27 @@ func TestTabBarOtherButtonDoesNotEndDrag(t *testing.T) {
 		t.Fatalf("left release: reorders = %v, want [[0 2]]", got)
 	}
 }
+
+// In a bar narrower than its tabs the selected one shows from its start,
+// at every layout, and the accessibility tree follows it.
+func TestTabBarNarrow(t *testing.T) {
+	b := NewTabBar()
+	b.Add("first")
+	b.Add("second")
+	r, _ := newTestRoot(t, 44, 100, Column(b))
+	b.Select(1)
+	for i := range 4 {
+		b.Relayout()
+		if err := r.Frame(); err != nil {
+			t.Fatal(err)
+		}
+		if x := b.TabRect(1).X; x != 0 {
+			t.Errorf("layout %d: the selected tab is at %v", i, x)
+		}
+		for _, n := range r.AccessTree("").Nodes {
+			if n.Name == "second" && n.Bounds.X != b.TabRect(1).X {
+				t.Errorf("layout %d: its node is at %v", i, n.Bounds.X)
+			}
+		}
+	}
+}

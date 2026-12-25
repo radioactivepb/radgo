@@ -211,6 +211,10 @@ type List struct {
 	clickRow int
 	// clickLost is how many rows SetCount took away on balance since.
 	clickLost int
+	// accPointed says that the arrow keys of the widget that keeps the
+	// keyboard from the list moved its highlight: a screen reader's focus
+	// is on that row then (accListKeyer).
+	accPointed bool
 }
 
 // NewList returns a list of n rows labeled by label.
@@ -816,12 +820,12 @@ func (l *List) Event(e Event) bool {
 			}
 			// A press on a row of a multiple selection may start a drag
 			// of all of them, so it picks only on release.
-			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|window.ModPrimary) == 0
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
 				l.clickRow, l.clickLost = i, 0
-				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
+				l.pick(i, e.Mods, e.Mods.Has(window.ModPrimary))
 				// OnSelect may have moved or removed the row (#324).
 				i, l.clickRow = l.clickRow, -1
 				if i < 0 || i >= l.count || l.clickLost > 0 {
@@ -853,7 +857,7 @@ func (l *List) Event(e Event) bool {
 		case PointerUp:
 			if l.dragging {
 				l.finishDrag(true)
-			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|ModCommand) == 0 {
+			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|window.ModPrimary) == 0 {
 				l.pick(l.pressRow, 0, false)
 			}
 			l.pressRow = -1
@@ -893,13 +897,13 @@ func (l *List) Event(e Event) bool {
 		case window.KeyEnd:
 			next = l.count - 1
 		case window.KeySpace:
-			if l.Multi && m.Has(ModCommand) {
+			if l.Multi && m.Has(window.ModPrimary) {
 				l.pick(l.cursor, 0, true)
 				return true
 			}
 			return false
 		case window.KeyA:
-			if l.Multi && m == ModCommand {
+			if l.Multi && m == window.ModPrimary {
 				for k := 0; k < l.count; k++ {
 					if !l.IsSectionHeader(k) {
 						l.selected[k] = true
@@ -936,7 +940,7 @@ func (l *List) Event(e Event) bool {
 				return true // nothing but headers
 			}
 		}
-		if m.Has(ModCommand) && l.Multi {
+		if m.Has(window.ModPrimary) && l.Multi {
 			l.cursor = next // move the cursor without selecting
 			l.ScrollToRow(next)
 			l.Invalidate()

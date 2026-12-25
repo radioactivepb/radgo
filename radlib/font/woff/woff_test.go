@@ -110,11 +110,11 @@ func TestErrors(t *testing.T) {
 		t.Errorf("not woff: %v", err)
 	}
 	w, _ := os.ReadFile("testdata/sub.woff2")
-	if _, err := Decode(w, 1000); err != ErrTooBig {
+	if _, err := Decode(w, 1000); err != ErrTooLarge {
 		t.Errorf("limit: %v", err)
 	}
 	w1, _ := os.ReadFile("testdata/sub.woff")
-	if _, err := Decode(w1, 1000); err != ErrTooBig {
+	if _, err := Decode(w1, 1000); err != ErrTooLarge {
 		t.Errorf("limit woff1: %v", err)
 	}
 }

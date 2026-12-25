@@ -3,8 +3,11 @@
 package window
 
 import (
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -164,6 +167,148 @@ func TestWaylandFakeCustomTitleBar(t *testing.T) {
 	w.SetTitleBarAreas(TitleBarArea{gfx.Rect{W: 300, H: 200}, TitleBarDrag})
 	press(21, wayland.BtnLeft)
 	wlPump(t, a, "move after SetTitleBarAreas", func() bool { return titleBarWlCount(s, "xdg_toplevel", 5) == 2 })
+	if err := a.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Areas that change under a still pointer move it between the content
+// and the title bar at once: the compositor sends no motion to say so,
+// and a press, a scroll and the cursor's shape all depend on it (#466).
+func TestWaylandFakeTitleBarAreasUnderStillPointer(t *testing.T) {
+	t.Setenv("RADUI_BACKEND", "wayland")
+	f := &titleBarWlFake{}
+	s := newWlFake(t, wlFakeOptions{
+		Globals: []wlFakeGlobal{{"wl_seat", 9}, {"zxdg_decoration_manager_v1", 1}},
+		Hook:    f.hook,
+	})
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	// PreferSystemTitleBar, so that the compositor can take the title bar
+	// over further down.
+	w, err := a.NewWindow(Options{Title: "custom", Width: 300, Height: 200, CustomTitleBar: true, PreferSystemTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ww := w.be.(*wlWindow)
+	wlPump(t, a, "pointer", func() bool { return f.ptr() != 0 && len(s.requests("zxdg_toplevel_decoration_v1")) > 0 })
+	w.SetCursor(CursorCrosshair)
+	drag := TitleBarArea{gfx.Rect{W: 300, H: 30}, TitleBarDrag}
+	deco := s.requests("zxdg_toplevel_decoration_v1")[0].id
+	s.send(deco, 0, uint32(wayland.DecorationClientSide))
+	wlPump(t, a, "client-side", func() bool { return ww.csd })
+	w.SetTitleBarAreas(drag)
+	m := float64(ww.marginW())
+	if m == 0 {
+		t.Fatal("no resize margin, want the app's own frame")
+	}
+	surf, ptr := ww.surface.ID(), f.ptr()
+
+	// words are the input events among evs, one word each.
+	words := func(evs []Event) (out []string) {
+		for _, e := range evs {
+			switch e := e.(type) {
+			case PointerEvent:
+				out = append(out, fmt.Sprintf("%s(%g,%g)", map[PointerKind]string{PointerEnter: "enter", PointerLeave: "leave", PointerMove: "move"}[e.Kind], e.X, e.Y))
+			case ButtonEvent:
+				out = append(out, map[bool]string{true: "down", false: "up"}[e.Pressed])
+			case ScrollEvent:
+				out = append(out, "scroll")
+			}
+		}
+		return out
+	}
+	// want waits for the app to have been given events, then a moment
+	// longer for any that should not come.
+	want := func(what, events string) {
+		t.Helper()
+		var got []string
+		for end := time.Now().Add(2 * time.Second); len(got) < len(strings.Fields(events)) && time.Now().Before(end); {
+			got = append(got, words(titleBarWlPumpFor(a, 10))...)
+		}
+		got = append(got, words(titleBarWlPumpFor(a, 50))...)
+		if g := strings.Join(got, " "); g != events {
+			t.Errorf("%s: the app got %q, want %q", what, g, events)
+		}
+	}
+	button := func(serial, state uint32) {
+		s.send(ptr, 3, serial, uint32(0), uint32(wayland.BtnLeft), state)
+		s.send(ptr, 5)
+	}
+	press := func(serial uint32) {
+		button(serial, 1)
+		button(serial+1, 0)
+	}
+	scroll := func() {
+		s.send(ptr, 4, uint32(0), uint32(0), fx(10)) // axis, vertical
+		s.send(ptr, 5)
+	}
+	moves := func() int { return titleBarWlCount(s, "xdg_toplevel", 5) }
+
+	titleBarWlPumpFor(a, 50)                             // what opening the window queued
+	s.send(ptr, 0, uint32(10), surf, fx(10+m), fx(10+m)) // enter
+	s.send(ptr, 5)
+	want("on the drag area", "")
+	if c := ww.effectiveCursor(); c != CursorDefault {
+		t.Errorf("cursor %v on the drag area, want the default", c)
+	}
+
+	// The area is taken away, as when a menu opens.
+	w.SetTitleBarAreas()
+	want("area taken away", "enter(10,10)")
+	if c := ww.effectiveCursor(); c != CursorCrosshair {
+		t.Errorf("cursor %v over the content, want the app's", c)
+	}
+	press(11)
+	want("press where the area was", "down up move(10,10)") // the release looks again
+	scroll()
+	want("scroll where the area was", "scroll")
+	w.SetTitleBarAreas()
+	want("the same areas again", "")
+
+	// And put back.
+	w.SetTitleBarAreas(drag)
+	want("area put back", "leave(10,10)")
+	if c := ww.effectiveCursor(); c != CursorDefault {
+		t.Errorf("cursor %v back on the drag area, want the default", c)
+	}
+	n := moves()
+	press(13)
+	evs := wlPump(t, a, "move from the area put back", func() bool { return moves() == n+1 })
+	if g := words(evs); len(g) != 0 {
+		t.Errorf("press on the area: the app got %q, want nothing", g)
+	}
+	want("press on the area", "")
+
+	// A button held on the content stays the app's, whatever the areas
+	// become, until it is released.
+	w.SetTitleBarAreas()
+	want("area taken away again", "enter(10,10)")
+	button(15, 1)
+	want("button down", "down")
+	w.SetTitleBarAreas(drag)
+	want("area put back under a held button", "")
+	button(16, 0)
+	want("button up", "up leave(10,10)")
+
+	// The compositor takes the title bar over: the areas stop applying,
+	// then apply again when it hands it back.
+	s.send(deco, 0, uint32(wayland.DecorationServerSide))
+	want("title bar the compositor's", fmt.Sprintf("enter(%g,%g)", 10+m, 10+m)) // no margin now
+	press(19)
+	want("press with the compositor's title bar", fmt.Sprintf("down up move(%g,%g)", 10+m, 10+m))
+	s.send(deco, 0, uint32(wayland.DecorationClientSide))
+	want("title bar the app's again", "leave(10,10)")
+
+	// No pointer on the window, nothing to report.
+	s.send(ptr, 1, uint32(17), surf) // leave
+	s.send(ptr, 5)
+	want("pointer gone", "")
+	w.SetTitleBarAreas()
+	want("areas changed with the pointer elsewhere", "")
 	if err := a.Err(); err != nil {
 		t.Fatal(err)
 	}

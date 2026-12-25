@@ -26,13 +26,16 @@
 // Keywords are read in any case. A keyword or a value may be
 // double-quoted: inside quotes white space is kept, and a backslash makes
 // the next byte stand for itself (\n, \r and \t stand for newline,
-// carriage return and tab). A quoted token is never a keyword. A "#" that
-// stands where a keyword may, comments out the rest of its line; where a
-// value is expected, as after "password", it is part of the value. (curl
-// 8.23 reads a comment that follows other tokens on a line as tokens.) A
-// "macdef" token ends the entry and starts a macro definition, which runs
-// to the next empty or blank line and is skipped. Unknown tokens are
-// ignored.
+// carriage return and tab). A quoted token is never a keyword, and one that
+// does not end on its line makes the file broken, as for curl. A "#" that
+// stands where a keyword may comments out the rest of its line; in a value
+// on its keyword's line it is part of the value. (curl 8.23 reads a comment
+// that follows other tokens on a line as tokens.) A value may be on a later
+// line than its keyword, but a line that starts with an unquoted "machine",
+// "default" or "macdef" never holds one, so a keyword without a value takes
+// nothing from the next entry. A "macdef" token ends the entry and starts a
+// macro definition, which runs to the next empty or blank line and is
+// skipped. Unknown tokens are ignored.
 //
 // There is no way to ask for the entry of one login among several for a
 // host, as curl does for a URL with a user name.
@@ -176,7 +179,8 @@ func find(data []byte, host string) (Entry, bool, error) {
 		applies  bool // the current entry is for host
 		complete bool // and it gives a login or a password
 	)
-	for {
+	// Nothing after a broken token is read: it may belong to another entry.
+	for !s.broken {
 		tok, quoted, more := s.next(false)
 		if !more {
 			break
@@ -193,16 +197,16 @@ func find(data []byte, host string) (Entry, bool, error) {
 			e, applies = Entry{}, false
 			switch kw {
 			case "machine":
-				name, _, more := s.next(true)
-				applies = more && host != "" && lower(name) == lower(host)
+				name, atEnd := s.value()
+				applies = !atEnd && !s.broken && host != "" && lower(name) == lower(host)
 			case "default":
 				applies = true
 			default:
 				s.skipMacro()
 			}
 		case "login", "password", "account":
-			v, _, more := s.next(true)
-			if !more || !applies {
+			v, atEnd := s.value()
+			if atEnd || s.broken || !applies {
 				continue
 			}
 			switch kw {
@@ -248,9 +252,30 @@ func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
+// value returns the value of the keyword just read; atEnd says that the
+// input ended instead. The value is "" before a line that starts an entry or
+// a macro: nothing is taken from there. A "#" on the keyword's line is part
+// of the value.
+func (s *scanner) value() (v string, atEnd bool) {
+	after := s.pos
+	for s.pos < len(s.src) && isSpace(s.src[s.pos]) {
+		if s.src[s.pos] == '\n' {
+			// On a later line: a token like any other.
+			tok, quoted, more := s.next(false)
+			if kw := lower(tok); more && !quoted && (kw == "machine" || kw == "default" || kw == "macdef") {
+				s.pos = after
+				return "", false
+			}
+			return tok, !more
+		}
+		s.pos++
+	}
+	v, _, more := s.token()
+	return v, !more
+}
+
 // next returns the next token; more is false at the end of the input, and
-// after a quoted token that does not end. value says that a value is
-// expected, where "#" starts no comment. A quoted token may be empty.
+// after a quoted token that does not end. A quoted token may be empty.
 func (s *scanner) next(value bool) (tok string, quoted, more bool) {
 	for s.pos < len(s.src) {
 		c := s.src[s.pos]
@@ -268,6 +293,11 @@ func (s *scanner) next(value bool) (tok string, quoted, more bool) {
 		}
 		break
 	}
+	return s.token()
+}
+
+// token returns the token at pos; more is false at the end of the input.
+func (s *scanner) token() (tok string, quoted, more bool) {
 	if s.pos >= len(s.src) {
 		return "", false, false
 	}
@@ -282,11 +312,14 @@ func (s *scanner) next(value bool) (tok string, quoted, more bool) {
 	var b strings.Builder
 	for s.pos < len(s.src) {
 		c := s.src[s.pos]
+		if c == '\n' {
+			break // unterminated: the rest of the line
+		}
 		s.pos++
 		switch {
 		case c == '"':
 			return b.String(), true, true
-		case c == '\\' && s.pos < len(s.src):
+		case c == '\\' && s.pos < len(s.src) && s.src[s.pos] != '\n':
 			c = s.src[s.pos]
 			s.pos++
 			switch c {

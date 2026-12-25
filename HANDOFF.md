@@ -43,7 +43,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
-| none | 0.6.x | `v0.6.2` | `main` |
+| none | 0.6.x | `v0.6.3` | `main` |
 
 - **`main` = the 0.6.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.7` = the integration line of 0.7.0, cut from `main` right after v0.6.0.** Work branches are `v0.7-<issue>-<slug>`, cut from `v0.7`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` to `v0.6` ended with their releases.
@@ -96,6 +96,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.6.0 released Dec 25, 2026** with Josh's yes (Dec 24, 10:34 PM CT: "same with 0.6.0", after "release 0.5.3 when green"). Notes: [release/v0.6.0-notes.md](release/v0.6.0-notes.md); they list what was tried on real machines and the known limits.
 - **v0.6.1 released Dec 25, 2026** with Josh's yes (Dec 24, 11:49 PM CT: "0.6.0 can be released when ci is green. same goes for 0.6.1"). Fixes only: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
 - **v0.6.2 released Dec 25, 2026** with Josh's yes (Dec 25, 1:28 AM CT: "express permission to do releases if ci is green"). Fixes only: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
+- **v0.6.3 released Dec 25, 2026** with the same yes. A security audit's fixes and others, no new API: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 
@@ -142,7 +143,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 Run from the repo root; everything is one module.
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.
 - `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages. `GOARCH=386 go test -short` passes on touched packages. The RadUI widget race run takes about 7 minutes, so use `-timeout 30m`.
-- **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`.
+- **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`. A new name of a Stable package needs an `Experimental:` mark or a line in the root `api-new.txt`. At each release tag, delete the lines of both files that the tag ships.
 - After a change to `radlib/image/gfx`, run `go generate ./radui/gfx/`: a stale `radui/gfx/alias.go` fails CI. There is no re-pin step any more: RadUI always builds against the RadLib in the same tree.
 - Test the combined merge before pushing.
 - **CI has two sides.** Forgejo (`.forgejo/workflows/`, runs as root without CAP_SYS_ADMIN) runs the quick Linux gates on every push: gofmt, build, vet, 386 `-short`, ffi-live, desktop builds, X11, apicompat, govulncheck. Its `-race` jobs run only on a manual dispatch. `mirror.yml` pushes a cleaned copy of radgo to the public `github.com/radioactivepb/radgo`, where `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (`-race`) and 386, macOS arm64 (Intel Macs are only compiled, by Forgejo), Windows amd64/386/arm64, with the interop tools from `scripts/ci-install-tools.sh`. Read both with `scripts/ci-status.sh <commit>` (needs `RADON_GIT_TOKEN`, and `RADON_GH_TOKEN` or a signed-in `gh`). Never push to GitHub by hand; fix on Forgejo.
@@ -155,7 +156,7 @@ Run from the repo root; everything is one module.
 |---|---|
 | `radlib/`, `radui/` | The code. Their README.md files are the package catalogues ([radlib/README.md](radlib/README.md), [radui/README.md](radui/README.md)). |
 | [README.md](README.md), [MIGRATING.md](MIGRATING.md) | What radgo is; how apps move from radlib-go/radui-go v2. |
-| [API.md](API.md), `api-breaks.txt` | API style and stability policy; the apicompat allowlist. |
+| [API.md](API.md), `api-breaks.txt`, `api-new.txt` | API style and stability policy; the apicompat allowlist and accepted new names. |
 | [CHANGELOG.md](CHANGELOG.md), `release/` | Changes by version; release notes for radgo versions. Old notes are in `release/archive/radlib/` and `release/archive/radui/`. |
 | [TASKS.md](TASKS.md), [TEAM.md](TEAM.md), [PROJECT.md](PROJECT.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md) | Process and policy files, one set for the module. `team/` has the role skill texts. |
 | `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |

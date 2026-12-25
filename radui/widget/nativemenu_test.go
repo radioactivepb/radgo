@@ -210,18 +210,18 @@ func TestMenuBarNativeKeyOrder(t *testing.T) {
 	}
 	f.Focus()
 	typeText(r, "hello")
-	press(r, window.KeyA, ModCommand)
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
+	press(r, window.KeyC, window.ModPrimary)
 	if r.Clipboard() != "hello" || copied != 0 {
 		t.Errorf("Primary+C in a field: clipboard %q, Copy item ran %d times", r.Clipboard(), copied)
 	}
-	press(r, window.KeyS, ModCommand)
+	press(r, window.KeyS, window.ModPrimary)
 	if saved != 1 {
 		t.Errorf("Primary+S: Save ran %d times", saved)
 	}
 	// Without a focused field the item gets the key.
 	r.SetFocus(nil)
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	if copied != 1 {
 		t.Errorf("Primary+C unfocused: Copy ran %d times", copied)
 	}

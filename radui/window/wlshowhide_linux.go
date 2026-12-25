@@ -18,6 +18,7 @@ func (ww *wlWindow) hide() {
 	if ww.top == nil || ww.hidden {
 		return
 	}
+	ww.letGo()
 	ww.keepMax, ww.keepFull = ww.maximized, ww.fullscreen
 	if ww.exported != nil {
 		ww.exported.Destroy() // xdg-foreign exports a toplevel

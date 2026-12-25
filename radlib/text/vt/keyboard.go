@@ -1,18 +1,14 @@
 package vt
 
-import "strconv"
+import (
+	"strconv"
 
-// The kitty keyboard protocol's progressive enhancement flags
-// (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
-const (
-	KeyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
-	KeyEventTypes                     // report repeats and releases
-	KeyAlternates                     // report shifted and base-layout keys
-	KeyAllAsEscapes                   // text keys and modifiers as CSI u too
-	KeyText                           // embed the text a key types
-
-	keyFlagsMask = KeyDisambiguate | KeyEventTypes | KeyAlternates | KeyAllAsEscapes | KeyText
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
+
+// keyFlagsMask are the kitty keyboard protocol's flags that there are
+// (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
+const keyFlagsMask = keys.KittyDisambiguate | keys.KittyEventTypes | keys.KittyAlternates | keys.KittyAllKeys | keys.KittyText
 
 // keyStackSize is how many pushed flag sets a screen remembers; a push
 // onto a full stack drops the oldest.
@@ -102,6 +98,7 @@ func (s *Screen) kittyKeyboard(p *params, private byte) {
 // own are sent as CSI 27 ; modifiers ; code ~.
 func (s *Screen) modifyOtherKeys(p *params, final byte) {
 	if p.n == 0 || p.vals[0] != 4 {
+		s.unknown()
 		return
 	}
 	level := 0

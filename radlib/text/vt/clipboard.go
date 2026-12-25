@@ -12,7 +12,7 @@ type ClipboardRequest struct {
 	Query   bool   // the program wants the contents (answer with ClipboardReply)
 	Data    []byte // what to store, when not a query; empty clears
 
-	sel  string // the selection parameter as sent, echoed in the reply
+	sel  string // the selections named, for the reply
 	term string
 }
 
@@ -31,14 +31,20 @@ func (s *Screen) ClipboardReply(req ClipboardRequest, data []byte) {
 // text to store, or "?" to ask for the contents.
 func (s *Screen) oscClipboard(args []byte) {
 	if s.onClipboard == nil {
+		s.unknown()
 		return
 	}
 	sel, data, ok := bytes.Cut(args, []byte{';'})
 	if !ok {
+		s.unknown()
 		return
 	}
 	var clip, primary bool
+	var known []byte // each selection xterm has a letter for, once, as xterm answers
 	for _, c := range sel {
+		if bytes.IndexByte([]byte("cpqs01234567"), c) >= 0 && bytes.IndexByte(known, c) < 0 {
+			known = append(known, c)
+		}
 		switch c {
 		case 'c':
 			clip = true
@@ -50,9 +56,10 @@ func (s *Screen) oscClipboard(args []byte) {
 		clip = true
 	}
 	if !clip && !primary {
-		return // cut buffers and the like
+		s.unknown() // cut buffers and the like
+		return
 	}
-	req := ClipboardRequest{sel: string(sel), term: s.oscTerminator()}
+	req := ClipboardRequest{sel: string(known), term: s.oscTerminator()}
 	if string(data) == "?" {
 		req.Query = true
 		req.Primary = !clip

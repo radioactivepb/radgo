@@ -249,6 +249,18 @@ A gap in an API is acceptable; incorrect behaviour is not.
   `Experimental:` is the status line; a package has exactly one kind.
   `TestPackageStatus` in internal/apicompat fails for a package without
   one. Internal packages and commands are exempt.
+- One part of a stable package can be experimental by itself: the doc
+  comment of the name (func, type, method, field, interface method, const
+  or var) has a paragraph that starts `// Experimental: <why, or since
+  when>`. On a type it covers the type's fields, methods and constants; on a
+  const or var group, or on the first line of a block of lines, it covers
+  them all (the rules are in internal/apicompat/doc.go, "Marked names").
+  Such a name is outside the promise until the mark is removed. Never add a
+  mark to a name that was released without one: that takes back a promise,
+  and apicompat fails it (demoted).
+- A new name in a stable package is either marked so, or promised from the
+  release that ships it and listed in the root `api-new.txt`; apicompat
+  fails a new name that is neither.
 - A package that is incomplete, or whose behaviour has not been checked
   that way, is **experimental**. Its package doc carries a section
 

@@ -22,13 +22,13 @@
 // line, user, start time, CPU time and resident memory. Fields the
 // system does not let the caller read (another user's command line on
 // macOS, a protected process on Windows) are left at their zero value;
-// that is not an error. Descendants walks the parent links of a
-// snapshot. Cwd reads a process's working directory.
+// that is not an error. Descendants and Ancestors walk the parent links
+// of a snapshot, down and up. Cwd reads a process's working directory.
 //
 // A snapshot is not atomic: processes start and end while it is taken,
 // so a parent may be missing and a PID may already belong to another
 // process by the time the caller acts on it. Start time tells two
-// processes with the same PID apart, and EndTree and Group check it
+// processes with the same PID apart, and End, EndTree and Group check it
 // before they signal.
 //
 // # Ending trees
@@ -40,8 +40,9 @@
 // grace period, then forces the rest and waits, with a context, until
 // every member is gone. Group.Kill forces at once. EndTree does the same
 // for a process not started with Start (another program's, or a shell
-// started with sys/pty.Start), following parent links only. WaitExit
-// waits for any process to end.
+// started with sys/pty.Start), following parent links only. End ends one
+// process from a snapshot, without its descendants, and only if it is
+// still the same one. WaitExit waits for any process to end.
 //
 // Graceful means SIGTERM on Linux and macOS. On Windows, which has no
 // such signal, it means WM_CLOSE to each process's visible top-level
@@ -70,8 +71,15 @@
 //   - Linux: /proc, and pidfd_send_signal (Linux 5.3 and later, else
 //     kill) so that a signal never reaches a recycled PID. Tested.
 //   - macOS: libproc (proc_listallpids, proc_pidinfo, proc_pidpath) and
-//     sysctl KERN_PROCARGS2 through sys/ffi, and kill. Group waits use
-//     kqueue NOTE_EXIT. Tested on GitHub's Macs.
+//     sysctl KERN_PROCARGS2 and KERN_PROC through sys/ffi, and kill.
+//     Group waits use kqueue NOTE_EXIT. Tested on GitHub's Macs.
+//     Another user's process, a setuid program the caller started (top)
+//     and a zombie have PID, parent, group, user, start time, executable
+//     and name, but no command line, CPU time or memory (ps is setuid
+//     root and shows those). The system keeps only 16 bytes of the name
+//     for them; when the executable's file name starts with those, Name
+//     is that file name, up to the 31 bytes it has for the caller's own
+//     processes, and else the 16 bytes (as for a zombie).
 //   - Windows: Toolhelp snapshots, NtQueryInformationProcess for the
 //     command line (Windows 8.1 and later), the process environment block
 //     for the working directory, and job objects. Tested on GitHub's
@@ -83,10 +91,12 @@
 //
 // # Status
 //
-// Experimental: tested on Linux, macOS and Windows, the last two on
-// GitHub's machines only. The structure offsets the package reads
-// (proc_taskallinfo, PROCESS_MEMORY_COUNTERS, the process environment
-// block) are taken from the system headers. Stopping a console program
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// Tested on Linux, macOS and Windows. The structure offsets the package reads
+// (proc_taskallinfo, kinfo_proc, PROCESS_MEMORY_COUNTERS, the process
+// environment block) are taken from the system headers. Stopping a console program
 // gracefully is not tested on Windows.
 package proc
 
@@ -97,6 +107,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -133,8 +144,9 @@ type Process struct {
 	PGID int
 	// Name is the system's short name for the process: the executable's
 	// file name on Linux when it starts with the kernel's 15-byte comm
-	// name (else comm itself), pbi_name on macOS, the image file name
-	// ("notepad.exe") on Windows.
+	// name (else comm itself), pbi_name on macOS (for another user's
+	// process see the package doc), the image file name ("notepad.exe")
+	// on Windows.
 	Name string
 	// Exe is the absolute path of the executable, or "" when unreadable.
 	// On Linux an executable deleted or replaced since the process
@@ -160,7 +172,7 @@ type Process struct {
 	// RSS is the resident memory in bytes (the working set on Windows).
 	RSS uint64
 	// Zombie is set for a process that has ended but whose parent has not
-	// yet collected its exit status (Linux and macOS). Most other fields
+	// yet collected its exit status (Linux and macOS). Exe, Args and RSS
 	// are then empty.
 	Zombie bool
 }
@@ -261,8 +273,9 @@ func WaitExit(ctx context.Context, pid int) error {
 		return err
 	}
 	return pollUntil(ctx, func() bool {
-		p, err := find(pid)
-		return err != nil || p.Zombie || !sameStart(p, first)
+		// A failure to read says nothing about the process: ask again.
+		done, err := ended(first)
+		return err == nil && done
 	})
 }
 
@@ -276,6 +289,10 @@ func WaitExit(ctx context.Context, pid int) error {
 // A PID of zero or less names no process: EndTree returns nil without
 // signalling anything (on Unix, kill(0) and kill(-n) would address whole
 // process groups).
+//
+// On Windows only visible windows are asked, so a program that has none
+// showing, such as one in the notification area, is forced after grace;
+// ask it with sys/appctl.AskQuit first, which also lets it refuse.
 //
 // EndTree checks each process's start time before it signals, so a PID
 // that has been recycled is left alone. Ending another user's processes
@@ -324,7 +341,7 @@ func (t *tree) alive(list []Process) []Process {
 	var live []Process
 	seen := map[int]bool{}
 	add := func(p Process) {
-		if p.Zombie || seen[p.PID] {
+		if gone(p) || seen[p.PID] {
 			return
 		}
 		seen[p.PID] = true
@@ -651,4 +668,10 @@ func (g *Group) check() error {
 		return ErrClosed
 	}
 	return nil
+}
+
+// gone reports whether p has ended and only waits to be collected. macOS
+// says nothing but the PID about such a process.
+func gone(p Process) bool {
+	return p.Zombie || (runtime.GOOS == "darwin" && p.Start.IsZero())
 }

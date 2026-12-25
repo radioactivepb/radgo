@@ -1,5 +1,5 @@
-// Package keymap turns the key events of package window into the keys and
-// modifiers that radlib/text/vt/keys encodes for the program in a terminal.
+// Package keymap turns the key events of package window into those that
+// radlib/text/vt/keys encodes for the program in a terminal.
 //
 // It is for terminals that take their keys from a window themselves.
 // Package terminal has a widget that does all of it.
@@ -11,6 +11,8 @@
 package keymap
 
 import (
+	"runtime"
+
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -63,29 +65,56 @@ func Mods(m window.Mods) keys.Mods {
 	}
 }
 
-// Key returns the key of e and the modifiers held with it. A key of the
-// keypad that navigates now (see window.KeyEvent.NavKey) is that
-// navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5. If Shift
-// made it navigate while Num Lock is on, that Shift is not in the
-// modifiers.
-func Key(e window.KeyEvent) (keys.Code, keys.Mods) {
+// Key returns the key event e for keys.Encode, but for its Text: that comes
+// with the TextEvent after it.
+//
+// A key of the keypad that navigates now (see window.KeyEvent.NavKey) is that
+// navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. On
+// macOS Option chooses characters, so with a press it is among the modifiers
+// used up, unless e.Layout says that it made no difference. That is so while
+// the window has Option act as Alt (window.Window.SetOptionAsAlt).
+func Key(e window.KeyEvent) keys.Key {
 	probe := e
 	if e.Key == window.KeyKP5 { // NavKey has none for it
 		probe.Key = window.KeyKP4
 	}
-	if probe.NavKey() == probe.Key {
-		return Code(e.Key), Mods(e.Mods)
+	if probe.NavKey() != probe.Key {
+		return Nav(e)
 	}
-	return Nav(e.Key, e.Mods)
+	return key(e)
 }
 
-// Nav is Key for a key k of the keypad that is known to navigate, as one
-// is whose press no text followed. For any other key it is Code and Mods.
-func Nav(k window.Key, m window.Mods) (keys.Code, keys.Mods) {
-	c := Code(k)
-	nav := c.Nav()
-	if nav != c && m.Has(window.ModNumLock) {
-		m &^= window.ModShift
+// key is Key for a key that does not navigate.
+func key(e window.KeyEvent) keys.Key {
+	l := e.Layout
+	k := keys.Key{
+		Code: Code(e.Key), Position: Code(l.Position), Plain: l.Plain, Shifted: l.Shifted, Typed: l.Typed,
+		Mods: Mods(e.Mods), Used: Mods(l.Consumed),
 	}
-	return nav, Mods(m)
+	switch {
+	case !e.Pressed:
+		k.Event = keys.Release
+	case e.Repeat:
+		k.Event = keys.Repeat
+	}
+	k.Used.Alt = k.Used.Alt || runtime.GOOS == "darwin" && optionChooses(e)
+	return k
+}
+
+// optionChooses reports whether e is the press of a key on a Mac with an Option held
+// that chooses a character: one that is not Alt.
+func optionChooses(e window.KeyEvent) bool {
+	return e.Pressed && e.Mods.Has(window.ModAlt) && (e.Layout.Typed == 0 || e.Layout.Consumed.Has(window.ModAlt))
+}
+
+// Nav is Key for a key of the keypad that is known to navigate, as one is
+// whose press no text followed. If Shift made it navigate while Num Lock is
+// on, that Shift is not in the modifiers. For any other key it is Key.
+func Nav(e window.KeyEvent) keys.Key {
+	k := key(e)
+	if nav := k.Code.Nav(); nav != k.Code {
+		k = keys.Key{Code: nav, Mods: k.Mods, Event: k.Event}
+		k.Mods.Shift = k.Mods.Shift && !k.Mods.Num
+	}
+	return k
 }

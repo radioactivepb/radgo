@@ -16,12 +16,10 @@ import (
 )
 
 // RichEditorOptions configures NewRichEditor. Nil means the defaults.
-//
-// Experimental: new in 0.3.
 type RichEditorOptions struct {
 	// Markdown is the syntax SetMarkdown reads and Markdown writes. Nil
-	// means markdown.GFM. MaxMarkdownBytes zero means no limit here:
-	// Markdown returns "" for content over a limit.
+	// means markdown.GFM. A MaxMarkdownBytes of zero means no limit
+	// here; with one set, Markdown returns "" for content over it.
 	Markdown *markdown.Options
 }
 
@@ -62,9 +60,6 @@ type RichEditorOptions struct {
 // Markdown typed in the text becomes formats (Autoformat). SetStyler
 // takes a spellcheck.Checker to underline misspelled words, and its
 // MenuFor gives the suggestions for ContextMenu.
-//
-// Experimental: new in 0.3; its API may grow or change before it is
-// declared stable.
 type RichEditor struct {
 	ax richAccess
 	Base
@@ -118,8 +113,6 @@ type RichEditor struct {
 	// "snake_case"): a closing mark that turns out to be in one goes back
 	// to text at the next key.
 	// NewRichEditor turns it on; set false to turn it off.
-	//
-	// Experimental: new in 0.4.
 	Autoformat bool
 
 	area *TextArea
@@ -153,8 +146,6 @@ type RichEditor struct {
 }
 
 // NewRichEditor returns an empty RichEditor.
-//
-// Experimental: new in 0.3.
 func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	o := markdown.GFM
 	if opt != nil && opt.Markdown != nil {
@@ -491,26 +482,18 @@ func (e *RichEditor) para(i int, para string) *richPara {
 // code, kept source and raw HTML (IsCode), and a wavy underline that
 // reaches into them is left out whole. The styler is told the current
 // text at once, as TextArea.SetStyler tells it.
-//
-// Experimental: new in 0.4.
 func (e *RichEditor) SetStyler(s TextStyler) { e.area.SetStyler(s) }
 
 // Styler returns the styler set with SetStyler.
-//
-// Experimental: new in 0.4.
 func (e *RichEditor) Styler() TextStyler { return e.area.Styler() }
 
 // Restyle asks the styler for every paragraph's styles again, after they
 // changed without an edit.
-//
-// Experimental: new in 0.4.
 func (e *RichEditor) Restyle() { e.area.Restyle() }
 
 // IsCode reports whether any of bytes [start, end) of Text is code (a
 // code span or block), Markdown kept as source or raw HTML: text that is
 // not prose. With start equal to end it looks at the character there.
-//
-// Experimental: new in 0.4.
 func (e *RichEditor) IsCode(start, end int) bool {
 	t := e.Text()
 	start = max(0, min(start, len(t)))
@@ -828,8 +811,6 @@ func (e *RichEditor) edit(a, b int, s string, ins *richRun, post func(t string, 
 // A Replace that would make the text longer than SetMaxLength allows is
 // refused whole, as TextArea.Replace is. An offset inside a multi-byte
 // character moves back to its start.
-//
-// Experimental: new in 0.4.
 func (e *RichEditor) Replace(start, end int, s string) {
 	t := e.Text()
 	a := max(0, min(start, end, len(t)))

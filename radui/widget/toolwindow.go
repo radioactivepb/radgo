@@ -23,15 +23,11 @@ import (
 
 // ErrNoToolWindow is OpenToolWindow's error when the Root's host cannot
 // open tool windows: it is not a *window.Window.
-//
-// Experimental: new in 0.3.
 var ErrNoToolWindow = errors.New("widget: tool windows need a window.Window host")
 
 // ToolWindowOptions are the settings of Root.OpenToolWindow. The zero
 // value opens an untitled window at its content's natural size, placed
 // by the desktop.
-//
-// Experimental: new in 0.3.
 type ToolWindowOptions struct {
 	// Title is the window's title.
 	Title string
@@ -110,8 +106,6 @@ type toolRoot struct {
 // a widget tree (a Root, or another widget's children): take it out
 // first, or OpenToolWindow returns an error and opens nothing. Call it
 // on the UI goroutine.
-//
-// Experimental: new in 0.3.
 func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error) {
 	if r.newToolHost == nil {
 		return nil, ErrNoToolWindow

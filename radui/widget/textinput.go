@@ -198,8 +198,6 @@ func (f *TextField) SetText(s string) {
 // also when it runs for a change of v. Binding again (or BindText(nil))
 // ends the previous binding. A SearchField or password field binds the
 // same way. See Bind.
-//
-// Experimental: see Value.
 func (f *TextField) BindText(v *Value[string]) (unbind func()) {
 	return f.bound.bind(v, func(s string) {
 		if f.Text() != s {
@@ -884,8 +882,6 @@ func (a *TextArea) SetText(s string) {
 // the old text back. An OnChange that normalizes with SetText or Replace
 // makes an edit, also when it runs for a change of v. Binding again (or
 // BindText(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (a *TextArea) BindText(v *Value[string]) (unbind func()) {
 	return a.bound.bind(v, func(s string) {
 		if a.Text() != s {

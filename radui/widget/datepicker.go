@@ -81,8 +81,6 @@ func (d *DatePicker) SetSelected(day time.Time) {
 // picks set v before OnChange is called. Make v with
 // NewValueFunc(day, time.Time.Equal). Binding again (or
 // BindSelected(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func()) {
 	return d.bound.bind(v, func(day time.Time) {
 		if !day.Equal(d.cal.sel) {

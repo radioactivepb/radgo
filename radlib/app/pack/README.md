@@ -25,7 +25,9 @@ app := &pack.App{
 bundle, err := app.Bundle("dist") // dist/Notes.app
 ```
 
-Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first. The Go linker ad\-hoc signs darwin binaries, which is enough to run them locally; distributing outside the App Store also needs a Developer ID signature and notarization (codesign and notarytool, on a Mac), done after Bundle.
+Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first.
+
+Signing. A bundle must be signed before macOS treats it as an app: the signature the Go linker puts in an arm64 program covers neither Info.plist nor the resources, and macOS refuses, for one, the notifications of such a bundle. App.AdHocSign signs it ad hoc on any system, which is enough to run it. Distributing outside the App Store also needs a Developer ID signature and notarization (codesign and notarytool, on a Mac), done after Bundle.
 
 The URL schemes and document types written here are what sys/assoc reads at run time on macOS.
 
@@ -226,6 +228,21 @@ type App struct {
     ReleaseDate time.Time
     Terminal    bool // a command-line program
 
+    // AdHocSign makes Bundle seal the .app and sign it ad hoc, on any
+    // system, as "codesign --sign -" does. macOS treats such a bundle as
+    // an app with an identity of its own, which it wants before it shows
+    // the app's notifications; without it only the program carries a
+    // signature, and only when the Go linker gave it one (arm64). The
+    // signature names no signer, so Gatekeeper treats a downloaded app as
+    // it would without. Each architecture of a universal Executable is
+    // signed.
+    //
+    // It covers a program and files in Contents/Resources only. Bundle
+    // returns an error for Programs, for .lproj folders in Resources and
+    // for resource names that hold '<', '>', '&' or control characters.
+    //
+    // Experimental: new in 0.7.
+    AdHocSign bool
     // Plist holds extra Info.plist keys; they override the generated ones
     // (for example NSMicrophoneUsageDescription).
     Plist map[string]any

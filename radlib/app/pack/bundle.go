@@ -99,6 +99,22 @@ type App struct {
 	ReleaseDate time.Time
 	Terminal    bool // a command-line program
 
+	// AdHocSign makes Bundle seal the .app and sign it ad hoc, on any
+	// system, as "codesign --sign -" does. macOS treats such a bundle as
+	// an app with an identity of its own, which it wants before it shows
+	// the app's notifications; without it only the program carries a
+	// signature, and only when the Go linker gave it one (arm64). The
+	// signature names no signer, so Gatekeeper treats a downloaded app as
+	// it would without. Each architecture of a universal Executable is
+	// signed. To sign such a bundle again with a Developer ID, give
+	// codesign --force, as app/build's CodeSign does.
+	//
+	// It covers a program and files in Contents/Resources only. Bundle
+	// returns an error for Programs, for .lproj folders in Resources and
+	// for resource names that hold '<', '>', '&' or control characters.
+	//
+	// Experimental: new in 0.7.
+	AdHocSign bool
 	// Plist holds extra Info.plist keys; they override the generated ones
 	// (for example NSMicrophoneUsageDescription).
 	Plist map[string]any
@@ -340,6 +356,9 @@ func (a *App) Bundle(dir string) (string, error) {
 }
 
 func (a *App) write(root string) error {
+	if a.AdHocSign && len(a.Programs) > 0 {
+		return errors.New("pack: AdHocSign: Programs are not supported: they would need signatures of their own")
+	}
 	contents := filepath.Join(root, "Contents")
 	res := filepath.Join(contents, "Resources")
 	for _, d := range []string{filepath.Join(contents, "MacOS"), res} {
@@ -397,6 +416,15 @@ func (a *App) write(root string) error {
 			if err := copyFile(p, f.path, 0o644); err != nil {
 				return err
 			}
+		}
+	}
+	if a.AdHocSign {
+		id, ok := a.InfoPlist()["CFBundleIdentifier"].(string)
+		if !ok {
+			return errors.New("pack: AdHocSign: CFBundleIdentifier is not a string")
+		}
+		if err := adHocSign(contents, a.exeName(), id); err != nil {
+			return err
 		}
 	}
 	return fixDirs(root)

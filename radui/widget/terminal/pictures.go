@@ -245,14 +245,7 @@ func (c *core) syncPictures(wait bool) {
 	offset := int(c.scr.LastLine() - int64(c.rows) + 1 - first)
 	images := c.scr.Images(offset)
 	if c.frac > 0 && offset > 0 {
-		// Those that start on the row partly shown at the bottom.
-		for _, v := range c.scr.Images(offset - 1) {
-			if v.Row == c.rows-1 {
-				v.Row = c.rows
-				images = append(images, v)
-			}
-		}
-		slices.SortStableFunc(images, func(a, b vt.ImageView) int { return cmp.Compare(a.Z, b.Z) })
+		images = addBottomRow(images, c.scr.Images(offset-1), c.rows)
 	}
 	view := image.Rect(0, 0, c.cols*c.cellPx[0], (c.rows+1)*c.cellPx[1])
 	left := maxPictureArea * int64(view.Dx()) * int64(view.Dy())
@@ -284,6 +277,30 @@ next:
 	}
 	slices.Reverse(ps.views)
 	ps.covers = covers
+}
+
+// addBottomRow adds to images those of next that start on the row that is
+// partly shown below the last one. next are the images in view one row further
+// down. Both are in the order to draw them in, which the result keeps.
+func addBottomRow(images, next []vt.ImageView, rows int) []vt.ImageView {
+	var out []vt.ImageView
+	add := func(until *vt.Placement) {
+		for len(next) > 0 && next[0].Placement != until {
+			if v := next[0]; v.Row == rows-1 {
+				v.Row = rows
+				out = append(out, v)
+			}
+			next = next[1:]
+		}
+	}
+	for _, v := range images {
+		if v.Row+v.Rows > 1 { // so it is in next too
+			add(v.Placement)
+		}
+		out = append(out, v)
+	}
+	add(nil)
+	return out
 }
 
 // picture returns the copy for k, or what stands for it at the place until

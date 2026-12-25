@@ -487,7 +487,7 @@ func TestPromptClearPutsBack(t *testing.T) {
 		s, _ := newGfxScreen(20, 6)
 		s.SetScrollback(1000)
 		s.Write([]byte("\x1b]133;A\a$ \x1b]133;B\aone\r\n\x1b]133;C\a" + strings.Repeat("0123456789", 5) +
-			"\r\n\x1b[41mred\x1b[K\x1b[m\r\n\x1b_Ga=T,f=24,s=1,v=1,c=2,r=1,C=1;AAAA\x1b\\pic\r\n12345678901234567890x\r\x1b[K\r\n" +
+			"\r\n\x1b[41mred\x1b[K\x1b[m\r\n\x1b_Ga=T,f=24,s=1,v=1,c=2,r=1,C=1;AAAA\x1b\\\x1b_Ga=T,i=9,q=2,f=24,s=1,v=1,c=2,r=1,C=1;AAAA\x1b\\pic\r\n12345678901234567890x\r\x1b[K\r\n" +
 			"\x1b]133;D;1\a\x1b]133;A\a\x1b[?2004h$ "))
 		return s
 	}
@@ -515,8 +515,8 @@ func TestPromptClearPutsBack(t *testing.T) {
 	if ok != ok2 || a != a2 || z != z2 {
 		t.Errorf("output of the first prompt %v to %v, %v; was %v to %v, %v", a, z, ok, a2, z2, ok2)
 	}
-	if g, w := s.gfx.placements, want.gfx.placements; len(g) != 1 || g[0].line != w[0].line || s.gfx.bytes != want.gfx.bytes {
-		t.Errorf("%d images, %d bytes, want 1 and %d", len(g), s.gfx.bytes, want.gfx.bytes)
+	if g, w := s.gfx.placements, want.gfx.placements; len(g) != 2 || g[0].line != w[0].line || g[1].line != w[1].line || s.gfx.bytes != want.gfx.bytes {
+		t.Errorf("%d images, %d bytes, want 2 and %d", len(g), s.gfx.bytes, want.gfx.bytes)
 	}
 }
 

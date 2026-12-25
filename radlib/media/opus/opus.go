@@ -103,8 +103,10 @@
 //
 // # Status
 //
-// Experimental: new in 0.6. It passes the test vectors of RFC 8251. The
-// interfaces of media/audio may still change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). It passes the test vectors of RFC 8251, and
+// streams from libopus end every packet in the state that the decoder of
+// RFC 6716 has there.
 package opus
 
 import (
@@ -118,6 +120,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 )
 
+// Errors returned, possibly wrapped. Damage inside the stream gives an
+// error that matches audio.ErrDamaged instead.
 var (
 	// ErrFormat means that the input is not an Ogg file with an Opus
 	// stream, or that the header of the stream is not valid.
@@ -172,9 +176,9 @@ type Reader struct {
 
 var _ audio.Decoder = (*Reader)(nil)
 
-// NewReader reads the headers of an Ogg Opus file (.opus) and returns a
-// Reader for its first Opus stream. If r is an io.ReadSeeker, which must be
-// at the start of the file, SeekFrame and Length work.
+// NewReader reads the headers of the Ogg Opus file (.opus) that begins at r's
+// current position, and returns a Reader for its first Opus stream. If r is
+// an io.ReadSeeker that can seek, SeekFrame works and Length is known.
 //
 // The Reader does not close r. NewReader returns an error that matches
 // ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
@@ -250,8 +254,8 @@ func (r *Reader) use(h *head) {
 func (r *Reader) Format() audio.Format { return r.format }
 
 // Length returns the length of the stream in frames, or -1 if it is not
-// known: the input cannot seek, the container does not say, or Options.Chained
-// is set.
+// known: the container does not say, as an Ogg file whose input cannot seek,
+// or Options.Chained is set.
 func (r *Reader) Length() int64 {
 	if r.opt.Chained {
 		return -1

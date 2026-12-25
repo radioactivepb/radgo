@@ -259,42 +259,41 @@ const (
 type Screen struct {
 	// Shell integration (shellint.go): the OSC 7 directory, and the stable
 	// line numbers of OSC 133 prompts on the primary screen, in order.
-	cwdHost, cwdPath  string
-	marks             []int64
-	markInfo          []promptInfo   // what followed each mark, index for index
-	input             Pos            // where typing starts at the last prompt (133 B)
-	inputSet          bool           // input is that prompt's, and no command runs
-	cmdEvents         []CommandEvent // since TakeCommandEvents
-	output            [2]Pos         // the last command's output, from OSC 133 C to D
-	shellEditing      bool           // see SetShellEditing
-	writes            uint64         // calls to Write, for editStash
-	editStash         *editStash     // see keep
-	prompt            promptDraw     // where the shell started its prompt
-	ptyCols           int            // see PtySized; 0 until it is called
-	ptyRows           int            // the grid's rows at the last PtySized; 0 until then
-	pend              pendingSize    // see ResizeAtRedraw
-	edit              editRows       // see shellint.go
-	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
-	up                upMove         // see cursorUp
-	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
-	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
-	pull              bool           // Resize takes rows back from the history: see redrawResize
-	resized           bool           // see TakeResized
-	cleared           clearedRows    // see settleCleared
-	rep               repaint        // see repaint.go
-	above             lineAbove      // see repaint.go
-	inErase           bool           // eraseLine is called by eraseDisplay
-	repaints          bool           // see SetRepaintsOnResize
-	redrawSign        RedrawSign     // see SetRedrawSign
-	eraseStartsPrompt bool           // see SetEraseStartsPrompt
-	ul                ulTable        // true underline colours (style.go)
-	textSizing        bool           // Options.TextSizing
-	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
-	keepRefs          bool           // ids are not to be reclaimed now
-	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
-	links             linkTable      // OSC 8 links in cells (links.go)
-	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
-	innerShell        bool           // a shell runs as that command: see ShellChanged
+	cwdHost, cwdPath string
+	marks            []int64
+	markInfo         []promptInfo   // what followed each mark, index for index
+	input            Pos            // where typing starts at the last prompt (133 B)
+	inputSet         bool           // input is that prompt's, and no command runs
+	cmdEvents        []CommandEvent // since TakeCommandEvents
+	output           [2]Pos         // the last command's output, from OSC 133 C to D
+	shellEditing     bool           // see SetShellEditing
+	writes           uint64         // calls to Write, for editStash
+	editStash        *editStash     // see keep
+	prompt           promptDraw     // where the shell started its prompt
+	ptyCols          int            // see PtySized; 0 until it is called
+	ptyRows          int            // the grid's rows at the last PtySized; 0 until then
+	pend             pendingSize    // see ResizeAtRedraw
+	edit             editRows       // see shellint.go
+	pasteSeen        bool           // a program on the primary screen has turned bracketed paste on
+	up               upMove         // see cursorUp
+	promptLFs        int            // line breaks since an erase to the end of the screen from column 0
+	promptOwn        int            // how many of them zsh's prompt has itself: see promptDraw.moved
+	pull             bool           // Resize takes rows back from the history: see redrawResize
+	resized          bool           // see TakeResized
+	cleared          clearedRows    // see settleCleared
+	rep              repaint        // see repaint.go
+	above            lineAbove      // see repaint.go
+	inErase          bool           // eraseLine is called by eraseDisplay
+	repaints         bool           // see SetRepaintsOnResize
+	shell            ShellKind      // see SetShell
+	ul               ulTable        // true underline colours (style.go)
+	textSizing       bool           // Options.TextSizing
+	sized            sizedTable     // text of other sizes in cells (sizedtext.go)
+	keepRefs         bool           // ids are not to be reclaimed now
+	clusters         clusterTable   // grapheme clusters in cells (cluster.go)
+	links            linkTable      // OSC 8 links in cells (links.go)
+	outputState      uint8          // 0 none, 1 running (C seen), 2 done (D seen)
+	innerShell       bool           // a shell runs as that command: see ShellChanged
 
 	clearKeeps bool   // ED 2 pushes the screen into history: SetClearKeeps
 	wordSep    string // what ends a word for WordAt; "" is DefaultWordSeparators

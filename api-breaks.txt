@@ -49,3 +49,4 @@ radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the packag
 
 # radgo 0.7: the breaks of the API list.
 radlib/encoding/uuid: Nil and Max: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program; the standard library's uuid has functions, and the package becomes Stable
+radlib/encoding/uuid: NamespaceDNS and NamespaceURL and NamespaceOID and NamespaceX500: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program, which would change every NewV5 result

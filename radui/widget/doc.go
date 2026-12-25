@@ -345,13 +345,16 @@
 // lists, task lists, quotes and code blocks. It reads and writes Markdown
 // (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for
 // mail (HTML). FormatActions gives its commands as Actions with shortcuts,
-// for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the
+// for a toolbar or a menu. A click or Primary+Enter ticks a checklist item
+// (Primary+Shift+Enter where Primary+Enter submits), and screen readers get
+// a check box for each. Copy puts Markdown, HTML and plain text on the
 // clipboard; Paste takes them back in that order, then a picture
 // (OnPasteImage), then plain text. Markdown typed in it is formatted as it
 // is typed (Autoformat), and package spellcheck marks its misspelled words.
-// Markdown it cannot show as formats, such
-// as a table or raw HTML, is kept as source and written back unchanged. It
-// was tried by hand on macOS and Windows 11, with pasting from a browser;
+// Markdown it cannot show as formats, such as a table or raw HTML, is kept
+// as source and written back unchanged. Code and kept source are laid out
+// left to right, as in CodeEditor. It was tried by hand on macOS and
+// Windows 11, with pasting from a browser;
 // pasting from Word and Google Docs was tested with copies of what they
 // put on the clipboard.
 //

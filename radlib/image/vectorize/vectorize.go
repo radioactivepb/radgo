@@ -212,9 +212,9 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		o.MinLength = 2 * sw
 	}
 	ink0 := append([]uint8(nil), bm...)
-	smooth(bm, W, H, sw, o.MaxShapes/hairShare)
+	hairs := smooth(bm, W, H, sw, o.MaxShapes/hairShare)
 	shapes, dots, err := shapesIn(bm, W, H, sw, o)
-	if err != nil && sw >= thinStroke {
+	if err != nil && hairs {
 		// The strokes 1 px wide that smooth keeps cut others in pieces:
 		// not at the price of the whole drawing.
 		copy(bm, ink0)
@@ -495,21 +495,23 @@ const thinStroke = 1.5
 
 // smooth applies one pass of a 3x3 majority filter, which removes the
 // single-pixel bumps, hairs and salt that would become spurs after
-// thinning. Where the drawing's stroke width sw is under thinStroke it
-// also keeps an ink pixel whose ink neighbours fall into two or more
-// separate runs around it: removing that pixel could cut the ink in two. Every pixel of a stroke 1 px wide is such a
-// pixel (it has only two ink neighbours, so the plain filter erased
-// 1 px strokes entirely, issue #100). On wider strokes the exemption
-// stays off, because the middle pixels of a 1 px noise hair bridge too:
-// kept, the hair becomes a spur whose junction cuts the stroke, and
-// salt touching a stroke becomes short lines (review of #100). There only
-// long ones are kept, no more than most (see keepHairs): the 1 px strokes
-// of a drawing that has wider ones too. A 1 px stroke's end pixels still go, one per end; extendEnds
-// carries the traced ends back to the ink.
-func smooth(bm []uint8, w, h int, sw float64, most int) {
+// thinning. Where the drawing's stroke width sw is under thinStroke it also
+// keeps an ink pixel whose ink neighbours fall into two or more separate
+// runs around it: removing that pixel could cut the ink in two. Every pixel
+// of a stroke 1 px wide is such a pixel (it has only two ink neighbours, so
+// the plain filter erased 1 px strokes entirely, issue #100). On wider
+// strokes the exemption stays off, because the middle pixels of a 1 px
+// noise hair bridge too: kept, the hair becomes a spur whose junction cuts
+// the stroke, and salt touching a stroke becomes short lines (review of
+// #100). There only long ones are kept, no more than most (see keepHairs):
+// the 1 px strokes of a drawing that has wider ones too. A 1 px stroke's
+// end pixels still go, one per end; extendEnds carries the traced ends back
+// to the ink. smooth reports whether it kept any in a drawing of wider
+// ones.
+func smooth(bm []uint8, w, h int, sw float64, most int) (hairs bool) {
 	out := make([]uint8, len(bm))
 	keepBridges := sw < thinStroke
-	var hairs []int
+	var gone []int
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			i := y*w + x
@@ -517,14 +519,15 @@ func smooth(bm []uint8, w, h int, sw float64, most int) {
 			if n >= 5 || keepBridges && bm[i] != 0 && bridges(bm, w, i) {
 				out[i] = 1
 			} else if !keepBridges && bm[i] != 0 {
-				hairs = append(hairs, i)
+				gone = append(gone, i)
 			}
 		}
 	}
-	if len(hairs) > 0 {
-		keepHairs(bm, out, w, hairs, max(hairLeast, hairSW*sw), most)
+	if len(gone) > 0 {
+		hairs = keepHairs(bm, out, w, gone, max(hairLeast, hairSW*sw), most)
 	}
 	copy(bm, out)
+	return hairs
 }
 
 // Limits for keepHairs: a stroke 1 px wide is at least hairSW stroke widths
@@ -538,11 +541,12 @@ const (
 	hairShare = 4
 )
 
-// keepHairs puts the strokes 1 px wide back into out, which smooth took out of
-// the drawing bm: of the pixels hairs, those that hang together over at least
-// least pixels, each where it bridges two runs of ink. Of more than most strokes, as in a
-// tint of fine lines, it takes the longest.
-func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) {
+// keepHairs puts the strokes 1 px wide back into out, which smooth took out
+// of the drawing bm: of the pixels hairs, those that hang together over at
+// least least pixels, each where it bridges two runs of ink. Of more than
+// most strokes, as in a tint of fine lines, it takes the longest. It
+// reports whether there are any.
+func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) bool {
 	const hair = 2
 	for _, i := range hairs {
 		out[i] = hair
@@ -594,6 +598,7 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) {
 			out[i] = 1
 		}
 	}
+	return len(strokes) > 0
 }
 
 // extent returns how far the pixels px reach across or down, and whether one

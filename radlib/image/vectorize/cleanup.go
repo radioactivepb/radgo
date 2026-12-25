@@ -2,6 +2,7 @@ package vectorize
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -362,7 +363,18 @@ func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 	}
 	sort.Slice(order, func(a, b int) bool { return items[order[a]].t0 < items[order[b]].t0 })
 	gap := 2 * sw
-	angTol := 1.5 * math.Pi / 180
+	const angTol = 1.5 * math.Pi / 180
+	// The places in order of the lines in each of 119 parts of the
+	// directions, which are wider than angTol, and of those in it and the
+	// parts beside it: only these can be on one line with one in it. The
+	// others still count against the budget.
+	const parts = 119
+	part := func(it *item) int { return min(int(it.dir*(parts/math.Pi)), parts-1) }
+	var in, near [parts][]int32
+	for at, i := range order {
+		k := part(&items[i])
+		in[k] = append(in[k], int32(at))
+	}
 	for changed := true; changed && *budget > 0; {
 		changed = false
 		for ai, i := range order {
@@ -371,22 +383,30 @@ func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 				continue
 			}
 			ux, uy := math.Cos(a.dir), math.Sin(a.dir)
-			for _, j := range order[ai+1:] {
-				if *budget <= 0 {
+			p := part(a)
+			if near[p] == nil {
+				near[p] = slices.Concat(in[(p+parts-1)%parts], in[p], in[(p+1)%parts])
+				slices.Sort(near[p])
+			}
+			from, _ := slices.BinarySearch(near[p], int32(ai+1))
+			most := int64(ai) + max(0, *budget) // the last place to look at
+			*budget -= min(max(0, *budget), int64(len(order)-ai-1))
+			for _, at := range near[p][from:] {
+				if int64(at) > most {
 					break
 				}
-				*budget--
+				j := order[at]
 				b := &items[j]
 				if b.dead {
 					continue
 				}
 				da := math.Abs(a.dir - b.dir)
-				da = math.Min(da, math.Pi-da)
+				da = min(da, math.Pi-da)
 				if da > angTol {
 					continue
 				}
 				// express b in a's frame
-				lb := lines[j]
+				lb := &lines[j]
 				ob0 := -lb.P0.X*uy + lb.P0.Y*ux
 				ob1 := -lb.P1.X*uy + lb.P1.Y*ux
 				if math.Abs(ob0-a.off) > tol+0.5 || math.Abs(ob1-a.off) > tol+0.5 {
@@ -426,7 +446,11 @@ func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 
 // closeJoints moves each line end that stops near another line onto the
 // intersection with it, closing corners and T-junctions exactly.
+//
+// An end moves along its line by reach at most, so an index of the lines as
+// they are at first finds what is near it.
 func closeJoints(lines []Shape, reach float64) []Shape {
+	ix := newTouchIndex(lines, 2*reach+1)
 	for i := range lines {
 		for end := 0; end < 2; end++ {
 			l := &lines[i]
@@ -434,27 +458,39 @@ func closeJoints(lines []Shape, reach float64) []Shape {
 			if end == 1 {
 				e = l.P1
 			}
-			best, bestD := Point{}, math.Inf(1)
-			for j := range lines {
+			best, bestD, bestJ := Point{}, math.Inf(1), -1
+			try := func(j int) {
 				if j == i {
-					continue
+					return
 				}
-				m := lines[j]
+				m := &lines[j]
 				if segDist(e, m.P0, m.P1) > reach+0.5 {
-					continue
+					return
 				}
 				p, ok := intersect(l.P0, l.P1, m.P0, m.P1)
 				if !ok {
-					continue
+					return
 				}
 				d := dist(p, e)
 				// the intersection must be near the end, and on m or
 				// just past its end
 				if d > reach || segDist(p, m.P0, m.P1) > reach {
-					continue
+					return
 				}
-				if d < bestD {
-					best, bestD = p, d
+				// the first of the lines that are as near
+				if d < bestD || d == bestD && j < bestJ {
+					best, bestD, bestJ = p, d, j
+				}
+			}
+			if cx, cy, ok := ix.key(e); ok {
+				for _, list := range [2][]int32{ix.global, ix.cells[[2]int32{cx, cy}]} {
+					for _, j := range list {
+						try(int(j))
+					}
+				}
+			} else {
+				for j := range lines {
+					try(j)
 				}
 			}
 			if bestD < math.Inf(1) {

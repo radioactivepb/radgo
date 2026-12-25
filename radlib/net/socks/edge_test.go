@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -177,6 +178,140 @@ func TestEmptyHostRefused(t *testing.T) {
 		}
 		if r := <-got; len(r) > 0 {
 			t.Errorf("%s: sent % x", s, r)
+		}
+	}
+}
+
+// noDeadlineConn is a connection without deadline support, as an SSH
+// channel is. closed is closed by Close.
+type noDeadlineConn struct {
+	net.Conn
+	once   *sync.Once
+	closed chan struct{}
+}
+
+func newNoDeadlineConn(c net.Conn) noDeadlineConn {
+	return noDeadlineConn{c, new(sync.Once), make(chan struct{})}
+}
+
+var errNoDeadline = errors.New("deadline not supported")
+
+func (c noDeadlineConn) SetDeadline(time.Time) error      { return errNoDeadline }
+func (c noDeadlineConn) SetReadDeadline(time.Time) error  { return errNoDeadline }
+func (c noDeadlineConn) SetWriteDeadline(time.Time) error { return errNoDeadline }
+
+func (c noDeadlineConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+// ctx ends the handshake also on a connection that refuses deadlines,
+// whether the proxy stops reading or stops answering.
+func TestContextEndsWithoutDeadlines(t *testing.T) {
+	for name, serve := range map[string]func(net.Conn){
+		"never reads":   func(net.Conn) {},
+		"never answers": func(c net.Conn) { io.Copy(io.Discard, c) },
+	} {
+		for _, scheme := range []string{"socks4a", "socks5h"} {
+			client, server := net.Pipe()
+			go serve(server)
+			c := newNoDeadlineConn(client)
+			d := newDialer(t, scheme+"://p.test", &Options{Dial: func(context.Context, string, string) (net.Conn, error) {
+				return c, nil
+			}})
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			done := make(chan error, 1)
+			go func() {
+				_, err := d.DialContext(ctx, "tcp", "a.test:80")
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("%s, %s: err = %v, want context.DeadlineExceeded", scheme, name, err)
+				}
+				select {
+				case <-c.closed:
+				default:
+					t.Errorf("%s, %s: connection left open", scheme, name)
+				}
+			case <-time.After(10 * time.Second):
+				t.Errorf("%s, %s: DialContext hangs past its context", scheme, name)
+			}
+			cancel()
+			server.Close()
+		}
+	}
+}
+
+// Once DialContext has returned a connection, the end of ctx leaves it
+// open, also when it refuses deadlines.
+func TestContextEndLeavesReturnedConn(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	go func() {
+		readN(server, 3)
+		server.Write([]byte{5, 0})
+		readN(server, 13)
+		server.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+		io.Copy(server, server)
+	}()
+	c := newNoDeadlineConn(client)
+	d := newDialer(t, "socks5h://p.test", &Options{Dial: func(context.Context, string, string) (net.Conn, error) {
+		return c, nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	got, err := d.DialContext(ctx, "tcp", "a.test:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.Close()
+	cancel()
+	select {
+	case <-c.closed:
+		t.Fatal("returned connection closed when ctx ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if _, err := got.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	if b := readN(got, 4); string(b) != "ping" {
+		t.Fatalf("echo %q", b)
+	}
+}
+
+// An address literal of the family network excludes is refused before
+// any proxy connection, as net.Dialer refuses it; an IPv4-mapped IPv6
+// address counts as IPv4.
+func TestLiteralFamily(t *testing.T) {
+	errDialed := errors.New("dialed")
+	opt := &Options{Dial: func(context.Context, string, string) (net.Conn, error) { return nil, errDialed }}
+	for _, scheme := range []string{"socks4", "socks4a", "socks5", "socks5h"} {
+		d := newDialer(t, scheme+"://p.test", opt)
+		for _, tc := range []struct {
+			network, host string
+			ok            bool
+		}{
+			{"tcp", "192.0.2.1", true},
+			{"tcp", "2001:db8::1", true},
+			{"tcp4", "192.0.2.1", true},
+			{"tcp4", "::ffff:192.0.2.1", true},
+			{"tcp4", "2001:db8::1", false},
+			{"tcp6", "2001:db8::1", true},
+			{"tcp6", "192.0.2.1", false},
+			{"tcp6", "::ffff:192.0.2.1", false},
+		} {
+			_, err := d.DialContext(context.Background(), tc.network, net.JoinHostPort(tc.host, "80"))
+			if tc.ok {
+				if !errors.Is(err, errDialed) {
+					t.Errorf("%s %s %s: %v, want the proxy dialed", scheme, tc.network, tc.host, err)
+				}
+				continue
+			}
+			var ae *net.AddrError
+			if !errors.As(err, &ae) || ae.Addr != tc.host || !strings.HasPrefix(err.Error(), "socks: ") {
+				t.Errorf("%s %s %s: %v, want a *net.AddrError", scheme, tc.network, tc.host, err)
+			}
 		}
 	}
 }

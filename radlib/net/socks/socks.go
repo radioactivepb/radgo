@@ -148,6 +148,9 @@ func (e *ReplyError) Is(target error) bool { return target == ErrHandshake }
 type Options struct {
 	// Dial connects to the proxy itself. Nil means a zero net.Dialer's
 	// DialContext. Set it to chain proxies or to bind a local address.
+	// The connection needs no deadline support (see
+	// [Dialer.DialContext]), but its Close must unblock Read and Write,
+	// as net.Conn requires.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// LookupIP resolves target host names for socks4 and socks5, which
 	// resolve locally. It has the signature of (*net.Resolver).LookupIP;
@@ -218,14 +221,18 @@ func NewDialer(proxy *url.URL, opt *Options) (*Dialer, error) {
 
 // DialContext connects to addr (host:port) through the proxy and returns
 // the tunnelled connection. network must be "tcp", "tcp4" or "tcp6"; with
-// local resolution "tcp4" and "tcp6" pick the target's address family. It
-// has the signature of net/http.Transport's DialContext.
+// local resolution "tcp4" and "tcp6" pick the target's address family. An
+// address literal of the other family is refused with a *[net.AddrError],
+// as net.Dialer does (an IPv4-mapped IPv6 address counts as IPv4). It has
+// the signature of net/http.Transport's DialContext.
 //
 // ctx bounds the whole setup (name lookup, proxy connection and
 // handshake); once DialContext returns, ctx no longer affects the
 // connection. Errors from the SOCKS exchange match [ErrHandshake]; a
 // request the proxy refuses with a reply is a *[ReplyError] and a refused
 // login matches [ErrAuth]. When ctx ends first the error wraps ctx.Err().
+// The end of ctx unblocks a handshake by setting a past deadline on the
+// proxy connection, or by closing it if it cannot set deadlines.
 func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	switch network {
 	case "tcp", "tcp4", "tcp6":
@@ -247,6 +254,9 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	// resolve first, so a failed lookup costs no proxy connection
 	var ip net.IP
 	if lit := net.ParseIP(host); lit != nil {
+		if v4 := lit.To4() != nil; network == "tcp4" && !v4 || network == "tcp6" && v4 {
+			return nil, fmt.Errorf("socks: %w", &net.AddrError{Err: "no suitable address found", Addr: host})
+		}
 		ip = lit
 	} else if d.scheme == "socks4" || d.scheme == "socks5" {
 		if ip, err = d.resolve(ctx, network, host); err != nil {
@@ -259,8 +269,15 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	}
 	// The end of ctx, cancelled or timed out, unblocks the handshake. The
 	// deadline is not set on c as well: c's timer could fire before ctx's,
-	// and the error would not match ctx.Err().
-	stop := context.AfterFunc(ctx, func() { c.SetDeadline(time.Unix(1, 0)) })
+	// and the error would not match ctx.Err(). A connection that refuses
+	// deadlines (an SSH channel) is closed instead. That never hits a
+	// returned connection: once this function has started, stop reports
+	// false and c is not returned.
+	stop := context.AfterFunc(ctx, func() {
+		if c.SetDeadline(time.Unix(1, 0)) != nil {
+			c.Close()
+		}
+	})
 	if d.scheme == "socks4" || d.scheme == "socks4a" {
 		err = d.socks4(c, host, ip, pn)
 	} else {

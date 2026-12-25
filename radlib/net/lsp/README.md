@@ -1487,7 +1487,7 @@ LanguageID returns the language ID of the file at path, and whether the server t
 func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
 ```
 
-Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
+Start finds the server's program and runs it for the project in the folder root, as the function Start does. The server gets the environment of the user's login shell, without the relative folders of its PATH, which would name folders of the project. opt.RootURI is set to root when it is empty. With root "" the server has no project: it runs in the home folder and no RootURI is sent. opt may be nil and is not changed.
 
 A language server runs code that the project chooses (build scripts, plugins, a project's own compiler), so start one only for folders the user trusts.
 

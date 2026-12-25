@@ -450,6 +450,17 @@ func (v *ZoomView) edited(was zoomState) bool {
 	return true
 }
 
+// panAxes: a finger pans a picture that reaches past the view (touch.go).
+func (v *ZoomView) panAxes() (x, y bool) {
+	if v.size.W <= 0 || v.size.H <= 0 {
+		return false, false
+	}
+	a := v.ContentToView(gfx.Point{})
+	c := v.ContentToView(gfx.Point{X: v.size.W, Y: v.size.H})
+	b := v.Bounds()
+	return math.Abs(c.X-a.X) > b.W+0.5, math.Abs(c.Y-a.Y) > b.H+0.5
+}
+
 // userZoom zooms by factor k about at and reports whether the view
 // changed.
 func (v *ZoomView) userZoom(k float64, at gfx.Point) bool {
@@ -515,9 +526,6 @@ func (v *ZoomView) userCorner(end bool) bool {
 	v.Invalidate()
 	return v.edited(was)
 }
-
-// pansByTouch lets a finger pan the view, with a glide (touch.go).
-func (*ZoomView) pansByTouch() {}
 
 // Event handles zooming and panning input (Widget).
 func (v *ZoomView) Event(e Event) bool {

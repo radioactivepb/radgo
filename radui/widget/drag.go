@@ -26,7 +26,8 @@ import (
 //
 // A drop moves the items unless the user holds the copy key (Control;
 // Option on macOS), as file managers do; a target may choose otherwise
-// (DragTarget.DragOver).
+// (DragTarget.DragOver). Over another window the copy key is known as far
+// as the system tells it (window.DropEvent.ModsKnown).
 //
 // A drag that comes from another application is a Drag too, with no
 // Source and no Items, also when that application uses this package:
@@ -62,7 +63,10 @@ type Drag struct {
 	// target did: window.DragNone (cancelled or refused), DragCopy or
 	// DragMove. A drag handed to the desktop ends when the desktop says
 	// so; another application may report a move where the user did not
-	// ask for one (see window.DragEndEvent). A drag whose source window
+	// ask for one (see window.DragEndEvent). A drag that reorders the
+	// items of a Reorderable view within it (OnMove) ends with DragNone:
+	// they moved already, and the source must not delete them. A drag
+	// whose source window
 	// closes first ends then, with what a drop in this process did, or
 	// DragNone. One that was dropped on a program that never answers ends
 	// with DragNone when the window begins another (Root.BeginDrag).
@@ -80,9 +84,12 @@ type Drag struct {
 	done    window.DragAction // what a drop in this process did
 	dropped bool
 	waiting bool // let go on a window of this process, the data still to come
-	img     *text.Layout
-	imgRect gfx.Rect // where the image was painted, window coordinates
-	endHook func()   // the source view's own end, before OnEnd
+	// reordered is set when the source view took the drop as a reorder of
+	// its own items, which OnEnd must not count as a move away.
+	reordered bool
+	img       *text.Layout
+	imgRect   gfx.Rect // where the image was painted, window coordinates
+	endHook   func()   // the source view's own end, before OnEnd
 	// endKind, endX, endY and endOK are what the desktop said about the
 	// end of a drag handed to it (window.DragEndEvent).
 	endKind    window.DragEndKind
@@ -134,7 +141,8 @@ func (d *Drag) finish(act window.DragAction) {
 }
 
 // CopyKey reports whether the user holds the copy key (Control; Option
-// on macOS): targets that can move or copy should copy.
+// on macOS): targets that can move or copy should copy. For a drag through
+// the desktop it is what window.DropEvent.Mods says, where it says.
 func (d *Drag) CopyKey() bool { return d.copyKey }
 
 // Mimes returns the MIME types a drag from another application offers,
@@ -210,6 +218,14 @@ var dragSession struct {
 	sync.Mutex
 	d    *Drag
 	next uint64
+}
+
+// nextDragID numbers the drags, those from other applications too.
+func nextDragID() uint64 {
+	dragSession.Lock()
+	defer dragSession.Unlock()
+	dragSession.next++
+	return dragSession.next
 }
 
 func sessionDrag(id []byte) *Drag {
@@ -326,7 +342,10 @@ const abandonAfter = time.Second
 // which hands raw data to the desktop at once, the drag stays in the
 // app while the pointer is in the window (see Drag). The widget that
 // had the press gets a PointerCancel. It reports whether the drag began:
-// false with no button held or a drag already running.
+// false with no button held or a drag already running. A drag a finger
+// started ends with DragNone when a second finger or a long press takes
+// the touch, or the finger turns out to pan; the views start none before
+// the finger has moved as far as it does to pan.
 //
 // A drag that left the window and was let go is over when a later one
 // begins, even if the program it was dropped on has not said what it did
@@ -353,12 +372,11 @@ func (r *Root) BeginDrag(d *Drag) bool {
 			return false
 		}
 	}
+	d.id = nextDragID()
 	dragSession.Lock()
-	dragSession.next++
-	d.id = dragSession.next
 	dragSession.d = d
 	dragSession.Unlock()
-	d.root, d.out, d.dropped, d.done = r, false, false, window.DragNone
+	d.root, d.out, d.dropped, d.done, d.reordered = r, false, false, window.DragNone, false
 	d.endKind, d.endX, d.endY, d.endOK, d.endOwn = window.DragEndUnknown, 0, 0, false, false
 	d.overOwn, d.leftAt = false, time.Time{}
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
@@ -465,6 +483,7 @@ func (r *Root) dragOut() {
 	d := r.drag
 	r.setDragTarget(d, nil)
 	d.action = window.DragNone
+	d.copyKey = r.mods.Has(dragCopyMod) // for a system that says no more
 	dr, ok := r.host.(Dragger)
 	if !ok || !dr.StartDrag(d.osData()) {
 		d.noOut = true
@@ -506,6 +525,9 @@ func (r *Root) dragRelease(p gfx.Point) {
 		} else if dt, ok := t.(DropTarget); ok {
 			dt.Drop(d.mime, d.osData()[d.mime], t.WidgetBase().ToLocal(p))
 		}
+	}
+	if d.reordered {
+		act = window.DragNone
 	}
 	d.finish(act)
 }

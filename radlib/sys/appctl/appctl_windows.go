@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -16,7 +17,6 @@ var (
 	user32 = win32.NewDLL("user32.dll")
 
 	procEnumWindows              = user32.Proc("EnumWindows")
-	procGetClassNameW            = user32.Proc("GetClassNameW")
 	procGetWindowThreadProcessId = user32.Proc("GetWindowThreadProcessId")
 	procIsWindow                 = user32.Proc("IsWindow")
 	procIsWindowVisible          = user32.Proc("IsWindowVisible")
@@ -49,28 +49,15 @@ var enumCallback = sync.OnceValue(func() uintptr {
 	return syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 		var pid uint32
 		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == enum.pid && !isConsole(hwnd) {
+		if pid == enum.pid && !winshell.IsConsole(win32.HWND(hwnd)) {
 			enum.found = append(enum.found, hwnd)
 		}
 		return 1
 	})
 })
 
-// isConsole reports a console's window. Windows names the console program
-// as its owner, though it is not the program's own: closing it would end
-// the program, and everything else in the console, without asking.
-func isConsole(hwnd uintptr) bool {
-	var class [32]uint16
-	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
-	switch syscall.UTF16ToString(class[:n]) {
-	case "ConsoleWindowClass", "PseudoConsoleWindow":
-		return true
-	}
-	return false
-}
-
 // windowsOf returns the top-level windows of pid, hidden ones too, but not
-// a console's.
+// a console's (see winshell.IsConsole).
 func windowsOf(pid int) []uintptr {
 	cb := enumCallback()
 	enum.Lock()

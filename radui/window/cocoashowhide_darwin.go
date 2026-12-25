@@ -15,8 +15,21 @@ func (cw *cocoaWindow) hide() {
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.seenVisible = false // not on screen again yet after Show
+	cw.offScreen()
 	if wasKey {
 		cw.passKey()
+	}
+}
+
+// offScreen ends what the mouse was doing in a window that was hidden or
+// minimized: AppKit sends it neither the mouse-up nor a mouse-exited.
+func (cw *cocoaWindow) offScreen() {
+	for i := len(cw.held) - 1; i >= 0; i-- {
+		cw.b.app.push(ButtonEvent{cw.w, cw.held[i], false, lostPos, lostPos, cw.b.mods})
+	}
+	cw.held = cw.held[:0]
+	if cw.inContent {
+		cw.leave()
 	}
 }
 

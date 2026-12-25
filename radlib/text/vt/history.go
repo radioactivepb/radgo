@@ -115,7 +115,27 @@ func (h *history) push(l []Cell) []Cell {
 	if h.limit == 0 {
 		return l
 	}
-	cl := h.encode(l)
+	h.add(h.encode(l))
+	return l
+}
+
+// again adds the newest line n more times, which share what it holds.
+func (h *history) again(n int) {
+	if h.limit == 0 {
+		h.total += int64(n)
+		return
+	}
+	cl := *h.ringLine(h.ringLen() - 1)
+	// Once the history holds nothing else, more of them change only the
+	// numbers.
+	for range min(n, h.limit) {
+		h.add(cl)
+	}
+	h.total += int64(n)
+}
+
+// add puts cl at the end of the history, which has a limit above 0.
+func (h *history) add(cl cline) {
 	if h.cold != nil && h.n == h.limit {
 		h.dropCold()
 	}
@@ -126,11 +146,10 @@ func (h *history) push(l []Cell) []Cell {
 	if n < len(h.lines) {
 		h.lines[(h.start+n)%len(h.lines)] = cl
 		h.n++
-		return l
+		return
 	}
 	h.lines[h.start] = cl
 	h.start = (h.start + 1) % len(h.lines)
-	return l
 }
 
 // historyChunk is how many lines the ring starts with.

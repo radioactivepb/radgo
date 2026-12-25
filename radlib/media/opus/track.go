@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
@@ -45,6 +46,9 @@ type track struct {
 	timed   int64  // its duration in the container's time, or -1
 	vague   bool   // start is not known, but the packet is one of the first
 	missing int64  // samples that an unreadable packet has
+
+	// gaps limits what is filled in where the times jump.
+	gaps gaplimit.Limit
 
 	// ahead says that next was called already: what it gave is to be given
 	// again.
@@ -162,6 +166,7 @@ func (t *track) next() (linked bool, err error) {
 		case err != nil:
 			return false, fmt.Errorf("opus: %w", err)
 		}
+		t.gaps.Read(p.Pos, len(p.Data))
 		if p.Track != t.link().id {
 			if linked, err = t.other(p.Track); err != nil {
 				return false, err
@@ -283,6 +288,13 @@ func (t *track) gap() int64 {
 		l.zero += l.ticks(n)
 	}
 	return 0
+}
+
+// close goes on from the place of the current packet, without filling in the
+// gap before it.
+func (t *track) close() {
+	l := t.link()
+	l.zero += l.ticks(t.start - t.at)
 }
 
 // used returns how many of the size samples of the current packet are to be

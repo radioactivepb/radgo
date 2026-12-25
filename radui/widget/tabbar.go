@@ -19,6 +19,12 @@ import (
 // do not fit. Clicking the close button or middle-clicking a tab calls
 // OnClose; the application removes the tab (or asks first).
 //
+// A full bar scrolls with the wheel and stays where the user left it:
+// the selected tab is scrolled into view when the selection or the bar's
+// width changes, and kept in view while other changes move it. The left
+// and middle buttons are the bar's; a right click goes on to the
+// ContextMenu of the bar or of a widget around it, on a tab too.
+//
 // With Reorderable set, tabs can be dragged to another place (a press
 // that moves less than 5 pixels is still a click), scrolling the bar
 // near its edges, with Escape cancelling the drag, or moved with
@@ -87,6 +93,12 @@ type TabBar struct {
 	scroll     float64
 	tabX       []float64 // left edges in content coordinates, plus the end
 
+	// What Arrange scrolls to show (see show).
+	selL, selR float64 // where the selected tab was last put
+	arrangedW  float64 // the width the tabs were last put in
+	stale      bool    // the tabs changed since
+	revealSel  bool    // show the selected tab at the next Arrange
+
 	// dragging a tab to reorder it
 	pressTab int     // tab pressed, or -1
 	pressX   float64 // where, in logical content coordinates
@@ -153,6 +165,7 @@ func (t *TabBar) Remove(i int) {
 		return
 	}
 	t.cancelDrag()
+	t.revealSel = t.revealSel || i == t.sel // its neighbour, shown
 	t.tabs = append(t.tabs[:i], t.tabs[i+1:]...)
 	switch {
 	case len(t.tabs) == 0:
@@ -206,12 +219,29 @@ func (t *TabBar) Select(i int) {
 		return
 	}
 	t.sel = i
-	t.reveal(i)
+	t.show()
 	t.Invalidate()
 	t.accessChanged()
 }
 
+// show scrolls the selected tab into view, again at the next Arrange if
+// the tabs changed since the last one.
+func (t *TabBar) show() {
+	t.revealSel = t.revealSel || t.stale
+	t.reveal(t.sel)
+	t.noteSel()
+}
+
+// noteSel records where the selected tab is.
+func (t *TabBar) noteSel() {
+	t.selL, t.selR = 0, 0
+	if t.sel >= 0 && t.sel+1 < len(t.tabX) {
+		t.selL, t.selR = t.tabX[t.sel], t.tabX[t.sel+1]
+	}
+}
+
 func (t *TabBar) changed() {
+	t.stale = true
 	t.Relayout()
 	t.Invalidate()
 	t.accessChanged()
@@ -269,6 +299,11 @@ func (t *TabBar) Measure(c Constraints) Size {
 // Arrange shrinks the tabs to fit, down to a minimum, then scrolls.
 func (t *TabBar) Arrange() {
 	was, scroll := slices.Clone(t.tabX), t.scroll
+	// Not a tab the user has scrolled away from: a layout for anything
+	// else in the window arranges the bar too.
+	const slack = 0.5 // rounding
+	follow := t.revealSel || t.rect.W != t.arrangedW ||
+		t.selR > t.selL && t.selL >= scroll-slack && t.selR <= scroll+t.arrangedW+slack
 	t.tabX = t.tabX[:0]
 	total := 0.0
 	ws := make([]float64, len(t.tabs))
@@ -291,9 +326,11 @@ func (t *TabBar) Arrange() {
 	}
 	t.tabX = append(t.tabX, x)
 	t.scroll = clamp(t.scroll, 0, max(0, x-t.rect.W))
-	if t.sel >= 0 {
+	if follow && t.sel >= 0 {
 		t.reveal(t.sel)
 	}
+	t.arrangedW, t.stale, t.revealSel = t.rect.W, false, false
+	t.noteSel()
 	if t.scroll != scroll || !slices.Equal(t.tabX, was) {
 		t.accessChanged() // the tabs moved in a bar that did not
 	}
@@ -463,7 +500,9 @@ func (t *TabBar) Event(e Event) bool {
 			case e.Button == window.ButtonMiddle:
 				t.pressClose = i
 			}
-			return i >= 0
+			// Another button goes on to the ContextMenu, except during
+			// a drag.
+			return i >= 0 && (e.Button == window.ButtonLeft || e.Button == window.ButtonMiddle) || t.pressTab >= 0
 		case PointerCancel:
 			t.finishDrag(false)
 			t.pressTab = -1
@@ -501,14 +540,19 @@ func (t *TabBar) Event(e Event) bool {
 			}
 		}
 	case *KeyEvent:
-		if !e.Pressed || !t.focused {
+		if !e.Pressed {
 			return false
 		}
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		// Without the focus too: the Root offers it to the bar that has
+		// the pointer.
 		if t.dragging && e.Key == window.KeyEscape {
 			t.finishDrag(false)
 			t.pressTab = -1 // further motion with the button down must not restart the drag
 			return true
+		}
+		if !t.focused {
+			return false
 		}
 		if t.Reorderable && m == window.ModCtrl|window.ModShift && t.sel >= 0 {
 			switch e.Key {
@@ -693,6 +737,7 @@ func (t *TabBar) move(from, to int) {
 		copy(t.tabs[to+1:], t.tabs[to:from])
 	}
 	t.tabs[to] = it
+	t.revealSel = t.revealSel || t.sel == from // the moved tab is in view
 	switch {
 	case t.sel == from:
 		t.sel = to

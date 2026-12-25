@@ -34,9 +34,11 @@ func openErr(what string, err error) error {
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part of the file
-	// (sheets, shared strings), in bytes; 0 means 512 MiB. A negative
-	// value means no limit, for trusted files only: a zip entry of a few
-	// KiB can then decompress to more bytes than memory holds.
+	// (sheets, shared strings), in bytes; 0 means 512 MiB. Parts together
+	// have the same limit on what they decompress to far past their
+	// compressed sizes: see Open and Sheet.Images. A negative value means
+	// no limit, for trusted files only: a zip entry of a few KiB can then
+	// decompress to more bytes than memory holds.
 	MaxPartSize int64
 	// NoImages makes Sheet.Images and Sheet.CellImages skip loading image
 	// data (Image.Data and CellImage.Data stay nil).
@@ -112,6 +114,14 @@ func (wb *Workbook) Close() error {
 // Open reads a workbook's sheet list, shared strings and styles. Sheet
 // data is read when asked for. A sheet listed with the same part as one
 // before it is left out.
+//
+// Unless Options.MaxPartSize is negative, the XML parts read (sheets,
+// shared strings, comments and so on) may together decompress to
+// MaxPartSize beyond 256 times their compressed sizes; a part is counted
+// once, however often it is read, and one past the total gives an error
+// wrapping ErrTooLarge. So does a part read whole (the workbook, styles
+// and relationships) with more than 2,097,152 tags, or more than 524,288
+// plus 32 for each byte of the file. Workbooks are far below both.
 func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	var o Options
 	if opt != nil {
@@ -184,14 +194,26 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	if sstErr != nil {
 		return nil, sstErr
 	}
-	opc.FirstPart(rels, "/styles", func(part string) (ok bool) {
+	var stylesErr error
+	opc.FirstPart(rels, "/styles", func(part string) bool {
 		// The differential formats are read on their own, so a part
 		// whose cell formats are broken can still have them.
-		if wb.formats, ok = readStyles(pkg, part); ok || wb.stylesPart == "" && pkg.Has(part) {
+		formats, err := readStyles(pkg, part)
+		wb.formats = formats
+		if err == nil || wb.stylesPart == "" && pkg.Has(part) {
 			wb.stylesPart = part
 		}
-		return ok
+		// A part refused for the file's size fails the workbook: cells
+		// would lose their formats without an error.
+		if errors.Is(err, opc.ErrBudget) {
+			stylesErr = openErr("styles", err)
+			return true
+		}
+		return err == nil
 	})
+	if stylesErr != nil {
+		return nil, stylesErr
+	}
 	// Each sheet has a part of its own. A file naming one part many times
 	// would have it read as often by a program that reads every sheet.
 	used := map[string]bool{}
@@ -212,7 +234,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		used[partKey(rel.Target)] = true
 		wb.Sheets = append(wb.Sheets, &Sheet{Name: s.Name, Hidden: s.State == "hidden" || s.State == "veryHidden", wb: wb, part: rel.Target})
 	}
-	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets)}
+	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets), imageLeft: wb.maxPart}
 	return wb, nil
 }
 
@@ -312,12 +334,11 @@ func unescapeX(s string) string {
 // every cell using them, so they are read as "General".
 const maxFormatCode = 1024
 
-// readStyles returns the number format code of each cell style (cellXfs);
-// ok reports whether part could be read.
-func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
+// readStyles returns the number format code of each cell style (cellXfs).
+func readStyles(pkg *opc.Reader, part string) (formats []string, _ error) {
 	b, err := pkg.ReadXML(part)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	var doc struct {
 		NumFmts []struct {
@@ -328,8 +349,8 @@ func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
 			NumFmtID int `xml:"numFmtId,attr"`
 		} `xml:"cellXfs>xf"`
 	}
-	if xml.Unmarshal(b, &doc) != nil {
-		return nil, false
+	if err := xml.Unmarshal(b, &doc); err != nil {
+		return nil, err
 	}
 	custom := map[int]string{}
 	for _, f := range doc.NumFmts {
@@ -349,7 +370,7 @@ func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
 			out[i] = "General"
 		}
 	}
-	return out, true
+	return out, nil
 }
 
 // CellType is the kind of value a cell holds.
@@ -817,8 +838,9 @@ const MaxReadAllCells = 1 << 24
 // ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll
 // returns it for a grid too big to hold; Sheet.Rows reads such sheets.
 // Both return it for a sheet whose formulas expand too far (see
-// Sheet.Rows). A part of the file over Options.MaxPartSize gives it too;
-// from Open, Rows and ReadAll such an error also matches ErrFormat.
+// Sheet.Rows). A part of the file over Options.MaxPartSize gives it too,
+// as does a file that costs far more to read than its size (see Open); from
+// Open, Rows and ReadAll such an error also matches ErrFormat.
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per

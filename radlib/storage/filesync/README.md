@@ -69,7 +69,7 @@ res, err := s.Apply(ctx, p)
 
 The old copy of a moved file goes only once the file is at its new place. If it cannot be read or copied there, the old copy stays; Result.Failed has the new place, or the old one with ErrKept, or both. The old copy does go when the new place is one that is not synced, such as an ignored folder or a name that the other side cannot hold; when it is in the way of the new one, as when a file "x" was moved to "x/x"; and when the new place is in a folder that cannot be listed. In the last case it stays if there are no old versions (Options.KeepOld), unless another file was saved under the old name.
 
-The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync. The time is counted from sync to sync, and one pause counts for a third of KeepOld at most, because the clock may have been wrong before or after it. So whoever syncs rarely keeps old versions, and the space they take, for longer. A sync removes only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy.
+The old versions in ".filesync\-old" are removed after Options.KeepOld by a later sync. The time is counted from sync to sync, and one pause counts for a third of KeepOld at most, because the clock may have been wrong before or after it. So whoever syncs rarely keeps old versions, and the space they take, for longer. A sync removes only those: it knows from the state file which files it put there, and leaves any other file, and any that was changed. For a day after a file was replaced or deleted, a sync also looks whether a program that still had it open went on writing to it. What it wrote comes back as a conflict copy. Not so if the sync was killed, or the power failed, just after it put the old version away: what was written stays in ".filesync\-old" then, and no later sync removes it.
 
 ### What is synced
 
@@ -81,7 +81,7 @@ Names that start with ".filesync\-" belong to this package. On drives that canno
 
 A file is read when its size, its times or, where they are reliable, its file number (inode) differ from the last sync. So a change that keeps all of them is missed, unless Options.Checksum is set. That takes intent on Linux and macOS with their own file systems. On Windows, the BSDs, and FAT and exFAT drives, only size and modification time can be relied on, and there it can happen when a file is replaced with another of the same size and time, as programs that unpack archives may do.
 
-Two files that were saved at almost the same moment have the same time there: within 2 seconds on FAT, and 10 milliseconds on exFAT. When one is moved over the other, the sync notices that the moved one has left its place, and reads the files of that size and time again. It does that also when a file was deleted or edited, and if one of the others cannot be read then, the deletion waits (ErrKept). But nothing shows a move when two such files change places, when another one of that size and time takes the old place, or when no sync has noted the moved file at the old place, because it was saved just before or the sync was stopped. Then the folders differ from then on and no sync says so, until one runs with Options.Checksum.
+Two files that were saved at almost the same moment have the same time there: within 2 seconds on FAT, and 10 milliseconds on exFAT. When one is moved over the other, the sync notices that the moved one has left its place, and reads the files of that size and time again. It does that also when a file was deleted or edited, and if one of the others cannot be read then, the deletion waits (ErrKept). But nothing shows a move when two such files change places, when another one of that size and time takes the old place, or when no sync has noted the moved file at the old place, because it was saved just before, the sync was stopped, or the file was left out for its name (ErrNameClash). Then the folders differ from then on and no sync says so, until one runs with Options.Checksum.
 
 A file or folder that was moved is copied again on the other side, and the old copy is kept as an old version. So moving much needs as much free space there. Files are read once more by the sync after the one that copied them. A sync needs about 2 KB of memory per file, and has up to 128 files open.
 
@@ -93,7 +93,9 @@ The checks are against accidents, not attacks: do not sync a folder in which som
 
 ### Status
 
-Experimental: new in 0.4 and not yet used by an app. The API may change when folders on servers (SFTP, WebDAV) are added.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked with a simulated user against a plain model, with errors, full disks and power cuts at any step, and with a sync in another process that is killed again and again while users work in both folders (TestKillModel), on Linux with ext4, XFS, Btrfs, tmpfs, NTFS (ntfs\-3g, ignoring case), exFAT (exfat\-fuse) and ciopfs, and on small disks that get full. On macOS and Windows the tests with real folders were run before the last changes, which are for FUSE drives, but not yet TestKillModel. Not tried: folders on file servers (SMB, NFS), a real power cut, and another sync program at work in the same folders.
 
 <details><summary>Example</summary>
 <p>
@@ -421,6 +423,8 @@ type DirOptions struct {
 ## type Folder
 
 Folder is one side of a sync. Dir makes one from a local folder. The interface cannot be implemented outside this package yet.
+
+What the package documentation says of disks and file systems is about folders made by Dir. Other kinds, when added, say what differs.
 
 ```go
 type Folder interface {

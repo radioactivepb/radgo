@@ -49,6 +49,30 @@ func send(h win32.HWND, msg uint32, wp, lp uintptr) <-chan uintptr {
 	return c
 }
 
+// The hidden window is there before the app's first one (openSession).
+func TestSessionWindowFirst(t *testing.T) {
+	a := NewApp()
+	if err := a.Err(); err != nil {
+		t.Skip(err)
+	}
+	defer a.Close()
+	var before win32.HWND
+	b := a.be.(winApp).b
+	b.ui.call(func() { before = b.sessionWin })
+	if _, err := a.NewWindow(Options{Title: "session", Width: 200, Height: 100}); err != nil {
+		t.Skip(err)
+	}
+	var after win32.HWND
+	b.ui.call(func() { after = b.sessionWin })
+	for range a.PollTimeout(0) {
+	}
+	var polled win32.HWND
+	b.ui.call(func() { polled = b.sessionWin })
+	if before != 0 || after == 0 || polled != after {
+		t.Errorf("the hidden window is %x at first, %x after NewWindow, %x after a poll", before, after, polled)
+	}
+}
+
 // answer polls until the message is answered, giving each event to f.
 func answer(t *testing.T, a *App, c <-chan uintptr, f func(Event)) uintptr {
 	t.Helper()

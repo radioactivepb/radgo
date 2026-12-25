@@ -226,6 +226,7 @@ type ProgressBar struct {
 	value float64 // 0..1, or negative for indeterminate
 	phase float64
 	stop  func()
+	on    *Root // where stop's animation runs
 }
 
 // NewProgressBar returns a bar at v, clamped to 0 to 1.
@@ -257,6 +258,12 @@ func (b *ProgressBar) Attached() { b.animate() }
 
 func (b *ProgressBar) animate() {
 	r := b.Root()
+	if b.stop != nil && r != b.on {
+		// Moved, as to a floating window: that Root's animations do
+		// not draw this one (#480).
+		b.stop()
+		b.stop = nil
+	}
 	if b.value >= 0 || r == nil || b.stop != nil {
 		if b.value >= 0 && b.stop != nil {
 			b.stop()
@@ -265,6 +272,7 @@ func (b *ProgressBar) animate() {
 		return
 	}
 	var last float64
+	b.on = r
 	b.stop = r.Animate(func(now time.Time) bool {
 		if b.Root() != r || b.value >= 0 {
 			b.stop = nil

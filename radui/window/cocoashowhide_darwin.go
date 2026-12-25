@@ -60,6 +60,7 @@ func (cw *cocoaWindow) stayHidden() {
 }
 
 func (cw *cocoaWindow) show() {
+	defer darwin.PoolPop(darwin.PoolPush())
 	later := cw.later
 	cw.later = laterStates{}
 	if later.max != 0 {
@@ -76,6 +77,7 @@ func (cw *cocoaWindow) show() {
 }
 
 func (cw *cocoaWindow) activate(string) bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.asSheet {
 		return cw.activateSheet()
 	}
@@ -91,12 +93,14 @@ func (cw *cocoaWindow) activate(string) bool {
 // requestAttention bounces the dock icon once (NSInformationalRequest);
 // AppKit does nothing while the app is active.
 func (cw *cocoaWindow) requestAttention() bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	const informational = 10 // NSInformationalRequest
 	cw.b.nsapp.Send("requestUserAttention:", int64(informational))
 	return true
 }
 
 func (cw *cocoaWindow) setKeepAbove(on bool) bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.asSheet {
 		return false // it is where its owner is
 	}

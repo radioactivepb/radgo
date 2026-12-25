@@ -42,6 +42,7 @@ func cgAssociateMouse(on bool) {
 }
 
 func (cw *cocoaWindow) lockPointer() bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	b := cw.b
 	if cw.parent != nil || b.kbFocus != cw {
 		return false
@@ -60,6 +61,7 @@ func (cw *cocoaWindow) lockPointer() bool {
 }
 
 func (cw *cocoaWindow) unlockPointer() {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.b.plock.win != cw {
 		return
 	}
@@ -139,6 +141,7 @@ func (b *cocoaBackend) customCursor(cw *cocoaWindow) darwin.ID {
 }
 
 func (b *cocoaBackend) releaseCursor(c Cursor) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	for k, id := range b.plock.custom {
 		if k.c == c {
 			id.Release()

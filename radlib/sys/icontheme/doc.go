@@ -19,7 +19,8 @@
 // second step it departs from the specification as GTK and KDE do: a
 // directory whose icons need no enlarging (and are not drawn for a higher
 // scale) comes before a nearer one whose icons do. Extensions are tried
-// in the order png, svg, xpm. When no theme has the icon, it
+// in the order png, svg, xpm; a folder or a link to nothing with such a
+// name is passed over. When no theme has the icon, it
 // looks for <name>.png, .svg or .xpm directly in the search path
 // directories (such as /usr/share/pixmaps). Sizes are in pixels at scale
 // 1; a 32-pixel icon at scale 2 is drawn with 64 device pixels. The
@@ -36,9 +37,11 @@
 //
 // A Theme reads index.theme files and lists icon directories once and
 // keeps what it found. At most every CheckInterval, the next lookup
-// checks the modification times of the directories it used and starts
-// over if one changed, so icons installed while the program runs (and
-// whose installer touched a directory) are found. Refresh forgets
+// checks the modification times of the directories and index.theme files
+// it used or looked for in vain, and starts over if one changed, appeared
+// or went. So a theme installed while the program runs is found, and so
+// are new icons whose installer touched their directory. Whether a listed
+// icon is still a file is checked at every lookup. Refresh forgets
 // everything at once.
 //
 // # Limits

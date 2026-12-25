@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 )
 
@@ -138,10 +140,8 @@ func (t *Theme) FindAny(names []string, size, scale int) (string, error) {
 	}
 	for _, n := range valid {
 		for _, base := range c.path {
-			for _, ext := range extensions {
-				if c.has(base, n+ext) {
-					return filepath.Join(base, n+ext), nil
-				}
+			if p, ok := c.icon(base, n); ok {
+				return p, nil
 			}
 		}
 	}
@@ -156,7 +156,7 @@ func (t *Theme) Load(name string, size, scale int) (data []byte, path string, er
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := os.Open(path)
+	f, err := regfile.Open(path) // it may have been replaced since Find
 	if err != nil {
 		return nil, "", fmt.Errorf("icontheme: %w", err)
 	}
@@ -203,7 +203,7 @@ func (t *Theme) cacheLocked() *cache {
 		if path == nil {
 			path = SearchPath()
 		}
-		t.c = &cache{path: path, checked: now, themes: map[string]*index{}, dirs: map[string]listing{}}
+		t.c = &cache{path: path, checked: now, themes: map[string]*index{}, dirs: map[string]listing{}, probed: map[string]state{}}
 	}
 	return t.c
 }
@@ -213,6 +213,23 @@ type cache struct {
 	checked time.Time
 	themes  map[string]*index  // by theme name; nil: no index.theme
 	dirs    map[string]listing // by directory path
+	// The theme folders and index.theme files looked for, there or not.
+	probed map[string]state
+}
+
+// state is what stale compares of a path; the zero value is nothing there.
+type state struct {
+	mod  time.Time
+	mode fs.FileMode // the type bits
+	ok   bool
+}
+
+func stateOf(p string) state {
+	st, err := os.Stat(p)
+	if err != nil {
+		return state{}
+	}
+	return state{st.ModTime(), st.Mode().Type(), true}
 }
 
 // listing is the icon file names in one directory and the directory's
@@ -224,8 +241,6 @@ type listing struct {
 }
 
 type index struct {
-	file    string // the index.theme read
-	mod     time.Time
 	parents []string
 	subdirs []subdir
 }
@@ -252,20 +267,16 @@ func statDir(p string) (time.Time, bool) {
 	return st.ModTime(), true
 }
 
-// stale reports whether a directory or index file the cache used has
-// changed.
+// stale reports whether a directory or index file the cache used or
+// looked for has changed, appeared or gone.
 func (c *cache) stale() bool {
 	for p, l := range c.dirs {
 		if mod, ok := statDir(p); ok != l.ok || !mod.Equal(l.mod) {
 			return true
 		}
 	}
-	for _, ix := range c.themes {
-		if ix == nil {
-			continue // a theme appearing changes a listed directory
-		}
-		st, err := os.Stat(ix.file)
-		if err != nil || !st.ModTime().Equal(ix.mod) {
+	for p, was := range c.probed {
+		if is := stateOf(p); is.ok != was.ok || is.mode != was.mode || !is.mod.Equal(was.mod) {
 			return true
 		}
 	}
@@ -326,7 +337,10 @@ func (c *cache) theme(name string) *index {
 	}
 	var ix *index
 	for _, base := range c.path {
-		p := filepath.Join(base, name, "index.theme")
+		dir := filepath.Join(base, name)
+		p := filepath.Join(dir, "index.theme")
+		// Before reading, so that a change made meanwhile is seen.
+		c.probed[dir], c.probed[p] = stateOf(dir), stateOf(p)
 		if ix = readIndex(p); ix != nil {
 			break
 		}
@@ -336,25 +350,16 @@ func (c *cache) theme(name string) *index {
 }
 
 func readIndex(p string) *index {
-	f, err := os.Open(p)
+	f, err := regfile.Open(p)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return nil
-	}
 	df, err := desktopentry.Parse(io.LimitReader(f, maxIndexSize))
 	if err != nil {
 		return nil
 	}
-	ix := parseIndex(df)
-	if ix == nil {
-		return nil
-	}
-	ix.file, ix.mod = p, st.ModTime()
-	return ix
+	return parseIndex(df)
 }
 
 // parseIndex reads the [Icon Theme] group and the groups of the
@@ -580,11 +585,24 @@ func (s *subdir) largest() int {
 
 func (c *cache) inSubdir(theme, sub, name string) (string, bool) {
 	for _, base := range c.path {
-		dir := filepath.Join(base, theme, filepath.FromSlash(sub))
-		for _, ext := range extensions {
-			if c.has(dir, name+ext) {
-				return filepath.Join(dir, name+ext), true
-			}
+		if p, ok := c.icon(filepath.Join(base, theme, filepath.FromSlash(sub)), name); ok {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// icon returns the icon file called name in dir. A listed name that is a
+// folder, a link to nothing or anything else that is not a file does not
+// hide the next extension.
+func (c *cache) icon(dir, name string) (string, bool) {
+	for _, ext := range extensions {
+		if !c.has(dir, name+ext) {
+			continue
+		}
+		p := filepath.Join(dir, name+ext)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return p, true
 		}
 	}
 	return "", false

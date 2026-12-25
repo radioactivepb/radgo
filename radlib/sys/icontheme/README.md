@@ -17,13 +17,13 @@ if errors.Is(err, icontheme.ErrNotFound) {
 data, path, err := t.Load("folder", 32, 2) // the file's bytes
 ```
 
-Find follows the specification's lookup algorithm: in each theme, from the theme asked for along its Inherits lines (depth first, in the order listed) and then hicolor, it first looks for an icon in a directory whose Size, Type and Scale match the wanted size and scale, and otherwise takes the icon in the directory closest in size. In that second step it departs from the specification as GTK and KDE do: a directory whose icons need no enlarging (and are not drawn for a higher scale) comes before a nearer one whose icons do. Extensions are tried in the order png, svg, xpm. When no theme has the icon, it looks for \<name\>.png, .svg or .xpm directly in the search path directories (such as /usr/share/pixmaps). Sizes are in pixels at scale 1; a 32\-pixel icon at scale 2 is drawn with 64 device pixels. The returned file may be of another size: SVGs are scaled and bitmaps may need scaling by the caller.
+Find follows the specification's lookup algorithm: in each theme, from the theme asked for along its Inherits lines (depth first, in the order listed) and then hicolor, it first looks for an icon in a directory whose Size, Type and Scale match the wanted size and scale, and otherwise takes the icon in the directory closest in size. In that second step it departs from the specification as GTK and KDE do: a directory whose icons need no enlarging (and are not drawn for a higher scale) comes before a nearer one whose icons do. Extensions are tried in the order png, svg, xpm; a folder or a link to nothing with such a name is passed over. When no theme has the icon, it looks for \<name\>.png, .svg or .xpm directly in the search path directories (such as /usr/share/pixmaps). Sizes are in pixels at scale 1; a 32\-pixel icon at scale 2 is drawn with 64 device pixels. The returned file may be of another size: SVGs are scaled and bitmaps may need scaling by the caller.
 
 FindAny takes a list of names, best first, and returns the first name found in the nearest theme, so a theme's own generic icon beats an inherited theme's specific one, as the specification asks. Shortening names at dashes ("text\-x\-go" to "text\-x" to "text") is left to the caller: list the names it wants tried.
 
 ### Caching
 
-A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories it used and starts over if one changed, so icons installed while the program runs (and whose installer touched a directory) are found. Refresh forgets everything at once.
+A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
 
 ### Limits
 
@@ -132,7 +132,7 @@ SearchPath returns the directories that hold icon themes, in lookup order: \$XDG
 func UserTheme(ctx context.Context) string
 ```
 
-UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal (GNOME's and KDE's settings), then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME and then \$XDG\_CONFIG\_DIRS. When none names a theme it returns "breeze" on KDE Plasma and "Adwaita" on GNOME (their defaults, which they do not store) and "hicolor" elsewhere. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
+UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal for GNOME's setting and then KDE's, then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME and then \$XDG\_CONFIG\_DIRS. When \$XDG\_CURRENT\_DESKTOP names KDE, it asks for KDE's setting first and reads kdeglobals, in all those folders, before any GTK file. When none names a theme it returns "breeze" on KDE Plasma and "Adwaita" on GNOME (their defaults, which they do not store) and "hicolor" elsewhere. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
 
 <a name="Theme"></a>
 ## type Theme

@@ -249,6 +249,31 @@ func TestFarHatch(t *testing.T) {
 	}
 }
 
+// TestCutFar: an outline around r is cut to r itself, however far away its
+// corners are and however the processor rounds.
+func TestCutFar(t *testing.T) {
+	r := rect{pt{X: -7, Y: -7}, pt{X: 107, Y: 107}}
+	for _, size := range []float64{1e3, 1e12, 1e16, 1e20, 1e40} {
+		for turn := range 360 {
+			var in, spare []pt
+			for i := range 5 {
+				sin, cos := math.Sincos(float64(turn)*math.Pi/180 + float64(i)*2*math.Pi/5)
+				in = append(in, pt{X: size * cos, Y: size * sin})
+			}
+			box := none
+			area := 0.0
+			out := cut(in, &spare, r)
+			for i, q := range out {
+				box.add(q)
+				area += q.Cross(out[(i+1)%len(out)]) / 2
+			}
+			if box != r || math.Abs(area-114*114) > 1e-6 {
+				t.Fatalf("size %g, turned by %d: %v, area %v", size, turn, out, area)
+			}
+		}
+	}
+}
+
 func liberation(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile("../../font/outlinetext/fonts/" + name)

@@ -1571,7 +1571,11 @@ type Validation struct {
     // a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
     // items in a sheet, are in Formula1 only); when writing, a non-empty
     // List is used instead of Formula1 and must fit in 255 characters,
-    // without commas or quotes in its items, as Excel requires.
+    // without commas or quotes in its items. A file can hold a list with
+    // commas in its items beside the formula: Read gives those items in
+    // List, and in Formula1 what Excel gives programs that do not know
+    // them, with the items run together. AddValidation refuses such a
+    // List.
     List []string
     // AllowBlank accepts empty cells; NoDropdown hides a list's
     // drop-down arrow.

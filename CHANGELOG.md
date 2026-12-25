@@ -97,8 +97,10 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window, widget (macOS, #399, Experimental): `window.NewAppWithOptions` and `widget.AppOptions.App` can turn off the system's window tab items and its own "Enter Full Screen" menu item.
 - window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
 - platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
+- window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
 - a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
+- a11y (Linux, #436): selecting across a picture in a text no longer crashes Orca.
 - a11y (Linux, #468): Orca reads a link once in flat review and says it as a link. widget: a DocView task's check box is named after its task.
 - widget (#432, documentation): a press that calls `Layer.Dismiss` is used up, also over an `Overlay`, and Escape never calls an `Overlay`'s `Dismiss`.
 - apps/notes (#492): a new note's name follows its first line, instead of its first letter.

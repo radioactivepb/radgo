@@ -1419,7 +1419,7 @@ SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that a
 func (s *Screen) ShellChanged()
 ```
 
-ShellChanged says that another shell edits at the terminal than the one before: whether the last one used bracketed paste says nothing about this one.
+ShellChanged says that another shell edits at the terminal than the one before: whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted

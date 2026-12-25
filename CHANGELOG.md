@@ -14,6 +14,19 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.6.1 (2026-12-25)
+
+Release notes: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
+
+### RadUI
+- window (#524, macOS): without the graphics card a window draws only what changed, and a scrolled view moves its pixels, as on Linux: `Window.PreviousFrame` was always nil there. An app that changes something without saying so (`Invalidate`, or its own damage) can now show old pixels there too, as it already could on Linux and Windows; the full redraw had hidden that.
+
+### RadLib
+- text/vt (#513): after Ctrl+L the prompt has its mark again when the shell sends `OSC 133 ; A` before its prompt and not in it, so `Prompt` and `InputStart` find it.
+- text/vt (#521): bash 5.3 with `OSC 133 ; A` in its prompt no longer leaves a copy of a typed line taller than the window in the history, with a mark of its own, each time it draws it again.
+- sys/term/progress (#523): resizing the window of a busy computer no longer erases a line above the bars. Writer lines and finished bars wait until the size has settled, for up to three seconds.
+- font/sysfont (#525, Windows): `Scan` finds the fonts that app packages share, such as the Cascadia Code that comes with Windows Terminal, and others that the registry lists outside the font folders, so that they can be asked for by name. The default monospace font does not change.
+
 ## 0.6.0 (2026-12-25)
 
 Release notes: [release/v0.6.0-notes.md](release/v0.6.0-notes.md).

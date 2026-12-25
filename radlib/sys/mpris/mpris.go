@@ -213,7 +213,7 @@ type Options struct {
 	OnSetPosition func(trackID string, position time.Duration)
 
 	// OnOpenURI asks the player to open and play uri. An error is sent
-	// back to the caller.
+	// back to the caller; a *dbus.CallError is sent as it is.
 	OnOpenURI func(uri string) error
 
 	// OnVolume, OnShuffle and OnLoop are the desktop setting the volume

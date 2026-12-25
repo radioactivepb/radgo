@@ -595,6 +595,15 @@ func TestIconthemeUserTheme(t *testing.T) {
 	if got := userTheme(nil, []string{user, sys}, "KDE"); got != "oxygen" {
 		t.Errorf("system kdeglobals against GTK on KDE: %q", got)
 	}
+	// Only the GTK portal answering, on KDE: kdeglobals still wins.
+	delete(portal, "org.kde.kdeglobals.Icons/Theme")
+	if got := userTheme(setting, []string{cfg}, "KDE"); got != "breeze-dark" {
+		t.Errorf("GNOME's key against kdeglobals on KDE: %q", got)
+	}
+	// GNOME's key still comes before the GTK files there.
+	if got := userTheme(setting, []string{user}, "KDE"); got != "Adwaita" {
+		t.Errorf("GNOME's key against GTK files on KDE: %q", got)
+	}
 }
 
 func FuzzParseIndex(f *testing.F) {

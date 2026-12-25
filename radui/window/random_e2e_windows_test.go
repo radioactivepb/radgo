@@ -18,6 +18,8 @@ const randomSettle = 1500 // ms until all is quiet
 // user's own.
 func randomClipboard() bool { return os.Getenv("RADUI_E2E_CLIPBOARD") != "" }
 
+func randomGrabAll() bool { return false }
+
 func onAppThread(f func()) { f() }
 
 var procKeybdEvent = win32.NewDLL("user32.dll").Proc("keybd_event")

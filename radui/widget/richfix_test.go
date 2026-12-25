@@ -1019,3 +1019,26 @@ func TestRichEditorCodeLeftToRight(t *testing.T) {
 		}
 	}
 }
+
+// Each level of heading has its own announcement.
+func TestRichEditorAnnounceHeadingLevels(t *testing.T) {
+	ad := &announceFake{fakeAdapter: &fakeAdapter{active: true}}
+	r := announceRoot(t, ad)
+	e := NewRichEditor(nil)
+	r.SetContent(e)
+	r.Layout()
+	e.SetMarkdown("### three\n\n#### four\n\n##### five\n\n###### six\n\nplain\n")
+	e.Focus()
+	e.Select(len(e.Text()), len(e.Text()))
+	r.Step(nil)
+	ad.take()
+	for i, w := range []string{"three", "four", "five", "six"} {
+		at := strings.Index(e.Text(), w)
+		e.Select(at, at)
+		r.Step(nil)
+		want := "Heading " + strconv.Itoa(3+i)
+		if got := strings.Join(ad.take(), "|"); !strings.Contains(got, want) {
+			t.Errorf("caret in %q: announced %q, want %q", w, got, want)
+		}
+	}
+}

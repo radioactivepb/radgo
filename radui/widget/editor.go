@@ -118,9 +118,9 @@ type richHook struct {
 	// (undo and redo included).
 	changed func(a, b int, s string)
 	// fit, if set, may widen an edit of text[a:b] into s before it is
-	// made: it returns the end and the text to use. The caret goes where
-	// it would for s.
-	fit func(a, b int, s string) (int, string)
+	// made: it returns the end and the text to use, and how much of that
+	// text stands for s: the caret goes after it. changed follows at once.
+	fit func(a, b int, s string) (end int, wide string, n int)
 	// plain returns text[a:b] as other programs get it, for the primary
 	// selection.
 	plain func(a, b int) string
@@ -413,11 +413,9 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	}
 	to := a + len(s) // where the caret goes
 	if ed.rich != nil && ed.rich.fit != nil {
-		n := len(s)
-		var wide string
-		b, wide = ed.rich.fit(a, b, s)
-		to = a + min(n, len(wide))
-		s = wide
+		var n int
+		b, s, n = ed.rich.fit(a, b, s)
+		to = a + n
 	}
 	// A clone: a slice would keep the whole old text for the step's life.
 	e := edit{pos: a, del: strings.Clone(ed.text[a:b]), ins: s, before: [2]int{ed.caret, ed.anchor}}
@@ -706,8 +704,11 @@ func (ed *editor) lineEnd(i int) int {
 	return len(ed.text)
 }
 
+// move moves the caret, and the anchor with it unless extend is set. Up
+// and Down go on from the column it gets there (vertical keeps the old one).
 func (ed *editor) move(to int, extend bool) {
 	to = max(0, min(to, len(ed.text)))
+	ed.hasPrefer = false
 	if ed.after != 0 {
 		ed.after = 0
 		ed.owner.Invalidate()
@@ -742,7 +743,8 @@ func (ed *editor) moveNear(i int, x float64, extend bool) {
 	}
 }
 
-// vertical moves the caret a line up (-1) or down (+1).
+// vertical moves the caret a line up (-1) or down (+1), keeping the
+// column it started from.
 func (ed *editor) vertical(dir int, extend bool) {
 	l := ed.current()
 	if l == nil {
@@ -750,8 +752,9 @@ func (ed *editor) vertical(dir int, extend bool) {
 	}
 	x, top, bottom := ed.caretIn(l)
 	if !ed.hasPrefer {
-		ed.preferX, ed.hasPrefer = x, true
+		ed.preferX = x
 	}
+	defer func() { ed.hasPrefer = true }() // move forgets it
 	if ed.rich != nil {
 		// Rich paragraphs have space between them, where a probe just
 		// above or below the line would land in the same paragraph:
@@ -762,9 +765,9 @@ func (ed *editor) vertical(dir int, extend bool) {
 		k += dir
 		switch {
 		case k < 0:
-			ed.moveKeep(0, extend)
+			ed.move(0, extend)
 		case k >= len(lines):
-			ed.moveKeep(len(ed.text), extend)
+			ed.move(len(ed.text), extend)
 		default:
 			ed.moveNear(ed.fromDisplay(l.Index(ed.preferX, lines[k].Y)), ed.preferX, extend)
 		}
@@ -774,24 +777,17 @@ func (ed *editor) vertical(dir int, extend bool) {
 	if dir < 0 {
 		y = top - 2
 		if y < 0 {
-			ed.moveKeep(0, extend)
+			ed.move(0, extend)
 			return
 		}
 	} else {
 		y = bottom + 2
 		if y > l.Height {
-			ed.moveKeep(len(ed.text), extend)
+			ed.move(len(ed.text), extend)
 			return
 		}
 	}
 	ed.moveNear(ed.fromDisplay(l.Index(ed.preferX, y)), ed.preferX, extend)
-}
-
-// moveKeep moves without forgetting the preferred column.
-func (ed *editor) moveKeep(to int, extend bool) {
-	px, has := ed.preferX, ed.hasPrefer
-	ed.move(to, extend)
-	ed.preferX, ed.hasPrefer = px, has
 }
 
 // --- blinking caret ---
@@ -937,7 +933,7 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 			ed.replace(ed.caret, to, "", kindNone)
 		}
 	case e.Key == window.KeyA && m == ModCommand:
-		ed.anchor, ed.caret = 0, len(ed.text)
+		ed.anchor, ed.caret, ed.hasPrefer = 0, len(ed.text), false
 		ed.owner.Invalidate()
 	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
 		if ed.hasSelection() && !ed.password && r != nil {
@@ -1268,7 +1264,9 @@ func (ed *editor) finishPreedit() (gone bool) {
 
 // endsPreedit reports whether the key press e moves the caret or edits the
 // text of an editor, so that a composition it was not part of has to end
-// first (finishPreedit). An input method keeps the keys it uses.
+// first (finishPreedit). An input method keeps the keys it uses. Widgets
+// ask before anything of theirs acts on the key: a list of completions,
+// Enter in a list item or a heading.
 func endsPreedit(e *KeyEvent) bool {
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	switch e.Key {
@@ -1409,7 +1407,7 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		{Label: str.Paste, Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.askPaste(false) })},
 		Sep(),
 		{Label: str.SelectAll, Shortcut: "Primary+A", Action: func() {
-			ed.anchor, ed.caret = 0, len(ed.text)
+			ed.anchor, ed.caret, ed.hasPrefer = 0, len(ed.text), false
 			ed.owner.Invalidate()
 			ed.publishPrimary()
 		}},

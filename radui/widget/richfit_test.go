@@ -183,5 +183,83 @@ func TestRichEditorIndentFirstItem(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c.src, got, c.want)
 		}
 		richSaved(t, c.src, e)
+		f, _ := richEditorRoot(t, c.want)
+		for i := range f.doc.paras {
+			if shown, saved := e.doc.paras[i].Indent, f.doc.paras[i].Indent; shown != saved {
+				t.Errorf("%q: item %d shows at depth %d, saved at %d", c.src, i, shown, saved)
+			}
+		}
+		if c.want == c.src && len(e.area.ed.undo) > 0 {
+			t.Errorf("%q: an undo step for nothing", c.src)
+		}
+	}
+}
+
+// The rest of a paragraph that joins a heading or code keeps its formats
+// and links where that can hold them, and the caret stays where the edit
+// was, whatever makes the edit.
+func TestRichEditorJoinKeepsFormats(t *testing.T) {
+	const heading = "### one\n\na **bold** [l](u)\\\nx *it*\n"
+	const code = "```\none\n```\n\na **b** ![cat](c.png) x\n"
+	joined := func(e *RichEditor) string { return strings.Replace(e.Text(), "\n", "", 1) }
+	for _, c := range []struct {
+		name, src, want string
+		do              func(e *RichEditor, r *Root)
+		caret           int
+	}{
+		{"Delete", heading, "### onea **bold** [l](u) x *it*\n", func(e *RichEditor, r *Root) {
+			e.Select(3, 3)
+			press(r, window.KeyDelete, 0)
+		}, 3},
+		{"Enter", heading, "### on\n\n### **bold** [l](u) x *it*\n", func(e *RichEditor, r *Root) {
+			e.Select(2, 6)
+			press(r, window.KeyEnter, 0)
+		}, 3},
+		{"input method", heading, "### onp é **bold** [l](u) x *it*\n", func(e *RichEditor, r *Root) {
+			e.Select(2, 5)
+			r.Handle(window.IMEEvent{Commit: "p\u2028é", CursorBegin: -1, CursorEnd: -1})
+		}, 6},
+		{"screen reader", heading, "### onea **bold** [l](u) x *it*\n", func(e *RichEditor, r *Root) {
+			e.accSetText(joined(e))
+		}, 3},
+		{"screen reader, code", code, "```\nonea b cat x\n```\n", func(e *RichEditor, r *Root) {
+			e.accSetText(joined(e))
+		}, 3},
+	} {
+		e, r := richEditorRoot(t, c.src)
+		c.do(e, r)
+		if got := e.Markdown(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		if a, b := e.Selection(); a != c.caret || b != a {
+			t.Errorf("%s: selection %d..%d, want the caret at %d", c.name, a, b, c.caret)
+		}
+		richSaved(t, c.name, e)
+		e.Undo()
+		if got := e.Markdown(); got != c.src {
+			t.Errorf("%s, undone: %q", c.name, got)
+		}
+	}
+}
+
+// A paste over the end of one paragraph and the start of another fits what
+// it joins, and leaves the breaks of a paragraph that stays one alone.
+func TestRichEditorPasteFits(t *testing.T) {
+	for _, c := range []struct {
+		name, src string
+		a, b      int
+		md, want  string
+	}{
+		{"picture before code", "ab\n\n```\ncode\n```\n", 1, 5, "x\n\ny ![cat](c.png)\n", "ax\n\n```\ny catde\n```\n"},
+		{"breaks in an empty heading", "### \n\nz\n", 0, 0, "x\\\ny\n", "### x y\n\nz\n"},
+		{"breaks after the paste", "### ab\n\ncd\\\ne\n", 1, 4, "x\n\ny\n", "### ax\n\nyd\\\ne\n"},
+	} {
+		e, _ := richEditorRoot(t, c.src)
+		e.Select(c.a, c.b)
+		e.pasteMarkdown(c.md)
+		if got := e.Markdown(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		richSaved(t, c.name, e)
 	}
 }

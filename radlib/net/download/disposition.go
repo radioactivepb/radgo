@@ -8,9 +8,9 @@ import (
 	"unicode/utf8"
 )
 
-// DefaultMaxDispositionLength is the longest Content-Disposition value
+// MaxDispositionLength is the longest Content-Disposition value
 // ParseDisposition reads, in bytes; a longer value gives no result.
-const DefaultMaxDispositionLength = 16 << 10
+const MaxDispositionLength = 16 << 10
 
 // maxNameBytes is the longest name SafeName returns, in UTF-8 bytes: the
 // limit of most file systems.
@@ -31,10 +31,10 @@ const maxToDirBytes = maxNameBytes - len(MetaSuffix)
 // The parser is lenient, like browsers and unlike mime.ParseMediaType:
 // unquoted spaces, duplicate or unknown parameters and a missing type do
 // not lose the file name. The name is not safe to use as a path: pass it
-// through SafeName. Values longer than DefaultMaxDispositionLength give
+// through SafeName. Values longer than MaxDispositionLength give
 // "", "".
 func ParseDisposition(v string) (typ, filename string) {
-	if len(v) > DefaultMaxDispositionLength {
+	if len(v) > MaxDispositionLength {
 		return "", ""
 	}
 	head, rest, _ := strings.Cut(v, ";")

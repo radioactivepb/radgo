@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -14,12 +15,12 @@ import (
 // Show the user VerificationURI and UserCode (or VerificationURIComplete,
 // for example as a QR code), then call DeviceAccessToken.
 type DeviceAuth struct {
-	DeviceCode              string    `json:"device_code"`
-	UserCode                string    `json:"user_code"`
-	VerificationURI         string    `json:"verification_uri"`
-	VerificationURIComplete string    `json:"verification_uri_complete,omitempty"`
-	Expiry                  time.Time `json:"expiry"`
-	Interval                int       `json:"interval,omitempty"` // seconds between polls
+	DeviceCode              string
+	UserCode                string
+	VerificationURI         string
+	VerificationURIComplete string        // empty if the server sends none
+	Expiry                  time.Time     // zero if the server sends none
+	Interval                time.Duration // between polls; zero means 5 seconds
 }
 
 // DeviceAuth starts the device authorization grant.
@@ -58,7 +59,10 @@ func (c *Config) DeviceAuth(ctx context.Context, opts ...AuthCodeOption) (*Devic
 	}
 	d := &DeviceAuth{
 		DeviceCode: r.DeviceCode, UserCode: r.UserCode, VerificationURI: r.VerificationURI,
-		VerificationURIComplete: r.VerificationURIComplete, Interval: int(r.Interval),
+		VerificationURIComplete: r.VerificationURIComplete,
+	}
+	if r.Interval > 0 && r.Interval < 1e6 {
+		d.Interval = time.Duration(r.Interval * float64(time.Second))
 	}
 	if r.ExpiresIn > 0 {
 		d.Expiry = time.Now().Add(time.Duration(r.ExpiresIn) * time.Second)
@@ -68,12 +72,17 @@ func (c *Config) DeviceAuth(ctx context.Context, opts ...AuthCodeOption) (*Devic
 
 // DeviceAccessToken polls the token endpoint until the user approves or
 // denies the request, the code expires or ctx ends. It follows the
-// server's interval and backs off on slow_down (RFC 8628 section 3.5).
+// server's interval, backs off on slow_down, and doubles the interval and
+// goes on when a poll times out (RFC 8628 section 3.5). A refusal is a
+// *[Error] with the code "access_denied", "expired_token" or another of
+// the server's; other network errors end the wait and are returned.
 func (c *Config) DeviceAccessToken(ctx context.Context, da *DeviceAuth, opts ...AuthCodeOption) (*Token, error) {
-	interval := time.Duration(da.Interval) * pollUnit
+	interval := da.Interval
 	if interval <= 0 {
-		interval = 5 * pollUnit
+		interval = 5 * time.Second
 	}
+	// pollUnit stands for a second in tests.
+	interval = time.Duration(float64(interval) / float64(time.Second) * float64(pollUnit))
 	if !da.Expiry.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, da.Expiry)
@@ -101,6 +110,15 @@ func (c *Config) DeviceAccessToken(ctx context.Context, da *DeviceAuth, opts ...
 		}
 		var oe *Error
 		if !errors.As(err, &oe) {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil {
+				// An overloaded server: ask less often.
+				interval = min(2*interval, max(interval, 60*pollUnit))
+				continue
+			}
+			if ctx.Err() != nil {
+				continue // report how ctx ended
+			}
 			return nil, err
 		}
 		switch oe.Code {

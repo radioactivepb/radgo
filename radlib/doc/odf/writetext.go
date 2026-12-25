@@ -176,7 +176,6 @@ func (tw *odtWriter) master() masterParts {
 	// In ODF the page's margin reaches to the header, and the header's
 	// height and spacing to the text.
 	top, bottom := tw.marginT, tw.marginB
-	_, zeroHeader, zeroFooter := pagehook.Zeros(&sec.Page)
 	distance := func(d, margin float64, zero bool) float64 {
 		if !(d > 0) && !(zero && d == 0) {
 			d = 35.4
@@ -188,11 +187,11 @@ func (tw *odtWriter) master() masterParts {
 	}
 	var headerStyle, footerStyle string
 	if header != "" {
-		top = distance(sec.Page.Header, tw.marginT, zeroHeader)
+		top = distance(sec.Page.Header, tw.marginT, sec.Page.ZeroHeader)
 		headerStyle = `<style:header-style><style:header-footer-properties fo:min-height="` + pt(tw.marginT-top) + `" fo:margin-bottom="0pt"/></style:header-style>`
 	}
 	if footer != "" {
-		bottom = distance(sec.Page.Footer, tw.marginB, zeroFooter)
+		bottom = distance(sec.Page.Footer, tw.marginB, sec.Page.ZeroFooter)
 		footerStyle = `<style:footer-style><style:header-footer-properties fo:min-height="` + pt(tw.marginB-bottom) + `" fo:margin-top="0pt"/></style:footer-style>`
 	}
 	var auto strings.Builder
@@ -497,7 +496,7 @@ func (tw *odtWriter) page() {
 				tw.pageW, tw.pageH = tw.pageH, tw.pageW
 			}
 		}
-		zero, _, _ := pagehook.Zeros(&s.Page)
+		zero := s.Page.ZeroMargins
 		if mg := s.Page.Margins; (mg != (docx.PageMargins{}) || zero) && !marginWins {
 			// ODF margins are not negative. Word's top and bottom are
 			// negative for a margin of that size the header does not

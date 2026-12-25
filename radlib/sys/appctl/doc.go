@@ -3,14 +3,14 @@
 // save first, or to come to the front.
 //
 //	// Ask the old copy to go before it is replaced.
-//	err := appctl.AskQuit(ctx, pid)
+//	err := appctl.AskQuit(ctx, old) // a proc.Process, from proc.List
 //	switch {
 //	case errors.Is(err, appctl.ErrRefused):
 //		return errors.New("close the program first")
 //	case err != nil:
 //		return err
 //	}
-//	err = proc.WaitExit(ctx, pid)
+//	err = proc.WaitExit(ctx, old.PID)
 //
 // Neither function forces anything. To end a program that does not listen,
 // with everything it started, use sys/proc.EndTree.

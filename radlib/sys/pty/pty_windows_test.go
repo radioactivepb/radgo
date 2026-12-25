@@ -273,6 +273,9 @@ func TestConPTYClosedErrors(t *testing.T) {
 	if err := ptm.SetSize(Winsize{Col: 80, Row: 24}); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("SetSize = %v, want os.ErrClosed", err)
 	}
+	if err := ptm.SetReadDeadline(time.Now()); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("SetReadDeadline = %v, want os.ErrClosed", err)
+	}
 	if _, err := ptm.Read(make([]byte, 8)); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("Read = %v, want os.ErrClosed", err)
 	}

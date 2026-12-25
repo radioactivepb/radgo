@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
-	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 )
 
 // The comments, headers and footers of a text document.
@@ -333,8 +332,9 @@ func (t *textReader) pageSetup(mp *node) docx.PageSetup {
 		for _, a := range []string{"margin", "margin-top", "margin-right", "margin-bottom", "margin-left"} {
 			stated = stated || props.attr(nsFO, a) != ""
 		}
-		pagehook.SetZeros(&p, stated && p.Margins == (docx.PageMargins{}),
-			has("header") && p.Header == 0, has("footer") && p.Footer == 0)
+		p.ZeroMargins = stated && p.Margins == (docx.PageMargins{})
+		p.ZeroHeader = has("header") && p.Header == 0
+		p.ZeroFooter = has("footer") && p.Footer == 0
 		break
 	}
 	return p

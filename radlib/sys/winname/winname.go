@@ -38,11 +38,12 @@ import (
 )
 
 // Limits. MaxComponent is what NTFS allows for one name, in UTF-16
-// units. MaxPath bounds a whole slash path, in bytes, so that checking a
-// hostile list of names costs no more than the list's own size.
+// units. maxPath bounds a whole slash path, in bytes, so that checking a
+// hostile list of names costs no more than the list's own size. It is not
+// a limit of Windows.
 const (
 	MaxComponent = 255
-	MaxPath      = 1024
+	maxPath      = 1024
 )
 
 var reserved = []string{"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -57,14 +58,15 @@ func Reserved(name string) bool {
 }
 
 // Path checks a slash-separated path below a folder, such as
-// "data/readme.txt": it must satisfy fs.ValidPath, not be ".", be at
-// most MaxPath bytes, and each of its names must be one Windows keeps as
-// written.
+// "data/readme.txt": it must satisfy fs.ValidPath, not be ".", and each
+// of its names must be one Windows keeps as written. A path of more than
+// 1024 bytes is refused too: that bounds the check, and is not a limit of
+// Windows.
 func Path(p string) error {
 	bad := func(why string) error { return fmt.Errorf("winname: file name %q: %s", p, why) }
 	switch {
-	case len(p) > MaxPath:
-		return fmt.Errorf("winname: file name of %d bytes, the limit is %d", len(p), MaxPath)
+	case len(p) > maxPath:
+		return fmt.Errorf("winname: file name of %d bytes, the limit is %d", len(p), maxPath)
 	case p == "." || !fs.ValidPath(p):
 		return bad("not a relative slash path")
 	}

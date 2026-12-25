@@ -2,6 +2,7 @@ package xlsx
 
 import (
 	"fmt"
+	"math"
 	"sync"
 )
 
@@ -54,7 +55,7 @@ const maxRepeatedParts = 64 << 20
 func (s *Sheet) sharedPart(part string) error {
 	c := s.wb.shared
 	c.ownersOnce.Do(func() { c.owners = s.wb.repeatedParts() })
-	if owner := c.owners[partKey(part)]; owner != nil && owner != s {
+	if owner := c.owners[partKey(part)]; owner != nil && owner != s && s.wb.maxPart != math.MaxInt64 {
 		return fmt.Errorf("%w: sheets share comments or drawings past %d bytes", ErrTooLarge, maxRepeatedParts)
 	}
 	return nil

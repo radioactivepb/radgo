@@ -215,13 +215,13 @@ func (s *styles) look(st *drawing.Style) (look, bool) {
 	return k, true
 }
 
-// textStyle returns the entry for name, or the one that stands in for a
-// missing one.
+// textStyle returns the entry for name, or Standard for a name that isn't
+// listed, as drawing.Text says.
 func (s *styles) textStyle(name string) *drawing.TextStyle {
-	if name == "" {
-		name = "Standard"
+	if ts := s.fonts[s.key(name)]; ts != nil && name != "" {
+		return ts
 	}
-	if ts := s.fonts[s.key(name)]; ts != nil {
+	if ts := s.fonts["STANDARD"]; ts != nil {
 		return ts
 	}
 	return &drawing.TextStyle{FontFile: "arial.ttf"}

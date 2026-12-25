@@ -34,7 +34,8 @@ func dashPattern(d []float64) ([]float64, float64) {
 // dashLines cuts polylines into the "on" parts of the pattern, starting
 // the pattern afresh, shifted by offset, at each subpath (as the HTML
 // canvas does). Each dash becomes an open polyline, so caps apply to
-// every dash.
+// every dash. On a closed subpath the last dash and the first are one when
+// they meet.
 func dashLines(lines []polyline, dash []float64, offset float64) []polyline {
 	pat, total := dashPattern(dash)
 	if pat == nil {
@@ -63,7 +64,8 @@ func dashLines(lines []polyline, dash []float64, offset float64) []polyline {
 	var out []polyline
 	for _, pl := range lines {
 		pts := pl.pts
-		if pl.closed && len(pts) > 2 {
+		closed := pl.closed && len(pts) > 2
+		if closed {
 			pts = append(pts[:len(pts):len(pts)], pts[0])
 		}
 		if len(pts) < 2 {
@@ -79,6 +81,7 @@ func dashLines(lines []polyline, dash []float64, offset float64) []polyline {
 		}
 		remain := pat[idx] - left // of the current dash or gap
 		on := idx%2 == 0
+		first, startsOn := len(out), on
 		var cur []Point
 		if on {
 			cur = []Point{pts[0]}
@@ -106,8 +109,19 @@ func dashLines(lines []polyline, dash []float64, offset float64) []polyline {
 				cur = append(cur, b)
 			}
 		}
-		if on && len(cur) > 0 {
+		if !on || len(cur) == 0 {
+			continue
+		}
+		switch {
+		case !closed || !startsOn:
 			out = append(out, polyline{pts: dedupe(cur)})
+		case len(out) == first:
+			// One dash all the way around.
+			out = append(out, pl)
+		default:
+			// The last dash runs into the first one: they are one, with a
+			// join where the subpath starts.
+			out[first].pts = dedupe(append(cur, out[first].pts...))
 		}
 	}
 	return out

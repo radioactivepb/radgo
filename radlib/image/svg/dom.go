@@ -32,6 +32,8 @@ type Element struct {
 	// Text is the element's character data, with child elements' text
 	// marked by their position in Content.
 	Content []Content
+	// sheets are the <?xml-stylesheet?> instructions in front of the root.
+	sheets []string
 }
 
 // Content is one piece of an element's content in document order:
@@ -280,6 +282,7 @@ func parseXML(r io.Reader) (*Element, error) {
 	d := newDecoder(data)
 	var root *Element
 	var stack []*Element
+	var sheets []string
 	count := 0
 	// Adjacent character data tokens (split by comments or CDATA) are
 	// gathered in ptext and stored once, so the cost stays linear.
@@ -303,6 +306,10 @@ func parseXML(r io.Reader) (*Element, error) {
 			return nil, err
 		}
 		switch t := tok.(type) {
+		case xml.ProcInst:
+			if t.Target == "xml-stylesheet" && root == nil {
+				sheets = append(sheets, string(t.Inst))
+			}
 		case xml.StartElement:
 			flush()
 			count++
@@ -315,6 +322,7 @@ func parseXML(r io.Reader) (*Element, error) {
 					continue
 				}
 				root = e
+				root.sheets = sheets
 			} else {
 				p := stack[len(stack)-1]
 				e.parent, e.index = p, len(p.Children)

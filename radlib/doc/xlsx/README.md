@@ -1043,7 +1043,9 @@ Experimental: new in 0.6.
 func (s *Sheet) Comments() ([]Comment, error)
 ```
 
-Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it. A comments part belongs to one sheet: one that several sheets refer to is read for the first of them only. The same goes for the parts Threads and Images read.
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
+
+A comments part belongs to one sheet. In a file whose sheets share so many comments, threads or drawing parts that reading them for each sheet means parsing 64 MiB again, only the first sheet referring to a part gets it: Comments, Threads and Images return ErrTooLarge for the others.
 
 Experimental: new in 0.3.
 
@@ -1076,7 +1078,7 @@ Experimental: new in 0.3.
 func (s *Sheet) ReadAll() ([][]string, error)
 ```
 
-ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or whose number formats would make more than 256 MiB of text.
+ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or whose number formats would make more than 256 MiB of text, not counting 64 bytes for each cell.
 
 <a name="Sheet.Rows"></a>
 ### func (\*Sheet) Rows
@@ -1085,7 +1087,7 @@ ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from t
 func (s *Sheet) Rows() (*Rows, error)
 ```
 
-Rows starts reading the sheet's rows. Reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 128 MiB, counting only what each cell's formula has past 512 bytes.
+Rows starts reading the sheet's rows. Reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 512 MiB, counting only what each cell's formula has past 512 bytes.
 
 <details><summary>Example</summary>
 <p>

@@ -88,10 +88,13 @@ func (s *Sheet) Images() ([]Image, error) {
 	seen := map[string]bool{}
 	var out []Image
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] || !s.owns(rel.Target) {
+		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
+		if err := s.sharedPart(rel.Target); err != nil {
+			return out, err
+		}
 		var err error
 		if out, err = s.readDrawing(rel.Target, rd, out); err != nil {
 			return out, err

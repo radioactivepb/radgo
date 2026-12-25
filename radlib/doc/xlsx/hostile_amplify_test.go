@@ -169,7 +169,7 @@ func TestNestedSharedStringsCost(t *testing.T) {
 
 func TestSharedFormulaBound(t *testing.T) {
 	data := `<row><c><f t="shared" si="0">` + `"` + strings.Repeat("x", 4000) + `"</f></c></row>` +
-		strings.Repeat(`<row><c><f t="shared" si="0"/></c></row>`, 60000)
+		strings.Repeat(`<row><c><f t="shared" si="0"/></c></row>`, 170000)
 	rows, err := ampOpen(t, ampBook(t, ampSheet, data, "", "0")).Sheets[0].Rows()
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestSharedFormulaBound(t *testing.T) {
 	for rows.Next() {
 	}
 	if !errors.Is(rows.Err(), ErrTooLarge) {
-		t.Errorf("400 MiB of formulas: %v, want ErrTooLarge", rows.Err())
+		t.Errorf("650 MiB of formulas: %v, want ErrTooLarge", rows.Err())
 	}
 }
 
@@ -256,7 +256,7 @@ func ampMany(t *testing.T, n int, sheetRels, bookRels string, extra map[string]s
 	return ampOpen(t, out.Bytes())
 }
 
-// A part that belongs to one sheet is read for one, however many refer to it.
+// A comments part that several sheets refer to is read for each of them.
 func TestSheetsSharingAPart(t *testing.T) {
 	wb := ampMany(t, 30, `<Relationship Id="c" Type="`+ampT+`comments" Target="c.xml"/>`, "", map[string]string{
 		"xl/c.xml": `<comments><authors><author>a</author></authors><commentList><comment ref="A1" authorId="0"><text><t>x</t></text></comment></commentList></comments>`,
@@ -267,13 +267,48 @@ func TestSheetsSharingAPart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if i == 0 && len(c) != 1 {
-			t.Errorf("the first sheet has %d comments, want 1", len(c))
-		}
 		total += len(c)
 	}
-	if total != 1 {
-		t.Errorf("%d comments from a part holding one", total)
+	if total != 30 {
+		t.Errorf("%d comments, want one for each of 30 sheets", total)
+	}
+}
+
+// Past maxRepeatedParts only the first sheet gets a shared part, and the
+// others an error rather than nothing.
+func TestSheetsSharingALargePart(t *testing.T) {
+	rels := `<Relationship Id="c" Type="` + ampT + `comments" Target="c.xml"/><Relationship Id="d" Type="` + ampT + `drawing" Target="d.xml"/>`
+	wb := ampMany(t, 300, rels, "", map[string]string{
+		"xl/c.xml": `<comments><commentList><comment ref="A1"><text><t>` + strings.Repeat("x", 1<<19) + `</t></text></comment></commentList></comments>`,
+		"xl/d.xml": `<wsDr/>`,
+	})
+	ampCost(t, 100, 5*time.Second, func() {
+		for i, s := range wb.Sheets {
+			c, err := s.Comments()
+			if i == 0 && (err != nil || len(c) != 1) || i > 0 && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("sheet %d: %d comments, %v", i, len(c), err)
+			}
+			if _, err := s.Images(); i > 0 && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("sheet %d: Images: %v", i, err)
+			}
+		}
+	})
+}
+
+// The bounds leave room for the largest ordinary sheets.
+func TestBoundsAllowLargeSheets(t *testing.T) {
+	cells := make([]Cell, 1000)
+	for i := range cells {
+		cells[i] = Cell{Col: i, Type: Number, Value: "45000.123456", Format: "yyyy-mm-dd hh:mm:ss"}
+	}
+	left := maxReadAllText
+	Row{Cells: cells}.strings(&left)
+	if left != maxReadAllText {
+		t.Errorf("1000 dates took %d bytes off the bound on formatted text", maxReadAllText-left)
+	}
+	// 900 bytes of formula in every row of a full sheet.
+	if used := MaxRows * (900 - freeFormulaBytes); used > maxSharedBytes {
+		t.Errorf("a full column with a formula of 900 bytes: %d, past %d", used, maxSharedBytes)
 	}
 }
 

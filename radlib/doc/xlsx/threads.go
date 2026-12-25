@@ -196,8 +196,11 @@ func (s *Sheet) Threads() ([]Thread, error) {
 	var parts []string
 	seen := map[string]bool{}
 	for _, rel := range rels {
-		if !rel.External && rel.HasType("/threadedComment") && pkg.Has(rel.Target) && !seen[partKey(rel.Target)] && s.owns(rel.Target) {
+		if !rel.External && rel.HasType("/threadedComment") && pkg.Has(rel.Target) && !seen[partKey(rel.Target)] {
 			seen[partKey(rel.Target)] = true
+			if err := s.sharedPart(rel.Target); err != nil {
+				return nil, err
+			}
 			parts = append(parts, rel.Target)
 		}
 	}

@@ -230,3 +230,40 @@ func TestEndSessionUIThread(t *testing.T) {
 		})
 	}
 }
+
+// A program can outlive the end it agreed to: an installer's Restart
+// Manager gives up on one that runs on without a window, and no message
+// says so. The next end of the session asks it again.
+func TestEndSessionOutlived(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		end      bool // WM_ENDSESSION TRUE came the first time
+		critical bool // the second end is a forced one
+		query    string
+		after    string // calls of the second WM_ENDSESSION
+	}{
+		{"ended", true, false, "block deliver", "linger"},
+		{"ended, then forced", true, true, "", "block deliver linger"},
+		{"never heard", false, false, "block deliver", "linger"},
+		{"never heard, then forced", false, true, "", "block deliver linger"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			noRound(t)
+			f := &fakeSession{}
+			var s endSession
+			s.query(f, false)
+			if tc.end {
+				s.end(f, true)
+			}
+			f.calls = nil
+			// Now it has a window with unsaved work.
+			f.shows = true
+			if got := s.query(f, tc.critical); got != tc.critical {
+				t.Errorf("second answer %v, want %v", got, tc.critical)
+			}
+			f.took(t, tc.query)
+			s.end(f, true)
+			f.took(t, tc.after)
+		})
+	}
+}

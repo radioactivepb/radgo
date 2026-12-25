@@ -8,10 +8,10 @@ import "time"
 // less than that. A variable so that tests can shorten it.
 var endSessionGrace = 4 * time.Second
 
-// endSessionRound is how long an answer of no also goes for the app's
-// other windows: Windows may ask them too, one right after another, and
-// an app asked twice would ask the user twice. Nobody calls a sign-out
-// off and starts the next one so soon. A variable for tests.
+// endSessionRound is how long an answer also goes for the app's other
+// windows: Windows may ask them too, one right after another, and an app
+// asked twice would ask the user twice. Nobody calls a sign-out off and
+// starts the next one so soon. A variable for tests.
 var endSessionRound = time.Second
 
 // endSessionHost is what endSession needs of the Windows backend.
@@ -42,11 +42,18 @@ type endSession struct {
 	agreed   bool // and the answer was yes
 	lingered bool
 	refused  time.Time // when the answer was last no
+	handled  time.Time // when a message was last dealt with
 }
 
 // query answers WM_QUERYENDSESSION: true lets the session end. critical
 // is ENDSESSION_CRITICAL, a forced end.
 func (s *endSession) query(h endSessionHost, critical bool) bool {
+	// A program can outlive the end it was asked about: an installer's
+	// Restart Manager gives up on one that runs on. What it answered then
+	// says nothing about this end.
+	if !s.busy && !s.handled.IsZero() && time.Since(s.handled) >= endSessionRound {
+		*s = endSession{refused: s.refused}
+	}
 	// Windows allows one second in a forced end, and ends the session
 	// whatever the answer: answer at once and ask at WM_ENDSESSION,
 	// which has longer.
@@ -57,7 +64,7 @@ func (s *endSession) query(h endSessionHost, critical bool) bool {
 		return false // another window of the same round
 	}
 	s.busy = true
-	defer func() { s.busy = false }()
+	defer func() { s.busy, s.handled = false, time.Now() }()
 	h.block() // before the app saves, which may take long
 	if !h.deliver() {
 		h.unblock()
@@ -87,7 +94,7 @@ func (s *endSession) end(h endSessionHost, ending bool) {
 		return
 	}
 	s.busy = true
-	defer func() { s.busy = false }()
+	defer func() { s.busy, s.handled = false, time.Now() }()
 	if !s.asked && !h.closed() { // a forced end
 		h.block()
 		if !h.deliver() {

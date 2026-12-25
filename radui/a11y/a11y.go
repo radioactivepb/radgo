@@ -87,6 +87,12 @@
 // have not been checked with a screen reader. Package widget's RichEditor
 // gives its text this way.
 //
+// VoiceOver does not look into static text, so the macOS adapter shows a
+// label (RoleLabel) that has links as its stretches of plain text and its
+// links, one after another. Those stretches take no SetSelection request.
+// A label that also has the keyboard focus, or takes it, or has a
+// Description, is a group named by the whole text around them.
+//
 // Experimental, new in 0.7: a run also says where a picture is in the
 // text (TextRun.Image), and each such picture is a child node
 // (RoleImage) of the text's node, tied to its place as a link is. Linux

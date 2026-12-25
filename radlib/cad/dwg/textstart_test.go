@@ -230,6 +230,8 @@ func TestTextWidth(t *testing.T) {
 		{"%%d", drawing.TextStyle{FontFile: "arial.ttf"}, 819.0 / arialCapital, true},
 		{"%%065", drawing.TextStyle{FontFile: "arial.ttf"}, 1139.0 / arialCapital, false},
 		{"Ω", drawing.TextStyle{FontFile: "arial.ttf"}, float64(arialOther) / arialCapital, false},
+		{"開閉", drawing.TextStyle{FontFile: "msgothic.ttc", Family: "MS Gothic"}, 2 * 2048.0 / arialCapital, false},
+		{"A", drawing.TextStyle{FontFile: "simsun.ttc"}, a, false},
 	} {
 		if w := textWidth(c.value, c.ts); math.Abs(w.guess-c.width) > 1e-12 || w.known != c.known {
 			t.Errorf("%q in %+v: %+v, want %v, %v", c.value, c.ts, w, c.width, c.known)

@@ -2,9 +2,9 @@ package dwg
 
 import (
 	"math"
-	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 )
 
@@ -127,13 +127,12 @@ type styleRec struct {
 
 // writeStyle writes a text style (SHAPEFILE, §20.4.56 pp. 163-164),
 // with the TrueType descriptor in its extended data as §20.4.56
-// describes it, for .ttf fonts.
+// describes it, for TrueType and OpenType fonts.
 func (b *builder) writeStyle(s *styleRec) {
 	var eed []eedApp
-	if strings.HasSuffix(strings.ToLower(s.ts.FontFile), ".ttf") {
-		fam := s.ts.Family
-		if fam == "" {
-			fam = s.ts.FontFile[:len(s.ts.FontFile)-4]
+	if fam, ok := fontfile.TrueType(s.ts.FontFile); ok {
+		if s.ts.Family != "" {
+			fam = s.ts.Family
 		}
 		// Flags: pitch 2 and family 0x20 (as cad/dxf writes them),
 		// bold 0x02000000, italic 0x01000000 (§20.4.56 p. 163).

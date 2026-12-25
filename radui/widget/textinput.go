@@ -660,6 +660,12 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if f.ed.preedit != "" && endsPreedit(e) {
+			if f.ed.finishPreedit() {
+				return true
+			}
+			f.reveal()
+		}
 		if f.OnKey != nil && f.OnKey(e) {
 			return true
 		}
@@ -670,9 +676,6 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
-			if f.ed.finishPreedit() {
-				return true
-			}
 			if f.OnSubmit != nil {
 				f.OnSubmit(f.ed.text)
 				return true
@@ -1223,6 +1226,12 @@ func (a *TextArea) Event(e Event) bool {
 }
 
 func (a *TextArea) event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && a.ed.preedit != "" && endsPreedit(k) {
+		if a.ed.finishPreedit() {
+			return true
+		}
+		a.sync(true)
+	}
 	if a.hooks != nil && a.hooks.event(e) {
 		a.sync(true)
 		return true

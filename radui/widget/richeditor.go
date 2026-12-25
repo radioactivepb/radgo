@@ -152,6 +152,8 @@ type RichEditor struct {
 	// exact makes the next edit go in as it is (see fit): its post sets
 	// the formats.
 	exact bool
+	// wide is the edit fit widened, for changed.
+	wide *richWide
 
 	acts    []*Action
 	actFor  map[string]*Action
@@ -311,6 +313,11 @@ func (e *RichEditor) load(t string, d *richDoc) {
 func (e *RichEditor) changed(a, b int, s string) {
 	e.ax.shift(a, b, len(s))
 	t := e.area.ed.text
+	w := e.wide
+	if w != nil {
+		e.wide = nil
+		b, s = w.b, w.s
+	}
 	if e.loading {
 		e.last = t
 		return
@@ -320,7 +327,16 @@ func (e *RichEditor) changed(a, b int, s string) {
 		ins = *e.ins
 		e.ins = nil
 	}
-	e.doc.changed(t, a, b, e.last[a:b], s, ins)
+	if w != nil {
+		// The edit asked for, then those it brings with it, which keep
+		// the formats of the text around them.
+		mid := e.last[:a] + s + e.last[b:]
+		e.doc.changed(mid, a, b, e.last[a:b], s, ins)
+		e.doc.runs = e.doc.refit(mid, w.edits)
+		e.doc.normalize(t)
+	} else {
+		e.doc.changed(t, a, b, e.last[a:b], s, ins)
+	}
 	// A kept-source block whose text is all gone is no longer source.
 	if k := richParaOf(t, a); k < len(e.doc.paras) && e.doc.paras[k].Source {
 		f := e.doc.paras[k]
@@ -1120,12 +1136,14 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	// fn once for each paragraph, then what the new formats cannot hold.
 	var next []ParagraphFormat
 	var edits []richEdit
+	same := true
 	for p := ka; p <= kb && p < len(e.doc.paras); p++ {
 		f := e.doc.paras[p]
 		wasSrc := f.Source
 		fn(&f)
 		f.Source = f.Source && !wasSrc
 		next = append(next, f)
+		same = same && f.normal() == e.doc.paras[p]
 		x, y := e.bounds(p)
 		edits = append(edits, e.doc.unfit(t, x, y, f.normal())...)
 	}
@@ -1133,9 +1151,10 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 		i := 0
 		e.doc.setParas(t, ka, kb, func(f *ParagraphFormat) { *f = next[i]; i++ })
 	}
-	if len(edits) > 0 {
+	switch {
+	case len(edits) > 0:
 		e.replaceMany(edits, set)
-	} else {
+	case !same: // else there is nothing to undo
 		before := e.doc.state()
 		set(t)
 		e.area.ed.stateStep(before)
@@ -1146,12 +1165,27 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	e.announce(e.kindNow)
 }
 
-// IndentList moves the selection's list items a level deeper.
+// IndentList moves the selection's list items a level deeper, at most one
+// below the item before: Markdown has no deeper form, so the first item of
+// a list stays where it is.
 func (e *RichEditor) IndentList() {
+	a, _ := e.Selection()
+	var prev ParagraphFormat // the paragraph before, as it will be
+	if k := richParaOf(e.Text(), a); k > 0 && k <= len(e.doc.paras) {
+		prev = e.doc.paras[k-1]
+	}
 	e.setParas(func(f *ParagraphFormat) {
 		if f.Kind == BlockItem || f.Continue {
-			f.Indent = min(f.Indent+1, MaxRichIndent-1)
+			deepest := 0
+			if (prev.Kind == BlockItem || prev.Continue) && prev.Quote == f.Quote {
+				deepest = prev.Indent
+				if f.Kind == BlockItem {
+					deepest++
+				}
+			}
+			f.Indent = max(f.Indent, min(f.Indent+1, deepest, MaxRichIndent-1))
 		}
+		prev = *f
 	})
 }
 

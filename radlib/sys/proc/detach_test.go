@@ -28,7 +28,7 @@ func kill(t *testing.T, c *exec.Cmd) {
 func TestStartDetachedRunning(t *testing.T) {
 	c := procHelperCmd("sleep")
 	kill(t, c)
-	if err := StartDetached(context.Background(), c, 300*time.Millisecond); err != nil {
+	if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 300 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
 	p, err := Find(c.Process.Pid)
@@ -63,13 +63,13 @@ func TestStartDetachedExits(t *testing.T) {
 	// An unknown mode makes the helper exit with status 2.
 	c := procHelperCmd("fail")
 	start := time.Now()
-	err := StartDetached(context.Background(), c, 30*time.Second)
+	err := StartDetached(context.Background(), c, &DetachOptions{Wait: 30 * time.Second})
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 		t.Errorf("failing program: %v, want exit status 2", err)
 	}
 	c = procHelperCmd("succeed")
-	if err := StartDetached(context.Background(), c, 30*time.Second); err != nil {
+	if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 30 * time.Second}); err != nil {
 		t.Errorf("program that ends with 0: %v", err)
 	}
 	if d := time.Since(start); d > 25*time.Second {
@@ -85,7 +85,7 @@ func TestStartDetachedFailureKept(t *testing.T) {
 	defer log.Close()
 	c := procHelperCmd("complain")
 	c.Stderr = log
-	if err := StartDetached(context.Background(), c, 30*time.Second); err == nil {
+	if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 30 * time.Second}); err == nil {
 		t.Fatal("no error")
 	}
 	if b, _ := os.ReadFile(log.Name()); !bytes.Contains(b, []byte("cannot do that")) {
@@ -98,7 +98,7 @@ func TestStartDetachedContext(t *testing.T) {
 	defer cancel()
 	c := procHelperCmd("sleep")
 	kill(t, c)
-	if err := StartDetached(ctx, c, 30*time.Second); !errors.Is(err, context.DeadlineExceeded) {
+	if err := StartDetached(ctx, c, &DetachOptions{Wait: 30 * time.Second}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
 	}
 	if p, err := Find(c.Process.Pid); err != nil || p.Zombie {
@@ -107,7 +107,7 @@ func TestStartDetachedContext(t *testing.T) {
 	cancel()
 	c = procHelperCmd("sleep")
 	kill(t, c)
-	if err := StartDetached(ctx, c, 0); err == nil || c.Process != nil {
+	if err := StartDetached(ctx, c, &DetachOptions{NoWait: true}); err == nil || c.Process != nil {
 		t.Errorf("started with a context that had ended: %v", err)
 	}
 }
@@ -125,13 +125,41 @@ func TestStartDetachedRefuses(t *testing.T) {
 		"pipe":    piped,
 	} {
 		kill(t, c)
-		if err := StartDetached(ctx, c, time.Second); err == nil || c.Process != nil {
+		if err := StartDetached(ctx, c, &DetachOptions{Wait: time.Second}); err == nil || c.Process != nil {
 			t.Errorf("%s: started, %v", name, err)
 		}
 	}
 	// With an extension: without one, Windows says exec.ErrNotFound.
 	missing := exec.Command(filepath.Join(t.TempDir(), "missing.exe"))
-	if err := StartDetached(ctx, missing, time.Second); !errors.Is(err, fs.ErrNotExist) {
+	if err := StartDetached(ctx, missing, &DetachOptions{Wait: time.Second}); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing program: %v", err)
+	}
+}
+
+func TestStartDetachedOptions(t *testing.T) {
+	ctx := context.Background()
+	// No options: watched for the default time, then left running.
+	c := procHelperCmd("sleep")
+	kill(t, c)
+	start := time.Now()
+	if err := StartDetached(ctx, c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < DefaultDetachWait {
+		t.Errorf("watched for %v, want %v", d, DefaultDetachWait)
+	}
+	// NoWait does not watch, whatever Wait says.
+	c = procHelperCmd("fail")
+	start = time.Now()
+	if err := StartDetached(ctx, c, &DetachOptions{NoWait: true, Wait: time.Hour}); err != nil {
+		t.Errorf("not watched: %v", err)
+	}
+	if d := time.Since(start); d > 25*time.Second {
+		t.Errorf("waited %v", d)
+	}
+	c = procHelperCmd("sleep")
+	kill(t, c)
+	if err := StartDetached(ctx, c, &DetachOptions{Wait: -time.Second}); err == nil || c.Process != nil {
+		t.Errorf("a negative wait: started, %v", err)
 	}
 }

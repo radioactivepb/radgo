@@ -177,10 +177,14 @@ type Decoder struct {
 	m *multi
 }
 
-// NewDecoder returns a Decoder that gives 1 or 2 channels. It decodes mono
-// and stereo packets alike: a mono packet is given to both channels, and a
-// stereo packet is mixed to one.
-func NewDecoder(channels int) (*Decoder, error) {
+// DecoderOptions configures a Decoder. There are no settings yet; pass nil.
+type DecoderOptions struct{}
+
+// NewDecoder returns a Decoder that gives 1 or 2 channels; for another
+// number the error matches ErrUnsupported. The Decoder takes mono and
+// stereo packets alike: a mono packet is given to both channels, and a
+// stereo packet is mixed to one. opt may be nil.
+func NewDecoder(channels int, opt *DecoderOptions) (*Decoder, error) {
 	if channels != 1 && channels != 2 {
 		return nil, fmt.Errorf("%w: a Decoder for %d channels", ErrUnsupported, channels)
 	}

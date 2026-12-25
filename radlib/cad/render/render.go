@@ -58,8 +58,10 @@ type Options struct {
 	Scale float64
 	// Margin is the blank border that fitting leaves on each side. Zero
 	// means about a fiftieth of the shorter side around the model and
-	// nothing around a sheet, and a negative one nothing.
+	// nothing around a sheet; a negative one is ErrOption.
 	Margin float64
+	// NoMargin leaves no border at all. Margin is then not used.
+	NoMargin bool
 	// MaxPixels is the size of the largest picture that [Image] makes.
 	// Zero means DefaultMaxPixels, and a negative value no limit but
 	// 1<<24 for each side. Lower it where Width and Height don't both come
@@ -188,7 +190,7 @@ func options(d *drawing.Drawing, opt *Options) (Options, error) {
 			*f.v = f.zero
 		}
 	}
-	if bad(o.Margin) {
+	if bad(o.Margin) || o.Margin < 0 {
 		return o, fmt.Errorf("%w: Margin %v", ErrOption, o.Margin)
 	}
 	if o.Background == (gfx.Color{}) {
@@ -287,9 +289,10 @@ func fit(o *Options, r rect, pg *page) (View, error) {
 	// default one is a fiftieth of the shorter side with its border.
 	pad, border := 0.0, 0.0
 	switch {
+	case o.NoMargin:
 	case o.Margin > 0:
 		border = 2 * o.Margin
-	case o.Margin == 0 && pg == nil:
+	case pg == nil:
 		pad = min(w, h) / 24
 	}
 	// inside returns the scale for a drawing of this length on a side.

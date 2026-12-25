@@ -497,6 +497,11 @@ func IsDefault(app App, t Types) (bool, error) {
 
 // Open opens a URL or file with its default handler: through the XDG
 // desktop portal when it runs, else xdg-open.
+//
+// Open does not judge the target: any URL scheme reaches its handler, and
+// a handler may run a program. Check a target that comes from a document,
+// a message or another program first, and open only the schemes you expect
+// (http, https and mailto for a link).
 func Open(ctx context.Context, target string) error {
 	if p, err := exec.LookPath("xdg-open"); err == nil {
 		var stderr bytes.Buffer

@@ -17,7 +17,7 @@ res, err := download.File(ctx, "https://example.org/big.iso", "/home/me/Download
 })
 ```
 
-The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server without a validator gets no resume: the download starts over.
+The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target and URL picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server without a validator gets no resume: the download starts over. It also starts over when the ".part" file came from another URL, since two servers can use the same validator for different files; the query does not count, so a signed link that is new each time still resumes.
 
 Network errors and transient statuses (408, 429, 5xx) are retried with net/retry, honouring Retry\-After; each retry resumes from the bytes already written, and the backoff starts over whenever an attempt made progress. Options.Limiter caps the bandwidth (a net/retry Limiter, so one limiter can be shared by several downloads), and Options.OnProgress reports bytes, rate and estimated time left.
 
@@ -28,6 +28,10 @@ ToDir names the file from the response: the Content\-Disposition filename (RFC 6
 Requests ask for "Accept\-Encoding: identity", so the file holds the bytes the server sends and byte offsets mean the same on every attempt. A server that still answers with a Content\-Encoding (a .tar.gz served as "Content\-Encoding: gzip") gets those bytes saved as they are.
 
 Only one download may write a target at a time: the ".part" file is locked with sys/flock, and a second download of the same target fails with ErrBusy instead of mixing data.
+
+### Shared folders
+
+In a folder with the sticky bit that others may write to, such as /tmp, File refuses a file or symbolic link at the target's name or its ".part" name that belongs to another user (neither the process's own, the folder's owner nor root) with an error matching fs.ErrPermission, and ToDir takes another name. Elsewhere File follows a link at the target, as sys/atomicfile does, and ToDir never does. To hold the target's name against other users, ToDir (and File in such a folder) puts an empty file there just before the finished one replaces it. In a folder that others may write to without the sticky bit, they can replace the finished file at any time, so download to a folder of the user's own first. There are no such checks of the owner on Windows, where the folder's access rules decide.
 
 ### Reading at any offset
 
@@ -88,7 +92,8 @@ const (
     // the data until it is complete.
     PartSuffix = ".part"
     // MetaSuffix is added to the target's name for the file that keeps the
-    // validator (ETag or Last-Modified) the ".part" file was fetched with.
+    // validator (ETag or Last-Modified) the ".part" file was fetched with,
+    // and a hash of the URL it came from.
     MetaSuffix = ".part.meta"
 )
 ```
@@ -499,7 +504,7 @@ type Result struct {
 func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error)
 ```
 
-File downloads rawURL to the file name, replacing it if it exists. The data goes to name\+PartSuffix first, which a later call resumes if this one fails or is cancelled; see the package documentation. A ".part" file that is a symbolic link or not a regular file is refused with atomicfile.ErrNotRegular, and a symbolic link at the ".part.meta" name is removed.
+File downloads rawURL to the file name, replacing it if it exists. The data goes to name\+PartSuffix first, which a later call for the same URL resumes if this one fails or is cancelled; see the package documentation. A ".part" file that is a symbolic link or not a regular file is refused with atomicfile.ErrNotRegular, one that is a hard link is replaced by a new file, and a symbolic link at the ".part.meta" name is removed. In a shared folder a file or link of another user at any of these names is refused; see "Shared folders" in the package documentation.
 
 File returns a \*StatusError for a status that is not worth retrying, an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error wrapping retry.ErrExhausted and the last failure when the retries ran out, or one wrapping ctx.Err() when ctx ended. On error the target is unchanged; a ".part" file holding data is kept for the next call to resume, except after ErrTooLarge and ErrMismatch, and an empty one is removed.
 
@@ -576,7 +581,7 @@ notes.txt 7000
 func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error)
 ```
 
-ToDir downloads rawURL into the folder dir, naming the file from the response: the Content\-Disposition filename (ParseDisposition), else the last segment of the final URL's path, else "download", made safe with SafeName. When dir already has a file of that name, " (1)", " (2)" and so on are added before the extension; a ".part" file left by an earlier call for the same name and the same remote file is resumed, and a name whose ".part" file belongs to another download (one running now, or one holding data of another file or with no validator) is skipped like a taken name. Result.Name is the path chosen. Errors are those of File.
+ToDir downloads rawURL into the folder dir, naming the file from the response: the Content\-Disposition filename (ParseDisposition), else the last segment of the final URL's path, else "download", made safe with SafeName. When dir already has a file of that name, " (1)", " (2)" and so on are added before the extension, also when the name is taken only while the download runs: ToDir never replaces a file or follows a link. A ".part" file left by an earlier call for the same name, URL and remote file is resumed, and a name whose ".part" file belongs to another download (one running now, or one holding data of another file or with no validator) or another user is skipped like a taken name. A name from the server that ends in PartSuffix or MetaSuffix gets "\_" for the last dot, so that it is not taken for one of the package's own files. Result.Name is the path chosen. Errors are those of File.
 
 <details><summary>Example</summary>
 <p>

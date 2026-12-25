@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
 
@@ -204,6 +205,8 @@ func (c *Cache) Delete(uri string) error {
 // unsupported format, damaged, over a limit) the failure is recorded
 // (with Options.App, and unless the file is empty or changed meanwhile)
 // and later calls return ErrFailed at once, until the file changes.
+// Anything but a regular file (a folder, a named pipe, a device) is not
+// opened: it returns ErrFailed, without a record.
 //
 // Errors: ErrInCache for a file inside the cache folder, ErrFailed
 // (wrapping the cause when it happened just now), ErrSize, ctx.Err()
@@ -232,7 +235,10 @@ func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Im
 	if c.Failed(src) {
 		return nil, fmt.Errorf("%w: %s (recorded)", ErrFailed, path)
 	}
-	f, err := os.Open(abs)
+	f, err := regfile.Open(abs)
+	if errors.Is(err, regfile.ErrNotRegular) {
+		return nil, fmt.Errorf("%w: %w", ErrFailed, err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("thumbnail: %w", err)
 	}

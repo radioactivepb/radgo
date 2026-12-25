@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/net/dnsmsg"
 	rurl "git.radon.win/radon/radgo/radlib/net/url"
 )
@@ -149,7 +150,7 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	if len(msg) < 12 {
 		return nil, errors.New("doh: message too short")
 	}
-	if u, err := url.Parse(r.URL); err != nil {
+	if u, err := redact.Parse(r.URL); err != nil {
 		return nil, err
 	} else if !strings.EqualFold(u.Scheme, "https") && !(r.AllowHTTP && strings.EqualFold(u.Scheme, "http")) {
 		return nil, fmt.Errorf("doh: %s URL refused: DNS over HTTPS needs https (see Resolver.AllowHTTP)", u.Scheme)

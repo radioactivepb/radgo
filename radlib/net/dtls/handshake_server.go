@@ -206,11 +206,10 @@ func (c *Conn) serverHandshake() error {
 		if clientCerts, err = parseCertificate(m.body); err != nil {
 			return err
 		}
-		if len(clientCerts) == 0 {
-			if cfg.ClientAuth == tls.RequireAnyClientCert || cfg.ClientAuth == tls.RequireAndVerifyClientCert {
-				return localAlert(alertHandshakeFailure)
-			}
-		} else if err := c.verifyChain(clientCerts, false); err != nil {
+		if len(clientCerts) == 0 && (cfg.ClientAuth == tls.RequireAnyClientCert || cfg.ClientAuth == tls.RequireAndVerifyClientCert) {
+			return localAlert(alertHandshakeFailure)
+		}
+		if err := c.verifyChain(clientCerts, false); err != nil {
 			return err
 		}
 		if m, err = c.nextMessage(); err != nil {

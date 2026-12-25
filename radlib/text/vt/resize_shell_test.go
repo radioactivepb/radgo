@@ -140,8 +140,7 @@ func TestResizeWrappedPromptInShell(t *testing.T) {
 				waitFor("sent")
 				s.SetShellEditing(true)
 				if sh.shell == "zsh" {
-					s.SetEraseStartsPrompt(true)
-					s.SetRedrawSign(vt.RedrawErasesScreen)
+					s.SetShell(vt.ShellZsh)
 				}
 				for range 3 {
 					for _, cols := range []int{narrow, wide} {

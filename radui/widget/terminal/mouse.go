@@ -53,14 +53,14 @@ func (v *View) report(e *widget.PointerEvent, code int, press bool) {
 		code &^= keys.MouseShift | keys.MouseAlt | keys.MouseCtrl
 	}
 	col, row := v.mouseCell(*e)
-	f := keys.MouseFormat(m.MouseEncoding)
+	f := m.MouseEncoding
 	x, y := col, row
 	if f == keys.FormatSGRPixels {
 		s := v.c.mScale
 		x = int(math.Max(0, e.Pos.X-pad) * s)
 		y = int(math.Max(0, e.Pos.Y-pad) * s)
 	}
-	if b := keys.EncodeMouseAs(f, code, x, y, press); b != nil {
+	if b := keys.EncodeMouse(f, code, x, y, press); b != nil {
 		v.Send(b)
 	}
 	v.lastCell = [2]int{col, row}

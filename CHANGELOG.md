@@ -25,12 +25,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
 - sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
+- widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
 - text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
 - text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
 
 #### Added
 
 - image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
+- text/vt/keys (Experimental, #594): `Code.Main` gives the main block's key for one of the keypad that navigates; widget/terminal/keymap: `WindowKey` gives the `window.Key` for a `keys.Code`.
 - doc/docx: `PageSetup.ZeroMargins`, `ZeroHeader` and `ZeroFooter` say that 0 means none.
 - text/vt (Experimental): `Options.NoPictures`, for front ends that draw no pictures: programs that ask are told so. `Placement.Compare` gives the order in which pictures are drawn.
 
@@ -40,6 +42,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
 - sys/pty (#606): `SetReadDeadline` after `Close` gives an error that matches `os.ErrClosed`.
 - sys/volume (macOS, #598): `Containing` returns the volume a file is really on; it said that files in the home folder were on the read-only system volume.
+- text/vt/keys (#594): Ctrl with a keypad key that types sends what it types, as in xterm. Ctrl and the 4 sent ^\, which ends the running program.
 - text/vt: an animation could stand still when `Animate` was called less often than all of its frames take.
 - sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
 - app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.

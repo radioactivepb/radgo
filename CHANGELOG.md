@@ -98,6 +98,7 @@ Branch `v0.6`.
 - widget/dock (#96): a linked Dock taken out of its window gives the panels it borrowed back and leaves its Group, so none is left in a Dock nobody sees.
 - gfx/gpu (#263, Experimental): the GPU renderer works on Windows, with Direct3D 11, for apps that turn it on. Popups are drawn by the CPU there.
 - window (Windows, #400): frames follow the compositor's clock instead of a timer, so animations run at the screen's full rate, also after a window moved to another screen. While a window is resized each size is drawn at once, so the content keeps up with the edge.
+- platform/wayland (Experimental): new `Conn.Sync`, which tells by a callback when the compositor has processed the requests sent so far. (#278)
 
 ## Unreleased (0.5.2)
 

@@ -219,7 +219,7 @@ func (s *Screen) alignMarks() {
 
 // promptDraw is where the shell last started drawing its prompt: at an
 // OSC 133 A or, for a shell known to erase from there down first (see
-// SetEraseStartsPrompt), at that erase.
+// SetShell), at that erase.
 type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
@@ -319,10 +319,27 @@ func (s *Screen) promptStarts(partial bool) {
 	}
 }
 
-// SetEraseStartsPrompt says that the shell erases to the end of the
-// screen from where it is about to draw its prompt, as zsh does, so that
-// the prompt's first row is known without OSC 133 marks.
-func (s *Screen) SetEraseStartsPrompt(on bool) { s.eraseStartsPrompt = on }
+// ShellKind is a shell whose way of drawing its prompt the screen knows.
+type ShellKind uint8
+
+const (
+	// ShellOther is any other shell, or none: only what every shell does
+	// is counted on. It is what a new Screen starts with.
+	ShellOther ShellKind = iota
+	ShellBash
+	ShellZsh
+)
+
+// SetShell says which shell is at the prompt. How a shell draws its prompt
+// again after a new size differs from one to the next, and the screen needs
+// to tell its drawing from output (see Resize and ResizeAtRedraw). zsh
+// erases to the end of the screen from where it is about to draw, so its
+// prompt's first row is known without OSC 133 marks too.
+//
+// Call it when a shell comes to the foreground; while a command of its own
+// runs, the kind stays that of the shell. Saying the same kind again changes
+// nothing. When another shell takes over, ShellChanged is to be called too.
+func (s *Screen) SetShell(k ShellKind) { s.shell = k }
 
 // PtySized tells the screen that the pty has been given cols columns, the
 // width programs now believe. The front end resizes the grid at once but
@@ -371,7 +388,7 @@ func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell
 // draw on. Not before: a job may go up to write on rows of its own.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
+	if p := &s.prompt; (s.pend.set || p.sized && s.shell != ShellZsh && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -584,7 +601,7 @@ func (s *Screen) rowBreak() {
 // One in the middle of the rows known is only a change to the line.
 func (s *Screen) editErases(row bool) {
 	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
-		s.edit.answers, s.edit.byRow = true, row && !s.eraseStartsPrompt
+		s.edit.answers, s.edit.byRow = true, row && s.shell != ShellZsh
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true
@@ -624,7 +641,7 @@ func (s *Screen) cursorUp(n int) {
 // promptBound: something else may go up from the prompt to write above it.)
 func (s *Screen) backToPrompt() {
 	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
-	if p.sized && s.eraseStartsPrompt && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
+	if p.sized && s.shell == ShellZsh && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
 		s.up.to == here && here < p.at.Line && s.up.from >= p.at.Line && p.at.Line < s.hist.total+int64(s.rows) {
 		s.cur.y = int(p.at.Line - s.hist.total)
 	}

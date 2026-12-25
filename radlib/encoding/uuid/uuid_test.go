@@ -37,12 +37,12 @@ func TestNewV5Vectors(t *testing.T) {
 		name string
 		want string
 	}{
-		{NamespaceDNS, "www.example.com", "2ed6657d-e927-568b-95e1-2665a8aea6a2"}, // RFC 9562 A.4
-		{NamespaceURL, "https://example.com/notes/1", "45bf87c2-fc40-52fe-9190-8d7522f6b2a3"},
-		{NamespaceOID, "1.3.6.1", "1447fa61-5277-5fef-a9b3-fbc6e44f4af3"},
-		{NamespaceX500, "cn=John Doe", "6b28d549-d26e-5bfc-ae5e-9a39af63dc3f"},
-		{NamespaceDNS, "", "4ebd0208-8328-5d69-8c44-ec50939c0967"},
-		{NamespaceDNS, "bücher.example", "849d4d8f-6c8e-59fa-9721-89ccba396bf9"},
+		{NamespaceDNS(), "www.example.com", "2ed6657d-e927-568b-95e1-2665a8aea6a2"}, // RFC 9562 A.4
+		{NamespaceURL(), "https://example.com/notes/1", "45bf87c2-fc40-52fe-9190-8d7522f6b2a3"},
+		{NamespaceOID(), "1.3.6.1", "1447fa61-5277-5fef-a9b3-fbc6e44f4af3"},
+		{NamespaceX500(), "cn=John Doe", "6b28d549-d26e-5bfc-ae5e-9a39af63dc3f"},
+		{NamespaceDNS(), "", "4ebd0208-8328-5d69-8c44-ec50939c0967"},
+		{NamespaceDNS(), "bücher.example", "849d4d8f-6c8e-59fa-9721-89ccba396bf9"},
 	} {
 		got := NewV5(tc.ns, []byte(tc.name))
 		if got.String() != tc.want {
@@ -284,7 +284,7 @@ func TestNilMaxVersion(t *testing.T) {
 	if Nil().Compare(Max()) != -1 || Max().Compare(Nil()) != 1 || Max().Compare(Max()) != 0 {
 		t.Error("Compare")
 	}
-	for _, ns := range []UUID{NamespaceDNS, NamespaceURL, NamespaceOID, NamespaceX500} {
+	for _, ns := range []UUID{NamespaceDNS(), NamespaceURL(), NamespaceOID(), NamespaceX500()} {
 		if ns.Version() != 1 || !variantOK(ns) {
 			t.Errorf("namespace %v", ns)
 		}
@@ -330,7 +330,7 @@ func TestJSON(t *testing.T) {
 		ID   UUID
 		Tags map[UUID]string
 	}
-	n := note{ID: NewV7(), Tags: map[UUID]string{NamespaceDNS: "dns"}}
+	n := note{ID: NewV7(), Tags: map[UUID]string{NamespaceDNS(): "dns"}}
 	b, err := json.Marshal(n)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestJSON(t *testing.T) {
 		t.Errorf("json = %s\nwant   %s", b, want)
 	}
 	var back note
-	if err := json.Unmarshal(b, &back); err != nil || back.ID != n.ID || back.Tags[NamespaceDNS] != "dns" {
+	if err := json.Unmarshal(b, &back); err != nil || back.ID != n.ID || back.Tags[NamespaceDNS()] != "dns" {
 		t.Errorf("round trip = %+v, %v", back, err)
 	}
 	if err := json.Unmarshal([]byte(`{"ID":"bad"}`), &back); !errors.Is(err, ErrInvalid) {
@@ -406,4 +406,20 @@ func FuzzParse(f *testing.F) {
 			t.Fatalf("Parse(%q) = %s", s, c)
 		}
 	})
+}
+
+func TestNamespaces(t *testing.T) {
+	for _, c := range []struct {
+		ns   func() UUID
+		want string
+	}{
+		{NamespaceDNS, "6ba7b810-9dad-11d1-80b4-00c04fd430c8"},
+		{NamespaceURL, "6ba7b811-9dad-11d1-80b4-00c04fd430c8"},
+		{NamespaceOID, "6ba7b812-9dad-11d1-80b4-00c04fd430c8"},
+		{NamespaceX500, "6ba7b814-9dad-11d1-80b4-00c04fd430c8"},
+	} {
+		if got := c.ns().String(); got != c.want {
+			t.Errorf("namespace = %s, want %s", got, c.want)
+		}
+	}
 }

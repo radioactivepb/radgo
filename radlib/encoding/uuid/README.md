@@ -12,7 +12,7 @@ Package uuid generates, parses and formats UUIDs (RFC 9562): random version 4, t
 id := uuid.NewV7()                 // a new note or message id, sorts by creation time
 s := id.String()                   // "01890a5d-ac96-774b-bcce-b302099a8057"
 back, err := uuid.Parse(s)         // also urn:uuid:..., {...} and 32 bare hex digits
-doc := uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/a")) // same name, same UUID
+doc := uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/a")) // same name, same UUID
 ```
 
 A UUID is a [16]byte array: it is comparable, can be a map key, and its zero value is the Nil UUID. It implements encoding.TextMarshaler and encoding.BinaryMarshaler (and their Append and Unmarshal forms), so encoding/json and similar encoders write it as its canonical string.
@@ -49,6 +49,10 @@ Go 1.27 has a uuid package in the standard library. UUID, Nil, Max, NewV4, NewV7
 - [type UUID](<#UUID>)
   - [func Max() UUID](<#Max>)
   - [func MustParse(s string) UUID](<#MustParse>)
+  - [func NamespaceDNS() UUID](<#NamespaceDNS>)
+  - [func NamespaceOID() UUID](<#NamespaceOID>)
+  - [func NamespaceURL() UUID](<#NamespaceURL>)
+  - [func NamespaceX500() UUID](<#NamespaceX500>)
   - [func NewV4() UUID](<#NewV4>)
   - [func NewV5(namespace UUID, name []byte) UUID](<#NewV5>)
   - [func NewV7() UUID](<#NewV7>)
@@ -68,17 +72,6 @@ Go 1.27 has a uuid package in the standard library. UUID, Nil, Max, NewV4, NewV7
 
 
 ## Variables
-
-<a name="NamespaceDNS"></a>Namespaces for NewV5 defined in RFC 9562 section 6.6: the name is a fully qualified domain name, a URL, an ISO OID in dotted form, or an X.500 distinguished name (DER or text).
-
-```go
-var (
-    NamespaceDNS  = MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceURL  = MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceOID  = MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
-    NamespaceX500 = MustParse("6ba7b814-9dad-11d1-80b4-00c04fd430c8")
-)
-```
 
 <a name="ErrInvalid"></a>ErrInvalid is wrapped by the errors of Parse, MustParse, UnmarshalText and UnmarshalBinary when the input is not a UUID.
 
@@ -113,6 +106,42 @@ func MustParse(s string) UUID
 
 MustParse is Parse for literals: it panics if s is not a UUID.
 
+<a name="NamespaceDNS"></a>
+### func NamespaceDNS
+
+```go
+func NamespaceDNS() UUID
+```
+
+NamespaceDNS returns the namespace of RFC 9562 section 6.6 for NewV5 names that are fully qualified domain names.
+
+<a name="NamespaceOID"></a>
+### func NamespaceOID
+
+```go
+func NamespaceOID() UUID
+```
+
+NamespaceOID returns the namespace for names that are ISO OIDs in dotted form.
+
+<a name="NamespaceURL"></a>
+### func NamespaceURL
+
+```go
+func NamespaceURL() UUID
+```
+
+NamespaceURL returns the namespace for names that are URLs.
+
+<a name="NamespaceX500"></a>
+### func NamespaceX500
+
+```go
+func NamespaceX500() UUID
+```
+
+NamespaceX500 returns the namespace for names that are X.500 distinguished names (DER or text).
+
 <a name="NewV4"></a>
 ### func NewV4
 
@@ -146,8 +175,8 @@ import (
 )
 
 func main() {
-	fmt.Println(uuid.NewV5(uuid.NamespaceDNS, []byte("www.example.com")))
-	fmt.Println(uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/notes/1")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceDNS(), []byte("www.example.com")))
+	fmt.Println(uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/notes/1")))
 }
 ```
 

@@ -230,7 +230,7 @@ func randomSized(rng *rand.Rand) string {
 // selections, hovered links, find marks, the focus, blinking, an input
 // method, theme changes and resizes, and after each frame compares the
 // window, painted by damage, with a full repaint. Half of them have text of
-// other sizes too, and half of them pictures.
+// other sizes too, and half of them pictures and marks in the scroll bar.
 func TestDamageEqualsFullRepaint(t *testing.T) {
 	steps := 700
 	if testing.Short() {
@@ -244,7 +244,7 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
 			sizes, pictures := i%2 == 1, i >= 4
-			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, Pictures: PicturesShown})
+			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, Pictures: PicturesShown, PromptMarks: pictures})
 			c := v.c
 			host := &bufHost{w: 330, h: 190, scale: cfg.scale, bufs: make([]*gfx.Surface, cfg.buffers), keep: cfg.keep}
 			// The widget lies at a fraction of a device pixel, beside

@@ -92,6 +92,20 @@ Experimental: new in 0.3, the API may change before it is marked stable. Tested 
 
 ## Constants
 
+<a name="Active"></a>Status values, the same as sys/tray's.
+
+```go
+const (
+    // Active is the normal state.
+    Active = systray.Active
+    // Passive icons may be hidden in an overflow area.
+    Passive = systray.Passive
+    // NeedsAttention shows the attention icon (Options.AttentionIcon or
+    // AttentionImage), or makes the icon blink, where the tray can.
+    NeedsAttention = systray.NeedsAttention
+)
+```
+
 <a name="DefaultPollEvery"></a>DefaultPollEvery is the interval a zero Options.PollEvery means: how often the Tray polls radlib's tray (macOS clicks) and looks for changes to its menu.
 
 ```go
@@ -296,7 +310,7 @@ type Options struct {
     AttentionIcon  string
     AttentionImage image.Image
     Tooltip        string
-    Status         Status
+    Status         Status // empty is Active
     // Menu is the tray's menu; see "The menu" in the package doc.
     Menu []*widget.MenuItem
 
@@ -319,24 +333,10 @@ type Options struct {
 <a name="Status"></a>
 ## type Status
 
-Status is how prominently the tray icon shows.
+Status is how prominently the tray icon shows. It is sys/tray's Status, so a value from either package goes into both. It is a string, and the empty string shows as Active.
 
 ```go
-type Status uint8
-```
-
-<a name="Active"></a>Status values.
-
-```go
-const (
-    // Active is the normal state.
-    Active Status = iota
-    // Passive icons may be hidden in an overflow area.
-    Passive
-    // NeedsAttention shows the attention icon (Options.AttentionIcon or
-    // AttentionImage), or makes the icon blink, where the tray can.
-    NeedsAttention
-)
+type Status = systray.Status
 ```
 
 <a name="Tray"></a>

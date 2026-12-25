@@ -38,10 +38,8 @@ type Options struct {
 	// value means no limit, for trusted files only: a zip entry of a few
 	// KiB can then decompress to more bytes than memory holds.
 	MaxPartSize int64
-	// NoImages makes Sheet.Images skip loading image data (Image.Data
-	// stays nil).
-	//
-	// Experimental: new in 0.3.
+	// NoImages makes Sheet.Images and Sheet.CellImages skip loading image
+	// data (Image.Data and CellImage.Data stay nil).
 	NoImages bool
 }
 

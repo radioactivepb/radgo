@@ -36,18 +36,18 @@ type TextOptions struct {
 
 // MarkdownWith is Markdown with options; nil means the defaults, which is
 // Markdown(imageURL).
-func (d *Document) MarkdownWith(imageURL func(*Image) string, o *TextOptions) string {
-	var opt TextOptions
-	if o != nil {
-		opt = *o
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt *TextOptions) string {
+	var o TextOptions
+	if opt != nil {
+		o = *opt
 	}
 	pad := maxPaddedCells
 	inline := &inlined{seen: map[dataKey]bool{}, left: maxRepeatedData}
-	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, inline: inline, opt: opt}
+	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, inline: inline, opt: o}
 	m.blocks(d.Blocks, "")
 	for i := 0; i < len(m.notes.order); i++ {
 		var nb strings.Builder
-		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad, inline: inline, opt: opt}
+		sub := &mdWriter{doc: d, imageURL: imageURL, notes: m.notes, pad: m.pad, inline: inline, opt: o}
 		sub.blocks(d.note(m.notes.order[i]), "")
 		m.notes = sub.notes
 		body := strings.TrimSpace(sub.b.String())

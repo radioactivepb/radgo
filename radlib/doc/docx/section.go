@@ -15,7 +15,8 @@ import (
 // footers. A document's last section is Document.Section; each earlier
 // one is the SectionEnd of the paragraph that ends it.
 //
-// Experimental: new in 0.3.
+// The zero value is a section that starts on a new page of the document's
+// size and margins, with one column and no borders, headers or footers.
 type Section struct {
 	Page   PageSetup
 	Header HeaderFooter
@@ -25,13 +26,9 @@ type Section struct {
 	Break SectionBreak
 	// Columns lays the section's text out in columns; the zero value is
 	// one column.
-	//
-	// Experimental: new in 0.6.
 	Columns Columns
 	// Borders draws lines around the section's pages; the zero value
 	// draws none.
-	//
-	// Experimental: new in 0.6.
 	Borders PageBorders
 }
 
@@ -50,11 +47,9 @@ const (
 // Columns is a section's text columns. In a section with columns Write sizes
 // tables, and text boxes of zero Width, to a column, the narrowest one when
 // they are unequal, and shrinks only pictures wider than the widest column.
-//
-// Experimental: new in 0.6.
 type Columns struct {
 	// Count is the number of equal columns, at most 45; 0 and 1 mean one.
-	// It is not used when Widths is set.
+	// It is not used when Widths holds two columns or more.
 	Count int
 	// Space is the gap between equal columns in points; 0 means 36
 	// (Word's default). It is not used when NoSpace is set.
@@ -69,16 +64,12 @@ type Columns struct {
 }
 
 // Column is one of a section's unequal columns.
-//
-// Experimental: new in 0.6.
 type Column struct {
 	Width float64 // in points
 	Space float64 // the gap after it, in points; not used on the last
 }
 
 // PageBorders are the lines around a section's pages.
-//
-// Experimental: new in 0.6.
 type PageBorders struct {
 	Top, Left, Bottom, Right Border
 	// FromPage measures each Border.Space from the page's edge (Word's
@@ -90,13 +81,9 @@ type PageBorders struct {
 
 // BorderPages says which pages of a section have its page borders: ""
 // all, "first" or "notFirst".
-//
-// Experimental: new in 0.6.
 type BorderPages string
 
 // Pages with borders.
-//
-// Experimental: new in 0.6.
 const (
 	PagesAll      BorderPages = ""         // every page
 	PagesFirst    BorderPages = "first"    // the first only
@@ -104,8 +91,6 @@ const (
 )
 
 // Border is one line of a page border.
-//
-// Experimental: new in 0.6.
 type Border struct {
 	// Style is the kind of line; BorderNone means no line. Write leaves
 	// out a line with a value that has no constant (the picture borders
@@ -123,12 +108,11 @@ type Border struct {
 // BorderStyle is a page border's kind of line, by its Word name in
 // ST_Border: "single", "double", "dotted", "dashed", "wave" and so on.
 //
-// Experimental: new in 0.6.
+// Read leaves out picture borders. More constants may be added, and Read
+// may then return them.
 type BorderStyle string
 
 // Line styles.
-//
-// Experimental: new in 0.6.
 const (
 	BorderNone                   BorderStyle = ""                       // no line
 	BorderSingle                 BorderStyle = "single"                 // one line
@@ -174,15 +158,11 @@ const (
 // distinct first page; empty means a blank one). Even, when not nil, is
 // the even pages' (the document uses different odd and even headers; odd
 // pages show Default).
-//
-// Experimental: new in 0.3.
 type HeaderFooter struct {
 	Default, First, Even []Block
 }
 
 // PageSetup is a section's page. Lengths are in points.
-//
-// Experimental: new in 0.3.
 type PageSetup struct {
 	// Size is the page as it appears: wider than tall when Landscape.
 	// Zero, when writing, means Document.PageSize (or Letter).
@@ -216,17 +196,14 @@ func (p *PageSetup) margins(def float64) PageMargins {
 // space on the inside edge), in points. Top and Bottom can be negative:
 // Word then keeps the text there even under a taller header or footer.
 // Negative Right, Left and Gutter are written as 0.
-//
-// Experimental: new in 0.3.
 type PageMargins struct {
 	Top, Right, Bottom, Left, Gutter float64
 }
 
 // FieldNames returns the field keywords Read keeps in Run.Field: page and
 // section numbers, dates and document properties, which are what headers
-// and footers hold.
-//
-// Experimental: new in 0.3.
+// and footers hold. The list may grow, and Read then keeps those fields in
+// Run.Field too.
 func FieldNames() []string { return slices.Clone(fieldNames) }
 
 var fieldNames = []string{
@@ -269,8 +246,6 @@ func fieldKeyword(instr string) string {
 // FieldKeyword returns the keyword of the run's field instruction,
 // upper-cased ("PAGE" for `PAGE \* roman`), or "" when the run is not a
 // field of FieldNames.
-//
-// Experimental: new in 0.3.
 func (r Run) FieldKeyword() string { return fieldKeyword(r.Field) }
 
 // maxHdrFtrRefs bounds the header and footer references read from one

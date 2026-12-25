@@ -32,8 +32,6 @@
 // headers and footers, and spreadsheet cells their looks (CellStyle),
 // read and written. WriteFlatText and
 // Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
-// (Experimental: comments, headers, footers, cell styles and flat writing
-// are new in 0.6.)
 //
 // Not supported: presentations and drawings, encrypted files, and
 // recalculating formulas.
@@ -41,6 +39,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what this documentation or a
-// symbol's documentation marks experimental.
+// experimental packages"), except for what a symbol's documentation marks
+// experimental.
 package odf

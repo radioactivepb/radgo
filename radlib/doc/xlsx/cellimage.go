@@ -20,13 +20,14 @@ import (
 //
 // Give a CellImage or *CellImage to WriteRow as a value, alone or in a
 // Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other
-// programs show #VALUE! in the cell.
+// programs show #VALUE! in the cell. Reading the cells of such a sheet
+// gives an Error cell with the value "#VALUE!"; Sheet.CellImages gives the
+// pictures.
 //
 // WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is
 // over 32,767 characters, and a workbook holds at most 65,536 different
-// pictures (by data and AltText). Any number of cells may show one of them.
-//
-// Experimental: new in 0.6.
+// pictures (by data and AltText; past that WriteRow returns an error
+// wrapping ErrTooLarge). Any number of cells may show one of them.
 type CellImage struct {
 	// Col and Row are the cell, filled by Sheet.CellImages; WriteRow
 	// places the picture by its position among the values and ignores
@@ -238,8 +239,6 @@ func (w *Writer) writeCellImages(p *opc.Writer) error {
 // the limits of Images, except that it reads up to 1,048,576 pictured cells
 // (MaxRows). Cells that hold the same picture share its Data: copy it before
 // changing it.
-//
-// Experimental: new in 0.6.
 func (s *Sheet) CellImages() ([]CellImage, error) {
 	rich, err := s.wb.richImages()
 	if err != nil || len(rich) == 0 {

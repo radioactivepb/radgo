@@ -324,6 +324,52 @@ func TestCloseReleasesViews(t *testing.T) {
 	})
 }
 
+// TestUpdateAfterClose checks that an update of one window leaves the view of
+// another alone that is closed and not removed yet: AppKit may have freed it,
+// and a message to it crashed the program.
+func TestUpdateAfterClose(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		var wins [2]*window.Window
+		for i := range wins {
+			w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 100})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			wins[i] = w
+		}
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(win uint32) uintptr { return wins[win].Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		tree := &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
+			1: {ID: 1, Role: a11y.RoleWindow, Children: []uint64{2}},
+			2: {ID: 2, Role: a11y.RoleButton, Name: "OK", States: a11y.Focusable | a11y.Focused,
+				Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}},
+		}}
+		ad.Update(0, tree)
+		ad.Update(1, tree)
+		wins[1].Close()
+		pump(app, 50*time.Millisecond)
+		ad.Update(0, tree)
+		if got := ad.Windows(); !slices.Equal(got, []uint32{0}) {
+			t.Errorf("after window 1 closed the adapter serves windows %v, want only 0", got)
+		}
+		ad.Remove(1)
+	})
+}
+
 // TestTreeRowDisclose checks that VoiceOver's disclosure command on an
 // outline row (setting its disclosed attribute) comes back as Expand or
 // Collapse, and that the adapter's own updates of the attribute do not

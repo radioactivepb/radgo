@@ -301,6 +301,9 @@ type promptDraw struct {
 	first bool
 	// sized: the shell has drawn it for a size given to ResizeAtRedraw.
 	sized bool
+	// resized: the shell has drawn for a new size at this prompt, however
+	// the grid was resized. See resizedPrompt.
+	resized bool
 	// held are rows taken out of the history just above at, until the
 	// drawing shows whether they were copies of it: see settleHeld.
 	held      [][]Cell
@@ -429,8 +432,9 @@ func (s *Screen) promptStarts(partial bool) {
 		// (Rows held after a clear are what the history goes on in.)
 		s.endLineAbove()
 	}
+	resized := s.prompt.set && (s.prompt.resized || s.edit.due) && s.atPrompt()
 	s.prompt = promptDraw{
-		set: true, partial: partial,
+		set: true, partial: partial, resized: resized,
 		at: Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
 	}
 	s.promptDrawn()
@@ -543,6 +547,13 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
+	if s.shell == ShellBash && s.cur.x == 0 && blankRow(s.buf.lines[s.cur.y]) && s.resizedPrompt() {
+		// Not on the way up from a row with text: a job can go up from the
+		// prompt to write above it, while bash erases each row first.
+		if r := s.prompt.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
 	if line, ok := s.goesBackTo(); ok {
 		if r := line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
@@ -569,6 +580,16 @@ func (s *Screen) goesBackTo() (line int64, ok bool) {
 		// (One that erases a row first is bash, on a host where it isn't known.)
 		return p.at.Line, s.edit.due && !s.edit.answers && p.startKnown() && s.atReadline()
 	}
+}
+
+// resizedPrompt reports whether the shell is at a prompt whose first row is
+// known, and draws it for a new size, or has done so. What it then goes up over,
+// above that row, is not its own. bash and zsh can count more rows than they have
+// drawn when the size changes again while they draw, and draw twice then.
+func (s *Screen) resizedPrompt() bool {
+	p := &s.prompt
+	return p.set && !p.partial && (p.sized || p.resized || s.edit.due && !p.guessed) && !s.pend.set &&
+		s.shellEditing && s.buf == s.primary && !s.commandRuns() && s.atPrompt()
 }
 
 // startKnown reports whether at is where the shell started to draw, and will
@@ -670,6 +691,7 @@ func (s *Screen) breakStep(b byte) {
 // for one.
 func (s *Screen) editDraws() {
 	e := &s.edit
+	s.prompt.resized = s.prompt.resized || s.prompt.set && e.due
 	if s.cur.x == 0 && !e.start && s.prompt.guessed {
 		s.guessedDraws()
 	}
@@ -840,7 +862,7 @@ func (s *Screen) cursorUp(n int) {
 // promptBound: something else may go up from the prompt to write above it.)
 func (s *Screen) backToPrompt() {
 	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
-	if p.sized && s.shell == ShellZsh && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
+	if s.shell == ShellZsh && s.resizedPrompt() &&
 		s.up.to == here && here < p.at.Line && s.up.from >= p.at.Line && p.at.Line < s.hist.total+int64(s.rows) {
 		s.cur.y = int(p.at.Line - s.hist.total)
 	}

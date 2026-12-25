@@ -36,8 +36,8 @@ import (
 // violation or access denied, until ctx ends; the error then matches both
 // ctx.Err() and Windows's error. A program running from inside a folder
 // keeps it busy for as long as it runs, and a permission that is missing
-// looks the same, so give ctx a deadline. Elsewhere there is nothing to
-// wait for, and ctx is only checked before the rename.
+// looks the same, so give ctx a deadline; without one it is 10 seconds.
+// Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
 //
 // When RenameNoReplace returns nil, dst has what was at src and, as for
 // Rename, the folders are synced so that the move is on disk (the

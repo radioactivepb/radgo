@@ -16,7 +16,8 @@ type gridDnd struct {
 	press    int       // the tile a left press went down on, or -1
 	pressAt  gfx.Point // where, in content coordinates
 	deferred bool      // the press picks on release (a multiple selection)
-	show     bool      // a drop indicator is shown
+	mods     window.Mods
+	show     bool // a drop indicator is shown
 	at       DropAt
 	held     heldDrop
 	stopAuto func()
@@ -30,11 +31,12 @@ func (g *GridView) pressTile(i int, e *PointerEvent) {
 	if g.OnDragStart != nil {
 		g.dnd.press = i
 		g.dnd.pressAt = gfx.Point{X: e.Pos.X, Y: e.Pos.Y + g.s.off.Y}
-		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+		g.dnd.mods = e.Mods
+		g.dnd.deferred = g.selected[i] && len(g.selected) > 1 && !e.Mods.Has(window.ModShift)
 	}
 	if !g.dnd.deferred {
 		n := g.count
-		g.pick(i, e.Mods, e.Mods.Has(ModCommand))
+		g.pick(i, e.Mods, e.Mods.Has(window.ModPrimary))
 		if g.count != n {
 			g.dnd.press = -1 // OnSelect changed the tiles: no drag (#324)
 		}
@@ -44,7 +46,7 @@ func (g *GridView) pressTile(i int, e *PointerEvent) {
 // pressMove follows the pointer after a press on a tile, starting a
 // drag once it has moved far enough.
 func (g *GridView) pressMove(pos gfx.Point) {
-	if math.Hypot(pos.X-g.dnd.pressAt.X, pos.Y+g.s.off.Y-g.dnd.pressAt.Y) < dragSlop {
+	if math.Hypot(pos.X-g.dnd.pressAt.X, pos.Y+g.s.off.Y-g.dnd.pressAt.Y) < g.Root().slop() {
 		return
 	}
 	i := g.dnd.press
@@ -98,7 +100,7 @@ func (g *GridView) pressMove(pos gfx.Point) {
 // pressUp ends a press on a tile: a deferred pick happens now.
 func (g *GridView) pressUp() {
 	if g.dnd.deferred && g.dnd.press >= 0 && g.dnd.press < g.count {
-		g.pick(g.dnd.press, 0, false)
+		g.pick(g.dnd.press, g.dnd.mods, g.dnd.mods.Has(window.ModPrimary))
 	}
 	g.dnd.press, g.dnd.deferred = -1, false
 }

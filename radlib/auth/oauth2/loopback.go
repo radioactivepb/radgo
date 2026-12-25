@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Loopback receives an authorization redirect on a local port, the
@@ -19,7 +20,12 @@ type Loopback struct {
 	RedirectURL string
 
 	// SuccessHTML and FailureHTML are shown in the browser after the
-	// redirect. Defaults say the window can be closed.
+	// redirect. Defaults say the window can be closed. A "%s" in
+	// FailureHTML is replaced with the error, escaped for HTML. Change
+	// them before the browser is opened.
+	//
+	// Experimental: they may move to LoopbackOptions, as setting them on a
+	// running server races with its requests.
 	SuccessHTML, FailureHTML string
 
 	ln     net.Listener
@@ -35,10 +41,25 @@ type loopbackResult struct {
 	err  error
 }
 
+// LoopbackOptions are the optional settings of NewLoopback and
+// Config.AuthorizeLoopback. Nil means all defaults.
+type LoopbackOptions struct {
+	// Issuer, if not empty, is the server's issuer identifier: a redirect
+	// whose "iss" parameter (RFC 9207) names another fails.
+	Issuer string
+}
+
 // NewLoopback listens on 127.0.0.1 on a free port. state is the value the
-// authorization request carries; issuer, if not empty, is checked against
-// the RFC 9207 "iss" response parameter.
-func NewLoopback(state, issuer string) (*Loopback, error) {
+// authorization request carries, such as one from GenerateState; it must
+// not be empty.
+func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error) {
+	if state == "" {
+		return nil, errors.New("oauth2: NewLoopback needs a state")
+	}
+	var o LoopbackOptions
+	if opt != nil {
+		o = *opt
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("oauth2: loopback listener: %w", err)
@@ -48,7 +69,7 @@ func NewLoopback(state, issuer string) (*Loopback, error) {
 		ln:          ln,
 		result:      make(chan loopbackResult, 1),
 		state:       state,
-		issuer:      issuer,
+		issuer:      o.Issuer,
 		SuccessHTML: "<!doctype html><title>Signed in</title><p>You are signed in. You can close this window.</p>",
 		FailureHTML: "<!doctype html><title>Sign-in failed</title><p>Sign-in failed: %s</p>",
 	}
@@ -72,7 +93,7 @@ func (l *Loopback) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		// A request with the wrong state may be a stray or forged one;
 		// keep waiting for the real redirect.
-		if strings.Contains(err.Error(), "state mismatch") {
+		if errors.Is(err, ErrStateMismatch) {
 			return
 		}
 	} else {
@@ -82,11 +103,17 @@ func (l *Loopback) handle(w http.ResponseWriter, r *http.Request) {
 }
 
 // Wait blocks until the redirect arrives or ctx ends, then shuts the
-// listener down.
+// listener down, after the page has gone to the browser.
 func (l *Loopback) Wait(ctx context.Context) (string, error) {
 	defer l.Close()
 	select {
 	case r := <-l.result:
+		// The handler is still sending the page: closing now would show
+		// the user a broken one. The timeout covers a connection the
+		// browser opened and left unused.
+		sctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		l.srv.Shutdown(sctx)
 		return r.code, r.err
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -102,21 +129,28 @@ func (l *Loopback) Close() error {
 // listener, builds an authorization URL with state and PKCE, calls open
 // with it (open the system browser there), waits for the redirect and
 // exchanges the code. The Config's RedirectURL is ignored; a copy with
-// the loopback URL is used.
-func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opts ...AuthCodeOption) (*Token, error) {
+// the loopback URL is used. opt is as for NewLoopback, and may be nil; an
+// empty opt.Issuer means c.Issuer. opts are added to the authorization URL
+// only.
+func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error) {
 	if open == nil {
 		return nil, errors.New("oauth2: AuthorizeLoopback needs an open function")
 	}
+	var o LoopbackOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.Issuer == "" {
+		o.Issuer = c.Issuer
+	}
 	state := GenerateState()
-	l, err := NewLoopback(state, "")
+	l, err := NewLoopback(state, &o)
 	if err != nil {
 		return nil, err
 	}
 	defer l.Close()
-	cc := &Config{
-		ClientID: c.ClientID, ClientSecret: c.ClientSecret, AuthURL: c.AuthURL, TokenURL: c.TokenURL,
-		RedirectURL: l.RedirectURL, Scopes: c.Scopes, AuthStyle: c.AuthStyle, HTTPClient: c.HTTPClient,
-	}
+	cc := *c
+	cc.RedirectURL = l.RedirectURL
 	verifier := GenerateVerifier()
 	if err := open(cc.AuthCodeURL(state, append([]AuthCodeOption{S256ChallengeOption(verifier)}, opts...)...)); err != nil {
 		return nil, err

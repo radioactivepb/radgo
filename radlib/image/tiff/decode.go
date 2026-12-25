@@ -52,8 +52,20 @@ func (p *Page) check(maxPixels int64) error {
 		// image/jpeg decodes 8-bit samples only. The page's work bound
 		// (see layout) scales with BitsPerSample, so it must be checked
 		// here too.
-		if spp := p.SamplesPerPixel; p.BitsPerSample != 8 || (spp != 1 && spp != 3 && spp != 4) {
-			return fmt.Errorf("%w: JPEG with %d samples of %d bits", ErrUnsupported, spp, p.BitsPerSample)
+		spp := p.SamplesPerPixel
+		var ok bool
+		switch p.Photometric {
+		case PhotometricWhiteIsZero, PhotometricBlackIsZero:
+			ok = spp == 1
+		case PhotometricRGB:
+			ok = spp == 3 || spp == 4
+		case PhotometricYCbCr:
+			ok = spp == 3
+		case PhotometricSeparated:
+			ok = spp == 4
+		}
+		if !ok || p.BitsPerSample != 8 {
+			return fmt.Errorf("%w: JPEG with photometric %d and %d samples of %d bits", ErrUnsupported, p.Photometric, spp, p.BitsPerSample)
 		}
 		return nil
 	}
@@ -342,7 +354,7 @@ func (p *Page) unfax(dst, src []byte, l layout, n int) error {
 	// The last strip holds only the rows the page still has, and a tile's
 	// rows below the page are not needed.
 	y0 := n / l.across * p.TileHeight
-	c := ccitt.Params{Columns: p.TileWidth, Rows: min(p.TileHeight, p.Height-y0), BlackIs1: true}
+	c := ccitt.Params{Columns: p.TileWidth, Rows: min(p.TileHeight, p.Height-y0), BlackIs1: true, KeepEmptyRuns: true}
 	switch p.Compression {
 	case CompressionCCITTRLE:
 		c.ByteAlign = true
@@ -493,15 +505,11 @@ func rgbDest(r image.Rectangle, bps int, a Alpha, get func([]uint32) (uint32, ui
 }
 
 // decodeJPEG decodes a page with JPEG compression (TIFF Technical Note 2):
-// each strip or tile is a JPEG stream, sharing the JPEGTables.
+// each strip or tile is a JPEG stream, sharing the JPEGTables. The page's
+// Photometric says what the components are, whatever the stream's own
+// markers say (see colourMarkers).
 func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
-	r := image.Rect(0, 0, p.Width, p.Height)
-	var dst draw.Image
-	if p.SamplesPerPixel == 1 {
-		dst = image.NewGray(r)
-	} else {
-		dst = image.NewRGBA(r)
-	}
+	dst := newJPEGDest(p)
 	raw, err := f.blob(p.jpegTables, maxJPEGTables)
 	if err != nil {
 		return nil, err
@@ -516,7 +524,7 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 	// (DecodeConfig and Decode). Their size is bounded by compactTables;
 	// their total is charged to the page's work bound (see layout).
 	work := l.workBound
-	var buf []byte
+	var buf, marked []byte
 	for cy := range l.down {
 		for cx := range l.across {
 			n := cy*l.across + cx
@@ -533,6 +541,8 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 				buf = append(append(buf[:0], tables...), src[2:]...) // the tables in place of the chunk's SOI
 				src = buf
 			}
+			marked = colourMarkers(marked[:0], src, p)
+			src = marked
 			cfg, err := jpeg.DecodeConfig(bytes.NewReader(src))
 			if err != nil {
 				return nil, fmt.Errorf("%w: JPEG strip or tile %d: %w", ErrFormat, n, err)
@@ -547,6 +557,9 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 			work -= cost
 			x0, y0 := cx*p.TileWidth, cy*p.TileHeight
 			w, h := min(p.TileWidth, p.Width-x0), min(p.TileHeight, p.Height-y0)
+			if nc := jpegComponents(cfg.ColorModel); nc != int64(p.SamplesPerPixel) {
+				return nil, formatErr("JPEG strip or tile %d has %d components, want %d", n, nc, p.SamplesPerPixel)
+			}
 			if cfg.Width < w || cfg.Height < h || int64(cfg.Width)*int64(cfg.Height) > int64(p.TileWidth)*int64(p.TileHeight) {
 				return nil, formatErr("JPEG strip or tile %d is %dx%d, want %dx%d", n, cfg.Width, cfg.Height, w, h)
 			}
@@ -557,10 +570,116 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%w: JPEG strip or tile %d: %w", ErrFormat, n, err)
 			}
-			draw.Draw(dst, image.Rect(x0, y0, x0+w, y0+h), m, m.Bounds().Min, draw.Src)
+			if err := putJPEG(dst, p, image.Rect(x0, y0, x0+w, y0+h), m); err != nil {
+				return nil, fmt.Errorf("%w: JPEG strip or tile %d: %v", ErrFormat, n, err)
+			}
 		}
 	}
 	return dst, nil
+}
+
+// newJPEGDest makes the destination image of a JPEG page: Gray, RGBA,
+// NRGBA (RGB with unassociated alpha) or CMYK.
+func newJPEGDest(p *Page) draw.Image {
+	r := image.Rect(0, 0, p.Width, p.Height)
+	switch {
+	case p.SamplesPerPixel == 1:
+		return image.NewGray(r)
+	case p.Photometric == PhotometricSeparated:
+		return image.NewCMYK(r)
+	case p.SamplesPerPixel == 4 && p.Alpha == AlphaUnassociated:
+		return image.NewNRGBA(r)
+	}
+	return image.NewRGBA(r)
+}
+
+// putJPEG copies the decoded strip or tile m to the rectangle r of dst.
+func putJPEG(dst draw.Image, p *Page, r image.Rectangle, m image.Image) error {
+	if p.SamplesPerPixel != 4 {
+		draw.Draw(dst, r, m, m.Bounds().Min, draw.Src)
+		if g, ok := dst.(*image.Gray); ok && p.Photometric == PhotometricWhiteIsZero {
+			for y := r.Min.Y; y < r.Max.Y; y++ {
+				row := g.Pix[g.PixOffset(r.Min.X, y):g.PixOffset(r.Max.X, y)]
+				for i := range row {
+					row[i] = ^row[i]
+				}
+			}
+		}
+		return nil
+	}
+	// image/jpeg gives four components marked as not transformed (see
+	// colourMarkers) as CMYK, inverted as Adobe's files store it. Here
+	// they are the stored values, so invert them back.
+	c, ok := m.(*image.CMYK)
+	if !ok {
+		return fmt.Errorf("four components decoded as %T", m)
+	}
+	var pix []byte
+	var offset func(x, y int) int
+	switch dst := dst.(type) {
+	case *image.CMYK:
+		pix, offset = dst.Pix, dst.PixOffset
+	case *image.NRGBA:
+		pix, offset = dst.Pix, dst.PixOffset
+	case *image.RGBA:
+		pix, offset = dst.Pix, dst.PixOffset
+	}
+	_, rgb := dst.(*image.RGBA)
+	for y := range r.Dy() {
+		s := c.Pix[c.PixOffset(c.Rect.Min.X, c.Rect.Min.Y+y):][:4*r.Dx()]
+		d := pix[offset(r.Min.X, r.Min.Y+y):][:4*r.Dx()]
+		for i := range d {
+			d[i] = ^s[i]
+		}
+		if !rgb {
+			continue
+		}
+		for i := 0; i < len(d); i += 4 {
+			switch p.Alpha {
+			case AlphaNone: // the fourth sample is not alpha
+				d[i+3] = 255
+			default: // associated: a colour above alpha is invalid
+				d[i], d[i+1], d[i+2] = min(d[i], d[i+3]), min(d[i+1], d[i+3]), min(d[i+2], d[i+3])
+			}
+		}
+	}
+	return nil
+}
+
+// colourMarkers appends to dst the JPEG stream src with the markers that
+// make image/jpeg read its components as the page says they are. TIFF
+// Technical Note 2 puts the colour space in the Photometric tag, and
+// libtiff goes by that alone; image/jpeg guesses it from JFIF and Adobe
+// markers, which a strip or tile need not have and which may disagree.
+// Grey needs nothing, nor does a page without the tag.
+func colourMarkers(dst, src []byte, p *Page) []byte {
+	if p.SamplesPerPixel == 1 || p.noPhotometric || len(src) < 2 || src[0] != 0xff || src[1] != 0xd8 {
+		return append(dst, src...)
+	}
+	dst = append(dst, 0xff, 0xd8)
+	if p.Photometric == PhotometricYCbCr {
+		dst = append(dst, 0xff, 0xe0, 0, 7, 'J', 'F', 'I', 'F', 0)
+	} else { // Adobe APP14, transform 0: components as stored
+		dst = append(dst, 0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0)
+	}
+	// Leave out the stream's own JFIF and Adobe markers.
+	i := 2
+	for i+4 <= len(src) && src[i] == 0xff {
+		m := src[i+1]
+		if m == 0xff { // fill byte
+			i++
+			continue
+		}
+		n := int(src[i+2])<<8 | int(src[i+3])
+		if m == 0xda || n < 2 || i+2+n > len(src) {
+			break
+		}
+		if m != 0xe0 && m != 0xee {
+			dst = append(dst, src[i:i+2+n]...)
+		}
+		i += 2 + n
+	}
+	return append(dst, src[i:]...)
 }
 
 // freeScans is how many scans of a JPEG strip or tile its decoded samples
@@ -615,7 +734,7 @@ func jpegComponents(m color.Model) int64 {
 	switch m {
 	case color.GrayModel:
 		return 1
-	case color.YCbCrModel:
+	case color.YCbCrModel, color.RGBAModel:
 		return 3
 	}
 	return 4 // CMYK
@@ -782,10 +901,9 @@ func DecodeConfig(r io.Reader) (image.Config, error) {
 
 func (p *Page) colorModel() color.Model {
 	if p.Compression == CompressionJPEG {
-		if p.SamplesPerPixel == 1 {
-			return color.GrayModel
-		}
-		return color.RGBAModel
+		q := *p
+		q.Width, q.Height = 1, 1
+		return newJPEGDest(&q).ColorModel()
 	}
 	m, _ := newDest(&Page{Width: 1, Height: 1, BitsPerSample: p.BitsPerSample, SamplesPerPixel: p.SamplesPerPixel,
 		Photometric: p.Photometric, Alpha: p.Alpha, Palette: p.Palette})

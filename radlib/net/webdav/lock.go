@@ -86,7 +86,9 @@ func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, e
 	if o.Timeout != 0 {
 		req.Header.Set("Timeout", timeoutHeader(o.Timeout))
 	}
-	o.Cond.apply(req.Header)
+	if err := c.setConditions(req.Header, &o.Cond); err != nil {
+		return nil, err
+	}
 	l, err := c.lockRequest(ctx, req, p, "")
 	if err != nil {
 		return nil, err
@@ -105,7 +107,7 @@ func (c *Client) lockRequest(ctx context.Context, req *http.Request, p, want str
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return nil, statusError(resp, "LOCK", p)
+		return nil, c.failure(resp, "LOCK", p)
 	}
 	defer resp.Body.Close()
 	tok := want

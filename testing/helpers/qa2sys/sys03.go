@@ -335,7 +335,7 @@ func doHotkey(args []string) {
 		os.Exit(2)
 	}
 	ctx, why := untilStopped(*wait)
-	m, err := hotkey.Register(ctx, hotkey.Options{AppID: appID},
+	m, err := hotkey.Register(ctx, &hotkey.Options{AppID: appID},
 		hotkey.Hotkey{ID: "test", Description: "qa2sys test", Keys: fs.Arg(0)})
 	if err != nil {
 		fmt.Println("Register:", err)

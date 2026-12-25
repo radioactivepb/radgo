@@ -18,6 +18,11 @@ go run build.go package  # from the repo root: Notes.app, AppImages, Flatpak man
   edits asks "Keep mine" or "Load theirs", and nothing is saved over the
   outside text until you answer; leaving the note without an answer
   keeps both, yours as a new note named "… (my edits)".
+- Typing into the empty window makes a note named after its first line,
+  and the name follows that line at each save while the note stays open.
+  Once you leave the note, rename it yourself, or it is changed outside,
+  the name stays. A name that is taken gets " 2", and a note that
+  another note links to is not renamed.
 - Sidebar with the notes tree and full-text search (radlib-go
   `text/fts`): every word must match, the word being typed matches as a
   prefix, `"quoted phrases"`, `OR`, `-word`, `typo~`, `title:word`; case

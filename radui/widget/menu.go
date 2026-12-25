@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -25,7 +26,9 @@ type MenuItem struct {
 	// "Ctrl+" means the Control key on every platform. A label that parses
 	// is shown, and read out to screen readers, in the platform's form
 	// (window.Shortcut.String: "⌘S" or "Ctrl+S"); any other text is shown
-	// as written and binds nothing.
+	// as written and binds nothing. A shortcut that is a character
+	// ("N", "Space", "Shift+M") does not run while that character is
+	// typed into a text widget (see Root.OnKey).
 	Shortcut string
 	Action   func()
 	Disabled bool
@@ -58,10 +61,12 @@ type menu struct {
 	layer  *Layer
 	parent *menu
 	child  *menu
-	onDone func()    // closes the whole menu tree
-	rowY   []float64 // row tops as shown, scroll applied; one more for the end
-	lays   []*text.Layout
-	keys   []*text.Layout
+	// childAt is the row child is the submenu of.
+	childAt int
+	onDone  func()    // closes the whole menu tree
+	rowY    []float64 // row tops as shown, scroll applied; one more for the end
+	lays    []*text.Layout
+	keys    []*text.Layout
 
 	// typed is the type-ahead of a Dropdown's list; other menus have
 	// none. from is where it searches from while nothing is highlighted.
@@ -388,7 +393,7 @@ func (m *menu) setHover(i int) {
 	}
 	m.hover = i
 	m.Invalidate()
-	if m.child != nil && (i < 0 || len(m.items[i].Submenu) == 0 || m.child.items[0] != m.items[i].Submenu[0]) {
+	if m.child != nil && i != m.childAt {
 		m.closeChild()
 	}
 }
@@ -404,7 +409,8 @@ func (m *menu) closeChild() {
 
 func (m *menu) openSub(i int, focusFirst bool) {
 	it := m.items[i]
-	if len(it.Submenu) == 0 || it.Disabled {
+	sub := menuItems(it.Submenu)
+	if len(sub) == 0 || it.Disabled {
 		return
 	}
 	if m.child == nil {
@@ -414,18 +420,27 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		if len(m.rowY) <= i+1 {
 			return
 		}
-		wr := m.WindowRect()
-		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
+		c := &menu{items: sub, hover: -1, parent: m, onDone: m.onDone}
 		// Beside the item, overlapping the menu by its padding so the
 		// first item lines up with this one. Right to left the layer
 		// mirrors PopupRight and the submenu opens to the left.
-		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
-		if m.rtl() {
-			row.X += 4
+		row := func() gfx.Rect {
+			wr := m.WindowRect()
+			if i+1 >= len(m.rowY) {
+				return c.layer.Anchor
+			}
+			a := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
+			if m.rtl() {
+				a.X += 4
+			}
+			return a
 		}
-		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
-		m.child = c
-		m.Root().Push(c.layer)
+		c.layer = &Layer{Widget: c, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
+		c.layer.Anchor = row()
+		m.child, m.childAt = c, i
+		r := m.Root()
+		r.Push(c.layer)
+		r.reanchor(c.layer, m, row)
 	}
 	if focusFirst {
 		m.child.move(1)
@@ -715,9 +730,18 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 	return r.pushMenu(owner, items, anchor, side, onClose).onDone
 }
 
+// menuItems returns items without the nil ones, which a menu leaves out,
+// as shortcuts and MenuCommands do.
+func menuItems(items []*MenuItem) []*MenuItem {
+	if !slices.Contains(items, nil) {
+		return items
+	}
+	return slices.DeleteFunc(slices.Clone(items), func(it *MenuItem) bool { return it == nil })
+}
+
 // pushMenu is popupMenu returning the menu it shows.
 func (r *Root) pushMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *menu {
-	m := &menu{items: items, hover: -1}
+	m := &menu{items: menuItems(items), hover: -1}
 	closed := false
 	m.onDone = func() {
 		if closed {
@@ -737,6 +761,22 @@ func (r *Root) pushMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side w
 	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone, Owner: owner}
 	r.Push(m.layer)
 	return m
+}
+
+// menuTookFocus reports whether the keyboard has left w for a menu that
+// w opened (its context menu), to come back when that closes. closed
+// then runs once the menu is gone and the focus is back, or was put
+// elsewhere.
+func (r *Root) menuTookFocus(w Widget, closed func()) bool {
+	if r == nil {
+		return false
+	}
+	l := r.keyLayer()
+	if l == nil || l.Owner != w || l.prevFocus != w {
+		return false
+	}
+	l.popped = closed
+	return true
 }
 
 // MenuBar is a row of menu titles, each opening a menu. In a
@@ -914,16 +954,25 @@ func (b *MenuBar) openMenu(i int) {
 	if i < 0 {
 		return
 	}
-	wr := b.WindowRect()
-	tr := b.titleRect(i)
-	title := gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
-	b.close = b.Root().popupMenu(b, b.menus[i], title, window.PopupBelow, func() {
+	if b.Root() == nil { // Left or Right in the menu of a removed bar
+		b.open = -1
+		return
+	}
+	title := func() gfx.Rect {
+		wr := b.WindowRect()
+		tr := b.titleRect(i)
+		return gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
+	}
+	r := b.Root()
+	m := r.pushMenu(b, b.menus[i], title(), window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1
 			b.close = nil
 			b.Invalidate()
 		}
 	})
+	r.reanchor(m.layer, b, title)
+	b.close = m.onDone
 }
 
 // Event handles an input event for the MenuBar and reports whether it used it (Widget).

@@ -8,10 +8,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/auth/sasl"
 )
 
-// Authenticate to an SMTP server that offers LOGIN and PLAIN.
+// Authenticate to an SMTP server that offers LOGIN and PLAIN, over TLS.
 func Example() {
 	creds := sasl.Credentials{Username: "alice", Password: "pw"}
-	mech := sasl.Choose([]string{"LOGIN", "PLAIN"}, creds)
+	mech := sasl.Choose([]string{"LOGIN", "PLAIN"}, creds, true)
 	c, err := sasl.NewClient(mech, creds)
 	if err != nil {
 		log.Fatal(err)

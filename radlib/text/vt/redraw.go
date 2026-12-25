@@ -23,7 +23,7 @@ import (
 // output, whenever that is and whatever else is still on its way.
 //
 // The start of a redraw is known by a sign in the output, which differs
-// between shells (SetRedrawSign), or by an OSC 133 A prompt mark. The
+// between shells (SetShell), or by an OSC 133 A prompt mark. The
 // resize is done when the next character is printed: by then the shell
 // has gone up to where its drawing starts. What is left of the old
 // drawing from there down is erased first, as the shell is about to
@@ -51,22 +51,29 @@ type pendingSize struct {
 	top int64
 }
 
-// RedrawSign is how a shell's output shows that it starts to draw its
+// redrawSign is how a shell's output shows that it starts to draw its
 // prompt and command line again.
-type RedrawSign uint8
+type redrawSign uint8
 
 const (
-	// RedrawErases: the shell first erases from column 0, to the end of
-	// the line or of the screen, as bash does. This is the default.
-	RedrawErases RedrawSign = iota
-	// RedrawErasesScreen: only an erase to the end of the screen from
+	// redrawErases: the shell first erases from column 0, to the end of
+	// the line or of the screen, as bash does.
+	redrawErases redrawSign = iota
+	// redrawErasesScreen: only an erase to the end of the screen from
 	// column 0 counts, for a shell that erases single lines in the
 	// middle of a redraw too, as zsh does.
-	RedrawErasesScreen
+	redrawErasesScreen
+	// redrawMarked is an OSC 133 A, which counts for any shell.
+	redrawMarked
 )
 
-// SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
-func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
+// redrawSign is the sign of the shell that SetShell has told of.
+func (s *Screen) redrawSign() redrawSign {
+	if s.shell == ShellZsh {
+		return redrawErasesScreen
+	}
+	return redrawErases
+}
 
 // ResizeAtRedraw resizes the screen to cols by rows when the shell next
 // starts to draw its prompt again, as it does once it has been told of
@@ -75,6 +82,8 @@ func (s *Screen) SetRedrawSign(k RedrawSign) { s.redrawSign = k }
 // is as for Resize, and the positions must stay valid until the resize
 // is done or cancelled. TakeResized reports when it has been done. A
 // second call replaces the first.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
@@ -87,6 +96,8 @@ func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
 // been taken yet.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) CancelResize() {
 	s.pend = pendingSize{}
 	s.repaintDrop()
@@ -94,16 +105,15 @@ func (s *Screen) CancelResize() {
 
 // ResizePending reports whether a size given to ResizeAtRedraw has not
 // been taken yet.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) ResizePending() bool { return s.pend.set || s.rep.live }
-
-// redrawMarked is the sign of an OSC 133 A, which counts for any shell.
-const redrawMarked RedrawSign = 255
 
 // redrawStarts notes that the shell has started to draw its prompt
 // again. It is called before the erase or mark that shows it is acted
 // on.
-func (s *Screen) redrawStarts(sign RedrawSign) {
-	if sign != s.redrawSign && sign != redrawMarked {
+func (s *Screen) redrawStarts(sign redrawSign) {
+	if sign != s.redrawSign() && sign != redrawMarked {
 		return
 	}
 	p := &s.pend
@@ -143,7 +153,7 @@ func (s *Screen) redrawStarts(sign RedrawSign) {
 // the size is taken now.
 func (s *Screen) redrawClears() bool {
 	p := &s.pend
-	if !p.armed || s.redrawSign != RedrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
+	if !p.armed || s.redrawSign() != redrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
 	// As in redrawStarts: with bracketed paste off in a shell that uses
@@ -169,8 +179,8 @@ func (s *Screen) promptErases() (ok, other bool) {
 	}
 	// bash's prompt can have rows of its own above the last, and a job
 	// may have printed lines since it was drawn.
-	other = d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own)
-	if other && (s.eraseStartsPrompt || !s.modes.BracketedPaste) {
+	other = d.moved && (s.shell == ShellZsh || d.lfs-d.breaks > d.own)
+	if other && (s.shell == ShellZsh || !s.modes.BracketedPaste) {
 		return false, false
 	}
 	return s.modes.BracketedPaste || !s.pasteSeen, other
@@ -250,7 +260,7 @@ func (s *Screen) promptClears() bool {
 	own, guessed, marked := d.own, d.guessed, d.marked
 	s.promptStarts(d.partial)
 	d = &s.prompt
-	d.own, d.first, d.guessed, d.marked = own, s.eraseStartsPrompt, guessed, marked
+	d.own, d.first, d.guessed, d.marked = own, s.shell == ShellZsh, guessed, marked
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
 }
@@ -647,7 +657,7 @@ func (s *Screen) redrawResize() {
 		s.promptStarts(d.set && d.partial)
 		s.prompt.guessed, s.prompt.sized = d.set && d.guessed, true
 		s.prompt.marked, s.prompt.unmarked = d.set && d.marked, d.set && d.unmarked
-		if s.redrawSign == RedrawErasesScreen {
+		if s.redrawSign() == redrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
 		for i := range on {
@@ -698,9 +708,13 @@ func (s *Screen) heldDrawn() bool {
 }
 
 // ShellChanged says that another shell edits at the terminal than the
-// one before: whether the last one used bracketed paste says nothing
-// about this one. One that was started from a shell with integration runs as
-// a command there (OSC 133 C), and its prompt is no output all the same.
+// one before, as when one was started from the other: call it then besides
+// SetShell, also when both are of the same kind. Whether the last one used
+// bracketed paste says nothing about this one. One that was started from a
+// shell with integration runs as a command there (OSC 133 C), and its prompt
+// is no output all the same.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) ShellChanged() {
 	s.pasteSeen = s.modes.BracketedPaste
 	s.innerShell = s.outputState == 1
@@ -722,7 +736,7 @@ const heldSlack = 8
 // except the drawing's own.
 func (s *Screen) drawnAgain() {
 	d, total := &s.prompt, s.hist.total
-	if !d.sized || !s.eraseStartsPrompt || s.pend.armed || d.partial || d.moved || !s.shellEditing || s.buf != s.primary ||
+	if !d.sized || s.shell != ShellZsh || s.pend.armed || d.partial || d.moved || !s.shellEditing || s.buf != s.primary ||
 		s.cur.x != 0 || s.cur.y != 0 || s.up.to != total || d.at.Line >= total || !s.atPrompt() || s.longerThan(d.at.Line) {
 		return
 	}
@@ -825,6 +839,8 @@ func (s *Screen) heldStill() []heldPos {
 // new drawing shows their text, and go back into the history now if it
 // has not. Call it a moment after TakeResized has reported the size,
 // when the shell has had time to draw.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 
 // putBack inserts rows above line at, in the history. Rows of the
@@ -989,12 +1005,15 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	}
 	s.gfx.empty = emptyRows{}
 	for _, pl := range s.gfx.placements {
-		move(&pl.line)
+		if !pl.alt || s.modes.AltScreen {
+			move(&pl.line)
+		}
 	}
 	move(&s.output[0].Line)
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.backTo.at.Line)
 	move(&s.prompt.after.Line)
 	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)
@@ -1021,10 +1040,14 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 // taller screen is not filled from the history: the console has no
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }
 
 // TakeResized reports whether the screen has taken a size given to
 // ResizeAtRedraw since the last call.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) TakeResized() bool {
 	r := s.resized
 	s.resized = false
@@ -1070,6 +1093,8 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 // of the redraw has come and only its first character has not: a shell
 // with no room to draw its prompt in, one column wide for one, erases
 // and prints nothing. It reports whether the size was taken.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) FinishResize() bool {
 	if !s.pend.set || !s.pend.armed {
 		return false

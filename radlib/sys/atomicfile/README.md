@@ -36,6 +36,8 @@ When the target exists, the new file gets its permission bits (on Windows, only 
 
 A symbolic link at the target is followed, as os.WriteFile does, so a settings file that is a link into a dotfiles folder stays a link and the file it points at is replaced. Only a link to a regular file (or to nothing) is followed; the temporary file is made in the folder of the final file, so the rename stays on one file system.
 
+The exception is a link that another user put into a shared folder, one with the sticky bit that others may write to, such as /tmp. Such a link is followed only if it belongs to the process's user, the folder's owner or root; otherwise the error matches fs.ErrPermission and nothing changes. Linux has much the same rule for os.WriteFile where its setting fs.protected\_symlinks is on. When a link points to another link, each one is checked. There is no such check on Windows, where files have no numeric owner and the folder's access rules decide.
+
 With Options.Backup the old contents are kept as "name\~" next to the target (the backup file is itself replaced atomically).
 
 ### Platforms
@@ -84,7 +86,7 @@ func Rename(src, name string, o *Options) error
 
 Rename puts the finished file src in place of the file name atomically, as Commit does for a File: it syncs src, gives it the permissions (and owner, on Unix, where allowed) of an existing name, makes the backup if o asks for one, renames src over name and syncs the folder. It is for files that must outlive the process before they are published, such as a download's ".part" file that a later run resumes; for anything else Create is simpler. src must be a regular file on the same file system as name (after following symbolic links at name), usually in the same folder; otherwise the rename fails and nothing changes; a symbolic link at src is refused. o.Perm is not used: src keeps its own permissions when name does not exist.
 
-When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file.
+When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file, and an error matching fs.ErrPermission if name is a symbolic link of another user in a shared folder (see "What is kept" in the package documentation).
 
 <a name="RenameNoReplace"></a>
 ## func RenameNoReplace
@@ -99,7 +101,7 @@ Symbolic links are not followed: a link at src is moved itself, and a link at ds
 
 The error matches fs.ErrExist when something is at dst, fs.ErrNotExist when src or the folder for dst is missing, and errors.ErrUnsupported where the system or the file system cannot rename without replacing (a BSD, an old Linux kernel, many network file systems). RenameNoReplace then does nothing: it does not look first and rename afterwards, which could overwrite, and a program that accepts that risk must do so itself. On Linux a file system refuses the request with "invalid argument", so a name it does not allow can be reported as unsupported too.
 
-On Windows a file or folder that another program has open often cannot be renamed. RenameNoReplace tries again while Windows reports a sharing violation or access denied, until ctx ends; the error then matches both ctx.Err() and Windows's error. A program running from inside a folder keeps it busy for as long as it runs, and a permission that is missing looks the same, so give ctx a deadline. Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
+On Windows a file or folder that another program has open often cannot be renamed. RenameNoReplace tries again while Windows reports a sharing violation or access denied, until ctx ends; the error then matches both ctx.Err() and Windows's error. A program running from inside a folder keeps it busy for as long as it runs, and a permission that is missing looks the same, so give ctx a deadline; without one it is 10 seconds. Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
 
 When RenameNoReplace returns nil, dst has what was at src and, as for Rename, the folders are synced so that the move is on disk (the contents of a file are not: sync a file you wrote yourself first). When it returns an error nothing was moved, except for an error from that final folder sync.
 
@@ -168,7 +170,7 @@ saved as report (2).pdf
 func WriteFile(name string, data []byte, o *Options) error
 ```
 
-WriteFile writes data to the file name, replacing it atomically: after a crash name holds either its old contents or data, never a mix or nothing. It returns once the new contents and the rename are on disk. On failure name is left as it was and the temporary file is removed.
+WriteFile writes data to the file name, replacing it atomically: after a crash name holds either its old contents or data, never a mix or nothing. It returns once the new contents and the rename are on disk. A symbolic link at name is followed, except one of another user in a shared folder; see "What is kept" in the package documentation. On failure name is left as it was and the temporary file is removed.
 
 <details><summary>Example</summary>
 <p>
@@ -232,7 +234,7 @@ func Create(name string, o *Options) (*File, error)
 
 Create starts replacing the file name. It creates a temporary file in the folder of name (after following symbolic links); name itself is not touched until Commit. The folder must exist and be writable.
 
-Create returns ErrNotRegular if name exists and is not a regular file.
+Create returns ErrNotRegular if name exists and is not a regular file, and an error matching fs.ErrPermission if name is a symbolic link of another user in a shared folder (see "What is kept" in the package documentation).
 
 <details><summary>Example</summary>
 <p>

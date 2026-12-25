@@ -110,7 +110,7 @@ func main() {
 
 ## Variables
 
-<a name="FlatpakPermissions"></a>FlatpakPermissions are the default sandbox permissions: Wayland with an X11 fallback, GPU access, and the tray watcher (sys/tray). Notifications, file dialogs, global shortcuts and the like go through portals and need none.
+<a name="FlatpakPermissions"></a>FlatpakPermissions are the default sandbox permissions: Wayland with an X11 fallback, GPU access, and the tray watcher (sys/tray). Notifications, file dialogs, global shortcuts and the like go through portals and need none. Do not modify it; copy it.
 
 ```go
 var FlatpakPermissions = []string{
@@ -165,7 +165,7 @@ type App struct {
     // (LSUIElement), as tray apps usually want.
     Agent bool
     // Types are the URL schemes and file types the app opens: the same
-    // value the program passes to assoc.RegisterContext on Linux. A file type
+    // value the program passes to assoc.Register on Linux. A file type
     // with Patterns and a UTI under the app's own domain (the ID without
     // its last part: "org.example." for "org.example.Notes") is declared
     // as the app's own type; one with another non-system UTI, such as

@@ -53,7 +53,7 @@ func TestPasteX11E2E(t *testing.T) {
 	}
 	key := func(k window.Key) {
 		start := time.Now()
-		r.Step(window.KeyEvent{Window: w, Key: k, Pressed: true, Mods: ModCommand})
+		r.Step(window.KeyEvent{Window: w, Key: k, Pressed: true, Mods: window.ModPrimary})
 		if d := time.Since(start); d > 200*time.Millisecond {
 			t.Errorf("the key press took %v", d)
 		}

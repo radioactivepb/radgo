@@ -2,7 +2,9 @@ package docsync
 
 import (
 	"math/rand/v2"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -334,5 +336,39 @@ func TestMapRange(t *testing.T) {
 	}
 	if s, e, ok := d.MapRange(1, 2, 2); !ok || s != 5 || e != 5 {
 		t.Errorf("empty range: %d %d %v", s, e, ok)
+	}
+}
+
+// Many changes in one long line cost the changes and the line, not their
+// product: each change's position is not found by reading the line from
+// its start. Past MaxPending the whole text goes at once.
+func TestEditLongLine(t *testing.T) {
+	const n, step = 5000, 20
+	line := strings.Repeat(`{"a":1,"b":2},------`, n)
+	for _, max := range []int{2 * n, n / 2} {
+		b := buffer.NewString(line)
+		d := New(b.Snapshot(), 1, Options{MaxPending: max})
+		b.WatchEdits(func(cs []buffer.Change) { d.Edit(cs, b.Snapshot()) })
+		edits := make([]buffer.Edit, n)
+		for i := range edits {
+			edits[i] = buffer.Edit{Off: i*step + 1, Len: 3, Text: []byte(`"é"`)}
+		}
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		if err := b.Apply(edits); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&m1)
+		if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 40 {
+			t.Errorf("MaxPending %d: %d changes to a %d byte line allocated %d MB", max, n, len(line), got)
+		}
+		_, cs, ok := d.Take(2)
+		if max < n {
+			if !ok || len(cs) != 1 || cs[0].Range != nil || cs[0].Text != b.Snapshot().String() {
+				t.Errorf("MaxPending %d: %d changes, want the whole text", max, len(cs))
+			}
+		} else if !ok || len(cs) != n || cs[n-1].Range.Start.Character != uint32((n-1)*step+1) {
+			t.Errorf("MaxPending %d: %d changes, last %+v", max, len(cs), cs[len(cs)-1])
+		}
 	}
 }

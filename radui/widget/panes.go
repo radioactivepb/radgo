@@ -107,9 +107,10 @@ func (b *paneBox) Arrange() {
 // paneHandle is the divider after pane i.
 type paneHandle struct {
 	Base
-	p   *Panes
-	i   int
-	hot bool
+	p     *Panes
+	i     int
+	hot   bool
+	value float64 // the position at the last layout
 }
 
 // NewPanes returns a Panes of the given panes along axis. A Size or
@@ -393,6 +394,14 @@ func (p *Panes) Arrange() {
 			at += splitBar
 		}
 	}
+	for _, h := range p.handles {
+		// A divider's value can change while it stays where it is, when
+		// the one beside it moves.
+		if v := h.position(); v != h.value {
+			h.value = v
+			h.accessChanged()
+		}
+	}
 }
 
 // along returns pt's position along the axis from the first pane's side.
@@ -655,12 +664,17 @@ func (h *paneHandle) Access(c *AccessContext) {
 	} else {
 		c.Node.States |= a11y.Horizontal
 	}
-	now := 0.0
-	if t := h.span(); t > 0 {
-		now = p.panes[h.i].laid / t
-	}
-	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.05, Now: now}
+	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.05, Now: h.position()}
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// position is where the divider is between the start of the pane before
+// it and the end of the one after it, from 0 to 1.
+func (h *paneHandle) position() float64 {
+	if t := h.span(); t > 0 {
+		return h.p.panes[h.i].laid / t
+	}
+	return 0
 }
 
 // span is the room the panes on either side of the divider share.

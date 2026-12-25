@@ -11,6 +11,7 @@ import (
 type tabDnd struct {
 	over     int    // the tab a drop would go onto, or -1
 	spring   int    // the tab waiting to be selected, or -1
+	springID uint64 // the drag it waits for
 	unSpring func() // cancels its timer
 	held     *Drag  // a drop that waits for its data (tabItem.held)
 }
@@ -21,7 +22,7 @@ type tabDnd struct {
 // the bar takes drops (OnDragOver).
 func (t *TabBar) DragOver(d *Drag, pos gfx.Point) window.DragAction {
 	i := t.dropTab(d, pos)
-	t.dragSpring(i)
+	t.dragSpring(d, i)
 	act := window.DragNone
 	if i >= 0 && t.OnDragOver != nil {
 		act = t.OnDragOver(d, i)
@@ -56,15 +57,15 @@ func (t *TabBar) DragDrop(d *Drag, pos gfx.Point, action window.DragAction) {
 
 // dragSpring selects tab i after a drag has hovered over it for a
 // moment.
-func (t *TabBar) dragSpring(i int) {
-	if i == t.dnd.spring {
+func (t *TabBar) dragSpring(d *Drag, i int) {
+	if i == t.dnd.spring && d.id == t.dnd.springID {
 		return
 	}
 	if t.dnd.unSpring != nil {
 		t.dnd.unSpring()
 		t.dnd.unSpring = nil
 	}
-	t.dnd.spring = i
+	t.dnd.spring, t.dnd.springID = i, d.id
 	r := t.Root()
 	if i < 0 || i == t.sel || r == nil {
 		return

@@ -123,18 +123,18 @@ func (b *Binding) GoToSymbol(s Symbol) bool {
 
 // showSymbols is the Go to Symbol action: a list to search the file's
 // symbols in. Using it again before the answer replaces the first ask, and
-// an answer that comes after the user has typed on shows nothing, as the
-// list would take the keys.
+// an answer that comes after the user has typed or moved on shows nothing,
+// as the list would take the keys.
 func (b *Binding) showSymbols() {
 	b.symSeq++
-	seq, asked := b.symSeq, b.doc.Version()
+	seq, asked, stayed := b.symSeq, b.doc.Version(), b.stayed()
 	replace(&b.symCancel, b.symbols(func(syms []Symbol, err error) {
 		if seq != b.symSeq {
 			return
 		}
 		b.symCancel = nil
 		switch {
-		case b.doc.Version() != asked:
+		case b.doc.Version() != asked || !stayed():
 			return
 		case err != nil:
 			b.toast("Go to Symbol: " + errText(err))
@@ -163,6 +163,6 @@ func (b *Binding) showSymbols() {
 		}
 		b.symPalette = p
 		p.OnClose = func() { b.symPalette = nil }
-		b.r.ShowCommandPalette(p)
+		b.ui().ShowCommandPalette(p)
 	}))
 }

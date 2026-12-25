@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	_ "git.radon.win/radon/radgo/radlib/image/webp"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -66,7 +67,7 @@ const maxImagePixels = 50_000_000
 // decodeImage decodes the picture at p, or returns nil if it cannot or
 // it is larger than maxImagePixels.
 func decodeImage(p string) image.Image {
-	f, err := os.Open(p)
+	f, err := regfile.Open(p)
 	if err != nil {
 		return nil
 	}

@@ -53,9 +53,19 @@ func TestIMEE2E(t *testing.T) {
 		t.Errorf("surrounding %q %d %d", st.Surrounding, st.Cursor, st.Anchor)
 	}
 
+	// next returns the next input method event, and any that follow it at
+	// once.
+	next := func() []IMEEvent {
+		var got []IMEEvent
+		for end := time.Now().Add(10 * time.Second); len(got) == 0 && time.Now().Before(end); {
+			got = drain(20 * time.Millisecond)
+		}
+		return append(got, drain(100*time.Millisecond)...)
+	}
+
 	im.Preedit("かな", 3, 3)
 	im.Commit()
-	got := drain(200 * time.Millisecond)
+	got := next()
 	if len(got) != 1 || got[0].Preedit != "かな" || got[0].CursorBegin != 3 || got[0].Commit != "" {
 		t.Fatalf("preedit events %+v", got)
 	}
@@ -63,16 +73,18 @@ func TestIMEE2E(t *testing.T) {
 	im.DeleteSurrounding(1, 0)
 	im.CommitString("仮名")
 	im.Commit()
-	got = drain(200 * time.Millisecond)
+	got = next()
 	if len(got) != 1 || got[0].Commit != "仮名" || got[0].DeleteBefore != 1 || got[0].Preedit != "" {
 		t.Fatalf("commit events %+v", got)
 	}
 
 	// Password fields are marked sensitive.
 	w.EnableTextInput(TextInputSpec{CaretH: 16, Password: true})
-	drain(30 * time.Millisecond)
-	time.Sleep(100 * time.Millisecond)
-	if st := im.State(); st.ContentPurpose != 8 || st.Surrounding != "" {
+	st = im.State()
+	for end := time.Now().Add(10 * time.Second); (st.ContentPurpose != 8 || st.Surrounding != "") && time.Now().Before(end); st = im.State() {
+		drain(20 * time.Millisecond)
+	}
+	if st.ContentPurpose != 8 || st.Surrounding != "" {
 		t.Errorf("password state %+v", st)
 	}
 

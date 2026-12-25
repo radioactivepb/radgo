@@ -18,7 +18,7 @@ import (
 
 // hostile are positional candidates that a script must treat as text.
 var hostile = []string{"a b.txt", "$(touch canary)", "`touch canary`", "it's", "semi;colon", "col:on", "tab\tbad", "new\nline",
-	"x’;touch canary;’b", ":8080"}
+	"x’;touch canary;’b", ":8080", "bang!x", `du"q`, `back\slash`}
 
 func compTree() *Command {
 	global := flag.NewFlagSet("", flag.ContinueOnError)
@@ -114,7 +114,7 @@ func TestCompleteProtocol(t *testing.T) {
 	if err := Run(context.Background(), compTree(), []string{"__complete", "open", ""}, o); err != nil {
 		t.Fatal(err)
 	}
-	want := "a b.txt\n$(touch canary)\n`touch canary`\nit's\nsemi;colon\ncol:on\nx’;touch canary;’b\n:8080\n:2\n"
+	want := "a b.txt\n$(touch canary)\n`touch canary`\nit's\nsemi;colon\ncol:on\nx’;touch canary;’b\n:8080\nbang!x\ndu\"q\nback\\slash\n:2\n"
 	if b.String() != want {
 		t.Errorf("protocol output %q, want %q", b.String(), want)
 	}
@@ -235,18 +235,34 @@ func TestShellBash(t *testing.T) {
 	dir, env := shellEnv(t, "bash")
 	// eval, not source <(...): bash 3.2's source cannot read a pipe.
 	script := `eval "$(clitest completion bash)" || exit 1
-# show <line> <words...>: the words as bash splits the line.
-show() { COMP_LINE=$1; COMP_POINT=${#1}; shift; COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); COMPREPLY=(); _clitest_cli_complete; printf '[%s]' "${COMPREPLY[@]}"; echo; }
-show 'clitest re' clitest re
-show 'clitest open ' clitest open ''
-show 'clitest --color=al' clitest --color = al
-show 'clitest --color=' clitest --color = ''
-show 'clitest -v open --f' clitest -v open --f
-show 'clitest open col:' clitest open col : ''
-show 'clitest open :' clitest open : ''
-show 'clitest open :80' clitest open : 80
-show 'clitest open col::' clitest open col :: ''
-show 'clitest cd My' clitest cd My
+# show <line> <replaced> <words...>: what bash gives the function, as
+# recorded from bash at a terminal: the text it will replace, and the
+# line split into words.
+show() { COMP_LINE=$1; COMP_POINT=${#1}; local word=$2; shift 2; COMP_WORDS=("$@"); COMP_CWORD=$(( $# - 1 )); COMPREPLY=(); _clitest_cli_complete clitest "$word"; printf '[%s]' "${COMPREPLY[@]}"; echo; }
+show 'clitest re' re clitest re
+show 'clitest open ' '' clitest open ''
+show 'clitest --color=al' al clitest --color = al
+show 'clitest --color=' '' clitest --color =
+show 'clitest -v open --f' --f clitest -v open --f
+show 'clitest open col:' '' clitest open col :
+show 'clitest open :' '' clitest open :
+show 'clitest open :80' 80 clitest open : 80
+show 'clitest open col::' '' clitest open col ::
+show 'clitest cd My' My clitest cd My
+# Quoted and escaped words reach the program without the quoting.
+show 'clitest open "col:' col: clitest open '"col:'
+show 'clitest open a\ ' 'a\ ' clitest open 'a\ '
+show 'clitest --color="al' al clitest --color = '"al'
+show 'clitest open "' '' clitest open '"'
+show "clitest open '" '' clitest open "'"
+# The program typed as a path from the home folder.
+show '~/clitest re' re '~/clitest' re
+show '$HOME/clitest re' re '$HOME/clitest' re
+show '"${HOME}/clitest" re' re '"${HOME}/clitest"' re
+# The cursor inside a word: the text before it is completed.
+COMP_LINE='clitest remxyz' COMP_POINT=10 COMP_WORDS=(clitest remxyz) COMP_CWORD=1 COMPREPLY=()
+_clitest_cli_complete clitest re
+printf '[%s]' "${COMPREPLY[@]}"; echo
 `
 	if err := os.Mkdir(filepath.Join(dir, "My Docs"), 0o755); err != nil {
 		t.Fatal(err)
@@ -257,8 +273,9 @@ show 'clitest cd My' clitest cd My
 	// to C.UTF-8 or en_US.UTF-8. TestShellBashUTF8 covers UTF-8.
 	env = append(env, "LC_ALL=C")
 	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
+	bt := "`"
 	want := `[remote]
-[a\ b.txt][\$\(touch\ canary\)][\` + "`" + `touch\ canary\` + "`" + `][it\'s][semi\;colon][col:on][$'x\342\200\231;touch canary;\342\200\231b'][:8080]
+[a\ b.txt][\$\(touch\ canary\)][\` + bt + `touch\ canary\` + bt + `][it\'s][semi\;colon][col:on][$'x\342\200\231;touch canary;\342\200\231b'][:8080][bang\!x][du\"q][back\\slash]
 [always]
 [auto][always][never]
 [--format]
@@ -267,6 +284,15 @@ show 'clitest cd My' clitest cd My
 [8080]
 []
 [My\ Docs]
+[col:on]
+[a\ b.txt]
+[always]
+[a b.txt][\$(touch canary)][\` + bt + `touch canary\` + bt + `][it's][semi;colon][col:on][x’;touch canary;’b][:8080][bang"\!"x][du\"q][back\\slash]
+[a b.txt][$(touch canary)][` + bt + `touch canary` + bt + `][it'\''s][semi;colon][col:on][x’;touch canary;’b][:8080][bang!x][du"q][back\slash]
+[remote]
+[remote]
+[remote]
+[remote]
 `
 	if out != want {
 		t.Errorf("bash:\n%s\nwant:\n%s", out, want)
@@ -291,7 +317,7 @@ for w in "${COMPREPLY[@]}"; do eval "v=$w"; printf '[%s]' "$v"; done
 echo
 `
 	out := runShell(t, dir, env, "bash", "--norc", "--noprofile", "-c", script)
-	want := "[a b.txt][$(touch canary)][`touch canary`][it's][semi;colon][col:on][x’;touch canary;’b][:8080]\n"
+	want := "[a b.txt][$(touch canary)][`touch canary`][it's][semi;colon][col:on][x’;touch canary;’b][:8080][bang!x][du\"q][back\\slash]\n"
 	if out != want {
 		t.Errorf("bash in %s:\n%s\nwant:\n%s", loc, out, want)
 	}
@@ -305,6 +331,7 @@ _files() { print -r -- "files $PREFIX $*" }
 compset() { PREFIX=${PREFIX#*=} }
 compdef() { :; }
 source <(clitest completion zsh) || exit 1
+typeset -A compstate
 show() { words=("$@"); CURRENT=$#; PREFIX=${@[-1]}; _clitest_cli_complete }
 show clitest re
 show clitest open ''
@@ -313,15 +340,28 @@ show clitest edit ''
 show clitest completion ''
 show clitest open --output=fi
 show clitest cd ''
+show '~/clitest' re
+show '$HOME/clitest' re
+show clitest open 'a\ '
+# Inside an open quote zsh leaves it out of PREFIX.
+words=(clitest open '"col:') CURRENT=3 PREFIX=col: compstate[quote]='"'
+_clitest_cli_complete
+words=(clitest open "'it") CURRENT=3 PREFIX=it compstate[quote]="'"
+_clitest_cli_complete
 `
 	out := runShell(t, dir, env, "zsh", "-f", "-c", script)
 	want := "describe remote:Manage remotes \n" +
-		"describe a b.txt|$(touch canary)|`touch canary`|it's|semi;colon|col\\:on|x’;touch canary;’b|\\:8080 \n" +
+		"describe a b.txt|$(touch canary)|`touch canary`|it's|semi;colon|col\\:on|x’;touch canary;’b|\\:8080|bang!x|du\"q|back\\\\slash \n" +
 		"describe --color=never \n" +
 		"files  \n" +
 		"describe bash|zsh|fish|powershell \n" +
 		"files fi \n" +
-		"files  -/\n"
+		"files  -/\n" +
+		"describe remote:Manage remotes \n" +
+		"describe remote:Manage remotes \n" +
+		"describe a b.txt \n" +
+		"describe col\\:on \n" +
+		"describe it's \n"
 	if out != want {
 		t.Errorf("zsh:\n%s\nwant:\n%s", out, want)
 	}
@@ -337,12 +377,23 @@ echo sep
 complete -C'clitest --color=n'
 echo sep
 complete -C'clitest open --output=fi'
+echo sep
+complete -C'clitest open "col:'
+echo sep
+complete -C"clitest open 'it"
+echo sep
+complete -C'clitest open a\\ '
+echo sep
+complete -C'~/clitest re'
+echo sep
+complete -C'$HOME/clitest re'
 `
 	if err := os.WriteFile(filepath.Join(dir, "file.txt"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	out := runShell(t, dir, env, "fish", "--no-config", "-c", script)
-	want := "remote\tManage remotes\nsep\n$(touch canary)\n:8080\na b.txt\ncol:on\nit's\nsemi;colon\nx’;touch canary;’b\n`touch canary`\nsep\n--color=never\nsep\n--output=file.txt\n"
+	want := "remote\tManage remotes\nsep\n$(touch canary)\n:8080\na b.txt\nback\\slash\nbang!x\ncol:on\ndu\"q\nit's\nsemi;colon\nx’;touch canary;’b\n`touch canary`\nsep\n--color=never\nsep\n--output=file.txt\n" +
+		"sep\ncol:on\nsep\nit's\nsep\na b.txt\nsep\nremote\tManage remotes\nsep\nremote\tManage remotes\n"
 	if out != want {
 		t.Errorf("fish:\n%s\nwant:\n%s", out, want)
 	}
@@ -355,14 +406,19 @@ func TestShellPowerShell(t *testing.T) {
 		last = "clitest.exe --color=n" // both names are registered
 	}
 	script := `clitest completion powershell | Out-String | Invoke-Expression
-foreach ($line in @('clitest re', 'clitest open ', '` + last + `')) {
+foreach ($line in @('clitest re', 'clitest open ', '` + last + `', 'clitest open "col:', 'clitest open ''it', 'clitest open back', 'clitest open a` + "`" + ` ', 'clitest open --output=fi')) {
 	(TabExpansion2 -inputScript $line -cursorColumn $line.Length).CompletionMatches | ForEach-Object { $_.CompletionText }
 	'--'
 }
 `
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	out := runShell(t, dir, env, "pwsh", "-NoProfile", "-NonInteractive", "-Command", script)
 	out = strings.ReplaceAll(out, "\r\n", "\n")
-	want := "remote\n--\n'a b.txt'\n'$(touch canary)'\n'`touch canary`'\n'it''s'\n'semi;colon'\ncol:on\n'x’’;touch canary;’’b'\n:8080\n--\n--color=never\n--\n"
+	out = strings.ReplaceAll(out, `=.\`, "=./")
+	want := "remote\n--\n'a b.txt'\n'$(touch canary)'\n'`touch canary`'\n'it''s'\n'semi;colon'\ncol:on\n'x’’;touch canary;’’b'\n:8080\n'bang!x'\n'du\"q'\n'back\\slash'\n--\n--color=never\n--\n" +
+		"col:on\n--\n'it''s'\n--\n'back\\slash'\n--\n'a b.txt'\n--\n--output=./file.txt\n--\n"
 	if out != want {
 		t.Errorf("pwsh:\n%s\nwant:\n%s", out, want)
 	}

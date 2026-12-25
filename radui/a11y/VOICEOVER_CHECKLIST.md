@@ -162,9 +162,10 @@ is that the role, name, value and state are all there and right.
     contents from the start "Type here...". Ctrl-Option-Right/Left move
     by word, VO-Shift-Up/Down... Expected: line navigation with Up/Down
     arrows reads the current line.
-44. The rich text: "Rich text mixes bold, ..." as static text, with a
-    "links, link" inside. VO-Space on the link. Expected: status
-    "Link: https://example.com".
+44. The rich text, which takes the keyboard focus: a group named
+    "Rich text mixes bold, ...". VO-Shift-Down: the text before the
+    link, "link, links", the text after it. VO-Space on the link.
+    Expected: status "Link: https://example.com". VO-Shift-Up.
 
 ## G. Lists tab
 
@@ -233,17 +234,19 @@ is that the role, name, value and state are all there and right.
 ## I. Markdown tab
 
 56. "Markdown" tab: a text area with the source and, beside it, the
-    preview: "Markdown, heading level 1", paragraphs, a "links, link",
-    task checkboxes ("Task lists, checked" / unchecked), quote, table,
+    preview: "Markdown, heading level 1", paragraphs, then the text
+    before the link, "link, links" and the text after it, each on its
+    own VO-Right with no group to enter (issue #467), task checkboxes ("Task lists, checked" / unchecked), quote, table,
     code. Record anything read as an empty group.
 56b. Add to the source `- first item`, `- see [the
     docs](https://example.com)` and `  - nested` (two spaces first),
     each on a line of its own. VO-Right through the preview. Expected:
     "list", then each item once, with its bullet ("bullet, first
     item"), and no stop on a bullet alone. The second item holds its
-    link and the nested list, and both can be reached (VO-Shift-Down
-    into the item). Record what an item with something under it says,
-    and whether its text is said twice.
+    text, its link and the nested list, and each can be reached
+    (VO-Shift-Down into the item), the link said as a link (#467).
+    Record what an item with something under it says, and whether its
+    text is said twice.
 
 ## J. More tab
 
@@ -343,3 +346,29 @@ Accessibility Inspector)
     of the element.
 85. Run `sw_vers` and note the macOS version and Mac model with the
     report.
+
+## N. Terminal (radgo #544, #545)
+
+Use the check program (`check544`, a shell in a
+`widget/terminal` View). Wait for the prompt after each step.
+
+- N1. On focus VoiceOver calls the terminal "edit text", not "text". y/n
+- N2. Type `echo hello`. Each letter is said once. y/n
+- N3. Left arrow through it: each letter the cursor moves to is said. y/n
+- N4. Return. "hello" and then the prompt are read, the prompt not before
+  the output. y/n
+- N5. `sudo -k; sudo true`: "Password:" is read. What is typed there is
+  not read. y/n
+- N6. `less /etc/services`: the first page is read, Space reads the next
+  page, and after `q` only the prompt is read, not the earlier screen. y/n
+- N7. Quick navigation (Left and Right together) and VO-arrows still go
+  through the terminal's lines. y/n
+- N8. `mkdir -p /tmp/n8/Documents; cd /tmp/n8`, then type `cd Doc` and
+  Tab. "Documents/" is read once, not also as "uments/", and no typed
+  letter twice, also when you type fast. y/n
+- N9. Control+U, then Up. The recalled command is read once. y/n
+- N10. Copy `echo pasted` and paste it (Command+V): it is read once. y/n
+- N11. `printf 'Checking... '; sleep 2; echo ok`: "Checking..." is read,
+  and 2 seconds later "ok" and the prompt. y/n
+- N12. `for i in {1..20}; do printf "\r$i MB"; sleep 1; done`: no more than
+  the first number is read, and then the prompt. y/n

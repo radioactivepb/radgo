@@ -38,9 +38,11 @@ Syntax colours come from the editor's styler (widget/syntax), so they are there 
 
 Attach binds one editor to a Client the program runs itself.
 
-Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
+Everything runs on the UI goroutine: a Binding asks the server from there and gets the answers back through Root.Post, dropping answers that a newer request or an edit made stale. An answer that would move the caret or take the keyboard (Go to Definition, Find References, the Rename prompt, the Quick Fix menu, the symbol list) is dropped when the user has typed, moved the caret or left the editor since asking, and so are a completion list and signature help that the keyboard has left. Completions are listed in the order of their sortText (the label when they have none), and the one the server preselects is selected while nothing of the word is typed. Hover text and diagnostics show together in one box when the pointer rests on the text; signature help shows above the caret as the server's trigger characters are typed. Ctrl\+click (Command\+click on macOS) goes to a definition.
 
 Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). No file that an editor bound by this package holds is written, whichever server it is bound to: an edit that would is refused as a whole. So Detach a binding, or close its Workspace or Servers, when the program is done with the editor, also when its window closes. Every running server whose workspace has a written file, or whose folders are not known (Attach), is told (lsp.Client.FilesChanged).
+
+No rename, quick fix or other workspace edit from a server changes what is in the folder of a version control system (.git, .hg or .svn), whose hooks and settings can name commands to run: one that names such a file, open or not, is refused as a whole, also for a file the user opened there. The name is matched in any case, in the path as the server writes it and where its links lead; on Windows also with dots or spaces after it, with a stream (".git::\$INDEX\_ALLOCATION") or as a short name such as GIT\~1. Only these names are matched: a bare repository under another name, such as .bare or repo.git, is not recognised. Format Document and completion, which change only the text of the editor they were asked from, work there. This does not make server edits safe to take from a server that is not trusted: it can still change a build script or another file of the project that something will run.
 
 Many servers, clangd among them, do not say which version of a document their edits are for, and may read the other open documents at any time before they answer. So a rename, quick fix or server command is refused as a whole, with a toast, when a document it changes, other than the one it was asked from, was typed in while the server worked, and when one was opened or closed since the server was asked.
 
@@ -170,7 +172,7 @@ Attach opens uri, whose text is ed's buffer, with the server c, and binds them: 
 
 For snippet completions and pulled diagnostics, set lsp.Options.Snippets and lsp.Options.PullDiagnostics when making c (a Workspace and Servers do). Without the latter only the diagnostics the server sends on its own show.
 
-Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
+Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it. Menus, dialogs and messages open in the window the editor is in (a dock's floating panel has its own), and in r's while it is in none.
 
 <a name="Binding.Actions"></a>
 ### func (\*Binding) Actions
@@ -258,7 +260,8 @@ type Options struct {
     // EditFolders are the folders in which rename and code actions may
     // change files that no editor holds (lsp.ApplyFile). A workspace
     // edit that touches any other file is refused as a whole, with a
-    // toast. Nil refuses every file that is not open.
+    // toast, and so is one that touches a file in a .git, .hg or .svn
+    // folder, wherever it is. Nil refuses every file that is not open.
     EditFolders []string
     // NoHover turns off hover text; diagnostics still show when the
     // pointer rests on them. NoSignatureHelp turns off signature help.
@@ -554,7 +557,8 @@ type WorkspaceOptions struct {
     // EditFolders are the folders in which rename, code actions and the
     // server's own edits (workspace/applyEdit) may change files that no
     // editor holds; they replace each Binding's Options.EditFolders.
-    // Nil refuses every file that is not open.
+    // Nil refuses every file that is not open. Files in .git, .hg and
+    // .svn folders are never changed (see the package comment).
     EditFolders []string
 }
 ```

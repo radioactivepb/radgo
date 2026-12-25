@@ -621,7 +621,7 @@ func TestPropertiesSetMalformed(t *testing.T) {
 // TestMissingParent checks that a parent link to a node the tree does
 // not have gives no parent instead of a nil-pointer panic.
 func TestMissingParent(t *testing.T) {
-	a := &Adapter{windows: map[uint32]*window{}}
+	a := &Adapter{bus: &conn{c: &dbus.Conn{Name: ":1.1"}}, windows: map[uint32]*window{}}
 	tree := sampleTree("OK", "", 0)
 	delete(tree.Nodes, 1) // the root, parent of node 2
 	w := &window{tree: tree, parent: map[uint64]uint64{2: 1}}
@@ -629,8 +629,8 @@ func TestMissingParent(t *testing.T) {
 	if i := a.indexInParent(tg); i != -1 {
 		t.Errorf("indexInParent %d, want -1", i)
 	}
-	if ref := a.parentRef(tg); !reflect.DeepEqual(ref, nullRef()) {
-		t.Errorf("parentRef %v, want %v", ref, nullRef())
+	if ref := a.parentRef(tg); !reflect.DeepEqual(ref, a.nullRef()) {
+		t.Errorf("parentRef %v, want %v", ref, a.nullRef())
 	}
 	b := tree.Nodes[2].Bounds
 	if x, y, _, _ := a.rel(tg, b, 2); x != int32(b.X) || y != int32(b.Y) {

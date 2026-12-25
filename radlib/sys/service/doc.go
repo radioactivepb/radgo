@@ -77,7 +77,8 @@
 //     owned by root and cannot be written by group or others (macOS also
 //     allows the admin group, and refuses access control list entries
 //     that let anyone else change them; a root daemon's LogPath folder
-//     is checked the same way). Otherwise ErrUnsafeExec.
+//     is checked the same way; see below what allowing the admin group
+//     means). Otherwise ErrUnsafeExec.
 //   - Windows: the program is under Program Files (read from the
 //     registry, not the environment), and it and every folder above it
 //     up to Program Files are owned by SYSTEM, Administrators or
@@ -96,6 +97,39 @@
 //     never handles a credential.
 //
 // Config.AllowWritableExec turns the program check off for tests.
+//
+// # macOS: folders the admin group can write
+//
+// The macOS check is weaker than "only root can change it". Most Mac
+// users are in the admin group, and what that group may write, any program
+// running as such a user can change without a password prompt. Becoming
+// root takes the password; this does not. For a System service:
+//
+//   - A program anywhere below a folder the admin group can write, as
+//     /Applications is, can be replaced that way, also one that root
+//     owns: what such a folder holds can be moved aside. The replacement
+//     runs as root (or as Config.Account) at the next start.
+//   - In a log folder the admin group can write, a link can be put where
+//     the log file goes. launchd opens the log of a daemon without an
+//     Account as root and follows it, so the service's output is appended
+//     to a file that program chose. The default, /Library/Logs, may be
+//     such a folder, and Install does not check the default.
+//
+// Install accepts these all the same: refusing them would refuse apps
+// installed the normal way. An app that wants the stricter rule installs
+// the service's program, by an installer package, under
+// /Library/PrivilegedHelperTools or in a folder of its own under
+// "/Library/Application Support" that root owns, names it in Config.Exec,
+// and sets Config.LogPath to a file under /var/log. The program's folder
+// and the log's, and every folder above them, must then be writable by
+// root alone, which "ls -lde" shows; Install does not check this stricter
+// rule. sys/elevate does require it of the helper it starts.
+//
+// A daemon that stays inside its app bundle is what RegisterBundled is for
+// (see "Bundled services"): macOS then registers it and asks the user, and
+// Install and its checks play no part. Whether macOS refuses to run a
+// daemon whose program in the bundle was replaced has not been tested
+// here.
 //
 // # Platforms
 //

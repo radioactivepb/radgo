@@ -187,10 +187,11 @@ type Options struct {
 	// Renderer draws the window and its popups; nil is the CPU renderer,
 	// which also draws whenever this one can't (see Window.RendererInfo).
 	// Package gfx/gpu has one that uses the graphics card. It works on
-	// Wayland, on macOS and, except for popups, on Windows, for apps that
-	// use package widget or draw their frames with Window.BeginFrame, and
-	// is ignored elsewhere. All windows should share one. A window with an
-	// Owner uses the owner's unless it is given another one or CPURenderer.
+	// Wayland (on 64-bit x86 and Arm), on Macs with Apple silicon and,
+	// except for popups, on Windows, for apps that use package widget or
+	// draw their frames with Window.BeginFrame, and is ignored elsewhere.
+	// All windows should share one. A window with an Owner uses the owner's
+	// unless it is given another one or CPURenderer.
 	Renderer Renderer
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
@@ -204,10 +205,41 @@ type Options struct {
 	Translucent bool
 }
 
+// AppOptions are the settings of an app as a whole, for
+// NewAppWithOptions. The zero value is what NewApp does. So far they are
+// all about macOS, which adds items of its own to an app's menus; other
+// systems ignore them.
+//
+// Experimental: new in 0.7.
+type AppOptions struct {
+	// NoSystemTabs turns off macOS's window tabs for the app, such as
+	// one with tabs of its own. The system then adds no Show Tab Bar,
+	// Show All Tabs, Move Tab to New Window or Merge All Windows item to
+	// the View and Window menus, and a new window never joins another as
+	// a tab, neither in full screen nor where the user prefers tabs. It
+	// holds for every window of the program, those of other libraries
+	// included, until App.Close. False leaves it to the system. It does
+	// nothing on other systems.
+	//
+	// Experimental: new in 0.7.
+	NoSystemTabs bool
+	// NoSystemFullScreenItem stops macOS from adding an "Enter Full
+	// Screen" item of its own to the menus, for an app whose menus have
+	// one. Window.SetFullscreen and the window's green button work as
+	// before. It registers NSFullScreenMenuItemEverywhere as a default
+	// of the running program only: nothing is written to the user's
+	// settings, a value set there wins, and it lasts until the program
+	// ends, also after App.Close. It does nothing on other systems.
+	//
+	// Experimental: new in 0.7.
+	NoSystemFullScreenItem bool
+}
+
 // App owns the connection to the window system and every window opened
 // through it. Create one with NewApp, and use it from one goroutine; on
 // macOS that must be the main goroutine.
 type App struct {
+	opts    AppOptions // NewAppWithOptions's copy
 	be      backend
 	err     error
 	windows []*Window
@@ -247,8 +279,17 @@ type App struct {
 
 // NewApp connects to the window system. A connection error is reported by
 // Err and by the first NewWindow call, and Running then returns false.
-func NewApp() *App {
+func NewApp() *App { return NewAppWithOptions(nil) }
+
+// NewAppWithOptions is NewApp with settings for the app as a whole; nil
+// means all defaults, as NewApp has them. It copies the options.
+//
+// Experimental: new in 0.7.
+func NewAppWithOptions(o *AppOptions) *App {
 	a := &App{}
+	if o != nil {
+		a.opts = *o
+	}
 	a.be, a.err = newBackend(a)
 	if a.err == nil {
 		a.desk = newDesktop(a)
@@ -492,6 +533,7 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
+	optionAsAlt   OptionAsAlt    // SetOptionAsAlt
 	customOption  bool           // Options.CustomTitleBar
 	preferSystem  bool           // Options.PreferSystemTitleBar
 	undecorated   bool           // Options.Undecorated, SetDecorated

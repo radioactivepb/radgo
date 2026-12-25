@@ -82,14 +82,15 @@
 //
 // # Status
 //
-// Experimental: new in 0.3, the API may change before it is marked
-// stable. Tested on Linux against a fake StatusNotifierWatcher and
-// menu host on a private D-Bus bus and with a stand-in tray; the
-// macOS and Windows paths are radlib's tray backends, which have not
-// run on a real Mac or Windows machine with this package. Badge is
-// tested on Linux against a listener on a private bus; its Windows and
-// macOS paths are radlib's sys/launcher backends, which are built and
-// vetted but have not run on either.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// Tested on Linux against a fake StatusNotifierWatcher and menu host on a
+// private D-Bus bus and with a stand-in tray, and on macOS with the
+// stand-in. It is a thin layer over radlib's sys/tray, which was tried on
+// real desktops; this package itself was not tried against a real tray on
+// macOS or Windows. Badge is tested on Linux against a listener on a
+// private bus; its Windows and macOS paths have not run on either.
 package tray
 
 import (
@@ -116,18 +117,20 @@ const DefaultPollEvery = 200 * time.Millisecond
 // either.
 var ErrUnavailable = systray.ErrUnavailable
 
-// Status is how prominently the tray icon shows.
-type Status uint8
+// Status is how prominently the tray icon shows. It is sys/tray's
+// Status, so a value from either package goes into both. It is a string,
+// and the empty string shows as Active.
+type Status = systray.Status
 
-// Status values.
+// Status values, the same as sys/tray's.
 const (
 	// Active is the normal state.
-	Active Status = iota
+	Active = systray.Active
 	// Passive icons may be hidden in an overflow area.
-	Passive
+	Passive = systray.Passive
 	// NeedsAttention shows the attention icon (Options.AttentionIcon or
 	// AttentionImage), or makes the icon blink, where the tray can.
-	NeedsAttention
+	NeedsAttention = systray.NeedsAttention
 )
 
 // Options describe the tray icon. The callbacks run on the UI goroutine.
@@ -150,7 +153,7 @@ type Options struct {
 	AttentionIcon  string
 	AttentionImage image.Image
 	Tooltip        string
-	Status         Status
+	Status         Status // empty is Active
 	// Menu is the tray's menu; see "The menu" in the package doc.
 	Menu []*widget.MenuItem
 
@@ -237,7 +240,7 @@ func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error) {
 	so := &systray.Options{
 		ID: o.ID, Title: o.Title, Icon: o.Icon, Image: o.Image, Template: o.Template,
 		AttentionIcon: o.AttentionIcon, AttentionImage: o.AttentionImage,
-		Tooltip: o.Tooltip, Status: sysStatus(o.Status),
+		Tooltip: o.Tooltip, Status: o.Status,
 		Menu:                t.convert(t.menu),
 		OnActivate:          t.later(o.OnActivate),
 		OnSecondaryActivate: t.later(o.OnSecondaryActivate),
@@ -427,16 +430,6 @@ func escapeMnemonic(s string) string {
 	return strings.ReplaceAll(s, "_", "__")
 }
 
-func sysStatus(s Status) systray.Status {
-	switch s {
-	case Passive:
-		return systray.Passive
-	case NeedsAttention:
-		return systray.NeedsAttention
-	}
-	return systray.Active
-}
-
 // SetMenu replaces the menu and shows it at once.
 func (t *Tray) SetMenu(items []*widget.MenuItem) {
 	if t.done {
@@ -492,7 +485,7 @@ func (t *Tray) SetTooltip(text string) {
 // how a chat app marks unread messages in the tray.
 func (t *Tray) SetStatus(s Status) {
 	if !t.done {
-		t.be.SetStatus(sysStatus(s))
+		t.be.SetStatus(s)
 	}
 }
 
@@ -513,6 +506,8 @@ func (t *Tray) Close() error {
 // Like the Tray's callbacks, fn runs after r's window has closed as
 // long as the app's loop runs. Call it once per Notifier: it takes the
 // Notifier's events for itself.
+//
+// Experimental: it passes on the types of sys/notify, which is not Stable.
 func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event)) {
 	if r == nil || n == nil || fn == nil {
 		return

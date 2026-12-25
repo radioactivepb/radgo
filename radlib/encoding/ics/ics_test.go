@@ -37,7 +37,7 @@ func TestParseRFCExample(t *testing.T) {
 		t.Errorf("DESCRIPTION = %q, want %q", got, want)
 	}
 	st, err := ev.Get("DTSTART").Time(nil)
-	if err != nil || !st.Equal(time.Date(1996, 9, 18, 14, 30, 0, 0, time.UTC)) || st.Floating || st.Date {
+	if err != nil || !st.Time.Equal(time.Date(1996, 9, 18, 14, 30, 0, 0, time.UTC)) || st.Floating || st.Date {
 		t.Errorf("DTSTART = %+v, %v", st, err)
 	}
 }
@@ -75,7 +75,7 @@ func TestParsePlanner(t *testing.T) {
 		}
 		return berlin, nil
 	})
-	if err != nil || !tm.Equal(time.Date(2026, 12, 14, 11, 0, 0, 0, loc)) {
+	if err != nil || !tm.Time.Equal(time.Date(2026, 12, 14, 11, 0, 0, 0, loc)) {
 		t.Errorf("DTSTART = %v, %v", tm, err)
 	}
 	d, err := ev.Get("DURATION").Duration()
@@ -83,7 +83,7 @@ func TestParsePlanner(t *testing.T) {
 		t.Errorf("DURATION = %v, %v", d, err)
 	}
 	ex, err := ev.Get("EXDATE").Times(nil)
-	if err != nil || len(ex) != 2 || !ex[1].Date || ex[1].Day() != 28 {
+	if err != nil || len(ex) != 2 || !ex[1].Date || ex[1].Time.Day() != 28 {
 		t.Errorf("EXDATE = %+v, %v", ex, err)
 	}
 	if a := ev.Sub("VALARM"); a == nil || a.Get("TRIGGER").Value != "-PT15M" {
@@ -356,7 +356,7 @@ func TestTimeProperty(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := back[0].Get("DTSTART").Time(resolve)
-		if err != nil || !got.Equal(tt.t.Time) || got.Date != tt.t.Date || got.Floating != tt.t.Floating {
+		if err != nil || !got.Time.Equal(tt.t.Time) || got.Date != tt.t.Date || got.Floating != tt.t.Floating {
 			t.Errorf("%s: read back %+v, %v", tt.name, got, err)
 		}
 	}

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path"
@@ -51,9 +53,10 @@ type App struct {
 	counts      *widget.Label
 	noteTitle   *widget.Label
 
-	cur       string    // the open note, "" for none
-	saved     string    // its text as last read or written
-	conflict  *conflict // the open note's, while it waits for an answer
+	cur       string     // the open note, "" for none
+	saved     string     // its text as last read or written
+	fresh     *freshNote // the open note while its name follows its first line
+	conflict  *conflict  // the open note's, while it waits for an answer
 	mods      map[string]time.Time
 	saveTimer func()
 	prevTimer func()
@@ -500,11 +503,15 @@ func (a *App) externalChange() {
 	text, err := a.store.Read(a.cur)
 	if err != nil {
 		if os.IsNotExist(err) {
+			a.fresh = nil
 			a.say("“" + Title(a.cur) + "” was deleted outside Notes; editing it saves it again")
 			a.saved = ""
 			a.endConflict() // no outside text is left to choose
 		}
 		return
+	}
+	if text != a.saved {
+		a.fresh = nil // written outside Notes: its name stays
 	}
 	switch ours := a.editor.Text(); {
 	case text == a.saved:
@@ -527,6 +534,50 @@ func (a *App) externalChange() {
 	}
 }
 
+// freshNote is the note that typing into the empty state made, while
+// its file name still follows its first line (#492): until the note is
+// left, the user renames it, or its file is changed, moved or deleted
+// outside Notes. Every other note keeps the name it has. It belongs to
+// the open note alone.
+type freshNote struct {
+	path  string
+	title string // what the name was last taken from
+	held  bool   // while the Rename prompt for it is up
+}
+
+// follow renames the fresh note after the first line of text, which has
+// just been saved in it. It runs at a save, not at each keystroke, so
+// the folder (and whatever syncs it) sees one rename per pause in
+// typing. An empty first line keeps the name, and so does a note that a
+// link names: renaming it would break the link.
+func (a *App) follow(text string) {
+	f := a.fresh
+	if f == nil || f.held || f.path != a.cur {
+		return
+	}
+	title := safeName(firstLineTitle(text), "")
+	if title == "" || title == f.title || a.index.Linked(a.cur) {
+		return
+	}
+	from := a.cur
+	to, err := a.store.Retitle(from, title)
+	if err != nil {
+		a.say("Saved, but not renamed: " + err.Error())
+		return
+	}
+	f.title = title
+	if to == from {
+		return
+	}
+	sel := a.sidebarTree.SelectedNodes()
+	a.moved(from, to)
+	// A selected folder or other note stays selected: it is what New
+	// Note, Rename and Move to Bin act on.
+	if len(sel) == 1 && sel[0] != from {
+		a.sidebarTree.SelectNode(sel[0])
+	}
+}
+
 // conflict is the open note changed on disk while it has edits here
 // that are not saved: two texts, and only the user can say which one
 // the note keeps. While App.conflict is set nothing is written to the
@@ -540,6 +591,7 @@ type conflict struct {
 // raiseConflict holds the open note's saves and asks which text it
 // keeps, unless that question is already up.
 func (a *App) raiseConflict() {
+	a.fresh = nil // someone else writes it too
 	if a.conflict != nil {
 		return
 	}
@@ -682,7 +734,8 @@ func (a *App) reload(text string) {
 // user (search, a link to itself, its tab).
 func (a *App) open(rel string) {
 	if rel != "" && rel == a.cur {
-		a.flush() // held while a conflict is up
+		a.flush()   // held while a conflict is up
+		rel = a.cur // the save may have renamed it
 		if i := a.tabIndex(rel); i >= 0 {
 			a.tabs.Select(i)
 		}
@@ -709,7 +762,7 @@ func (a *App) open(rel string) {
 		s, e := a.editor.Selection()
 		a.carets[a.cur] = [2]int{s, e}
 	}
-	a.cur, a.saved = rel, text
+	a.cur, a.saved, a.fresh = rel, text, nil
 	a.editor.SetText(text)
 	if c, ok := a.carets[rel]; ok {
 		a.editor.Select(min(c[0], len(text)), min(c[1], len(text)))
@@ -722,6 +775,11 @@ func (a *App) open(rel string) {
 	a.reveal(rel)
 	a.updateCounts()
 	a.say(rel)
+	a.titleWindow(rel)
+}
+
+// titleWindow names the window after the open note rel.
+func (a *App) titleWindow(rel string) {
 	if w, ok := a.root.Host().(*window.Window); ok {
 		w.SetTitle(Title(rel) + " — Notes")
 	}
@@ -736,7 +794,7 @@ func (a *App) reveal(rel string) {
 }
 
 func (a *App) showEmpty() {
-	a.cur, a.saved = "", ""
+	a.cur, a.saved, a.fresh = "", "", nil
 	a.editor.SetText("")
 	if len(a.tree.Notes) > 0 {
 		a.preview.SetMarkdown("# No note open\n\nPick a note in the sidebar, or press **Ctrl+N** for a new one.")
@@ -788,6 +846,7 @@ func (a *App) closeTab(i int) {
 		if a.saveErr != nil {
 			return // keep the tab of a note that did not save
 		}
+		rel = a.cur // the save may have renamed it
 	}
 	delete(a.carets, rel)
 	a.tabPaths = append(a.tabPaths[:i], a.tabPaths[i+1:]...)
@@ -844,7 +903,10 @@ func (a *App) edited(text string) {
 			return
 		}
 		a.cur, a.saved = rel, text
+		a.fresh = &freshNote{path: rel, title: safeName(firstLineTitle(text), "")}
+		a.set.LastNote = rel
 		a.noteTitle.SetText(Title(rel))
+		a.titleWindow(rel)
 		a.rescan()
 		a.showTab(rel)
 	}
@@ -917,11 +979,18 @@ func (a *App) flush() {
 	}
 	// The folder watcher reports an outside change only after a quiet
 	// moment, so look now. A file that is gone is saved again.
-	if disk, err := a.store.Read(a.cur); err == nil && disk != a.saved && disk != text {
+	disk, err := a.store.Read(a.cur)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		a.fresh = nil // saved again under the name it had
+	case err == nil && disk != a.saved && disk != text:
 		a.raiseConflict()
 		return
 	}
 	a.write(text)
+	if a.saveErr == nil {
+		a.follow(text)
+	}
 }
 
 // leave saves the open note before the editor shows something else or
@@ -1029,6 +1098,7 @@ func (a *App) newFolder() {
 
 // renameSelected renames the selected tree item, or the open note.
 func (a *App) renameSelected() {
+	a.flush() // a fresh note takes its name from what is typed, first
 	target := a.cur
 	if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 {
 		target = sel[0]
@@ -1041,17 +1111,33 @@ func (a *App) renameSelected() {
 	if isDir {
 		old = path.Base(target)
 	}
+	// A save while the prompt is up (an input method's text, committed
+	// as the editor loses the focus) must not rename what it asks about.
+	f := a.fresh
+	if f != nil && f.path == target {
+		f.held = true
+	} else {
+		f = nil
+	}
 	a.root.Prompt("Rename", "", old, "Rename", func(name string, ok bool) {
-		if !ok || name == old {
+		if f != nil {
+			defer func() { f.held = false }()
+		}
+		if !ok {
 			return
 		}
-		a.flush()
-		to, err := a.store.Rename(target, name)
-		if err != nil {
-			a.root.Alert("Cannot rename", err.Error(), nil)
-			return
+		if name != old {
+			a.flush()
+			to, err := a.store.Rename(target, name)
+			if err != nil {
+				a.root.Alert("Cannot rename", err.Error(), nil)
+				return
+			}
+			a.moved(target, to)
 		}
-		a.moved(target, to)
+		if f != nil && a.fresh == f {
+			a.fresh = nil // the user has named it
+		}
 	})
 }
 
@@ -1070,10 +1156,14 @@ func (a *App) moved(from, to string) {
 		}
 	}
 	a.tabsChanged()
+	if f := a.fresh; f != nil && (f.path == from || strings.HasPrefix(f.path, from+"/")) {
+		f.path = to + strings.TrimPrefix(f.path, from)
+	}
 	if a.cur == from || strings.HasPrefix(a.cur, from+"/") {
 		a.cur = to + strings.TrimPrefix(a.cur, from)
 		a.set.LastNote = a.cur
 		a.noteTitle.SetText(Title(a.cur))
+		a.titleWindow(a.cur)
 		if a.conflict != nil {
 			// The same question, for the note under its new name.
 			a.endConflict()
@@ -1088,6 +1178,7 @@ func (a *App) moved(from, to string) {
 // deleteCurrent moves the selected note (or the open one) to the bin,
 // with Undo on a toast.
 func (a *App) deleteCurrent() {
+	a.flush() // first: it may rename a fresh note
 	target := a.cur
 	if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 {
 		target = sel[0]
@@ -1096,7 +1187,6 @@ func (a *App) deleteCurrent() {
 		return
 	}
 	wasOpen := a.cur == target || strings.HasPrefix(a.cur, target+"/")
-	a.flush()
 	if wasOpen && a.conflict != nil {
 		// Keep both texts: the one here is saved as a note of its own
 		// and the note goes to the bin as it is on disk, so the
@@ -1269,19 +1359,9 @@ func (a *App) followLink(target any) {
 		a.say("Opening " + dest)
 		return
 	}
-	rel := dest
-	if i := strings.IndexAny(rel, "#?"); i >= 0 {
-		rel = rel[:i]
-	}
+	rel := linkedNote(a.cur, dest)
 	if rel == "" {
 		return
-	}
-	if !strings.HasPrefix(rel, "/") {
-		rel = path.Join(path.Dir(a.cur), rel)
-	}
-	rel = strings.TrimPrefix(path.Clean(rel), "/")
-	if !IsNote(rel) {
-		rel += ".md"
 	}
 	if a.index.Has(rel) {
 		a.open(rel)

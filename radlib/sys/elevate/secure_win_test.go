@@ -414,6 +414,91 @@ func FuzzParseSD(f *testing.F) {
 	})
 }
 
+func TestChannelArg(t *testing.T) {
+	const pipe = pipePrefix + "0123456789abcdef0123456789abcdef"
+	for _, sid := range []string{
+		sidUser, sidSystem, "S-1-5-80-1-2-3-4-5",
+		"S-1-12-1-4294967295-0-1-2", // a Microsoft Entra account
+		"S-1-5-1-2-3-4-5-6-7-8-9-10-11-12-13-14-15",
+	} {
+		arg := channelArg(pipe, sid)
+		p, o, err := parseChannelArg(arg)
+		if err != nil || p != pipe || o != sid {
+			t.Errorf("parseChannelArg(%q) = %q, %q, %v", arg, p, o, err)
+		}
+		if err := checkArgs([]string{arg}); err != nil { // the rules of Options.Args
+			t.Errorf("%q: %v", arg, err)
+		}
+		// A helper from before the owner check takes a bare name only.
+		if validPipeName(arg) {
+			t.Errorf("%q passes as a pipe name", arg)
+		}
+		if s, _, err := parseSID(encodeSID(sid), 0); err != nil || s != sid {
+			t.Errorf("parseSID gives %q, %v for %q", s, err, sid)
+		}
+	}
+	for _, arg := range []string{
+		"", ",", ",S-1-5-18",
+		pipe, // a caller from before the owner check
+		pipe + ",",
+		pipe + ",,S-1-5-18",
+		pipe + ",S-1-5-18,",
+		pipe + ",S-1-5-18,S-1-5-19",
+		pipe + ", S-1-5-18",
+		pipe + ",S-1-5-18 ",
+		pipe + ",S-1-5-18\x00",
+		pipe + ",s-1-5-18",
+		pipe + ",S-2-5-18",
+		pipe + ",S-1-5",
+		pipe + ",S-1-5-",
+		pipe + ",S-1-5--18",
+		pipe + ",S-1-5-018",
+		pipe + ",S-1-5-+18",
+		pipe + ",S-1-0x5-18",
+		pipe + ",S-1-5-4294967296",
+		pipe + ",S-1-5-1-2-3-4-5-6-7-8-9-10-11-12-13-14-15-16",
+		pipe + ",BA",
+		pipe + ",no owner",
+		`\\host\pipe\radlib-elevate-0123456789abcdef0123456789abcdef,S-1-5-18`,
+		pipe + "-r,S-1-5-18",
+	} {
+		if p, o, err := parseChannelArg(arg); err == nil || p != "" || o != "" {
+			t.Errorf("parseChannelArg(%q) = %q, %q, %v", arg, p, o, err)
+		}
+	}
+}
+
+// TestCheckPipeOwner is the helper's decision about whose pipes it
+// serves. An administrator who approves a standard user's prompt changes
+// nothing here: the owner is the caller's user, whoever the helper runs as.
+func TestCheckPipeOwner(t *testing.T) {
+	const sidOther = "S-1-5-21-1004336348-1177238915-682003330-1002"
+	for _, sd := range [][]byte{encodeSD(sidUser, nil, false), encodeSD(sidUser, []winACE{allow(sidAdmins, genericAll)}, true)} {
+		if err := checkPipeOwner(sd, sidUser); err != nil {
+			t.Errorf("the caller's pipe: %v", err)
+		}
+	}
+	for name, c := range map[string]struct {
+		sd    []byte
+		owner string
+	}{
+		"another user":      {encodeSD(sidOther, nil, false), sidUser},
+		"a longer SID":      {encodeSD(sidUser+"-1", nil, false), sidUser},
+		"Administrators":    {encodeSD(sidAdmins, nil, false), sidUser},
+		"SYSTEM":            {encodeSD(sidSystem, nil, false), sidUser},
+		"no owner":          {encodeSD("", nil, false), sidUser},
+		"nobody expected":   {encodeSD(sidUser, nil, false), ""},
+		"neither":           {encodeSD("", nil, false), ""},
+		"no descriptor":     {nil, sidUser},
+		"cut short":         {encodeSD(sidUser, nil, false)[:30], sidUser},
+		"access list alone": {encodeSD("", []winACE{allow(sidUser, genericAll)}, true), sidUser},
+	} {
+		if err := checkPipeOwner(c.sd, c.owner); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestValidPipeName(t *testing.T) {
 	good := pipePrefix + "0123456789abcdef0123456789abcdef"
 	if !validPipeName(good) {

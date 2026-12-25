@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/net/webdav/carddav"
 ```
 
-Package carddav is a CardDAV client \(RFC 6352\) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync\-collection.
+Package carddav is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync\-collection.
 
 ### Quick start
 
@@ -25,7 +25,7 @@ for _, o := range objs {
 
 ### Objects
 
-Each address object resource holds one vCard with a UID \(RFC 6352 section 5.1\). Put refuses a card without one with ErrInvalidObject rather than adding one silently. A Put that returns no ETag is normal: the server changed the data, so Get it again.
+Each address object resource holds one vCard with a UID (RFC 6352 section 5.1). Put refuses a card without one with ErrInvalidObject rather than adding one silently. A Put that returns no ETag is normal: the server changed the data, so Get it again.
 
 ### Sync
 
@@ -33,7 +33,7 @@ Sync returns the cards changed since a token, read with addressbook\-multiget in
 
 ### Not supported
 
-Directory gateways \(RFC 6352 section 7.2.2\) beyond what a query against a directory address book gives, and ACLs beyond reading whether an address book is read\-only.
+Directory gateways (RFC 6352 section 7.2.2) beyond what a query against a directory address book gives, and ACLs beyond reading whether an address book is read\-only.
 
 ### Concurrency
 
@@ -41,7 +41,7 @@ A Client is safe for concurrent use.
 
 ### Status
 
-Experimental: new in 0.3; checked against a fake server and the RFC 6352 examples, not yet against Nextcloud, iCloud or Fastmail.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no sync\-collection, and fails a whole multiget with 404 when one of its paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it applies query filters wrongly and answers 500 to a bad sync token. Not tried against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is untested.
 
 <details><summary>Example</summary>
 <p>
@@ -110,18 +110,18 @@ func main() {
 - [Variables](<#variables>)
 - [type AddressBook](<#AddressBook>)
 - [type Client](<#Client>)
-  - [func Discover\(ctx context.Context, input string, opt \*webdav.Options, copt \*Options\) \(\*Client, error\)](<#Discover>)
-  - [func New\(dav \*webdav.Client, opt \*Options\) \*Client](<#New>)
-  - [func \(c \*Client\) AddressBooks\(ctx context.Context, home string\) \(\[\]\*AddressBook, error\)](<#Client.AddressBooks>)
-  - [func \(c \*Client\) CreateAddressBook\(ctx context.Context, p string, b \*AddressBook\) error](<#Client.CreateAddressBook>)
-  - [func \(c \*Client\) Delete\(ctx context.Context, p string, cond \*webdav.Conditions\) error](<#Client.Delete>)
-  - [func \(c \*Client\) Get\(ctx context.Context, p string\) \(\*Object, error\)](<#Client.Get>)
-  - [func \(c \*Client\) HomeSet\(ctx context.Context\) \(\[\]string, error\)](<#Client.HomeSet>)
-  - [func \(c \*Client\) Multiget\(ctx context.Context, book string, paths \[\]string\) \(\[\]\*Object, error\)](<#Client.Multiget>)
-  - [func \(c \*Client\) Put\(ctx context.Context, p string, card \*vcard.Card, cond \*webdav.Conditions\) \(string, error\)](<#Client.Put>)
-  - [func \(c \*Client\) Query\(ctx context.Context, book string, q \*Query\) \(\[\]\*Object, error\)](<#Client.Query>)
-  - [func \(c \*Client\) Sync\(ctx context.Context, book, token string\) \(\*SyncResult, error\)](<#Client.Sync>)
-  - [func \(c \*Client\) WebDAV\(\) \*webdav.Client](<#Client.WebDAV>)
+  - [func Discover(ctx context.Context, input string, opt \*webdav.Options, copt \*Options) (\*Client, error)](<#Discover>)
+  - [func New(dav \*webdav.Client, opt \*Options) \*Client](<#New>)
+  - [func (c \*Client) AddressBooks(ctx context.Context, home string) ([]\*AddressBook, error)](<#Client.AddressBooks>)
+  - [func (c \*Client) CreateAddressBook(ctx context.Context, p string, b \*AddressBook) error](<#Client.CreateAddressBook>)
+  - [func (c \*Client) Delete(ctx context.Context, p string, cond \*webdav.Conditions) error](<#Client.Delete>)
+  - [func (c \*Client) Get(ctx context.Context, p string) (\*Object, error)](<#Client.Get>)
+  - [func (c \*Client) HomeSet(ctx context.Context) ([]string, error)](<#Client.HomeSet>)
+  - [func (c \*Client) Multiget(ctx context.Context, book string, paths []string) ([]\*Object, error)](<#Client.Multiget>)
+  - [func (c \*Client) Put(ctx context.Context, p string, card \*vcard.Card, cond \*webdav.Conditions) (string, error)](<#Client.Put>)
+  - [func (c \*Client) Query(ctx context.Context, book string, q \*Query) ([]\*Object, error)](<#Client.Query>)
+  - [func (c \*Client) Sync(ctx context.Context, book, token string) (\*SyncResult, error)](<#Client.Sync>)
+  - [func (c \*Client) WebDAV() \*webdav.Client](<#Client.WebDAV>)
 - [type MatchType](<#MatchType>)
 - [type Object](<#Object>)
 - [type Options](<#Options>)
@@ -200,7 +200,7 @@ type Client struct {
 func Discover(ctx context.Context, input string, opt *webdav.Options, copt *Options) (*Client, error)
 ```
 
-Discover finds the CardDAV server for input \(a URL, an email address or a domain\) with webdav.DiscoverService and returns a Client for it. opt configures the webdav.Client and copt this one; both may be nil.
+Discover finds the CardDAV server for input (a URL, an email address or a domain) with webdav.DiscoverService and returns a Client for it. opt configures the webdav.Client and copt this one; both may be nil.
 
 <a name="New"></a>
 ### func New
@@ -212,7 +212,7 @@ func New(dav *webdav.Client, opt *Options) *Client
 New returns a Client that talks through dav, whose endpoint is usually the server's DAV root or principal URL.
 
 <a name="Client.AddressBooks"></a>
-### func \(\*Client\) AddressBooks
+### func (\*Client) AddressBooks
 
 ```go
 func (c *Client) AddressBooks(ctx context.Context, home string) ([]*AddressBook, error)
@@ -221,25 +221,25 @@ func (c *Client) AddressBooks(ctx context.Context, home string) ([]*AddressBook,
 AddressBooks lists the address books in home, sorted by Path. Other members of home are left out.
 
 <a name="Client.CreateAddressBook"></a>
-### func \(\*Client\) CreateAddressBook
+### func (\*Client) CreateAddressBook
 
 ```go
 func (c *Client) CreateAddressBook(ctx context.Context, p string, b *AddressBook) error
 ```
 
-CreateAddressBook creates address book p with an extended MKCOL \(RFC 5689\), setting b's Name and Description where they are not empty. b may be nil. It returns an error matching webdav.ErrExists when p exists.
+CreateAddressBook creates address book p with an extended MKCOL (RFC 5689), setting b's Name and Description where they are not empty. b may be nil. It returns an error matching webdav.ErrExists when p exists.
 
 <a name="Client.Delete"></a>
-### func \(\*Client\) Delete
+### func (\*Client) Delete
 
 ```go
 func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) error
 ```
 
-Delete removes the card \(or address book\) at p. cond may be nil.
+Delete removes the card (or address book) at p. cond may be nil.
 
 <a name="Client.Get"></a>
-### func \(\*Client\) Get
+### func (\*Client) Get
 
 ```go
 func (c *Client) Get(ctx context.Context, p string) (*Object, error)
@@ -248,52 +248,54 @@ func (c *Client) Get(ctx context.Context, p string) (*Object, error)
 Get reads the card at p.
 
 <a name="Client.HomeSet"></a>
-### func \(\*Client\) HomeSet
+### func (\*Client) HomeSet
 
 ```go
 func (c *Client) HomeSet(ctx context.Context) ([]string, error)
 ```
 
-HomeSet returns the user's address book home collections \(RFC 6352 section 7.1.1\), found through the current\-user\-principal.
+HomeSet returns the user's address book home collections (RFC 6352 section 7.1.1), found through the current\-user\-principal.
 
 <a name="Client.Multiget"></a>
-### func \(\*Client\) Multiget
+### func (\*Client) Multiget
 
 ```go
 func (c *Client) Multiget(ctx context.Context, book string, paths []string) ([]*Object, error)
 ```
 
-Multiget reads the cards at paths in address book book with addressbook\-multiget, in batches of Options.MultigetBatch. Paths that do not exist are left out of the result.
+Multiget reads the cards at paths in address book book with addressbook\-multiget, in batches of Options.MultigetBatch. Paths that do not exist are left out of the result. A server that cuts the answer short gives what came and an error matching webdav.ErrTruncated.
 
 <a name="Client.Put"></a>
-### func \(\*Client\) Put
+### func (\*Client) Put
 
 ```go
 func (c *Client) Put(ctx context.Context, p string, card *vcard.Card, cond *webdav.Conditions) (string, error)
 ```
 
-Put stores card at p \(usually "\<address book\>/\<UID\>.vcf"\) and returns the new ETag, or "" when the server sent none \(it changed the data; Get it again\). cond may be nil; use IfNoneMatch to create and IfMatch to update. A card without UID returns ErrInvalidObject. The card is sent in the version it has; check AddressBook.Versions first.
+Put stores card at p (usually "\<address book\>/\<UID\>.vcf") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use IfNoneMatch to create and IfMatch to update. A card without UID returns ErrInvalidObject. The card is sent in the version it has; check AddressBook.Versions first.
 
 <a name="Client.Query"></a>
-### func \(\*Client\) Query
+### func (\*Client) Query
 
 ```go
 func (c *Client) Query(ctx context.Context, book string, q *Query) ([]*Object, error)
 ```
 
-Query returns the cards in address book book that match q, with their data. q may be nil for every card.
+Query returns the cards in address book book that match q, with their data. q may be nil for every card. When q has no Limit and the server cuts the answer short, it returns what came and an error matching webdav.ErrTruncated.
 
 <a name="Client.Sync"></a>
-### func \(\*Client\) Sync
+### func (\*Client) Sync
 
 ```go
 func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error)
 ```
 
-Sync returns the changes to address book book since token \("" for all cards\): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed card that the multiget answers 404 Not Found for is in Removed; one it does not return at all, or returns without card data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
+Sync returns the changes to address book book since token ("" for all cards): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed card that the multiget answers 404 Not Found for is in Removed; one it does not return, or returns with another error status or without card data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
+
+Experimental: it may take options, such as to read only hrefs and ETags.
 
 <a name="Client.WebDAV"></a>
-### func \(\*Client\) WebDAV
+### func (\*Client) WebDAV
 
 ```go
 func (c *Client) WebDAV() *webdav.Client
@@ -304,7 +306,7 @@ WebDAV returns the underlying webdav.Client.
 <a name="MatchType"></a>
 ## type MatchType
 
-MatchType is how a TextMatch compares: Contains \(the zero value\), Equals, StartsWith or EndsWith.
+MatchType is how a TextMatch compares: Contains (the zero value), Equals, StartsWith or EndsWith.
 
 ```go
 type MatchType int
@@ -359,7 +361,7 @@ type Options struct {
 <a name="ParamFilter"></a>
 ## type ParamFilter
 
-ParamFilter matches a property parameter \(RFC 6352 section 10.5.2\).
+ParamFilter matches a property parameter (RFC 6352 section 10.5.2).
 
 ```go
 type ParamFilter struct {
@@ -375,7 +377,7 @@ type ParamFilter struct {
 <a name="PropFilter"></a>
 ## type PropFilter
 
-PropFilter matches a vCard property \(RFC 6352 section 10.5.1\).
+PropFilter matches a vCard property (RFC 6352 section 10.5.1).
 
 ```go
 type PropFilter struct {
@@ -395,7 +397,7 @@ type PropFilter struct {
 <a name="Query"></a>
 ## type Query
 
-Query is an addressbook\-query \(RFC 6352 section 8.6\). A Query with no Props matches every card.
+Query is an addressbook\-query (RFC 6352 section 8.6). A Query with no Props matches every card.
 
 ```go
 type Query struct {
@@ -403,8 +405,9 @@ type Query struct {
     Test Test
     // Props are the property filters.
     Props []PropFilter
-    // Limit asks the server for at most this many cards (CR:limit); it may
-    // return fewer. Zero means no limit.
+    // Limit asks the server for at most this many cards (CR:limit). Zero
+    // means no limit. Some servers ignore it and return every match
+    // (Radicale 3.9, Cyrus 3.8).
     Limit int
 }
 ```
@@ -428,7 +431,7 @@ type SyncResult struct {
 <a name="Test"></a>
 ## type Test
 
-Test says how filters combine: AnyOf \(the zero value\) or AllOf.
+Test says how filters combine: AnyOf (the zero value) or AllOf.
 
 ```go
 type Test int
@@ -446,7 +449,7 @@ const (
 <a name="TextMatch"></a>
 ## type TextMatch
 
-TextMatch compares text \(RFC 6352 section 10.5.4\).
+TextMatch compares text (RFC 6352 section 10.5.4).
 
 ```go
 type TextMatch struct {

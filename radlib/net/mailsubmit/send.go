@@ -66,6 +66,9 @@ const pipelineBatch = 64
 // msg is read on the calling goroutine. ctx and Close stop a Send that
 // waits on the network, but not one blocked in msg's Read: give a reader
 // that returns when ctx ends.
+//
+// Experimental: it may also return the server's answer, which only OnReply
+// sees now.
 func (c *Client) Send(ctx context.Context, from string, to []string, msg io.Reader, opt *SendOptions) error {
 	var o SendOptions
 	if opt != nil {

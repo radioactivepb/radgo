@@ -26,15 +26,15 @@ func TestTextFieldEditing(t *testing.T) {
 	if f.Text() != "hello " {
 		t.Errorf("word backspace: %q", f.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if f.Text() != "hello world" {
 		t.Errorf("undo: %q", f.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if f.Text() != "hello" {
 		t.Errorf("second undo (typing ' world' was one step after the space): %q", f.Text())
 	}
-	press(r, window.KeyZ, ModCommand|window.ModShift)
+	press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 	if f.Text() != "hello " && f.Text() != "hello world" {
 		t.Errorf("redo: %q", f.Text())
 	}
@@ -45,13 +45,13 @@ func TestTextFieldEditing(t *testing.T) {
 	if a, b := f.Selection(); f.Text()[a:b] != " two" {
 		t.Errorf("word selection = %q", f.Text()[a:b])
 	}
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	press(r, window.KeyEnd, 0)
-	press(r, window.KeyV, ModCommand)
+	press(r, window.KeyV, window.ModPrimary)
 	if f.Text() != "one two three two" {
 		t.Errorf("paste: %q", f.Text())
 	}
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	typeText(r, "x")
 	if f.Text() != "x" {
 		t.Errorf("typing over select-all: %q", f.Text())
@@ -139,8 +139,8 @@ func TestTextAreaLines(t *testing.T) {
 	if len(a.ed.lay.Lines()) < 3 {
 		t.Errorf("no wrapping: %d lines", len(a.ed.lay.Lines()))
 	}
-	press(r, window.KeyEnd, ModCommand)
-	press(r, window.KeyHome, ModCommand|window.ModShift)
+	press(r, window.KeyEnd, window.ModPrimary)
+	press(r, window.KeyHome, window.ModPrimary|window.ModShift)
 	if s, e := a.Selection(); s != 0 || e != len(a.Text()) {
 		t.Errorf("ctrl-shift-home selection %d..%d", s, e)
 	}
@@ -152,8 +152,8 @@ func TestPasswordField(t *testing.T) {
 	r, _ := newTestRoot(t, 300, 60, Column(f))
 	f.Focus()
 	typeText(r, "secret")
-	press(r, window.KeyA, ModCommand)
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
+	press(r, window.KeyC, window.ModPrimary)
 	if r.Clipboard() != "" {
 		t.Error("password copied to the clipboard")
 	}

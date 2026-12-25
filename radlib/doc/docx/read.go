@@ -1,14 +1,18 @@
 package docx
 
 import (
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
@@ -19,9 +23,12 @@ var ErrFormat = errors.New("docx: not a valid document")
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (the main
-	// document, images), in bytes; 0 means 512 MiB. A negative value means
-	// no limit, for trusted files only: a zip entry of a few KiB can then
-	// decompress to more bytes than memory holds.
+	// document, images), in bytes; 0 means 512 MiB. All the images
+	// together, and all the header and footer parts together, have the
+	// same limit, for which only what a part has beyond 32 times its
+	// compressed size counts. A negative value means no limit, for
+	// trusted files only: a zip entry of a few KiB can then decompress to
+	// more bytes than memory holds.
 	MaxPartSize int64
 	// NoImages skips loading image data (Image.Data stays nil).
 	NoImages bool
@@ -46,6 +53,15 @@ func ReadFile(name string, opt *Options) (*Document, error) {
 // lists through its numbering, hyperlinks, images, footnotes and the
 // document properties. Tracked insertions are kept and deletions
 // dropped; fields show their results.
+//
+// A file made to cost far more than its size is refused with an error
+// wrapping ErrFormat: images that decompress past the total of
+// Options.MaxPartSize, or link targets over 256 bytes that add up to more
+// than 64 MiB. Unless MaxPartSize is negative, so is one with more XML
+// nodes in all than 524,288 plus 32 for each byte of the file, or whose XML
+// parts together decompress to more than MaxPartSize beyond 256 times
+// their compressed sizes, or with relationships of over 2,097,152 tags.
+// Documents are far below all three.
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	var o Options
 	if opt != nil {
@@ -59,7 +75,16 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	rd := &reader{pkg: pkg, opt: o, main: main, styles: map[string]*style{}, nums: map[string]*numDef{}}
+	rd := &reader{pkg: pkg, opt: o, main: main, styles: map[string]*style{}, nums: map[string]*numDef{}, spanLeft: maxSpanColumns}
+	switch {
+	case o.MaxPartSize == 0:
+		rd.maxPart = 512 << 20
+	case o.MaxPartSize < 0:
+		rd.maxPart = math.MaxInt64
+	default:
+		rd.maxPart = o.MaxPartSize
+	}
+	rd.imageLeft, rd.hfBytes = rd.maxPart, rd.maxPart
 	rels, err := pkg.Rels(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
@@ -129,6 +154,10 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 		}
 	}
 	rd.readCore()
+	if rd.tooLarge != "" {
+		return nil, fmt.Errorf("%w: %s", ErrFormat, rd.tooLarge)
+	}
+	doc.markRead()
 	return doc, nil
 }
 
@@ -144,9 +173,24 @@ type reader struct {
 	nums          map[string]*numDef
 	doc           *Document
 	images        int
-	// imageData caches the bytes of each image part, so a part referenced
-	// many times is read and retained once.
+	// imageData caches the bytes of each image part, nil for one that
+	// cannot be read, so a part referenced many times is read and retained
+	// once. imageLeft is what they may still decompress to (see
+	// imagePart).
 	imageData map[string][]byte
+	imageLeft int64
+
+	// maxPart is Options.MaxPartSize with its default applied.
+	maxPart int64
+	// linkBytes counts the long link targets of the runs read, and
+	// spanLeft is the grid columns table cells may still span.
+	linkBytes int
+	spanLeft  int
+	// tooLarge is why the document is refused, or "".
+	tooLarge string
+	// nodes is the XML nodes of the parts read, all of which come out of
+	// one budget (see opc.NodeBudget).
+	nodes int
 
 	// inBody is set while the main body is read, tableDepth counts the
 	// tables open around the paragraph being read: only body paragraphs
@@ -159,9 +203,11 @@ type reader struct {
 	secRefs  []sectRefs
 	// hdrFtrCache holds each header or footer part's blocks, read once,
 	// by part name in lower case (parts are found without regard to
-	// case); hfNodes is the XML nodes all of them may still use.
+	// case); hfNodes is the XML nodes all of them may still use, and
+	// hfBytes the bytes of XML (see opc.Inflation).
 	hdrFtrCache map[string][]Block
 	hfNodes     int
+	hfBytes     int64
 
 	// commentIDs maps the file's comment IDs to Document.Comments IDs,
 	// numbered in order of first reference; commentState records what
@@ -179,7 +225,82 @@ type reader struct {
 // style is a paragraph, character or table style.
 type style struct {
 	id, name, typ, basedOn string
-	pPr, rPr               *elem
+	// outlineLvl and numPr are the style's paragraph properties that are
+	// read, rPr its run properties (see slim), and heading the level its
+	// name gives it, 0 for none.
+	outlineLvl, numPr, rPr *elem
+	heading                int
+}
+
+const (
+	// maxStyleName bounds a style's name and ID, in bytes (Word's have at
+	// most 253 characters, of up to 4 bytes): every paragraph or run of a
+	// style looks at them.
+	maxStyleName = 1024
+	// maxPropValue bounds the values taken from a style's properties,
+	// which every run of the style gets.
+	maxPropValue = 256
+	// maxLinkBytes bounds the link targets over maxPropValue bytes that
+	// the runs of a document may have in all: a file holds a target once,
+	// and output repeats it for each link to it.
+	maxLinkBytes = 64 << 20
+	// maxSpanColumns bounds the grid columns table cells span beyond
+	// their own, in all; past it cells span one.
+	maxSpanColumns = 1 << 20
+)
+
+// slim keeps of a style's properties what is read from them: the first
+// child of each of names, with the attributes read. They are looked at for
+// every paragraph and run of the style, and a file can give one style any
+// number of them.
+func slim(e *elem, names ...string) *elem {
+	if e == nil {
+		return nil
+	}
+	out := &elem{name: e.name}
+	for _, k := range e.kids {
+		if !slices.Contains(names, k.name) || out.child(k.name) != nil {
+			continue
+		}
+		c := &elem{name: k.name}
+		for _, a := range [...]string{"val", "ascii", "hAnsi"} {
+			if v := k.attr(a); v != "" && len(v) <= maxPropValue {
+				c.attrs = append(c.attrs, xml.Attr{Name: xml.Name{Local: a}, Value: v})
+			}
+		}
+		if k.name == "numPr" {
+			c.kids = slim(k, "numId", "ilvl").kids
+		}
+		out.kids = append(out.kids, c)
+	}
+	return out
+}
+
+func slimRPr(e *elem) *elem {
+	return slim(e, "b", "i", "u", "strike", "dstrike", "vanish", "vertAlign", "rFonts", "color", "highlight", "rStyle")
+}
+
+// shortName cuts s to maxStyleName bytes, between two characters.
+func shortName(s string) string {
+	if len(s) <= maxStyleName {
+		return s
+	}
+	n := maxStyleName
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// headingName returns N for a style named "heading N", else 0.
+func headingName(name string) int {
+	n := strings.ToLower(name)
+	if strings.HasPrefix(n, "heading ") {
+		if l, err := strconv.Atoi(strings.TrimSpace(n[8:])); err == nil && l >= 1 && l <= 9 {
+			return l
+		}
+	}
+	return 0
 }
 
 // numDef is one numbering instance: its levels' formats.
@@ -190,48 +311,67 @@ type numDef struct {
 }
 
 // treeBudget is tree with a node budget shared between parts: the part
-// may use what is left of *budget, and what it uses is taken off.
+// may use what is left of *budget, and what it uses is taken off, also
+// when it fails: the next part would cost as much again.
 func (rd *reader) treeBudget(part string, budget *int) (*elem, error) {
 	if *budget <= 0 {
 		return nil, fmt.Errorf("%w: %s: node budget used up", ErrFormat, part)
 	}
-	rc, err := rd.pkg.Open(part)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
-	}
-	defer rc.Close()
-	t, err := parseTree(rc, *budget)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
-	}
-	*budget -= countNodes(t)
-	return t, nil
+	t, n, err := rd.parse(part, *budget)
+	*budget -= n + 1 // the document itself counts
+	return t, err
 }
 
-// countNodes counts the elements of a tree.
-func countNodes(e *elem) int {
-	n := 1
-	stack := []*elem{e}
-	for len(stack) > 0 {
-		e := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		n += len(e.kids)
-		stack = append(stack, e.kids...)
-	}
-	return n
-}
+// maxPartNodes is the XML nodes one part may hold.
+const maxPartNodes = 4 << 20
 
 func (rd *reader) tree(part string) (*elem, error) {
-	rc, err := rd.pkg.Open(part)
+	t, _, err := rd.parse(part, maxPartNodes)
+	return t, err
+}
+
+// parse reads a part into a tree of at most max nodes, which also come out
+// of what all the parts may hold. It returns how many it made.
+//
+// A part refused because of what the file may cost as a whole fails the
+// document (see rd.tooLarge), also an optional one such as the styles:
+// content must not go missing without an error.
+func (rd *reader) parse(part string, max int) (*elem, int, error) {
+	rc, err := rd.pkg.OpenXML(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		rd.refused(err)
+		return nil, 0, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	defer rc.Close()
-	t, err := parseTree(rc, 4<<20)
+	limit := min(max, rd.pkg.NodeBudget()-rd.nodes)
+	t, n, err := parseTreeCount(rc, limit)
+	rd.nodes += min(n, limit)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
+		if errors.Is(err, errTooMany) && limit < max {
+			rd.tooLarge = "XML has more nodes than a file of its size may"
+		}
+		return nil, n, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
 	}
-	return t, nil
+	return t, n, nil
+}
+
+// refused records an error of the package for XML that costs more than the
+// file's size allows.
+func (rd *reader) refused(err error) {
+	if errors.Is(err, opc.ErrBudget) {
+		rd.tooLarge = err.Error()
+	}
+}
+
+// partRels returns a part's relationships, none for a broken part.
+func (rd *reader) partRels(part string) map[string]opc.Rel {
+	rels, err := rd.pkg.Rels(part)
+	rd.refused(err)
+	m := make(map[string]opc.Rel, len(rels))
+	for _, r := range rels {
+		m[r.ID] = r
+	}
+	return m
 }
 
 // readStyles reads the styles in part and reports whether it is a styles
@@ -245,19 +385,28 @@ func (rd *reader) readStyles(part string) bool {
 	if st == nil {
 		return false
 	}
-	rd.defRPr = st.path("docDefaults", "rPrDefault", "rPr")
+	rd.defRPr = slimRPr(st.path("docDefaults", "rPrDefault", "rPr"))
 	for _, s := range st.kids {
 		if s.name != "style" {
 			continue
 		}
-		if s.attr("type") == "paragraph" && xmlTrue(s.attr("default")) {
-			rd.defaultPStyle = s.attr("styleId")
+		id := s.attr("styleId")
+		if len(id) > maxStyleName {
+			continue
 		}
-		rd.styles[s.attr("styleId")] = &style{
-			id: s.attr("styleId"), typ: s.attr("type"),
-			name:    s.child("name").attr("val"),
-			basedOn: s.child("basedOn").attr("val"),
-			pPr:     s.child("pPr"), rPr: s.child("rPr"),
+		if s.attr("type") == "paragraph" && xmlTrue(s.attr("default")) {
+			rd.defaultPStyle = id
+		}
+		basedOn := s.child("basedOn").attr("val")
+		if len(basedOn) > maxStyleName {
+			basedOn = ""
+		}
+		name := shortName(s.child("name").attr("val"))
+		ppr := slim(s.child("pPr"), "outlineLvl", "numPr")
+		rd.styles[id] = &style{
+			id: id, typ: s.attr("type"), name: name, basedOn: basedOn,
+			outlineLvl: ppr.child("outlineLvl"), numPr: ppr.child("numPr"),
+			rPr: slimRPr(s.child("rPr")), heading: headingName(name),
 		}
 	}
 	return true
@@ -266,7 +415,7 @@ func (rd *reader) readStyles(part string) bool {
 // chain returns a style and the styles it is based on, nearest first.
 func (rd *reader) chain(id string) []*style {
 	var out []*style
-	for i := 0; id != "" && i < 20; i++ {
+	for i := 0; id != "" && len(id) <= maxStyleName && i < 20; i++ {
 		s, ok := rd.styles[id]
 		if !ok {
 			break
@@ -344,11 +493,7 @@ func (rd *reader) readNotes(part, kind string) (notes map[int][]Block, ok bool) 
 		return nil, false
 	}
 	out := map[int][]Block{}
-	rels, _ := rd.pkg.Rels(part)
-	relMap := map[string]opc.Rel{}
-	for _, r := range rels {
-		relMap[r.ID] = r
-	}
+	relMap := rd.partRels(part)
 	list := root.child(kind + "s")
 	if list == nil {
 		return out, false
@@ -417,10 +562,17 @@ func (rd *reader) readCore() {
 // blocks reads the block-level content of a body, cell, footnote or
 // content control.
 func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
+	return rd.appendBlocks(nil, e, rels)
+}
+
+// appendBlocks is blocks appending to out: content controls nest, and
+// copying their blocks at each level would cost their number times the
+// depth.
+func (rd *reader) appendBlocks(out []Block, e *elem, rels map[string]opc.Rel) []Block {
 	if e == nil {
-		return nil
+		return out
 	}
-	var out []Block
+	start := len(out)
 	rd.blocksDepth++
 	defer func() {
 		rd.blocksDepth--
@@ -428,7 +580,7 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 		// rest of a part's markers are dropped, not carried into the
 		// next part.
 		if len(rd.pending) > 0 {
-			if p := lastParagraph(out, 0); p != nil {
+			if p := lastParagraph(out[start:], 0); p != nil {
 				p.Runs = append(p.Runs, rd.pending...)
 				rd.pending = rd.pending[:0]
 			}
@@ -456,9 +608,9 @@ func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
 		case "tbl":
 			out = append(out, rd.table(k, rels))
 		case "sdt":
-			out = append(out, rd.blocks(k.child("sdtContent"), rels)...)
+			out = rd.appendBlocks(out, k.child("sdtContent"), rels)
 		case "customXml", "ins", "smartTag":
-			out = append(out, rd.blocks(k, rels)...)
+			out = rd.appendBlocks(out, k, rels)
 		case "altChunk":
 			// Imported HTML or RTF chunks are not converted.
 		case "commentRangeStart", "commentRangeEnd":
@@ -494,6 +646,11 @@ func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
 			cell := TableCell{}
 			if s, err := strconv.Atoi(tc.path("tcPr", "gridSpan").attr("val")); err == nil && s > 1 {
 				cell.Span = min(s, 64)
+				if cell.Span-1 > rd.spanLeft {
+					cell.Span = 0
+				} else {
+					rd.spanLeft -= cell.Span - 1
+				}
 			}
 			if vm := tc.path("tcPr", "vMerge"); vm != nil && vm.attr("val") != "restart" {
 				cell.Merged = true
@@ -633,12 +790,9 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 	}
 	// Heading level: the style's name, else an outline level.
 	for _, s := range chain {
-		n := strings.ToLower(s.name)
-		if strings.HasPrefix(n, "heading ") {
-			if l, err := strconv.Atoi(strings.TrimSpace(n[8:])); err == nil && l >= 1 && l <= 9 {
-				p.Heading = l
-				break
-			}
+		if s.heading != 0 {
+			p.Heading = s.heading
+			break
 		}
 	}
 	if p.Heading == 0 {
@@ -647,7 +801,7 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 			if lvl != nil {
 				break
 			}
-			lvl = s.pPr.child("outlineLvl")
+			lvl = s.outlineLvl
 		}
 		if l, err := strconv.Atoi(lvl.attr("val")); err == nil && l >= 0 && l < 9 {
 			p.Heading = l + 1
@@ -659,7 +813,7 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 		if numPr != nil {
 			break
 		}
-		numPr = s.pPr.child("numPr")
+		numPr = s.numPr
 	}
 	if numPr != nil {
 		numID := numPr.child("numId").attr("val")
@@ -693,10 +847,26 @@ func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
 	rd.pending = rd.pending[:0]
 	rd.inline(e, ctx, "")
 	p.Runs = mergeRuns(fieldRuns(ctx.runs, ctx.occ))
+	rd.countLinks(p.Runs)
 	if sp := ppr.child("sectPr"); sp != nil && rd.inBody && rd.tableDepth == 0 && rd.tbDepth == 0 {
 		p.SectionEnd = rd.section(sp, rd.rels)
 	}
 	return p
+}
+
+// countLinks adds up the long link targets of a paragraph, once for each
+// link output writes: one for neighbouring runs with the same target, which
+// a picture ends.
+func (rd *reader) countLinks(runs []Run) {
+	for i, r := range runs {
+		if len(r.Link) <= maxPropValue || i > 0 && runs[i-1].Link == r.Link && runs[i-1].Image == nil && r.Image == nil {
+			continue
+		}
+		if rd.linkBytes += len(r.Link); rd.linkBytes > maxLinkBytes {
+			rd.tooLarge = fmt.Sprintf("link targets repeat past %d bytes", maxLinkBytes)
+			rd.linkBytes = maxLinkBytes
+		}
+	}
 }
 
 // inline reads the inline content of a paragraph or of a container in it.
@@ -752,20 +922,19 @@ func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
 			}
 		case "oMath", "oMathPara":
 			// Equations: keep their text.
-			for _, t := range collectText(k) {
+			for _, t := range collectText(nil, k) {
 				ctx.push(Run{Text: t, Link: link}, 0)
 			}
 		}
 	}
 }
 
-func collectText(e *elem) []string {
-	var out []string
+func collectText(out []string, e *elem) []string {
 	for _, k := range e.kids {
 		if k.name == "t" {
 			out = append(out, k.text)
 		} else {
-			out = append(out, collectText(k)...)
+			out = collectText(out, k)
 		}
 	}
 	return out
@@ -892,14 +1061,15 @@ func isCodeFont(f string) bool {
 }
 
 func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
-	rp := rd.resolve(e.child("rPr"), ctx.pStyle)
+	rpr := e.child("rPr")
+	rp := rd.resolve(rpr, ctx.pStyle)
 	if rp.vanish {
 		return // hidden text
 	}
 	base := Run{
 		Bold: rp.bold, Italic: rp.italic, Underline: rp.underline, Strike: rp.strike,
 		Superscript: rp.sup, Subscript: rp.sub, Code: isCodeFont(rp.font),
-		Font: e.path("rPr", "rFonts").attr("ascii"), Color: rp.color, Highlight: rp.highlight,
+		Font: rpr.path("rFonts").attr("ascii"), Color: rp.color, Highlight: rp.highlight,
 		Link: link,
 	}
 	if n := len(ctx.fields); n > 0 && ctx.fields[n-1].link != "" && base.Link == "" {
@@ -926,6 +1096,9 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 		r.Text = s
 		add(r)
 	}
+	// own is rpr cut down to what is read, for the runs made of alternate
+	// content: one run can hold any number of them.
+	var own *elem
 	for _, k := range e.kids {
 		switch k.name {
 		case "t":
@@ -978,12 +1151,16 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 					// The separator of a field past the nesting cap.
 				} else if n := len(ctx.fields); n > 0 {
 					f := &ctx.fields[n-1]
-					f.separated = true
-					f.link = hyperlinkField(string(f.instr))
+					// The instruction is read once, however often the
+					// field is separated.
+					if !f.separated {
+						f.separated = true
+						f.link = hyperlinkField(string(f.instr))
+						f.keyword = fieldInstr(string(f.instr))
+					}
 					if f.link != "" {
 						base.Link = f.link
 					}
-					f.keyword = fieldInstr(string(f.instr))
 				}
 			case "end":
 				if ctx.dropped > 0 {
@@ -1042,8 +1219,11 @@ func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
 			}
 			if alt != nil {
 				kids := make([]*elem, 0, len(alt.kids)+1)
-				if rpr := e.child("rPr"); rpr != nil {
-					kids = append(kids, rpr)
+				if rpr != nil {
+					if own == nil {
+						own = slimRPr(rpr)
+					}
+					kids = append(kids, own)
 				}
 				rd.run(&elem{name: "r", kids: append(kids, alt.kids...)}, ctx, link)
 			}
@@ -1065,21 +1245,42 @@ func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
 	}
 	img := &Image{ContentType: rd.pkg.ContentType(rel.Target), Name: path.Base(rel.Target)}
 	if !rd.opt.NoImages {
-		data, ok := rd.imageData[rel.Target]
-		if !ok {
-			var err error
-			data, err = rd.pkg.Read(rel.Target)
-			if err != nil {
-				return nil
-			}
-			if rd.imageData == nil {
-				rd.imageData = map[string][]byte{}
-			}
-			rd.imageData[rel.Target] = data
+		if img.Data = rd.imagePart(rel.Target); img.Data == nil {
+			return nil
 		}
-		img.Data = data
 	}
 	return img
+}
+
+// imagePart returns the bytes of an image part, or nil for one that cannot
+// be read. All of a document's images together may decompress to maxPart
+// bytes more than their compressed sizes explain: past that the document
+// is refused.
+func (rd *reader) imagePart(part string) []byte {
+	key := strings.ToLower(part) // as the package finds it
+	if data, ok := rd.imageData[key]; ok {
+		return data
+	}
+	if rd.imageData == nil {
+		rd.imageData = map[string][]byte{}
+	}
+	rd.imageData[key] = nil
+	if rd.pkg.Size(part) > rd.maxPart {
+		return nil // over the limit of a part
+	}
+	n := rd.pkg.Inflation(part)
+	if n > rd.imageLeft {
+		rd.tooLarge = fmt.Sprintf("images decompress past %d bytes", rd.maxPart)
+		rd.imageLeft = 0
+		return nil
+	}
+	rd.imageLeft -= n
+	data, err := rd.pkg.Read(part)
+	if err != nil {
+		return nil
+	}
+	rd.imageData[key] = data
+	return data
 }
 
 const emuPerPoint = 12700

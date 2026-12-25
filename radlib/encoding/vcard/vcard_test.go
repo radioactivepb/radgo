@@ -44,7 +44,7 @@ func TestPBAP21(t *testing.T) {
 	if got := tels[1].Types(); !reflect.DeepEqual(got, []string{"home", "voice"}) {
 		t.Errorf("tels[1].Types = %q", got)
 	}
-	if got := c.Text("NOTE"); got != "first line\r\nsecond line" {
+	if got := c.Text("NOTE"); got != "first line\nsecond line" {
 		t.Errorf("NOTE = %q", got)
 	}
 	if p := c.Get("N"); p.Params != nil {
@@ -150,7 +150,7 @@ func TestWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Zoë\\; \"Z\"\\nSecond\r\nN:Doe;Zoë;;;\r\n" +
-		"TEL;TYPE=\"work,voice\";X-NOTE=a ^'b^'^nc:+1 555\r\n"
+		"TEL;TYPE=work,voice;X-NOTE=a ^'b^'^nc:+1 555\r\n"
 	if !strings.HasPrefix(string(b), want) {
 		t.Fatalf("got\n%q\nwant prefix\n%q", b, want)
 	}
@@ -180,7 +180,7 @@ func TestWrite21(t *testing.T) {
 	c := New("2.1")
 	c.AddText("N", "")
 	c.Add(&Property{Name: "TEL", Params: Params{"TYPE": {"CELL"}}, Value: "+1 555"})
-	c.Add(&Property{Name: "NOTE", Value: "Grüße\r\nline 2"})
+	c.Add(&Property{Name: "NOTE", Value: "Grüße\nline 2"})
 	b, err := c.Bytes()
 	if err != nil {
 		t.Fatal(err)

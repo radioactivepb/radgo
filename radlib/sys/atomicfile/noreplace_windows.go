@@ -9,10 +9,19 @@ import (
 	"time"
 )
 
+// busyTimeout bounds the retries under a context without a deadline: a
+// missing permission looks like a busy file and would be retried for ever.
+const busyTimeout = 10 * time.Second
+
 // renameNoReplace uses MoveFileEx without MOVEFILE_REPLACE_EXISTING, which
 // fails when there is something at dst, and without
 // MOVEFILE_COPY_ALLOWED, which fails on another volume.
 func renameNoReplace(ctx context.Context, src, dst string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, busyTimeout)
+		defer cancel()
+	}
 	delay := 5 * time.Millisecond
 	for first := true; ; first = false {
 		err := moveFileEx(src, dst, movefileWriteThrough)

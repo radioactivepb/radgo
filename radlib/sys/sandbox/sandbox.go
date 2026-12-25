@@ -52,11 +52,14 @@ func Flatpak() bool { return real.flatpak() }
 // Snap reports whether this program belongs to a Snap: its executable
 // lies inside $SNAP, the folder the snap is mounted on.
 // A program a snap runs from another folder, such as a helper copied to
-// $SNAP_USER_DATA, is not recognised.
+// $SNAP_USER_DATA, is not recognised. It says how the program is packaged,
+// not that it is confined: a snap with classic confinement counts too, and
+// is not sandboxed.
 func Snap() bool { return real.snap() }
 
 // Any reports whether this process runs inside a Flatpak or belongs to a
-// Snap, where the desktop's portals stand in for direct access.
+// Snap, where the desktop's portals stand in for direct access. A snap with
+// classic confinement counts too (see Snap), though it has that access.
 func Any() bool { return Flatpak() || Snap() }
 
 func (s sys) flatpak() bool { return s.goos == "linux" && s.exists("/.flatpak-info") }

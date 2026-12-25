@@ -24,13 +24,36 @@ func TestChoose(t *testing.T) {
 		{nil, pw, ""},
 	}
 	for _, c := range cases {
-		if got := Choose(c.offered, c.c); got != c.out {
-			t.Errorf("Choose(%v, %+v) = %q, want %q", c.offered, c.c, got, c.out)
+		if got := Choose(c.offered, c.c, true); got != c.out {
+			t.Errorf("Choose(%v, %+v, true) = %q, want %q", c.offered, c.c, got, c.out)
 		}
 	}
 }
 
-func start(t *testing.T, mech string, c Credentials) (Client, []byte) {
+// Without encryption nothing that sends the password or token is picked.
+func TestChooseUnencrypted(t *testing.T) {
+	all := []string{"login", "plain", "cram-md5", "xoauth2", "oauthbearer"}
+	noCRAM := []string{"LOGIN", "PLAIN", "XOAUTH2", "OAUTHBEARER"}
+	cases := []struct {
+		offered []string
+		c       Credentials
+		out     string
+	}{
+		{all, Credentials{Username: "u", Password: "p"}, CRAMMD5},
+		{noCRAM, Credentials{Username: "u", Password: "p"}, ""},
+		{all, Credentials{Username: "u", Token: "t"}, ""},
+		{all, Credentials{Username: "u", Password: "p", Token: "t"}, ""},
+		{all, Credentials{Token: "t"}, ""},
+		{all, Credentials{Password: "p"}, ""},
+	}
+	for _, c := range cases {
+		if got := Choose(c.offered, c.c, false); got != c.out {
+			t.Errorf("Choose(%v, %+v, false) = %q, want %q", c.offered, c.c, got, c.out)
+		}
+	}
+}
+
+func start(t *testing.T, mech string, c Credentials) (*Client, []byte) {
 	t.Helper()
 	cl, err := NewClient(mech, c)
 	if err != nil {
@@ -134,6 +157,12 @@ func TestOAuthBearer(t *testing.T) {
 	}
 	if _, err := NewClient(OAuthBearer, Credentials{Token: "t\x01"}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("0x01 accepted: %v", err)
+	}
+	// RFC 5801's saslname has no NUL.
+	for _, c := range []Credentials{{Username: "a\x00", Token: "t"}, {Authzid: "a\x00", Token: "t"}} {
+		if _, err := NewClient(OAuthBearer, c); !errors.Is(err, ErrInvalidCredentials) {
+			t.Errorf("NUL accepted in %q %q: %v", c.Username, c.Authzid, err)
+		}
 	}
 }
 

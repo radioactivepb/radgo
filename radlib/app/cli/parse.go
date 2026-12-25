@@ -314,14 +314,18 @@ func takesNext(fs *flag.FlagSet, a string) bool {
 }
 
 // expand rewrites a grouped short flag token (-abc, -ofile) into the
-// tokens flag reads. A token it cannot expand is returned as it is.
+// tokens flag reads. A token it cannot expand is returned as it is. As
+// in getopt, everything after a letter that takes a value is its value,
+// '=' included (-Dkey=value); right after the letter, '=' is flag's own
+// separator.
 func expand(fs *flag.FlagSet, a string) []string {
-	t, name, hasValue := classify(a)
-	if t != flagTok || hasValue || a[1] == '-' || len(name) < 2 || fs.Lookup(name) != nil {
+	t, name, _ := classify(a)
+	if t != flagTok || a[1] == '-' || name == "" || fs.Lookup(name) != nil {
 		return []string{a}
 	}
+	body := a[1:]
 	var out []string
-	for i, r := range name {
+	for i, r := range body {
 		f := fs.Lookup(string(r))
 		if f == nil {
 			return []string{a}
@@ -330,11 +334,14 @@ func expand(fs *flag.FlagSet, a string) []string {
 			out = append(out, "-"+string(r))
 			continue
 		}
-		rest := name[i+len(string(r)):]
-		if rest == "" {
+		rest := body[i+len(string(r)):]
+		switch {
+		case rest == "":
 			out = append(out, "-"+string(r))
-		} else {
+		case rest[0] != '=':
 			out = append(out, "-"+string(r)+"="+rest)
+		default:
+			return []string{a}
 		}
 		return out
 	}

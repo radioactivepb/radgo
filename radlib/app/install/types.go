@@ -18,7 +18,7 @@ type assocHost struct {
 	unregister func(ctx context.Context, app assoc.App) error
 }
 
-var assocSys = assocHost{register: assoc.RegisterContext, unregister: assoc.UnregisterContext}
+var assocSys = assocHost{register: assoc.Register, unregister: assoc.Unregister}
 
 // normTypes returns t with empty lists as nil, so that equal sets
 // compare equal after a trip through the record.

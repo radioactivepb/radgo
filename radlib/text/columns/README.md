@@ -39,7 +39,7 @@ Rows are held in memory until Flush, at most [DefaultMaxRows](<#DefaultPadding>)
 
 ### Status
 
-Experimental: new in 0.4 (radgo \#62). Checked by unit and fuzz tests, and against text/tabwriter on plain ASCII tables; not yet run on real terminals.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -126,7 +126,8 @@ Options sets how a Writer lays out its columns. The zero value is all defaults.
 ```go
 type Options struct {
     // Padding is the number of spaces between two columns. Zero (or less)
-    // means DefaultPadding.
+    // means DefaultPadding. It and MinWidth count as 1<<30 when they are
+    // more.
     Padding int
     // MinWidth is the least width of a column in cells, padding not
     // included. Zero means none.

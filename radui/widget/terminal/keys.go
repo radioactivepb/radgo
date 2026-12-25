@@ -67,9 +67,9 @@ func typedKey(e *widget.KeyEvent) keys.Key {
 	if navigates(e.Key) {
 		k.Code, k.Mods = keymap.Code(e.Key), keymap.Mods(e.Mods)
 	}
-	if isMac && e.Pressed && k.Mods.Alt {
-		k.Used.Alt = true // as in keymap.Key, for tests on other systems
-	}
+	// As in keymap.Key, but by isMac, which the tests set.
+	k.Used.Alt = e.Layout.Consumed.Has(window.ModAlt) ||
+		isMac && e.Pressed && k.Mods.Alt && e.Layout.Typed == 0 && (e.Layout.Plain != 0 || typesText(k.Code))
 	return k
 }
 
@@ -88,7 +88,7 @@ func hold(e *widget.KeyEvent, k keys.Key, m keys.Modes) *heldKey {
 	if m.KittyFlags != 0 && k.Mods.Super && !k.Used.Super {
 		return nil // a shortcut there, whatever it types
 	}
-	h.altGr = runtime.GOOS == "windows" && !isChar(e) && k.Mods.Ctrl && k.Mods.Alt
+	h.altGr = runtime.GOOS == "windows" && !isMac && !isChar(e) && k.Mods.Ctrl && k.Mods.Alt
 	if h.altGr || !(k.Mods.Ctrl && !k.Used.Ctrl) && !(k.Mods.Alt && !k.Used.Alt) {
 		return h
 	}

@@ -380,3 +380,24 @@ func TestManyRuns(t *testing.T) {
 		t.Errorf("%d characters", got)
 	}
 }
+
+// An edit of Section.Page on a document that was read is written.
+func TestSectionPageEditedAfterRead(t *testing.T) {
+	in := `{\rtf1\ansi\paperw12240\paperh15840\margl1440 x\par}`
+	d, err := Read(strings.NewReader(in), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Section = &docx.Section{Page: docx.PageSetup{Size: docx.A4, Margins: docx.PageMargins{Top: 20, Right: 20, Bottom: 20, Left: 20}}}
+	var out bytes.Buffer
+	if err := d.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+	back, err := docx.Read(bytes.NewReader(out.Bytes()), int64(out.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.PageSize != docx.A4 || back.Margins != 20 {
+		t.Errorf("page %+v, margin %v", back.PageSize, back.Margins)
+	}
+}

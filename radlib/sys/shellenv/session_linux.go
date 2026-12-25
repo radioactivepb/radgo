@@ -67,10 +67,15 @@ func sessionEnviron(ctx context.Context) ([]string, error) {
 	if values["DISPLAY"] == "" && (s.kind == "x11" || values["WAYLAND_DISPLAY"] == "") {
 		return nil, fmt.Errorf("shellenv: session environment: the desktop has not told systemd its display: %w", ErrNoSession)
 	}
+	// The manager outlives sessions: an earlier one's type and Wayland
+	// socket may still be there.
+	values["XDG_SESSION_TYPE"] = s.kind
+	if s.kind == "x11" {
+		delete(values, "WAYLAND_DISPLAY")
+	}
 	// What is certain, should the manager not have been told.
 	for name, value := range map[string]string{
 		"XDG_RUNTIME_DIR":          s.runtimeDir,
-		"XDG_SESSION_TYPE":         s.kind,
 		"DBUS_SESSION_BUS_ADDRESS": busAddress,
 	} {
 		if _, ok := values[name]; !ok && value != "" {

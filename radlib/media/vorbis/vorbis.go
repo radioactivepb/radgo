@@ -79,10 +79,17 @@
 // one. A setup header over 1 MiB, or one with more than 2^20 codebook
 // entries, is refused with ErrTooLarge; those of known encoders are about a
 // hundred times smaller. Of an Ogg file, media/ogg keeps the header packets
-// too; NewReader refuses a file with more than 32 MiB of them. One byte can
-// stand for 4,096 samples per channel, and one packet with a later time for
-// 2^20 of silence, so a program that stores what it decodes needs its own
-// limit. These limits cannot be changed.
+// too; NewReader refuses a file with more than 32 MiB of them.
+//
+// One byte can stand for 4,096 samples per channel, and one packet with a
+// later time for 2^20 of silence, so a program that stores what it decodes
+// needs its own limit. The silence of a Reader in all, counted over all
+// channels, is limited to 2^28 samples (50 minutes of stereo at 44.1 kHz) and
+// 8,192 more for each byte of the input read so far, far more than the lost
+// parts of a real recording take. A gap past that is left out: a read gives
+// an error that matches audio.ErrDamaged and ErrTooLarge, and the reads after
+// it go on with the sound behind the gap. SeekFrame starts the count again.
+// These limits cannot be changed.
 //
 // # Status
 //
@@ -99,6 +106,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 )
 
@@ -114,7 +122,9 @@ var (
 	// errors.ErrUnsupported.
 	ErrUnsupported = errs.Kind("vorbis: unsupported feature", media.ErrUnsupported)
 	// ErrTooLarge means that the headers are larger than the limits in the
-	// package documentation. It matches media.ErrTooLarge.
+	// package documentation. A read also gives it, together with
+	// audio.ErrDamaged, for a gap that is not filled in since the file is
+	// too small for so much silence. It matches media.ErrTooLarge.
 	ErrTooLarge = errs.Kind("vorbis: too large", media.ErrTooLarge)
 
 	errSetupEnd    = badSetup("a header ends too early")
@@ -126,6 +136,7 @@ var (
 	errGap         = fmt.Errorf("%w: a part of the stream is missing", errDamaged)
 	errHeadless    = fmt.Errorf("%w: a stream of the file has lost its beginning", errDamaged)
 	errPacket      = fmt.Errorf("%w: a packet cannot be decoded", errDamaged)
+	errLongGap     = errs.Kind("vorbis: damaged data: a gap is left out, the file is too small for so much", errors.Join(errDamaged, ErrTooLarge))
 )
 
 func badSetup(text string) error { return fmt.Errorf("%w: %s", ErrFormat, text) }
@@ -156,12 +167,17 @@ const maxGap = 1 << 20
 // with NewReader or NewTrackReader; the zero value is not usable. Use it
 // from one goroutine at a time.
 type Reader struct {
-	dm      media.Demuxer
-	id      int   // of the track
-	scale   int64 // its Timescale
-	exact   bool  // the times are in samples
-	blind   bool  // the times are of no use, see sameModes
-	group   []int // the tracks that belong to the same part of a chained file
+	dm    media.Demuxer
+	id    int   // of the track
+	scale int64 // its Timescale
+	exact bool  // the times are in samples
+	blind bool  // the times are of no use, see sameModes
+	// group has the tracks that belong to the parts of a chained file that were
+	// opened, the first grouped ones of the container, the last one lastID, and
+	// those met since that are not Vorbis.
+	group   map[int]bool
+	grouped int
+	lastID  int
 	chained bool
 	// headless is what Headless of media/ogg said last: the streams of a
 	// chained file that it left out.
@@ -188,6 +204,7 @@ type Reader struct {
 	want   int64 // samples before this position are dropped
 	length int64 // -1 if unknown
 
+	gaps     gaplimit.Limit
 	times    timing       // of a container that rounds its times
 	measured bool         // times is from measure
 	primed   media.Packet // the one that prime decoded, without its Data
@@ -391,9 +408,14 @@ func (d *Reader) packet() error {
 	}
 	d.times.pos = p.Pos
 	d.resumed = d.resumed && inner
+	var long error
 	if g > 0 {
 		d.silence = min(g, maxGap)
-		if g > maxGap {
+		// What a seek drops of it costs nothing.
+		if n := d.silence - max(d.want-d.next, 0); n > 0 && !d.gaps.Fill(n, d.f.Channels) {
+			d.silence, long = 0, errLongGap
+		}
+		if g > d.silence {
 			d.zero = p.PTS - d.ticks(d.next+d.silence)
 		}
 	}
@@ -405,6 +427,10 @@ func (d *Reader) packet() error {
 	d.off, d.n = int(min(max(d.want-start, 0), int64(n))), n
 	d.next = start + int64(d.dec.n)
 	d.work = min(d.work+d.dec.n, maxWork)
+	if long != nil {
+		// Reported even if this damage was, since it says more.
+		return long
+	}
 	if v == loud {
 		return d.damage(errPacket)
 	}

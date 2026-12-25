@@ -38,7 +38,7 @@ type ServerMetadata struct {
 func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config {
 	return &Config{
 		ClientID: clientID, ClientSecret: clientSecret, RedirectURL: redirectURL, Scopes: scopes,
-		AuthURL: m.AuthorizationEndpoint, TokenURL: m.TokenEndpoint,
+		Issuer: m.Issuer, AuthURL: m.AuthorizationEndpoint, TokenURL: m.TokenEndpoint,
 		DeviceAuthURL: m.DeviceAuthorizationEndpoint, RevokeURL: m.RevocationEndpoint,
 		IntrospectURL: m.IntrospectionEndpoint,
 	}
@@ -47,10 +47,18 @@ func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scop
 // FetchMetadata fetches and checks a metadata document. wellKnown is the
 // suffix, "oauth-authorization-server" (RFC 8414) or "openid-configuration"
 // (OpenID Connect Discovery). The document's issuer must equal issuer.
+// A nil client means the context's HTTPClientKey client, else
+// http.DefaultClient.
 //
 // RFC 8414 inserts the well-known path before the issuer's path;
 // OpenID Connect appends it. For an issuer with a path, both are tried.
+//
+// Experimental: its arguments may move into an options struct, as a
+// parameter cannot be added later.
 func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown string) (*ServerMetadata, error) {
+	if client == nil {
+		client, _ = ctx.Value(HTTPClientKey).(*http.Client)
+	}
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -72,11 +80,13 @@ func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown s
 	if path == "" {
 		urls = urls[:1]
 	}
-	var lastErr error
+	var firstErr error // the standard location's, the more telling one
 	for _, mu := range urls {
 		m, err := fetchMetadata(ctx, client, mu)
 		if err != nil {
-			lastErr = err
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
 		if m.Issuer != issuer {
@@ -84,7 +94,7 @@ func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown s
 		}
 		return m, nil
 	}
-	return nil, lastErr
+	return nil, firstErr
 }
 
 func fetchMetadata(ctx context.Context, client *http.Client, u string) (*ServerMetadata, error) {

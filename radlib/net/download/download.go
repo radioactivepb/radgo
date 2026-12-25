@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
+	"git.radon.win/radon/radgo/radlib/internal/sharedir"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
@@ -35,7 +37,8 @@ const (
 	// the data until it is complete.
 	PartSuffix = ".part"
 	// MetaSuffix is added to the target's name for the file that keeps the
-	// validator (ETag or Last-Modified) the ".part" file was fetched with.
+	// validator (ETag or Last-Modified) the ".part" file was fetched with,
+	// and a hash of the URL it came from.
 	MetaSuffix = ".part.meta"
 )
 
@@ -74,12 +77,16 @@ type Options struct {
 
 	// Header holds extra request header fields, such as Authorization or
 	// User-Agent, sent with every request. Range, If-Range and
-	// Accept-Encoding are set by the package and override these.
+	// Accept-Encoding are set by the package and override these. On a
+	// redirect to a host that is neither the first one nor a subdomain of
+	// it, net/http drops Authorization and Cookie but not other fields: for
+	// a token in a field of its own, set Client.CheckRedirect.
 	Header http.Header
 
 	// Retry is the retry policy for network errors and transient
 	// statuses; nil means net/retry's defaults (10 attempts). The attempt
-	// count and elapsed time start over whenever an attempt wrote data.
+	// count and elapsed time start over whenever an attempt got further
+	// than any before it.
 	// MaxAttempts 1 turns retrying off.
 	Retry *retry.Options
 
@@ -89,9 +96,9 @@ type Options struct {
 	Limiter *retry.Limiter
 
 	// Integrity is Subresource Integrity metadata (web/sri) that the file
-	// must match, such as "sha256-<base64>". Empty means no check. As in
-	// the SRI specification, metadata with no known algorithm accepts any
-	// file.
+	// must match, such as "sha256-<base64>". Empty means no check.
+	// Metadata with no known algorithm is an error, where a web page's
+	// would accept any file.
 	Integrity string
 
 	// Hash and Sum check the file with any hash: Hash makes a new hash
@@ -150,20 +157,26 @@ type Result struct {
 }
 
 // File downloads rawURL to the file name, replacing it if it exists. The
-// data goes to name+PartSuffix first, which a later call resumes if this
-// one fails or is cancelled; see the package documentation. A ".part"
-// file that is a symbolic link or not a regular file is refused with
-// atomicfile.ErrNotRegular, and a symbolic link at the ".part.meta" name
-// is removed.
+// data goes to name+PartSuffix first, which a later call for the same URL
+// resumes if this one fails or is cancelled; see the package
+// documentation. A ".part" file that is a symbolic link or not a regular
+// file is refused with atomicfile.ErrNotRegular, one that is a hard link
+// is replaced by a new file, and a symbolic link at the ".part.meta" name
+// is removed. In a shared folder a file or link of another user at any of
+// these names is refused; see "Shared folders" in the package
+// documentation.
 //
 // File returns a *StatusError for a status that is not worth retrying,
 // an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error
 // wrapping retry.ErrExhausted and the last failure when the retries ran
 // out, or one wrapping ctx.Err() when ctx ended. On error the target is
-// unchanged; a ".part" file holding data is kept for the next call to
-// resume, except after ErrTooLarge and ErrMismatch, and an empty one is
-// removed.
+// unchanged. A ".part" file is kept for the next call to resume when it
+// holds data and the server gave a validator to resume it with, and
+// removed otherwise, also after ErrTooLarge and ErrMismatch.
 func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error) {
+	if err := checkTarget(name); err != nil {
+		return nil, prefix(err)
+	}
 	if fi, err := os.Stat(name); err == nil && !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular)
 	}
@@ -179,12 +192,15 @@ func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, erro
 // response: the Content-Disposition filename (ParseDisposition), else the
 // last segment of the final URL's path, else "download", made safe with
 // SafeName. When dir already has a file of that name, " (1)", " (2)" and
-// so on are added before the extension; a ".part" file left by an earlier
-// call for the same name and the same remote file is resumed, and a name
-// whose ".part" file belongs to another download (one running now, or
-// one holding data of another file or with no validator) is skipped like
-// a taken name. Result.Name
-// is the path chosen. Errors are those of File.
+// so on are added before the extension, also when the name is taken only
+// while the download runs: ToDir never replaces a file or follows a link.
+// A ".part" file left by an earlier call for the same name, URL and remote
+// file is resumed, and a name whose ".part" file belongs to another
+// download (one running now, or one holding data of another file or with
+// no validator) or another user is skipped like a taken name. A name from
+// the server that ends in PartSuffix or MetaSuffix gets "_" for the last
+// dot, so that it is not taken for one of the package's own files.
+// Result.Name is the path chosen. Errors are those of File.
 func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -206,10 +222,14 @@ type job struct {
 	opt    Options
 	url    string
 	dir    string // ToDir's folder; "" for File
+	base   string // ToDir's name before numbering
+	num    int    // the number in name, see toDirName
 	name   string // the target, "" until ToDir chose it
 	part   *os.File
 	val    validator // of the bytes in part
 	off    int64     // bytes in part
+	from   int64     // the first byte the last request asked for
+	best   int64     // the most bytes part has held
 	total  int64     // -1 when unknown
 	header http.Header
 
@@ -230,11 +250,17 @@ func newJob(rawURL string, o *Options) (*job, error) {
 	if (j.opt.Hash == nil) != (j.opt.Sum == nil) {
 		return nil, errors.New("download: Options.Hash and Options.Sum must be set together")
 	}
+	if j.opt.Integrity != "" && len(sri.Parse(j.opt.Integrity)) == 0 {
+		return nil, errors.New("download: Options.Integrity has no known algorithm")
+	}
 	if j.opt.now == nil {
 		j.opt.now = time.Now
 	}
 	if j.opt.ProgressInterval <= 0 {
 		j.opt.ProgressInterval = DefaultProgressInterval
+	}
+	if _, err := redact.Parse(rawURL); err != nil {
+		return nil, fmt.Errorf("download: %w", err)
 	}
 	if _, err := http.NewRequest(http.MethodGet, rawURL, nil); err != nil {
 		return nil, fmt.Errorf("download: %w", err)
@@ -254,7 +280,8 @@ func (j *job) maxSize() int64 {
 }
 
 // errAgain asks run for another attempt at once, without counting a
-// failure: ToDir found a ".part" file to resume after its first request.
+// failure: ToDir found a ".part" file to resume after its first request,
+// or a ".part" file was emptied because it cannot be resumed.
 var errAgain = errors.New("download: resume")
 
 func (j *job) run(ctx context.Context) (*Result, error) {
@@ -265,8 +292,8 @@ func (j *job) run(ctx context.Context) (*Result, error) {
 		}
 	}
 	b := retry.NewBackoff(j.opt.Retry)
+	j.best = j.off
 	for {
-		before := j.off
 		err := j.attempt(ctx)
 		if err == nil {
 			break
@@ -277,11 +304,14 @@ func (j *job) run(ctx context.Context) (*Result, error) {
 		if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 			err = fmt.Errorf("%w: %w", ctx.Err(), err)
 		}
-		if j.off > before {
+		// Progress is getting further than before: a server that starts
+		// over each time does not keep the retries going.
+		if j.off > j.best {
+			j.best = j.off
 			b.Reset()
 		}
 		if werr := b.Wait(ctx, err); werr != nil {
-			if j.part != nil && j.off == 0 {
+			if j.part != nil && (j.off == 0 || !j.val.ok()) {
 				j.discard() // nothing worth resuming
 			}
 			return nil, prefix(werr)
@@ -324,7 +354,17 @@ func (j *job) feed(p []byte) {
 // openPart opens and locks the ".part" file of j.name and takes over the
 // bytes in it when the stored validator allows a resume.
 func (j *job) openPart() error {
+	if err := checkTarget(j.name + MetaSuffix); err != nil {
+		return err
+	}
 	f, err := lockPart(j.name + PartSuffix)
+	if errors.Is(err, errLinked) {
+		// Drop this name of the file and leave the others alone.
+		if err := os.Remove(j.name + PartSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return retry.Permanent(fmt.Errorf("download: %w", err))
+		}
+		f, err = lockPart(j.name + PartSuffix)
+	}
 	if err != nil {
 		return err
 	}
@@ -336,12 +376,24 @@ func (j *job) openPart() error {
 // anything but a regular file, so that a symbolic link planted at name
 // cannot make a later truncate or write reach another file, and checks
 // after locking that name is still the file locked: another download
-// may have renamed it into place in between.
+// may have renamed it into place in between. A file that was there before
+// is refused with errForeign if it is another user's in a shared folder,
+// and with errLinked if it is a hard link.
 func lockPart(name string) (*os.File, error) {
 	if fi, err := os.Lstat(name); err == nil && !fi.Mode().IsRegular() {
 		return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
 	}
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|oNoFollow, 0o666)
+	if err := checkTarget(name); err != nil {
+		return nil, err
+	}
+	// A file that this call makes needs no check of its owner, which a
+	// network file system may map to another user.
+	created := true
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, fs.ErrExist) {
+		created = false
+		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|oNoFollow, 0o666)
+	}
 	if err != nil {
 		if fi, lerr := os.Lstat(name); lerr == nil && !fi.Mode().IsRegular() {
 			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
@@ -371,6 +423,16 @@ func lockPart(name string) (*os.File, error) {
 		}
 		return nil, retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
 	}
+	if !created {
+		if sharedir.Foreign(filepath.Dir(name), fi) {
+			f.Close()
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errForeign))
+		}
+		if _, links, ok := sharedir.OwnerAndLinks(fi); ok && links > 1 {
+			f.Close()
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errLinked))
+		}
+	}
 	return f, nil
 }
 
@@ -381,7 +443,7 @@ func (j *job) takeOver() error {
 	if err != nil {
 		return retry.Permanent(fmt.Errorf("download: %w", err))
 	}
-	v, ok := readMeta(j.name + MetaSuffix)
+	v, ok := readMeta(j.name+MetaSuffix, sourceOf(j.url))
 	if fi.Size() == 0 || !ok || (v.length >= 0 && fi.Size() > v.length) {
 		return j.truncate()
 	}
@@ -442,8 +504,15 @@ func (j *job) request(ctx context.Context) (*http.Response, error) {
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Del("Range")
 	req.Header.Del("If-Range")
+	j.from = j.off
 	if j.off > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", j.off))
+		// With every byte there, ask for the last one again: the answer
+		// shows that the file is unchanged, where not every server says
+		// its size in a 416.
+		if j.off == j.total {
+			j.from--
+		}
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", j.from))
 		req.Header.Set("If-Range", j.val.ifRange())
 	}
 	return j.client().Do(req)
@@ -499,28 +568,38 @@ func (j *job) attempt(ctx context.Context) error {
 			return err
 		}
 	case http.StatusPartialContent:
-		start, end, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if !ok || j.off == 0 || start != j.off || (size >= 0 && end != size-1) {
-			// Not the range asked for: start over on the next attempt.
-			if err := j.truncate(); err != nil {
-				return err
-			}
+		if j.off == 0 {
 			return errors.New("download: server sent a range that was not asked for")
+		}
+		start, end, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if ok && size < 0 {
+			size = j.val.length // "/*": as the file was when we began it
+		}
+		// Without a size, the end of the file cannot be told from a part.
+		if !ok || size < 0 || start != j.from || end != size-1 ||
+			(j.val.length >= 0 && size != j.val.length) || j.val.conflicts(resp) {
+			return j.startOver() // not the rest of the file we have part of
+		}
+		if j.from < j.off { // asked only whether the file is unchanged
+			if size != j.off {
+				return j.startOver()
+			}
+			return nil
 		}
 		j.total = size
 	case http.StatusRequestedRangeNotSatisfiable:
 		// If-Range matched, so the file is unchanged, but it holds no
 		// bytes past ours: the ".part" file is complete if its size is
 		// the file's.
+		if j.off == 0 {
+			return errors.New("download: server refused the range")
+		}
 		_, _, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if ok && j.off > 0 && size == j.off {
+		if ok && size == j.off {
 			j.total = size
 			return nil
 		}
-		if err := j.truncate(); err != nil {
-			return err
-		}
-		return errors.New("download: server refused the range")
+		return j.startOver()
 	default:
 		return retry.Permanent(&StatusError{StatusCode: resp.StatusCode, Status: resp.Status})
 	}
@@ -529,6 +608,14 @@ func (j *job) attempt(ctx context.Context) error {
 		return j.tooLarge()
 	}
 	return j.copy(ctx, resp.Body, max)
+}
+
+// startOver empties the ".part" file and asks for the whole file at once.
+func (j *job) startOver() error {
+	if err := j.truncate(); err != nil {
+		return err
+	}
+	return errAgain
 }
 
 func (j *job) tooLarge() error {
@@ -545,6 +632,10 @@ func (j *job) discard() {
 
 func (j *job) saveValidator(resp *http.Response) error {
 	j.val = validatorOf(resp)
+	if !strongDate(resp.Header) {
+		j.val.lastModified = ""
+	}
+	j.val.source = sourceOf(j.url)
 	if !j.val.ok() {
 		err := os.Remove(j.name + MetaSuffix)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -646,20 +737,84 @@ func (j *job) finish() error {
 		j.discard()
 		return err
 	}
+	// On disk before publish claims the name, so that the claim's empty
+	// file is there for an instant only.
+	if err := j.part.Sync(); err != nil {
+		return err
+	}
 	// Rename while still holding the lock, so that no other download can
 	// take the ".part" file in between; Windows cannot rename an open
 	// file, and its lock is released by closing.
 	if runtime.GOOS == "windows" {
 		j.closePart()
 	}
-	err = atomicfile.Rename(j.name+PartSuffix, j.name, nil)
+	name, err := j.publish()
 	j.closePart()
 	if err != nil {
 		return err
 	}
 	os.Remove(j.name + MetaSuffix)
+	j.name = name
 	j.progress(true)
 	return nil
+}
+
+// publish renames the ".part" file to the target and returns its path,
+// which for ToDir has another number than j.name if that was taken since.
+//
+// atomicfile.Rename follows a link at the target, unless another user of a
+// shared folder put it there, and replaces a file. File does not want
+// another user's file either, and ToDir's target must be new. So the name
+// is claimed first where that matters: once it holds a file of this user,
+// nobody else can change what is there.
+func (j *job) publish() (string, error) {
+	part := j.name + PartSuffix
+	if j.dir == "" {
+		if err := checkTarget(j.name); err != nil {
+			return "", err
+		}
+		if !sharedir.Is(filepath.Dir(j.name)) {
+			return j.name, atomicfile.Rename(part, j.name, nil)
+		}
+		c, err := claim(j.name)
+		if errors.Is(err, fs.ErrExist) {
+			// The user's own, or it came after the first check.
+			if err := checkTarget(j.name); err != nil {
+				return "", err
+			}
+			return j.name, atomicfile.Rename(part, j.name, nil)
+		}
+		if err != nil {
+			return "", err
+		}
+		return j.name, renameClaimed(part, j.name, c)
+	}
+	for i := j.num; i < maxNumbered; i++ {
+		p := j.toDirName(i)
+		if i != j.num {
+			if _, err := os.Lstat(p + PartSuffix); err == nil {
+				continue // another download's
+			}
+		}
+		c, err := claim(p)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return p, renameClaimed(part, p, c)
+	}
+	return "", j.noFreeName()
+}
+
+// renameClaimed renames part over the file that claim made at name.
+func renameClaimed(part, name string, c fs.FileInfo) error {
+	err := atomicfile.Rename(part, name, nil)
+	if err != nil {
+		unclaim(name, c)
+	}
+	return err
 }
 
 // progress calls OnProgress when the interval has passed, or always when
@@ -708,18 +863,20 @@ func (j *job) pickName(resp *http.Response) error {
 	if base == "" {
 		base = "download"
 	}
+	j.base = base
 	for i := range maxNumbered {
-		p := filepath.Join(j.dir, numberedMax(base, i, maxToDirBytes))
-		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+		p := j.toDirName(i)
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) || checkTarget(p+MetaSuffix) != nil {
 			continue
 		}
 		// Skip a name whose ".part" file belongs to another download: one
-		// running now (locked), one that is not a regular file, or one
-		// holding data that is not this file's, which that download may
-		// still resume.
+		// running now (locked), one that is not a regular file or not
+		// only ours, or one holding data that is not this file's, which
+		// that download may still resume.
 		f, err := lockPart(p + PartSuffix)
 		if err != nil {
-			if errors.Is(err, ErrBusy) || errors.Is(err, atomicfile.ErrNotRegular) {
+			if errors.Is(err, ErrBusy) || errors.Is(err, atomicfile.ErrNotRegular) ||
+				errors.Is(err, errForeign) || errors.Is(err, errLinked) {
 				continue
 			}
 			return err
@@ -730,15 +887,37 @@ func (j *job) pickName(resp *http.Response) error {
 			return retry.Permanent(fmt.Errorf("download: %w", err))
 		}
 		if fi.Size() > 0 {
-			if v, ok := readMeta(p + MetaSuffix); !ok || !v.matches(resp) {
+			if v, ok := readMeta(p+MetaSuffix, sourceOf(j.url)); !ok || !v.matches(resp) {
 				f.Close()
 				continue
 			}
 		}
-		j.name, j.part = p, f
+		j.name, j.num, j.part = p, i, f
 		return j.takeOver()
 	}
-	return retry.Permanent(fmt.Errorf("download: no free name for %q in %s", base, j.dir))
+	return j.noFreeName()
+}
+
+func (j *job) noFreeName() error {
+	return retry.Permanent(fmt.Errorf("download: no free name for %q in %s", j.base, j.dir))
+}
+
+// toDirName returns the path of ToDir's i'th choice of a name.
+func (j *job) toDirName(i int) string {
+	return filepath.Join(j.dir, notOwnName(numberedMax(j.base, i, maxToDirBytes)))
+}
+
+// notOwnName returns name with "_" for the last dot if it ends like the
+// files the package keeps next to a target, so that a server cannot name
+// its file as the ".part" or ".part.meta" file of another download.
+func notOwnName(name string) string {
+	for _, suffix := range []string{PartSuffix, MetaSuffix} {
+		if i := len(name) - len(suffix); i >= 0 && strings.EqualFold(name[i:], suffix) {
+			dot := strings.LastIndexByte(name, '.')
+			return name[:dot] + "_" + name[dot+1:]
+		}
+	}
+	return name
 }
 
 // maxNumbered bounds the " (n)" names ToDir tries.

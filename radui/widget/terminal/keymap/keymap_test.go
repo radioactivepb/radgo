@@ -70,8 +70,24 @@ func TestKeyLayout(t *testing.T) {
 		t.Errorf("%+v, want %+v", k, want)
 	}
 	e = window.KeyEvent{Key: window.KeyLeft, Pressed: true, Mods: window.ModAlt}
-	if k := Key(e); k.Used != (keys.Mods{Alt: runtime.GOOS == "darwin"}) {
-		t.Errorf("Alt used up: %v", k.Used.Alt)
+	if k := Key(e); k.Used != (keys.Mods{}) {
+		t.Errorf("Alt used up by an arrow")
+	}
+	// Option+E on a Mac is a dead key.
+	dead := window.KeyEvent{Key: window.KeyE, Pressed: true, Mods: window.ModAlt, Layout: window.KeyLayout{Position: window.KeyE, Plain: 'e', Shifted: 'E'}}
+	if k := Key(dead); !k.Dead || k.Used != (keys.Mods{Alt: runtime.GOOS == "darwin"}) {
+		t.Errorf("a dead key: %+v", k)
+	}
+	if k := Key(window.KeyEvent{Key: window.KeyE, Layout: dead.Layout}); k.Dead {
+		t.Error("a release is a dead key")
+	}
+	if k := Key(window.KeyEvent{Key: window.KeyE, Pressed: true, Mods: window.ModAlt}); k.Used.Alt != (runtime.GOOS == "darwin") {
+		t.Errorf("Alt used up without a layout: %v", k.Used.Alt)
+	}
+	// An Option that is Alt (window.Window.SetOptionAsAlt) is not used up.
+	alt := window.KeyEvent{Key: window.KeyE, Pressed: true, Mods: window.ModAlt, Layout: window.KeyLayout{Position: window.KeyE, Plain: 'e', Shifted: 'E', Typed: 'e'}}
+	if k := Key(alt); k.Used != (keys.Mods{}) {
+		t.Errorf("Option as Alt: used up %+v", k.Used)
 	}
 	e.Pressed = false
 	if k := Key(e); k != (keys.Key{Code: keys.KeyLeft, Mods: keys.Mods{Alt: true}, Event: keys.Release}) {

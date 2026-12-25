@@ -97,7 +97,7 @@ func TestReview2VTGaps(t *testing.T) {
 		{"\x1b[?15n\x1b[?25n\x1b[?26n", "\x1b[?13n\x1b[?20n\x1b[?27;1;0;0n"},
 		{"\x1b]5;0;?\a", "\x1b]5;0;rgb:c5c5/c8c8/c6c6\a"},
 		{"\x1b]13;?\a\x1b]14;?\a", "\x1b]13;rgb:c5c5/c8c8/c6c6\a\x1b]14;rgb:1d1d/1f1f/2121\a"},
-		{"\x1b]21;foreground=?;nope=?;1=?\x1b\\", "\x1b]21;foreground=rgb:c5/c8/c6;nope=;1=rgb:cc/66/66\x1b\\"},
+		{"\x1b]21;foreground=?;nope=?;1=?\x1b\\", "\x1b]21;foreground=rgb:c5/c8/c6;unknown=bm9wZQ;1=rgb:cc/66/66\x1b\\"},
 		{"\x1b]21;background=#102030\x1b\\\x1b]21;background=?\x1b\\", "\x1b]21;background=rgb:10/20/30\x1b\\"},
 		{"\x1b[?5h\x1b[?5$p\x1b[?9h\x1b[?9$p\x1b[20h\x1b[20$p", "\x1b[?5;1$y\x1b[?9;1$y\x1b[20;1$y"},
 	}

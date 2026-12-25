@@ -34,7 +34,7 @@ var types = Types{
 func TestRegister(t *testing.T) {
 	home := sandbox(t)
 	app := App{ID: "org.example.App", Name: "Example", Exec: []string{"/opt/my app/example"}}
-	if err := Register(app, types); err != nil {
+	if err := Register(context.Background(), app, types); err != nil {
 		t.Fatal(err)
 	}
 	desktop := filepath.Join(home, ".local/share/applications/org.example.App.desktop")
@@ -74,7 +74,7 @@ func TestRegister(t *testing.T) {
 		}
 	}
 	// Registering again keeps one entry per type.
-	if err := Register(app, Types{Schemes: []string{"example", "other"}}); err != nil {
+	if err := Register(context.Background(), app, Types{Schemes: []string{"example", "other"}}); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(desktop)
@@ -82,7 +82,7 @@ func TestRegister(t *testing.T) {
 		t.Errorf("re-register:\n%s", b)
 	}
 
-	if err := Unregister(app); err != nil {
+	if err := Unregister(context.Background(), app); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := Default("x-scheme-handler/example"); got != "" {
@@ -100,7 +100,7 @@ func TestInstalledDesktopFile(t *testing.T) {
 	os.WriteFile(filepath.Join(sys, "org.example.Pkg.desktop"),
 		[]byte("[Desktop Entry]\nType=Application\nName=Pkg\nExec=pkg %U\nMimeType=x-scheme-handler/pkg;\n"), 0o644)
 	app := App{ID: "org.example.Pkg"}
-	if err := Register(app, Types{Schemes: []string{"pkg"}}); err != nil {
+	if err := Register(context.Background(), app, Types{Schemes: []string{"pkg"}}); err != nil {
 		t.Fatal(err)
 	}
 	// The package's file already lists the scheme: no user copy.
@@ -111,7 +111,7 @@ func TestInstalledDesktopFile(t *testing.T) {
 		t.Errorf("Default = %q", got)
 	}
 	// A type it lacks makes a user copy that adds it.
-	if err := Register(app, Types{Schemes: []string{"more"}}); err != nil {
+	if err := Register(context.Background(), app, Types{Schemes: []string{"more"}}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".local/share/applications/org.example.Pkg.desktop"))
@@ -145,7 +145,7 @@ func TestMIMEPackage(t *testing.T) {
 func TestRegisterPercent(t *testing.T) {
 	home := sandbox(t)
 	app := App{ID: "org.example.App", Name: "Example", Exec: []string{"/opt/50%f/example", "--url=a%20b"}}
-	if err := Register(app, types); err != nil {
+	if err := Register(context.Background(), app, types); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(home, ".local/share/applications/org.example.App.desktop"))
@@ -204,11 +204,11 @@ func TestRegisterRejectsBadNames(t *testing.T) {
 		{App{ID: "../../.config/autostart/evil"}, types},
 		{App{ID: "org.example\nApp"}, types},
 	} {
-		if err := Register(c.app, c.t); err == nil {
+		if err := Register(context.Background(), c.app, c.t); err == nil {
 			t.Errorf("Register(%q, %q) succeeded", c.app.ID, c.t)
 		}
 	}
-	if err := Unregister(App{ID: "../x"}); err == nil {
+	if err := Unregister(context.Background(), App{ID: "../x"}); err == nil {
 		t.Error("Unregister of a path-like ID succeeded")
 	}
 	var written []string
@@ -222,7 +222,7 @@ func TestRegisterRejectsBadNames(t *testing.T) {
 		t.Errorf("files written: %q", written)
 	}
 	// Ordinary names still work.
-	if err := Register(App{ID: "org.example.App-2_b"}, Types{Schemes: []string{"web+example", "x-a.b"}, Files: []FileType{{MIME: "application/vnd.example+json"}}}); err != nil {
+	if err := Register(context.Background(), App{ID: "org.example.App-2_b"}, Types{Schemes: []string{"web+example", "x-a.b"}, Files: []FileType{{MIME: "application/vnd.example+json"}}}); err != nil {
 		t.Error(err)
 	}
 }

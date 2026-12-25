@@ -20,13 +20,14 @@ import (
 //
 // Give a CellImage or *CellImage to WriteRow as a value, alone or in a
 // Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other
-// programs show #VALUE! in the cell.
+// programs show #VALUE! in the cell. Reading the cells of such a sheet
+// gives an Error cell with the value "#VALUE!"; Sheet.CellImages gives the
+// pictures.
 //
 // WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is
 // over 32,767 characters, and a workbook holds at most 65,536 different
-// pictures (by data and AltText). Any number of cells may show one of them.
-//
-// Experimental: new in 0.6.
+// pictures (by data and AltText; past that WriteRow returns an error
+// wrapping ErrTooLarge). Any number of cells may show one of them.
 type CellImage struct {
 	// Col and Row are the cell, filled by Sheet.CellImages; WriteRow
 	// places the picture by its position among the values and ignores
@@ -236,24 +237,25 @@ func (w *Writer) writeCellImages(p *opc.Writer) error {
 // (not those placed over them, which Images returns), in file order. The
 // sheet and the parts describing the pictures are read on each call, with
 // the limits of Images, except that it reads up to 1,048,576 pictured cells
-// (MaxRows). Cells that hold the same picture share its Data: copy it before
-// changing it.
-//
-// Experimental: new in 0.6.
+// (MaxRows). Cells that hold the same picture share its Data, on one sheet
+// or on several: copy it before changing it.
 func (s *Sheet) CellImages() ([]CellImage, error) {
 	rich, err := s.wb.richImages()
 	if err != nil || len(rich) == 0 {
 		return nil, err
 	}
 	pkg := s.wb.pkg
-	rc, err := pkg.Open(s.part)
+	rc, err := pkg.OpenXML(s.part)
 	if err != nil {
 		return nil, partErr("part", err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
-	rd := &drawingReader{data: map[string][]byte{}, budget: s.wb.maxPart}
+	rd := &drawingReader{sheet: s, data: map[string][]byte{}, budget: s.wb.maxPart}
 	var out []CellImage
+	// The pictures and files this call has met.
+	seen := map[*richImage]bool{}
+	files := map[*richFile]cellFile{}
 	row, col := -1, -1
 	for {
 		tok, err := d.Token()
@@ -292,29 +294,26 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 			}
 			// What the cells share counts, and is read, once.
 			pic := rich[vm-1]
-			if !pic.read {
-				pic.read = true
+			if !seen[pic] {
+				seen[pic] = true
 				if rd.budget -= int64(len(pic.alt)); rd.budget < 0 {
 					return out, fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
 				}
 			}
-			file := pic.file
-			if !file.read {
-				file.read = true
-				file.contentType = pkg.ContentType(file.part)
+			file, ok := files[pic.file]
+			if !ok {
+				file.contentType = pkg.ContentType(pic.file.part)
 				if !s.wb.noImages {
-					b, ok := rd.data[partKey(file.part)]
+					b, ok := rd.data[partKey(pic.file.part)]
 					if !ok {
-						if b, err = rd.read(pkg, file.part); err != nil {
-							if errors.Is(err, ErrTooLarge) {
-								err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-							}
+						if b, err = rd.read(pkg, pic.file.part); err != nil {
 							return out, err
 						}
-						rd.data[partKey(file.part)] = b
+						rd.data[partKey(pic.file.part)] = b
 					}
 					file.data = b
 				}
+				files[pic.file] = file
 			}
 			out = append(out, CellImage{Col: col, Row: row, AltText: pic.alt, ContentType: file.contentType, Data: file.data})
 		}
@@ -325,29 +324,30 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 type richImage struct {
 	file *richFile
 	alt  string
-	read bool // a cell using it was read
 }
 
 // richFile is the image part of one relationship, which many rich values
 // can share. Its name may be long: it is looked up once.
 type richFile struct {
 	part string
-	// The rest is filled when the first cell using it is read.
-	read        bool
+}
+
+// cellFile is what one CellImages call has of a richFile.
+type cellFile struct {
 	contentType string
 	data        []byte
 }
 
-// richImages returns the pictures of the workbook's value metadata blocks:
+// readRichImages returns the pictures of the workbook's value metadata blocks:
 // the one at vm-1, or nil, for a cell's vm attribute; none when the
 // workbook has no pictures in cells. Blocks naming the same rich value
 // share its richImage.
-func (wb *Workbook) richImages() ([]*richImage, error) {
+func (wb *Workbook) readRichImages() ([]*richImage, error) {
 	if wb.metadataPart == "" || wb.valueRelPart == "" || wb.richValuePart == "" || wb.structurePart == "" {
 		return nil, nil
 	}
 	read := func(part string, v any) error {
-		b, err := wb.pkg.Read(part)
+		b, err := wb.pkg.ReadXML(part)
 		if err != nil {
 			return partErr("part", err)
 		}

@@ -18,9 +18,10 @@ func TestListItemTextMacOS300(t *testing.T) {
 		{Node{Text: text, Children: []uint64{9}}, true},
 		{Node{Text: text, Children: []uint64{9, 10}}, false}, // a nested list too
 		{Node{Text: &Text{Value: "• x"}, Children: []uint64{10}}, false},
+		{Node{Text: &Text{Value: "• \ufffc", Runs: []TextRun{{Start: 4, End: 7, Image: 9}}}, Children: []uint64{9}}, true},
 	} {
-		if got := onlyTextLinks(&c.n); got != c.want {
-			t.Errorf("onlyTextLinks(%+v) = %v", c.n, got)
+		if got := onlyTextParts(&c.n); got != c.want {
+			t.Errorf("onlyTextParts(%+v) = %v", c.n, got)
 		}
 	}
 	// A dialog's message has its document's list items in it, but not the
@@ -42,8 +43,8 @@ func TestListItemTextMacOS300(t *testing.T) {
 func TestDocumentListIsNoTable300(t *testing.T) {
 	tr := &Tree{Nodes: map[uint64]*Node{
 		2: {ID: 2, Role: RoleList, Children: []uint64{3, 4}},
-		3: {ID: 3, Role: RoleListItem, Name: "•", Row: 1, Rows: 2, Text: &Text{Value: "•"}},
-		4: {ID: 4, Role: RoleListItem, Name: "• b", Row: 2, Rows: 2, Text: &Text{Value: "• b"}},
+		3: {ID: 3, Role: RoleListItem, Name: "•", Pos: 1, SetSize: 2, Text: &Text{Value: "•"}},
+		4: {ID: 4, Role: RoleListItem, Name: "• b", Pos: 2, SetSize: 2, Text: &Text{Value: "• b"}},
 	}}
 	if listTable(tr, tr.Nodes[2]) {
 		t.Error("a document's list is a table")

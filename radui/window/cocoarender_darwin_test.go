@@ -42,6 +42,7 @@ type cocoaFakeRenderer struct {
 	// What the display and its windows do from now on.
 	opening                            bool // the card is still being opened
 	newErr, readyErr, beginErr, endErr error
+	lost                               error // Err
 	notReady                           atomic.Bool
 	refused                            chan struct{} // Ready has said no
 	displays                           []*cocoaFakeDisplay
@@ -107,11 +108,11 @@ type cocoaFakeDisplay struct {
 	closes  int
 }
 
-func (d *cocoaFakeDisplay) Card() string {
+func (d *cocoaFakeDisplay) Card() render.Card {
 	if d.r.opening {
-		return ""
+		return render.Card{}
 	}
-	return "fake card"
+	return render.Card{Name: "fake card"}
 }
 
 func (d *cocoaFakeDisplay) Close() {
@@ -170,6 +171,11 @@ func (w *cocoaFakeWindow) use(what string) {
 func (w *cocoaFakeWindow) fail(err error) error {
 	w.failed = w.failed || err != nil
 	return err
+}
+
+func (w *cocoaFakeWindow) Err() error {
+	w.use("Err")
+	return w.fail(w.d.r.lost)
 }
 
 func (w *cocoaFakeWindow) Ready(size image.Point) (bool, error) {
@@ -882,6 +888,25 @@ func TestCocoaRenderError(t *testing.T) {
 		f.frame()
 		f.info(true, "")
 		f.pixel(f.w, 5, 5, cocoaFrameColor)
+	})
+}
+
+// A window at rest is drawn again when the card is lost, by the CPU: its last
+// frame may be lost too.
+func TestCocoaRenderLostAtRest(t *testing.T) {
+	cocoaRenderOnMain(t, func(f *cocoaRenderFixture) {
+		f.frame()
+		f.events()
+		f.r.lost = errors.New("crashed")
+		f.r.displays[0].wake()
+		if !cocoaResized(f.events(), f.w) {
+			t.Error("no new frame is asked for")
+		}
+		f.info(false, "crashed")
+		if n := f.window().closes; n != 1 {
+			t.Errorf("the Renderer's window was closed %d times", n)
+		}
+		f.cpu()
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sync"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
@@ -46,7 +47,11 @@ type ReaderOptions struct {
 
 	// Header holds extra request header fields, such as Authorization
 	// or User-Agent, sent with every request. Range, If-Range and
-	// Accept-Encoding are set by the package and override these.
+	// Accept-Encoding are set by the package and override these. On a
+	// redirect to a host that is neither the first one nor a subdomain
+	// of it, net/http drops Authorization and Cookie but not other
+	// fields: for a token in a field of its own, set
+	// Client.CheckRedirect.
 	Header http.Header
 
 	// Retry is the retry policy for network errors and transient
@@ -140,6 +145,9 @@ func NewReader(ctx context.Context, rawURL string, opt *ReaderOptions) (*Reader,
 	}
 	if o.CacheBlocks < 0 || int64(o.BlockSize)*int64(o.CacheBlocks) > MaxCacheBytes {
 		return nil, fmt.Errorf("download: CacheBlocks %d out of range (cache over %d bytes)", o.CacheBlocks, MaxCacheBytes)
+	}
+	if _, err := redact.Parse(rawURL); err != nil {
+		return nil, fmt.Errorf("download: %w", err)
 	}
 	if _, err := http.NewRequest(http.MethodGet, rawURL, nil); err != nil {
 		return nil, fmt.Errorf("download: %w", err)
@@ -476,8 +484,7 @@ func (r *Reader) fetchOnce(ctx context.Context, first, last int64) ([]byte, erro
 	if !ok || f != first || l != last {
 		return nil, retry.Permanent(fmt.Errorf("%w: got %q for bytes %d-%d", ErrNoRange, resp.Header.Get("Content-Range"), first, last))
 	}
-	if v := validatorOf(resp); (r.val.etag != "" && v.etag != "" && v.etag != r.val.etag) ||
-		(r.val.etag == "" && r.val.lastModified != "" && v.lastModified != "" && v.lastModified != r.val.lastModified) {
+	if r.val.conflicts(resp) {
 		return nil, retry.Permanent(ErrChanged)
 	}
 	return r.readBody(ctx, resp.Body, last-first+1)

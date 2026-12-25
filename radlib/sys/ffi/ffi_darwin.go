@@ -33,11 +33,8 @@ const (
 	RTLD_GLOBAL = 0x8
 )
 
-// RTLD_DEFAULT searches every loaded image in dlsym.
-//
-// Experimental: here it is a uintptr and on Linux a Library; the two
-// will be made one. Library(RTLD_DEFAULT) works with both.
-const RTLD_DEFAULT = ^uintptr(1) // (void *)-2
+// RTLD_DEFAULT is a pseudo-handle: its Sym searches every loaded image.
+const RTLD_DEFAULT = Library(^uintptr(1)) // (void *)-2
 
 const (
 	maxInt   = 8

@@ -2,6 +2,7 @@ package lspedit
 
 import (
 	"errors"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -34,10 +35,14 @@ type extras struct {
 	diag, fold, hint, lens puller
 	unwatch                func()
 
-	// The lines that were last asked for inlay hints, in the text of
-	// hintVer.
-	hintCover lsp.Span
+	// The runs of lines that were last asked for inlay hints, in the
+	// text of hintVer.
+	hintCover []lsp.Span
 	hintVer   int32
+	// hintWhole is set when the server gives hints far outside the range
+	// it is asked for, so that several asks would each bring the whole
+	// file's; hintSplit when the whole was too much all the same.
+	hintWhole, hintSplit bool
 	// scrollTimer stops the timer that follows a scroll, nil for none.
 	scrollTimer func()
 
@@ -169,33 +174,63 @@ func (p *puller) stop() {
 // pull waits for r, the request p made, and gives its answer to apply when
 // it is about the text as it is now.
 func pull[T any](b *Binding, p *puller, r *lsp.Pending[T], apply func(T)) {
+	pullAll(b, p, []*lsp.Pending[T]{r}, func(res []T) { apply(res[0]) }, nil)
+}
+
+// pullAll is pull for the requests that one ask of p made, whose answers
+// apply takes together, in their order. A part with too much in it is left
+// out; when all are, tooLarge, if not nil, reports whether to ask again.
+func pullAll[T any](b *Binding, p *puller, rs []*lsp.Pending[T], apply func([]T), tooLarge func() bool) {
 	p.seq++
 	seq := p.seq
-	p.busy, p.cancel = true, r.Cancel
-	wait(b, r, func(res T, err error) {
-		if seq != p.seq {
-			return // cancelled, or replaced by a later ask
+	p.busy, p.cancel = true, func() {
+		for _, r := range rs {
+			r.Cancel()
 		}
-		p.busy, p.cancel = false, nil
-		again := p.again
-		p.again = false
-		switch {
-		case err == nil:
-			p.tries = 0
-			if r.Version() == b.doc.Version() {
-				apply(res)
+	}
+	res := make([]T, len(rs))
+	left, large := len(rs), 0
+	var failed error
+	for i, r := range rs {
+		wait(b, r, func(x T, err error) {
+			if seq != p.seq {
+				return // cancelled, or replaced by a later ask
 			}
-		case errors.Is(err, lsp.ErrClosed), errors.Is(err, lsp.ErrTooLarge):
-			// The server is gone, or there is too much to show.
-		case p.tries < semRetries:
-			// Such as "content modified" while the server starts.
-			p.tries++
-			b.later(p, semRetryDelay, false)
-		}
-		if again && p.ask != nil {
-			p.ask()
-		}
-	})
+			res[i] = x
+			switch {
+			case errors.Is(err, lsp.ErrTooLarge):
+				large++
+			case err != nil && failed == nil:
+				failed = err
+			}
+			if left--; left > 0 {
+				return
+			}
+			p.busy, p.cancel = false, nil
+			again := p.again
+			p.again = false
+			switch {
+			case failed == nil:
+				p.tries = 0
+				older := func(r *lsp.Pending[T]) bool { return r.Version() != b.doc.Version() }
+				switch {
+				case large == len(rs):
+					again = tooLarge != nil && tooLarge() || again
+				case !slices.ContainsFunc(rs, older):
+					apply(res)
+				}
+			case errors.Is(failed, lsp.ErrClosed):
+				// The server is gone.
+			case p.tries < semRetries:
+				// Such as "content modified" while the server starts.
+				p.tries++
+				b.later(p, semRetryDelay, false)
+			}
+			if again && p.ask != nil {
+				p.ask()
+			}
+		})
+	}
 }
 
 // refreshed notes, on the client's dispatch goroutine, that the server

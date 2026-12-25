@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/pdfexport"
 )
@@ -111,7 +112,11 @@ func TestLayoutsFixed(t *testing.T) {
 func TestLayoutsWidgetAgain(t *testing.T) {
 	src := "# Trip\n\n" + strings.Repeat("A paragraph of text that is long enough to be broken into lines.\n\n", 80) +
 		"| a | b |\n|---|---|\n| 1 | 2 |\n"
-	opt := &Options{Title: "Trip", PDF: &pdfexport.Options{PageNumbers: true,
+	theme, err := testtheme.New(widget.Light) // CI has no fonts
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := &Options{Title: "Trip", PDF: &pdfexport.Options{Theme: theme, PageNumbers: true,
 		Info: pdf.Info{Created: time.Unix(1, 0)}}}
 	view := widget.NewMarkdownView(src)
 	pages := map[pdf.Size]int{}

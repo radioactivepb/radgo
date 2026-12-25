@@ -781,7 +781,8 @@ type MenuBar struct {
 	open   int
 	hover  int
 	close  func()
-	native bool // the menus are in the system menu bar (Root.syncMenu)
+	ptr    gfx.Point // where the pointer was last seen on the bar
+	native bool      // the menus are in the system menu bar (Root.syncMenu)
 }
 
 // NewMenuBar returns an empty menu bar.
@@ -941,10 +942,18 @@ func (b *MenuBar) Event(e Event) bool {
 			b.hover = i
 			b.Invalidate()
 		}
-		if b.open >= 0 && i >= 0 && i != b.open {
-			b.openMenu(i) // slide between open menus
+		// Slide between open menus, but only when the pointer moved: a menu
+		// that opens or closes sends a pointer at rest here again, and Left
+		// and Right would then never leave the title under it.
+		moved := pe.Kind != PointerLeave && pe.Pos != b.ptr
+		if moved {
+			b.ptr = pe.Pos
+		}
+		if moved && b.open >= 0 && i >= 0 && i != b.open {
+			b.openMenu(i)
 		}
 	case PointerDown:
+		b.ptr = pe.Pos
 		if i := b.titleAt(pe.Pos); i >= 0 {
 			if i == b.open {
 				b.openMenu(-1)

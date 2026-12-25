@@ -56,9 +56,7 @@ func decorationsE2E(t *testing.T, a *App, hold time.Duration, o Options) {
 		for end := time.Now().Add(d); time.Now().Before(end); {
 			for e := range a.PollTimeout(20 * time.Millisecond) {
 				if e, ok := e.(TitleBarEvent); ok {
-					if custom = e.Custom; custom != w.CustomTitleBar() {
-						t.Error("TitleBarEvent and CustomTitleBar differ")
-					}
+					custom = e.Custom // the last one holds
 				}
 			}
 			if w.NeedsFrame() && !w.FramePending() {
@@ -102,6 +100,12 @@ func decorationsE2E(t *testing.T, a *App, hold time.Duration, o Options) {
 	}
 	w.SetDecorations(true)
 	check("on", true, 420, 310)
+	for range 3 { // faster than the desktop answers
+		w.SetDecorations(false)
+		w.SetDecorations(true)
+		run(hold / 8)
+	}
+	check("off and on three times", true, 420, 310)
 
 	w.SetMaximized(true)
 	run(2 * hold)

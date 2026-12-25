@@ -189,7 +189,20 @@ func cut(pts []drawing.Point, spare *[]drawing.Point, r rect) []drawing.Point {
 		for _, q := range in {
 			now := over(q)
 			if (was < 0) != (now < 0) {
-				out = append(out, prev.Lerp(q, was/(was-now)))
+				// It is on the side, however far away the ends are: off it
+				// by rounding, it could end up beyond the view.
+				m := prev.Lerp(q, was/(was-now))
+				switch side {
+				case 0:
+					m.X = r.min.X
+				case 1:
+					m.X = r.max.X
+				case 2:
+					m.Y = r.min.Y
+				default:
+					m.Y = r.max.Y
+				}
+				out = append(out, m)
 			}
 			if now >= 0 {
 				out = append(out, q)

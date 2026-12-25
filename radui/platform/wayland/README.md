@@ -127,6 +127,7 @@ func main() {
   - [func (c \*Conn) Lookup(id uint32) Object](<#Conn.Lookup>)
   - [func (c \*Conn) Register(p \*Proxy, obj Object)](<#Conn.Register>)
   - [func (c \*Conn) Roundtrip() error](<#Conn.Roundtrip>)
+  - [func (c \*Conn) Sync() (\*Callback, error)](<#Conn.Sync>)
   - [func (c \*Conn) Wake()](<#Conn.Wake>)
 - [type CursorShapeDevice](<#CursorShapeDevice>)
   - [func (c \*CursorShapeDevice) Destroy() error](<#CursorShapeDevice.Destroy>)
@@ -1040,6 +1041,17 @@ func (c *Conn) Roundtrip() error
 ```
 
 Roundtrip sends wl\_display.sync and dispatches events until the server answers, so every request sent before it has been processed. Event handlers run while it waits. Errors are those of Dispatch, or of sending the request.
+
+<a name="Conn.Sync"></a>
+### func (\*Conn) Sync
+
+```go
+func (c *Conn) Sync() (*Callback, error)
+```
+
+Sync sends wl\_display.sync: OnDone of the returned Callback runs when the server has processed every request sent before it. It is Roundtrip for a program that has its own Dispatch loop.
+
+Experimental: new in 0.6.
 
 <a name="Conn.Wake"></a>
 ### func (\*Conn) Wake

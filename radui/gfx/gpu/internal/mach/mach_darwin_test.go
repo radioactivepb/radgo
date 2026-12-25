@@ -8,9 +8,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/internal/testutil"
 )
 
@@ -252,6 +255,19 @@ func TestNoMemory(t *testing.T) {
 		if m, err := NewMemory(n); err == nil {
 			t.Errorf("NewMemory(%d) = %d bytes", n, len(m.Bytes()))
 		}
+	}
+}
+
+func TestUrgent(t *testing.T) {
+	runtime.LockOSThread() // and the thread ends with the test
+	if err := objc.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Urgent(); err != nil {
+		t.Fatal(err)
+	}
+	if got := uint32(ffi.Call(objc.Func("qos_class_self"))); got != userInteractive {
+		t.Errorf("the thread's class is %#x", got)
 	}
 }
 

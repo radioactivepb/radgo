@@ -16,6 +16,9 @@ var (
 	ErrEnded = errors.New("mach: the other process has ended")
 	// ErrTime means that nothing came, or could be sent, in time.
 	ErrTime = errors.New("mach: it took too long")
+	// ErrSandbox means that macOS doesn't let the app open a door, as in
+	// Apple's App Sandbox.
+	ErrSandbox = errors.New("mach: the app runs in a sandbox")
 )
 
 // Values from the headers in mach/.
@@ -34,6 +37,7 @@ const (
 	optionTimeout     = 0x100
 	optionAudit       = 3 << 24 // the trailer says which process sent it
 
+	notPrivileged   = 1100 // BOOTSTRAP_NOT_PRIVILEGED
 	noDestination   = 0x10000003
 	sendTimedOut    = 0x10000004
 	receiveTimedOut = 0x10004003
@@ -80,6 +84,8 @@ func result(name string, r uint32) error {
 	switch r {
 	case 0:
 		return nil
+	case notPrivileged:
+		return ErrSandbox
 	case noDestination:
 		return ErrEnded
 	case sendTimedOut, receiveTimedOut:
@@ -155,7 +161,8 @@ type Door struct {
 	port uint32
 }
 
-// Open opens a door. Its name can't be guessed.
+// Open opens a door. Its name can't be guessed. An error means that this app
+// can't have one at all.
 func Open() (*Door, error) {
 	if err := objc.Load(); err != nil {
 		return nil, err

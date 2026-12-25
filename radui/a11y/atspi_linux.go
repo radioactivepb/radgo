@@ -358,7 +358,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	}
 	a.desktop, _ = vs[0].([]any)
 	if len(a.desktop) != 2 {
-		a.desktop = nullRef()
+		a.desktop = a.nullRef()
 	}
 	// Assistive technologies set org.a11y.Status; follow it.
 	a.session.callCtx(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
@@ -776,7 +776,10 @@ func cleanList[T any](vs []T, f func(T) (T, bool)) ([]T, bool) {
 	return vs, false
 }
 
-func nullRef() []any { return []any{"", nullPath} }
+// nullRef is the reference to no object. It names this program, as ATK's
+// bridge does: libatspi aborts its caller (Orca) on an empty name in a
+// Hyperlink's reference.
+func (a *Adapter) nullRef() []any { return []any{a.bus.c.Name, nullPath} }
 
 func (a *Adapter) ref(win uint32, id uint64) []any {
 	return []any{a.bus.c.Name, nodePath(win, id)}
@@ -1299,7 +1302,7 @@ func (a *Adapter) parentRef(t target) []any {
 	if id, _, ok := t.parent(); ok {
 		return a.ref(t.win, id)
 	}
-	return nullRef()
+	return a.nullRef()
 }
 
 func (a *Adapter) indexInParent(t target) int32 {
@@ -1329,7 +1332,7 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 		cs := a.children(t)
 		i := arg[int32](vs, 0)
 		if i < 0 || int(i) >= len(cs) {
-			return "(so)", []any{nullRef()}, nil, true
+			return "(so)", []any{a.nullRef()}, nil, true
 		}
 		return "(so)", []any{cs[i]}, nil, true
 	case "GetChildren":
@@ -1569,7 +1572,7 @@ func (a *Adapter) component(t target, member string, vs []any) (string, []any, *
 		}
 		hit := a.hit(t, px, py)
 		if hit == 0 {
-			return "(so)", []any{nullRef()}, nil, true
+			return "(so)", []any{a.nullRef()}, nil, true
 		}
 		return "(so)", []any{a.ref(t.win, hit)}, nil, true
 	case "GetLayer":

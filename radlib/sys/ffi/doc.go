@@ -119,15 +119,9 @@
 //
 // # Status
 //
-// Stable: on macOS inside the compatibility promise (API.md, "Stability
-// and experimental packages"), except for what is marked Experimental:
-// Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and
-// SetStubTrigger, which exist for radui's macOS backend. The Linux backend
-// is outside the promise as a whole (see "Linux" above), also where it has
-// the same names.
-//
-// A new Go release can break the package, on every system: it calls C
-// through functions of the Go runtime that are not public.
+// Experimental: it calls C through parts of the Go runtime that are not
+// public, so a new Go release can break it, and its Linux backend is not
+// finished.
 //
 // Live tests (live_darwin_test.go and callback_darwin_test.go), with
 // callbacks (NewCallback) and 32-bit float and integer arguments and

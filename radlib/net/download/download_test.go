@@ -655,6 +655,7 @@ func TestDownloadMeta(t *testing.T) {
 		{etag: `"a-b"`, length: 5, source: sourceOf("https://example.org/f")},
 		{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: -1, source: sourceOf("https://example.org/f")},
 		{etag: `"x"`, lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: 0, source: sourceOf("https://example.org/f")},
+		{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: 1, source: sourceOf("https://example.org/f"), query: queryOf("https://example.org/f?a")},
 	} {
 		got, ok := parseMeta(v.marshal())
 		if !ok || got != v {
@@ -668,6 +669,7 @@ func TestDownloadMeta(t *testing.T) {
 	for _, bad := range []string{
 		"radlib-download 1\netag \"x\"\nlength 5\n", // no source
 		"radlib-download 1\netag \"x\"\nsource 12\nlength 5\n",
+		"radlib-download 1\netag \"x\"\n" + source + "query 12\nlength 5\n",
 		"", "radlib-download 1\n", "radlib-download 1\n" + source + "length 5\n",
 		"radlib-download 1\netag W/\"x\"\n" + source + "length 5\n",
 		"radlib-download 1\netag \"x\"\n" + source + "length -2\n",

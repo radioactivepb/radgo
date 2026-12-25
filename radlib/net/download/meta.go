@@ -25,12 +25,13 @@ type validator struct {
 	lastModified string // "" if none
 	length       int64  // the file's size, -1 when unknown
 	source       string // sourceOf the URL asked for; "" for a Reader's
+	query        string // queryOf the URL asked for, when there is no etag
 }
 
 // sourceOf returns the hash of rawURL that a ".part.meta" file keeps, so
 // that the bytes one URL gave are never continued from another, whose
 // server may use the same validator by chance or on purpose. The query is
-// left out, since signed download links change it for each request; so are
+// left out (see queryOf), since signed download links change it for each request; so are
 // the user name and password. It is a hash because a path may be private.
 func sourceOf(rawURL string) string {
 	id := rawURL
@@ -41,7 +42,19 @@ func sourceOf(rawURL string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// isSource reports whether s looks like a result of sourceOf.
+// queryOf returns the hash of rawURL's query. The query may name another file
+// (/get?id=2), and two files often have the same date, so a date continues
+// only the bytes of the same query. A strong entity tag does it for any.
+func queryOf(rawURL string) string {
+	var q string
+	if u, err := url.Parse(rawURL); err == nil {
+		q = u.RawQuery
+	}
+	sum := sha256.Sum256([]byte(q))
+	return hex.EncodeToString(sum[:])
+}
+
+// isSource reports whether s looks like a result of sourceOf or queryOf.
 func isSource(s string) bool {
 	b, err := hex.DecodeString(s)
 	return err == nil && len(b) == sha256.Size
@@ -145,6 +158,9 @@ func (v validator) marshal() []byte {
 		b.WriteString("last-modified " + v.lastModified + "\n")
 	}
 	b.WriteString("source " + v.source + "\n")
+	if v.query != "" {
+		b.WriteString("query " + v.query + "\n")
+	}
 	b.WriteString("length " + strconv.FormatInt(v.length, 10) + "\n")
 	return b.Bytes()
 }
@@ -180,6 +196,11 @@ func parseMeta(data []byte) (v validator, ok bool) {
 				return validator{}, false
 			}
 			v.source = val
+		case "query":
+			if !isSource(val) {
+				return validator{}, false
+			}
+			v.query = val
 		case "length":
 			n, err := strconv.ParseInt(val, 10, 64)
 			if err != nil || n < -1 {
@@ -196,9 +217,10 @@ func parseMeta(data []byte) (v validator, ok bool) {
 	return v, true
 }
 
-// readMeta reads the validator file name, for bytes that came from source.
+// readMeta reads the validator file name, for bytes that rawURL is to
+// continue: ok is false when they came from another URL.
 // Anything but a regular file there is no validator.
-func readMeta(name, source string) (validator, bool) {
+func readMeta(name, rawURL string) (validator, bool) {
 	lfi, err := os.Lstat(name)
 	if err != nil || !lfi.Mode().IsRegular() {
 		return validator{}, false
@@ -216,7 +238,7 @@ func readMeta(name, source string) (validator, bool) {
 		return validator{}, false
 	}
 	v, ok := parseMeta(data)
-	if !ok || v.source != source {
+	if !ok || v.source != sourceOf(rawURL) || (v.etag == "" && v.query != queryOf(rawURL)) {
 		return validator{}, false
 	}
 	return v, true

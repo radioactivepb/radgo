@@ -141,7 +141,7 @@ func TestLoopbackPageArrives(t *testing.T) {
 }
 
 func TestLoopbackIssuer(t *testing.T) {
-	c := &Config{ClientID: "app", AuthURL: "http://as.example/auth", TokenURL: "http://as.example/token", Issuer: "https://as.example"}
+	c := &Config{ClientID: "app", AuthURL: "http://as.example/auth", TokenURL: "https://as.example/token", Issuer: "https://as.example"}
 	_, err := c.AuthorizeLoopback(context.Background(), func(authURL string) error {
 		u, err := url.Parse(authURL)
 		if err != nil {

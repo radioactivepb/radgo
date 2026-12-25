@@ -4,6 +4,8 @@ package serial
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"syscall"
 	"testing"
@@ -28,6 +30,8 @@ func TestPortLostErr(t *testing.T) {
 		{syscall.ENOTTY, syscall.ENOTTY, true},
 		{os.ErrClosed, syscall.EIO, false},
 		{ErrUnsupported, syscall.EIO, false},
+		{io.EOF, nil, true},
+		{fmt.Errorf("%w: %w", io.EOF, syscall.EIO), syscall.EIO, true}, // from read
 	} {
 		err := lostErr(c.err, func() error { return c.settings })
 		if errors.Is(err, ErrPortLost) != c.lost {

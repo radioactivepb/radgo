@@ -27,8 +27,11 @@ type Query struct {
 	Reverse bool
 	// Limit is the most records to return; 0 means no limit.
 	Limit int
-	// After continues a paged query: the next value Page returned. The
-	// other fields must be the same as for that page.
+	// After continues a paged query: the next value Page returned; empty
+	// is the first page. The
+	// other fields must be the same as for that page. A value from another
+	// index, or from before New built the index again (after a migration, or
+	// a change of Unique), gives ErrAfter: start again from the first page.
 	After []byte
 }
 
@@ -120,7 +123,10 @@ func (c *Collection[T]) query(tx *kv.Tx, q Query, fn func(k []byte, v T) bool) e
 			hi = e
 		}
 	}
-	if q.After != nil {
+	if len(q.After) > 0 {
+		if !bytes.HasPrefix(q.After, base) {
+			return fmt.Errorf("table: %s: Query.After is not from a page of this query: %w", c.name, ErrAfter)
+		}
 		if q.Reverse {
 			if hi == nil || bytes.Compare(q.After, hi) < 0 {
 				hi = q.After

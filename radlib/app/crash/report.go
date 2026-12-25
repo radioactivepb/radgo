@@ -300,7 +300,9 @@ func (rep *Report) WriteTo(w io.Writer) (int64, error) {
 // newRedactor returns a function that replaces the home folder home (and
 // the folder it links to) with "~" in a text, then applies extra. On
 // Windows and macOS, whose file systems usually ignore case, ASCII case
-// is ignored; on Windows the forward-slash form is replaced as well.
+// is ignored; on Windows any run of slashes and backslashes separates the
+// folders, since paths are written with either, and quoting, as by %q and
+// slog's TextHandler, doubles backslashes.
 func newRedactor(home, goos string, extra func(string) string) func(string) string {
 	var homes []string
 	add := func(h string) {
@@ -320,17 +322,11 @@ func newRedactor(home, goos string, extra func(string) string) func(string) stri
 		if real, err := filepath.EvalSymlinks(home); err == nil {
 			add(real)
 		}
-		if goos == "windows" {
-			for _, h := range homes {
-				add(strings.ReplaceAll(h, `\`, "/"))
-			}
-		}
 	}
 	sort.Slice(homes, func(i, j int) bool { return len(homes[i]) > len(homes[j]) })
-	fold := goos == "windows" || goos == "darwin"
 	return func(s string) string {
 		for _, h := range homes {
-			s = replacePath(s, h, "~", fold)
+			s = replacePath(s, h, "~", goos)
 		}
 		if extra != nil {
 			s = extra(s)
@@ -341,24 +337,24 @@ func newRedactor(home, goos string, extra func(string) string) func(string) stri
 
 // replacePath replaces p in s with with where p is a whole path prefix:
 // not preceded or followed by a byte that could be part of a file name.
-func replacePath(s, p, with string, fold bool) string {
+func replacePath(s, p, with, goos string) string {
 	var b strings.Builder
 	done := 0 // s[:done] is in b
-	for i := 0; i <= len(s)-len(p); {
-		j := index(s[i:], p, fold)
-		if j < 0 {
-			break
+	for i := 0; i < len(s); {
+		n := 0
+		// A path that starts with separators (\\server) is looked for only at
+		// the first of a run of them.
+		if i == 0 || !nameByte(s[i-1]) && !(isSep(p[0], goos) && isSep(s[i-1], goos)) {
+			n = pathPrefix(s[i:], p, goos)
 		}
-		j += i
-		end := j + len(p)
-		if (j == 0 || !nameByte(s[j-1])) && (end == len(s) || !nameByte(s[end])) {
-			b.WriteString(s[done:j])
-			b.WriteString(with)
-			done = end
-			i = end
-		} else {
-			i = j + 1
+		if n == 0 || i+n < len(s) && nameByte(s[i+n]) {
+			i++
+			continue
 		}
+		b.WriteString(s[done:i])
+		b.WriteString(with)
+		i += n
+		done = i
 	}
 	if done == 0 {
 		return s
@@ -367,33 +363,42 @@ func replacePath(s, p, with string, fold bool) string {
 	return b.String()
 }
 
-// index is strings.Index, ignoring ASCII case when fold is set.
-func index(s, sub string, fold bool) int {
-	if !fold {
-		return strings.Index(s, sub)
-	}
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if asciiEqualFold(s[i:i+len(sub)], sub) {
-			return i
+// pathPrefix returns the length of the path p at the start of s, compared
+// as newRedactor says, or 0 if s does not start with it.
+func pathPrefix(s, p, goos string) int {
+	fold := goos == "windows" || goos == "darwin"
+	i, j := 0, 0
+	for j < len(p) {
+		if i == len(s) {
+			return 0
 		}
+		if isSep(p[j], goos) && isSep(s[i], goos) {
+			for i < len(s) && isSep(s[i], goos) {
+				i++
+			}
+			for j < len(p) && isSep(p[j], goos) {
+				j++
+			}
+			continue
+		}
+		if s[i] != p[j] && !(fold && lower(s[i]) == lower(p[j])) {
+			return 0
+		}
+		i++
+		j++
 	}
-	return -1
+	return i
 }
 
-func asciiEqualFold(a, b string) bool {
-	for i := 0; i < len(a); i++ {
-		x, y := a[i], b[i]
-		if 'A' <= x && x <= 'Z' {
-			x += 'a' - 'A'
-		}
-		if 'A' <= y && y <= 'Z' {
-			y += 'a' - 'A'
-		}
-		if x != y {
-			return false
-		}
+// isSep reports whether c is a separator that quoting may repeat, or that
+// may be written in two ways.
+func isSep(c byte, goos string) bool { return goos == "windows" && (c == '\\' || c == '/') }
+
+func lower(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		c += 'a' - 'A'
 	}
-	return true
+	return c
 }
 
 // nameByte reports whether c can be part of a file name next to a path

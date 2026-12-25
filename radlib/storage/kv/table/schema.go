@@ -44,6 +44,13 @@ func (c *Collection[T]) readMeta(b *kv.Bucket) (meta, error) {
 		m.fresh = true
 		return m, nil
 	}
+	// A later version of this package that changes the layout sets metaFmt,
+	// so that this one leaves the collection alone.
+	if _, ok, err := b.Get([]byte(metaFmt)); err != nil {
+		return m, err
+	} else if ok {
+		return m, fmt.Errorf("table: %s has a newer layout: %w", c.name, ErrNewerSchema)
+	}
 	if m.version, ok = readUvarint(ver); !ok {
 		return m, bad("version")
 	}
@@ -67,6 +74,9 @@ func (c *Collection[T]) readMeta(b *kv.Bucket) (meta, error) {
 		id, ok := readUvarint(v[:len(v)-1])
 		if !ok || id >= m.next {
 			return m, bad("index")
+		}
+		if v[len(v)-1] > 1 {
+			return m, fmt.Errorf("table: %s has an index of a newer kind: %w", c.name, ErrNewerSchema)
 		}
 		m.idx[string(kv[0][len(metaIdx):])] = metaIndex{id: id, unique: v[len(v)-1]&1 != 0}
 	}
@@ -120,6 +130,13 @@ func (c *Collection[T]) open(tx *kv.Tx) error {
 	for name, mi := range m.idx {
 		if x, ok := c.byName[name]; ok && x.Unique == mi.unique {
 			continue
+		}
+		if mi.unique {
+			// Without the index this program could store two records with
+			// the same value, and the one that declares it, probably a
+			// newer version, could not open the collection any more.
+			return fmt.Errorf("table: %s has the unique index %q, which this program does not declare as unique (dropping it takes a migration): %w",
+				c.name, name, ErrNewerSchema)
 		}
 		if err := dropPrefix(b, idxKeyPrefix(mi.id)); err != nil {
 			return err
@@ -339,8 +356,8 @@ func (c *Collection[T]) migrate(b *kv.Bucket, from uint64) error {
 // Check reports whether the stored records and index entries agree: every
 // record decodes and is stored under its own key, every index entry it
 // should have is there, and there are no others (entries of an index the
-// schema does not declare count as others; New drops them, except on a
-// read-only DB). Errors it finds wrap ErrInconsistent.
+// schema does not declare count as others; on a DB that is not read-only New
+// drops them or fails). Errors it finds wrap ErrInconsistent.
 func (c *Collection[T]) Check(tx *kv.Tx) error {
 	b, err := c.bucket(tx)
 	if err != nil {

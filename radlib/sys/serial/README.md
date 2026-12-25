@@ -119,6 +119,9 @@ var (
     // hardware flow control and CTS held off, or a driver that never
     // reports the queue empty. The bytes may still go out later; Drain
     // can be called again.
+    //
+    // Experimental: Drain has no context, gives up after a second on Windows and
+    // never on Linux and macOS, where it also holds up Close.
     ErrDrainStalled = errors.New("serial: drain stalled")
 )
 ```
@@ -346,6 +349,8 @@ func (p *Port) Drain() error
 Drain waits until everything written has been transmitted. Some USB adapters report this as soon as the bytes reach the adapter.
 
 On Windows Drain gives up with an error matching ErrDrainStalled when the output queue has not shrunk for about a second, and Close ends a Drain in progress within a few milliseconds. On Linux and macOS Drain is tcdrain, which has no limit, and Close waits for it: with hardware flow control and CTS held off that can be forever. A signal does not end it early: Drain retries the call when it is interrupted (EINTR). After the device goes away the error matches ErrPortLost, as Write's does.
+
+Experimental: Drain has no context, gives up after a second on Windows and never on Linux and macOS, where it also holds up Close.
 
 <a name="Port.ModemStatus"></a>
 ### func (\*Port) ModemStatus

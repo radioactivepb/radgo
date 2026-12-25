@@ -112,8 +112,10 @@ func readHead(r io.Reader, max int64) ([]byte, error) {
 
 // Fetch gets rawURL with an HTTP GET and returns its metadata, as Parse
 // does for the response body. Relative URLs resolve against the URL
-// after redirects. A non-2xx status gives a *StatusError; a response
-// that is not HTML gives ErrNotHTML.
+// after redirects. A user name and password in rawURL are sent to the
+// page's server, for the page and a manifest there, and are not in the
+// Page. A non-2xx status gives a *StatusError; a response that is not HTML
+// gives ErrNotHTML.
 func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error) {
 	var o Options
 	if opts != nil {
@@ -139,7 +141,7 @@ func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error) {
 		return nil, err
 	}
 	if o.FollowManifest && page.Manifest != "" {
-		icons, err := fetchManifest(ctx, page.Manifest, &o)
+		icons, err := fetchManifest(ctx, withUser(page.Manifest, resp.Request.URL), &o)
 		if err != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -153,16 +155,29 @@ func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error) {
 	return page, nil
 }
 
+// withUser gives manifest the user name and password of page when it is on
+// the same origin, which may ask for them too; the links of a Page have none.
+func withUser(manifest string, page *url.URL) string {
+	u, err := url.Parse(manifest)
+	if err != nil || page.User == nil || u.User != nil {
+		return manifest
+	}
+	if a, b := standardURL(u), standardURL(page); a == nil || b == nil || a.Origin() != b.Origin() {
+		return manifest
+	}
+	u.User = page.User
+	return u.String()
+}
+
 // StatusError is returned by Fetch for a response status outside 2xx.
 type StatusError struct {
-	// URL is the URL asked for, with any password it held; Error hides
-	// the password.
+	// URL is the URL asked for, with "xxxxx" for a password in it.
 	URL        string
 	StatusCode int
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("pagemeta: %s: HTTP status %d", redact.URL(e.URL), e.StatusCode)
+	return fmt.Sprintf("pagemeta: %s: HTTP status %d", e.URL, e.StatusCode)
 }
 
 func get(ctx context.Context, rawURL string, o *Options, accept string) (*http.Response, error) {
@@ -191,7 +206,7 @@ func get(ctx context.Context, rawURL string, o *Options, accept string) (*http.R
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		resp.Body.Close()
-		return nil, &StatusError{URL: u.String(), StatusCode: resp.StatusCode}
+		return nil, &StatusError{URL: redact.URL(u.String()), StatusCode: resp.StatusCode}
 	}
 	return resp, nil
 }

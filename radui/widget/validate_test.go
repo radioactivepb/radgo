@@ -496,3 +496,56 @@ func TestValidateAccessInvalid(t *testing.T) {
 		t.Fatal("a warning or a cleared error should not mark the field invalid")
 	}
 }
+
+// A message that appears because a press took the focus gets its room
+// at the release, so the click lands on what was pressed.
+func TestValidateOnBlurDoesNotEatClick(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		field func() (w, focus Widget)
+		edit  func(r *Root)
+	}{
+		{"text field", func() (Widget, Widget) {
+			f := NewTextField("Password")
+			f.Validate = func(string) error { return FieldWarning("Short password") }
+			return f, f
+		}, func(r *Root) { typeText(r, "abc") }},
+		{"spin box", func() (Widget, Widget) {
+			s := NewSpinBox(0, 10, 1, 1, nil)
+			s.Validate = func(float64) error { return errors.New("Too many") }
+			return s, s.Field()
+		}, func(r *Root) { typeText(r, "5") }},
+		{"composition", func() (Widget, Widget) {
+			f := NewTextField("Name")
+			f.Validate = func(string) error { return FieldWarning("Unusual name") }
+			return f, f
+		}, func(r *Root) {
+			r.Handle(window.IMEEvent{Preedit: "abc", CursorBegin: -1, CursorEnd: -1})
+		}},
+	} {
+		w, focus := tc.field()
+		n := 0
+		b := NewButton("Create", func() { n++ })
+		r, _ := newTestRoot(t, 400, 400, Column(w, b).WithAlign(AlignStart))
+		r.SetFocus(focus)
+		r.Frame()
+		tc.edit(r)
+		r.Frame()
+		h, wr := w.WidgetBase().Bounds().H, b.WindowRect()
+		x, y := wr.X+wr.W/2, wr.Y+2 // the edge that moves away first
+		move(r, x, y)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+		r.Frame() // a real press lasts several frames
+		if b.WindowRect() != wr {
+			t.Errorf("%s: the button moved during the press", tc.name)
+		}
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y})
+		r.Frame()
+		if n != 1 {
+			t.Errorf("%s: OnClick ran %d times", tc.name, n)
+		}
+		if got := w.WidgetBase().Bounds().H; got <= h {
+			t.Errorf("%s: after the release the field is %v tall, was %v: no room for the message", tc.name, got, h)
+		}
+	}
+}

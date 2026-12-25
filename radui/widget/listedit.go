@@ -132,9 +132,20 @@ func (le *listEdit) beginCell(h editHost, i, col int) bool {
 		return false
 	}
 	f.focusHook = func(in bool) {
-		if !in && le.field == f {
-			le.end(h, true) // the user clicked or tabbed away
+		if in || le.field != f {
+			return
 		}
+		// A menu the field opened (its context menu) is part of the
+		// edit, which goes on if the focus comes back when it closes.
+		r := b.root
+		if r.menuTookFocus(f, func() {
+			if le.field == f && b.root == r && r.focus != Widget(f) {
+				le.end(h, true)
+			}
+		}) {
+			return
+		}
+		le.end(h, true) // the user clicked or tabbed away
 	}
 	le.field, le.row, le.col, le.orig = f, i, col, orig
 	b.children = append(slices.Clone(b.children), f)
@@ -188,6 +199,10 @@ func (le *listEdit) endKeep(h editHost, commit, keep bool) bool {
 	le.field = nil // first: the focus move below runs the field's focus hook
 	b := h.WidgetBase()
 	r := b.root
+	if r != nil {
+		// Its context menu goes with it, and hands the focus back.
+		r.closeMenus(func(l *Layer) bool { return l.Owner == Widget(f) })
+	}
 	if r.focusWithin(f) {
 		if me := b.self; me != nil && canFocus(me, r) {
 			r.setFocusReveal(me, false)
@@ -297,8 +312,10 @@ func (le *listEdit) event(h editHost, e Event) bool {
 			// Keys the editor left alone (Up, Down, Page Up) must not
 			// move the items under it. Tab and shortcuts go on. A keypad
 			// key that navigates goes to the editor as that key, as it is
-			// used up here.
-			used := e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+			// used up here. The Menu key and Shift+F10 go on to the Root,
+			// which opens the editor's context menu.
+			menuKey := e.Key == window.KeyMenu && m == 0 || e.Key == window.KeyF10 && m == window.ModShift
+			used := e.Key != window.KeyTab && !menuKey && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
 			if n := e.navEvent(); used && n != nil {
 				le.field.Event(n)
 			}

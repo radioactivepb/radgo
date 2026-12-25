@@ -96,6 +96,10 @@ func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
 	if a.ReleaseDate.IsZero() {
 		a.ReleaseDate = b.SourceDate()
 	}
+	a.Icons = slices.Clone(a.Icons)
+	for i, f := range a.Icons {
+		a.Icons[i] = b.abs(f, "")
+	}
 	a.LinuxFiles = b.absValues(a.LinuxFiles)
 	a.Resources = b.absValues(a.Resources)
 	if a.SVGIcon != "" {
@@ -238,6 +242,7 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 		s.Inputs(o.RuntimeDir)
 	}
 	for _, t := range targets {
+		s.claim(out[t], "give one of the apps another name or version")
 		s.Outputs(out[t])
 		if zsync {
 			s.Outputs(out[t] + ".zsync")
@@ -257,6 +262,11 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 			want = runtimeSHA256[arch]
 		}
 		cache = filepath.Join(cache, runtimeRelease)
+	}
+	if o.RuntimeURL != "" {
+		// Another URL is another runtime, not the one downloaded before.
+		sum := sha256.Sum256([]byte(o.RuntimeURL))
+		cache = filepath.Join(cache, hex.EncodeToString(sum[:8]))
 	}
 	pinned := func(p string) error {
 		if want == "" {
@@ -336,6 +346,11 @@ func secureClient(c *http.Client) *http.Client {
 		if err := secureURL(req.URL.String()); err != nil {
 			return fmt.Errorf("redirect: %w", err)
 		}
+		// A 301, 302 or 303 makes a GET of a POST: nothing would be
+		// uploaded, and the GET's answer would pass for success.
+		if req.Method != via[0].Method {
+			return fmt.Errorf("redirect to %s turns %s into %s; use the server's and repository's current address", req.URL.Redacted(), via[0].Method, req.Method)
+		}
 		if check != nil {
 			return check(req, via)
 		}
@@ -401,7 +416,8 @@ type FlatpakOptions struct {
 	// Target is the build to package. Zero means linux/amd64.
 	Target Target
 	// Dir is where the manifest and its files go, relative to the
-	// project root. Empty means OutDir/flatpak.
+	// project root. Empty means OutDir/flatpak. The folder app in it is
+	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
 	// Runtime, RuntimeVersion and Permissions are passed to
 	// pack.FlatpakOptions; empty means pack's defaults.
@@ -452,6 +468,7 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		return err
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
+	s.claim(filepath.Join(dir, "app"), "set FlatpakOptions.Dir for one of them")
 	s.Outputs(filepath.Join(dir, a.ID+".json"), filepath.Join(dir, "app"))
 	s.flatpak = &flatpakInfo{manifest: filepath.Join(dir, a.ID+".json"), id: a.ID, name: a.Name, version: a.Version, arch: flatpakArch(o.Target.Arch)}
 	return s
@@ -542,6 +559,7 @@ func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptio
 		return err
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o.Icons, o.Sign != nil, main)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
+	s.claim(filepath.Join(b.outDir, a.Name+".app"), "give one of the apps another name")
 	s.Outputs(filepath.Join(b.outDir, a.Name+".app"))
 	arch := "universal"
 	if len(targets) == 1 {
@@ -634,7 +652,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 		}
 		return forTargets(info.targets, func(t Target) error {
 			progs := append([]string{exe.Binary(t)}, binaries("Archive", o.Programs, t)...)
-			files, err := b.archiveFiles(progs, o.Files)
+			files, err := b.archiveFiles(progs, o.Files, t.OS == "windows" || t.OS == "darwin")
 			if err != nil {
 				return err
 			}
@@ -665,21 +683,30 @@ func flatFiles(paths []string) []archiveFile {
 
 // archiveFiles lists what an archive holds: the programs first, then
 // extra, in which a folder brings every file in it under the folder's
-// name. A file listed twice is taken once.
-func (b *Builder) archiveFiles(programs, extra []string) ([]archiveFile, error) {
+// name. A file listed twice is taken once; two files of one name are an
+// error, as unpacking would leave one, which could replace the program.
+// With fold, names that differ only in case are one, as on Windows and
+// macOS.
+func (b *Builder) archiveFiles(programs, extra []string, fold bool) ([]archiveFile, error) {
+	key := func(name string) string {
+		if fold {
+			return strings.ToLower(name)
+		}
+		return name
+	}
 	out := flatFiles(programs)
 	from := map[string]string{}
 	for _, f := range out {
-		from[f.name] = f.path
+		from[key(f.name)] = f.path
 	}
 	add := func(name, p string) error {
-		if other, ok := from[name]; ok {
+		if other, ok := from[key(name)]; ok {
 			if other == p {
 				return nil
 			}
 			return fmt.Errorf("archive: %s and %s would both be %s", other, p, name)
 		}
-		from[name] = p
+		from[key(name)] = p
 		out = append(out, archiveFile{name, p})
 		return nil
 	}
@@ -711,7 +738,7 @@ func (b *Builder) archiveFiles(programs, extra []string) ([]archiveFile, error) 
 	}
 	for _, f := range out {
 		for d := slashpath.Dir(f.name); d != "."; d = slashpath.Dir(d) {
-			if other, ok := from[d]; ok {
+			if other, ok := from[key(d)]; ok {
 				return nil, fmt.Errorf("archive: %s is a file (%s) and a folder (of %s)", d, other, f.path)
 			}
 		}

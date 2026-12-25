@@ -201,7 +201,10 @@ type Release struct {
 // output (including the .minisig files of a [Builder.Sign] step) to a
 // release, creating the release if its tag has none. An existing
 // release keeps its title and notes; an asset with the same name as an
-// upload is replaced, unless Release.KeepExisting is set. When rel.Tag
+// upload is replaced, unless Release.KeepExisting is set. A release lists
+// files by name alone, so the step fails before any request if two of its
+// files have the same name; SHA256SUMS, signatures and .zsync files are
+// uploaded last. When rel.Tag
 // holds [Builder.Version] and that is not a tagged, unmodified commit
 // (and no -Dversion was given), the step fails, so that a stray run
 // cannot create a tag on the server. It depends on from and is never cached. It fails
@@ -229,6 +232,10 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 			return fmt.Errorf("publish: server %w", err)
 		}
 		c := &forge{rel: &r, client: r.Client, github: isGitHub(r.Server)}
+		uploads, err := releaseFiles(files(deps), c.github)
+		if err != nil {
+			return err
+		}
 		if c.client == nil {
 			c.client = http.DefaultClient
 		}
@@ -241,12 +248,9 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 		for _, a := range info.Assets {
 			have[a.Name] = a.ID
 		}
-		for _, p := range files(deps) {
+		for _, p := range uploads {
 			n := filepath.Base(p)
-			asset := n
-			if c.github {
-				asset = strings.ReplaceAll(n, " ", ".")
-			}
+			asset := assetName(n, c.github)
 			if id, ok := have[asset]; ok {
 				if r.KeepExisting {
 					run.Logf("%s is already on the release", n)
@@ -267,6 +271,40 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 		}
 		return nil
 	}).DependOn(from...)
+}
+
+// assetName is the name a file called name has on a release.
+func assetName(name string, github bool) string {
+	if github {
+		return strings.ReplaceAll(name, " ", ".")
+	}
+	return name
+}
+
+// releaseFiles returns paths in the order to upload them. A release holds
+// its files by name alone, so two of one name are an error. Checksums,
+// signatures and .zsync files go last: after a failed upload the release
+// then lacks them, and does not name files it does not have.
+func releaseFiles(paths []string, github bool) ([]string, error) {
+	seen := map[string]string{}
+	var first, last []string
+	for _, p := range paths {
+		n := filepath.Base(p)
+		asset := assetName(n, github)
+		if q, ok := seen[asset]; ok {
+			if q == p {
+				continue
+			}
+			return nil, fmt.Errorf("publish: %s and %s would both be %s on the release", q, p, asset)
+		}
+		seen[asset] = p
+		if n == "SHA256SUMS" || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
+			last = append(last, p)
+		} else {
+			first = append(first, p)
+		}
+	}
+	return append(first, last...), nil
 }
 
 // isGitHub reports whether server is github.com.

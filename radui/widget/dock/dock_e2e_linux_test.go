@@ -30,13 +30,13 @@ func TestX11DockLinkedE2E(t *testing.T) {
 	}
 	defer ctl.Close()
 
-	g := &Group{}
+	g := &Link{}
 	field := widget.NewTextField("")
 	field.SetText("kept")
 	newDock := func(id string, content widget.Widget) *Dock {
 		return New([]*Panel{{ID: id, Title: "Panel " + id, Content: content}},
 			Layout{Root: Node{Children: []Node{{Panels: []string{id}}, {Center: true, Fill: true}}}},
-			&Options{Center: widget.NewTextField(""), Group: g})
+			&Options{Center: widget.NewTextField(""), Link: g})
 	}
 	one, two := newDock("a", field), newDock("x", widget.NewLabel("x"))
 	var app *widget.App
@@ -232,7 +232,7 @@ func TestX11DockLinkedQuitE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ctl.Close()
-	g := &Group{}
+	g := &Link{}
 	one, two := newLinked(t, g, "H([a b] C)", "a", "b"), newLinked(t, g, "H(C [x y])", "x", "y")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

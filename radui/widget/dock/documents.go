@@ -234,7 +234,7 @@ func (d *Dock) adopt(ps ...*Panel) {
 	for _, p := range ps {
 		d.own[p.ID] = p
 	}
-	if d.group != nil {
+	if d.link != nil {
 		d.claim(ps)
 	}
 }
@@ -267,7 +267,7 @@ func (d *Dock) AddPanel(p *Panel) error {
 		return fmt.Errorf("%w: ID %q is empty or too long", ErrBadPanel, p.ID)
 	case d.panels[p.ID] != nil || d.own[p.ID] != nil:
 		return fmt.Errorf("%w: ID %q repeated", ErrBadPanel, p.ID)
-	case d.group != nil && d.group.holder(p) != nil:
+	case d.link != nil && d.link.holder(p) != nil:
 		return fmt.Errorf("%w: a linked Dock has panel %q", ErrBadPanel, p.ID)
 	}
 	d.syncSizes()
@@ -286,7 +286,7 @@ func (d *Dock) AddPanel(p *Panel) error {
 // RemovePanel closes panel id and takes it out of the Dock, without
 // asking its OnClose, and reports whether the Dock had it. A panel
 // given to New can be removed too, and one on loan to or from a linked
-// Dock (Options.Group), which then is in none. It does not call OnChange,
+// Dock (Options.Link), which then is in none. It does not call OnChange,
 // but for a linked Dock's that had the panel on loan.
 //
 // To ask before closing a document with unsaved changes, have its
@@ -384,7 +384,7 @@ func (d *Dock) focusAfterRemoval(id string) func() {
 // last, and reports whether it moved: false without Options.Documents,
 // for an unknown panel and for one already docked in the center. Move
 // with a side beside a panel in the center splits the center area. As
-// Move does, it takes the panel from a linked Dock (Options.Group).
+// Move does, it takes the panel from a linked Dock (Options.Link).
 //
 // Experimental: new in 0.6.
 func (d *Dock) MoveToCenter(id string) bool {

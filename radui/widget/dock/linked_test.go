@@ -41,11 +41,11 @@ func linkedPanels(ids ...string) ([]*Panel, map[string]*widget.TextField) {
 
 // newLinked makes a Dock of ids in group g laid out as root around an
 // editor; it is in no window yet.
-func newLinked(t *testing.T, g *Group, root string, ids ...string) *linkedWin {
+func newLinked(t *testing.T, g *Link, root string, ids ...string) *linkedWin {
 	t.Helper()
 	ps, fields := linkedPanels(ids...)
 	w := &linkedWin{field: fields}
-	w.d = New(ps, Layout{Root: lay(t, root)}, &Options{Center: widget.NewTextField(""), Group: g})
+	w.d = New(ps, Layout{Root: lay(t, root)}, &Options{Center: widget.NewTextField(""), Link: g})
 	w.d.OnChange = func() { w.changes++ }
 	return w
 }
@@ -97,7 +97,7 @@ func fakeWindows(t *testing.T) {
 func twoWindows(t *testing.T) (one, two *linkedWin) {
 	t.Helper()
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one = newLinked(t, g, "H([a b] C)", "a", "b").show(t, "One")
 	two = newLinked(t, g, "H(C [x y])", "x", "y").show(t, "Two")
 	return one, two
@@ -186,10 +186,10 @@ func TestLinkedDragAcross(t *testing.T) {
 // no center takes a linked panel anywhere.
 func TestLinkedDropGroupAndEmptyDock(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := newLinked(t, g, "H([a b*] C)", "a", "b").show(t, "One")
 	ps, _ := linkedPanels("x")
-	d2 := New(ps, Layout{Closed: []string{"x"}}, &Options{Group: g})
+	d2 := New(ps, Layout{Closed: []string{"x"}}, &Options{Link: g})
 	two := (&linkedWin{d: d2}).show(t, "Two")
 	if two.d.tree != nil {
 		t.Fatal("two should show nothing")
@@ -218,10 +218,10 @@ func TestLinkedDropGroupAndEmptyDock(t *testing.T) {
 
 func TestLinkedRefusals(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := newLinked(t, g, "H([a b] C)", "a", "b").show(t, "One")
 	same := newLinked(t, g, "H([a] C)", "a").show(t, "Same IDs")
-	other := newLinked(t, &Group{}, "H([x] C)", "x").show(t, "Other group")
+	other := newLinked(t, &Link{}, "H([x] C)", "x").show(t, "Other group")
 	none := newLinked(t, nil, "H([z] C)", "z").show(t, "No group")
 	mid := gfx.Point{X: 400, Y: 300}
 	edge := gfx.Point{X: 3, Y: 300}
@@ -276,7 +276,7 @@ func TestLinkedRefusals(t *testing.T) {
 // moves the panel, keeps the focus in the window and announces it.
 func TestLinkedMenuMove(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := newLinked(t, g, "H([a b] C)", "a", "b").show(t, "One")
 	two := newLinked(t, g, "H(C [x])", "x").show(t, "")
 	three := newLinked(t, g, "H(C [y])", "y").show(t, "")
@@ -440,7 +440,7 @@ func TestLinkedRestore(t *testing.T) {
 	}
 	for _, order := range []string{"one first", "two first"} {
 		t.Run(order, func(t *testing.T) {
-			g := &Group{}
+			g := &Link{}
 			n1 := newLinked(t, g, "H([a b] C)", "a", "b")
 			n2 := newLinked(t, g, "H(C [x y])", "x", "y")
 			restore := []struct {
@@ -464,7 +464,7 @@ func TestLinkedRestore(t *testing.T) {
 	}
 	// The second window made only after the first was restored.
 	t.Run("made later", func(t *testing.T) {
-		g := &Group{}
+		g := &Link{}
 		n1 := newLinked(t, g, "H([a b] C)", "a", "b")
 		if err := n1.d.SetLayout(saved1); err != nil {
 			t.Fatal(err)
@@ -481,7 +481,7 @@ func TestLinkedRestore(t *testing.T) {
 	})
 	// Once the user changed the first, it takes nothing by itself.
 	t.Run("made after a change", func(t *testing.T) {
-		g := &Group{}
+		g := &Link{}
 		n1 := newLinked(t, g, "H([a b] C)", "a", "b")
 		if err := n1.d.SetLayout(saved1); err != nil {
 			t.Fatal(err)
@@ -629,10 +629,10 @@ func TestLinkedDropOnFloat(t *testing.T) {
 // The same *Panel given to two linked docks is in the one made last,
 // which is its home from then on.
 func TestLinkedSharedPanel(t *testing.T) {
-	g := &Group{}
+	g := &Link{}
 	ps, _ := linkedPanels("a", "b", "c")
-	d1 := New(ps, Layout{Root: lay(t, "[a b c]")}, &Options{Group: g})
-	d2 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	d1 := New(ps, Layout{Root: lay(t, "[a b c]")}, &Options{Link: g})
+	d2 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	if got := layStr(d1) + layStr(d2); got != "[c][a b]" {
 		t.Errorf("docks %s", got)
 	}
@@ -640,9 +640,9 @@ func TestLinkedSharedPanel(t *testing.T) {
 		t.Error("a is not d2's")
 	}
 	// Not one that a third dock has on loan: it stays there.
-	d3 := New(nil, Layout{}, &Options{Group: g})
+	d3 := New(nil, Layout{}, &Options{Link: g})
 	d3.Move("a", "", End)
-	d4 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	d4 := New(ps[:2], Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	if got := layStr(d3) + layStr(d4); got != "[a][b]" || !d4.Shown("a") || d2.Panel("a") != nil {
 		t.Errorf("docks %s", got)
 	}
@@ -656,9 +656,9 @@ func TestLinkedSharedPanel(t *testing.T) {
 // same window, sees them in the new one.
 func TestLinkedDockReplacedInWindow(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	ps, f := linkedPanels("a", "b")
-	mk := func() *Dock { return New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g}) }
+	mk := func() *Dock { return New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Link: g}) }
 	one := (&linkedWin{d: mk()}).show(t, "One")
 	d2 := mk()
 	one.r.SetContent(d2)
@@ -671,7 +671,7 @@ func TestLinkedDockReplacedInWindow(t *testing.T) {
 // A panel on its way to another window does not take the selection of the
 // group the default layout puts it in meanwhile.
 func TestLinkedRestoreKeepsSelection(t *testing.T) {
-	g := &Group{}
+	g := &Link{}
 	n1 := newLinked(t, g, "[a b c]", "a", "b", "c")
 	saved := Layout{Root: Node{Panels: []string{"a", "b"}, Selected: "a"}}
 	if err := n1.d.SetLayout(saved); err != nil {
@@ -693,12 +693,12 @@ func TestLinkedRestoreKeepsSelection(t *testing.T) {
 // not take them too.
 func TestLinkedRejoinAfterRemade(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	ps, _ := linkedPanels("a", "b")
-	d1 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	d1 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	one := (&linkedWin{d: d1}).show(t, "One")
 	one.r.Close()
-	d2 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	d2 := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	d1.Detached()
 	one.r.SetContent(nil)
 	one.show(t, "Again")
@@ -781,7 +781,7 @@ func TestUnlinkedEmptyDockUnchanged(t *testing.T) {
 // A layout waiting for a panel nobody has yet does not take back one that
 // another dock's layout has taken since.
 func TestLinkedWaitingLayoutTakesNothingBack(t *testing.T) {
-	g := &Group{}
+	g := &Link{}
 	one := newLinked(t, g, "H([a b] C)", "a", "b")
 	two := newLinked(t, g, "H(C [x])", "x")
 	if err := one.d.SetLayout(Layout{Root: lay(t, "H([a b later] C)")}); err != nil {
@@ -830,7 +830,7 @@ func TestLinkedRandomMoves(t *testing.T) {
 	fakeWindows(t)
 	for seed := range int64(60) {
 		rnd := rand.New(rand.NewSource(seed))
-		g := &Group{}
+		g := &Link{}
 		var ws []*linkedWin
 		var saved []Layout
 		open := []bool{true, true, true}
@@ -921,10 +921,10 @@ func TestLinkedRandomMoves(t *testing.T) {
 func TestLinkedRandomRestore(t *testing.T) {
 	for seed := range int64(300) {
 		rnd := rand.New(rand.NewSource(seed))
-		dock := func(g *Group, i int) *Dock {
+		dock := func(g *Link, i int) *Dock {
 			return newLinked(t, g, randomLinked[i].root, randomLinked[i].ids...).d
 		}
-		g := &Group{}
+		g := &Link{}
 		docks := []*Dock{dock(g, 0), dock(g, 1), dock(g, 2)}
 		for range 12 {
 			d := docks[rnd.Intn(len(docks))]
@@ -941,7 +941,7 @@ func TestLinkedRandomRestore(t *testing.T) {
 			}
 		}
 		fresh := make([]*Dock, len(docks))
-		g = &Group{}
+		g = &Link{}
 		lazy := rnd.Intn(2) == 0
 		for i := range fresh {
 			if !lazy {

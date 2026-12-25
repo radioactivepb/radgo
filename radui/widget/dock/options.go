@@ -10,21 +10,11 @@ type Options struct {
 	// which the panels dock around; it fills the room they leave. Nil
 	// means none: the panels fill the dock.
 	Center widget.Widget
-	// NoFloat keeps every panel docked: none floats in a window of its
-	// own (a kiosk, an app with one window). A Layout's floating
-	// groups are then docked at the dock's End, their documents
-	// (Documents) opened in the center.
-	NoFloat bool
-	// InWindowFloat lets panels float inside the dock's window where
-	// the host cannot open windows of its own (a host that is not a
-	// *window.Window, such as a framebuffer app or a test host): a
-	// floating panel is then drawn over the dock, with a title bar to
-	// move it by and a corner to resize it, and stays inside the dock.
-	// Without it such a host has no floating panels: Float reports false
-	// and a Layout's floating panels are docked. It changes nothing on a
-	// window.Window host. NoFloat wins over it. Experimental: new
-	// in 0.6.
-	InWindowFloat bool
+	// Floating says where panels may float. The zero value, FloatWindows,
+	// floats them in windows of their own where the host can open one.
+	// Panel.NoFloat keeps a single panel docked. Experimental: new in
+	// 0.6, in place of 0.5's NoFloat.
+	Floating FloatMode
 	// AutoHide lets panels be unpinned to a narrow strip on the start,
 	// end or bottom side of the dock, from which they slide out over the
 	// content while in use (see "Auto-hide" in the package
@@ -32,11 +22,11 @@ type Options struct {
 	// no panel is auto-hidden, and a Layout's unpinned panels are docked
 	// where they were. Experimental: new in 0.6.
 	AutoHide bool
-	// Group links the Dock with the others given the same Group, so that
-	// panels move between them (see Group). Nil means none: the Dock
+	// Link links the Dock with the others given the same Link, so that
+	// panels move between them (see Link). Nil means none: the Dock
 	// takes no other Dock's panels and gives none. Experimental: new in
 	// 0.6.
-	Group *Group
+	Link *Link
 	// MaxDepth, MaxNodes and MaxFloats bound a Layout given to
 	// SetLayout, and the one the user and the app make by moving and
 	// floating panels: a move that would go over them does nothing, so
@@ -66,3 +56,27 @@ type Options struct {
 	// that needs a higher one. Experimental: new in 0.6.
 	MaxPanels int
 }
+
+// FloatMode says where a Dock's panels may float (Options.Floating).
+//
+// Experimental: new in 0.6.
+type FloatMode uint8
+
+const (
+	// FloatWindows floats a panel in a window of its own. Where the host
+	// cannot open windows (a host that is not a *window.Window, such as
+	// a framebuffer app or a test host) no panel floats: Float reports
+	// false and a Layout's floating panels are docked. It is the zero
+	// value.
+	FloatWindows FloatMode = iota
+	// FloatWindowsOrInside is FloatWindows, and where the host cannot
+	// open windows floats a panel inside the dock's window: it is drawn
+	// over the dock, with a title bar to move it by and a corner to
+	// resize it, and stays inside the dock. On a window.Window host it
+	// is the same as FloatWindows.
+	FloatWindowsOrInside
+	// FloatNone keeps every panel docked (a kiosk, an app with one
+	// window). A Layout's floating groups are then docked at the dock's
+	// End, their documents (Options.Documents) opened in the center.
+	FloatNone
+)

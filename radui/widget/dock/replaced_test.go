@@ -14,7 +14,7 @@ func TestLinkedReplacedReturnsLoans(t *testing.T) {
 		t.Fatal("move")
 	}
 	ps, _ := linkedPanels("c")
-	one.r.SetContent(New(ps, Layout{Root: lay(t, "[c]")}, &Options{Group: one.d.group}))
+	one.r.SetContent(New(ps, Layout{Root: lay(t, "[c]")}, &Options{Link: one.d.link}))
 	one.frame(t)
 	two.frame(t)
 	if !two.d.Shown("x") || two.field["x"].Root() != two.r {
@@ -28,12 +28,12 @@ func TestLinkedReplacedReturnsLoans(t *testing.T) {
 // Another window naming the ID of a replaced Dock's panel gets its own.
 func TestLinkedReplacedNotAHome(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	ps, _ := linkedPanels("a", "b")
-	old := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	old := New(ps, Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	one := (&linkedWin{d: old}).show(t, "One")
 	ps2, _ := linkedPanels("a", "b")
-	d2 := New(ps2, Layout{Root: lay(t, "[a b]")}, &Options{Group: g})
+	d2 := New(ps2, Layout{Root: lay(t, "[a b]")}, &Options{Link: g})
 	one.r.SetContent(d2)
 	one.frame(t)
 	two := newLinked(t, g, "H(C [x])", "x").show(t, "Two")
@@ -51,13 +51,13 @@ func TestLinkedReplacedNotAHome(t *testing.T) {
 // later window's own.
 func TestLinkedReplacedWaitsNoMore(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := newLinked(t, g, "[a]", "a").show(t, "One")
 	if err := one.d.SetLayout(Layout{Root: lay(t, "H([a z] C)")}); err != nil {
 		t.Fatal(err)
 	}
 	ps, _ := linkedPanels("b")
-	one.r.SetContent(New(ps, Layout{Root: lay(t, "[b]")}, &Options{Group: g}))
+	one.r.SetContent(New(ps, Layout{Root: lay(t, "[b]")}, &Options{Link: g}))
 	one.frame(t)
 	two := newLinked(t, g, "H(C [z])", "z").show(t, "Two")
 	one.frame(t)
@@ -72,13 +72,13 @@ func TestLinkedReplacedRejoins(t *testing.T) {
 	one, two := twoWindows(t)
 	one.r.SetContent(widget.NewLabel("elsewhere"))
 	one.frame(t)
-	if two.d.Move("x", "a", Tab) || len(two.d.group.docks) != 1 {
-		t.Fatalf("the Dock that was taken out is still linked (%d docks)", len(two.d.group.docks))
+	if two.d.Move("x", "a", Tab) || len(two.d.link.docks) != 1 {
+		t.Fatalf("the Dock that was taken out is still linked (%d docks)", len(two.d.link.docks))
 	}
 	one.r.SetContent(one.d)
 	one.frame(t)
-	if len(two.d.group.docks) != 2 || !two.d.Move("a", "x", Tab) || two.d.Panel("a") == nil {
-		t.Errorf("the Dock shown again is not linked (%d docks)", len(two.d.group.docks))
+	if len(two.d.link.docks) != 2 || !two.d.Move("a", "x", Tab) || two.d.Panel("a") == nil {
+		t.Errorf("the Dock shown again is not linked (%d docks)", len(two.d.link.docks))
 	}
 }
 
@@ -94,7 +94,7 @@ func TestLinkedHiddenPageKeepsLoans(t *testing.T) {
 	tabs.Select(1)
 	one.frame(t)
 	two.frame(t)
-	if len(one.d.group.docks) != 2 || !one.d.Shown("x") || one.d.Panel("x") == nil {
-		t.Errorf("a hidden page gave x back (%d docks, one holds %v)", len(one.d.group.docks), one.d.Panel("x") != nil)
+	if len(one.d.link.docks) != 2 || !one.d.Shown("x") || one.d.Panel("x") == nil {
+		t.Errorf("a hidden page gave x back (%d docks, one holds %v)", len(one.d.link.docks), one.d.Panel("x") != nil)
 	}
 }

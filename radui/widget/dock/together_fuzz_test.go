@@ -102,7 +102,7 @@ func (z *linkedFuzz) check() {
 			if d.m.docs[id] != (p.Document && d.opt.Documents) {
 				z.fatalf("%s in dock %d: documents mixed up", id, i)
 			}
-			if o := d.group.lastHolder(p); o != d {
+			if o := d.link.lastHolder(p); o != d {
 				z.fatalf("%s in dock %d: its holder is another", id, i)
 			}
 		}
@@ -297,7 +297,7 @@ func (z *linkedFuzz) step(op, a, b, c byte) {
 // from floating.
 func newLinkedFuzz(t *testing.T, cfg byte) *linkedFuzz {
 	z := &linkedFuzz{t: t, alive: map[*Panel]bool{}, roots: make([]*widget.Root, 3)}
-	g := &Group{}
+	g := &Link{}
 	for i, s := range []struct {
 		root string
 		ids  []string
@@ -310,7 +310,10 @@ func newLinkedFuzz(t *testing.T, cfg byte) *linkedFuzz {
 		for _, id := range s.ids {
 			ps = append(ps, z.panel(id, false))
 		}
-		opt := &Options{Group: g, Documents: true, AutoHide: true, InWindowFloat: cfg&(1<<i) == 0}
+		opt := &Options{Link: g, Documents: true, AutoHide: true}
+		if cfg&(1<<i) == 0 {
+			opt.Floating = FloatWindowsOrInside
+		}
 		opt.NewPanel = func(id string) *Panel {
 			if id == "n3" {
 				return nil
@@ -323,7 +326,9 @@ func newLinkedFuzz(t *testing.T, cfg byte) *linkedFuzz {
 		if cfg&(16<<i) != 0 {
 			opt.MaxDepth, opt.MaxNodes, opt.MaxFloats = 3, 7, 1
 		}
-		opt.NoFloat = i == 1 && cfg&128 != 0
+		if i == 1 && cfg&128 != 0 {
+			opt.Floating = FloatNone
+		}
 		z.docks = append(z.docks, New(ps, Layout{Root: lay(t, s.root)}, opt))
 		z.saved = append(z.saved, z.docks[i].Layout())
 		z.open(i)

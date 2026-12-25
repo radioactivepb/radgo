@@ -117,7 +117,7 @@ type Float struct {
 	// MaxSavedMonitorName), and the position where its monitor is gone.
 	Window widget.SavedWindow `toml:"window" json:"window"`
 	// Inside is where the panel is when it floats inside the window
-	// (Options.InWindowFloat); zero where it never did. SetLayout drops
+	// (FloatWindowsOrInside); zero where it never did. SetLayout drops
 	// a negative, huge or NaN value. A Dock that opens windows keeps it
 	// as it is. Experimental.
 	Inside FloatRect `toml:"inside,omitzero" json:"inside,omitzero"`

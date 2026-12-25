@@ -635,3 +635,22 @@ func mustPath(t *testing.T, d string) *gfx.Path {
 	}
 	return p
 }
+
+// TestTextAfterPath: text after a <textPath> goes on at the path's end,
+// however far along it the characters got.
+func TestTextAfterPath(t *testing.T) {
+	for _, tc := range []struct {
+		name, attrs string
+		x           float64
+	}{{"start", "", 200}, {"offset", `startOffset="50"`, 200}, {"other side", `side="right"`, 20}} {
+		d := buildText(t, `<defs><path id="p" d="M20 60H200"/></defs><text><textPath href="#p" `+tc.attrs+`>H</textPath><tspan fill="red">H</tspan></text>`, nil)
+		gs := textGroups(d)
+		if len(gs) != 1 || len(gs[0].Children) != 2 {
+			t.Fatalf("%s: %d groups", tc.name, len(gs))
+		}
+		b := gs[0].Children[1].(*Path).Data.Bounds()
+		if b.X < tc.x || b.X > tc.x+4 || math.Abs(b.Y+b.H-60) > 0.5 {
+			t.Errorf("%s: the text after the path is at %+v, want it at %v, 60", tc.name, b, tc.x)
+		}
+	}
+}

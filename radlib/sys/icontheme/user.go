@@ -10,9 +10,10 @@ import (
 )
 
 // userTheme picks the theme name: from the portal (setting, which may be
-// nil), else from the GTK and KDE configuration files under configHome,
-// else "hicolor".
-func userTheme(setting func(namespace, key string) (any, error), configHome string) string {
+// nil), else from the GTK and KDE configuration files in configDirs, the
+// user's folder first, else the default of the desktop (the value of
+// XDG_CURRENT_DESKTOP), else "hicolor".
+func userTheme(setting func(namespace, key string) (any, error), configDirs []string, desktop string) string {
 	if setting != nil {
 		for _, k := range [][2]string{
 			{"org.gnome.desktop.interface", "icon-theme"},
@@ -25,15 +26,25 @@ func userTheme(setting func(namespace, key string) (any, error), configHome stri
 			}
 		}
 	}
-	if configHome != "" {
+	for _, dir := range configDirs {
 		for _, c := range [][3]string{
 			{"gtk-4.0/settings.ini", "Settings", "gtk-icon-theme-name"},
 			{"gtk-3.0/settings.ini", "Settings", "gtk-icon-theme-name"},
 			{"kdeglobals", "Icons", "Theme"},
 		} {
-			if s := configValue(filepath.Join(configHome, filepath.FromSlash(c[0])), c[1], c[2]); validName(s) {
+			if s := configValue(filepath.Join(dir, filepath.FromSlash(c[0])), c[1], c[2]); validName(s) {
 				return s
 			}
+		}
+	}
+	// A desktop whose theme was never changed stores none: Plasma's is
+	// breeze and GNOME's Adwaita.
+	for _, d := range strings.Split(desktop, ":") {
+		switch d {
+		case "KDE":
+			return "breeze"
+		case "GNOME":
+			return "Adwaita"
 		}
 	}
 	return "hicolor"
@@ -56,14 +67,4 @@ func configValue(path, group, key string) string {
 	}
 	v, _ := g.Get(key)
 	return strings.TrimSpace(v)
-}
-
-func configHome() string {
-	if d := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(d) {
-		return d
-	}
-	if h := os.Getenv("HOME"); h != "" {
-		return filepath.Join(h, ".config")
-	}
-	return ""
 }

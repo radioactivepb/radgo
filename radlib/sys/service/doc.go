@@ -239,9 +239,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"),
-// but for bundled services, whose names are marked Experimental.
+// Experimental: no program uses it yet; how a reload reports a failure, how
+// long a stop may take and what a unit can say may still change.
 //
 // End-to-end tests run against the real service manager on
 // GitHub's Linux, macOS and Windows machines. Those of Windows User services

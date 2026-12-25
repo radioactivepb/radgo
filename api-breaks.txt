@@ -15,3 +15,8 @@
 # API lines whose break has been released are deleted at the next release:
 # they would allow the same break again, and lines for changes of behaviour,
 # which the checker does not see, go with them.
+radlib/net/mailsubmit: -: became Experimental — v1.0.0 — how a message is sent (Send, SendMessage, SendMail) is not settled
+radlib/net/webdav/carddav: -: became Experimental — v1.0.0 — how to ask for a vCard version, and the options of Sync, are not settled
+radlib/sys/ffi: -: became Experimental — v1.0.0 — it calls C through parts of the Go runtime that are not public, and its Linux backend is not finished
+radlib/sys/objc: -: became Experimental — v1.0.0 — it is built on sys/ffi, which is Experimental, and AddArgs takes that package's Frame
+radui/widget/tray: -: became Experimental — v1.0.0 — no app uses it yet, and it has not been tried with a real system tray

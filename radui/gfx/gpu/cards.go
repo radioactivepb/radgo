@@ -62,7 +62,46 @@ type openedCard struct {
 	device.Device
 	cards *cards
 	slot  *slot
-	users int // guarded by cards.mu
+
+	// Guarded by cards.mu.
+	users   int
+	engines map[*engine]struct{} // of the users who are told when the card is lost
+}
+
+// losable is a card that can say when it is lost: the channel is closed then,
+// or when the card is closed.
+type losable interface{ Lost() <-chan struct{} }
+
+// remember has e's display be woken when the card is lost.
+func (o *openedCard) remember(e *engine) {
+	l, ok := o.Device.(losable)
+	if !ok {
+		return
+	}
+	o.cards.mu.Lock()
+	defer o.cards.mu.Unlock()
+	if o.engines == nil {
+		o.engines = map[*engine]struct{}{}
+		go func() {
+			<-l.Lost()
+			o.cards.mu.Lock()
+			var wake []func()
+			for e := range o.engines {
+				wake = append(wake, e.display.wake)
+			}
+			o.cards.mu.Unlock()
+			for _, f := range wake {
+				f()
+			}
+		}()
+	}
+	o.engines[e] = struct{}{}
+}
+
+func (o *openedCard) forget(e *engine) {
+	o.cards.mu.Lock()
+	defer o.cards.mu.Unlock()
+	delete(o.engines, e)
 }
 
 // opening is a card that is being opened.

@@ -37,6 +37,7 @@ type Server struct {
 	textures map[uint32]device.Texture
 	memories map[uint32]*memory
 	tickets  chan device.Ticket // of frames that the card hasn't drawn yet
+	last     device.Ticket
 }
 
 // Serve is the helper. It ends the process when the app has ended or has no
@@ -133,6 +134,9 @@ func (s *Server) answer(err error, rest Body) {
 // Device returns the open card.
 func (s *Server) Device() device.Device { return s.dev }
 
+// Last returns the ticket of the last frame.
+func (s *Server) Last() device.Ticket { return s.last }
+
 // Texture returns the texture with a number that the app gave it, or nil.
 func (s *Server) Texture(n uint32) device.Texture { return s.textures[n] }
 
@@ -188,6 +192,7 @@ func (s *Server) do(o order) error {
 		t, err := s.frame(r)
 		s.answer(err, nil)
 		if err == nil {
+			s.last = t
 			s.tickets <- t
 		}
 	case opRead:
@@ -219,7 +224,7 @@ func (s *Server) open(r *Reader) {
 			s.say(sayLog, b)
 		}
 	}
-	o.Name = r.Text()
+	o.Name, o.Had = r.Text(), r.Bool()
 	d, err := s.sys.Open(o)
 	var b Body
 	b.Err(err, s.sys.Kind)

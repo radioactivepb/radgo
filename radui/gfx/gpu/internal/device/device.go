@@ -114,9 +114,9 @@ type WindowChain interface {
 	// Texture returns the picture, to copy a frame to. Resize makes a new
 	// one.
 	Texture() Texture
-	// Show shows the picture once the frame is drawn that t stands for. Only
-	// the parts in dirty have changed, if there are any. It may return
-	// before the window shows it.
+	// Show shows the picture once the frame is drawn that t stands for, or
+	// at once if t is nil. Only the parts in dirty have changed, or anything
+	// if that is empty. It may return before the window shows it.
 	Show(t Ticket, dirty []image.Rectangle) error
 	// Missed reports whether Windows left out the last picture, which it
 	// does while nobody could see it: the screen is locked or off.

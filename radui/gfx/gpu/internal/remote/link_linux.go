@@ -33,6 +33,8 @@ func (l *link) take(token uint64) (handle, error) {
 	return handle(fd), err
 }
 
+func newPipe() (r, w *os.File, err error) { return os.Pipe() }
+
 // inherit gives the process its ends of the pipes.
 func inherit(c *exec.Cmd, in, out *os.File) string {
 	c.ExtraFiles = []*os.File{in, out}

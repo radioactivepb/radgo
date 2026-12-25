@@ -137,6 +137,21 @@ func renderReady(h renderHost) bool {
 	return ok
 }
 
+// renderPoll looks after the Renderer between frames. It reports whether a
+// picture is there now that the window has waited for.
+func renderPoll(h renderHost) bool {
+	g := h.rendering()
+	if g.waiting {
+		return renderReady(h)
+	}
+	if g.r != nil && g.canvas == nil {
+		if err := g.r.Err(); err != nil {
+			renderFailed(h, err)
+		}
+	}
+	return false
+}
+
 // beginRender begins a frame of the Renderer. It returns nil if the next one
 // is the CPU renderer's. An error is waitRender's.
 func beginRender(h renderHost) (FrameCanvas, error) {

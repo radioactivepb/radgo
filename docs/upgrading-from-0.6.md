@@ -17,6 +17,10 @@ Then run your tests and use the app.
 
 The [0.7 part of upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#07) lists what breaks from 0.6, under "What breaks", and what to write instead. From 0.7.0 to 1.0, nothing that was Stable breaks.
 
+One Experimental package changed on the way to becoming Stable:
+
+- **sys/mpris** (from 0.7.0 or older): `Options.OnVolume`, `OnShuffle` and `OnLoop` return an error, which refuses the change; end an old callback with `return nil`. `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone: give their functions to `OnVolume`, `OnShuffle` and `OnLoop`. `Metadata.TrackNumber` and `DiscNumber` are `int`. `New` refuses an `Options.Bus` that already has a player.
+
 ## What behaves differently
 
 The same part lists what compiles and behaves differently, counted from 0.6.3. If you are on 0.6.2 or older, also read the changes on the way there.

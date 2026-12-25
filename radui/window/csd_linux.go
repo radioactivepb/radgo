@@ -154,6 +154,23 @@ func (ww *wlWindow) pointerMoved() {
 	b.applyCursor()
 }
 
+// titleAreasChanged notices that SetTitleBarAreas moved a still pointer
+// between the content and the title bar. No motion comes to say so, and
+// inContent decides where a press, a scroll or a gesture goes and which
+// cursor shows. A held button keeps the pointer with the app until the
+// release, which looks again. A pointer that stays on its side is left
+// alone: a TitleBar sets its areas at every layout.
+func (ww *wlWindow) titleAreasChanged() {
+	if ww.b.ptrFocus != ww || ww.grab > 0 {
+		return
+	}
+	if part, _ := ww.hit(ww.b.ptrX, ww.b.ptrY); (part == partContent) != ww.inContent {
+		ww.pointerMoved()
+	}
+}
+
+var _ titleAreasWatcher = (*wlWindow)(nil)
+
 func (ww *wlWindow) pointerLeft() {
 	// The compositor ended a drag that began over the content (a grab by
 	// another client, a workspace switch). Every press the app saw gets

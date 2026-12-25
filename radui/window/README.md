@@ -3975,6 +3975,8 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 
 SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
 
+The new areas hold from the next press, also when the pointer has not moved since. On Wayland, where the pointer over a TitleBarDrag area is not over the content, new areas that change which of the two a still pointer is on send the PointerEnter or PointerLeave at once.
+
 <a name="Window.SetTranslucent"></a>
 ### func (\*Window) SetTranslucent
 

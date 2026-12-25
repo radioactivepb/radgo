@@ -33,7 +33,7 @@
 // like any other, a block of it always whole, and the cursor covers the
 // block it is on. Text too wide for its block is made smaller.
 //
-// Images (kitty graphics, sixel) are not drawn; their cells show as
+// Images (kitty graphics, sixel, iTerm2) are not drawn; their cells show as
 // blanks.
 //
 // # Repainting

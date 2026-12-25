@@ -3,6 +3,8 @@ package vt
 import (
 	"bytes"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // OSC 8 hyperlinks: ESC ] 8 ; params ; URI ST starts a link, an empty URI
@@ -87,17 +89,25 @@ func (s *Screen) internLink(params, uri []byte) uint16 {
 func (s *Screen) oscLink(data []byte) {
 	params, uri, ok := bytes.Cut(data, []byte(";"))
 	if !ok || len(uri) == 0 || len(uri) > maxLinkURI || !printableURI(uri) {
+		if !ok || len(uri) > 0 {
+			s.unknown()
+		}
 		s.cur.link = 0
 		return
 	}
 	s.cur.link = s.internLink(params, uri)
 }
 
-// printableURI rejects URIs with control characters or spaces, which no
-// real URI has and which could hide what a click would open.
+// printableURI rejects URIs with control characters (C1, bidirectional and
+// line-separating ones too), spaces or invalid UTF-8, which no real URI has
+// and which could hide what a click would open. Other text outside ASCII is
+// let through, as programs do link to it without percent-encoding.
 func printableURI(uri []byte) bool {
-	for _, b := range uri {
-		if b <= ' ' || b == 0x7f {
+	if !utf8.Valid(uri) {
+		return false
+	}
+	for _, r := range string(uri) {
+		if r == ' ' || unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp, unicode.Bidi_Control) {
 			return false
 		}
 	}

@@ -62,7 +62,7 @@ func TestRichTextCopiesHTML(t *testing.T) {
 	r.Layout()
 	rt.Select(0, len(rt.Text()))
 	rt.Focus()
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	if got := string(host.data[window.MimeText]); got != rt.Text() {
 		t.Errorf("text %q", got)
 	}
@@ -87,7 +87,7 @@ func TestRichTextCopyTextOnlyHost(t *testing.T) {
 	r.Layout()
 	rt.Select(0, 5)
 	rt.Focus()
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	if host.text != "plain" {
 		t.Errorf("text %q", host.text)
 	}

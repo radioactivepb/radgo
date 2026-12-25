@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -152,4 +153,64 @@ func FuzzFind(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte, host string) {
 		Find(data, host)
 	})
+}
+
+// No value of one entry comes from another, whatever is wrong with the first.
+func TestFindKeepsEntriesApart(t *testing.T) {
+	const b = "machine b login bob password hunter2 account dept\n"
+	for _, c := range []struct {
+		data string
+		want Entry // for host a; b always gets its own
+	}{
+		{"machine a login alice password #s3cret\n" + b, Entry{"alice", "#s3cret", ""}},
+		{"machine a login #alice password x\n" + b, Entry{"#alice", "x", ""}},
+		{"machine a login alice password x account #1\n" + b, Entry{"alice", "x", "#1"}},
+		{"machine a login alice password \"#s3cret\" # note\n" + b, Entry{"alice", "#s3cret", ""}},
+		// a value may be on a later line, after comments
+		{"machine a login alice password\n# note\n s3cret\n" + b, Entry{"alice", "s3cret", ""}},
+		{"machine a login alice #password old\n password new\n" + b, Entry{"alice", "new", ""}},
+		{"machine a login alice password machine\n" + b, Entry{"alice", "machine", ""}},
+		{"machine a login alice password\n\"machine\"\n" + b, Entry{"alice", "machine", ""}},
+		// a keyword without its value
+		{"machine a login alice password\n" + b, Entry{"alice", "", ""}},
+		{"machine a login alice password\r\n# note\r\n\r\n  " + b, Entry{"alice", "", ""}},
+		{"machine a login\ndefault login guest password guest\n", Entry{}},
+		{"machine a login alice password", Entry{"alice", "", ""}},
+		{"machine a login alice password\nmacdef init\nlogin carol\n\n" + b, Entry{"alice", "", ""}},
+		{"machine\n" + b + "machine a login alice\n", Entry{"alice", "", ""}},
+	} {
+		if got, ok := Find([]byte(c.data), "a"); !ok || got != c.want {
+			t.Errorf("Find(%q, a) = %+v %v, want %+v", c.data, got, ok, c.want)
+		}
+		if got, ok := Find([]byte(c.data), "b"); strings.Contains(c.data, b) && (!ok || got != Entry{"bob", "hunter2", "dept"}) {
+			t.Errorf("Find(%q, b) = %+v %v", c.data, got, ok)
+		}
+	}
+}
+
+// A quoted token that does not end on its line could have taken in the next
+// entry: nothing is given for any host, as curl refuses the file.
+func TestFindRefusesMissingEndQuote(t *testing.T) {
+	const b = "machine b login bob password hunter2 account dept\n"
+	for _, data := range []string{
+		"machine a login alice password \"s3cret\n" + b,
+		"machine a login alice password \"s3 cret\r\n" + b,
+		"machine a login alice password \"s3cret\\\n" + b,
+		"machine a login \"alice\npassword s3cret\n" + b,
+		"machine a login alice password\n\"s3cret\n" + b,
+		"machine \"a\n" + b,
+	} {
+		for _, host := range []string{"a", "b"} {
+			if got, ok := Find([]byte(data), host); ok || got != (Entry{}) {
+				t.Errorf("Find(%q, %s) = %+v %v, want nothing", data, host, got, ok)
+			}
+		}
+		path := filepath.Join(t.TempDir(), "netrc")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Lookup("b", &Options{Path: path}); !errors.Is(err, ErrSyntax) {
+			t.Errorf("Lookup of %q: %v, want ErrSyntax", data, err)
+		}
+	}
 }

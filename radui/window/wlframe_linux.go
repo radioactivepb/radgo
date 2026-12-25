@@ -81,7 +81,11 @@ func (ww *wlWindow) decoConfigured(mode uint32) {
 	}
 	ww.csd = mode != wayland.DecorationServerSide
 	f.bare, f.asked = ww.w.undecorated, 0
+	was := ww.w.customTitle
 	ww.w.setSystemTitleBar(!ww.csd)
+	if ww.w.customTitle != was {
+		ww.titleAreasChanged() // the areas started or stopped applying
+	}
 	ww.b.sendTextInput(ww) // the title bar's height is in it
 }
 
@@ -130,7 +134,9 @@ func (ww *wlWindow) holdSize() bool {
 	if f.settle == frameSettled && !time.Now().Before(f.late) {
 		return false
 	}
-	if ww.resizing || ww.fixedSize() {
+	// A window that opened maximized has no size of its own to go back to.
+	unknown := fixedState(ww.w.state) && ww.place.floatW == 0
+	if ww.resizing || ww.fixedSize() || unknown {
 		f.settled()
 		f.late = time.Time{}
 		return false

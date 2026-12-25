@@ -165,6 +165,34 @@ func titleBarX11E2E(t *testing.T) {
 		t.Errorf("cursor over the bottom band %v %v, want CursorResizeNS", c, ok)
 	}
 
+	// Areas changed under a still pointer hold from the next press,
+	// without a motion in between (#466).
+	still := func() {
+		ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+		ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		ctl.Sync()
+	}
+	areas := w.TitleBarAreas()
+	ctl.FakeInput(x11.EvMotionNotify, 0, 100+200, 100+10)
+	ctl.Sync()
+	poll(500 * time.Millisecond) // past the double-click time
+	evs = evs[:0]
+	w.SetTitleBarAreas()
+	still()
+	poll(200 * time.Millisecond)
+	if n := buttons(); n != 2 {
+		t.Errorf("%d button events where the drag area was, want 2", n)
+	}
+	w.SetTitleBarAreas(areas...)
+	still()
+	if d := request("move under a still pointer", moveResize); d[0] != 300 || d[1] != 110 || d[2] != x11MoveResizeMove {
+		t.Errorf("_NET_WM_MOVERESIZE %v, want a move at 300 110", d)
+	}
+	poll(100 * time.Millisecond)
+	if n := buttons(); n != 0 {
+		t.Errorf("%d button events from the drag area put back, want 0", n)
+	}
+
 	// While the window holds the pointer lock (#279), presses go to the
 	// app even over a drag area: the lock reports them where it began.
 	ctl.FakeInput(x11.EvMotionNotify, 0, 100+200, 100+10)

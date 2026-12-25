@@ -152,7 +152,8 @@ type Strings struct {
 	// Swatches is the accessible name of ColorPicker's swatch grid.
 	Swatches string // "Swatches"
 
-	// Done is the accessible name of a DocView task list checkbox.
+	// Done is the accessible name of a DocView task list checkbox
+	// whose task has no text; others are named after their task.
 	Done string // "Done"
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.

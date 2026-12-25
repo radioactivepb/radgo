@@ -3,12 +3,12 @@
 package widget
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -17,8 +17,8 @@ import (
 //
 //	Xvfb :99 & RADUI_E2E=1 DISPLAY=:99 go test -run PasteX11E2E ./widget
 func TestPasteX11E2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	other, app := window.NewApp(), window.NewApp()
@@ -53,7 +53,7 @@ func TestPasteX11E2E(t *testing.T) {
 	}
 	key := func(k window.Key) {
 		start := time.Now()
-		r.Step(window.KeyEvent{Window: w, Key: k, Pressed: true, Mods: ModCommand})
+		r.Step(window.KeyEvent{Window: w, Key: k, Pressed: true, Mods: window.ModPrimary})
 		if d := time.Since(start); d > 200*time.Millisecond {
 			t.Errorf("the key press took %v", d)
 		}
@@ -90,8 +90,8 @@ func TestPasteX11E2E(t *testing.T) {
 // it is asked for with it, into a RichEditor: it must not come in as HTML,
 // Markdown or a picture.
 func TestPasteXclipX11E2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	if _, err := exec.LookPath("xclip"); err != nil {
 		t.Skip(err)

@@ -459,7 +459,8 @@ func TestItermJPEGMemory(t *testing.T) {
 					s := itermScreen(&Options{MaxImageBytes: limit})
 					var a, b runtime.MemStats
 					runtime.ReadMemStats(&a)
-					pix, _ := s.decodePicture(data)
+					work := s.workCount()
+					pix, _ := decodePicture(data, s.imageLimit(), &work)
 					runtime.ReadMemStats(&b)
 					if pix != nil {
 						shown++
@@ -640,7 +641,8 @@ func TestItermTIFFMemory(t *testing.T) {
 					s := itermScreen(&Options{MaxImageBytes: limit})
 					var a, b runtime.MemStats
 					runtime.ReadMemStats(&a)
-					pix, _ := s.decodePicture(data)
+					work := s.workCount()
+					pix, _ := decodePicture(data, s.imageLimit(), &work)
 					runtime.ReadMemStats(&b)
 					if pix != nil {
 						shown++
@@ -665,8 +667,9 @@ func TestItermWorkFormats(t *testing.T) {
 	tiff.Encode(&tif, img, nil)
 	for name, data := range map[string][]byte{"JPEG": jpegScans(1000, 1000, 1), "GIF": g.Bytes(), "TIFF": tif.Bytes()} {
 		s := itermScreen(nil)
-		if _, err := s.decodePicture(data); err != nil || s.gfx.work.debt < 4e6 {
-			t.Errorf("%s: %v, %d counted", name, err, s.gfx.work.debt)
+		work := s.workCount()
+		if _, err := decodePicture(data, s.imageLimit(), &work); err != nil || work.done < 4e6 {
+			t.Errorf("%s: %v, %d counted", name, err, work.done)
 		}
 	}
 }

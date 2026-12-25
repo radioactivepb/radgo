@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -14,6 +15,9 @@ import (
 
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
+	if b == '\r' {
+		s.rowTurns()
+	}
 	s.lastAtEdge = false
 	s.breakStep(b)
 	switch b {
@@ -54,6 +58,9 @@ func (s *Screen) execute(b byte) {
 		s.cur.gl = 1
 	case 0x0f: // SI: use G0
 		s.cur.gl = 0
+	case 0x00: // NUL is only padding
+	default:
+		s.unknown()
 	}
 }
 
@@ -134,6 +141,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.prompt.turn.set = false
 	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
@@ -269,9 +277,11 @@ func (s *Screen) esc(inter []byte, final byte) {
 			s.resetColumns()
 			s.cur.x, s.cur.y, s.cur.wrapNext = 0, 0, false
 			s.markAllDirty()
+		case len(inter) == 1 && (inter[0] == ' ' && final == 'F' || inter[0] == '%' && final == 'G'):
+			// 7-bit controls and UTF-8: as it is anyway.
+		default: // 96-character sets and so on
+			s.unknown()
 		}
-		// Anything else (96-character sets, ESC SP F, ESC % G ...) is
-		// accepted and ignored.
 		return
 	}
 	switch final {
@@ -306,6 +316,9 @@ func (s *Screen) esc(inter []byte, final byte) {
 		s.modes.AppKeypad = true // DECKPAM
 	case '>':
 		s.modes.AppKeypad = false // DECKPNM
+	case '\\': // the end of a string that has been cut short
+	default:
+		s.unknown()
 	}
 }
 
@@ -316,6 +329,7 @@ func (s *Screen) saveCursor() {
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
+	s.prompt.turn.set = false
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
 	if s.cur.origin {
@@ -372,6 +386,8 @@ func (s *Screen) osc(data []byte) {
 			s.pushColors(0)
 		case "30101": // kitty: pop them
 			s.popColors(0)
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -420,6 +436,8 @@ func (s *Screen) osc(data []byte) {
 		s.osc1337(data[i+1:])
 	case "66":
 		s.oscTextSize(data[i+1:])
+	default:
+		s.unknown()
 	}
 }
 
@@ -431,6 +449,7 @@ func (s *Screen) moveTo(x, y int) {
 		minY, maxY = s.top, s.bot
 	}
 	s.cur.y = clamp(y, minY, maxY)
+	s.prompt.turn.set = false
 	s.moveToColumn(x)
 }
 
@@ -442,6 +461,10 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.repaintAtBottom()
 	}
 	if private == '?' {
+		if len(inter) > 0 && (final != 'p' || inter[0] != '$' || len(inter) > 1) {
+			s.unknown()
+			return
+		}
 		switch final {
 		case 'h':
 			s.setPrivateModes(p, true)
@@ -450,56 +473,50 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		case 'S':
 			s.smGraphics(p)
 		case 'J': // DECSED
-			if len(inter) == 0 {
-				s.selectiveEraseDisplay(p.get(0, 0))
-			}
+			s.selectiveEraseDisplay(p.get(0, 0))
 		case 'K': // DECSEL
-			if len(inter) == 0 {
-				s.selectiveEraseLine(p.get(0, 0))
-			}
+			s.selectiveEraseLine(p.get(0, 0))
 		case 'm': // XTQMODKEYS
-			if len(inter) == 0 {
-				s.queryModKeys(p)
-			}
+			s.queryModKeys(p)
 		case 'W': // DECST8C
-			if len(inter) == 0 && p.get(0, 0) == 5 {
-				s.resetTabs()
+			if p.get(0, 0) != 5 {
+				s.unknown()
+				return
 			}
+			s.resetTabs()
 		case 'n':
-			if len(inter) == 0 {
-				switch p.get(0, 0) {
-				case 15: // printer: none
-					s.send("\x1b[?13n")
-				case 25: // user-defined keys: unlocked
-					s.send("\x1b[?20n")
-				case 26: // keyboard: North American, ready, LK201
-					s.send("\x1b[?27;1;0;0n")
-				case 996:
-					s.reportColorScheme()
-				case 6: // DECXCPR: the cursor position, with the page
-					y := s.cur.y
-					if s.cur.origin {
-						y -= s.top
-					}
-					s.send("\x1b[?" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x-s.originX()+1) + ";1R")
+			switch p.get(0, 0) {
+			case 15: // printer: none
+				s.send("\x1b[?13n")
+			case 25: // user-defined keys: unlocked
+				s.send("\x1b[?20n")
+			case 26: // keyboard: North American, ready, LK201
+				s.send("\x1b[?27;1;0;0n")
+			case 996:
+				s.reportColorScheme()
+			case 6: // DECXCPR: the cursor position, with the page
+				y := s.cur.y
+				if s.cur.origin {
+					y -= s.top
 				}
+				s.send("\x1b[?" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x-s.originX()+1) + ";1R")
+			default:
+				s.unknown()
 			}
 		case 's': // XTSAVE
-			if len(inter) == 0 {
-				s.xtsave(p)
-			}
+			s.xtsave(p)
 		case 'r': // XTRESTORE
-			if len(inter) == 0 {
-				s.xtrestore(p)
-			}
+			s.xtrestore(p)
 		case 'p': // DECRQM
-			if len(inter) == 1 && inter[0] == '$' {
-				s.reportMode(p.get(0, 0), true)
-			}
-		case 'u': // kitty keyboard protocol: report the flags
 			if len(inter) == 0 {
-				s.kittyKeyboard(p, private)
+				s.unknown()
+				return
 			}
+			s.reportMode(p.get(0, 0), true)
+		case 'u': // kitty keyboard protocol: report the flags
+			s.kittyKeyboard(p, private)
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -521,6 +538,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.send("\x1b[>0;10;1c")
 		case final == 'q' && len(inter) == 0 && p.get(0, 0) == 0: // XTVERSION
 			s.send("\x1bP>|", s.version, "\x1b\\")
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -536,6 +555,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.popColors(p.get(0, 0))
 		case 'R': // XTREPORTCOLORS
 			s.send("\x1b[" + strconv.Itoa(len(s.colorStack)) + ";" + strconv.Itoa(len(s.colorStack)) + "#Q")
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -551,6 +572,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.scrollSideways(s.left, -p.get(0, 1))
 		case 'A': // SR
 			s.scrollSideways(s.left, p.get(0, 1))
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -560,6 +583,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.scrollSideways(s.cur.x, p.get(0, 1))
 		case '~': // DECDC
 			s.scrollSideways(s.cur.x, -p.get(0, 1))
+		default:
+			s.unknown()
 		}
 		return
 	}
@@ -572,6 +597,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		return
 	}
 	if private != 0 || len(inter) > 0 {
+		s.unknown()
 		return
 	}
 
@@ -664,9 +690,11 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			}
 		}
 	case 'c': // DA: VT220 with ANSI colour and sixel graphics
-		if p.get(0, 0) == 0 && private == 0 {
-			s.send("\x1b[?62;4;21;22c")
+		if p.get(0, 0) != 0 {
+			s.unknown()
+			return
 		}
+		s.send("\x1b[?62;4;21;22c")
 	case 't': // window operations: size reports and the title stack
 		switch p.get(0, 0) {
 		case 22: // push the title (0 both, 2 the window title; 1 the icon name is ignored)
@@ -689,6 +717,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.send("\x1b[8;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + "t")
 		case 19: // the screen in cells: the window is all the screen knows of
 			s.send("\x1b[9;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + "t")
+		default:
+			s.unknown()
 		}
 	case 'S': // SU
 		s.scrollUpColumns(s.top, s.bot, p.get(0, 1))
@@ -702,15 +732,23 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			for i := range s.tabs {
 				s.tabs[i] = false
 			}
+		default:
+			s.unknown()
 		}
 	case 'h', 'l':
+		other := 0
 		for i := 0; i < p.n; i++ {
 			switch p.vals[i] {
 			case 4:
 				s.insert = final == 'h'
 			case 20: // LNM
 				s.modes.Newline = final == 'h'
+			default:
+				other++
 			}
+		}
+		if other == p.n {
+			s.unknown()
 		}
 	case 'm':
 		s.sgr(p)
@@ -724,6 +762,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 				y -= s.top
 			}
 			s.send("\x1b[" + strconv.Itoa(y+1) + ";" + strconv.Itoa(s.cur.x-s.originX()+1) + "R")
+		default:
+			s.unknown()
 		}
 	case 'r': // DECSTBM
 		top := p.get(0, 1) - 1
@@ -740,6 +780,8 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		}
 	case 'u':
 		s.restoreCursor()
+	default:
+		s.unknown()
 	}
 }
 
@@ -801,6 +843,7 @@ func appendReplySafe(b []byte, v string) []byte {
 func isControlRune(r rune) bool { return r < 0x20 || (r >= 0x7f && r < 0xa0) }
 
 func (s *Screen) setPrivateModes(p *params, on bool) {
+	other := 0
 	for i := 0; i < p.n; i++ {
 		switch p.vals[i] {
 		case 1:
@@ -850,7 +893,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.modes.BracketedPaste = on
 			if on && s.buf == s.primary {
 				s.pasteSeen = true
-				if d := &s.prompt; d.set && s.eraseStartsPrompt && s.cur.x != 0 {
+				if d := &s.prompt; d.set && s.shell == ShellZsh && s.cur.x != 0 {
 					// zsh turns it on when it has drawn its prompt: the
 					// line breaks since the erase it started with are
 					// the prompt's own.
@@ -885,13 +928,12 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 		case 1004:
 			s.modes.FocusReport = on
 		case 1005, 1006, 1015, 1016:
-			enc := map[int]MouseEncoding{1005: MouseUTF8, 1006: MouseSGREnc, 1015: MouseURXVT, 1016: MouseSGRPixels}[p.vals[i]]
+			enc := map[int]keys.MouseFormat{1005: keys.FormatUTF8, 1006: keys.FormatSGR, 1015: keys.FormatURXVT, 1016: keys.FormatSGRPixels}[p.vals[i]]
 			if on {
 				s.modes.MouseEncoding = enc
 			} else if s.modes.MouseEncoding == enc {
-				s.modes.MouseEncoding = MouseX10
+				s.modes.MouseEncoding = keys.FormatX10
 			}
-			s.modes.MouseSGR = s.modes.MouseEncoding == MouseSGREnc
 		case 1007:
 			s.modes.AltScroll = on
 		case 2031:
@@ -908,7 +950,12 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				s.sendSize() // the size now, then on every change
 			}
 			s.modes.InBandResize = on
+		default:
+			other++
 		}
+	}
+	if other == p.n {
+		s.unknown()
 	}
 }
 
@@ -968,8 +1015,8 @@ func (s *Screen) eraseDisplay(mode int) {
 	case 0:
 		if s.cur.x == 0 {
 			s.backToPrompt()
-			s.redrawStarts(RedrawErasesScreen)
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErasesScreen)
+			s.redrawStarts(redrawErases)
 		}
 		if s.cur.x == 0 {
 			s.promptLFs = 0 // counted from here: see promptOwn
@@ -978,7 +1025,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		// zsh erases there before it lists completions.
 		s.drawnAgain()
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
+		if s.shell == ShellZsh && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
 			d := s.prompt
@@ -999,7 +1046,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
 		}
-		if s.pend.armed && s.redrawSign == RedrawErasesScreen && s.buf == s.primary {
+		if s.pend.armed && s.redrawSign() == redrawErasesScreen && s.buf == s.primary {
 			// That was the last the shell did by its old count of
 			// rows. What it draws next, a line break or nothing at
 			// all as much as a character, is for the new size.
@@ -1035,6 +1082,12 @@ func (s *Screen) eraseDisplay(mode int) {
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
 				s.prompt.unmarked = d.marked
+				if s.cleared.sure {
+					// Now, while the history still ends right above the rows:
+					// a line that goes on in them would be cut there once the
+					// shell's drawing has scrolled into it.
+					s.settleCleared(0)
+				}
 			} else if again {
 				s.promptStarts(d.partial)
 				s.prompt.marked, s.prompt.unmarked = true, true
@@ -1047,6 +1100,8 @@ func (s *Screen) eraseDisplay(mode int) {
 		base := s.hist.total
 		s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line < base })
 		s.markAllDirty()
+	default:
+		s.unknown()
 	}
 }
 
@@ -1087,18 +1142,22 @@ func (s *Screen) clearLine(y int) {
 }
 
 func (s *Screen) eraseLine(mode int) {
-	if mode > 2 { // unknown: nothing, as in xterm
+	if mode > 2 { // nothing, as in xterm
+		s.unknown()
 		return
 	}
 	from, to := 0, s.cols
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if t := &s.prompt.turn; t.set && from == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) == s.prompt.at.Line+t.below {
+			t.erased = true
+		}
 		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
 			s.repaintFirstRow()
 			from, to = min(from, s.cols), s.cols
 		} else if from == 0 && !s.inErase {
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErases)
 		}
 	case 1:
 		to = s.cur.x + 1
@@ -1145,8 +1204,10 @@ func (s *Screen) sgr(p *params) {
 		return
 	}
 	st := &s.cur.style
+	codes, other := 0, 0
 	for i := 0; i < p.n; i++ {
 		v := p.vals[i]
+		codes++
 		// Colon-separated sub-parameters belong to the code before them
 		// ("4:3", "58:2::255:0:0"). They are never codes of their own, so
 		// an unknown code can't have its arguments misread as SGR 0 or 5.
@@ -1155,16 +1216,16 @@ func (s *Screen) sgr(p *params) {
 			end++
 		}
 		sub := p.vals[i+1 : end]
-		switch {
-		case v == 0:
+		switch v {
+		case 0:
 			*st = Style{Attr: st.Attr & AttrProtected} // DECSCA isn't SGR
-		case v == 1:
+		case 1:
 			st.Attr |= AttrBold
-		case v == 2:
+		case 2:
 			st.Attr |= AttrFaint
-		case v == 3:
+		case 3:
 			st.Attr |= AttrItalic
-		case v == 4:
+		case 4:
 			// 4:0 none, 4:1 single, 4:2 double, 4:3 curly, 4:4 dotted,
 			// 4:5 dashed; plain 4 is single, unknown styles too.
 			u := UnderlineSingle
@@ -1174,65 +1235,70 @@ func (s *Screen) sgr(p *params) {
 				}
 			}
 			st.Attr = st.Attr.WithUnderline(u)
-		case v == 5 || v == 6:
+		case 5, 6:
 			st.Attr |= AttrBlink
-		case v == 7:
+		case 7:
 			st.Attr |= AttrReverse
-		case v == 8:
+		case 8:
 			st.Attr |= AttrInvisible
-		case v == 9:
+		case 9:
 			st.Attr |= AttrStrike
-		case v == 21:
+		case 21:
 			st.Attr = st.Attr.WithUnderline(UnderlineDouble)
-		case v == 22:
+		case 22:
 			st.Attr &^= AttrBold | AttrFaint
-		case v == 23:
+		case 23:
 			st.Attr &^= AttrItalic
-		case v == 24:
+		case 24:
 			st.Attr = st.Attr.WithUnderline(UnderlineNone)
-		case v == 25:
+		case 25:
 			st.Attr &^= AttrBlink
-		case v == 27:
+		case 27:
 			st.Attr &^= AttrReverse
-		case v == 28:
+		case 28:
 			st.Attr &^= AttrInvisible
-		case v == 29:
+		case 29:
 			st.Attr &^= AttrStrike
-		case v >= 30 && v <= 37:
+		case 30, 31, 32, 33, 34, 35, 36, 37:
 			st.FG = Indexed(uint8(v - 30))
-		case v == 38:
+		case 38:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.FG = c
 			}
-		case v == 39:
+		case 39:
 			st.FG = DefaultColor
-		case v >= 40 && v <= 47:
+		case 40, 41, 42, 43, 44, 45, 46, 47:
 			st.BG = Indexed(uint8(v - 40))
-		case v == 48:
+		case 48:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.BG = c
 			}
-		case v == 49:
+		case 49:
 			st.BG = DefaultColor
-		case v == 53:
+		case 53:
 			st.Attr |= AttrOverline
-		case v == 55:
+		case 55:
 			st.Attr &^= AttrOverline
-		case v == 58:
+		case 58:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.UL = s.internUnderline(c)
 			}
-		case v == 59:
+		case 59:
 			st.UL = 0
-		case v >= 90 && v <= 97:
+		case 90, 91, 92, 93, 94, 95, 96, 97:
 			st.FG = Indexed(uint8(v - 90 + 8))
-		case v >= 100 && v <= 107:
+		case 100, 101, 102, 103, 104, 105, 106, 107:
 			st.BG = Indexed(uint8(v - 100 + 8))
+		default:
+			other++
 		}
 		i = end - 1
+	}
+	if other == codes {
+		s.unknown()
 	}
 }
 

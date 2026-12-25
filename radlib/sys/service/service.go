@@ -96,6 +96,13 @@ type Config struct {
 	// System service from an AppImage needs Exec set). Exec[0] must be an
 	// absolute path, and should be the program itself: the System scope
 	// check looks at Exec[0] only, not at a script an interpreter runs.
+	//
+	// On macOS that check accepts a program the admin group can write, as
+	// one in /Applications, which any program running as an admin user can
+	// then replace without a password, and it runs as root (or Account) at
+	// the next start. For the stricter rule install it under
+	// /Library/PrivilegedHelperTools; see "macOS: folders the admin group
+	// can write" in the package documentation.
 	Exec []string
 	// Args are appended to Exec.
 	Args []string
@@ -174,6 +181,14 @@ type Config struct {
 	// Account, launchd opens it as root, so its folder must pass the same
 	// check as the program (see AllowWritableExec). macOS only, ignored
 	// elsewhere.
+	//
+	// That check accepts a folder the admin group can write, where any
+	// program running as an admin user can, without a password, put a
+	// link that has root append the output to another file; the default
+	// for a System service is not checked at all, and /Library/Logs may
+	// be such a folder. For the stricter rule set a file under /var/log;
+	// see "macOS: folders the admin group can write" in the package
+	// documentation.
 	LogPath string
 	// Systemd holds extra "Key=value" lines for the [Service] section,
 	// such as "WatchdogSec=30". Each is checked for line breaks and

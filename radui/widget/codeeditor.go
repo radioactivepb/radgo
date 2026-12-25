@@ -240,6 +240,8 @@ type CodeEditor struct {
 
 	preedit       string
 	preeditCursor int
+	preeditCols   int // columns of the caret's line with preedit in it
+	after         int // the caret offset that belongs to the character before it (editor.after)
 	held          string
 
 	sets uint64 // counts SetText's calls: a paste on its way is for the text it was asked for
@@ -254,13 +256,17 @@ type CodeEditor struct {
 	// Line layouts: rows holds the lines that are current (no edit or
 	// restyle since they were laid out); pool holds the rest by content,
 	// so a line that only moved (lines inserted above it) is reused.
-	rows     map[int]*codeRow
-	pool     map[string]*codeRow
-	rowFace  *text.Face
-	rowTab   int
-	digits   [10]*text.Layout
-	maxCols  int // widest line seen, in columns (grows until SetText)
-	idleStop func()
+	rows    map[int]*codeRow
+	pool    map[string]*codeRow
+	rowFace *text.Face
+	rowTab  int
+	digits  [10]*text.Layout
+	maxCols int // widest line seen, in columns (grows until SetText)
+	// revealDue is a scroll to the caret asked for before there was a
+	// layout to do it in.
+	revealDue bool
+	idleStop  func()
+	idleOn    *Root // whose timer idleStop stops
 	// chunks holds the laid-out chunks of long lines by content (see
 	// codelong.go). chunkLays, longLays, chunksDrawn and marksPlaced
 	// count chunk layouts, whole long-line layouts, chunk draws and the
@@ -295,6 +301,7 @@ type CodeEditor struct {
 	goClose   func()
 	comp      *codeComp
 	compByKey bool    // Ctrl+Space opened the list, not typing
+	compPoint bool    // Ctrl+Space waits for its list: a screen reader goes to it
 	compAsk   codeAsk // where Complete last asked (ShowCompletions)
 	ownEdit   bool    // replace is changing the buffer for the user
 
@@ -469,6 +476,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 	c.flush()
 	c.anchor.Set(c.snapOff(anchor))
 	c.caret.Set(c.snapOff(caret))
+	c.after = 0
 	c.hasPrefer = false
 	c.buf.Seal()
 	c.checkCompletions() // the list is for the word the caret was in
@@ -479,6 +487,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 func (c *CodeEditor) SelectAll() {
 	c.anchor.Set(0)
 	c.caret.Set(c.buf.Len())
+	c.hasPrefer = false
 	c.checkCompletions()
 	c.publishPrimary()
 	c.Invalidate()
@@ -514,6 +523,7 @@ func (c *CodeEditor) undo(redo bool) {
 	if c.readOnly {
 		return
 	}
+	c.finishPreedit()
 	done := c.snippetHistory(redo)
 	var ch []buffer.Change
 	if redo {
@@ -527,6 +537,7 @@ func (c *CodeEditor) undo(redo bool) {
 	}
 	last := ch[len(ch)-1]
 	c.caret.Set(last.Off + last.Inserted)
+	c.after = last.Off + last.Inserted
 	c.anchor.Set(last.Off + last.Inserted)
 	c.edited()
 	c.sync(true)
@@ -617,6 +628,7 @@ func (c *CodeEditor) Offset() gfx.Point { return c.s.off }
 // (clamped to the text and rounded to the nearest device pixel).
 func (c *CodeEditor) ScrollTo(p gfx.Point) {
 	c.sync(false)
+	c.revealDue = false // the later scroll wins
 	c.s.target = p
 	c.s.setOffset(p)
 }
@@ -987,6 +999,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	}
 	c.ownEdit = false
 	c.caret.Set(a + len(s))
+	c.after = a + len(s)
 	c.anchor.Set(a + len(s))
 	done() // a snippet's mirrors
 	c.edited()
@@ -1100,6 +1113,7 @@ func closer(open byte) byte {
 
 // tab handles Tab (out false) and Shift+Tab (out true).
 func (c *CodeEditor) tab(out bool) {
+	c.finishPreedit()
 	a, b := c.Selection()
 	la, lb := c.buf.LineOf(a), c.buf.LineOf(b)
 	withBreak := false
@@ -1203,9 +1217,16 @@ func (c *CodeEditor) backspace(word bool) {
 
 // --- movement ---
 
+// move moves the caret, and the anchor with it unless extend is set. Up
+// and Down go on from the column it gets there (vertical keeps the old one).
 func (c *CodeEditor) move(to int, extend bool) {
 	to = c.clampOff(to)
+	c.hasPrefer = false
 	c.buf.Seal()
+	if c.after != 0 {
+		c.after = 0
+		c.Invalidate()
+	}
 	if c.caret.Offset() == to && (extend || c.anchor.Offset() == to) {
 		return
 	}
@@ -1215,6 +1236,26 @@ func (c *CodeEditor) move(to int, extend bool) {
 	}
 	c.Invalidate()
 	c.resetBlink()
+}
+
+// forward moves the caret on to offset to, past the character before it.
+func (c *CodeEditor) forward(to int, extend bool) {
+	c.move(to, extend)
+	c.after = c.caret.Offset()
+}
+
+// moveNear moves the caret to the offset i that offsetAt gave for the
+// point p, on the side where it is nearer to p.
+func (c *CodeEditor) moveNear(i int, p gfx.Point, extend bool) {
+	c.move(i, extend)
+	i = c.caret.Offset()
+	ln := c.buf.LineOf(i)
+	r := c.row(ln)
+	ox, _ := c.origin()
+	d := c.srcToDisp(r, ln, i)
+	if x := p.X - ox; absf(r.caretAfter(d)-x) < absf(r.caretAt(d)-x) {
+		c.after = i
+	}
 }
 
 // vertical moves the caret n lines down (up when negative), keeping
@@ -1424,16 +1465,18 @@ func (c *CodeEditor) sync(reveal bool) {
 	c.flush()
 	c.showCaret()
 	if c.Theme() == nil || c.rect.Empty() {
+		c.revealDue = c.revealDue || reveal // at the first layout
 		c.selMoved()
 		return
 	}
+	reveal, c.revealDue = reveal || c.revealDue, false
 	lh, pad := c.lineH(), c.pad()
 	var ln int
 	var x float64
 	if reveal {
 		p := c.caret.Offset()
 		ln = c.buf.LineOf(p)
-		x = c.caretX(ln, p) // lays the line out, so its width is known
+		x = c.cursorX(ln) // lays the line out, so its width is known
 	}
 	c.scrollRange()
 	if reveal && c.root != nil { // OnScroll may have removed it
@@ -1452,6 +1495,9 @@ func (c *CodeEditor) scrollRange() {
 	cols := max(c.maxCols, c.hintCols) + 2
 	if c.nClosed > 0 {
 		cols += 2 // the "…" after a long line
+	}
+	if c.preedit != "" {
+		cols = max(cols, c.preeditCols+2)
 	}
 	c.s.content = Size{
 		W: c.textLeft() + max(float64(cols)*c.cellW(), c.lensRight) + barWide,
@@ -1717,21 +1763,54 @@ func (c *CodeEditor) lineByte(r *codeRow, ln, off int) int {
 	return i
 }
 
-// spanX returns where the text [a, b) of line ln starts and ends, in
-// layout coordinates, without the hints before and after it.
-func (c *CodeEditor) spanX(r *codeRow, ln, a, b int) (x0, x1 float64) {
+// spans returns where the text [a, b) of line ln is drawn, in layout
+// coordinates, without the hints before and after it.
+func (c *CodeEditor) spans(r *codeRow, ln, a, b int) []xSpan {
 	i, j := c.lineByte(r, ln, a), c.lineByte(r, ln, b)
-	x0 = r.caretAt(r.leftEdge(i))
 	if j <= i {
-		return x0, x0
+		return nil
 	}
-	return x0, r.caretAt(r.rightEdge(j))
+	return r.spans(r.leftEdge(i), r.rightEdge(j))
+}
+
+// spanX returns the left and right ends of what spans gives: the box
+// around the text [a, b) of line ln. With no text in it both are where it
+// would go.
+func (c *CodeEditor) spanX(r *codeRow, ln, a, b int) (x0, x1 float64) {
+	if s := c.spans(r, ln, a, b); len(s) > 0 {
+		return s[0].lo, s[len(s)-1].hi
+	}
+	x0 = r.caretAt(r.leftEdge(c.lineByte(r, ln, a)))
+	return x0, x0
 }
 
 // caretX returns the x of offset off in line ln, in layout coordinates.
 func (c *CodeEditor) caretX(ln, off int) float64 {
 	r := c.row(ln)
 	return r.caretAt(c.srcToDisp(r, ln, off))
+}
+
+// caretLineX returns the x of the caret, which is in line ln, in layout
+// coordinates; while an input method is composing, where the composed text
+// starts.
+func (c *CodeEditor) caretLineX(ln int) float64 {
+	p := c.caret.Offset()
+	r := c.row(ln)
+	d := c.srcToDisp(r, ln, p)
+	if c.after == p && p > c.buf.LineStart(ln) {
+		return r.caretAfter(d)
+	}
+	return r.caretAt(d)
+}
+
+// cursorX is caretLineX, but the input method's cursor while it is
+// composing.
+func (c *CodeEditor) cursorX(ln int) float64 {
+	if c.preedit != "" && c.preeditCursor > 0 {
+		r := c.row(ln)
+		return r.caretAfter(r.toDisp(r.at + min(c.preeditCursor, r.shift)))
+	}
+	return c.caretLineX(ln)
 }
 
 // offsetAt returns the text offset nearest the point p of the editor's
@@ -1833,13 +1912,19 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
 		if a, b := max(sa, ls), min(sb, le); sa != sb && a <= b && sa <= le && sb >= ls {
-			x0, x1 := c.spanX(row, ln, a, b)
+			spans := c.spans(row, ln, a, b)
 			if sb > le && ln < c.buf.LineCount()-1 {
 				// The line break, after any hints at the line's end.
-				x1 = row.caretAt(row.leftEdge(c.lineByte(row, ln, le))) + c.cellW()*0.6
+				i := c.lineByte(row, ln, le)
+				x1 := row.caretAt(row.leftEdge(i))
+				x0 := x1
+				if a < b {
+					x0 = min(x0, row.caretAt(row.rightEdge(i)))
+				}
+				spans = addSpan(spans, xSpan{x0, x1 + c.cellW()*0.6})
 			}
-			if x1 > x0 {
-				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
+			for _, s := range spans {
+				p.Fill(gfx.Rect{X: ox + s.lo, Y: y, W: s.hi - s.lo, H: lh}, sel)
 			}
 		}
 		c.paintSnippet(p, row, ln, ox, y)
@@ -1861,9 +1946,9 @@ func (c *CodeEditor) Paint(p *Painter) {
 			p.DrawLayout(row.lay, ox, ty, col)
 		}
 		if ln == caretLine && c.preedit != "" {
-			x0 := row.caretAt(row.leftEdge(row.at))
-			x1 := row.caretAt(row.rightEdge(row.at + row.shift))
-			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
+			for _, s := range row.spans(row.leftEdge(row.at), row.rightEdge(row.at+row.shift)) {
+				p.Fill(gfx.Rect{X: ox + s.lo, Y: y + lh - 2, W: s.hi - s.lo, H: 1}, col)
+			}
 		}
 		if c.closedAt(ln) {
 			// Selected with the lines it stands for.
@@ -1878,12 +1963,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 	}
 	if focused && c.blinkOn && !c.readOnly {
-		row := c.row(caretLine)
-		d := c.srcToDisp(row, caretLine, caret)
-		if c.preedit != "" {
-			d = row.toDisp(row.at + min(c.preeditCursor, row.shift))
-		}
-		cx := row.caretAt(d)
+		cx := c.cursorX(caretLine)
 		p.Fill(gfx.Rect{X: ox + cx - 0.5, Y: oy + c.lineTop(caretLine), W: 1.5, H: lh}, t.Text)
 	}
 	p.Restore()
@@ -1968,9 +2048,10 @@ func (c *CodeEditor) trimRows(first, last int) {
 // styled, for a LazyStyler.
 func (c *CodeEditor) styleLater() {
 	r := c.root
-	if c.idleStop != nil || r == nil {
-		return
+	if r == nil || c.idleStop != nil && c.idleOn == r {
+		return // a step on a window since closed never runs
 	}
+	c.idleOn = r
 	var step func()
 	step = func() {
 		c.idleStop = nil
@@ -2051,6 +2132,9 @@ func (c *CodeEditor) event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if endsPreedit(e) && c.finishPreedit() {
+			return true
+		}
 		if c.completionKey(e) || c.snippetKey(e) {
 			return true
 		}
@@ -2121,7 +2205,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		case macKeys && m == window.ModSuper:
 			c.move(c.buf.LineEnd(c.buf.LineOf(p)), shift)
 		case word:
-			c.move(c.skipFolds(p, c.nextWord(p)), shift)
+			c.forward(c.skipFolds(p, c.nextWord(p)), shift)
 		case c.hasSelection() && !shift:
 			_, b := c.Selection()
 			c.move(b, false)
@@ -2130,7 +2214,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
 				n = c.buf.LineStart(ln + 1) // over "\r\n" in one step
 			}
-			c.move(c.skipFolds(p, n), shift)
+			c.forward(c.skipFolds(p, n), shift)
 		}
 	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && m == 0:
 		n := 1
@@ -2139,7 +2223,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		}
 		c.vertical(n, shift)
 	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && macKeys && m == window.ModSuper,
-		(e.Key == window.KeyHome || e.Key == window.KeyEnd) && m == ModCommand:
+		(e.Key == window.KeyHome || e.Key == window.KeyEnd) && m == window.ModPrimary:
 		if e.Key == window.KeyUp || e.Key == window.KeyHome {
 			c.move(0, shift)
 		} else {
@@ -2171,18 +2255,18 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			}
 			c.replace(p, to, "")
 		}
-	case e.Key == window.KeyA && m == ModCommand:
+	case e.Key == window.KeyA && m == window.ModPrimary:
 		c.SelectAll()
 		return true
-	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
+	case e.Key == window.KeyC && m == window.ModPrimary, e.Key == window.KeyInsert && m == window.ModCtrl:
 		c.Copy()
-	case e.Key == window.KeyX && m == ModCommand:
+	case e.Key == window.KeyX && m == window.ModPrimary:
 		c.Cut()
-	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
+	case e.Key == window.KeyV && m == window.ModPrimary, e.Key == window.KeyInsert && m == 0 && shift:
 		c.askPaste(false)
-	case e.Key == window.KeyZ && m == ModCommand:
+	case e.Key == window.KeyZ && m == window.ModPrimary:
 		c.undo(shift)
-	case e.Key == window.KeyY && m == ModCommand && !macKeys:
+	case e.Key == window.KeyY && m == window.ModPrimary && !macKeys:
 		c.undo(true)
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0:
 		if c.readOnly {
@@ -2205,6 +2289,9 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 
 // pointer handles a press, drag or release.
 func (c *CodeEditor) pointer(e *PointerEvent) bool {
+	if e.Kind == PointerDown && c.finishPreedit() {
+		return true
+	}
 	at := func() int { return c.offsetAt(e.Pos) }
 	switch e.Kind {
 	case PointerDown:
@@ -2247,7 +2334,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			c.caret.Set(b)
 		default:
 			c.dragUnit = 1
-			c.move(i, e.Mods.Has(window.ModShift))
+			c.moveNear(i, e.Pos, e.Mods.Has(window.ModShift))
 		}
 		c.buf.Seal()
 		c.hasPrefer = false
@@ -2274,12 +2361,12 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			}
 			c.Invalidate()
 		default:
-			c.move(i, true)
+			c.moveNear(i, e.Pos, true)
 		}
 		return true
 	case PointerUp:
 		if e.Button == window.ButtonMiddle && c.root != nil && !c.readOnly {
-			c.move(at(), false)
+			c.moveNear(at(), e.Pos, false)
 			c.askPaste(true)
 		}
 		c.dragUnit = 0
@@ -2361,7 +2448,7 @@ func (c *CodeEditor) CaretRect() gfx.Rect {
 	ln := c.buf.LineOf(p)
 	ox, oy := c.origin()
 	w := c.WindowRect()
-	return gfx.Rect{X: w.X + ox + c.caretX(ln, p), Y: w.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
+	return gfx.Rect{X: w.X + ox + c.caretLineX(ln), Y: w.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
 }
 
 // TextInputSpec describes the editor to the input method. The
@@ -2393,37 +2480,69 @@ func (c *CodeEditor) TextInputSpec() window.TextInputSpec {
 }
 
 // IME applies an input method update.
-func (c *CodeEditor) IME(e window.IMEEvent) {
+func (c *CodeEditor) IME(e window.IMEEvent) { c.ime(e, true) }
+
+// ime is IME. live is false for the commit of a composition that something
+// else ended, which offers no completions.
+func (c *CodeEditor) ime(e window.IMEEvent, live bool) {
 	c.flush()
 	if c.readOnly {
 		return
 	}
+	// What it deletes and what it commits in its place are one undo step.
+	from, to := c.Selection()
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
-		a, b := c.Selection()
+		a, b := from, to
 		snap := c.buf.Snapshot()
-		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
+		from, to = a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
 		for from > 0 && from < snap.Len() && !utf8.RuneStart(snap.ByteAt(from)) {
 			from--
 		}
 		for to < snap.Len() && !utf8.RuneStart(snap.ByteAt(to)) {
 			to++
 		}
-		c.replace(from, to, "")
+		if e.Commit == "" {
+			c.replace(from, to, "")
+		}
 	}
 	if e.Commit != "" {
-		c.insert(c.lineBreaks(e.Commit))
-		if c.OnTyped != nil {
-			defer c.OnTyped(e.Commit)
-		}
+		c.replace(from, to, c.lineBreaks(e.Commit))
 	}
 	c.preedit = e.Preedit
 	c.preeditCursor = len(e.Preedit)
 	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
 		c.preeditCursor = e.CursorBegin
 	}
+	if c.preedit != "" {
+		p := c.caret.Offset()
+		ln := c.buf.LineOf(p)
+		c.preeditCols = columns(c.slice(c.buf.LineStart(ln), p)+c.preedit+c.slice(p, max(p, c.buf.LineEnd(ln))), c.tabWidth())
+	}
 	c.Invalidate()
 	c.resetBlink()
 	c.sync(true)
+	if e.Commit != "" {
+		// As for typed text: some input methods commit every key.
+		if live && c.preedit == "" {
+			c.typedForCompletion(e.Commit)
+		}
+		if c.OnTyped != nil {
+			c.OnTyped(e.Commit)
+		}
+	}
+	c.checkCompletions()
+}
+
+// finishPreedit ends a composition where it is: see editor.finishPreedit.
+func (c *CodeEditor) finishPreedit() (gone bool) {
+	pre, r := c.preedit, c.root
+	if pre == "" {
+		return false
+	}
+	c.preedit, c.held = "", ""
+	r.cancelComposition(&c.Base)
+	c.ime(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}, false)
+	return c.root != r
 }
 
 // holdPreedit and commitHeld are the two halves of Root.endComposition
@@ -2440,7 +2559,7 @@ func (c *CodeEditor) commitHeld(pre string) {
 		return
 	}
 	c.held = ""
-	c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	c.ime(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}, false)
 }
 
 // --- accessibility ---
@@ -2551,6 +2670,8 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 		c.anchor.Set(clampB(r.Start))
 		c.caret.Set(clampB(r.End))
 		c.unsplitCRLF()
+		c.hasPrefer = false // Up and Down go from here
+		c.buf.Seal()
 		c.checkCompletions()
 		c.sync(true)
 		return true

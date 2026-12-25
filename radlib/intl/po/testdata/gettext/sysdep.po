@@ -1,0 +1,25 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: radgo test 1\n"
+"POT-Creation-Date: 2026-01-02 03:04+0000\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "plain"
+msgstr "einfach"
+
+#, c-format
+msgid "%<PRIu64> bytes"
+msgstr "%<PRIu64> Bytes"
+
+#, c-format
+msgid "%d of %d"
+msgstr "%Id von %Id"
+
+#, c-format
+msgctxt "disk"
+msgid "%<PRId32> file, %<PRIx64>"
+msgid_plural "%<PRId32> files, %<PRIx64>"
+msgstr[0] "%<PRId32> Datei, %<PRIx64>"
+msgstr[1] "%<PRId32> Dateien, %<PRIx64>"

@@ -433,6 +433,10 @@ func (d *Device) Err() error {
 	return d.err
 }
 
+// Lost returns a channel that is closed when the helper has ended, which is
+// how a card is lost between frames.
+func (d *Device) Lost() <-chan struct{} { return d.p.Done() }
+
 // fail makes the device lost.
 func (d *Device) fail(err error) error {
 	d.errMu.Lock()

@@ -140,15 +140,15 @@ func TestDecodeTooLarge(t *testing.T) {
 	}
 	// The limit is a parameter, and exact.
 	base := read(t, "base.jpg") // 16x8 or similar
-	_, info, err = DecodeMax(bytes.NewReader(base), 1)
+	_, info, err = (&Decoder{MaxPixels: 1}).Decode(bytes.NewReader(base))
 	if err != ErrTooLarge {
-		t.Errorf("DecodeMax(1) = %v", err)
+		t.Errorf("limit 1: %v", err)
 	}
-	if _, _, err = DecodeMax(bytes.NewReader(base), info.Width*info.Height); err != nil {
-		t.Errorf("DecodeMax at the exact size: %v", err)
+	if _, _, err = (&Decoder{MaxPixels: info.Width * info.Height}).Decode(bytes.NewReader(base)); err != nil {
+		t.Errorf("at the exact size: %v", err)
 	}
-	if _, _, err = DecodeMax(bytes.NewReader(base), info.Width*info.Height-1); err != ErrTooLarge {
-		t.Errorf("DecodeMax one below the size: %v", err)
+	if _, _, err = (&Decoder{MaxPixels: info.Width*info.Height - 1}).Decode(bytes.NewReader(base)); err != ErrTooLarge {
+		t.Errorf("one below the size: %v", err)
 	}
 }
 
@@ -158,7 +158,7 @@ func FuzzDecode(f *testing.F) {
 		f.Add(b)
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
-		img, info, err := DecodeMax(bytes.NewReader(b), 1<<16)
+		img, info, err := (&Decoder{MaxPixels: 1 << 16}).Decode(bytes.NewReader(b))
 		if err == nil && (img == nil || info == nil || info.Orientation < 1 || info.Orientation > 8) {
 			t.Fatalf("Decode returned %v, %+v", img, info)
 		}

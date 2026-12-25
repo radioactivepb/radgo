@@ -6,9 +6,12 @@ package tray
 // connects it to Shell_NotifyIcon and the Win32 menu calls.
 
 import (
+	"context"
+	"errors"
 	"image"
 	"strings"
 	"sync"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -18,6 +21,14 @@ const shellCallback = win32.WM_APP + 0x3A2
 
 // shellIconID is the uID of the tray's one icon on its own window.
 const shellIconID = 1
+
+// shellRetry is the first pause, and shellRetryMax the longest, between
+// tries to add an icon the shell refuses (Options.WaitForHost). Tests
+// change them.
+var shellRetry, shellRetryMax = 250 * time.Millisecond, 2 * time.Second
+
+// errWindowGone says that the tray's window no longer runs anything.
+var errWindowGone = errors.New("tray: window closed")
 
 // shellAPI is what the Windows backend needs from the system; tests
 // fake it.
@@ -80,7 +91,10 @@ type shellTray struct {
 	taskbarMsg uint32
 	o          Options
 	added      bool
+	versioned  bool // the shell also took the icon's version
 	closed     bool
+	// restarted, if not nil, hears of each TaskbarCreated.
+	restarted chan struct{}
 
 	icon, attention win32.HICON
 
@@ -172,7 +186,46 @@ func (t *shellTray) add() error {
 	t.added = true
 	v := t.nid(0)
 	v.TimeoutOrVersion = win32.NOTIFYICON_VERSION_4
-	return t.api.notifyIcon(win32.NIM_SETVERSION, v)
+	err := t.api.notifyIcon(win32.NIM_SETVERSION, v)
+	t.versioned = err == nil
+	return err
+}
+
+// addAgain adds an icon the shell refused before, unless TaskbarCreated
+// has done it by now.
+func (t *shellTray) addAgain() error {
+	if t.added && t.versioned {
+		return nil
+	}
+	// A shell that is busy can take the icon and still report a failure,
+	// and then refuses to add it twice.
+	_ = t.api.notifyIcon(win32.NIM_DELETE, t.nid(0))
+	t.added = false
+	return t.add()
+}
+
+// waitAdded tries to add the icon the shell refused until it takes it:
+// when the taskbar is (re)created, and every so often, as a shell that
+// is starting may refuse an icon with its taskbar already there. call
+// runs a function on the window's thread. It returns ctx's error if ctx
+// ends first, or errWindowGone.
+func (t *shellTray) waitAdded(ctx context.Context, call func(func() error) error) error {
+	delay := shellRetry
+	for {
+		select {
+		case <-t.restarted:
+			delay = shellRetry
+		case <-time.After(delay):
+			delay = min(2*delay, shellRetryMax)
+		case <-ctx.Done():
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := call(t.addAgain); err == nil || errors.Is(err, errWindowGone) {
+			return err
+		}
+	}
 }
 
 // update shows the current options.
@@ -367,6 +420,10 @@ func (t *shellTray) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 		t.added = false
 		t.loadIcons()
 		_ = t.add()
+		select {
+		case t.restarted <- struct{}{}: // not on a nil channel
+		default:
+		}
 		return 0, false
 	}
 	if msg != shellCallback {

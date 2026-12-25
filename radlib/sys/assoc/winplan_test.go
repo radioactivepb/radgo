@@ -327,7 +327,7 @@ func TestWinRegisterPlanProgIDChange(t *testing.T) {
 	}
 }
 
-// Unregister deletes only ProgIDs of the form RegisterContext makes and
+// UnregisterContext deletes only ProgIDs of the form RegisterContext makes and
 // extensions it could have written, whatever the manifest says.
 func TestWinUnregisterPlanGuard(t *testing.T) {
 	app := App{ID: "org.example.App"}

@@ -2,14 +2,20 @@
 
 package main
 
-import "os/exec"
+import (
+	"context"
+	"log"
 
-// openURL shows a link in the default browser. The link goes to the
-// shell's URL handler as one argument, never through cmd.exe, so nothing
-// in it is parsed as a command. Callers pass only http, https and mailto
-// links (see webLink).
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+// openURL shows a link in the default browser. Callers pass only http,
+// https and mailto links (see webLink) and the program's own file: URLs;
+// assoc.Open escapes what a handler's command line would misread.
 func openURL(u string) {
 	go func() {
-		exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Run()
+		if err := assoc.Open(context.Background(), u); err != nil {
+			log.Print(err)
+		}
 	}()
 }

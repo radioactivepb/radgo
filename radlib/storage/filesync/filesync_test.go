@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -950,7 +953,14 @@ func TestKill(t *testing.T) {
 			w.act(Side(w.r.Intn(2)), "")
 		}
 		cmd := exec.Command(exe, "-test.run=^TestKill$")
-		cmd.Env = append(os.Environ(), "FILESYNC_KILL="+dir)
+		// Every other run stops at a step of its work and waits there to be
+		// killed, so that a fast disk cannot let it finish first. The
+		// others are killed wherever they happen to be.
+		at := 0
+		if i%2 == 0 {
+			at = 1 + w.r.Intn(20)
+		}
+		cmd.Env = append(os.Environ(), "FILESYNC_KILL="+dir, "FILESYNC_KILL_AT="+strconv.Itoa(at))
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -958,8 +968,14 @@ func TestKill(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		out.Read(make([]byte, 1)) // it has started
-		time.Sleep(time.Duration(w.r.Intn(4000)) * time.Microsecond)
+		lines := bufio.NewScanner(out)
+		lines.Scan() // it has started
+		if at > 0 {
+			for lines.Scan() && lines.Text() != "here" {
+			}
+		} else {
+			time.Sleep(time.Duration(w.r.Intn(4000)) * time.Microsecond)
+		}
 		cmd.Process.Kill()
 		if cmd.Wait() != nil {
 			killed++
@@ -989,6 +1005,18 @@ func killChild(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	if at, _ := strconv.Atoi(os.Getenv("FILESYNC_KILL_AT")); at > 0 {
+		var steps atomic.Int64
+		s.wrap = func(_ Side, tr tree) tree {
+			return hookTree{tr, func(string, ...string) error {
+				if steps.Add(1) == int64(at) {
+					fmt.Println("here")
+					time.Sleep(time.Hour) // until killed
+				}
+				return nil
+			}}
+		}
+	}
 	fmt.Println("start")
 	p, err := s.Plan(ctx)
 	if err != nil {

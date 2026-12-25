@@ -333,6 +333,27 @@ func (r *codeRow) caretAt(d int) float64 {
 	return p.x + x
 }
 
+// spans returns where the display text [a, b) is drawn, as lineSpans.
+func (r *codeRow) spans(a, b int) []xSpan {
+	if r.pieces == nil {
+		return lineSpans(&r.lay.Lines[0], a, b, r.caretAt)
+	}
+	var out []xSpan
+	for k := r.piece(a); k < len(r.pieces) && r.pieces[k].at < b; k++ {
+		p := r.pieces[k]
+		s, e := max(a-p.at, 0), min(b-p.at, len(p.s))
+		if s == 0 && e == len(p.s) {
+			out = addSpan(out, xSpan{p.x, p.x + p.adv}) // whole: no need to lay it out
+			continue
+		}
+		lay := p.layout()
+		for _, sp := range lineSpans(&lay.Lines[0], s, e, func(i int) float64 { x, _, _ := lay.Caret(i); return x }) {
+			out = addSpan(out, xSpan{p.x + sp.lo, p.x + sp.hi})
+		}
+	}
+	return out
+}
+
 // indexAt returns the display offset of the caret position nearest x;
 // mid is a height within the line.
 func (r *codeRow) indexAt(x, mid float64) int {

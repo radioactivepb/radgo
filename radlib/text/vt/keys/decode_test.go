@@ -27,7 +27,7 @@ func TestDecodeRoundTrip(t *testing.T) {
 	for _, k := range ks {
 		for m := range 8 {
 			mods := Mods{Shift: m&1 != 0, Alt: m&2 != 0, Ctrl: m&4 != 0}
-			b := Encode(k, mods, Modes{})
+			b := legacy(k, mods, Modes{})
 			got := decodeAll(&Decoder{}, b)
 			want := []Input{{Key: k, Mods: mods}}
 			if !reflect.DeepEqual(got, want) {
@@ -35,7 +35,7 @@ func TestDecodeRoundTrip(t *testing.T) {
 			}
 		}
 		// Application cursor mode sends SS3 for unmodified arrows.
-		if b := Encode(k, Mods{}, Modes{AppCursor: true}); b[1] == 'O' {
+		if b := legacy(k, Mods{}, Modes{AppCursor: true}); b[1] == 'O' {
 			if got := decodeAll(&Decoder{}, b); len(got) != 1 || got[0].Key != k {
 				t.Errorf("app cursor %q decodes to %+v", b, got)
 			}
@@ -55,14 +55,14 @@ func TestDecodeRoundTrip(t *testing.T) {
 		{KeyBackspace, Mods{Ctrl: true}, Input{Key: KeyBackspace, Mods: Mods{Ctrl: true}}},
 		{KeyEscape, Mods{}, Input{Key: KeyEscape}},
 	} {
-		b := Encode(tt.k, tt.m, Modes{})
+		b := legacy(tt.k, tt.m, Modes{})
 		if got := decodeAll(&Decoder{}, b); !reflect.DeepEqual(got, []Input{tt.want}) {
 			t.Errorf("%q decodes to %+v, want %+v", b, got, tt.want)
 		}
 	}
 	for r := 'a'; r <= 'z'; r++ {
 		for _, m := range []Mods{{}, {Ctrl: true}, {Alt: true}, {Ctrl: true, Alt: true}} {
-			b := EncodeRune(r, m)
+			b := encodeRune(r, m)
 			want := Input{Rune: r, Mods: m}
 			switch {
 			case m.Ctrl && r == 'i':

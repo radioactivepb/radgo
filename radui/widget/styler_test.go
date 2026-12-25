@@ -59,12 +59,12 @@ func TestTextAreaStyler(t *testing.T) {
 	// Every kind of edit reaches the styler: typing, undo, Replace, SetText.
 	a.Select(0, 0)
 	typeText(r, "x")
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	a.Replace(4, 7, "the")
 	if sp.text != a.Text() {
 		t.Fatalf("styler copy %q, text %q", sp.text, a.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if sp.text != a.Text() || !strings.Contains(a.Text(), "teh") {
 		t.Fatalf("after undo: styler %q, text %q", sp.text, a.Text())
 	}

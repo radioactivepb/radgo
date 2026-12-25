@@ -49,6 +49,9 @@ type expansion struct {
 	asked   map[uint64]bool          // the blocks that were in todo
 	todo    []uint64
 	stored  int // entities kept until all are read
+	// ids are the numbers in leftOut of the types left out, so that a long
+	// name of a class is looked at once.
+	ids map[int]int
 }
 
 // blockKey is the name of the block record h in expand.Insert: names need
@@ -56,7 +59,7 @@ type expansion struct {
 func blockKey(h uint64) string { return strings.ToUpper(strconv.FormatUint(h, 16)) }
 
 func newExpansion(f *rdFile, t *tables) *expansion {
-	return &expansion{f: f, t: t, blocks: map[string]*expand.Block{}, asked: map[uint64]bool{}}
+	return &expansion{f: f, t: t, blocks: map[string]*expand.Block{}, asked: map[uint64]bool{}, ids: map[int]int{}}
 }
 
 // expand returns the entities of model space with everything they insert, in
@@ -73,7 +76,7 @@ func (f *rdFile) expand(ms rdBlock, t *tables, layers []drawing.Layer) ([]drawin
 	case errors.Is(err, expand.ErrEntities):
 		return nil, nil, tooLarge("more than %d entities with the copies of blocks", f.lim.MaxEntities)
 	case errors.Is(err, expand.ErrVertices):
-		return nil, nil, tooLarge("more than %d vertices with the copies of blocks", f.lim.MaxVertices)
+		return nil, nil, tooLarge("more than %d vertices, long strings among them, with the copies of blocks", f.lim.MaxVertices)
 	case err != nil:
 		return nil, nil, err
 	}
@@ -165,7 +168,12 @@ func (x *expansion) read(b *expand.Block, br rdBlock, h uint64) error {
 		}
 		kind := x.kind(o)
 		if len(items) == 0 {
-			b.LeftOut.Add(x.leftOut.ID(kind))
+			id, ok := x.ids[o.typ]
+			if !ok {
+				id = x.leftOut.ID(kind)
+				x.ids[o.typ] = id
+			}
+			b.LeftOut.Add(id)
 			return nil
 		}
 		for i := range items {

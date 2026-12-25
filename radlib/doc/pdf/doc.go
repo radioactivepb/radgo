@@ -176,7 +176,5 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what is marked Experimental:
-// Reader.DecodeImage, Reader.ImageICC, ImageOptions,
-// DefaultMaxImagePixels and ErrUnsupportedImage.
+// experimental packages").
 package pdf

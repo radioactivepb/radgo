@@ -175,11 +175,11 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/webdav/caldav`](../net/webdav/caldav) | is a CalDAV client (RFC 4791) on net/webdav and encoding/ics: it finds a user's calendars, creates them, reads and writes events, to-dos and journal entries, queries them by time range and text, and keeps a local copy in step with sync-collection. |
 | [`net/webdav/carddav`](../net/webdav/carddav) | is a CardDAV client (RFC 6352) on net/webdav and encoding/vcard: it finds a user's address books, creates them, reads and writes contacts, queries them by property text, and keeps a local copy in step with sync-collection. |
 | [`net/websocket`](../net/websocket) | implements WebSocket (RFC 6455) with permessage-deflate compression (RFC 7692): a client (Dialer) and a server side (Upgrader, for net/http handlers). |
-| [`script/js/ast`](../script/js/ast) | defines the syntax tree produced by the script/js/parser package for ECMAScript source text. |
 | [`storage/filesync`](../storage/filesync) | keeps two folders in step, in both directions: what is new, changed, renamed or deleted in one is brought to the other. |
 | [`storage/kv`](../storage/kv) | is an embedded, single-file, crash-safe key-value store. |
 | [`storage/kv/table`](../storage/kv/table) | stores typed records in a storage/kv bucket, with secondary indexes that are kept in step with the records inside the same write transaction. |
 | [`storage/lru`](../storage/lru) | provides generic, bounded, in-memory caches. |
+| [`sys/appctl`](../sys/appctl) | asks another running program to do something with itself, as the person using the desktop could: to quit, so that it can save first, or to come to the front. |
 | [`sys/assoc`](../sys/assoc) | makes a program the handler of URL schemes ("deep links" such as example://open/42) and file types, finds out which program handles them, and opens URLs and files with their handlers. |
 | [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
@@ -199,6 +199,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/memfd`](../sys/memfd) | creates anonymous, memory-backed files with memfd_create and maps them into the process. |
 | [`sys/mimeinfo`](../sys/mimeinfo) | tells what type of file a file is, as the desktop sees it: "text/x-go", "image/png" or "application/vnd.oasis.opendocument.text", with a description to show ("Go source code"), icon names for an icon theme, and the type tree ("application/x-shellscript" is a kind of "text/plain"). |
 | [`sys/mpris`](../sys/mpris) | makes a media player controllable from the desktop: media keys, the media controls of GNOME Shell and KDE Plasma, lock screens, Bluetooth headsets and command-line tools such as playerctl. |
+| [`sys/msix`](../sys/msix) | answers what a desktop program needs to know about Windows' packaged (MSIX, Store) apps: whether it runs inside one, whether its writes to AppData go somewhere else, and whether a given package is installed and by which command it can be started. |
 | [`sys/netmon`](../sys/netmon) | tells a program whether the network is up, whether the connection is metered (a phone hotspot, a capped plan), and when that changes, so it can pause syncing offline, avoid large downloads on metered links, and reconnect as soon as the network returns. |
 | [`sys/notify`](../sys/notify) | shows desktop notifications: the banners and bubbles a program raises for new mail, a finished download or an incoming call, with optional buttons the user can click. |
 | [`sys/nowplaying`](../sys/nowplaying) | shows what a media program plays in the system's media controls and receives their commands. |
@@ -208,6 +209,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/proc`](../sys/proc) | lists the system's processes (parent, name, executable, command line, user, start time, CPU and memory), reads a process's working directory, and ends a program together with everything it started: gracefully, then by force, through process groups on Linux and macOS and job objects on Windows. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
+| [`sys/sandbox`](../sys/sandbox) | tells whether the program runs inside a Flatpak or Snap sandbox. |
 | [`sys/screenshot`](../sys/screenshot) | takes still screenshots: the whole desktop, an area of it, one window, or what the user picks. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
@@ -222,6 +224,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/volume`](../sys/volume) | lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media-import tools, and installers. |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
+| [`sys/winname`](../sys/winname) | tells whether a name can be used as a file name on Windows. |
 | [`text/ansi`](../text/ansi) | measures and cuts text that may hold terminal escape sequences, such as SGR colour codes and OSC 8 links. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/columns`](../text/columns) | lines up tab-separated cells into columns by display width, for the output of command-line programs. |
@@ -258,9 +261,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`web/css/media`](../web/css/media) | parses, evaluates and serializes CSS media queries (Media Queries Level 4, with the Level 5 features), as used by @media, @import, <link media>, <source media> and matchMedia(). |
 | [`web/css/property`](../web/css/property) | knows the CSS properties: their value grammars, initial values, inheritance and shorthand longhands, and checks declarations against them. |
 | [`web/css/selector`](../web/css/selector) | parses and matches CSS selectors (Selectors Level 4, with CSS Nesting and CSS Namespaces), as browsers do for style rules and querySelectorAll. |
-| [`web/fetch`](../web/fetch) | is the request loader of a web browser: the WHATWG Fetch Standard's "fetch" and "main fetch" algorithms over Go's net/http. |
 | [`web/html`](../web/html) | parses HTML the way browsers do. |
 | [`web/html/sanitize`](../web/html/sanitize) | reduces untrusted HTML to an allow-list of elements, attributes and URL schemes, for apps that store, export, forward or show HTML they did not write: feed content and podcast show notes, chat messages with HTML bodies, mail previews, pasted rich text and Markdown with raw HTML. |
-| [`web/origin`](../web/origin) | is the web origin model of the HTML Standard (7.1 "Origin") and the URL Standard (4.7 "origin"): tuple and opaque origins, their serialization, same-origin and same-site comparison, schemeful sites, the Sec-Fetch-Site relation, and the origin rules for blob:, data:, about:blank, file: and sandboxed frames. |
 | [`web/pagemeta`](../web/pagemeta) | reads the metadata in a web page's head that link previews, bookmarks and feed readers need: the title, description, canonical URL and site name, Open Graph and Twitter Card images and videos, oEmbed discovery links, the page's icons (with the best size picked for a given pixel size) and its feeds (RSS, Atom and JSON Feed autodiscovery). |
 | [`web/sri`](../web/sri) | implements Subresource Integrity (W3C SRI): parsing integrity metadata such as "sha384-oqVu...", checking fetched bytes against it, and computing it for a file. |

@@ -25,6 +25,10 @@
 // output is cut off at DefaultMaxBytes. The command it runs is env -0, which
 // GNU coreutils, BusyBox, FreeBSD and macOS provide.
 //
+// SessionEnviron is about something else: on Linux it returns the desktop
+// session's variables (DISPLAY, WAYLAND_DISPLAY and the like) to a program
+// that was started outside the session, over ssh or by a service.
+//
 // On Windows there is no login shell to ask: programs already inherit the
 // user's environment, Load and Environ return os.Environ and LookPath is
 // exec.LookPath.

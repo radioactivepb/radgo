@@ -72,7 +72,7 @@ func TestIME(t *testing.T) {
 		t.Errorf("delete after: %q", f.Text())
 	}
 	// IME commits are undoable.
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if f.Text() != "ab日x" {
 		t.Errorf("undo: %q", f.Text())
 	}

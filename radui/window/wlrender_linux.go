@@ -78,10 +78,11 @@ func (ww *wlWindow) waitRender(timeout time.Duration) error {
 	return err
 }
 
-// pollRender makes windows ready for a frame that waited for a buffer.
+// pollRender makes windows ready for a frame that waited for a buffer, and
+// has them drawn again if the card was lost.
 func (b *wlBackend) pollRender() {
 	for _, ww := range b.windows {
-		if ww.gpu.waiting && renderReady(ww) {
+		if renderPoll(ww) {
 			ww.w.frameReady = true
 		}
 	}
@@ -111,6 +112,7 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 // presentRender is present for a frame of the Renderer.
 func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	g := &ww.gpu
+	ww.leaveOutside()
 	if ww.roleless() {
 		g.canvas = nil
 		g.r.Drop()

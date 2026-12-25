@@ -4,7 +4,9 @@ package portal
 
 import "context"
 
-// BackgroundOptions configure RequestBackground.
+// BackgroundOptions configure RequestBackground. A nil
+// *BackgroundOptions is the same as a zero one: no reason, and no
+// autostart (an earlier one is removed).
 type BackgroundOptions struct {
 	// Parent identifies the program's window, as FileOptions.Parent does.
 	Parent string
@@ -24,7 +26,10 @@ type BackgroundOptions struct {
 // optionally to start at login, through the Background portal (used by
 // sandboxed programs; the desktop may ask the user). It returns what
 // was granted.
-func (p *Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error) {
+func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (background, autostart bool, err error) {
+	if o == nil {
+		o = &BackgroundOptions{}
+	}
 	opts := map[string]any{"autostart": o.Autostart}
 	if o.Reason != "" {
 		opts["reason"] = o.Reason

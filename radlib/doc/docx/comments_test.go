@@ -166,10 +166,10 @@ func TestReadTextBoxes(t *testing.T) {
 		t.Errorf("Markdown %q", got)
 	}
 	want := "Anchor end.\nBox text\nsecond line\n\nVML only\nlevel\nlevel\ndeepest\n"
-	if got := d.TextWith(TextOptions{TextBoxes: true}); got != want {
+	if got := d.TextWith(&TextOptions{TextBoxes: true}); got != want {
 		t.Errorf("TextWith %q", got)
 	}
-	if got := d.MarkdownWith(nil, TextOptions{TextBoxes: true}); got != "Anchor end.\n\nBox text\n\nsecond line\n\nVML only\n\nlevel\n\nlevel\n\ndeepest\n" {
+	if got := d.MarkdownWith(nil, &TextOptions{TextBoxes: true}); got != "Anchor end.\n\nBox text\n\nsecond line\n\nVML only\n\nlevel\n\nlevel\n\ndeepest\n" {
 		t.Errorf("MarkdownWith %q", got)
 	}
 	// Written back, the boxes stay boxes and keep their text.
@@ -177,14 +177,14 @@ func TestReadTextBoxes(t *testing.T) {
 	if got := back.Text(); got != "Anchor end.\n\nlevel\n" {
 		t.Errorf("round trip Text %q", got)
 	}
-	if got := back.TextWith(TextOptions{TextBoxes: true}); got != want {
+	if got := back.TextWith(&TextOptions{TextBoxes: true}); got != want {
 		t.Errorf("round trip %q", got)
 	}
 }
 
 func TestTextBoxDepthCap(t *testing.T) {
 	d := readBytes(t, wordTextBoxDoc(t, 20))
-	if got := strings.Count(d.TextWith(TextOptions{TextBoxes: true}), "level"); got != maxTextBoxDepth+1 {
+	if got := strings.Count(d.TextWith(&TextOptions{TextBoxes: true}), "level"); got != maxTextBoxDepth+1 {
 		t.Errorf("%d levels", got)
 	}
 	// A text box that contains itself is written once per level, not
@@ -192,7 +192,7 @@ func TestTextBoxDepthCap(t *testing.T) {
 	p := Para(Text("loop"))
 	p.Runs = append(p.Runs, Run{TextBox: &TextBox{Blocks: []Block{p}}})
 	data := writeDoc(t, &Document{Blocks: []Block{p}})
-	if got := strings.Count(readBytes(t, data).TextWith(TextOptions{TextBoxes: true}), "loop"); got != maxTextBoxDepth+1 {
+	if got := strings.Count(readBytes(t, data).TextWith(&TextOptions{TextBoxes: true}), "loop"); got != maxTextBoxDepth+1 {
 		t.Errorf("%d loops", got)
 	}
 }
@@ -200,7 +200,7 @@ func TestTextBoxDepthCap(t *testing.T) {
 func TestTextBoxInTableMarkdown(t *testing.T) {
 	tb := &Table{Rows: []TableRow{{Cells: []TableCell{{Blocks: []Block{Para(Text("a"), Run{TextBox: &TextBox{Blocks: []Block{Para(Text("boxed"))}}})}}}}}}
 	d := &Document{Blocks: []Block{tb}}
-	if got := d.MarkdownWith(nil, TextOptions{TextBoxes: true}); got != "| a<br>boxed |\n| --- |\n" {
+	if got := d.MarkdownWith(nil, &TextOptions{TextBoxes: true}); got != "| a<br>boxed |\n| --- |\n" {
 		t.Errorf("%q", got)
 	}
 	if got := d.Markdown(nil); got != "| a |\n| --- |\n" {
@@ -218,7 +218,7 @@ func TestTextBoxPictureOnce(t *testing.T) {
 	rels := `<Relationship Id="rImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>`
 	data := wordFiles(t, body, rels, "", map[string]string{"word/media/logo.png": string(testPNG(t))})
 	d := readBytes(t, data)
-	if md := d.MarkdownWith(func(*Image) string { return "x" }, TextOptions{TextBoxes: true}); strings.Count(md, "![") != 1 {
+	if md := d.MarkdownWith(func(*Image) string { return "x" }, &TextOptions{TextBoxes: true}); strings.Count(md, "![") != 1 {
 		t.Errorf("MarkdownWith: %q", md)
 	}
 	if md := d.Markdown(func(*Image) string { return "x" }); strings.Count(md, "![") != 1 {

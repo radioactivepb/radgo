@@ -141,34 +141,6 @@ func winKey(vk, scan uint32, ext bool) Key {
 	return KeyUnknown
 }
 
-func punctKey(c rune) Key {
-	switch c {
-	case '\'':
-		return KeyApostrophe
-	case ',':
-		return KeyComma
-	case '-':
-		return KeyMinus
-	case '.':
-		return KeyPeriod
-	case '/':
-		return KeySlash
-	case ';':
-		return KeySemicolon
-	case '=':
-		return KeyEqual
-	case '[':
-		return KeyLeftBracket
-	case '\\':
-		return KeyBackslash
-	case ']':
-		return KeyRightBracket
-	case '`':
-		return KeyGrave
-	}
-	return KeyUnknown
-}
-
 // winLayout is the KeyLayout of a key pressed with modifiers held, on
 // keyboard layout hkl.
 func winLayout(hkl uintptr, vk, code uint32, key Key, held Mods) KeyLayout {

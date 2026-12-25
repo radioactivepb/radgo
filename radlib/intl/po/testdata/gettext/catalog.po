@@ -1,0 +1,31 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: radgo test 1\n"
+"POT-Creation-Date: 2026-01-02 03:04+0000\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Open"
+msgstr "Öffnen"
+
+msgctxt "menu"
+msgid "Open"
+msgstr "Datei öffnen"
+
+msgid "file"
+msgid_plural "files"
+msgstr[0] "Datei"
+msgstr[1] "Dateien"
+
+msgid "Untranslated"
+msgstr ""
+
+#, fuzzy
+msgid "Doubtful"
+msgstr "Fraglich"
+
+msgid "Split" "into " "pieces"
+msgstr
+"in "
+"Stücken"

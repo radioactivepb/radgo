@@ -26,7 +26,11 @@ import (
 // Rendering doesn't change a document, so several goroutines may render one
 // at a time, as long as none changes it.
 type Document struct {
-	// Width and Height are the image's intrinsic size in CSS px.
+	// Width and Height are the image's intrinsic size in CSS px: that of the
+	// <svg>'s width and height. Without them it is the viewBox's, or, if only
+	// one is missing, follows from the other by the viewBox's ratio. Without a
+	// viewBox a missing one is 300 or 150, as in browsers. Percentages are of
+	// the viewBox's size, or of 300 by 150.
 	Width, Height float64
 	// Root holds the content, in a coordinate system of Width by Height
 	// px (the viewBox transform is part of Root's Transform).

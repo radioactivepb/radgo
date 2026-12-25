@@ -151,8 +151,9 @@ func TestRootSize(t *testing.T) {
 		{`height="50" viewBox="0 0 10 20"`, 25, 50},
 		{`viewBox="0 0 10 20"`, 10, 20},
 		{`width="100%" height="100%" viewBox="0 0 10 20"`, 10, 20},
-		{`width="-5" height="-5"`, 100, 100},
-		{`width="50"`, 50, 100},
+		{`width="-5" height="-5"`, 300, 150},
+		{`width="50"`, 50, 150},
+		{`width="50%"`, 150, 150},
 	} {
 		d, err := ParseString(`<svg xmlns="http://www.w3.org/2000/svg" `+c.attrs+`><rect width="5" height="5"/></svg>`, nil)
 		if err != nil {

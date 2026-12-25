@@ -27,7 +27,7 @@ Experimental: the API may still change. Structure, shapes, paths, gradients, pat
 
 Behaviour follows SVG 2 and CSS as browsers have them, with Chrome deciding where they or the test suites disagree. It is checked against three suites and against drawings from public repositories, with internal/svgsuite, whose README.md has the results and the differences that are left:
 
-- resvg: 1,755 of 1,854 tests match its reference images (testdata/resvg\-pass.txt), and most of the others match Chrome instead or need what is listed as not supported.
+- resvg: 1,754 of 1,854 tests match its reference images (testdata/resvg\-pass.txt), and most of the others match Chrome instead or need what is listed as not supported.
 - The W3C's tests (web\-platform\-tests) that need no script: 704 of 760 are drawn as Chrome draws them, and 22 of the others are about text in several lines.
 - 1,772 icons, emoji, flags, charts and diagrams of 22 public repositories: 1,487 differ from Chrome in less than a pixel of 1,000, and most of the others only in how text falls between pixels.
 
@@ -51,7 +51,7 @@ What a document has of these is left out, or drawn as said here:
 
 - \<foreignObject\>. In a \<switch\> the next child gets its turn, so the labels that draw.io writes come out as its plain text.
 - Scripts, and SMIL and CSS animations and transitions: the document is drawn as it stands without them.
-- References into other files from \<use\>, gradients, patterns, markers, clip\-path, mask and filter. \<image\>, \<feImage\>, style sheets and fonts load through [Options](<#Options>).Load.
+- References into other files from \<use\>, gradients, patterns, markers, clip\-path, mask and filter. \<image\>, \<feImage\>, style sheets and fonts load through [Options](<#Options>).Load. The same goes for references from one inline SVG of a web page into another.
 - SVG fonts, \<tref\>, \<altGlyph\> and SVG\-in\-OpenType colour glyphs (such an emoji draws its plain outline in the fill colour).
 - Text in several lines: inline\-size, shape\-inside, and line breaks kept by white\-space.
 - text\-shadow, text\-emphasis, the styles of decoration lines other than a solid one, their thickness, offset and own colour, and small capitals for fonts without any.
@@ -404,7 +404,11 @@ Rendering doesn't change a document, so several goroutines may render one at a t
 
 ```go
 type Document struct {
-    // Width and Height are the image's intrinsic size in CSS px.
+    // Width and Height are the image's intrinsic size in CSS px: that of the
+    // <svg>'s width and height. Without them it is the viewBox's, or, if only
+    // one is missing, follows from the other by the viewBox's ratio. Without a
+    // viewBox a missing one is 300 or 150, as in browsers. Percentages are of
+    // the viewBox's size, or of 300 by 150.
     Width, Height float64
     // Root holds the content, in a coordinate system of Width by Height
     // px (the viewBox transform is part of Root's Transform).
@@ -432,6 +436,61 @@ func FromHTML(n *html.Node, opts *Options) (*Document, error)
 ```
 
 FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into a render tree. The page's style sheets apply when they are in opts.Sheets, and what the element inherits from the page when the style of the element around it is in opts.Parent.
+
+<details><summary>Example</summary>
+<p>
+
+An icon in a web page takes the size of the text around it and its color.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/image/svg"
+	"git.radon.win/radon/radgo/radlib/web/css/cascade"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/html"
+)
+
+func main() {
+	doc, err := html.Parse(strings.NewReader(`<!doctype html>
+<style>
+	h1 { color: #0a0; font-size: 20px }
+	.icon { width: 1em; height: 1em; fill: currentColor }
+</style>
+<h1><svg class="icon" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4"/></svg> Done</h1>`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	sheets := cascade.DocumentSheets(doc, "", nil)
+	page := cascade.New(nil)
+	page.SetEnv(media.Screen(800, 600))
+	page.Add(cascade.UserAgentSheets(false)...)
+	page.Add(sheets...)
+	styles := page.StyleDocument(doc)
+
+	n := doc.Find(func(n *html.Node) bool { return n.Data == "svg" })
+	icon, err := svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+	if err != nil {
+		log.Fatal(err)
+	}
+	pic := icon.Rasterize(int(icon.Width), int(icon.Height))
+	fmt.Println(icon.Width, icon.Height, pic.At(10, 10))
+}
+```
+
+#### Output
+
+```
+20 20 {0 170 0 255}
+```
+
+</p>
+</details>
 
 <a name="Parse"></a>
 ### func Parse
@@ -1049,19 +1108,20 @@ type Options struct {
     // !important.
     Sheets []*cascade.Sheet
     // Parent is the style of the element around an inline SVG, from the
-    // page's own cascade. The <svg> inherits from it (its color, which
-    // currentColor means, fonts, custom properties and language), rem, vw
-    // and vh are the page's, and the rules in Sheets match as in the page:
-    // they see the elements around the <svg>, though its siblings only with
-    // FromHTML, and the cascade's own pseudo-classes (its
-    // Context.PseudoClass) are asked. When nil, the <svg> is styled as if it
-    // stood alone. A Style isn't safe for concurrent use: neither are two
-    // builds with styles of the same page.
+    // page's own cascade. The <svg> inherits from it: its color, which
+    // currentColor means, fonts, custom properties and language. If the
+    // cascade has a Compute function, the values are those it gives. rem, vw
+    // and vh are the page's, but vw and vh are Env's if that is set. When
+    // nil, the <svg> is styled as if it stood alone.
     //
-    //	page.SetEnv(window)               // page is a *cascade.Cascade
-    //	page.Add(sheets...)
-    //	styles := page.StyleDocument(doc)
-    //	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+    // Parent brings no rules of the page: those are in Sheets, and match as
+    // in the page. They see the elements around the <svg>, though its
+    // siblings only with FromHTML, and the cascade's own pseudo-classes (its
+    // Context.PseudoClass) are asked, about elements inside the <svg> only
+    // with FromHTML.
+    //
+    // A Style isn't safe for concurrent use: neither are two builds with
+    // styles of the same page.
     Parent *cascade.Style
     // Env is the media environment for @media rules. Nil means that of
     // Parent's cascade, and without one a screen the size of the image.

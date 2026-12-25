@@ -15,7 +15,7 @@ most 0.1 % of the pixels differ by more than 40 of 255 in a channel.
 | ggplot2, SVGO, Batik, OpenStreetMap Carto, D2, Vega-Lite, Papirus, Adwaita | 524 | 363 |
 
 The resvg suite has a test of its own, `TestResvg` in the package, with
-the list of what matches in `testdata/resvg-pass.txt`: 1,755 of 1,854
+the list of what matches in `testdata/resvg-pass.txt`: 1,754 of 1,854
 (commit `41e156d1`).
 
 ## Running it

@@ -390,7 +390,7 @@ type Sheet struct {
 func (s *Sheet) Strings() [][]string
 ```
 
-Strings returns the sheet as displayed text, one slice per row.
+Strings returns the sheet as displayed text, one slice per row. Cells that only have a look don't count: each row ends at its last cell with content, and the rows end at the last one with any.
 
 <a name="Spreadsheet"></a>
 ## type Spreadsheet

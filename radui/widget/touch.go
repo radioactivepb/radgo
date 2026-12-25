@@ -730,6 +730,32 @@ func (r *Root) panBy(d gfx.Point) bool {
 	return r.pointerEvent(t.panner, fingerScroll(t.panner, r.pointer, d))
 }
 
+// panEnder is implemented by the widgets that use a scroll event though
+// they are at their end: a glide would go on there unseen, and the next
+// tap would only stop it. panEnds reports whether a finger's motion d
+// scrolls no further.
+type panEnder interface{ panEnds(d gfx.Point) bool }
+
+func (m *menu) panEnds(d gfx.Point) bool { return pastEnd(m.scroll, m.maxScroll(), -d.Y) }
+
+func (p *suggestPopup) panEnds(d gfx.Point) bool {
+	s := &p.f.sug
+	return pastEnd(float64(s.top), float64(len(s.items)-p.rows()), -d.Y)
+}
+
+func (t *TabBar) panEnds(d gfx.Point) bool {
+	if !t.overflows() {
+		return true
+	}
+	if t.rtl() {
+		d.X = -d.X
+	}
+	return pastEnd(t.scroll, t.tabX[len(t.tabX)-1]-t.rect.W, -d.X)
+}
+
+// pastEnd reports whether an offset at in [0, last] cannot move by d.
+func pastEnd(at, last, d float64) bool { return d >= 0 && at >= last-0.5 || d <= 0 && at <= 0.5 }
+
 // startGlide keeps a lifted finger's pan going, slowing down.
 func (r *Root) startGlide() {
 	t := &r.touch
@@ -746,7 +772,8 @@ func (r *Root) startGlide() {
 		d := gfx.Point{X: t.vel.X * dt, Y: t.vel.Y * dt}
 		k := math.Exp(-touchFriction * dt)
 		t.vel = gfx.Point{X: t.vel.X * k, Y: t.vel.Y * k}
-		if !r.panBy(d) || math.Hypot(t.vel.X, t.vel.Y) < touchMinGlide {
+		e, ok := t.panner.(panEnder)
+		if !r.panBy(d) || ok && e.panEnds(d) || math.Hypot(t.vel.X, t.vel.Y) < touchMinGlide {
 			t.glide, t.panner = nil, nil
 			return false
 		}

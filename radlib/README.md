@@ -76,6 +76,9 @@ DESIGN.md files: `container/btree`,
 `image/incremental`, `net/httpencoding`,
 `script/js`, `script/js/parser`, `web/csp`, `web/dom`,
 `web/eventloop`, `web/layout`, `web/wpt` (with `web/wpt/server` and `web/wpt/cmd/wptimport`).
+Since 0.7 `script/js/ast` (the JavaScript syntax tree), `web/fetch` and
+`web/origin` are there too: they have working code, but no parser or loader
+uses it yet.
 
 ### compress
 
@@ -217,8 +220,6 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/property` | The CSS property table (about 770 properties: grammar, initial value, inheritance, shorthand longhands) generated from W3C webref, and a matcher for CSS value definition syntax that validates declarations (`Registry.Valid`) and expands shorthands into longhands (`Registry.Expand`). Registries layer, so applications can add properties and value types of their own. |
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
-| `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
-| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. For an HTTP client use `net/http` with `net/httpcache` and `net/cookiejar` (recipe in the `net/httpcache` package doc). |
 | `web/html/sanitize` | **Experimental.** Reduces untrusted HTML to an allow-list of elements, attributes, URL schemes and CSS properties, on the `web/html` parser. |
 | `web/pagemeta` | **Experimental.** Reads the metadata of a web page for link previews, bookmarks and feed readers: title, description, Open Graph and Twitter Card images, oEmbed links, icons and feeds. |
 
@@ -488,12 +489,6 @@ Building blocks for desktop applications.
 | `app/pack` | Packaging from any OS, from one `App` description: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`), `.icns` icons from PNGs, AppImages (AppDir + type 2 runtime + SquashFS, update information), Flatpak manifests for prebuilt binaries, further programs and extra files beside the main one, and the desktop entry and AppStream metainfo they carry. |
 | `app/cron` | **Experimental.** Cron expressions (crontab(5), with seconds and `@every`) and a scheduler with overlap and catch-up policies. |
 | `app/logging` | **Experimental.** For `log/slog`: a log file that rotates itself and a coloured handler for terminals. |
-
-### script
-
-- `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
-  WTF-8 helpers for strings with lone surrogates. The JavaScript engine
-  built on it is an API sketch only (see `internal/sketch/script/js/DESIGN.md` and PLAN.md).
 
 ### storage
 
@@ -1329,7 +1324,6 @@ How each area was verified beyond its unit tests:
 | `web/css/selector` | Parsing, querySelectorAll results and selectorText against Chrome 158 on WPT's selector test document (its valid and invalid selectors) and two local fixtures with ~200 extra cases (`:has()`, nesting, forms, `:dir()`, quirks mode); the spec-over-Chrome differences are listed in the test. Fuzzed for serialize-reparse stability; descendant chains stay linear on deep trees. |
 | `web/css/media` | Parsing, `mediaText` serialization and evaluation against `matchMedia()` in Chrome 158 on 250 queries (`testdata/chrome.sh`); the features Chrome lacks and its two departures from MQ4 are listed in the test. Fuzzed for serialize-reparse stability. |
 | `web/sri` | The specification's examples and twelve integrity values checked against Chrome 158 (`testdata/chrome.py`); fuzzed. |
-| `web/origin` | All 427 cases with an `origin` in WPT's `urltestdata.json` (net/url's copy), each also through the IPC encoding and, for tuples, the Origin header; tables from the URL, HTML, Secure Contexts and Fetch Metadata specifications for same-origin, schemeful and schemeless same-site (PSL ICANN, private, wildcard and exception rules, IPs, IDN, trailing dots, public suffixes as hosts), sandboxing, about:blank inheritance, blob storage keys and Sec-Fetch-Site redirect chains; zero values checked to fail closed. `FromHeader`, `UnmarshalBinary` and the round trip fuzzed. |
 | `web/css/property` | WPT css/*/parsing valid/invalid cases (7,697 for known properties, `testdata/wpt.py`): 7,447 agree; the rest are prose-only rules and draft features, and the test fails if the count of disagreements grows. Shorthand expansion checked against Chrome (`testdata/expand.sh`): 953 of 961 cases agree. Unit tests for every grammar construct; matching bounded by a step budget and fuzzed. |
 | `web/css/cascade` | `getComputedStyle()` in Chrome 158 for 30 scenarios covering every feature and HTML's default styles (`testdata/cases.txt`, `testdata/chrome.sh`): 7,403 values agree; 14 known differences are listed in the test (Chrome reverts an important `revert-layer` to the user agent origin where the package follows the spec; values that need layout or Chrome's monospace size rule). Unit tests for sources, origins, hints, animations, imports, registration, logical mapping, the substitution size bound; fuzzed. |
 | `doc/markdown` | CommonMark spec 0.31.2 (all 655 examples), GFM spec 0.29-gfm (661 of 672; the 11 skipped are listed in the test: task list HTML and GitHub's collapsed nested `<strong>`), and cmark-gfm's `extensions.txt` and `regression.txt` (55 cases), all with zero failures. Source offsets and line numbers of blocks checked; cmark's pathological inputs must each finish within a second; fuzzed. |

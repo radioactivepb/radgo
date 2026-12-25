@@ -11,7 +11,10 @@
 //
 // Experimental: this is the tree only. The parser and the engine that
 // use it are not built yet, so nothing here has been checked against a
-// reference, and the types may change when they are.
+// reference, and the types may change when they are. Until then the
+// package is a sketch under internal/sketch, not public API; it moves to
+// script/js/ast when a parser builds these trees (API.md, "Stability and
+// experimental packages").
 package ast
 
 // Pos is a byte offset into the source text (Program.Source), so a

@@ -44,7 +44,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
 | none | 0.6.x | `v0.6.3` | none any more |
-| none | 0.7.x | `v0.7.0` | `main` |
+| none | 0.7.x | `v0.7.1` | `main` |
 
 - **`main` = the 0.7.x line, in effect the prerelease of 1.0 until Josh says so (Dec 25, 2026): fixes only, no API changes.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - The integration branches `v0.3` to `v0.7` ended with their releases. **`v1.0` is where 1.0 comes together:** each API change is made and tested on a branch of its own off `v1.0`, and merged with `--no-ff` once its CI is green. `main` is merged into `v1.0` after each 0.7.x release. There is no date for 1.0; Josh says when.
@@ -99,6 +99,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.6.2 released Dec 25, 2026** with Josh's yes (Dec 25, 1:28 AM CT: "express permission to do releases if ci is green"). Fixes only: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 - **v0.6.3 released Dec 25, 2026** with the same yes. A security audit's fixes and others, no new API: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 - **v0.7.0 released Dec 25, 2026** with Josh's yes of 1:28 AM CT for releases with a green CI. The last breaking changes before 1.0: [release/v0.7.0-notes.md](release/v0.7.0-notes.md), and what to write instead in the [upgrade guide](docs/upgrading-from-0.2.1.md#07).
+- **v0.7.1 released Dec 25, 2026** with the same yes. Fixes only: [release/v0.7.1-notes.md](release/v0.7.1-notes.md). Josh, Dec 25: 0.7.x is in effect the prerelease of 1.0 until he says so; changes of the API go to the branch `v1.0`.
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 

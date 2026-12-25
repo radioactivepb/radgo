@@ -20,6 +20,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Changed
 
+- image/svg (Experimental, breaking): elements are edited with `SetAttrib`, `AppendChild`, `Remove` and others; `Children` and `Content` are iterators and `Attr` is gone. With `Options.Parent` an SVG inside a web page inherits from the page. `Render` no longer uses the canvas's opacity and blend mode, and documents over 256 MB give `ErrTooLarge`.
 - image/gfx (#522, Experimental, breaking): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller. `Surface.Frozen` is gone, only the renderer needed it.
 - auth/oauth2 (breaking): a token, device, revocation or introspection endpoint over plain http on another host is refused with `ErrInsecureAuth` before anything is sent, unless `Config.AllowInsecureAuth` is set. Loopback hosts stay allowed.
 - auth/oauth2 (behaviour): `Config.RequireIssuer` and `LoopbackOptions.RequireIssuer` refuse a redirect without `iss` (RFC 9207). `ServerMetadata.Config` sets it when the server's metadata promises one.
@@ -27,27 +28,22 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/ftp (behaviour): after a call that made the `Conn` unusable, later calls match `ErrClosed`, and no longer the earlier call's `context.Canceled`. A deadline that ends a call always matches `context.DeadlineExceeded`; at times it was a plain network timeout.
 - storage/kv/table (Experimental, behaviour): `New` returns `ErrNewerSchema` for a layout or a kind of index that it does not know, and for a unique index that the schema does not declare as unique, which it dropped before.
 - storage/kv/table (Experimental, behaviour): a `Query.After` from another index, or from before the index was built again, gives the new `ErrAfter`; it gave page 1 or nothing. An empty `After` is the first page.
-- sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
 - sys/serial (breaking): on Linux and macOS `Read` at a lost port returns an error that matches both `ErrPortLost` and `io.EOF`, where it was `io.EOF` itself. `io.ReadAll` and `io.Copy` now report the lost port.
 - sys/pty (but for `Pty.File`), text/vt and text/vt/keys are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
-- sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
 - widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
-- text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.
-- text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
-- text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
-- sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported. File types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
-- sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`). On Linux, cores and threads are counted rightly on POWER, ARM and s390x.
-- sys/volume is Stable, but for `Eject`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged. btrfs and encrypted volumes on removable drives are `Removable`, `Mount`, `Unmount` and `Eject` follow links to devices, and on macOS `Containing` returns the volume a file is really on (#598).
-- sys/power is Stable, but for `Sleeping`, `Resumed` and `Event.Slept` (behaviour): `Watch` no longer takes a stall of a few seconds for a sleep, without logind `Inhibit` returns `ErrUnsupported`, on unsupported systems `Read` returns `ErrUnsupported` instead of an empty status, and `State.String` no longer panics for a value out of range. `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME's and Xfce's automatic suspend.
+- sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported.
+- sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`).
+- sys/volume is Stable, but for `Eject`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged.
+- sys/power is Stable, but for `Sleeping`, `Resumed` and `Event.Slept` (behaviour): `Watch` no longer takes a stall of a few seconds for a sleep, without logind `Inhibit` returns `ErrUnsupported`, on unsupported systems `Read` returns `ErrUnsupported` instead of an empty status, and `State.String` no longer panics for a value out of range.
 - sys/thumbnail is Stable: thumbnails made by KDE and by Xfce's Tumbler are found, and a named pipe or unreadable entry in the cache no longer hangs or fails `Thumbnail`.
 - sys/icontheme is Stable and picks files as GTK and KDE do: a missing size shrinks a larger icon, `UserTheme` is right on KDE and on unchanged desktops, themes installed later are found, and `Theme.MaxFileSize` is new.
-- sys/assoc: default programs agree with GIO: choices under a type's alias and programs in subfolders count, hidden or uninstalled programs are skipped, the user's programs come first and gnome-mimeapps.list adds no associations.
 
 #### Added
 
+- image/gfx/filtergraph (Experimental): `Image` has a field `Content` for the caller.
 - doc/pdf: `Reader.ReadStreamInfo` returns what `ReadStream` does, the stored length, what each filter read and wrote, and whether its data was cut short, damaged or failed its checksum (#617, #618); its `ReadOptions.MaxStreamSize` and `ImageOptions.MaxStreamSize` set a stream limit for one call (#619).
 - image/tiff: `Page` has `Orientation`, `Reduced`, `Mask`, `HasSubIFDs`, `DNG` and, Experimental, `Camera` (#624).
 - image/exif: `Orient` keeps an `*image.Gray` and `*image.Gray16` as they are (#623).
@@ -59,11 +55,50 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
+
+### RadUI
+
+#### Changed
+
+- Windows and macOS (Apple silicon) are supported platforms of RadUI; [radui/README.md](radui/README.md) lists the parts that are Experimental or untried there.
+- gfx/gpu is Stable.
+
+#### Added
+
+- widget: `TextField.OnSuggestion` says which suggestion was picked and can leave the field's text alone (#628). `SegmentedControl.SetSegmentDisabled` and `SegmentDisabled` disable single segments (#629). `Flex` has `BorderColor` and `BorderWidth` (#630).
+- gfx/gpu (Windows, #510, Experimental): a Direct3D 12 renderer, off unless asked for; see gfx/gpu/DESIGN.md.
+
+#### Fixed
+
+- window (macOS): `SystemButtons` is empty in full screen, so `TitleBar` no longer leaves room for buttons that are not there.
+- widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
+
+## 0.7.1 (2026-12-25)
+
+Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadLib
+
+#### Fixed
+
+- sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
+- sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
+- text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.
+- text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
+- text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
+- sys/assoc: default programs agree with GIO: choices under a type's alias and programs in subfolders count, hidden or uninstalled programs are skipped, the user's programs come first and gnome-mimeapps.list adds no associations.
+- sys/mimeinfo: file types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
+- sys/sysinfo (Linux): cores and threads are counted rightly on POWER, ARM and s390x.
+- sys/volume: btrfs and encrypted volumes on removable drives are `Removable`, `Mount`, `Unmount` and `Eject` follow links to devices, and on macOS `Containing` returns the volume a file is really on (#598).
+- sys/power: `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME from sleeping when idle.
+- image/gfx (Experimental): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller.
 - image/svg: checked against the public suites; masks, clips, filters, gradients, text spaces, markers and nested images are drawn as in Chrome.
 - image/gfx: round joins no longer show past the end of a line, and curves are drawn as thin as they should be, so icons, chart lines and curly underlines are slightly lighter (#611). Dashes join where a closed path starts (#608).
 - sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
 - net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
-- sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
 - storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
 - sys/tray: on Linux `SetImage` shows the picture also when the item has an `Icon`; panels went on showing the icon.
 - web/pagemeta (behaviour): a user name and password in the page's URL are no longer in the `Page`'s URL and links, nor the password in `StatusError.URL`. A manifest on the same origin is still fetched with them.
@@ -83,20 +118,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
-#### Changed
-
-- Windows and macOS (Apple silicon) are supported platforms of RadUI; [radui/README.md](radui/README.md) lists the parts that are Experimental or untried there.
-- gfx/gpu is Stable.
-- widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
-
-#### Added
-
-- widget: `TextField.OnSuggestion` says which suggestion was picked and can leave the field's text alone (#628). `SegmentedControl.SetSegmentDisabled` and `SegmentDisabled` disable single segments (#629). `Flex` has `BorderColor` and `BorderWidth` (#630).
-- gfx/gpu (Windows, #510, Experimental): a Direct3D 12 renderer, off unless asked for; see gfx/gpu/DESIGN.md.
-
 #### Fixed
 
-- window (macOS): `SystemButtons` is empty in full screen, so `TitleBar` no longer leaves room for buttons that are not there.
+- widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
 - window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
 - widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).
 - widget (right to left): `SettingsView`'s sidebar no longer draws Hebrew or Arabic page titles at the far edge, and on macOS a `TitleBar` no longer puts its end items under the close, minimize and zoom buttons.
@@ -109,7 +133,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - a11y (macOS, #550): `Options.OnActive` is called when VoiceOver or Switch Control starts or stops while the app waits for events; before, a window stayed empty for it until another event came.
 - widget/lspedit: a language server may not change `.jj`, or a git repository under another name, either.
 - widget/terminal: animations and many pictures upon each other could keep the window busy.
-- widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 - gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
 - widget/print (Linux): a chosen page range prints only those pages, and KDE prints are no longer reported as cancelled; a job the print system refuses is an error.
 
@@ -272,7 +295,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
 - window (X11, #591): a window that is uncovered while it draws is no longer sent twice, and leaves nothing in memory.
 - gfx/gpu (Windows, macOS): fixed a data race when a window opens while the graphics helper is asked whether it is still needed.
-- a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
+- a11y, widget/terminal (macOS, #544, #545): VoiceOver says what the program in a terminal prints, and reads the letter at its cursor. On Windows the app tells Narrator too, which says it only at times; #544 stays open. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
 - a11y (Linux, #436): selecting across a picture in a text no longer crashes Orca.
 - a11y (Linux, #468): Orca reads a link once in flat review and says it as a link. widget: a DocView task's check box is named after its task.

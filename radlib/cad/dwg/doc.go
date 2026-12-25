@@ -60,7 +60,7 @@
 // no errors. Layers with a weight, a linetype, a colour and a state of
 // their own look and behave as set there too. No other AutoCAD version and
 // no other program has been tried. Text that is not left-aligned started at
-// its alignment point in files of radgo 0.5.0 and before, until it was
+// its alignment point in files of radgo 0.5.1 and before, until it was
 // edited; [Write] tells how its place is found now. What the spec leaves open or gets wrong follows
 // drawings that AutoCAD 2004 saved in the AutoCAD 2000
 // format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2

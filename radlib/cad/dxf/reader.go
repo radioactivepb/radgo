@@ -135,6 +135,10 @@ func recordLimit(maxVertices int) int {
 // keeps its name, which [Write] writes as Continuous. DEFPOINTS (in any
 // case) reads as NoPlot, whatever the file says.
 //
+// In a string "^ " reads as the ^ it stands for, and in a TEXT value ^I, ^J
+// and ^M, a tab and line breaks, read as spaces. Other pairs with a ^ stay as
+// they are, because files of radgo 0.5.1 and before have a lone ^ there.
+//
 // A polyline's constant width reads as Style.LineWidth, also where every
 // vertex has that same width; one whose width changes along it, or is
 // negative, reads as 0.
@@ -527,6 +531,14 @@ func isASCII(s string) bool {
 	return true
 }
 
+// name decodes a string that is not the value of a TEXT, such as the name of
+// a layer: text, with "^ " for a ^.
+func (p *parser) name(v string) string { return strings.ReplaceAll(p.text(v), "^ ", "^") }
+
+// carets decodes ^ in the value of a TEXT: "^ " is the ^ itself, and a tab
+// or a line break is a space, as Write makes them. Any other pair stays.
+var carets = strings.NewReplacer("^ ", "^", "^I", " ", "^J", " ", "^M", " ")
+
 // controlCodes expands the TEXT %% codes.
 func controlCodes(s string) string {
 	if !strings.Contains(s, "%%") {
@@ -572,7 +584,7 @@ func (p *parser) table(kind string, rec []pair) error {
 		for _, g := range rec {
 			switch g.code {
 			case 2:
-				l.Name = p.text(g.val)
+				l.Name = p.name(g.val)
 			case 62:
 				n, err := p.int(g)
 				if err != nil {
@@ -586,7 +598,7 @@ func (p *parser) table(kind string, rec []pair) error {
 				}
 				tc, hasTC = drawing.Color{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}, true
 			case 6:
-				l.Linetype = p.text(g.val)
+				l.Linetype = p.name(g.val)
 			case 70, 290, 370:
 				// A bad number reads as if the group were not there, as
 				// before Read looked at these.
@@ -624,9 +636,9 @@ func (p *parser) table(kind string, rec []pair) error {
 		for _, g := range rec {
 			switch g.code {
 			case 2:
-				lt.Name = p.text(g.val)
+				lt.Name = p.name(g.val)
 			case 3:
-				lt.Description = p.text(g.val)
+				lt.Description = p.name(g.val)
 			case 49:
 				f, err := p.float(g)
 				if err != nil {
@@ -655,7 +667,7 @@ func (p *parser) table(kind string, rec []pair) error {
 		for _, g := range rec {
 			switch g.code {
 			case 2:
-				ts.Name = p.text(g.val)
+				ts.Name = p.name(g.val)
 			case 40:
 				// A bad fixed height reads as none, as before Read
 				// looked at it.
@@ -669,12 +681,12 @@ func (p *parser) table(kind string, rec []pair) error {
 					shape = n&1 != 0
 				}
 			case 3:
-				ts.FontFile = p.text(g.val)
+				ts.FontFile = p.name(g.val)
 			case 1001:
 				inACAD = strings.TrimSpace(g.val) == "ACAD"
 			case 1000:
 				if inACAD {
-					ts.Family = p.text(g.val)
+					ts.Family = p.name(g.val)
 				}
 			case 1071:
 				if inACAD {
@@ -728,9 +740,9 @@ func (p *parser) style(rec []pair) (drawing.Style, bool, error) {
 	for _, g := range rec {
 		switch g.code {
 		case 8:
-			st.Layer = p.text(g.val)
+			st.Layer = p.name(g.val)
 		case 6:
-			if lt := p.text(g.val); !strings.EqualFold(lt, "BYLAYER") {
+			if lt := p.name(g.val); !strings.EqualFold(lt, "BYLAYER") {
 				st.Linetype = lt
 			}
 		case 62:
@@ -979,9 +991,9 @@ func (p *parser) entity(kind string, rec []pair) error {
 		for _, g := range rec {
 			switch g.code {
 			case 1:
-				t.Value = controlCodes(p.text(g.val))
+				t.Value = controlCodes(carets.Replace(p.text(g.val)))
 			case 7:
-				if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
+				if s := p.name(g.val); !strings.EqualFold(s, "Standard") {
 					t.TextStyle = s
 				}
 			}

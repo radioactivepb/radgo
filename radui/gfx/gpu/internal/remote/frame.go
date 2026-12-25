@@ -259,6 +259,11 @@ func (t *texture) Format() device.Format { return t.format }
 func (t *texture) Free() {
 	t.d.mu.Lock()
 	defer t.d.mu.Unlock()
+	t.free()
+}
+
+// free is Free for those who hold d.mu.
+func (t *texture) free() {
 	if !t.freed {
 		t.freed = true
 		t.d.forget(t)

@@ -33,16 +33,19 @@ var had atomic.Bool
 
 // limits are how long the helper may take.
 type limits struct {
-	open  time.Duration // to open the card
-	quiet time.Duration // to say anything while it owes an answer
-	slot  time.Duration // for frames in flight to finish, before device.ErrBusy
+	open    time.Duration // to open the card
+	quiet   time.Duration // to say anything while it owes an answer
+	drawing time.Duration // the same while only the card has something to do
+	texture time.Duration // to make a texture, before device.ErrBusy: a window stands still
+	slot    time.Duration // for frames in flight to finish, before device.ErrBusy
 }
 
 var (
 	// Windows takes a card away that doesn't answer for two seconds, and
 	// calls a window that stands still for five hung.
-	cardLimits     = limits{open: 60 * time.Second, quiet: 4 * time.Second, slot: 2 * time.Second}
-	softwareLimits = limits{open: 60 * time.Second, quiet: 30 * time.Second, slot: 10 * time.Second}
+	// A card that is busy with a game may take a while longer to draw.
+	cardLimits     = limits{open: 60 * time.Second, quiet: 4 * time.Second, drawing: 10 * time.Second, texture: time.Second, slot: 2 * time.Second}
+	softwareLimits = limits{open: 60 * time.Second, quiet: 30 * time.Second, drawing: 30 * time.Second, texture: 10 * time.Second, slot: 10 * time.Second}
 )
 
 // Device is a graphics card whose driver runs in a helper. It is a
@@ -66,6 +69,10 @@ type Device struct {
 	free     []*frame
 	wakers   map[waker]func()
 	released bool
+	// stuck means that somebody has waited in vain and the helper has said
+	// nothing since. Nobody else then waits: a thread with many windows would
+	// stand still for each of them.
+	stuck bool
 
 	// The watch for a helper that hangs.
 	watching bool
@@ -99,7 +106,7 @@ func Open(o Options) (*Device, error) {
 		d.lim = softwareLimits
 	}
 	lim := d.lim
-	d.lim.quiet = lim.open
+	d.lim.quiet, d.lim.drawing = lim.open, lim.open
 	go d.write()
 	go d.read()
 	var b Body
@@ -150,6 +157,9 @@ func (d *Device) post(op Op, body Body) {
 // ask sends an order that is answered. The function then gets the answer, on
 // a goroutine that hears of nothing else until it returns. d.mu is held.
 func (d *Device) ask(op Op, body Body, then func(*Reader, error)) {
+	if len(d.owed) == 0 {
+		d.quiet = 0 // until now it only drew
+	}
 	d.owed = append(d.owed, then)
 	d.post(op, body)
 	d.watch()
@@ -160,12 +170,13 @@ func (d *Device) ask(op Op, body Body, then func(*Reader, error)) {
 func (d *Device) call(op Op, body Body) (*Reader, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.callLocked(op, body)
+	return d.callLocked(op, body, 0)
 }
 
 // callLocked is call for those who hold d.mu, which it lets go of while it
-// waits.
-func (d *Device) callLocked(op Op, body Body) (r *Reader, err error) {
+// waits. With a limit it returns [device.ErrBusy] when that is over; the
+// order may be carried out later all the same.
+func (d *Device) callLocked(op Op, body Body, limit time.Duration) (r *Reader, err error) {
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -176,11 +187,30 @@ func (d *Device) callLocked(op Op, body Body) (r *Reader, err error) {
 		r, err, answered = answer, failed, true
 		d.change()
 	})
-	d.await(func() bool { return answered }, 0)
+	wait := d.await
+	if limit > 0 {
+		wait = d.patient
+	}
+	ok := wait(func() bool { return answered }, limit)
 	if d.err != nil {
 		return nil, d.err
 	}
+	if !ok {
+		return nil, device.ErrBusy
+	}
 	return r, err
+}
+
+// callTexture sends an order that makes the texture t, and waits.
+func (d *Device) callTexture(op Op, body Body, t *texture) error {
+	if d.stuck && d.err == nil {
+		return device.ErrBusy // the helper hasn't heard of t
+	}
+	_, err := d.callLocked(op, body, d.lim.texture)
+	if errors.Is(err, device.ErrBusy) {
+		t.free() // when it is there
+	}
+	return err
 }
 
 // change wakes those that wait for something. d.mu is held.
@@ -219,6 +249,16 @@ func (d *Device) await(ok func() bool, timeout time.Duration) bool {
 		}
 	}
 	return ok()
+}
+
+// patient is await for long waits: nobody waits for a helper that is stuck.
+func (d *Device) patient(ok func() bool, timeout time.Duration) bool {
+	if d.stuck {
+		return ok()
+	}
+	yes := d.await(ok, timeout)
+	d.stuck = !yes && timeout > 0
+	return yes
 }
 
 // write sends messages. It is a goroutine of its own because a pipe takes no
@@ -267,7 +307,7 @@ func (d *Device) hear(op Op, r *Reader) error {
 	if d.err != nil {
 		return nil
 	}
-	d.heard = true
+	d.heard, d.stuck = true, false
 	switch op {
 	case sayAnswer:
 		if len(d.owed) == 0 {
@@ -364,7 +404,7 @@ func (d *Device) look() {
 	default:
 		d.quiet += min(time.Since(d.looked), 2*pause)
 	}
-	hung := d.quiet >= d.lim.quiet
+	hung := d.quiet >= d.lim.quiet && len(d.owed) > 0 || d.quiet >= d.lim.drawing
 	quiet := d.quiet
 	d.looked = time.Now()
 	d.mu.Unlock()
@@ -387,7 +427,7 @@ func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Text
 	b.U32(t.id, uint32(f))
 	b.Int(w, h)
 	b.Bool(target)
-	if _, err := d.callLocked(opTexture, b); err != nil {
+	if err := d.callTexture(opTexture, b, t); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -412,7 +452,7 @@ func (d *Device) newBlock(n int) (*block, error) {
 	if d.err != nil {
 		return x, nil // nobody will read it
 	}
-	token, err := d.proc.link.pass(m.handle())
+	token, err := d.pass(m.handle())
 	if err != nil {
 		m.close()
 		return nil, err
@@ -423,6 +463,19 @@ func (d *Device) newBlock(n int) (*block, error) {
 	b.U64(token)
 	d.post(opMemory, b)
 	return x, nil
+}
+
+// pass hands h to the helper. d.mu is held, but not while it finds out why
+// that failed: the link can know before read does that the helper has ended.
+func (d *Device) pass(h handle) (uint64, error) {
+	token, err := d.proc.link.pass(h)
+	if err != nil {
+		if d.await(func() bool { return d.err != nil }, 200*time.Millisecond) {
+			return 0, d.err
+		}
+		return 0, fmt.Errorf("remote: a handle for the helper: %w", err)
+	}
+	return token, nil
 }
 
 // freeBlock gives memory back that no frame in flight uses. d.mu is held.
@@ -449,7 +502,7 @@ const (
 func (d *Device) NewFrame() (*device.Frame, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	ok := d.await(func() bool { return len(d.flying) < maxFlying+extra }, d.lim.slot)
+	ok := d.patient(func() bool { return len(d.flying) < maxFlying+extra }, d.lim.slot)
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -577,7 +630,7 @@ func (d *Device) reached(frame uint64, caller any, wake func()) (bool, error) {
 func (d *Device) Taken(t device.Ticket, timeout time.Duration) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	ok := d.await(func() bool { return d.taken >= t.(*ticket).frame }, timeout)
+	ok := d.patient(func() bool { return d.taken >= t.(*ticket).frame }, timeout)
 	if d.err != nil {
 		return d.err
 	}

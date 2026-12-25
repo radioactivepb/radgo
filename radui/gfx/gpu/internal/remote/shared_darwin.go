@@ -42,15 +42,15 @@ func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
 		return nil, d.err
 	}
 	t := d.newTexture(device.BGRA8, image.Pt(w, h), false)
-	token, err := d.proc.link.pass(right)
+	token, err := d.pass(right)
 	if err != nil {
-		return nil, fmt.Errorf("remote: a picture for the helper: %w", err)
+		return nil, err
 	}
 	var b Body
 	b.U32(t.id)
 	b.U64(token)
 	b.Int(w, h)
-	if _, err := d.callLocked(opShared, b); err != nil {
+	if err := d.callTexture(opShared, b, t); err != nil {
 		return nil, err
 	}
 	return t, nil

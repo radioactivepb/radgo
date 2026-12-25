@@ -123,9 +123,9 @@ that for another process's window.
 
 ## macOS
 
-Metal is part of the system as Direct3D is on Windows, so `internal/metal`
-calls it inside the app too, through `radlib/sys/objc`. Only Macs with Apple
-silicon have it: Intel Macs keep the CPU renderer.
+`internal/metal` calls Metal, a part of the system, through
+`radlib/sys/objc`. That happens in the helper process (`internal/remote`).
+Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 
 - **A window's pictures are IOSurfaces** (`cocoa.go`) that become the
   contents of its layer, as the CPU renderer's do, so the two can take turns.
@@ -133,10 +133,21 @@ silicon have it: Intel Macs keep the CPU renderer.
   when it has no picture free. `IOSurfaceIsInUse` says when the screen has
   given one back; nothing tells of it, so the window asks again after a
   millisecond while it waits.
+- **The app makes the pictures and shows them; the helper only draws.** An
+  IOSurface goes to the helper once, as a Mach port in a message
+  (`internal/mach`), since a pipe can't carry one. So does the memory of a
+  frame's streams. The app finds the helper by a name that it has registered
+  with the system and that can't be guessed; the kernel says which process a
+  message came from.
 - **Nobody waits for the card.** Once the driver has taken a frame over
-  (`waitUntilScheduled`), the system lets the screen wait for it.
-- **The app and the card share memory**, so a frame's streams are Metal
-  buffers that the app writes to directly.
+  (`waitUntilScheduled`), the system lets the screen wait for it. The app does
+  wait for that, a second at most: a picture that no driver has yet would be
+  shown as it was before.
+- **The app, the helper and the card share memory**, so a frame's streams are
+  Metal buffers over the memory that the app writes to
+  (`newBufferWithBytesNoCopy`). Nothing is copied.
+- **In Apple's App Sandbox** an app may not register a name, so no helper can
+  be started, and the driver runs in the app.
 - **Frames in flight** (`frame_darwin.go`, `ticket_darwin.go`): a shared
   event gets the number of each frame that is drawn. A command buffer keeps
   what it uses, so textures are let go at once.

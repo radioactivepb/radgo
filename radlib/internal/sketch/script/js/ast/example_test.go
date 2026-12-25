@@ -3,7 +3,7 @@ package ast_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radgo/radlib/script/js/ast"
+	"git.radon.win/radon/radgo/radlib/internal/sketch/script/js/ast"
 )
 
 // Example builds the tree the parser would produce for a short script by

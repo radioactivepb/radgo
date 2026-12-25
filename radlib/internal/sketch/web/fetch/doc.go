@@ -20,7 +20,7 @@
 // this package cannot load anything yet. Do not use it in applications.
 //
 // Origins, sites and how they compare come from
-// [git.radon.win/radon/radgo/radlib/web/origin], whose package documentation
+// [git.radon.win/radon/radgo/radlib/internal/sketch/web/origin], whose package documentation
 // is the canonical explanation of those terms; this package only uses
 // them.
 //
@@ -111,5 +111,7 @@
 //
 // Experimental: the types follow the reviewed design and may still change
 // while the loader, web/csp, the document model and the JavaScript
-// bindings are built on them.
+// bindings are built on them. Until the loader works the package is a
+// sketch under internal/sketch, not public API; it moves to web/fetch
+// then (API.md, "Stability and experimental packages").
 package fetch

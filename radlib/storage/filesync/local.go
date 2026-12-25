@@ -182,8 +182,16 @@ func (l *local) nodeOf(name string, fi fs.FileInfo, r *os.Root, f *os.File) node
 				defer d.Close()
 			}
 		}
-		ok = f != nil && stableNumbers(f)
-		l.stable[dev] = ok
+		// The answer is only for dev if f is on it: for a folder where
+		// another drive is mounted, r.Open(".") is the folder above.
+		if f != nil {
+			if own, err := f.Stat(); err == nil {
+				if d, _ := fileNumber(own); d == dev {
+					ok = stableNumbers(f)
+					l.stable[dev] = ok
+				}
+			}
+		}
 	}
 	n.loose = ino != 0 && !ok
 	switch m := fi.Mode(); {

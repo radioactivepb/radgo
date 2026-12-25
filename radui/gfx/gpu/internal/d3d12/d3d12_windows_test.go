@@ -272,6 +272,29 @@ func TestSlow(t *testing.T) {
 	}
 }
 
+// The time in which the computer slept doesn't make a frame slow.
+func TestSlept(t *testing.T) {
+	d := open(t)
+	release := stall(t, d)
+	k := devicetest.Submit(t, d, devicetest.Frame(t, d))
+	d.mu.Lock()
+	d.looked = time.Now().Add(-8 * time.Hour)
+	d.mu.Unlock()
+	if done, err := d.Drawn(k, nil, nil); done || err != nil {
+		t.Errorf("Drawn = %v, %v", done, err)
+	}
+	if idle, err := d.Idle(); idle || err != nil {
+		t.Errorf("Idle = %v, %v", idle, err)
+	}
+	release()
+	if !k.Wait(10 * time.Second) {
+		t.Fatal("a frame isn't drawn")
+	}
+	if idle, err := d.Idle(); !idle || err != nil {
+		t.Errorf("Idle = %v, %v when the frame is done", idle, err)
+	}
+}
+
 // When the card is gone everything returns an error, and nobody waits for
 // it any more.
 func TestLost(t *testing.T) {

@@ -240,6 +240,9 @@ func (c *chain) Finish(timeout time.Duration) error {
 	return c.d.Err()
 }
 
+// Late is false, as Direct3D 11's.
+func (c *chain) Late() bool { return c.there.Late() }
+
 // Gone is closed by Close.
 func (c *chain) Gone() <-chan struct{} { return c.there.Gone() }
 

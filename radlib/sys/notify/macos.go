@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -66,9 +67,20 @@ func macError(e *nsError) error {
 	return fmt.Errorf("notify: macOS: %s (%s %d)", e.text, e.domain, e.code)
 }
 
+// inTempFolder reports whether the .app at path is in a temporary folder,
+// where macOS refuses its notifications without asking the user or listing
+// it in System Settings. An app that Gatekeeper runs from a copy
+// (AppTranslocation) is in one too, but not by its own choice.
+func inTempFolder(path string) bool {
+	path = strings.TrimPrefix(path, "/private")
+	return (strings.HasPrefix(path, "/tmp/") || strings.HasPrefix(path, "/var/folders/")) &&
+		!strings.Contains(path, "/AppTranslocation/")
+}
+
 // permission is the reply to requestAuthorization, which comes late or
 // never when macOS asks the user.
 type permission struct {
+	app   string // the path of the .app
 	asked time.Time
 	grace time.Duration
 	done  chan struct{} // closed by answer
@@ -77,8 +89,8 @@ type permission struct {
 	err     *nsError
 }
 
-func newPermission() *permission {
-	return &permission{asked: time.Now(), grace: permissionGrace, done: make(chan struct{})}
+func newPermission(app string) *permission {
+	return &permission{app: app, asked: time.Now(), grace: permissionGrace, done: make(chan struct{})}
 }
 
 // answer records macOS's reply. It is called at most once.
@@ -90,40 +102,39 @@ func (p *permission) answer(granted bool, err *nsError) {
 // check says whether a notification may be handed to macOS, whose
 // authorization status for the program is now status. The status is what
 // counts: the user may change it at any time in System Settings. The
-// reply to the request only tells a status that is still undetermined
-// apart: refused without a question, or not answered.
+// reply to the request only tells the others apart: refused, or not
+// answered. (A refusal is answered at once.)
 func (p *permission) check(ctx context.Context, status int) error {
-	switch status {
-	case unDenied:
-		var e *nsError
-		select {
-		case <-p.done:
-			e = p.err
-		default:
+	if status != unDenied && status != unNotDetermined {
+		return nil
+	}
+	t := time.NewTimer(time.Until(p.asked.Add(p.grace)))
+	defer t.Stop()
+	select {
+	case <-p.done:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	select {
+	case <-p.done:
+	default:
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("notify: %w", err)
 		}
-		return refused(e)
-	case unNotDetermined:
-		t := time.NewTimer(time.Until(p.asked.Add(p.grace)))
-		defer t.Stop()
-		select {
-		case <-p.done:
-		case <-t.C:
-		case <-ctx.Done():
+		return &macRefusal{why: "macOS has not said yet whether this program may notify (its question to the user may still be open)"}
+	}
+	switch {
+	case status == unDenied:
+		return refused(p.err)
+	case p.err != nil:
+		err := macError(p.err)
+		if errors.Is(err, fs.ErrPermission) && inTempFolder(p.app) {
+			return &macRefusal{forbidden: true, why: "macOS allows no notifications of an app in a temporary folder, as " + p.app +
+				" is; move it, for example to Applications (" + p.err.text + ")"}
 		}
-		select {
-		case <-p.done:
-		default:
-			if err := ctx.Err(); err != nil {
-				return fmt.Errorf("notify: %w", err)
-			}
-			return &macRefusal{why: "macOS has not said yet whether this program may notify (its question to the user may still be open)"}
-		}
-		if p.err != nil {
-			return macError(p.err)
-		}
-		if !p.granted {
-			return refused(nil)
-		}
+		return err
+	case !p.granted:
+		return refused(nil)
 	}
 	return nil
 }

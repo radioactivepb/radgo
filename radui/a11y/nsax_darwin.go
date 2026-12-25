@@ -332,6 +332,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
+	a.dropClosed()
 	w := a.windows[win]
 	if w == nil {
 		view := darwin.ID(a.o.Native(win))
@@ -486,6 +487,21 @@ func (a *Adapter) Remove(win uint32) {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
+	a.forget(win, w)
+}
+
+// dropClosed removes the windows that are closed. Their Remove may be yet to
+// come when another window is updated, and what Update does for every window
+// would send messages to views that are gone.
+func (a *Adapter) dropClosed() {
+	for win, w := range a.windows {
+		if darwin.ID(a.o.Native(win)) != w.view {
+			a.forget(win, w)
+		}
+	}
+}
+
+func (a *Adapter) forget(win uint32, w *axWindow) {
 	delete(a.windows, win)
 	a.release(win, w)
 	if a.speech.win == win {

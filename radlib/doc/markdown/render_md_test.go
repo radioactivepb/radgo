@@ -347,14 +347,25 @@ func TestRenderMarkdownRandom(t *testing.T) {
 		n = 600
 	}
 	names := []string{"commonmark", "gfm", "gfm-smart", "gfm-noauto"}
-	fails := 0
-	for i := 0; i < n && fails < 10; i++ {
-		src := mdRandom(r, 0)
-		name := names[i%len(names)]
-		if d := checkRoundTrip(t, src, roundTripOptions[name]); d != "" {
-			fails++
-			t.Errorf("random %d under %s: %q\n%s", i, name, src, d)
-		}
+	// The documents are made in one order, then checked in parts that run
+	// at once.
+	srcs := make([]string, n)
+	for i := range srcs {
+		srcs[i] = mdRandom(r, 0)
+	}
+	const parts = 8
+	for part := range parts {
+		t.Run(fmt.Sprint("part ", part), func(t *testing.T) {
+			t.Parallel()
+			fails := 0
+			for i := part; i < n && fails < 10; i += parts {
+				src, name := srcs[i], names[i%len(names)]
+				if d := checkRoundTrip(t, src, roundTripOptions[name]); d != "" {
+					fails++
+					t.Errorf("random %d under %s: %q\n%s", i, name, src, d)
+				}
+			}
+		})
 	}
 }
 

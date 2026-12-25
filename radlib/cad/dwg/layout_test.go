@@ -422,3 +422,21 @@ func TestLayoutNames(t *testing.T) {
 		t.Errorf("dwg %+v\ndxf %+v", g.Layouts, fromDXF.Layouts)
 	}
 }
+
+// The layout dictionary is sorted by the names in lower case, as AutoCAD
+// has its dictionaries: "_" comes before the letters.
+func TestSheetOrder(t *testing.T) {
+	d := &drawing.Drawing{}
+	for _, n := range []string{"PlanB", "Plan_2", "Zoo", "Äther", "ärger", "plan a"} {
+		d.Layouts = append(d.Layouts, drawing.Layout{Name: n, Width: 1, Height: 1, Max: drawing.Point{X: 1, Y: 1}})
+	}
+	b := builder{d: d, layers: map[string]uint64{}}
+	b.prepareSheets()
+	var names []string
+	for _, e := range b.tabEntries() {
+		names = append(names, decodeString(e.name))
+	}
+	if want := []string{"Model", "plan a", "Plan_2", "PlanB", "Zoo", "ärger", "Äther"}; !slices.Equal(names, want) {
+		t.Errorf("layout dictionary %q, want %q", names, want)
+	}
+}

@@ -44,8 +44,12 @@
 //
 // # Status
 //
-// Experimental: new in 0.3; checked against a fake server and the RFC
-// 6352 examples, not yet against Nextcloud, iCloud or Fastmail.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried against Radicale 3.1.8 and 3.9.4,
+// Xandikos 0.4.11 and Cyrus IMAP 3.8.2. Xandikos 0.2.10, as Ubuntu 24.04
+// ships it, is not good enough: it applies query filters wrongly and
+// answers 500 to a bad sync token. Not tried against Nextcloud, Baikal or
+// other SabreDAV servers, iCloud, Fastmail or Google.
 package carddav
 
 import (

@@ -114,6 +114,9 @@ func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 	}
 	e := selector.HTML(n)
 	in.parent, in.prev, in.next = in.wrap(e.Parent()), in.wrap(e.PrevSibling()), in.wrap(e.NextSibling())
+	if in.parent == nil {
+		in.parent = opts.Parent.Element() // of an element that isn't in the page yet
+	}
 	in.root = fromHTML(n, in.nodes)
 	o.around = in
 	return Build(in.root, &o)
@@ -182,7 +185,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	c.st.view = c.vp[0]
 	inPage := opts.Parent != nil && c.st.inPage(opts)
 	if opts.Env == nil && !inPage {
-		c.st.c.SetEnv(media.Screen(w, h))
+		c.st.c.SetEnv(c.st.screen(w, h))
 	}
 	rs := c.st.style(root, c.st.page)
 	if opts.Parent == nil {
@@ -210,7 +213,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		c.st.view = size
 		if opts.Env == nil {
 			// Media queries are about the picture's size.
-			c.st.c.SetEnv(media.Screen(w, h))
+			c.st.c.SetEnv(c.st.screen(w, h))
 		}
 		clear(c.st.memo)
 		if opts.Parent == nil {

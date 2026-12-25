@@ -43,6 +43,9 @@ func (st *styler) inPage(opts *Options) (window bool) {
 	if env == nil {
 		if env = cas.Env(); env != nil && env.Width > 0 && env.Height > 0 {
 			st.c.SetEnv(env)
+		} else if env != nil {
+			st.pageEnv = env
+			st.c.SetEnv(st.screen(st.view.W, st.view.H)) // for what is inherited
 		}
 	}
 	if env != nil && env.Width > 0 && env.Height > 0 {

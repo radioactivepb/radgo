@@ -45,23 +45,11 @@ func (c *conv) currentColor(s *cascade.Style) gfx.Color {
 }
 
 func (c *conv) resolveCurrentColor(s *cascade.Style) gfx.Color {
-	for ; s != nil; s = s.Parent() {
-		v := css.TrimWhitespace(s.Value("color"))
-		if len(v) != 1 {
-			return gfx.RGB(0, 0, 0)
+	// It is computed, see styler.computeColor.
+	if v := css.TrimWhitespace(s.Value("color")); len(v) == 1 {
+		if cv, err := css.ParseColor(v[0]); err == nil {
+			return toGfx(cv.Resolve(&css.ColorContext{}))
 		}
-		if v[0].Type == css.Ident && strings.EqualFold(v[0].Value, "currentcolor") {
-			return c.currentColor(s.Parent())
-		}
-		cv, err := css.ParseColor(v[0])
-		if err != nil {
-			return gfx.RGB(0, 0, 0)
-		}
-		var cur css.Color
-		if p := s.Parent(); p != nil {
-			cur = toCSS(c.currentColor(p))
-		}
-		return toGfx(cv.Resolve(&css.ColorContext{CurrentColor: cur, Dark: c.dark(s)}))
 	}
 	return gfx.RGB(0, 0, 0)
 }
@@ -75,24 +63,7 @@ func (c *conv) color(v css.Value, s *cascade.Style) (gfx.Color, bool) {
 	if err != nil {
 		return gfx.Color{}, false
 	}
-	return toGfx(cv.Resolve(&css.ColorContext{CurrentColor: toCSS(c.currentColor(s)), Dark: c.dark(s)})), true
-}
-
-// dark reports whether system colors and light-dark() are the dark ones
-// (CSS Color Adjustment 1, 2.2).
-func (c *conv) dark(s *cascade.Style) bool {
-	var light, dark bool
-	for _, v := range s.Value("color-scheme") {
-		if v.Type == css.Ident {
-			light = light || strings.EqualFold(v.Value, "light")
-			dark = dark || strings.EqualFold(v.Value, "dark")
-		}
-	}
-	if light && dark {
-		env := c.st.c.Env()
-		return env != nil && strings.EqualFold(env.ColorScheme, "dark")
-	}
-	return dark
+	return toGfx(cv.Resolve(&css.ColorContext{CurrentColor: toCSS(c.currentColor(s)), Dark: c.st.dark(s)})), true
 }
 
 func toGfx(col css.Color) gfx.Color {

@@ -63,6 +63,8 @@ type styler struct {
 	// the picture's size, or the page's window.
 	rem  float64
 	view gfx.Rect
+	// pageEnv is the environment of the page if it has no window, or nil.
+	pageEnv *media.Env
 }
 
 type styleKey struct {
@@ -233,6 +235,17 @@ func (st *styler) style(e *Element, parent *cascade.Style) *cascade.Style {
 	return s
 }
 
+// screen returns the environment of a picture of the size: a screen, or that of
+// the page if it doesn't say how large its window is.
+func (st *styler) screen(w, h float64) *media.Env {
+	if st.pageEnv == nil {
+		return media.Screen(w, h)
+	}
+	env := *st.pageEnv
+	env.Width, env.Height = w, h
+	return &env
+}
+
 // setEnv changes what media queries are about.
 func (st *styler) setEnv(env *media.Env) {
 	st.c.SetEnv(env)
@@ -397,14 +410,102 @@ func (st *styler) compute(s *cascade.Style, name string, v []css.Value) []css.Va
 			parent = numPx(p.Value("font-size"), 16)
 		}
 		return pxValue(st.computeFontSize(v, parent))
+	case "color":
+		return st.computeColor(s, v)
+	case "fill", "stroke":
+		v = settleColors(v, func() bool { return st.dark(s) })
 	}
 	// An element that inherits 1em gets the length, not its own font size.
 	if hasEm(v) {
-		if p := st.c.Registry().Lookup(name); p != nil && p.Inherited {
+		if p := st.c.Registry().Lookup(name); p != nil && p.Inherited || strings.HasPrefix(name, "--") {
 			return emToPx(v, numPx(s.Value("font-size"), 16))
 		}
 	}
 	return v
+}
+
+// computeColor computes color. The elements that inherit it get the color, and
+// don't mix or choose it anew.
+func (st *styler) computeColor(s *cascade.Style, v []css.Value) []css.Value {
+	parent := func() []css.Value {
+		if p := s.Parent(); p != nil {
+			return p.Value("color")
+		}
+		return css.ParseComponentValues("black")
+	}
+	x := css.TrimWhitespace(v)
+	if len(x) != 1 || x[0].IsIdent("currentcolor") {
+		return parent()
+	}
+	cv, err := css.ParseColor(x[0])
+	if err != nil {
+		return parent()
+	}
+	if x[0].Type == css.Hash {
+		return v
+	}
+	ctx := &css.ColorContext{Dark: st.dark(s)}
+	if x[0].Type == css.Function {
+		if p, err := css.ParseColorString(css.Serialize(parent())); err == nil {
+			ctx.CurrentColor = p.Resolve(&css.ColorContext{})
+		}
+	}
+	return css.ParseComponentValues(cv.Resolve(ctx).String())
+}
+
+// settleColors returns v with the colors that depend on the color scheme
+// replaced: who inherits them can have another one.
+func settleColors(v []css.Value, dark func() bool) []css.Value {
+	var out []css.Value
+	set := func(i int, x css.Value) {
+		if out == nil {
+			out = slices.Clone(v)
+		}
+		out[i] = x
+	}
+	for i, x := range v {
+		switch {
+		case x.IsFunction("light-dark"):
+			if args := css.SplitCommas(x.Children); len(args) == 2 {
+				k := 0
+				if dark() {
+					k = 1
+				}
+				if c := settleColors(css.TrimWhitespace(args[k]), dark); len(c) == 1 {
+					set(i, c[0])
+				}
+			}
+		case x.Type == css.Ident:
+			name := strings.ToLower(x.Value)
+			if css.SystemColor(name, false).Alpha > 0 {
+				set(i, css.ParseComponentValues(css.SystemColor(name, dark()).String())[0])
+			}
+		case len(x.Children) > 0:
+			if c := settleColors(x.Children, dark); &c[0] != &x.Children[0] {
+				x.Children = c
+				set(i, x)
+			}
+		}
+	}
+	if out == nil {
+		return v
+	}
+	return out
+}
+
+// dark reports whether system colors and light-dark() are the dark ones
+// (CSS Color Adjustment 1, 2.2).
+func (st *styler) dark(s *cascade.Style) bool {
+	var light, dark bool
+	for _, v := range s.Value("color-scheme") {
+		light = light || v.IsIdent("light")
+		dark = dark || v.IsIdent("dark")
+	}
+	if light && dark {
+		env := st.c.Env()
+		return env != nil && strings.EqualFold(env.ColorScheme, "dark")
+	}
+	return dark
 }
 
 func isEm(v css.Value) bool { return v.Type == css.Dimension && strings.EqualFold(v.Unit, "em") }

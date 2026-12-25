@@ -134,6 +134,10 @@ type Options struct {
 	// "host:port" or "host". Empty means the control connection's local
 	// address with any free port.
 	ActiveAddr string
+	// ListHidden makes List and NameList ask for hidden files too, with
+	// the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
+	// leave out otherwise. The listing may then have "." and ".." entries.
+	ListHidden bool
 	// DisableEPSV makes passive mode use only PASV.
 	DisableEPSV bool
 	// UsePASVAddress makes passive mode connect to the address in the
@@ -656,9 +660,10 @@ func (c *Conn) do(ctx context.Context, f func() error) (err error) {
 }
 
 // Cmd sends one command line (without CRLF) and returns the server's
-// reply, whatever its code: checking it is up to the caller. A reply
-// that starts a data transfer (1xx) is the caller's to handle, so use the
-// transfer methods instead of Cmd for LIST, RETR and similar commands.
+// reply, whatever its code: checking it is up to the caller. It opens no
+// data connection, so use the transfer methods for LIST, RETR and similar
+// commands. A 1xx reply, after which the server has more to say, makes the
+// Conn unusable.
 func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error) {
 	if err := checkArg(line); err != nil {
 		return Reply{}, err
@@ -667,6 +672,10 @@ func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error) {
 		r, err = c.cmd(line)
 		if err == nil && strings.HasPrefix(strings.ToUpper(line), "TYPE") {
 			c.typ = 0 // the caller changed it
+		}
+		if err == nil {
+			verb, _, _ := strings.Cut(line, " ")
+			c.failPrelim(strings.ToUpper(verb), r)
 		}
 		return err
 	})
@@ -687,7 +696,9 @@ func (c *Conn) CurrentDir(ctx context.Context) (dir string, err error) {
 }
 
 // parsePWD takes the quoted directory out of a 257 reply; "" inside the
-// quotes is one quote (RFC 959 appendix II).
+// quotes is one quote (RFC 959 appendix II). A single quote that neither a
+// space nor the end follows belongs to the name: Pure-FTPd does not double
+// them.
 func parsePWD(text string) (string, error) {
 	i := strings.IndexByte(text, '"')
 	if i < 0 {
@@ -702,6 +713,10 @@ func parsePWD(text string) (string, error) {
 		if j+1 < len(text) && text[j+1] == '"' {
 			b.WriteByte('"')
 			j++
+			continue
+		}
+		if j+1 < len(text) && text[j+1] != ' ' {
+			b.WriteByte('"')
 			continue
 		}
 		return b.String(), nil

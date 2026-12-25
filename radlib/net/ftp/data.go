@@ -3,6 +3,7 @@ package ftp
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -408,6 +409,56 @@ func (c *Conn) finishTransfer(verb string) error {
 	return nil
 }
 
+// abort gives up a download: it sends ABOR and then closes the data
+// connection, a TLS one without close_notify. ProFTPD over TLS 1.2 ends the
+// whole session when the client closes and has not sent ABOR.
+func (c *Conn) abort(data net.Conn) error {
+	err := c.send("ABOR")
+	if tc, ok := data.(*tls.Conn); ok {
+		tc.NetConn().Close()
+	} else {
+		data.Close()
+	}
+	return err
+}
+
+// endAbandoned reads the server's answers to a transfer that was given up,
+// once its data connection is closed, and returns the first. Servers
+// differ: 226, 426 or 451, one more for the ABOR (225 or 226), or from
+// Pure-FTPd a 1xx with the transfer's statistics. So one reply is taken,
+// then PWD is sent and everything before its answer is skipped, which
+// leaves replies and commands in step whatever the server did. PWD, since
+// nothing else is answered 257 (or 550, a folder that is gone).
+func (c *Conn) endAbandoned() (first Reply, err error) {
+	if first, err = c.readReply(); err != nil {
+		return first, err
+	}
+	r := first
+	if r.Code != 421 { // "closing control connection"
+		if err := c.send("PWD"); err != nil {
+			return first, err
+		}
+		for i := 0; i <= maxPrelim; i++ {
+			if r, err = c.readReply(); err != nil {
+				return first, err
+			}
+			if r.Code == 257 || r.Code == 550 {
+				return first, nil
+			}
+			if r.Code == 421 {
+				break
+			}
+		}
+	}
+	if r.Code == 421 {
+		err = &ReplyError{Command: "PWD", Code: r.Code, Text: r.Text}
+	} else {
+		err = fmt.Errorf("%w: no reply to PWD after an abandoned transfer", ErrProtocol)
+	}
+	c.fail(err)
+	return first, err
+}
+
 // Retrieve starts downloading a file (RETR, in binary mode) from byte
 // offset (REST; 0 means the start) and returns its contents. Read the
 // reader to io.EOF and Close it; until it is closed, other calls on c
@@ -534,7 +585,9 @@ func (r *reader) Close() error {
 // finish closes the data connection and reads the final reply; complete
 // says the data reached EOF, so the reply must be 2xx.
 func (r *reader) finish(complete bool) error {
-	r.data.Close()
+	if complete {
+		r.data.Close()
+	}
 	r.once.Do(func() { r.ferr = r.doFinish(complete) })
 	return r.ferr
 }
@@ -550,6 +603,7 @@ func (r *reader) doFinish(complete bool) error {
 	}
 	if c.err != nil { // closed or failed meanwhile
 		r.stop()
+		r.data.Close()
 		return c.err
 	}
 	if dl, ok := r.ctx.Deadline(); ok {
@@ -559,6 +613,7 @@ func (r *reader) doFinish(complete bool) error {
 	// ctx ended.
 	if cerr := r.ctx.Err(); cerr != nil {
 		r.stop()
+		r.data.Close()
 		err := fmt.Errorf("ftp: %w", cerr)
 		c.fail(err)
 		return err
@@ -566,8 +621,8 @@ func (r *reader) doFinish(complete bool) error {
 	var err error
 	if complete {
 		err = c.finishTransfer("RETR")
-	} else {
-		_, err = c.readFinal() // 226, or 426/451 for the abandoned transfer
+	} else if err = c.abort(r.data); err == nil {
+		_, err = c.endAbandoned()
 	}
 	r.stop()
 	if err != nil {
@@ -610,8 +665,12 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 			return err
 		}
 		stop := watch(ctx, data)
-		_, werr := io.Copy(data, readerOnly{src})
+		source := &sourceReader{r: src}
+		_, werr := io.Copy(data, source)
 		stop()
+		if tc, ok := data.(*tls.Conn); ok && werr == nil {
+			return c.finishTLSUpload(ctx, verb, tc)
+		}
 		cerr := data.Close()
 		c.setData(nil)
 		if werr == nil {
@@ -623,8 +682,13 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 			}
 			// the server answers the cut-short upload; after that the
 			// control connection is usable again
-			if _, err := c.readFinal(); err != nil {
+			r, err := c.endAbandoned()
+			if err != nil {
 				return err
+			}
+			if source.err == nil && r.Code >= 400 {
+				// The server stopped it, and says why (a full disk).
+				return &ReplyError{Command: verb, Code: r.Code, Text: r.Text}
 			}
 			return &keepConn{fmt.Errorf("ftp: %s: %w", verb, werr)}
 		}
@@ -632,21 +696,108 @@ func (c *Conn) store(ctx context.Context, verb, path string, src io.Reader) erro
 	})
 }
 
-// readerOnly hides a source's WriterTo, so io.Copy reads it into the
-// connection's ReadFrom (and errors keep their origin).
-type readerOnly struct{ io.Reader }
+// How long a TLS upload's data connection is still read before it is
+// closed: drainWait once the server has given its final reply, and
+// ticketWait when the connection cannot be half-closed.
+const (
+	drainWait  = 5 * time.Second
+	ticketWait = time.Second
+)
+
+// finishTLSUpload ends an upload on a TLS data connection. A TLS 1.3
+// server sends its session tickets there, which an upload never reads, and
+// closing a socket with unread data resets the connection: the server then
+// loses the end of the file (vsftpd answers 426). So this says that all is
+// sent, with close_notify and a TCP half-close (ProFTPD waits for that),
+// and reads until the server closes, taking the final reply meanwhile.
+func (c *Conn) finishTLSUpload(ctx context.Context, verb string, data *tls.Conn) error {
+	stop := watch(ctx, data)
+	defer stop()
+	defer c.setData(nil)
+	werr := data.CloseWrite()
+	halfClosed := false
+	if hc, ok := data.NetConn().(interface{ CloseWrite() error }); ok && werr == nil {
+		halfClosed = hc.CloseWrite() == nil
+	}
+	drained := make(chan struct{})
+	drain := func() {
+		defer close(drained)
+		io.Copy(io.Discard, data) // until the server closes, or data.Close
+	}
+	switch {
+	case werr != nil:
+		data.Close()
+		close(drained)
+		if ctx.Err() != nil {
+			return werr // end reports ctx
+		}
+	case halfClosed:
+		go drain()
+	default:
+		// A conn of Options.Dial without CloseWrite: the server may wait
+		// for the close, so take what it has sent and close.
+		go drain()
+		select {
+		case <-drained:
+		case <-time.After(ticketWait):
+		}
+		data.Close()
+	}
+	err := c.finishTransfer(verb)
+	if err == nil && werr == nil {
+		select {
+		case <-drained:
+		case <-time.After(drainWait):
+		}
+	}
+	data.Close()
+	<-drained
+	if werr != nil {
+		if err != nil {
+			return err
+		}
+		return &keepConn{fmt.Errorf("ftp: %s: %w", verb, werr)}
+	}
+	return err
+}
+
+// sourceReader keeps the error of an upload's source, to tell it from one
+// of the data connection. It also hides the source's WriterTo, so io.Copy
+// reads it into the connection's ReadFrom (and errors keep their origin).
+type sourceReader struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sourceReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if err != nil && err != io.EOF {
+		s.err = err
+	}
+	return n, err
+}
 
 // List returns the lines of a directory listing (LIST) of path, or of the
 // current directory when path is empty. The format of the lines is the
-// server's (usually like "ls -l"). A 450 reply, which some servers give
-// for an empty directory, returns no lines and no error.
+// server's (usually like "ls -l"), month names and time zone included. A
+// 450 reply in place of the listing, which some servers give for an empty
+// directory and ProFTPD to NameList for a missing one, returns no lines and
+// no error; vsftpd gives an empty listing for a missing path.
+//
+// A path that starts with "-" is sent as "./-...", so that the server does
+// not read it as options of ls (see Options.ListHidden for the one that is
+// useful). Many servers expand wildcards in path, and Pure-FTPd also splits
+// it at spaces: for a directory with such a name, ChangeDir to it and list
+// "".
 func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "LIST", path)
 }
 
 // NameList returns the names in a directory (NLST) of path, or of the
-// current directory when path is empty. A 450 reply returns no names and
-// no error, as for List.
+// current directory when path is empty, with the same rules as List. With a
+// path, servers usually give each name with the path in front of it, as in
+// "path/name"; Pure-FTPd adds "path/." and "path/.." too. Some leave out
+// directories or broken links.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "NLST", path)
 }
@@ -655,13 +806,26 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 	if err := checkArg(path); err != nil {
 		return nil, err
 	}
-	cmd := verb
+	added := "" // what was put in front of path
+	if strings.HasPrefix(path, "-") {
+		added = "./"
+	}
+	plain := verb
 	if path != "" {
-		cmd += " " + path
+		plain += " " + added + path
+	}
+	cmd := plain
+	if c.opt.ListHidden {
+		cmd = verb + " -a" + plain[len(verb):]
 	}
 	err = c.do(ctx, func() error {
 		data, err := c.startTransfer(ctx, 'A', cmd, 0)
 		var re *ReplyError
+		// Pure-FTPd's NLST reads "-a" as a name; it lists hidden files
+		// without it.
+		if verb == "NLST" && cmd != plain && errors.As(err, &re) && re.Code/100 == 5 {
+			data, err = c.startTransfer(ctx, 'A', plain, 0)
+		}
 		if errors.As(err, &re) && re.Code == 450 {
 			return nil
 		}
@@ -678,13 +842,21 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		}
 		b, rerr := io.ReadAll(src)
 		stop()
-		data.Close()
+		tooLarge := rerr == nil && c.maxList >= 0 && int64(len(b)) > c.maxList
+		if tooLarge {
+			err = c.abort(data)
+		} else {
+			data.Close()
+		}
 		c.setData(nil)
 		if rerr != nil {
 			return fmt.Errorf("ftp: %s: %w", verb, rerr)
 		}
-		if c.maxList >= 0 && int64(len(b)) > c.maxList {
-			if _, err := c.readFinal(); err != nil {
+		if tooLarge {
+			if err != nil {
+				return err
+			}
+			if _, err := c.endAbandoned(); err != nil {
 				return err
 			}
 			return &keepConn{fmt.Errorf("%w: %s over %d bytes", ErrTooLarge, verb, c.maxList)}
@@ -694,7 +866,11 @@ func (c *Conn) list(ctx context.Context, verb, path string) (lines []string, err
 		}
 		for _, l := range bytes.Split(b, []byte{'\n'}) {
 			if l = bytes.TrimSuffix(l, []byte{'\r'}); len(l) > 0 {
-				lines = append(lines, string(l))
+				line := string(l)
+				if verb == "NLST" {
+					line = strings.TrimPrefix(line, added)
+				}
+				lines = append(lines, line)
 			}
 		}
 		return nil

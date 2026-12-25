@@ -28,15 +28,17 @@ if cerr := r.Close(); err == nil {
 }
 ```
 
-Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active]. Connections go through [Options.Dial], so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
+Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active](<#Options>). Connections go through [Options.Dial](<#Options>), so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
-Not supported: ASCII\-mode file transfers (line end conversion), MLSD and MLST machine listings (use Cmd, or parse List's lines), REST with STOR, and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it is).
+List and NameList return the server's lines as they are. A download closed before its end is given up with ABOR, and the Conn goes on to the next command whatever the server answers; ProFTPD over TLS 1.2 now and then ends the session even so, and the Conn then reports it.
+
+Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine listings (they need a data connection, which Cmd does not open; MLST, the facts of one file, works with Cmd), REST with STOR, and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it is).
 
 ### Security
 
-Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress] is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize] and listings by [Options.MaxListSize]; file downloads are not bounded (wrap the reader in an io.LimitReader).
+Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress](<#Options>) is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize](<#Options>) and listings by [Options.MaxListSize](<#Options>); file downloads are not bounded (wrap the reader in an io.LimitReader).
 
 A download can end early without an error: crypto/tls reports a TCP close at a record boundary like a TLS close\_notify, and many FTP servers send none, so an attacker on the path can cut a TLS data connection short, and the server may still answer 226 since it wrote everything. Plain FTP has the same weakness. Check the length with [Conn.Size](<#Conn.Size>) when it matters.
 
@@ -46,7 +48,7 @@ A server reply the client did not ask for, such as a 1xx reply to a command that
 
 ### Status
 
-Experimental: contributed from gurl (radon/radlib\-go PR \#218) and reworked to a client API; tested against an in\-process fake server only, not yet against vsftpd, ProFTPD or Pure\-FTPd. Data connections resume the control connection's TLS session, as servers that require session reuse need (tested against Go's TLS server; not yet against vsftpd, ProFTPD or Pure\-FTPd).
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried on Linux against vsftpd 3.0.5, ProFTPD 1.3.8b and Pure\-FTPd 1.0.50 on loopback: plain and explicit TLS (1.2 and 1.3) with each, implicit TLS with vsftpd and ProFTPD, vsftpd and ProFTPD requiring the data connections to resume the control connection's session, passive and active mode, odd file names, large files, resumed, abandoned and refused transfers, and compared with curl 8.5.0 and lftp 4.9.2. Not tried: other servers (IIS, FileZilla Server), Windows or macOS against a real server, IPv6 against a real server, and a real network with NAT or a firewall between.
 
 <details><summary>Example</summary>
 <p>
@@ -231,7 +233,7 @@ Close closes the connection at once, without QUIT, and any data connection still
 func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error)
 ```
 
-Cmd sends one command line (without CRLF) and returns the server's reply, whatever its code: checking it is up to the caller. A reply that starts a data transfer (1xx) is the caller's to handle, so use the transfer methods instead of Cmd for LIST, RETR and similar commands.
+Cmd sends one command line (without CRLF) and returns the server's reply, whatever its code: checking it is up to the caller. It opens no data connection, so use the transfer methods for LIST, RETR and similar commands. A 1xx reply, after which the server has more to say, makes the Conn unusable.
 
 <a name="Conn.CurrentDir"></a>
 ### func (\*Conn) CurrentDir
@@ -258,7 +260,9 @@ Delete deletes a file (DELE).
 func (c *Conn) List(ctx context.Context, path string) ([]string, error)
 ```
 
-List returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"). A 450 reply, which some servers give for an empty directory, returns no lines and no error.
+List returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"), month names and time zone included. A 450 reply in place of the listing, which some servers give for an empty directory and ProFTPD to NameList for a missing one, returns no lines and no error; vsftpd gives an empty listing for a missing path.
+
+A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
 
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
@@ -285,7 +289,7 @@ ModTime returns the modification time of a file (MDTM), in UTC.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
-NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty. A 450 reply returns no names and no error, as for List.
+NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit
@@ -428,6 +432,10 @@ type Options struct {
     // "host:port" or "host". Empty means the control connection's local
     // address with any free port.
     ActiveAddr string
+    // ListHidden makes List and NameList ask for hidden files too, with
+    // the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
+    // leave out otherwise. The listing may then have "." and ".." entries.
+    ListHidden bool
     // DisableEPSV makes passive mode use only PASV.
     DisableEPSV bool
     // UsePASVAddress makes passive mode connect to the address in the

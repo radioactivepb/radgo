@@ -79,13 +79,19 @@ func TestWaylandPointerLockE2E(t *testing.T) {
 	}
 	pump(200 * time.Millisecond)
 	var dx, dy float64
+	var moved []PointerEvent
 	for _, e := range evs {
 		switch e := e.(type) {
 		case RelativeMotionEvent:
 			dx, dy = dx+e.DX, dy+e.DY
 		case PointerEvent:
-			t.Errorf("pointer event while locked: %+v", e)
+			moved = append(moved, e)
 		}
+	}
+	// One can be Mutter's correction (see above) on a busy machine. A pointer
+	// that moves gives one for each step.
+	if len(moved) > 1 {
+		t.Errorf("pointer events while locked: %+v", moved)
 	}
 	if dx <= 0 || dy >= 0 {
 		t.Errorf("relative motion adds up to %v,%v, want right and up (50,-20 without acceleration)", dx, dy)

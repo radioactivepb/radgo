@@ -4,6 +4,7 @@ package window
 
 import (
 	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestWaylandPointerLockE2E(t *testing.T) {
 		t.Fatal(a.Err())
 	}
 	defer a.Close()
-	w, err := a.NewWindow(Options{Title: "lock"})
+	w, err := a.NewWindow(Options{Title: "lock", Maximized: true}) // under the pointer on any screen
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +51,20 @@ func TestWaylandPointerLockE2E(t *testing.T) {
 			}
 		}
 	}
-	pump(200 * time.Millisecond)
-	ptr.Click(512, 384) // the window fills the output: focus it
+	// Mutter opens the window with an animation, which can begin late, and
+	// corrects the place of a locked pointer when it is over. Until then the
+	// window is scaled, and the pointer is not at whole pixels in it.
+	for i, still := uint32(0), false; !still && i < 50; i++ {
+		evs = evs[:0]
+		ptr.MoveTo(512+i%2, 384)
+		pump(100 * time.Millisecond)
+		for _, e := range evs {
+			if e, ok := e.(PointerEvent); ok {
+				still = e.X == math.Trunc(e.X) && e.Y == math.Trunc(e.Y)
+			}
+		}
+	}
+	ptr.Click(512, 384) // focus it
 	pump(200 * time.Millisecond)
 	if !w.LockPointer() {
 		t.Fatal("LockPointer = false")

@@ -23,6 +23,7 @@ type frame struct {
 	streams [2]buffer // the memory of the instances and the paints
 	old     []buffer  // what they have outgrown
 	err     error     // no memory for a stream
+	lent    bool      // the texels are the caller's memory
 	texels  buffer    // the uploads, as the card wants them
 	tables  tables
 	words   uintptr // the view of the paints
@@ -30,10 +31,11 @@ type frame struct {
 	sent    time.Time
 }
 
-// The streams that the card reads directly.
+// The streams. The card reads the first two directly.
 const (
-	instances = 0
-	paints    = 1
+	instances = iota
+	paints
+	texels
 )
 
 // commands is what commands are recorded with, for one frame at a time.
@@ -140,6 +142,32 @@ func (f *frame) grow(i, n int) []byte {
 	return b.mem
 }
 
+// Import has a stream of the frame (0 Instances, 1 Paints, 2 Texels) hold the
+// first n bytes of mem. Texels are read from there by Submit, and the others
+// are copied now to where the card reads them.
+func (d *Device) Import(df *device.Frame, stream int, mem []byte, n int) error {
+	d.mu.Lock()
+	f, err := d.own(df)
+	d.mu.Unlock()
+	switch {
+	case err != nil:
+		return err
+	case stream < instances || stream > texels || n < 0 || n > len(mem):
+		return errors.New("d3d12: import of a stream that isn't there, or of too much")
+	case stream == texels:
+		df.Texels.Set(mem, n)
+		f.lent = true
+	default:
+		s := [...]*device.Stream{&df.Instances, &df.Paints}[stream]
+		_, b := s.Append(n)
+		copy(b, mem)
+	}
+	return nil
+}
+
+// Forget does nothing: no memory is used after Submit.
+func (d *Device) Forget([]byte) {}
+
 // own returns the device's part of a frame that the caller has.
 func (d *Device) own(df *device.Frame) (*frame, error) {
 	if f, ok := df.Private.(*frame); ok && f.d == d && f.taken {
@@ -160,6 +188,10 @@ func (d *Device) Drop(df *device.Frame) {
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
 	f.taken = false
+	if f.lent {
+		f.f.Texels.Release()
+		f.lent = false
+	}
 	if f.d.released {
 		f.release()
 		return

@@ -98,6 +98,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
 - platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
 - window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
+- window (X11, #591): a window that is uncovered while it draws is no longer sent twice, and leaves nothing in memory.
 - a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
 - a11y (Linux, #436): selecting across a picture in a text no longer crashes Orca.

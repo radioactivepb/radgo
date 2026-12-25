@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"fmt"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/window"
@@ -26,5 +27,24 @@ func TestMenuBarRemovedWithMenuOpen(t *testing.T) {
 			}()
 			press(r, k, 0)
 		}()
+	}
+}
+
+// Opening a list of more than 500 items highlights the item in the
+// field, and Enter keeps it.
+func TestComboBoxOpenKeepsItemPast500(t *testing.T) {
+	items := make([]string, 700)
+	for i := range items {
+		items[i] = fmt.Sprintf("Zone %03d", i)
+	}
+	cb := NewComboBox(items, nil)
+	cb.SetText("Zone 650")
+	r, _ := newTestRoot(t, 400, 600, Column(cb))
+	r.SetFocus(cb.Field())
+	press(r, window.KeyDown, 0)
+	r.Layout()
+	press(r, window.KeyEnter, 0)
+	if got := cb.Text(); got != "Zone 650" {
+		t.Errorf("open + Enter changed the value from %q to %q", "Zone 650", got)
 	}
 }

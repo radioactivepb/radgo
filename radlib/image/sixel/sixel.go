@@ -182,11 +182,14 @@ func run(data []byte, maxSide int, maxPixels int64, img *image.RGBA) (w, h int, 
 		}
 		return n, i
 	}
+	var most [5]int // no command has more
 	params := func(i int) ([]int, int) {
-		var ps []int
+		ps := most[:0]
 		for {
 			n, j := num(i)
-			ps = append(ps, n)
+			if len(ps) < len(most) {
+				ps = append(ps, n)
+			}
 			i = j
 			if i < len(data) && data[i] == ';' {
 				i++

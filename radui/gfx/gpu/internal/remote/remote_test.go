@@ -431,6 +431,7 @@ func TestDriverTrouble(t *testing.T) {
 				if how == "lose" && where == "read 1" {
 					t.Skip("a read that fails takes nothing along")
 				}
+				failed.Store(false)
 				d := openFake(t, how+" "+where)
 				woken := make(chan struct{}, 1)
 				begin := time.Now()
@@ -484,6 +485,9 @@ func TestDriverTrouble(t *testing.T) {
 				default:
 					t.Error("the device isn't lost")
 				}
+				if Failed() != (how != "lose") {
+					t.Errorf("Failed says %v", Failed())
+				}
 				if _, again := d.NewFrame(); again == nil || again.Error() != err.Error() {
 					t.Errorf("a new frame: %v", again)
 				}
@@ -498,6 +502,16 @@ func TestDriverTrouble(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// Only the value that an app gives its helper makes a process one.
+func TestWanted(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "off": false, "0": false, "3": false, "3,": false, "a,b": false, "3,4": true, "624,632": true} {
+		t.Setenv(variable, value)
+		if got := Wanted(); got != want {
+			t.Errorf("%q: %v", value, got)
 		}
 	}
 }
@@ -561,8 +575,9 @@ func TestNoStart(t *testing.T) {
 		}
 	}
 	t.Setenv(fakeVariable, "quits")
-	if d, err := Open(Options{}); d != nil || !errors.Is(err, ErrStart) || errors.Is(err, ErrEnded) {
-		t.Errorf("Open: %v", err)
+	failed.Store(false)
+	if d, err := Open(Options{}); d != nil || !errors.Is(err, ErrStart) || errors.Is(err, ErrEnded) || Failed() {
+		t.Errorf("Open: %v, Failed: %v", err, Failed())
 	}
 	// A program that isn't the app any more isn't started at all.
 	other, err := os.Stat(t.TempDir())

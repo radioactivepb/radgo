@@ -29,6 +29,12 @@ type Options struct {
 	Had bool
 }
 
+// failed is what Failed reports.
+var failed atomic.Bool
+
+// Failed reports whether a helper has crashed or hung since the app started.
+func Failed() bool { return failed.Load() }
+
 // had is Options.Had.
 var had atomic.Bool
 
@@ -379,6 +385,9 @@ func (d *Device) lose(err error) {
 		return
 	}
 	d.err = err
+	if errors.Is(err, ErrEnded) {
+		failed.Store(true)
+	}
 	close(d.lost)
 	owed, wakers := d.owed, d.wakers
 	d.owed, d.wakers = nil, map[waker]func(){}

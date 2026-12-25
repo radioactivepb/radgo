@@ -237,6 +237,8 @@ func EndTree(ctx context.Context, pid int, grace time.Duration) error
 
 EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error. A PID of zero or less names no process: EndTree returns nil without signalling anything (on Unix, kill(0) and kill(\-n) would address whole process groups).
 
+On Windows only visible windows are asked, so a program that has none showing, such as one in the notification area, is forced after grace; ask it with sys/appctl.AskQuit first, which also lets it refuse.
+
 EndTree checks each process's start time before it signals, so a PID that has been recycled is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
 <a name="StartDetached"></a>

@@ -372,6 +372,10 @@ func rangeEnclosing(o *comObject, a *callArgs) uintptr {
 	if in := partsIn(rc.tx, rc.bs, rc.be); len(in) == 1 && in[0].start <= rc.bs && rc.be <= in[0].end && rc.c.s.node(in[0].id) != nil {
 		id = in[0].id
 	}
+	if n := rc.c.s.node(id); id != r.id && n != nil && n.Role == RoleImage &&
+		(zzV == "p2" || zzV == "p3" || zzV == "p1" && rc.bs == rc.be) {
+		id = r.id
+	}
 	zzLog("text %p enclosing is node %d (text node %d)", o, id, r.id)
 	give(a, 0, r.w.objFor(rc.c.s, id), uiSimple)
 	return uintptr(sOK)
@@ -393,7 +397,11 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 	}
 	var objs []*comObject
 	for _, l := range partsIn(rc.tx, rc.bs, rc.be) {
-		if rc.c.s.node(l.id) == nil || l.start <= rc.bs && rc.be <= l.end || len(objs) >= math.MaxUint16 {
+		holds := l.start <= rc.bs && rc.be <= l.end
+		if n := rc.c.s.node(l.id); zzV == "p2" && rc.bs < rc.be && n != nil && n.Role == RoleImage {
+			holds = false
+		}
+		if rc.c.s.node(l.id) == nil || holds || len(objs) >= math.MaxUint16 {
 			continue
 		}
 		if q := r.w.objFor(rc.c.s, l.id); q != nil {

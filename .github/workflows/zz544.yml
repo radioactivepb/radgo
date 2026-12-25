@@ -40,4 +40,11 @@ jobs:
             ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|front|Narrator last' | ForEach-Object { "$_" }
             stopAll
           }
+          foreach ($v in @('p1', 'p2', 'p3')) {
+            $env:ZZ_V = $v
+            "=================== pictures $v"
+            ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT walk|first: Narrator' | ForEach-Object { "$_" }
+            Get-Process zz436, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+          }
           exit 0

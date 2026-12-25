@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"errors"
 	"image/color"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -504,5 +506,83 @@ func TestValidationListBounds(t *testing.T) {
 	}
 	if err != nil || len(vals) != 300 || total > maxListItems || total < maxListItems-4001 || vals[299].List != nil {
 		t.Errorf("%d validations, %d items, %v", len(vals), total, err)
+	}
+}
+
+// Excel writes a list with a comma in an item as x12ac:list, beside a
+// formula1 for programs that do not know it.
+func TestValidationX12acList(t *testing.T) {
+	const open = `<dataValidations><dataValidation type="list" sqref="A1"><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x12ac="http://schemas.microsoft.com/office/spreadsheetml/2011/1/ac"><mc:Choice Requires="x12ac"><x12ac:list>`
+	for _, tt := range []struct {
+		list, fallback, formula string
+		want                    []string
+	}{
+		{`1,"2,3",4,"5""6,"`, `<mc:Fallback><formula1>"1,2,3,4,5""6,"</formula1></mc:Fallback>`, `"1,2,3,4,5""6,"`, []string{"1", "2,3", "4", `5"6,`}},
+		{`"a,b",_x005F_x0041_`, ``, `"a,b,_x0041_"`, []string{"a,b", "_x0041_"}},
+	} {
+		tail := open + tt.list + `</x12ac:list></mc:Choice>` + tt.fallback + `</mc:AlternateContent></dataValidation>` +
+			`<dataValidation type="whole" sqref="B1"><formula1>1</formula1></dataValidation></dataValidations>`
+		vals, err := openBytes(t, excelFiles(t, tail, "", "", nil)).Sheets[0].Validations()
+		if err != nil || len(vals) != 2 {
+			t.Fatalf("%q: %+v, %v", tt.list, vals, err)
+		}
+		if v := vals[0]; !slices.Equal(v.List, tt.want) || v.Formula1 != tt.formula {
+			t.Errorf("%q: list %q, formula %q", tt.list, v.List, v.Formula1)
+		}
+		if v := vals[1]; v.Formula1 != "1" || v.List != nil {
+			t.Errorf("%q: validation after it %+v", tt.list, v)
+		}
+	}
+}
+
+// A validation whose messages are off stays off when copied: with
+// showErrorMessage off Excel takes any value.
+func TestValidationMessagesOff(t *testing.T) {
+	val := func(attrs string) string {
+		return `<dataValidation type="whole" sqref="A1"` + attrs + `><formula1>1</formula1><formula2>2</formula2></dataValidation>`
+	}
+	tail := `<dataValidations>` + val(``) + val(` showInputMessage="1" showErrorMessage="1"`) +
+		val(` showInputMessage="true" showErrorMessage="0"`) + val(` showInputMessage="false" showErrorMessage="true"`) + `</dataValidations>`
+	vals, err := openBytes(t, excelFiles(t, tail, "", "", nil)).Sheets[0].Validations()
+	if err != nil || len(vals) != 4 {
+		t.Fatalf("%+v, %v", vals, err)
+	}
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, err := w.NewSheet("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vals {
+		if err := s.AddValidation(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := openBytes(t, b.Bytes()).Sheets[0].Validations()
+	if err != nil || len(copied) != 4 {
+		t.Fatalf("%+v, %v", copied, err)
+	}
+	// The error message and the input message off, per validation.
+	for i, want := range [][2]bool{{true, true}, {false, false}, {true, false}, {false, true}} {
+		for _, v := range []Validation{vals[i], copied[i]} {
+			if got := [2]bool{v.NoErrorMessage, v.NoInputMessage}; got != want {
+				t.Errorf("validation %d: off %v, want %v", i, got, want)
+			}
+		}
+	}
+}
+
+func TestAddValidationQuotedListLimit(t *testing.T) {
+	s, err := NewWriter(io.Discard, nil).NewSheet("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Validation{Ranges: []Range{{FromCol: 0, FromRow: 0, ToCol: 0, ToRow: 0}}, Type: "list",
+		Formula1: `"` + strings.Repeat("a", 256) + `"`}
+	if err := s.AddValidation(v); err == nil {
+		t.Error("a list of 256 characters written out was accepted")
 	}
 }

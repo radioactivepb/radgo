@@ -2,6 +2,8 @@ package window
 
 import (
 	"image"
+	"runtime"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -25,6 +27,12 @@ type winRender struct {
 	edge    uint32      // the colour of its bottom right corner, while the user drags an edge
 	hasEdge bool
 	missed  bool // missedTimer runs
+
+	live   <-chan struct{}   // of the Renderer's window, render.WindowsWindow.Gone
+	gone   []<-chan struct{} // the same of those before it
+	copied <-chan struct{}   // closed when another thread has copied a frame, see keep
+	kept   bool              // the framebuffer has a frame that couldn't be shown yet
+	aside  bool              // the last frame was for the other thread
 }
 
 // While the user drags an edge, the new frame must be in the window before
@@ -41,6 +49,11 @@ func (ww *winWindow) rendering() *windowRender { return &ww.gpu.windowRender }
 func (ww *winWindow) troubles() *renderTrouble { return &ww.gpu.renderTrouble }
 
 func (ww *winWindow) newRender() (render.Window, error) {
+	ww.free()     // for live, which there will be another one of
+	ww.showKept() // this Renderer may not have a frame to show for long
+	if ww.copying() {
+		return nil, nil // the frames mustn't overtake each other
+	}
 	b := ww.b
 	ww.gpu.alpha = ww.gpu.alpha || ww.w.translucent
 	d := b.renderers.get(ww.w.renderer, func(k *render.Renderer) render.Display {
@@ -56,7 +69,108 @@ func (ww *winWindow) newRender() (render.Window, error) {
 	if r == nil {
 		return nil, err // not a nil render.WindowsWindow
 	}
+	ww.gpu.live = r.Gone()
 	return r, err
+}
+
+// free reports whether no graphics driver has its hands on the window any
+// more, apart from the one that draws it now. One that hangs keeps them there until the system has ended the
+// helper, which can take long, and as long GDI may wait for the driver, and
+// the app with GDI: after a reset of the driver for ten seconds and more. So
+// the frames of the CPU renderer are copied to the window by another thread
+// until then, and one at a time. If the driver keeps that copy waiting, the
+// app goes on all the same, and its last frame is shown when it is over.
+func (ww *winWindow) free() bool {
+	g := &ww.gpu
+	if g.r == nil && g.live != nil {
+		g.gone, g.live = append(g.gone, g.live), nil
+	}
+	g.gone = slices.DeleteFunc(g.gone, func(c <-chan struct{}) bool {
+		select {
+		case <-c:
+			return true
+		default:
+			return false
+		}
+	})
+	return len(g.gone) == 0 && !ww.copying()
+}
+
+// copying reports whether another thread copies a frame to the window.
+func (ww *winWindow) copying() bool {
+	g := &ww.gpu
+	if g.copied != nil {
+		select {
+		case <-g.copied:
+			g.copied = nil
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// keep has another thread show the framebuffer when that is possible.
+func (ww *winWindow) keep() {
+	g := &ww.gpu
+	if g.kept = true; ww.copying() {
+		return
+	}
+	g.kept = false
+	pix, w, h, hwnd, wake := slices.Clone(ww.surf.Pix), ww.fbW, ww.fbH, ww.hwnd, ww.b.wakeRender
+	done := make(chan struct{})
+	g.copied = done
+	go func() {
+		copyFrame(hwnd, pix, w, h)
+		close(done)
+		wake()
+	}()
+}
+
+// copyFrame copies a frame to the window from a thread of its own. It is a
+// variable for the tests.
+var copyFrame = func(hwnd win32.HWND, pix []byte, w, h int) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	mem, err := win32.CreateCompatibleDC(0)
+	if err != nil {
+		return
+	}
+	defer win32.DeleteDC(mem)
+	dib, bits, err := newDIB(mem, w, h)
+	if err != nil {
+		return
+	}
+	defer win32.DeleteObject(win32.HGDIOBJ(dib))
+	copy(bits, pix)
+	defer win32.SelectObject(mem, win32.SelectObject(mem, win32.HGDIOBJ(dib)))
+	if dc := win32.GetDC(hwnd); dc != 0 {
+		win32.BitBlt(dc, 0, 0, int32(w), int32(h), mem, 0, 0, win32.SRCCOPY)
+		win32.GdiFlush()
+		win32.ReleaseDC(hwnd, dc)
+	}
+}
+
+// showKept shows the last frame if it had to wait for the copy of another
+// one, or has to be drawn on the window by the UI thread again: with the
+// window's effects, and if the window came to look otherwise meanwhile.
+func (ww *winWindow) showKept() {
+	g := &ww.gpu
+	if g.r != nil || !g.kept && !g.aside || ww.copying() {
+		return
+	}
+	free := ww.free()
+	switch {
+	case !g.kept && !free:
+		return
+	case ww.framebufferAge() != 1:
+		g.kept, g.aside = false, false
+		ww.redraw()
+	case free:
+		_ = ww.copyOut(nil)
+	default:
+		ww.keep()
+	}
 }
 
 func (ww *winWindow) renderLayout() (size image.Point, content image.Rectangle) {
@@ -131,11 +245,17 @@ func (ww *winWindow) renderPending() bool {
 	return startRender(ww) && !renderReady(ww)
 }
 
-// pollRender makes the window ready for a frame that waited for the card.
+// pollRender makes the window ready for a frame that waited for the card, and
+// has it drawn again if that was lost.
 func (ww *winWindow) pollRender() {
-	if ww.gpu.waiting && !ww.destroyed && renderReady(ww) && !ww.pace.waiting {
+	if ww.destroyed {
+		return
+	}
+	if renderPoll(ww) && !ww.pace.waiting {
 		ww.w.frameReady = true
 	}
+	ww.showKept()
+	ww.checkMissed() // the Renderer may only have learnt now what became of the last frame
 }
 
 // presentRender is present for a frame of the Renderer.
@@ -151,6 +271,7 @@ func (ww *winWindow) presentRender(damage []gfx.Rect) {
 		return
 	}
 	g.fresh, g.shown, g.shownAt = false, true, g.size
+	g.kept, g.aside = false, false
 	ww.freeDIB()
 	if ww.sizeMove {
 		if r, ok := g.r.(render.WindowsWindow); ok {
@@ -189,7 +310,7 @@ func (ww *winWindow) repeatMissed() {
 // that isn't there and the app has to draw.
 func (ww *winWindow) repaint(dc win32.HDC) bool {
 	r, ok := ww.gpu.r.(render.WindowsWindow)
-	if !ok || !ww.gpu.shown {
+	if !ok || !ww.gpu.shown || r.Late() {
 		return false
 	}
 	fw, fh := ww.gpu.shownAt.X, ww.gpu.shownAt.Y
@@ -199,6 +320,9 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 	}
 	w, h := int(rc.Width()), int(rc.Height())
 	if rs := uncovered(fw, fh, w, h); len(rs) > 0 {
+		if !ww.free() {
+			return false
+		}
 		// The window grew and the app hasn't drawn the new size yet. What
 		// the window showed is still there; dc may be clipped to the rest.
 		all := win32.GetDC(ww.hwnd)
@@ -221,7 +345,7 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 // as soon as it has grown: Windows shows it in black until something is
 // drawn there, and the app's next frame takes some milliseconds.
 func (ww *winWindow) cover() {
-	if g := &ww.gpu; g.r == nil || !g.shown {
+	if r, ok := ww.gpu.r.(render.WindowsWindow); !ok || !ww.gpu.shown || r.Late() || !ww.free() {
 		return
 	}
 	rc, err := win32.GetClientRect(ww.hwnd)

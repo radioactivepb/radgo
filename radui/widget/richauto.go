@@ -147,6 +147,9 @@ func (e *RichEditor) autoBlock(k, pa, at, pb int) {
 		return
 	case len(mark) <= 6 && strings.Trim(mark, "#") == "":
 		f.Kind, f.Level = BlockHeading, len(mark)
+		if oneLineHeading(f) && strings.Contains(e.Text()[pa:pb], hardBreak) {
+			return // two lines cannot become one as they are typed
+		}
 	case mark == "-" || mark == "*" || mark == "+":
 		f.Kind = BlockItem
 	case mark == ">" && !f.Quote:

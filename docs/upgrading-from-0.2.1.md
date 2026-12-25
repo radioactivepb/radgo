@@ -132,6 +132,8 @@ What breaks:
 - **sys/dirs** (`Compare` and `Relation` were Experimental): `Relation` has a new zero value, `Unknown`, which `Compare` returns with an error instead of `Apart`. `Apart`, `Same`, `Inside` and `Holds` each moved up by one, so a number kept or sent anywhere means something else. Check the error, and where two folders must be apart test `r == dirs.Apart`, not `r != dirs.Same`. `Compare` and `Relation` are now Stable.
 - **radui/widget** (snippets were Experimental): `SnippetStop.Ranges` is a `[]SnippetRange` in place of a `[][2]int`: `[][2]int{{4, 7}}` is `[]widget.SnippetRange{{Start: 4, End: 7}}`, and `r[0]` and `r[1]` are `r.Start` and `r.End`. The snippet names are now Stable.
 - **encoding/uuid** (Stable from 0.7): `uuid.Nil` and `uuid.Max` are functions, as in the standard library's `uuid` of Go 1.27. Write `uuid.Nil()` and `uuid.Max()`. The namespaces are functions too: `uuid.NewV5(uuid.NamespaceURL(), name)`.
+- **doc/docx** (these names were Experimental): `Section.Break` is a `SectionBreak`, with a constant for each of Word's section starts (`BreakContinuous` and so on); the zero value is still a new page. `TextWith` and `MarkdownWith` take `*TextOptions`: write `&docx.TextOptions{...}`, or nil for the defaults.
+- **radui/widget/print** (Experimental): `Setup` has typed fields in place of the portal's two maps, and what the portal has besides them is in `Setup.Portal`. A `Setup` saved as JSON by an older version reads as empty, so the user chooses the printer and paper once more.
 - **Deprecated names are gone** (13 of them):
   - `dxf.Options` is `dxf.WriteOptions` (the new name exists since 0.5).
   - `woff.ErrTooBig` and `gifanim.ErrTooBig` are `ErrTooLarge`. `woff.DecodeMetadata(b, n)` is `woff.DecodeOptions(b, &woff.Options{MaxSize: n})`.
@@ -139,3 +141,11 @@ What breaks:
   - `assoc.Register` and `Unregister` are `RegisterContext` and `UnregisterContext` with a context.
   - `widget.ModCommand` is `window.ModPrimary`. For `widget.PlatformShortcut("Ctrl+S")` write `"Primary+S"` in `MenuItem.Shortcut`.
   - `staging.Activation`, `ActivationToken`, `WmDialog` and `Dialog` are the types of the same names in package `wayland`.
+
+What compiles and behaves differently:
+
+- **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
+- **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
+- **radui/window** on Windows: signing out or shutting down sends a `QuitEvent` and a `CloseEvent` per window. An app that shows a window when it gets them holds up the sign-out until the user decides; one that shows none has 4 seconds to end.
+- **radui/a11y** on Windows and macOS: the output of a focused terminal is read by screen readers. An app that announced it itself should stop, or it is heard twice.
+- **radui/gfx/gpu** on Windows and macOS: the graphics driver runs in a second process, as on Linux. There it is the app's own program, started once more with the argument `gpu-helper`; it ends in the package's `init` and never gets to `main`. Package variables and `init` functions of other packages can run in it, so whatever writes a file, takes a lock or writes a log belongs in `main`. The list of processes shows the app twice.

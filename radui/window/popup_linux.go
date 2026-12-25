@@ -158,7 +158,7 @@ func (ww *wlWindow) dismissPopup() {
 		}
 	}
 	if ww.popup != nil {
-		ww.pointerLeft() // as in hide
+		ww.letGo()
 		ww.popup.Destroy()
 		ww.xsurf.Destroy()
 		ww.popup, ww.xsurf = nil, nil

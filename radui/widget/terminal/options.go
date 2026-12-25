@@ -54,6 +54,12 @@ type Options struct {
 	//
 	// Experimental: new in 0.7.
 	Pictures PictureMode
+	// PromptMarks puts a mark in the scroll bar for each prompt in the
+	// history, a red one if its command failed, when the shell has
+	// integration (OSC 133).
+	//
+	// Experimental: new in 0.7.
+	PromptMarks bool
 	// Palette is the colours to draw with. Nil means DarkPalette or
 	// LightPalette, following the theme's Scheme.
 	Palette *Palette

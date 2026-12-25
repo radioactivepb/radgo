@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // flatSheet is a flat spreadsheet with the given font faces, automatic
@@ -51,7 +52,7 @@ func TestLongStyleNames(t *testing.T) {
 			`<table:table-row>`+cells.String()+`</table:table-row>`)
 	start := time.Now()
 	ss := readODS(t, data)
-	if d := time.Since(start); d > 15*time.Second {
+	if d := time.Since(start); d > testutil.Scale(15*time.Second) {
 		t.Errorf("reading took %v", d)
 	}
 	rows := ss.Sheets[0].Rows
@@ -314,7 +315,7 @@ func TestLongTextStyles(t *testing.T) {
 	start := time.Now()
 	d := readODT(t, data)
 	// Parsing them each time takes over a minute.
-	if took := time.Since(start); took > 15*time.Second {
+	if took := time.Since(start); took > testutil.Scale(15*time.Second) {
 		t.Errorf("reading took %v", took)
 	}
 	if len(d.Blocks) != items {

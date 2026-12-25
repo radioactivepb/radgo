@@ -69,7 +69,7 @@ list
 label between
 list
  item done 1/3
-  checkbox Done
+  checkbox done
  item • 2/3
   heading head
  item • one 3/3

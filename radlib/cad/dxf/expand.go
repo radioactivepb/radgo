@@ -700,7 +700,7 @@ func (p *parser) finishExpansion() error {
 	case errors.Is(err, expand.ErrEntities):
 		return fmt.Errorf("%w: more than %d entities with the copies of blocks", ErrTooLarge, p.o.MaxEntities)
 	case errors.Is(err, expand.ErrVertices):
-		return fmt.Errorf("%w: more than %d vertices with the copies of blocks", ErrTooLarge, p.o.MaxVertices)
+		return fmt.Errorf("%w: more than %d vertices, long strings among them, with the copies of blocks", ErrTooLarge, p.o.MaxVertices)
 	}
 	p.d.Entities = es
 	return err

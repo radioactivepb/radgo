@@ -17,8 +17,8 @@
 // font list has an italic), the underline styles and colours,
 // strikethrough, overline, inverse and hidden text, wide characters and
 // grapheme clusters. Both have a scroll bar over the history, selection
-// with the mouse (double-click for a word, triple-click for a line, Alt
-// and drag for a block), copy, OSC 8 links opened by Primary+click
+// with the mouse (double-click for a word, triple-click for a line, with
+// Primary for all output of a command, Alt and drag for a block), copy, OSC 8 links opened by Primary+click
 // through Options.OnLink, and search with a widget.FindBar.
 //
 // Box drawing characters, block elements, Braille patterns (U+2500 to
@@ -41,6 +41,13 @@
 // and brought to its size on other goroutines, and what the program prints
 // after it shows once it is decoded; the window goes on meanwhile. An
 // animation stands still while it is scrolled off the screen.
+//
+// # Shell integration
+//
+// A shell that marks its prompts (OSC 133) lets the user go from prompt to
+// prompt (View.ScrollToPrompt), select the output of one command
+// (View.SelectOutput) and, with Options.PromptMarks, see in the scroll bar
+// where the prompts are and which commands failed.
 //
 // # Repainting
 //

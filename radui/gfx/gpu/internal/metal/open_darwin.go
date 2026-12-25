@@ -18,6 +18,8 @@ import (
 type Options struct {
 	// Name, if not empty, must be part of the card's name.
 	Name string
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with the Mac's graphics card. It is a [device.Device].
@@ -38,8 +40,9 @@ type Device struct {
 	mu        sync.Mutex // held during calls that use what is below
 	call      caller
 	pipelines map[pipelineKey]objc.ID
-	dummy     *texture // where a draw has no texture
-	nothing   objc.ID  // a buffer where a frame has no paints
+	imports   map[*byte]imported // by the address
+	dummy     *texture           // where a draw has no texture
+	nothing   objc.ID            // a buffer where a frame has no paints
 	free      []*frame
 	flying    []*frame // submitted, oldest first
 	serial    uint64   // of the last submitted frame
@@ -78,7 +81,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metal: %w", err)
 	}
-	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, wakers: map[waker]func(){}, lim: cardLimits}
+	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, imports: map[*byte]imported{}, wakers: map[waker]func(){}, lim: cardLimits}
 	pooled(func() { err = d.open(o) })
 	if err != nil {
 		d.Close()
@@ -92,6 +95,7 @@ func (d *Device) open(o Options) error {
 		Name: d.card.Send("name").GoString(),
 		// As all cards of Apple silicon have it.
 		MaxTexture: 16384, DualSource: true,
+		NoHelper: o.NoHelper,
 	}
 	if !strings.Contains(d.info.Name, o.Name) {
 		return fmt.Errorf("%s is not the card %q", d.info.Name, o.Name)
@@ -191,6 +195,10 @@ func (d *Device) Close() {
 			p.Release()
 		}
 		clear(d.pipelines)
+		for _, m := range d.imports {
+			m.buffer.Release()
+		}
+		clear(d.imports)
 		for i := range d.functions {
 			d.functions[i].release()
 		}

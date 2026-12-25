@@ -107,6 +107,28 @@ type accCache struct {
 	focus    uint64    // the focused node in its subtree, or 0
 }
 
+// accListKeyer is a widget whose arrow keys move the highlight of a list
+// that does not take the keyboard: a code editor's completions, a command
+// palette's results.
+type accListKeyer interface{ accKeyList() *List }
+
+// accPointedList returns the list whose highlighted row a screen reader's
+// focus is on, instead of the focused widget, or nil.
+func (r *Root) accPointedList() *List {
+	k, ok := r.focus.(accListKeyer)
+	if !ok || !r.winFocus {
+		return nil
+	}
+	l := k.accKeyList()
+	if l == nil || !l.accPointed || l.root != r || !accessLive(l) {
+		return nil
+	}
+	if first, last := l.visible(); l.cursor < first || l.cursor >= last {
+		return nil // the row has no node: the focus stays
+	}
+	return l
+}
+
 // AccessTree describes the window's interface for assistive
 // technologies. title names the window.
 //
@@ -138,6 +160,19 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.accBuild++
 	r.accWinFocus = r.winFocus
 	r.accZoom = r.zoom()
+	if l := r.accPointedList(); l != r.accList {
+		// The focus goes between a widget and a row of another one, which
+		// must both be built again.
+		for _, was := range []*List{r.accList, l} {
+			if was != nil {
+				was.accessChanged()
+			}
+		}
+		if r.focus != nil {
+			r.focus.WidgetBase().accessChanged()
+		}
+		r.accList = l
+	}
 	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
 	for _, id := range r.accDetached {
 		if t.Nodes[id] != nil {
@@ -340,6 +375,13 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		n.States |= b.accStates()
 	}
 	focused := r.focus == w && r.winFocus
+	if l := r.accList; l != nil {
+		if w == Widget(l) {
+			focused = true
+		} else if w == r.focus {
+			focused = false
+		}
+	}
 	into := parent
 	if n.Role != a11y.RoleNone {
 		n.States |= states
@@ -738,16 +780,19 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 		if l := ed.lay; laidOut && ed.layOK && l != nil && ed.layText == ed.text {
 			wr := ed.owner.WindowRect()
 			ox, oy := wr.X+origin.X, wr.Y+origin.Y
-			for k, ln := range l.Lines() {
-				xs := l.LineCarets(k)
-				for i := range xs {
-					xs[i] += ox
+			top, bottom := math.Inf(-1), math.Inf(1)
+			if ed.multiline {
+				// Only the lines in view, as CodeEditor and RichText: a
+				// long text must not cost its whole layout at every
+				// repaint.
+				view := wr.Intersect(c.clip)
+				if view.Empty() {
+					top, bottom = 0, 0
+				} else {
+					top, bottom = view.Y-oy, view.Y+view.H-oy
 				}
-				n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
-					Start: ln.Start, End: l.LineEnd(k), X: xs,
-					Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
-				})
 			}
+			n.Text.Lines = accLines(n.Text.Lines, l, 0, len(l.paras)-1, top, bottom, ox, oy)
 		}
 	}
 	if ed.readOnly {
@@ -758,6 +803,33 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 	if ed.multiline {
 		n.States |= a11y.Multiline
 	}
+}
+
+// accLines appends to out the lines of paragraphs p0 to p1 of l that
+// reach into [top, bottom) of the layout's coordinates, for a layout
+// whose origin is at (ox, oy) in the window.
+func accLines(out []a11y.TextLine, l *paraLayout, p0, p1 int, top, bottom, ox, oy float64) []a11y.TextLine {
+	if top >= bottom {
+		return out
+	}
+	for p := max(p0, l.paraAtY(top)); p <= p1 && l.paras[p].y < bottom; p++ {
+		b := l.paras[p]
+		for k := range b.lay.Lines {
+			ln := l.line(p, k)
+			if ln.Y+ln.Descent <= top || ln.Y-ln.Ascent >= bottom {
+				continue
+			}
+			xs := b.lay.LineCarets(k)
+			for i := range xs {
+				xs[i] += b.x + ox
+			}
+			out = append(out, a11y.TextLine{
+				Start: ln.Start, End: b.start + b.lay.LineEnd(k), X: xs,
+				Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
+			})
+		}
+	}
+	return out
 }
 
 // accessRequest applies a text request; it reports whether the text
@@ -779,6 +851,7 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	switch r.Kind {
 	case a11y.SetSelection:
 		ed.anchor, ed.caret = clampB(r.Start), clampB(r.End)
+		ed.hasPrefer = false // Up and Down go from here
 		ed.layOK = false
 		ed.owner.Invalidate()
 		return false, true
@@ -790,8 +863,14 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if !ed.multiline {
 		str = oneLine(str)
 	}
+	if ed.rich != nil && r.Kind == a11y.InsertText {
+		str = cleanInput(str) // as typed text is
+	}
 	switch r.Kind {
 	case a11y.SetText:
+		if ed.rich != nil && ed.rich.setText != nil {
+			return ed.rich.setText(str), true
+		}
 		ed.replace(0, len(ed.text), str, kindNone)
 	case a11y.InsertText:
 		p := clampB(r.Start)
@@ -899,20 +978,25 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 		return f.spin.AccessRequest(-1, r)
 	}
 	changed, ok := f.ed.accessRequest(r)
-	if changed {
-		f.reveal() // the edit has already called OnChange
+	if changed || ok && r.Kind == a11y.SetSelection {
+		f.reveal() // an edit has already called OnChange
 	}
 	return ok
 }
 
-// Access describes the TextArea to assistive technology (Accessible).
+// Access describes the TextArea to assistive technology (Accessible),
+// with the places of the characters of the lines in view.
 func (a *TextArea) Access(c *AccessContext) {
 	ok := a.Theme() != nil && !a.rect.Empty()
 	var x, y float64
 	if ok {
 		l := a.ed.layout(a.textWidth())
 		x, y = a.textOrigin()
-		c.Node.Scroll = a.s.access(l.Height / float64(max(1, len(l.Lines()))))
+		n := 0
+		for _, p := range l.paras {
+			n += len(p.lay.Lines)
+		}
+		c.Node.Scroll = a.s.access(l.Height / float64(max(1, n)))
 	}
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 	if h := a.ed.rich; h != nil && h.access != nil {
@@ -929,8 +1013,10 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 		return false
 	}
 	changed, ok := a.ed.accessRequest(r)
-	if changed {
-		a.sync(true) // the edit has already called OnChange
+	if changed || ok && r.Kind == a11y.SetSelection {
+		// The caret comes into view and OnSelect hears of it, as when a
+		// key moves it. An edit has already called OnChange.
+		a.sync(true)
 	}
 	return ok
 }

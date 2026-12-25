@@ -65,6 +65,7 @@ func (b *Binding) goTo(loc lsp.Location, v int32) {
 
 // definition goes to the definition of the symbol at off.
 func (b *Binding) definition(off int) {
+	stayed := b.stayed()
 	p := b.doc.Definition(off)
 	wait(b, p, func(locs []lsp.Location, err error) {
 		switch {
@@ -72,7 +73,7 @@ func (b *Binding) definition(off int) {
 			b.toast("Go to Definition: " + errText(err))
 		case len(locs) == 0:
 			b.toast("No definition found.")
-		default:
+		case stayed():
 			b.goTo(locs[0], p.Version())
 		}
 	})
@@ -80,6 +81,7 @@ func (b *Binding) definition(off int) {
 
 // references finds the references to the symbol at off.
 func (b *Binding) references(off int) {
+	stayed := b.stayed()
 	p := b.doc.References(off, true)
 	wait(b, p, func(locs []lsp.Location, err error) {
 		switch {
@@ -87,6 +89,7 @@ func (b *Binding) references(off int) {
 			b.toast("Find References: " + errText(err))
 		case len(locs) == 0:
 			b.toast("No references found.")
+		case !stayed():
 		case b.opt.OnReferences != nil:
 			b.opt.OnReferences(locs)
 		default:
@@ -99,7 +102,7 @@ func (b *Binding) references(off int) {
 func (b *Binding) rename(off int) {
 	// off is in this version's text; the answer's version may be newer
 	// (Pending.Version), so off is mapped from this one.
-	asked := b.doc.Version()
+	asked, stayed := b.doc.Version(), b.stayed()
 	p := b.doc.PrepareRename(off)
 	wait(b, p, func(pr *lsp.PrepareRename, err error) {
 		if err != nil {
@@ -109,6 +112,9 @@ func (b *Binding) rename(off int) {
 		if pr == nil {
 			b.toast("This cannot be renamed.")
 			return
+		}
+		if !stayed() {
+			return // the prompt would take what the user is typing
 		}
 		snap := b.ed.Buffer().Snapshot()
 		at, ok := b.doc.MapOffset(asked, off, buffer.Before)
@@ -126,7 +132,7 @@ func (b *Binding) rename(off int) {
 			name = string(snap.Slice(s, e))
 		}
 		doc, v := b.doc, b.doc.Version()
-		b.r.Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
+		b.ui().Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
 			if !ok || text == "" || text == name || b.closed || b.doc != doc {
 				return
 			}
@@ -179,12 +185,16 @@ func (b *Binding) quickFix() {
 	s, e = min(s, e), max(s, e)
 	_, caret := b.ed.Selection()
 	doc := b.doc
+	stayed := b.stayed()
 	asked := versions(b.c)
 	p := doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
 	wait(b, p, func(as []lsp.CodeAction, err error) {
 		if err != nil {
 			b.toast("Quick Fix: " + errText(err))
 			return
+		}
+		if !stayed() {
+			return // the menu would take the keys
 		}
 		settle(asked) // the actions' edits are made
 		var items []*widget.MenuItem
@@ -204,7 +214,7 @@ func (b *Binding) quickFix() {
 			b.toast("No quick fixes here.")
 			return
 		}
-		b.r.PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
+		b.ui().PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
 	})
 }
 

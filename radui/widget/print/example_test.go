@@ -2,6 +2,7 @@ package print_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -58,12 +59,33 @@ func ExamplePDF() {
 
 // The paper the user chose, as a PDF page size.
 func ExampleSetup_PageSize() {
-	s := &print.Setup{PageSetup: map[string]any{
-		"Width": 215.9, "Height": 279.4, "Orientation": "landscape",
-	}}
+	s := &print.Setup{
+		Paper:       print.Paper{Name: "na_letter", Width: 215.9, Height: 279.4},
+		Orientation: print.Landscape,
+	}
 	size, ok := s.PageSize()
 	fmt.Printf("%.0f x %.0f pt %v, Letter: %v\n", size.Width, size.Height, ok, pdf.Letter)
 	// Output: 792 x 612 pt true, Letter: {612 792}
+}
+
+// Keep the user's choices between runs, and change one before the next
+// print.
+func ExampleSetup() {
+	saved, err := json.Marshal(&print.Setup{Printer: "Office", Copies: 2, Duplex: print.LongEdge})
+	if err != nil {
+		return
+	}
+	fmt.Println(string(saved))
+
+	var last print.Setup
+	if err := json.Unmarshal(saved, &last); err != nil {
+		return
+	}
+	last.Copies = 1
+	fmt.Println(last.Printer, last.Copies, last.Duplex)
+	// Output:
+	// {"printer":"Office","copies":2,"duplex":"long-edge"}
+	// Office 1 long-edge
 }
 
 // Open the print dialog over the app's window: name the window on the

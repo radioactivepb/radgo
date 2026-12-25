@@ -10,16 +10,23 @@ import (
 )
 
 // CellStyle is how a spreadsheet cell looks. The zero value is a plain
-// cell. Reading keeps only a border's colour: a thick, dashed or double
-// line becomes a thin one when written.
+// cell: one that looks as the document's default says. ReadSpreadsheet
+// does not give that default, so a cell can be shown bold or in another
+// size, because every cell of the document is, with neither set here.
 //
-// Experimental: new in 0.6.
+// Reading keeps only a border's colour: a thick, dashed or double line
+// becomes a thin one when written. Colours are read in upper case and
+// sizes to a hundredth of a point.
+//
+// Writing fails for a colour that is not six hex digits, a Size below 0 or
+// over 1000, a Font with a quotation mark or apostrophe in it, and an Align
+// or VAlign that is not one of the constants.
 type CellStyle struct {
 	Bold, Italic, Underline, Strike bool
 	Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
 	Size                            float64 // points, or 0 for the default
-	// Color is the text's colour and Fill the background's, as "RRGGBB",
-	// or "" for the default.
+	// Color is the text's colour and Fill the background's, as "RRGGBB"
+	// without a "#", or "" for the default.
 	Color, Fill string
 	// Align places text across the cell and VAlign from top to bottom;
 	// AlignDefault and VAlignDefault place text and numbers as usual.
@@ -35,14 +42,10 @@ type CellStyle struct {
 }
 
 // Align is a cell's horizontal text alignment: "", "left", "center",
-// "right" or "justify".
-//
-// Experimental: new in 0.6.
+// "right" or "justify". Later versions may add values.
 type Align string
 
 // Horizontal alignments.
-//
-// Experimental: new in 0.6.
 const (
 	AlignDefault Align = ""        // text left, numbers right
 	AlignLeft    Align = "left"    // at the left
@@ -52,14 +55,10 @@ const (
 )
 
 // VAlign is a cell's vertical text alignment: "", "top", "middle" or
-// "bottom".
-//
-// Experimental: new in 0.6.
+// "bottom". Later versions may add values.
 type VAlign string
 
 // Vertical alignments.
-//
-// Experimental: new in 0.6.
 const (
 	VAlignDefault VAlign = ""       // as usual
 	VAlignTop     VAlign = "top"    // at the top
@@ -150,7 +149,7 @@ func (s *CellStyle) properties() (string, error) {
 	}
 	if s.Font != "" {
 		name := s.Font
-		if strings.Contains(name, " ") {
+		if strings.ContainsAny(name, " ,") {
 			name = "'" + name + "'"
 		}
 		text.WriteString(` fo:font-family="` + esc(name) + `"`)
@@ -305,7 +304,11 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 		if v := length(t.attr(nsFO, "font-size")); v > 0 && v <= maxFontSize {
 			look.Size = math.Round(v*100) / 100
 		}
-		if v := t.attr(nsFO, "color"); v != "" {
+		// The window's own colour, the automatic one, sets a parent's
+		// aside, and the style's fo:color with it.
+		if t.attr(nsStyle, "use-window-font-color") == "true" {
+			look.Color = ""
+		} else if v := t.attr(nsFO, "color"); v != "" {
 			look.Color = color(v)
 		}
 	}
@@ -339,8 +342,11 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 			}
 		}
 	}
-	// The alignment counts unless the value's type decides.
-	if p := st.para; p != nil && st.cell.attr(nsStyle, "text-align-source") != "value-type" {
+	// The alignment counts unless the value's type decides, which a
+	// style can say to undo its parent's.
+	if st.cell.attr(nsStyle, "text-align-source") == "value-type" {
+		look.Align = AlignDefault
+	} else if p := st.para; p != nil {
 		switch p.attr(nsFO, "text-align") {
 		case "start", "left":
 			look.Align = AlignLeft

@@ -32,13 +32,13 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and the Style of cells without content, which ReadSpreadsheet does not give. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
+Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and for looks that fill a sheet to its edge (see Sheet.Rows). Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 ## Index
 
@@ -68,7 +68,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 ## Constants
 
-<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into (and ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge.
+<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into (and ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge. Cells that only have a look don't make it fail: see Sheet.Rows.
 
 ```go
 const MaxCells = 1 << 22
@@ -82,7 +82,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -99,7 +99,7 @@ ReadText reads an OpenDocument text document into the docx package's document mo
 
 Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them, with Parent and Done for replies and resolved comments. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.6.)
 
-Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
+Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, rows, spanned columns and nested tables included, or whose copies would hold more than 128 MiB of text and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets over 256 bytes add up to more than 64 MiB, or whose images decompress past the total of Options.MaxPartSize. An image file that several draw:image elements refer to is likewise read once and shared. Text boxes are read at most 8 deep.
 
 <a name="ReadTextFile"></a>
 ## func ReadTextFile
@@ -153,8 +153,6 @@ func WriteFlatText(w io.Writer, d *docx.Document) error
 ```
 
 WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times, and at most 512 MiB of pictures are written: past that WriteFlatText returns an error wrapping ErrTooLarge. A flat file is one part to a reader, so ReadText refuses one over Options.MaxPartSize (256 MiB by default, which about 190 MiB of pictures reach, as base64 makes them a third larger) unless given a larger one. WriteText holds each picture once and apart from the text.
-
-Experimental: new in 0.6.
 
 <a name="WriteText"></a>
 ## func WriteText
@@ -222,17 +220,13 @@ Plain and **bold**
 <a name="Align"></a>
 ## type Align
 
-Align is a cell's horizontal text alignment: "", "left", "center", "right" or "justify".
-
-Experimental: new in 0.6.
+Align is a cell's horizontal text alignment: "", "left", "center", "right" or "justify". Later versions may add values.
 
 ```go
 type Align string
 ```
 
 <a name="AlignDefault"></a>Horizontal alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -268,13 +262,9 @@ type Cell struct {
     SpanCols, SpanRows int
     Covered            bool // hidden under a merged range
     // Style is how the cell looks, or nil for a plain cell.
-    // ReadSpreadsheet gives it on cells that have content. Cells that
-    // look the same may share one CellStyle: don't change it in place.
-    // A cell with a Style and no content is written but not read back, so
-    // a coloured empty cell is lost when a sheet is read and written
-    // again.
-    //
-    // Experimental: new in 0.6.
+    // ReadSpreadsheet gives it on cells with and without content (see
+    // Sheet.Rows). Cells that look the same may share one CellStyle:
+    // don't change it in place.
     Style *CellStyle
 }
 ```
@@ -318,17 +308,19 @@ Time returns a date cell's value, in UTC when no zone is given.
 <a name="CellStyle"></a>
 ## type CellStyle
 
-CellStyle is how a spreadsheet cell looks. The zero value is a plain cell. Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written.
+CellStyle is how a spreadsheet cell looks. The zero value is a plain cell: one that looks as the document's default says. ReadSpreadsheet does not give that default, so a cell can be shown bold or in another size, because every cell of the document is, with neither set here.
 
-Experimental: new in 0.6.
+Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written. Colours are read in upper case and sizes to a hundredth of a point.
+
+Writing fails for a colour that is not six hex digits, a Size below 0 or over 1000, a Font with a quotation mark or apostrophe in it, and an Align or VAlign that is not one of the constants.
 
 ```go
 type CellStyle struct {
     Bold, Italic, Underline, Strike bool
     Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
     Size                            float64 // points, or 0 for the default
-    // Color is the text's colour and Fill the background's, as "RRGGBB",
-    // or "" for the default.
+    // Color is the text's colour and Fill the background's, as "RRGGBB"
+    // without a "#", or "" for the default.
     Color, Fill string
     // Align places text across the cell and VAlign from top to bottom;
     // AlignDefault and VAlignDefault place text and numbers as usual.
@@ -353,6 +345,8 @@ Options configure reading.
 type Options struct {
     // MaxPartSize limits the decompressed size of each part (content,
     // styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
+    // All the images together have the same limit, for which only what an
+    // image has beyond 32 times its compressed size counts.
     // A negative value or math.MaxInt64 means no limit, for trusted files
     // only: a zip entry of a few KiB can then decompress to more bytes
     // than memory holds.
@@ -372,7 +366,17 @@ type Sheet struct {
     Name   string // the tab name
     Hidden bool   // hidden from the tab bar
     // Rows are the sheet's rows from the first, each as long as its last
-    // non-empty cell; trailing empty rows are dropped.
+    // cell with content or a look (Cell.Style); trailing rows with neither
+    // are dropped. A coloured cell without content is a Cell with only its
+    // Style set.
+    //
+    // Sheets are often coloured to their edge. A look of cells without
+    // content that reaches column 1,024 (a whole row, say) or row 65,536
+    // (a whole column) is given only as far as the rest of the sheet
+    // reaches: its content and its other looks. So a coloured row under a
+    // table's heading is as wide as the table, not as the sheet. Looks
+    // are also left out where their cells would take the spreadsheet past
+    // MaxCells; they never make reading fail.
     Rows [][]Cell
 }
 ```
@@ -404,7 +408,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing ones with neither content nor a look dropped (see Sheet.Rows). A file that expands to more than MaxCells cells, or whose repeated cells would hold more than 128 MiB of text in all, not counting 128 bytes for each, fails with ErrTooLarge.
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile
@@ -458,9 +462,9 @@ Formats: "1.00" is float 1
 func (s *Spreadsheet) Write(w io.Writer) error
 ```
 
-Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
+Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells, of cells that only look the same, and of empty rows are written repeated. A look that reaches column 1,024 or row 65,536 on cells without content is written but read back only as far as the rest of the sheet reaches (see Sheet.Rows). A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
-Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
+Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, styles must hold valid values (see CellStyle), and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
 
 <details><summary>Example</summary>
 <p>
@@ -513,22 +517,16 @@ func (s *Spreadsheet) WriteFlat(w io.Writer) error
 
 WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. A flat file is one part to a reader, so ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by default) unless given a larger one.
 
-Experimental: new in 0.6.
-
 <a name="VAlign"></a>
 ## type VAlign
 
-VAlign is a cell's vertical text alignment: "", "top", "middle" or "bottom".
-
-Experimental: new in 0.6.
+VAlign is a cell's vertical text alignment: "", "top", "middle" or "bottom". Later versions may add values.
 
 ```go
 type VAlign string
 ```
 
 <a name="VAlignDefault"></a>Vertical alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (

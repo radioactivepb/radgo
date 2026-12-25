@@ -21,7 +21,17 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes.
 - text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `keys.EncodeMouse` takes the format (it was `EncodeMouseAs`), the kitty flags are only `keys.Kitty…`, `vt.Modes.MouseSGR` is gone, and `ColorOverrides.HasCur` is `HasCursor`.
 - text/vt (#548, breaking): `Screen.SetShell(ShellBash | ShellZsh | ShellOther)` says which shell is at the prompt, in place of `SetEraseStartsPrompt` and `SetRedrawSign`.
+- sys/portal (Experimental, breaking): `Open` takes a context and `OpenContext` is gone; option structs are passed by pointer; `OpenFile`'s `multiple` is now `FileOptions.Multiple`; `Screenshot`'s parent is now `ScreenshotOptions.Parent`.
+- sys/elevate (Experimental, breaking): `ErrCanceled` is `ErrCancelled`.
+- sys/hotkey (Experimental, breaking): `Register` takes `*Options`; nil means all defaults.
+- script/js/ast, web/fetch, web/origin (Experimental, breaking): no longer public; sketches under radlib/internal/sketch.
+- text/ocr (Experimental, breaking): removed `NewBuiltin`, `Builtin`, `ErrModel` and `Options.MinConfidence` until there is a model.
+- encoding/uuid (breaking): `Nil`, `Max` and the four `Namespace` values are functions; the package is now Stable.
+- sys/ffi (breaking, macOS): `RTLD_DEFAULT` is a `Library`, as on Linux.
+- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error; `Compare` and `Relation` are Stable.
+- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`; `Read` ends with `io.EOF` on every system.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
+- sys/proc (macOS, #398): `Find` and `List` give the parent, group, user, start time, executable and name of other users' processes and of setuid programs such as top, and mark zombies. `EndTree` and `Group.Stop` on a tree with a process that you may not signal now wait the grace period and return `fs.ErrPermission`.
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
@@ -44,18 +54,100 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/opus: a seek to before the start is an error.
 - media/ogg: a file that is cut in a page header ends with `io.EOF`.
 - sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
+- image/docscan (579, Experimental): `FindPage` and `Process` no longer end the sheet at a long line drawn on it, such as a border or the rule above a title block, in scans, screenshots and photos that the paper fills.
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
+- doc/docx, doc/xlsx, doc/odf, doc/pdf: the names marked Experimental are now Stable, but for the two new ones of #585 below.
+- doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
+- doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
+- doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
+- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
+- doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
+- doc/docx: margins and header distances of 0 are kept, and a text box no longer gets an alignment of the other axis. doc/odf: a style can set alignment and colour back to automatic. doc/pdf: errors for damaged Flate data match `ErrMalformed`.
+- cad/dxf, cad/dwg (549): a text style whose font file ends in .ttc or .otf stores its family name and its bold and italic flags, as one of a .ttf font does.
+
+#### Damaged and hostile files
+Small files made to cost a program minutes or gigabytes no longer do; no file was found that crashes a reader.
+- doc/docx, doc/xlsx, doc/odf (#583): limits on what a small file can unpack or repeat. Files whose zip entries overlap are refused with `ErrFormat`, a second sheet that names the same worksheet part is left out, repeated spreadsheet cells may hold 128 MiB of text in all, and all images of a document count together against `Options.MaxPartSize`.
+- cad/dxf, cad/dwg, cad/render (#582): long names and texts that many entities share no longer make reading, writing or drawing take hours. After about 8 MiB of long texts in one drawing the rest of them show as grey bars.
+- media/ogg, media/opus, media/vorbis, media/matroska, media/mp4 (#581): chains of very many streams, damaged pages and repeated headers are read in time that grows with the file. A small mp4 whose tables name the same data again and again is refused with `ErrTooLarge`. Sound made up for a long loss in Opus ends in silence after 2 s.
 
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
+- widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- widget/print (Experimental, breaking): `Setup` has typed fields (`Printer`, `Copies`, `Paper` and so on) instead of the portal's two maps; the portal's other settings are in `Setup.Portal`. A `Setup` that an older version saved as JSON reads as empty. Windows keeps the chosen page ranges.
+- widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
 - widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
+- widget/terminal (#99, Experimental): in a shell with integration, from prompt to prompt, select all output of a command, and marks in the scroll bar (`Options.PromptMarks`, off by default).
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
-- widget: `CaretRect` of a widget outside a `Root` no longer panics.
 - pdfcanvas: text masks made for LCD screens are drawn.
+- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so.
+- window, gfx/gpu (#509, #512): a lost graphics card is tried again after 5, 10, 20 and 40 seconds. One that fails on the last frame before an app goes idle is noticed, and on Windows a frame under way when the computer went to sleep no longer counts as hung.
+- image/gfx, gfx/gpu (#522, Experimental): `Surface.Freeze` promises that the pixels of a picture no longer change, so that a window drawn by the graphics card does not read them in every frame: about 1 ms less for a background picture in a 4K window.
+- text (#580): after scrolling at a scale such as 150%, a line of text no longer sits a pixel higher than after a repaint.
+- window (Windows, #432): signing out, restarting or shutting down, and an installer that asks the program to close, send a `QuitEvent` and a `CloseEvent` per window. A window that stays open holds up the sign-out until the user decides; a program that shows none has 4 seconds to end.
+- window (Windows, #566): a key's text comes right behind its key press, also when the app was busy; `KeyEvent` and `TextEvent` promise that order on every system.
+- window (Wayland): a press, scroll or gesture is no longer lost after `SetTitleBarAreas` took an area from under a still pointer (#466). On KDE, hiding a window or menu with a mouse button held no longer loses the button's release, a drag dropped where a menu or window had just closed ends, and a window hidden under a drag no longer gets the drop.
+- window (macOS, #564, Experimental): `Window.SetOptionAsAlt` makes the left, the right or both Option keys act as Alt, or both only on a US layout, so that Option+E and the other dead keys arrive as keys. widget/terminal and keymap send Alt for them.
+- window (macOS, #494): the Eisu and Kana keys of Japanese keyboards switch the input mode in text fields. Not yet tried with a Japanese input source.
+- window, widget (macOS, #399, Experimental): `window.NewAppWithOptions` and `widget.AppOptions.App` can turn off the system's window tab items and its own "Enter Full Screen" menu item.
+- window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
+- platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
+- a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
+- a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
+- a11y (Linux, #468): Orca reads a link once in flat review and says it as a link. widget: a DocView task's check box is named after its task.
+- widget (#432, documentation): a press that calls `Layer.Dismiss` is used up, also over an `Overlay`, and Escape never calls an `Overlay`'s `Dismiss`.
+- apps/notes (#492): a new note's name follows its first line, instead of its first letter.
+
+#### Editors, docking and screen readers
+From a bug hunt.
+- Find Next no longer sticks on a match inside a character cluster (a decomposed é, a skin-tone emoji) in CodeEditor, and Replace replaces it.
+- Replace All and a formatter's many edits in a very long line no longer freeze the app when a language server is attached.
+- One undo takes back a completion together with the import it added.
+- Completion lists follow the language server's order and preselection, so Enter takes the item it meant.
+- A slow Go to Definition, Find References, Rename or Quick Fix no longer acts on what you type or go to meanwhile.
+- A late completion list or signature help no longer pops up after the keyboard has left the editor.
+- Format Document with a formatter that reindents or changes line ends no longer throws the caret to the end of the block or opens closed folds.
+- FromHTML keeps <br> and block boundaries inside <pre> and <code> as line breaks, so code lines are no longer joined.
+- RichEditor keeps line breaks and indentation when pasting HTML with white-space: pre or pre-wrap (code copied from VS Code arrives as a code block).
+- RichEditor replaces a picture with its alternative text where its paragraph becomes or joins a code block, instead of showing a stray character and not saving it; Tab over code lines no longer leaves one.
+- RichEditor keeps headings of level 3 to 6 on one line (Shift+Enter splits them), as they are saved.
+- WrapSelection with "*" or "_" (Italic) on bold text in TextArea and CodeEditor adds italic instead of removing the bold.
+- RichEditor no longer stalls a screen reader's next tree for seconds after thousands of links are replaced.
+- middle-click paste from a RichEditor gives other programs line breaks and pictures' alternative text, as Copy does.
+- Screen readers no longer hear a stale position on a Panes or SplitView divider after another divider moved or the ratio changed.
+- A floating dock panel's resize control takes the panel's new title for screen readers.
+- Screen readers can now use code completion and hear which command palette result the arrow keys reach.
+- A click or drag past the end of a line that mixes Hebrew or Arabic with Latin text goes to the end of the line, no longer to before its last word (TextField, TextArea, RichEditor, CodeEditor, RichText).
+- A caret move by a screen reader scrolls it into view, calls OnSelect, updates the RichEditor toolbar, and Up and Down go from the new place.
+- A screen reader or automation tool that sets a RichEditor's text no longer flattens the document, and stray picture characters and carriage returns are dropped from text it sends.
+- Large text areas and rich text editors no longer lag while a screen reader is on.
+- A selection in Hebrew or Arabic text shows in CodeEditor, and one that starts or ends inside such a word covers the right letters there and in RichText and the document views; so do a DiffView's changed words, find marks and wavy underlines.
+- Left and Right follow the screen in Hebrew and Arabic paragraphs in TextField, TextArea and RichEditor.
+- The caret stays next to what was just typed where text changes direction (numbers after Hebrew), and a click puts it at the edge of the letter clicked.
+- Spaces typed at the end of Hebrew text, or of a line longer than the field, no longer take the caret out of view.
+- The mark of a selected line break is at the end of a right-to-left line, no longer at its start.
+- TextArea and CodeEditor scroll to where text is being composed with an input method.
+- Text being composed with an input method is kept, committed, when the window loses the focus; it vanished at the next key.
+- A click, Undo or an arrow key while composing leaves the composed text where it was written, no longer moving it to the caret's new place or over the selected word.
+- One Undo takes back an input method's correction of a word.
+- CodeEditor offers completions for text an input method commits.
+- Select on a CodeEditor, TextArea or RichEditor that is not laid out yet (a new or background tab) scrolls to the caret once it is shown.
+- CaretRect on a TextField, TextArea or RichEditor out of a window returns an empty rectangle instead of panicking.
+- CodeEditor and DiffView highlighting, and the FindBar and terminal match counts, no longer stop for good when the window they were working in closes (a floating dock panel docked again).
+- A terminal in a background or auto-hidden dock tab keeps taking its program's output and answering its queries, instead of stalling it until shown.
+- Opening, closing or moving a dock panel no longer commits half typed IME text, closes completion lists or scrolls views in the panels that did not move.
+- lspedit's Quick Fix menu, Rename prompt, symbol list and messages open in the window the editor is in (a floating dock panel), not in the one Attach was given.
+- in a TextArea or RichEditor, Up and Down after Left, Right, Home or End go on from the caret's new column.
+- Tab and IndentList in RichEditor no longer indent a list item deeper than Markdown can save, nor add an undo step when nothing changes.
+- Enter while composing goes on with a list and leaves a heading, and takes no code completion.
+- lspedit's refresh timers and the server restart after a crash no longer stop when the window the editor was first in closes.
+- a TabBar narrower than one tab no longer jumps at every layout.
+- RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
 
 ## 0.6.3 (2026-12-25)
 

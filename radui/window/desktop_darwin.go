@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/droparea"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -146,6 +147,7 @@ func (b *cocoaBackend) runModal(run func()) {
 	key := b.nsapp.Send("keyWindow")
 	// Nor does the app hear of a drag until then: it takes none.
 	setDropReplies(dragOpNone)
+	droparea.Clear() // package widget sets them again
 	run()
 	setDropReplies(dragOpCopy)
 	b.dnd.asked = b.dnd.win != nil // settleDrop goes by the app's answer again

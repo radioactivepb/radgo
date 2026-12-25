@@ -175,7 +175,12 @@ func (e *RichEditor) event(ev Event) bool {
 		esc := e.esc
 		e.esc = ev.Key == window.KeyEscape
 		if e.area.ed.preedit != "" {
-			return false
+			if ev.Key != window.KeyTab {
+				return false
+			}
+			if e.area.ed.finishPreedit() {
+				return true
+			}
 		}
 		return e.key(ev, esc)
 	case *PointerEvent:
@@ -274,7 +279,7 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	case enter && m == window.ModShift:
 		a, b := ed.selection()
 		switch {
-		case e.OnSubmit != nil || e.inCode(a):
+		case e.OnSubmit != nil || e.inCode(a) || oneLineHeading(e.ParagraphFormat()):
 			e.enter()
 		default:
 			ed.replace(a, b, "\u2028", kindNone)
@@ -310,6 +315,14 @@ func (e *RichEditor) tab(outdent bool) bool {
 		saved := append([]ParagraphFormat(nil), e.doc.paras[ka:kb+1]...)
 		pa, _ := e.bounds(ka)
 		_, pb := e.bounds(kb)
+		// Kept source can hold pictures and code raw HTML: their runs
+		// move with the tabs put before them.
+		runs := append([]richRun(nil), e.doc.runsIn(pa, pb)...)
+		for i := range runs {
+			n := strings.Count(t[pa:runs[i].start], "\n") + 1
+			runs[i].start += n
+			runs[i].end += n
+		}
 		lines := strings.Split(t[pa:pb], "\n")
 		for i, l := range lines {
 			if !banded(saved[i]) {
@@ -322,8 +335,10 @@ func (e *RichEditor) tab(outdent bool) bool {
 			break // refused whole: a cut would delete the last lines' ends
 		}
 		want := t[:pa] + s + t[pb:]
-		e.userEdit(pa, pb, s, &richRun{}, func(string, int, string) {
+		e.userEdit(pa, pb, s, &richRun{}, func(t string, _ int, _ string) {
 			copy(e.doc.paras[ka:], saved)
+			e.doc.runs = append(e.doc.runs, runs...)
+			e.doc.normalize(t) // sorts them in
 		})
 		if e.Text() == want { // OnChange may have changed it
 			ed := &e.area.ed

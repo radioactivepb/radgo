@@ -343,7 +343,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 		if !c.spendN(c.filterCost(f)) {
 			return nil, false
 		}
-		for _, ch := range f.Children {
+		for _, ch := range f.children {
 			if ch.Space == NS {
 				prims = f
 				break
@@ -358,7 +358,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 	}
 	pc := &primConv{c: c, bbox: box, primBBox: primBBox, region: r}
 	graph := &fg.Graph{Region: r}
-	for _, ch := range prims.Children {
+	for _, ch := range prims.children {
 		if ch.Space != NS || !strings.HasPrefix(ch.Name, "fe") {
 			continue
 		}
@@ -543,11 +543,11 @@ func (c *conv) filterCost(f *Element) int {
 	if n, ok := c.filterCosts[f]; ok {
 		return n
 	}
-	n, bytes := len(f.Children), attrBytes(f)
-	for _, ch := range f.Children {
-		n += len(ch.Children)
+	n, bytes := len(f.children), attrBytes(f)
+	for _, ch := range f.children {
+		n += len(ch.children)
 		bytes += attrBytes(ch)
-		for _, gc := range ch.Children {
+		for _, gc := range ch.children {
 			bytes += attrBytes(gc)
 		}
 	}
@@ -608,7 +608,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = op
 	case "feMerge":
 		var ins []fg.Input
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			if ch.Space == NS && ch.Name == "feMergeNode" {
 				ins = append(ins, pc.input(ch, "in"))
 				if len(ins) > maxFilterPrimitives {
@@ -627,7 +627,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = colorMatrix(e)
 	case "feComponentTransfer":
 		var op fg.ComponentTransfer
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			if ch.Space != NS {
 				continue
 			}
@@ -798,7 +798,7 @@ func convolve(e *Element) fg.Op {
 
 // light reads the first light source child of a lighting primitive.
 func (pc *primConv) light(e *Element) (fg.Light, bool) {
-	for _, ch := range e.Children {
+	for _, ch := range e.children {
 		if ch.Space != NS {
 			continue
 		}

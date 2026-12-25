@@ -197,7 +197,7 @@ func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	}
 	save := c.inClip
 	c.inClip = true
-	for _, ch := range e.Children {
+	for _, ch := range e.children {
 		if !ch.is("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use") {
 			continue
 		}

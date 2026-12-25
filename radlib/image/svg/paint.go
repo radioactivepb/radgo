@@ -617,7 +617,7 @@ func (c *conv) stops(g *Element) []Stop {
 	var out []Stop
 	gs := c.docStyle(g)
 	last := 0.0
-	for _, ch := range g.Children {
+	for _, ch := range g.children {
 		if !ch.is("stop") {
 			continue
 		}
@@ -707,7 +707,7 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	m = c.aroundOrigin(m, s, ref, false)
 	var content *Element
 	for _, p := range chain {
-		if len(p.Children) > 0 {
+		if len(p.children) > 0 {
 			content = p
 			break
 		}

@@ -20,7 +20,7 @@ func TestTextConcatLinear(t *testing.T) {
 	if a := m1.TotalAlloc - m0.TotalAlloc; a > 200<<20 {
 		t.Errorf("allocated %d MiB for 100 KB of text", a>>20)
 	}
-	if n := len(root.Children[0].Content); n != 1 || len(root.Children[0].Content[0].Text) != 100_000 {
+	if n := len(root.children[0].content); n != 1 || len(root.children[0].content[0].Text) != 100_000 {
 		t.Errorf("content = %d items", n)
 	}
 }

@@ -125,7 +125,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 				c.ids[id] = e
 			}
 		}
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			index(ch)
 		}
 	}
@@ -375,7 +375,7 @@ func (c *conv) spendRepeat(e *Element) {
 		// up again.
 		n -= len(h) - len(h)/16
 	}
-	for _, ct := range e.Content {
+	for _, ct := range e.content {
 		n += len(ct.Text)
 	}
 	if n < repeatBytes {
@@ -403,15 +403,15 @@ const (
 // more for each: every lookup scans them.
 func attrBytes(e *Element) int {
 	n := 0
-	for _, a := range e.Attr {
-		n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
+	for _, a := range e.attrs {
+		n += 16 + len(a.space) + len(a.name) + len(a.value)
 	}
 	return n
 }
 
 // children resolves e's child elements into g.
 func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
-	for _, ch := range e.Children {
+	for _, ch := range e.children {
 		c.element(ch, s, g)
 	}
 }
@@ -443,7 +443,7 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 		c.attach(out, g)
 	case "switch":
 		g := c.group(e, s)
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			if ch.Space == NS && c.conditionsPass(ch) && isRenderable(ch) {
 				c.element(ch, s, g)
 				break
@@ -1104,8 +1104,8 @@ func (c *conv) isAncestor(a, e *Element) bool {
 		c.order[c.root] = [2]int32{n, 0}
 		for len(stack) > 0 {
 			f := &stack[len(stack)-1]
-			if f.i < len(f.e.Children) {
-				ch := f.e.Children[f.i]
+			if f.i < len(f.e.children) {
+				ch := f.e.children[f.i]
 				f.i++
 				n++
 				c.order[ch] = [2]int32{n, 0}

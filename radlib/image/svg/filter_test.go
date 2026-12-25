@@ -347,7 +347,7 @@ func TestConvIsAncestor(t *testing.T) {
 	var walk func(e *Element)
 	walk = func(e *Element) {
 		all = append(all, e)
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			walk(ch)
 		}
 	}

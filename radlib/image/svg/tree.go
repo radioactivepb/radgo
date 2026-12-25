@@ -14,17 +14,26 @@ import (
 // servers, clip paths, masks, markers) and text have been resolved, so
 // that rendering only draws. Callers may walk or change the tree, or
 // render it with their own backend.
+//
+// What several shapes refer to can be in the tree once: a ClipPath, Mask,
+// Pattern or gradient, its Stops, and the picture of an Image. To change it
+// for one shape, give that shape a changed copy.
+//
+// Rendering doesn't change a document, so several goroutines may render one
+// at a time, as long as none changes it.
 type Document struct {
 	// Width and Height are the image's intrinsic size in CSS px.
 	Width, Height float64
 	// Root holds the content, in a coordinate system of Width by Height
 	// px (the viewBox transform is part of Root's Transform).
 	Root *Group
-	// Source is the parsed document the tree was built from.
+	// Source is the parsed document the tree was built from. The tree
+	// doesn't follow edits of it; Build makes a new one.
 	Source *Element
 }
 
-// A Node is a *Group, *Path, *Image or *Glyph.
+// A Node is a *Group, *Path, *Image or *Glyph. Later versions may add
+// kinds, so a type switch needs a default.
 type Node interface {
 	isNode()
 }
@@ -148,7 +157,8 @@ type Stroke struct {
 	gfx.StrokeStyle
 }
 
-// A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern.
+// A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern. Later
+// versions may add kinds, so a type switch needs a default.
 type Paint interface {
 	isPaint()
 }

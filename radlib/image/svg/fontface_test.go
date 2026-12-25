@@ -46,9 +46,9 @@ func faceNames(t *testing.T, fonts FontSource, css, family, attrs, text string) 
 	}
 	n := 0
 	c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
-	s := c.st.style(root.Children[1], c.st.style(root, nil))
+	s := c.st.style(root.children[1], c.st.style(root, nil))
 	n = 1000
-	d := c.collectText(root.Children[1], s)
+	d := c.collectText(root.children[1], s)
 	c.positions(d)
 	c.inherit(d)
 	st := c.spanStyle(d, 0)

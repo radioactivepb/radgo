@@ -63,7 +63,7 @@ Because ids are reclaimed once no cell of the Screen uses them, a Cell copied ou
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>) and what belongs to it), which still change with the shells they follow.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>) and what belongs to it) or say which shell that is ([Screen.SetShell](<#Screen.SetShell>)), which still change with the shells they follow.
 
 The package comes from RadTerm (internal/vt), where it is the terminal every window runs. It is checked against RadTerm's own tests and daily use, not against xterm's or kitty's test suites; sixel and kitty graphics, reflow and the shell integration heuristics are the least checked parts. How it takes a sequence may still get closer to what xterm does.
 
@@ -1446,6 +1446,8 @@ SetShell says which shell is at the prompt. How a shell draws its prompt again a
 
 Call it when a shell comes to the foreground; while a command of its own runs, the kind stays that of the shell. Saying the same kind again changes nothing. When another shell takes over, ShellChanged is to be called too.
 
+Experimental: it follows how shells draw again after a new size.
+
 <a name="Screen.SetShellEditing"></a>
 ### func (\*Screen) SetShellEditing
 
@@ -1498,6 +1500,8 @@ func (s *Screen) ShellChanged()
 ```
 
 ShellChanged says that another shell edits at the terminal than the one before, as when one was started from the other: call it then besides SetShell, also when both are of the same kind. Whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
+
+Experimental: it follows how shells draw again after a new size.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted
@@ -1698,6 +1702,8 @@ Write feeds program output into the terminal. It takes all of p and never fails.
 ## type ShellKind
 
 ShellKind is a shell whose way of drawing its prompt the screen knows.
+
+Experimental: it follows how shells draw again after a new size.
 
 ```go
 type ShellKind uint8

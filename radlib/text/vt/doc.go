@@ -144,7 +144,8 @@
 // but for the names marked Experimental: those new in 0.7 that no app has
 // used for long yet, text of other sizes, and the calls that take a new size
 // when the shell draws its prompt again ([Screen.ResizeAtRedraw] and what
-// belongs to it), which still change with the shells they follow.
+// belongs to it) or say which shell that is ([Screen.SetShell]), which still
+// change with the shells they follow.
 //
 // The package comes from RadTerm (internal/vt), where it is the terminal
 // every window runs. It is checked against RadTerm's own tests and daily

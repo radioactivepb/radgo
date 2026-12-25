@@ -713,6 +713,8 @@ func (s *Screen) heldDrawn() bool {
 // bracketed paste says nothing about this one. One that was started from a
 // shell with integration runs as a command there (OSC 133 C), and its prompt
 // is no output all the same.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) ShellChanged() {
 	s.pasteSeen = s.modes.BracketedPaste
 	s.innerShell = s.outputState == 1

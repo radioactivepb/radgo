@@ -21,10 +21,15 @@
 //	bundle, err := app.Bundle("dist") // dist/Notes.app
 //
 // Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and
-// merge them with Universal first. The Go linker ad-hoc signs darwin
-// binaries, which is enough to run them locally; distributing outside
-// the App Store also needs a Developer ID signature and notarization
-// (codesign and notarytool, on a Mac), done after Bundle.
+// merge them with Universal first.
+//
+// Signing. A bundle must be signed before macOS treats it as an app: the
+// signature the Go linker puts in an arm64 program covers neither
+// Info.plist nor the resources, and macOS refuses, for one, the
+// notifications of such a bundle. App.AdHocSign signs it ad hoc on any
+// system, which is enough to run it. Distributing outside the App Store
+// also needs a Developer ID signature and notarization (codesign and
+// notarytool, on a Mac), done after Bundle.
 //
 // The URL schemes and document types written here are what sys/assoc
 // reads at run time on macOS.

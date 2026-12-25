@@ -21,6 +21,7 @@ func TestLongGaps(t *testing.T) {
 		// the silence before it.
 		for k, p := range ps[10:12] {
 			p.PTS, p.Pos = int64(i)<<21+int64(k)*p.Duration, -1
+			p.Data = p.Data[:8] // cut short, which is not damage
 			all = append(all, p)
 			data += int64(len(p.Data))
 		}
@@ -40,9 +41,9 @@ func TestLongGaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// 2^28 samples over both channels and 1,024 for each byte of the packets
+	// 2^28 samples over both channels and 8,192 for each byte of the packets
 	// may be filled in, and the sound of the packets comes on top.
-	most := (1<<28+1024*data)/2 + maxGap
+	most := (1<<28+8192*data)/2 + maxGap
 	if tooLarge == 0 || tooLarge > jumps-128 || frames < 128*maxGap || frames > most {
 		t.Errorf("%d gaps left out and %d frames, at most %d", tooLarge, frames, most)
 	}

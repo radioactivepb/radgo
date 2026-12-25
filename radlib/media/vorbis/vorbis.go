@@ -85,7 +85,7 @@
 // later time for 2^20 of silence, so a program that stores what it decodes
 // needs its own limit. The silence of a Reader in all, counted over all
 // channels, is limited to 2^28 samples (50 minutes of stereo at 44.1 kHz) and
-// 1,024 more for each byte of the input read so far, far more than the lost
+// 8,192 more for each byte of the input read so far, far more than the lost
 // parts of a real recording take. A gap past that is left out: a read gives
 // an error that matches audio.ErrDamaged and ErrTooLarge, and the reads after
 // it go on with the sound behind the gap. SeekFrame starts the count again.

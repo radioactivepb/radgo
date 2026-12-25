@@ -12345,7 +12345,8 @@ type ImageCacheOptions struct {
     // Open, if set, opens a source for reading: a URL, an archive
     // entry, a key into the app's store. It is called on a background
     // goroutine and should stop when ctx is done. Nil opens a string
-    // source as a file path (os.Open) and refuses others with
+    // source as the path of a regular file (not a named pipe or a
+    // device, which could keep it waiting) and refuses others with
     // ErrImageSource. ImageCache has no HTTP client of its own, to keep
     // net/http out of apps that show only local pictures; an Open that
     // fetches with http.NewRequestWithContext is a few lines.

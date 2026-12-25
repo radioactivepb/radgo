@@ -142,7 +142,7 @@ func (c *chain) newImage() error {
 		if c.image.size == want {
 			return nil
 		}
-		c.image.Free()
+		c.image.free()
 		c.image = nil
 	}
 	t, err := c.d.newShared(want)
@@ -249,7 +249,7 @@ func (c *chain) Gone() <-chan struct{} { return c.there.Gone() }
 // Close ends the chain. The window keeps what it shows.
 func (c *chain) Close() {
 	if c.image != nil {
-		c.image.Free()
+		c.image.free()
 		c.image = nil
 	}
 	c.there.Close()

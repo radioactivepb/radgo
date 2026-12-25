@@ -47,7 +47,15 @@ func (t *texture) Size() image.Point     { return t.size }
 func (t *texture) Format() device.Format { return t.format }
 
 // Free gives the texture's memory back as soon as the card is done with it.
+// A window's picture stays, for it can be the same after the window has got
+// another size: the chain frees it.
 func (t *texture) Free() {
+	if t.shared == nil {
+		t.free()
+	}
+}
+
+func (t *texture) free() {
 	d := t.d
 	d.mu.Lock()
 	defer d.mu.Unlock()

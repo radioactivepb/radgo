@@ -85,10 +85,11 @@ const (
 	extra     = 4
 )
 
-// limits are how long the device waits before it gives up.
+// limits are mostly how long the device waits before it gives up.
 type limits struct {
 	slot  time.Duration // for frames in flight to finish
 	frame time.Duration // for the card to draw a frame, from its submission
+	drawn int           // pixels from which on a copy is drawn, see drawsCopy
 }
 
 var (
@@ -96,7 +97,7 @@ var (
 	// that is busy with a game may take a while all the same.
 	cardLimits = limits{slot: 2 * time.Second, frame: 10 * time.Second}
 	// Microsoft's program takes seconds for a large frame.
-	softwareLimits = limits{slot: 30 * time.Second, frame: 2 * time.Minute}
+	softwareLimits = limits{slot: 30 * time.Second, frame: 2 * time.Minute, drawn: 1 << 16}
 )
 
 // NewFrame returns an empty frame. If the card is behind it waits for a

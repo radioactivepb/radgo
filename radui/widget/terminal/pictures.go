@@ -32,13 +32,13 @@ import (
 type PictureMode uint8
 
 const (
-	PicturesDefault PictureMode = iota // as the package has it: hidden for now
+	PicturesDefault PictureMode = iota // as the package has it: shown
 	PicturesShown
 	PicturesHidden
 )
 
 // defaultPictures is what PicturesDefault stands for.
-const defaultPictures = PicturesHidden
+const defaultPictures = PicturesShown
 
 // shows reports whether pictures are drawn.
 func (m PictureMode) shows() bool {
@@ -66,15 +66,17 @@ const (
 	pictureCost = 512
 	// maxPictureArea is how many pixels of pictures, one above the other,
 	// are painted for each pixel of the view. Pictures below that are left
-	// out.
-	maxPictureArea = 16
+	// out. Painting one of the size of a large view takes about 15 ms
+	// without a GPU.
+	maxPictureArea = 4
 	// maxCovers is for how many pictures it is looked up what they hide.
 	maxCovers = 16
 	// maxIdlePictures is how many bytes of copies are kept that are not in
 	// view, and maxIdleSyncs for how many refreshes.
 	maxIdlePictures = 32 << 20
 	maxIdleSyncs    = 1000
-	// minFrameGap bounds how often an animation is looked at.
+	// minFrameGap bounds how often an animation is looked at, besides
+	// pictures.paint.
 	minFrameGap = 15 * time.Millisecond
 	// belowBackground: pictures with a lower z go under the cells'
 	// backgrounds too, as kitty has it.
@@ -105,6 +107,11 @@ type pictures struct {
 	stop func() // the timer for the next frame of an animation, on root
 	root *widget.Root
 	due  time.Time
+
+	// paint is how long the last paint took. The next frame of an animation
+	// comes no sooner than after twice that, so that at least half of the
+	// time is left for all else in the window.
+	paint time.Duration
 }
 
 // pictureView is a picture where it is in view.
@@ -464,7 +471,7 @@ func (c *core) syncFrames() {
 	if next.IsZero() || r == nil {
 		return
 	}
-	ps.stop = r.After(max(next.Sub(now), minFrameGap), func() {
+	ps.stop = r.After(max(next.Sub(now), minFrameGap, 2*ps.paint), func() {
 		ps.stop = nil
 		if c.base.Root() == r {
 			c.refresh()

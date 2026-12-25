@@ -35,14 +35,17 @@ Whatever the Policy says, these never pass:
 - script, style, template, noscript, iframe, frame, frameset, object, embed, applet, param, portal, fencedframe, xmp, plaintext, noembed, noframes, title, textarea, select, selectedcontent, datalist, head, meta, link, base, basefont and bgsound, with their contents;
 - comments, doctypes and processing instructions;
 - event handler attributes (any attribute starting with "on"), srcdoc, ping and is;
+- javascript: and vbscript: URLs, even when Policy.URLSchemes lists them;
 - URL attributes whose scheme is not in Policy.URLSchemes, data: URLs other than raster images in img src and srcset (only with Policy.AllowDataImages), URLs with a colon that does not end a valid scheme, and http, https, ws, wss, ftp and file URLs without "//" after the colon ("https:/x"), which browsers read as relative (unless BaseURL has that scheme and resolves them). Scheme checks see the URL as browsers do: after entity decoding, with leading and trailing controls and spaces and every tab and newline removed;
 - style values with url(), image\-set(), expression(), escapes, strings or any function other than the color and math functions.
+
+Relative URLs are resolved against Policy.BaseURL as a browser does it, by the URL Standard (see net/url in this module), so "///host" and "\\\\host" name a host and the result is written in the standard's serialization.
 
 Allowing id or name lets content shadow globals of the page it is shown in (DOM clobbering); the presets allow neither.
 
 ### Mutation XSS
 
-Serialized HTML does not always parse back to the tree it came from: a div inside a p, table content outside a cell, or text that looks like markup inside raw\-text elements. Sanitize therefore re\-parses its own output and sanitizes it again until nothing changes, so the returned string parses, as the contents of a body element, to exactly the tree that was checked. Output placed in other contexts (inside a table, a raw\-text element or an attribute) is not covered.
+Serialized HTML does not always parse back to the tree it came from: a div inside a p, table content outside a cell, or text that looks like markup inside raw\-text elements. Sanitize therefore re\-parses its own output and sanitizes it again until nothing changes, so the returned string parses, as the contents of a body element, to exactly the tree that was checked. (The HTML serialization drops a newline that starts a pre or listing; Sanitize writes a second one so that it stays.) "Parses" means by the HTML Standard. A browser that lags it may nest the same elements differently (Chrome 159 does around \<search\>, which no preset allows), but every element and attribute it builds is one that was checked. Output placed in other contexts (inside a table, a raw\-text element or an attribute) is not covered.
 
 ### Plain text
 
@@ -54,7 +57,9 @@ Policy.MaxBytes (DefaultMaxBytes, 4 MiB) bounds the input and output, MaxNodes (
 
 ### Status
 
-Experimental: tested against a hostile\-input corpus (OWASP filter evasion cases, DOMPurify\-style mutation XSS and namespace confusion vectors) and fuzzed for a fixed\-point, allow\-list\-only output, but not yet checked against a reference sanitizer's full test suite. The API may change in any release.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). What is removed may grow when a new way past the filter is found.
+
+Checked against Chrome 159 as the parser that reads the output, with the inputs of DOMPurify's and bluemonday's test suites, the HTML5 Security Cheatsheet, OWASP's filter evasion sheet, the html5lib tree cases and random markup, URLs and styles; what it keeps was compared with DOMPurify 3.5.2 and bluemonday's UGC policy. Not checked in Firefox or WebKit.
 
 <details><summary>Example</summary>
 <p>
@@ -184,7 +189,7 @@ for listening
 
 A Policy says what survives sanitizing. The presets Basic, UGC and StrictText return a fresh Policy that callers may change before use. The methods only read the Policy, so one Policy may serve several goroutines as long as nobody changes it meanwhile.
 
-Whatever a Policy lists, some things never pass: elements outside the HTML namespace (SVG, MathML), the elements in the package doc's "Always removed" list, comments, event handler attributes (on\*), srcdoc and ping, and URLs whose scheme is not in URLSchemes.
+Whatever a Policy lists, some things never pass: elements outside the HTML namespace (SVG, MathML), the elements in the package doc's "Always removed" list, comments, event handler attributes (on\*), srcdoc and ping, javascript: and vbscript: URLs, and URLs whose scheme is not in URLSchemes.
 
 ```go
 type Policy struct {
@@ -197,7 +202,8 @@ type Policy struct {
     // URLSchemes are the schemes allowed in URL attributes (href, src,
     // srcset, cite, poster, action, formaction, ...), lowercase without
     // the colon, such as "https" and "mailto". A URL attribute with
-    // another scheme is dropped.
+    // another scheme is dropped. "javascript" and "vbscript" have no
+    // effect here: URLs that run script never pass.
     URLSchemes []string
     // AllowRelativeURLs keeps URLs without a scheme ("/a", "b.png",
     // "#top", "//host/x") as they are. Without it, and without BaseURL,
@@ -206,8 +212,10 @@ type Policy struct {
     // against the page, is dropped unless BaseURL has that scheme.
     AllowRelativeURLs bool
     // BaseURL, when set, makes relative URLs absolute (whatever
-    // AllowRelativeURLs says); the result is then checked against
-    // URLSchemes.
+    // AllowRelativeURLs says), as a browser resolves them; the result is
+    // then checked against URLSchemes. With a very long BaseURL and very
+    // many relative URLs, only the first are resolved and the rest
+    // dropped.
     BaseURL *url.URL
     // AllowDataImages keeps data: URLs of PNG, GIF, JPEG, WebP and AVIF
     // images in img src and srcset. SVG images are never kept: they may
@@ -309,7 +317,7 @@ UGC returns a policy for user\-generated documents such as feed content, show no
 func (p *Policy) ParseFragment(s string) ([]*html.Node, error)
 ```
 
-ParseFragment sanitizes s like Sanitize and returns the result as detached nodes, parsed as the children of a body element. Rendering them in order gives exactly the string Sanitize returns.
+ParseFragment sanitizes s like Sanitize and returns the result as detached nodes, parsed as the children of a body element. Rendering them in order gives the string Sanitize returns, with one exception: the HTML serialization does not put back the newline that parsing drops at the start of a pre or listing, so a rendering of text that begins with one loses it. Use Sanitize when a string is wanted.
 
 <a name="Policy.Sanitize"></a>
 ### func (\*Policy) Sanitize
@@ -318,7 +326,9 @@ ParseFragment sanitizes s like Sanitize and returns the result as detached nodes
 func (p *Policy) Sanitize(s string) (string, error)
 ```
 
-Sanitize parses s as an HTML fragment (the contents of a body element, as innerHTML does), removes everything the policy does not allow and returns the serialized result. The result is a fixed point: parsing it as a body fragment and serializing again gives the same string, and sanitizing it again changes nothing. It returns ErrTooLarge when s is over MaxBytes or holds more than MaxNodes nodes.
+Sanitize parses s as an HTML fragment (the contents of a body element, as innerHTML does), removes everything the policy does not allow and returns the serialized result. The result is a fixed point: sanitizing it again changes nothing, and parsing it as a body fragment gives the tree that was checked. It returns ErrTooLarge when s is over MaxBytes or holds more than MaxNodes nodes.
+
+Where the text of a pre or listing element starts with a newline, the result has one more, because parsing drops the first.
 
 <a name="Policy.SanitizeNodes"></a>
 ### func (\*Policy) SanitizeNodes

@@ -32,7 +32,8 @@ var ErrTooLarge = errors.New("sanitize: input too large")
 // Whatever a Policy lists, some things never pass: elements outside the
 // HTML namespace (SVG, MathML), the elements in the package doc's
 // "Always removed" list, comments, event handler attributes (on*),
-// srcdoc and ping, and URLs whose scheme is not in URLSchemes.
+// srcdoc and ping, javascript: and vbscript: URLs, and URLs whose scheme
+// is not in URLSchemes.
 type Policy struct {
 	// Elements maps the allowed HTML elements (lowercase local names) to
 	// the attributes allowed on each, on top of GlobalAttrs. Elements
@@ -43,7 +44,8 @@ type Policy struct {
 	// URLSchemes are the schemes allowed in URL attributes (href, src,
 	// srcset, cite, poster, action, formaction, ...), lowercase without
 	// the colon, such as "https" and "mailto". A URL attribute with
-	// another scheme is dropped.
+	// another scheme is dropped. "javascript" and "vbscript" have no
+	// effect here: URLs that run script never pass.
 	URLSchemes []string
 	// AllowRelativeURLs keeps URLs without a scheme ("/a", "b.png",
 	// "#top", "//host/x") as they are. Without it, and without BaseURL,
@@ -52,8 +54,10 @@ type Policy struct {
 	// against the page, is dropped unless BaseURL has that scheme.
 	AllowRelativeURLs bool
 	// BaseURL, when set, makes relative URLs absolute (whatever
-	// AllowRelativeURLs says); the result is then checked against
-	// URLSchemes.
+	// AllowRelativeURLs says), as a browser resolves them; the result is
+	// then checked against URLSchemes. With a very long BaseURL and very
+	// many relative URLs, only the first are resolved and the rest
+	// dropped.
 	BaseURL *url.URL
 	// AllowDataImages keeps data: URLs of PNG, GIF, JPEG, WebP and AVIF
 	// images in img src and srcset. SVG images are never kept: they may

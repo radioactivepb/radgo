@@ -102,7 +102,21 @@ func netConnection(drive string) string {
 	return syscall.UTF16ToString(buf)
 }
 
+// spaceOf asks GetDiskFreeSpaceEx, which takes folders only: for a file
+// it asks about the folder that holds it.
 func spaceOf(path string) (Space, error) {
+	sp, err := folderSpace(path)
+	if err != nil {
+		if dir, ok := folderOf(path); ok {
+			if of, err := folderSpace(dir); err == nil {
+				return of, nil
+			}
+		}
+	}
+	return sp, err
+}
+
+func folderSpace(path string) (Space, error) {
 	p, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return Space{}, &os.PathError{Op: "GetDiskFreeSpaceEx", Path: path, Err: err}

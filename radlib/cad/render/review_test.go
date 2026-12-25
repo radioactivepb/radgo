@@ -6,9 +6,11 @@ import (
 	"errors"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -296,7 +298,7 @@ func TestNewFonts(t *testing.T) {
 		t.Errorf("x is %v wide, and %v with a mark", x, w)
 	}
 	// Hebrew runs from the right.
-	l, _ := f.layout("אi", &drawing.TextStyle{FontFile: "a.ttf"})
+	l, _ := f.layout("אi", &drawing.TextStyle{FontFile: "a.ttf"}, func() bool { return false })
 	if len(l) != 2 || l[0].x >= l[1].x || l[0].g.advance > l[1].g.advance {
 		t.Errorf("%d letters, the first of advance %v", len(l), l[0].g.advance)
 	}
@@ -304,7 +306,7 @@ func TestNewFonts(t *testing.T) {
 
 func (f *Fonts) width(t *testing.T, s, _ string) float64 {
 	t.Helper()
-	_, w := f.layout(s, &drawing.TextStyle{FontFile: "a.ttf"})
+	_, w := f.layout(s, &drawing.TextStyle{FontFile: "a.ttf"}, func() bool { return false })
 	return w
 }
 
@@ -404,5 +406,150 @@ func TestReadersValues(t *testing.T) {
 	}
 	if s, err := Image(bg, d, &Options{View: View{Width: 1e-9, Height: 1e-9, Scale: 1}}); err != nil || s.W != 1 || s.H != 1 {
 		t.Errorf("a tiny picture: %v", err)
+	}
+}
+
+// TestDashLimitInLine: the limit on dashes holds inside one line too, and what
+// is left of the line is solid.
+func TestDashLimitInLine(t *testing.T) {
+	d := &drawing.Drawing{
+		Linetypes: []drawing.Linetype{{Name: "D", Pattern: []float64{3, -2}}},
+		Entities: []drawing.Entity{&drawing.Polyline{
+			Style:    drawing.Style{Linetype: "D", LineWidth: 1e30},
+			Vertices: []drawing.Vertex{{P: pt{Y: 50}}, {P: pt{X: 1e6, Y: 50}}},
+		}},
+	}
+	o, err := options(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPlotter(bg, d, &o)
+	p.pen.c = &counter{}
+	p.scale, p.up, p.dev, p.minWidth, p.mm = 1, -1, 1, 1, 1
+	p.view = rect{max: drawing.Point{X: 100, Y: 100}}
+	p.dashed = maxDashes - 1000
+	if err := p.all(); err != nil {
+		t.Fatal(err)
+	}
+	if p.dashed != maxDashes {
+		t.Errorf("%d dashes, want %d", p.dashed, maxDashes)
+	}
+	// Where the dashes stop, the line goes on to its end.
+	d.Entities[0] = &drawing.Line{Style: drawing.Style{Linetype: "D"}, P1: pt{Y: 50}, P2: pt{X: 100, Y: 50}}
+	pic := gfx.NewSurface(100, 100)
+	pic.Clear(gfx.RGB(255, 255, 255))
+	p.pen, p.scale = pen{c: pic, end: p.check}, 1
+	p.origin = drawing.Point{Y: 100}
+	p.dashed = maxDashes - 4
+	if err := p.all(); err != nil {
+		t.Fatal(err)
+	}
+	gaps := 0
+	for x := range 100 {
+		if ink(pic, float64(x), 50)+ink(pic, float64(x), 49) < 100 {
+			if gaps++; x > 25 {
+				t.Errorf("a gap at %d", x)
+			}
+		}
+	}
+	if gaps == 0 {
+		t.Error("no dashes")
+	}
+}
+
+// TestLongTexts: a text of characters that no font has, or of marks without
+// end, doesn't keep the fonts to itself, and stops with its context.
+func TestLongTexts(t *testing.T) {
+	var none []rune
+	for i := range rune(maxRunes) {
+		none = append(none, 0x40000+i)
+	}
+	SystemFonts().layout("A\u05d0", &drawing.TextStyle{}, func() bool { return false })
+	for name, s := range map[string]string{"unassigned": string(none), "marks": "\u0628" + strings.Repeat("\u064e", 16000)} {
+		asked := 0
+		l, _ := SystemFonts().layout(s, &drawing.TextStyle{FontFile: "arial.ttf"}, func() bool {
+			// Another drawing's text gets its turn.
+			SystemFonts().layout("A", &drawing.TextStyle{FontFile: "arial.ttf"}, func() bool { return false })
+			asked++
+			return asked == 3
+		})
+		if asked != 3 || len(l) >= maxRunes {
+			t.Errorf("%s: asked %d times, %d letters", name, asked, len(l))
+		}
+		ctx, cancel := context.WithTimeout(bg, 10*time.Millisecond)
+		start := time.Now()
+		_, err := Image(ctx, &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Value: s, Height: 1}}}, nil)
+		cancel()
+		if took := time.Since(start); took > 2*time.Second || err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v after %v", name, err, took)
+		}
+	}
+}
+
+// TestPiledMarks: marks without end on one letter are shaped in pieces, as
+// the time grows with the square of their number.
+func TestPiledMarks(t *testing.T) {
+	turns := 0
+	(&Fonts{}).layout("x"+strings.Repeat("\u0301", 16000), &drawing.TextStyle{}, func() bool { turns++; return false })
+	if once := 16001 / turnRunes; turns < once+16001/(4*turnRunes) {
+		t.Errorf("%d turns: all in one piece", turns)
+	}
+}
+
+// TestMirroredStrokes: brackets in right-to-left text open the right way in
+// the stroke font too.
+func TestMirroredStrokes(t *testing.T) {
+	f := &Fonts{}
+	l, _ := f.layout("(\u05d0[<\u05d1", &drawing.TextStyle{FontFile: "txt.shx"}, func() bool { return false })
+	var want []*glyph
+	for _, r := range []rune{utf8.RuneError, '>', ']', utf8.RuneError, ')'} {
+		want = append(want, f.stroke[r])
+	}
+	if len(l) != len(want) {
+		t.Fatalf("%d letters", len(l))
+	}
+	for i := range l {
+		if l[i].g != want[i] {
+			t.Errorf("letter %d is the wrong one", i)
+		}
+	}
+}
+
+// TestLongNames: the names of linetypes and text styles that entities share
+// are looked up without regard to case, and long ones made ready once.
+func TestLongNames(t *testing.T) {
+	long := strings.Repeat("ab", 100)
+	d := &drawing.Drawing{
+		Linetypes:  []drawing.Linetype{{Name: strings.ToUpper(long), Pattern: []float64{1, -1}}},
+		TextStyles: []drawing.TextStyle{{Name: long, FontFile: "x.shx"}},
+	}
+	o, err := options(d, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStyles(d, &o)
+	st := &drawing.Style{Linetype: long}
+	for range 2 {
+		if k, ok := s.look(st); !ok || len(k.lt) != 2 {
+			t.Errorf("linetype %v", k.lt)
+		}
+		if ts := s.textStyle(long); ts.FontFile != "x.shx" {
+			t.Errorf("text style %+v", ts)
+		}
+	}
+	if n := testing.AllocsPerRun(10, func() { s.look(st); s.textStyle(long) }); n != 0 || len(s.keys) != 1 {
+		t.Errorf("%v allocations, %d keys", n, len(s.keys))
+	}
+}
+
+func TestTooLargeSides(t *testing.T) {
+	for _, x := range []float64{1e5, 1e9, 1e30} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Line{P2: pt{X: x, Y: x}}}}
+		if _, err := Image(bg, d, &Options{Scale: 1}); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%v: %v", x, err)
+		}
+	}
+	if _, err := Image(bg, &drawing.Drawing{}, &Options{Width: math.Inf(1)}); !errors.Is(err, ErrOption) {
+		t.Errorf("an infinite width: %v", err)
 	}
 }

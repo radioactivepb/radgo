@@ -42,10 +42,28 @@ type styles struct {
 	// The last answer, as neighbours are mostly on one layer.
 	lastName string
 	last     *layer
+	keys     map[string]string // see key
 }
 
 // key is how names compare: without regard to case.
 func key(name string) string { return strings.ToUpper(name) }
+
+// key is key for the name that an entity has. It keeps those of long names,
+// which many entities of a small file can share.
+func (s *styles) key(name string) string {
+	if len(name) <= 64 {
+		return key(name)
+	}
+	k, ok := s.keys[name]
+	if !ok {
+		if s.keys == nil {
+			s.keys = map[string]string{}
+		}
+		k = key(name)
+		s.keys[name] = k
+	}
+	return k
+}
 
 func newStyles(d *drawing.Drawing, o *Options) *styles {
 	s := &styles{
@@ -190,7 +208,7 @@ func (s *styles) look(st *drawing.Style) (look, bool) {
 	case strings.EqualFold(t, "Continuous") || strings.EqualFold(t, "ByBlock"):
 		k.lt = nil
 	default:
-		if lt, ok := s.types[key(t)]; ok {
+		if lt, ok := s.types[s.key(t)]; ok {
 			k.lt = lt
 		}
 	}
@@ -203,7 +221,7 @@ func (s *styles) textStyle(name string) *drawing.TextStyle {
 	if name == "" {
 		name = "Standard"
 	}
-	if ts := s.fonts[key(name)]; ts != nil {
+	if ts := s.fonts[s.key(name)]; ts != nil {
 		return ts
 	}
 	return &drawing.TextStyle{FontFile: "arial.ttf"}

@@ -18,6 +18,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Fixes only: no name of the API is new, changed or gone.
 
+### RadLib
+
+#### Fixed
+
+- sys/proc (Windows): a list of processes uses 64 KiB less memory for each process.
+
 ### RadUI
 
 #### Fixed

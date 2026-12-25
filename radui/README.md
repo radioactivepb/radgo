@@ -9,7 +9,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS and Windows support is still marked experimental (details below).
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS support is still marked experimental (details below); what on Windows is Experimental or untried is listed under [Windows](#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **Few dependencies.** RadUI uses only the Go standard library and RadLib. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -32,11 +32,9 @@ screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window`
 (Apple silicon) with input methods and drag and drop, its tests run on
 GitHub's Macs, and its accessibility adapter (NSAccessibility) is
 tested in-process and has been tried with VoiceOver in parts only (see
-Known gaps). Windows support is **experimental** too: it is tested on
-GitHub's Windows machines and has had little time on real Windows.
-Popups and drag and drop were tried there with 0.3, and Narrator has
-read a document and followed typing; inline input methods and NVDA were
-not tried (see Known gaps).
+Known gaps). Windows is **supported**: it is tested on GitHub's Windows
+machines and on Windows 11 PCs; [Windows](#windows) lists the parts
+that are not.
 [PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
@@ -109,7 +107,7 @@ short quick start; `go doc` on it is the reference.
 |---|---|---|
 | `gfx` | Working | Aliases of radlib-go's `image/gfx` (radui's rasterizer, moved there so other radlib packages can draw), so the two packages share one set of types. CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
-| `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
+| `window` | Working on Wayland, macOS and Windows; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
@@ -850,6 +848,31 @@ useful under a headless compositor.
 - The glyph cache is an LRU with a byte budget (`Renderer.Budget`, 4 MiB
   by default). `Renderer.CacheSize` reports what it holds.
 
+## Windows
+
+Windows is supported on amd64, arm64 and 32-bit x86: the tests run on
+GitHub's Windows machines, and the parts below were tried on Windows 11
+PCs. A part that is Experimental may change in a minor release; a part
+that is untried may work, and nobody has seen it work.
+
+| Part | On Windows |
+|---|---|
+| Windows, title bars, window states, per-monitor DPI, cursors | Supported. Custom title bars were tested by script, not tried by hand |
+| Keyboard and text, mouse and wheel | Supported |
+| Drawing, text and widgets (`gfx`, `text`, `widget`) | Supported |
+| Popups, file dialogs, dark mode and accent colour | Supported |
+| Clipboard | Supported. The rich clipboard was tried by hand only in part |
+| Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
+| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) are untried |
+| Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
+| Terminal (`widget/terminal`) | Experimental, as on every system |
+| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing; the rest of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
+| Printing (`widget/print`) | Experimental, and untried on a PC |
+| Input methods | Untried with a real input method; tested with stand-ins |
+| Touch, pen and touchpad gestures | Untried with devices |
+| Pointer lock, the attention flash | Untried on a PC |
+| A second screen, sleep and wake | Untried |
+
 ## Known gaps
 
 - **macOS.** Windows, frames, keyboard, text, input methods (dead keys,
@@ -863,7 +886,7 @@ useful under a headless compositor.
   VoiceOver in parts only (see Accessibility below). Content is redrawn while the
   user drags a window's border, but not while a window is moved.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
-- **Windows.** Experimental, with little time on real Windows. Windows,
+- **Windows.** [Windows](#windows) says what is supported. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
@@ -871,12 +894,12 @@ useful under a headless compositor.
   Windows 11 with 0.3. Drag and drop (OLE) takes and offers the
   same types as the clipboard (files, links, text, HTML, PNG, RTF and
   MIME-named formats) and shows Explorer's drag image; it was tried on
-  Windows 11 with 0.3, where a picture dragged from a web browser failed
-  (fixed since, not tried by hand again). Such a picture should arrive as
+  Windows 11 with 0.3, and with 0.4.1 drags from and to Edge and Chrome
+  and mails from the new Outlook were tried. A picture from a browser should arrive as
   a picture (#65), and so should a single picture attached to a mail,
   which is untested. Other virtual files, dropped from a mail app
   or a zip folder, arrive as a `text/uri-list` of files written to a
-  temporary folder (#65, untested with Outlook and Explorer): copy what
+  temporary folder (#65; a zip folder in Explorer is untried): copy what
   you keep before the App closes, which removes them. An image dragged
   out is offered as a file too (#119), in the same folder. Not yet: a
   drag image for drags out. Input methods
@@ -913,8 +936,8 @@ useful under a headless compositor.
   against a fake compositor only (no touchscreen, tablet or touchpad);
   the Windows and macOS input code has not been tried with real devices.
   On Windows and macOS the rich clipboard was tried by hand only in part,
-  and the window size, icon and monitor calls not at all (see the package
-  doc). Dialogs are drawn inside the
+  and `SetIcon` and `SetMaxSize` have no test on a window there (see the
+  package doc). Dialogs are drawn inside the
   window unless the app calls `Root.ShowDialogWindow` or sets
   `Root.DialogWindows`, which open them in windows of their own (new in
   0.3, tried by hand on Windows 11 and macOS only). Popups on macOS are dismissed

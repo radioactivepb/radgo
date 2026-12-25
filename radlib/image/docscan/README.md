@@ -36,7 +36,7 @@ Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos of line 
 
 ### Known issues
 
-- Anything bright with four straight sides can be taken for the sheet: a window pane, a table top. On a light desk a long line of the drawing can be taken for a side, when a threshold already gives four sides that way.
+- Anything bright with four straight sides can be taken for the sheet: a window pane, a table top. On a light desk a long line of the drawing can be taken for a side, when a threshold already gives four sides that way. An outline that reaches the photo's edge, as most wrong ones of a scan do, is checked for that.
 - Something as bright as the paper that touches the sheet can become part of the outline, and two sheets pushed together with hardly a gap can be taken for one.
 - On a light desk, a large rectangle inside the sheet that is lighter than the paper around it, such as a white label on cream paper, can be taken for the sheet: it looks like a sheet on a mat.
 - Sheets turned more than about 20 degrees that also run out of the photo are often not found.

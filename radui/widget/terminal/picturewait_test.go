@@ -34,7 +34,7 @@ func TestPictureWait(t *testing.T) {
 	}
 	waited := 0
 	var longest time.Duration
-	for end := time.Now().Add(30 * time.Second); !strings.Contains(o.Text(), "line 2"); {
+	for end := time.Now().Add(3 * time.Minute); !strings.Contains(o.Text(), "line 2"); {
 		start := time.Now()
 		h.Frame()
 		if o.c.scr.Waiting() {

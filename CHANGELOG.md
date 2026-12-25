@@ -30,12 +30,17 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/ocr (Experimental, breaking): removed `NewBuiltin`, `Builtin`, `ErrModel` and `Options.MinConfidence` until there is a model.
 - encoding/uuid (breaking): `Nil`, `Max` and the four `Namespace` values are functions; the package is now Stable.
 - sys/ffi (breaking, macOS): `RTLD_DEFAULT` is a `Library`, as on Linux.
-- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error; `Compare` and `Relation` are Stable.
-- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`; `Read` ends with `io.EOF` on every system.
+- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error, and `Apart`, `Same`, `Inside` and `Holds` each moved up by one, so stored numbers change; `Compare` and `Relation` are Stable.
+- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`, and `SetSize`, `Size`, `ForegroundPgrp` and `Canonical` are its methods; `Read` ends with `io.EOF` on every system. New: `SetReadDeadline`. On Windows an empty `Write` does nothing (it ended the console and the program), and `SetSize` and `Size` return `os.ErrClosed` after `Close`.
 - auth/oauth2 (breaking): `NewLoopback` and `Config.AuthorizeLoopback` take a `*LoopbackOptions`. `Introspection` has `Expiry`, `IssuedAt`, `NotBefore`, `Subject`, `Audience`, `Issuer` and `ID`; `DeviceAuth.Interval` is a `time.Duration`.
 - auth/oidc (breaking): `IDToken.CheckNonce` is `VerifyNonce`, and `Provider.EndSessionURL` takes a `*EndSessionOptions`.
 - net/webdav (breaking): `Resource.Status` and `Prop.Status` are `StatusCode`, `Resource.Length` is `Size`, and `PropPatch` takes a `*Conditions`.
 - net/download (breaking): `DefaultMaxDispositionLength` is `MaxDispositionLength`.
+- auth/sasl (breaking): `Client` is a struct and `NewClient` returns a `*Client`. `Choose` takes `encrypted`, and without it picks only CRAM-MD5.
+- sys/assoc (breaking): `RegisterContext` and `UnregisterContext` are `Register` and `Unregister`.
+- net/ssh (breaking): `DefaultHostKeyAlgorithms` is a function. net/hpack, net/qpack (breaking): the static and Huffman tables are no longer exported.
+- app/crash: the JSON of a `Report` has no `uptime`; it is `time` minus `start`.
+- doc/docx: `TextBox.NoOutline` replaces `Outline: "none"`, which now draws a black border.
 - text/fuzzy (breaking): `WithinDistance` and `DefaultMaxDistanceCells`, which were never implemented, are gone.
 - encoding/ics (Experimental, breaking): `Time` has a `Time` field in place of an embedded `time.Time`, and `Rule.WeekStart` is a `WeekStart` whose zero is Monday.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
@@ -122,6 +127,9 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck, and widget/tray but for its badge names and `NotifyEvents`.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- window (breaking): `Mods` is a `uint32`.
+- a11y (breaking): `State` and `RequestKinds` are a `uint64`; `Node.Row` and `Rows` are `Pos` and `SetSize`.
+- widget (breaking): `TextFormat` is a `uint32`; `TextRenderingHost.TextRendering` returns a `TextRendering` struct; `ToolWindowOptions.X` and `Y` are `ScreenX` and `ScreenY`.
 - widget/print (Experimental, breaking): `Setup` has typed fields (`Printer`, `Copies`, `Paper` and so on) instead of the portal's two maps; the portal's other settings are in `Setup.Portal`. A `Setup` that an older version saved as JSON reads as empty. Windows keeps the chosen page ranges.
 - widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
@@ -138,6 +146,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window, gfx/gpu (#509, #512): a lost graphics card is tried again after 5, 10, 20 and 40 seconds. One that fails on the last frame before an app goes idle is noticed, and on Windows a frame under way when the computer went to sleep no longer counts as hung.
 - image/gfx, gfx/gpu (#522, Experimental): `Surface.Freeze` promises that the pixels of a picture no longer change, so that a window drawn by the graphics card does not read them in every frame: about 1 ms less for a background picture in a 4K window.
 - text (#580): after scrolling at a scale such as 150%, a line of text no longer sits a pixel higher than after a repaint.
+- a11y (macOS, #467): VoiceOver finds the links in paragraphs and list items of a MarkdownView, and lists them without extra stops.
 - window (#507, Windows): a window opened with `Options.Translucent` is see-through from the start, not white until its first frame.
 - window (Windows, #432): signing out, restarting or shutting down, and an installer that asks the program to close, send a `QuitEvent` and a `CloseEvent` per window. A window that stays open holds up the sign-out until the user decides; a program that shows none has 4 seconds to end.
 - window (Windows, #566): a key's text comes right behind its key press, also when the app was busy; `KeyEvent` and `TextEvent` promise that order on every system.

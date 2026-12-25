@@ -2,6 +2,7 @@ package widget
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -29,8 +30,13 @@ func TestListCtrlDragTakesTheSelection(t *testing.T) {
 	b.OnDrop = func(d *Drag, at DropAt, x window.DragAction) { got, act = d.Items, x }
 	r, _ := dnd235Root(t, 500, 400, Row(a, b).WithPadding(Pad(10)))
 	dnd235Select(a.selected, 1, 2, 3)
+	// On macOS Option copies, so there the rows are only moved.
+	want := window.DragCopy
+	if runtime.GOOS == "darwin" {
+		want = window.DragMove
+	}
 	dnd235Drag(r, dnd235Row(a, 2, 0.5), dnd235Row(b, 1, 0.1), window.ModCtrl, true)
-	if fmt.Sprint(got) != "[1 2 3]" || act != window.DragCopy {
+	if fmt.Sprint(got) != "[1 2 3]" || act != want {
 		t.Errorf("Ctrl+drag of rows 1,2,3 dropped %v (%v); selection now %v", got, act, a.Selected())
 	}
 }

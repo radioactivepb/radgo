@@ -29,10 +29,8 @@
 // and assistive technologies can set the keyboard focus and a text
 // field's selection and text but not values; they press, increment and
 // decrement. A
-// password field gives none of its text, not even its length. A terminal
-// (RoleTerminal) takes no selection, so VoiceOver may not read the
-// letter its cursor moves to. A dialog's title and message are announced
-// when it opens. Expand and Collapse have no NSAccessibility
+// password field gives none of its text, not even its length. A dialog's
+// title and message are announced when it opens. Expand and Collapse have no NSAccessibility
 // action of their own: a tree item that offers them takes VoiceOver's
 // disclosure command (VO-\), which sets the row's disclosed attribute,
 // and an expander's header is a disclosure triangle, which VoiceOver
@@ -157,6 +155,31 @@
 // must tell the two apart (the event above is ignored for an adapter
 // already closed). Package widget stops building trees for a lost bus
 // and does not reconnect either.
+//
+// # Terminals
+//
+// The adapter works out what a terminal (RoleTerminal) printed from one
+// tree to the next, and has the screen reader say it while the terminal is
+// Tree.Focus in a window whose root is Active: an app does not Announce
+// output. Output is what ends at Text.Caret, which must be at the cursor,
+// with the prompt that follows it. Not said are:
+//   - a letter typed in the cursor's row, which the reader echoes itself.
+//     The same goes for anything else a program adds to a row that has
+//     text, such as a completed name;
+//   - what is not in the Text, such as a password typed without echo;
+//   - what a full-screen program draws away from its cursor, and the
+//     screen that comes back when it ends;
+//   - what is at the caret again after the size or the scroll position
+//     changed.
+//
+// On Linux the adapter sends text events and Orca decides. On Windows it
+// raises the notification that Windows Terminal does (TerminalTextOutput),
+// up to 50 ms after the output, and on macOS an announcement once the output
+// has paused for 150 ms (or gone on for 2 seconds), since each cuts off the
+// one before it. While output keeps coming, 100 rows are said, and the last
+// 20 when it stops. What is said is tested, on Windows against the package's
+// fake UI Automation; neither has been heard yet with Narrator, NVDA or
+// VoiceOver.
 //
 // # Announcements, invalid and busy states, and checking names
 //
@@ -294,6 +317,8 @@ const (
 	// holds the text it shows (the visible rows, and scrollback if the
 	// app exposes it), one line per row, with the caret at the cursor.
 	// Set Focusable and Multiline, and Editable when typing goes to it.
+	// The adapters have screen readers say what it prints: see
+	// "Terminals" in the package documentation.
 	// AT-SPI: terminal (60), as GNOME Terminal and other VTE terminals
 	// expose. macOS: AXTextArea (NSAccessibility has no terminal role),
 	// as Terminal.app exposes its screen. Windows (UIA): Edit with the
@@ -571,7 +596,10 @@ type Node struct {
 	//
 	// It is for these nodes above all:
 	//   - RoleTerminal: SetText, InsertText, DeleteText and SetSelection,
-	//     unless the app can type and select for a client.
+	//     unless the app can type and select for a client. On macOS an
+	//     Editable terminal still says that its selection can be set, as
+	//     VoiceOver reads no letter at the caret otherwise; the request is
+	//     dropped.
 	//   - RolePassword: InsertText, DeleteText and SetSelection. Keep
 	//     SetText, which password managers use.
 	//   - A slider, spin button or splitter whose value only its own keys

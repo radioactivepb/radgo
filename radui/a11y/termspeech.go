@@ -1,0 +1,412 @@
+package a11y
+
+// What a terminal printed, for the platforms where the adapter has to ask
+// the screen reader to say it (radgo #544). On Linux Orca works that out
+// from the text events; Narrator, NVDA and VoiceOver do not read text that
+// changes in a field. No build tag, so it is tested on every platform.
+//
+// What is new comes from the same comparison as Linux's events
+// (terminalEdit, isOutput, losesOutput). Output is what ends at the
+// cursor: programs that draw a whole screen change text elsewhere. A
+// letter shown in the cursor's row is the reader's own to say, and
+// nothing that isn't on the screen is ever said, such as a password typed
+// without echo.
+
+import (
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/unicode/segment"
+)
+
+// terminalHold is how long the news of a terminal's output waits for more
+// of it. A command's output and the prompt after it often come as two
+// updates 1 ms apart. Orca reads new text only when the caret is at its
+// end, and asks for the caret some milliseconds after the event: it would
+// find the caret behind the prompt and leave the output out (radgo #259).
+// It is counted from the first change, so output that goes on is told of
+// this often, and is too short to be noticed. Typed letters don't wait
+// (isOutput): readers echo them one by one.
+const terminalHold = 50 * time.Millisecond
+
+const (
+	// speechRows is how many rows of output are said while it keeps
+	// coming, and speechTail how many of its last ones once it stops, so
+	// that a long listing is heard from its start and a flood does not
+	// keep the reader talking for minutes.
+	speechRows = 100
+	speechTail = 20
+	// speechPause without output ends such a burst.
+	speechPause = 500 * time.Millisecond
+	// speechText is the most bytes said at once: Windows' speech takes
+	// 1000 characters (as Windows Terminal found), and a row is cut there.
+	speechText = 1000
+	// speechScreens is how many earlier screens are remembered, and
+	// speechScreen the most bytes of one.
+	speechScreens = 8
+	speechScreen  = 64 << 10
+)
+
+// termSpeech decides what is said of the terminal that has the keyboard,
+// and when. An adapter tells it of every tree (update), and calls say once
+// the time that due gives has come. The caller locks it.
+type termSpeech struct {
+	// quiet is how long output has to pause before it is said, and most
+	// the longest it waits for that.
+	quiet, most time.Duration
+	// latest is set where the reader drops what it is saying for what
+	// comes next. Of long output the last rows are said then, not the
+	// first.
+	latest bool
+
+	win uint32
+	id  uint64
+	// told is the text up to which the output is in wait, and cur the
+	// latest one; nil while nothing waits.
+	told, cur   *Text
+	wait        []string // rows not said yet
+	first, last time.Time
+	said        int // rows of this burst
+
+	// screens are the texts that a whole other screen took the place of,
+	// newest last: a pager gives the shell's back when it ends.
+	screens []*Text
+}
+
+// focusedTerminal returns the terminal that has the keyboard, or nil.
+func focusedTerminal(t *Tree) *Node {
+	if t == nil || !activeWindow(t) {
+		return nil
+	}
+	if n := t.Nodes[t.Focus]; n != nil && n.Role == RoleTerminal && n.Text != nil {
+		return n
+	}
+	return nil
+}
+
+// activeWindow reports whether t is the tree of a window that has the
+// keyboard.
+func activeWindow(t *Tree) bool {
+	r := t.Nodes[t.Root]
+	return r != nil && r.Role == RoleWindow && r.States&Active != 0
+}
+
+// update takes note that window win's tree old, or nil, became t at now.
+func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
+	n := focusedTerminal(t)
+	if n == nil {
+		if win == s.win {
+			s.drop() // the reader speaks of where the keyboard went
+		}
+		return
+	}
+	if s.win != win || s.id != n.ID {
+		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, win: win, id: n.ID}
+	}
+	o := focusedTerminal(old)
+	if o == nil || o.ID != n.ID {
+		s.drop() // the reader reads the field it came to
+		return
+	}
+	if n == o {
+		return
+	}
+	if blank(n.Text.Value) {
+		s.keepScreen(o.Text) // for a program that is about to draw its own
+	}
+	typed := typedLetter(o.Text, n.Text)
+	out := !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
+	switch {
+	case s.told == nil:
+		if !out {
+			return
+		}
+		if now.Sub(s.last) >= speechPause {
+			s.said = 0
+		}
+		s.told, s.first = o.Text, now
+	case typed:
+		s.take(o.Text)
+		s.told = n.Text
+	case losesOutput(s.told.Value, o.Text.Value, n.Text.Value):
+		s.take(o.Text)
+	}
+	s.cur = n.Text
+	if out {
+		s.last = now
+	}
+}
+
+// drop forgets what waits.
+func (s *termSpeech) drop() { s.told, s.cur, s.wait = nil, nil, nil }
+
+// waits reports whether node id of window win has output that waits.
+func (s *termSpeech) waits(win uint32, id uint64) bool {
+	return s.told != nil && s.win == win && s.id == id
+}
+
+// due returns when say is to be called, or false when nothing waits. More
+// output may put it off.
+func (s *termSpeech) due() (time.Time, bool) {
+	if s.told == nil {
+		return time.Time{}, false
+	}
+	if s.said >= speechRows {
+		return s.last.Add(speechPause), true
+	}
+	at := s.last.Add(s.quiet)
+	if end := s.first.Add(s.most); end.Before(at) {
+		at = end
+	}
+	return at, true
+}
+
+// say returns the rows to say now. Some may go on waiting (due).
+func (s *termSpeech) say() (rows []string) {
+	s.take(s.cur)
+	rows = s.wait
+	if left := speechRows - s.said; !s.latest && left > 0 && len(rows) > left {
+		s.wait = slices.Clone(rows[left:])
+		s.said = speechRows
+		return rows[:left]
+	}
+	s.said += len(rows)
+	s.drop()
+	return rows
+}
+
+// take puts the output from s.told to n in s.wait, as far as it will be
+// said.
+func (s *termSpeech) take(n *Text) {
+	s.wait = append(s.wait, outputRows(s.output(s.told, n))...)
+	s.told = n
+	head, tail := max(0, speechRows-s.said), speechTail
+	if s.latest && head > 0 {
+		head, tail = 0, speechRows
+	}
+	if len(s.wait) > head+tail {
+		s.wait = slices.Delete(s.wait, head, len(s.wait)-tail)
+	}
+}
+
+// output is terminalOutput, but for a screen that an earlier one is back
+// on, as when a pager ends: only what is new on that is output.
+func (s *termSpeech) output(o, n *Text) string {
+	if !screenChanged(o.Value, n.Value) {
+		return terminalOutput(o, n)
+	}
+	for _, b := range slices.Backward(s.screens) {
+		if b = screenBack(b, n); b != nil {
+			return terminalOutput(b, n)
+		}
+	}
+	if !pageTurned(o, n) { // a pager's pages are not worth keeping
+		s.keepScreen(o)
+	}
+	return terminalOutput(o, n)
+}
+
+// keepScreen remembers o, which another screen takes the place of.
+func (s *termSpeech) keepScreen(o *Text) {
+	if blank(o.Value) || len(o.Value) > speechScreen || slices.Contains(s.screens, o) {
+		return
+	}
+	if len(s.screens) == speechScreens {
+		s.screens = slices.Delete(s.screens, 0, 1)
+	}
+	s.screens = append(s.screens, o)
+}
+
+// blank reports whether s has no text.
+func blank(s string) bool { return strings.Trim(s, " \n") == "" }
+
+// screenChanged reports whether nothing at the top of ov is left in nv, and
+// it did not scroll there. A blank screen is no part of what follows it:
+// programs clear the screen they leave.
+func screenChanged(ov, nv string) bool {
+	p, _ := commonEnds(ov, nv)
+	return !strings.Contains(strings.TrimLeft(ov[:p], " \n"), "\n") &&
+		(!blank(ov[p:]) || blank(ov)) && scrolledOff(ov, nv) == ""
+}
+
+// screenBack returns the part of the earlier screen b that n starts with,
+// or nil when n is not that screen. A few of its rows may have scrolled
+// off since.
+func screenBack(b, n *Text) *Text {
+	v, c := strings.TrimRight(b.Value, " \n"), charStart(b.Value, b.Caret)
+	for cut := 0; cut <= 3 && v != ""; cut++ {
+		if (cut == 0 || strings.Contains(v, "\n")) && strings.HasPrefix(n.Value, v) {
+			at := len(strings.TrimRight(b.Value, " \n")) - len(v)
+			return &Text{Value: b.Value[at:], Caret: max(0, c-at)}
+		}
+		_, v, _ = strings.Cut(v, "\n")
+	}
+	return nil
+}
+
+// terminalOutput returns what a terminal printed when its text o became n,
+// or "".
+func terminalOutput(o, n *Text) string {
+	o, n = aboveStatus(o, n)
+	oc, nc := charStart(o.Value, o.Caret), charStart(n.Value, n.Caret)
+	if oc == 0 && rowText(o.Value, 0) != "" {
+		// The cursor is out of view, or a full-screen program has it: what
+		// is before it now need not be new.
+		return ""
+	}
+	gone, at, del, ins := terminalEdit(o, n)
+	start := bytesAt(n.Value, at)
+	if start+len(ins) != nc && !pageTurned(o, n) || rewrapped(gone+del, ins) {
+		return ""
+	}
+	// The reader has said a letter typed just before the output, and one
+	// that went to another row: at the end of a full one, or in the command
+	// row of an editor.
+	if start != oc-len(gone) {
+		// Not written at the cursor, but over a row that starts the same:
+		// "123" over "100".
+		ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
+	} else if row, rest, ok := strings.Cut(ins, "\n"); ok && oneLetter(row) && rowText(o.Value, oc) != "" {
+		return rest
+	}
+	if oneLetter(strings.TrimLeft(ins, " \n")) {
+		return ""
+	}
+	return ins
+}
+
+// rowText is the row of s with byte c, without the blanks around it.
+func rowText(s string, c int) string {
+	start := len(rowsAbove(s, c))
+	row, _, _ := strings.Cut(s[start:], "\n")
+	return strings.TrimSpace(row)
+}
+
+// oneLetter reports whether s is one character. Blanks before it don't
+// count: a terminal's text may leave out those before the cursor, which
+// then come with the first letter. One after it is a prompt's.
+func oneLetter(s string) bool {
+	s = strings.TrimLeft(s, " ")
+	return s != "" && s != "\n" && segment.FirstGrapheme(s) == len(s)
+}
+
+// startsRow reports whether the change from o to n, in the caret's row, is
+// more than a letter on an empty one: a program asks for something
+// ("Password: "), or the prompt comes late. Letters are typed one by one.
+func startsRow(o, n *Text) bool {
+	oc, nc := charStart(o.Value, o.Caret), charStart(n.Value, n.Caret)
+	above := rowsAbove(n.Value, nc)
+	return above == rowsAbove(o.Value, oc) && rowText(o.Value, oc) == "" &&
+		!blank(n.Value[len(above):nc]) && !oneLetter(n.Value[len(above):nc])
+}
+
+// typedLetter reports whether the caret went past one letter in its row
+// that o did not have there. One row above may have changed with it, such
+// as an editor's title.
+func typedLetter(o, n *Text) bool {
+	oc, nc := charStart(o.Value, o.Caret), charStart(n.Value, n.Caret)
+	oa, na := rowsAbove(o.Value, oc), rowsAbove(n.Value, nc)
+	before, row := o.Value[len(oa):oc], n.Value[len(na):nc]
+	if o.Value == n.Value || !strings.HasPrefix(row, before) || !oneLetter(row[len(before):]) {
+		return false
+	}
+	if oa == na {
+		return true
+	}
+	// All but one row are at the start and the end.
+	p, e := commonEnds(oa, na)
+	return strings.Count(oa, "\n") == strings.Count(na, "\n") &&
+		!strings.Contains(oa[p:len(oa)-e], "\n") && !strings.Contains(na[p:len(na)-e], "\n")
+}
+
+// aboveStatus returns o and n without the last row, if only that is below
+// the caret and it changed: the status row of tmux or screen, with a clock
+// or the program's name.
+func aboveStatus(o, n *Text) (*Text, *Text) {
+	status := func(t *Text) int {
+		v, c := strings.TrimRight(t.Value, " \n"), charStart(t.Value, t.Caret)
+		start := strings.LastIndexByte(v, '\n') + 1
+		if start <= c {
+			return 0
+		}
+		_, below, _ := strings.Cut(v[c:start], "\n")
+		if !blank(below) {
+			return 0
+		}
+		return start
+	}
+	os, ns := status(o), status(n)
+	if os == 0 || ns == 0 || rowText(o.Value, os) == rowText(n.Value, ns) ||
+		strings.Count(o.Value[:os], "\n") != strings.Count(n.Value[:ns], "\n") {
+		return o, n
+	}
+	return &Text{Value: o.Value[:os], Caret: o.Caret}, &Text{Value: n.Value[:ns], Caret: n.Caret}
+}
+
+// pageTurned reports whether every row above the caret's gave way to
+// another, over the same last row: the next page of a pager. The change
+// ends above the prompt then (terminalChange), and a program that keeps
+// some rows, such as a table's head, draws its screen anew all the time.
+func pageTurned(o, n *Text) bool {
+	ov, nv := o.Value, n.Value
+	oc, nc := charStart(ov, o.Caret), charStart(nv, n.Caret)
+	oa, na := rowsAbove(ov, oc), rowsAbove(nv, nc)
+	if ov[len(oa):] != nv[len(na):] || rowText(nv, nc) == "" || strings.Count(nv[len(na):], "\n") > 0 ||
+		strings.Count(oa, "\n") != strings.Count(na, "\n") || strings.Count(oa, "\n") < 2 {
+		return false
+	}
+	for oa != "" {
+		var o, n string
+		o, oa, _ = strings.Cut(oa, "\n")
+		n, na, _ = strings.Cut(na, "\n")
+		if o == n && len(strings.TrimSpace(o)) > 3 { // "}" may be on both
+			return false
+		}
+	}
+	return true
+}
+
+// rewrapped reports whether ins is what del was, in rows of another length
+// or with more rows from above: the window changed its size.
+func rewrapped(del, ins string) bool {
+	rows := func(s string) int { return len(outputRows(s)) }
+	if rows(del) < 2 || rows(ins) < 2 {
+		return false
+	}
+	squeeze := strings.NewReplacer(" ", "", "\n", "")
+	d, i := squeeze.Replace(del), squeeze.Replace(ins)
+	return strings.HasSuffix(d, i) || rows(del) > 2 && strings.HasSuffix(i, d)
+}
+
+// outputRows are the rows of s worth saying: those with text, without the
+// blanks around it, and cut to speechText bytes.
+func outputRows(s string) (rows []string) {
+	for row := range strings.SplitSeq(s, "\n") {
+		if row = strings.TrimSpace(row); row == "" {
+			continue
+		}
+		if len(row) > speechText {
+			i := speechText
+			for i > 0 && !utf8.RuneStart(row[i]) {
+				i--
+			}
+			row = row[:i]
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// speechParts joins rows to texts of at most speechText bytes.
+func speechParts(rows []string) (parts []string) {
+	for _, row := range rows {
+		if k := len(parts) - 1; k >= 0 && len(parts[k])+1+len(row) <= speechText {
+			parts[k] += "\n" + row
+		} else {
+			parts = append(parts, row)
+		}
+	}
+	return parts
+}

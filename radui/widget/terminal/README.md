@@ -259,7 +259,7 @@ func main() {
 func (o *Output) Access(ac *widget.AccessContext)
 ```
 
-Access describes the Output as a read\-only terminal: its visible rows, one line per row.
+Access describes the Output as a read\-only terminal: its visible rows, one line per row. It has no cursor, so screen readers read it when asked, not as it grows.
 
 <a name="Output.AccessRequest"></a>
 ### func (\*Output) AccessRequest
@@ -518,7 +518,7 @@ NewView returns a View with no program. opt may be nil.
 func (v *View) Access(ac *widget.AccessContext)
 ```
 
-Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor.
+Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor. While the View has the keyboard, screen readers say what the program prints (package a11y, "Terminals").
 
 <a name="View.AccessRequest"></a>
 ### func (\*View) AccessRequest

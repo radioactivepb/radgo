@@ -343,3 +343,20 @@ Accessibility Inspector)
     of the element.
 85. Run `sw_vers` and note the macOS version and Mac model with the
     report.
+
+## N. Terminal (radgo #544, #545)
+
+Use the check program (`terminal-speech`, a shell in a
+`widget/terminal` View). Wait for the prompt after each step.
+
+- N1. On focus VoiceOver calls the terminal "edit text", not "text". y/n
+- N2. Type `echo hello`. Each letter is said once. y/n
+- N3. Left arrow through it: each letter the cursor moves to is said. y/n
+- N4. Return. "hello" and then the prompt are read, the prompt not before
+  the output. y/n
+- N5. `sudo -k; sudo true`: "Password:" is read. What is typed there is
+  not read. y/n
+- N6. `less /etc/services`: the first page is read, Space reads the next
+  page, and after `q` only the prompt is read, not the earlier screen. y/n
+- N7. Quick navigation (Left and Right together) and VO-arrows still go
+  through the terminal's lines. y/n

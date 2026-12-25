@@ -344,7 +344,7 @@ func playKeys(ses *session, all map[string]result, why map[string]string) {
 				k.Event = keys.Release
 			}
 		}
-		modes := keys.Modes{KittyFlags: uint8(num("key_encoding_flags")), AppCursor: c.Key["cursor_key_mode"] == true}
+		modes := keys.Modes{KittyFlags: keys.KittyFlags(num("key_encoding_flags")), AppCursor: c.Key["cursor_key_mode"] == true}
 		name := fmt.Sprintf("keys/%s,mods=%d,flags=%d", key, held, modes.KittyFlags)
 		for _, x := range []string{"action", "text", "alternate_key"} {
 			if v, ok := c.Key[x]; ok {

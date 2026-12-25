@@ -28,9 +28,9 @@ type Painter struct {
 
 	mu       sync.Mutex
 	pictures map[pictureKey]*picture
-	size     int                // of the pictures
-	shadows  int                // bytes of the shadows that are with them
-	places   map[place]*picture // the large ones; see largePicture
+	size     int              // of the pictures
+	shadows  int              // bytes of the shadows that are with them
+	places   map[place]placed // see largePicture
 	spare    []spare
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
@@ -67,6 +67,7 @@ type picture struct {
 	full    image.Rectangle // of a shadow: see paintShadow
 	key     pictureKey
 	tiles   []uint64 // of a large one; it never changes
+	placed  bool     // it is in places
 }
 
 const (
@@ -89,7 +90,7 @@ func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(),
 		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
-		pictures: map[pictureKey]*picture{}, places: map[place]*picture{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
+		pictures: map[pictureKey]*picture{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
 }
@@ -285,8 +286,8 @@ func (p *Painter) forget(k pictureKey) device.Texture {
 		p.size -= x.size
 	}
 	delete(p.pictures, k)
-	if x.tiles != nil {
-		maps.DeleteFunc(p.places, func(_ place, y *picture) bool { return x == y })
+	if x.placed {
+		maps.DeleteFunc(p.places, func(_ place, y placed) bool { return x == y.picture })
 	}
 	if x.page != nil {
 		return nil
@@ -318,10 +319,13 @@ func (p *Painter) Close() {
 func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (device.Texture, image.Point, error) {
 	k := pictureKey{w: s.W, h: s.H}
 	var tiles []uint64
-	if s.W*s.H >= largePicture {
+	large, frozen := s.W*s.H >= largePicture, s.Frozen()
+	if large || frozen != 0 {
 		if x := p.placed(c, s, part); x != nil {
 			return x.texture, x.at, nil
 		}
+	}
+	if large {
 		tiles = p.tiles(s, tilesOf(image.Rect(0, 0, s.W, s.H)))
 		k.hash = hashWords(p.seed, tiles)
 	} else {
@@ -364,11 +368,12 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (devi
 	if x.used = p.clock; x.page != nil {
 		x.page.used = p.clock
 	}
-	if tiles != nil {
+	if large || frozen != 0 {
 		if len(p.places) >= mostPlaces {
 			clear(p.places)
 		}
-		p.places[placeOf(s)] = x
+		p.places[placeOf(s)] = placed{x, frozen}
+		x.placed = true
 	}
 	return x.texture, x.at, nil
 }

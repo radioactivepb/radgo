@@ -15,6 +15,7 @@ package ccitt
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 // MaxColumns is the widest row Decode accepts.
@@ -108,6 +109,7 @@ type decoder struct {
 	damaged  int
 	eol      bool // the last row started with an EOL
 	long     bool // the last row's runs went past Columns
+	cut      bool // the data ended inside a row
 }
 
 func (d *decoder) run() error {
@@ -147,6 +149,7 @@ func (d *decoder) run() error {
 			return nil
 		case errors.Is(err, errEndOfData):
 			// Truncated data: end the row in the colour it was in.
+			d.cut = true
 			d.emit()
 			return nil
 		case !d.resyncs() || errors.Is(err, ErrUncompressed) && !d.p.NoUncompressed:
@@ -588,3 +591,28 @@ var errEndOfData = errors.New("ccitt: end of data")
 
 // errRowEOL is an EOL where a run's first code was expected.
 var errRowEOL = fmt.Errorf("%w: EOL inside a row", ErrFormat)
+
+// DecodeMMR decodes rows rows of Group 4 data as JBIG2 has it (ITU-T T.88
+// 6.2.6): black is 1, the data need not end with an end-of-block code, and
+// other data may follow it. used is the number of bytes read, with an
+// end-of-block code after the last row if there is one. Data that ends before
+// the last row is ErrFormat. The caller bounds columns times rows.
+func DecodeMMR(data []byte, columns, rows int) (out []byte, used int, err error) {
+	if columns <= 0 || columns > MaxColumns || rows <= 0 {
+		return nil, 0, fmt.Errorf("%w: %d columns, %d rows", ErrFormat, columns, rows)
+	}
+	d := &decoder{r: bitReader{data: data}, p: Params{K: -1, Columns: columns, Rows: rows, BlackIs1: true}, max: math.MaxInt64}
+	d.stride = (columns + 7) / 8
+	d.ref = append(d.ref, columns, columns)
+	if err := d.run(); err != nil {
+		return nil, 0, err
+	}
+	if d.rows < rows || d.cut {
+		return nil, 0, fmt.Errorf("%w: %d of %d rows", ErrFormat, d.rows, rows)
+	}
+	if d.r.peek(24) == 0x001001 {
+		d.r.skip(24)
+	}
+	d.r.align()
+	return d.out, int(min(d.r.pos/8, int64(len(data)))), nil
+}

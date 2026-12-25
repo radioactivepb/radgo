@@ -24,8 +24,9 @@ var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLar
 
 // ErrImageFilter is returned by ReadStream for streams whose last filter
 // produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather
-// than samples. Reader.DecodeImage decodes the DCTDecode ones to pixels;
-// Reader.RawStream returns the data as stored, for another image decoder.
+// than samples. Reader.DecodeImage decodes the DCTDecode and JBIG2Decode
+// ones to pixels; Reader.RawStream returns the data as stored, for another
+// image decoder.
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 
 // UnsupportedFilterError is returned, as a *UnsupportedFilterError, for

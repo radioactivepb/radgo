@@ -187,7 +187,7 @@ func (r *Reader) RawStream(s *Stream) ([]byte, error) {
 }
 
 // ReadStream returns the stream data with every filter applied.
-// ReadStreamInfo also says whether the data was damaged.
+// ReadStreamInfo also says whether the data was cut short or damaged.
 func (r *Reader) ReadStream(s *Stream) ([]byte, error) {
 	return r.readStream(s, nil)
 }
@@ -195,12 +195,14 @@ func (r *Reader) ReadStream(s *Stream) ([]byte, error) {
 // StreamInfo says what one read of a stream did. Later versions may add
 // fields.
 type StreamInfo struct {
+	// Stored is the length of the data as stored, after decryption: what
+	// the first filter reads. It is 0 when the data could not be read or
+	// was past the limit.
+	Stored int64
 	// Stages has an entry for each filter that was run, in the order of
 	// the stream's Filter. A filter that failed is the last one. A Crypt
 	// filter and a closing image filter are not run and have none; a
 	// stream without filters has none either, and its data is as stored.
-	// There are none when the stored data could not be read or was past
-	// the limit.
 	Stages []FilterStage
 }
 
@@ -218,15 +220,17 @@ type FilterStage struct {
 	// one byte past that limit. A FlateDecode that finds nothing it can use
 	// counts as 0.
 	Out int64
-	// Damaged is set when the filter's data breaks off, lacks the end mark
-	// its format has, or is wrong, or when its parameters cannot be right,
-	// so that the output may lack a part, hold a wrong one, or be missing
-	// altogether. For a fax it is also set when rows are missing: fewer
-	// than Rows, or than the image's Height where that is less or there is
-	// no Rows. FlateDecode data that lacks only its checksum, or only its
-	// last, empty block after a flush, is not damaged. Not all damage can
-	// be told from the data, and how much of it is found may change: false
-	// is no proof that the data is whole.
+	// Cut is set when the filter's data ends early: before the end mark
+	// its format has or, for a fax, before its rows (fewer than Rows, or
+	// than the image's Height where that is less or there is no Rows). The
+	// output may lack the rest. FlateDecode data that lacks only its
+	// checksum, or only its last, empty block after a flush, is not cut.
+	Cut bool
+	// Damaged is set when the filter's data holds something that is wrong,
+	// or its parameters cannot be right, so that the output may hold a
+	// wrong part or stop before the end. Not all damage can be told from
+	// the data, and how much of it is found may change: Cut and Damaged
+	// both false is no proof that the data is whole.
 	Damaged bool
 	// BadChecksum is set when FlateDecode data was decoded to its end but
 	// does not match its checksum. Some bytes may be wrong; some writers
@@ -235,10 +239,10 @@ type FilterStage struct {
 }
 
 // ReadStreamInfo is ReadStream, and also says what each filter read and
-// wrote and whether its data was damaged. The data and the error are
+// wrote and whether its data was cut short or damaged. The data and the error are
 // those of ReadStream; the StreamInfo is filled when the read fails too,
-// as far as the read got, and on every call. Damaged data is often no
-// error: what comes before the damage is returned, as viewers show it.
+// as far as the read got, and on every call. Cut or damaged data is often
+// no error: what comes before the damage is returned, as viewers show it.
 func (r *Reader) ReadStreamInfo(s *Stream) ([]byte, StreamInfo, error) {
 	var info StreamInfo
 	r.mu.Lock()
@@ -392,6 +396,9 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass, info *Stream
 		return nil, nil, err
 	}
 	r.spend(ps, int64(len(data)))
+	if info != nil {
+		info.Stored = int64(len(data))
+	}
 	for i, st := range p.steps {
 		if isImageFilter(st.name) {
 			if i == len(p.steps)-1 {
@@ -419,7 +426,13 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass, info *Stream
 		r.spend(ps, n)
 		if stage != nil {
 			stage.Out = n
-			stage.Damaged = stage.Damaged || errors.Is(err, ErrMalformed)
+			switch {
+			case !errors.Is(err, ErrMalformed):
+			case errors.Is(err, io.ErrUnexpectedEOF):
+				stage.Cut = true
+			default:
+				stage.Damaged = true
+			}
 		}
 		if err != nil {
 			if errors.Is(err, ErrTooLarge) && limit < r.maxStream(ps) {
@@ -469,7 +482,8 @@ func noteCut(stage *FilterStage, cut error, deflate []byte, max int64) {
 	case stage == nil || cut == nil:
 	case errors.Is(cut, zlib.ErrChecksum):
 		stage.BadChecksum = true
-	case errors.Is(cut, io.ErrUnexpectedEOF) && wholeDeflate(deflate, max):
+	case errors.Is(cut, io.ErrUnexpectedEOF):
+		stage.Cut = !wholeDeflate(deflate, max)
 	default:
 		stage.Damaged = true
 	}
@@ -482,32 +496,42 @@ func intParm(d Dict, k Name, def int) int {
 	return def
 }
 
+// flaws are the faults that a filter passes over (FilterStage.Cut and
+// Damaged).
+type flaws uint8
+
+const (
+	flawCut flaws = 1 << iota
+	flawDamaged
+)
+
 // applyFilter decodes data with one filter, producing at most max bytes.
 // When the filter fails after decoding, the decoded bytes may come back
 // with the error so the caller can charge them; they are not output. With
-// stage not nil, damage that the filter passed over is noted there.
+// stage not nil, faults that the filter passed over are noted there.
 func applyFilter(name Name, parms Dict, data []byte, max int64, stage *FilterStage) ([]byte, error) {
 	var out []byte
 	var err error
-	damaged := false
+	var found flaws
 	switch name {
 	case "FlateDecode":
 		out, err = inflateStage(data, max, stage)
 	case "LZWDecode":
-		out, damaged, err = lzwDecode(data, intParm(parms, "EarlyChange", 1) != 0, max)
+		out, found, err = lzwDecode(data, intParm(parms, "EarlyChange", 1) != 0, max)
 	case "ASCIIHexDecode":
-		out, damaged = asciiHexDecode(data)
+		out, found = asciiHexDecode(data)
 	case "ASCII85Decode":
-		out, damaged = ascii85Decode(data)
+		out, found = ascii85Decode(data)
 	case "RunLengthDecode":
-		out, damaged, err = runLengthDecode(data, max)
+		out, found, err = runLengthDecode(data, max)
 	case "CCITTFaxDecode":
 		return ccittDecode(data, parms, max, stage)
 	default:
 		return nil, &UnsupportedFilterError{name}
 	}
-	if stage != nil && damaged {
-		stage.Damaged = true
+	if stage != nil {
+		stage.Cut = stage.Cut || found&flawCut != 0
+		stage.Damaged = stage.Damaged || found&flawDamaged != 0
 	}
 	if err != nil {
 		return nil, err
@@ -574,9 +598,9 @@ func inflateStage(data []byte, max int64, stage *FilterStage) ([]byte, error) {
 	return nil, fmt.Errorf("%w: flate: %w", ErrMalformed, err)
 }
 
-// lzwDecode reports damaged when the data ends without its end code or has
-// a code that cannot be.
-func lzwDecode(data []byte, early bool, max int64) (out []byte, damaged bool, err error) {
+// lzwDecode finds the data cut when it ends without its end code, and
+// damaged when it has a code that cannot be.
+func lzwDecode(data []byte, early bool, max int64) (out []byte, found flaws, err error) {
 	type entry struct {
 		prefix int32
 		c      byte
@@ -628,10 +652,10 @@ func lzwDecode(data []byte, early bool, max int64) (out []byte, damaged bool, er
 			next, width, prev = 258, 9, -1
 			continue
 		case code == 257:
-			return out, false, nil
+			return out, 0, nil
 		case prev < 0:
 			if code > 255 {
-				return out, true, nil
+				return out, flawDamaged, nil
 			}
 			emit(code)
 		case code < next:
@@ -648,22 +672,22 @@ func lzwDecode(data []byte, early bool, max int64) (out []byte, damaged bool, er
 				next++
 			}
 		default:
-			return out, true, nil // corrupt: keep what we have
+			return out, flawDamaged, nil // corrupt: keep what we have
 		}
 		prev = code
 		if int64(len(out)) > max {
-			return nil, false, ErrTooLarge
+			return nil, 0, ErrTooLarge
 		}
 		if next+e >= 1<<width && width < 12 {
 			width++
 		}
 	}
-	return out, true, nil
+	return out, flawCut, nil
 }
 
-// asciiHexDecode reports damaged when the data lacks its '>' or has bytes
-// that are neither digits nor space; those are skipped.
-func asciiHexDecode(data []byte) (out []byte, damaged bool) {
+// asciiHexDecode finds the data cut when it lacks its '>', and damaged when
+// it has bytes that are neither digits nor space; those are skipped.
+func asciiHexDecode(data []byte) (out []byte, found flaws) {
 	out = make([]byte, 0, len(data)/2)
 	hi := -1
 	ended := false
@@ -674,7 +698,9 @@ func asciiHexDecode(data []byte) (out []byte, damaged bool) {
 		}
 		v := unhex(c)
 		if v < 0 {
-			damaged = damaged || !isSpace(c)
+			if !isSpace(c) {
+				found |= flawDamaged
+			}
 			continue
 		}
 		if hi < 0 {
@@ -687,13 +713,16 @@ func asciiHexDecode(data []byte) (out []byte, damaged bool) {
 	if hi >= 0 {
 		out = append(out, byte(hi<<4))
 	}
-	return out, damaged || !ended
+	if !ended {
+		found |= flawCut
+	}
+	return out, found
 }
 
-// ascii85Decode reports damaged when the data lacks its '~', has bytes that
-// cannot be there (they are skipped), a group above 32 bits or a last group
-// of one character.
-func ascii85Decode(data []byte) (out []byte, damaged bool) {
+// ascii85Decode finds the data cut when it lacks its '~', and damaged when it
+// has bytes that cannot be there (they are skipped), a group above 32 bits
+// or, before the '~', a last group of one character.
+func ascii85Decode(data []byte) (out []byte, found flaws) {
 	if i := bytes.Index(data, []byte("<~")); i >= 0 && bytes.TrimSpace(data[:i]) == nil {
 		data = data[i+2:]
 	}
@@ -712,11 +741,11 @@ func ascii85Decode(data []byte) (out []byte, damaged bool) {
 			out = append(out, 0, 0, 0, 0)
 			continue
 		case c < '!' || c > 'u':
-			damaged = true
+			found |= flawDamaged
 			continue
 		}
 		if n == 4 && v > (math.MaxUint32-uint32(c-'!'))/85 {
-			damaged = true
+			found |= flawDamaged
 		}
 		v = v*85 + uint32(c-'!')
 		n++
@@ -728,32 +757,38 @@ func ascii85Decode(data []byte) (out []byte, damaged bool) {
 end:
 	if n > 1 {
 		for i := n; i < 5; i++ {
-			if i == 4 && v > (math.MaxUint32-84)/85 {
-				damaged = true
+			if ended && i == 4 && v > (math.MaxUint32-84)/85 {
+				found |= flawDamaged
 			}
 			v = v*85 + 84
 		}
 		b := []byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}
 		out = append(out, b[:n-1]...)
 	}
-	return out, damaged || !ended || n == 1
+	switch {
+	case !ended:
+		found |= flawCut
+	case n == 1:
+		found |= flawDamaged
+	}
+	return out, found
 }
 
-// runLengthDecode reports damaged when the data ends without its end mark.
-func runLengthDecode(data []byte, max int64) (out []byte, damaged bool, err error) {
+// runLengthDecode finds the data cut when it ends without its end mark.
+func runLengthDecode(data []byte, max int64) (out []byte, found flaws, err error) {
 	for i := 0; i < len(data); {
 		n := int(data[i])
 		i++
 		switch {
 		case n == 128:
-			return out, false, nil
+			return out, 0, nil
 		case n < 128:
 			end := min(i+n+1, len(data))
 			out = append(out, data[i:end]...)
 			i = end
 		default:
 			if i >= len(data) {
-				return out, true, nil
+				return out, flawCut, nil
 			}
 			for k := 0; k < 257-n; k++ {
 				out = append(out, data[i])
@@ -761,10 +796,10 @@ func runLengthDecode(data []byte, max int64) (out []byte, damaged bool, err erro
 			i++
 		}
 		if int64(len(out)) > max {
-			return nil, false, ErrTooLarge
+			return nil, 0, ErrTooLarge
 		}
 	}
-	return out, true, nil
+	return out, flawCut, nil
 }
 
 // predict undoes a PNG or TIFF predictor.

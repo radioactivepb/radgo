@@ -18,8 +18,8 @@ import (
 // is too when Rows is less and EndOfBlock is true, since the end-of-block
 // code and not Rows then ends the data (table 11).
 //
-// With stage not nil, rows that are cut, replaced or missing are noted
-// there.
+// With stage not nil, rows that are cut or missing, and damaged rows that
+// were replaced, are noted there.
 func ccittDecode(data []byte, parms Dict, limit int64, stage *FilterStage) ([]byte, error) {
 	p := ccitt.Params{
 		K:                      intParm(parms, "K", 0),
@@ -57,7 +57,7 @@ func ccittDecode(data []byte, parms Dict, limit int64, stage *FilterStage) ([]by
 			}
 			short = whole < want || cut && want == 0
 		}
-		stage.Damaged = replaced || short
+		stage.Cut, stage.Damaged = short, replaced
 	}
 	switch {
 	case err == nil:

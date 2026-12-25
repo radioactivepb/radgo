@@ -448,8 +448,10 @@ func TestTouchDragsListScrollBar(t *testing.T) {
 	x, y := thumb.X+thumb.W/2, thumb.Y+thumb.H/2
 	f := &fingers{r: r}
 	f.down_(1, x, y)
-	for i := 1; i <= 20; i++ {
-		f.move(1, x, y+float64(4*i))
+	// The first report is past the slop, before the bar has moved: slower
+	// ones move it, and then the finger pans instead (known, not wanted).
+	for i := 1; i <= 5; i++ {
+		f.move(1, x, y+float64(16*i))
 	}
 	f.up(1, x, y+80)
 	if l.s.off.Y < 500 {

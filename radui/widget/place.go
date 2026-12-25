@@ -27,6 +27,7 @@ type readPlace struct {
 	off   gfx.Point // the offset it was taken at, or last put at
 
 	atTop, atEnd bool
+	log          bool    // read-only: at its end the end matters, not the caret
 	top          int     // offset (CodeEditor: line) of the first line in view
 	frac         float64 // how far into that line the view starts, of its height
 	caretIn      bool
@@ -44,7 +45,7 @@ func (p *readPlace) caretAt(y, top, h, pad, viewH, limit float64) float64 {
 		return y
 	case p.atTop && seen(0):
 		return 0
-	case p.atEnd && seen(limit):
+	case p.atEnd && (p.log || seen(limit)):
 		return limit
 	}
 	y = top - p.rel*viewH
@@ -100,6 +101,7 @@ func (a *TextArea) holdPlace() {
 	p.held = readPlace{
 		ok: true, rev: p.rev, caret: caret, off: off,
 		atTop: off.Y <= 0, atEnd: off.Y > 0 && off.Y >= a.s.content.H-view-1,
+		log: a.ed.readOnly,
 		top: ln.Start, frac: (off.Y - pad - (ln.Y - ln.Ascent)) / h,
 		caretIn: pad+bot > off.Y && pad+top < off.Y+view,
 		rel:     (pad + top - off.Y) / view,
@@ -190,6 +192,7 @@ func (c *CodeEditor) restorePlace(was Size) (gfx.Point, bool) {
 		*h = readPlace{
 			ok: true, rev: uint64(c.buf.Len()), lines: c.buf.LineCount(), caret: at, off: off,
 			atTop: off.Y <= 0, atEnd: off.Y > 0 && off.Y >= oldMax-1,
+			log: c.readOnly,
 			top: top, frac: (off.Y - old.pad - oldTop(top)) / old.lineH,
 			caretIn: ct+old.lineH > off.Y && ct < off.Y+view,
 			rel:     (ct - off.Y) / view,

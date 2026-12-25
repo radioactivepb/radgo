@@ -24,7 +24,6 @@ radlib/sys/fswatch: Watcher.Remove: on a recursive root it also ends the watches
 radlib/app/build: Step.Inputs: an input that is also the exact name of an existing file or directory (such as "icon [large].png") now includes it as well as what the pattern matches, and only what the caller wrote is a pattern (the project root is never matched) — v2.0.0 — a project path with "[", "*" or "?" emptied every step's inputs, so cached steps stayed up to date for changed files (#522)
 radlib/text/highlight: Grammar.TokenizeLine, Grammar.Tokenize and WriteHTML: a line over DefaultMaxLineLength (20,000) bytes is one token with the scopes open at its start (written in one style) and leaves the state unchanged, as the Highlighter already did — v2.0.0 — tokenizing one line is quadratic in its length for many grammars; 200 KB of minified JavaScript took 30 s (#524)
 radlib/auth/jose: Encrypt: an empty, non-nil EncryptOptions.AAD now means no AAD (no "aad" member, compact serialization allowed) instead of authenticating protected + "." — v2.0.0 — RFC 7516 section 7.2.1; the serialized token left out "aad":"" and failed to decrypt (#531)
-radlib/sys/portal: OpenContext, Open, Portal.OpenFile, Portal.OpenFolder, Portal.SaveFile, Portal.Screenshot, Portal.RequestBackground, FileOptions.Multiple: OpenContext removed (Open takes its ctx); OpenFile takes its multiple argument as FileOptions.Multiple, which OpenFolder honours too; FileOptions, ScreenshotOptions and BackgroundOptions became pointers, nil meaning the zero value — v0.7.0 — one constructor with a context, and options passed one way, as PrintOptions already was
 
 # radui (was radui-go)
 radui: -: now requires git.radon.win/radon/radlib-go/v2 instead of radlib-go v1; the radlib types in the API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are radlib-go/v2 types, so apps import radlib-go/v2 beside radui-go/v2 — v2.0.0 — two radlib copies in one app would have types that do not match (#119)
@@ -39,12 +38,6 @@ radlib/crypto/bcrypt: CompareOptions.MaxCost: a negative value means no limit be
 radlib/font/sysfont: Match: a variable font counts at every weight of its axis, so it is picked over a static face of a near weight; draw it at the weight with sfnt.Font.Instance — v0.6.0 — the old answer missed weights the font has (#292)
 radlib/app/pack: FlatpakOptions.RuntimeVersion: empty (and nil options) means "26.08" instead of "24.08" — v0.6.0 — one default with app/build, on a runtime that still gets updates
 
-# radgo 0.7
-radlib/script/js/ast: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/script/js/ast — v0.7.0 — no parser or engine builds its trees yet (API.md keeps such designs out of the public tree)
-radlib/web/fetch: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/fetch — v0.7.0 — it has no loader, so it cannot load anything
-radlib/web/origin: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/origin — v0.7.0 — not ready for use in applications, and only web/fetch used it
-radlib/text/ocr: NewBuiltin and Builtin and ErrModel and Options.MinConfidence: removed — v0.7.0 — no character model exists, so NewBuiltin always returned ErrModel
-
 # radgo 0.7: marks that the package doc of radui/window had in words only.
 radui/window: App.NewCursor: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: App.ReleaseCursor: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
@@ -53,18 +46,18 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
-# radgo 0.7
+
+# radgo 0.7: the breaks of the 1.0 API list.
+radlib/sys/portal: OpenContext, Open, Portal.OpenFile, Portal.OpenFolder, Portal.SaveFile, Portal.Screenshot, Portal.RequestBackground, FileOptions.Multiple: OpenContext removed (Open takes its ctx); OpenFile takes its multiple argument as FileOptions.Multiple, which OpenFolder honours too; FileOptions, ScreenshotOptions and BackgroundOptions became pointers, nil meaning the zero value — v0.7.0 — one constructor with a context, and options passed one way, as PrintOptions already was
+radlib/script/js/ast: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/script/js/ast — v0.7.0 — no parser or engine builds its trees yet (API.md keeps such designs out of the public tree)
+radlib/web/fetch: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/fetch — v0.7.0 — it has no loader, so it cannot load anything
+radlib/web/origin: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/origin — v0.7.0 — not ready for use in applications, and only web/fetch used it
+radlib/text/ocr: NewBuiltin and Builtin and ErrModel and Options.MinConfidence: removed — v0.7.0 — no character model exists, so NewBuiltin always returned ErrModel
 radlib/sys/hotkey: Register: takes *Options instead of Options; nil means all defaults — v0.7.0 — as other calls with an options struct, so a caller with nothing to set passes nil
-# radgo 0.7
 radlib/sys/elevate: ErrCanceled: removed; it became ErrCancelled — v0.7.0 — one spelling across radgo, as sys/portal, sys/screenshot, net/lsp and widget/print have it
 radui/widget/tray: Status and Active and Passive and NeedsAttention: became sys/tray's Status, a string, instead of a uint8; the zero value is "" (shows as Active, is not equal to Active) — v0.7.0 — one type for one thing in both packages
-
-# radgo 0.7: the breaks of the API list.
 radlib/encoding/uuid: Nil and Max: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program; the standard library's uuid has functions, and the package becomes Stable
-
-# radgo 0.7: the breaks of the API list.
 radlib/sys/ffi: RTLD_DEFAULT: became a Library on macOS, as it is on Linux — v0.7.0 — one type on every system, so RTLD_DEFAULT.Sym works on both
 radlib/sys/dirs: Apart, Same, Inside and Holds: constant value changed, each is one higher, as Unknown is the new zero value, which Compare returns with an error instead of Apart — v0.7.0 — the zero value read as apart, which looks safe, when nothing could be told
 radui/widget: SnippetStop.Ranges: became []SnippetRange (Start and End) instead of [][2]int — v0.7.0 — named fields say what the two numbers are, and the slice of pairs could not have been changed once snippets are Stable
-
 radlib/sys/pty: Open and Start and SetSize and Size and ForegroundPgrp and Canonical: Open and Start return a *Pty instead of an *os.File, and the four others were removed as functions and became methods of Pty — v0.7.0 — on Windows SetSize knew only the very *os.File from Start, the output ended with EIO on Linux and io.EOF on Windows, and after Fd a Close left a waiting Read stuck and the program running; the package is Experimental

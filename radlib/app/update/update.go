@@ -93,6 +93,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/crypto/minisign"
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/internal/vercmp"
 )
 
@@ -217,7 +218,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	base, err := url.Parse(u.ManifestURL)
+	base, err := redact.Parse(u.ManifestURL)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +360,7 @@ func (u *Updater) open(ctx context.Context, rawURL string) (*http.Response, erro
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("update: GET %s: %s", rawURL, resp.Status)
+		return nil, fmt.Errorf("update: GET %s: %s", redact.URL(rawURL), resp.Status)
 	}
 	return resp, nil
 }
@@ -375,7 +376,7 @@ func (u *Updater) get(ctx context.Context, rawURL string, limit int64) ([]byte, 
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("update: %s is larger than %d bytes", rawURL, limit)
+		return nil, fmt.Errorf("update: %s is larger than %d bytes", redact.URL(rawURL), limit)
 	}
 	return b, nil
 }

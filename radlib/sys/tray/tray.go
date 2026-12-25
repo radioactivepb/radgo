@@ -117,10 +117,8 @@
 // of at the pointer; that is fixed since (#113), not tried by hand again.
 //
 // OnMenu, CloseMenu and changing an open menu are new in 0.6. They were
-// tried on Windows 11 and macOS 27. On Linux they are tested against a
-// fake panel on a private bus; what the panels send was read in the
-// sources of KDE Plasma 6.6.4 and GNOME's AppIndicator extension 57, and
-// neither has been tried.
+// tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried:
+// what it sends was read in the source of its AppIndicator extension 57.
 //
 // # Windows limits
 //

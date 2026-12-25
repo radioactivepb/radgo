@@ -511,7 +511,7 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
 		// Password fields bypass the input method (as NSSecureTextField
 		// does): the press is typed with the keyboard layout below.
-		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 {
+		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 && !b.optionIsAlt(cw) {
 			// The input method sees the press first. While it composes,
 			// the press is its own and the app gets IMEEvents instead.
 			composing, typed := b.imeKeyDown(cw, ev)
@@ -767,9 +767,15 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 		b.trackKey(code, false)
 	}
 	key := macKey(code, b.keys.TranslatePlain(code))
+	// An Option that is Alt chooses no character (SetOptionAsAlt).
+	alt := pressed && b.optionIsAlt(cw)
+	held := b.mods
+	if alt {
+		held &^= ModAlt
+	}
 	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods,
-		Layout: macLayout(code, b.mods, pressed)})
-	if !pressed || ev == 0 {
+		Layout: macLayout(code, held, pressed)})
+	if !pressed || ev == 0 || alt {
 		return
 	}
 	// Command and Control combinations are shortcuts, not text.
@@ -783,6 +789,21 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 	if text != "" && printable(text) && !funcKeyText(text) {
 		b.app.push(TextEvent{cw.w, text})
 	}
+}
+
+// optionIsAlt reports whether an Option key that is held is Alt for a
+// press in cw (SetOptionAsAlt).
+func (b *cocoaBackend) optionIsAlt(cw *cocoaWindow) bool {
+	o := cw.w.Toplevel().optionAsAlt
+	if o == OptionAsAltNone || b.flags&darwin.FlagOption == 0 {
+		return false
+	}
+	left, right := b.flags&deviceLeftOption != 0, b.flags&deviceRightOption != 0
+	if !left && !right { // an event made by a program, without them
+		left, right = slices.Contains(b.keysDown, 0x3A), slices.Contains(b.keysDown, 0x3D)
+		left = left || !right
+	}
+	return o.acts(left, right, func() bool { return usLayoutID(tisLayoutID()) })
 }
 
 // funcKeyText reports AppKit's private-use characters for function and

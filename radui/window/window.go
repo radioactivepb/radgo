@@ -532,6 +532,7 @@ type Window struct {
 	closed        bool
 	hidden        bool // by Hide
 	state         WindowState
+	optionAsAlt   OptionAsAlt    // SetOptionAsAlt
 	customOption  bool           // Options.CustomTitleBar
 	preferSystem  bool           // Options.PreferSystemTitleBar
 	undecorated   bool           // Options.Undecorated, SetDecorated

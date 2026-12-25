@@ -420,11 +420,13 @@ func (l *List) Selected() []int {
 
 // SelectedIndex returns the first selected row, or -1.
 func (l *List) SelectedIndex() int {
-	s := l.Selected()
-	if len(s) == 0 {
-		return -1
+	first := -1
+	for i := range l.selected {
+		if first < 0 || i < first {
+			first = i
+		}
 	}
-	return s[0]
+	return first
 }
 
 // IsSelected reports whether row i is selected.
@@ -443,10 +445,42 @@ func (l *List) Select(i int) {
 	l.Invalidate()
 }
 
+// SetSelected selects the rows in rows and no others, without calling
+// OnSelect: Select for several rows, to put a selection back after the
+// app sorted or reloaded them, say. The cursor and the anchor of a Shift
+// range go to the first one selected, which is scrolled into view, so
+// give the row the cursor belongs on first. Rows outside the list and
+// section headers are passed over, and a list without Multi takes only
+// the first. No rows clears the selection.
+//
+// Experimental: new in 0.7.
+func (l *List) SetSelected(rows []int) {
+	clear(l.selected)
+	first := -1
+	for _, i := range rows {
+		if i < 0 || i >= l.count || l.IsSectionHeader(i) {
+			continue
+		}
+		l.selected[i] = true
+		if first < 0 {
+			first = i
+		}
+		if !l.Multi {
+			break
+		}
+	}
+	if first >= 0 {
+		l.cursor, l.anchor = first, first
+		l.ScrollToRow(first)
+	}
+	l.Invalidate()
+}
+
 // ScrollToRow scrolls the least distance that shows row i completely, and stops any
 // scroll animation in progress. It does not select the row. A row
 // taller than the list shows its top. The offset is clamped to the
-// content.
+// content. In a list with section headers the row is shown clear of the
+// header pinned at the top.
 //
 // In a variable-height list the row is measured on the way, so it
 // lands where asked even when its height was only estimated.
@@ -456,7 +490,8 @@ func (l *List) ScrollToRow(i int) {
 		return
 	}
 	h := l.rowH()
-	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
+	above := l.pinnedAbove(i)
+	l.s.reveal(gfx.Rect{Y: float64(i)*h - above, W: 1, H: h + above})
 	l.syncRows()
 }
 

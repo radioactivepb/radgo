@@ -38,6 +38,10 @@
 // report back on compositors with version 1 of the protocol, such as
 // KDE's KWin 5.27.
 //
+// A compositor that refuses the notification, or hangs up on being asked,
+// is taken not to have it. One that drops the connection later, as on a
+// restart, is dialed again, at most once in 5 seconds.
+//
 // The lock state comes from the screen saver service (KDE) or logind's
 // LockedHint (GNOME, KDE). A locker that sets neither is not seen.
 //

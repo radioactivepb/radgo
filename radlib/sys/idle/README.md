@@ -30,6 +30,8 @@ Idle time comes from the first of these that answers:
 
 Under Wayland only GNOME tells how long the user has already been idle. On KDE Plasma and the other compositors Time returns ErrUnsupported, and Watch is the way to learn it: the compositor reports when the threshold has passed without input, counted from the call to Watch at the earliest, so a user who was already away is reported idle one threshold later. Watch's Event.For is then the threshold plus the time since. An inhibitor (a video playing) holds the report back on compositors with version 1 of the protocol, such as KDE's KWin 5.27.
 
+A compositor that refuses the notification, or hangs up on being asked, is taken not to have it. One that drops the connection later, as on a restart, is dialed again, at most once in 5 seconds.
+
 The lock state comes from the screen saver service (KDE) or logind's LockedHint (GNOME, KDE). A locker that sets neither is not seen.
 
 ### Status

@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows).
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too; from Open, Rows and ReadAll such an error also matches ErrFormat.
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")

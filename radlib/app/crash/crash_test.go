@@ -523,6 +523,13 @@ func TestRedact(t *testing.T) {
 		{"/home/al", "linux", "/HOME/AL/x", "/HOME/AL/x"},
 		{"/Users/al", "darwin", "/users/AL/x", "~/x"},
 		{`C:\Users\al`, "windows", `c:\users\al\x C:/Users/al/y`, `~\x ~/y`},
+		// quoted by %q or slog's TextHandler, once and twice
+		{`C:\Users\al`, "windows", `path="C:\\Users\\al\\My Documents\\a" C:\\Users\\alan "C:\\Users\\al"`, `path="~\\My Documents\\a" C:\\Users\\alan "~"`},
+		{`C:\Users\Al B`, "windows", `msg="open \"C:\\\\Users\\\\al b\\\\x\"" C:\Users/Al B/y`, `msg="open \"~\\\\x\"" ~/y`},
+		{`\\srv\home\al`, "windows", `\\srv\home\al\x "\\\\srv\\home\\al\\x" //srv/home/al/x`, `~\x "~\\x" ~/x`},
+		{`C:\`, "windows", `C:\Windows\x`, `C:\Windows\x`},
+		{"/home/\xff", "linux", "/home/\xff/x", "~/x"},
+		{"/home/a.l", "linux", "/home/a.l /home/a-l /home/a.l/x", "~ /home/a-l ~/x"},
 		{"/", "linux", "/x", "/x"},
 		{"", "linux", "/home/alice", "/home/USER"},
 	} {

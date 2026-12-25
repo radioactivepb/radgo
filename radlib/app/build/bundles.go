@@ -128,8 +128,9 @@ func zipBundle(out, bundle string, mtime time.Time) error {
 }
 
 // DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for
-// getting its runtime.
-const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+// getting its runtime: Flathub's. A later version of this package may
+// name another.
+func DefaultFlatpakRuntimeRepo() string { return "https://dl.flathub.org/repo/flathub.flatpakrepo" }
 
 // flatpakArch is Flatpak's name for a GOARCH.
 func flatpakArch(goarch string) string {
@@ -180,7 +181,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		o.Branch = "stable"
 	}
 	if o.RuntimeRepo == "" {
-		o.RuntimeRepo = DefaultFlatpakRuntimeRepo
+		o.RuntimeRepo = DefaultFlatpakRuntimeRepo()
 	}
 	m := *manifest.flatpak
 	out := filepath.Join(b.outDir, versioned(m.name, m.version)+"-"+m.arch+".flatpak")

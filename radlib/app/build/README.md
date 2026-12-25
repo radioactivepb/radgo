@@ -101,7 +101,7 @@ b.App(&build.AppSpec{
 })
 ```
 
-The setup program is a small Go program on app/install that the step builds, so the step needs a module that requires radgo. It is not signed, and Windows SmartScreen warns about unsigned downloads; WindowsInstallerOptions.Sign is the hook for Authenticode signing. The checksum inside the setup program finds a damaged download, not a changed one. Experimental: new in 0.4. On GitHub's Windows machines, which run as administrator, the setup program is built and its refusal is tested; installing with it has not been run on Windows.
+The setup program is a small Go program on app/install that the step builds, so the step needs a module that requires radgo. It is not signed, and Windows SmartScreen warns about unsigned downloads; WindowsInstallerOptions.Sign is the hook for Authenticode signing. The checksum inside the setup program finds a damaged download, not a changed one. Installing, starting and uninstalling with it has been tried on Windows 11 (amd64); the arm64 one has not been run.
 
 ### Caching
 
@@ -132,9 +132,15 @@ Each step's output (commands it runs, [Run.Logf](<#Run.Logf>)) is kept and shown
 
 A [Builder](<#Builder>) is described from one goroutine, then run once with [Builder.Main](<#Builder.Main>) or [Builder.Run](<#Builder.Run>). Step functions run on their own goroutines, in parallel with other steps; each gets its own [Run](<#Run>).
 
+### Limits
+
+There is no watch mode and no CI workflow generator. [Builder.Publish](<#Builder.Publish>) has been run against a Gitea server, whose API Forgejo shares, but against GitHub only as written from its documentation. Windows resources are checked by reading them back from the object and from programs linked for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but Explorer's icon and Properties have not been looked at.
+
 ### Status
 
-Experimental: new in December 2026, used by radui/build.go (the Notes app). Not yet tried on the systems they are for: the AppImage and Flatpak on a Linux desktop, and the setup program. [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except what is marked Experimental: ExeOptions.SignWindows and publishing to GitHub, which nobody has run for real.
+
+Run by hand, December 2026: the AppImage and the Flatpak of radui's Notes app (the .flatpak made with and without flatpak\-builder) on Fedora KDE; CodeSign with a Developer ID, and notarizing, on macOS; the setup program on Windows 11 (amd64; the arm64 one has not been run); and [Builder.Publish](<#Builder.Publish>) to a Gitea server.
 
 <details><summary>Example</summary>
 <p>
@@ -187,9 +193,11 @@ radlib
 
 ## Index
 
-- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func CodeSign(opt \*CodeSignOptions) func(ctx context.Context, r \*Run, bundle string) error](<#CodeSign>)
+- [func DefaultAppImageRuntimeURL() string](<#DefaultAppImageRuntimeURL>)
+- [func DefaultFlatpakRuntimeRepo() string](<#DefaultFlatpakRuntimeRepo>)
+- [func DefaultFlatpakRuntimeVersion() string](<#DefaultFlatpakRuntimeVersion>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type AppSpec](<#AppSpec>)
 - [type AppSteps](<#AppSteps>)
@@ -279,26 +287,6 @@ radlib
 - [type WindowsInstallerOptions](<#WindowsInstallerOptions>)
 
 
-## Constants
-
-<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
-
-```go
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
-```
-
-<a name="DefaultFlatpakRuntimeRepo"></a>DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime.
-
-```go
-const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-```
-
-<a name="DefaultFlatpakRuntimeVersion"></a>DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
-
-```go
-const DefaultFlatpakRuntimeVersion = "26.08"
-```
-
 ## Variables
 
 <a name="ErrUsage"></a>Errors returned by [Builder.Run](<#Builder.Run>). A failed step is reported as a [\\\*StepError](<#StepError>).
@@ -331,6 +319,33 @@ MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
 	NotaryProfile: "notary",
 })},
 ```
+
+<a name="DefaultAppImageRuntimeURL"></a>
+## func DefaultAppImageRuntimeURL
+
+```go
+func DefaultAppImageRuntimeURL() string
+```
+
+DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
+
+<a name="DefaultFlatpakRuntimeRepo"></a>
+## func DefaultFlatpakRuntimeRepo
+
+```go
+func DefaultFlatpakRuntimeRepo() string
+```
+
+DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime: Flathub's. A later version of this package may name another.
+
+<a name="DefaultFlatpakRuntimeVersion"></a>
+## func DefaultFlatpakRuntimeVersion
+
+```go
+func DefaultFlatpakRuntimeVersion() string
+```
+
+DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
 
 <a name="AppImageOptions"></a>
 ## type AppImageOptions
@@ -446,8 +461,6 @@ type AppSpec struct {
     // and the release. With Icon and no Icons of its own, the setup
     // program has the drawn icon. It has no effect without a Windows
     // target. Its Programs field is ignored; use AppSpec.Programs.
-    //
-    // Experimental: new in 0.4.
     WindowsInstaller *WindowsInstallerOptions
     // FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
     // makes a .flatpak file of the Flatpak manifest (see
@@ -494,8 +507,6 @@ type AppSteps struct {
     Archives       *Step // "archives": tar.gz per target, zip for Windows
     // WindowsInstaller is "setup": a setup program per Windows target; nil
     // without AppSpec.WindowsInstaller.
-    //
-    // Experimental: new in 0.4.
     WindowsInstaller *Step
     Checksums        *Step // "checksums": SHA256SUMS of every file that is released
     Package          *Step // "package": every package, archive and the checksums
@@ -783,8 +794,6 @@ The program's own module, the one its main package is in, is treated the same, e
 
 The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
 
-Experimental: new in 0.6.
-
 <a name="Builder.MacApp"></a>
 ### func (\*Builder) MacApp
 
@@ -1013,8 +1022,6 @@ The setup program is a small Go program that the step writes into CacheDir/setup
 
 The step depends on exe and is cacheable like [Builder.Archive](<#Builder.Archive>): it reruns when the program, the icons, the Files, go.mod, go.sum, the app description or the options change, but not when only Sign does something else. It panics if exe is not an Exe step or has no Windows target, and like [Builder.Step](<#Builder.Step>). An App.ID, App.Name or version that app/install would refuse makes [Builder.Run](<#Builder.Run>) fail when the step is to run.
 
-Experimental: new in 0.4.
-
 <a name="ChecksumsOptions"></a>
 ## type ChecksumsOptions
 
@@ -1108,6 +1115,8 @@ type ExeOptions struct {
     // SignWindows, when not nil, signs each program built for Windows in
     // place, for example by running signtool with [Run.Command]. With
     // several Windows targets it is called for them at the same time.
+    //
+    // Experimental: new in 0.6.
     SignWindows func(ctx context.Context, r *Run, file string) error
 }
 ```
@@ -1199,8 +1208,6 @@ type GenerateOptions struct {
 ## type LicensesOptions
 
 LicensesOptions configure [Builder.Licenses](<#Builder.Licenses>). The zero value collects what the programs' modules and Go ship.
-
-Experimental: new in 0.6.
 
 ```go
 type LicensesOptions struct {
@@ -1318,7 +1325,8 @@ Release describes a release on a Forgejo, Gitea or GitHub server for [Builder.Pu
 ```go
 type Release struct {
     // Server is the server's base URL, such as "https://codeberg.org".
-    // "https://github.com" publishes to GitHub; any other server is
+    // "https://github.com" publishes to GitHub (Experimental: new in 0.6,
+    // not yet tried on GitHub itself); any other server is
     // taken to be Forgejo or Gitea. It must be https, because the token
     // is sent with every request (http is allowed for localhost only).
     Server string
@@ -1657,7 +1665,7 @@ type Target struct {
 func DefaultAppTargets() []Target
 ```
 
-DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64.
+DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64. A later version of this package may add to the list.
 
 <a name="Host"></a>
 ### func Host
@@ -1881,8 +1889,6 @@ Syso returns the resources as a COFF object for goarch ("386", "amd64" or "arm64
 ## type WindowsInstallerOptions
 
 WindowsInstallerOptions configure [Builder.WindowsInstaller](<#Builder.WindowsInstaller>). The zero value installs the program alone, with the app's icons, and is not signed.
-
-Experimental: new in 0.4.
 
 ```go
 type WindowsInstallerOptions struct {

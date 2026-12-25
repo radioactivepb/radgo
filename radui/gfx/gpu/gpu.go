@@ -47,7 +47,8 @@
 // start there, because something on the computer forbids it, say, the driver
 // runs inside the app, and one that crashes takes the app along;
 // RendererInfo.NoHelper has the reason. That is always so in Apple's App
-// Sandbox, which apps in the App Store need.
+// Sandbox, which apps in the App Store need. A driver that has failed in a
+// helper is never run inside the app afterwards.
 //
 // A window that lost the card goes back to it by itself after some seconds,
 // unless that happens again and again in a short time. While there is no card
@@ -66,7 +67,10 @@
 // import and then of their import paths, so package variables and init
 // functions of others can run in it before. They run at each start anyway;
 // what matters is that they don't change anything outside the process, such
-// as a file, a lock or a log. That belongs in main or in what main calls.
+// as a file, a lock or a log. That belongs in main or in what main calls. An
+// app that can't be started twice sets the environment variable
+// RADUI_GPU_HELPER to off, before it makes its first window: the driver then
+// runs inside the app.
 //
 // The second process shows up beside the app in the system's list of
 // processes, with the app's name and the argument "gpu-helper". It has no

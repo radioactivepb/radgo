@@ -534,13 +534,13 @@ func (r Row) strings(left *int) []string {
 		if last != nil && last[c.Col] != i {
 			continue
 		}
-		formatted := c.Type == Number || c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@"
 		if c.Type == String && *left < 0 {
 			out[c.Col] = c.Value
 			continue
 		}
 		out[c.Col] = c.String()
-		if formatted {
+		// Text that a format shows as it is shares the cell's own.
+		if c.Type == Number || c.Type == String && out[c.Col] != c.Value {
 			*left -= max(len(out[c.Col])-freeCellText, 0)
 		}
 	}

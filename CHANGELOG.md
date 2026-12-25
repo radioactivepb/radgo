@@ -86,6 +86,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - web/html/sanitize: much faster on input with many removed elements; `javascript:` and `vbscript:` URLs never pass; relative URLs resolve against `BaseURL` as browsers resolve them; newlines at the start of `pre` are kept.
 - web/pagemeta: URLs resolve and are written as browsers do it, several og:image tags are no longer merged, manifests are read as leniently as browsers read them, `data:` URLs are kept only for icons and images, and a page with a huge base URL no longer takes minutes. web/html: white space after ignored text in a template's column group is kept.
 - sys/term/lineedit, sys/term/progress: Ctrl+Z draws the line again after fg; kill, yank, history edits, undo and Ctrl+R behave as in GNU readline; typed-ahead input is drawn once. Huge totals no longer panic.
+- sys/atomicfile: with `Options.Backup`, a link that another user puts in the file's place in a shared folder is no longer followed. On Windows `RenameNoReplace` gives up after 10 seconds when its context has no deadline.
+- sys/assoc (Windows): `Open` refuses more forms of `file:` URLs for which Windows would start a program beside the file. text/vt (Windows): `/??/UNC/...` is no working directory, like other network shares.
+- sys/shellenv: `SessionEnviron` no longer names the Wayland display of an earlier session in an X11 one.
+- image/sixel: a picture whose commands have millions of parameters no longer takes gigabytes.
+- image/vectorize (#601, Experimental): a short stroke between two others no longer shrinks to a point, a nick or flat crossing no longer leaves a stroke in bent pieces, and thin lines in a drawing of wider ones, such as dimension lines and hatching, are traced.
 - text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
 - text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
@@ -105,7 +110,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
 - doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
 - doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
-- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them. `Sheet.Strings` ends each row at its last cell with content, as before.
 - doc/pdf (558): a fax image whose `Rows` is less than its `Height` is read to its last row. Found and fixed by RadTrace. Errors from broken Flate data say what is wrong with it and wrap the cause (574).
 - doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
 - doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
@@ -142,7 +147,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - pdfcanvas: text masks made for LCD screens are drawn.
-- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so.
+- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so. A driver that has failed in it is never run inside the app afterwards; `RADUI_GPU_HELPER=off` turns the process off.
 - window, gfx/gpu (#509, #512): a lost graphics card is tried again after 5, 10, 20 and 40 seconds. One that fails on the last frame before an app goes idle is noticed, and on Windows a frame under way when the computer went to sleep no longer counts as hung.
 - image/gfx, gfx/gpu (#522, Experimental): `Surface.Freeze` promises that the pixels of a picture no longer change, so that a window drawn by the graphics card does not read them in every frame: about 1 ms less for a background picture in a 4K window.
 - text (#580): after scrolling at a scale such as 150%, a line of text no longer sits a pixel higher than after a repaint.

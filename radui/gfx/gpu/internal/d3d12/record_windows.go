@@ -45,7 +45,7 @@ func (d *Device) prepare(f *frame) error {
 				}
 			}
 		case o.Copy.Dst != nil:
-			if d.drawsCopy(o.Copy.Dst.(*texture), o.Copy.Rect.Size()) {
+			if o.Copy.Dst.(*texture).target != 0 {
 				changes++
 				if _, err := d.pipeline(pipelineKey{copying, device.Replace, o.Copy.Dst.Format()}); err != nil {
 					return err
@@ -293,7 +293,9 @@ func (r *recorder) copy(c device.Copy) {
 
 func (r *recorder) move(dst *texture, at image.Point, src *texture, from image.Rectangle) {
 	d := r.d
-	if d.drawsCopy(dst, from.Size()) {
+	if dst.target != 0 {
+		// Cards keep a target compressed while it is drawn on, but not when
+		// it is copied to, and then all that uses it later takes longer.
 		r.draw(dst, at, src, from)
 		return
 	}
@@ -305,14 +307,7 @@ func (r *recorder) move(dst *texture, at image.Point, src *texture, from image.R
 	d.copyBox(r.l, at, from)
 }
 
-// drawsCopy reports whether a copy of that size to dst is drawn. Cards keep a
-// target compressed while it is drawn on, but not when it is copied to, and
-// for as much as a window that takes them longer.
-func (d *Device) drawsCopy(dst *texture, size image.Point) bool {
-	return dst.target != 0 && size.X*size.Y >= d.lim.drawn
-}
-
-// draw is move for such a copy.
+// draw is move for a target.
 func (r *recorder) draw(dst *texture, at image.Point, src *texture, from image.Rectangle) {
 	d, l, a := r.d, r.l, &r.d.args
 	d.use(l, src, r.n)

@@ -10,7 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-// copying is a shader of the device's own, for large copies.
+// copying is a shader of the device's own, for copies to targets.
 const copying = device.NumShaders
 
 var pixelShaders = [copying + 1]string{
@@ -109,9 +109,9 @@ func (d *Device) pipeline(k pipelineKey) (object, error) {
 	if x, ok := d.pipelines[k]; ok {
 		return x, nil
 	}
-	vertex := "paint.vert"
+	vertex, words := "paint.vert", device.InstanceSize/4
 	if k.shader == copying {
-		vertex = "copy.vert"
+		vertex, words = "copy.vert", 0 // a frame of copies has no instances
 	}
 	vs, err := shaders.Compiled(vertex)
 	if err != nil {
@@ -140,7 +140,7 @@ func (d *Device) pipeline(k pipelineKey) (object, error) {
 		PS:         bytecode{uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps))},
 		SampleMask: 0xffffffff,
 		Input:      uintptr(unsafe.Pointer(elements)),
-		NInput:     uint32(len(elements)),
+		NInput:     uint32(words),
 		Topology:   topologyTriangles,
 		NTargets:   1,
 		Samples:    1,

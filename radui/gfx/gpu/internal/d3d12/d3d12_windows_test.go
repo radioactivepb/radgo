@@ -4,6 +4,7 @@ package d3d12
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"math/rand/v2"
 	"os"
@@ -521,81 +522,82 @@ func TestChainResize(t *testing.T) {
 	}
 }
 
-// Copies that are drawn give the same pixels as others.
+// Copies to targets are drawn, and give the same pixels as others would. The
+// frame has nothing else to draw, thus no instances either.
 func TestDrawnCopy(t *testing.T) {
 	d := open(t)
 	const w, h = 90, 70
 	rnd := rand.New(rand.NewPCG(3, 4))
-	var results [2]*gfx.Surface
-	pix := make([]byte, w*h*4)
-	for i := range pix {
+	x, y := devicetest.Texture(t, d, device.BGRA8, w, h, true), devicetest.Texture(t, d, device.BGRA8, w, h, true)
+	f := devicetest.Frame(t, d)
+	for i, pix := 0, f.Upload(x, devicetest.Whole(x), false); i < w*h*4; i++ {
 		pix[i] = uint8(rnd.Uint32())
 	}
-	for i, least := range []int{1, 1 << 30} {
-		d.lim.drawn = least
-		x, y := devicetest.Texture(t, d, device.BGRA8, w, h, true), devicetest.Texture(t, d, device.BGRA8, w, h, true)
-		f := devicetest.Frame(t, d)
-		copy(f.Upload(x, devicetest.Whole(x), false), pix)
-		f.Copy(y, image.Point{}, x, devicetest.Whole(x))
-		f.Copy(y, image.Pt(3, 20), x, image.Rect(50, 1, 81, 40))
-		f.Copy(y, image.Pt(0, 0), y, image.Rect(50, 40, 85, 65)) // inside itself
-		p := f.Pass(y, device.Keep, [4]float32{})
-		devicetest.Fill(f, p, image.Rect(2, 2, 40, 9), devicetest.Whole(y), gfx.RGBA(10, 20, 30, 99), device.Over)
-		f.Copy(x, image.Pt(10, 10), y, image.Rect(0, 0, 60, 60))
-		f.Copy(y, image.Pt(30, 0), x, image.Rect(0, 0, 60, 60))
-		devicetest.Submit(t, d, f)
-		results[i] = devicetest.Read(t, d, y)
+	devicetest.Submit(t, d, f)
+	pictures := map[device.Texture]*gfx.Surface{x: devicetest.Read(t, d, x), y: gfx.NewSurface(w, h)}
+	f = devicetest.Frame(t, d)
+	for _, c := range []device.Copy{
+		{Dst: y, Src: x, Rect: devicetest.Whole(x)},
+		{Dst: y, At: image.Pt(3, 20), Src: x, Rect: image.Rect(50, 1, 81, 40)},
+		{Dst: y, Src: y, Rect: image.Rect(50, 40, 85, 65)}, // inside itself
+		{Dst: x, At: image.Pt(10, 10), Src: y, Rect: image.Rect(0, 0, 60, 60)},
+		{Dst: y, At: image.Pt(30, 0), Src: x, Rect: image.Rect(0, 0, 60, 60)},
+	} {
+		f.Copy(c.Dst, c.At, c.Src, c.Rect)
+		dst, src := pictures[c.Dst], pictures[c.Src]
+		for i := range c.Rect.Dy() {
+			copy(dst.Pix[(c.At.Y+i)*dst.Stride+4*c.At.X:][:4*c.Rect.Dx()], src.Pix[(c.Rect.Min.Y+i)*src.Stride+4*c.Rect.Min.X:])
+		}
 	}
-	devicetest.Same(t, results[0], results[1], 0)
+	devicetest.Submit(t, d, f)
+	for x, want := range pictures {
+		devicetest.Same(t, devicetest.Read(t, d, x), want, 0)
+	}
 }
 
-// BenchmarkCopies scrolls a picture as large as a 4K screen, by copying it to
-// another one and back, and has a row of passes read what the one before drew.
+// BenchmarkCopies has a card copy and draw pictures of two sizes. What is
+// done eight times in a frame tells the time of the work from that around it.
 func BenchmarkCopies(b *testing.B) {
-	run := func(b *testing.B, d device.Device) {
-		x, y := devicetest.Texture(b, d, device.BGRA8, 3840, 2160, true), devicetest.Texture(b, d, device.BGRA8, 3840, 2160, true)
+	run := func(b *testing.B, d device.Device, size image.Point) {
+		x, y := devicetest.Texture(b, d, device.BGRA8, size.X, size.Y, true), devicetest.Texture(b, d, device.BGRA8, size.X, size.Y, true)
 		var list []device.Instance
 		for i := range 4000 { // as much detail as text has
-			at := image.Pt(i%80*48, i/80*43)
+			at := image.Pt(i%80*size.X/80, i/80*size.Y/50)
 			list = append(list, device.Instance{X0: int16(at.X), Y0: int16(at.Y), X1: int16(at.X + 9), Y1: int16(at.Y + 17), Paint: 0xff000000 | uint32(i*7919)})
 		}
-		first := func(f *device.Frame, t device.Texture) {
-			p := f.Pass(t, device.Clear, [4]float32{1, 1, 1, 1})
-			p.Draws = append(p.Draws, device.Draw{Blend: device.Over, Clip: devicetest.Whole(t), First: device.Add(&f.Instances, list...), Count: len(list)})
+		draw := func(f *device.Frame, l device.Load, c float32) {
+			p := f.Pass(x, l, [4]float32{c, c, c, c})
+			p.Draws = append(p.Draws, device.Draw{Blend: device.Over, Clip: devicetest.Whole(x), First: device.Add(&f.Instances, list...), Count: len(list)})
 		}
 		f := devicetest.Frame(b, d)
-		first(f, x)
+		draw(f, device.Clear, 1)
 		devicetest.Submit(b, d, f).Wait(time.Minute)
-		r := image.Rect(0, 2, 3840, 2160)
-		b.Run("scroll", func(b *testing.B) {
-			for b.Loop() {
-				f := devicetest.Frame(b, d)
+		r := image.Rectangle{Min: image.Pt(0, 2), Max: size}
+		for _, what := range []struct {
+			name string
+			do   func(f *device.Frame)
+		}{
+			{"scroll", func(f *device.Frame) {
 				f.Copy(y, image.Point{}, x, r)
 				f.Copy(x, image.Point{}, y, image.Rectangle{Max: r.Size()})
-				devicetest.Submit(b, d, f).Wait(time.Minute)
+			}},
+			{"draw", func(f *device.Frame) { draw(f, device.Keep, 0) }},
+			{"clear to white", func(f *device.Frame) { draw(f, device.Clear, 1) }},
+			{"clear to nothing", func(f *device.Frame) { draw(f, device.Clear, 0) }},
+			{"draw and copy", func(f *device.Frame) { draw(f, device.Keep, 0); f.Copy(y, image.Point{}, x, devicetest.Whole(x)) }},
+		} {
+			for _, times := range []int{1, 8} {
+				b.Run(fmt.Sprintf("%s/%d", what.name, times), func(b *testing.B) {
+					for b.Loop() {
+						f := devicetest.Frame(b, d)
+						for range times {
+							what.do(f)
+						}
+						devicetest.Submit(b, d, f).Wait(time.Minute)
+					}
+				})
 			}
-		})
-		b.Run("scroll by way of no target", func(b *testing.B) {
-			y := devicetest.Texture(b, d, device.BGRA8, 3840, 2160, false)
-			for b.Loop() {
-				f := devicetest.Frame(b, d)
-				f.Copy(y, image.Point{}, x, r)
-				f.Copy(x, image.Point{}, y, image.Rectangle{Max: r.Size()})
-				devicetest.Submit(b, d, f).Wait(time.Minute)
-			}
-		})
-		b.Run("draw", func(b *testing.B) {
-			for b.Loop() {
-				f := devicetest.Frame(b, d)
-				first(f, x)
-				devicetest.Submit(b, d, f).Wait(time.Minute)
-			}
-		})
-		b.Run("nothing", func(b *testing.B) {
-			for b.Loop() {
-				devicetest.Submit(b, d, devicetest.Frame(b, d)).Wait(time.Minute)
-			}
-		})
+		}
 	}
 	name := need
 	if name == "need" {
@@ -611,8 +613,8 @@ func BenchmarkCopies(b *testing.B) {
 		b.Skip(err)
 	}
 	defer d.Close()
-	b.Run("d3d11", func(b *testing.B) { run(b, e) })
-	b.Run("drawn", func(b *testing.B) { run(b, d) })
-	d.lim.drawn = 1 << 30
-	b.Run("copied", func(b *testing.B) { run(b, d) })
+	for _, size := range []image.Point{{3840, 2160}, {960, 540}} {
+		b.Run(fmt.Sprintf("%d/d3d11", size.X), func(b *testing.B) { run(b, e, size) })
+		b.Run(fmt.Sprintf("%d/d3d12", size.X), func(b *testing.B) { run(b, d, size) })
+	}
 }

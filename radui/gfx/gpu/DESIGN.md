@@ -155,8 +155,9 @@ can't be opened (`internal/helper/helper_windows.go`).
   needs a system call and at least 64 KB. Larger ones have their own memory.
   What a frame uses is let go once the card has drawn it, since Direct3D 12
   keeps nothing alive.
-- **Large copies to a target are drawn** (`drawsCopy`), with two small shaders
-  of its own: cards keep a target compressed only while it is drawn on.
+- **Copies to a target are drawn**, with two small shaders of its own: cards
+  keep a target compressed only while it is drawn on. On a Radeon 780M that
+  takes a fifth off a frame that scrolls.
 - **The app writes a frame's instances and words where the card reads them**,
   in memory that stays mapped. Texels are copied once more, because each row
   has to begin at a multiple of 256 bytes.

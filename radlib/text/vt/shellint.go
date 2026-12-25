@@ -136,7 +136,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	case 'C':
 		s.settleHeld(true)
 		s.settleCleared(0)
-		s.prompt = promptDraw{} // the prompt is done with
+		s.prompt, s.backTo.set = promptDraw{}, false // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState, s.innerShell, s.atEditor = 1, false, false
 		s.inputSet = false
@@ -512,10 +512,19 @@ func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell
 // where a prompt with colours wraps. When it has begun to draw for a new
 // size (editRows.answers) it is stopped at the first row it was seen to
 // draw on. Not before: a job may go up to write on rows of its own.
+//
+// fish counts the rows its last drawing took at the width it had then. After a
+// Resize to a wider window there can be fewer here, so it is stopped at the first
+// row of its prompt too: see goesBackTo.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
 	if p := &s.prompt; (s.pend.set || p.sized && s.shell != ShellZsh && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	if line, ok := s.goesBackTo(); ok {
+		if r := line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
 	}
@@ -525,6 +534,48 @@ func (s *Screen) promptBound() int {
 		}
 	}
 	return top
+}
+
+// goesBackTo returns the first row of the prompt if a shell such as fish may
+// be about to go back to it, to draw for a new size, and it is known. bash and
+// zsh have rules of their own.
+func (s *Screen) goesBackTo() (line int64, ok bool) {
+	switch p := &s.prompt; {
+	case s.shell != ShellOther || s.buf != s.primary || s.repaints:
+		return 0, false
+	case s.backTo.set:
+		return s.backTo.at.Line, true
+	default:
+		// (One that erases a row first is bash, on a host where it isn't known.)
+		return p.at.Line, s.edit.due && !s.edit.answers && p.startKnown() && s.atReadline()
+	}
+}
+
+// startKnown reports whether at is where the shell started to draw, and will
+// again.
+func (p *promptDraw) startKnown() bool { return p.set && !p.partial && (p.drawn || p.marked) }
+
+// pasteEnds is called when bracketed paste is turned off. A shell does that
+// when the line is entered: the prompt is done with (see reflow). But fish 4
+// also does it when it is told of a new size, and turns it on again right before
+// or after it draws. Until something is printed it can still go back to its
+// prompt. (In the first column a line break has come first, as when bash runs a
+// command, unless a new size is due.)
+func (s *Screen) pasteEnds() {
+	if s.buf == s.primary && s.prompt.startKnown() && (s.edit.due || s.cur.x > 0) {
+		s.backTo = promptBack{set: true, at: s.prompt.at}
+	}
+	s.settleHeld(true)
+	s.settleCleared(0)
+	s.prompt = promptDraw{}
+	s.edit = editRows{}
+}
+
+// promptBack is where the prompt started that a shell has left, until it
+// prints something or ends a row. See Screen.pasteEnds.
+type promptBack struct {
+	set bool
+	at  Pos
 }
 
 // editRows are the rows a shell without prompt marks (bash) has drawn its

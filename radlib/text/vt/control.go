@@ -32,6 +32,7 @@ func (s *Screen) execute(b byte) {
 		s.tabForward(1)
 	case 0x0a, 0x0b, 0x0c: // LF, VT, FF
 		s.promptLFs++
+		s.backTo.set = false
 		if d := &s.prompt; d.set {
 			d.first = false
 			if d.lfs++; d.lfs > d.own && !d.moved {
@@ -911,12 +912,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				s.editStarts()
 			}
 			if !on {
-				// A shell turns it off when the line is entered: the
-				// prompt is done with (see reflow).
-				s.settleHeld(true)
-				s.settleCleared(0)
-				s.prompt = promptDraw{}
-				s.edit = editRows{}
+				s.pasteEnds()
 			}
 		case 1000, 1002, 1003:
 			mode := map[int]MouseMode{1000: MouseClick, 1002: MouseDrag, 1003: MouseMotion}[p.vals[i]]

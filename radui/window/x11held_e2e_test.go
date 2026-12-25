@@ -11,14 +11,6 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 )
 
-// e2eUser is the hand on the mouse and the keyboard, with evdev codes.
-type e2eUser interface {
-	MoveTo(x, y uint32) error
-	Button(b uint32, pressed bool) error
-	Key(code uint32, pressed bool) error
-	Close()
-}
-
 // x11User plays the user with XTEST.
 type x11User struct{ c *x11.Conn }
 
@@ -171,5 +163,89 @@ func TestX11PressClosesMenuE2E(t *testing.T) {
 		}
 		u.Close()
 		a.Close()
+	}
+}
+
+// The press that closed a menu starts a drag, or locks the pointer. The grab
+// that kept the pointer for its release ends with the button, also when
+// Escape has ended the drag before, and never takes the lock's.
+func TestX11HeldGrabEndsE2E(t *testing.T) {
+	needX11E2E(t)
+	for _, core := range []string{"", "1"} {
+		for _, lock := range []bool{false, true} {
+			t.Setenv("RADUI_X11_NOXI2", core)
+			a := NewApp()
+			if a.Err() != nil {
+				t.Fatal(a.Err())
+			}
+			w, err := a.NewWindow(Options{Title: "menu", Width: 300, Height: 200, Positioned: true, ScreenX: 100, ScreenY: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, err := newX11User()
+			if err != nil {
+				t.Skip(err)
+			}
+			var menu *Window
+			began, ups := false, 0
+			pump := func(d time.Duration) {
+				for end := time.Now().Add(d); time.Now().Before(end); {
+					for e := range a.PollTimeout(10 * time.Millisecond) {
+						switch e := e.(type) {
+						case ButtonEvent:
+							if !e.Pressed {
+								ups++
+							} else if menu != nil {
+								menu.Close()
+								menu = nil
+								if lock {
+									began = w.LockPointer()
+								}
+							}
+						case PointerEvent:
+							if !lock && !began && e.Kind == PointerMove && menu == nil {
+								began = w.StartDrag(map[string][]byte{MimeText: []byte("x")})
+							}
+						}
+					}
+				}
+			}
+			// free reports whether another client can have the pointer.
+			free := func() bool {
+				st, err := u.c.GrabPointer(u.c.Screen().Root, x11.ButtonPressMask)
+				u.c.UngrabPointer()
+				u.c.Sync()
+				return err == nil && st == x11.GrabSuccess
+			}
+			pump(300 * time.Millisecond)
+			u.c.SetInputFocus(w.be.(*x11Window).id) // LockPointer wants it
+			u.MoveTo(200, 200)
+			pump(100 * time.Millisecond)
+			if menu, err = w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 10, Y: 10, W: 20, H: 20}, Width: 60, Height: 40, Grab: true}); err != nil {
+				t.Fatal(err)
+			}
+			menu.Framebuffer().Clear(gfxWhite)
+			menu.Present()
+			pump(200 * time.Millisecond)
+			u.Button(0x110, true)
+			pump(200 * time.Millisecond)
+			if !lock {
+				u.MoveTo(210, 210)
+				pump(100 * time.Millisecond)
+				u.Key(1, true) // Escape
+				u.Key(1, false)
+				pump(200 * time.Millisecond)
+			}
+			u.Button(0x110, false)
+			pump(200 * time.Millisecond)
+			if !began || ups != 1 {
+				t.Errorf("core %q lock %v: began %v, %d releases", core, lock, began, ups)
+			}
+			if got := free(); got == lock {
+				t.Errorf("core %q lock %v: another program can have the pointer: %v", core, lock, got)
+			}
+			u.Close()
+			a.Close()
+		}
 	}
 }

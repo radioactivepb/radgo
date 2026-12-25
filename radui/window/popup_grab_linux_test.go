@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
 // grabFixture is a renderFixture whose compositor has a seat, with a press
@@ -102,6 +103,48 @@ func TestPopupGrabOtherWindow(t *testing.T) {
 	if f.a.Err() != nil {
 		t.Fatal(f.a.Err())
 	}
+}
+
+// So it is over a popup that the compositor itself has dismissed, until the
+// app has closed that one.
+func TestPopupOverDismissed(t *testing.T) {
+	f := grabFixture(t)
+	menu, _ := f.popup(f.w, true)
+	f.s.send(menu.be.(*wlWindow).popup.ID(), 1) // popup_done
+	f.ww.b.conn.Roundtrip()
+	sub, evs := f.popup(menu, true)
+	if c := closes(evs); !slices.Equal(c, []*Window{menu, sub}) {
+		t.Errorf("closed %v, want the menu and the submenu", c)
+	}
+	if o := popupOrder(f.s); !slices.Equal(o, []int{1}) {
+		t.Errorf("grabs and destroys %v, want the menu's grab alone", o)
+	}
+	sub.Close()
+	menu.Close()
+	f.events()
+	if f.a.Err() != nil {
+		t.Fatal(f.a.Err())
+	}
+}
+
+// A menu that opens during a drag has no grab: with one, wlroots dropped the
+// drag and never told its source. After the next press menus grab again.
+func TestPopupGrabDuringDrag(t *testing.T) {
+	f := grabFixture(t)
+	b := f.ww.b
+	b.pressSerial = 7
+	b.clip.dnd.src, b.clip.dnd.srcSerial = &wayland.DataSource{}, 7
+	menu, _ := f.popup(f.w, true)
+	if o := popupOrder(f.s); len(o) != 0 {
+		t.Errorf("grabs and destroys %v during a drag, want none", o)
+	}
+	menu.Close()
+	b.pressSerial, b.grabSerial = 8, 8 // the old drag's target still reads
+	f.popup(f.w, true)
+	if o := popupOrder(f.s); !slices.Equal(o, []int{-1, 2}) {
+		t.Errorf("grabs and destroys %v, want the first menu gone and the second's grab", o)
+	}
+	b.clip.dnd.src = nil
 }
 
 // A popup over one without a grab opens without one too: Mutter ends the

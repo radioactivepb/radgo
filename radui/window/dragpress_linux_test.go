@@ -10,7 +10,7 @@ import (
 
 // dragFixture is a window with the pointer over it on a compositor with data
 // devices.
-func dragFixture(t *testing.T) (*renderFixture, func(serial, btn, state uint32) []Event) {
+func dragFixture(t *testing.T) (f *renderFixture, enter func(serial uint32), button func(serial, btn, state uint32) []Event) {
 	bar := &titleBarWlFake{}
 	s := newWlFake(t, wlFakeOptions{
 		Globals: []wlFakeGlobal{{"wl_seat", 9}, {"wl_data_device_manager", 3}},
@@ -32,15 +32,18 @@ func dragFixture(t *testing.T) (*renderFixture, func(serial, btn, state uint32) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &renderFixture{t: t, s: s, a: a, w: w, ww: w.be.(*wlWindow)}
+	f = &renderFixture{t: t, s: s, a: a, w: w, ww: w.be.(*wlWindow)}
 	f.events()
 	f.draw(w, true)
 	bar.mu.Lock()
 	ptr := bar.pointer
 	bar.mu.Unlock()
-	s.send(ptr, 0, uint32(5), f.ww.surface.ID(), int32(80<<8), int32(90<<8)) // enter
-	f.events()
-	return f, func(serial, btn, state uint32) []Event {
+	enter = func(serial uint32) {
+		s.send(ptr, 0, serial, f.ww.surface.ID(), int32(80<<8), int32(90<<8))
+		f.events()
+	}
+	enter(5)
+	return f, enter, func(serial, btn, state uint32) []Event {
 		s.send(ptr, 3, serial, uint32(0), btn, state)
 		return f.events()
 	}
@@ -59,7 +62,7 @@ func buttons(evs []Event) (out []bool) {
 // gets its release and a leave when the drag starts: KWin sends no leave for
 // it, and the button stayed held for the app.
 func TestStartDragReleasesButtons(t *testing.T) {
-	f, button := dragFixture(t)
+	f, enter, button := dragFixture(t)
 	if b := buttons(button(6, wayland.BtnLeft, 1)); len(b) != 1 || !b[0] {
 		t.Fatalf("press gave %v", b)
 	}
@@ -79,12 +82,20 @@ func TestStartDragReleasesButtons(t *testing.T) {
 	if f.w.StartDrag(map[string][]byte{MimeText: []byte("x")}) {
 		t.Error("a second drag began with the same press")
 	}
+	// Escape ends the drag, the pointer comes back, and Mutter sends the
+	// button's release then: the app has had it.
+	f.s.send(f.ww.b.clip.dnd.src.ID(), 2) // cancelled
+	f.events()
+	enter(9)
+	if b := buttons(button(10, wayland.BtnLeft, 0)); len(b) != 0 {
+		t.Errorf("button events %v for a release the app has had", b)
+	}
 }
 
 // A compositor that sent the button's release before it read start_drag
 // ignores that request, and the source would wait for an end forever.
 func TestStartDragAfterRelease(t *testing.T) {
-	f, button := dragFixture(t)
+	f, _, button := dragFixture(t)
 	button(6, wayland.BtnLeft, 1)
 	if !f.w.StartDrag(map[string][]byte{MimeText: []byte("x")}) {
 		t.Fatal("no drag")

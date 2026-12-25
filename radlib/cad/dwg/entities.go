@@ -208,7 +208,17 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	width = at.width
 	oblique, rot := rad(e.Oblique), rad(at.rotation)
 	aligned := e.HAlign != drawing.AlignLeft || e.VAlign != drawing.VAlignBaseline
-	var flags byte = 0x01 | 0x20 // elevation 0, generation 0
+	var gen int16
+	if e.Backwards {
+		gen |= 2
+	}
+	if e.UpsideDown {
+		gen |= 4
+	}
+	var flags byte = 0x01 // elevation 0
+	if gen == 0 {
+		flags |= 0x20
+	}
 	if !aligned {
 		flags |= 0x02
 	}
@@ -248,6 +258,9 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 		m.rd(width)
 	}
 	m.text(value)
+	if flags&0x20 == 0 {
+		m.bs(gen)
+	}
 	if flags&0x40 == 0 {
 		m.bs(int16(e.HAlign))
 	}

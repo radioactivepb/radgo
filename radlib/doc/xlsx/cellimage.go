@@ -102,7 +102,7 @@ func (s *SheetWriter) rowPictures(values []any) ([]int, error) {
 func (w *Writer) addPicture(img CellImage) (int, error) {
 	_, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
 	if err != nil {
-		return 0, fmt.Errorf("xlsx: cell image: %v", err)
+		return 0, fmt.Errorf("xlsx: cell image: %w", err)
 	}
 	if format != "png" && format != "jpeg" {
 		return 0, fmt.Errorf("xlsx: image format %s is not PNG or JPEG", format)
@@ -123,7 +123,7 @@ func (w *Writer) addPicture(img CellImage) (int, error) {
 	n, ok := w.pictureIdx[key]
 	if !ok {
 		if len(w.pictures) >= maxImages {
-			return 0, errors.New("xlsx: too many images")
+			return 0, fmt.Errorf("%w: too many images", ErrTooLarge)
 		}
 		w.pictures = append(w.pictures, key)
 		n = len(w.pictures)

@@ -403,6 +403,26 @@ func TestChainedHeaders(t *testing.T) {
 	if n, _, err := read(chain(t, 1, different...)); n != 0 || !errors.Is(err, ErrTooLarge) {
 		t.Errorf("large setups: %d samples, %v", n, err)
 	}
+	// So do setups that fail only at their end, after the codebooks.
+	var broken []func(*synth) []byte
+	for i := range 300 {
+		broken = append(broken, func(s *synth) []byte {
+			b := largeSetup(1<<16, i)(s)
+			b[len(b)-1] = 0 // the framing bit
+			return b
+		})
+	}
+	sound := []func(*synth) []byte{largeSetup(1<<10, 0)}
+	r, err := NewReader(bytes.NewReader(chain(t, 1, append(sound, broken...)...)), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for buf := make([]float32, 8192); err == nil || errors.Is(err, errDamaged); {
+		_, err = r.ReadFloat32(buf)
+	}
+	if !errors.Is(err, ErrTooLarge) {
+		t.Errorf("broken setups: %v", err)
+	}
 	// Short pieces of sound with their own setup are fine.
 	if n, _, err := read(chain(t, 41, small...)); n != 300*40*128 || err != io.EOF {
 		t.Errorf("small setups: %d samples, %v", n, err)

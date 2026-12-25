@@ -107,17 +107,21 @@ func (d *Reader) build(id ident, header []byte) error {
 	} else {
 		left = budget{min(left.entries, d.work), min(left.vectors, 4*d.work)}
 	}
-	s, err := parseSetup(header, id.channels, left)
+	s, work, err := parseSetup(header, id.channels, left)
 	if err == errBooks && left != limits {
 		return errWork
 	}
-	if err != nil {
-		return err
-	}
 	if !first {
-		if d.work -= s.work + decoderWork(id); d.work < 0 {
+		// A header that fails late took as long as a good one.
+		if err == nil {
+			work += decoderWork(id)
+		}
+		if d.work -= work; d.work < 0 {
 			return errWork
 		}
+	}
+	if err != nil {
+		return err
 	}
 	d.dec, d.setup = newDecoder(id, s), header
 	return nil

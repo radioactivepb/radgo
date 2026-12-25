@@ -72,7 +72,7 @@ Frames are a 4\-byte big\-endian length and a JSON object of at most Server.MaxM
 
 ### Status
 
-Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved and cancelled the real dialog; on Windows a person has approved the real prompt but not cancelled it; the prompts of Linux have not been tried that way.
+Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved and cancelled the real dialog. On Windows 11 a person has approved the real prompt, and in 0.4 answered No to it, which was reported as canceled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with 0.5: with the right password the helper ran as root, and Cancel arrived as ErrDenied, not ErrCanceled, because KDE's agent does not tell polkit that the user canceled. Wrong passwords, a session without a polkit agent and GNOME's prompt have not been tried.
 
 <details><summary>Example</summary>
 <p>

@@ -19,25 +19,24 @@ import (
 // Thread is a threaded comment on a cell: what Excel 365 calls a comment,
 // with replies (the older kind, Comment, it calls a note). [MS-XLSX]
 // describes the parts that hold them.
-//
-// Experimental: new in 0.6.
 type Thread struct {
 	Col, Row int // 0-based
-	// Posts are the comment and the replies to it, oldest first.
+	// Posts are the comment and the replies to it, the replies in the order
+	// of the file, which Excel keeps oldest first.
 	Posts []Post
 	// Done marks the thread as resolved.
 	Done bool
 }
 
 // Post is one message of a Thread.
-//
-// Experimental: new in 0.6.
 type Post struct {
 	// Author is the name shown with the message. Threads gives "" when the
 	// file does not name the person; AddThread needs a name, of at most
 	// 255 characters.
 	Author string
-	// Date is when it was written; zero when not recorded.
+	// Date is when it was written; zero when not recorded. A time without
+	// a zone, as Excel writes it, reads as UTC. AddThread stores it in UTC,
+	// to hundredths of a second.
 	Date time.Time
 	// Text is the message, plain text; mentions read as their names.
 	// AddThread needs one, of at most 32,767 characters.
@@ -64,8 +63,6 @@ const (
 // older Excel and LibreOffice among them, show the plain note that is
 // written with each thread, holding its messages, cut at the 32,767
 // characters a note can have.
-//
-// Experimental: new in 0.6.
 func (s *SheetWriter) AddThread(t Thread) error {
 	if s.w.closed {
 		return ErrClosed
@@ -186,8 +183,6 @@ func writePersons(p *opc.Writer, persons []string) error {
 //
 // To copy a sheet's comments, leave out those of Comments whose Author
 // starts with "tc=": AddThread writes them itself.
-//
-// Experimental: new in 0.6.
 func (s *Sheet) Threads() ([]Thread, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)

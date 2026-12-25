@@ -29,7 +29,8 @@ const (
 // Write takes trusted input, but checks it so the file reads back:
 // sheet names must be unique and valid in LibreOffice, numbers and
 // booleans must be valid for their types, dates and times must be
-// given, and a spreadsheet may hold at most MaxCells cells
+// given, styles must hold valid values (see CellStyle), and a spreadsheet
+// may hold at most MaxCells cells
 // (counting empty cells before the last one of each row and empty rows
 // before the last row), or Write returns ErrTooLarge.
 func (s *Spreadsheet) Write(w io.Writer) error {
@@ -58,8 +59,6 @@ func (s *Spreadsheet) Write(w io.Writer) error {
 // writes, as one XML file. A flat file is one part to a reader, so
 // ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by
 // default) unless given a larger one.
-//
-// Experimental: new in 0.6.
 func (s *Spreadsheet) WriteFlat(w io.Writer) error {
 	p, err := s.parts()
 	if err != nil {

@@ -19,13 +19,9 @@ import (
 )
 
 // RuleType is the kind of a conditional formatting rule.
-//
-// Experimental: new in 0.3.
 type RuleType string
 
 // Rule types AddConditionalFormat supports.
-//
-// Experimental: new in 0.3.
 const (
 	RuleCellIs     RuleType = "cellIs"     // compare the cell with Formulas, by Operator
 	RuleExpression RuleType = "expression" // Formulas[0] is true for the cell
@@ -34,8 +30,6 @@ const (
 )
 
 // The other rule types AddConditionalFormat supports.
-//
-// Experimental: new in 0.6.
 const (
 	RuleIconSet           RuleType = "iconSet"           // an icon from Icons
 	RuleContainsText      RuleType = "containsText"      // the cell has Text in it
@@ -55,13 +49,9 @@ const (
 
 // TimePeriod is when the dates of a RuleTimePeriod rule are, seen from
 // the day the workbook is looked at. Weeks start on Sunday.
-//
-// Experimental: new in 0.6.
 type TimePeriod string
 
 // Time periods.
-//
-// Experimental: new in 0.6.
 const (
 	PeriodToday     TimePeriod = "today"
 	PeriodYesterday TimePeriod = "yesterday"
@@ -78,14 +68,10 @@ const (
 // IconSetType is Excel's name of the icons of an IconSet: "3Arrows",
 // "4Rating", "5Quarters" and so on. The number at the start says how many
 // icons it has.
-//
-// Experimental: new in 0.6.
 type IconSetType string
 
 // Icon sets AddConditionalFormat supports. Sets added in Excel 2010
 // (stars, triangles, boxes) are not among them.
-//
-// Experimental: new in 0.6.
 const (
 	Icons3Arrows         IconSetType = "3Arrows"         // three arrows
 	Icons3ArrowsGray     IconSetType = "3ArrowsGray"     // three grey arrows
@@ -107,8 +93,6 @@ const (
 )
 
 // IconSet puts an icon in each cell, chosen by the cell's value.
-//
-// Experimental: new in 0.6.
 type IconSet struct {
 	// Set names the icons; "" means Icons3TrafficLights1.
 	// AddConditionalFormat refuses a name that has no constant.
@@ -124,8 +108,6 @@ type IconSet struct {
 }
 
 // IconStop is where one icon of an IconSet starts.
-//
-// Experimental: new in 0.6.
 type IconStop struct {
 	// At is the value. Types "num", "percent", "percentile" and
 	// "formula" are allowed.
@@ -136,8 +118,6 @@ type IconStop struct {
 }
 
 // ConditionalFormat gives cells a look that depends on their values.
-//
-// Experimental: new in 0.3.
 type ConditionalFormat struct {
 	// Ranges are the cells the rules apply to.
 	Ranges []Range
@@ -149,33 +129,23 @@ type ConditionalFormat struct {
 // "notBetween", "equal", "notEqual", "greaterThan", "lessThan",
 // "greaterThanOrEqual" or "lessThanOrEqual". Other rule types may use
 // values of their own ("containsText", ...).
-//
-// Experimental: new in 0.4.
 type Operator string
 
 // ThresholdType says what a Threshold's Value is: "min", "max", "num",
 // "percent", "percentile" or "formula".
-//
-// Experimental: new in 0.4.
 type ThresholdType string
 
 // ValidationType is what a Validation allows: "list", "whole",
 // "decimal", "date", "time", "textLength" or "custom" ("" when reading
 // means any value, used for an input prompt alone).
-//
-// Experimental: new in 0.4.
 type ValidationType string
 
 // ErrorStyle says what happens when a validated value is refused: "" or
 // "stop" (the value is refused), "warning" or "information" (the user
 // may keep the value).
-//
-// Experimental: new in 0.4.
 type ErrorStyle string
 
 // Rule is one conditional formatting rule.
-//
-// Experimental: new in 0.3.
 type Rule struct {
 	Type RuleType
 	// Operator compares for RuleCellIs. Other rule types may use it too.
@@ -186,7 +156,8 @@ type Rule struct {
 	Formulas []string
 	// Style is the look applied when the rule holds (a differential
 	// format): Bold, Italic, Underline, Strike, Color, Fill, Border and
-	// NumFormat are used; Read fills colours given as RGB only.
+	// NumFormat are used. When reading, colours not given as RGB (theme
+	// colours) are nil.
 	Style *Style
 	// StopIfTrue stops rules of lower priority when this one holds.
 	StopIfTrue bool
@@ -203,8 +174,6 @@ type Rule struct {
 	Bar *DataBar
 
 	// Icons describes a RuleIconSet.
-	//
-	// Experimental: new in 0.6.
 	Icons *IconSet
 	// Text is what a RuleContainsText, RuleNotContainsText,
 	// RuleBeginsWith or RuleEndsWith rule looks for, without regard to
@@ -213,65 +182,51 @@ type Rule struct {
 	// AddConditionalFormat builds the rule's formula from Text; when Text
 	// is "" (Excel rules that look for another cell's text), Formulas[0]
 	// is written as the formula.
-	//
-	// Experimental: new in 0.6.
 	Text string
 	// Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
 	// 10); with Percent set it is a percentage of the cells, 1 to 100.
-	//
-	// Experimental: new in 0.6.
 	Rank int
 	// Percent makes Rank a percentage of the cells; Bottom picks the
 	// lowest values instead of the highest (RuleTop10).
-	//
-	// Experimental: new in 0.6.
 	Percent, Bottom bool
 	// Below picks values below the average instead of above it;
 	// EqualAverage includes the average itself (RuleAboveAverage).
-	//
-	// Experimental: new in 0.6.
 	Below, EqualAverage bool
 	// StdDev, 1 to 3, asks for that many standard deviations from the
 	// average (RuleAboveAverage); 0 means the average itself.
-	//
-	// Experimental: new in 0.6.
 	StdDev int
 	// Period is when the dates of a RuleTimePeriod rule are.
-	//
-	// Experimental: new in 0.6.
 	Period TimePeriod
 }
 
 // Threshold is a point of a colour scale, data bar or icon set, with Value the
 // number or formula for every Type but "min" and "max".
-//
-// Experimental: new in 0.3.
 type Threshold struct {
 	Type  ThresholdType
 	Value string
 }
 
 // ColorStop is a colour of a colour scale at a threshold.
-//
-// Experimental: new in 0.3.
 type ColorStop struct {
-	At    Threshold
+	At Threshold
+	// Color is nil when read from a file that gives a theme colour;
+	// AddConditionalFormat needs one.
 	Color color.Color
 }
 
 // DataBar draws a bar in each cell, from Min to Max.
-//
-// Experimental: new in 0.3.
 type DataBar struct {
+	// Min and Max are the values of the shortest and longest bar; a zero
+	// Threshold means the lowest and the highest value of the cells.
 	Min, Max Threshold
-	Color    color.Color
+	// Color is nil when read from a file that gives a theme colour;
+	// AddConditionalFormat needs one.
+	Color color.Color
 	// HideValue shows the bar without the cell's value.
 	HideValue bool
 }
 
 // Validation limits what can be typed into cells.
-//
-// Experimental: new in 0.3.
 type Validation struct {
 	// Ranges are the cells validated.
 	Ranges []Range
@@ -283,12 +238,12 @@ type Validation struct {
 	// as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
 	// for "custom" a formula that must be true.
 	Formula1, Formula2 string
-	// List is an inline list of choices. Read fills it when Formula1 is
+	// List is an inline list of choices. Validations fills it when Formula1 is
 	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
 	// items in a sheet, are in Formula1 only); when writing, a non-empty
 	// List is used instead of Formula1 and must fit in 255 characters,
 	// without commas or quotes in its items. A file can hold a list with
-	// commas in its items beside the formula: Read gives those items in
+	// commas in its items beside the formula: Validations gives those items in
 	// List, and in Formula1 what Excel gives programs that do not know
 	// them, with the items run together. AddValidation refuses such a
 	// List.
@@ -297,7 +252,8 @@ type Validation struct {
 	// drop-down arrow.
 	AllowBlank, NoDropdown bool
 	// PromptTitle and Prompt are shown when a cell is selected;
-	// ErrorTitle and Error when a value is refused.
+	// ErrorTitle and Error when a value is refused. AddValidation takes
+	// titles of at most 32 characters and texts of at most 255.
 	PromptTitle, Prompt, ErrorTitle, Error string
 	// ErrorStyle is how a refused value is treated; "" means "stop".
 	ErrorStyle ErrorStyle
@@ -338,14 +294,14 @@ type tail struct {
 }
 
 // ConditionalFormats returns the sheet's conditional formatting, in file
-// order. The first call of ConditionalFormats or Validations reads the
+// order. Rules that Excel 2010 and later keep in the sheet's extension
+// list (their icon sets, rules that refer to other sheets) are not read.
+// The first call of ConditionalFormats or Validations reads the
 // sheet part once (skipping its cells) and keeps both; the slices are
 // shared with later calls and must not be modified. A sheet with more than
 // 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all
 // its formats and validations gives an error wrapping ErrTooLarge. On any
 // error, the formats read before it are returned with it.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error) {
 	t := s.readTail()
 	return t.cfs, t.cfErr
@@ -355,8 +311,6 @@ func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error) {
 // Excel keeps in its extension list (lists from other sheets). It has
 // the limits of ConditionalFormats, with 65,536 validations; on any error,
 // the validations read before it are returned with it.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) Validations() ([]Validation, error) {
 	t := s.readTail()
 	return t.vals, t.valErr
@@ -927,11 +881,10 @@ func (v *xVal) on() bool {
 
 // Writing.
 
-// ErrTooManyRules is returned when a sheet would have more than 65,536
-// conditional formatting rules, validations or ranges in one of them. It
-// wraps ErrTooLarge.
-//
-// Experimental: new in 0.3.
+// ErrTooManyRules is returned by AddConditionalFormat and AddValidation
+// when a sheet would have more than 65,536 conditional formatting rules or
+// validations, or one of them more than 65,536 ranges. It wraps
+// ErrTooLarge, which is what ConditionalFormats and Validations return.
 var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
 
 var cellIsOps = map[Operator]bool{
@@ -946,8 +899,6 @@ var thresholdTypes = map[ThresholdType]bool{"min": true, "max": true, "num": tru
 // order they are added, so formats read with ConditionalFormats keep their
 // order when copied. It reports an error for a rule it does not support
 // or that is incomplete, and then adds nothing.
-//
-// Experimental: new in 0.3.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
 	if s.w.closed {
 		return ErrClosed
@@ -1327,9 +1278,9 @@ func writeCfvo(b *strings.Builder, t Threshold) error {
 
 var validationTypes = map[ValidationType]bool{"list": true, "whole": true, "decimal": true, "date": true, "time": true, "textLength": true, "custom": true}
 
-// AddValidation adds a data validation to the sheet.
-//
-// Experimental: new in 0.3.
+// AddValidation adds a data validation to the sheet. It returns an error
+// for one that is incomplete or that Excel would refuse, and for Type "",
+// which Validations gives for a prompt without a limit.
 func (s *SheetWriter) AddValidation(v Validation) error {
 	if s.w.closed {
 		return ErrClosed

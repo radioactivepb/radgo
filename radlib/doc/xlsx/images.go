@@ -18,15 +18,14 @@ import (
 )
 
 // Image is a picture on a sheet.
-//
-// Experimental: new in 0.3.
 type Image struct {
 	Anchor Anchor
 	// Data is the image file. It is nil with Options.NoImages. Images
 	// that use the same part share one Data slice: copy it before
 	// changing it.
 	Data []byte
-	// ContentType is the MIME type, such as "image/png".
+	// ContentType is the MIME type, such as "image/png". AddImage takes ""
+	// as "look at the data" and refuses a type that does not match it.
 	ContentType string
 	// Name is the picture's name in Excel's selection pane; AltText is
 	// its description for screen readers.
@@ -39,8 +38,6 @@ type Image struct {
 // points. An absolute anchor has Absolute set, its position in From.DX
 // and From.DY (From.Col and From.Row are 0) and its size in Width and
 // Height.
-//
-// Experimental: new in 0.3.
 type Anchor struct {
 	From          Marker
 	To            *Marker
@@ -50,8 +47,6 @@ type Anchor struct {
 
 // Marker is a point on a sheet: a cell (0-based) and an offset inside it
 // in points.
-//
-// Experimental: new in 0.3.
 type Marker struct {
 	Col, Row int
 	DX, DY   float64
@@ -74,8 +69,6 @@ const (
 // past that, Images returns the images read so far and an error wrapping
 // ErrTooLarge. On any error, the images read before it are returned
 // with it.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
@@ -371,11 +364,11 @@ type mediaPart struct {
 // AddImage places a PNG or JPEG picture on the sheet. ContentType may be
 // left empty: it is taken from the data. A one-cell or absolute anchor
 // with Width and Height 0 shows the image at its pixel size at 96 dpi;
-// if only one of them is 0, it follows the image's aspect ratio. Name
+// if only one of them is 0, it follows the image's aspect ratio. A picture
+// with a two-cell anchor moves with its cells and keeps its size when they
+// are resized. Name
 // defaults to "Picture N". The data is copied; pictures with the same
 // data share one part of the file.
-//
-// Experimental: new in 0.3.
 func (s *SheetWriter) AddImage(img Image) error {
 	if s.w.closed {
 		return ErrClosed

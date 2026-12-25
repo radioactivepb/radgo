@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"image/draw"
+	"reflect"
 	"runtime"
 	"testing"
 	"time"
@@ -321,5 +323,54 @@ func TestDecodedBudget(t *testing.T) {
 	runtime.ReadMemStats(&m1)
 	if got := m1.TotalAlloc - m0.TotalAlloc; got > 80<<20 {
 		t.Errorf("Parse of a %d KiB file allocated %d MiB (%d tags)", len(b)>>10, got>>20, len(d.Tags))
+	}
+}
+
+// A turned gray image stays gray, and every kind of image turns the same
+// way.
+func TestOrientKeepsGray(t *testing.T) {
+	gray := image.NewGray(image.Rect(0, 0, 8, 6))
+	gray16 := image.NewGray16(gray.Rect)
+	for y := range 6 {
+		for x := range 8 {
+			v := uint8(8*y + x)
+			gray.SetGray(x, y, color.Gray{v})
+			gray16.SetGray16(x, y, color.Gray16{uint16(v)<<8 | uint16(255-v)})
+		}
+	}
+	// A part of each, so that the rows are not packed.
+	part := image.Rect(2, 1, 7, 5)
+	for _, img := range []image.Image{gray, gray.SubImage(part), gray16, gray16.SubImage(part)} {
+		for o := 2; o <= 8; o++ {
+			got := Orient(img, o)
+			if reflect.TypeOf(got) != reflect.TypeOf(img) {
+				t.Fatalf("%d: %T became %T", o, img, got)
+			}
+			other := image.NewRGBA64(img.Bounds())
+			draw.Draw(other, other.Rect, img, other.Rect.Min, draw.Src)
+			want := Orient(other, o)
+			if got.Bounds() != want.Bounds() {
+				t.Fatalf("%d: %v, want %v", o, got.Bounds(), want.Bounds())
+			}
+			for y := range got.Bounds().Dy() {
+				for x := range got.Bounds().Dx() {
+					r, _, _, _ := got.At(x, y).RGBA()
+					w, _, _, _ := want.At(x, y).RGBA()
+					// The other way keeps 8 bits.
+					if r>>8 != w>>8 {
+						t.Fatalf("%d: %T at %d,%d is %#x, want %#x", o, img, x, y, r, w)
+					}
+				}
+			}
+		}
+	}
+	// The low byte of a 16-bit image is kept.
+	if got := Orient(gray16, 2).(*image.Gray16).Gray16At(7, 0); got != gray16.Gray16At(0, 0) {
+		t.Errorf("Gray16 pixel %#x", got.Y)
+	}
+	for _, empty := range []image.Image{&image.Gray{}, &image.Gray16{}, gray.SubImage(image.Rect(20, 20, 30, 30))} {
+		if got := Orient(empty, 6); !got.Bounds().Empty() {
+			t.Errorf("empty became %v", got.Bounds())
+		}
 	}
 }

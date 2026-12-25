@@ -36,8 +36,9 @@
 // colours at sharp edges differ from what libtiff shows.
 //
 // Pixels are returned as stored: the Orientation tag is not applied
-// (image/exif reads it from the file's bytes). A fourth sample of an RGB
-// page with no ExtraSamples tag is ignored; TIFF does not say what it is.
+// (Page.Orientation has it, for Orient in image/exif). A fourth sample of
+// an RGB page with no ExtraSamples tag is ignored; TIFF does not say what
+// it is.
 //
 // Encoded ([Encode]): one page in strips, uncompressed, LZW or Deflate,
 // optionally with the predictor, in the layout of the image's type (see

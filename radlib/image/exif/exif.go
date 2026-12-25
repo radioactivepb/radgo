@@ -288,20 +288,42 @@ func (p *parser) decode(t *Tag, v []byte) {
 }
 
 // Orient returns img transformed for an EXIF orientation (1-8), so that it
-// displays upright. Orientation 1, or an invalid value, returns img.
+// displays upright. Orientation 1, or an invalid value, returns img. A
+// turned *image.Gray or *image.Gray16 keeps its type. The type of the
+// result is not promised beyond that: later versions may keep more types.
 func Orient(img image.Image, o int) image.Image {
 	if o <= 1 || o > 8 {
 		return img
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	dw, dh := w, h
+	out := image.Rect(0, 0, w, h)
 	if o >= 5 {
-		dw, dh = h, w
+		out = image.Rect(0, 0, h, w)
 	}
-	src := image.NewNRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(src, src.Rect, img, b.Min, draw.Src)
-	dst := image.NewNRGBA(image.Rect(0, 0, dw, dh))
+	// Each case fills dst, of out's size, from src's pixels of n bytes.
+	var src, dst []byte
+	var srcStride, dstStride, n int
+	var res image.Image
+	switch img := img.(type) {
+	case *image.Gray:
+		g := image.NewGray(out)
+		if w > 0 && h > 0 {
+			src = img.Pix[img.PixOffset(b.Min.X, b.Min.Y):]
+		}
+		srcStride, dst, dstStride, n, res = img.Stride, g.Pix, g.Stride, 1, g
+	case *image.Gray16:
+		g := image.NewGray16(out)
+		if w > 0 && h > 0 {
+			src = img.Pix[img.PixOffset(b.Min.X, b.Min.Y):]
+		}
+		srcStride, dst, dstStride, n, res = img.Stride, g.Pix, g.Stride, 2, g
+	default:
+		c := image.NewNRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(c, c.Rect, img, b.Min, draw.Src)
+		d := image.NewNRGBA(out)
+		src, srcStride, dst, dstStride, n, res = c.Pix, c.Stride, d.Pix, d.Stride, 4, d
+	}
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			var dx, dy int
@@ -321,10 +343,9 @@ func Orient(img image.Image, o int) image.Image {
 			case 8: // rotate 90 counter-clockwise
 				dx, dy = y, w-1-x
 			}
-			si := src.PixOffset(x, y)
-			di := dst.PixOffset(dx, dy)
-			copy(dst.Pix[di:di+4], src.Pix[si:si+4])
+			si, di := y*srcStride+x*n, dy*dstStride+dx*n
+			copy(dst[di:di+n], src[si:si+n])
 		}
 	}
-	return dst
+	return res
 }

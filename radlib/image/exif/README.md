@@ -117,7 +117,7 @@ var ErrFormat = errors.New("exif: invalid data")
 func Orient(img image.Image, o int) image.Image
 ```
 
-Orient returns img transformed for an EXIF orientation (1\-8), so that it displays upright. Orientation 1, or an invalid value, returns img.
+Orient returns img transformed for an EXIF orientation (1\-8), so that it displays upright. Orientation 1, or an invalid value, returns img. A turned \*image.Gray or \*image.Gray16 keeps its type. The type of the result is not promised beyond that: later versions may keep more types.
 
 <details><summary>Example</summary>
 <p>

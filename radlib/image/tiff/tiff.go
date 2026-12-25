@@ -106,6 +106,29 @@ type Page struct {
 	XResolution, YResolution float64
 	ResolutionUnit           int
 
+	// Orientation says how the stored pixels are turned (tag 274), 1 to 8
+	// as in EXIF: 1, also when the page does not say, is upright.
+	// File.Decode returns the pixels as stored; image/exif's Orient turns
+	// them.
+	Orientation int
+	// Reduced is set for a smaller copy of another image of the file, such
+	// as a thumbnail or a preview, and Mask for a transparency mask of
+	// another (NewSubfileType, or the older SubfileType for Reduced). Some
+	// writers set them on pages that are neither.
+	Reduced, Mask bool
+	// HasSubIFDs is set for a page with directories of its own (tag 330),
+	// which Pages does not list. Camera raw files often keep the full
+	// picture there, behind a small one.
+	HasSubIFDs bool
+	// DNG is set for a page with a DNGVersion tag: the file is a camera
+	// raw file in Adobe's DNG format, which this package does not develop.
+	DNG bool
+	// Camera is set when the page's Exif directory says how a picture was
+	// taken: its exposure time, F-number, ISO speed or focal length.
+	//
+	// Experimental: what counts may change.
+	Camera bool
+
 	sampleFormat int
 	fillOrder2   bool
 	t4Options    int   // of a Group 3 page

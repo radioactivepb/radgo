@@ -78,7 +78,7 @@ func FuzzFilter(f *testing.F) {
 			"Columns":          int64(cols) * 100003,
 			"EarlyChange":      int64(which & 1),
 		}
-		out, err := applyFilter(names[int(which)%len(names)], d, data, 1<<20)
+		out, err := applyFilter(names[int(which)%len(names)], d, data, 1<<20, &FilterStage{})
 		if err == nil && int64(len(out)) > 1<<20+4096 {
 			t.Fatalf("%d bytes past the 1 MB limit", len(out))
 		}

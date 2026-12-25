@@ -862,7 +862,7 @@ ix.WriteTo(f) // and ix.ReadFrom(f) on the next start
 // Desktop app: system browser, loopback redirect, PKCE.
 p, _ := oidc.Discover(ctx, "https://accounts.example.com")
 cfg := p.OAuth2Config(clientID, "", "", "openid", "email")
-tok, err := cfg.AuthorizeLoopback(ctx, openBrowser)
+tok, err := cfg.AuthorizeLoopback(ctx, openBrowser, nil)
 idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
 client := cfg.Client(ctx, tok) // refreshes the access token as needed
 

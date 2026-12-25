@@ -154,7 +154,7 @@ func TestLoopbackIssuer(t *testing.T) {
 		}
 		res.Body.Close()
 		return nil
-	})
+	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "issuer mismatch") {
 		t.Fatal(err)
 	}

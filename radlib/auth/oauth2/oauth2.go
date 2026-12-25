@@ -11,7 +11,7 @@
 // A desktop app signs a user in like this:
 //
 //	cfg := &oauth2.Config{ClientID: "...", AuthURL: "...", TokenURL: "...", Scopes: []string{"openid"}}
-//	tok, err := cfg.AuthorizeLoopback(ctx, func(url string) error { return openBrowser(url) })
+//	tok, err := cfg.AuthorizeLoopback(ctx, func(url string) error { return openBrowser(url) }, nil)
 //	client := cfg.Client(ctx, tok)
 //
 // # Status
@@ -49,7 +49,9 @@ type AuthStyle int
 
 const (
 	// AuthStyleAuto tries HTTP Basic first and, if the server answers
-	// invalid_client, form parameters; the working style is remembered.
+	// invalid_client or 401, form parameters. The style that worked is
+	// remembered for the endpoint and client ID, and when the endpoint
+	// later refuses it, the other is tried again.
 	AuthStyleAuto AuthStyle = iota
 	// AuthStyleHeader sends client_id and client_secret with HTTP Basic
 	// (RFC 6749 section 2.3.1, the method servers must support).
@@ -88,10 +90,12 @@ type Config struct {
 	HTTPClient *http.Client
 }
 
-// styles remembers the AuthStyle that worked for a token URL and client
-// ID, for AuthStyleAuto. It is kept outside Config so that a Config holds
-// no state and can be copied at any time.
-var styles sync.Map // [2]string to AuthStyle
+// styles remembers the AuthStyle that worked for an endpoint and client
+// ID, for AuthStyleAuto. Each endpoint has its own entry, since a server's
+// revocation endpoint, say, may accept what its token endpoint refuses.
+// It is kept outside Config so that a Config holds no state and can be
+// copied at any time.
+var styles sync.Map // [2]string{endpoint, client ID} to AuthStyle
 
 type ctxKey struct{}
 
@@ -173,6 +177,9 @@ func (e *Error) Error() string {
 	s := "oauth2: " + e.Code
 	if e.Code == "" {
 		s = fmt.Sprintf("oauth2: HTTP %d", e.StatusCode)
+		if e.StatusCode >= 300 && e.StatusCode <= 399 {
+			s += " (redirects are not followed)"
+		}
 	}
 	if e.Description != "" {
 		s += ": " + e.Description
@@ -235,8 +242,9 @@ func VerifierOption(verifier string) AuthCodeOption {
 }
 
 // AuthCodeURL returns the URL to send the user to. state protects against
-// CSRF and must be checked when the redirect comes back; pass
-// S256ChallengeOption for PKCE (which every client should use).
+// CSRF and must be checked when the redirect comes back (see
+// ParseRedirect, which refuses an empty one; GenerateState makes one);
+// pass S256ChallengeOption for PKCE (which every client should use).
 func (c *Config) AuthCodeURL(state string, opts ...AuthCodeOption) string {
 	v := url.Values{"response_type": {"code"}, "client_id": {c.ClientID}}
 	if c.RedirectURL != "" {
@@ -329,15 +337,14 @@ func (c *Config) tokenRequest(ctx context.Context, v url.Values) (*Token, error)
 }
 
 // post sends a form to an endpoint with client authentication and returns
-// the body of a 2xx response.
+// the body of a 2xx response that reports no error. It follows no
+// redirect.
 func (c *Config) post(ctx context.Context, endpoint string, v url.Values) ([]byte, error) {
-	style := c.AuthStyle
-	key := [2]string{c.TokenURL, c.ClientID}
-	if style == AuthStyleAuto {
-		if seen, ok := styles.Load(key); ok {
-			style = seen.(AuthStyle)
-		}
-	}
+	// A 307 would send the secret and the token on to whatever origin it
+	// names, and a 302 would turn the POST into a GET that can succeed
+	// having done nothing, such as revoked nothing.
+	hc := *c.httpClient(ctx)
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	try := func(s AuthStyle) ([]byte, error) {
 		form := url.Values{}
 		for k, vs := range v {
@@ -359,7 +366,7 @@ func (c *Config) post(ctx context.Context, endpoint string, v url.Values) ([]byt
 			// RFC 6749 section 2.3.1: form-encode the parts first.
 			req.SetBasicAuth(url.QueryEscape(c.ClientID), url.QueryEscape(c.ClientSecret))
 		}
-		resp, err := c.httpClient(ctx).Do(req)
+		resp, err := hc.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("oauth2: %w", err)
 		}
@@ -371,27 +378,41 @@ func (c *Config) post(ctx context.Context, endpoint string, v url.Values) ([]byt
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
 			return nil, parseError(resp, body)
 		}
+		// Some servers answer 200 to a request they refuse. An
+		// introspection response ("active") is not such a refusal.
+		if e := parseError(resp, body); e.Code != "" && !isIntrospection(body) {
+			return nil, e
+		}
 		return body, nil
 	}
-	if style != AuthStyleAuto {
-		return try(style)
+	if c.AuthStyle != AuthStyleAuto {
+		return try(c.AuthStyle)
 	}
-	body, err := try(AuthStyleHeader)
+	if c.ClientSecret == "" {
+		return try(AuthStyleHeader) // only client_id to send: no style to find
+	}
+	key := [2]string{endpoint, c.ClientID}
+	first, second := AuthStyleHeader, AuthStyleParams
+	seen, remembered := styles.Load(key)
+	if remembered && seen == AuthStyleParams {
+		first, second = second, first
+	}
+	body, err := try(first)
 	var oe *Error
-	if errors.As(err, &oe) && (oe.Code == "invalid_client" || oe.StatusCode == 401) && c.ClientSecret != "" {
-		body, err = try(AuthStyleParams)
-		if err == nil {
-			styles.Store(key, AuthStyleParams)
+	if errors.As(err, &oe) && (oe.Code == "invalid_client" || oe.StatusCode == 401) {
+		if remembered {
+			styles.CompareAndDelete(key, seen)
 		}
-		return body, err
+		first = second
+		body, err = try(first)
 	}
 	if err == nil {
-		styles.Store(key, AuthStyleHeader)
+		styles.Store(key, first)
 	}
 	return body, err
 }
 
-func parseError(resp *http.Response, body []byte) error {
+func parseError(resp *http.Response, body []byte) *Error {
 	e := &Error{StatusCode: resp.StatusCode, Body: body}
 	var m struct {
 		Error       string `json:"error"`
@@ -404,6 +425,15 @@ func parseError(resp *http.Response, body []byte) error {
 		e.Code, e.Description, e.URI = v.Get("error"), v.Get("error_description"), v.Get("error_uri")
 	}
 	return e
+}
+
+func isIntrospection(body []byte) bool {
+	var m map[string]any
+	if json.Unmarshal(body, &m) != nil {
+		return false
+	}
+	_, ok := m["active"].(bool)
+	return ok
 }
 
 // parseToken reads a token response. JSON is standard; some old servers
@@ -419,11 +449,6 @@ func parseToken(body []byte) (*Token, error) {
 		for k := range v {
 			m[k] = v.Get(k)
 		}
-	}
-	if e, ok := m["error"].(string); ok && e != "" {
-		d, _ := m["error_description"].(string)
-		u, _ := m["error_uri"].(string)
-		return nil, &Error{Code: e, Description: d, URI: u, StatusCode: 200, Body: body}
 	}
 	t := &Token{Extra: map[string]any{}}
 	str := func(k string) string {
@@ -467,98 +492,174 @@ type TokenSource interface {
 	Token(ctx context.Context) (*Token, error)
 }
 
+// refreshTimeout bounds one token fetch of a TokenSource, which runs
+// apart from the contexts of the callers waiting for it.
+const refreshTimeout = 30 * time.Second
+
+// tokenCache holds a source's token and runs at most one fetch of a new
+// one at a time. The fetch runs in its own goroutine, detached from the
+// ctx of the caller that started it: a request given up after the server
+// rotated the refresh token would lose the new one.
+type tokenCache struct {
+	mu       sync.Mutex
+	tok      *Token
+	fetching *tokenFetch // the fetch in flight, or nil
+}
+
+type tokenFetch struct {
+	done chan struct{} // closed when tok and err are final
+	tok  *Token
+	err  error
+}
+
+// fetch waits for the fetch in flight, starting one with get if there is
+// none, or until ctx ends. store, if not nil, is called with a new token
+// before anyone gets it. fetch is called with c.mu held and releases it.
+func (c *tokenCache) fetch(ctx context.Context, get func(context.Context) (*Token, error), store func(*Token)) (*Token, error) {
+	f := c.fetching
+	if f == nil {
+		if err := ctx.Err(); err != nil {
+			c.mu.Unlock()
+			return nil, fmt.Errorf("oauth2: %w", err)
+		}
+		f = &tokenFetch{done: make(chan struct{})}
+		c.fetching = f
+		go c.run(context.WithoutCancel(ctx), f, get, store)
+	}
+	c.mu.Unlock()
+	select {
+	case <-f.done:
+	case <-ctx.Done():
+		select {
+		case <-f.done: // both ready: the result wins
+		default:
+			return nil, fmt.Errorf("oauth2: waiting for a token: %w", ctx.Err())
+		}
+	}
+	return f.tok, f.err
+}
+
+// run is the body of the fetch goroutine. get and store run without c.mu,
+// so callers that arrive meanwhile wait for f, each with its own ctx. A
+// panic in either is a failed fetch rather than the end of the program.
+func (c *tokenCache) run(ctx context.Context, f *tokenFetch, get func(context.Context) (*Token, error), store func(*Token)) {
+	defer close(f.done)
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	var tok *Token
+	func() {
+		defer func() {
+			if p := recover(); p != nil {
+				f.err = fmt.Errorf("oauth2: token fetch panicked: %v", p)
+			}
+		}()
+		if tok, f.err = get(ctx); f.err == nil {
+			f.tok = tok
+			if store != nil {
+				store(tok)
+			}
+		}
+	}()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fetching = nil
+	// A token is kept even when store panicked: the old refresh token
+	// may be spent.
+	if tok != nil {
+		c.tok = tok
+	}
+	if f.err != nil {
+		f.tok = nil
+	}
+}
+
 // RefreshingSource is a TokenSource that refreshes its token with the
 // refresh grant when it expires. It is safe for concurrent use, and only
-// one refresh runs at a time.
+// one refresh runs at a time. A refresh goes on when the context of the
+// call that started it ends, so a rotated refresh token is not lost, and
+// is bounded by 30 seconds; each call waits for it only as long as its
+// own context lasts.
 type RefreshingSource struct {
 	cfg *Config
 	// OnRefresh, when set, is called with each new token so the app can
 	// store it (refresh tokens may rotate). Set it before the source is
-	// used. It is called with the source locked: it must not call back
+	// used. It is called one token at a time, on the refresh's own
+	// goroutine, before any caller gets the token; it must not call back
 	// into the source.
 	OnRefresh func(*Token)
 
-	mu  sync.Mutex
-	tok *Token
+	cache tokenCache
 }
 
 // TokenSource returns a refreshing source starting with tok.
 func (c *Config) TokenSource(tok *Token) *RefreshingSource {
-	return &RefreshingSource{cfg: c, tok: tok}
+	return &RefreshingSource{cfg: c, cache: tokenCache{tok: tok}}
 }
 
 // Token returns a valid token, refreshing it first if it has expired.
 func (s *RefreshingSource) Token(ctx context.Context) (*Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.tok.Valid() {
-		return s.tok, nil
+	s.cache.mu.Lock()
+	if tok := s.cache.tok; tok.Valid() {
+		s.cache.mu.Unlock()
+		return tok, nil
 	}
 	return s.refresh(ctx)
 }
 
 // ForceRefresh refreshes the token even if it looks valid (for example
-// after the resource server rejected it).
+// after the resource server rejected it). When a refresh is already
+// running, it waits for that one.
 func (s *RefreshingSource) ForceRefresh(ctx context.Context) (*Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.cache.mu.Lock()
 	return s.refresh(ctx)
 }
 
 // replace refreshes the token if it is still the one with the access
 // token rejected, so requests rejected together share one refresh.
 func (s *RefreshingSource) replace(ctx context.Context, rejected string) (*Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.tok.Valid() && s.tok.AccessToken != rejected {
-		return s.tok, nil
+	s.cache.mu.Lock()
+	if tok := s.cache.tok; tok.Valid() && tok.AccessToken != rejected {
+		s.cache.mu.Unlock()
+		return tok, nil
 	}
 	return s.refresh(ctx)
 }
 
-// refresh gets a new token with the refresh token. Called with s.mu held.
+// refresh gets a new token with the refresh token. It is called with
+// s.cache.mu held and releases it.
 func (s *RefreshingSource) refresh(ctx context.Context) (*Token, error) {
-	if s.tok == nil || s.tok.RefreshToken == "" {
+	tok := s.cache.tok
+	if tok == nil || tok.RefreshToken == "" {
+		s.cache.mu.Unlock()
 		return nil, fmt.Errorf("oauth2: token expired: %w", ErrNoRefreshToken)
 	}
-	nt, err := s.cfg.Refresh(ctx, s.tok.RefreshToken)
-	if err != nil {
-		return nil, err
-	}
-	s.tok = nt
-	if s.OnRefresh != nil {
-		s.OnRefresh(nt)
-	}
-	return nt, nil
+	cfg, rt := *s.cfg, tok.RefreshToken // the fetch may outlast this call
+	return s.cache.fetch(ctx, func(ctx context.Context) (*Token, error) { return cfg.Refresh(ctx, rt) }, s.OnRefresh)
 }
 
 // ClientCredentialsSource returns a TokenSource that fetches a new client
 // credentials token whenever the current one expires, with opts on each
 // request (such as the "audience" some providers ask for). It is safe for
-// concurrent use.
+// concurrent use; callers share one request, which runs and is waited for
+// as a RefreshingSource's refresh does.
 func (c *Config) ClientCredentialsSource(opts ...AuthCodeOption) TokenSource {
 	return &ccSource{cfg: c, opts: opts}
 }
 
 type ccSource struct {
-	cfg  *Config
-	opts []AuthCodeOption
-	mu   sync.Mutex
-	tok  *Token
+	cfg   *Config
+	opts  []AuthCodeOption
+	cache tokenCache
 }
 
 func (s *ccSource) Token(ctx context.Context) (*Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.tok.Valid() {
-		return s.tok, nil
+	s.cache.mu.Lock()
+	if tok := s.cache.tok; tok.Valid() {
+		s.cache.mu.Unlock()
+		return tok, nil
 	}
-	t, err := s.cfg.ClientCredentials(ctx, s.opts...)
-	if err != nil {
-		return nil, err
-	}
-	s.tok = t
-	return t, nil
+	cfg := *s.cfg // the fetch may outlast this call
+	return s.cache.fetch(ctx, func(ctx context.Context) (*Token, error) { return cfg.ClientCredentials(ctx, s.opts...) }, nil)
 }
 
 // StaticSource returns a TokenSource that always returns tok.
@@ -785,15 +886,24 @@ func (c *Config) Introspect(ctx context.Context, token, hint string) (*Introspec
 	return parseIntrospection(body)
 }
 
+// ErrStateMismatch is matched by the error ParseRedirect returns for a
+// redirect whose "state" is not the one the request carried: a stray or
+// forged redirect, or an empty state to check it against.
+var ErrStateMismatch = errors.New("oauth2: state mismatch in redirect")
+
 // ParseRedirect checks an authorization redirect (the request to the
-// redirect URI) and returns the code. It checks state, reports an error
-// response as *Error, and, when issuer is not empty, checks the RFC 9207
+// redirect URI) and returns the code. It checks state, which must not be
+// empty, reports an error response as *Error, and, when issuer is not empty, checks the RFC 9207
 // "iss" parameter against it (a mix-up attack defence). A redirect
 // without "iss" is accepted, since many servers send none.
 func ParseRedirect(u *url.URL, state, issuer string) (string, error) {
 	q := u.Query()
+	if state == "" {
+		// As from a lost session: any redirect without one would pass.
+		return "", fmt.Errorf("%w: no state to check it against", ErrStateMismatch)
+	}
 	if q.Get("state") != state {
-		return "", errors.New("oauth2: state mismatch in redirect")
+		return "", ErrStateMismatch
 	}
 	if issuer != "" {
 		if iss := q.Get("iss"); iss != "" && iss != issuer {

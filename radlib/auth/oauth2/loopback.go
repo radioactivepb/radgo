@@ -38,8 +38,8 @@ type loopbackResult struct {
 	err  error
 }
 
-// LoopbackOptions are the optional settings of NewLoopback. Nil means
-// all defaults.
+// LoopbackOptions are the optional settings of NewLoopback and
+// Config.AuthorizeLoopback. Nil means all defaults.
 type LoopbackOptions struct {
 	// Issuer, if not empty, is the server's issuer identifier: a redirect
 	// whose "iss" parameter (RFC 9207) names another fails.
@@ -47,8 +47,12 @@ type LoopbackOptions struct {
 }
 
 // NewLoopback listens on 127.0.0.1 on a free port. state is the value the
-// authorization request carries.
+// authorization request carries, such as one from GenerateState; it must
+// not be empty.
 func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error) {
+	if state == "" {
+		return nil, errors.New("oauth2: NewLoopback needs a state")
+	}
 	var o LoopbackOptions
 	if opt != nil {
 		o = *opt
@@ -86,7 +90,7 @@ func (l *Loopback) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		// A request with the wrong state may be a stray or forged one;
 		// keep waiting for the real redirect.
-		if strings.Contains(err.Error(), "state mismatch") {
+		if errors.Is(err, ErrStateMismatch) {
 			return
 		}
 	} else {
@@ -122,13 +126,22 @@ func (l *Loopback) Close() error {
 // listener, builds an authorization URL with state and PKCE, calls open
 // with it (open the system browser there), waits for the redirect and
 // exchanges the code. The Config's RedirectURL is ignored; a copy with
-// the loopback URL is used. opts are added to the authorization URL only.
-func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opts ...AuthCodeOption) (*Token, error) {
+// the loopback URL is used. opt is as for NewLoopback, and may be nil; an
+// empty opt.Issuer means c.Issuer. opts are added to the authorization URL
+// only.
+func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error) {
 	if open == nil {
 		return nil, errors.New("oauth2: AuthorizeLoopback needs an open function")
 	}
+	var o LoopbackOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.Issuer == "" {
+		o.Issuer = c.Issuer
+	}
 	state := GenerateState()
-	l, err := NewLoopback(state, &LoopbackOptions{Issuer: c.Issuer})
+	l, err := NewLoopback(state, &o)
 	if err != nil {
 		return nil, err
 	}

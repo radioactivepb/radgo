@@ -55,6 +55,9 @@ func init() {
 		var hello, card Body
 		hello.Text(version())
 		s.say(sayHello, hello)
+		if s.link, err = accept(); err != nil {
+			panic(err)
+		}
 		_, _, _ = readMessage(in)
 		card.Err(nil, nil)
 		card.Text("fake")

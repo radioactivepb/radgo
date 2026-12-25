@@ -20,6 +20,9 @@ const (
 	// has reset a graphics driver until that works again.
 	renderPause = 5 * time.Second
 	renderFails = 4
+	// A card that has too much to do is tried again for ever, but not more
+	// often than that in the end.
+	renderLongest = time.Minute
 	// Failures count only if they come this soon after each other. A card
 	// that is lost whenever a laptop sleeps comes back every time.
 	renderForgive = 5 * time.Minute
@@ -50,6 +53,7 @@ type renderTrouble struct {
 	err   error // of the last failure, until the Renderer is back
 	never bool  // don't try it again
 	fails int
+	busy  int       // failures that don't count, but cost time too
 	after time.Time // of the last failure, when to try again
 }
 
@@ -108,13 +112,19 @@ func renderFailed(h renderHost, err error) {
 	stopRender(h)
 	z, now := h.troubles(), time.Now()
 	if now.Sub(z.after) > renderForgive {
-		z.fails = 0
+		z.fails, z.busy = 0, 0
 	}
+	pause := renderPause
 	if !errors.Is(err, render.ErrBusy) {
 		z.fails++
+		pause <<= z.fails - 1
+	} else if had {
+		// It took so long that the window stood still.
+		z.busy++
+		pause = min(pause<<min(z.busy-1, 10), renderLongest)
 	}
 	z.err, z.never = err, z.fails > renderFails || errors.Is(err, render.ErrUnsupported)
-	z.after = now.Add(renderPause << max(z.fails-1, 0))
+	z.after = now.Add(pause)
 	if had {
 		// What was drawn last may never have been shown.
 		h.redraw()

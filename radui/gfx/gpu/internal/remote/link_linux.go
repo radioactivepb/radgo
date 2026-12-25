@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,14 +19,36 @@ func unavailable() error { return nil }
 // handle is a file descriptor.
 type handle int
 
-// link hands things to the helper: it opens those of the app itself.
-type link struct{}
+// link hands things to the helper: it opens those of the app itself. So the
+// app has them twice until the helper ends, or a frame that is dropped could
+// take its memory away too early.
+type link struct {
+	mu   sync.Mutex
+	kept []int
+}
 
 func prepare(*exec.Cmd) (*link, error)           { return &link{}, nil }
 func (l *link) connect(int, time.Duration) error { return nil }
 func accept() (*link, error)                     { return &link{}, nil }
-func (l *link) pass(h handle) (uint64, error)    { return uint64(h), nil }
-func (l *link) close()                           {}
+func (l *link) pass(h handle) (uint64, error) {
+	fd, err := syscall.Dup(int(h))
+	if err != nil {
+		return 0, err
+	}
+	syscall.CloseOnExec(fd)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.kept = append(l.kept, fd)
+	return uint64(fd), nil
+}
+func (l *link) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, fd := range l.kept {
+		_ = syscall.Close(fd)
+	}
+	l.kept = nil
+}
 func (l *link) take(token uint64) (handle, error) {
 	fd, err := syscall.Open(fmt.Sprintf("/proc/%d/fd/%d", os.Getppid(), token), syscall.O_RDWR|syscall.O_CLOEXEC, 0)
 	return handle(fd), err

@@ -1,9 +1,11 @@
 package remote
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -17,7 +19,9 @@ type handle = win32.Handle
 
 // link gives handles of the app to the helper.
 type link struct {
+	mu     sync.Mutex
 	helper syscall.Handle // 0 in the helper
+	closed bool           // the helper has ended
 }
 
 func prepare(c *exec.Cmd) (*link, error) {
@@ -28,14 +32,29 @@ func prepare(c *exec.Cmd) (*link, error) {
 
 func (l *link) connect(pid int, _ time.Duration) (err error) {
 	const duplicate = 0x40
-	l.helper, err = syscall.OpenProcess(duplicate, false, uint32(pid))
-	return err
+	h, err := syscall.OpenProcess(duplicate, false, uint32(pid))
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed { // the number may be another process's by now
+		_ = syscall.CloseHandle(h)
+		return errors.New("the helper has ended")
+	}
+	l.helper = h
+	return nil
 }
 
 func accept() (*link, error) { return &link{}, nil }
 
 // pass returns the number of a new handle that the helper has for h.
 func (l *link) pass(h handle) (uint64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return 0, ErrEnded
+	}
 	me, _ := syscall.GetCurrentProcess()
 	var there syscall.Handle
 	err := syscall.DuplicateHandle(me, syscall.Handle(h), l.helper, &there, 0, false, syscall.DUPLICATE_SAME_ACCESS)
@@ -45,10 +64,21 @@ func (l *link) pass(h handle) (uint64, error) {
 func (l *link) take(token uint64) (handle, error) { return handle(token), nil }
 
 func (l *link) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
 	if l.helper != 0 {
 		_ = syscall.CloseHandle(l.helper)
 		l.helper = 0
 	}
+}
+
+// exit ends the process without asking its libraries: a driver that hangs
+// would keep it.
+func exit(code int) {
+	me, _ := syscall.GetCurrentProcess()
+	_ = syscall.TerminateProcess(me, uint32(code))
+	os.Exit(code)
 }
 
 // newPipe makes a pipe with more room than usual, so that a frame's

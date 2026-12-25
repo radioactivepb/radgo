@@ -3,8 +3,10 @@ package remote
 import (
 	"errors"
 	"image"
+	"runtime"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
@@ -26,6 +28,7 @@ const inStep = 100 * time.Millisecond
 type chain struct {
 	d       *Device
 	id      uint32
+	hwnd    win32.HWND
 	size    image.Point
 	texture *texture
 	wake    func()
@@ -47,7 +50,7 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.W
 		return nil, device.ErrBusy
 	}
 	d.numbers++
-	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
+	c := &chain{d: d, id: d.numbers, hwnd: win32.HWND(hwnd), size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
 	var b Body
 	b.U32(c.id)
 	b.U64(uint64(hwnd))
@@ -100,7 +103,7 @@ func (c *chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	c.shows++
 	n := c.shows
 	c.d.ask(opShow, b, c.wasShown)
-	if c.resized {
+	if c.resized && !c.d.stuck {
 		c.d.await(func() bool { return c.shown >= n }, inStep)
 	}
 	c.resized = false
@@ -164,27 +167,73 @@ func (c *chain) Close() {
 		c.texture.freed = true
 		var b Body
 		b.U32(c.id)
-		c.d.ask(opClose, b, func(_ *Reader, err error) {
-			if err == nil {
+		c.d.ask(opClose, b, func(r *Reader, _ error) {
+			if r != nil { // the helper says so. It may never have had the chain
 				close(closed)
 			}
 		})
 		c.d.forget(c.texture)
 	}
+	patience := inStep
+	if c.d.stuck {
+		patience = 0 // another window has waited already
+	}
+	c.d.mu.Unlock()
+	if c.over(closed, patience) {
+		close(c.gone)
+		return
+	}
+	c.d.mu.Lock()
+	c.d.stuck = true
 	c.d.mu.Unlock()
 	go func() {
+		free := make(chan struct{})
+		go func() {
+			touch(c.hwnd)
+			close(free)
+		}()
 		select {
 		case <-closed:
-		case <-c.d.proc.ended: // and the chain with it
+		case <-c.d.proc.ended:
+		case <-free:
 		}
 		close(c.gone)
 	}()
-	t := time.NewTimer(inStep)
+}
+
+// over reports whether the chain is gone, or is so soon.
+func (c *chain) over(closed <-chan struct{}, patience time.Duration) bool {
+	t := time.NewTimer(patience)
 	defer t.Stop()
 	select {
-	case <-c.gone:
+	case <-closed:
+	case <-c.d.proc.ended: // and the chain with it
 	case <-t.C:
+		return false
 	}
+	return true
+}
+
+// touch draws on the window, but changes nothing. It returns when GDI can do
+// that: a driver that hangs may keep it waiting for as long as the system
+// can't end the helper, but doesn't always.
+func touch(hwnd win32.HWND) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dc := win32.GetDC(hwnd)
+	if dc == 0 {
+		return // the window is gone
+	}
+	win32.BitBlt(dc, 0, 0, 1, 1, dc, 0, 0, win32.SRCCOPY)
+	win32.GdiFlush()
+	win32.ReleaseDC(hwnd, dc)
+}
+
+// Late reports whether the helper has owed something for a while.
+func (c *chain) Late() bool {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	return c.d.stuck || c.d.quiet > 0
 }
 
 func (c *chain) Gone() <-chan struct{} { return c.gone }

@@ -398,10 +398,10 @@ func (t *test) scenes() []scene {
 		}, still: true, end: func() { second.Window().Close() }},
 		{name: "helper killed", took: sec, begin: func() { show(gradient)(); stop = t.watch(); t.kill() }, each: each, cpu: true, still: true,
 			end: func() { stop(hitch) }},
-		{name: "after that", took: 8 * sec, each: each},
+		{name: "after that", took: 12 * sec, each: each},
 		// Its last frame may be lost, and nothing moves.
 		{name: "helper killed at rest", took: sec, begin: func() { show(shadows)(); t.root.Invalidate(); t.root.After(sec/2, t.kill) }, cpu: true, still: true},
-		{name: "after that", took: 8 * sec, each: each},
+		{name: "after that", took: 18 * sec, each: each},
 		{name: "helper hangs", took: 7 * sec, begin: func() { show(gradient)(); stop = t.watch(); t.harm("stopped", suspend) }, each: each, cpu: true, still: true,
 			end: func() { stop(5 * sec) }},
 	}

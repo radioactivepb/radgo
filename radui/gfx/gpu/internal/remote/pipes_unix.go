@@ -10,6 +10,8 @@ import (
 	"syscall"
 )
 
+func exit(code int) { os.Exit(code) }
+
 func newPipe() (r, w *os.File, err error) { return os.Pipe() }
 
 // inherit gives the process its ends of the pipes.

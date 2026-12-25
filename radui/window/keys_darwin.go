@@ -64,31 +64,7 @@ func keyFromChar(c byte) Key {
 	case c >= '0' && c <= '9':
 		return Key0 + Key(c-'0')
 	}
-	switch c {
-	case '\'':
-		return KeyApostrophe
-	case ',':
-		return KeyComma
-	case '-':
-		return KeyMinus
-	case '.':
-		return KeyPeriod
-	case '/':
-		return KeySlash
-	case ';':
-		return KeySemicolon
-	case '=':
-		return KeyEqual
-	case '[':
-		return KeyLeftBracket
-	case '\\':
-		return KeyBackslash
-	case ']':
-		return KeyRightBracket
-	case '`':
-		return KeyGrave
-	}
-	return KeyUnknown
+	return punctKey(rune(c))
 }
 
 // macLayout is the KeyLayout of a key in the current layout.

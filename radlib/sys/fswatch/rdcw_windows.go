@@ -445,6 +445,29 @@ func (b *rdcw) detach(onlyGone bool, roots ...string) {
 			b.closeLocked(h)
 		}
 	}
+	// A directory that nothing watches any more starts afresh if it is
+	// added again, and one that was deleted is not remembered for ever.
+	for hk := range b.failed {
+		if !b.usedLocked(hk) {
+			delete(b.failed, hk)
+		}
+	}
+}
+
+// usedLocked reports whether a root is, or may again be, served by a
+// handle for hk. b.mu is held.
+func (b *rdcw) usedLocked(hk handleKey) bool {
+	if b.byDir[hk] != nil || len(b.rootsLocked(hk.dir)) > 0 {
+		return true
+	}
+	for _, rs := range b.index {
+		for r := range rs {
+			if filepath.Dir(r) == hk.dir && b.isRoot(r) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (b *rdcw) remove(path string) error {

@@ -27,6 +27,9 @@
 // first, such as a download's ".part" file, is published with Rename,
 // which does the same steps for a file the caller wrote itself.
 //
+// To move a file or folder to a name only if nothing is there yet, use
+// RenameNoReplace, which never overwrites.
+//
 // # What is kept
 //
 // When the target exists, the new file gets its permission bits (on
@@ -60,6 +63,11 @@
 // that Windows refuses with a sharing violation or access denied, as it
 // does while a virus scanner or the search indexer briefly holds the
 // target open, is retried for up to about one second.
+//
+// RenameNoReplace needs a rename that refuses to replace:
+// renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL) on macOS
+// and MoveFileEx without MOVEFILE_REPLACE_EXISTING on Windows. On other
+// systems it returns errors.ErrUnsupported.
 //
 // Temporary files are named ".name.tmp-" plus random hex in the target's
 // folder; only a killed process or a power cut leaves one behind.

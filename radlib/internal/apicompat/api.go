@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"sort"
 	"strconv"
@@ -39,9 +40,24 @@ type apiObj struct {
 	// ValueRecv reports, for a method, that it is in the method set of
 	// the value type T (not only of *T).
 	ValueRecv bool
-	// Sealed reports, for an interface type, that its method set has an
-	// unexported method, so no type outside its package implements it.
+	// Sealed reports, for an interface type, that no type outside the
+	// module implements it (see seal.go).
 	Sealed bool
+	// internal holds the types of internal packages that the exported
+	// methods of an interface name.
+	internal map[*types.TypeName]bool
+	// Marked reports that the name carries its own "Experimental:" mark,
+	// or has it from its type or group (see collectMarks).
+	Marked bool
+	// Block reports that only the line heading its block marks it.
+	Block bool
+	// Direct reports that the name is declared on the package or on the
+	// type itself: not promoted from an embedded field, not seen through
+	// an alias.
+	Direct bool
+	// Via lists, for a promoted or aliased name, where a Stable package
+	// lists the same declaration under its own name.
+	Via []nameKey
 }
 
 // extractAPI lists the exported API of pkg: package-level funcs, types,
@@ -49,7 +65,7 @@ type apiObj struct {
 // set of *T, promoted methods included) or, for an interface, its exported
 // interface methods; and the exported fields of struct types, promoted
 // fields included.
-func extractAPI(pkg *types.Package, experimental bool) *pkgAPI {
+func extractAPI(pkg *types.Package, experimental bool, marks, block map[token.Pos]bool) *pkgAPI {
 	api := &pkgAPI{Path: pkg.Path(), Pkg: pkg, Experimental: experimental, Objs: map[string]*apiObj{}}
 	add := func(o *apiObj) { api.Objs[o.Key] = o }
 	scope := pkg.Scope()
@@ -58,24 +74,66 @@ func extractAPI(pkg *types.Package, experimental bool) *pkgAPI {
 		if !obj.Exported() {
 			continue
 		}
+		marked := marks[obj.Pos()]
 		switch obj := obj.(type) {
 		case *types.Func:
-			add(&apiObj{Key: name, Kind: kFunc, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kFunc, Obj: obj, Type: obj.Type(), Marked: marked, Direct: true})
 		case *types.Var:
-			add(&apiObj{Key: name, Kind: kVar, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kVar, Obj: obj, Type: obj.Type(), Marked: marked, Direct: true})
 		case *types.Const:
-			add(&apiObj{Key: name, Kind: kConst, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kConst, Obj: obj, Type: obj.Type(), Marked: marked || ofMarkedType(obj, pkg, marks), Direct: true})
 		case *types.TypeName:
-			t := &apiObj{Key: name, Kind: kType, Obj: obj, Type: obj.Type()}
+			t := &apiObj{Key: name, Kind: kType, Obj: obj, Type: obj.Type(), Marked: marked, Direct: true}
 			add(t)
-			addMembers(api, t, obj, pkg)
+			addMembers(api, t, obj, pkg, marks)
+		}
+	}
+	for _, o := range api.Objs {
+		// A mark of its own, or none at all, is not the block's doing.
+		o.Block = o.Marked && block[o.Obj.Pos()]
+		if t := api.Objs[o.Parent]; t != nil && t.Marked {
+			o.Block = false
 		}
 	}
 	return api
 }
 
+// ofMarkedType reports whether a constant is of a marked type of its own
+// package (or a pointer to one), and so shares its status: it is one of the
+// type's values. A variable is not, it has its own mark.
+func ofMarkedType(o types.Object, pkg *types.Package, marks map[token.Pos]bool) bool {
+	t := types.Unalias(o.Type())
+	if p, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(p.Elem())
+	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Pkg() == pkg && marks[n.Obj().Pos()]
+}
+
+// embeddedMark follows the embedded fields that index selects from t (all
+// but its last element, which selects the member) and reports whether one
+// of them is marked.
+func embeddedMark(t types.Type, index []int, marks map[token.Pos]bool) bool {
+	for _, i := range index[:len(index)-1] {
+		t = types.Unalias(t)
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return false
+		}
+		f := st.Field(i)
+		if marks[f.Pos()] {
+			return true
+		}
+		t = f.Type()
+	}
+	return false
+}
+
 // addMembers adds the methods and fields reachable through type name tn.
-func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) {
+func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package, marks map[token.Pos]bool) {
 	typ := types.Unalias(tn.Type())
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		for i := 0; i < iface.NumMethods(); i++ {
@@ -84,8 +142,19 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 				t.Sealed = true
 				continue
 			}
+			if t.internal == nil {
+				t.internal = map[*types.TypeName]bool{}
+			}
+			internalTypes(m.Type(), t.internal)
 			key := tn.Name() + "." + m.Name()
-			api.Objs[key] = &apiObj{Key: key, Kind: kIMethod, Obj: m, Type: m.Type(), Parent: tn.Name()}
+			explicit := false
+			for j := 0; j < iface.NumExplicitMethods(); j++ {
+				explicit = explicit || iface.ExplicitMethod(j) == m
+			}
+			api.Objs[key] = &apiObj{
+				Key: key, Kind: kIMethod, Obj: m, Type: m.Type(), Parent: tn.Name(),
+				Marked: t.Marked || marks[m.Pos()], Direct: explicit && !tn.IsAlias(),
+			}
 		}
 		return
 	}
@@ -102,6 +171,8 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 			api.Objs[key] = &apiObj{
 				Key: key, Kind: kMethod, Obj: m, Type: sel.Type(), Parent: tn.Name(),
 				ValueRecv: vset.Lookup(m.Pkg(), m.Name()) != nil,
+				Marked:    t.Marked || marks[m.Pos()] || embeddedMark(typ, sel.Index(), marks),
+				Direct:    len(sel.Index()) == 1 && !tn.IsAlias(),
 			}
 		}
 	}
@@ -111,9 +182,36 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 			if _, dup := api.Objs[key]; dup {
 				continue
 			}
-			obj, _, _ := types.LookupFieldOrMethod(typ, true, pkg, name)
+			obj, index, _ := types.LookupFieldOrMethod(typ, true, pkg, name)
 			if f, ok := obj.(*types.Var); ok && f.IsField() {
-				api.Objs[key] = &apiObj{Key: key, Kind: kField, Obj: f, Type: f.Type(), Parent: tn.Name()}
+				api.Objs[key] = &apiObj{
+					Key: key, Kind: kField, Obj: f, Type: f.Type(), Parent: tn.Name(),
+					Marked: t.Marked || marks[f.Pos()] || embeddedMark(typ, index, marks),
+					Direct: len(index) == 1 && !tn.IsAlias(),
+				}
+			}
+		}
+	}
+}
+
+// markElsewhere sets Via on the promoted and aliased names whose
+// declaration a Stable package also lists under its own name.
+func markElsewhere(apis map[string]*pkgAPI) {
+	listed := map[token.Pos][]nameKey{}
+	for path, a := range apis {
+		if !a.Stable {
+			continue
+		}
+		for ident, o := range a.Objs {
+			if o.Direct {
+				listed[o.Obj.Pos()] = append(listed[o.Obj.Pos()], nameKey{path, ident})
+			}
+		}
+	}
+	for _, a := range apis {
+		for _, o := range a.Objs {
+			if !o.Direct {
+				o.Via = listed[o.Obj.Pos()]
 			}
 		}
 	}

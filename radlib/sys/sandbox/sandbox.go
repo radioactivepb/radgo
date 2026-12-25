@@ -4,7 +4,19 @@
 // Both set environment variables (FLATPAK_ID; SNAP, SNAP_NAME) that every
 // program started from the app inherits: a terminal installed as a Snap
 // passes them on to programs that have nothing to do with it. So the
-// variables alone say nothing about this process (radgo #81).
+// variables alone say nothing about this process.
+//
+//	if sandbox.Any() {
+//		// use the desktop's portals
+//	}
+//
+// The functions are safe for concurrent use. On other systems than Linux
+// they report false.
+//
+// # Status
+//
+// Experimental: new in 0.7. The tests use a stand-in for the system; a Snap
+// is recognised from where its program lies, not yet tried on a real one.
 package sandbox
 
 import (

@@ -3,7 +3,6 @@
 package window
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -17,8 +16,8 @@ import (
 //
 //	Xvfb :99 & RADUI_E2E=1 DISPLAY=:99 go test -run X11ScreenPosition ./window
 func TestX11ScreenPositionE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	a := NewApp()

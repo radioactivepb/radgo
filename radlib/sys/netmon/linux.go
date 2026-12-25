@@ -8,13 +8,19 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 func openSource(ctx context.Context) (source, error) {
-	if p, err := portal.Open(ctx); err == nil {
+	// A bus that accepts and never answers is given 2 seconds, so that the
+	// fallbacks still get their turn.
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	p, err := portal.Open(cctx)
+	cancel()
+	if err == nil {
 		if _, err := p.NetworkStatus(ctx); err == nil {
 			return &portalSource{p: p}, nil
 		}

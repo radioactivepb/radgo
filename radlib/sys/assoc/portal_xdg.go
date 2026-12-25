@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
@@ -18,7 +19,10 @@ func openPortal(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	p, err := portal.Open(ctx)
+	// A bus that accepts and never answers is given 2 seconds, as before.
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	p, err := portal.Open(cctx)
+	cancel()
 	if err != nil {
 		return err
 	}

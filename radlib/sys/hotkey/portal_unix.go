@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
@@ -48,7 +49,10 @@ func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error)
 		}
 		list = append(list, s)
 	}
-	p, err := portal.Open(ctx)
+	// A bus that accepts and never answers is given 2 seconds, as before.
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	p, err := portal.Open(cctx)
+	cancel()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

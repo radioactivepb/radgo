@@ -49,7 +49,7 @@ A service can read its settings again without a restart. Set RunOptions.OnReload
 - launchd has no such command: Reload sends SIGHUP with "launchctl kill".
 - Windows sends SERVICE\_CONTROL\_PARAMCHANGE, as "sc control \<Name\> paramchange" does. A User service there gets an event instead.
 
-The package never asks for rights it does not have. It never prompts, never runs pkexec, sudo or UAC, and never asks polkit for interactive authorization. A call that needs root or an administrator returns ErrNeedsElevation. Getting the rights is the job of a separate helper process (see sys/elevate when it exists); that helper should build the Config from constants in the program, not from data it was sent.
+The package never asks for rights it does not have. It never prompts, never runs pkexec, sudo or UAC, and never asks polkit for interactive authorization. A call that needs root or an administrator returns ErrNeedsElevation. Getting the rights is the job of a separate helper process (see sys/elevate); that helper should build the Config from constants in the program, not from data it was sent.
 
 It only overwrites or removes a service definition that carries its own marker (a comment line in a systemd unit, an XML comment in a launchd plist, a registry value under the Windows service key, the Source of a Windows task). Any other definition with the same name makes Install return ErrExists.
 
@@ -94,7 +94,7 @@ Nothing is written at run time, macOS names the app in Login Items, and the serv
 
 ### Status
 
-Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. On real machines only a per\-user service on a Mac has been tried by hand. Sockets on macOS, Windows User services and bundled services are new in 0.6. The test of Windows User services is not among those GitHub runs, and a bundled service has not been registered from a signed app yet.
+Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. Those of Windows User services and of sockets on macOS, both new in 0.6, have also passed on a real Windows 11 PC and Mac. A bundled service has not been registered from a signed app yet.
 
 <details><summary>Example (Install)</summary>
 <p>

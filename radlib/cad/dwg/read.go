@@ -211,7 +211,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in
 // any case) reads as NoPlot, whatever the file says.
 //
-// AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One
+// AutoCAD stores its polylines as LWPOLYLINE, and Write does from R2004 on. One
 // reads as a [drawing.Polyline] with its bulges, its closed flag and, where
 // all its widths are the same, that width; by default its elevation, thickness and
 // normal must be the plain ones.

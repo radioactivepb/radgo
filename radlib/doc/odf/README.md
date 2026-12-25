@@ -32,13 +32,13 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Comments, headers, footers, cell styles and flat writing are new in 0.6.)
+Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and the Style of cells without content, which ReadSpreadsheet does not give. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 ## Index
 
@@ -165,7 +165,7 @@ func WriteText(w io.Writer, d *docx.Document) error
 
 WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; headers and footers; comments, as annotations; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
 
-The page, headers and footers are those of the last section (Document.Section); earlier sections are not written. Left out, as ReadText does not read them: table styles. Comments that no run marks are left out, but for replies, which go with their thread's first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment (Done) are written as LibreOffice writes them, in its extension attributes; a reply to a reply answers the thread's first comment, as in Word. ODF comments hold paragraphs and lists only, so headings in one are written as paragraphs and a table's cells as paragraphs in turn, and headers and footers hold no comments or notes. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+The page, headers and footers are those of the last section (Document.Section); earlier sections are not written. Left out, as ReadText does not read them: table styles, columns and page borders (docx.Section). Comments that no run marks are left out, but for replies, which go with their thread's first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment (Done) are written as LibreOffice writes them, in its extension attributes; a reply to a reply answers the thread's first comment, as in Word. ODF comments hold paragraphs and lists only, so headings in one are written as paragraphs and a table's cells as paragraphs in turn, and headers and footers hold no comments or notes. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
 
 A picture whose name an earlier one has is given a number after it, as LibreOffice can drop one of two pictures with one name.
 
@@ -270,6 +270,9 @@ type Cell struct {
     // Style is how the cell looks, or nil for a plain cell.
     // ReadSpreadsheet gives it on cells that have content. Cells that
     // look the same may share one CellStyle: don't change it in place.
+    // A cell with a Style and no content is written but not read back, so
+    // a coloured empty cell is lost when a sheet is read and written
+    // again.
     //
     // Experimental: new in 0.6.
     Style *CellStyle
@@ -315,7 +318,7 @@ Time returns a date cell's value, in UTC when no zone is given.
 <a name="CellStyle"></a>
 ## type CellStyle
 
-CellStyle is how a spreadsheet cell looks. The zero value is a plain cell.
+CellStyle is how a spreadsheet cell looks. The zero value is a plain cell. Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written.
 
 Experimental: new in 0.6.
 

@@ -46,27 +46,28 @@
 // windows made by package window: Options.Native must give each
 // window's HWND (window.Window.Native), and Open fails with an error
 // wrapping ErrUnsupported without it. UI Automation calls the adapter
-// on its own threads, which answer from the latest tree; requests come
-// back through OnRequest on a goroutine of the adapter's. Active is true
-// once a UI Automation client asked for a window or listens for events,
-// or when RADUI_A11Y forces it. Served: names, control types, states,
-// bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,
-// ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem;
-// Grid, GridItem, Table and TableItem on tables; a Text pattern
-// (document and selection ranges, reading by character, word, format,
-// line and paragraph, and the attributes and links of Text.Runs);
-// focus, property, structure, selection, text and alert events. Not
-// served: row headers, and a cell of a row that is scrolled out of view
-// (GetItem gives none; scroll to it first).
-// A password field's value is never read. A menu,
+// mostly on the window's UI thread, so a program that stops polling
+// leaves a screen reader waiting; answers come from the latest tree,
+// and requests come back through OnRequest on a goroutine of the
+// adapter's. Active is true once a UI Automation client asked for a
+// window or listens for events, or when RADUI_A11Y forces it. Served:
+// names, control types, states, bounds, hit testing and focus; Invoke,
+// Toggle, Value, RangeValue, ExpandCollapse, Selection and
+// SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and
+// TableItem on tables; a Text pattern (document and selection ranges,
+// reading by character, word, format, line and paragraph, and the
+// attributes and links of Text.Runs); focus, property, structure,
+// selection, text and alert events. Not served: row headers, and a
+// cell of a row that is scrolled out of view (GetItem gives none;
+// scroll to it first). A password field's value is never read. A menu,
 // dropdown list or tooltip that package widget shows in a native popup
-// window is served from that window, as a fragment root of its own whose
-// element is the menu or list: pointing at an open menu finds its items,
-// and its bounds follow the popup's monitor and scale. This is tested
-// against the package's fake UI Automation, and with a real UI
-// Automation client (TestWinUIAPopupE2E and the other RADUI_E2E=1 tests)
-// on the GitHub Windows runners (amd64, 386 and arm64) on every push.
-// Those runners have no screen reader and no real user input:
+// window is served from that window, as a fragment root of its own
+// whose element is the menu or list: pointing at an open menu finds
+// its items, and its bounds follow the popup's monitor and scale. This
+// is tested against the package's fake UI Automation, and with a real
+// UI Automation client (TestWinUIAPopupE2E and the other RADUI_E2E=1
+// tests) on the GitHub Windows runners (amd64, 386 and arm64) on every
+// push. Those runners have no screen reader and no real user input:
 // NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
 // yet.
 //
@@ -93,8 +94,8 @@
 // does not say a document's item's place. A list that takes no focus and
 // has nothing to pick, such as a document's bulleted list, is AT-SPI's
 // list, and others its list box. A list item may have a Text, which then
-// begins with its marker, as a DocView's does. None of this has been
-// heard with Orca, Narrator or VoiceOver yet.
+// begins with its marker, as a DocView's does. This was heard with Orca
+// and VoiceOver, not with Narrator yet.
 //
 // # Scrolling and tables
 //

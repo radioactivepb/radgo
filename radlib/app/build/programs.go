@@ -9,7 +9,8 @@ import (
 // Program is a further program that ships with an app, such as a
 // command-line tool beside a window program (see [AppSpec.Programs]).
 type Program struct {
-	// Name is the program's file name, without ".exe". Required.
+	// Name is the program's file name, without ".exe", spaces or slashes.
+	// Required.
 	Name string
 	// Main is its main package. Required.
 	Main string

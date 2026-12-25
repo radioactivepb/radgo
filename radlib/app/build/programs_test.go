@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"debug/pe"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -286,10 +287,10 @@ func TestFlatpakBundle(t *testing.T) {
 		}
 		got, _ := os.ReadFile(log)
 		want := []string{"flatpak-builder --force-clean --arch=x86_64 --default-branch=stable",
-			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo}
+			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo()}
 		if noSandbox {
 			want = []string{"flatpak build-init --arch=x86_64 ",
-				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion,
+				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion(),
 				"flatpak build-finish --command=exe --socket=wayland",
 				"flatpak build-export --arch=x86_64 --disable-sandbox",
 				"flatpak build-bundle --arch=x86_64"}
@@ -329,22 +330,42 @@ func TestOtherPrograms(t *testing.T) {
 	}
 }
 
-// A wrong file in the cache of the pinned runtime is refused.
+// A wrong file in the cache of the pinned runtime is refused, also when
+// the options name the default URL themselves.
 func TestDefaultRuntimePinned(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
 	}
-	dir := module(t)
-	fakeRuntime(t, dir, "fake")
-	data, _ := os.ReadFile(filepath.Join(dir, "fake"))
-	writeFile(t, filepath.Join(dir, ".build-cache/appimage", runtimeRelease, "runtime-x86_64"), string(data))
-	b, _ := newTest(t, dir, "-Dversion=1.0", "img")
-	exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
-	b.AppImage("img", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"}, nil)
-	err := b.Run(context.Background())
-	if err == nil || !strings.Contains(err.Error(), runtimeSHA256["x86_64"]) {
-		t.Fatalf("err = %v", err)
+	for _, opt := range []*AppImageOptions{nil, {RuntimeURL: DefaultAppImageRuntimeURL()}} {
+		dir := module(t)
+		fakeRuntime(t, dir, "fake")
+		data, _ := os.ReadFile(filepath.Join(dir, "fake"))
+		writeFile(t, filepath.Join(dir, ".build-cache/appimage", runtimeRelease, "runtime-x86_64"), string(data))
+		b, _ := newTest(t, dir, "-Dversion=1.0", "img")
+		exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+		b.AppImage("img", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"}, opt)
+		err := b.Run(context.Background())
+		if err == nil || !strings.Contains(err.Error(), runtimeSHA256["x86_64"]) {
+			t.Fatalf("options %+v: err = %v", opt, err)
+		}
 	}
+}
+
+// Another runtime than the default one has no default version.
+func TestFlatpakRuntimeNeedsVersion(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	b, _ := newTest(t, module(t), "-Dversion=1.0", "manifest")
+	exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+	app := &pack.App{ID: "com.example.Hello", Name: "Hello"}
+	b.Flatpak("same", exe, app, &FlatpakOptions{Runtime: "org.freedesktop.Platform"}) // the default, named
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "needs a RuntimeVersion") {
+			t.Errorf("recovered %v", r)
+		}
+	}()
+	b.Flatpak("manifest", exe, app, &FlatpakOptions{Runtime: "org.kde.Platform"})
 }
 
 func TestCodeSign(t *testing.T) {

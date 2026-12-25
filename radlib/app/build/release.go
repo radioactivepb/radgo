@@ -194,7 +194,8 @@ func signFile(key *minisign.PrivateKey, path, comment string) ([]byte, error) {
 // [Builder.Publish].
 type Release struct {
 	// Server is the server's base URL, such as "https://codeberg.org".
-	// "https://github.com" publishes to GitHub; any other server is
+	// "https://github.com" publishes to GitHub (Experimental: new in 0.6,
+	// not yet tried on GitHub itself); any other server is
 	// taken to be Forgejo or Gitea. It must be https, because the token
 	// is sent with every request (http is allowed for localhost only).
 	Server string

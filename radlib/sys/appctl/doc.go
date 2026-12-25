@@ -37,8 +37,8 @@
 // (WM_ENDSESSION), and visible windows that are still there are closed
 // (WM_CLOSE), where a program may still ask about unsaved work. Only the
 // windows that exist are asked: a program that is still starting may open
-// more later, and can be asked again. A program with no window, such as a
-// console program, has ErrNoApp. A program running as administrator
+// more later, and can be asked again. A program with no window of its own,
+// such as a console program, has ErrNoApp. A program running as administrator
 // cannot be asked by one that is not (fs.ErrPermission).
 //
 // On Linux and the BSDs a program cannot raise another's window through

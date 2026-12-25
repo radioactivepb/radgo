@@ -17,6 +17,10 @@ const (
 	coreEventClass    = uint32('a'<<24 | 'e'<<16 | 'v'<<8 | 't')
 	reopenApplication = uint32('r'<<24 | 'a'<<16 | 'p'<<8 | 'p')
 	sendNoReply       = uint64(1) // NSAppleEventSendNoReply
+	// NSAppleEventSendDoNotPromptForUserConsent: where the event would need
+	// the person's permission to control the application, leave it out
+	// rather than ask and wait.
+	sendNoPrompt = uint64(0x20000)
 )
 
 // running returns the NSRunningApplication of pid. The caller holds an
@@ -61,7 +65,7 @@ func bringToFront(_ context.Context, pid int) error {
 		event := objc.Class("NSAppleEventDescriptor").Send(
 			"appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:",
 			coreEventClass, reopenApplication, target, int32(-1), int32(0))
-		event.Send("sendEventWithOptions:timeout:error:", sendNoReply, 5.0, objc.ID(0))
+		event.Send("sendEventWithOptions:timeout:error:", sendNoReply|sendNoPrompt, 5.0, objc.ID(0))
 		if !app.SendBool("activateWithOptions:", uint64(activateAllWindows|activateIgnoringOtherApps)) {
 			return fmt.Errorf("appctl: activate process %d: %w", pid, ErrRefused)
 		}

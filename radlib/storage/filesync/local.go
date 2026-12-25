@@ -173,24 +173,24 @@ func (l *local) in(p string) (*folder, string, error) {
 // nodeOf describes the file name in the folder r, or the open file f.
 func (l *local) nodeOf(name string, fi fs.FileInfo, r *os.Root, f *os.File) node {
 	n := node{name: name, size: fi.Size(), mtime: fi.ModTime().UnixNano(), ctime: changeTime(fi), perm: fi.Mode().Perm(), ref: fi}
+	dev, ino := fileNumber(fi)
+	ok, asked := l.stable[dev]
+	if !asked && ino != 0 {
+		if f == nil {
+			if d, err := r.Open("."); err == nil {
+				f = d
+				defer d.Close()
+			}
+		}
+		ok = f != nil && stableNumbers(f)
+		l.stable[dev] = ok
+	}
+	n.loose = ino != 0 && !ok
 	switch m := fi.Mode(); {
 	case m.IsRegular():
 		n.kind = kindFile
-		if dev, ino := fileNumber(fi); ino != 0 {
-			ok, asked := l.stable[dev]
-			if !asked {
-				if f == nil {
-					if d, err := r.Open("."); err == nil {
-						f = d
-						defer d.Close()
-					}
-				}
-				ok = f != nil && stableNumbers(f)
-				l.stable[dev] = ok
-			}
-			if ok {
-				n.id = ino
-			}
+		if ok {
+			n.id = ino
 		}
 	case m.IsDir():
 		n.kind, n.size = kindDir, 0

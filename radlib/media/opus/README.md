@@ -348,7 +348,7 @@ NewReader reads the headers of an Ogg Opus file (.opus) and returns a Reader for
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for the track of a container with the Track.ID id, or for its first Opus track if id is 0. The container can be a matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. d must be at its start, and other packets that the Reader comes across are lost, so d should have no other reader. SeekFrame works if d is a media.Seeker whose input can seek.
+NewTrackReader returns a Reader for the track of a container with the Track.ID id, or for its first Opus track if id is 0. The container can be a matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. d must be at its start, and other packets that the Reader comes across are lost, so d should have no other reader. If Ogg or Matroska gives a duration, the first packet is read here, since Length depends on it. SeekFrame works if d is a media.Seeker whose input can seek.
 
 <details><summary>Example</summary>
 <p>

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"math"
+	"slices"
 )
 
 // numberSequence is the sequence of §4.1 p. 23, 0x100 bytes of it.
@@ -65,13 +66,37 @@ var fileSections = []struct {
 	{"AcDb:Header", 0x7400, 2, 0, 11},
 }
 
-// checkContainer checks every byte of the container of an R2004 file (§4). It
-// returns the data of the sections.
-func checkContainer(b []byte) (map[string][]byte, error) {
+// versionBytes are what a version has in the file header (observed): the
+// maintenance version of the file, and the version and maintenance version of
+// AutoCAD, in two places before R2018.
+var versionBytes = map[Version]struct {
+	file          byte
+	first, second [2]byte
+}{
+	R2004: {0, [2]byte{25, 0}, [2]byte{}}, // AC1018 in §27 p. 259
+	r2007: {1, [2]byte{27, 1}, [2]byte{27, 1}},
+	r2010: {6, [2]byte{29, 6}, [2]byte{29, 6}},
+	r2013: {8, [2]byte{31, 8}, [2]byte{31, 8}},
+	r2018: {0, [2]byte{33, 0}, [2]byte{}},
+}
+
+// checkContainer checks every byte of the container (§4) of a file of
+// version ver. It returns the data of the sections.
+func checkContainer(b []byte, ver Version) (map[string][]byte, error) {
 	bad := func(format string, a ...any) (map[string][]byte, error) {
 		return nil, fmt.Errorf("container: "+format, a...)
 	}
 	seq := numberSequence()
+	fileSections := fileSections
+	if ver >= r2007 { // no file dependency list (observed)
+		fileSections = slices.Delete(slices.Clone(fileSections), 1, 2)
+		for i := range fileSections {
+			if s := &fileSections[i]; s.stream > 3 {
+				s.stream--
+			}
+		}
+	}
+	vb := versionBytes[ver]
 	if len(b) < 0x100+0x6C {
 		return bad("%d bytes", len(b))
 	}
@@ -82,13 +107,13 @@ func checkContainer(b []byte) (map[string][]byte, error) {
 		want []byte
 		what string
 	}{
-		{0x00, []byte("AC1018"), "version"},
+		{0x00, []byte(ver), "version"},
 		{0x06, make([]byte, 5), "zeros"},
-		{0x0B, []byte{0}, "maintenance version"},
+		{0x0B, []byte{vb.file}, "maintenance version"},
 		{0x0C, []byte{3}, "byte 0x00, 0x01 or 0x03"}, // observed
-		{0x11, []byte{25, 0}, "application version"}, // AC1018 in §27 p. 259
-		{0x13, []byte{30, 0}, "code page"},           // the page of the R14 dump, §9 p. 80
-		{0x15, make([]byte, 3), "zeros"},
+		{0x11, vb.first[:], "application version"},
+		{0x13, []byte{30, 0}, "code page"}, // the page of the R14 dump, §9 p. 80
+		{0x15, []byte{0, vb.second[0], vb.second[1]}, "application version again"},
 		{0x18, make([]byte, 4), "security flags"},
 		{0x1C, make([]byte, 4), "unknown long"},
 		{0x24, make([]byte, 4), "VBA project address"},
@@ -353,19 +378,13 @@ func numbers(vs ...any) (p []byte) {
 	return p
 }
 
-// checkSections checks the sections of an R2004 file b that Read does not
-// need, and what Write fixes in the header and the classes. The objects are
-// decoded already.
+// checkSections checks the sections of a file of R2004 or later that Read
+// does not need. The objects are decoded already.
 func (f *rdFile) checkSections(secs map[string][]byte) error {
-	seed := uint32(0)
-	count := map[string]int32{}
-	for h, o := range f.objs {
-		seed = max(seed, uint32(h)+1)
-		count[map[int]string{500: "ACDBDICTIONARYWDFLT", 0x50: "ACDBPLACEHOLDER", 0x52: "LAYOUT"}[o.typ]]++
-	}
+	seed := f.seed()
 	type rs = uint16
 	type rl = uint32
-	for name, want := range map[string][]byte{
+	want := map[string][]byte{
 		// §17 p. 95: no features, no files.
 		"AcDb:FileDepList": make([]byte, 8),
 		// §18.1 p. 97.
@@ -383,7 +402,30 @@ func (f *rdFile) checkSections(secs map[string][]byte) error {
 		"AcDb:AuxHeader": numbers(uint8(0xFF), uint8(0x77), uint8(1), rs(25), rs(0), rl(1), rl(0xFFFFFFFF), rs(1), rs(0), rl(0),
 			rs(25), rs(0), rs(25), rs(0), rs(0x206), rs(0x23F0), rs(0x206), rs(0x23F0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
 			rl(testDay), rl(0), rl(testDay), rl(0), rl(seed), rl(0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(1), rl(0), rl(0), rl(0), rl(0)),
-	} {
+	}
+	if f.ver >= r2007 { // all observed
+		delete(want, "AcDb:FileDepList")
+		want["AcDb:RevHistory"] = numbers(rl(0), rl(0), rl(1), rl(0))
+		// The strings are UTF-16.
+		want["AcDb:SummaryInfo"] = append(bytes.Repeat([]byte{1, 0, 0, 0}, 8), numbers(rl(0), rl(0), rl(testDay), rl(0), rl(testDay), rl(0), rs(0), rl(0), rl(0))...)
+		if f.ver >= r2010 { // wider numbers, no offset
+			type rll = uint64
+			want["AcDb:ObjFreeSpace"] = numbers(rll(0), rll(len(f.omap)), rl(testDay), rl(0), uint8(4),
+				rll(0x32), rll(0), rll(0x64), rll(0), rll(0x200), rll(0), rll(0xFFFFFFFF), rll(0))
+		}
+		app := numbers(rs(versionBytes[f.ver].first[0]), rs(versionBytes[f.ver].first[1]))
+		if f.ver == r2018 {
+			app = append(app, 0, 0) // the maintenance version is a long
+		}
+		win := numbers(rs(0x206), rs(0x23F0), rs(0x206), rs(0x23F0))
+		if f.ver == r2018 {
+			win = make([]byte, 8)
+		}
+		want["AcDb:AuxHeader"] = slices.Concat(numbers(uint8(0xFF), uint8(0x77), uint8(1)), app, numbers(rl(1), rl(0xFFFFFFFF), rs(1), rs(0), rl(0)),
+			app, app, win, numbers(rs(0), rs(1), rl(0), rl(0), rl(0), rl(0), rl(0),
+				rl(testDay), rl(0), rl(testDay), rl(0), rl(seed), rl(0), rs(0), rs(1), rl(0), rl(0), rl(0), rl(1), rl(0), rl(0), rl(0), rl(0)))
+	}
+	for name, want := range want {
 		if got := secs[name]; !bytes.Equal(got, want) {
 			return fmt.Errorf("%s:\n got % x\nwant % x", name, got, want)
 		}
@@ -392,32 +434,90 @@ func (f *rdFile) checkSections(secs map[string][]byte) error {
 	if o := secs["AcDb:AcDbObjects"]; !bytes.Equal(o, f.b) || !bytes.Equal(o[:4], []byte{0xCA, 0x0D, 0, 0}) {
 		return fmt.Errorf("objects start with % x", o[:4])
 	}
-
-	// §10.2 pp. 84-85. The names are AutoCAD's (PROVENANCE.md, "Observed").
-	c := secs["AcDb:Classes"]
-	fields := []field{fBS(502), fRC(0), fRC(0), fB(true)}
-	for i, n := range [][2]string{{"AcDbDictionaryWithDefault", "ACDBDICTIONARYWDFLT"}, {"AcDbPlaceHolder", "ACDBPLACEHOLDER"}, {"AcDbLayout", "LAYOUT"}} {
-		num := 500 + i
-		fields = append(fields, fBS(int16(num)), fBS(0), fTV("ObjectDBX Classes"), fTV(n[0]), fTV(n[1]), fB(false), fBS(0x1F3),
-			fBL(count[n[1]]), fBS(22), fBS(42), // observed
-			fBL(0), fBL(0))
-	}
-	if err := f.checkFields("classes", c[20:len(c)-26], fields); err != nil {
-		return err
-	}
-	if !zeros(c[len(c)-8:]) { // §10.1 p. 84
+	if c := secs["AcDb:Classes"]; !zeros(c[len(c)-8:]) { // §10.1 p. 84
 		return fmt.Errorf("after the classes: % x", c[len(c)-8:])
 	}
-	h := secs["AcDb:Header"]
-	return f.checkFields("header", h[20:len(h)-18], headerFields(uint64(seed)))
+	if want := len(want) + 6; len(secs) != want {
+		return fmt.Errorf("%d sections, want %d", len(secs), want)
+	}
+	return nil
 }
 
-// field reads a field and checks it.
-type field func(f *rdFile, r *bitReader) error
+// seed is HANDSEED: one more than the highest handle.
+func (f *rdFile) seed() (seed uint32) {
+	for h := range f.objs {
+		seed = max(seed, uint32(h)+1)
+	}
+	return seed
+}
+
+// checkVars checks what Write fixes in the header and the classes.
+func (f *rdFile) checkVars(secs map[string][]byte) error {
+	count := map[string]int32{}
+	for _, o := range f.objs {
+		count[map[int]string{500: "ACDBDICTIONARYWDFLT", 0x50: "ACDBPLACEHOLDER", 0x52: "LAYOUT", 503: "MATERIAL", 504: "VISUALSTYLE"}[o.typ]]++
+	}
+	// data takes the sentinels, size and CRC off.
+	data := func(name string, after int) []byte {
+		s, start := secs[name], 20
+		if f.ver >= r2010 { // the size is two longs
+			start = 24
+		}
+		return s[start : len(s)-18-after]
+	}
+
+	// §10.2 pp. 84-85. The names, versions and flags are AutoCAD's
+	// (PROVENANCE.md).
+	classes := []struct {
+		app, name, dxf string
+		flags          int16
+		version, maint int32
+	}{
+		{"ObjectDBX Classes", "AcDbDictionaryWithDefault", "ACDBDICTIONARYWDFLT", 0, 22, 42},
+		{"ObjectDBX Classes", "AcDbPlaceHolder", "ACDBPLACEHOLDER", 0, 22, 42},
+		{"ObjectDBX Classes", "AcDbLayout", "LAYOUT", 0, 22, 42},
+		{"ObjectDBX Classes", "AcDbMaterial", "MATERIAL", 0x481, 23, 14},
+		{"ObjectDBX Classes", "AcDbVisualStyle", "VISUALSTYLE", 0xFFF, 26, 0},
+	}
+	if f.ver < r2007 {
+		classes = classes[:3]
+	}
+	fields := []field{fBS(int16(499 + len(classes))), fRC(0), fRC(0), fB(true)}
+	for i, c := range classes {
+		fields = append(fields, fBS(int16(500+i)), fBS(c.flags), fTV(c.app), fTV(c.name), fTV(c.dxf), fB(false), fBS(0x1F3), fBL(count[c.dxf]))
+		if f.ver >= r2007 {
+			fields = append(fields, fBL(c.version), fBL(c.maint))
+		} else {
+			fields = append(fields, fBS(int16(c.version)), fBS(int16(c.maint)))
+		}
+		fields = append(fields, fBL(0), fBL(0))
+	}
+	c, h := data("AcDb:Classes", 8), data("AcDb:Header", 0)
+	if f.ver < r2007 {
+		if err := f.checkFields("classes", c, fields); err != nil {
+			return err
+		}
+		return f.checkFields("header", h, headerFields(uint64(f.seed()), f.ver))
+	}
+	r, hs, err := f.wideSection(c)
+	if err != nil {
+		return err
+	}
+	if err := f.checkStreams("classes", r, hs, fields); err != nil {
+		return err
+	}
+	if r, hs, err = f.wideSection(h); err != nil {
+		return err
+	}
+	return f.checkStreams("header", r, hs, headerFields(uint64(f.seed()), f.ver))
+}
+
+// field reads a field from r, or a handle from hs, and checks it.
+type field func(f *rdFile, r, hs *bitReader) error
 
 func fieldOf[T comparable](code string, read func(r *bitReader) T) func(want T) field {
 	return func(want T) field {
-		return func(_ *rdFile, r *bitReader) error {
+		return func(_ *rdFile, r, _ *bitReader) error {
 			if got := read(r); got != want && r.err == nil {
 				return fmt.Errorf("%s %v, want %v", code, got, want)
 			}
@@ -438,7 +538,7 @@ var (
 	fCMC = fieldOf("CMC", func(r *bitReader) [3]int64 { return [3]int64{int64(r.bs()), int64(uint32(r.bl())), int64(r.rc())} })
 	// fAny reads one that depends on the drawing.
 	fAny = func(read func(r *bitReader)) field {
-		return func(_ *rdFile, r *bitReader) error { read(r); return nil }
+		return func(_ *rdFile, r, _ *bitReader) error { read(r); return nil }
 	}
 )
 
@@ -448,9 +548,9 @@ func colorField(v uint32) field { return fCMC([3]int64{0, int64(v), 0}) }
 // fH wants a handle with this code of an object of this type, or null for
 // type 0.
 func fH(code, typ int) field {
-	return func(f *rdFile, r *bitReader) error {
-		h := r.handle()
-		if o, ok := f.objs[h.h]; r.err == nil && (h.code != code || o.typ != typ || ok != (typ != 0)) {
+	return func(f *rdFile, _, hs *bitReader) error {
+		h := hs.handle()
+		if o, ok := f.objs[h.h]; hs.err == nil && (h.code != code || o.typ != typ || ok != (typ != 0)) {
 			return fmt.Errorf("handle %d.%X of type %#x, want code %d and type %#x", h.code, h.h, o.typ, code, typ)
 		}
 		return nil
@@ -461,22 +561,33 @@ func fH(code, typ int) field {
 // seven zero bits.
 func (f *rdFile) checkFields(what string, p []byte, fields []field) error {
 	r := &bitReader{b: p}
+	return f.checkStreams(what, r, r, fields)
+}
+
+// checkStreams is checkFields for data and handles in two streams, which may
+// be the same.
+func (f *rdFile) checkStreams(what string, r, hs *bitReader, fields []field) error {
 	for i, fn := range fields {
 		at := r.p
-		if err := fn(f, r); err != nil {
+		if err := fn(f, r, hs); err != nil {
 			return fmt.Errorf("%s, field %d at bit %d: %w", what, i, at, err)
 		}
 	}
-	if left := r.left(); r.err != nil || left > 7 || r.bits(left) != 0 {
-		return fmt.Errorf("%s: %d bits left, %v", what, left, r.err)
+	if left := hs.left(); r.err != nil || hs.err != nil || left > 7 || hs.bits(left) != 0 {
+		return fmt.Errorf("%s: %d bits left, %v %v", what, left, r.err, hs.err)
+	}
+	if r != hs && (r.p != r.end || r.str.p != r.str.end) {
+		return fmt.Errorf("%s: the data end at bit %d, not %d, the strings at %d, not %d", what, r.p, r.end, r.str.p, r.str.end)
 	}
 	return nil
 }
 
-// headerFields are the header variables of an R2004 file (§9 pp. 70-80).
+// headerFields are the header variables of a file of R2004 or later (§9
+// pp. 70-80).
 // The values are those of the R14 dump on pp. 80-83, the spec's defaults, or
 // the ones PROVENANCE.md gives a source for.
-func headerFields(seed uint64) (fs []field) {
+func headerFields(seed uint64, ver Version) (fs []field) {
+	wide := ver >= r2007
 	add := func(v ...field) { fs = append(fs, v...) }
 	bits := func(v string) {
 		for _, c := range v {
@@ -500,32 +611,46 @@ func headerFields(seed uint64) (fs []field) {
 	}
 	o, x, y := [3]float64{}, [3]float64{1, 0, 0}, [3]float64{0, 1, 0}
 
+	if ver >= r2013 {
+		bits("000") // REQUIREDVERSIONS, a BLL of no bytes
+	}
 	doubles(412148564080, 1, 1, 1) // p. 70
-	add(fTV(""), fTV(""), fTV(""), fTV(""))
+	first, maxActive, clip, history := "", int16(48), byte(0), byte(1)
+	if wide { // observed
+		first, maxActive, clip = "m", 64, 0
+	}
+	if ver >= r2013 { // what AutoCAD has from then on
+		clip, history = 2, 0
+	}
+	add(fTV(first), fTV(""), fTV(""), fTV(""))
 	longs(0, 0)
-	bits("110011010")                                                                     // DIMASO to LIMCHECK, p. 71
+	bits("110011000")                                                                     // DIMASO to LIMCHECK, p. 71
 	bits("0")                                                                             // R2004+: "Undocumented"
 	bits("11001110100")                                                                   // USRTIMER to PELLIPSE
 	shorts(1, 3020, 2, 4, 0, 0, 1, 0)                                                     // PROXYGRAPHICS to PDMODE
 	longs(0, 0, 0)                                                                        // R2004+: unknown, p. 72
-	shorts(0, 0, 0, 0, 0, 8, 6, 6, 6, 6, 6, 6, 3, 70, 0, 48, 4, 0, 50)                    // USERI1 to TEXTQLTY
+	shorts(0, 0, 0, 0, 0, 8, 6, 6, 6, 6, 6, 6, 3, 70, 0, maxActive, 4, 0, 50)             // USERI1 to TEXTQLTY
 	doubles(1, 0.2, 0.05, 0.1, 0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 1, 0, 0.5, 1, 1) // LTSCALE to CELTSCALE
 	add(fTV("."))                                                                         // MENUNAME, p. 73
 	longs(testDay, 0, testDay, 0)
 	longs(0, 0, 0) // R2004+: unknown
 	longs(0, 0, 0, 0)
 	add(colorField(0xC0000000)) // CECOLOR, ByLayer: observed
-	add(func(_ *rdFile, r *bitReader) error {
+	add(func(_ *rdFile, r, _ *bitReader) error {
 		if h := r.handle(); h != (href{0, seed}) {
 			return fmt.Errorf("HANDSEED %d.%X, want 0.%X", h.code, h.h, seed)
 		}
 		return nil
 	})
-	add(fH(5, 0x33), fH(5, 0x35), fH(5, 0x39), fH(5, 0x45), fH(5, 0x49)) // CLAYER to CMLSTYLE, p. 74
-	doubles(0)                                                           // PSVPSCALE
+	add(fH(5, 0x33), fH(5, 0x35), fH(5, 0x39)) // CLAYER to CELTYPE, p. 74
+	if wide {
+		add(fH(5, 503)) // CMATERIAL
+	}
+	add(fH(5, 0x45), fH(5, 0x49)) // DIMSTYLE, CMLSTYLE
+	doubles(0)                    // PSVPSCALE
 	for space := 0; space < 2; space++ {
 		add(f3D(o)) // INSBASE
-		add(func(_ *rdFile, r *bitReader) error {
+		add(func(_ *rdFile, r, _ *bitReader) error {
 			lo, hi := r.bd3r(), r.bd3r()
 			limits := [4]float64{r.rd(), r.rd(), r.rd(), r.rd()}
 			switch want := [4]float64{lo[0], lo[1], hi[0], hi[1]}; {
@@ -544,8 +669,16 @@ func headerFields(seed uint64) (fs []field) {
 	}
 	add(fTV(""), fTV("")) // DIMPOST, DIMAPOST, p. 75
 	doubles(1, 0.18, 0.0625, 0.38, 0.18, 0, 0, 0, 0)
+	if wide {
+		doubles(1, math.Pi/4) // DIMFXL, DIMJOGANG
+		shorts(0)
+		add(colorField(0xC1000000)) // DIMTFILLCLR
+	}
 	bits("001100")
 	shorts(0, 0, 0)
+	if wide {
+		shorts(0) // DIMARCSYM
+	}
 	doubles(0.18, 0.09, 0, 25.4, 1, 0, 1, 0.09)
 	doubles(0) // DIMALTRND, p. 77
 	bits("0")
@@ -557,8 +690,18 @@ func headerFields(seed uint64) (fs []field) {
 	shorts(1, 0, 0, 0)
 	bits("0")
 	shorts(3)
+	if wide {
+		bits("0") // DIMFXLON
+	}
+	if ver >= r2010 {
+		bits("0")                                 // DIMTXTDIRECTION
+		add(fBD(100), fTV(""), fBD(100), fTV("")) // DIMALTMZF to DIMMZS
+	}
 	add(fH(5, 0x35), fH(5, 0), fH(5, 0), fH(5, 0), fH(5, 0)) // DIMTXSTY to DIMBLK2
-	shorts(-2, -2)                                           // p. 78
+	if wide {
+		add(fH(5, 0), fH(5, 0), fH(5, 0)) // DIMLTYPE to DIMLTEX2
+	}
+	shorts(-2, -2) // p. 78
 	for _, typ := range []int{0x30, 0x32, 0x34, 0x38, 0x3C, 0x3E, 0x40, 0x42, 0x44} {
 		add(fH(3, typ)) // the control objects
 	}
@@ -567,8 +710,14 @@ func headerFields(seed uint64) (fs []field) {
 	add(fTV(""), fTV(""))
 	add(fH(5, 0x2A), fH(5, 0x2A), fH(5, 500)) // layouts, plot settings, plot styles
 	add(fH(5, 0x2A), fH(5, 0x2A))             // R2004+: materials and colours
-	longs(29 | 0x800 | 0x2000)                // CELWEIGHT ByLayer, EXTNAMES, PSTYLEMODE, p. 79
-	add(func(f *rdFile, r *bitReader) error {
+	if wide {
+		add(fH(5, 0x2A)) // visual styles
+	}
+	if ver >= r2013 {
+		add(fH(5, 0)) // unknown
+	}
+	longs(29 | 0x800 | 0x2000) // CELWEIGHT ByLayer, EXTNAMES, PSTYLEMODE, p. 79
+	add(func(f *rdFile, r, _ *bitReader) error {
 		if v := r.bs(); v != 0 && v != 1 && v != 4 {
 			return fmt.Errorf("INSUNITS %d", v)
 		}
@@ -581,11 +730,37 @@ func headerFields(seed uint64) (fs []field) {
 		}
 	})
 	add(guid, guid)
-	add(fRC(127), fRC(0), fRC(1), fRC(0), fRC(2), fRC(0)) // R2004+: SORTENTS, INDEXCTL, HIDETEXT, XCLIPFRAME, DIMASSOC, HALOGAP
-	shorts(257, 257)                                      // OBSCUREDCOLOR, INTERSECTIONCOLOR
-	add(fRC(0), fRC(0), fTV(""))                          // OBSCUREDLTYPE, INTERSECTIONDISPLAY, PROJECTNAME
+	add(fRC(127), fRC(0), fRC(1), fRC(clip), fRC(2), fRC(0)) // R2004+: SORTENTS, INDEXCTL, HIDETEXT, XCLIPFRAME, DIMASSOC, HALOGAP
+	shorts(257, 257)                                         // OBSCUREDCOLOR, INTERSECTIONCOLOR
+	add(fRC(0), fRC(0), fTV(""))                             // OBSCUREDLTYPE, INTERSECTIONDISPLAY, PROJECTNAME
 	add(fH(5, 0x31), fH(5, 0x31), fH(5, 0x39), fH(5, 0x39), fH(5, 0x39))
-	shorts(0, 0, 0, 0) // p. 80
+	if !wide {
+		shorts(0, 0, 0, 0) // p. 80
+		return fs
+	}
+	// Pp. 79-80, with observed values.
+	bits("0")
+	longs(0, 10)
+	doubles(1, 2, 6, 2, 50, 0)
+	add(fRC(history), fRC(1))
+	doubles(0.25, 4, math.Pi/2, math.Pi/2, 0, 0)
+	shorts(7)
+	add(fRC(1), f3D([3]float64{37.795, -122.394, 0}))
+	longs(-8000)
+	add(fRC(1), fRC(1), fRC(2), fRC(0))
+	bits("1")
+	add(colorField(0xC3000001))
+	add(fH(5, 0), fH(5, 0), fH(5, 0))
+	add(fRC(0))
+	doubles(0)
+	for range 4 { // the unknown shorts of p. 80, after the handles
+		add(func(_ *rdFile, _, hs *bitReader) error {
+			if v := hs.bs(); v != 0 {
+				return fmt.Errorf("unknown short %d", v)
+			}
+			return nil
+		})
+	}
 	return fs
 }
 

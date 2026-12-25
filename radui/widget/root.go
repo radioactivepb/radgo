@@ -414,10 +414,11 @@ type Root struct {
 	// pastes are the widgets' pastes on their way, held the input that
 	// waits for them, and heldDue when that has waited long enough, with
 	// heldWake cancelling the timer for it (pastewait.go).
-	pastes   []*pasteWait
-	held     []heldInput
-	heldDue  time.Time
-	heldWake func()
+	pastes    []*pasteWait
+	held      []heldInput
+	heldDue   time.Time
+	pasteCame time.Time // when a paste that was waited for came
+	heldWake  func()
 	// focusMoves counts the focus moves, less those that held input made
 	// when it was played.
 	focusMoves int
@@ -3504,8 +3505,8 @@ func (r *Root) keyContextMenu() {
 			return
 		}
 		items := cm()
-		if len(items) == 0 {
-			return
+		if len(items) == 0 || f.WidgetBase().root != r {
+			return // no menu, or cm took f, what it hangs from, out of the tree
 		}
 		wr := f.WidgetBase().WindowRect()
 		anchor := gfx.Rect{X: wr.X, Y: wr.Y, H: wr.H}

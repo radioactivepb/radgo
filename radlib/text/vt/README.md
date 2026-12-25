@@ -1212,7 +1212,7 @@ Placeholders returns the placeholder cells of a row (as ViewLine gives it) that 
 func (s *Screen) PointerShape() string
 ```
 
-PointerShape is the pointer shape the program asked for with OSC 22, as a CSS or X11 cursor name, or "" for the terminal's own.
+PointerShape is the pointer shape the program asked for with OSC 22, as a CSS or X11 cursor name, or "" for the terminal's own. The main and the alternate screen each have their own.
 
 <a name="Screen.PosToView"></a>
 ### func (\*Screen) PosToView

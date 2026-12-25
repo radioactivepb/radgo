@@ -1109,6 +1109,16 @@ func (w *writer) entities() {
 				w.pair(51, normDeg(v.Oblique))
 			}
 			w.pair(7, w.style(v.TextStyle))
+			if v.Backwards || v.UpsideDown {
+				gen := 0
+				if v.Backwards {
+					gen |= 2
+				}
+				if v.UpsideDown {
+					gen |= 4
+				}
+				w.pair(71, gen)
+			}
 			h, va := int(v.HAlign), int(v.VAlign)
 			if h < 0 || h > 5 {
 				h = 0

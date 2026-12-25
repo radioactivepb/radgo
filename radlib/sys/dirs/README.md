@@ -24,11 +24,22 @@ On Linux and the other Unixes the specification's rules apply: an environment va
 
 On macOS the XDG variables are ignored, as os.UserConfigDir does, and the folders under \~/Library are used: Application Support for configuration, data and state, Caches for caches, Logs for logs. On Windows, %AppData% holds configuration and data, %LocalAppData% state and caches, and Default asks the shell for the user folders (SHGetKnownFolderPath); a Dirs made with New takes them to be under the home directory.
 
-Nothing here touches the disk except reading user\-dirs.dirs; directories are not created. Use Ensure (permissions 0700, as the specification asks) when an application needs one to exist.
+Apart from Compare, nothing here touches the disk except reading user\-dirs.dirs; directories are not created. Use Ensure (permissions 0700, as the specification asks) when an application needs one to exist.
+
+### Comparing paths
+
+Compare tells whether two paths name one folder, or one lies inside the other, as the file system sees them: links followed, letter case judged by the disk, and also for paths that do not exist yet.
+
+```
+r, err := dirs.Compare(chosen, app.DataDir())
+if err == nil && r != dirs.Apart {
+	// The user picked the data folder, a folder in it or one holding it.
+}
+```
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except Compare and Relation, which are experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -110,6 +121,9 @@ func main() {
   - [func (d \*Dirs) TempRuntimeDir(app string) string](<#Dirs.TempRuntimeDir>)
   - [func (d \*Dirs) User(f Folder) string](<#Dirs.User>)
 - [type Folder](<#Folder>)
+- [type Relation](<#Relation>)
+  - [func Compare(a, b string) (Relation, error)](<#Compare>)
+  - [func (r Relation) String() string](<#Relation.String>)
 
 
 ## Variables
@@ -461,7 +475,7 @@ StateHome is where state that should persist but is not worth backing up goes (l
 func (d *Dirs) TempRuntimeDir(app string) string
 ```
 
-TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory (%TMP%, %TEMP%, or AppData\\Local\\Temp), or "" if that is unknown. Old releases of radlib-go (0.4 and earlier) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks. On Windows EnsurePrivate checks nothing, so the directory is as private as the one TMP names; one in StateHome is private to the user.
+TempRuntimeDir returns the fallback for a missing runtime directory: a directory named for the user in the system's temporary directory. The caller must create it with mode 0700 and check that it is owned by the user: EnsurePrivate does both. On Windows it is in the user's own temporary directory (%TMP%, %TEMP%, or AppData\\Local\\Temp), or "" if that is unknown. Old releases of radlib\-go (0.4 and earlier) used \\tmp\\runtime\-\<uid\> there, so a program built with an older version and one built with a newer one use different directories: during an upgrade the two don't see each other's sockets or locks. On Windows EnsurePrivate checks nothing, so the directory is as private as the one TMP names; one in StateHome is private to the user.
 
 <a name="Dirs.User"></a>
 ### func (\*Dirs) User
@@ -495,5 +509,101 @@ const (
     Public    Folder = "PUBLICSHARE"
 )
 ```
+
+<a name="Relation"></a>
+## type Relation
+
+Relation says how two paths lie to each other; see Compare.
+
+Experimental: new in 0.6.
+
+```go
+type Relation int
+```
+
+<a name="Apart"></a>The relations Compare reports. They read as "a is Same as, Inside or Holds b".
+
+Experimental: new in 0.6.
+
+```go
+const (
+    Apart  Relation = iota // neither is the other or inside it
+    Same                   // both name one file or folder
+    Inside                 // a lies inside the folder b
+    Holds                  // the folder a has b inside it
+)
+```
+
+<a name="Compare"></a>
+### func Compare
+
+```go
+func Compare(a, b string) (Relation, error)
+```
+
+Compare tells whether the paths a and b name one folder (or file), or one lies inside the other, at any depth. Relative paths start at the working directory.
+
+Comparing the strings gets this wrong, so Compare asks the file system. Symbolic links and Windows junctions are followed, also one whose target does not exist yet. Existing items are told apart by identity (os.SameFile), so letter case, Unicode forms and Windows short names count as the file system counts them, and two hard links to a file are Same.
+
+Neither path has to exist. The names below the last existing folder are compared as that folder would store them: ignoring case if it, or else a folder above it on the same drive, is seen to do so (on Windows and macOS also when there is nothing to judge by). On macOS the two Unicode forms of an accented letter are one name.
+
+A folder reached twice by a means that is not a link, such as a Linux bind mount or a Windows subst drive, is recognised itself, but the folders above the place it was taken from are not seen as holding it.
+
+The answer is about the disk as it is now. An error means it could not be told: a path is empty, runs through a file or a loop of links, or may not be looked at.
+
+Experimental: new in 0.6.
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
+)
+
+func main() {
+	top, err := os.MkdirTemp("", "compare")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.RemoveAll(top)
+
+	// Neither folder has to exist.
+	profiles := filepath.Join(top, "profiles")
+	work := filepath.Join(profiles, "work")
+	r, err := dirs.Compare(work, profiles)
+	fmt.Println(r, err)
+	r, err = dirs.Compare(profiles, filepath.Join(top, "other"))
+	fmt.Println(r, err)
+}
+```
+
+#### Output
+
+```
+inside <nil>
+apart <nil>
+```
+
+</p>
+</details>
+
+<a name="Relation.String"></a>
+### func (Relation) String
+
+```go
+func (r Relation) String() string
+```
+
+String returns "apart", "same", "inside" or "holds".
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

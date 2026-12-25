@@ -46,8 +46,11 @@ Package map
                W3C Software and Document License (section 18)
   radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
                the transforms)  CC0 1.0, no notice required
-  radlib/media/opus  source code in appendix A of RFC 6716 (tables, rounding,
-               resampler; see its PROVENANCE.md)  BSD-3-Clause (section 24)
+  radlib/media/opus  source code in appendix A of RFC 6716, with RFC 8251's
+               changes (tables, rounding, resampler; see its PROVENANCE.md)
+               BSD-3-Clause (section 25)
+  radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
+               (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
                and Noto Color Emoji in testdata/resvg (tests only)  MIT or
                Apache-2.0 (resvg); SIL Open Font License 1.1 (Noto Sans,
@@ -968,11 +971,18 @@ LICENSES/Opus-RFC6716.txt:
                         CSIRO, Gregory Maxwell, Mark Borgerding,
                         Erik de Castro Lopo. All rights reserved.
 
+The changes of RFC 8251 to that code are followed too. Code Components of
+RFC 8251 are under the same BSD conditions (the Simplified BSD License of the
+IETF Trust's Legal Provisions, section 4.e), with this notice:
+
+    Copyright (c) 2017 IETF Trust and the persons identified as the
+    document authors.  All rights reserved.
+
 
 Part 2: radui
 =============
 
-The sections below are numbered U1 to U6 so they do not clash with part 1.
+The sections below are numbered U1 to U7 so they do not clash with part 1.
 radui itself is licensed under the MIT License, see LICENSE. This part
 records the protocol definitions the Wayland packages are written from.
 

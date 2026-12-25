@@ -22,7 +22,7 @@ For finer control, Load and Find look a thumbnail up, Save stores one, Failed an
 
 ### The cache
 
-On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (default \~/.cache/thumbnails), shared with GNOME, KDE, Xfce and every other program that follows the standard. Thumbnails of each size live in their own folder: normal (128 pixels), large (256), x\-large (512) and xx\-large (1024). A thumbnail's name is the MD5 of the file's URI in lower\-case hex plus ".png". Its PNG tEXt chunks Thumb::URI and Thumb::MTime (the file's modification time in whole seconds) say which file and which version of it the thumbnail shows; a thumbnail whose URI or time does not match the file is out of date and is not used. When the thumbnail has Thumb::Size (written by Save when the size is known) the file's size in bytes must match too, as GIO checks it.
+On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (default \~/.cache/thumbnails), shared with GNOME, KDE, Xfce and every other program that follows the standard. Thumbnails of each size live in their own folder: normal (128 pixels), large (256), x\-large (512) and xx\-large (1024). A thumbnail's name is the MD5 of the file's URI in lower\-case hex plus ".png". Its PNG tEXt chunks Thumb::URI and Thumb::MTime (the file's modification time in whole seconds) say which file and which version of it the thumbnail shows; a thumbnail whose URI or time does not match the file is out of date and is not used. When the thumbnail has Thumb::Size (written by Save when the size is known) the file's size in bytes must match too, as GIO checks it. The values may be in tEXt, zTXt or iTXt chunks (KDE compresses long ones), and a time with a fraction of a second (Tumbler) is read to the second.
 
 Save writes the thumbnail atomically (a temporary file renamed over the old one, through sys/atomicfile) with permissions 0600 in folders made with 0700, as the standard asks, and writes Thumb::URI, Thumb::MTime, Thumb::Size, Thumb::Mimetype (when known) and Software (Options.App). Failures are recorded in fail/\<App\>/ with the same name, as a 1×1 PNG with the same chunks, so the program does not try that version of the file again.
 
@@ -31,6 +31,8 @@ On macOS and Windows there is no shared cache, so the same layout is kept in a f
 ### URIs
 
 FileURI turns a path into the URI the cache uses. Thumbnails are found by the MD5 of that exact text, so it must be written as other programs write it: FileURI escapes as GLib's g\_filename\_to\_uri does (letters, digits and \-\_.\!\~\*'()/&=:@\+\$, are kept, every other byte becomes %XX in upper\-case hex), so Nautilus, Thunar and other GLib programs find the same files. This differs from net/url and encoding/urilist, which escape \! ' ( ) \* and keep ;. Paths are made absolute and cleaned but symbolic links are not resolved, as GLib does.
+
+KDE leaves ; [ and ] unescaped in the URI, so it names the thumbnails of a file with one of them differently. Load, Find and Thumbnail look under KDE's name too and Delete removes it; Save writes GLib's name only, so KDE then makes a thumbnail of its own.
 
 ### Making thumbnails
 
@@ -42,7 +44,9 @@ Not done: thumbnailer programs (.thumbnailer files), the D\-Bus thumbnailer serv
 
 ### Status
 
-Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is tested on GitHub's machines only.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+On Ubuntu 24.04 the cache was shared with Tumbler 4.18.1 (Xfce), KDE Frameworks 5.115 (KIO::PreviewJob) and GIO 2.80 (the check that GNOME's file manager and GTK make), over names with spaces, \# % ? brackets and non\-ASCII, a symbolic link, EXIF rotation and a file that cannot be decoded: the thumbnails Tumbler and KIO made were found by this package, and KIO and GIO took the ones it saved. Tumbler makes anew every thumbnail whose Thumb::MTime has no fraction of a second, whoever saved it, and GIO does not accept Tumbler's; this package reads both. Not tried: the file managers themselves on a running desktop, and shared repositories. The private cache of macOS and Windows has run in the tests on GitHub's machines only.
 
 ## Index
 

@@ -470,10 +470,10 @@ containers or into the codecs works the same for every format.
 | `sys/sysinfo` | Linux, macOS, Windows | **Experimental.** System-wide statistics (CPU, memory, load, disk and network traffic, temperatures) and the identity of the system and machine. |
 | `sys/term` | Linux, macOS, Windows | The terminal of a command-line program: detection, raw mode, size and its changes, colour support, password input. |
 | `sys/volume` | Linux, macOS, Windows | **Experimental.** Mounted volumes and free space, mounting and ejecting removable drives (Linux), and changes as they happen. |
-| `sys/recent` | Linux/BSD, macOS, Windows | **Experimental.** The desktop's list of recently used files, and an app's own "Open Recent" list. |
+| `sys/recent` | Linux/BSD, macOS, Windows | **Experimental.** The desktop's list of recently used files, and an app's own "Open Recent" list. Shared on Linux with GTK and KDE; the Windows and macOS side has not been run. |
 | `sys/mimeinfo` | Linux/BSD, macOS, Windows | **Experimental.** The type of a file as the desktop sees it (shared-mime-info, the registry, Uniform Type Identifiers), with descriptions and icon names. |
-| `sys/icontheme` | Linux/BSD | **Experimental.** Finds icons by name in the freedesktop.org icon theme. |
-| `sys/thumbnail` | Linux/BSD, macOS, Windows | **Experimental.** The freedesktop.org shared thumbnail cache (a private one on macOS and Windows), and making thumbnails. |
+| `sys/icontheme` | Linux/BSD | Finds icons by name in the freedesktop.org icon theme, choosing sizes as GTK and KDE do, and names the theme the user chose. Compared with GTK 4.14 over every Adwaita and Breeze icon and with KDE Frameworks 5.115 over Breeze. |
+| `sys/thumbnail` | Linux/BSD, macOS, Windows | The freedesktop.org shared thumbnail cache (a private one on macOS and Windows), and making thumbnails. Shared on Linux with Tumbler, KDE's previews and GIO; the macOS and Windows cache has run on GitHub's machines only. |
 
 ### app
 

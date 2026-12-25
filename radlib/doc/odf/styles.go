@@ -260,7 +260,9 @@ func (s *styles) parseText(tp *node) *textLook {
 		v = strings.Trim(v, `'"`)
 		l.font, rp.font, rp.code = true, v, isCodeFont(v)
 	}
-	if v := tp.attr(nsFO, "color"); len(v) == 7 && v[0] == '#' {
+	if tp.attr(nsStyle, "use-window-font-color") == "true" {
+		l.color, rp.color = true, "" // automatic, whatever fo:color says
+	} else if v := tp.attr(nsFO, "color"); len(v) == 7 && v[0] == '#' {
 		l.color, rp.color = true, strings.ToUpper(v[1:])
 		if rp.color == "000000" {
 			rp.color = ""

@@ -394,5 +394,6 @@
 // symbol's documentation marks experimental: window sessions
 // (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet,
 // drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed),
-// pointer lock and custom cursors.
+// the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock
+// and custom cursors.
 package window

@@ -292,6 +292,9 @@ func (m *monkey) run(secs int) {
 				for _, l := range m.log {
 					fmt.Println("  ", l)
 				}
+				if u, ok := m.p.(interface{ letGo() }); ok {
+					u.letGo()
+				}
 				os.Exit(3)
 			}
 		}
@@ -445,7 +448,13 @@ func (m *monkey) run(secs int) {
 				m.startNow = false
 			})
 		case 30, 31:
-			k := []uint32{28, 30, 1, 42, 29}[m.r.IntN(5)]
+			k := []uint32{28, 30, 1, 42, 29}[m.r.IntN(5)] // Enter, A, Escape, Shift, Ctrl
+			if k == 1 && !m.keys[k] && (m.keys[29] || m.keys[42]) {
+				break // Ctrl+Escape and the like belong to the desktop
+			}
+			if (k == 29 || k == 42) && m.keys[1] {
+				break
+			}
 			m.keys[k] = !m.keys[k]
 			do(fmt.Sprint("key ", k, m.keys[k]), func() { m.p.Key(k, m.keys[k]) })
 		case 32:

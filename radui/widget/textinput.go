@@ -735,6 +735,10 @@ func (f *TextField) Event(e Event) bool {
 // with dir=rtl. Unlike TextField, which keeps them left to right.
 // Without wrapping (SetWrap(false)) lines still start at the left and
 // scroll from there, as code does, clear of the scroll bar.
+//
+// When a resize, the UI scale or a font change wraps the text anew, the
+// area keeps the reader's place: the line at the top of the view, and
+// the caret if it was in view. A RichEditor does the same.
 type TextArea struct {
 	Base
 	ed          editor
@@ -790,6 +794,8 @@ type TextArea struct {
 	growN    int
 
 	hooks *areaHooks // set by a RichEditor, nil otherwise
+
+	place textPlace // the reader's place, kept across a rewrap
 }
 
 // areaHooks is how a RichEditor rides on its TextArea: event sees each
@@ -857,6 +863,7 @@ func NewTextArea() *TextArea {
 	a := &TextArea{Lines: 6}
 	a.ed.owner = &a.Base
 	a.ed.filter = &a.Filter
+	a.ed.releasing = a.holdPlace
 	a.ed.multiline = true
 	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
@@ -1170,6 +1177,7 @@ func (a *TextArea) sync(reveal bool) {
 		a.Relayout() // the text needs another height: measure again
 	}
 	l := a.ed.layout(a.textWidth())
+	a.leavePlace()
 	a.s.view = Size{a.rect.W, a.rect.H}
 	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
 	cx, top, bot := a.ed.cursorIn(l)
@@ -1178,7 +1186,12 @@ func (a *TextArea) sync(reveal bool) {
 		// past them.
 		a.s.content = Size{max(a.rect.W, max(l.Width, cx)+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
 	}
-	a.s.clampNow()
+	if p, ok := a.restorePlace(l); ok {
+		a.s.jump(p)
+		a.place.held.off = a.s.off
+	} else {
+		a.s.clampNow()
+	}
 	if reveal && a.root != nil { // OnScroll may have removed it
 		x, w := 0.0, 1.0
 		if a.noWrap {

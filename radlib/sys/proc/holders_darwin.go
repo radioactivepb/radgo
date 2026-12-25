@@ -57,6 +57,7 @@ func findHolders(ctx context.Context, dir string) ([]Holder, bool, error) {
 
 	euid := os.Geteuid()
 	users := userNames{}
+	var args []byte
 	complete := true
 	var out []Holder
 	for _, pid := range pids {
@@ -88,7 +89,7 @@ func findHolders(ctx context.Context, dir string) ([]Holder, bool, error) {
 		if len(set.paths) == 0 {
 			continue
 		}
-		p, err := read(f, pid, users)
+		p, err := read(f, pid, users, &args)
 		if err != nil {
 			continue // ended, so it holds nothing any more
 		}

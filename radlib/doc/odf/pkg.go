@@ -38,7 +38,9 @@ type Options struct {
 	// image has beyond 32 times its compressed size counts.
 	// A negative value or math.MaxInt64 means no limit, for trusted files
 	// only: a zip entry of a few KiB can then decompress to more bytes
-	// than memory holds.
+	// than memory holds. With any other value, a file whose XML has more
+	// nodes (elements and runs of text) than 524,288 plus 32 for each of
+	// its bytes fails with ErrTooLarge; documents are far below that.
 	MaxPartSize int64
 	// NoImages skips loading image data.
 	NoImages bool
@@ -65,6 +67,9 @@ type pkg struct {
 	images         map[string][]byte
 	imageLeft      int64
 	imagesTooLarge bool
+	// nodesLeft is the XML nodes the parts may still hold together (see
+	// opc.NodeBudget).
+	nodesLeft int
 }
 
 func openFile(name string, opt *Options, f func(io.ReaderAt, int64, *Options) error) error {
@@ -87,6 +92,10 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	}
 	p.opt.MaxPartSize = maxPartSize(&p.opt)
 	p.imageLeft = p.opt.MaxPartSize
+	p.nodesLeft = opc.NodeBudget(size)
+	if p.opt.MaxPartSize == math.MaxInt64-1 {
+		p.nodesLeft = math.MaxInt // no limit
+	}
 	var head [4]byte
 	r.ReadAt(head[:], 0)
 	if string(head[:2]) != "PK" {
@@ -94,7 +103,10 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 		if size > p.opt.MaxPartSize {
 			return nil, flatTooLarge{size, p.opt.MaxPartSize}
 		}
-		root, err := parseTree(io.NewSectionReader(r, 0, size), maxNodes)
+		root, err := p.parse(io.NewSectionReader(r, 0, size))
+		if errors.Is(err, ErrTooLarge) {
+			return nil, err
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 		}
@@ -123,6 +135,9 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 		p.mimetype = strings.TrimSpace(string(mt))
 	}
 	content, err := p.tree("content.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: content.xml: %v", ErrFormat, err)
 	}
@@ -130,10 +145,20 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if p.content == nil {
 		return nil, fmt.Errorf("%w: no document content", ErrFormat)
 	}
-	if st, err := p.tree("styles.xml"); err == nil {
+	// These two may be missing or broken, but one refused for the file's
+	// size must not go missing without an error.
+	st, err := p.tree("styles.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		p.styles = st.child(nsOffice, "document-styles")
 	}
-	if m, err := p.tree("meta.xml"); err == nil {
+	m, err := p.tree("meta.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		p.meta = m.path(nsOffice, "document-meta", nsOffice, "meta")
 	}
 	return p, nil
@@ -164,7 +189,24 @@ func (p *pkg) tree(name string) (*node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseTree(bytes.NewReader(b), maxNodes)
+	t, err := p.parse(bytes.NewReader(b))
+	if errors.Is(err, ErrTooLarge) {
+		err = fmt.Errorf("%s: %w", name, err)
+	}
+	return t, err
+}
+
+// parse reads XML into a tree of at most maxNodes nodes, which also come
+// out of what all the parts may hold; past that it returns an error
+// matching ErrTooLarge and ErrFormat.
+func (p *pkg) parse(r io.Reader) (*node, error) {
+	limit := min(maxNodes, p.nodesLeft)
+	t, n, err := parseTreeCount(r, limit)
+	p.nodesLeft -= min(n, limit)
+	if errors.Is(err, errTooMany) && limit < maxNodes {
+		return nil, fmt.Errorf("%w: %w: XML has more nodes than a file of its size may", ErrFormat, ErrTooLarge)
+	}
+	return t, err
 }
 
 // image returns the data of a draw:image: a package file or inline

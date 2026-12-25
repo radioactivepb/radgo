@@ -355,6 +355,16 @@ func (w *world) check() {
 }
 
 func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
+	eachWorldIn(t, short, 1, fn)
+}
+
+// eachWorldAtOnce is eachWorld with the worlds in parts that run at once,
+// each a subtest. fn may share only what is safe for that.
+func eachWorldAtOnce(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
+	eachWorldIn(t, short, 8, fn)
+}
+
+func eachWorldIn(t *testing.T, short, parts int, fn func(t *testing.T, seed int64)) {
 	old := stateOptions
 	stateOptions = &kv.Options{NoSync: true}
 	defer func() { stateOptions = old }()
@@ -374,12 +384,26 @@ func eachWorld(t *testing.T, short int, fn func(t *testing.T, seed int64)) {
 		}
 	}
 	first := max(*seedFlag, 1)
-	for i := first; i < first+int64(n); i++ {
-		ok := t.Run(fmt.Sprint(i), func(t *testing.T) { fn(t, i) })
-		if !ok {
-			return
+	run := func(t *testing.T, from int64) {
+		for i := from; i < first+int64(n); i += int64(parts) {
+			if !t.Run(fmt.Sprint(i), func(t *testing.T) { fn(t, i) }) {
+				return
+			}
 		}
 	}
+	if parts == 1 {
+		run(t, first)
+		return
+	}
+	// The group returns once every part has, with stateOptions still set.
+	t.Run("parts", func(t *testing.T) {
+		for k := range parts {
+			t.Run(fmt.Sprint(k), func(t *testing.T) {
+				t.Parallel()
+				run(t, first+int64(k))
+			})
+		}
+	})
 }
 
 // expected is the plain rule for files, path by path, or ok false when a

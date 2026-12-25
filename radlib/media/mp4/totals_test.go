@@ -79,8 +79,8 @@ func TestTableSamplesAcrossTracks(t *testing.T) {
 			continue
 		}
 		for i, n := range c.counts {
-			if len(rd.ti[i].samples) != int(n) {
-				t.Errorf("%v, MaxSamples %d: track %d has %d samples", c.counts, c.max, i, len(rd.ti[i].samples))
+			if rd.ti[i].count != int(n) {
+				t.Errorf("%v, MaxSamples %d: track %d has %d samples", c.counts, c.max, i, rd.ti[i].count)
 			}
 		}
 	}
@@ -94,10 +94,10 @@ func TestTableSamplesAcrossFragments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := len(rd.samples)
-	most := 0
+	n, most := 0, 0
 	for _, ts := range rd.ti {
-		most = max(most, len(ts.samples))
+		n += ts.count
+		most = max(most, ts.count)
 	}
 	if most == n {
 		t.Fatal("the test needs two tracks")
@@ -168,8 +168,8 @@ func TestStreamFragmentsFreed(t *testing.T) {
 	}
 	held, last := 0, 0
 	for _, ts := range rd.ti {
-		held += cap(ts.samples)
-		last = max(last, len(ts.samples))
+		held += cap(ts.runs)
+		last = max(last, ts.count)
 	}
 	if last != count {
 		t.Fatalf("the last fragment had %d samples", last)

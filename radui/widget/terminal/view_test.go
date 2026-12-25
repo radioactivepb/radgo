@@ -439,6 +439,16 @@ func TestViewOptionAsAlt(t *testing.T) {
 	if got := p.take(t, 3); got != "€" {
 		t.Errorf("a character of Option's: %q", got)
 	}
+	// Keys without a character have none that Option could choose.
+	for _, c := range []struct {
+		key  window.Key
+		want string
+	}{{window.KeyLeft, "\x1b[1;3D"}, {window.KeyBackspace, "\x1b\x7f"}, {window.KeyEnter, "\x1b\r"}} {
+		h.Root().Handle(window.KeyEvent{Key: c.key, Pressed: true, Mods: window.ModAlt, Layout: window.KeyLayout{Position: c.key}})
+		if got := p.take(t, len(c.want)); got != c.want {
+			t.Errorf("Option with key %d: %q, want %q", c.key, got, c.want)
+		}
+	}
 }
 
 // TestViewTyping sends keys, text, a paste and focus reports through a

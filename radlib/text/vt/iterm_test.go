@@ -429,9 +429,7 @@ func TestItermJPEGTime(t *testing.T) {
 	} {
 		s := itermScreen(nil)
 		in := []byte(itermSeq("inline=1", tt.data))
-		start := time.Now()
-		s.Write(in)
-		d := time.Since(start)
+		d := testutil.Cost(func() { s.Write(in) })
 		t.Logf("%s: %d KB, %v", tt.name, len(in)>>10, d)
 		limit := 10 * time.Second
 		if tt.show == 0 {
@@ -607,9 +605,7 @@ func TestItermTIFFTime(t *testing.T) {
 	} {
 		s := itermScreen(nil)
 		in := []byte(strings.Repeat(itermSeq("inline=1", tt.data), tt.n))
-		start := time.Now()
-		s.Write(in)
-		d := time.Since(start)
+		d := testutil.Cost(func() { s.Write(in) })
 		t.Logf("%s: %d KB, %v", tt.name, len(in)>>10, d)
 		limit := time.Second
 		if tt.show {

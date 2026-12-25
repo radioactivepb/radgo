@@ -973,3 +973,33 @@ func TestTouchJitterTapOpensMenu(t *testing.T) {
 		t.Errorf("picked %d, %d menus", picked, len(r.layers))
 	}
 }
+
+// menuOnPress opens a menu as it is pressed.
+type menuOnPress struct{ touchLog }
+
+func (w *menuOnPress) Event(e Event) bool {
+	used := w.touchLog.Event(e)
+	if p, ok := e.(*PointerEvent); ok && p.Kind == PointerDown {
+		w.Root().PopupMenu([]*MenuItem{{Label: "One"}, {Label: "Two"}}, gfx.Point{X: 5, Y: 30}, nil)
+	}
+	return used
+}
+
+// A widget whose press opened a menu hears that the press is over when
+// the release goes to the menu, by finger and by mouse.
+func TestReleaseInMenuEndsPress(t *testing.T) {
+	w := &menuOnPress{}
+	r, _ := newTestRoot(t, 300, 300, Column(w))
+	f := &fingers{r: r}
+	f.down_(1, 20, 10)
+	r.Layout()
+	f.move(1, 20, 50)
+	f.up(1, 20, 50)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 20, Y: 10})
+	r.Layout()
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: 20, Y: 50})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 20, Y: 50})
+	if w.down != 2 || w.up+w.cancel != 2 || len(r.layers) != 0 {
+		t.Errorf("%d presses, %d releases, %d cancels, %d layers", w.down, w.up, w.cancel, len(r.layers))
+	}
+}

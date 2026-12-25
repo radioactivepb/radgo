@@ -3427,8 +3427,14 @@ func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 			}
 			if cp := r.capture; cp != nil {
 				r.capture = nil
+				// It does not get the release: tell it, so that it does not
+				// think itself pressed for good.
+				cp.Event(&PointerEvent{Kind: PointerCancel})
 				cp.WidgetBase().pressed = false
 				cp.WidgetBase().Invalidate()
+				if m.root != r {
+					return true // its handler closed the menu
+				}
 			}
 			defer r.actOn(m)()
 			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})

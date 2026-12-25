@@ -39,7 +39,11 @@ var need = os.Getenv("RADUI_GPU_TEST")
 //
 //	left(t *testing.T) int
 //
-// how many things still run or are open that belong to cards; and
+// how many things still run or are open that belong to cards;
+//
+//	held(t *testing.T) int
+//
+// how many files, handles and the like this process has open; and
 //
 //	lose(t *testing.T, d device.Device)
 //
@@ -51,6 +55,7 @@ type testCard struct {
 	once sync.Once
 	fate atomic.Pointer[error] // of the last frame, which Idle finds out
 	lost atomic.Pointer[error]
+	shut chan struct{} // closed with the card
 }
 
 func (c *testCard) Idle() (bool, error) {
@@ -73,15 +78,16 @@ var testCards atomic.Int32
 func (c *testCard) Close() {
 	c.Device.Close()
 	c.gone()
+	close(c.shut)
 }
 
-// Lost is for cards that say when they are lost. The channel of others stays
-// open.
+// Lost is for cards that say when they are lost. The channel of others is only
+// closed with the card.
 func (c *testCard) Lost() <-chan struct{} {
 	if l, ok := c.Device.(losable); ok {
 		return l.Lost()
 	}
-	return nil
+	return c.shut
 }
 
 func (c *testCard) gone() { c.once.Do(func() { testCards.Add(-1) }) }
@@ -103,7 +109,7 @@ func software(t *testing.T) {
 			return nil, err
 		}
 		testCards.Add(1)
-		return &testCard{Device: d}, nil
+		return &testCard{Device: d, shut: make(chan struct{})}, nil
 	}
 	t.Cleanup(func() {
 		openCard = old

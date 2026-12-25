@@ -16,6 +16,9 @@ import (
 // not asked, since they may answer by the place or show something: a widget
 // that then refuses is one no more until the drag has gone, so that the
 // pointer promises a drop there for no longer than the answer takes.
+// Such a widget is no area, so a fast drop onto a part of it that would take
+// the drag, after another part refused it, can still be lost: a List whose
+// OnDragOver takes folders only, coming from a file row to a folder row.
 
 // dropRefuser is implemented by the package's own drop targets that know
 // without being asked that they take no part of a drag from another

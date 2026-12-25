@@ -80,7 +80,9 @@ const utiOurDrag = "win.radon.radgo.drag"
 // installDropAreas makes droparea's method the draggingUpdated: of the
 // content view's class cls, in front of the stub: where the reply set for
 // the stub is "none", it says "copy" in an area that may take the drop. No
-// Go code runs in it.
+// Go code runs in it. The stub's reply is one for all windows: after a drag
+// goes from a refusing part of one window straight to another window, this can
+// say "none" there until the loop has read draggingEntered:.
 func installDropAreas(cls darwin.ID) {
 	const sel, types = "draggingUpdated:", "Q@:@"
 	stub, err := ffi.Stub()

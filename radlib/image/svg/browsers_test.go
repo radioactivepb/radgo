@@ -381,7 +381,7 @@ func TestTextLikeBrowsers(t *testing.T) {
 		}
 		n := 1 << 20
 		c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, budget: &n, img: &imageBudget{}}
-		e := root.children[0]
+		e := kid(root, 0)
 		d := c.collectText(e, c.st.style(e, c.st.style(root, nil)))
 		c.positions(d)
 		c.rotations(d)

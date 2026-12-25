@@ -65,10 +65,12 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/trash`, only for apps that tested both errors: look at `ctx.Err()` first; the item may have been moved.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
 - `radlib/image/svg` (Experimental), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
+- `radlib/image/svg`: `Render` and `RenderNode` no longer use the canvas's opacity and blend mode, which only some content followed; to fade a drawing, call them between `SaveLayer` and `Restore`. A document of more than 256 MB gives `ErrTooLarge` and isn't cut off any more.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 
 ## New
 
+- `radlib/image/svg`: with `Options.Parent`, an SVG inside a web page inherits from the page (`currentColor`, fonts, language), and the page's rules see what is around it.
 - `radui/widget/terminal/keymap` (Experimental) turns `window`'s key events into the keys of `text/vt/keys`.
 - `app/pack`: `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - `cad` (Experimental): mirrored text.

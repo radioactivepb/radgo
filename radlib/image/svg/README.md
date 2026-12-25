@@ -17,7 +17,7 @@ img := doc.Rasterize(256, 256) // *gfx.Surface, an image.Image
 
 The render tree is plain data, so a caller can inspect or change it (recolour paths, drop groups) before drawing, or draw it with its own backend: [Document.Render](<#Document.Render>) and [RenderNode](<#RenderNode>) draw onto any gfx.Canvas, and every field a renderer needs is exported.
 
-[FromHTML](<#FromHTML>) resolves inline \<svg\> from a web/html document, taking the page's style sheets through [Options](<#Options>).
+[FromHTML](<#FromHTML>) resolves inline \<svg\> from a web/html document, taking the page's style sheets, and the style of the element around the \<svg\>, through [Options](<#Options>).
 
 ### Status
 
@@ -319,6 +319,12 @@ var ErrEntityExpansion = errors.New("svg: entity expansion too large")
 var ErrNotSVG = errors.New("svg: root element is not <svg>")
 ```
 
+<a name="ErrTooLarge"></a>ErrTooLarge reports a document of more than 256 MB or 2^20 elements.
+
+```go
+var ErrTooLarge = errors.New("svg: document too large")
+```
+
 <a name="ParsePathData"></a>
 ## func ParsePathData
 
@@ -344,7 +350,7 @@ ParseTransform parses an SVG transform attribute ("translate(10 20) rotate(45)")
 func RenderNode(cv gfx.Canvas, n Node)
 ```
 
-RenderNode draws one node of a tree, in the canvas's current transform (which stands for the node's parent coordinates).
+RenderNode draws one node of a tree, in the canvas's current transform (which stands for the node's parent coordinates), as [Document.Render](<#Document.Render>) does.
 
 <a name="ClipPath"></a>
 ## type ClipPath
@@ -392,6 +398,8 @@ A Document is a parsed and resolved SVG image: a tree of groups, paths and image
 
 What several shapes refer to can be in the tree once: a ClipPath, Mask, Pattern or gradient, its Stops, and the picture of an Image. To change it for one shape, give that shape a changed copy.
 
+A new Group needs a Transform (gfx.Identity) and an Opacity, a new Fill or Stroke an Opacity, and a new gradient or Pattern a Transform: with their zero values nothing is drawn.
+
 Rendering doesn't change a document, so several goroutines may render one at a time, as long as none changes it.
 
 ```go
@@ -423,7 +431,7 @@ Build resolves a parsed element tree whose root is an \<svg\> element.
 func FromHTML(n *html.Node, opts *Options) (*Document, error)
 ```
 
-FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into a render tree. Pass the HTML document's style sheets in opts.Sheets for them to apply.
+FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into a render tree. The page's style sheets apply when they are in opts.Sheets, and what the element inherits from the page when the style of the element around it is in opts.Parent.
 
 <a name="Parse"></a>
 ### func Parse
@@ -432,7 +440,7 @@ FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into
 func Parse(r io.Reader, opts *Options) (*Document, error)
 ```
 
-Parse reads an SVG document and resolves it into a render tree.
+Parse reads an SVG document and resolves it into a render tree. As in browsers, a document that is cut off or malformed is drawn up to the error, and Parse returns no error for it if its root element was read.
 
 <a name="ParseString"></a>
 ### func ParseString
@@ -459,7 +467,9 @@ Rasterize renders the document into a new w by h surface, scaling the image to f
 func (d *Document) Render(cv gfx.Canvas)
 ```
 
-Render draws the document onto a canvas, in the canvas's current transform, with the document's Width by Height px at the origin. Clip paths, masks and filters need offscreen pixels; on a canvas that is not a \*gfx.Surface they are rendered into a surface of the canvas's size and drawn as an image.
+Render draws the document onto a canvas, in the canvas's current transform and clip, with the document's Width by Height px at the origin. The canvas's opacity and blend mode aren't used: to fade the whole drawing or to blend it, call Render between SaveLayer and Restore.
+
+Clip paths, masks, patterns and filters need offscreen pixels; they are rendered into surfaces, at most of the canvas's size, and drawn as images. The surfaces are used again, so a canvas that records what is drawn must copy them. A shape without anti\-aliasing (Path.Aliased) is drawn so on a canvas that has the method SetAntialias(bool), as \*gfx.Surface does.
 
 <a name="Element"></a>
 ## type Element
@@ -533,7 +543,7 @@ func main() {
 func ParseElement(r io.Reader) (*Element, error)
 ```
 
-ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build. Comments, processing instructions and namespace declarations are left out.
+ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build. Comments, processing instructions and namespace declarations are left out. The root can be any element; Build checks that it is an \<svg\>. As in Parse, what comes before an error is kept.
 
 <a name="Element.All"></a>
 ### func (\*Element) All
@@ -542,7 +552,7 @@ ParseElement reads an SVG document into its element tree without resolving it, f
 func (e *Element) All() iter.Seq[*Element]
 ```
 
-All returns an iterator over the descendants of e (not e itself) in document order. The loop may remove the element that it is given; that element's children are still visited.
+All returns an iterator over the descendants of e (not e itself) in document order. The loop may edit the tree: each element's children are those that were there when the loop came to it and still are. So an element that the loop removes is still followed by its children, and what it adds there isn't visited.
 
 <a name="Element.AppendChild"></a>
 ### func (\*Element) AppendChild
@@ -578,7 +588,7 @@ Attrib returns the value of the attribute with the given local name and namespac
 func (e *Element) Children() iter.Seq[*Element]
 ```
 
-Children returns an iterator over the child elements. The loop may edit the element: it goes on with the children that were there at its start.
+Children returns an iterator over the child elements. The loop may edit the tree: it goes on with the children that were there at its start and still are.
 
 <a name="Element.Clone"></a>
 ### func (\*Element) Clone
@@ -596,7 +606,7 @@ Clone returns a copy of e, with all that it holds and without a parent.
 func (e *Element) Content() iter.Seq[Content]
 ```
 
-Content returns an iterator over the child elements and the text between them, in document order. The loop may edit the element, as with Children.
+Content returns an iterator over the child elements and the text between them, in document order. The loop may edit the tree, as with Children.
 
 <a name="Element.EachAttr"></a>
 ### func (\*Element) EachAttr
@@ -769,6 +779,8 @@ type Fill struct {
 
 A Filter is an SVG filter or a CSS filter function, applied to the group's rendering.
 
+Experimental: as package filtergraph is.
+
 ```go
 type Filter struct {
     // ID is the <filter> element's id; "" for a filter function.
@@ -791,8 +803,6 @@ type Filter struct {
 ## type FontRequest
 
 A FontRequest is the computed font of a run of text.
-
-Experimental: new in 0.3.
 
 ```go
 type FontRequest struct {
@@ -822,8 +832,6 @@ Faces match by family name, weight and italic; font\-stretch does not take part 
 
 A FontSet is safe for concurrent use.
 
-Experimental: new in 0.3.
-
 ```go
 type FontSet struct {
     // contains filtered or unexported fields
@@ -839,8 +847,6 @@ func NewFontSet(fonts []sysfont.Font, opts *FontSetOptions) *FontSet
 
 NewFontSet returns a FontSet over fonts. The slice is not copied and must not change afterwards.
 
-Experimental: new in 0.3.
-
 <a name="SystemFonts"></a>
 ### func SystemFonts
 
@@ -849,8 +855,6 @@ func SystemFonts() *FontSet
 ```
 
 SystemFonts returns a process\-wide FontSet over the installed fonts (font/sysfont.Scan), with generic families from the platform's and the user's settings. The first call scans the font directories, which can take seconds on a cold disk cache.
-
-Experimental: new in 0.3.
 
 <a name="FontSet.Face"></a>
 ### func (\*FontSet) Face
@@ -865,8 +869,6 @@ Face implements FontSource.
 ## type FontSetOptions
 
 FontSetOptions configures NewFontSet. A nil \*FontSetOptions or a zero field means the documented default.
-
-Experimental: new in 0.3.
 
 ```go
 type FontSetOptions struct {
@@ -886,8 +888,6 @@ type FontSetOptions struct {
 ## type FontSource
 
 A FontSource picks font faces for text.
-
-Experimental: new in 0.3.
 
 ```go
 type FontSource interface {
@@ -944,6 +944,8 @@ type Group struct {
     Isolate bool
     // ClipPath, Mask and Filters, when set, apply to the group as a
     // whole, in the order filter, clip, mask.
+    //
+    // Experimental: Filters, as package filtergraph is.
     ClipPath *ClipPath
     Mask     *Mask
     Filters  []*Filter
@@ -1039,9 +1041,22 @@ Options control parsing and resolution.
 
 ```go
 type Options struct {
-    // Sheets are style sheets applied on top of the document's own
-    // <style> elements, such as the HTML document's for inline SVG.
+    // Sheets are style sheets for the document, such as those of the page
+    // around an inline SVG. They come before the document's own <style>
+    // elements, whose rules therefore win when both have the same
+    // specificity; a rule here overrides them with a higher one or with
+    // !important.
     Sheets []*cascade.Sheet
+    // Parent is the style of the element around an inline SVG, from the
+    // page's own cascade. The <svg> inherits from it (its color, which
+    // currentColor means, fonts, custom properties and language), and the
+    // rules in Sheets see the elements around the <svg>. When nil, the <svg>
+    // is styled as if it stood alone. A Style isn't safe for concurrent
+    // use: neither are two builds with styles of the same page.
+    //
+    //	styles := page.StyleDocument(doc) // page is a *cascade.Cascade with sheets
+    //	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+    Parent *cascade.Style
     // Env is the media environment for @media rules; nil means a
     // screen the size of the image.
     Env *media.Env

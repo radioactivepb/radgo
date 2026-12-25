@@ -19,7 +19,8 @@
 // and every field a renderer needs is exported.
 //
 // [FromHTML] resolves inline <svg> from a web/html document, taking the
-// page's style sheets through [Options].
+// page's style sheets, and the style of the element around the <svg>,
+// through [Options].
 //
 // # Status
 //

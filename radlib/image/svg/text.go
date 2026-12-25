@@ -74,22 +74,22 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 	var walk func(idx int)
 	walk = func(idx int) {
 		el, preserve := d.els[idx].e, keepsSpaces(d.els[idx].s)
-		for _, ct := range el.content {
+		for it := el.first; it != nil; it = it.next {
 			if d.over {
 				return
 			}
-			if ct.Child == nil {
-				if ct.Text != "" {
-					raw += utf8.RuneCountInString(ct.Text)
+			if it.child == nil {
+				if it.text != "" {
+					raw += utf8.RuneCountInString(it.text)
 					if raw > rawMax {
 						d.over = true
 						return
 					}
-					d.pieces = append(d.pieces, textPiece{el: idx, runes: []rune(cases.transform(ct.Text, d.els[idx].s)), preserve: preserve})
+					d.pieces = append(d.pieces, textPiece{el: idx, runes: []rune(cases.transform(it.text, d.els[idx].s)), preserve: preserve})
 				}
 				continue
 			}
-			ch := ct.Child
+			ch := it.child
 			if ch.Space != NS {
 				continue
 			}

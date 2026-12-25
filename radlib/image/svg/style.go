@@ -54,6 +54,10 @@ var presentation = map[string]bool{
 type styler struct {
 	c    *cascade.Cascade
 	memo map[styleKey]*cascade.Style
+	// page is the style that the root inherits from, and around what is
+	// around it, for an SVG inside a web page.
+	page   *cascade.Style
+	around *surroundings
 }
 
 type styleKey struct {
@@ -160,13 +164,21 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 				link(href, kind, list)
 			}
 		}
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			walk(ch)
 		}
 	}
 	walk(root)
 	c.Compute = computeSVG
-	return &styler{c: c, memo: map[styleKey]*cascade.Style{}}
+	st := &styler{c: c, memo: map[styleKey]*cascade.Style{}}
+	if opts.Parent != nil {
+		st.page = pageStyle(c, opts.Parent)
+		st.around = opts.around
+		if st.around == nil {
+			st.around = &surroundings{parent: opts.Parent.Element()}
+		}
+	}
+	return st
 }
 
 // maxSheets is the most style sheets a document may link and import.
@@ -223,7 +235,7 @@ func (st *styler) style(e *Element, parent *cascade.Style) *cascade.Style {
 			}
 		}
 	}
-	s := st.c.Style(inScope(e, parent), o)
+	s := st.c.Style(st.inScope(e, parent), o)
 	st.memo[k] = s
 	return s
 }
@@ -234,75 +246,90 @@ func (st *styler) setEnv(env *media.Env) {
 	clear(st.memo)
 }
 
-// A useElement is an element where a use draws it: in a tree of its own,
-// so that selectors don't see what is around the original, nor the use
-// (SVG 2, "The use-element shadow tree"). root is the element that the use
-// refers to.
-type useElement struct {
+// A scopedElement is an element of a tree of its own, so that selectors don't
+// see what is around it in the document: where a use draws it (SVG 2, "The
+// use-element shadow tree"), or in an SVG inside a web page. root is the
+// element that the use refers to, or the SVG's; around is the page.
+type scopedElement struct {
 	e, root *Element
+	around  *surroundings
 }
 
+// surroundings are an inline SVG's neighbors in the page. Each may be nil.
+type surroundings struct{ parent, prev, next selector.Element }
+
 // inScope returns e as selectors see it when its style inherits from
-// parent: as an element of the document, or of the tree of a use. The root
+// parent: as an element of the document, or of a tree of its own. The root
 // of such a tree is the only element with the style of another element than
 // its parent.
-func inScope(e *Element, parent *cascade.Style) selector.Element {
-	if parent == nil {
+func (st *styler) inScope(e *Element, parent *cascade.Style) selector.Element {
+	if parent == st.page {
+		if st.around != nil && e.parent == nil {
+			return scopedElement{e, e, st.around}
+		}
 		return e
 	}
 	switch p := parent.Element().(type) {
-	case useElement:
+	case scopedElement:
 		if p.e == e.parent {
-			return useElement{e, p.root}
+			return scopedElement{e, p.root, p.around}
 		}
 	case *Element:
 		if p == e.parent {
 			return e
 		}
 	}
-	return useElement{e, e}
+	return scopedElement{e: e, root: e}
 }
 
-func (u useElement) in(e *Element) selector.Element {
+func (u scopedElement) in(e *Element) selector.Element {
 	if e == nil {
 		return nil
 	}
-	return useElement{e, u.root}
+	return scopedElement{e, u.root, u.around}
 }
 
-func (u useElement) Parent() selector.Element {
-	if u.e == u.root {
-		return nil
+func (u scopedElement) Parent() selector.Element {
+	if u.e != u.root {
+		return u.in(u.e.parent)
 	}
-	return u.in(u.e.parent)
-}
-
-func (u useElement) FirstChild() selector.Element {
-	if len(u.e.children) == 0 {
-		return nil
+	if u.around != nil {
+		return u.around.parent
 	}
-	return u.in(u.e.children[0])
+	return nil
 }
 
-func (u useElement) sibling(step int) selector.Element {
-	i := u.e.index + step
-	if u.e == u.root || u.e.parent == nil || i < 0 || i >= len(u.e.parent.children) {
-		return nil
+func (u scopedElement) FirstChild() selector.Element { return u.in(childFrom(u.e.first)) }
+
+func (u scopedElement) PrevSibling() selector.Element {
+	if u.e != u.root {
+		return u.in(u.e.prevElement())
 	}
-	return u.in(u.e.parent.children[i])
+	if u.around != nil {
+		return u.around.prev
+	}
+	return nil
 }
 
-func (u useElement) PrevSibling() selector.Element { return u.sibling(-1) }
-func (u useElement) NextSibling() selector.Element { return u.sibling(1) }
-func (u useElement) LocalName() string             { return u.e.Name }
-func (u useElement) Namespace() string             { return u.e.Space }
-func (u useElement) IsEmpty() bool                 { return u.e.IsEmpty() }
+func (u scopedElement) NextSibling() selector.Element {
+	if u.e != u.root {
+		return u.in(u.e.nextElement())
+	}
+	if u.around != nil {
+		return u.around.next
+	}
+	return nil
+}
 
-func (u useElement) EachAttr(fn func(namespace, name, value string) bool) { u.e.EachAttr(fn) }
+func (u scopedElement) LocalName() string { return u.e.Name }
+func (u scopedElement) Namespace() string { return u.e.Space }
+func (u scopedElement) IsEmpty() bool     { return u.e.IsEmpty() }
 
-// MatchPseudoClass implements selector.StateMatcher: the top of the tree of
-// a use isn't the document's root.
-func (u useElement) MatchPseudoClass(s *selector.Simple, _ *selector.Context) (match, known bool) {
+func (u scopedElement) EachAttr(fn func(namespace, name, value string) bool) { u.e.EachAttr(fn) }
+
+// MatchPseudoClass implements selector.StateMatcher: the top of such a tree
+// isn't the document's root.
+func (u scopedElement) MatchPseudoClass(s *selector.Simple, _ *selector.Context) (match, known bool) {
 	return false, s.Name == "root"
 }
 
@@ -371,30 +398,35 @@ func computeSVG(s *cascade.Style, name string, v []css.Value) []css.Value {
 	if p := s.Parent(); p != nil {
 		parent = numPx(p.Value("font-size"), 16)
 	}
+	return pxValue(computeFontSize(v, parent))
+}
+
+// computeFontSize returns a font size in px, given the parent's.
+func computeFontSize(v []css.Value, parent float64) float64 {
 	x := css.TrimWhitespace(v)
 	if len(x) != 1 {
-		return pxValue(parent)
+		return parent
 	}
 	switch t := x[0]; {
 	case t.Type == css.Ident:
 		kw := strings.ToLower(t.Value)
 		if f, ok := fontSizes[kw]; ok {
-			return pxValue(f)
+			return f
 		}
 		switch kw {
 		case "larger":
-			return pxValue(parent * 1.2)
+			return parent * 1.2
 		case "smaller":
-			return pxValue(parent / 1.2)
+			return parent / 1.2
 		}
 	case t.Type == css.Percentage:
-		return pxValue(parent * t.Num / 100)
+		return parent * t.Num / 100
 	case t.Type == css.Dimension:
 		if f, ok := absLength(t.Num, t.Unit, parent); ok {
-			return pxValue(f)
+			return f
 		}
 	case t.Type == css.Number:
-		return pxValue(t.Num)
+		return t.Num
 	case t.Type == css.Function:
 		if m, err := css.ParseMath(t); err == nil {
 			env := &css.MathEnv{
@@ -402,20 +434,25 @@ func computeSVG(s *cascade.Style, name string, v []css.Value) []css.Value {
 				Length:  func(n float64, unit string) (float64, bool) { return absLength(n, unit, parent) },
 			}
 			if q, err := m.Eval(env); err == nil && q.Unit == "px" {
-				return pxValue(q.Value)
+				return q.Value
 			}
 		}
 	}
-	return pxValue(parent)
+	return parent
 }
 
-// computeWeight computes font-weight as a number, resolving bolder and
-// lighter against the parent's weight as CSS Fonts 4 does.
+// computeWeight computes font-weight as a number.
 func computeWeight(s *cascade.Style, v []css.Value) []css.Value {
 	parent := 400.0
 	if p := s.Parent(); p != nil {
 		parent = numPx(p.Value("font-weight"), 400)
 	}
+	return weightOf(v, parent)
+}
+
+// weightOf resolves bolder and lighter against the parent's weight as CSS
+// Fonts 4 does.
+func weightOf(v []css.Value, parent float64) []css.Value {
 	w := parent
 	x := css.TrimWhitespace(v)
 	if len(x) == 1 {

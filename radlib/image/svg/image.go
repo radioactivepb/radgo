@@ -399,7 +399,7 @@ func setView(root *Element, view string) {
 		if e.ID() == view {
 			return e
 		}
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			if f := find(ch); f != nil {
 				return f
 			}

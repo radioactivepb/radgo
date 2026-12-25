@@ -156,14 +156,17 @@ func fill(p *Process, users userNames) bool {
 	if p.PID == 0 {
 		return true // the System Idle Process cannot be opened
 	}
-	h, err := openProcess(p.PID, processQueryLimitedInformation|processVMRead, processQueryLimitedInformation)
+	h, err := openProcess(p.PID,
+		processQueryLimitedInformation|processVMRead|syscall.SYNCHRONIZE,
+		processQueryLimitedInformation|syscall.SYNCHRONIZE,
+		processQueryLimitedInformation)
 	if err != nil {
-		return true
+		return !errors.Is(err, errorInvalidParameter) // that says there is none
 	}
 	defer syscall.CloseHandle(h)
-	const stillActive = 259 // STILL_ACTIVE
-	var code uint32
-	if syscall.GetExitCodeProcess(h, &code) == nil && code != stillActive {
+	// Its exit code would come too early: a process has one while it is still
+	// ending and has its files open.
+	if r, err := syscall.WaitForSingleObject(h, 0); err == nil && r == syscall.WAIT_OBJECT_0 {
 		return false
 	}
 	var creation, exit, kernel, user syscall.Filetime

@@ -22,6 +22,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
+- text/vt: a stray "%" no longer stays at the top of a new terminal window when the window gets its size while zsh is still starting.
 - sys/serial (Linux, macOS, #637): a virtual port (a pseudo-terminal, as socat makes them) can be opened again after `Close`; the exclusive use lasted until its other end was closed.
 
 ### RadUI

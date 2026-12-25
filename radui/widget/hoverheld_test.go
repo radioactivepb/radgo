@@ -45,6 +45,7 @@ func TestScrollHoverHeld(t *testing.T) {
 		if r.tipLayer != nil {
 			t.Error("tooltip during the pan")
 		}
+		r.touch.lastAt = r.touch.lastAt.Add(-time.Second) // it rests before it lifts, or the content would glide on
 		f.up(1, 20, 45)
 		r.Frame()
 		if h := hovered(kids); h != -1 {

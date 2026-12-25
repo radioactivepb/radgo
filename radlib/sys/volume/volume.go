@@ -63,7 +63,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -205,6 +204,11 @@ func SpaceOf(path string) (Space, error) { return spaceOf(path) }
 // the longest mount point that path, made absolute with its symbolic
 // links resolved, lies under. It returns an error wrapping ErrNotFound
 // when none does, and an *os.PathError when path does not exist.
+//
+// On macOS it is the volume the system says path is on, which its name
+// does not always show: the home folder, temporary folders and
+// applications are on the Data volume, mounted at /System/Volumes/Data
+// and marked System, while their paths start at "/".
 func Containing(path string) (Volume, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -218,7 +222,7 @@ func Containing(path string) (Volume, error) {
 	if err != nil {
 		return Volume{}, err
 	}
-	if v, ok := containing(vols, real, runtime.GOOS == "windows"); ok {
+	if v, ok := holding(vols, real); ok {
 		return v, nil
 	}
 	return Volume{}, &os.PathError{Op: "volume", Path: path, Err: ErrNotFound}
@@ -240,6 +244,17 @@ func containing(vols []Volume, p string, fold bool) (Volume, bool) {
 		}
 	}
 	return v, found
+}
+
+// mountedAt returns the volume mounted at mp: the last one, which hides
+// any before it.
+func mountedAt(vols []Volume, mp string) (Volume, bool) {
+	for _, v := range slices.Backward(vols) {
+		if v.MountPoint == mp {
+			return v, true
+		}
+	}
+	return Volume{}, false
 }
 
 // under reports whether p is mp or lies inside it; fold is as for

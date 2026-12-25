@@ -51,11 +51,11 @@ type Adapter struct {
 	// speech is what the focused terminal printed and is not said yet,
 	// and hushed that terminal's element while it has not told that its
 	// text changed (hush). clock is the object that sayOutputSel is sent
-	// to, and ticking whether it is going to be.
-	speech  termSpeech
-	hushed  darwin.ID
-	clock   darwin.ID
-	ticking bool
+	// to, and tick when it is going to be next, or zero.
+	speech termSpeech
+	hushed darwin.ID
+	clock  darwin.ID
+	tick   time.Time
 }
 
 type axRef struct {
@@ -386,20 +386,20 @@ func (a *Adapter) setClock() {
 		a.unhush()
 		return
 	}
-	if a.ticking {
+	if !a.tick.IsZero() && !at.Before(a.tick) {
 		return
 	}
 	if a.clock == 0 {
 		a.clock = a.class(0).Send("alloc").Send("init")
 	}
-	a.ticking = true
+	a.tick = at
 	a.clock.Send("performSelector:withObject:afterDelay:", darwin.Sel(sayOutputSel), darwin.ID(0), max(0, time.Until(at).Seconds()))
 }
 
 // sayOutput announces what the focused terminal printed, if that is due,
 // at high priority: VoiceOver may be saying what the Return key did.
 func (a *Adapter) sayOutput() {
-	a.ticking = false
+	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
 		announce(strings.Join(a.speech.say(), "\n"), axPriorityHigh)
 	}

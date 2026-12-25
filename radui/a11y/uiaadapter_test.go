@@ -1325,6 +1325,29 @@ func TestUIATerminalOutput(t *testing.T) {
 	show("$ make\nbuild failed\n$ ls|")
 	quiet("typed")
 
+	// A completed name is said at once, although what may be progress
+	// waits longer (termrow.go).
+	var keys TypedKeys
+	keys.Enter()
+	row := func(s string) {
+		tx := textAt(s)
+		tx.Typed = keys
+		r.ad.Update(1, termTree(tx))
+	}
+	row("$ make\nbuild failed\nWait|")
+	quiet("another text")
+	row("$ make\nbuild failed\nWait for Doc|")
+	keys.Tab()
+	start := time.Now()
+	row("$ make\nbuild failed\nWait for Documents/|")
+	if got, want := r.notesOf(1), []string{"for Doc\nDocuments/" + how}; !slices.Equal(got, want) {
+		t.Errorf("completed: %q, want %q", got, want)
+	}
+	if d := time.Since(start); d >= speechPause {
+		t.Errorf("completed: said after %v", d)
+	}
+	show("$ make\nbuild failed\n$ ls|")
+
 	// The provider raising it is the terminal's element.
 	r.u.mu.Lock()
 	by := r.u.noteBy

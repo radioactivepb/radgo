@@ -191,9 +191,14 @@
 // Tree.Focus in a window whose root is Active: an app does not Announce
 // output. Output is what ends at Text.Caret, which must be at the cursor,
 // with the prompt that follows it. Not said are:
-//   - a letter typed in the cursor's row, which the reader echoes itself.
-//     The same goes for anything else a program adds to a row that has
-//     text, such as a completed name;
+//   - what the user typed, which the reader echoes itself;
+//   - what is added to a row that has text, if the app does not fill in
+//     Text.Typed, as nothing tells it from typed letters then. With it, a
+//     name completed with Tab is said, a recalled command as far as it
+//     differs from what was there, pasted text, and the "ok" that comes
+//     after "Checking... ". Still not said are a single letter no key asked
+//     for, what a key takes away, and a row that a program writes over
+//     without a key, as progress bars and spinners do;
 //   - what is not in the Text, such as a password typed without echo;
 //   - what a full-screen program draws away from its cursor, and the
 //     screen that comes back when it ends;
@@ -494,6 +499,13 @@ type Text struct {
 	//
 	// Experimental: how it tells of pictures in the text may change (#436).
 	Runs []TextRun
+	// Typed, for a terminal (RoleTerminal) that takes keys, tells how
+	// much of its text the user may have typed. With it, readers also say
+	// what a program adds to a row that has text, such as a completed
+	// name: see "Terminals" in the package documentation.
+	//
+	// Experimental: new in v0.7.
+	Typed TypedKeys
 }
 
 // TextAttr is the set of attributes of a TextRun.

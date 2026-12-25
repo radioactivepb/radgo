@@ -363,6 +363,7 @@ func (v *View) Paste(s string) {
 		s = "\x1b[200~" + s + "\x1b[201~"
 	}
 	v.input()
+	v.c.typed.Key() // readers don't echo it
 	v.Send([]byte(s))
 }
 
@@ -561,6 +562,7 @@ func (v *View) TextInputSpec() window.TextInputSpec {
 func (v *View) IME(e window.IMEEvent) {
 	if e.Commit != "" {
 		v.input()
+		v.c.typed.Text(e.Commit)
 		v.Send([]byte(e.Commit))
 	}
 	if e.Preedit != v.c.preedit {
@@ -594,6 +596,7 @@ func (v *View) Event(e widget.Event) bool {
 			return true
 		}
 		v.input()
+		v.c.typed.Text(e.Text)
 		v.Send([]byte(e.Text))
 		return true
 	case *widget.FocusEvent:
@@ -638,6 +641,11 @@ func (v *View) sendHeld(text string) {
 	}
 	if len(b) > 0 {
 		v.input()
+		if text != "" {
+			v.c.typed.Text(text)
+		} else {
+			v.c.typed.Key()
+		}
 		v.Send(b)
 	}
 }
@@ -715,6 +723,17 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	v.dropText = isChar(e) || typesText(k.Code) // b stands for it
 	v.input()
 	v.c.clearSel()
+	switch {
+	case isModKey(e.Key): // sent in a kitty mode, and types nothing
+	case e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0:
+		v.c.typed.Key()
+	case e.Key == window.KeyEnter, e.Key == window.KeyKPEnter:
+		v.c.typed.Enter()
+	case e.Key == window.KeyTab:
+		v.c.typed.Tab()
+	default:
+		v.c.typed.Key()
+	}
 	v.Send(b)
 	return true
 }

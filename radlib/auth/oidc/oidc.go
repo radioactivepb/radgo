@@ -40,6 +40,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,7 +140,7 @@ const DefaultFetchTimeout = 30 * time.Second
 // refetches when a token names a "kid" it does not have (key rotation),
 // at most once per MinRefresh, and when the cache's max-age runs out.
 // Only refetches for an unknown kid, and failed fetches, count against
-// MinRefresh: a key that rotates in just after the cache was filled is
+// MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is
 // found at once.
 //
 // A fetch runs in its own goroutine, detached from the ctx of the caller
@@ -152,8 +153,11 @@ type RemoteKeySet struct {
 	// Client makes the JWKS requests (default http.DefaultClient). Its
 	// Timeout, when set, bounds each fetch instead of DefaultFetchTimeout.
 	Client *http.Client
-	// MinRefresh limits refetches triggered by unknown kids (default one
-	// minute), so forged tokens cannot make us hammer the provider.
+	// MinRefresh limits refetches triggered by unknown kids, so forged
+	// tokens cannot make us hammer the provider. A longer one also delays
+	// the discovery of a rotated key. Zero means 10 seconds; negative
+	// means no limit, except that after a failed refresh the next still
+	// waits 10 seconds.
 	MinRefresh time.Duration
 	// MaxAge is used when the response has no Cache-Control max-age
 	// (default one hour).
@@ -162,9 +166,13 @@ type RemoteKeySet struct {
 	mu       sync.Mutex
 	set      *jose.KeySet
 	limited  time.Time // end of the last fetch that counts for MinRefresh
+	failed   bool      // the last fetch failed
 	expires  time.Time
 	fetching *keyFetch // the fetch in flight, or nil
 }
+
+// defaultMinRefresh is what a zero MinRefresh means.
+const defaultMinRefresh = 10 * time.Second
 
 // keyFetch is one JWKS fetch. Callers that need keys while it runs wait
 // for done (or for their own ctx) instead of starting another one.
@@ -196,7 +204,8 @@ func StaticKeySet(set *jose.KeySet) *RemoteKeySet {
 // does this), so key rotation still works; a token without a kid
 // signed with a just-rotated key can fail until the refresh ends (OpenID
 // Connect Core section 10.1 requires a kid once a set has several keys).
-// A failed refresh keeps serving the old keys for another MinRefresh.
+// A failed refresh keeps serving the old keys for another MinRefresh (10
+// seconds when that is zero or negative).
 //
 // With no keys cached, KeySet waits for the fetch, but only until ctx is
 // done, and then returns an error wrapping ctx.Err(). At most one fetch
@@ -227,8 +236,8 @@ func (r *RemoteKeySet) keyFunc() jose.KeyFuncContext {
 				return false // join it: it may bring the new key
 			}
 			min := r.MinRefresh
-			if min == 0 {
-				min = time.Minute
+			if min == 0 || min < 0 && r.failed {
+				min = defaultMinRefresh
 			}
 			return r.set != nil && time.Since(r.limited) < min
 		})
@@ -301,6 +310,7 @@ func (r *RemoteKeySet) fetch(ctx context.Context, f *keyFetch) {
 	now := time.Now()
 	r.mu.Lock()
 	r.fetching = nil
+	r.failed = err != nil
 	// A fetch for an unknown kid and a failed fetch count for
 	// MinRefresh, and a failed refresh keeps the old keys for another
 	// MinRefresh. Otherwise, while the provider is unreachable or hangs,
@@ -318,7 +328,7 @@ func (r *RemoteKeySet) fetch(ctx context.Context, f *keyFetch) {
 	default:
 		min := r.MinRefresh
 		if min <= 0 {
-			min = time.Minute
+			min = defaultMinRefresh
 		}
 		if until := now.Add(min); until.After(r.expires) && until.After(now) {
 			r.expires = until
@@ -401,9 +411,13 @@ type Verifier struct {
 	// MaxAge, when non-zero, requires auth_time and rejects
 	// authentications older than this (the max_age request parameter).
 	MaxAge time.Duration
-	// SkipClientIDCheck skips the audience check (for tokens meant for
-	// other clients, which is rarely right).
+	// SkipClientIDCheck skips the audience and azp checks (for tokens
+	// meant for other clients, which is rarely right).
 	SkipClientIDCheck bool
+	// AuthorizedParties lists other clients accepted in azp, such as a
+	// phone app that asks for ID tokens for this backend; nil means only
+	// ClientID. The audience must still contain ClientID.
+	AuthorizedParties []string
 }
 
 // IDToken is a verified ID token.
@@ -460,8 +474,12 @@ func unix(name string, f float64) (time.Time, error) {
 // section 3.1.3.7) and returns them. The token must be a compact JWS
 // signed with one of Algorithms (RS256 when empty) by a key from Keys;
 // ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be
-// present, aud must contain ClientID (unless SkipClientIDCheck), and with
-// several audiences azp must be ClientID. exp and iat are required;
+// present and aud must contain ClientID; azp, when present, must be
+// ClientID or one of AuthorizedParties, and a token with several audiences
+// must have one (SkipClientIDCheck leaves out these audience and azp
+// checks). A token whose "typ" header says it is an access token (at+jwt,
+// RFC 9068) or a logout token (logout+jwt) is refused; another typ, or
+// none, is accepted. exp and iat are required;
 // exp, iat and auth_time are NumericDates in seconds since the Unix
 // epoch, and values outside years 1 to 9999 are refused. Expiry,
 // issued-in-the-future and MaxAge checks allow Leeway (one minute when
@@ -505,6 +523,12 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
 	}
+	// Signed by the same keys and with much the same claims, but not
+	// proof of a sign-in (RFC 8725 section 3.11).
+	switch strings.TrimPrefix(strings.ToLower(sig.Protected.Type), "application/") {
+	case "at+jwt", "logout+jwt":
+		return nil, fmt.Errorf("oidc: token of type %q is not an ID token", sig.Protected.Type)
+	}
 	if err := checkClaimNames(payload); err != nil {
 		return nil, err
 	}
@@ -540,8 +564,8 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 		if !found {
 			return nil, fmt.Errorf("oidc: ID token audience %q does not include %q", t.Audience, v.ClientID)
 		}
-		if c.Azp != "" && c.Azp != v.ClientID {
-			return nil, fmt.Errorf("oidc: azp %q is not this client", c.Azp)
+		if c.Azp != "" && c.Azp != v.ClientID && !slices.Contains(v.AuthorizedParties, c.Azp) {
+			return nil, fmt.Errorf("oidc: azp %q is not this client or an authorized party", c.Azp)
 		}
 		if len(t.Audience) > 1 && c.Azp == "" {
 			return nil, errors.New("oidc: ID token with several audiences has no azp")

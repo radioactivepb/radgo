@@ -407,7 +407,7 @@ Verifier returns an ID token verifier for clientID that uses the provider's keys
 <a name="RemoteKeySet"></a>
 ## type RemoteKeySet
 
-RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out. Only refetches for an unknown kid, and failed fetches, count against MinRefresh: a key that rotates in just after the cache was filled is found at once.
+RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out. Only refetches for an unknown kid, and failed fetches, count against MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is found at once.
 
 A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it (see KeySet), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none.
 
@@ -417,8 +417,11 @@ type RemoteKeySet struct {
     // Client makes the JWKS requests (default http.DefaultClient). Its
     // Timeout, when set, bounds each fetch instead of DefaultFetchTimeout.
     Client *http.Client
-    // MinRefresh limits refetches triggered by unknown kids (default one
-    // minute), so forged tokens cannot make us hammer the provider.
+    // MinRefresh limits refetches triggered by unknown kids, so forged
+    // tokens cannot make us hammer the provider. A longer one also delays
+    // the discovery of a rotated key. Zero means 10 seconds; negative
+    // means no limit, except that after a failed refresh the next still
+    // waits 10 seconds.
     MinRefresh time.Duration
     // MaxAge is used when the response has no Cache-Control max-age
     // (default one hour).
@@ -454,7 +457,7 @@ func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error)
 
 KeySet returns the cached keys, fetching them if the cache is empty or stale.
 
-When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh (Verifier.Verify does this), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends (OpenID Connect Core section 10.1 requires a kid once a set has several keys). A failed refresh keeps serving the old keys for another MinRefresh.
+When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh (Verifier.Verify does this), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends (OpenID Connect Core section 10.1 requires a kid once a set has several keys). A failed refresh keeps serving the old keys for another MinRefresh (10 seconds when that is zero or negative).
 
 With no keys cached, KeySet waits for the fetch, but only until ctx is done, and then returns an error wrapping ctx.Err(). At most one fetch runs at a time, and it runs detached from ctx, so it goes on after the caller gives up and its result is cached for later callers.
 
@@ -506,9 +509,13 @@ type Verifier struct {
     // MaxAge, when non-zero, requires auth_time and rejects
     // authentications older than this (the max_age request parameter).
     MaxAge time.Duration
-    // SkipClientIDCheck skips the audience check (for tokens meant for
-    // other clients, which is rarely right).
+    // SkipClientIDCheck skips the audience and azp checks (for tokens
+    // meant for other clients, which is rarely right).
     SkipClientIDCheck bool
+    // AuthorizedParties lists other clients accepted in azp, such as a
+    // phone app that asks for ID tokens for this backend; nil means only
+    // ClientID. The audience must still contain ClientID.
+    AuthorizedParties []string
 }
 ```
 
@@ -519,7 +526,7 @@ type Verifier struct {
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error)
 ```
 
-Verify checks an ID token's signature and claims (OpenID Connect Core section 3.1.3.7) and returns them. The token must be a compact JWS signed with one of Algorithms (RS256 when empty) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present, aud must contain ClientID (unless SkipClientIDCheck), and with several audiences azp must be ClientID. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway (one minute when zero). The nonce is not checked here: call IDToken.VerifyNonce.
+Verify checks an ID token's signature and claims (OpenID Connect Core section 3.1.3.7) and returns them. The token must be a compact JWS signed with one of Algorithms (RS256 when empty) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present and aud must contain ClientID; azp, when present, must be ClientID or one of AuthorizedParties, and a token with several audiences must have one (SkipClientIDCheck leaves out these audience and azp checks). A token whose "typ" header says it is an access token (at\+jwt, RFC 9068) or a logout token (logout\+jwt) is refused; another typ, or none, is accepted. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway (one minute when zero). The nonce is not checked here: call IDToken.VerifyNonce.
 
 ctx bounds how long Verify waits for a JWKS fetch (see RemoteKeySet.KeySet); once it is done, Verify stops and returns an error wrapping ctx.Err(). The fetch itself runs on, detached. A token with no "kid" is checked against every key of its algorithm's type in the set, at most jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an error wrapping jose.ErrTooLarge (OpenID Connect Core section 10.1 requires a "kid" when the set has several keys).
 

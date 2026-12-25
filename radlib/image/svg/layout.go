@@ -934,6 +934,23 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 	return in
 }
 
+// shows reports whether a font can show a character. As browsers do, the
+// shaper draws the spaces that a font lacks with its space, at their own
+// widths, and a non-breaking hyphen as a hyphen: small fonts made for one
+// document have often neither.
+func shows(f *sfnt.Font, r rune) bool {
+	if f.GlyphIndex(r) != 0 {
+		return true
+	}
+	switch {
+	case r == 0xA0, r >= 0x2000 && r <= 0x200A, r == 0x202F, r == 0x205F, r == 0x3000:
+		return f.GlyphIndex(' ') != 0
+	case r == 0x2011:
+		return f.GlyphIndex(0x2010) != 0
+	}
+	return false
+}
+
 // runeFace picks the face for one character: the span's face when it has
 // the character, else a fallback.
 //
@@ -944,10 +961,10 @@ func (c *conv) instanceKey(k instKey) *sfnt.Font {
 func (c *conv) runeFace(st *spanStyle, r rune, prev *sfnt.Font) *sfnt.Font {
 	// With families from @font-face, each character goes down the list:
 	// a face may be for some characters only.
-	if !st.declared && st.face != nil && st.face.GlyphIndex(r) != 0 {
+	if !st.declared && st.face != nil && shows(st.face, r) {
 		return st.face
 	}
-	if !st.declared && prev != nil && prev != st.face && prev.GlyphIndex(r) != 0 && !c.isColor(prev, r) {
+	if !st.declared && prev != nil && prev != st.face && shows(prev, r) && !c.isColor(prev, r) {
 		switch shape.ScriptOf(r) {
 		case "Zyyy", "Zinh":
 			return prev
@@ -985,7 +1002,7 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 		// text in another script asks the FontSource once per script,
 		// not once per character.
 		for _, g := range tc.used[uk] {
-			if g.GlyphIndex(r) != 0 {
+			if shows(g, r) {
 				return g
 			}
 		}
@@ -994,7 +1011,7 @@ func (c *conv) fallbackFace(st *spanStyle, r rune) *sfnt.Font {
 	if f == nil {
 		// Past the document's bounds, any face found so far.
 		for _, g := range tc.faceList {
-			if g.GlyphIndex(r) != 0 {
+			if shows(g, r) {
 				return g
 			}
 		}

@@ -251,6 +251,11 @@ func (c *core) updateMarks() {
 type finder struct {
 	c *core
 	w any
+	// shown is the match Show last selected in the text of version ver,
+	// and sel the text of the cells it selected, which is more when a
+	// match starts or ends inside a cell.
+	shown, sel [2]int
+	ver        uint64
 }
 
 func (f *finder) Lines(from int, fn func(int, []byte) bool) {
@@ -292,7 +297,11 @@ func (f *finder) Selection() (int, int) {
 		return o, o
 	}
 	lo, hi := c.sel.ordered()
-	return c.offsetAt(m, lo), c.offsetAt(m, hi)
+	a, b := c.offsetAt(m, lo), c.offsetAt(m, hi)
+	if a < b && f.sel == [2]int{a, b} && f.ver == c.ver {
+		return f.shown[0], f.shown[1]
+	}
+	return a, b
 }
 
 func (f *finder) Show(s, e int) {
@@ -300,6 +309,7 @@ func (f *finder) Show(s, e int) {
 	m := c.textMap()
 	a, b := c.posAt(m, s, s < e), c.posAt(m, e, false)
 	c.sel = selection{on: true, a: a, b: b, wa: a, wb: b}
+	f.shown, f.sel, f.ver = [2]int{s, e}, [2]int{c.offsetAt(m, a), c.offsetAt(m, b)}, c.ver
 	c.reveal(a.Line)
 	c.refresh()
 }

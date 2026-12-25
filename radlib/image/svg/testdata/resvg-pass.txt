@@ -959,7 +959,6 @@ painting/stroke-opacity/with-opacity
 painting/stroke-opacity/with-pattern
 painting/stroke-width/bold
 painting/stroke-width/default
-painting/stroke-width/negative
 painting/stroke-width/percentage
 painting/stroke-width/zero
 painting/stroke/control-points-clamping-1

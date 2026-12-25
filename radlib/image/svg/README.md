@@ -27,7 +27,7 @@ Experimental: the API may still change. Structure, shapes, paths, gradients, pat
 
 Behaviour follows SVG 2 and CSS as browsers have them, with Chrome deciding where they or the test suites disagree. It is checked against three suites and against drawings from public repositories, with internal/svgsuite, whose README.md has the results and the differences that are left:
 
-- resvg: 1,755 of 1,854 tests match its reference images (testdata/resvg\-pass.txt), and most of the others match Chrome instead or need what is listed as not supported.
+- resvg: 1,754 of 1,854 tests match its reference images (testdata/resvg\-pass.txt), and most of the others match Chrome instead or need what is listed as not supported.
 - The W3C's tests (web\-platform\-tests) that need no script: 704 of 760 are drawn as Chrome draws them, and 22 of the others are about text in several lines.
 - 1,772 icons, emoji, flags, charts and diagrams of 22 public repositories: 1,487 differ from Chrome in less than a pixel of 1,000, and most of the others only in how text falls between pixels.
 

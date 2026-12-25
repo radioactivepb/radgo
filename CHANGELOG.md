@@ -22,6 +22,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - image/svg (Experimental, breaking): elements are edited with `SetAttrib`, `AppendChild`, `Remove` and others; `Children` and `Content` are iterators and `Attr` is gone. With `Options.Parent` an SVG inside a web page inherits from the page. `Render` no longer uses the canvas's opacity and blend mode, and documents over 256 MB give `ErrTooLarge`.
 - image/gfx (#522, Experimental, breaking): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller. `Surface.Frozen` is gone, only the renderer needed it.
+- image/svg (behaviour): with `Options.Parent`, rules such as `a:link svg` match, values the page's cascade computes are taken over, `color-scheme` and `light-dark()` count, and thousands of custom properties no longer take seconds. An SVG without size and viewBox is 300 by 150, not 100 by 100.
+- web/css/property (behaviour): `stroke-width`, `stroke-dashoffset` and `stroke-dasharray` take bare numbers; negative widths and dashes are invalid.
+- image/gfx: `Surface.Freeze` is Stable (#522).
 - auth/oauth2 (breaking): a token, device, revocation or introspection endpoint over plain http on another host is refused with `ErrInsecureAuth` before anything is sent, unless `Config.AllowInsecureAuth` is set. Loopback hosts stay allowed.
 - auth/oauth2 (behaviour): `Config.RequireIssuer` and `LoopbackOptions.RequireIssuer` refuse a redirect without `iss` (RFC 9207). `ServerMetadata.Config` sets it when the server's metadata promises one.
 - net/ftp (breaking): `Dial` with a `User` over plain FTP to another machine, or through `Options.Dial`, fails with `ErrInsecureAuth` unless `Options.AllowInsecureAuth` is set. Anonymous logins and loopback addresses stay as they were.

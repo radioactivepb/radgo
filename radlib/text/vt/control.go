@@ -1207,16 +1207,16 @@ func (s *Screen) sgr(p *params) {
 			end++
 		}
 		sub := p.vals[i+1 : end]
-		switch {
-		case v == 0:
+		switch v {
+		case 0:
 			*st = Style{Attr: st.Attr & AttrProtected} // DECSCA isn't SGR
-		case v == 1:
+		case 1:
 			st.Attr |= AttrBold
-		case v == 2:
+		case 2:
 			st.Attr |= AttrFaint
-		case v == 3:
+		case 3:
 			st.Attr |= AttrItalic
-		case v == 4:
+		case 4:
 			// 4:0 none, 4:1 single, 4:2 double, 4:3 curly, 4:4 dotted,
 			// 4:5 dashed; plain 4 is single, unknown styles too.
 			u := UnderlineSingle
@@ -1226,62 +1226,62 @@ func (s *Screen) sgr(p *params) {
 				}
 			}
 			st.Attr = st.Attr.WithUnderline(u)
-		case v == 5 || v == 6:
+		case 5, 6:
 			st.Attr |= AttrBlink
-		case v == 7:
+		case 7:
 			st.Attr |= AttrReverse
-		case v == 8:
+		case 8:
 			st.Attr |= AttrInvisible
-		case v == 9:
+		case 9:
 			st.Attr |= AttrStrike
-		case v == 21:
+		case 21:
 			st.Attr = st.Attr.WithUnderline(UnderlineDouble)
-		case v == 22:
+		case 22:
 			st.Attr &^= AttrBold | AttrFaint
-		case v == 23:
+		case 23:
 			st.Attr &^= AttrItalic
-		case v == 24:
+		case 24:
 			st.Attr = st.Attr.WithUnderline(UnderlineNone)
-		case v == 25:
+		case 25:
 			st.Attr &^= AttrBlink
-		case v == 27:
+		case 27:
 			st.Attr &^= AttrReverse
-		case v == 28:
+		case 28:
 			st.Attr &^= AttrInvisible
-		case v == 29:
+		case 29:
 			st.Attr &^= AttrStrike
-		case v >= 30 && v <= 37:
+		case 30, 31, 32, 33, 34, 35, 36, 37:
 			st.FG = Indexed(uint8(v - 30))
-		case v == 38:
+		case 38:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.FG = c
 			}
-		case v == 39:
+		case 39:
 			st.FG = DefaultColor
-		case v >= 40 && v <= 47:
+		case 40, 41, 42, 43, 44, 45, 46, 47:
 			st.BG = Indexed(uint8(v - 40))
-		case v == 48:
+		case 48:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.BG = c
 			}
-		case v == 49:
+		case 49:
 			st.BG = DefaultColor
-		case v == 53:
+		case 53:
 			st.Attr |= AttrOverline
-		case v == 55:
+		case 55:
 			st.Attr &^= AttrOverline
-		case v == 58:
+		case 58:
 			var c Color
 			if c, end = extColor(p, i, end); c != 0 {
 				st.UL = s.internUnderline(c)
 			}
-		case v == 59:
+		case 59:
 			st.UL = 0
-		case v >= 90 && v <= 97:
+		case 90, 91, 92, 93, 94, 95, 96, 97:
 			st.FG = Indexed(uint8(v - 90 + 8))
-		case v >= 100 && v <= 107:
+		case 100, 101, 102, 103, 104, 105, 106, 107:
 			st.BG = Indexed(uint8(v - 100 + 8))
 		default:
 			other++

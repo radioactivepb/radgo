@@ -804,8 +804,14 @@ func (ww *x11Window) checkIdle() bool {
 	if !c.Done(buf.idle) {
 		return false
 	}
+	put := buf.putSeq
 	if c.Pending() {
 		ww.b.dispatch(c.Events())
+	}
+	if buf.busy && buf.putSeq != put {
+		// The completion event let flushExposed put lost areas back: the
+		// server may be reading the buffer again.
+		return false
 	}
 	if buf.busy {
 		buf.busy = false
@@ -919,6 +925,11 @@ func (ww *x11Window) present(damage []gfx.Rect) error {
 		if f, err = ww.b.c.NewFence(); err != nil {
 			return err
 		}
+	}
+	if ww.frameWait && !ww.fenceDone {
+		// A frame presented before the last one was paced: nobody asks
+		// about that one's fence any more.
+		ww.b.c.Forget(ww.fence)
 	}
 	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
 	ww.readyAt = time.Now().Add(ww.frameInterval())

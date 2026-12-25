@@ -46,6 +46,24 @@ const MaxDepth = 128
 // but whoever draws or writes the drawing goes through each one's.
 const longString = 256
 
+// What the copies of the blocks of a file may come to, where the program
+// that reads it sets no limit of its own: a part for any file and a part for
+// each of its bytes. A file of a few hundred bytes then stands for tens of
+// megabytes at most, not for hundreds. CAD programs write far fewer copies
+// for each byte than this.
+const (
+	fileEntities, byteEntities = 1 << 18, 16
+	fileVertices, byteVertices = 1 << 21, 64
+)
+
+// ForFile returns the MaxEntities and MaxVertices for a file of size bytes,
+// no larger than the ones given.
+func ForFile(size int64, maxEntities, maxVertices int) (entities, vertices int) {
+	n := min(max(size, 0), 1<<40) // not to overflow
+	return int(min(int64(maxEntities), fileEntities+byteEntities*n)),
+		int(min(int64(maxVertices), fileVertices+byteVertices*n))
+}
+
 // Errors of [Expander.Run].
 var (
 	// ErrEntities means that there are more than MaxEntities.

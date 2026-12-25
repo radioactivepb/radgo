@@ -5,6 +5,8 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,15 +161,17 @@ func TestAppImageLayout(t *testing.T) {
 	if err != nil {
 		t.Skip("unsquashfs not installed")
 	}
-	if err := exec.Command(us, "-version").Run(); err != nil {
+	// 4.6 exits with status 1 after printing its version.
+	if b, err := exec.Command(us, "-version").CombinedOutput(); err != nil && !bytes.Contains(b, []byte("unsquashfs version")) {
 		t.Skipf("unsquashfs does not run: %v", err)
 	}
 	x := filepath.Join(dir, "x")
 	if b, err := exec.Command(us, "-no-progress", "-d", x, "-o", strconv.FormatInt(rtSize.Size(), 10), out).CombinedOutput(); err != nil {
 		t.Fatalf("unsquashfs: %v\n%s", err, b)
 	}
-	if l, _ := os.Readlink(filepath.Join(x, "AppRun")); l != "usr/bin/notes" {
-		t.Errorf("AppRun -> %q", l)
+	st, err := os.Lstat(filepath.Join(x, "AppRun"))
+	if err != nil || !st.Mode().IsRegular() || runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
+		t.Errorf("AppRun is %v, %v", st, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(x, "usr/bin/notes")); string(b) != "binary" {
 		t.Error("program missing")
@@ -190,7 +194,7 @@ func TestAppImageRun(t *testing.T) {
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "main.go")
-	os.WriteFile(src, []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { fmt.Println(\"hello from\", os.Getenv(\"APPDIR\") != \"\") }\n"), 0o644)
+	os.WriteFile(src, []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main() { c, _ := os.ReadFile(\"/proc/self/comm\"); fmt.Printf(\"hello from %v %s\", os.Getenv(\"APPDIR\") != \"\", c) }\n"), 0o644)
 	exe := filepath.Join(dir, "notes")
 	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", exe, src)
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GO111MODULE=off")
@@ -204,7 +208,7 @@ func TestAppImageRun(t *testing.T) {
 	run := exec.Command(out)
 	run.Env = append(os.Environ(), "APPIMAGE_EXTRACT_AND_RUN=1", "TMPDIR="+dir)
 	b, err := run.CombinedOutput()
-	if err != nil || !strings.Contains(string(b), "hello from true") {
+	if err != nil || !strings.Contains(string(b), "hello from true notes\n") {
 		t.Fatalf("run: %v %s", err, b)
 	}
 }
@@ -337,6 +341,40 @@ func TestFlatpakDefaultRuntime(t *testing.T) {
 	for _, want := range []string{`"runtime": "org.freedesktop.Platform"`, `"runtime-version": "26.08"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("no %s in\n%s", want, data)
+		}
+	}
+}
+
+// The program runs under its own name, not as "AppRun" (#535), with its
+// arguments, also when AppRun is started through a link.
+func TestAppRunName(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc and /bin/sh")
+	}
+	for _, name := range []string{"myapp", "it's $HOME"} {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, name)
+		// A script's process is named after its file, as a program's is.
+		script := "#!/bin/sh\ncat /proc/$$/comm\nprintf '%s\\n' \"$@\"\n"
+		if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		root, err := (&App{ID: "org.example.Pad", Name: "Pad", Executable: exe}).AppDir(filepath.Join(dir, "out"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dir, "link")
+		if err := os.Symlink(filepath.Join(root, "AppRun"), link); err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range []string{filepath.Join(root, "AppRun"), link} {
+			out, err := exec.Command(run, "a b", "$x").CombinedOutput()
+			if errors.Is(err, fs.ErrPermission) {
+				t.Skip("no program can be run from the temporary folder:", err)
+			}
+			if want := name + "\na b\n$x\n"; err != nil || string(out) != want {
+				t.Errorf("%s: %q, %v; want %q", run, out, err, want)
+			}
 		}
 	}
 }

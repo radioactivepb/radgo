@@ -36,6 +36,7 @@ func TestModesIgnoreUmask(t *testing.T) {
 	programs := map[string]bool{
 		filepath.Join(bundle, "Contents/MacOS/notes"): true,
 		filepath.Join(appdir, "usr/bin/notes"):        true,
+		filepath.Join(appdir, "AppRun"):               true,
 		filepath.Join(flatpak, "app/bin/notes"):       true,
 	}
 	for _, root := range []string{bundle, appdir, filepath.Join(flatpak, "app")} {

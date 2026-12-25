@@ -119,3 +119,10 @@ What breaks:
 - **sys/dirs** (`Compare` and `Relation` were Experimental): `Relation` has a new zero value, `Unknown`, which `Compare` returns with an error instead of `Apart`. `Apart`, `Same`, `Inside` and `Holds` each moved up by one, so a number kept or sent anywhere means something else. Check the error, and where two folders must be apart test `r == dirs.Apart`, not `r != dirs.Same`. `Compare` and `Relation` are now Stable.
 - **radui/widget** (snippets were Experimental): `SnippetStop.Ranges` is a `[]SnippetRange` in place of a `[][2]int`: `[][2]int{{4, 7}}` is `[]widget.SnippetRange{{Start: 4, End: 7}}`, and `r[0]` and `r[1]` are `r.Start` and `r.End`. The snippet names are now Stable.
 - **encoding/uuid** (Stable from 0.7): `uuid.Nil` and `uuid.Max` are functions, as in the standard library's `uuid` of Go 1.27. Write `uuid.Nil()` and `uuid.Max()`. The namespaces are functions too: `uuid.NewV5(uuid.NamespaceURL(), name)`.
+- **Deprecated names are gone** (13 of them):
+  - `dxf.Options` is `dxf.WriteOptions` (the new name exists since 0.5).
+  - `woff.ErrTooBig` and `gifanim.ErrTooBig` are `ErrTooLarge`. `woff.DecodeMetadata(b, n)` is `woff.DecodeOptions(b, &woff.Options{MaxSize: n})`.
+  - `jpegmeta.DecodeMax(r, n)` is `(&jpegmeta.Decoder{MaxPixels: n}).Decode(r)`; a negative `MaxPixels` means no limit, where `DecodeMax` took it as the default.
+  - `assoc.Register` and `Unregister` are `RegisterContext` and `UnregisterContext` with a context.
+  - `widget.ModCommand` is `window.ModPrimary`. For `widget.PlatformShortcut("Ctrl+S")` write `"Primary+S"` in `MenuItem.Shortcut`.
+  - `staging.Activation`, `ActivationToken`, `WmDialog` and `Dialog` are the types of the same names in package `wayland`.

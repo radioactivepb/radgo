@@ -117,7 +117,7 @@ func noErr(t *testing.T, err error) {
 
 func TestActivationWire(t *testing.T) {
 	p := newWirePair(t)
-	a := &staging.Activation{}
+	a := &wayland.Activation{}
 	p.reg(&a.Proxy, a)
 	s := &wayland.Surface{}
 	p.reg(&s.Proxy, s)
@@ -336,7 +336,7 @@ func TestStagingShortEvents(t *testing.T) {
 		body []byte
 	}{
 		{"activation done", func(p *wirePair, n *int) uint32 {
-			o := &staging.ActivationToken{OnDone: func(string) { *n++ }}
+			o := &wayland.ActivationToken{OnDone: func(string) { *n++ }}
 			p.reg(&o.Proxy, o)
 			return o.ID()
 		}, long},
@@ -413,7 +413,7 @@ func TestSessionRefusedNewIDFreed(t *testing.T) {
 // (1) and unset_modal (2), none with arguments.
 func TestDialogWire(t *testing.T) {
 	p := newWirePair(t)
-	m := &staging.WmDialog{}
+	m := &wayland.WmDialog{}
 	p.reg(&m.Proxy, m)
 	top := &wayland.Toplevel{}
 	p.reg(&top.Proxy, top)

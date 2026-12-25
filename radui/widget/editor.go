@@ -839,9 +839,9 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 		ed.move(ed.lineStart(ed.caret), shift)
 	case e.Key == window.KeyEnd && m == 0:
 		ed.move(ed.lineEnd(ed.caret), shift)
-	case e.Key == window.KeyHome && m == ModCommand:
+	case e.Key == window.KeyHome && m == window.ModPrimary:
 		ed.move(0, shift)
-	case e.Key == window.KeyEnd && m == ModCommand:
+	case e.Key == window.KeyEnd && m == window.ModPrimary:
 		ed.move(len(ed.text), shift)
 	case e.Key == window.KeyBackspace && (m == 0 || word):
 		if ed.hasSelection() {
@@ -868,30 +868,30 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 			}
 			ed.replace(ed.caret, to, "", kindNone)
 		}
-	case e.Key == window.KeyA && m == ModCommand:
+	case e.Key == window.KeyA && m == window.ModPrimary:
 		ed.anchor, ed.caret = 0, len(ed.text)
 		ed.owner.Invalidate()
-	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
+	case e.Key == window.KeyC && m == window.ModPrimary, e.Key == window.KeyInsert && m == window.ModCtrl:
 		if ed.hasSelection() && !ed.password && r != nil {
 			r.SetClipboard(ed.selectedText())
 		}
-	case e.Key == window.KeyX && m == ModCommand:
+	case e.Key == window.KeyX && m == window.ModPrimary:
 		if ed.hasSelection() && !ed.password && !ed.readOnly && r != nil {
 			r.SetClipboard(ed.selectedText())
 			ed.insert("", kindNone)
 		}
-	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
+	case e.Key == window.KeyV && m == window.ModPrimary, e.Key == window.KeyInsert && m == 0 && shift:
 		ed.askPaste(false)
-	case e.Key == window.KeyZ && m == ModCommand:
+	case e.Key == window.KeyZ && m == window.ModPrimary:
 		ed.doUndo(shift)
-	case e.Key == window.KeyY && m == ModCommand && !macKeys:
+	case e.Key == window.KeyY && m == window.ModPrimary && !macKeys:
 		ed.doUndo(true)
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0 && ed.multiline && !shift:
 		ed.userInsert("\n", kindNone)
 	default:
 		return false
 	}
-	if shift || (e.Key == window.KeyA && m == ModCommand) {
+	if shift || (e.Key == window.KeyA && m == window.ModPrimary) {
 		ed.publishPrimary()
 	}
 	return true

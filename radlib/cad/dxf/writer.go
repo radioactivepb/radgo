@@ -73,11 +73,6 @@ type WriteOptions struct {
 	TextHeight float64
 }
 
-// Options is the old name of [WriteOptions].
-//
-// Deprecated: use WriteOptions instead.
-type Options = WriteOptions
-
 // textHeight returns the height Write gives TEXT of height 0 (see
 // WriteOptions.TextHeight).
 func textHeight(u drawing.Units, opt float64) float64 {

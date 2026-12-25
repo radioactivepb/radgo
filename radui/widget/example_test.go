@@ -271,13 +271,6 @@ func ExampleMenuBar_Shortcut() {
 	// false
 }
 
-// PlatformShortcut is deprecated: write "Primary+S" instead, as in the
-// MenuBar.Shortcut example.
-func ExamplePlatformShortcut() {
-	save := &widget.MenuItem{Label: "Save", Shortcut: widget.PlatformShortcut("Ctrl+S"), Action: func() {}}
-	_ = widget.NewMenuBar().AddMenu("File", save)
-}
-
 // A plain-text editor: no soft wrap, a status line that follows the
 // caret, and an Edit menu driven by the TextArea's methods.
 func ExampleTextArea_SetWrap() {

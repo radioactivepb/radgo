@@ -37,7 +37,7 @@ func TestDepthFilter(t *testing.T) {
 	}
 	r.SetClipboard("3-4")
 	f.Select(2, 2)
-	press(r, window.KeyV, ModCommand)
+	press(r, window.KeyV, window.ModPrimary)
 	if f.Text() != "1234" {
 		t.Fatalf("pasted 3-4: %q", f.Text())
 	}
@@ -85,8 +85,8 @@ func TestDepthMaxLengthReadOnly(t *testing.T) {
 	}
 	r.SetFocus(f)
 	typeText(r, "z")
-	press(r, window.KeyA, ModCommand)
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
+	press(r, window.KeyC, window.ModPrimary)
 	if f.Text() != "abc" || r.Clipboard() != "abc" {
 		t.Fatalf("read-only field: text %q, copied %q", f.Text(), r.Clipboard())
 	}
@@ -194,8 +194,8 @@ func TestDepthReveal(t *testing.T) {
 		t.Fatalf("revealed %v, shows %q", f.Revealed(), f.ed.displayText())
 	}
 	r.SetClipboard("")
-	press(r, window.KeyA, ModCommand)
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
+	press(r, window.KeyC, window.ModPrimary)
 	if r.Clipboard() != "" {
 		t.Fatalf("a revealed password copied: %q", r.Clipboard())
 	}
@@ -323,7 +323,7 @@ func TestDepthAutoGrowWidth(t *testing.T) {
 
 	// A typed line break asks for one layout, and that one settles.
 	r.SetFocus(a)
-	press(r, window.KeyEnd, ModCommand)
+	press(r, window.KeyEnd, window.ModPrimary)
 	press(r, window.KeyEnter, 0)
 	if !r.needLayout {
 		t.Fatal("a new line asked for no layout")
@@ -367,7 +367,7 @@ func TestDepthClearUndoAndHover(t *testing.T) {
 	if f.btnHover != noButton {
 		t.Errorf("hover %v kept after clear", f.btnHover)
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if f.Text() != "hello" {
 		t.Errorf("undo after clear: %q", f.Text())
 	}

@@ -191,7 +191,6 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [func Linear(t float64) float64](<#Linear>)
 - [func Mix(a, b gfx.Color, t float64) gfx.Color](<#Mix>)
 - [func MoveRows[T any](s []T, rows []int, to int) []T](<#MoveRows>)
-- [func PlatformShortcut(s string) string](<#PlatformShortcut>)
 - [func Run(app \*window.App, roots ...\*Root) error](<#Run>)
 - [func RunApp(ctx context.Context, opt \*AppOptions, build func(r \*Root) Widget) error](<#RunApp>)
 - [func RunWith(ctx context.Context, app \*window.App, opt \*RunOptions, roots ...\*Root) error](<#RunWith>)
@@ -1942,14 +1941,6 @@ const MaxRichIndent = 8
 const MaxZoom = 8
 ```
 
-<a name="ModCommand"></a>ModCommand is the platform's primary shortcut modifier: Command on macOS, Control elsewhere.
-
-Deprecated: use window.ModPrimary, which it equals.
-
-```go
-const ModCommand = window.ModPrimary
-```
-
 <a name="ModWord"></a>ModWord is the modifier that makes arrow keys and Backspace work on words: Option on macOS, Control elsewhere.
 
 ```go
@@ -2411,38 +2402,6 @@ func main() {
 
 ```
 [b d a c e]
-```
-
-</p>
-</details>
-
-<a name="PlatformShortcut"></a>
-## func PlatformShortcut
-
-```go
-func PlatformShortcut(s string) string
-```
-
-PlatformShortcut turns a shortcut label written for Linux and Windows, such as "Ctrl\+S" or "Ctrl\+Shift\+Z", into the platform's own: on macOS Ctrl becomes Command ("⌘S", "⌘Shift\+Z"), except before Tab, Page Up and Page Down, which keep Control as Mac apps do. Elsewhere it returns s unchanged.
-
-Deprecated: write "Primary\+" in MenuItem.Shortcut instead ("Primary\+S"), which the menu binds and shows the platform's way.
-
-<details><summary>Example</summary>
-<p>
-
-PlatformShortcut is deprecated: write "Primary\+S" instead, as in the MenuBar.Shortcut example.
-
-```go
-package main
-
-import (
-	"git.radon.win/radon/radgo/radui/widget"
-)
-
-func main() {
-	save := &widget.MenuItem{Label: "Save", Shortcut: widget.PlatformShortcut("Ctrl+S"), Action: func() {}}
-	_ = widget.NewMenuBar().AddMenu("File", save)
-}
 ```
 
 </p>
@@ -12489,7 +12448,7 @@ NavKey returns the navigation key that a press of a keypad key stands for, such 
 func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool
 ```
 
-Shortcut reports whether e is a press (or repeat) of key with exactly the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for the platform's primary shortcut modifier (ModCommand is deprecated).
+Shortcut reports whether e is a press (or repeat) of key with exactly the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for the platform's primary shortcut modifier.
 
 <a name="Keymap"></a>
 ## type Keymap

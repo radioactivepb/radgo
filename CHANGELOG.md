@@ -52,6 +52,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
 - text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
 - text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- sys/fileop (Windows): a `Move` between drives keeps a source that was replaced during the copy by a file of the same size and time (`ErrSourceChanged`).
+- sys/proc (Windows, documentation): `EndTree` and `Group.Stop` can close a console window, which ends every program in it; the package now says so. `End` leaves consoles open.
 - text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
 - text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
@@ -92,6 +94,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
 - widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
+- widget/terminal (#504, Experimental): the copies made of pictures stay within 128 MiB together, and a picture shown much narrower and taller than it is no longer holds up the window. A picture for which there is no room is not drawn.
 - widget/terminal (#99, Experimental): in a shell with integration, from prompt to prompt, select all output of a command, and marks in the scroll bar (`Options.PromptMarks`, off by default).
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.

@@ -7,8 +7,9 @@ package recent
 // PowerShell), for a file in a uniquely named folder. The test removes
 // its shortcuts, its Jump List entry and its folders again. It never
 // deletes a Jump List file: those are shared with the shell. Windows may
-// keep the test files' names in its RecentDocs registry history, and a
-// full list may drop its oldest entries. Run it with RADLIB_RECENT_LIVE=1.
+// keep the test files' names in its RecentDocs registry history. A full
+// list drops its oldest entries, so the test adds nothing unless the
+// lists have room. Run it with RADLIB_RECENT_LIVE=1.
 
 import (
 	"bytes"
@@ -153,6 +154,32 @@ func TestLiveRecentWindows(t *testing.T) {
 	recentDir := string(out)
 	if _, err := os.Stat(recentDir); err != nil {
 		t.Skipf("Recent folder %q: %v", recentDir, err)
+	}
+
+	// The limits are those of Windows' defaults (about 150 in all, 20 of
+	// one extension, 30 folders), with room to spare.
+	const count = `$r = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs'
+function n($p) {
+  if (-not (Test-Path -LiteralPath $p)) { return 0 }
+  $v = (Get-ItemProperty -LiteralPath $p).MRUListEx
+  if ($null -eq $v) { return 0 }
+  return [int]($v.Length / 4) - 1
+}
+$l = @(Get-ChildItem -LiteralPath $env:RADLIB_LIVE_DIR -Filter *.lnk -Force).Count
+ConvertTo-Json -Compress -InputObject @((n $r), (n "$r\.txt"), (n "$r\Folder"), $l)`
+	out, err = livePowerShell(count, "RADLIB_LIVE_DIR="+recentDir)
+	var held []int
+	if err == nil {
+		err = json.Unmarshal(out, &held)
+	}
+	if err != nil || len(held) != 4 {
+		t.Skipf("counting the recent entries: %v: %s", err, out)
+	}
+	t.Logf("recent entries: %d in all, %d .txt, %d folders, %d shortcuts", held[0], held[1], held[2], held[3])
+	for i, most := range []int{130, 15, 25, 130} {
+		if held[i] > most {
+			t.Skip("a recent list is nearly full: adding would drop the user's oldest entries")
+		}
 	}
 
 	var rnd [6]byte

@@ -22,15 +22,17 @@ For finer control, Load and Find look a thumbnail up, Save stores one, Failed an
 
 ### The cache
 
-On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (default \~/.cache/thumbnails), shared with GNOME, KDE, Xfce and every other program that follows the standard. Thumbnails of each size live in their own folder: normal (128 pixels), large (256), x\-large (512) and xx\-large (1024). A thumbnail's name is the MD5 of the file's URI in lower\-case hex plus ".png". Its PNG tEXt chunks Thumb::URI and Thumb::MTime (the file's modification time in whole seconds) say which file and which version of it the thumbnail shows; a thumbnail whose URI or time does not match the file is out of date and is not used. When the thumbnail has Thumb::Size (written by Save when the size is known) the file's size in bytes must match too, as GIO checks it.
+On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (default \~/.cache/thumbnails), shared with GNOME, KDE, Xfce and every other program that follows the standard. Thumbnails of each size live in their own folder: normal (128 pixels), large (256), x\-large (512) and xx\-large (1024). A thumbnail's name is the MD5 of the file's URI in lower\-case hex plus ".png". Its PNG tEXt chunks Thumb::URI and Thumb::MTime (the file's modification time in whole seconds) say which file and which version of it the thumbnail shows; a thumbnail whose URI or time does not match the file is out of date and is not used. When the thumbnail has Thumb::Size (written by Save when the size is known) the file's size in bytes must match too, as GIO checks it. The values may be in tEXt, zTXt or iTXt chunks (KDE compresses long ones), and a time with a fraction of a second (Tumbler) is read to the second.
 
 Save writes the thumbnail atomically (a temporary file renamed over the old one, through sys/atomicfile) with permissions 0600 in folders made with 0700, as the standard asks, and writes Thumb::URI, Thumb::MTime, Thumb::Size, Thumb::Mimetype (when known) and Software (Options.App). Failures are recorded in fail/\<App\>/ with the same name, as a 1×1 PNG with the same chunks, so the program does not try that version of the file again.
 
-On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs).
+On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs). App usually holds the program's version, so set Options.Dir there to keep one cache across versions.
 
 ### URIs
 
 FileURI turns a path into the URI the cache uses. Thumbnails are found by the MD5 of that exact text, so it must be written as other programs write it: FileURI escapes as GLib's g\_filename\_to\_uri does (letters, digits and \-\_.\!\~\*'()/&=:@\+\$, are kept, every other byte becomes %XX in upper\-case hex), so Nautilus, Thunar and other GLib programs find the same files. This differs from net/url and encoding/urilist, which escape \! ' ( ) \* and keep ;. Paths are made absolute and cleaned but symbolic links are not resolved, as GLib does.
+
+KDE leaves ; [ and ] unescaped in the URI, so it names the thumbnails of a file with one of them differently. Load, Find and Thumbnail look under KDE's name too and Delete removes it; Save writes GLib's name only, so KDE then makes a thumbnail of its own.
 
 ### Making thumbnails
 
@@ -42,7 +44,9 @@ Not done: thumbnailer programs (.thumbnailer files), the D\-Bus thumbnailer serv
 
 ### Status
 
-Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is tested on GitHub's machines, the macOS one on a real Mac (Apple silicon, macOS 27) and the Windows one on a PC too.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+On Ubuntu 24.04 the cache was shared with Tumbler 4.18.1 (Xfce), KDE Frameworks 5.115 (KIO::PreviewJob) and GIO 2.80 (the check that GNOME's file manager and GTK make), over names with spaces, \# % ? brackets and non\-ASCII, a symbolic link, EXIF rotation and a file that cannot be decoded: the thumbnails Tumbler and KIO made were found by this package, and KIO and GIO took the ones it saved. Tumbler makes anew every thumbnail whose Thumb::MTime has no fraction of a second, whoever saved it, and GIO does not accept Tumbler's; this package reads both. Not tried: the file managers themselves on a running desktop, and shared repositories. The macOS and Windows private cache is tested on GitHub's machines, the macOS one on a real Mac (Apple silicon, macOS 27) and the Windows one on a PC too.
 
 ## Index
 
@@ -354,9 +358,9 @@ Errors: ErrNoApp without Options.App, an error for an invalid Source, and errors
 func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error)
 ```
 
-Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes. Anything but a regular file (a folder, a named pipe, a device) is not opened: it returns ErrFailed, without a record.
+Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. A cached thumbnail that cannot be read is made anew too. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes. Anything but a regular file (a folder, a named pipe, a device) is not opened: it returns ErrFailed, without a record.
 
-Errors: ErrInCache for a file inside the cache folder, ErrFailed (wrapping the cause when it happened just now), ErrSize, ctx.Err() when ctx ends, and errors from reading the file or saving the thumbnail. When only the save fails, the thumbnail is returned too.
+Errors: ErrInCache for a file inside the cache folder, ErrFailed (wrapping the cause when it happened just now), ErrSize, ctx.Err() when ctx ends, errors from finding or opening the file, and errors from saving the thumbnail. When only the save fails, the thumbnail is returned too. An I/O error while the open file is being read and decoded comes back as ErrFailed, wrapping it, and is not recorded, so a later call tries again.
 
 <details><summary>Example</summary>
 <p>
@@ -429,7 +433,9 @@ type Options struct {
     // the thumbnails it saves, and its folder on macOS and Windows. It
     // must be a single path element. Empty means none: SaveFailure then
     // returns ErrNoApp, Failed reports false, and on macOS and Windows
-    // New returns ErrNoApp unless Dir is set.
+    // New returns ErrNoApp unless Dir is set. As App names the folder
+    // there, a new version in it starts an empty cache: set Dir on macOS
+    // and Windows to keep one cache across versions.
     App string
 
     // Make bounds what Thumbnail decodes; see MakeOptions.

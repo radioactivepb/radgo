@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -44,7 +45,32 @@ func list() ([]Volume, error) {
 		}
 		return ""
 	}
+	for i := range es {
+		es[i].dev = blockDevice(es[i].dev, es[i].source)
+	}
 	return volumesFromMountinfo(es, label, removable), nil
+}
+
+// blockDevice returns the "major:minor" of the disk behind a mount. btrfs
+// shows a number of its own there (major 0), which names no drive; the
+// device it was mounted from has the real one.
+func blockDevice(dev, source string) string {
+	if !strings.HasPrefix(dev, "0:") || !strings.HasPrefix(source, "/dev/") {
+		return dev
+	}
+	var st syscall.Stat_t
+	if err := syscall.Stat(source, &st); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFBLK {
+		return dev
+	}
+	return devNumbers(uint64(st.Rdev))
+}
+
+// devNumbers splits a device number as the kernel packs it (gnu_dev_major
+// and gnu_dev_minor).
+func devNumbers(rdev uint64) string {
+	major := rdev>>8&0xfff | rdev>>32&^0xfff
+	minor := rdev&0xff | rdev>>12&^0xff
+	return strconv.FormatUint(major, 10) + ":" + strconv.FormatUint(minor&0xffffffff, 10)
 }
 
 // readLabels maps device paths (with symbolic links resolved) to the
@@ -69,17 +95,35 @@ func readLabels(dir string) map[string]string {
 
 // removable reports whether the block device "major:minor" is on a
 // drive the user can take away: one the kernel marks removable, or one
-// attached over USB (USB hard disks are not marked removable).
+// attached over USB (USB hard disks are not marked removable). A device
+// built on others (an unlocked LUKS partition, an LVM volume) is
+// removable when one of those is.
 func removable(dev string) bool {
 	if dev == "" || strings.ContainsAny(dev, "/.") {
 		return false
 	}
-	p, err := filepath.EvalSymlinks(filepath.Join(sysBlockDir, dev))
+	return removableDir(filepath.Join(sysBlockDir, dev), 0)
+}
+
+// maxStacked bounds how deep removable follows devices built on devices.
+const maxStacked = 8
+
+func removableDir(dir string, depth int) bool {
+	p, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return false
 	}
 	if strings.Contains(p, "/usb") {
 		return true
+	}
+	// The devices a device-mapper or RAID device is made of.
+	if depth < maxStacked {
+		under, _ := os.ReadDir(filepath.Join(p, "slaves"))
+		for _, e := range under {
+			if removableDir(filepath.Join(p, "slaves", e.Name()), depth+1) {
+				return true
+			}
+		}
 	}
 	// A partition's removable flag is its disk's, one folder up.
 	if _, err := os.Stat(filepath.Join(p, "partition")); err == nil {

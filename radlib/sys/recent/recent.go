@@ -30,14 +30,21 @@
 // The file is replaced atomically (sys/atomicfile) with mode 0600, so a
 // crash never leaves it half written. Programs using this package also
 // take an exclusive lock (sys/flock) on the file's folder while they read,
-// change and write it, so two of them never lose each other's entries.
-// GTK and KDE do not take that lock, so an entry another program writes
-// at the same moment can still be lost, as between two GTK programs.
-// Where the folder cannot be locked (some network file systems, and
-// most likely on Windows, where a folder handle cannot be locked) the
-// change goes ahead without the lock: updates from one process still
-// run one at a time, but two processes can then lose each other's
-// entries.
+// change and write it, so two of them never lose each other's entries, and
+// on Linux and the BSDs KDE's lock file (recently-used.xbel.lock) too, so
+// neither do KDE programs and they. KDE drops its own entry rather than
+// wait more than 100 ms for that lock. GTK takes no lock, so an entry
+// written at the same moment as a GTK program writes can still be lost, as
+// between two GTK programs. Where the folder cannot be locked (some
+// network file systems, and most likely on Windows, where a folder handle
+// cannot be locked) the change goes ahead without the lock: updates from
+// one process still run one at a time, but two processes can then lose
+// each other's entries. It also goes ahead when KDE's lock file stays
+// held for a second.
+//
+// GTK and KDE escape a few characters of a file name differently in its
+// URI ([ ] ; for one), so the list can have an entry from each for one
+// file. Add marks the first of them used, and Remove removes both.
 //
 // The file is input from other programs: reading stops with an error
 // wrapping ErrTooLarge past XBEL.MaxFileSize (DefaultMaxFileSize), and
@@ -67,12 +74,15 @@
 //
 // # Status
 //
-// Experimental: the recently-used.xbel code is tested on Linux against
-// files in the format GLib writes, and by fuzzing, but has not yet been
-// checked side by side with a live GTK or KDE desktop. The Windows and
+// Experimental: on Linux, the list was written and read side by side with
+// GTK 4.14's GtkRecentManager and KDE Frameworks 5.115's KRecentDocument
+// (names with spaces, % # ? quotes, brackets, emoji, a newline and bytes
+// that are not UTF-8, groups, titles, the private flag, both writing at
+// once), but not on a running GNOME or Plasma desktop. The Windows and
 // macOS Add are written to their documentation and compile-checked, but
-// have not yet been run on a real Windows or macOS machine. On other
-// systems Add and List return an error matching ErrUnsupported.
+// have not been run on a real Windows or macOS machine (the tests skip
+// them there). On other systems Add and List return an error matching
+// ErrUnsupported.
 package recent
 
 import (
@@ -114,9 +124,11 @@ type Options struct {
 	// what GTK writes.
 	AppExec string
 
-	// MIMEType is the file's MIME type. Zero means a guess from the
-	// file's extension (mime.TypeByExtension), "inode/directory" for a
-	// folder, or "application/octet-stream".
+	// MIMEType is the file's MIME type. Zero means the type the system
+	// tells for the file (sys/mimeinfo, by name and content, as GTK and
+	// KDE record it: "inode/directory" for a folder,
+	// "application/x-zerosize" for an empty file), else one for its
+	// extension, or "application/octet-stream".
 	MIMEType string
 
 	// Groups are added to the entry's groups (GTK's "groups", such as

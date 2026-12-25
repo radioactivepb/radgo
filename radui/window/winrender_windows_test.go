@@ -47,9 +47,10 @@ type winFakeRenderer struct {
 	newErr, readyErr, beginErr, endErr error
 	lost                               error // Err
 	repaintErr, finishErr              error
-	gone                               bool // Repaint has no last frame
-	missed                             bool // Windows leaves frames out
-	translucent                        bool // what new windows are to be
+	gone                               bool          // Repaint has no last frame
+	missed                             bool          // Windows leaves frames out
+	hangs                              chan struct{} // what Gone returns, if not nil
+	translucent                        bool          // what new windows are to be
 	notReady                           atomic.Bool
 	refused                            chan struct{} // Ready has said no
 	displays                           []*winFakeDisplay
@@ -126,14 +127,14 @@ type winFakeDisplay struct {
 }
 
 // Card counts instead of failing: TestWinRenderCardThread reports it once.
-func (d *winFakeDisplay) Card() string {
+func (d *winFakeDisplay) Card() render.Card {
 	if win32.GetCurrentThreadId() != d.r.thread {
 		d.cardOff++
 	}
 	if d.r.opening {
-		return ""
+		return render.Card{}
 	}
-	return "fake card"
+	return render.Card{Name: "fake card"}
 }
 
 func (d *winFakeDisplay) Close() {
@@ -309,6 +310,15 @@ func (w *winFakeWindow) Repaint() (bool, error) {
 }
 
 func (w *winFakeWindow) Missed() bool { return w.d.r.missed }
+
+func (w *winFakeWindow) Gone() <-chan struct{} {
+	if w.d.r.hangs != nil {
+		return w.d.r.hangs
+	}
+	c := make(chan struct{})
+	close(c)
+	return c
+}
 
 func (w *winFakeWindow) Finish(timeout time.Duration) error {
 	w.use("Finish")
@@ -667,6 +677,46 @@ func TestWinRenderLostAtRest(t *testing.T) {
 	f.info(false, "crashed")
 	if n := f.r.window().closes; n != 1 {
 		t.Errorf("the Renderer's window was closed %d times", n)
+	}
+}
+
+// While a driver that hangs still holds the window, GDI isn't used on it, the
+// app goes on, and its last frame comes to the window afterwards.
+func TestWinRenderStuck(t *testing.T) {
+	f := newWinRenderFixture(t)
+	hangs := make(chan struct{})
+	f.r.hangs = hangs
+	f.frame()
+	f.settle()
+	f.r.readyErr = errors.New("hung")
+	if f.w.BeginFrame() != nil {
+		t.Fatal("a canvas")
+	}
+	for _, c := range []gfx.Color{winEdgeColor, winCPUColor} {
+		f.w.Framebuffer().Clear(c)
+		f.present()
+		f.settle()
+		if age := f.w.FramebufferAge(); age != 1 {
+			t.Errorf("FramebufferAge = %d, want 1", age)
+		}
+	}
+	f.ui(func() {
+		win32.InvalidateRect(f.ww.hwnd, nil, false)
+		win32.UpdateWindow(f.ww.hwnd)
+	})
+	f.pixel(f.w, 100, 100, winFrameColor)
+	// Another Renderer's window would have to wait as well.
+	f.r.readyErr = nil
+	f.ui(func() { f.ww.gpu.after = time.Time{} })
+	if f.w.BeginFrame() != nil {
+		t.Error("a canvas on a window that is stuck")
+	}
+	close(hangs)
+	f.r.displays[0].wake()
+	f.settle()
+	f.pixel(f.w, 100, 100, winCPUColor)
+	if f.w.BeginFrame() == nil {
+		t.Error("no canvas afterwards")
 	}
 }
 

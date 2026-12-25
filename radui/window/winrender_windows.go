@@ -25,6 +25,9 @@ type winRender struct {
 	edge    uint32      // the colour of its bottom right corner, while the user drags an edge
 	hasEdge bool
 	missed  bool // missedTimer runs
+
+	gone <-chan struct{} // of the last Renderer's window, render.WindowsWindow.Gone
+	kept bool            // the framebuffer has a frame that couldn't be shown yet
 }
 
 // While the user drags an edge, the new frame must be in the window before
@@ -41,6 +44,9 @@ func (ww *winWindow) rendering() *windowRender { return &ww.gpu.windowRender }
 func (ww *winWindow) troubles() *renderTrouble { return &ww.gpu.renderTrouble }
 
 func (ww *winWindow) newRender() (render.Window, error) {
+	if ww.stuck() {
+		return nil, nil // for the next Renderer it would be no better
+	}
 	b := ww.b
 	ww.gpu.alpha = ww.gpu.alpha || ww.w.translucent
 	d := b.renderers.get(ww.w.renderer, func(k *render.Renderer) render.Display {
@@ -56,7 +62,43 @@ func (ww *winWindow) newRender() (render.Window, error) {
 	if r == nil {
 		return nil, err // not a nil render.WindowsWindow
 	}
+	ww.gpu.gone = r.Gone()
 	return r, err
+}
+
+// stuck reports whether a graphics driver that hangs still has its hands on
+// the window. GDI would wait for it then, and the app with GDI: after a reset
+// of the driver for ten seconds and more. So nothing is drawn on the window
+// meanwhile, and pollRender shows the app's last frame when it is over.
+func (ww *winWindow) stuck() bool {
+	g := &ww.gpu
+	if g.r != nil || g.gone == nil {
+		return false
+	}
+	select {
+	case <-g.gone:
+		g.gone = nil
+		return false
+	default:
+		return true
+	}
+}
+
+// showKept shows the frame that was kept while the window was stuck.
+func (ww *winWindow) showKept() {
+	g := &ww.gpu
+	if !g.kept || ww.stuck() {
+		return
+	}
+	g.kept = false
+	if g.r != nil {
+		return // its frames come next
+	}
+	if ww.framebufferAge() == 1 {
+		ww.copyOut(nil)
+	} else {
+		ww.redraw()
+	}
 }
 
 func (ww *winWindow) renderLayout() (size image.Point, content image.Rectangle) {
@@ -140,6 +182,7 @@ func (ww *winWindow) pollRender() {
 	if renderPoll(ww) && !ww.pace.waiting {
 		ww.w.frameReady = true
 	}
+	ww.showKept()
 	ww.checkMissed() // the Renderer may only have learnt now what became of the last frame
 }
 

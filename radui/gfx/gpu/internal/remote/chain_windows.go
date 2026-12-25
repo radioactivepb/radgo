@@ -30,6 +30,7 @@ type chain struct {
 	texture *texture
 	wake    func()
 	resized bool // and nothing shown since
+	gone    chan struct{}
 
 	// Guarded by d.mu.
 	missed       bool
@@ -42,7 +43,7 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.W
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.numbers++
-	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true}
+	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
 	var b Body
 	b.U32(c.id)
 	b.U64(uint64(hwnd))
@@ -152,24 +153,36 @@ func (c *chain) Finish(timeout time.Duration) error {
 // Close waits until the chain is gone, since the app may draw on the window
 // next, but not for long: the user may be closing the window because it hangs.
 func (c *chain) Close() {
+	closed := make(chan struct{})
 	c.d.mu.Lock()
-	defer c.d.mu.Unlock()
-	if c.d.err != nil {
-		return // the helper has ended, and the chain with it
+	if c.d.err == nil {
+		c.texture.freed = true
+		var b Body
+		b.U32(c.id)
+		c.d.ask(opClose, b, func(_ *Reader, err error) {
+			if err == nil {
+				close(closed)
+			}
+		})
+		c.d.forget(c.texture)
 	}
-	c.texture.freed = true
-	var b Body
-	b.U32(c.id)
-	closed := false
-	c.d.ask(opClose, b, func(*Reader, error) {
-		c.d.mu.Lock()
-		defer c.d.mu.Unlock()
-		closed = true
-		c.d.change()
-	})
-	c.d.await(func() bool { return closed }, inStep)
-	c.d.forget(c.texture)
+	c.d.mu.Unlock()
+	go func() {
+		select {
+		case <-closed:
+		case <-c.d.proc.ended: // and the chain with it
+		}
+		close(c.gone)
+	}()
+	t := time.NewTimer(inStep)
+	defer t.Stop()
+	select {
+	case <-c.gone:
+	case <-t.C:
+	}
 }
+
+func (c *chain) Gone() <-chan struct{} { return c.gone }
 
 // WindowsCard is a card that can show pictures in windows.
 type WindowsCard interface {

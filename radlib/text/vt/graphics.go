@@ -129,13 +129,14 @@ type graphics struct {
 	// order counts images and placements as they come. Of two placements
 	// with the same z the one of the later image is above, as in kitty. An
 	// image sent again with its id keeps its place, as does a placement.
-	order  uint64
-	bytes  int
-	oldest *Image // of images, linked by Image.newer
-	newest *Image
-	work   imageWork
-	reads  fileReads
-	empty  emptyRows
+	order   uint64
+	bytes   int
+	dropped int64  // see DroppedImageBytes
+	oldest  *Image // of images, linked by Image.newer
+	newest  *Image
+	work    imageWork
+	reads   fileReads
+	empty   emptyRows
 
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd
@@ -187,6 +188,19 @@ func (p *Placement) scale(cellW, cellH int) {
 	p.X, p.Y = mulDiv(o.x, cellW, o.cellW), scaled(o.y, cellH, o.cellH)
 	p.W, p.H = max(mulDiv(o.w, nw, dw), 1), max(scaled(o.h, nh, dh), 1)
 }
+
+// DroppedImageBytes counts the bytes of decoded pixels, frames included, of
+// all images that the screen has let go of since it was made: deleted by the
+// program, cleared away, pushed out by newer ones, or replaced by an edit of a
+// frame. It only grows. (What a front end still holds of them, such as a
+// [Placement], keeps their memory.)
+//
+// The Go runtime collects when more memory is asked for, so a program with
+// nothing to do keeps such pixels. One that sees this number grow by a lot
+// can call [runtime/debug.FreeOSMemory] when it is idle.
+//
+// Experimental: new in 1.0.
+func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 
 // Images returns the placements visible in a view scrolled back by offset,
 // from the lowest to the topmost: by z, and with the same z in the order
@@ -450,6 +464,7 @@ func (g *graphics) forgetImage(img *Image) {
 	}
 	delete(g.images, img.ID)
 	g.bytes -= img.size()
+	g.dropped += int64(img.size())
 	if img.older != nil {
 		img.older.newer = img.newer
 	} else {
@@ -495,6 +510,7 @@ func (s *Screen) clearImages(all bool) {
 			p.Image.virtual = 0
 		}
 		g.placements, g.virtual, g.byID = nil, nil, nil
+		g.dropped += int64(g.bytes)
 		g.images, g.oldest, g.newest, g.bytes = nil, nil, nil, 0
 		return
 	}

@@ -114,7 +114,7 @@ func (s *Screen) drawFrame(c *kittyCmd, data *Image) error {
 			if !s.chargeWork(int64(len(f.pix.Pix))) {
 				return errImageBusy
 			}
-			f.pix = clonePix(f.pix)
+			s.editFrame(f)
 		}
 		dst = f.pix
 	} else {
@@ -219,7 +219,7 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 		return errImageBusy
 	}
 	from := src.pix // read before dst is copied, so a frame onto itself doesn't overlap
-	dst.pix = clonePix(dst.pix)
+	s.editFrame(dst)
 	draw.Draw(dst.pix, target, from, r.Min, op)
 	if dst == a.frames[a.cur] {
 		s.frameChanged(img)
@@ -227,13 +227,14 @@ func (s *Screen) kittyCompose(c *kittyCmd) error {
 	return nil
 }
 
-// clonePix copies a frame about to be edited. Frames are copied on write,
-// never changed in place, so a renderer can cache what it made from one
-// by its pointer.
-func clonePix(p *image.RGBA) *image.RGBA {
-	q := *p
-	q.Pix = slices.Clone(p.Pix)
-	return &q
+// editFrame gives a frame about to be edited pixels of its own. Frames are
+// copied on write, never changed in place, so a renderer can cache what it made
+// from one by its pointer.
+func (s *Screen) editFrame(f *animFrame) {
+	pix := *f.pix
+	pix.Pix = slices.Clone(f.pix.Pix)
+	s.gfx.dropped += int64(len(f.pix.Pix))
+	f.pix = &pix
 }
 
 // gapOf is how long frame i shows.
@@ -298,10 +299,12 @@ func (s *Screen) deleteFrames(img *Image) {
 	if a == nil {
 		return
 	}
-	s.gfx.bytes -= img.size()
+	all := img.size()
 	img.animation = nil
 	img.Pix = a.frames[0].pix
-	s.gfx.bytes += img.size()
+	gone := all - img.size()
+	s.gfx.bytes -= gone
+	s.gfx.dropped += int64(gone)
 	s.frameChanged(img)
 }
 

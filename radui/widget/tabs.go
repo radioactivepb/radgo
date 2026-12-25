@@ -24,6 +24,7 @@ type Tabs struct {
 	lays     []*text.Layout
 	tabX     []float64 // start edge of each tab, plus the end edge of the last, as laid out left to right
 	hoverTab int
+	wheel    scrollSteps
 	fade     motion // the shown page fading in (Root.Transitions)
 	fading   Widget // the page fade is on
 }
@@ -228,10 +229,8 @@ func (t *Tabs) Event(e Event) bool {
 			}
 		case PointerScroll:
 			if t.tabAt(e.Pos) >= 0 {
-				if e.Scroll.Y > 0 {
-					t.change(t.sel + 1)
-				} else if e.Scroll.Y < 0 {
-					t.change(t.sel - 1)
+				for n := t.wheel.take(e); n != 0; n -= sign(n) {
+					t.change(t.sel + sign(n))
 				}
 				return true
 			}

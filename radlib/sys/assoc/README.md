@@ -25,7 +25,7 @@ err := assoc.RegisterContext(ctx, app, assoc.Types{
 
 When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux (Targets sorts them out, and app/instance hands them to a running instance). On macOS they arrive as Apple events instead: see Receiver.
 
-On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives as an argument, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
+On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives on the command line, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
 
 ### Status
 
@@ -94,12 +94,10 @@ func main() {
 - [func MIMEPackage(types []FileType) []byte](<#MIMEPackage>)
 - [func Open(ctx context.Context, target string) error](<#Open>)
 - [func OpenWith(ctx context.Context, h Handler, targets ...string) error](<#OpenWith>)
-- [func Register(app App, t Types) error](<#Register>)
 - [func RegisterContext(ctx context.Context, app App, t Types) error](<#RegisterContext>)
 - [func Reveal(ctx context.Context, paths ...string) error](<#Reveal>)
 - [func ShowDefaultAppsSettings(ctx context.Context) error](<#ShowDefaultAppsSettings>)
 - [func Targets(args []string, dir string) (urls []\*url.URL, files []string)](<#Targets>)
-- [func Unregister(app App) error](<#Unregister>)
 - [func UnregisterContext(ctx context.Context, app App) error](<#UnregisterContext>)
 - [type App](<#App>)
 - [type FileType](<#FileType>)
@@ -192,7 +190,7 @@ IsDefault reports whether app is the default handler of every type.
 func MIMEPackage(types []FileType) []byte
 ```
 
-MIMEPackage returns a shared\-mime\-info package defining the file types, as Register installs it; packagers can ship it in /usr/share/mime/packages instead.
+MIMEPackage returns a shared\-mime\-info package defining the file types, as RegisterContext installs it; packagers can ship it in /usr/share/mime/packages instead.
 
 <a name="Open"></a>
 ## func Open
@@ -202,6 +200,8 @@ func Open(ctx context.Context, target string) error
 ```
 
 Open opens a URL or file with its default handler: through the XDG desktop portal when it runs, else xdg\-open.
+
+Open does not judge the target: any URL scheme reaches its handler, and a handler may run a program. Check a target that comes from a document, a message or another program first, and open only the schemes you expect (http, https and mailto for a link).
 
 <details><summary>Example</summary>
 <p>
@@ -241,17 +241,6 @@ func OpenWith(ctx context.Context, h Handler, targets ...string) error
 OpenWith opens the files or URLs with the handler, as choosing it in an "Open with" menu does. Relative paths are made absolute. It returns once the program has started, without waiting for it; ctx is checked only before then and does not stop the program.
 
 On Linux h.ID names the desktop file (any installed one, not only one from Handlers). The program is started from its Exec line, once for all targets when the line takes a list (%F, %U) or none, and once per target when it takes one (%f, %u). An Exec line with a target field code inside a longer argument (sh \-c "viewer %f") is refused, so a file name never reaches a shell as text. A program that takes paths (%f, %F) gets file: URLs as paths, and a URL on another host is refused. A Terminal=true program is refused, as there is no standard way to find the user's terminal; D\-Bus activation is not used. The program does not inherit DESKTOP\_STARTUP\_ID or XDG\_ACTIVATION\_TOKEN. When no installed desktop file has the ID, the error wraps fs.ErrNotExist.
-
-<a name="Register"></a>
-## func Register
-
-```go
-func Register(app App, t Types) error
-```
-
-Register is RegisterContext with context.Background(): on Linux each cache\-refresh tool is bounded only by its own 20 second cap.
-
-Deprecated: use RegisterContext.
 
 <a name="RegisterContext"></a>
 ## func RegisterContext
@@ -358,42 +347,6 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string)
 
 Targets sorts command\-line arguments into URLs (with a scheme other than file) and file paths (made absolute against dir; file: URLs are converted to paths: file:///C:/a.txt to C:\\a.txt and file://server/share/a.txt to \\\\server\\share\\a.txt on Windows). A file: URL naming another host is returned with the URLs on systems without UNC paths. Arguments starting with "\-" are skipped.
 
-<a name="Unregister"></a>
-## func Unregister
-
-```go
-func Unregister(app App) error
-```
-
-Unregister is UnregisterContext with context.Background().
-
-Deprecated: use UnregisterContext.
-
-<details><summary>Example</summary>
-<p>
-
-Undo Register when the program is uninstalled.
-
-```go
-package main
-
-import (
-	"log"
-
-	"git.radon.win/radon/radgo/radlib/sys/assoc"
-)
-
-func main() {
-	app := assoc.App{ID: "org.example.App", Name: "Example"}
-	if err := assoc.Unregister(app); err != nil {
-		log.Print(err)
-	}
-}
-```
-
-</p>
-</details>
-
 <a name="UnregisterContext"></a>
 ## func UnregisterContext
 
@@ -402,6 +355,32 @@ func UnregisterContext(ctx context.Context, app App) error
 ```
 
 UnregisterContext removes what RegisterContext wrote: the defaults pointing at the program, its MIME package, and the desktop file if RegisterContext created it. The other entries of mimeapps.list stay as they are, byte for byte; an entry that named the program before it registered is removed too. A symbolic link there is never removed or replaced. If mimeapps.list names the program but cannot be written, the rest is still removed and the error matches ErrDefaults. ctx bounds the cache refresh, as for RegisterContext.
+
+<details><summary>Example</summary>
+<p>
+
+Undo RegisterContext when the program is uninstalled.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
+)
+
+func main() {
+	app := assoc.App{ID: "org.example.App", Name: "Example"}
+	if err := assoc.UnregisterContext(context.Background(), app); err != nil {
+		log.Print(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="App"></a>
 ## type App
@@ -413,12 +392,18 @@ type App struct {
     // ID is the app ID ("org.example.App"): the desktop file's name on
     // Linux, the bundle identifier on macOS.
     ID  string
-    // Name is shown in "Open with" lists (Linux, when Register writes the
+    // Name is shown in "Open with" lists (Linux, when RegisterContext writes the
     // desktop file) and names the URL schemes on Windows.
     Name string
     // Exec is the command to run (Linux, Windows). Empty means this
-    // executable; the URLs or files are appended (%U on Linux, one "%1"
-    // argument on Windows).
+    // executable; the URLs or files are appended (%U on Linux, "%1" in
+    // quotes on Windows).
+    //
+    // What is appended comes from whoever made the link, and on Windows a
+    // URL with a quote in it can become several arguments. A program that
+    // has command-line flags should end Exec with "--", so that package
+    // flag takes none of them for a flag (Targets skips the "--"), and
+    // should check a URL before acting on it.
     Exec []string
     // Icon is an icon theme name or absolute path (Linux). On Windows an
     // absolute .ico path is used; anything else means the program's own

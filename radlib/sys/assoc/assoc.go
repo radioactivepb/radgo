@@ -36,7 +36,7 @@
 // HKEY_CURRENT_USER\Software\Classes: a key with "URL Protocol" for each
 // scheme and a ProgID for each file type, listed under its extensions'
 // OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
-// arrives as an argument, as on Linux, and Default returns a ProgID
+// arrives on the command line, as on Linux, and Default returns a ProgID
 // ("org.example.App.ex", or the scheme for a URL protocol); Microsoft
 // advises ProgIDs of at most 39 characters, so keep App.ID short. A
 // scheme that names a shell class ("file", "http", "mailto", any name
@@ -69,7 +69,6 @@
 package assoc
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -86,12 +85,18 @@ type App struct {
 	// ID is the app ID ("org.example.App"): the desktop file's name on
 	// Linux, the bundle identifier on macOS.
 	ID string
-	// Name is shown in "Open with" lists (Linux, when Register writes the
+	// Name is shown in "Open with" lists (Linux, when RegisterContext writes the
 	// desktop file) and names the URL schemes on Windows.
 	Name string
 	// Exec is the command to run (Linux, Windows). Empty means this
-	// executable; the URLs or files are appended (%U on Linux, one "%1"
-	// argument on Windows).
+	// executable; the URLs or files are appended (%U on Linux, "%1" in
+	// quotes on Windows).
+	//
+	// What is appended comes from whoever made the link, and on Windows a
+	// URL with a quote in it can become several arguments. A program that
+	// has command-line flags should end Exec with "--", so that package
+	// flag takes none of them for a flag (Targets skips the "--"), and
+	// should check a URL before acting on it.
 	Exec []string
 	// Icon is an icon theme name or absolute path (Linux). On Windows an
 	// absolute .ico path is used; anything else means the program's own
@@ -188,8 +193,8 @@ func fileURLPath(u *url.URL, goos string) (string, bool) {
 
 func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 
-// checkID reports an App.ID that cannot be a file name: Register and
-// Unregister put it in paths (<ID>.desktop, <ID>.xml) and in
+// checkID reports an App.ID that cannot be a file name: RegisterContext and
+// UnregisterContext put it in paths (<ID>.desktop, <ID>.xml) and in
 // mimeapps.list.
 func checkID(id string) error {
 	if id == "" {
@@ -270,19 +275,4 @@ func (a App) exec() ([]string, error) {
 		return nil, fmt.Errorf("assoc: App.Exec is empty: %w", err)
 	}
 	return []string{exe}, nil
-}
-
-// Register is RegisterContext with context.Background(): on Linux each
-// cache-refresh tool is bounded only by its own 20 second cap.
-//
-// Deprecated: use RegisterContext.
-func Register(app App, t Types) error {
-	return RegisterContext(context.Background(), app, t)
-}
-
-// Unregister is UnregisterContext with context.Background().
-//
-// Deprecated: use UnregisterContext.
-func Unregister(app App) error {
-	return UnregisterContext(context.Background(), app)
 }

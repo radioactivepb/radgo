@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -107,6 +108,28 @@ type accCache struct {
 	focus    uint64    // the focused node in its subtree, or 0
 }
 
+// accListKeyer is a widget whose arrow keys move the highlight of a list
+// that does not take the keyboard: a code editor's completions, a command
+// palette's results.
+type accListKeyer interface{ accKeyList() *List }
+
+// accPointedList returns the list whose highlighted row a screen reader's
+// focus is on, instead of the focused widget, or nil.
+func (r *Root) accPointedList() *List {
+	k, ok := r.focus.(accListKeyer)
+	if !ok || !r.winFocus {
+		return nil
+	}
+	l := k.accKeyList()
+	if l == nil || !l.accPointed || l.root != r || !accessLive(l) {
+		return nil
+	}
+	if first, last := l.visible(); l.cursor < first || l.cursor >= last {
+		return nil // the row has no node: the focus stays
+	}
+	return l
+}
+
 // AccessTree describes the window's interface for assistive
 // technologies. title names the window.
 //
@@ -138,6 +161,19 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.accBuild++
 	r.accWinFocus = r.winFocus
 	r.accZoom = r.zoom()
+	if l := r.accPointedList(); l != r.accList {
+		// The focus goes between a widget and a row of another one, which
+		// must both be built again.
+		for _, was := range []*List{r.accList, l} {
+			if was != nil {
+				was.accessChanged()
+			}
+		}
+		if r.focus != nil {
+			r.focus.WidgetBase().accessChanged()
+		}
+		r.accList = l
+	}
 	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
 	for _, id := range r.accDetached {
 		if t.Nodes[id] != nil {
@@ -340,6 +376,13 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		n.States |= b.accStates()
 	}
 	focused := r.focus == w && r.winFocus
+	if l := r.accList; l != nil {
+		if w == Widget(l) {
+			focused = true
+		} else if w == r.focus {
+			focused = false
+		}
+	}
 	into := parent
 	if n.Role != a11y.RoleNone {
 		n.States |= states
@@ -393,8 +436,22 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 	}
 	for _, row := range c.rowOf {
-		if row.Name == "" && len(row.Children) == 0 {
-			row.Name = strconv.Itoa(row.Row) // its widget has nothing to say
+		if row.Name != "" {
+			continue
+		}
+		// VoiceOver reads what is in a row. NVDA and Narrator go by the
+		// focused item's own name.
+		if !r.accMore {
+			row.Name = strings.Join(accNames(t, row, nil), ", ")
+		}
+		if row.Name == "" && (!r.accMore || len(row.Children) == 0) {
+			// Its widget has nothing to say: the row's number, which is
+			// its key in a GridView, whose items have no Row on macOS.
+			n := row.Row
+			if n == 0 {
+				n = int(uint32(row.ID))
+			}
+			row.Name = strconv.Itoa(n)
 		}
 	}
 	if n.Role != a11y.RoleNone {
@@ -432,6 +489,21 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	return nc.focus
 }
 
+// accNames appends the names of what is in n, the outermost named nodes,
+// to names.
+func accNames(t *a11y.Tree, n *a11y.Node, names []string) []string {
+	for _, id := range n.Children {
+		switch c := t.Nodes[id]; {
+		case c == nil:
+		case c.Name != "":
+			names = append(names, c.Name)
+		default:
+			names = accNames(t, c, names)
+		}
+	}
+	return names
+}
+
 // accessPut adds a node a widget made.
 func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 	t.Nodes[n.ID] = n
@@ -442,7 +514,8 @@ func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 // formName names node n by the label Form put beside its widget. A
 // field's own name is only its placeholder, a hint, so the label takes
 // its place and the hint becomes the description. Other widgets keep a
-// name of their own (a checkbox's text, a combo box's choice).
+// name of their own (a checkbox's text); a button that shows a choice
+// sees to its label itself (accessChoice).
 func formName(n *a11y.Node, label string) {
 	switch n.Role {
 	case a11y.RoleTextField, a11y.RoleTextArea, a11y.RolePassword, a11y.RoleSpinButton:
@@ -489,6 +562,7 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		req.X, req.Y = req.X/z, req.Y/z
 	}
 	below := len(r.layers)
+	defer r.actOn(w)()
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		r.accessOpened(w, below)
 		return
@@ -590,12 +664,24 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// accessChoice names the node of a button that shows a choice, such as
+// a Dropdown: by the choice, or, when b has a Label or a form label, by
+// that with the choice as the node's text, so that both are read.
+func accessChoice(c *AccessContext, b *Base, choice string) {
+	c.Node.Name = choice
+	if label := cmp.Or(b.Label, b.formLabel); label != "" {
+		c.Node.Name = label
+		c.Node.Text = &a11y.Text{Value: choice}
+	}
+}
+
 // Access describes the Dropdown to assistive technology (Accessible):
-// a combo box named by its chosen option, expandable, and expanded while
+// a combo box named by its chosen option (with a Label or form label,
+// named by that, its value the option), expandable, and expanded while
 // its menu shows.
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
-	c.Node.Name = d.label()
+	accessChoice(c, &d.Base, d.label())
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.menuOpen {
 		c.Node.States |= a11y.Expanded
@@ -662,9 +748,9 @@ func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	case r.Kind == a11y.SetValue:
 		s.change(r.Number)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
-		s.change(s.value + s.keyStep())
+		s.nudge(1)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
-		s.change(s.value - s.keyStep())
+		s.nudge(-1)
 	default:
 		return false
 	}
@@ -738,16 +824,19 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 		if l := ed.lay; laidOut && ed.layOK && l != nil && ed.layText == ed.text {
 			wr := ed.owner.WindowRect()
 			ox, oy := wr.X+origin.X, wr.Y+origin.Y
-			for k, ln := range l.Lines() {
-				xs := l.LineCarets(k)
-				for i := range xs {
-					xs[i] += ox
+			top, bottom := math.Inf(-1), math.Inf(1)
+			if ed.multiline {
+				// Only the lines in view, as CodeEditor and RichText: a
+				// long text must not cost its whole layout at every
+				// repaint.
+				view := wr.Intersect(c.clip)
+				if view.Empty() {
+					top, bottom = 0, 0
+				} else {
+					top, bottom = view.Y-oy, view.Y+view.H-oy
 				}
-				n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
-					Start: ln.Start, End: l.LineEnd(k), X: xs,
-					Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
-				})
 			}
+			n.Text.Lines = accLines(n.Text.Lines, l, 0, len(l.paras)-1, top, bottom, ox, oy)
 		}
 	}
 	if ed.readOnly {
@@ -758,6 +847,33 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 	if ed.multiline {
 		n.States |= a11y.Multiline
 	}
+}
+
+// accLines appends to out the lines of paragraphs p0 to p1 of l that
+// reach into [top, bottom) of the layout's coordinates, for a layout
+// whose origin is at (ox, oy) in the window.
+func accLines(out []a11y.TextLine, l *paraLayout, p0, p1 int, top, bottom, ox, oy float64) []a11y.TextLine {
+	if top >= bottom {
+		return out
+	}
+	for p := max(p0, l.paraAtY(top)); p <= p1 && l.paras[p].y < bottom; p++ {
+		b := l.paras[p]
+		for k := range b.lay.Lines {
+			ln := l.line(p, k)
+			if ln.Y+ln.Descent <= top || ln.Y-ln.Ascent >= bottom {
+				continue
+			}
+			xs := b.lay.LineCarets(k)
+			for i := range xs {
+				xs[i] += b.x + ox
+			}
+			out = append(out, a11y.TextLine{
+				Start: ln.Start, End: b.start + b.lay.LineEnd(k), X: xs,
+				Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
+			})
+		}
+	}
+	return out
 }
 
 // accessRequest applies a text request; it reports whether the text
@@ -779,6 +895,7 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	switch r.Kind {
 	case a11y.SetSelection:
 		ed.anchor, ed.caret = clampB(r.Start), clampB(r.End)
+		ed.hasPrefer = false // Up and Down go from here
 		ed.layOK = false
 		ed.owner.Invalidate()
 		return false, true
@@ -790,8 +907,14 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	if !ed.multiline {
 		str = oneLine(str)
 	}
+	if ed.rich != nil && r.Kind == a11y.InsertText {
+		str = cleanInput(str) // as typed text is
+	}
 	switch r.Kind {
 	case a11y.SetText:
+		if ed.rich != nil && ed.rich.setText != nil {
+			return ed.rich.setText(str), true
+		}
 		ed.replace(0, len(ed.text), str, kindNone)
 	case a11y.InsertText:
 		p := clampB(r.Start)
@@ -899,20 +1022,25 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 		return f.spin.AccessRequest(-1, r)
 	}
 	changed, ok := f.ed.accessRequest(r)
-	if changed {
-		f.reveal() // the edit has already called OnChange
+	if changed || ok && r.Kind == a11y.SetSelection {
+		f.reveal() // an edit has already called OnChange
 	}
 	return ok
 }
 
-// Access describes the TextArea to assistive technology (Accessible).
+// Access describes the TextArea to assistive technology (Accessible),
+// with the places of the characters of the lines in view.
 func (a *TextArea) Access(c *AccessContext) {
 	ok := a.Theme() != nil && !a.rect.Empty()
 	var x, y float64
 	if ok {
 		l := a.ed.layout(a.textWidth())
 		x, y = a.textOrigin()
-		c.Node.Scroll = a.s.access(l.Height / float64(max(1, len(l.Lines()))))
+		n := 0
+		for _, p := range l.paras {
+			n += len(p.lay.Lines)
+		}
+		c.Node.Scroll = a.s.access(l.Height / float64(max(1, n)))
 	}
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 	if h := a.ed.rich; h != nil && h.access != nil {
@@ -929,15 +1057,19 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 		return false
 	}
 	changed, ok := a.ed.accessRequest(r)
-	if changed {
-		a.sync(true) // the edit has already called OnChange
+	if changed || ok && r.Kind == a11y.SetSelection {
+		// The caret comes into view and OnSelect hears of it, as when a
+		// key moves it. An edit has already called OnChange.
+		a.sync(true)
 	}
 	return ok
 }
 
-// Access describes the List to assistive technology (Accessible). Rows drawn
-// by the list itself become virtual list items; rows that are widgets
-// are exposed as those widgets, on macOS each in a virtual list item.
+// Access describes the List to assistive technology (Accessible). Its rows
+// are virtual list items, which say which are selected, where the cursor
+// is and how many there are; rows that are widgets have those widgets
+// under their items. A row of widgets is named by Text, else (but on
+// macOS, which reads what is in it) by the names of what is in it.
 func (l *List) Access(c *AccessContext) {
 	if t := l.table; t != nil {
 		// The rows of a table: the table node holds the header.
@@ -953,9 +1085,6 @@ func (l *List) Access(c *AccessContext) {
 		c.Node.States |= a11y.MultiSelect
 	}
 	c.Node.Scroll = l.s.access(l.accStep())
-	if l.Row != nil && !c.root.accMore {
-		return
-	}
 	l.accessRows(c, a11y.RoleListItem, func(i int) string {
 		if l.Text != nil {
 			return l.Text(i)
@@ -1014,7 +1143,9 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n.Role = role
 		n.Name = name(i)
 		n.Row, n.Rows = i+1, total
-		if w := l.rows[i]; w != nil && c.root.accMore {
+		// A row's widgets go under its item. (Those of a table with Row
+		// widgets stay beside its rows, which hold their cells.)
+		if w := l.rows[i]; w != nil && (c.root.accMore || l.table == nil) {
 			if c.rowOf == nil {
 				c.rowOf = map[Widget]*a11y.Node{}
 			}
@@ -1043,7 +1174,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			cells(i, k, n, b)
 		}
 	}
-	if sticky >= 0 && l.rows[sticky] != nil && c.root.accMore {
+	if sticky >= 0 && l.rows[sticky] != nil && (c.root.accMore || l.table == nil) {
 		ends = append(ends, sticky) // its widget needs the row
 		slices.Sort(ends)
 	}

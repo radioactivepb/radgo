@@ -11,6 +11,10 @@
   "pages": 1,
   "tol": 0
  },
+ "fax-g4-empty-runs.tif": {
+  "pages": 1,
+  "tol": 0
+ },
  "fax-g4-ph1.tif": {
   "pages": 1,
   "tol": 0
@@ -91,9 +95,17 @@
   "pages": 1,
   "tol": 0
  },
+ "lt-jpeg-gray-ph0.tif": {
+  "pages": 1,
+  "tol": 1
+ },
  "pil-bilevel.tif": {
   "pages": 1,
   "tol": 0
+ },
+ "pil-cmyk-jpeg.tif": {
+  "pages": 1,
+  "tol": 1
  },
  "pil-gray-deflate.tif": {
   "pages": 1,
@@ -122,6 +134,10 @@
  "pil-rgb-tiff_lzw.tif": {
   "pages": 1,
   "tol": 0
+ },
+ "pil-rgba-jpeg.tif": {
+  "pages": 1,
+  "tol": 1
  },
  "pil-rgba-lzw.tif": {
   "pages": 1,

@@ -28,15 +28,23 @@ type Chain struct {
 	chain  object
 	back   *texture // the buffer
 	size   image.Point
-	whole  bool // the buffer has the last frame shown
-	missed bool // but the window doesn't
-	damage []image.Rectangle
+	missed bool // the window doesn't have what the buffer has
 	dirty  []rect
 	params presentParameters
+	gone   chan struct{} // closed by Close
 }
 
-// NewChain makes what shows frames in the window.
-func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
+// NewChain makes what shows frames in a window, which may be another
+// process's. The function is not needed here: [Chain.Missed] is always right.
+func (d *Device) NewChain(hwnd uintptr, size image.Point, _ func()) (device.WindowChain, error) {
+	c, err := d.newChain(win32.HWND(hwnd), size)
+	if err != nil {
+		return nil, err // not a nil *Chain
+	}
+	return c, nil
+}
+
+func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	d.life.RLock()
 	defer d.life.RUnlock()
 	// Other windows' frames use the immediate context meanwhile, and most of
@@ -59,19 +67,17 @@ func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 		Width: uint32(size.X), Height: uint32(size.Y), Format: formatBGRA8, Samples: 1,
 		Usage: usageBackBuffer, Buffers: 1, Effect: swapEffectSequential,
 	}
-	c := &Chain{d: d, size: size}
+	c := &Chain{d: d, size: size, gone: make(chan struct{})}
 	err := factory.try("CreateSwapChainForHwnd", factoryCreateSwapChainForHwnd, uintptr(d.dev), uintptr(hwnd),
 		uintptr(unsafe.Pointer(&desc)), 0, 0, uintptr(unsafe.Pointer(&c.chain)))
 	if err != nil {
 		return nil, d.lost(err)
 	}
 	// Alt+Enter is the app's key, and full screen windows are the window's
-	// own matter.
-	err = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
-	if err == nil {
-		err = c.buffer()
-	}
-	if err != nil {
+	// own matter. DXGI doesn't touch the messages of another process, and
+	// this fails there.
+	_ = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
+	if err = c.buffer(); err != nil {
 		c.chain.release() // Close would take d.mu again
 		return nil, d.lost(err)
 	}
@@ -109,7 +115,6 @@ func (c *Chain) Resize(size image.Point) error {
 	if size == c.size && c.back != nil {
 		return nil
 	}
-	c.whole = false
 	if c.back != nil {
 		c.back.Free() // every use of it has to be over
 		c.back = nil
@@ -130,61 +135,28 @@ func (c *Chain) Resize(size image.Point) error {
 	return nil
 }
 
-// Size returns the size of the buffer.
-func (c *Chain) Size() image.Point { return c.size }
-
-// Copy adds the copies to f that bring the buffer up to date. Damage is what
-// differs from the last frame.
-func (c *Chain) Copy(f *device.Frame, damage []image.Rectangle, parts ...device.Part) {
-	all := image.Rectangle{Max: c.size}
-	c.damage = c.damage[:0]
-	for _, r := range damage {
-		if r = r.Intersect(all); !r.Empty() {
-			c.damage = append(c.damage, r)
-		}
+// Texture returns the buffer.
+func (c *Chain) Texture() device.Texture {
+	if c.back == nil {
+		return nil
 	}
-	if !c.whole {
-		c.damage = append(c.damage[:0], all)
-	}
-	c.whole = false // until it is shown
-	for _, p := range parts {
-		by := p.At.Sub(p.From.Min)
-		for _, r := range c.damage {
-			if r = r.Intersect(p.From.Add(by)); !r.Empty() {
-				f.Copy(c.back, r.Min, p.Texture, r.Sub(by))
-			}
-		}
-	}
+	return c.back
 }
 
-// Show shows the buffer, once the card has drawn what was submitted.
-func (c *Chain) Show() error {
+// Show shows the buffer once the card has drawn what was submitted. Dirty is
+// what differs from the last picture, or nothing if that isn't known.
+func (c *Chain) Show(_ device.Ticket, dirty []image.Rectangle) error {
 	c.dirty = c.dirty[:0]
-	if !c.missed && (len(c.damage) != 1 || c.damage[0].Size() != c.size) {
-		for _, r := range c.damage {
+	all := image.Rectangle{Max: c.size}
+	for _, r := range dirty {
+		if r = r.Intersect(all); r == all || c.missed {
+			c.dirty = c.dirty[:0]
+			break
+		} else if !r.Empty() {
 			c.dirty = append(c.dirty, rect{int32(r.Min.X), int32(r.Min.Y), int32(r.Max.X), int32(r.Max.Y)})
 		}
-		if len(c.dirty) == 0 { // nothing has changed
-			c.whole = true
-			return c.d.Err()
-		}
 	}
-	if err := c.present(); err != nil {
-		return err
-	}
-	c.whole = true
-	return nil
-}
-
-// Repaint shows the last frame again, all of it. It reports false if the
-// buffer doesn't have it any more.
-func (c *Chain) Repaint() (bool, error) {
-	if !c.whole {
-		return false, nil
-	}
-	c.dirty = c.dirty[:0]
-	err := c.present()
-	return err == nil, err
+	return c.present()
 }
 
 func (c *Chain) present() error {
@@ -213,8 +185,8 @@ func (c *Chain) present() error {
 }
 
 // Missed reports whether Windows left out the last frame, which it does while
-// nobody could see it: the screen is locked or off. The next one shown, or
-// Repaint, brings all of the picture.
+// nobody could see it: the screen is locked or off. The next one shown brings
+// all of the picture.
 func (c *Chain) Missed() bool { return c.missed }
 
 // Finish waits until the card has done everything so far, what was shown
@@ -249,4 +221,12 @@ func (c *Chain) Close() {
 	}
 	c.chain.release()
 	c.chain = 0
+	close(c.gone)
 }
+
+// Late is false: nobody waits for a driver in the same process but the calls
+// of it.
+func (c *Chain) Late() bool { return false }
+
+// Gone is closed by Close.
+func (c *Chain) Gone() <-chan struct{} { return c.gone }

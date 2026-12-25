@@ -154,22 +154,26 @@ func TestCompareHardLink(t *testing.T) {
 	check(t, a, b, Same)
 }
 
+// With an error the relation is Unknown, the zero value: a caller that
+// drops the error must not read that the paths are apart.
 func TestCompareErrors(t *testing.T) {
 	d := t.TempDir()
 	file := touch(t, filepath.Join(d, "file"))
+	unknown := func(a, b string) {
+		t.Helper()
+		var zero Relation
+		if r, err := Compare(a, b); err == nil || r != zero || r.String() != "unknown" {
+			t.Errorf("Compare(%q, %q) = %v, %v; want unknown and an error", a, b, r, err)
+		}
+	}
 	for _, p := range []string{"", filepath.Join(file, "x")} {
-		if r, err := Compare(p, d); err == nil || r != Apart {
-			t.Errorf("Compare(%q, dir) = %v, %v; want an error", p, r, err)
-		}
-		if _, err := Compare(d, p); err == nil {
-			t.Errorf("Compare(dir, %q): no error", p)
-		}
+		unknown(p, d)
+		unknown(d, p)
 	}
 	loop := filepath.Join(d, "loop")
 	symlink(t, loop, loop)
-	if _, err := Compare(loop, d); err == nil {
-		t.Error("a loop of links: no error")
-	}
+	unknown(loop, d)
+	unknown(d, loop)
 }
 
 // The case rule of a folder is learnt from a file system that ignores

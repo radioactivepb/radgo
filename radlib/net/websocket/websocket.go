@@ -36,12 +36,13 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 )
 
 // MessageType is the kind of a data message.
@@ -146,7 +147,7 @@ type Dialer struct {
 // Dial opens a connection to a ws:// or wss:// URL. On a failed handshake
 // the response, if any, is returned with its body read and closed.
 func (d *Dialer) Dial(ctx context.Context, rawURL string) (*Conn, *http.Response, error) {
-	u, err := url.Parse(rawURL)
+	u, err := redact.Parse(rawURL)
 	if err != nil {
 		return nil, nil, err
 	}

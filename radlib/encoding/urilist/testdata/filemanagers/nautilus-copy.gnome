@@ -1,0 +1,11 @@
+copy
+file:///home/u/src/100%25.txt
+file:///home/u/src/%252F%20literal.txt
+file:///home/u/src/a%20b.txt
+file:///home/u/src/back%5Cslash%5B1%5D%7B2%7D%7C%5E%60.txt
+file:///home/u/src/quote'%22%3C%3E.txt
+file:///home/u/src/semi%3Bcolon,and+plus=&.txt
+file:///home/u/src/tab%09here.txt
+file:///home/u/src/trailing%20space%20.txt
+file:///home/u/src/x%231%3F.txt
+file:///home/u/src/%C3%A9-%E6%97%A5%E6%9C%AC.txt

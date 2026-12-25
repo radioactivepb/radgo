@@ -417,7 +417,7 @@ func Func(name string) uintptr {
 		return v.(uintptr)
 	}
 	must()
-	p, err := ffi.Library(ffi.RTLD_DEFAULT).Sym(name)
+	p, err := ffi.RTLD_DEFAULT.Sym(name)
 	if err != nil {
 		return 0
 	}

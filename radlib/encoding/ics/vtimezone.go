@@ -94,6 +94,9 @@ func timeZone(vtz *Component, b *budget) (*time.Location, error) {
 			o.rules = append(o.rules, r)
 		}
 		for _, p := range c.All("RDATE") {
+			if strings.TrimSpace(p.Value) == "" {
+				continue // written by some programs; names no time
+			}
 			for _, v := range strings.Split(p.Value, ",") {
 				v = strings.TrimSpace(v)
 				v, _, _ = strings.Cut(v, "/")
@@ -371,8 +374,9 @@ func tzif(times []int64, which []byte, types []zoneType, footer string) []byte {
 // ZoneResolver returns a TZID resolver for Property.Time and
 // ExpandOptions.Resolve that reads the VTIMEZONE components of cal
 // (with TimeZone) and falls back to time.LoadLocation for a TZID that
-// has none, or whose VTIMEZONE cannot be read. Results are cached; the
-// resolver is safe for concurrent use.
+// has none, or whose VTIMEZONE cannot be read. The VTIMEZONEs are those
+// cal holds at the first call. Results are cached; the resolver is safe
+// for concurrent use.
 func ZoneResolver(cal *Component) func(tzid string) (*time.Location, error) {
 	return newZoneResolver(cal, nil)
 }
@@ -384,21 +388,28 @@ func newZoneResolver(cal *Component, b *budget) func(string) (*time.Location, er
 	}
 	var mu sync.Mutex
 	cache := map[string]result{}
+	var zones map[string]*Component // the first VTIMEZONE of each TZID
 	return func(tzid string) (*time.Location, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if r, ok := cache[tzid]; ok {
 			return r.loc, r.err
 		}
-		var vtz *Component
-		if cal != nil {
-			for _, c := range cal.Components {
-				if c != nil && c.Name == "VTIMEZONE" && c.Get("TZID").Text() == tzid {
-					vtz = c
-					break
+		if zones == nil {
+			// Once: a scan for every TZID takes minutes on a calendar
+			// made with many of both.
+			zones = map[string]*Component{}
+			if cal != nil {
+				for _, c := range cal.Components {
+					if c != nil && c.Name == "VTIMEZONE" {
+						if id := c.Get("TZID").Text(); zones[id] == nil {
+							zones[id] = c
+						}
+					}
 				}
 			}
 		}
+		vtz := zones[tzid]
 		var r result
 		if vtz != nil {
 			bb := b

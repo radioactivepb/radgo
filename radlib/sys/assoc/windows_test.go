@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -19,6 +21,9 @@ func TestOpenWindowsArgs(t *testing.T) {
 	if err := Open(context.Background(), "a\x00b"); err == nil {
 		t.Error("NUL in target accepted")
 	}
+	if err := Open(context.Background(), `C:\none\a" b`); err == nil {
+		t.Error("quote in path accepted")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := Open(ctx, "https://example.com"); !errors.Is(err, context.Canceled) {
@@ -26,7 +31,28 @@ func TestOpenWindowsArgs(t *testing.T) {
 	}
 }
 
-// Unregister removes an extension's keys when RegisterContext's values
+// A file without an extension does not start the program beside it.
+func TestOpenWindowsSibling(t *testing.T) {
+	dir := t.TempDir()
+	file, ran := filepath.Join(dir, "report"), filepath.Join(dir, "ran")
+	if err := os.WriteFile(file, []byte("text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{file, file + " "} {
+		if err := os.WriteFile(target+".cmd", []byte("@echo x>\"%~dp0ran\"\r\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Open(context.Background(), target); err == nil {
+			t.Errorf("Open(%q) accepted", target)
+			time.Sleep(3 * time.Second) // the shell does not wait for it
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("Open(%q) ran the program beside it", target)
+		}
+	}
+}
+
+// UnregisterContext removes an extension's keys when RegisterContext's values
 // were all they held, and keeps them when something else is there (radgo
 // #112). The extensions are this test's own.
 func TestWindowsUnregisterExtensionKeys(t *testing.T) {
@@ -35,7 +61,7 @@ func TestWindowsUnregisterExtensionKeys(t *testing.T) {
 	app := App{ID: fmt.Sprintf("radlibtest%d", pid), Name: "test", Exec: []string{`C:\none\a.exe`}}
 	ours, value, subkey := fmt.Sprintf(".radlibt%da", pid), fmt.Sprintf(".radlibt%db", pid), fmt.Sprintf(".radlibt%dc", pid)
 	t.Cleanup(func() {
-		Unregister(app)
+		UnregisterContext(context.Background(), app)
 		for _, e := range []string{ours, value, subkey} {
 			win32.RegDeleteTree(hkcu, winClasses+e)
 		}
@@ -46,7 +72,7 @@ func TestWindowsUnregisterExtensionKeys(t *testing.T) {
 	// A key is there when a tree delete finds it.
 	exists := func(key string) bool { return !winNotFound(win32.RegDeleteTree(hkcu, key)) }
 
-	err := Register(app, Types{Files: []FileType{{MIME: "application/x-radlib-test", Patterns: []string{"*" + ours, "*" + value, "*" + subkey}}}})
+	err := RegisterContext(context.Background(), app, Types{Files: []FileType{{MIME: "application/x-radlib-test", Patterns: []string{"*" + ours, "*" + value, "*" + subkey}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +82,7 @@ func TestWindowsUnregisterExtensionKeys(t *testing.T) {
 	if err := win32.RegSetString(hkcu, winClasses+subkey+`\OpenWithProgids`, "Other.App", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := Unregister(app); err != nil {
+	if err := UnregisterContext(context.Background(), app); err != nil {
 		t.Fatal(err)
 	}
 	if exists(winClasses + ours) {

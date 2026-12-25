@@ -58,13 +58,24 @@ It only overwrites or removes a service definition that carries its own marker (
 A System service runs as root or LocalSystem from boot. Install checks:
 
 - Exec[0] is an absolute path and is never looked up in PATH.
-- Linux and macOS: the program file and every folder above it are owned by root and cannot be written by group or others (macOS also allows the admin group, and refuses access control list entries that let anyone else change them; a root daemon's LogPath folder is checked the same way). Otherwise ErrUnsafeExec.
+- Linux and macOS: the program file and every folder above it are owned by root and cannot be written by group or others (macOS also allows the admin group, and refuses access control list entries that let anyone else change them; a root daemon's LogPath folder is checked the same way; see below what allowing the admin group means). Otherwise ErrUnsafeExec.
 - Windows: the program is under Program Files (read from the registry, not the environment), and it and every folder above it up to Program Files are owned by SYSTEM, Administrators or TrustedInstaller, are not links or junctions, and have no access entry that lets other users change them. Files an installer made with UAC turned off belong to the user who ran it and are refused until their owner is Administrators. Otherwise ErrUnsafeExec. Exec and Args may not hold '%', which the SCM would expand.
 - Every string written into a unit, plist or registry value is checked for line breaks and control characters, and command words are quoted, so no field can add a directive or expand a specifier.
 - The environment is only Config.Env; nothing is copied from the installing process.
 - Windows accounts that need a password are refused, so the package never handles a credential.
 
 Config.AllowWritableExec turns the program check off for tests.
+
+### macOS: folders the admin group can write
+
+The macOS check is weaker than "only root can change it". Most Mac users are in the admin group, and what that group may write, any program running as such a user can change without a password prompt. Becoming root takes the password; this does not. For a System service:
+
+- A program anywhere below a folder the admin group can write, as /Applications is, can be replaced that way, also one that root owns: what such a folder holds can be moved aside. The replacement runs as root (or as Config.Account) at the next start.
+- In a log folder the admin group can write, a link can be put where the log file goes. launchd opens the log of a daemon without an Account as root and follows it, so the service's output is appended to a file that program chose. The default, /Library/Logs, may be such a folder, and Install does not check the default.
+
+Install accepts these all the same: refusing them would refuse apps installed the normal way. An app that wants the stricter rule installs the service's program, by an installer package, under /Library/PrivilegedHelperTools or in a folder of its own under "/Library/Application Support" that root owns, names it in Config.Exec, and sets Config.LogPath to a file under /var/log. The program's folder and the log's, and every folder above them, must then be writable by root alone, which "ls \-lde" shows; Install does not check this stricter rule. sys/elevate does require it of the helper it starts.
+
+A daemon that stays inside its app bundle is what RegisterBundled is for (see "Bundled services"): macOS then registers it and asks the user, and Install and its checks play no part. Whether macOS refuses to run a daemon whose program in the bundle was replaced has not been tested here.
 
 ### Platforms
 
@@ -581,6 +592,13 @@ type Config struct {
     // System service from an AppImage needs Exec set). Exec[0] must be an
     // absolute path, and should be the program itself: the System scope
     // check looks at Exec[0] only, not at a script an interpreter runs.
+    //
+    // On macOS that check accepts a program the admin group can write, as
+    // one in /Applications, which any program running as an admin user can
+    // then replace without a password, and it runs as root (or Account) at
+    // the next start. For the stricter rule install it under
+    // /Library/PrivilegedHelperTools; see "macOS: folders the admin group
+    // can write" in the package documentation.
     Exec []string
     // Args are appended to Exec.
     Args []string
@@ -659,6 +677,14 @@ type Config struct {
     // Account, launchd opens it as root, so its folder must pass the same
     // check as the program (see AllowWritableExec). macOS only, ignored
     // elsewhere.
+    //
+    // That check accepts a folder the admin group can write, where any
+    // program running as an admin user can, without a password, put a
+    // link that has root append the output to another file; the default
+    // for a System service is not checked at all, and /Library/Logs may
+    // be such a folder. For the stricter rule set a file under /var/log;
+    // see "macOS: folders the admin group can write" in the package
+    // documentation.
     LogPath string
     // Systemd holds extra "Key=value" lines for the [Service] section,
     // such as "WatchdogSec=30". Each is checked for line breaks and

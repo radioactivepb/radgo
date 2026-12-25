@@ -444,6 +444,12 @@ func (d *Dropdown) open() {
 	if d.root == nil {
 		return // removed, by what ran before this in its OnClick
 	}
+	// A screen reader can click again while the menu shows.
+	for _, l := range d.root.layers {
+		if _, ok := l.Widget.(*menu); ok && l.Owner == Widget(d) {
+			return
+		}
+	}
 	items := make([]*MenuItem, len(d.options))
 	for i, o := range d.options {
 		checked := i == d.sel

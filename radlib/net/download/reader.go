@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sync"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
@@ -140,6 +141,9 @@ func NewReader(ctx context.Context, rawURL string, opt *ReaderOptions) (*Reader,
 	}
 	if o.CacheBlocks < 0 || int64(o.BlockSize)*int64(o.CacheBlocks) > MaxCacheBytes {
 		return nil, fmt.Errorf("download: CacheBlocks %d out of range (cache over %d bytes)", o.CacheBlocks, MaxCacheBytes)
+	}
+	if _, err := redact.Parse(rawURL); err != nil {
+		return nil, fmt.Errorf("download: %w", err)
 	}
 	if _, err := http.NewRequest(http.MethodGet, rawURL, nil); err != nil {
 		return nil, fmt.Errorf("download: %w", err)

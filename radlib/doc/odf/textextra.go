@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 )
 
 // The comments, headers and footers of a text document.
@@ -217,6 +218,13 @@ func (t *textReader) readHeaders(body *node) {
 		}
 	}
 	if !has {
+		// Document.Margins says one margin for every side, and not 0:
+		// a page it can't say goes into Section.
+		p := t.pageSetup(mp)
+		if m := p.Margins; p.Size.Width > 0 && p.Size.Height > 0 &&
+			(m.Left <= 0 || m.Top != m.Left || m.Right != m.Left || m.Bottom != m.Left) {
+			t.setPage(&docx.Section{Page: p})
+		}
 		return
 	}
 	// Headers have the styles of styles.xml, whose names the body's
@@ -256,6 +264,12 @@ func (t *textReader) readHeaders(body *node) {
 	t.styles, t.lastList = saved, savedList
 
 	s.Page = t.pageSetup(def)
+	t.setPage(s)
+}
+
+// setPage makes s the document's section, with PageSize and Margins to
+// match.
+func (t *textReader) setPage(s *docx.Section) {
 	t.doc.Section = s
 	if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
 		t.doc.PageSize = s.Page.Size
@@ -313,6 +327,14 @@ func (t *textReader) pageSetup(mp *node) docx.PageSetup {
 			p.Footer = p.Margins.Bottom
 			p.Margins.Bottom += height("footer-style", "margin-top")
 		}
+		// A layout that gives margins of 0 means it: without this, 0
+		// would be written as the default.
+		stated := false
+		for _, a := range []string{"margin", "margin-top", "margin-right", "margin-bottom", "margin-left"} {
+			stated = stated || props.attr(nsFO, a) != ""
+		}
+		pagehook.SetZeros(&p, stated && p.Margins == (docx.PageMargins{}),
+			has("header") && p.Header == 0, has("footer") && p.Footer == 0)
 		break
 	}
 	return p

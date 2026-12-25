@@ -436,6 +436,7 @@ func (fr *floatFrame) title() string {
 func (fr *floatFrame) retitle() {
 	fr.bar.label.SetText(fr.title())
 	fr.Invalidate()
+	fr.grip.Invalidate() // its name has the title
 }
 
 // barHeight is the height of the title bar.

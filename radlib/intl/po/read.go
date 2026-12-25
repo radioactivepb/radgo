@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -27,10 +28,13 @@ func readAll(r io.Reader, max int64) ([]byte, error) {
 
 // ReadPO reads a PO file. It must be UTF-8 (a header naming another
 // charset is an error wrapping ErrUnsupported); a byte order mark and
-// CRLF line ends are accepted. Each string must be on its own line:
-// two strings on one line (msgid "a" "b"), which GNU gettext accepts, are
-// a syntax error. Errors are a *SyntaxError, or wrap
-// ErrTooLarge or ErrUnsupported, or come from r.
+// CRLF line ends are accepted. As in GNU gettext, a string may be given
+// in several pieces, on one line or on several, and may start on the line
+// after its keyword. Each keyword must start a line, and the "domain"
+// directive is not read. Duplicate entries are kept (WriteMO refuses
+// them), and nothing is checked against format flags, as msgfmt -c would.
+// Errors are a *SyntaxError, or wrap ErrTooLarge or ErrUnsupported, or
+// come from r.
 func ReadPO(r io.Reader, o *Options) (*File, error) {
 	max, items := o.limits()
 	data, err := readAll(r, max)
@@ -57,6 +61,7 @@ type poParser struct {
 	seenStr  bool // a msgstr has been read for cur
 	plural   bool // a msgid_plural has been read for cur (it may be "")
 	tgt      target
+	want     bool            // the last keyword still has no string
 	buf      strings.Builder // the target's text since the last flush
 	obsolete bool            // the keyword lines of cur were "#~"
 }
@@ -123,7 +128,14 @@ func (p *poParser) parse(data []byte) error {
 		if !utf8.Valid(line) {
 			return p.fail("invalid UTF-8")
 		}
-		if err := p.parseLine(strings.TrimSpace(string(line))); err != nil {
+		// A comment keeps its trailing spaces, as msgcat keeps them.
+		s := strings.TrimLeftFunc(string(line), unicode.IsSpace)
+		if strings.HasPrefix(s, "#") && !strings.HasPrefix(s, "#~") && !strings.HasPrefix(s, "#|") {
+			s = strings.TrimRight(s, "\r")
+		} else {
+			s = strings.TrimRightFunc(s, unicode.IsSpace)
+		}
+		if err := p.parseLine(s); err != nil {
 			return err
 		}
 	}
@@ -152,10 +164,7 @@ func (p *poParser) parseLine(s string) error {
 	}
 	switch {
 	case s == "":
-		if p.seenID {
-			return p.finish()
-		}
-		return nil
+		return nil // the next msgid or comment ends the entry
 	case strings.HasPrefix(s, "#~"):
 		s = strings.TrimSpace(s[2:])
 		if strings.HasPrefix(s, "|") {
@@ -251,6 +260,9 @@ func (p *poParser) previous(s string) error {
 		}
 		return p.appendString(s)
 	}
+	if p.want {
+		return p.fail("missing string")
+	}
 	kw, rest := splitKeyword(s)
 	switch kw {
 	case "msgctxt":
@@ -262,7 +274,7 @@ func (p *poParser) previous(s string) error {
 	default:
 		return p.fail("unknown previous keyword %q", kw)
 	}
-	return p.appendString(rest)
+	return p.strings(rest)
 }
 
 func splitKeyword(s string) (kw, rest string) {
@@ -280,7 +292,21 @@ func (p *poParser) keyword(s string) error {
 		}
 		return p.appendString(s)
 	}
+	if p.want {
+		return p.fail("missing string")
+	}
 	kw, rest := splitKeyword(s)
+	index := ""
+	// gettext allows space around the index: msgstr [ 0 ].
+	if after, ok := strings.CutPrefix(s, "msgstr"); ok {
+		if after = strings.TrimSpace(after); strings.HasPrefix(after, "[") {
+			n, tail, ok := strings.Cut(after[1:], "]")
+			if !ok {
+				return p.fail("bad keyword %q", kw)
+			}
+			kw, index, rest = "msgstr[", strings.TrimSpace(n), strings.TrimSpace(tail)
+		}
+	}
 	switch {
 	case kw == "msgctxt" || kw == "msgid":
 		if p.seenStr {
@@ -301,19 +327,16 @@ func (p *poParser) keyword(s string) error {
 			return p.fail("msgid_plural not after msgid")
 		}
 		p.tgt, p.plural = tIDPlural, true
-	case kw == "msgstr" || strings.HasPrefix(kw, "msgstr["):
+	case kw == "msgstr" || kw == "msgstr[":
 		if !p.seenID || p.tgt == tContext {
 			return p.fail("msgstr without msgid")
 		}
 		e := &p.cur
 		idx := -1
 		if kw != "msgstr" {
-			if !strings.HasSuffix(kw, "]") {
-				return p.fail("bad keyword %q", kw)
-			}
-			n, err := strconv.Atoi(kw[len("msgstr[") : len(kw)-1])
+			n, err := strconv.Atoi(index)
 			if err != nil || n < 0 {
-				return p.fail("bad plural index in %q", kw)
+				return p.fail("bad plural index %q", index)
 			}
 			idx = n
 		}
@@ -344,28 +367,65 @@ func (p *poParser) keyword(s string) error {
 	default:
 		return p.fail("unknown keyword %q", kw)
 	}
-	return p.appendString(rest)
+	return p.strings(rest)
 }
 
-func (p *poParser) appendString(s string) error {
+// strings reads the strings that follow a keyword on its line. There may
+// be none there, when they start on the next line.
+func (p *poParser) strings(s string) error {
 	if s == "" {
-		return p.fail("missing string")
+		p.want = true
+		return nil
 	}
-	u, err := unquote(s)
-	if err != nil {
-		return p.fail("%v", err)
+	p.want = false
+	return p.appendString(s)
+}
+
+// appendString adds the quoted strings of s, one or more, to the target.
+func (p *poParser) appendString(s string) error {
+	p.want = false
+	for s != "" {
+		n := stringEnd(s)
+		if n == 0 {
+			return p.fail("bad string %s", strconv.Quote(s))
+		}
+		u, err := unquote(s[:n])
+		if err != nil {
+			return p.fail("%v", err)
+		}
+		if p.tgt == tNone {
+			return p.fail("string continues nothing")
+		}
+		p.buf.WriteString(u)
+		s = strings.TrimSpace(s[n:])
 	}
-	if p.tgt == tNone {
-		return p.fail("string continues nothing")
-	}
-	p.buf.WriteString(u)
 	return nil
+}
+
+// stringEnd returns the length of the quoted string s begins with, or 0
+// when s does not begin with a whole one.
+func stringEnd(s string) int {
+	if s == "" || s[0] != '"' {
+		return 0
+	}
+	for i := 1; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // finish ends the current entry, if it has keywords; an entry needs a
 // msgstr.
 func (p *poParser) finish() error {
 	p.flush()
+	if p.want {
+		return p.fail("missing string")
+	}
 	defer func() {
 		p.cur, p.seenID, p.seenStr, p.plural, p.tgt, p.obsolete = Entry{}, false, false, false, tNone, false
 	}()
@@ -400,21 +460,16 @@ func (p *poParser) finish() error {
 	return nil
 }
 
-// unquote decodes one C-style quoted string as PO files write them.
+// unquote decodes one C-style quoted string as PO files write them, with
+// its quotes, as stringEnd found it.
 func unquote(s string) (string, error) {
-	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
-		return "", fmt.Errorf("bad string %s", strconv.Quote(s))
-	}
 	s = s[1 : len(s)-1]
-	if !strings.ContainsAny(s, "\\\"") {
+	if !strings.Contains(s, "\\") {
 		return s, nil
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c == '"' {
-			return "", fmt.Errorf("unescaped quote in string")
-		}
 		if c != '\\' {
 			b.WriteByte(c)
 			continue

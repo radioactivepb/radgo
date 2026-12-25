@@ -102,9 +102,12 @@ type Theme struct {
 
 // Find returns the path of the cursor file called name. It looks for
 // <dir>/<theme>/cursors/<name> in each directory of the path, then in
-// the themes the first <dir>/<theme>/index.theme found inherits from,
-// depth first in the order listed, then the same way from the "default"
-// theme. A theme already visited is skipped, so Inherits cycles end. It
+// the themes that theme inherits from, depth first in the order listed,
+// then the same way from the "default" theme. What a theme inherits from
+// is the first line starting "Inherits=" of the first of its index.theme
+// files on the path that has one, read as libXcursor reads it: in any
+// group, names split at commas, semicolons, colons and white space. A
+// theme already visited is skipped, so Inherits cycles end. It
 // returns an error wrapping ErrNotFound when no theme has the cursor.
 func (t *Theme) Find(name string) (string, error) {
 	if !validCursorName(name) {
@@ -211,8 +214,8 @@ func find(path []string, theme string, names []string, seen map[string]bool, dep
 	return "", false
 }
 
-// inherits reads the Inherits key of the first index.theme of theme on
-// the path.
+// inherits returns the themes that theme inherits from, as the first
+// index.theme of it on the path with an Inherits line says.
 func inherits(path []string, theme string) []string {
 	for _, dir := range path {
 		if dir == "" {
@@ -222,39 +225,34 @@ func inherits(path []string, theme string) []string {
 		if err != nil {
 			continue // missing or unreadable: try the next directory
 		}
-		v := parseInherits(io.LimitReader(f, maxIndexSize))
+		names, ok := parseInherits(io.LimitReader(f, maxIndexSize))
 		f.Close()
-		return v
+		if ok {
+			return names
+		}
 	}
 	return nil
 }
 
-// parseInherits returns the theme names in the Inherits key of the
-// [Icon Theme] group, split at commas and semicolons.
-func parseInherits(r io.Reader) []string {
+// parseInherits returns the theme names of the first Inherits line, read
+// as libXcursor reads it: "Inherits" at the start of a line, in any group,
+// then spaces, "=" and names split at commas, semicolons, colons and white
+// space. ok is false when there is no such line.
+func parseInherits(r io.Reader) (names []string, ok bool) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 4096), maxIndexSize)
-	group := ""
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			group = line[1 : len(line)-1]
+		rest, found := strings.CutPrefix(sc.Text(), "Inherits")
+		if !found {
 			continue
 		}
-		if group != "Icon Theme" {
+		rest, found = strings.CutPrefix(strings.TrimLeft(rest, " "), "=")
+		if !found {
 			continue
 		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(k) != "Inherits" {
-			continue
-		}
-		var out []string
-		for _, s := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ';' }) {
-			if s = strings.TrimSpace(s); s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
+		return strings.FieldsFunc(rest, func(r rune) bool {
+			return strings.ContainsRune(",;: \t\r\n", r)
+		}), true
 	}
-	return nil
+	return nil, false
 }

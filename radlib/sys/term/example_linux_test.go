@@ -16,7 +16,7 @@ func ExampleSize() {
 	}
 	defer ptm.Close()
 	defer tty.Close()
-	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
+	ptm.SetSize(pty.Winsize{Col: 100, Row: 30})
 
 	fmt.Println(term.IsTerminal(tty))
 	ws, err := term.Size(tty)

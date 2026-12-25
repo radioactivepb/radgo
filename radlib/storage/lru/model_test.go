@@ -24,7 +24,7 @@ type model struct {
 	seq   map[int]int
 	nseq  int
 	lists [numLists][]int // front (index 0) is the oldest
-	p     int
+	p     float64
 	ev    []string
 }
 
@@ -203,11 +203,11 @@ func (m *model) arcInsert(k, w int) {
 	full := len(*T1)+len(*T2) >= c
 	switch w {
 	case listB1:
-		d := 1
+		d := 1.0
 		if len(*B1) < len(*B2) {
-			d = len(*B2) / len(*B1)
+			d = float64(len(*B2)) / float64(len(*B1))
 		}
-		m.p = min(m.p+d, c)
+		m.p = min(m.p+d, float64(c))
 		if full {
 			m.replace(false)
 		}
@@ -215,9 +215,9 @@ func (m *model) arcInsert(k, w int) {
 		m.push(k, listT2)
 		return
 	case listB2:
-		d := 1
+		d := 1.0
 		if len(*B2) < len(*B1) {
-			d = len(*B1) / len(*B2)
+			d = float64(len(*B1)) / float64(len(*B2))
 		}
 		m.p = max(m.p-d, 0)
 		if full {
@@ -250,7 +250,7 @@ func (m *model) arcInsert(k, w int) {
 
 func (m *model) replace(inB2 bool) {
 	T1, T2 := m.lists[listT1], m.lists[listT2]
-	if len(T1) >= 1 && (len(T1) > m.p || inB2 && len(T1) == m.p) || len(T2) == 0 {
+	if len(T1) >= 1 && (float64(len(T1)) > m.p || inB2 && float64(len(T1)) == m.p) || len(T2) == 0 {
 		m.evict(T1[0], listB1)
 	} else {
 		m.evict(T2[0], listB2)
@@ -367,7 +367,7 @@ func (m *model) resize(c int, now int64) int {
 		for len(m.lists[listT1])+len(m.lists[listT2]) > c {
 			m.replace(false)
 		}
-		m.p = min(m.p, c)
+		m.p = min(m.p, float64(c))
 		for len(m.lists[listT1])+len(m.lists[listB1]) > c && len(m.lists[listB1]) > 0 {
 			m.lists[listB1] = m.lists[listB1][1:]
 		}
@@ -409,8 +409,8 @@ func checkInvariants(t *testing.T, c *Unlocked[int, int]) {
 	}
 	switch c.opt.Policy {
 	case PolicyARC:
-		if c.p < 0 || c.p > c.cap || l[listT1].n+l[listB1].n > c.cap || count > 2*c.cap {
-			t.Fatalf("ARC invariants: p %d c %d T1 %d T2 %d B1 %d B2 %d", c.p, c.cap, l[listT1].n, l[listT2].n, l[listB1].n, l[listB2].n)
+		if c.p < 0 || c.p > float64(c.cap) || l[listT1].n+l[listB1].n > c.cap || count > 2*c.cap {
+			t.Fatalf("ARC invariants: p %g c %d T1 %d T2 %d B1 %d B2 %d", c.p, c.cap, l[listT1].n, l[listT2].n, l[listB1].n, l[listB2].n)
 		}
 	case PolicyS3FIFO:
 		if l[listG].n > c.cap-c.s3Small() {
@@ -519,7 +519,7 @@ func runOps(t *testing.T, data []byte) {
 			t.Fatalf("%s: OnEvict after Len %q, model %q", desc, got, m.ev)
 		}
 		if c.p != m.p {
-			t.Fatalf("%s: ARC p = %d, model %d", desc, c.p, m.p)
+			t.Fatalf("%s: ARC p = %g, model %g", desc, c.p, m.p)
 		}
 		checkInvariants(t, c)
 	}

@@ -56,38 +56,34 @@
 // Paragraph.SectionEnd with each earlier one, resolving Word's
 // inheritance so each section carries the headers it shows; page-number
 // and date fields in them are runs with Run.Field set. Write writes them
-// back. Text and Markdown leave headers and footers out. (Experimental:
-// new in 0.3.)
+// back. Text and Markdown leave headers and footers out.
 //
 // # Comments and text boxes
 //
 // Reviewer comments are Document.Comments, with the text each covers
 // marked by runs with CommentStart and CommentEnd; Read and Write handle
 // them, with replies (Comment.Parent) and the resolved state
-// (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.6.)
+// (Comment.Done).
 //
 // The text of text boxes and shapes is in runs with a TextBox. Write
 // writes a rectangular text box, in the line or floating at a position,
 // with a fill and an outline (TextBox.Width, Height, Float, Fill and
 // Outline; Read fills them for a single box). Text and Markdown leave
 // comments and text boxes out (Markdown keeps the pictures in boxes);
-// TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3;
-// writing boxes and their geometry in 0.6.)
+// TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes.
 //
 // # Columns and page borders
 //
 // Section.Columns lays a section out in equal or unequal columns, and
-// Section.Borders draws lines around its pages. (Experimental: new in
-// 0.6.)
+// Section.Borders draws lines around its pages.
 //
 // Not supported: writing shapes other than text boxes, linked or grouped
 // text boxes, column breaks, picture page borders, line numbers, charts,
-// equations (their text is skipped), embedded objects, the binary .doc
+// equations (only their text is read), embedded objects, the binary .doc
 // format and encrypted files.
 //
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what this documentation or a
-// symbol's documentation marks experimental.
+// experimental packages").
 package docx

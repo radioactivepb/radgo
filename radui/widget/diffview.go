@@ -150,6 +150,7 @@ type DiffView struct {
 	cacheTab  int
 	digits    [10]*text.Layout
 	idleStop  func()
+	idleOn    *Root // whose timer idleStop stops
 	lazyShown bool
 	// base[h] is the accessibility key of hunk h's header; its lines
 	// follow it.
@@ -1138,10 +1139,8 @@ func (d *DiffView) paintLine(p *Painter, h, li int, x0, w, y float64, both bool)
 	p.Save()
 	p.Clip(gfx.Rect{X: x0 + gw, Y: y, W: max(0, w-gw), H: lh})
 	for _, wd := range l.words {
-		a := cr.caretAt(cr.toDisp(wd[0]))
-		b := cr.caretAt(cr.toDisp(wd[1]))
-		if b > a {
-			p.Fill(gfx.Rect{X: ox + a, Y: y, W: b - a, H: lh}, wordBg)
+		for _, s := range cr.spans(cr.toDisp(wd[0]), cr.toDisp(wd[1])) {
+			p.Fill(gfx.Rect{X: ox + s.lo, Y: y, W: s.hi - s.lo, H: lh}, wordBg)
 		}
 	}
 	ty := y + (lh-cr.height())/2
@@ -1259,9 +1258,10 @@ func (d *DiffView) trimCache() {
 // styled, for LazyStylers.
 func (d *DiffView) styleLater() {
 	r := d.root
-	if d.idleStop != nil || r == nil {
-		return
+	if r == nil || d.idleStop != nil && d.idleOn == r {
+		return // a step on a window since closed never runs
 	}
+	d.idleOn = r
 	var step func()
 	step = func() {
 		d.idleStop = nil

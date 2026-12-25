@@ -178,7 +178,7 @@ func TestAccessTree(t *testing.T) {
 	if !field.Focused() {
 		t.Error("focus request")
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if field.Text() == "aXYc" {
 		t.Error("accessibility edits are not undoable")
 	}

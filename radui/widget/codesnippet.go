@@ -23,9 +23,6 @@ const codeSnippetLimit = 1000
 // Snippet is text with places for the user to fill in, the tab stops, as
 // a language server's completions can be. The editor takes it parsed: it
 // reads no snippet syntax. See CodeEditor.InsertSnippet.
-//
-// Experimental: new in 0.6. SnippetStop.Ranges may become a slice of
-// structs before snippets are declared stable.
 type Snippet struct {
 	// Text is the text to insert, placeholders and all. Its line breaks
 	// may be "\n", "\r\n" or "\r"; the document's own are inserted.
@@ -37,21 +34,25 @@ type Snippet struct {
 }
 
 // SnippetStop is one tab stop of a Snippet.
-//
-// Experimental: see Snippet.
 type SnippetStop struct {
-	// Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+	// Ranges are the places of the stop in Snippet.Text; an empty one
 	// is a bare caret position. More than one means mirrors: the first
 	// is selected, and what is typed in it shows in the others too. They
 	// should hold the same text. A range may lie inside another stop's
 	// range (a nested placeholder). A range outside Text, one that ends
 	// before it starts and one that overlaps an earlier one in any other
 	// way than nesting in another stop's are ignored.
-	Ranges [][2]int
+	Ranges []SnippetRange
 	// Choices, if set, are offered in the completion list when the stop
 	// is reached; the one chosen replaces the stop's text. The last stop
 	// offers none: the mode has ended there.
 	Choices []string
+}
+
+// SnippetRange is the bytes [Start, End) of a Snippet's Text.
+type SnippetRange struct {
+	Start int // the offset of the first byte
+	End   int // the offset after the last byte
 }
 
 // codeSnipSpan is one range of a stop, which follows edits.
@@ -198,8 +199,6 @@ func (c *CodeEditor) restoreSnippet(sn *codeSnippet, redo bool) bool {
 // start and end are clamped to the text and moved back to character
 // boundaries. A read-only editor does nothing. OnChange is called. Call
 // it from the UI goroutine; s is not retained.
-//
-// Experimental: see Snippet.
 func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 	if c.readOnly {
 		return
@@ -271,14 +270,10 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 
 // SnippetActive reports whether the editor is in snippet mode (see
 // InsertSnippet).
-//
-// Experimental: see Snippet.
 func (c *CodeEditor) SnippetActive() bool { return c.snip != nil }
 
 // EndSnippet leaves snippet mode, as Escape does; the text and the
 // selection stay.
-//
-// Experimental: see Snippet.
 func (c *CodeEditor) EndSnippet() {
 	if c.snip == nil {
 		return
@@ -332,7 +327,7 @@ func newCodeSnippet(s Snippet, at []int) *codeSnippet {
 	take := func(i, limit int) {
 		n := 0
 		for order, r := range s.Stops[i].Ranges {
-			a, b := r[0], r[1]
+			a, b := r.Start, r.End
 			if len(spans) >= limit || looks == 0 {
 				break
 			}
@@ -761,6 +756,7 @@ func (c *CodeEditor) showChoices() {
 	c.placeCompletions()
 	r.Push(cp.layer)
 	c.placeCompletions()
+	c.announceCompletion()
 }
 
 // choiceStands reports whether the choices still belong to the
@@ -811,10 +807,12 @@ func (c *CodeEditor) paintSnippet(p *Painter, row *codeRow, ln int, ox, y float6
 		x0, x1 := c.spanX(row, ln, a, b)
 		// Text being composed at the end of the current stop is in it.
 		if cur && row.shift > 0 && b == c.caret.Offset() {
-			x1 = row.caretAt(row.rightEdge(row.at + row.shift))
-		}
-		if x1 < x0 {
-			x0, x1 = x1, x0
+			if s := row.spans(row.leftEdge(row.at), row.rightEdge(row.at+row.shift)); len(s) > 0 {
+				if a == b {
+					x0, x1 = s[0].lo, s[len(s)-1].hi
+				}
+				x0, x1 = min(x0, s[0].lo), max(x1, s[len(s)-1].hi)
+			}
 		}
 		if x1-x0 < 1 {
 			if x.start < ls && a == b {

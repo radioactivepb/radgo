@@ -107,6 +107,47 @@ def fax(name, comp, w=203, h=60, photometric=0, fill=1, rows_per_strip=None, til
     lib.TIFFClose(t)
     expect(name)
 
+def libtiff(name, tags):
+    """Opens a new file with libtiff itself and sets its tags; returns the
+    library and the handle."""
+    lib = ctypes.CDLL("libtiff.so.6")
+    lib.TIFFOpen.restype = ctypes.c_void_p
+    for f in ("TIFFWriteEncodedStrip", "TIFFWriteRawStrip"):
+        getattr(lib, f).argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_ssize_t]
+        getattr(lib, f).restype = ctypes.c_ssize_t
+    lib.TIFFClose.argtypes = [ctypes.c_void_p]
+    t = ctypes.c_void_p(lib.TIFFOpen(name.encode(), b"w"))
+    for n, v in tags:
+        assert lib.TIFFSetField(t, ctypes.c_uint32(n), ctypes.c_uint32(v)) == 1, n
+    return lib, t
+
+def jpeg_white_is_zero(name):
+    """A grey JPEG page where 0 is white."""
+    data = src().convert("L").tobytes()
+    lib, t = libtiff(name, [(256, W), (257, H), (258, 8), (259, 7), (262, 0), (277, 1), (278, H), (284, 1)])
+    assert lib.TIFFWriteEncodedStrip(t, 0, data, len(data)) >= 0
+    lib.TIFFClose(t)
+    expect(name, tol=1)
+
+def fax_empty_runs(name):
+    """A Group 4 page with the empty runs some writers code, which libtiff
+    keeps: a row that starts with two of them, a next row whose pass steps
+    over them, and a vertical code that ends a run where it began."""
+    H_, V0, VL1, P, EOL = "001", "1", "010", "0001", "000000000001"
+    w0, w1, w2, w5 = "00110101", "000111", "0111", "1100"
+    b0, b2 = "0000110111", "11"
+    rows = [H_ + w0 + b0 + H_ + w2 + b2 + V0,
+            P + H_ + w1 + b2 + V0,
+            H_ + w5 + b2 + V0,
+            H_ + w2 + b2 + VL1 + V0 + V0]
+    bits = "".join(rows) + EOL + EOL
+    bits += "0" * (-len(bits) % 8)
+    data = bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+    lib, t = libtiff(name, [(256, 8), (257, len(rows)), (258, 1), (259, 4), (262, 0), (277, 1), (278, len(rows))])
+    assert lib.TIFFWriteRawStrip(t, 0, data, len(data)) == len(data)
+    lib.TIFFClose(t)
+    expect(name)
+
 def check(dir):
     for f in sorted(os.listdir(dir)):
         if f.endswith(".tif"):
@@ -126,6 +167,12 @@ for comp in ["raw", "tiff_lzw", "tiff_adobe_deflate", "packbits"]:
     expect(n)
 rgb.save("pil-rgb-jpeg.tif", compression="jpeg", quality=90)
 expect("pil-rgb-jpeg.tif", tol=12)
+# JPEG pages with four components, which libtiff writes with no Adobe
+# marker to say what they are.
+rgb.convert("CMYK").save("pil-cmyk-jpeg.tif", compression="jpeg", quality=95)
+expect("pil-cmyk-jpeg.tif", tol=1)
+src(True).save("pil-rgba-jpeg.tif", compression="jpeg", quality=95)
+expect("pil-rgba-jpeg.tif", tol=1)
 src(True).save("pil-rgba-lzw.tif", compression="tiff_lzw")
 expect("pil-rgba-lzw.tif")
 rgb.convert("L").save("pil-gray-deflate.tif", compression="tiff_adobe_deflate")
@@ -162,5 +209,9 @@ fax("fax-g4-strips-fill2.tif", 4, fill=2, rows_per_strip=16)
 fax("fax-g4-ph1.tif", 4, photometric=1)
 fax("fax-g4-wide.tif", 4, w=6000, h=6)
 fax("fax-g4-tiles.tif", 4, tile=64)
+
+# What libtiff reads and other writers do not make.
+jpeg_white_is_zero("lt-jpeg-gray-ph0.tif")
+fax_empty_runs("fax-g4-empty-runs.tif")
 
 json.dump(manifest, open("manifest.json", "w"), indent=1, sort_keys=True)

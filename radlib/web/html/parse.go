@@ -1864,6 +1864,11 @@ func (p *treeBuilder) inColumnGroup() bool {
 		return p.using(inBodyIM)
 	}
 	if !p.current().IsHTML("colgroup") {
+		// Characters are taken one at a time (13.2.6): the others are
+		// ignored, and white space after them still goes in.
+		if p.tok.Type == TextToken {
+			p.insertText(onlySpace(p.tok.Data))
+		}
 		return true
 	}
 	p.pop()

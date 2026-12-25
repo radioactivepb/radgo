@@ -87,6 +87,12 @@
 // have not been checked with a screen reader. Package widget's RichEditor
 // gives its text this way.
 //
+// VoiceOver does not look into static text, so the macOS adapter shows a
+// label (RoleLabel) that has links as its stretches of plain text and its
+// links, one after another. Those stretches take no SetSelection request.
+// A label that also has the keyboard focus, or takes it, or has a
+// Description, is a group named by the whole text around them.
+//
 // Experimental, new in 0.7: a run also says where a picture is in the
 // text (TextRun.Image), and each such picture is a child node
 // (RoleImage) of the text's node, tied to its place as a link is. Linux
@@ -100,8 +106,8 @@
 //
 // # Lists
 //
-// A RoleListItem's Row and Rows are its place in its list, from 1, and
-// the list's size: Windows serves them as PositionInSet and SizeOfSet
+// A RoleListItem's Pos and SetSize are its place in its list, from 1,
+// and the list's size: Windows serves them as PositionInSet and SizeOfSet
 // and Linux as the posinset and setsize attributes; the macOS adapter
 // shows only a list to pick from by them, as a table (see below), and
 // does not say a document's item's place. A list that takes no focus and
@@ -146,7 +152,7 @@
 // by what the row's widgets say.
 //
 // The macOS adapter shows a RoleList as a table of one column, called a
-// list, if its items have Node.Rows, because VoiceOver goes past the last
+// list, if its items have Node.SetSize, because VoiceOver goes past the last
 // child of a native list only where that is a table. A list whose items
 // don't say how many they are, or have a Text, stays a list.
 //
@@ -207,13 +213,17 @@
 //     changed.
 //
 // On Linux the adapter sends text events and Orca decides. On Windows it
-// raises the notification that Windows Terminal does (TerminalTextOutput),
-// up to 50 ms after the output, and on macOS an announcement once the output
-// has paused for 150 ms (or gone on for 2 seconds), since each cuts off the
-// one before it. While output keeps coming, 100 rows are said, and the last
-// 20 when it stops. What is said is tested, on Windows against the package's
-// fake UI Automation; neither has been heard yet with Narrator, NVDA or
-// VoiceOver.
+// raises the notification that Windows Terminal does (TerminalTextOutput)
+// once the output has paused for 450 ms (or gone on for a second), as
+// Narrator drops one that comes while it reads the caret's row, and on
+// macOS an announcement once it has paused for 150 ms (or gone on for 2
+// seconds), since each cuts off the one before it. While output keeps
+// coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and
+// caret that came with announced output: VoiceOver would read the caret's
+// row over the announcement. A braille display may show the old row until
+// the next change. What is said is tested, on Windows against the package's
+// fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only
+// in part.
 //
 // # Announcements, invalid and busy states, and checking names
 //
@@ -362,7 +372,7 @@ const (
 )
 
 // State is a set of state flags.
-type State uint32
+type State uint64
 
 // dialogWindow reports whether n is a window root served as a dialog:
 // RoleWindow with the Modal state (a modal dialog in a window of its
@@ -628,13 +638,13 @@ type Node struct {
 	Value    *Value // sliders and progress bars
 	Text     *Text  // text to go through (never set for RolePassword's content)
 	Level    int    // heading level, or tree item depth from 1
-	// Row is which row of a list, tree or table the node is, from 1, and
-	// Rows how many there are, also counting those with no node because
-	// they are out of view; 0 when not known. The macOS adapter uses them
-	// for trees, tables and lists (see "Scrolling and tables"), and the
-	// Windows and Linux adapters give a list item's as its position in the
-	// list.
-	Row, Rows int
+	// Pos is the node's place in its list, tree or table, from 1, and
+	// SetSize how many there are, also counting those with no node
+	// because they are out of view; 0 when not known. The macOS adapter
+	// uses them for trees, tables and lists (see "Scrolling and tables"),
+	// and the Windows and Linux adapters give a list item's as its
+	// position in the list.
+	Pos, SetSize int
 
 	// Refuses are the requests this node can't carry out although its
 	// role, states and content suggest them. A client that asks is told
@@ -664,9 +674,9 @@ type Node struct {
 }
 
 // placeInList is a list item's place in its list, from 1, and the
-// list's size, if Row and Rows give them.
+// list's size, if Pos and SetSize give them.
 func placeInList(n *Node) (pos, size int, ok bool) {
-	return n.Row, n.Rows, n.Role == RoleListItem && n.Row > 0 && n.Rows >= n.Row
+	return n.Pos, n.SetSize, n.Role == RoleListItem && n.Pos > 0 && n.SetSize >= n.Pos
 }
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is

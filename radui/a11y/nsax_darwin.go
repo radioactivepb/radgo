@@ -31,6 +31,8 @@ import (
 // rows and cells, asked for (actionMethods).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
+// So it is with a label that has links, which is shown as its stretches
+// of text and its links (nsaxlinks.go).
 // The window node is the content view itself, which AppKit leaves out of
 // the hierarchy, so the window's elements appear as the NSWindow's
 // children.
@@ -64,11 +66,14 @@ type axRef struct {
 }
 
 type axWindow struct {
-	view  darwin.ID
-	tree  *Tree
-	elems map[uint64]*axElem
-	kids  []darwin.ID
-	focus darwin.ID
+	view darwin.ID
+	// tree is what the elements are made of: src, the tree last given,
+	// with the labels that have links taken apart (nsaxlinks.go).
+	tree, src *Tree
+	pieces    axPieces
+	elems     map[uint64]*axElem
+	kids      []darwin.ID
+	focus     darwin.ID
 	// dialog is whether the NSWindow was last given the AXDialog
 	// subrole, for a modal dialog window's root (dialogWindow).
 	dialog bool
@@ -335,6 +340,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		w = &axWindow{view: view, elems: map[uint64]*axElem{}}
 		a.windows[win] = w
 	}
+	w.src = t
+	t = w.pieces.split(t)
 	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
@@ -351,7 +358,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		post(w.view, "AXLayoutChanged")
 	}
 	for id, e := range w.elems {
-		if !seen[id] {
+		// A node may have an element no longer: a label given a link.
+		if !seen[id] || t.Nodes[id].Role == RoleNone {
 			a.destroy(w, id, e)
 		}
 	}
@@ -398,10 +406,18 @@ func (a *Adapter) setClock() {
 
 // sayOutput announces what the focused terminal printed, if that is due,
 // at high priority: VoiceOver may be saying what the Return key did.
+//
+// The value and caret that hush kept back are then not told of at all.
+// VoiceOver reads the caret's new row at that, over the announcement, and
+// a finished line of output was never heard (radgo #544, macOS 27). The
+// next change tells of both.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
-		announce(strings.Join(a.speech.say(), "\n"), axPriorityHigh)
+		if text := strings.Join(a.speech.say(), "\n"); text != "" {
+			a.hushed = 0
+			announce(text, axPriorityHigh)
+		}
 	}
 	a.setClock()
 }
@@ -652,7 +668,9 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	switch c.Sel {
 	case darwin.Sel(sayDialogSel):
 		if n != nil && n.Role == RoleDialog {
-			announce(dialogText(a.windows[ref.win].tree, n, roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
+			// Of the tree as given, whose labels are whole.
+			src := a.windows[ref.win].src
+			announce(dialogText(src, src.Nodes[ref.id], roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
 		}
 		return true
 	case darwin.Sel(selectSel):
@@ -940,14 +958,14 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		case RoleColumnHeader:
 			heads = append(heads, k)
 		case RoleTreeItem, RoleTableRow, RoleListItem, RoleHeading:
-			if n.Row == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
+			if n.Pos == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
 				continue // not among the rows (tableRow)
 			}
 			place := len(rows)
-			if n.Row > 0 {
-				place = n.Row - 1
+			if n.Pos > 0 {
+				place = n.Pos - 1
 			}
-			count = max(count, n.Rows, place+1)
+			count = max(count, n.SetSize, place+1)
 			level := n.Level
 			if n.Role == RoleHeading {
 				level = 0 // a heading's level is not a depth in the tree

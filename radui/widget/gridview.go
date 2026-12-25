@@ -1211,7 +1211,7 @@ func (g *GridView) Access(c *AccessContext) {
 			// The place in the set. Not on macOS (accMore): its adapter
 			// makes a table of a list whose items say it, and a grid of
 			// tiles stays a list there.
-			n.Row, n.Rows = i+1, g.count
+			n.Pos, n.SetSize = i+1, g.count
 		}
 		n.States |= a11y.Selectable
 		if g.selected[i] {

@@ -21,7 +21,7 @@ defer ptm.Close()
 
 Open gives a bare pair; Start opens one and starts an exec.Cmd on it as a session leader with the pty as its controlling terminal. Both return the controller side as a \*Pty, an io.ReadWriteCloser with the size and the foreground job of its terminal. The terminal side, which only Open returns, is an ordinary \*os.File; package sys/term sets its modes and reads its size.
 
-Once every process has closed the terminal side (the program and its children have exited), Read returns what is left and then io.EOF, on every system, so io.Copy and io.ReadAll end without an error.
+Once every process has closed the terminal side (the program and its children have exited; on Windows, once the started program has exited), Read returns what is left and then io.EOF, on every system, so io.Copy and io.ReadAll end without an error.
 
 Systems:
 
@@ -40,7 +40,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) but not yet on Windows.
+Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize](<#Winsize>), which the Stable sys/term uses, stays as it is.
 
 The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. Before 0.7, with the \*os.File API, the tests, Close unblocking a pending Read among them, ran on GitHub's Macs and passed on a real Mac, and the Windows ConPTY backend was tested on the GitHub Windows runners and tried by hand on Windows 11 through widget/terminal (0.3).
 
@@ -91,6 +91,7 @@ func main() {
   - [func (p \*Pty) File() \*os.File](<#Pty.File>)
   - [func (p \*Pty) ForegroundPgrp() (int, error)](<#Pty.ForegroundPgrp>)
   - [func (p \*Pty) Read(b []byte) (int, error)](<#Pty.Read>)
+  - [func (p \*Pty) SetReadDeadline(t time.Time) error](<#Pty.SetReadDeadline>)
   - [func (p \*Pty) SetSize(ws Winsize) error](<#Pty.SetSize>)
   - [func (p \*Pty) Size() (Winsize, error)](<#Pty.Size>)
   - [func (p \*Pty) Write(b []byte) (int, error)](<#Pty.Write>)
@@ -176,9 +177,9 @@ func Start(c *exec.Cmd, opt *Options) (*Pty, error)
 
 Start opens a pty, sizes it, and starts c with the pty as its standard input, output and error (those c already sets are kept) in a new session (Setsid), with the pty as its controlling terminal unless opt.NoCtty. It sets Setsid, Setctty and Ctty in c.SysProcAttr, which it allocates if nil, and keeps its other fields. It returns the controller side; its own copy of the terminal side is closed once c has started (but see NoCtty on macOS, below). If Start returns an error, c is unusable (its standard streams may point at a closed terminal). The caller waits for c with c.Wait and closes the controller.
 
-Keep reading the controller while c runs, and do not leave the reads until c.Wait returns: on macOS a session leader's exit waits until the output it left in the terminal (an echo of input, say) has been read, so c.Wait does not return while that output sits unread and the controller is open. Closing the controller releases it.
+Keep reading the controller while c runs, and do not leave the reads until c.Wait returns. On macOS output that is still unread when the program exits can be lost. A shell stays in its exit until the output is read (an echo of input too), so c.Wait does not return while that output sits unread and the controller is open; closing the controller releases it. Other programs, /bin/echo among them, leave the reader about 0.6 seconds and then the output is dropped, so a reader that is busy elsewhere that long misses the end.
 
-With opt.NoCtty there is no session leader to hold the output that way, and macOS drops it within about half a second of the last close of the terminal side, or at once if the program made the terminal non\-blocking. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing, unless File was called first. Until then a Write after the program has ended does not fail, and a large one waits for a Read or Close. A program that ends while the reader is busy elsewhere can still lose its last output, so keep reading.
+With opt.NoCtty, macOS drops unread output within about half a second of the last close of the terminal side, or at once if the program made the terminal non\-blocking. So on macOS Start keeps its own copy of that side open until a Read finds nothing waiting, or File or Close is called: a program that has ended before the reading starts loses nothing, unless File was called first. Until then a Write after the program has ended does not fail, and a large one waits for a Read or Close. A program that ends while the reader is busy elsewhere can still lose its last output, so keep reading.
 
 Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and ErrUnsupported on systems other than Linux, macOS and Windows. On Windows it creates the process itself, with different rules for c: see the package doc.
 
@@ -279,7 +280,7 @@ Close closes the controller. A Read that is waiting returns, with an error match
 func (p *Pty) File() *os.File
 ```
 
-File returns the controller's file on Linux and macOS, for what Pty has no method for, such as SetReadDeadline or an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
+File returns the controller's file on Linux and macOS, for what Pty has no method for, such as an ioctl of your own. It is nil on Windows, where a pseudo console is not one file.
 
 The file is the Pty's own, not a copy: closing it closes the Pty. Its Read returns the system's own error at the end of the output, EIO on Linux. Reach the descriptor through SyscallConn, not Fd: Fd (which os/exec also calls, for a file in a command's ExtraFiles) turns it to blocking mode, and from then on Close does not end a waiting Read. The descriptor stays open under that Read, so the program is not hung up either.
 
@@ -301,7 +302,16 @@ ForegroundPgrp returns the process group in the foreground of the terminal (TIOC
 func (p *Pty) Read(b []byte) (int, error)
 ```
 
-Read reads the terminal's output. It waits until there is some, and returns io.EOF, on every system, once every process has closed the terminal and what they wrote has been read. After Close it returns an error matching os.ErrClosed.
+Read reads the terminal's output. It waits until there is some, and returns io.EOF, on every system, once every process has closed the terminal and what they wrote has been read (on Windows, once the started program has exited). After Close it returns an error matching os.ErrClosed.
+
+<a name="Pty.SetReadDeadline"></a>
+### func (\*Pty) SetReadDeadline
+
+```go
+func (p *Pty) SetReadDeadline(t time.Time) error
+```
+
+SetReadDeadline sets the time after which Read returns an error matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero time means never.
 
 <a name="Pty.SetSize"></a>
 ### func (\*Pty) SetSize

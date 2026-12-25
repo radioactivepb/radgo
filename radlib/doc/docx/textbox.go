@@ -141,7 +141,7 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 		fill = `<a:solidFill><a:srgbClr val="` + c + `"/></a:solidFill>`
 	}
 	line := "<a:noFill/>"
-	if !strings.EqualFold(t.Outline, "none") {
+	if !t.NoOutline {
 		c := hexColor(t.Outline)
 		if c == "" {
 			c = "000000"
@@ -359,7 +359,7 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		}
 		switch ln := sp.child("ln"); {
 		case ln.child("noFill") != nil:
-			t.Outline = "none"
+			t.NoOutline = true
 		case ln.child("solidFill") != nil:
 			c := plain(ln.child("solidFill"))
 			th.line = c == ""
@@ -369,7 +369,7 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		case other(ln) || styled("lnRef"):
 			th.line = true
 		default:
-			t.Outline = "none" // DrawingML draws no line unasked
+			t.NoOutline = true // DrawingML draws no line unasked
 		}
 	}
 	if !float {
@@ -514,7 +514,7 @@ func vmlBox(e *elem) TextBox {
 		t.Fill = vmlColor(c)
 	}
 	if off(sh.attr("stroked")) || off(stroke.attr("on")) {
-		t.Outline = "none"
+		t.NoOutline = true
 	} else {
 		c := sh.attr("strokecolor")
 		if c == "" {

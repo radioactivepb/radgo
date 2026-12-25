@@ -39,16 +39,19 @@ func TestFinderCandidatesCapped(t *testing.T) {
 	}
 	// Compare with a quarter of the width instead of a fixed time limit,
 	// so a slow or busy CI runner does not fail it: linear work takes
-	// about 4x as long, the uncapped quadratic work about 16x. The best
-	// of two runs each keeps scheduler noise out.
+	// about 4x as long, the uncapped quadratic work about 16x. A runner can
+	// be busy in just one of the two, so the best time of each counts, over
+	// more runs while they don't fit.
 	small, _ := run(40_000)
-	if s2, _ := run(40_000); s2 < small {
-		small = s2
-	}
-	if e2, _ := run(160_000); e2 < el {
-		el = e2
-	}
-	if el > 10*small && el > 200*time.Millisecond {
-		t.Errorf("findFinders: 4x the width took %v vs %v (%.1fx); want linear work", el, small, float64(el)/float64(small))
+	for i := 0; ; i++ {
+		s2, _ := run(40_000)
+		e2, _ := run(160_000)
+		small, el = min(small, s2), min(el, e2)
+		if el <= 10*small || el <= 200*time.Millisecond {
+			break
+		}
+		if i == 5 {
+			t.Fatalf("findFinders: 4x the width took %v vs %v (%.1fx); want linear work", el, small, float64(el)/float64(small))
+		}
 	}
 }

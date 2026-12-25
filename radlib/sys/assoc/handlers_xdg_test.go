@@ -454,7 +454,7 @@ func TestRegisterOverAlias(t *testing.T) {
 		"[Removed Associations]\napplication/pdf=org.example.Pad.desktop;other.desktop;\n"
 	handlersWrite(t, list, before)
 	types := Types{Files: []FileType{{MIME: "application/x-pdf"}}}
-	if err := RegisterContext(context.Background(), mimeappsApp, types); err != nil {
+	if err := Register(context.Background(), mimeappsApp, types); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := IsDefault(mimeappsApp, types); !ok || err != nil {
@@ -468,7 +468,7 @@ func TestRegisterOverAlias(t *testing.T) {
 	if !strings.Contains(string(b), "[Removed Associations]\napplication/pdf=other.desktop;\n") {
 		t.Errorf("the removal under the alias stays:\n%s", b)
 	}
-	if err := UnregisterContext(context.Background(), mimeappsApp); err != nil {
+	if err := Unregister(context.Background(), mimeappsApp); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(before, "org.example.Pad.desktop;", "", 1)

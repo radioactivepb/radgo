@@ -236,8 +236,8 @@ func (m *Matcher) rank(ctx context.Context, n int, candidate func(i int) string,
 	if len(tb) > 0 && tb[len(tb)-1] == ByIndex {
 		tb = tb[:len(tb)-1]
 	}
-	if m.p.empty {
-		tb = nil
+	if m.p.negated {
+		tb = nil // nothing matched that could order them, as in fzf
 	}
 	forward, withPos := direction(tb)
 
@@ -254,12 +254,8 @@ func (m *Matcher) rank(ctx context.Context, n int, candidate func(i int) string,
 		s := candidate(i)
 		sinceCount++
 		sinceBytes += len(s)
-		var fpos *[]int
-		if withPos {
-			m.pos = m.pos[:0]
-			fpos = &m.pos
-		}
-		r, tr, ok := m.match(s, fpos, forward)
+		m.pos = m.pos[:0]
+		r, ok := m.match(s, withPos, forward)
 		if !ok {
 			continue
 		}
@@ -267,7 +263,7 @@ func (m *Matcher) rank(ctx context.Context, n int, candidate func(i int) string,
 		if !m.p.empty {
 			it.key.points[0] = uint16(65535 - r.Score)
 			for k, t := range tb {
-				it.key.points[k+1] = m.tiebreakValue(t, s, tr)
+				it.key.points[k+1] = m.tiebreakValue(t, s)
 			}
 		}
 		if o.Limit == 0 {
@@ -305,48 +301,42 @@ func cap16(v int) uint16 {
 }
 
 // tiebreakValue computes fzf's buildResult value for one criterion, in
-// runes of the source candidate s. m.t holds s folded; tr is the match
-// in folded indexes.
-func (m *Matcher) tiebreakValue(t Tiebreak, s string, tr termResult) uint16 {
-	tx := &m.t
+// runes of the source candidate s, from where m.last says the match is.
+func (m *Matcher) tiebreakValue(t Tiebreak, s string) uint16 {
 	if t == ByLength {
 		return cap16(m.trimLength(s))
 	}
-	if tr.start >= tr.end || tr.end > len(tx.r) {
+	at := &m.last
+	if !at.ok {
 		return 65535
 	}
-	begin := int(tx.ri[tr.start])
-	end := int(tx.riEnd[tr.end-1])
+	begin, end := at.begin, at.end
 	switch t {
 	case ByChunk:
 		// Widen [begin, end) to the white-space-delimited chunk.
-		bb := int(tx.off[tr.start])
-		eb := int(tx.offEnd[tr.end-1])
 		b, e := begin, end
-		for bb > 0 {
+		for bb := at.beginByte; bb > 0; b-- {
 			r, size := utf8.DecodeLastRuneInString(s[:bb])
 			if unicode.IsSpace(r) {
 				break
 			}
 			bb -= size
-			b--
 		}
-		for eb < tx.srcBytes {
+		for eb := at.endByte; eb < at.searched; e++ {
 			r, size := utf8.DecodeRuneInString(s[eb:])
 			if unicode.IsSpace(r) {
 				break
 			}
 			eb += size
-			e++
 		}
 		return cap16(e - b)
 	case ByPathname:
-		last := -1
-		for i := len(tx.r) - 1; i >= 0; i-- {
-			if c := s[tx.off[i]]; c == '/' || c == '\\' {
-				last = int(tx.ri[i])
-				break
+		last, i := -1, 0
+		for _, r := range s[:at.searched] {
+			if r == '/' || r == '\\' {
+				last = i
 			}
+			i++
 		}
 		if last <= begin {
 			return cap16(begin - last)
@@ -363,7 +353,7 @@ func (m *Matcher) tiebreakValue(t Tiebreak, s string, tr termResult) uint16 {
 			i += size
 		}
 		if t == ByBegin {
-			return cap16(end - white)
+			return cap16(at.minEnd - white)
 		}
 		return cap16(65535 - 65535*(end-white)/(m.trimLength(s)+1))
 	}
@@ -373,7 +363,7 @@ func (m *Matcher) tiebreakValue(t Tiebreak, s string, tr termResult) uint16 {
 // trimLength is the rune count of the searched part of s without
 // leading and trailing white space.
 func (m *Matcher) trimLength(s string) int {
-	s = s[:m.t.srcBytes]
+	s = s[:m.last.searched]
 	n := 0
 	lead, trail := true, 0
 	for _, r := range s {

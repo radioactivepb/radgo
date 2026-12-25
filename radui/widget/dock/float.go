@@ -339,7 +339,7 @@ func (d *Dock) toolOptions(fv *floatView) *widget.ToolWindowOptions {
 		o.Width, o.Height = s.Width, s.Height
 	}
 	if s.Positioned && inPos(s.X) && inPos(s.Y) && len(s.Monitor) <= widget.MaxSavedMonitorName && d.monitorThere(s.Monitor) {
-		o.X, o.Y, o.Positioned = s.X, s.Y, true
+		o.ScreenX, o.ScreenY, o.Positioned = s.X, s.Y, true
 	}
 	return o
 }

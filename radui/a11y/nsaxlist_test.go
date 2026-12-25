@@ -43,8 +43,8 @@ func TestListItemTextMacOS300(t *testing.T) {
 func TestDocumentListIsNoTable300(t *testing.T) {
 	tr := &Tree{Nodes: map[uint64]*Node{
 		2: {ID: 2, Role: RoleList, Children: []uint64{3, 4}},
-		3: {ID: 3, Role: RoleListItem, Name: "•", Row: 1, Rows: 2, Text: &Text{Value: "•"}},
-		4: {ID: 4, Role: RoleListItem, Name: "• b", Row: 2, Rows: 2, Text: &Text{Value: "• b"}},
+		3: {ID: 3, Role: RoleListItem, Name: "•", Pos: 1, SetSize: 2, Text: &Text{Value: "•"}},
+		4: {ID: 4, Role: RoleListItem, Name: "• b", Pos: 2, SetSize: 2, Text: &Text{Value: "• b"}},
 	}}
 	if listTable(tr, tr.Nodes[2]) {
 		t.Error("a document's list is a table")

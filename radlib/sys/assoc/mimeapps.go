@@ -13,7 +13,7 @@ import (
 // that named the program before it registered are not restored: removal
 // takes them out too.
 
-// addedGroup is the comment under a group header that RegisterContext
+// addedGroup is the comment under a group header that Register
 // added, so that removal knows to take the group away again once it is
 // empty. The suffixes say what else was added with it. This is best
 // effort: programs that rewrite the file may drop comments (gio does),
@@ -256,7 +256,7 @@ func (f *textFile) prepend(group, key, desktop string) {
 	}
 }
 
-// prune removes the groups RegisterContext added that are empty again,
+// prune removes the groups Register added that are empty again,
 // and reports whether that leaves nothing of a file it created. A file
 // behind a link counts only if radlib created it behind that link: one
 // the user has since moved there is theirs.

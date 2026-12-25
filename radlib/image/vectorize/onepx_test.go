@@ -192,3 +192,101 @@ func countKinds(sh []Shape) map[Kind]int {
 	}
 	return n
 }
+
+// Strokes 1 px wide in a drawing of wider ones are traced too, dimension
+// lines and hatching among walls, where they were lost with no error. Short
+// hairs are still noise (noise_test.go).
+func TestTrace1pxAmongWider(t *testing.T) {
+	for _, sw := range []float64{3, 4, 5} {
+		g := blank(400, 300)
+		for x := 40.5; x < 380; x += 80 {
+			inkSeg(g, Point{x, 20.5}, Point{x, 280.5}, sw)
+		}
+		for y := 60; y < 260; y += 20 { // from the first wide stroke to the last
+			for x := 40; x < 360; x++ {
+				g.Pix[y*g.Stride+x] = 0
+			}
+		}
+		for y := 65; y < 240; y += 20 { // free, sloping
+			for x := range 28 {
+				g.Pix[(y+x/4)*g.Stride+48+x] = 0
+			}
+		}
+		res, err := Trace(g, &Options{StrokeWidth: sw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		level, sloping := 0.0, 0
+		for _, s := range res.Shapes {
+			dx, dy := math.Abs(s.P0.X-s.P1.X), math.Abs(s.P0.Y-s.P1.Y)
+			switch {
+			case s.Kind != Line:
+				t.Errorf("stroke width %g: %v", sw, s)
+			case dy < 0.5:
+				level += dx
+			case dx > 0.5:
+				sloping++
+			}
+		}
+		if level < 3150 || sloping != 9 {
+			t.Errorf("stroke width %g: %.0f px of the ten level lines of 320, and %d of 9 sloping ones: %s", sw, level, sloping, describe(res.Shapes))
+		}
+	}
+}
+
+// A tint of fine lines must not cost the drawing: with each of its lines Trace
+// had more shapes than it accepts, and the whole page was an error.
+func TestTrace1pxTint(t *testing.T) {
+	for _, every := range []int{5, 9} {
+		const w, h = 1500, 1000
+		g := blank(w, h)
+		for y := 60; y < h-60; y++ {
+			for x := 60; x < 900; x++ {
+				if (x+y)%every == 0 {
+					g.Pix[y*w+x] = 0
+				}
+			}
+		}
+		for x := 1000; x < 1400; x++ { // a dimension line beside it
+			g.Pix[500*w+x] = 0
+		}
+		for i := range 12 {
+			c := 50 + 80*float64(i)
+			inkSeg(g, Point{40, c}, Point{960, c}, 4)
+			inkSeg(g, Point{c, 40}, Point{c, 940}, 4)
+		}
+		res, err := Trace(g, &Options{StrokeWidth: 4, MaxShapes: 1000})
+		if err != nil {
+			t.Errorf("a line every %d px: %v", every, err)
+			continue
+		}
+		long := false
+		for _, s := range res.Shapes {
+			long = long || s.Kind == Line && s.P0.X > 990 && s.P1.X > 990 && s.Length() > 390
+		}
+		if !long {
+			t.Errorf("a line every %d px: the line beside the tint is not drawn", every)
+		}
+	}
+}
+
+// Dust bends, a drawn stroke does not.
+func TestTrace1pxDust(t *testing.T) {
+	const w, h = 600, 400
+	g := blank(w, h)
+	inkSeg(g, Point{20, 20.5}, Point{580, 20.5}, 4)
+	for y := 60; y < 380; y += 20 {
+		for x := 40; x < 560; x += 40 {
+			for k := range 28 { // a hook, 14 px down and 14 across
+				g.Pix[(y+min(k, 14))*w+x+max(k, 14)] = 0
+			}
+		}
+	}
+	res, err := Trace(g, &Options{StrokeWidth: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Shapes) != 1 {
+		t.Errorf("%d shapes, want the one line", len(res.Shapes))
+	}
+}

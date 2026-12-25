@@ -415,6 +415,7 @@ type winWindow struct {
 	client    image.Point // the size of the window's content, at most a pixel less than the framebuffer's
 	fbW, fbH  int
 	presented bool
+	drawn     bool // a frame has been shown, by either path
 
 	gpu  winRender // winrender_windows.go
 	pace framePace
@@ -513,6 +514,10 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if o.Maximized {
 		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
 	}
+	// Before the window shows: until then Windows shows it opaque, and
+	// with its first frame only if that is when it is told (#507).
+	w.translucent = o.Translucent
+	ww.applyEffects()
 	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
@@ -839,6 +844,19 @@ func (ww *winWindow) endSizeMove() {
 // size yet), the rest is filled with the colour of the frame's bottom
 // right pixel rather than left black.
 func (ww *winWindow) paint(dc win32.HDC) {
+	if !ww.drawn && ww.fx.translucent {
+		// Windows starts a window's picture white; a translucent one is
+		// to show what is behind until its first frame (#507).
+		// Not while the card's driver hangs, as for every draw here:
+		// GDI would wait for it.
+		r, ok := ww.gpu.r.(render.WindowsWindow)
+		if ww.free() && !(ok && r.Late()) {
+			if rc, err := win32.GetClientRect(ww.hwnd); err == nil {
+				fillRects(dc, [][4]int{{0, 0, int(rc.Width()), int(rc.Height())}}, seeThrough)
+			}
+		}
+		return
+	}
 	if !ww.presented || ww.memDC == 0 || ww.surf == nil {
 		return
 	}
@@ -1157,7 +1175,7 @@ func (ww *winWindow) copyOut(damage []gfx.Rect) error {
 		}
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
-	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
+	ww.presented, ww.drawn, ww.gpu.fresh, ww.gpu.shown = true, true, false, false
 	ww.gpu.kept, ww.gpu.aside = false, false
 	return nil
 }

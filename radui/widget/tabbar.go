@@ -622,7 +622,7 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 		return
 	}
 	if !t.dragging {
-		if math.Abs(t.logicalX(pos.X)-t.pressX) < 5 {
+		if math.Abs(t.logicalX(pos.X)-t.pressX) < t.Root().slop() {
 			return
 		}
 		t.dragging = true

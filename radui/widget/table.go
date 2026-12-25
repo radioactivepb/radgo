@@ -821,7 +821,11 @@ func (t *Table) Event(e Event) bool {
 			t.endPress() // the app took the column away
 		}
 		if t.press >= 0 {
-			if !t.moving && math.Abs(pe.Pos.X-t.pressX) > 4 {
+			slop := 4.0
+			if r := t.Root(); r != nil && r.touch.emu {
+				slop = touchSlop // a finger jitters more
+			}
+			if !t.moving && math.Abs(pe.Pos.X-t.pressX) > slop {
 				t.moving = true
 				if r := t.Root(); r != nil {
 					r.updateCursor()

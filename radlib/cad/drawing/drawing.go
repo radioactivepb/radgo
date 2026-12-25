@@ -459,6 +459,10 @@ type TextStyle struct {
 	// Name is what [Text].TextStyle refers to.
 	Name string
 	// FontFile is the font file name, such as "arial.ttf" or "txt.shx".
+	// For a bold or italic style with the regular face's file of Arial,
+	// Times New Roman, Courier New, Calibri, Consolas or Verdana, the
+	// writers store the file of that face, as AutoCAD does: "arialbd.ttf"
+	// for "arial.ttf" and Bold.
 	FontFile string
 	// Family is the TrueType family name, such as "Arial". It is used
 	// only when FontFile ends in ".ttf" (in any case, so "ARIAL.TTF" counts);

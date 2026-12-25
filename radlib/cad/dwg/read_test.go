@@ -15,6 +15,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/dxf"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 )
 
 // writerDrawings are the drawings the writer's tests use.
@@ -129,6 +130,7 @@ func testReadRoundTrip(t *testing.T, v Version, write func(*drawing.Drawing) []b
 			want := writerDrawings()[name]
 			normalizeAs(want, v)
 			for i, s := range want.TextStyles {
+				want.TextStyles[i].FontFile = fontfile.Face(s.FontFile, s.Family, s.Bold, s.Italic)
 				// A TrueType style's family defaults to the font file's
 				// name.
 				if s.Family == "" && strings.HasSuffix(s.FontFile, ".ttf") {

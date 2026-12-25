@@ -78,6 +78,7 @@ func TestRoundTrip(t *testing.T) {
 		want := sample()
 		normalize(want)
 		normalize(got)
+		want.TextStyles[0].FontFile = "arialbd.ttf" // the bold face's
 		// Layer "0" is added by the writer.
 		if len(got.Layers) > 0 && got.Layers[0].Name == "0" {
 			got.Layers = got.Layers[1:]

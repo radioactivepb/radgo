@@ -40,6 +40,12 @@ type ScreenshotOptions struct {
 // does not open, read or delete it. Treat its contents as untrusted
 // input (another process wrote it): check its size before decoding.
 //
+// Desktops differ in how they report trouble: GNOME answers a closed
+// interactive picker with ErrFailed, KDE Plasma 5.27 answers
+// ErrCancelled when it cannot save the file (no Pictures folder), and
+// GNOME leaves its permission question or picker on screen when ctx
+// ends.
+//
 // It returns ErrCancelled when the user closes the dialog, ErrFailed
 // when the desktop refuses (some desktops refuse a non-interactive
 // screenshot the user has not allowed), ErrUnavailable (wrapped in the
@@ -103,7 +109,8 @@ func dotSegment(p string) bool {
 // that is not a number is an error). parent identifies the window the
 // picker belongs to, as FileOptions.Parent does; empty means none.
 //
-// It returns ErrCancelled when the user cancels, ErrFailed when the
+// It returns ErrCancelled when the user cancels (GNOME's picker stays
+// on screen when ctx ends), ErrFailed when the
 // desktop refuses, and ErrUnavailable (wrapped in the D-Bus error) when
 // no Screenshot portal runs.
 func (p *Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error) {

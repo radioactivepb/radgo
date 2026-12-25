@@ -97,13 +97,13 @@ func (p *Portal) CanReach(ctx context.Context, host string, port uint32) (bool, 
 // WatchNetwork calls f whenever the network changes; the returned
 // function stops watching.
 func (p *Portal) WatchNetwork(f func()) (stop func(), err error) {
-	return p.subscribe(ifNetworkMonitor, "changed", func(*dbus.Message) { f() })
+	return p.watch(dbus.Match{Sender: busName, Iface: ifNetworkMonitor, Member: "changed"}, func(*dbus.Message) { f() })
 }
 
 // WatchPowerSaver calls f with the new state whenever power saver mode
 // turns on or off.
 func (p *Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error) {
-	return p.bus.Subscribe(context.Background(), dbus.Match{Sender: busName, Path: objPath,
+	return p.watch(dbus.Match{Sender: busName, Path: objPath,
 		Iface: "org.freedesktop.DBus.Properties", Member: "PropertiesChanged", Arg0: ifPowerProfile}, func(m *dbus.Message) {
 		vs, err := m.Values()
 		if err != nil || len(vs) < 2 {

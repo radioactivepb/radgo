@@ -66,9 +66,21 @@ type Portal struct {
 	stops  []func()
 
 	mu       sync.Mutex
-	requests map[string]chan *dbus.Message
+	requests map[string]*pendingRequest // by request object path
+	lost     map[string]bool            // unique names the portal had and gave up
+	losses   int                        // how many times the portal left
 	watchers map[int]func(namespace, key string, value any)
+	calls    callbacks // runs watchers and the Watch functions
 	nextW    int
+}
+
+// pendingRequest is a request waiting for its Response. ch gets the
+// signal, or nil when the portal that was to send it is gone.
+type pendingRequest struct {
+	ch     chan *dbus.Message
+	owner  string // the portal's unique name, once it has answered the call
+	losses int    // Portal.losses when the request was made
+	orphan bool   // the portal had no owner by then; fail on the next loss
 }
 
 // Open connects to the session bus and subscribes to the portal's
@@ -90,7 +102,8 @@ func newPortal(ctx context.Context, bus *dbus.Client) (*Portal, error) {
 	p := &Portal{
 		bus:      bus,
 		prefix:   objPath + "/request/" + sender + "/",
-		requests: map[string]chan *dbus.Message{},
+		requests: map[string]*pendingRequest{},
+		lost:     map[string]bool{},
 		watchers: map[int]func(string, string, any){},
 	}
 	// Responses to requests come as signals; ask for them before any
@@ -107,15 +120,24 @@ func newPortal(ctx context.Context, bus *dbus.Client) (*Portal, error) {
 		return nil, err
 	}
 	p.stops = append(p.stops, stop)
+	// A portal that restarts or crashes never answers the requests it had.
+	stop, err = bus.Subscribe(ctx, dbus.Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus",
+		Member: "NameOwnerChanged", Arg0: busName}, p.ownerChanged)
+	if err != nil {
+		bus.Close()
+		return nil, err
+	}
+	p.stops = append(p.stops, stop)
 	return p, nil
 }
 
 // Close closes the connection; calls in progress return ErrClosed.
 func (p *Portal) Close() error {
+	p.calls.close()
 	p.bus.Close()
 	p.mu.Lock()
-	for h, ch := range p.requests {
-		close(ch)
+	for h, r := range p.requests {
+		close(r.ch)
 		delete(p.requests, h)
 	}
 	p.mu.Unlock()
@@ -128,12 +150,68 @@ func (p *Portal) Bus() *dbus.Client { return p.bus }
 
 func (p *Portal) response(m *dbus.Message) {
 	p.mu.Lock()
-	ch := p.requests[m.Path]
+	r := p.requests[m.Path]
 	delete(p.requests, m.Path)
 	p.mu.Unlock()
-	if ch != nil {
-		ch <- m
+	if r != nil {
+		r.ch <- m
 	}
+}
+
+// ownerChanged fails the requests of a portal that left the bus. It runs
+// after the Response signals that portal had sent, in order.
+func (p *Portal) ownerChanged(m *dbus.Message) {
+	vs, err := m.Values()
+	if err != nil || len(vs) != 3 {
+		return
+	}
+	old, _ := vs[1].(string)
+	if old == "" {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.lost[old] = true
+	p.losses++
+	for h, r := range p.requests {
+		if r.owner == old || r.orphan {
+			delete(p.requests, h)
+			r.ch <- nil
+		}
+	}
+}
+
+// errGone is what a request returns when the portal left the bus before
+// answering it.
+func errGone() error {
+	return fmt.Errorf("%w: the portal left the bus before answering", ErrUnavailable)
+}
+
+// watchOwner records which connection took the request at handle, so
+// that ownerChanged can fail it when that one goes. It reports an error
+// when it has gone already. Errors asking the bus are left alone: the
+// request then waits as if it had not asked.
+func (p *Portal) watchOwner(ctx context.Context, handle string) error {
+	v, err := p.call1(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", busName)
+	var e *Error
+	noOwner := errors.As(err, &e) && e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner"
+	if err != nil && !noOwner {
+		return nil
+	}
+	owner, _ := v.(string)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	r := p.requests[handle]
+	switch {
+	case r == nil: // answered already
+	case noOwner && p.losses != r.losses, p.lost[owner]:
+		return errGone()
+	case noOwner:
+		r.orphan = true // ownerChanged is still to come
+	default:
+		r.owner = owner
+	}
+	return nil
 }
 
 func (p *Portal) settingChanged(m *dbus.Message) {
@@ -146,15 +224,17 @@ func (p *Portal) settingChanged(m *dbus.Message) {
 	}
 	ns, _ := vs[0].(string)
 	key, _ := vs[1].(string)
-	p.mu.Lock()
-	ws := make([]func(string, string, any), 0, len(p.watchers))
-	for _, w := range p.watchers {
-		ws = append(ws, w)
-	}
-	p.mu.Unlock()
-	for _, w := range ws {
-		w(ns, key, vs[2])
-	}
+	p.calls.add(func() {
+		p.mu.Lock()
+		ws := make([]func(string, string, any), 0, len(p.watchers))
+		for _, w := range p.watchers {
+			ws = append(ws, w)
+		}
+		p.mu.Unlock()
+		for _, w := range ws {
+			w(ns, key, vs[2])
+		}
+	})
 }
 
 // subscribe calls f for the portal's signals iface.member.
@@ -222,8 +302,10 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 	opts["handle_token"] = token
 	handle := p.prefix + token
 	ch := make(chan *dbus.Message, 1)
+	pending := &pendingRequest{ch: ch}
 	p.mu.Lock()
-	p.requests[handle] = ch
+	pending.losses = p.losses
+	p.requests[handle] = pending
 	p.mu.Unlock()
 	forget := func() {
 		p.mu.Lock()
@@ -248,35 +330,60 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		forget()
 		handle = got
 		p.mu.Lock()
-		p.requests[handle] = ch
+		p.requests[handle] = pending
 		p.mu.Unlock()
+	}
+	// abandon closes the request, and with it the dialog.
+	abandon := func() {
+		forget()
+		p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")
+	}
+	if err := p.watchOwner(ctx, handle); err != nil {
+		abandon()
+		return nil, err
 	}
 	select {
 	case m, ok := <-ch:
-		if !ok {
+		return answer(m, ok)
+	case <-ctx.Done():
+		abandon()
+		return nil, ctx.Err()
+	case <-p.bus.Done():
+		forget()
+		select {
+		case m, ok := <-ch: // the answer beat the end of the connection
+			return answer(m, ok)
+		default:
 			return nil, ErrClosed
 		}
-		// Only (ua{sv}) is a response; anything else would read as code
-		// 0, success.
-		if m.Sig != "ua{sv}" {
-			return nil, fmt.Errorf("portal: bad response signature %q", m.Sig)
-		}
-		vs, err := m.Values()
-		if err != nil || len(vs) != 2 {
-			return nil, fmt.Errorf("portal: bad response: %v", err)
-		}
-		code, _ := vs[0].(uint32)
-		results, _ := vs[1].(map[string]any)
-		switch code {
-		case 0:
-			return results, nil
-		case 1:
-			return nil, ErrCancelled
-		}
-		return nil, ErrFailed
-	case <-ctx.Done():
-		forget()
-		p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")
-		return nil, ctx.Err()
 	}
+}
+
+// answer reads what arrived on a request's channel: its Response signal,
+// nil when the portal left first, or nothing when the Portal closed.
+func answer(m *dbus.Message, ok bool) (map[string]any, error) {
+	if !ok {
+		return nil, ErrClosed
+	}
+	if m == nil {
+		return nil, errGone()
+	}
+	// Only (ua{sv}) is a response; anything else would read as code
+	// 0, success.
+	if m.Sig != "ua{sv}" {
+		return nil, fmt.Errorf("portal: bad response signature %q", m.Sig)
+	}
+	vs, err := m.Values()
+	if err != nil || len(vs) != 2 {
+		return nil, fmt.Errorf("portal: bad response: %v", err)
+	}
+	code, _ := vs[0].(uint32)
+	results, _ := vs[1].(map[string]any)
+	switch code {
+	case 0:
+		return results, nil
+	case 1:
+		return nil, ErrCancelled
+	}
+	return nil, ErrFailed
 }

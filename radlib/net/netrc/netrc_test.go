@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -38,7 +39,7 @@ func TestFind(t *testing.T) {
 		{"login stray password s\nmachine a login x", "a", Entry{"x", "", ""}, true},
 		// a comment only starts a token
 		{"machine a login x#y password p # note\n", "a", Entry{"x#y", "p", ""}, true},
-		// unterminated quote runs to the end
+		// unterminated quote runs to the end of its line
 		{`machine a login "x y`, "a", Entry{"x y", "", ""}, true},
 		{"machine a\tlogin\r\nx", "a", Entry{"x", "", ""}, true},
 		// keyword at the end of the input
@@ -152,4 +153,42 @@ func FuzzFind(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte, host string) {
 		Find(data, host)
 	})
+}
+
+// No value of one entry comes from another, whatever is wrong with the first.
+func TestFindKeepsEntriesApart(t *testing.T) {
+	const b = "machine b login bob password hunter2 account dept\n"
+	for _, c := range []struct {
+		data string
+		want Entry // for host a; b always gets its own
+	}{
+		{"machine a login alice password #s3cret\n" + b, Entry{"alice", "#s3cret", ""}},
+		{"machine a login #alice password x\n" + b, Entry{"#alice", "x", ""}},
+		{"machine a login alice password x account #1\n" + b, Entry{"alice", "x", "#1"}},
+		{"machine a login alice password \"#s3cret\" # note\n" + b, Entry{"alice", "#s3cret", ""}},
+		// a value may be on a later line, after comments
+		{"machine a login alice password\n# note\n s3cret\n" + b, Entry{"alice", "s3cret", ""}},
+		{"machine a login alice #password old\n password new\n" + b, Entry{"alice", "new", ""}},
+		{"machine a login alice password machine\n" + b, Entry{"alice", "machine", ""}},
+		{"machine a login alice password\n\"machine\"\n" + b, Entry{"alice", "machine", ""}},
+		// a keyword without its value
+		{"machine a login alice password\n" + b, Entry{"alice", "", ""}},
+		{"machine a login alice password\r\n# note\r\n\r\n  " + b, Entry{"alice", "", ""}},
+		{"machine a login\ndefault login guest password guest\n" + b, Entry{}},
+		{"machine a login alice password", Entry{"alice", "", ""}},
+		{"machine a login alice password\nmacdef init\nlogin carol\n\n" + b, Entry{"alice", "", ""}},
+		// a missing end quote
+		{"machine a login alice password \"s3cret\n" + b, Entry{"alice", "s3cret", ""}},
+		{"machine a login alice password \"s3 cret\r\n" + b, Entry{"alice", "s3 cret", ""}},
+		{"machine a login alice password \"s3cret\\\n" + b, Entry{"alice", "s3cret\\", ""}},
+		{"machine a login \"alice\npassword s3cret\n" + b, Entry{"alice", "s3cret", ""}},
+		{"machine\n" + b + "machine a login alice\n", Entry{"alice", "", ""}},
+	} {
+		if got, ok := Find([]byte(c.data), "a"); !ok || got != c.want {
+			t.Errorf("Find(%q, a) = %+v %v, want %+v", c.data, got, ok, c.want)
+		}
+		if got, ok := Find([]byte(c.data), "b"); strings.Contains(c.data, b) && (!ok || got != Entry{"bob", "hunter2", "dept"}) {
+			t.Errorf("Find(%q, b) = %+v %v", c.data, got, ok)
+		}
+	}
 }

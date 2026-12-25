@@ -28,7 +28,7 @@ if ok {
 }
 ```
 
-Tokens may be double\-quoted, as curl 7.84 and later read them: inside quotes white space is kept, and a backslash escapes the next byte (\\n, \\r and \\t stand for newline, carriage return and tab). A "\#" at the start of an unquoted token comments out the rest of the line. A "macdef name" token starts a macro definition, which runs to the next blank line and is skipped. Unknown tokens are ignored.
+Tokens may be double\-quoted, as curl 7.84 and later read them: inside quotes white space is kept, and a backslash escapes the next byte (\\n, \\r and \\t stand for newline, carriage return and tab). A quoted token ends with its line at the latest. A "\#" at the start of an unquoted token comments out the rest of the line, except in a value (the token after "login", say) on its keyword's line: there it is part of the value. A value may be on a later line than its keyword, but a line that starts with an unquoted "machine", "default" or "macdef" never holds one, so a keyword without a value takes nothing from the next entry. A "macdef name" token starts a macro definition, which runs to the next blank line and is skipped. Unknown tokens are ignored.
 
 ### Security
 

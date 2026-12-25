@@ -14,6 +14,9 @@ import (
 
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
+	if b == '\r' {
+		s.rowTurns()
+	}
 	s.lastAtEdge = false
 	s.breakStep(b)
 	switch b {
@@ -134,6 +137,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.prompt.turn.set = false
 	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
@@ -316,6 +320,7 @@ func (s *Screen) saveCursor() {
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
+	s.prompt.turn.set = false
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
 	if s.cur.origin {
@@ -431,6 +436,7 @@ func (s *Screen) moveTo(x, y int) {
 		minY, maxY = s.top, s.bot
 	}
 	s.cur.y = clamp(y, minY, maxY)
+	s.prompt.turn.set = false
 	s.moveToColumn(x)
 }
 
@@ -1094,6 +1100,9 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if t := &s.prompt.turn; t.set && from == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) == s.prompt.at.Line+t.below {
+			t.erased = true
+		}
 		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
 			s.repaintFirstRow()
 			from, to = min(from, s.cols), s.cols

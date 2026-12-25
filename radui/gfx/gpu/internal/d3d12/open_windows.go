@@ -287,6 +287,7 @@ func (d *Device) setup(o Options) error {
 	if d.zeros, err = d.newBuffer(heapUpload, 1); err != nil {
 		return err
 	}
+	clear(d.zeros.mem)
 	return d.newPipelines()
 }
 
@@ -381,6 +382,9 @@ func (d *Device) Close() {
 		return
 	}
 	d.released = true
+	if d.screen != nil {
+		d.screen.giveUp()
+	}
 	idle := d.fence == 0 || d.idle(d.last, d.lim.slot)
 	d.life.Lock()
 	defer d.life.Unlock()

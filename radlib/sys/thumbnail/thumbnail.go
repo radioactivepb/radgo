@@ -78,7 +78,7 @@
 // cache only; sharing with Nautilus, Dolphin and Thunar has not yet been
 // checked on a real desktop. The macOS and Windows private cache is
 // tested on GitHub's machines, the macOS one on a real Mac (Apple
-// silicon, macOS 27) too.
+// silicon, macOS 27) and the Windows one on a PC too.
 package thumbnail
 
 import (

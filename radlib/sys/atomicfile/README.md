@@ -50,7 +50,7 @@ Temporary files are named ".name.tmp\-" plus random hex in the target's folder; 
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested on Linux, and by CI on GitHub's Windows and macOS runners.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested on Linux, on a Windows 11 PC, and by CI on GitHub's Windows and macOS runners.
 
 ## Index
 
@@ -101,7 +101,7 @@ Symbolic links are not followed: a link at src is moved itself, and a link at ds
 
 The error matches fs.ErrExist when something is at dst, fs.ErrNotExist when src or the folder for dst is missing, and errors.ErrUnsupported where the system or the file system cannot rename without replacing (a BSD, an old Linux kernel, many network file systems). RenameNoReplace then does nothing: it does not look first and rename afterwards, which could overwrite, and a program that accepts that risk must do so itself. On Linux a file system refuses the request with "invalid argument", so a name it does not allow can be reported as unsupported too.
 
-On Windows a file or folder that another program has open often cannot be renamed. RenameNoReplace tries again while Windows reports a sharing violation or access denied, until ctx ends; the error then matches both ctx.Err() and Windows's error. A program running from inside a folder keeps it busy for as long as it runs, and a permission that is missing looks the same, so give ctx a deadline. Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
+On Windows a file or folder that another program has open often cannot be renamed. RenameNoReplace tries again while Windows reports a sharing violation or access denied, until ctx ends; the error then matches both ctx.Err() and Windows's error. A program running from inside a folder keeps it busy for as long as it runs, and a permission that is missing looks the same, so give ctx a deadline; without one it is 10 seconds. Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
 
 When RenameNoReplace returns nil, dst has what was at src and, as for Rename, the folders are synced so that the move is on disk (the contents of a file are not: sync a file you wrote yourself first). When it returns an error nothing was moved, except for an error from that final folder sync.
 

@@ -18,6 +18,8 @@ func TestReportedDir(t *testing.T) {
 		{`/\server\share`, `/\server\share`, ""},
 		{`/\\server\share`, `/\\server\share`, ""},
 		{`//?/UNC/server/share`, "/?/UNC/server/share", ""},
+		{"/??/UNC/server/share", "/??/UNC/server/share", ""},
+		{`/??\UNC\server\share`, `/??\UNC\server\share`, ""},
 	} {
 		if got := reportedDir(tt.path, false); got != tt.unix {
 			t.Errorf("reportedDir(%q, unix) = %q, want %q", tt.path, got, tt.unix)

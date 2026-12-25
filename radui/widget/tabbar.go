@@ -465,6 +465,13 @@ func (t *TabBar) Paint(p *Painter) {
 	p.Restore()
 }
 
+// overflows reports whether the tabs are wider than the bar, which then
+// scrolls.
+func (t *TabBar) overflows() bool {
+	n := len(t.tabX)
+	return n > 0 && t.tabX[n-1] > t.rect.W
+}
+
 // Event handles an input event for the TabBar and reports whether it used it (Widget).
 func (t *TabBar) Event(e Event) bool {
 	switch e := e.(type) {
@@ -533,8 +540,12 @@ func (t *TabBar) Event(e Event) bool {
 					d = -d // sideways scrolling is physical; the offset runs from the right
 				}
 			}
-			if n := len(t.tabX); n > 0 && t.tabX[n-1] > t.rect.W {
-				t.scroll = clamp(t.scroll+d*40, 0, t.tabX[n-1]-t.rect.W)
+			if t.overflows() {
+				step := 40.0
+				if e.Precise {
+					step = 10 // the window reports touchpad pixels / 10
+				}
+				t.scroll = clamp(t.scroll+d*step, 0, t.tabX[len(t.tabX)-1]-t.rect.W)
 				t.Invalidate()
 				return true
 			}
@@ -611,7 +622,7 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 		return
 	}
 	if !t.dragging {
-		if math.Abs(t.logicalX(pos.X)-t.pressX) < 5 {
+		if math.Abs(t.logicalX(pos.X)-t.pressX) < t.Root().slop() {
 			return
 		}
 		t.dragging = true

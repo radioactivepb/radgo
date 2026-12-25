@@ -15,25 +15,25 @@ import (
 )
 
 // A cancelled context is refused before anything is written.
-func TestRegisterContextDone(t *testing.T) {
+func TestRegisterDone(t *testing.T) {
 	home := sandbox(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	app := App{ID: "org.example.App", Name: "Example"}
-	if err := RegisterContext(ctx, app, types); !errors.Is(err, context.Canceled) {
-		t.Errorf("RegisterContext: %v, want context.Canceled", err)
+	if err := Register(ctx, app, types); !errors.Is(err, context.Canceled) {
+		t.Errorf("Register: %v, want context.Canceled", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local/share/applications/org.example.App.desktop")); err == nil {
 		t.Error("desktop file written under a cancelled context")
 	}
-	if err := UnregisterContext(ctx, app); !errors.Is(err, context.Canceled) {
-		t.Errorf("UnregisterContext: %v, want context.Canceled", err)
+	if err := Unregister(ctx, app); !errors.Is(err, context.Canceled) {
+		t.Errorf("Unregister: %v, want context.Canceled", err)
 	}
 }
 
 // ctx bounds the cache refresh: a refresh tool that hangs is stopped at
 // the deadline, the error wraps it, and the files stay written.
-func TestRegisterContextRefresh(t *testing.T) {
+func TestRegisterRefresh(t *testing.T) {
 	home := sandbox(t)
 	bin := t.TempDir()
 	for _, name := range []string{"update-desktop-database", "update-mime-database"} {
@@ -46,9 +46,9 @@ func TestRegisterContextRefresh(t *testing.T) {
 	defer cancel()
 	app := App{ID: "org.example.App", Name: "Example"}
 	start := time.Now()
-	err := RegisterContext(ctx, app, types)
+	err := Register(ctx, app, types)
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("RegisterContext: %v, want context.DeadlineExceeded", err)
+		t.Errorf("Register: %v, want context.DeadlineExceeded", err)
 	}
 	if d := time.Since(start); d > testutil.ScaleMax(10*time.Second, 15*time.Second) { // below the 20 s refresh timeout
 		t.Errorf("took %v", d)

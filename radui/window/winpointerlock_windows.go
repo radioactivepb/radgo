@@ -9,8 +9,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-// Pointer lock and custom cursors on Windows (#279). Untested on real
-// Windows.
+// Pointer lock and custom cursors on Windows (#279). The lock was tested by
+// script on a Windows 11 PC, not tried by hand; custom cursors have not run
+// on one.
 //
 // The lock registers the window for raw mouse input (usage page 1,
 // usage 2) and reports each WM_INPUT's lLastX and lLastY, mouse counts

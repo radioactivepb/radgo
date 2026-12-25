@@ -37,8 +37,9 @@ type plotter struct {
 
 	dashed  int // dashes drawn so far
 	letters int // of the text so far, see maxLetters
-	faces   map[*drawing.TextStyle]*face
-	runes   map[rune]bool // of the text so far, but ASCII
+	faces   styleFaces
+	found   map[*drawing.TextStyle]bool // the styles that spendStyle counted
+	runes   map[rune]bool               // of the text so far, but ASCII
 	ticks   int
 	err     error // of ctx or the canvas
 	maxWork int64 // see baseWork; what is done is in pen.work
@@ -49,7 +50,7 @@ type plotter struct {
 }
 
 func newPlotter(ctx context.Context, d *drawing.Drawing, o *Options) *plotter {
-	p := &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o), faces: map[*drawing.TextStyle]*face{}, maxWork: math.MaxInt64}
+	p := &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o), found: map[*drawing.TextStyle]bool{}, maxWork: math.MaxInt64}
 	p.pen.end = p.check
 	return p
 }

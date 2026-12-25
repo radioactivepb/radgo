@@ -31,9 +31,10 @@ const (
 // better. The zero Fonts has only that font. A Fonts is safe for concurrent
 // use; it must not be copied.
 type Fonts struct {
-	mu     sync.Mutex
-	given  []*face
-	system bool
+	cleared int // how often open was emptied
+	mu      sync.Mutex
+	given   []*face
+	system  bool
 
 	ready   bool
 	stroke  map[rune]*glyph
@@ -181,11 +182,37 @@ type letter struct {
 	scale float64 // of the glyph's units
 }
 
+// styleFaces keeps the font of each style of one drawing. It is emptied when
+// the Fonts closes its fonts: each would else be kept here, once for every time
+// that it was opened again.
+type styleFaces struct {
+	cleared int // Fonts.cleared when m was begun
+	m       map[*drawing.TextStyle]*face
+}
+
+func (s *styleFaces) get(ts *drawing.TextStyle, cleared int) (*face, bool) {
+	if s == nil || s.cleared != cleared {
+		return nil, false
+	}
+	x, ok := s.m[ts]
+	return x, ok
+}
+
+func (s *styleFaces) set(ts *drawing.TextStyle, x *face, cleared int) {
+	if s == nil {
+		return
+	}
+	if s.m == nil || s.cleared != cleared {
+		s.m, s.cleared = map[*drawing.TextStyle]*face{}, cleared
+	}
+	s.m[ts] = x
+}
+
 // layout sets s in one line that starts at 0, and returns how wide it is. It
 // gives up when stop returns true. faces, if not nil, keeps the font of each
 // style for the next call: finding it can take long, and f only remembers so
 // many.
-func (f *Fonts) layout(s string, ts *drawing.TextStyle, faces map[*drawing.TextStyle]*face, stop func() bool) ([]letter, float64) {
+func (f *Fonts) layout(s string, ts *drawing.TextStyle, faces *styleFaces, stop func() bool) ([]letter, float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.ready {
@@ -209,7 +236,7 @@ func (f *Fonts) layout(s string, ts *drawing.TextStyle, faces map[*drawing.TextS
 		return r
 	}, s)
 
-	main, ok := faces[ts]
+	main, ok := faces.get(ts, f.cleared)
 	if !ok {
 		style := *ts
 		style.Name = ""
@@ -220,9 +247,7 @@ func (f *Fonts) layout(s string, ts *drawing.TextStyle, faces map[*drawing.TextS
 			}
 			f.styles[style] = main
 		}
-		if faces != nil {
-			faces[ts] = main
-		}
+		faces.set(ts, main, f.cleared)
 	}
 	var out []letter
 	x := 0.0
@@ -423,6 +448,7 @@ func (f *Fonts) load(m sysfont.Font, weight int) *face {
 	}
 	if len(f.open) >= maxFaces {
 		// Texts at hand keep what they use.
+		f.cleared++
 		clear(f.open)
 		clear(f.styles)
 		clear(f.instead)

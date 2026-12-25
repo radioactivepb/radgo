@@ -132,12 +132,13 @@ func (p *plotter) spend(s string) bool {
 
 // spendStyle is spend for the font of ts, which has to be found once.
 func (p *plotter) spendStyle(ts *drawing.TextStyle) bool {
-	if _, ok := p.faces[ts]; ok {
+	if p.found[ts] {
 		return true
 	}
 	if p.letters >= maxLetters {
 		return false
 	}
+	p.found[ts] = true
 	p.letters += styleCost
 	return true
 }
@@ -167,7 +168,7 @@ func (p *plotter) text(e *drawing.Text) {
 	if rough {
 		width = 0.8 * float64(min(len(e.Value), maxRunes)) // about
 	} else {
-		letters, width = p.o.Fonts.layout(e.Value, ts, p.faces, p.check)
+		letters, width = p.o.Fonts.layout(e.Value, ts, &p.faces, p.check)
 		if p.err != nil {
 			return
 		}

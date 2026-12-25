@@ -9,7 +9,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; Windows support is still marked experimental (details below).
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what on Windows is Experimental or untried is listed under [Windows](#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **Few dependencies.** RadUI uses only the Go standard library and RadLib. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -34,11 +34,9 @@ tests run on GitHub's Macs and passed on a real one before 0.7.0, the
 clipboard test apart, and its accessibility adapter (NSAccessibility) is
 tested in-process and with VoiceOver. What is not yet proven is named
 under Known gaps. Intel Macs are compiled and vetted only.
-Windows support is **experimental**: it is tested on
-GitHub's Windows machines and has had little time on real Windows.
-Popups and drag and drop were tried there with 0.3, and Narrator has
-read a document and followed typing; inline input methods and NVDA were
-not tried (see Known gaps).
+Windows is **supported**: it is tested on GitHub's Windows
+machines and on Windows 11 PCs; [Windows](#windows) lists the parts
+that are not.
 [PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
 [DECISIONS.md](../DECISIONS.md) records the decisions made and why.
 
@@ -111,15 +109,15 @@ short quick start; `go doc` on it is the reference.
 |---|---|---|
 | `gfx` | Working | Aliases of radlib-go's `image/gfx` (radui's rasterizer, moved there so other radlib packages can draw), so the two packages share one set of types. CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
-| `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
+| `window` | Working on Wayland, macOS and Windows; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
-| `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
+| `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon; 0.7: the driver in a helper process there too | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
-| `widget/tray` | Stable | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
+| `widget/tray` | Stable | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows and macOS run by test and not looked at). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
@@ -852,6 +850,34 @@ useful under a headless compositor.
 - The glyph cache is an LRU with a byte budget (`Renderer.Budget`, 4 MiB
   by default). `Renderer.CacheSize` reports what it holds.
 
+## Windows
+
+Windows is supported on amd64, arm64 and 32-bit x86: the tests run on
+GitHub's Windows machines on all three, and parts were tried on Windows
+11 PCs, as the table says. A part that is Experimental may change in a minor release; a part
+that is untried may work, and nobody has seen it work.
+
+| Part | On Windows |
+|---|---|
+| Windows, title bars, window states, per-monitor DPI, cursors | Supported. Custom title bars were tested by script, not tried by hand |
+| Keyboard and text, mouse and wheel | Supported |
+| Drawing, text and widgets (`gfx`, `text`, `widget`) | Supported |
+| Popups, file dialogs, dark mode and accent colour | Supported |
+| Clipboard | Supported. The rich clipboard was tried by hand only in part |
+| Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
+| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
+| Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
+| Terminal (`widget/terminal`) | Experimental, as on every system |
+| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
+| Printing (`widget/print`) | Experimental, and untried on a PC |
+| Input methods | Untried with a real input method; tested with stand-ins |
+| Touch, pen and touchpad gestures | Untried with devices |
+| Pointer lock | Experimental, as on every system: checked by script on a PC |
+| Custom cursors | Experimental, as on every system: untried on a PC |
+| Window icon, size limits | Supported: checked by script on a PC |
+| The attention flash | Run on a PC by test; nobody has looked at it |
+| A second screen, sleep and wake | Untried |
+
 ## Known gaps
 
 - **macOS.** Windows, frames, keyboard, text, input methods (dead keys,
@@ -873,7 +899,7 @@ useful under a headless compositor.
   screen changes while the graphics card draws; a page from a printer;
   updating an installed app and restarting it; Intel Macs.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
-- **Windows.** Experimental, with little time on real Windows. Windows,
+- **Windows.** [Windows](#windows) says what is supported. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
   dialogs work. Popups (menus, dropdown lists, tooltips) are native
@@ -881,22 +907,21 @@ useful under a headless compositor.
   Windows 11 with 0.3. Drag and drop (OLE) takes and offers the
   same types as the clipboard (files, links, text, HTML, PNG, RTF and
   MIME-named formats) and shows Explorer's drag image; it was tried on
-  Windows 11 with 0.3, where a picture dragged from a web browser failed
-  (fixed since, not tried by hand again). Such a picture should arrive as
+  Windows 11 with 0.3, and with 0.4.1 drags from and to Edge and Chrome
+  and mails from the new Outlook were tried. A picture from a browser should arrive as
   a picture (#65), and so should a single picture attached to a mail,
   which is untested. Other virtual files, dropped from a mail app
   or a zip folder, arrive as a `text/uri-list` of files written to a
-  temporary folder (#65, untested with Outlook and Explorer): copy what
+  temporary folder (#65; a zip folder in Explorer is untried): copy what
   you keep before the App closes, which removes them. An image dragged
   out is offered as a file too (#119), in the same folder. Not yet: a
   drag image for drags out. Input methods
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
-  experimental. On Windows 11 (x64) Narrator was heard reading a
-  document and following typing in text fields; the rest of
-  a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights have not
-  been tried. Native popups are served from their own windows (#36),
+  experimental. [Windows](#windows) says what Narrator was checked with
+  on Windows 11 (x64); NVDA and Accessibility Insights have not been
+  tried. Native popups are served from their own windows (#36),
   checked against a fake UI Automation and on GitHub's Windows machines,
   not with a screen reader. Content is redrawn during a live resize or
   move (the windows run on their own UI thread); this was checked by
@@ -923,9 +948,8 @@ useful under a headless compositor.
   against a fake compositor only (no touchscreen, tablet or touchpad);
   the Windows and macOS input code has not been tried with real devices.
   On Windows and macOS the rich clipboard was tried by hand only in part,
-  and the window size, icon and monitor calls not at all (see the package
-  doc); tests set window sizes on a real Mac, but not the icon or the
-  monitor calls. Dialogs are drawn inside the
+  and `SetIcon` and `SetMaxSize` were checked on a Windows 11 PC, those and
+  the monitor calls on a Mac (see the package doc). Dialogs are drawn inside the
   window unless the app calls `Root.ShowDialogWindow` or sets
   `Root.DialogWindows`, which open them in windows of their own (new in
   0.3, tried by hand on Windows 11 and macOS only). Popups on macOS are dismissed

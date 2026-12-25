@@ -43,9 +43,12 @@ func ExampleNewClient_errors() {
 	_, err = sasl.NewClient(sasl.XOAuth2, sasl.Credentials{Username: "a"}) // no token
 	fmt.Println(errors.Is(err, sasl.ErrInvalidCredentials))
 
-	fmt.Printf("%q\n", sasl.Choose([]string{"GSSAPI"}, sasl.Credentials{Username: "a"}))
+	fmt.Printf("%q\n", sasl.Choose([]string{"GSSAPI"}, sasl.Credentials{Username: "a"}, true))
+	// Without TLS, PLAIN would send the password in the clear.
+	fmt.Printf("%q\n", sasl.Choose([]string{"PLAIN"}, sasl.Credentials{Username: "a", Password: "b"}, false))
 	// Output:
 	// true
 	// true
+	// ""
 	// ""
 }

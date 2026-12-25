@@ -161,9 +161,10 @@ is that the role, name, value and state are all there and right.
     contents from the start "Type here...". Ctrl-Option-Right/Left move
     by word, VO-Shift-Up/Down... Expected: line navigation with Up/Down
     arrows reads the current line.
-44. The rich text: "Rich text mixes bold, ..." as static text, with a
-    "links, link" inside. VO-Space on the link. Expected: status
-    "Link: https://example.com".
+44. The rich text, which takes the keyboard focus: a group named
+    "Rich text mixes bold, ...". VO-Shift-Down: the text before the
+    link, "link, links", the text after it. VO-Space on the link.
+    Expected: status "Link: https://example.com". VO-Shift-Up.
 
 ## G. Lists tab
 
@@ -232,17 +233,19 @@ is that the role, name, value and state are all there and right.
 ## I. Markdown tab
 
 56. "Markdown" tab: a text area with the source and, beside it, the
-    preview: "Markdown, heading level 1", paragraphs, a "links, link",
-    task checkboxes ("Task lists, checked" / unchecked), quote, table,
+    preview: "Markdown, heading level 1", paragraphs, then the text
+    before the link, "link, links" and the text after it, each on its
+    own VO-Right with no group to enter (issue #467), task checkboxes ("Task lists, checked" / unchecked), quote, table,
     code. Record anything read as an empty group.
 56b. Add to the source `- first item`, `- see [the
     docs](https://example.com)` and `  - nested` (two spaces first),
     each on a line of its own. VO-Right through the preview. Expected:
     "list", then each item once, with its bullet ("bullet, first
     item"), and no stop on a bullet alone. The second item holds its
-    link and the nested list, and both can be reached (VO-Shift-Down
-    into the item). Record what an item with something under it says,
-    and whether its text is said twice.
+    text, its link and the nested list, and each can be reached
+    (VO-Shift-Down into the item), the link said as a link (#467).
+    Record what an item with something under it says, and whether its
+    text is said twice.
 
 ## J. More tab
 

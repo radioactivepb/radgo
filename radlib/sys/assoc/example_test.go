@@ -27,7 +27,7 @@ func Example() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if ok, _ := assoc.IsDefault(app, types); !ok {
-		if err := assoc.RegisterContext(ctx, app, types); err != nil {
+		if err := assoc.Register(ctx, app, types); err != nil {
 			log.Print(err)
 		}
 	}
@@ -48,7 +48,7 @@ func ExampleShowDefaultAppsSettings() {
 	app := assoc.App{ID: "org.example.App", Name: "Example"}
 	types := assoc.Types{Schemes: []string{"example"}}
 	ctx := context.Background()
-	if err := assoc.RegisterContext(ctx, app, types); err != nil {
+	if err := assoc.Register(ctx, app, types); err != nil {
 		log.Print(err)
 		return
 	}

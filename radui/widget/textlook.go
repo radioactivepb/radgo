@@ -11,11 +11,19 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
+// TextRendering says how text should be fitted to a screen's pixels:
+// values for text.Renderer's fields of the same names. The zero value is
+// unhinted grey text. More fields may be added.
+type TextRendering struct {
+	Hinting   text.Hinting   // as text.Renderer.Hinting
+	Subpixel  text.Subpixel  // as text.Renderer.Subpixel
+	LCDFilter text.LCDFilter // as text.Renderer.LCDFilter
+}
+
 // TextRenderingHost is implemented by hosts that say how text should be
-// fitted to their screen's pixels: the values for text.Renderer's fields
-// of the same names. The Root asks before each frame and repaints
-// everything when the answer changes. The subpixel order is used only for
-// what Frame paints into the host's own framebuffer.
+// fitted to their screen's pixels. The Root asks before each frame and
+// repaints everything when the answer changes. The subpixel order is used
+// only for what Frame paints into the host's own framebuffer.
 //
 // A *window.Window needs no such method: for one the Root follows the
 // desktop's text settings on Linux and the BSDs (sysfont.Rendering), hints
@@ -24,7 +32,7 @@ import (
 // as in tests with an offscreen host, text is drawn unhinted in grey.
 type TextRenderingHost interface {
 	// TextRendering returns how to draw text now.
-	TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter)
+	TextRendering() TextRendering
 }
 
 // textLook is how text is fitted to pixels.
@@ -44,7 +52,8 @@ func (r *Root) hostTextLook(h any) textLook {
 	var l textLook
 	switch h := h.(type) {
 	case TextRenderingHost:
-		l.hinting, l.subpixel, l.filter = h.TextRendering()
+		t := h.TextRendering()
+		l = textLook{t.Hinting, t.Subpixel, t.LCDFilter}
 	case *window.Window:
 		if runtime.GOOS == "windows" {
 			l = windowsTextLook(h.Subpixel())

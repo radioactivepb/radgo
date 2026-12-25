@@ -56,11 +56,11 @@
 //
 // Experimental: new in 0.3. The D-Bus signal is tested on a private bus
 // against the signal's documented form (the Unity LauncherEntry API as
-// libunity sends it), not yet against a real launcher. The Windows and
-// macOS backends compile for amd64 and arm64 (Windows also 386) but have
-// not yet run on Windows or a Mac; in particular the Windows urgent
-// (task bar flash) path, like the rest of the Windows backend, has not
-// been run on Windows.
+// libunity sends it), not yet against a real launcher. The Windows
+// backend's calls have run on a Windows 11 PC by test, without errors;
+// nobody has looked at what they show there. On a Mac (macOS 27) the
+// badge was set and read back and the progress bar put in the Dock tile,
+// before 0.7.0; nobody has looked at the tile.
 package launcher
 
 import (

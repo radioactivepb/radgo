@@ -47,7 +47,7 @@
 //
 // # Status
 //
-// Experimental. On Linux (kernel 6.18, in a virtual machine) the list,
+// Experimental: on Linux (kernel 6.18, in a virtual machine) the list,
 // free space and Containing were compared with findmnt and df, and Watch
 // was run over mounts, remounts and unmounts of tmpfs, ramfs, ext4 and
 // bind mounts in a private namespace. Mount, Unmount and Eject were run

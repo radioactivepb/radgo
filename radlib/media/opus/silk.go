@@ -37,6 +37,7 @@ type silkChannel struct {
 	voiced  bool                    // the last frame of this packet was
 	coded   bool                    // there was one before in this packet
 	index   int                     // of the last gain
+	lost    bool                    // the last frame was filled in
 	lag     int                     // the last primary pitch lag
 	gain    int32                   // that lpc and res are divided by, in Q16
 	lsf     [16]int32               // Q15
@@ -83,6 +84,7 @@ func (s *silkDecoder) reset() {
 
 func (c *silkChannel) reset() {
 	c.ready = false
+	c.lost = false
 	c.gain = 1 << 16
 	clear(c.lpc[:])
 	clear(c.out[:])
@@ -422,6 +424,14 @@ func (c *silkChannel) synthesize(f *silkFrame, khz, subframes int) {
 		c.filters[0] = c.filters[1]
 	}
 	c.lsf = lsf
+	if c.lost {
+		// A sharp filter that starts from sound other than the encoder had
+		// can make it many times louder. A channel that was reset since
+		// the loss starts from silence and needs no change.
+		soften(c.filters[0][:order])
+		soften(c.filters[1][:order])
+		c.lost = false
+	}
 
 	// Excitation (section 4.2.7.8.6).
 	seed := f.seed
@@ -479,6 +489,17 @@ func (c *silkChannel) synthesize(f *silkFrame, khz, subframes int) {
 	h.level = rms(c.exc[total-n : total])
 	h.fade = 1
 	h.seed = seed
+}
+
+// soften makes the peaks of the filter a wider and lower, as appendix A does
+// after a loss.
+func soften(a []int32) {
+	const factor = 63570 // about 0.97, in Q16
+	f := int32(factor)
+	for k, v := range a {
+		a[k] = int32((int64(v)*int64(f) + 1<<15) >> 16)
+		f += (f*(factor-1<<16) + 1<<15) >> 16
+	}
 }
 
 // scale makes gain that of the sound from at on, and returns 2^47/gain. The

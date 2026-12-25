@@ -158,9 +158,9 @@ type Run struct {
 	// TextBox is the content of a text box or shape anchored at this run
 	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
 	// the two Word writes for each box) and nests them at most 8 deep;
-	// Write writes the content as ordinary paragraphs after the run's
-	// paragraph. Text and Markdown leave text boxes out; TextWith and
-	// MarkdownWith include them.
+	// Write writes a text box (since 0.6; see TextBox). Text and Markdown
+	// leave text boxes out, except that Markdown keeps their pictures;
+	// TextWith and MarkdownWith include them.
 	//
 	// Experimental: new in 0.3.
 	TextBox *TextBox
@@ -168,10 +168,126 @@ type Run struct {
 
 // TextBox is the content of a text box or shape.
 //
+// Write writes a rectangular text box in the body, headers and footers.
+// Word has no text boxes inside text boxes, footnotes, endnotes or
+// comments: there the content is written as ordinary paragraphs after the
+// run's paragraph. Comment markers and note references inside a box, which
+// Word does not have either, are left out. A picture inside a box is a
+// run in the box's Blocks; before 0.6, Read returned it as a run of the
+// paragraph the box is anchored in. Markdown without
+// TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline
+// are new in 0.6 and Experimental.
+//
+// Read takes a box's size, place and look from its DrawingML drawing, and
+// from the VML copy only the colours the drawing leaves to the theme. It
+// also keeps the file's margins around the text, which Write writes back; a
+// box made by hand has Word's default ones (7.2 points left and right, 3.6
+// top and bottom).
+//
 // Experimental: new in 0.3.
 type TextBox struct {
 	Blocks []Block
+	// Width and Height are the box's size in points. A zero Width means
+	// the width of the text (the column, table or page); a zero Height
+	// makes a floating box grow to fit its text, and gives a box in the
+	// line a height estimated from its text.
+	Width, Height float64
+	// Float places the box at a position on the page, with the text
+	// wrapping around it; nil puts it in the line, as a large character.
+	Float *BoxPosition
+	// Fill is the background colour as RRGGBB hex, "" for none.
+	Fill string
+	// Outline is the border's colour as RRGGBB hex, "" for black, or
+	// "none" for no border.
+	Outline string
+	// insets are the file's left, top, right and bottom text margins in
+	// EMU; nil means Word's defaults.
+	insets *[4]int64
 }
+
+// BoxPosition places a floating text box.
+//
+// Experimental: new in 0.6.
+type BoxPosition struct {
+	// X and Y are the box's top-left corner, in points from the origin
+	// that HFrom and VFrom name.
+	X, Y float64
+	// HFrom is what X is measured from: OriginDefault is the column.
+	// VFrom is what Y is measured from: OriginDefault is the anchoring
+	// paragraph.
+	HFrom, VFrom BoxOrigin
+	// HAlign and VAlign align the box within HFrom and VFrom; when set,
+	// X or Y is not used. Word aligns vertically only within the margin
+	// or page, so VAlign with VFrom OriginDefault means OriginMargin.
+	HAlign BoxHAlign
+	VAlign BoxVAlign
+	// Wrap is how text goes around the box.
+	Wrap BoxWrap
+	// Behind puts the box behind the text rather than in front of it.
+	Behind bool
+}
+
+// BoxOrigin is what a floating text box's position is measured from: ""
+// (the column or the anchoring paragraph), "margin" or "page".
+//
+// Experimental: new in 0.6.
+type BoxOrigin string
+
+// Origins of a box's position.
+//
+// Experimental: new in 0.6.
+const (
+	OriginDefault BoxOrigin = ""       // the column for X, the anchoring paragraph for Y
+	OriginMargin  BoxOrigin = "margin" // the page's margin
+	OriginPage    BoxOrigin = "page"   // the page's edge
+)
+
+// BoxHAlign is a floating text box's horizontal alignment: "" (placed by
+// X), "left", "center" or "right".
+//
+// Experimental: new in 0.6.
+type BoxHAlign string
+
+// Horizontal alignments of a box.
+//
+// Experimental: new in 0.6.
+const (
+	HAlignNone   BoxHAlign = ""       // placed by X
+	HAlignLeft   BoxHAlign = "left"   // at the left
+	HAlignCenter BoxHAlign = "center" // in the middle
+	HAlignRight  BoxHAlign = "right"  // at the right
+)
+
+// BoxVAlign is a floating text box's vertical alignment: "" (placed by
+// Y), "top", "center" or "bottom".
+//
+// Experimental: new in 0.6.
+type BoxVAlign string
+
+// Vertical alignments of a box.
+//
+// Experimental: new in 0.6.
+const (
+	VAlignNone   BoxVAlign = ""       // placed by Y
+	VAlignTop    BoxVAlign = "top"    // at the top
+	VAlignCenter BoxVAlign = "center" // in the middle
+	VAlignBottom BoxVAlign = "bottom" // at the bottom
+)
+
+// BoxWrap is how text goes around a floating text box: "" on both sides,
+// "topAndBottom" or "none".
+//
+// Experimental: new in 0.6.
+type BoxWrap string
+
+// Ways text goes around a box.
+//
+// Experimental: new in 0.6.
+const (
+	WrapBothSides    BoxWrap = ""             // on both sides of the box
+	WrapTopAndBottom BoxWrap = "topAndBottom" // above and below only
+	WrapNone         BoxWrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 
 // Comment is a reviewer comment.
 //
@@ -182,6 +298,19 @@ type Comment struct {
 	Date time.Time
 	// Blocks is the comment's text.
 	Blocks []Block
+	// Parent is the ID in Document.Comments of the comment this one
+	// replies to, 0 for a comment of its own. Word threads are one level
+	// deep, so Write files a reply to a reply under the first comment. A
+	// reply whose ID no run marks is anchored over the same text as the
+	// comment it answers, so adding a reply needs no new markers. A Parent
+	// that names no comment is ignored.
+	//
+	// Experimental: new in 0.6.
+	Parent int
+	// Done marks a comment (and its thread) as resolved.
+	//
+	// Experimental: new in 0.6.
+	Done bool
 }
 
 // Image is a picture in the document.

@@ -3,14 +3,17 @@ package widget
 import (
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/a11ypopup"
+	"git.radon.win/radon/radgo/radui/internal/lostkey"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -253,10 +256,24 @@ type Root struct {
 	// the window is fullscreen, or the dialog's window does not open.
 	// The zero value keeps in-window dialogs. Experimental.
 	DialogWindows bool
+	// DialogSheets shows the Root's dialog windows (ShowDialogWindow,
+	// and so every ShowDialog while DialogWindows is on) as macOS
+	// sheets, attached under the window's title bar
+	// (window.Options.Sheet). A sheet has no title bar and no close
+	// button: give the dialog a Cancel button or OnCancel, which Escape
+	// runs. With it, ShowDialog uses a sheet in a fullscreen window too.
+	// It has no effect on other platforms, and none on dialogs drawn
+	// inside the window. Dialogs shown from a sheet are sheets on it.
+	// Off by default.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
-	// where the host cannot), the Roots of the ones open, oldest first,
-	// and for a dialog window's own Root, its owner and dialog.
+	// where the host cannot), whether they can be sheets there, the Roots
+	// of the ones open, oldest first, and for a dialog window's own Root,
+	// its owner and dialog.
 	newDialogHost dialogWinFactory
+	canSheet      bool
 	dialogRoots   []*Root
 	dlg           *dialogRoot
 	// Tool windows (toolwindow.go): the factory, the Roots of the open
@@ -291,6 +308,7 @@ type Root struct {
 	ptrWin    *window.Window
 	mainFocus bool
 	theme     *Theme
+	kept      map[weak.Pointer[editor]]struct{} // removed, with their layouts (keepText)
 	text      *text.Renderer
 	content   Widget
 	layers    []*Layer
@@ -318,6 +336,8 @@ type Root struct {
 	lastScale float64
 	lastZoom  float64
 
+	hoverMoved bool // something scrolled since the last updateHover
+
 	focus      Widget
 	hover      []Widget // pointer chain, outermost first
 	hoverGen   int      // counts updateHover runs, so one can tell it was overtaken
@@ -327,6 +347,7 @@ type Root struct {
 	pointer    gfx.Point
 	inWindow   bool
 	winFocus   bool
+	keyLost    bool // the key release being handled is not the user's
 	mods       window.Mods
 	cursor     window.Cursor
 	lastClick  struct {
@@ -359,6 +380,12 @@ type Root struct {
 	// without scrolling to it, until the user types (showTyping).
 	unshown Widget
 
+	// focusWatched are the FocusWithinWatchers that have had the focus,
+	// and focusLost says the focused widget left the tree since the
+	// focus last moved (focuswithin.go).
+	focusWatched []focusWatch
+	focusLost    bool
+
 	tipTimer func()
 	tipLayer *Layer
 	tipFor   Widget
@@ -384,6 +411,17 @@ type Root struct {
 	dialogs map[int]func(window.FileDialogEvent)
 	// clipReads are RequestClipboard's callbacks by ID.
 	clipReads map[int]func(window.ClipboardEvent)
+	// pastes are the widgets' pastes on their way, held the input that
+	// waits for them, and heldDue when that has waited long enough, with
+	// heldWake cancelling the timer for it (pastewait.go).
+	pastes    []*pasteWait
+	held      []heldInput
+	heldDue   time.Time
+	pasteCame time.Time // when a paste that was waited for came
+	heldWake  func()
+	// focusMoves counts the focus moves, less those that held input made
+	// when it was played.
+	focusMoves int
 
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
@@ -428,6 +466,7 @@ type Root struct {
 	late       *Drag
 	lateTarget Widget
 
+	closeHooks []*closeHook // AfterClose's, until the window closes
 	// navKeys holds the keypad keys down whose press was sent again as a
 	// navigation key, and that key, for their release.
 	navKeys map[window.Key]window.Key
@@ -492,6 +531,7 @@ func NewRoot(h Host, t *Theme) *Root {
 	if _, ok := h.(*window.Window); ok {
 		r.newPopup = windowPopups
 		r.newDialogHost = windowDialogs
+		r.canSheet = runtime.GOOS == "darwin"
 		r.newToolHost = windowTools
 	}
 	r.seedDeskScale()
@@ -579,6 +619,9 @@ func (r *Root) closeHost() {
 		r.cancelTasks()
 		c.Close()
 		r.endDragClosed()
+		if !r.hostClosed() {
+			r.runAfterClose() // the Root cannot see that such a Host closed
+		}
 	}
 	if r.acc != nil {
 		r.acc.remove(r)
@@ -596,6 +639,7 @@ func (r *Root) Theme() *Theme { return r.theme }
 // SetTheme switches themes and repaints everything.
 func (r *Root) SetTheme(t *Theme) {
 	r.theme = t
+	r.dropKept()
 	r.relayoutAll()
 	if r.OnThemeChange != nil {
 		r.OnThemeChange(t)
@@ -738,10 +782,14 @@ func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 // A layer that takes the keyboard (not an Overlay, not a tooltip)
 // remembers the focused widget for Pop. A Modal layer also clears the
 // focus when it is on a widget below the layer, so keys cannot reach
-// what the layer covers; Tab then moves into the layer. Push does not
-// focus anything in the layer itself: call Focus on one of its widgets,
-// or let the user press Tab.
+// what the layer covers; Tab then moves into the layer. It closes the
+// menus that are open, which would lie over it or be stuck below it. Push
+// does not focus anything in the layer itself: call Focus on one of its
+// widgets, or let the user press Tab.
 func (r *Root) Push(l *Layer) {
+	if l.Modal {
+		r.closeMenus(func(*Layer) bool { return true })
+	}
 	if !l.passive && !l.Overlay {
 		l.prevFocus = r.focus
 	}
@@ -773,6 +821,26 @@ func (r *Root) Push(l *Layer) {
 		}
 		r.updateHover()
 	}
+}
+
+// closeMenus closes the open menus, submenus included, whose layer which
+// picks.
+func (r *Root) closeMenus(which func(*Layer) bool) {
+	for _, l := range slices.Clone(r.layers) {
+		if m, ok := l.Widget.(*menu); ok && m.parent == nil && r.hasLayer(l) && which(l) {
+			m.onDone()
+		}
+	}
+}
+
+// orphanMenu reports whether l is the menu of a Dropdown that has left
+// the tree or is hidden, as when the program closes its dialog.
+func orphanMenu(l *Layer) bool {
+	switch l.Owner.(type) {
+	case *Dropdown:
+		return l.Owner.WidgetBase().root == nil || !shownInTree(l.Owner)
+	}
+	return false
 }
 
 // Pop removes l and detaches its widget.
@@ -854,6 +922,9 @@ func (r *Root) Focus() Widget { return r.focus }
 //
 // Every ScrollView around w scrolls to show it. A press of a pointer
 // button or finger moves the focus without scrolling.
+//
+// A w that is hidden or disabled, itself or through an ancestor, gets no
+// input, so the focus stays where it is: show or enable it first.
 func (r *Root) SetFocus(w Widget) { r.userFocus(w, true) }
 
 // pressFocus is SetFocus for the moves a press makes, by the Root or by
@@ -866,6 +937,9 @@ func (r *Root) pressFocus(w Widget) { r.userFocus(w, !r.pressing) }
 
 // userFocus is SetFocus; reveal as for setFocusReveal.
 func (r *Root) userFocus(w Widget, reveal bool) {
+	if w != nil && !takesInput(w) {
+		return
+	}
 	if !reveal && w != nil && w != r.focus {
 		defer func() {
 			if r.focus == w {
@@ -947,9 +1021,11 @@ func (r *Root) showTyping() func() {
 // did not ask for (a List taking it from a row that scrolled away) pass
 // false.
 func (r *Root) setFocusReveal(w Widget, reveal bool) {
+	r.focusLost = false
 	if w == r.focus {
 		return
 	}
+	r.focusMoves++
 	// The commit of old's composition runs user code (OnChange), so it
 	// is queued and delivered by release: once the focus has fully
 	// moved, and after the event or tree change this move is part of. A
@@ -976,6 +1052,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w != nil && w.WidgetBase().root == r {
 		r.focus = w
 		w.WidgetBase().focused = true
+		r.noteFocus(w)
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
 		// A focus-in handler that moved the focus on has unfocused w
@@ -998,8 +1075,14 @@ func canFocus(w Widget, r *Root) bool {
 	if !b.focusable || b.root != r || r == nil {
 		return false
 	}
-	for x := w; x != nil; x = x.WidgetBase().parent {
-		if xb := x.WidgetBase(); xb.hidden || xb.disabled {
+	return takesInput(w)
+}
+
+// takesInput reports whether neither w nor an ancestor is hidden or
+// disabled.
+func takesInput(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if b := w.WidgetBase(); b.hidden || b.disabled {
 			return false
 		}
 	}
@@ -1064,8 +1147,11 @@ func (r *Root) inScope(w Widget) bool {
 }
 
 // WindowFocused reports whether the window has keyboard focus; a focused
-// widget draws its caret or ring only then.
-func (r *Root) WindowFocused() bool { return r.winFocus }
+// widget draws its caret or ring only then. It is already false while a
+// widget gets the release of a key that was down when the window lost the
+// keyboard: that release ends the press, and a widget that acts on a
+// release (a button) should not act on it.
+func (r *Root) WindowFocused() bool { return r.winFocus && !r.keyLost }
 
 func (r *Root) focusScope() Widget {
 	for i := len(r.layers) - 1; i >= 0; i-- {
@@ -1187,6 +1273,8 @@ func (r *Root) forget(w Widget) {
 	if r.focus == w {
 		r.endComposition(w)
 		r.focus = nil
+		r.focusMoves++
+		r.focusLost = true
 	}
 	if r.capture == w {
 		// Tell it, as hiddenChanged does, so it drops a drag or a
@@ -1339,13 +1427,16 @@ func (r *Root) drop(e window.DropEvent) {
 		// The window takes no other drag while a drop waits, so this
 		// one ends the wait.
 		r.endLate()()
-		r.dropMimes = e.Mimes
+		// No DropTarget is offered a private type, ours or another
+		// program's: a drag that has nothing else is only for the
+		// DragTargets of its own process (#313).
+		r.dropMimes = slices.DeleteFunc(slices.Clone(e.Mimes), isDragMime)
 		r.over = nil
-		if slices.Contains(e.Mimes, dragMime) {
+		if slices.Contains(e.Mimes, ownDragMime) {
 			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
 		if r.over == nil {
-			r.over = &Drag{mimes: e.Mimes, mime: pickDropMime(e.Mimes)}
+			r.over = &Drag{mimes: r.dropMimes, mime: pickDropMime(r.dropMimes)}
 		}
 		if r.over.Source != nil {
 			r.over.overOwn = true
@@ -1359,6 +1450,7 @@ func (r *Root) drop(e window.DropEvent) {
 			// Its target stays as it is, but no longer scrolls or opens
 			// under it. The host takes no AcceptDrop for it any more.
 			r.late, r.lateTarget = r.over, r.dropTarget
+			r.late.waiting = true
 			if h, ok := r.lateTarget.(dropHolder); ok {
 				d := r.late
 				h.holdDrop(d, r.lateTarget.WidgetBase().ToLocal(p))
@@ -1388,7 +1480,7 @@ func (r *Root) drop(e window.DropEvent) {
 // coordinates.
 func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 	if t == nil || t.WidgetBase().root != r || t.WidgetBase().Disabled() {
-		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+		if d.Source != nil && (e.Mime != ownDragMime || d.isSession(e.Data)) {
 			d.dropped, d.done = true, window.DragNone // whatever the desktop says
 		}
 		return
@@ -1397,7 +1489,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 		if d.Source != nil {
 			// Ours: the data names its session. The desktop may have
 			// reported the drag's end already.
-			if e.Mime != dragMime || !d.isSession(e.Data) {
+			if e.Mime != ownDragMime || !d.isSession(e.Data) {
 				return
 			}
 			// Asked again, as for a drop inside the window: the rows may
@@ -1410,7 +1502,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 			}
 			dt.DragLeave(d)
 		} else {
-			if e.Mime == dragMime {
+			if isDragMime(e.Mime) {
 				return // not the type it was offered in
 			}
 			d.fill(e.Mime, e.Data)
@@ -1422,7 +1514,7 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 		// It only takes the data in, so our own drag was copied
 		// (#304), whatever the desktop goes on to say. The data may be
 		// the drag's text or files, which do not name a session.
-		if d.Source != nil && (e.Mime != dragMime || d.isSession(e.Data)) {
+		if d.Source != nil && (e.Mime != ownDragMime || d.isSession(e.Data)) {
 			d.dropped, d.done = true, window.DragCopy
 		}
 		dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
@@ -1450,6 +1542,9 @@ func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
 func (r *Root) endLate() (free func()) {
 	d, t := r.late, r.lateTarget
 	r.late, r.lateTarget = nil, nil
+	if d != nil {
+		d.waiting = false
+	}
 	free = func() {
 		if h, ok := t.(dropHolder); ok {
 			h.freeDrop(d)
@@ -1488,7 +1583,7 @@ func (r *Root) dropMove(p gfx.Point) {
 			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
 				target, mime, r.over.action = w, r.over.mime, a
 				if r.over.Source != nil {
-					mime = dragMime
+					mime = ownDragMime
 				}
 				break
 			}
@@ -1806,13 +1901,17 @@ func (r *Root) frameClosed() {
 		rec.ed.stopRecording(false)
 	}
 	r.endDragClosed()
+	r.dropPastes()
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
+	r.runAfterClose()
+	r.flushCommits() // and what those queued, such as widgets moved out
 	clear(r.timers)
 	clear(r.anims)
 	r.timers, r.anims = nil, nil
 	r.dirty, r.needLayout, r.damaged = false, false, nil
+	r.dropKept()
 }
 
 // now is the time for timers and animations: the clock tests set, or
@@ -1876,6 +1975,7 @@ func (r *Root) Layout() {
 	// composition; the commit (OnChange) waits until the pass is over.
 	r.hold()
 	defer r.release()
+	r.closeMenus(orphanMenu)
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
@@ -2058,6 +2158,8 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.playHeld()
+	r.syncFocusWithin()
 	r.syncActions()
 	r.syncMenu()
 	// The window can need a frame for itself, such as for the title bar that
@@ -2083,6 +2185,9 @@ func (r *Root) Frame() error {
 	for i := 0; i < 3; i++ {
 		r.Layout()
 		r.followAnchors()
+		if r.hoverMoved && !r.touchHeld() {
+			r.updateHover() // widgets scrolled under a still pointer
+		}
 		if !r.needLayout {
 			break
 		}
@@ -2473,7 +2578,19 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // from a handler), the composed text is committed into it and its
 // OnChange is called when Handle is about to return, after the
 // handler, not inside it. Outside Handle the commit is immediate.
+//
+// While a text widget's paste is on its way from another program
+// (Linux), input waits for it, at most 2 seconds: Handle returns at once
+// and the widgets get it after the paste.
 func (r *Root) Handle(ev window.Event) {
+	if r.holdsInput(ev) {
+		return
+	}
+	r.handle(ev)
+	r.playHeld()
+}
+
+func (r *Root) handle(ev window.Event) {
 	// A focus move during the event (a click, Tab) queues the old
 	// field's commit; it is delivered when the event has been handled,
 	// so its OnChange can't remove a widget the event is still on its
@@ -2573,6 +2690,8 @@ func (r *Root) Handle(ev window.Event) {
 		}
 	case window.KeyEvent:
 		r.mods = e.Mods
+		defer func(was bool) { r.keyLost = was }(r.keyLost)
+		r.keyLost = lostkey.Is(e)
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods, Layout: e.Layout})
 	case window.TextEvent:
 		r.textInput(e.Text)
@@ -2809,6 +2928,12 @@ func chain(w Widget) []Widget {
 }
 
 func (r *Root) pointerEvent(w Widget, e PointerEvent) bool {
+	// A handler run a moment ago, such as OnSelect as the pointer
+	// came in, may have removed w: it has no theme or Root to work
+	// with any more (#435).
+	if w.WidgetBase().root != r {
+		return false
+	}
 	e.Pos = w.WidgetBase().ToLocal(e.Pos)
 	if e.Mods == 0 {
 		e.Mods = r.mods
@@ -2838,6 +2963,7 @@ func (r *Root) bubble(w Widget, e PointerEvent) Widget {
 // widgets that were sent an Enter and no Leave yet, and an update that a
 // nested one overtook stops.
 func (r *Root) updateHover() {
+	r.hoverMoved = false
 	var target Widget
 	if r.inWindow && r.capture == nil {
 		target = r.hitTest(r.pointer)
@@ -2850,6 +2976,12 @@ func (r *Root) updateHover() {
 	common := 0
 	for common < len(r.hover) && common < len(next) && r.hover[common] == next[common] {
 		common++
+	}
+	if r.drag != nil && !r.drag.out {
+		// A drag has the pointer (pointerMoved): what scrolls or is laid
+		// out under it is not entered, and shows no tooltip. endDrag calls
+		// again.
+		next = next[:common]
 	}
 	changed := len(r.hover) > common || len(next) > common
 	for len(r.hover) > common {
@@ -3089,7 +3221,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		}
 		// A press that closed the popup it went down on (popupClosed)
 		// is over: its release will not come.
-		if got != nil && r.buttons != 0 {
+		if got != nil && got.WidgetBase().root == r && r.buttons != 0 {
 			r.capture = got
 			got.WidgetBase().pressed = true
 			got.WidgetBase().Invalidate()
@@ -3256,7 +3388,10 @@ func (r *Root) scrollEnd(p gfx.Point, e window.ScrollEvent) {
 	r.bubble(w, PointerEvent{Kind: PointerScrollEnd, Pos: p, Precise: true, Time: e.Time, Momentum: e.Momentum})
 }
 
-func (r *Root) key(e *KeyEvent) {
+func (r *Root) key(e *KeyEvent) { r.keyTo(r.focus, e) }
+
+// keyTo handles a key that was pressed with the focus on f.
+func (r *Root) keyTo(f Widget, e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
 		defer r.showTyping()()
@@ -3272,18 +3407,18 @@ func (r *Root) key(e *KeyEvent) {
 		return
 	}
 	if !e.Pressed {
-		r.sendKey(e)
+		r.sendKey(f, e)
 		// The release of a press that was sent again (below) is too.
 		if k, ok := r.navKeys[e.Key]; ok {
 			delete(r.navKeys, e.Key)
-			r.sendKey(e.asNav(k))
+			r.sendKey(f, e.asNav(k))
 		}
 		return
 	}
 	if !e.Repeat {
 		delete(r.navKeys, e.Key)
 	}
-	if r.sendKey(e) {
+	if r.sendKey(f, e) {
 		return
 	}
 	// A keypad key that navigates and that nothing used comes again as
@@ -3293,7 +3428,7 @@ func (r *Root) key(e *KeyEvent) {
 			r.navKeys = map[window.Key]window.Key{}
 		}
 		r.navKeys[e.Key] = n.Key
-		r.sendKey(n)
+		r.sendKey(f, n)
 		return // none of the keys below is a navigation key
 	}
 	switch {
@@ -3302,6 +3437,10 @@ func (r *Root) key(e *KeyEvent) {
 	case e.Key == window.KeyMenu && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0,
 		e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == window.ModShift:
 		r.keyContextMenu()
+	case e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0:
+		if !r.modalOpen() {
+			openMenuBar(r.content)
+		}
 	case e.Key == window.KeyEscape:
 		// The top layer that takes the keyboard; never one below a
 		// modal layer.
@@ -3321,10 +3460,10 @@ func (r *Root) key(e *KeyEvent) {
 	}
 }
 
-// sendKey offers e to the focused widget and its ancestors and, for a
+// sendKey offers e to f, which had the focus, and its ancestors and, for a
 // press, to OnKey and the shortcuts, and reports whether one used it.
-func (r *Root) sendKey(e *KeyEvent) bool {
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+func (r *Root) sendKey(f Widget, e *KeyEvent) bool {
+	for w := f; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {
 			return true
 		}
@@ -3366,8 +3505,8 @@ func (r *Root) keyContextMenu() {
 			return
 		}
 		items := cm()
-		if len(items) == 0 {
-			return
+		if len(items) == 0 || f.WidgetBase().root != r {
+			return // no menu, or cm took f, what it hangs from, out of the tree
 		}
 		wr := f.WidgetBase().WindowRect()
 		anchor := gfx.Rect{X: wr.X, Y: wr.Y, H: wr.H}
@@ -3381,10 +3520,12 @@ func (r *Root) keyContextMenu() {
 	}
 }
 
-func (r *Root) textInput(s string) {
+func (r *Root) textInput(s string) { r.textTo(r.focus, s) }
+
+func (r *Root) textTo(f Widget, s string) {
 	defer r.showTyping()()
 	e := &TextEvent{Text: s}
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+	for w := f; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {
 			return
 		}

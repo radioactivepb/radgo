@@ -41,6 +41,8 @@ type Catalog struct {
 	parsed map[string]*sfnt.Font       // by path#index
 	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
 
+	pingFang string // the file addPingFang took, "" for none
+
 	// For the scripts that the fonts of fallbackFamilies lack.
 	index   *sysfont.Index    // over all; made when a script needs a font
 	scripts map[string]string // family by lang, for the scripts looked for; "" for none
@@ -49,9 +51,20 @@ type Catalog struct {
 
 // ScanFonts scans the platform font directories and returns the Catalog.
 // It does not fail where there are no fonts; the load methods then do.
+//
+// On a Mac where no PingFang is installed (macOS 15 and later keep theirs
+// where it cannot be read), it also takes the PingFang.ttc that macOS has
+// downloaded, where there is one that can be drawn with. Behind other fonts
+// it draws only Chinese and Japanese text, not symbols, and it does not ask
+// for the tall lines its file does: a line with Chinese is as tall as the
+// first font makes it, unless that is one with very little room above or
+// below the baseline. Loaded with Family as the first font, it keeps its own
+// lines. No other font macOS downloaded is taken.
 func ScanFonts() *Catalog {
-	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
+	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
 		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	c.addPingFang(macAssetsDir)
+	return c
 }
 
 // UI returns the default sans-serif UI font closest to weight, then
@@ -99,9 +112,12 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 
 // fits reports whether f can be drawn as the system's font: it has letters
 // and an outline for each.
-func (f *Font) fits() bool {
+func (f *Font) fits() bool { return f.draws("Aag0") }
+
+// draws reports whether f has a glyph with an outline for each of letters.
+func (f *Font) draws(letters string) bool {
 	var o sfnt.Outline
-	for _, r := range "Aag0" {
+	for _, r := range letters {
 		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
 			return false
 		}
@@ -212,7 +228,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	f := c.opened[base]
 	if f == nil {
 		f = newFont(sf)
-		f.sized = systemSized(path)
+		f.sized, f.pingFang = systemSized(path), path == c.pingFang
 		c.opened[base] = f
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's

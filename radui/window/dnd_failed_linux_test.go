@@ -52,7 +52,7 @@ func TestWaylandDropFinish(t *testing.T) {
 			t.Helper()
 			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 				for e := range a.PollTimeout(10 * time.Millisecond) {
-					if de, ok := e.(DropEvent); ok {
+					if de, ok := e.(DropEvent); ok && !de.Released { // that the data is awaited (#392)
 						if de.Kind == DropEnter {
 							w.AcceptDrop(mime)
 						}

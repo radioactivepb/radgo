@@ -1,6 +1,9 @@
 package window
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
 // Late drags (#172, #187).
 //
@@ -41,3 +44,9 @@ func (r releases[P]) next(a *App) *release[P] {
 	}
 	return nil
 }
+
+// lateDropHold is how long a drop that waits for its data (Windows: files
+// that the source fetches) keeps other drags off its window. After that a
+// new drag takes its place, so a source that never ends does not end drops
+// for good.
+const lateDropHold = 30 * time.Second

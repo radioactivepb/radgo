@@ -19,6 +19,7 @@ type fakeDialogHost struct {
 	*testHost
 	owner  Host
 	title  string
+	sheet  bool // asked to be a sheet
 	closed bool
 	sizes  [][2]int
 	mins   [][2]int
@@ -51,11 +52,11 @@ func (h *fakeDialogHost) Closed() bool { return h.closed }
 // windows and the list it puts them in; fail makes it fail instead.
 func dialogFactory(fail error) (dialogWinFactory, *[]*fakeDialogHost) {
 	var made []*fakeDialogHost
-	return func(owner Host, title string, w, h int) (dialogWinHost, error) {
+	return func(owner Host, title string, w, h int, sheet bool) (dialogWinHost, error) {
 		if fail != nil {
 			return nil, fail
 		}
-		d := &fakeDialogHost{testHost: newTestHost(w, h), owner: owner, title: title}
+		d := &fakeDialogHost{testHost: newTestHost(w, h), owner: owner, title: title, sheet: sheet}
 		made = append(made, d)
 		return d, nil
 	}, &made

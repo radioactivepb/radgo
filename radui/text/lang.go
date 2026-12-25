@@ -89,3 +89,20 @@ func hanKinds(langs []string) []string {
 	}
 	return out
 }
+
+// readsMacau reports whether the first of langs that hanKinds takes for
+// "zh-hk" is Macau's.
+func readsMacau(langs []string) bool {
+	for _, l := range langs {
+		if !slices.Equal(hanKinds([]string{l}), []string{"zh-hk"}) {
+			continue
+		}
+		t, err := locale.Parse(l)
+		if err != nil {
+			return false
+		}
+		t, err = t.Canonical().Maximize()
+		return err == nil && t.Region == "MO"
+	}
+	return false
+}

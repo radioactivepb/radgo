@@ -38,6 +38,10 @@ func (e unsupportedError) Is(target error) bool { return target == errors.ErrUns
 // Where the compositor suggests a largest size, usually the screen without
 // its panels, a window opens no larger than that, unless its smallest size
 // is; SetSize can still ask for more.
+//
+// On Windows a window without an Owner or Positioned opens no larger than
+// the work area of its monitor, frame included, and no MinWidth or
+// MinHeight keeps a window larger than that.
 type Options struct {
 	// Title is the window's title; it can be changed with SetTitle.
 	Title  string
@@ -125,6 +129,25 @@ type Options struct {
 	// touch lifted). A press on Owner raises the modal window. It is
 	// ignored without Owner. Experimental.
 	Modal bool
+	// Sheet shows a modal owned window (Owner and Modal set, not
+	// ToolWindow) on macOS as a sheet: attached under its owner's title
+	// bar and moving with it, with no title bar or close button of its
+	// own, and not movable or resizable by the user. Give it a way out
+	// in its content, such as a Cancel button, or on Escape. The owner
+	// may be full screen, or itself a sheet. A window shows one sheet at
+	// a time: a second one waits, not yet on the screen, until the first
+	// is closed or hidden. The sheet appears with the first Poll after
+	// NewWindow or Show; it also waits while the owner is minimized or
+	// has a panel of macOS's own. Positioned and CustomTitleBar are
+	// ignored for it, SetScreenPosition and SetKeepAbove return false, and
+	// SetMaximized, SetFullscreen and Minimize do nothing.
+	//
+	// Ignored on other platforms, where the window is an ordinary modal
+	// one, and without Owner and Modal.
+	//
+	// Experimental: new in 0.6, and not yet tried by hand on a Mac; see
+	// "Owned and modal windows" in the package doc.
+	Sheet bool
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
 	// modal (Modal is ignored), the desktop types it as a utility
@@ -186,9 +209,10 @@ type Options struct {
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
 	// a window without it, such pixels come out dark when a Renderer draws
-	// them. The CPU renderer on Wayland goes by the pixels alone. It
-	// changes nothing on X11, macOS and Windows. SetTranslucent changes it
-	// later, and SetBlur blurs what shows through.
+	// them. The CPU renderer on Wayland goes by the pixels alone; macOS
+	// and Windows go by this option alone. It changes nothing on X11.
+	// SetTranslucent changes it later, and SetBlur blurs what shows
+	// through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool

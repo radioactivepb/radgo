@@ -83,11 +83,30 @@ func hasTreeRows(t *Tree, n *Node) bool {
 // column: one whose rows say how many they are. VoiceOver goes past the
 // children that an AXList has only by the rows of a table, which has a
 // place for each (#272). A list without that number stays one, such as the
-// tiles of a grid or the commands of a menu.
+// tiles of a grid or the commands of a menu, and so does a document's,
+// whose items have a Text: a table's row would show only what is under
+// them, and all of them are there (#300).
 func listTable(t *Tree, n *Node) bool {
+	if slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
+	}) {
+		return false
+	}
 	return (n.Role == RoleList || n.Role == RoleNone) && slices.ContainsFunc(n.Children, func(id uint64) bool {
 		c := t.Nodes[id]
 		return c != nil && c != n && (c.Role == RoleListItem && c.Row > 0 && c.Rows > 0 || c.Role == RoleNone && listTable(t, c))
+	})
+}
+
+// documentList reports whether n is a list of a document, whose items
+// have their own text, not a widget's rows. macOS gets it with the
+// AXContentList subrole, as WebKit gives an HTML list: VoiceOver said
+// nothing of a list without it (#300).
+func documentList(t *Tree, n *Node) bool {
+	return n.Role == RoleList && slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
 	})
 }
 
@@ -254,7 +273,8 @@ func dialogText(t *Tree, d *Node, kind string) string {
 				continue
 			}
 			seen[id] = true
-			if c.Role == RoleLabel && c.Name != "" {
+			// A document's list items hold its text too.
+			if (c.Role == RoleLabel || c.Role == RoleListItem && c.Text != nil) && c.Name != "" {
 				labels = append(labels, c.Name)
 			}
 			form = form || c.States&Focusable != 0 && c.Role != RoleButton

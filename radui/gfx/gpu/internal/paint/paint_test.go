@@ -27,6 +27,10 @@ var need = os.Getenv("RADUI_GPU_TEST")
 // called from any goroutine. checked turns that layer on.
 var _ func(name string, checked bool, log func(mistake string)) (device.Device, error) = openDevice
 
+// errNoDevice says that this system cannot have a device, whatever
+// RADUI_GPU_TEST asks for.
+var errNoDevice = errors.New("there is no device for this system")
+
 func open(t testing.TB) device.Device {
 	t.Helper()
 	_, checked := t.(*testing.T) // not in benchmarks
@@ -38,7 +42,7 @@ func open(t testing.TB) device.Device {
 	var mistakes []string
 	d, err := openDevice(name, checked, func(s string) { mu.Lock(); mistakes = append(mistakes, s); mu.Unlock() })
 	if err != nil {
-		if need != "" {
+		if need != "" && !errors.Is(err, errNoDevice) {
 			t.Fatal(err)
 		}
 		t.Skip(err)

@@ -560,6 +560,13 @@ func (c *Conn) Roundtrip() error {
 	return nil
 }
 
+// Sync sends wl_display.sync: OnDone of the returned Callback runs when the
+// server has processed every request sent before it. It is Roundtrip for a
+// program that has its own Dispatch loop.
+//
+// Experimental: new in 0.6.
+func (c *Conn) Sync() (*Callback, error) { return c.display.Sync() }
+
 // Close closes the socket and any received file descriptors nobody
 // claimed. Do not use the Conn or its objects afterwards.
 func (c *Conn) Close() error {

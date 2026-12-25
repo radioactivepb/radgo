@@ -115,6 +115,13 @@ func FuzzDecodeImage(f *testing.F) {
 	f.Add([]byte("/Width 9 /Height 2 /BitsPerComponent 16 /ColorSpace [/CalRGB << /Gamma [2 2 2] /Matrix [1 0 0 0 1 0 0 0 1] >>] /SMask 6 0 R"), []byte("abcd"))
 	f.Add([]byte("/Width 9 /Height 2 /BitsPerComponent 2 /ColorSpace [/ICCBased 5 0 R] /Mask 6 0 R"), []byte("abcd"))
 	f.Add([]byte("/Width 4 /Height 4 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode /DecodeParms << /ColorTransform 0 >>"), jpegBytes(f, 4, 4))
+	for _, name := range []string{"prog420_restart", "seq421_scans"} {
+		b, err := os.ReadFile("../../internal/jpegrecode/testdata/" + name + ".jpg")
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add([]byte("/Width 37 /Height 29 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"), b)
+	}
 	f.Add([]byte("/Width 16 /Height 4 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 16 >>"), []byte{0x26, 0xa0, 0x10, 0x01})
 	f.Fuzz(func(t *testing.T, dict, data []byte) {
 		if len(dict) > 4<<10 || len(data) > 64<<10 {

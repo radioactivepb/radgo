@@ -25,6 +25,20 @@ type Version string
 // File versions that [Write] can produce.
 const (
 	R2000 Version = "AC1015"
+	// R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
+	// makes; no other version has been tried.
+	R2004 Version = "AC1018"
+	// R2007, R2010, R2013 and R2018 store Unicode strings too. They are the
+	// formats of AutoCAD 2007 to 2009, 2010 to 2012, 2013 to 2017, and 2018
+	// and later.
+	//
+	// Experimental: the files that [Write] makes in them have not yet been
+	// opened in AutoCAD. They follow files that AutoCAD saved, and [Read]
+	// reads them back.
+	R2007 Version = r2007
+	R2010 Version = r2010
+	R2013 Version = r2013
+	R2018 Version = r2018
 )
 
 // DefaultVersion is the version [Write] produces when Options.Version is
@@ -44,13 +58,24 @@ var (
 )
 
 // ParseVersion returns the version named by a release name such as
-// "R2000" or "2000", or by a version ID such as "AC1015". Case and
-// surrounding space are ignored. Other names return an error wrapping
-// ErrUnsupported.
+// "R2000" or "2004", or by a version ID such as "AC1015". The names are
+// those of the constants, such as [R2018]. Case and surrounding space are
+// ignored. Other names return an error wrapping ErrUnsupported, those of
+// releases that store the format of an earlier one, such as 2011, too.
 func ParseVersion(name string) (Version, error) {
 	switch strings.ToUpper(strings.TrimSpace(name)) {
 	case "R2000", "2000", "AC1015":
 		return R2000, nil
+	case "R2004", "2004", "AC1018":
+		return R2004, nil
+	case "R2007", "2007", "AC1021":
+		return R2007, nil
+	case "R2010", "2010", "AC1024":
+		return R2010, nil
+	case "R2013", "2013", "AC1027":
+		return R2013, nil
+	case "R2018", "2018", "AC1032":
+		return R2018, nil
 	}
 	return "", fmt.Errorf("%w: version %q", ErrUnsupported, name)
 }
@@ -128,11 +153,32 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // it to out in one call, so nothing is written when it returns an
 // encoding error.
 //
-// Strings are stored as ASCII bytes (R2000 has no Unicode strings):
-// other characters are written as the \U+XXXX escapes DXF readers use
-// (a surrogate pair of them for a character beyond U+FFFF), and control
-// characters as spaces. Table names (layers, linetypes, text styles) are
-// matched case-insensitively after this escaping.
+// R2004 and later store the true colours of entities and layers, and R2000 the
+// nearest index or the one that is set. An entity with index 7 gets no
+// true colour, as in cad/dxf. A layer with a true colour stores no index:
+// it reads back with the nearest one.
+//
+// AutoCAD draws a TEXT from the start and at the size that a DWG file
+// gives, and works them out from the alignment only when the text is
+// changed. So Write works them out: the start of a text with an alignment
+// other than left and baseline, the width factor of one with
+// [drawing.AlignFit], and the height of an aligned one (3). It knows the
+// widths of the characters of Arial, the font of the Standard style, up to
+// U+00FF, and guesses those of other fonts. For another font, set
+// Text.Insert to the true start or WidthScale to the true factor: one that
+// is within half as much again of what the text may be in a font of fixed
+// pitch or in one of narrow and wide characters, for a start on the right
+// baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a
+// change of such a text's Value or font, set Insert to Align again, or
+// WidthScale to 0.
+//
+// R2007 and later store strings as UTF-16. R2000 and R2004 have no Unicode
+// strings and store ASCII bytes: other characters are written as the \U+XXXX
+// escapes DXF readers use (a surrogate pair of them for a character beyond
+// U+FFFF). In every version such an escape in the text of a drawing stands
+// for its character, and control characters are written as spaces. Table names
+// (layers, linetypes, text styles) are matched case-insensitively after this
+// escaping.
 //
 // A polyline's Style.LineWidth is stored as its constant width. Arcs
 // are stored as cad/dxf stores them: an arc whose angles differ by 360
@@ -143,6 +189,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // to -10-1e-14) is stored as a circle, and an arc that sweeps nothing or
 // a sliver whose stored angles round to equal (10 to 10, -1e-15 to 0)
 // is stored as an arc with equal angles.
+//
+// An entity whose linetype the drawing does not list is written as ByLayer,
+// as [drawing.Style] says.
 //
 // Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to
 // colour layer "0". A layer's linetype that the drawing does not list is
@@ -171,7 +220,8 @@ func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
 	if opt != nil && opt.Version != "" {
 		ver = opt.Version
 	}
-	if _, err := ParseVersion(string(ver)); err != nil {
+	ver, err := ParseVersion(string(ver))
+	if err != nil {
 		return nil, err
 	}
 	if d == nil {
@@ -180,7 +230,7 @@ func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
 	if err := check(d); err != nil {
 		return nil, err
 	}
-	return build(d)
+	return build(d, ver)
 }
 
 func finite(f ...float64) bool {

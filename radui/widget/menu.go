@@ -582,6 +582,10 @@ func (m *menu) Event(e Event) bool {
 			}
 		case window.KeyEnter, window.KeyKPEnter, window.KeySpace:
 			m.activate(m.hover)
+		case window.KeyF10:
+			if e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 && m.bar() != nil {
+				m.onDone()
+			}
 		case window.KeyEscape:
 			if m.parent != nil {
 				p := m.parent
@@ -599,15 +603,8 @@ func (m *menu) Event(e Event) bool {
 // barStep opens the menu d titles along in the menu bar the menu came
 // from, if it came from one, with its first item highlighted.
 func (m *menu) barStep(d int) {
-	top := m
-	for top.parent != nil {
-		top = top.parent
-	}
-	if top.layer == nil {
-		return
-	}
-	b, ok := top.layer.Owner.(*MenuBar)
-	if !ok {
+	b := m.bar()
+	if b == nil {
 		return
 	}
 	// Step over the titles laid out at the last Measure: a menu added
@@ -616,12 +613,54 @@ func (m *menu) barStep(d int) {
 	if b.open < 0 || n < 2 {
 		return
 	}
-	b.openMenu((b.open + d + n) % n)
+	b.openByKey((b.open + d + n) % n)
+}
+
+// bar returns the menu bar the menu, or the menu it is a submenu of, came
+// from, or nil.
+func (m *menu) bar() *MenuBar {
+	for m.parent != nil {
+		m = m.parent
+	}
+	if m.layer == nil {
+		return nil
+	}
+	b, _ := m.layer.Owner.(*MenuBar)
+	return b
+}
+
+// openByKey opens menu i with its first item highlighted.
+func (b *MenuBar) openByKey(i int) {
+	b.openMenu(i)
 	if r := b.Root(); r != nil {
 		if nm, ok := r.Focus().(*menu); ok {
 			nm.move(1)
 		}
 	}
+}
+
+// openMenuBar opens the first menu of the first visible, enabled MenuBar
+// under w that is drawn in the window, and reports whether there is one.
+func openMenuBar(w Widget) bool {
+	if w == nil {
+		return false
+	}
+	if b := w.WidgetBase(); b.hidden || b.disabled {
+		return false
+	}
+	if b, ok := w.(*MenuBar); ok && !b.native && len(b.menus) > 0 {
+		if len(b.x) < 2 && b.Root() != nil {
+			b.Root().Layout() // a key before the first frame
+		}
+		b.openByKey(0)
+		return b.open == 0
+	}
+	for _, c := range w.WidgetBase().Children() {
+		if openMenuBar(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // Attached takes focus so the keyboard drives the menu. It does so at
@@ -676,6 +715,9 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 // edge, each menu hangs from the right edge of its title, submenus open
 // to the left, and Left and Right move along the titles in that order.
 //
+// F10 opens the first menu when no widget, Root.OnKey or shortcut used the
+// key, and closes the menu again; Left and Right then go along the titles.
+//
 // On macOS the menus go into the system menu bar instead (the native
 // menu bar), after the application menu, while the bar's window is the
 // key window, and the bar takes no room in the window and draws nothing.
@@ -710,7 +752,8 @@ type MenuBar struct {
 	open   int
 	hover  int
 	close  func()
-	native bool // the menus are in the system menu bar (Root.syncMenu)
+	ptr    gfx.Point // where the pointer was last seen on the bar
+	native bool      // the menus are in the system menu bar (Root.syncMenu)
 }
 
 // NewMenuBar returns an empty menu bar.
@@ -870,10 +913,18 @@ func (b *MenuBar) Event(e Event) bool {
 			b.hover = i
 			b.Invalidate()
 		}
-		if b.open >= 0 && i >= 0 && i != b.open {
-			b.openMenu(i) // slide between open menus
+		// Slide between open menus, but only when the pointer moved: a menu
+		// that opens or closes sends a pointer at rest here again, and Left
+		// and Right would then never leave the title under it.
+		moved := pe.Kind != PointerLeave && pe.Pos != b.ptr
+		if moved {
+			b.ptr = pe.Pos
+		}
+		if moved && b.open >= 0 && i >= 0 && i != b.open {
+			b.openMenu(i)
 		}
 	case PointerDown:
+		b.ptr = pe.Pos
 		if i := b.titleAt(pe.Pos); i >= 0 {
 			if i == b.open {
 				b.openMenu(-1)

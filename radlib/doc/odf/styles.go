@@ -10,22 +10,34 @@ import (
 // style is a paragraph or text style.
 type style struct {
 	name, display, family, parent string
-	auto                          bool // automatic (unnamed in the UI)
+	up                            *style // the parent style, or nil
+	auto                          bool   // automatic (unnamed in the UI)
 	text                          *node
+	cell, para                    *node // table-cell and paragraph properties
 	align                         string
 	listStyle                     string
+	list                          listLevels // of listStyle, or nil
 	outline                       int
+	look                          *textLook // text, parsed on first use
+}
+
+// listLevels are the levels of a list style by their text:level.
+type listLevels map[string]listLevel
+
+type listLevel struct {
+	ordered bool
+	start   int
 }
 
 type styles struct {
-	byKey     map[string]*style // family + "/" + name
-	defaults  map[string]*style // default style per family
-	lists     map[string]*node  // text:list-style by name
-	fontFaces map[string]string // style:font-face name -> family
+	byKey     map[string]*style     // family + "/" + name
+	defaults  map[string]*style     // default style per family
+	lists     map[string]listLevels // text:list-style by name
+	fontFaces map[string]string     // style:font-face name -> family
 }
 
 func newStyles(p *pkg) *styles {
-	s := &styles{byKey: map[string]*style{}, defaults: map[string]*style{}, lists: map[string]*node{}, fontFaces: map[string]string{}}
+	s := &styles{byKey: map[string]*style{}, defaults: map[string]*style{}, lists: map[string]listLevels{}, fontFaces: map[string]string{}}
 	add := func(container *node, auto bool) {
 		if container == nil {
 			return
@@ -37,6 +49,7 @@ func newStyles(p *pkg) *styles {
 					name: k.attr(nsStyle, "name"), display: k.attr(nsStyle, "display-name"),
 					family: k.attr(nsStyle, "family"), parent: k.attr(nsStyle, "parent-style-name"),
 					auto: auto, text: k.child(nsStyle, "text-properties"),
+					cell: k.child(nsStyle, "table-cell-properties"), para: k.child(nsStyle, "paragraph-properties"),
 					listStyle: k.attr(nsStyle, "list-style-name"),
 				}
 				st.outline, _ = strconv.Atoi(k.attr(nsStyle, "default-outline-level"))
@@ -54,7 +67,7 @@ func newStyles(p *pkg) *styles {
 			case k.is(nsStyle, "default-style"):
 				s.defaults[k.attr(nsStyle, "family")] = &style{family: k.attr(nsStyle, "family"), text: k.child(nsStyle, "text-properties")}
 			case k.is(nsText, "list-style"):
-				s.lists[k.attr(nsStyle, "name")] = k
+				s.lists[k.attr(nsStyle, "name")] = readListLevels(k)
 			case k.is(nsStyle, "font-face"):
 				if f := strings.Trim(k.attr(nsSVG, "font-family"), `'"`); f != "" {
 					s.fontFaces[k.attr(nsStyle, "name")] = f
@@ -70,19 +83,27 @@ func newStyles(p *pkg) *styles {
 		add(doc.child(nsOffice, "styles"), false)
 		add(doc.child(nsOffice, "automatic-styles"), true)
 	}
+	// Parents and list styles are found once: a long name may be shared
+	// by a style that every paragraph or cell uses.
+	for _, st := range s.byKey {
+		if st.listStyle != "" {
+			st.list = s.lists[st.listStyle]
+		}
+		if st.parent != "" {
+			st.up = s.byKey[st.family+"/"+st.parent]
+		}
+	}
 	return s
 }
 
 // chain returns a style and its ancestors, nearest first.
 func (s *styles) chain(family, name string) []*style {
 	var out []*style
-	for i := 0; name != "" && i < 32; i++ {
-		st := s.byKey[family+"/"+name]
-		if st == nil {
-			break
-		}
+	if name == "" {
+		return nil
+	}
+	for st := s.byKey[family+"/"+name]; st != nil && len(out) < 32; st = st.up {
 		out = append(out, st)
-		name = st.parent
 	}
 	return out
 }
@@ -96,37 +117,40 @@ func (s *styles) outlineLevel(ps []*style) int {
 	return 0
 }
 
+// readListLevels reads the levels of a text:list-style; the first of two
+// with one number counts.
+func readListLevels(ls *node) listLevels {
+	out := listLevels{}
+	for _, k := range ls.kids {
+		n := k.attr(nsText, "level")
+		if _, ok := out[n]; ok || n == "" {
+			continue
+		}
+		var l listLevel
+		// A level without a number format shows no number.
+		if k.is(nsText, "list-level-style-number") && k.attr(nsStyle, "num-format") != "" {
+			l.ordered = true
+			l.start, _ = strconv.Atoi(k.attr(nsText, "start-value"))
+		}
+		out[n] = l
+	}
+	return out
+}
+
 // listLevel reports whether level (from 0) of a list style is numbered,
-// and its start value. The list style comes from the list, else from the
-// paragraph's style chain.
-func (s *styles) listLevel(listStyle string, level int, ps []*style) (ordered bool, start int) {
-	ls := s.lists[listStyle]
-	if ls == nil {
+// and its start value. The list style is the list's, else (when that is
+// nil) the one of the paragraph's style chain.
+func (s *styles) listLevel(list listLevels, level int, ps []*style) (ordered bool, start int) {
+	if list == nil {
 		for _, st := range ps {
 			if st.listStyle != "" {
-				ls = s.lists[st.listStyle]
+				list = st.list
 				break
 			}
 		}
 	}
-	if ls == nil {
-		return false, 0
-	}
-	want := strconv.Itoa(level + 1)
-	for _, k := range ls.kids {
-		if k.attr(nsText, "level") != want {
-			continue
-		}
-		if k.is(nsText, "list-level-style-number") {
-			if k.attr(nsStyle, "num-format") == "" {
-				return false, 0 // numbering without a number
-			}
-			start, _ = strconv.Atoi(k.attr(nsText, "start-value"))
-			return true, start
-		}
-		return false, 0
-	}
-	return false, 0
+	l := list[strconv.Itoa(level+1)]
+	return l.ordered, l.start
 }
 
 // runProps is resolved character formatting.
@@ -147,37 +171,75 @@ func (s *styles) textProps(chain []*style, base *runProps) runProps {
 	if base != nil {
 		rp = *base
 	} else if d := s.defaults["paragraph"]; d != nil {
-		s.apply(&rp, d.text)
+		s.apply(&rp, d)
 	}
 	for i := len(chain) - 1; i >= 0; i-- {
-		s.apply(&rp, chain[i].text)
+		s.apply(&rp, chain[i])
 	}
 	return rp
 }
 
-func (s *styles) apply(rp *runProps, tp *node) {
-	if tp == nil {
+// textLook is what a style's text properties say. They are parsed once
+// per style, not for each paragraph and span that has it: a small file can
+// give one style an attribute of megabytes and use it everywhere.
+type textLook struct {
+	props                                             runProps
+	bold, italic, underline, strike, pos, font, color bool // the props stated
+}
+
+func (s *styles) apply(rp *runProps, st *style) {
+	if st.text == nil {
 		return
 	}
+	if st.look == nil {
+		st.look = s.parseText(st.text)
+	}
+	l := st.look
+	if l.bold {
+		rp.bold = l.props.bold
+	}
+	if l.italic {
+		rp.italic = l.props.italic
+	}
+	if l.underline {
+		rp.underline = l.props.underline
+	}
+	if l.strike {
+		rp.strike = l.props.strike
+	}
+	if l.pos {
+		rp.sup, rp.sub = l.props.sup, l.props.sub
+	}
+	if l.font {
+		rp.font, rp.code = l.props.font, l.props.code
+	}
+	if l.color {
+		rp.color = l.props.color
+	}
+}
+
+func (s *styles) parseText(tp *node) *textLook {
+	l := &textLook{}
+	rp := &l.props
 	if w := tp.attr(nsFO, "font-weight"); w != "" {
 		n, err := strconv.Atoi(w)
-		rp.bold = w == "bold" || err == nil && n >= 600
+		l.bold, rp.bold = true, w == "bold" || err == nil && n >= 600
 	}
 	if v := tp.attr(nsFO, "font-style"); v != "" {
-		rp.italic = v == "italic" || v == "oblique"
+		l.italic, rp.italic = true, v == "italic" || v == "oblique"
 	}
 	if v := tp.attr(nsStyle, "text-underline-style"); v != "" {
-		rp.underline = v != "none"
+		l.underline, rp.underline = true, v != "none"
 	}
 	if v := tp.attr(nsStyle, "text-line-through-style"); v != "" {
-		rp.strike = v != "none"
+		l.strike, rp.strike = true, v != "none"
 	}
 	if v := tp.attr(nsStyle, "text-position"); v != "" {
 		f := strings.Fields(v)
 		if len(f) == 0 {
 			f = []string{""}
 		}
-		rp.sup, rp.sub = false, false
+		l.pos = true
 		switch {
 		case f[0] == "super":
 			rp.sup = true
@@ -193,18 +255,18 @@ func (s *styles) apply(rp *runProps, tp *node) {
 		if fam, ok := s.fontFaces[v]; ok {
 			v = fam
 		}
-		rp.font = v
-		rp.code = isCodeFont(v)
+		l.font, rp.font, rp.code = true, v, isCodeFont(v)
 	} else if v := tp.attr(nsFO, "font-family"); v != "" {
-		rp.font = strings.Trim(v, `'"`)
-		rp.code = isCodeFont(rp.font)
+		v = strings.Trim(v, `'"`)
+		l.font, rp.font, rp.code = true, v, isCodeFont(v)
 	}
 	if v := tp.attr(nsFO, "color"); len(v) == 7 && v[0] == '#' {
-		rp.color = strings.ToUpper(v[1:])
+		l.color, rp.color = true, strings.ToUpper(v[1:])
 		if rp.color == "000000" {
 			rp.color = ""
 		}
 	}
+	return l
 }
 
 // maxFontNameScan is how much of a font name isCodeFont examines. It is

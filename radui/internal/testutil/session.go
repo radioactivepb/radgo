@@ -177,6 +177,15 @@ func shortTempDir(tb testing.TB, prefix string) string {
 // desktop services (see the package comment on session isolation).
 func StartBus(tb testing.TB, env string) string {
 	tb.Helper()
+	sock, _ := StartStoppableBus(tb, env)
+	return sock
+}
+
+// StartStoppableBus is StartBus that also returns stop, which kills the
+// daemon at once, as a crash of the bus would, and waits for it to be
+// gone. Only the first call does anything.
+func StartStoppableBus(tb testing.TB, env string) (sock string, stop func()) {
+	tb.Helper()
 	if env != SessionBusEnv && env != SystemBusEnv {
 		tb.Fatalf("StartBus: %q names no bus", env)
 	}
@@ -186,7 +195,7 @@ func StartBus(tb testing.TB, env string) string {
 	}
 	rt := IsolateSession(tb)
 	dir := shortTempDir(tb, "radui-bus")
-	sock := filepath.Join(dir, "bus")
+	sock = filepath.Join(dir, "bus")
 	addr := "unix:path=" + escapeAddr(sock)
 	conf := filepath.Join(dir, "bus.conf")
 	if err := os.WriteFile(conf, []byte(busConfig(addr)), 0o600); err != nil {
@@ -213,19 +222,21 @@ func StartBus(tb testing.TB, env string) string {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	tb.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cmd.Process.Kill()
 		cmd.Wait()
+	})
+	tb.Cleanup(func() {
+		stop()
 		ownBuses.Delete(addr)
 	})
 	if _, err := bufio.NewReader(r).ReadString('\n'); err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
+		stop()
 		tb.Fatalf("dbus-daemon didn't come up: %v %s", err, stderr.String())
 	}
 	ownBuses.Store(addr, struct{}{})
 	tb.Setenv(env, addr)
-	return sock
+	return sock, stop
 }
 
 // busConfig is a bus that listens on addr and lets every connection own

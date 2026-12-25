@@ -19,6 +19,13 @@ type celtDecoder struct {
 	older  [2][bands]float32 // and of the one before that
 	seed   uint32
 
+	// The energies are coded as differences, so after a loss they are
+	// wrong for some frames, sometimes by a factor of 30. doubt is how much
+	// of such an error is left, and top the highest energy of late, which
+	// the sound may not go over by much as long as there is doubt.
+	doubt float32
+	top   [2][bands]float32
+
 	comb, combOld combFilter
 	sound         [2][historySize + 960]float32 // before the de-emphasis
 	overlap       [2][overlap]float32
@@ -45,8 +52,10 @@ func (c *celtDecoder) reset() {
 	for ch := range c.before {
 		for i := range c.before[ch] {
 			c.before[ch][i], c.older[ch][i] = silent, silent
+			c.top[ch][i] = silent
 		}
 	}
+	c.doubt = 0
 	c.seed = 0
 	c.comb, c.combOld = combFilter{}, combFilter{}
 	for ch := range c.sound {
@@ -94,6 +103,9 @@ func (c *celtDecoder) decode(d *rangeDecoder, lm, start, end int, stereo bool, o
 	transient := lm > 0 && d.tell()+3 <= total && d.bit(3)
 	intra := d.tell()+3 <= total && d.bit(3)
 	c.coarseEnergy(d, start, end, channels, lm, intra)
+	if c.doubt *= energyTime[lm]; intra || c.doubt < 0.05 {
+		c.doubt = 0
+	}
 
 	var adjust [bands]int
 	readAdjust(d, start, end, lm, transient, &adjust)
@@ -184,7 +196,7 @@ func (c *celtDecoder) decode(d *rangeDecoder, lm, start, end int, stereo bool, o
 		for i := start; i < end; i++ {
 			g := float32(0)
 			if !quiet {
-				g = amplitude(c.energy[ch][i], i)
+				g = amplitude(c.limit(ch, i, lm), i)
 			}
 			for j := bandEdge[i] << lm; j < bandEdge[i+1]<<lm; j++ {
 				s[j] *= g
@@ -208,6 +220,7 @@ func (c *celtDecoder) decode(d *rangeDecoder, lm, start, end int, stereo bool, o
 
 	if !stereo {
 		c.energy[1] = c.energy[0]
+		c.top[1] = c.top[0]
 	}
 	for ch := range c.energy {
 		e := &c.energy[ch]
@@ -228,6 +241,19 @@ func (c *celtDecoder) decode(d *rangeDecoder, lm, start, end int, stereo bool, o
 	}
 	c.seed = d.rng
 	c.lost = 0
+}
+
+// limit returns the energy of a band, or what it may be after a loss. That
+// rises as the doubt gets less: by 3 dB while a half is left, 27 dB for a
+// tenth. top falls by 30 dB in a second. An energy of 3 is quiet enough to be
+// let through always.
+func (c *celtDecoder) limit(ch, band, lm int) float32 {
+	e, top := c.energy[ch][band], &c.top[ch][band]
+	if c.doubt > 0 {
+		e = min(e, max(*top, 3)+0.5*(1/c.doubt-1))
+	}
+	*top = max(e, *top-float32(int(120)<<lm)/9600)
+	return e
 }
 
 // amplitude turns an energy into a factor.

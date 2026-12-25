@@ -53,10 +53,10 @@ func (s *Screen) moveToColumn(x int) {
 	s.cur.wrapNext = false
 }
 
-// carriageReturn goes to the left margin, but from outside of the margins to
-// the first column, as in xterm. In origin mode there is no outside.
+// carriageReturn goes to the left margin, but from left of it to the first
+// column, as in xterm. In origin mode there is no outside.
 func (s *Screen) carriageReturn() {
-	if s.cur.origin || s.inColumns() {
+	if s.cur.origin || s.cur.x >= s.left {
 		s.cur.x = s.left
 	} else {
 		s.cur.x = 0
@@ -94,6 +94,19 @@ func (s *Screen) moveRows(top, bot, n int) {
 	s.cutColumns(top, bot)
 	size := bot - top + 1
 	n = clamp(n, -size, size)
+	if s.sized.any {
+		for y := top; y <= bot; y++ {
+			s.cutSizedAt(y, s.left)
+			s.cutSizedAt(y, s.right+1)
+		}
+		s.splitSized(top, s.left, s.right)
+		if n > 0 {
+			s.splitSized(top+n, s.left, s.right)
+		} else if bot < s.rows-1 {
+			s.splitSized(bot+1+n, s.left, s.right)
+		}
+		s.splitSized(bot+1, s.left, s.right)
+	}
 	part := func(y int) []Cell { return s.buf.lines[y][s.left : s.right+1] }
 	clear := func(y int) { reuseLine(part(y), s.right-s.left+1, s.cur.style) }
 	if n >= 0 {
@@ -209,6 +222,9 @@ func (s *Screen) scrollSideways(x, n int) {
 func (s *Screen) insertCells(y, x, n int) {
 	line := s.columnsTo(y, x)
 	n = min(n, len(line)-x)
+	if s.sized.any {
+		s.moveSized(y, x, n, len(line))
+	}
 	copy(line[x+n:], line[x:])
 	for i := x; i < x+n; i++ {
 		line[i] = blank(s.cur.style)
@@ -222,6 +238,9 @@ func (s *Screen) insertCells(y, x, n int) {
 func (s *Screen) deleteCells(y, x, n int) {
 	line := s.columnsTo(y, x)
 	n = min(n, len(line)-x)
+	if s.sized.any {
+		s.moveSized(y, x, -n, len(line))
+	}
 	copy(line[x:], line[x+n:])
 	for i := len(line) - n; i < len(line); i++ {
 		line[i] = blank(s.cur.style)

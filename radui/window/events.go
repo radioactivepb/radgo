@@ -66,6 +66,9 @@ type StateEvent struct {
 // when the window loses focus are reported released before the
 // FocusEvent, and a release whose press happened before the window had
 // focus is not reported.
+//
+// A release reported because the focus went ends the press and should not
+// act on it: package widget's buttons don't click then.
 type KeyEvent struct {
 	// Window is the window the event concerns, as Target returns it.
 	Window *Window
@@ -85,6 +88,8 @@ type KeyEvent struct {
 	//
 	// Experimental: new in 0.6.
 	Layout KeyLayout
+
+	lost bool // a release the window made up (App.loseKeys)
 }
 
 // TextEvent carries text typed by a key press, after layout, modifiers
@@ -122,9 +127,10 @@ const (
 // app sees is followed by a release, even when the window system ends a
 // drag without one (another client grabbing the pointer, a workspace
 // switch): the window then reports the release itself, at the last known
-// position, before the PointerLeave. On macOS a release that got lost
-// (another program's or the system's own loop took it) is reported at
-// the next move or press, at a position far outside the window. Also on
+// position, before the PointerLeave. On Windows it reports it at a
+// position far outside the window, so that it is no click. On macOS a
+// release that got lost (another program's or the system's own loop took
+// it) is reported there too, at the next move or press. Also on
 // macOS, a left press on the outer few points of a resizable window's
 // content, which are its resize border too, is reported when the pointer
 // moves or the button goes up, and not at all when it resizes the window.
@@ -230,6 +236,10 @@ const (
 // first drag of a mail that was not selected before, nor to Explorer then:
 // the user can select the mail first, or drag it again. An attachment
 // tried with it was not offered to other programs at all.
+//
+// On Wayland every drop is waited for in that way: the source sends the
+// data once the drag is let go, and the drop fails with DropLeave when it
+// sends nothing for 10 seconds, or more than 64 MiB.
 type DropEvent struct {
 	// Window is the window the event concerns, Kind what happened, and
 	// X and Y the pointer's position in logical pixels.
@@ -250,8 +260,8 @@ type DropEvent struct {
 	late *moveDrop // a move whose source is still to be told
 	// Released is set on the DropMove that says the drag was let go and
 	// its DropDrop or DropLeave will follow. AcceptDrop does nothing
-	// after it. Only on Windows, and only when the source has yet to
-	// fetch what was dropped.
+	// after it. On Wayland every drop that the app accepted has it; on
+	// Windows only one that the source has yet to fetch; elsewhere none.
 	//
 	// Experimental: new in 0.4.1.
 	Released bool

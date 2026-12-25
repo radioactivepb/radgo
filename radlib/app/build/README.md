@@ -73,7 +73,7 @@ b.Main()
 
 ### Steps
 
-A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go.
+A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go. Of two of them that would write one file, the one made later fails when it is to run.
 
 [Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
 
@@ -211,6 +211,7 @@ radlib
   - [func (b \*Builder) Generate(name string, opt \*GenerateOptions) \*Step](<#Builder.Generate>)
   - [func (b \*Builder) Group(name string, steps ...\*Step) \*Step](<#Builder.Group>)
   - [func (b \*Builder) Int(name string, def int, usage string) int](<#Builder.Int>)
+  - [func (b \*Builder) Licenses(name string, opt \*LicensesOptions, exe ...\*Step) \*Step](<#Builder.Licenses>)
   - [func (b \*Builder) MacApp(name string, exe \*Step, app \*pack.App, opt \*MacAppOptions) \*Step](<#Builder.MacApp>)
   - [func (b \*Builder) MacZip(name string, macApp \*Step, opt \*MacZipOptions) \*Step](<#Builder.MacZip>)
   - [func (b \*Builder) Main()](<#Builder.Main>)
@@ -232,6 +233,7 @@ radlib
 - [type FlatpakOptions](<#FlatpakOptions>)
 - [type FmtOptions](<#FmtOptions>)
 - [type GenerateOptions](<#GenerateOptions>)
+- [type LicensesOptions](<#LicensesOptions>)
 - [type MacAppOptions](<#MacAppOptions>)
 - [type MacZipOptions](<#MacZipOptions>)
 - [type Options](<#Options>)
@@ -418,7 +420,8 @@ type AppSpec struct {
     // -Dappimage-runtimes=DIR replaces its RuntimeDir.
     AppImage AppImageOptions
     // Files are documents that go into every package, relative to the
-    // project root (README, LICENSE): next to the program in the
+    // project root (README, LICENSE), or folders of them, which keep
+    // their name and what is in them. They go next to the program in the
     // archives and in the setup program's install folder, under
     // share/doc/ID in the AppImages and the Flatpak, and in
     // Contents/Resources of the .app. No two may have the same file
@@ -509,7 +512,10 @@ type ArchiveOptions struct {
     // run.
     Version string
     // Files are added next to the binary (README, LICENSE), relative to
-    // the project root; they are inputs of the step. In the archive the
+    // the project root; they are inputs of the step. A folder is added
+    // under its name with every file in it (not .git or the build's
+    // output and cache folders, nor links to folders). Run fails if two
+    // different files would have one name in the archive. In the archive the
     // binary always has mode 0755; a file here has 0755 if it is
     // executable on disk or starts with "#!" (a script), and 0644
     // otherwise, so archives built on Windows, which has no executable
@@ -627,7 +633,7 @@ An AppImage installs no desktop entry, so on Wayland the program should set its 
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 ```
 
-Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. If another Archive step writes the same file, [Builder.Run](<#Builder.Run>) fails when the later one is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Bool"></a>
 ### func (\*Builder) Bool
@@ -654,7 +660,7 @@ CacheDir returns the absolute cache directory.
 func (b *Builder) Checksums(name string, from ...*Step) *Step
 ```
 
-Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. There can be one: as a second would overwrite the file, [Builder.Run](<#Builder.Run>) fails when it is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
 ### func (\*Builder) Cmd
@@ -755,6 +761,25 @@ func (b *Builder) Int(name string, def int, usage string) int
 
 Int declares an integer option and returns its value. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
+<a name="Builder.Licenses"></a>
+### func (\*Builder) Licenses
+
+```go
+func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
+```
+
+Licenses adds a step that fills the folder OutDir/name with the license notices that go with the programs the Exe steps build: those of every module linked into them, of everything else in the project's own subfolders that is linked in, and Go's own. Packages ship the folder; its path is the step's one [Step.OutputPaths](<#Step.OutputPaths>).
+
+The packages are those go list reports for every target of every exe, with that step's tags, flags and environment, so a dependency used on one platform only is included.
+
+Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go.
+
+The program's own module, the one its main package is in, is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra. Other modules of a go.work are treated like any dependency, but need no license file. In a vendored project the files are read from the module cache, as go mod vendor leaves some out (run go mod download).
+
+The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
+
+Experimental: new in 0.6.
+
 <a name="Builder.MacApp"></a>
 ### func (\*Builder) MacApp
 
@@ -798,7 +823,7 @@ OutDir returns the absolute output directory.
 func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
 ```
 
-Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
+Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. A release lists files by name alone, so the step fails before any request if two of its files have the same name; SHA256SUMS, signatures and .zsync files are uploaded last. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
 
 <details><summary>Example</summary>
 <p>
@@ -1103,7 +1128,8 @@ type FlatpakOptions struct {
     // Target is the build to package. Zero means linux/amd64.
     Target Target
     // Dir is where the manifest and its files go, relative to the
-    // project root. Empty means OutDir/flatpak.
+    // project root. Empty means OutDir/flatpak. The folder app in it is
+    // replaced; Run fails if it has files that no Flatpak step wrote.
     Dir string
     // Runtime, RuntimeVersion and Permissions are passed to
     // pack.FlatpakOptions; empty means pack's defaults.
@@ -1142,6 +1168,27 @@ type GenerateOptions struct {
     Run string
     // Env adds environment variables for the go command.
     Env []string
+}
+```
+
+<a name="LicensesOptions"></a>
+## type LicensesOptions
+
+LicensesOptions configure [Builder.Licenses](<#Builder.Licenses>). The zero value collects what the programs' modules and Go ship.
+
+Experimental: new in 0.6.
+
+```go
+type LicensesOptions struct {
+    // Extra adds files to the folder, for what no Go package brings,
+    // such as the license of a bundled font that sits elsewhere. It maps
+    // the name in the folder (slash-separated) to the file, relative to
+    // the project root.
+    Extra map[string]string
+    // ModuleFiles gives the license files of a module that ships none:
+    // module path to files, relative to the project root. They go into
+    // the module's folder under their own names.
+    ModuleFiles map[string][]string
 }
 ```
 

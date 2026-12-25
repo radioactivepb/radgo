@@ -11,6 +11,11 @@ import (
 // or system bus), and runs a child mode when a test re-executes the test
 // binary.
 func TestMain(m *testing.M) {
+	// A logon task cannot set variables: the Windows task test says by an
+	// argument that this is its service.
+	if len(os.Args) == 3 && os.Args[1] == "e2e-task" {
+		os.Exit(e2eTask(os.Args[2]))
+	}
 	switch mode := os.Getenv("SERVICE_TEST_CHILD"); mode {
 	case "":
 	case "service":

@@ -82,6 +82,7 @@ func (s *Screen) tabBackward(n int) {
 // index moves the cursor down one line, scrolling at the region bottom.
 // Left or right of the margins it stays there.
 func (s *Screen) index() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.bot {
 		if s.inColumns() {
 			s.scrollUpColumns(s.top, s.bot, 1)
@@ -133,6 +134,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
 			s.scrollDownColumns(s.top, s.bot, 1)
@@ -157,6 +159,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 	up := n // images can be taller than the region
 	n = min(n, bot-top+1)
 	lines := s.buf.lines
+	if s.sized.any {
+		s.splitSized(bot+1, 0, s.cols-1)
+		if top > 0 || s.buf != s.primary {
+			s.splitSized(top, 0, s.cols-1)
+			s.splitSized(top+n, 0, s.cols-1)
+		}
+	}
 	if top == 0 && s.buf == s.primary {
 		// Lines going into history are kept; lines falling out of it
 		// come back as the new blank lines.
@@ -215,6 +224,13 @@ func (s *Screen) scrollRows(top, bot, n int) {
 
 func (s *Screen) scrollDown(top, bot, n int) {
 	n = min(n, bot-top+1)
+	if s.sized.any {
+		s.splitSized(top, 0, s.cols-1)
+		if bot < s.rows-1 { // over the edge of the screen they can go in part
+			s.splitSized(bot+1-n, 0, s.cols-1)
+			s.splitSized(bot+1, 0, s.cols-1)
+		}
+	}
 	lines := s.buf.lines
 	s.shiftPlacements(top, bot, n)
 	rotate(lines[top:bot+1], bot-top+1-n)
@@ -619,12 +635,17 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	case 'L': // IL
 		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
 			s.scrollDownColumns(s.cur.y, s.bot, p.get(0, 1))
-			s.cur.x = s.left
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'M': // DL
 		if s.cur.y >= s.top && s.cur.y <= s.bot && s.inColumns() {
 			s.scrollUpColumns(s.cur.y, s.bot, p.get(0, 1))
-			s.cur.x = s.left
+			if s.sized.any && s.cur.y == 0 {
+				// The rows went into the history. What is left of their
+				// blocks was to be deleted with them.
+				s.splitSized(0, 0, s.cols-1)
+			}
+			s.cur.x, s.cur.wrapNext = s.left, false
 		}
 	case 'P': // DCH
 		s.deleteChars(p.get(0, 1))
@@ -925,6 +946,8 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	}
 	s.deletePlacements(func(p *Placement) bool { return p.alt })
 	s.modes.AltScreen = alt
+	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
+	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack
 	s.syncKeyFlags()
 	s.markAllDirty()
 }
@@ -1044,11 +1067,17 @@ func (s *Screen) keepCleared() {
 }
 
 func (s *Screen) clearLine(y int) {
+	if s.sized.any {
+		s.eraseSizedRow(y, 0, s.cols)
+	}
 	s.buf.lines[y] = reuseLine(s.buf.lines[y], s.cols, s.cur.style)
 	s.dirty[y] = true
 }
 
 func (s *Screen) eraseLine(mode int) {
+	if mode > 2 { // unknown: nothing, as in xterm
+		return
+	}
 	from, to := 0, s.cols
 	switch mode {
 	case 0:

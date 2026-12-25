@@ -55,8 +55,8 @@ func TestCursorTable(t *testing.T) {
 		if c == CursorHidden {
 			continue
 		}
-		// The shapes from before CursorHidden are on every platform
-		// (Wait is the arrow on macOS): a chain ends there.
+		// The shapes from before CursorHidden are on every platform: a
+		// chain ends there.
 		x := c
 		for n := 0; x > CursorHidden && n < len(cursorTable); n++ {
 			x = cursorTable[x].fallback

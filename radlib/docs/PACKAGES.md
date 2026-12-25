@@ -30,6 +30,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`cad/drawing`](../cad/drawing) | is a neutral 2D CAD drawing model: entities (lines, polylines with bulges, arcs, circles, ellipses, splines, single-line text and solid hatches) with their layer, colour and line style, plus the layer, linetype and text style tables they refer to. |
 | [`cad/dwg`](../cad/dwg) | writes AutoCAD DWG files from the model in cad/drawing, and reads them back. |
 | [`cad/dxf`](../cad/dxf) | reads and writes AutoCAD DXF files in the ASCII form, from and to the model in cad/drawing. |
+| [`cad/render`](../cad/render) | draws a CAD drawing, or one of its sheets, on a gfx.Canvas: in a window, as a PNG, an SVG or a page of a PDF. |
 | [`compress/bcj`](../compress/bcj) | implements the branch/call/jump (BCJ) filters of xz and 7z, which make machine code compress better by turning relative branch targets into absolute ones, and the Delta filter for sampled data. |
 | [`compress/brotli`](../compress/brotli) | implements a Brotli encoder and decoder (RFC 7932) using only the Go standard library. |
 | [`compress/bsdiff`](../compress/bsdiff) | creates and applies binary patches in the BSDIFF40 format of Colin Percival's bsdiff 4, as written by bsdiff(1) and read by bspatch(1). |

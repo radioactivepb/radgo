@@ -275,6 +275,13 @@ jobs:
     # instead, with no stacks. These limits assume at most one or two -race
     # jobs on a runner host at a time.
     timeout-minutes: 75
+    # Two halves: with every runner busy the whole set did not fit into 75
+    # minutes (0.5.1, all tests passing). storage/filesync, image/docscan,
+    # math/geom, text/regex and font/outlinetext take the longest.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0, 1]
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -289,7 +296,7 @@ jobs:
         # -timeout is per package binary. A package past it is a hang or a
         # test that needs a smaller race input (radlib-go #143), not a
         # reason to raise the limit.
-        run: CGO_ENABLED=1 go test -race -timeout 20m ./radlib/... ./internal/...
+        run: CGO_ENABLED=1 go test -race -timeout 20m $(go list ./radlib/... ./internal/... | awk 'int(NR/3)%2==${{ matrix.half }}')
 
   # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
   # (radlib-go #119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,

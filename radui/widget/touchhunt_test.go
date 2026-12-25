@@ -116,7 +116,7 @@ func TestTouchSwipeChangesNoControl(t *testing.T) {
 			}
 			if tc.name == "spin" {
 				x = w.WidgetBase().WindowRect().X + w.WidgetBase().WindowRect().W - 18 // clear of the scroll bar
-				y = w.WidgetBase().WindowRect().Y + 6 // the up arrow
+				y = w.WidgetBase().WindowRect().Y + 6                                  // the up arrow
 			}
 			f := &fingers{r: r}
 			swipeTouch(f, 1, x, y+1, x, y-100)
@@ -219,4 +219,90 @@ func TestTouchButtonPressedAtOnce(t *testing.T) {
 		t.Error("not pressed as the finger went down")
 	}
 	f.up(1, x, y)
+}
+
+// A control that a finger drags keeps the finger, inside a view that
+// scrolls too, though the finger does not move dead straight.
+func TestTouchDragKeptByControl(t *testing.T) {
+	drag := func(f *fingers, x, y, dx, dy float64) {
+		f.down_(1, x, y)
+		for i := 1.0; i <= 10; i++ {
+			f.move(1, x+dx*i/10, y+dy*i/10)
+		}
+		f.up(1, x+dx, y+dy)
+	}
+	page := func(t *testing.T, w Widget) (*Root, *ScrollView, *fingers) {
+		sv := scrollPage(w)
+		r, _ := newTestRoot(t, 300, 300, sv)
+		return r, sv, &fingers{r: r}
+	}
+	t.Run("slider", func(t *testing.T) {
+		s := NewSlider(0, 100, 0, nil)
+		_, sv, f := page(t, s)
+		x, y := pointIn(s, 0.1, 0.5)
+		drag(f, x, y, 180, -8)
+		if s.Value() < 50 || sv.s.off.Y != 0 {
+			t.Errorf("value %v, page scrolled by %v", s.Value(), sv.s.off.Y)
+		}
+	})
+	t.Run("seek bar", func(t *testing.T) {
+		s := NewSeekBar(time.Hour, nil)
+		_, sv, f := page(t, s)
+		x, y := pointIn(s, 0.3, 0.5)
+		drag(f, x, y, 120, -8)
+		if s.Position() < 30*time.Minute || sv.s.off.Y != 0 {
+			t.Errorf("position %v, page scrolled by %v", s.Position(), sv.s.off.Y)
+		}
+	})
+	t.Run("splitter", func(t *testing.T) {
+		s := NewSplitView(Horizontal, NewLabel("a"), NewLabel("b"))
+		r, sv, f := page(t, WithSize(s, 280, 100))
+		h := s.handle
+		x, y := pointIn(h, 0.5, 0.5)
+		was := h.WidgetBase().WindowRect().X
+		drag(f, x, y, 60, -8)
+		r.Layout()
+		if now := h.WidgetBase().WindowRect().X; now < was+40 || sv.s.off.Y != 0 {
+			t.Errorf("divider %v to %v, page scrolled by %v", was, now, sv.s.off.Y)
+		}
+	})
+	t.Run("column edge", func(t *testing.T) {
+		tb := NewTable([]TableColumn{{Title: "a", Width: 100}, {Title: "b", Width: 100}}, 3,
+			func(int, int) string { return "v" })
+		_, sv, f := page(t, WithSize(tb, 280, 150))
+		x := tb.WindowRect().X + tb.endX(0)
+		y := tb.WindowRect().Y + 10
+		drag(f, x, y, 40, -8)
+		if tb.Columns[0].Width < 130 || sv.s.off.Y != 0 {
+			t.Errorf("width %v, page scrolled by %v", tb.Columns[0].Width, sv.s.off.Y)
+		}
+	})
+	t.Run("scroll thumb, slowly", func(t *testing.T) {
+		l := NewList(100, func(i int) string { return fmt.Sprint("row ", i) })
+		r, _ := newTestRoot(t, 300, 300, l)
+		l.s.jump(gfx.Point{Y: 500})
+		r.Layout()
+		_, th, _ := l.s.thumb(1)
+		x, y := th.X+th.W/2, th.Y+th.H/2
+		f := &fingers{r: r}
+		f.down_(1, x, y)
+		for i := 1; i <= 20; i++ {
+			f.move(1, x, y+float64(4*i))
+		}
+		f.up(1, x, y+80)
+		if l.s.off.Y < 1000 {
+			t.Errorf("the thumb dragged down by 80 went from 500 to %v", l.s.off.Y)
+		}
+	})
+	t.Run("selection in a focused field", func(t *testing.T) {
+		e := NewTextField("")
+		e.SetText("one two three four five six")
+		_, sv, f := page(t, e)
+		x, y := pointIn(e, 0.05, 0.5)
+		e.Focus()
+		drag(f, x, y, 150, -8)
+		if e.ed.caret == e.ed.anchor || sv.s.off.Y != 0 {
+			t.Errorf("selected %d to %d, page scrolled by %v", e.ed.anchor, e.ed.caret, sv.s.off.Y)
+		}
+	})
 }

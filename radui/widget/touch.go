@@ -92,7 +92,8 @@ type rootTouch struct {
 	freshOn bool
 	press   *heldPress // the primary's press, not yet delivered
 	drop    bool       // the primary's release is to be dropped: its press was
-	thumb   bool       // the primary went down on a scroll bar's thumb
+	// The ways the primary drags what it went down on (touchDrags).
+	dragX, dragY bool
 }
 
 // heldPress is a finger's press held back until it is known not to
@@ -184,7 +185,7 @@ func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
 	if e.Pressed {
 		r.dropPress()
 		i := t.find(t.primary)
-		if !t.emu || i < 0 || t.pts[i].pos != p || !holdsPress(t.target) || t.thumb {
+		if !t.emu || i < 0 || t.pts[i].pos != p || !holdsPress(t.target) || t.dragX && t.dragY {
 			return false // the mouse, or a finger where nothing scrolls
 		}
 		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
@@ -307,7 +308,8 @@ func (r *Root) touchRestart(f touchPt) {
 	r.stopGlide()
 	t.primary, t.emu, t.claimed, t.panning, t.held = f.id, true, false, false, false
 	t.target, t.panner, t.vel, t.lastAt = r.hitTest(f.pos), nil, gfx.Point{}, r.now()
-	t.thumb, t.drop = onThumb(t.target, f.pos), false
+	t.drop = false
+	t.dragX, t.dragY = touchDrags(t.target, f.pos)
 	t.afterUp = 0
 	id := f.id
 	t.hold = r.After(touchHold, func() { r.longPress(id) })
@@ -347,7 +349,7 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 			t.drop = false
 			t.primary, t.emu, t.claimed, t.panning, t.held = e.ID, true, false, false, false
 			t.target, t.panner, t.vel, t.lastAt = r.hitTest(p), nil, gfx.Point{}, r.now()
-			t.thumb = onThumb(t.target, p)
+			t.dragX, t.dragY = touchDrags(t.target, p)
 			t.afterUp = 0
 			id := e.ID
 			t.hold = r.After(touchHold, func() { r.longPress(id) })
@@ -382,10 +384,11 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 				return
 			}
 			// Scroll the whole way from where the finger went down, so
-			// the content point under it stays under it. A finger on a
-			// scroll bar drags that instead.
-			if t.thumb {
+			// the content point under it stays under it. A finger on
+			// something it drags that way drags that instead.
+			if side := math.Abs(d.Y) < math.Abs(d.X); side && t.dragX || !side && t.dragY {
 				t.held = true
+				r.flushPress()
 			} else if w := r.panStart(t.target, p, d); w != nil {
 				t.panning, t.panner = true, w
 				r.claimTouch()
@@ -498,9 +501,38 @@ func panAxes(w Widget) (x, y bool) {
 	return false, false
 }
 
-// onThumb reports whether p (window coordinates) is on the scroll bar's
-// thumb of w or a widget around it.
-func onThumb(w Widget, p gfx.Point) bool {
+// touchDragger is implemented by the widgets that have something a
+// finger drags: a slider's knob, a divider. touchDrags reports the ways
+// a finger that went down at p (widget coordinates) drags it; one that
+// sets off another way scrolls what is around.
+type touchDragger interface{ touchDrags(p gfx.Point) (x, y bool) }
+
+func (*Slider) touchDrags(gfx.Point) (x, y bool)      { return true, false }
+func (*colorSlider) touchDrags(gfx.Point) (x, y bool) { return true, false }
+func (*colorPlane) touchDrags(gfx.Point) (x, y bool)  { return true, true }
+func (*splitHandle) touchDrags(gfx.Point) (x, y bool) { return true, true }
+func (*paneHandle) touchDrags(gfx.Point) (x, y bool)  { return true, true }
+
+func (s *SeekBar) touchDrags(p gfx.Point) (x, y bool) { return s.dur > 0 && s.overTrack(p.X), false }
+
+// A finger selects along the line in the field that has the focus.
+func (f *TextField) touchDrags(gfx.Point) (x, y bool) { return f.focused, false }
+
+// The header's column edges resize, and its titles move where they may.
+func (t *Table) touchDrags(p gfx.Point) (x, y bool) {
+	return p.Y < t.headerH() && (t.edgeAt(p.X) >= 0 || t.ReorderColumns && t.colAt(p.X) >= 0), false
+}
+
+// A tab is dragged to another place, in a bar that does not scroll.
+func (t *TabBar) touchDrags(p gfx.Point) (x, y bool) {
+	i, onClose := t.tabAt(p)
+	return t.Reorderable && i >= 0 && !onClose && !t.overflows(), false
+}
+
+// touchDrags reports the ways a finger that went down at p (window
+// coordinates) drags w or something around it, and both on the thumb of
+// a scroll bar.
+func touchDrags(w Widget, p gfx.Point) (x, y bool) {
 	for ; w != nil; w = w.WidgetBase().parent {
 		var s *scrollState
 		switch v := w.(type) {
@@ -516,10 +548,14 @@ func onThumb(w Widget, p gfx.Point) bool {
 			s = &v.s
 		}
 		if s != nil && s.onThumb(w.WidgetBase().ToLocal(p)) {
-			return true
+			return true, true
+		}
+		if d, ok := w.(touchDragger); ok && !w.WidgetBase().Disabled() {
+			dx, dy := d.touchDrags(w.WidgetBase().ToLocal(p))
+			x, y = x || dx, y || dy
 		}
 	}
-	return false
+	return x, y
 }
 
 func (s *scrollState) onThumb(p gfx.Point) bool {

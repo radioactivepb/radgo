@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/restart"
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 )
 
@@ -248,7 +249,11 @@ func launchFile(o Options, mem *memory, prog []byte, f *os.File) (*Process, erro
 		// Linux sends Pdeathsig when the thread ends that started the
 		// process. So this goroutine keeps its thread, which ends with it.
 		runtime.LockOSThread()
-		proc, err := os.StartProcess("/proc/self/fd/6", []string{filepath.Base(os.Args[0]) + "-gpu"}, attr)
+		var proc *os.Process
+		err := restart.Start(func() (err error) {
+			proc, err = os.StartProcess("/proc/self/fd/6", []string{filepath.Base(os.Args[0]) + "-gpu"}, attr)
+			return err
+		}, func() { proc.Kill() }, p.done)
 		for _, f := range attr.Files[3:6] {
 			f.Close()
 		}

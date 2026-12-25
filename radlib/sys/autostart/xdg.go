@@ -26,7 +26,7 @@ func Enable(ctx context.Context, a App) error {
 	if err := checkID(a.ID); err != nil {
 		return err
 	}
-	if sandbox.Any() {
+	if packaged() {
 		return viaPortal(ctx, a, true)
 	}
 	cmd, err := a.command()
@@ -73,6 +73,11 @@ func writeFile(path string, b []byte) error {
 	return err
 }
 
+// packaged reports a Flatpak or a Snap, classic ones too: a snap's program
+// lies in a folder that changes with every update, which only the portal
+// knows how to start.
+func packaged() bool { return sandbox.Flatpak() || sandbox.Snap() }
+
 func viaPortal(ctx context.Context, a App, on bool) error {
 	// A bus that accepts and never answers is given 2 seconds, as before.
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -117,7 +122,7 @@ func Disable(ctx context.Context, id string) error {
 	if err := checkID(id); err != nil {
 		return err
 	}
-	if sandbox.Any() {
+	if packaged() {
 		return viaPortal(ctx, App{ID: id}, false)
 	}
 	path := userPath(id)

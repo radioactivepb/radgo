@@ -60,7 +60,7 @@
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
 // yet checked on real desktops. On Linux, Handlers, Default and what
-// RegisterContext writes were compared with gio mime (GLib 2.80) and
+// Register writes were compared with gio mime (GLib 2.80) and
 // xdg-mime 1.1.3 over desktop files and mimeapps.list files made for the
 // comparison. Otherwise they are tested against temporary folders,
 // stand-in programs, and a fake file manager on a private D-Bus; Reveal's

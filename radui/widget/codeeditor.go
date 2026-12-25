@@ -294,6 +294,7 @@ type CodeEditor struct {
 	comp      *codeComp
 	compByKey bool    // Ctrl+Space opened the list, not typing
 	compAsk   codeAsk // where Complete last asked (ShowCompletions)
+	ownEdit   bool    // replace is changing the buffer for the user
 
 	// Folding (codefold.go): the ranges by first line, how many are
 	// closed, the hidden lines they make (codeview.go; valid while
@@ -461,6 +462,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 	c.caret.Set(c.snapOff(caret))
 	c.hasPrefer = false
 	c.buf.Seal()
+	c.checkCompletions() // the list is for the word the caret was in
 	c.sync(true)
 }
 
@@ -468,6 +470,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 func (c *CodeEditor) SelectAll() {
 	c.anchor.Set(0)
 	c.caret.Set(c.buf.Len())
+	c.checkCompletions()
 	c.publishPrimary()
 	c.Invalidate()
 	c.selMoved()
@@ -930,6 +933,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	// Insert and Delete let the buffer merge a run of typing or
 	// deleting into one undo step (MergeTyping); a replacement is a step
 	// of its own.
+	c.ownEdit = true
 	switch {
 	case a == b:
 		c.buf.InsertString(a, s)
@@ -945,6 +949,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	default:
 		c.buf.ReplaceString(a, b-a, s)
 	}
+	c.ownEdit = false
 	c.caret.Set(a + len(s))
 	c.anchor.Set(a + len(s))
 	done() // a snippet's mirrors
@@ -2295,6 +2300,9 @@ func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string {
 // their paths, one per line.
 func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point) {
 	c.flush()
+	// Dropped text is not the completion being typed.
+	c.CloseCompletions()
+	c.compAsk.reset = true
 	c.move(c.offsetAt(pos), false)
 	c.paste(dropText(mime, data, "\n"))
 	c.Focus()
@@ -2507,11 +2515,18 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 		c.anchor.Set(clampB(r.Start))
 		c.caret.Set(clampB(r.End))
 		c.unsplitCRLF()
+		c.checkCompletions()
 		c.sync(true)
 		return true
 	}
 	if c.readOnly {
 		return true
+	}
+	switch r.Kind {
+	case a11y.SetText, a11y.InsertText, a11y.DeleteText:
+		// The tool edits where it likes, not where the user types.
+		c.CloseCompletions()
+		c.compAsk.reset = true
 	}
 	switch r.Kind {
 	case a11y.SetText:

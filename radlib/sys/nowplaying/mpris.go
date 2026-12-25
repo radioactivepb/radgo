@@ -86,7 +86,7 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	// A request dropped because the queue is full is refused, so the
 	// desktop keeps showing the Session's value.
 	if o.OnShuffle != nil {
-		mo.OnSetShuffle = func(on bool) error {
+		mo.OnShuffle = func(on bool) error {
 			if !s.command(command{kind: cmdShuffle, on: on}) {
 				return errBusy
 			}
@@ -94,7 +94,7 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 		}
 	}
 	if o.OnLoop != nil {
-		mo.OnSetLoop = func(l mpris.Loop) error {
+		mo.OnLoop = func(l mpris.Loop) error {
 			if !s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) {
 				return errBusy
 			}

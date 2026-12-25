@@ -182,6 +182,7 @@ type Options struct {
 	// Bus is the session bus connection to use, for a program that
 	// already has one. Nil connects a new one, which Close closes; a
 	// given Bus stays the caller's to close, after the Player's Close.
+	// A connection can carry one Player (see New).
 	Bus *dbus.Client
 
 	// OnRaise asks the program to show and focus its window.
@@ -217,21 +218,17 @@ type Options struct {
 
 	// OnVolume, OnShuffle and OnLoop are the desktop setting the volume
 	// (0 is silent, 1 is full; more than 1 is allowed), shuffle and repeat
-	// mode. After the callback returns, the property takes the new value
-	// and PropertiesChanged is sent. A nil callback makes the property
-	// read-only. A negative volume becomes 0 and NaN is refused.
-	OnVolume  func(volume float64)
-	OnShuffle func(shuffle bool)
-	OnLoop    func(loop Loop)
-
-	// OnSetVolume, OnSetShuffle and OnSetLoop are OnVolume, OnShuffle and
-	// OnLoop for a program that may refuse the change: when the callback
-	// returns an error the property keeps its value, no signal is sent and
-	// the error goes back to the caller. When both of a pair are set only
-	// the OnSet… one is called.
-	//
-	// Experimental: new in 0.3; may change before they are declared stable.
-	OnSetVolume  func(volume float64) error
-	OnSetShuffle func(shuffle bool) error
-	OnSetLoop    func(loop Loop) error
+	// mode. An error refuses the change: the property keeps its value, no
+	// signal is sent and the error goes back to the caller (as for
+	// OnOpenURI; a *dbus.CallError is sent as it is). When the callback
+	// returns nil the property takes the new value and PropertiesChanged
+	// is sent, unless SetVolume (SetShuffle, SetLoop) was called while the
+	// callback ran, in which case what that set stands: a callback that
+	// takes another value than asked, clamping with p.SetVolume(1) say,
+	// calls the setter and returns nil. A nil callback makes the property
+	// read-only. A negative volume reaches OnVolume as 0 and NaN is
+	// refused.
+	OnVolume  func(volume float64) error
+	OnShuffle func(shuffle bool) error
+	OnLoop    func(loop Loop) error
 }

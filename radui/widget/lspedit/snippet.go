@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
+	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
@@ -18,6 +20,10 @@ import (
 // expand to, as a short snippet can repeat a long one many times. Those
 // past it are inserted as plain text.
 const maxSnippetText = 4 << 20
+
+// maxSnippetVar bounds the line or word of the text a snippet's variable
+// stands for.
+const maxSnippetVar = 4096
 
 // maxSnippetTime bounds the time spent on that, on the UI goroutine: a
 // snippet can also take many steps to make little text, or none.
@@ -62,10 +68,10 @@ func (b *Binding) snippetVars(off int) func(name string) (string, bool) {
 		case "TM_SELECTED_TEXT", "CLIPBOARD":
 			return "", true
 		case "TM_CURRENT_LINE":
-			return string(snap.Slice(ls, min(le, ls+4096))), true
+			return varText(snap, ls, le), true
 		case "TM_CURRENT_WORD":
 			s, e := snap.WordAt(off)
-			return string(snap.Slice(s, min(e, s+4096))), true
+			return varText(snap, s, e), true
 		case "TM_LINE_INDEX":
 			return strconv.Itoa(line), true
 		case "TM_LINE_NUMBER":
@@ -127,6 +133,20 @@ func (b *Binding) snippetVars(off int) func(name string) (string, bool) {
 		}
 		return "", false
 	}
+}
+
+// varText returns the text of [start, end) for a snippet's variable, cut
+// at the start of a character when it is longer than maxSnippetVar bytes.
+func varText(snap buffer.Snapshot, start, end int) string {
+	if end-start <= maxSnippetVar {
+		return string(snap.Slice(start, end))
+	}
+	s := snap.Slice(start, start+maxSnippetVar+1)
+	n := maxSnippetVar
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return string(s[:n])
 }
 
 func random(n int) []byte {

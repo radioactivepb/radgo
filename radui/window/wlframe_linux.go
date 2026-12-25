@@ -211,8 +211,7 @@ func (ww *wlWindow) decorationsChanged() {
 	}
 	ww.sendMinSize()
 	ww.sendMaxSize()
-	m := ww.marginW()
-	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))
+	ww.sendGeometry(w.width, w.height)
 	w.wantFrame() // applies it all
 	ww.b.sendTextInput(ww)
 	if ww.b.ptrFocus == ww {

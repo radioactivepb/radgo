@@ -230,7 +230,7 @@
 //
 // With Options.PreferSystemTitleBar the app draws its bar only where the
 // desktop has none for the window, as under GNOME on Wayland.
-// Options.Undecorated and SetDecorations take the title bar and border away
+// Options.Undecorated and SetDecorated take the title bar and border away
 // altogether, also while the window is open. Window.CustomTitleBar says
 // whether the app has to draw a bar now, and a TitleBarEvent when that
 // changes. All of this is new in 0.6 and experimental: checked with KDE Plasma

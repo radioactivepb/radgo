@@ -143,9 +143,9 @@ func TestTitleBarFollowsDecorations(t *testing.T) {
 		}
 	}
 	check("opened without", false)
-	w.SetDecorations(true)
+	w.SetDecorated(true)
 	check("on", true)
-	w.SetDecorations(false)
+	w.SetDecorated(false)
 	check("off", false)
 	if len(seen) != 2 || !seen[0] || seen[1] {
 		t.Errorf("OnEvent got %v, want on and off", seen)

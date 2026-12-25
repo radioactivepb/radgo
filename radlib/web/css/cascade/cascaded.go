@@ -14,7 +14,11 @@ func init() {
 		if p == nil || p.IsShorthand() {
 			return nil, false
 		}
+		// What Value has computed counts for the limit, and not what is asked
+		// for here again and again, for each SVG of a page.
+		copied := s.copied
 		v, inherited := s.specified(p)
+		s.copied = copied
 		if inherited {
 			return nil, false
 		}
@@ -30,12 +34,20 @@ func init() {
 		if len(props) == 0 {
 			return
 		}
+		own := dst.index().props // an @property rule there comes later than src's
+		src.mu.Lock()
+		registered := maps.Clone(src.registered)
+		src.mu.Unlock()
 		dst.mu.Lock()
 		defer dst.mu.Unlock()
 		if dst.registered == nil {
 			dst.registered = map[string]*Registration{}
 		}
-		maps.Copy(dst.registered, props)
+		for name, r := range props {
+			if registered[name] != nil || own[name] == nil {
+				dst.registered[name] = r
+			}
+		}
 		dst.idx = nil
 	}
 }

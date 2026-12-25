@@ -20,7 +20,8 @@ const endSettle = 2 * time.Second
 // forces it and waits until it is gone. A grace of zero forces at once.
 //
 // End does nothing and returns nil when p has ended (a zombie counts as
-// ended), and when p.PID now belongs to a process with another start
+// ended, and so on Linux does a process whose main thread has ended while
+// others run on), and when p.PID now belongs to a process with another start
 // time: that one is not p. It also returns nil when the system refuses to
 // signal p but p is gone shortly afterwards; the refusal is returned (one
 // matching fs.ErrPermission for lack of rights) only if p stays. A p with
@@ -36,7 +37,7 @@ const endSettle = 2 * time.Second
 //
 // Experimental: new in 0.7.
 func End(ctx context.Context, p Process, grace time.Duration) error {
-	return endOne(ctx, p, grace, sendSignal, endSettle)
+	return endOne(ctx, p, grace, endSignal, endSettle)
 }
 
 // endOne is End with the signalling and the settling time for tests to
@@ -72,10 +73,12 @@ func endOne(ctx context.Context, p Process, grace time.Duration, signal func(Pro
 		return gone(), nil
 	}
 	if grace > 0 {
-		// A refusal here would recur when forcing, which reports it.
-		signal(p, false)
-		if done, err := waitFor(grace); done || err != nil {
-			return err
+		// A refusal for lack of rights would recur when forcing, which
+		// reports it: there is nothing to wait for.
+		if err := signal(p, false); !errors.Is(err, fs.ErrPermission) {
+			if done, err := waitFor(grace); done || err != nil {
+				return err
+			}
 		}
 	}
 	if refused := signal(p, true); refused != nil {

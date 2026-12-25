@@ -30,16 +30,16 @@ func TestStatEntryReusesID(t *testing.T) {
 	}
 	stale := fileID{1, 12345}
 	same := entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(), id: stale}
-	if got := statEntry(p, info, same, true).id; got != stale {
-		t.Errorf("unchanged entry: identity read again (%v), want the previous one", got)
+	if e, _ := statEntry(p, info, same, true); e.id != stale {
+		t.Errorf("unchanged entry: identity read again (%v), want the previous one", e.id)
 	}
 	changed := same
 	changed.mtime++
-	if got := statEntry(p, info, changed, true).id; got != real {
-		t.Errorf("changed entry: identity %v, want %v", got, real)
+	if e, _ := statEntry(p, info, changed, true); e.id != real {
+		t.Errorf("changed entry: identity %v, want %v", e.id, real)
 	}
-	if got := statEntry(p, info, entry{}, false).id; got != real {
-		t.Errorf("new entry: identity %v, want %v", got, real)
+	if e, _ := statEntry(p, info, entry{}, false); e.id != real {
+		t.Errorf("new entry: identity %v, want %v", e.id, real)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -142,9 +143,9 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 		return true
 	}
 	if e.Kind == widget.PointerDown && e.Button == window.ButtonMiddle {
-		if r := v.Root(); r != nil {
+		if v.Root() != nil {
 			v.Focus()
-			v.Paste(r.PrimarySelection())
+			clipwait.PasteText(v, true, v.Paste)
 		}
 		return true
 	}

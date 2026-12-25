@@ -11,6 +11,7 @@ import (
 	"math/bits"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -1251,7 +1252,8 @@ func TestCutShort(t *testing.T) {
 func TestAfterTheSegments(t *testing.T) {
 	pic := testPicture()
 	s := onePage("", pic, func(f *file) { f.add(38, genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false)) })
-	for tail, good := range map[string]bool{"": true, "\r\n": true, "\x00\x00\x00": true, "abc": false, "not a segment at all": false} {
+	for tail, good := range map[string]bool{"": true, "\r\n": true, "\x00\x00\x00": true, strings.Repeat("\x00", 500): true,
+		"abc": false, strings.Repeat("\x00", 20) + "abc": false, "not a segment at all": false} {
 		pix, err := decode(append(bytes.Clone(s.data), tail...), nil, testW, testH)
 		if (err == nil) != good || !known(err) || !bytes.Equal(pix, pic.pix) {
 			t.Errorf("%q: %v", tail, err)
@@ -1353,5 +1355,35 @@ func TestBombs(t *testing.T) {
 		if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), c.why) {
 			t.Errorf("%s, %d bytes: %v", c.name, len(c.data), err)
 		}
+	}
+}
+
+// A line may go to and fro between two changes above it for as long as there
+// is data, which must not take memory each time.
+func TestLineOfManyChanges(t *testing.T) {
+	const side = 64
+	b := &bitWriter{}
+	white, black := splitCodes(whiteRuns+" "+longRuns), splitCodes(blackRuns+" "+longRuns)
+	for _, run := range [][2]int{{1, 1}, {side - 2, 0}} { // the changes above are at 1 and 2
+		b.code("001")
+		b.run(white, run[0])
+		b.run(black, run[1])
+	}
+	for range 1 << 20 {
+		b.code("010")    // from the one above to its left
+		b.code("000010") // and two to the left
+	}
+	f := &file{}
+	f.page(side, side, 0)
+	f.add(38, slices.Concat(regionInfo(side, side, 0, 0, 0), []byte{1}, b.b))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	img, err := Decode(f.b, nil)
+	runtime.ReadMemStats(&after)
+	if img == nil || !errors.Is(err, ErrFormat) || img.Pix[0] != 0 || img.Pix[1] != 1 {
+		t.Errorf("%v", err)
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 4<<20 {
+		t.Errorf("%d bytes were taken for a picture of %d x %d", n, side, side)
 	}
 }

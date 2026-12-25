@@ -81,7 +81,7 @@ func Decode(data []byte, opt *Options) (*image.Paletted, error)
 
 Decode decodes the page in data, segments without a file header. In the picture's palette 0 is white and 1 is black; a PDF's JBIG2Decode filter gives samples the other way round, with 0 for black.
 
-If the data is damaged or cut short after the start of the page, Decode returns what it decoded, with an error: the picture is not nil, and what is missing in it has the colour of the empty page, mostly white. A region that is cut short may end in noise. After the end of the page only a second page is an error; before it, up to ten bytes of zeros and line ends may follow the last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
+If the data is damaged or cut short after the start of the page, Decode returns what it decoded, with an error: the picture is not nil, and what is missing in it has the colour of the empty page, mostly white. A region that is cut short may end in noise. After the end of the page only a second page is an error; before it, zeros and line ends may follow the last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
 
 <details><summary>Example</summary>
 <p>

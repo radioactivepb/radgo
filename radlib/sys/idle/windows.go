@@ -111,4 +111,4 @@ func lockEvents(ctx context.Context) (<-chan bool, func()) {
 	}
 }
 
-func newSource() source { return plainSource{} }
+func newSource(time.Duration) source { return plainSource{} }

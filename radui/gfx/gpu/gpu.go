@@ -99,7 +99,7 @@ type Options struct {
 	// half a minute too, except for the last quarter of CacheBytes and
 	// for what the last frame with pictures drew. What one frame needs is
 	// kept in any case. The windows of each window.App have a cache
-	// of their own. A driver can take up to three times as much for it.
+	// of their own. A driver can take more than twice as much for it.
 	CacheBytes int
 }
 

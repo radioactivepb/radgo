@@ -44,8 +44,11 @@ func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error) 
 		}
 		list = append(list, s)
 	}
-	p, err := portal.Open()
+	p, err := portal.Open(ctx)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, ErrUnavailable
 	}
 	gs, err := p.GlobalShortcuts(ctx)

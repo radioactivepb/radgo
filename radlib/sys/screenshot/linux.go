@@ -106,7 +106,7 @@ func requestPermission() bool { return true }
 // portalShot takes a screenshot through the portal and decodes the file
 // it wrote.
 func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error) {
-	p, err := portal.OpenContext(ctx)
+	p, err := portal.Open(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -114,7 +114,7 @@ func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer p.Close()
-	path, err := p.Screenshot(ctx, o.parent(), portal.ScreenshotOptions{Interactive: interactive})
+	path, err := p.Screenshot(ctx, o.parent(), &portal.ScreenshotOptions{Interactive: interactive})
 	switch {
 	case err == nil:
 	case ctx.Err() != nil:

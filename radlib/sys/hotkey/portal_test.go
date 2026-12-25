@@ -4,6 +4,7 @@ package hotkey
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -156,5 +157,17 @@ func TestNoPortal(t *testing.T) {
 	startBus(t)
 	if _, err := Register(context.Background(), Options{}, Hotkey{ID: "x", Keys: "Ctrl+X"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A context that has ended is reported as such, not as a desktop without
+// global shortcuts.
+func TestRegisterCancelled(t *testing.T) {
+	startBus(t)
+	newFakeGS(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Register(ctx, Options{}, Hotkey{ID: "x", Keys: "Ctrl+Alt+T"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("Register on an ended context: %v", err)
 	}
 }

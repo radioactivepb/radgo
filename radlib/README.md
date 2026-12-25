@@ -465,7 +465,7 @@ containers or into the codecs works the same for every format.
 | `sys/winname` | all | **Experimental.** Whether Windows would keep a file's name as written, and which names collide there. |
 | `sys/appctl` | Linux/BSD, macOS, Windows | **Experimental.** Ask another running program to quit, as its Quit command would (macOS; on Windows as the Restart Manager does, hidden windows too), or to come to the front (macOS; KDE Plasma through a KWin script). New in 0.7. |
 | `sys/proc` | Linux, macOS, Windows | **Experimental.** Lists processes, starts, stops and ends whole process trees, and starts a program that outlives this one, reporting an early failure (`StartDetached`). |
-| `sys/shellenv` | Linux/BSD, macOS, Windows | **Experimental.** The environment of the user's login shell, so a program started from the desktop finds the same commands as a terminal (on Windows, the process's own). |
+| `sys/shellenv` | Linux/BSD, macOS, Windows | **Experimental.** The environment of the user's login shell, so a program started from the desktop finds the same commands as a terminal (on Windows, the process's own). On Linux, `SessionEnviron` gives a program started over ssh or by a service the graphical session's variables (new in 0.7). |
 | `sys/sysinfo` | Linux, macOS, Windows | **Experimental.** System-wide statistics (CPU, memory, load, disk and network traffic, temperatures) and the identity of the system and machine. |
 | `sys/term` | Linux, macOS, Windows | The terminal of a command-line program: detection, raw mode, size and its changes, colour support, password input. |
 | `sys/volume` | Linux, macOS, Windows | **Experimental.** Mounted volumes and free space, mounting and ejecting removable drives (Linux), and changes as they happen. |

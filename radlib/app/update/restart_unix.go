@@ -6,6 +6,7 @@ import (
 	"os"
 	"syscall"
 
+	"git.radon.win/radon/radgo/internal/restart"
 	"git.radon.win/radon/radgo/radlib/internal/appimage"
 )
 
@@ -23,5 +24,5 @@ func Restart() error {
 			return err
 		}
 	}
-	return syscall.Exec(exe, os.Args, os.Environ())
+	return restart.Run(func() error { return syscall.Exec(exe, os.Args, os.Environ()) })
 }

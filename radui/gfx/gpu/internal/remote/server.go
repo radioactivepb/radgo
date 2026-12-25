@@ -87,7 +87,7 @@ func serve(sys System) error {
 			exit(0)
 		}()
 		for {
-			op, body, err := readMessage(in)
+			op, body, err := readMessage(in, maxOrder)
 			if err != nil {
 				return
 			}
@@ -245,7 +245,7 @@ func (s *Server) open(r *Reader) {
 	if r.Bool() {
 		o.Log = func(line string) {
 			var b Body
-			b.Text(line)
+			b.Text(cut(line))
 			s.say(sayLog, b)
 		}
 	}

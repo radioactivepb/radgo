@@ -40,7 +40,9 @@ func TestNoHelper(t *testing.T) {
 // helper can't be started.
 func TestFailedDriverStaysOut(t *testing.T) {
 	t.Setenv("RADUI_GPU_HELPER", "")
-	defer func(open func(remote.Options) (*remote.Device, error), f func() bool) { openRemote, driverFailed = open, f }(openRemote, driverFailed)
+	defer func(open func(remote.Options) (*remote.Device, error), f func() bool) {
+		openRemote, driverFailed = open, f
+	}(openRemote, driverFailed)
 	openRemote = func(remote.Options) (*remote.Device, error) { return nil, remote.ErrStart }
 	for _, failed := range []bool{false, true} {
 		driverFailed = func() bool { return failed }

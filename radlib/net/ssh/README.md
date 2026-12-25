@@ -87,6 +87,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func DefaultHostKeyAlgorithms() []string](<#DefaultHostKeyAlgorithms>)
 - [func FingerprintMD5(k PublicKey) string](<#FingerprintMD5>)
 - [func FingerprintSHA256(k PublicKey) string](<#FingerprintSHA256>)
 - [func KnownHostsLine(host string, port int, key PublicKey) string](<#KnownHostsLine>)
@@ -161,13 +162,6 @@ func main() {
 
 ## Variables
 
-<a name="DefaultHostKeyAlgorithms"></a>DefaultHostKeyAlgorithms is the default host key preference.
-
-```go
-var DefaultHostKeyAlgorithms = []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521", "rsa-sha2-512", "rsa-sha2-256"}
-```
-
 <a name="ErrBadPassphrase"></a>ErrBadPassphrase is returned when decryption fails.
 
 ```go
@@ -185,6 +179,15 @@ var ErrKeyRevoked = errors.New("ssh: host key is revoked in known_hosts")
 ```go
 var ErrPassphraseRequired = errors.New("ssh: private key is encrypted; a passphrase is required")
 ```
+
+<a name="DefaultHostKeyAlgorithms"></a>
+## func DefaultHostKeyAlgorithms
+
+```go
+func DefaultHostKeyAlgorithms() []string
+```
+
+DefaultHostKeyAlgorithms returns the default host key preference, the most preferred first: what an empty Config.HostKeyAlgorithms means. The slice is the caller's own.
 
 <a name="FingerprintMD5"></a>
 ## func FingerprintMD5

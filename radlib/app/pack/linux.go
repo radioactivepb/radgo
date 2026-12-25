@@ -495,7 +495,7 @@ type FlatpakOptions struct {
 // FlatpakPermissions are the default sandbox permissions: Wayland with
 // an X11 fallback, GPU access, and the tray watcher (sys/tray).
 // Notifications, file dialogs, global shortcuts and the like go through
-// portals and need none.
+// portals and need none. Do not modify it; copy it.
 var FlatpakPermissions = []string{
 	"--socket=wayland",
 	"--socket=fallback-x11",

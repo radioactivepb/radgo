@@ -149,8 +149,13 @@ func TestPanicReport(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, txt)
 		}
 	}
-	if _, err := json.Marshal(rep); err != nil {
+	// Uptime is not in the JSON: it is time minus start.
+	js, err := json.Marshal(rep)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if s := string(js); !strings.Contains(s, `"start":`) || !strings.Contains(s, `"time":`) || strings.Contains(s, `"uptime":`) || strings.Contains(s, `"Uptime":`) {
+		t.Errorf("JSON = %s", s)
 	}
 	if err := rep.Delete(); err != nil {
 		t.Fatal(err)

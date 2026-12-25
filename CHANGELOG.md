@@ -136,7 +136,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI
-- **Became Stable:** most names marked Experimental in window, widget, a11y, text, widget/spellcheck, gfx and platform/wayland,. Still Experimental in window: window sessions, `Options.Sheet` (and widget's `Root.DialogSheets`), drops taken as a move, a drop's modifier keys, pointer lock and custom cursors, Option as Alt, `NewAppWithOptions` with `AppOptions`, and `RendererInfo.NoHelper`; in widget also `DocumentOptions.Recent` and `SystemRecent`, `List.SetSelected` and `Tree.SetExpandedNodes`; in a11y `Text.Runs` and `Text.Typed`.
+- **Became Stable:** most names marked Experimental in window, widget, a11y, text, widget/spellcheck, gfx and platform/wayland. Still Experimental in window: window sessions, `Options.Sheet` (and widget's `Root.DialogSheets`), drops taken as a move, a drop's modifier keys, pointer lock and custom cursors, Option as Alt, `NewAppWithOptions` with `AppOptions`, and `RendererInfo.NoHelper`; in widget also `DocumentOptions.Recent` and `SystemRecent`, `List.SetSelected` and `Tree.SetExpandedNodes`; in a11y `Text.Runs` and `Text.Typed`.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
 - window (breaking): `Mods` is a `uint32`.
 - a11y (breaking): `State` and `RequestKinds` are a `uint64`; `Node.Row` and `Rows` are `Pos` and `SetSize`.

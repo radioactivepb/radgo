@@ -33,18 +33,10 @@ jobs:
           $n = 0
           function unused($file) { Get-Content $file | Where-Object { $_ -match ' call | WM_GETOBJECT ' } | ForEach-Object { $_ -replace '^\S+ pid \d+ ', '' } | Sort-Object -Unique }
           function stopAll { Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
-          foreach ($v in @('lazy', 'nolisten', 'quiet')) {
-            $env:ZZ_V = $v
-            "=================== appfirst $v"
-            $env:RADUI_UIA_LOG = "$PWD\uia-$v.log"
-            ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|front|Narrator last' | ForEach-Object { "$_" }
-            stopAll
-          }
-          foreach ($v in @('p1', 'p2', 'p3')) {
-            $env:ZZ_V = $v
-            "=================== pictures $v"
-            ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT walk|first: Narrator' | ForEach-Object { "$_" }
-            Get-Process zz436, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep 3
-          }
+          Remove-Item newwin.flag -ErrorAction SilentlyContinue
+          $env:ZZ_V = "base"
+          "=================== appfirst, then a second window of the same process"
+          $env:RADUI_UIA_LOG = "$PWD\uia-newwin.log"
+          ./zzuiac.exe -narrator -appfirst -newwin | Select-String 'RESULT|scenario|front|second window' | ForEach-Object { "$_" }
+          Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           exit 0

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -115,6 +116,15 @@ func controls() widget.Widget {
 	)
 }
 
+func term(r *widget.Root) widget.Widget {
+	v := terminal.NewView(nil)
+	s := &shell{out: make(chan string, 1024)}
+	s.out <- "$ "
+	v.Attach(s)
+	r.Post(v.Focus)
+	return v
+}
+
 func main() {
 	mode := flag.String("mode", "terminal", "controls or terminal")
 	flag.Parse()
@@ -124,12 +134,22 @@ func main() {
 		if *mode == "controls" {
 			return controls()
 		}
-		v := terminal.NewView(nil)
-		s := &shell{out: make(chan string, 1024)}
-		s.out <- "$ "
-		v.Attach(s)
-		r.Post(v.Focus)
-		return v
+		// Trace only: a file asks for a second window of this process.
+		go func() {
+			for {
+				time.Sleep(200 * time.Millisecond)
+				if _, err := os.Stat("newwin.flag"); err == nil {
+					r.Post(func() {
+						_, err := r.App().OpenWindow(window.Options{Title: "Reader second", Width: 700, Height: 480}, term)
+						if err != nil {
+							log.Print(err)
+						}
+					})
+					return
+				}
+			}
+		}()
+		return term(r)
 	})
 	if err != nil {
 		log.Fatal(err)

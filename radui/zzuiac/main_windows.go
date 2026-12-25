@@ -261,6 +261,28 @@ func run(appFirst, narrator bool) error {
 		listen("control", hwnd)
 		return nil
 	}
+	if newwin {
+		if err := os.WriteFile("newwin.flag", nil, 0o644); err != nil {
+			return err
+		}
+		defer os.Remove("newwin.flag")
+		title, _ := syscall.UTF16PtrFromString("Reader second")
+		var second uintptr
+		for range 50 {
+			time.Sleep(200 * time.Millisecond)
+			if second, _, _ = findWindow.Call(0, uintptr(unsafe.Pointer(title))); second != 0 {
+				break
+			}
+		}
+		say("second window of the same process: %v, front %v", second != 0, front(second))
+		time.Sleep(3 * time.Second)
+		if narrator {
+			where("second window")
+		}
+		hello("in the second window", second, narrator)
+		say("back to the first, front %v", front(hwnd))
+		time.Sleep(3 * time.Second)
+	}
 	if scoped {
 		scope(hwnd)
 	}
@@ -296,7 +318,9 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
-var control, reshow, scoped bool
+var control, reshow, scoped, newwin bool
+
+var findWindow = user32.NewProc("FindWindowW")
 
 var notify uintptr
 
@@ -389,6 +413,7 @@ func main() {
 	flag.StringVar(&pictures, "pictures", "", "walk two pictures in edge or radgo instead")
 	flag.BoolVar(&reshow, "reshow", false, "hide and show the window once the client is there")
 	flag.BoolVar(&scoped, "scoped", false, "listen under the window's element only, once it is there")
+	flag.BoolVar(&newwin, "newwin", false, "have the program open a second window once the client is there")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

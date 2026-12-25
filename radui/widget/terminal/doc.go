@@ -33,16 +33,16 @@
 // like any other, a block of it always whole, and the cursor covers the
 // block it is on. Text too wide for its block is made smaller.
 //
-// With Options.Pictures set to PicturesShown the widgets draw the pictures
-// that programs show with kitty's graphics protocol, sixel or iTerm2's inline
-// images, with kitty's layers (z), animations and Unicode placeholders, and
-// they scroll with the text. Otherwise programs are told that there are no
+// The widgets draw the pictures that programs show with kitty's graphics
+// protocol, sixel or iTerm2's inline images, with kitty's layers (z),
+// animations and Unicode placeholders, and they scroll with the text. With
+// Options.Pictures set to PicturesHidden programs are told that there are no
 // pictures, so that they can show text instead, and pictures that come all
 // the same are ignored. After a change of the font or the scale they still
-// cover the same cells. A large one is decoded
-// and brought to its size on other goroutines, and what the program prints
-// after it shows once it is decoded; the window goes on meanwhile. An
-// animation stands still while it is scrolled off the screen.
+// cover the same cells. A large one is decoded and brought to its size on
+// other goroutines, and what the program prints after it shows once it is
+// decoded; the window goes on meanwhile. An animation stands still while it
+// is scrolled off the screen.
 //
 // # Shell integration
 //

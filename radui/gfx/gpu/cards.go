@@ -12,8 +12,8 @@ import (
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
-// A lost card is opened again so many times, unless it worked for a good
-// while.
+// A lost card is opened again so many times, and then left alone until a good
+// while after the last time. If it worked for that long, they don't count.
 const (
 	reopenings = 4
 	goodWhile  = 5 * time.Minute
@@ -138,7 +138,7 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 			if s.failure != nil {
 				err = fmt.Errorf("%w; the last time: %w", err, s.failure)
 			}
-			return nil, nil, unsupported(err)
+			return nil, nil, err // it may be worth asking again later
 		}
 		if s.failure != nil && time.Since(s.failed) < s.pause {
 			return nil, nil, s.failure

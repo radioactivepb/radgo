@@ -1303,8 +1303,8 @@ func TestWinRenderError(t *testing.T) {
 	f.pixel(f.w, 5, 5, winFrameColor)
 }
 
-// A busy card is no failure, too many failures end the tries, and so does
-// one that is for good.
+// A busy card is no failure, after too many failures the pauses are long, and
+// one that is for good ends the tries.
 func TestWinRenderGivesUp(t *testing.T) {
 	// try has BeginFrame fail with err, after any pause, and reports
 	// whether the Renderer was asked for a window.
@@ -1332,8 +1332,11 @@ func TestWinRenderGivesUp(t *testing.T) {
 				t.Fatalf("given up after %d failures", i)
 			}
 		}
-		if try(f, boom) {
-			t.Errorf("tried more than %d times", renderFails+1)
+		if left := time.Until(f.ww.gpu.after); left > renderRest || left < renderRest-time.Minute {
+			t.Errorf("a pause of %v", left)
+		}
+		if !try(f, boom) {
+			t.Error("not tried again after the pause")
 		}
 		f.info(false, "boom")
 	})

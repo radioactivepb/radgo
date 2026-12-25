@@ -217,9 +217,10 @@ func TestReadEOF(t *testing.T) {
 }
 
 // What a short program wrote is all there, even when the reading starts
-// after it has nothing left to do but exit. macOS waits only about 0.6 s
-// for that (see Start), so there the reading starts sooner. (With -race
-// the program itself lingers a second before it exits.)
+// after it has nothing left to do but exit. macOS keeps it only about
+// 0.6 s for a program like this one (see Start), so there the reading
+// starts sooner. (With -race the program lingers a second before it
+// exits.)
 func TestStartReadLate(t *testing.T) {
 	late := time.Second
 	if runtime.GOOS == "darwin" {

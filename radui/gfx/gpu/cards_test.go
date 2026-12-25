@@ -145,6 +145,43 @@ func TestDisplaysLostAtRest(t *testing.T) {
 	}
 }
 
+// A card that fails on the last frame of a window is noticed though the app
+// draws no other one (#512), and a window at rest isn't looked at for ever.
+func TestDisplaysLastFrameFails(t *testing.T) {
+	a := newFixture(t, 1)
+	defer a.d.Close()
+	x := a.window(render.WindowOptions{})
+	defer x.Close()
+	size := image.Pt(16, 16)
+	for range 3 {
+		begin(t, x, size, image.Rectangle{Max: size}).Clear(gfx.RGB(1, 2, 3))
+		end(t, x, nil, nil)
+	}
+	// woken waits as a window does.
+	woken := func(limit time.Duration) (error, bool) {
+		for over := time.After(limit); ; {
+			select {
+			case <-a.woken:
+				if err := x.Err(); err != nil {
+					return err, true
+				}
+			case <-over:
+				return nil, x.looking
+			}
+		}
+	}
+	if err, looking := woken(2*restPause + restPause/2); err != nil || looking {
+		t.Fatalf("at rest: %v, still looking: %v", err, looking)
+	}
+	begin(t, x, size, image.Rectangle{Max: size}).Clear(gfx.RGB(4, 5, 6))
+	end(t, x, nil, nil)
+	failed := errors.New("the last frame failed")
+	x.card.Device.(*testCard).fate.Store(&failed)
+	if err, _ := woken(10 * time.Second); err != failed {
+		t.Errorf("the window learned of %v", err)
+	}
+}
+
 // All that wait learn that the card can't be opened.
 func TestDisplaysNoCard(t *testing.T) {
 	a := newFixture(t, 1)

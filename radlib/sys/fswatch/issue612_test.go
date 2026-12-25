@@ -112,3 +112,59 @@ func TestRenamedBeforeIdentityRead(t *testing.T) {
 		drain(t, w, 50*time.Millisecond)
 	})
 }
+
+// TestRenamedWhileListed (#612): a directory renamed while it is being
+// listed gives a listing of where it went, without what has left it since.
+// Nothing is reported removed from the old name: the parent's rescan
+// reports the rename.
+func TestRenamedWhileListed(t *testing.T) {
+	defer func(f func(string) ([]os.DirEntry, error)) { scanDir = f }(scanDir)
+	root := t.TempDir()
+	a, b, other := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "other")
+	for _, d := range []string{filepath.Join(a, "x", "y"), other} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := newW(t, &Options{PollInterval: time.Hour})
+	if err := w.AddRecursive(root); err != nil {
+		t.Fatal(err)
+	}
+	s := w.be.(*poller).scanner
+	s.moved = func(string) bool { return true }
+	s.left = func(dirs []string) {
+		for _, d := range dirs {
+			s.dropTree(d)
+		}
+	}
+	renamed := false
+	scanDir = func(p string) ([]os.DirEntry, error) {
+		if p != a || renamed {
+			return listDir(p)
+		}
+		renamed = true
+		mustRename(t, a, b)
+		mustRename(t, filepath.Join(b, "x"), filepath.Join(other, "x"))
+		return listDir(b) // as the handle opened on a lists it
+	}
+	for _, d := range []string{a, root, other} {
+		s.rescan(d)
+	}
+	if !renamed {
+		t.Fatal("a was not listed")
+	}
+	var seen bool
+	for _, ev := range drain(t, w, 50*time.Millisecond) {
+		if ev.Op.Has(Remove) {
+			t.Errorf("a moved directory reported removed: %v", ev)
+		}
+		seen = seen || (ev.Name == b && ev.From == a)
+	}
+	if !seen {
+		t.Error("the rename was not reported")
+	}
+	want := []string{root, b, other, filepath.Join(other, "x"), filepath.Join(other, "x", "y")}
+	if got := watchedPaths(t, w); !slices.Equal(got, want) {
+		t.Errorf("watched:\n got %v\nwant %v", got, want)
+	}
+}

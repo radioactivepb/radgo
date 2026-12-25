@@ -61,11 +61,14 @@ func TestRDCWLongPath(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name      string
 		recursive bool
 		path      string
 	}{{"dir", false, dir}, {"file", false, file}, {"tree", true, dir}} {
+		// Another size each time: written again with the same one
+		// within a tick of the clock, a file shows no change.
+		content := []byte(strings.Repeat("b", i+2))
 		t.Run(c.name, func(t *testing.T) {
 			w := newW(t, nil)
 			add := w.Add
@@ -78,7 +81,7 @@ func TestRDCWLongPath(t *testing.T) {
 			if p, h := polledRoots(w); p != 0 || h != 1 {
 				t.Errorf("%d roots polled, %d handles; want 0 and 1", p, h)
 			}
-			if err := os.WriteFile(file, []byte("bb"), 0o644); err != nil {
+			if err := os.WriteFile(file, content, 0o644); err != nil {
 				t.Fatal(err)
 			}
 			waitFor(t, w, func(e Event) bool { return e.Name == file && e.Op.Has(Write) })

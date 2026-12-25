@@ -326,8 +326,12 @@ func TestCloseStopsGoroutines(t *testing.T) {
 			w.Add(t.TempDir())
 			w.Close()
 		}
-		time.Sleep(50 * time.Millisecond)
-		if after := runtime.NumGoroutine(); after > before+2 {
+		// A goroutine that was told to stop may not have run yet.
+		after := runtime.NumGoroutine()
+		for end := time.Now().Add(10 * time.Second); after > before+2 && time.Now().Before(end); after = runtime.NumGoroutine() {
+			time.Sleep(time.Millisecond)
+		}
+		if after > before+2 {
 			t.Errorf("goroutines: %d before, %d after", before, after)
 		}
 	})

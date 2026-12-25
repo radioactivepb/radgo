@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/window"
@@ -34,4 +36,39 @@ func TestDiffStepAnnounced(t *testing.T) {
 	say(window.KeyF7, 0, "2 of 2. Removed: f. Added: F")
 	say(window.KeyF7, 0, "") // there is no third
 	say(window.KeyF7, window.ModShift, "1 of 2. Removed: b. Added: B")
+}
+
+// SetCurrentChange scrolls to the change also right after SetTexts, and
+// before the view was ever laid out.
+func TestDiffCurrentChangeBeforeLayout(t *testing.T) {
+	var a, b strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&a, "line %d\n", i)
+		if i%200 == 100 {
+			fmt.Fprintf(&b, "changed %d\n", i)
+		} else {
+			fmt.Fprintf(&b, "line %d\n", i)
+		}
+	}
+	check := func(what string, r *Root, h *testHost, d *DiffView) {
+		t.Helper()
+		r.Frame()
+		r.Paint(h.Framebuffer())
+		if d.s.off.Y == 0 || !d.changeShown(5) {
+			t.Errorf("%s: change 5 is not in view: offset %v", what, d.s.off.Y)
+		}
+	}
+	d := NewDiffView()
+	d.SetTexts("x\n", "y\n", nil)
+	r, h := newTestRoot(t, 600, 200, d)
+	r.Paint(h.Framebuffer())
+	d.SetTexts(a.String(), b.String(), nil)
+	d.SetCurrentChange(5)
+	check("after SetTexts", r, h, d)
+
+	d = NewDiffView()
+	d.SetTexts(a.String(), b.String(), nil)
+	d.SetCurrentChange(5)
+	r, h = newTestRoot(t, 600, 200, d)
+	check("before the first layout", r, h, d)
 }

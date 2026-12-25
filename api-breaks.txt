@@ -46,3 +46,4 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
+radui/widget: SnippetStop.Ranges: became []SnippetRange (Start and End) instead of [][2]int — v0.7.0 — named fields say what the two numbers are, and the slice of pairs could not have been changed once snippets are Stable

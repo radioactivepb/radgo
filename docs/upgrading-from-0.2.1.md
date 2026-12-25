@@ -108,3 +108,4 @@ What breaks:
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
+- **radui/widget** (snippets were Experimental): `SnippetStop.Ranges` is a `[]SnippetRange` in place of a `[][2]int`: `[][2]int{{4, 7}}` is `[]widget.SnippetRange{{Start: 4, End: 7}}`, and `r[0]` and `r[1]` are `r.Start` and `r.End`. The snippet names are now Stable.

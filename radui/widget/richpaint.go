@@ -208,7 +208,7 @@ func (e *RichEditor) click(ev *PointerEvent) bool {
 		}
 	}
 	m := ev.Mods &^ (window.ModCapsLock | window.ModNumLock | window.ModShift)
-	if m == ModCommand && e.OnLink != nil {
+	if m == window.ModPrimary && e.OnLink != nil {
 		i := e.area.ed.fromDisplay(l.Index(ev.Pos.X-x, ev.Pos.Y-y))
 		if target, _, _, ok := e.LinkAt(i); ok {
 			e.OnLink(target)
@@ -241,11 +241,11 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	ro := ed.readOnly
 	enter := ev.Key == window.KeyEnter || ev.Key == window.KeyKPEnter
 	switch {
-	case ev.Key == window.KeyC && plain == ModCommand && !shift, ev.Key == window.KeyInsert && plain == window.ModCtrl && !shift:
+	case ev.Key == window.KeyC && plain == window.ModPrimary && !shift, ev.Key == window.KeyInsert && plain == window.ModCtrl && !shift:
 		e.Copy()
-	case ev.Key == window.KeyX && plain == ModCommand && !shift, ev.Key == window.KeyDelete && m == window.ModShift:
+	case ev.Key == window.KeyX && plain == window.ModPrimary && !shift, ev.Key == window.KeyDelete && m == window.ModShift:
 		e.Cut()
-	case ev.Key == window.KeyV && plain == ModCommand:
+	case ev.Key == window.KeyV && plain == window.ModPrimary:
 		if shift {
 			e.PasteText()
 		} else {
@@ -264,7 +264,7 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 			return true
 		}
 		return false
-	case enter && plain == ModCommand && !shift && e.OnSubmit != nil:
+	case enter && plain == window.ModPrimary && !shift && e.OnSubmit != nil:
 		e.OnSubmit()
 	case enter && plain == ModCommand && e.tickCaret():
 	case enter && m == 0:

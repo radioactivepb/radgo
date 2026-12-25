@@ -24,7 +24,7 @@ type mimeGlob struct {
 }
 
 // MIMEPackage returns a shared-mime-info package defining the file
-// types, as Register installs it; packagers can ship it in
+// types, as RegisterContext installs it; packagers can ship it in
 // /usr/share/mime/packages instead.
 func MIMEPackage(types []FileType) []byte {
 	info := mimeInfo{NS: "http://www.freedesktop.org/standards/shared-mime-info"}

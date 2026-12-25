@@ -892,7 +892,7 @@ func (g *GridView) pointerEvent(e *PointerEvent) bool {
 		g.setHover(-1)
 	case PointerDown:
 		i := g.TileAt(e.Pos)
-		cmd, shift := e.Mods.Has(ModCommand), e.Mods.Has(window.ModShift)
+		cmd, shift := e.Mods.Has(window.ModPrimary), e.Mods.Has(window.ModShift)
 		if e.Button == window.ButtonRight {
 			// Pick for the context menu, then let it through so the
 			// Root opens Base.ContextMenu.
@@ -1155,13 +1155,13 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	case window.KeyEnd:
 		next = g.shownFrom(g.count-1, -1)
 	case window.KeySpace:
-		if g.Multi && m.Has(ModCommand) {
+		if g.Multi && m.Has(window.ModPrimary) {
 			g.pick(cur, 0, true)
 			return true
 		}
 		return false
 	case window.KeyA:
-		if g.Multi && m == ModCommand {
+		if g.Multi && m == window.ModPrimary {
 			for k := 0; k < g.count; k++ {
 				g.selected[k] = true
 			}
@@ -1175,7 +1175,7 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 		return false
 	}
 	next = max(0, min(next, g.count-1))
-	if m.Has(ModCommand) && g.Multi {
+	if m.Has(window.ModPrimary) && g.Multi {
 		g.cursor = next // move the cursor without selecting
 		g.ScrollToTile(next)
 		g.Invalidate()

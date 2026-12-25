@@ -63,6 +63,13 @@ type Params struct {
 	// (TIFF T4Options bit 1 is 0), so that its code is damage too and not
 	// ErrUncompressed.
 	NoUncompressed bool
+	// KeepEmptyRuns takes runs of no pixels as libtiff does: a vertical
+	// code may end a run where it began, and two changing elements at one
+	// place stay, so that the next row's codes count them in its
+	// reference row. T.6 has no such runs (the xpdf family of PDF readers
+	// drops the elements, and so does this package by default, which
+	// refuses the vertical code), but some TIFF writers make them.
+	KeepEmptyRuns bool
 }
 
 // Decode decodes data and returns its rows packed 8 pixels to a byte,
@@ -308,7 +315,8 @@ func setBit(row []byte, i int, v byte) {
 }
 
 // add appends a changing element to d.cur. Two changes at one place cancel
-// (a run of length zero), which keeps the list strictly increasing.
+// (a run of length zero), which keeps the list strictly increasing, unless
+// Params.KeepEmptyRuns is set.
 func (d *decoder) add(a int) error {
 	if a > d.p.Columns {
 		a = d.p.Columns
@@ -316,7 +324,7 @@ func (d *decoder) add(a int) error {
 	}
 	if n := len(d.cur); n > 0 {
 		last := d.cur[n-1]
-		if a == last {
+		if a == last && !d.p.KeepEmptyRuns {
 			d.cur = d.cur[:n-1]
 			return nil
 		}
@@ -445,7 +453,7 @@ func (d *decoder) row2D() error {
 			a0 = min(a2, cols)
 		case modeV0, modeVR1, modeVR2, modeVR3, modeVL1, modeVL2, modeVL3:
 			a1 := b1 + vertical[mode]
-			if a1 < 0 || a1 <= a0 && a0 >= 0 || a1 > cols {
+			if a1 < 0 || a1 < a0 || a1 == a0 && !d.p.KeepEmptyRuns || a1 > cols {
 				return fmt.Errorf("%w: vertical code out of row %d", ErrFormat, d.rows)
 			}
 			if err := d.add(a1); err != nil {

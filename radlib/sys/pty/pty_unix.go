@@ -6,14 +6,75 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 )
 
-// sysPty is what a Pty holds beside its file: nothing more.
-type sysPty struct{}
+// sysPty is what a Pty holds beside its file.
+type sysPty struct {
+	mu sync.Mutex
+	// kept is Start's own copy of the terminal side while it is still
+	// open, else nil. See holdsTerminal.
+	kept *os.File
+}
 
-func (p *Pty) file() *os.File { return p.f }
+// holdsTerminal says that Start keeps the terminal side open for a
+// program started with NoCtty until the reading has caught up. macOS
+// drops what is unread about half a second after the last close of that
+// side, and with no controlling terminal nothing holds the program's
+// exit until it has been read. Tests set it, to run this on Linux too.
+var holdsTerminal = runtime.GOOS == "darwin"
+
+// release closes the kept terminal side, if there is one. The close
+// waits for the reader if it is the last one and output is unread, so it
+// does not happen on the caller's goroutine.
+func (p *Pty) release() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.kept != nil {
+		go p.kept.Close()
+		p.kept = nil
+	}
+}
+
+// readKept is Read while Start's copy of the terminal side is still open.
+// It takes what waits, without blocking. When there is nothing, the
+// reading has caught up: the copy is closed. done is false then, and when
+// there is no copy, and Read goes on as usual.
+func (p *Pty) readKept(b []byte) (n int, done bool) {
+	p.mu.Lock()
+	kept := p.kept != nil
+	p.mu.Unlock()
+	if !kept || len(b) == 0 {
+		return 0, false
+	}
+	if rc, err := p.f.SyscallConn(); err == nil {
+		// The callback returns true whatever it got: never wait here.
+		rc.Read(func(fd uintptr) bool {
+			for {
+				m, err := syscall.Read(int(fd), b)
+				if err != syscall.EINTR {
+					n = m
+					return true
+				}
+			}
+		})
+	}
+	if n > 0 {
+		return n, true
+	}
+	p.release()
+	return 0, false
+}
+
+// file gives the controller's file to a caller who may read it directly,
+// so the terminal side can't be kept any longer: no Read would close it.
+func (p *Pty) file() *os.File {
+	p.release()
+	return p.f
+}
 
 // isEnd reports whether a read's error means that every process has
 // closed the terminal side: Linux says so with EIO, macOS with the end
@@ -28,7 +89,12 @@ func start(c *exec.Cmd, o Options) (*Pty, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer tty.Close()
+	keep := false
+	defer func() {
+		if !keep {
+			tty.Close()
+		}
+	}()
 	if o.Size != (Winsize{}) {
 		if err := ptm.SetSize(o.Size); err != nil {
 			ptm.Close()
@@ -53,6 +119,9 @@ func start(c *exec.Cmd, o Options) (*Pty, error) {
 	if err := c.Start(); err != nil {
 		ptm.Close()
 		return nil, err
+	}
+	if o.NoCtty && holdsTerminal {
+		ptm.kept, keep = tty, true
 	}
 	return ptm, nil
 }

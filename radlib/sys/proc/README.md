@@ -55,7 +55,9 @@ The functions are safe for concurrent use, and so are Group's methods.
 
 ### Status
 
-Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, kinfo\_proc, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it.
+
+Tested on Linux, macOS and Windows. The structure offsets the package reads (proc\_taskallinfo, kinfo\_proc, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
 
 ## Index
 

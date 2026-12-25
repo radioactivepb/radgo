@@ -1001,6 +1001,7 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	move(&s.output[1].Line)
 	move(&s.input.Line)
 	move(&s.prompt.at.Line)
+	move(&s.backTo.at.Line)
 	move(&s.prompt.after.Line)
 	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)

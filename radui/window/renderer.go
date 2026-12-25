@@ -9,18 +9,15 @@ import (
 )
 
 // Renderer draws windows in place of the CPU renderer. Package gfx/gpu
-// makes one that uses the graphics card. There can be no others: the method
-// is between it and this package.
-//
-// Experimental: new in 0.5.
+// makes one that uses the graphics card. An app only passes it on: it can't
+// implement it, as the method is between this module's packages, and
+// nothing else should call it. It may get more methods.
 type Renderer interface {
 	WindowRenderer() *render.Renderer // nil for the CPU renderer
 }
 
 // CPURenderer returns a Renderer that stands for the CPU renderer, for a
 // window that has an Owner and shall not use the owner's Renderer.
-//
-// Experimental: new in 0.5.
 func CPURenderer() Renderer { return cpuRenderer{} }
 
 type cpuRenderer struct{}
@@ -29,7 +26,9 @@ func (cpuRenderer) WindowRenderer() *render.Renderer { return nil }
 
 // FrameCanvas is what Window.BeginFrame returns to draw a frame on.
 //
-// Experimental: new in 0.5.
+// Apps receive one and never implement it: unlike gfx.Canvas, it may get
+// more methods in a minor release. A type that wraps one, such as to count
+// calls, embeds the FrameCanvas, so that it has those too.
 type FrameCanvas interface {
 	gfx.Canvas
 	// Kept reports whether the canvas began with the pixels of the frame
@@ -38,7 +37,8 @@ type FrameCanvas interface {
 	Kept() bool
 	// CopyArea copies the pixels in r so that r.Min comes to the place to,
 	// in device pixels, whatever the transform and the clip: for
-	// scrolling.
+	// scrolling. The two places may overlap. It does nothing inside a
+	// layer (SaveLayer).
 	CopyArea(r image.Rectangle, to image.Point)
 	// LCDText reports whether masks for subpixel antialiased text (see
 	// gfx.Mask) can be shown in colour.
@@ -46,8 +46,6 @@ type FrameCanvas interface {
 }
 
 // RendererInfo says how a window is drawn (Window.RendererInfo).
-//
-// Experimental: new in 0.5.
 type RendererInfo struct {
 	// GPU reports whether the window's Renderer draws it now. Otherwise
 	// the CPU renderer does.
@@ -83,8 +81,6 @@ type canvasBackend interface {
 // Package widget does all this by itself.
 //
 // Only an app that calls BeginFrame has its frames drawn by the Renderer.
-//
-// Experimental: new in 0.5.
 func (w *Window) BeginFrame() FrameCanvas {
 	if b, ok := w.be.(canvasBackend); ok && !w.closed && w.renderer != nil {
 		return b.beginFrame()
@@ -93,8 +89,6 @@ func (w *Window) BeginFrame() FrameCanvas {
 }
 
 // RendererInfo says whether the window's Renderer draws it, and why not.
-//
-// Experimental: new in 0.5.
 func (w *Window) RendererInfo() RendererInfo {
 	if w.renderer == nil || w.closed {
 		return RendererInfo{}
@@ -107,8 +101,6 @@ func (w *Window) RendererInfo() RendererInfo {
 
 // ErrNoBeginFrame is RendererInfo's error for a window whose app draws on
 // Framebuffer and doesn't call BeginFrame.
-//
-// Experimental: new in 0.5.
 var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
 
 var (

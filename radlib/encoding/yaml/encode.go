@@ -18,6 +18,7 @@ import (
 // Marshaler is implemented by types that encode themselves as a YAML
 // value: MarshalYAML returns a value that is encoded in its place.
 type Marshaler interface {
+	// MarshalYAML returns the value to encode in the receiver's place.
 	MarshalYAML() (any, error)
 }
 

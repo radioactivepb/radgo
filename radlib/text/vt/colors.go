@@ -170,7 +170,7 @@ func (s *Screen) paletteEntry(n int) (uint32, bool) {
 // of "?" asks for the colour.
 func (s *Screen) oscColor(code int, args []byte) {
 	fields := bytes.Split(args, []byte{';'})
-	changed := false
+	changed, asks := false, false
 	if code == 4 {
 		for i := 0; i+1 < len(fields); i += 2 {
 			n, err := strconv.Atoi(string(fields[i]))
@@ -178,6 +178,7 @@ func (s *Screen) oscColor(code int, args []byte) {
 				continue
 			}
 			if string(fields[i+1]) == "?" {
+				asks = true
 				if c, ok := s.paletteEntry(n); ok {
 					s.send("\x1b]4;" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 				}
@@ -199,6 +200,7 @@ func (s *Screen) oscColor(code int, args []byte) {
 				continue
 			}
 			if string(f) == "?" {
+				asks = true
 				if c, ok := s.dynamicColor(n); ok {
 					s.send("\x1b]" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 				}
@@ -226,6 +228,8 @@ func (s *Screen) oscColor(code int, args []byte) {
 	}
 	if changed {
 		s.changedColors()
+	} else if !asks {
+		s.unknown()
 	}
 }
 

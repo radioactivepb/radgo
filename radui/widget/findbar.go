@@ -128,9 +128,9 @@ type FindBar struct {
 // NewFindBar returns a closed find bar over target, shown above
 // content; nil content means target itself. content's Grow is raised to
 // at least 1, so it fills the FindBar. target must be a
-// *CodeEditor, *TextArea, *DocView or *MarkdownView, or an
-// Experimental *RichEditor, *terminal.Output or *terminal.View (package
-// widget/terminal), else NewFindBar panics. Over a terminal.View the
+// *CodeEditor, *TextArea, *RichEditor, *DocView or *MarkdownView, or a
+// *terminal.Output or *terminal.View (package widget/terminal, which is
+// itself experimental), else NewFindBar panics. Over a terminal.View the
 // bar also opens on Primary+Shift+F, since the view sends Primary+F to
 // its program.
 func NewFindBar(target, content Widget) *FindBar {

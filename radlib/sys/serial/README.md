@@ -33,6 +33,8 @@ Linux (386, amd64, arm, arm64, riscv64, loong64, s390x) uses termios ioctls on t
 
 Open asks for exclusive use of the port (TIOCEXCL on Unix; Windows ports are always exclusive).
 
+On Linux and macOS the system itself raises DTR and RTS as a port opens, before Open can put them in the state Options asks for, so a device sees a short pulse on a line that is to be off.
+
 Ports lists /sys/class/tty devices that have a driver (skipping legacy 8250 UARTs whose type is unknown, as setserial does) on Linux, /dev/cu.\* on macOS, and HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM on Windows.
 
 ### Concurrency
@@ -41,7 +43,9 @@ A Port is safe for concurrent use: one goroutine may Read while another Writes o
 
 ### Status
 
-Experimental: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware (a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1), and with one that was unplugged and plugged in again. The macOS backend is written to its platform documentation and has run on a Mac against pseudo\-terminals only.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+What it has run on: the Linux backend is tested against pseudo\-terminals, which accept but do not act on baud rate, parity and modem lines. The Windows backend has run against real hardware (a USB RS\-232 adapter talking to a drive at 4800 baud, 7E1), and with one that was unplugged and plugged in again. The macOS backend is written to its platform documentation and has run on a Mac against pseudo\-terminals only.
 
 ## Index
 
@@ -196,11 +200,16 @@ Options are a port's line settings. The zero value is 9600 baud, 8 data bits, no
 
 ```go
 type Options struct {
-    // BaudRate in bits per second. Zero means DefaultBaudRate.
+    // BaudRate in bits per second. Zero means DefaultBaudRate. Linux
+    // takes only the rates it has constants for (50 to 4000000, 115200
+    // among them) and gives ErrUnsupported for others; on macOS and
+    // Windows the driver decides.
     BaudRate int
     // DataBits per character, 5 to 8. Zero means 8.
     DataBits int
-    Parity   Parity
+    // Parity is None, the zero value, if not set.
+    Parity Parity
+    // StopBits is OneStopBit, the zero value, if not set.
     StopBits StopBits
     // HardwareFlowControl turns on RTS/CTS handshaking. RTS is then driven
     // by the driver and SetRTS returns an error on Windows.
@@ -363,7 +372,7 @@ Name returns the name the port was opened with.
 func (p *Port) Options() Options
 ```
 
-Options returns the port's current settings.
+Options returns the port's current settings. DTR and RTS are the states given to Open: SetDTR and SetRTS do not change them.
 
 <a name="Port.Read"></a>
 ### func (\*Port) Read
@@ -458,7 +467,7 @@ func main() {
 func (p *Port) SetReadTimeout(d time.Duration) error
 ```
 
-SetReadTimeout sets how long Read waits for the first byte before it returns ErrTimeout. Zero or less means Read waits until data arrives or the port is closed. Once a byte has arrived, Read returns what is buffered without waiting for more.
+SetReadTimeout sets how long Read waits for the first byte before it returns ErrTimeout. Zero or less means Read waits until data arrives or the port is closed. Once a byte has arrived, Read returns what is buffered without waiting for more. A Read in progress keeps the timeout it started with. The error is always nil.
 
 <a name="Port.Write"></a>
 ### func (\*Port) Write

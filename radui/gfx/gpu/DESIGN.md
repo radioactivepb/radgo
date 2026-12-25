@@ -94,8 +94,10 @@ that for another process's window.
   doesn't wait for the screen; `radui/window/frameclock.go` times frames.
 - **After a reset of the driver GDI waits too**, on each window that a hung
   driver still has its hands on, until the system has got rid of the helper.
-  That can take ten seconds and more. Until `WindowChain.Gone` the app draws
-  in memory only, and shows its last frame then.
+  That can take ten seconds and more, and the app would wait with it. So until
+  `WindowChain.Gone` another thread copies the CPU renderer's frames to the
+  window, one at a time. If it has to wait, the app goes on, and its last frame
+  is shown afterwards.
 - **The helper leaves the app's messages alone.** DXGI can't hook the window
   procedure of another process, so what it does about Alt+Enter otherwise
   doesn't happen. Inside the app all calls of a chain are made on the UI

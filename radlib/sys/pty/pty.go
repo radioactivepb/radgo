@@ -13,14 +13,16 @@
 //
 // Open gives a bare pair; Start opens one and starts an exec.Cmd on it
 // as a session leader with the pty as its controlling terminal. The
-// controller side is an ordinary *os.File on the runtime's poller. On
-// Linux, Close unblocks a pending Read; on macOS this is not yet
-// verified (Go's use of kqueue on a ptmx descriptor has a history of
-// trouble). Once every process has closed the
-// terminal side (the program and its children have exited), reads from
-// the controller fail: with an error matching syscall.EIO on Linux.
-// Callers should treat that EIO as the end of the stream. On Windows
-// reads end with io.EOF instead.
+// controller side is an ordinary *os.File on the runtime's poller, and
+// Close unblocks a pending Read, unless the file's Fd method has been
+// called: on Linux and macOS that takes the file off the poller, and
+// Close then waits for the Read to end. Use SyscallConn to reach the
+// descriptor.
+//
+// Once every process has closed the terminal side (the program and its
+// children have exited), reads from the controller end: on Linux with an error
+// matching syscall.EIO, on Windows with io.EOF. A program for every
+// system takes either as the end of the stream.
 //
 // Systems:
 //
@@ -78,9 +80,16 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (radterm #32, #52), where the
-// Linux code runs every shell. The tests, Close unblocking a pending Read
-// among them, run on GitHub's Macs and have passed on a real Mac. The
+// Experimental: Open and Start may come to return a type of this package
+// in place of an *os.File, with SetSize, Size, ForegroundPgrp and
+// Canonical as its methods. On Windows those functions know only the very
+// *os.File that Start returned, and the end of the output is not the same
+// error on every system. Winsize, which sys/term uses, and Options stay
+// as they are.
+//
+// The package comes from RadTerm (radterm #32, #52), where the Linux code
+// runs every shell. The tests, Close unblocking a pending Read among
+// them, run on GitHub's Macs and have passed on a real Mac. The
 // Windows ConPTY backend is tested on the GitHub Windows runners and was
 // tried by hand on Windows 11 through widget/terminal (0.3).
 package pty
@@ -175,7 +184,8 @@ func Start(c *exec.Cmd, opt *Options) (*os.File, error) {
 
 // SetSize sets a pty's size (TIOCSWINSZ), which sends the foreground
 // process group SIGWINCH. f may be either side. On Windows f is a
-// controller from Start, and SetSize calls ResizePseudoConsole.
+// controller from Start (the *os.File itself, not another one made from
+// its handle), and SetSize calls ResizePseudoConsole.
 func SetSize(f *os.File, ws Winsize) error { return setSize(f, ws) }
 
 // Size returns a pty's size (TIOCGWINSZ). f may be either side. On

@@ -102,5 +102,9 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 
 What breaks:
 
-- **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `Encode`, `KittyKey`, `IsModifier`, `USRune`, `USText`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`. `EncodeKeypad` takes a `Code`, not a keysym. `EncodeRune(r, ctrl, alt)` is `EncodeRune(r, Mods{Ctrl: ctrl, Alt: alt})`. `USText(key, shift)` is `USText(key, Mods{Shift: shift})`, and Caps Lock counts there. `KittyCodeForSym` is gone: use `KittyKey(code, Mods{}).Code`. `radui/widget/terminal/keymap` turns a `window.KeyEvent` into a `Code` and `Mods`.
+- **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`.
+  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`.
+  - `EncodeKitty(k, flags)` is `Encode` with `Modes.KittyFlags`, `EncodeModifyOther` with `Modes.ModifyOtherKeys` and `EncodeKeypad` with `Modes.AppKeypad`. `KittyKey`, `KittyKeypadText`, `KittyModifier`, `KittyCodeForSym` and the constants `KittyEscape` to `KittyISOLevel5Shift` are gone: give the `Code`.
+  - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
+  - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.

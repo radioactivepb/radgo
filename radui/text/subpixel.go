@@ -5,7 +5,6 @@ import "git.radon.win/radon/radgo/radui/gfx"
 // Subpixel is the order of the colour stripes in a screen's pixels, for
 // Renderer.Subpixel. Its values are not those of window.Subpixel and
 // fontconfig.Subpixel, which can also say that the order is not known.
-// Experimental: new in 0.4.
 type Subpixel uint8
 
 // Subpixel orders, left to right.
@@ -16,7 +15,7 @@ const (
 )
 
 // LCDFilter is how much Renderer.Subpixel text is smoothed to keep its
-// edges from looking coloured. Experimental: new in 0.4.
+// edges from looking coloured.
 type LCDFilter uint8
 
 // LCD filters, the two that desktops offer.

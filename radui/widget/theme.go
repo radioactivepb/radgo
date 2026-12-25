@@ -129,7 +129,7 @@ type Theme struct {
 	// stripes of the screen's pixels, on Windows where ClearType is on. Set NoSubpixelText in an app that
 	// draws text into surfaces of its own while painting and then scales
 	// or saves them. Screenshots, printing and export never have subpixel
-	// text. Experimental: new in 0.4.
+	// text.
 	NoTextHinting, NoSubpixelText bool
 
 	tokens              Tokens

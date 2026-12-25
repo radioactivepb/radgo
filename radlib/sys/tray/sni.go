@@ -5,6 +5,7 @@ package tray
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -30,8 +31,17 @@ const (
 )
 
 // defaultSetupTimeout is how long New waits for the session bus and the
-// watcher when its context has no deadline.
-const defaultSetupTimeout = 5 * time.Second
+// watcher when its context has no deadline. Tests shorten it.
+var defaultSetupTimeout = 5 * time.Second
+
+// hostRetry is the first pause, and hostRetryMax the longest, between
+// looks at a watcher that has no host yet (Options.WaitForHost). A
+// watcher says when a host registers, but not when it has only just
+// taken its name and cannot answer. Tests change them.
+var hostRetry, hostRetryMax = 100 * time.Millisecond, 2 * time.Second
+
+// errNameNoReply says that the destination went away without a reply.
+const errNameNoReply = "org.freedesktop.DBus.Error.NoReply"
 
 // openWait is how long after an AboutToShow the "opened" event may take
 // before the menu counts as never opened. Tests shorten it.
@@ -75,6 +85,13 @@ type Tray struct {
 	menuMu   sync.Mutex
 	menuOpen bool // what OnMenu was last given
 
+	// While New waits for a host (Options.WaitForHost), waiting is set,
+	// a new watcher is left to New, and wake tells New to look again.
+	// watchers counts the watchers that appeared.
+	waiting  atomic.Bool
+	watchers atomic.Uint32
+	wake     chan struct{}
+
 	// setMu is held while SetMenu changes the menu and tells the host, so
 	// that the host hears of changes in their order. It is taken before mu.
 	setMu sync.Mutex
@@ -115,11 +132,18 @@ type node struct {
 // longer or shorter. The bound covers the whole of New, including the
 // dial of the session bus, which ctx also cancels. If ctx is canceled or
 // expires, New returns an error wrapping ctx.Err(), not ErrUnavailable.
-func New(ctx context.Context, o *Options) (*Tray, error) {
+//
+// With Options.WaitForHost, New waits for the watcher and a host, the 5
+// seconds do not apply, and a ctx that ends during the wait gives an
+// error wrapping both ErrUnavailable and ctx.Err().
+func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 	if o == nil {
 		o = &Options{}
 	}
-	if _, ok := ctx.Deadline(); !ok {
+	if o.WaitForHost {
+		defer func() { err = unavailableAfterWait(ctx, err) }()
+	}
+	if _, ok := ctx.Deadline(); !ok && !o.WaitForHost {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, defaultSetupTimeout)
 		defer cancel()
@@ -138,6 +162,10 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	t.pixmap = pixmapOf(o.Image)
 	t.attnPix = pixmapOf(o.AttentionImage)
 	t.showTree(t.newTree(o.Menu))
+	if o.WaitForHost {
+		t.waiting.Store(true)
+		t.wake = make(chan struct{}, 1)
+	}
 	bus.Export(itemPath, itemIface, t.itemInterface())
 	bus.Export(menuPath, menuIface, t.menuInterface())
 
@@ -153,6 +181,12 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 		if len(vs) == 3 && vs[2] != "" {
 			// The panel that showed the menu may be gone with its "closed".
 			t.menuEvent("closed")
+			// Count before looking at waiting: see waitRegister.
+			t.watchers.Add(1)
+			if t.waiting.Load() {
+				t.poke()
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			t.register(ctx)
@@ -162,7 +196,11 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 		bus.Close()
 		return nil, err
 	}
-	if err := t.register(ctx); err != nil {
+	register := t.register
+	if o.WaitForHost {
+		register = t.waitRegister
+	}
+	if err := register(ctx); err != nil {
 		t.Close()
 		if dbus.NoService(err) {
 			return nil, ErrUnavailable
@@ -175,6 +213,95 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 func (t *Tray) register(ctx context.Context) error {
 	_, err := t.bus.Call(ctx, watcherName, watcherPath, watcherIface, "RegisterStatusNotifierItem", "s", t.name)
 	return err
+}
+
+// waitRegister registers the item once a watcher with a host is there.
+func (t *Tray) waitRegister(ctx context.Context) error {
+	// New already follows the watcher's name. With this subscription
+	// too, made before the first look, a watcher or host that comes
+	// between a look and the wait is not missed.
+	stop, err := t.bus.Subscribe(ctx, dbus.Match{Sender: watcherName, Path: watcherPath, Iface: watcherIface, Member: "StatusNotifierHostRegistered"}, func(*dbus.Message) { t.poke() })
+	if err != nil {
+		return err
+	}
+	defer stop()
+	delay := hostRetry
+	for {
+		seen := t.watchers.Load()
+		// Each try has a limit of its own, so that a watcher that never
+		// answers does not hide one that takes its place.
+		try, cancel := context.WithTimeout(ctx, defaultSetupTimeout)
+		present, ready := t.lookForHost(try)
+		if ready {
+			err := t.register(try)
+			if err != nil && try.Err() != nil && ctx.Err() == nil {
+				err = errNoAnswer
+			}
+			switch {
+			case err == nil:
+				t.waiting.Store(false)
+				// A watcher that came meanwhile was left to us.
+				if t.watchers.Load() == seen {
+					cancel()
+					return nil
+				}
+				t.waiting.Store(true)
+				cancel()
+				continue
+			case err != errNoAnswer && !notYet(err):
+				cancel()
+				return err
+			}
+		}
+		cancel()
+		// Without a watcher there is nothing to ask until one appears.
+		var retry <-chan time.Time
+		if present {
+			retry = time.After(delay)
+			delay = min(2*delay, hostRetryMax)
+		}
+		select {
+		case <-t.wake:
+			delay = hostRetry
+		case <-retry:
+		case <-ctx.Done():
+		case <-t.bus.Done():
+			return ErrUnavailable
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+}
+
+// lookForHost reports whether a watcher is there, and whether to try
+// registering with it: it does not say that it has no host. A watcher
+// that cannot tell is tried.
+func (t *Tray) lookForHost(ctx context.Context) (present, ready bool) {
+	v, err := t.bus.GetProperty(ctx, watcherName, watcherPath, watcherIface, "IsStatusNotifierHostRegistered")
+	var ce *dbus.CallError
+	if errors.As(err, &ce) && (ce.Name == dbus.ErrNameServiceUnknown || ce.Name == dbus.ErrNameNameHasNoOwner) {
+		return false, false
+	}
+	return true, v != false
+}
+
+// errNoAnswer marks a registration that a watcher did not answer in time.
+var errNoAnswer = errors.New("tray: the watcher did not answer")
+
+// notYet reports whether a registration failed because the watcher is
+// not ready or went away.
+func notYet(err error) bool {
+	var ce *dbus.CallError
+	return dbus.NoService(err) || errors.As(err, &ce) && ce.Name == errNameNoReply
+}
+
+// poke tells waitRegister to look again.
+func (t *Tray) poke() {
+	select {
+	case t.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Close removes the item from the tray.

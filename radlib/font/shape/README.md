@@ -42,7 +42,7 @@ The full copyright notices are in the NOTICE file at the repository root; keep i
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -440,7 +440,8 @@ type Options struct {
     // up to a few hundred per character. Calls that share a WorkLeft must
     // not run at the same time.
     //
-    // Experimental: new in 0.5.
+    // Experimental: a counter that Shape writes to, for image/svg; it may
+    // become another kind of limit.
     WorkLeft *int
 }
 ```

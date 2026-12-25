@@ -1,0 +1,12 @@
+# New names of Stable packages that are promised at once, without an
+# "Experimental:" mark, read by the apicompat checker
+# (radlib/internal/apicompat; see "New names" in its doc.go). One package
+# per line:
+#   PACKAGE: NAME[, NAME...]
+# PACKAGE is the import path below the module root, NAME an exported name
+# (Type.Member for a member of a released type), or "-" for every new name
+# of a package that is new or was Experimental. A new type's name covers
+# its fields and methods.
+#
+# The lines are deleted at the release that ships the names.
+radlib/sys/objc: ID.Format

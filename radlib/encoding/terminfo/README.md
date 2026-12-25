@@ -17,10 +17,15 @@ e, err := terminfo.Parse(b)
 if err != nil {
 	return err
 }
-fmt.Println(e.Names[0], e.Nums[terminfo.NumMaxColors], e.ExtBools["RGB"])
+fmt.Println(e.Names[0], e.ExtBools["RGB"])
+if len(e.Nums) > terminfo.NumMaxColors {
+	fmt.Println(e.Nums[terminfo.NumMaxColors])
+}
 ```
 
-Standard capabilities are kept by their index in term(5) order (the order of ncurses' term.h); a few are named by constants here. There is no table of every standard capability name, no reader for ncurses' hashed databases (terminfo.db), no compiler from terminfo source and no tparm.
+Standard capabilities are kept by their index in term(5) order (the order of ncurses' term.h); a few are named by constants here. An entry ends each list at the last capability it sets (vt100's has 7 numbers, too few for NumMaxColors), so check the length first.
+
+There is no table of every standard capability name, no reader for ncurses' hashed databases (terminfo.db), no compiler from terminfo source and no tparm.
 
 ### Security
 
@@ -28,7 +33,9 @@ Parse is meant for untrusted input, and Lookup reads every file through it: it r
 
 ### Status
 
-Experimental: contributed from RadTerm (radterm \#32, \#52). Checked against ncurses 6.4's infocmp on the entries a Debian system installs and on RadTerm's own entry; not checked against ncurses 5 or other terminfo readers.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Contributed from RadTerm (radterm \#32, \#52). Checked against ncurses 6.4's infocmp on the entries a Debian system installs and on RadTerm's own entry; not checked against ncurses 5 or other terminfo readers.
 
 ## Index
 
@@ -168,11 +175,13 @@ type Entry struct {
     // Names are the entry's names: the primary name first, then the
     // aliases; the last of several is usually a description.
     Names []string
-    // Bools are the standard boolean capabilities by index.
+    // Bools are the standard boolean capabilities by index, up to the
+    // last one the entry sets: check the length before indexing.
     Bools []bool
-    // Nums are the standard numeric capabilities by index; NumAbsent
-    // and NumCancelled mark ones that are not set. Numbers from the
-    // classic format are sign-extended from 16 bits.
+    // Nums are the standard numeric capabilities by index, up to the
+    // last one the entry sets: check the length before indexing.
+    // NumAbsent and NumCancelled mark ones that are not set. Numbers from
+    // the classic format are sign-extended from 16 bits.
     Nums []int32
     // Strings are the standard string capabilities that are set, by
     // index; absent and cancelled ones are left out.
@@ -194,7 +203,7 @@ type Entry struct {
 func Lookup(name string) (*Entry, error)
 ```
 
-Lookup finds the compiled entry for a terminal name, such as the value of \$TERM, where ncurses looks for it, and parses it. The directories are searched in ncurses' order: \$TERMINFO, \$HOME/.terminfo, each directory in \$TERMINFO\_DIRS (an empty element stands for the system directories), then the system directories /etc/terminfo, /lib/terminfo, /usr/share/terminfo and /usr/lib/terminfo. In each it tries the letter subdirectory (x/xterm) and the hexadecimal one macOS uses (78/xterm). ncurses' hashed databases (terminfo.db) are not read.
+Lookup finds the compiled entry for a terminal name, such as the value of \$TERM, where ncurses looks for it, and parses it. The directories are searched in ncurses' order: \$TERMINFO, \$HOME/.terminfo, each directory in \$TERMINFO\_DIRS (an empty element stands for the system directories), then the system directories /etc/terminfo, /lib/terminfo, /usr/share/terminfo and /usr/lib/terminfo. In each it tries the letter subdirectory (x/xterm) and the hexadecimal one macOS uses (78/xterm). ncurses' hashed databases (terminfo.db) are not read, nor is an entry written into \$TERMINFO itself ("hex:..." or "b64:...").
 
 Files that cannot be opened (missing, or in a directory the caller may not read) are skipped, as ncurses skips them, and so is anything that is not a regular file after symbolic links are followed (a directory, FIFO or device). The first file that opens is the answer: if it cannot be read or parsed, Lookup returns that error (Parse's errors wrap ErrFormat or are ErrTooLarge) without searching further. It reads at most DefaultMaxSize\+1 bytes of it. Lookup returns an error wrapping ErrName for a name that is not a plain file name (as for Install), and ErrNotFound if no directory has the entry.
 

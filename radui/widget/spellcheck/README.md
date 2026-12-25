@@ -155,8 +155,6 @@ func (c *Checker) AddWordTo(t Target, word string)
 
 AddWordTo is AddWord for any Target, or none when t is nil.
 
-Experimental: new in 0.4.
-
 <a name="Checker.Dictionary"></a>
 ### func (\*Checker) Dictionary
 
@@ -201,8 +199,6 @@ func (c *Checker) MenuFor(t Target, onAdd func(word string)) []*widget.MenuItem
 ```
 
 MenuFor is Menu for any Target.
-
-Experimental: new in 0.4.
 
 <a name="Checker.SetDictionary"></a>
 ### func (\*Checker) SetDictionary
@@ -293,8 +289,6 @@ func main() {
 ## type Target
 
 Target is an editor whose text a Checker checks: a \*widget.TextArea, a \*widget.RichEditor or a \*widget.CodeEditor. Offsets are bytes into Text. When it also has the method IsCode(start, end int) bool, as RichEditor does, MenuFor offers nothing for words that are code.
-
-Experimental: new in 0.4; it may get more methods.
 
 ```go
 type Target interface {

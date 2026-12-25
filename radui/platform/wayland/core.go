@@ -2,6 +2,8 @@
 
 package wayland
 
+import "slices"
+
 // Typed bindings for the core protocol objects. These are
 // written by hand for now; a generator over the protocol XML replaces them
 // once more interfaces are needed.
@@ -42,6 +44,8 @@ func (d *Display) Dispatch(op uint16, m *Decoder) error {
 type Callback struct {
 	Proxy
 	OnDone func(data uint32)
+
+	surface *Surface // whose frame it is for, or nil
 }
 
 // Dispatch decodes event op for the Callback (Object). done is a
@@ -50,6 +54,9 @@ func (c *Callback) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		data := m.Uint()
 		c.conn.destroyed(c.id)
+		if s := c.surface; s != nil {
+			s.frames = slices.DeleteFunc(s.frames, func(f *Callback) bool { return f == c })
+		}
 		if c.OnDone != nil {
 			c.OnDone(data)
 		}
@@ -137,6 +144,8 @@ type Surface struct {
 	Proxy
 	OnEnter, OnLeave       func(output uint32)
 	OnPreferredBufferScale func(scale int32)
+
+	frames []*Callback // of Frame, not done yet
 }
 
 // Dispatch decodes event op for the Surface (Object).
@@ -158,8 +167,20 @@ func (s *Surface) Dispatch(op uint16, m *Decoder) error {
 	return nil
 }
 
-// Destroy deletes the surface.
-func (s *Surface) Destroy() error { return s.destroy(0) }
+// Destroy deletes the surface. Callbacks of Frame that are not done yet
+// go with it: OnDone is not called any more.
+func (s *Surface) Destroy() error {
+	err := s.destroy(0)
+	// The compositor drops them without a done event, and only that
+	// event makes the client forget a callback: every surface closed
+	// before its last frame was shown, as menus and tooltips are, would
+	// stay in memory with all that OnDone holds.
+	for _, cb := range s.frames {
+		cb.conn.destroyed(cb.id)
+	}
+	s.frames = nil
+	return err
+}
 
 // Attach sets the pending buffer. A nil buffer unmaps the surface.
 func (s *Surface) Attach(b *Buffer, x, y int32) error {
@@ -175,9 +196,11 @@ func (s *Surface) Attach(b *Buffer, x, y int32) error {
 }
 
 // Frame requests a callback when it is a good time to draw the next frame.
+// It is not called once the surface is destroyed.
 func (s *Surface) Frame() (*Callback, error) {
-	cb := &Callback{}
+	cb := &Callback{surface: s}
 	s.NewChild(&cb.Proxy, cb)
+	s.frames = append(s.frames, cb)
 	return cb, s.Send(3, func(e *Encoder) { e.Uint(cb.id) })
 }
 
@@ -301,8 +324,6 @@ func (r *Region) Subtract(x, y, w, h int32) error {
 // the same comes out wrong. nil means nothing (the default). It takes effect
 // with the next Commit. The region is copied, so it may be destroyed right
 // away.
-//
-// Experimental: new in 0.6.
 func (s *Surface) SetOpaqueRegion(r *Region) error {
 	return s.Send(4, func(e *Encoder) {
 		if r == nil {

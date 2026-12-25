@@ -34,7 +34,7 @@ func replace(from, to string) error {
 	deadline := time.Now().Add(retryFor)
 	delay := 5 * time.Millisecond
 	for {
-		err := moveFileEx(from, to)
+		err := moveFileEx(from, to, movefileReplaceExisting|movefileWriteThrough)
 		if err == nil {
 			return nil
 		}
@@ -48,7 +48,7 @@ func replace(from, to string) error {
 	}
 }
 
-func moveFileEx(from, to string) error {
+func moveFileEx(from, to string, flags uintptr) error {
 	f, err := syscall.UTF16PtrFromString(longPath(from))
 	if err != nil {
 		return err
@@ -57,7 +57,7 @@ func moveFileEx(from, to string) error {
 	if err != nil {
 		return err
 	}
-	r, _, e := procMoveFileExW.Call(uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(t)), movefileReplaceExisting|movefileWriteThrough)
+	r, _, e := procMoveFileExW.Call(uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(t)), flags)
 	if r != 0 {
 		return nil
 	}

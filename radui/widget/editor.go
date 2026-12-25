@@ -114,6 +114,10 @@ type richHook struct {
 	// its text and before it calls its own callbacks, for every change
 	// (undo and redo included).
 	changed func(a, b int, s string)
+	// fit, if set, may widen an edit of text[a:b] into s before it is
+	// made: it returns the end and the text to use. The caret goes where
+	// it would for s.
+	fit func(a, b int, s string) (int, string)
 	// state returns the model's state, kept in undo steps; restore puts
 	// one back, after undo or redo has set the text it belongs to.
 	state   func() any
@@ -397,6 +401,14 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	if a == b && s == "" {
 		return false
 	}
+	to := a + len(s) // where the caret goes
+	if ed.rich != nil && ed.rich.fit != nil {
+		n := len(s)
+		var wide string
+		b, wide = ed.rich.fit(a, b, s)
+		to = a + min(n, len(wide))
+		s = wide
+	}
 	// A clone: a slice would keep the whole old text for the step's life.
 	e := edit{pos: a, del: strings.Clone(ed.text[a:b]), ins: s, before: [2]int{ed.caret, ed.anchor}}
 	if ed.rich != nil {
@@ -404,7 +416,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	}
 	ed.text = ed.text[:a] + s + ed.text[b:]
 	ed.textChanged(a, b, s)
-	ed.caret, ed.anchor = a+len(s), a+len(s)
+	ed.caret, ed.anchor = to, to
 	e.after = [2]int{ed.caret, ed.anchor}
 	if ed.rich != nil {
 		e.sAfter = ed.rich.state()

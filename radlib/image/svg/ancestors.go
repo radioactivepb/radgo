@@ -65,6 +65,9 @@ func (c *conv) inherited(e *Element, q ancQuery) (string, bool) {
 			res = ancVal{v, true}
 			break
 		}
+		if p.parent == nil && q == ancLang {
+			res.v, res.ok = pageLang(c.opts.Parent)
+		}
 	}
 	for _, p := range path {
 		c.anc[ancKey{p, q}] = res

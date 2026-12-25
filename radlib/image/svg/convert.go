@@ -11,16 +11,35 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // Options control parsing and resolution.
 type Options struct {
-	// Sheets are style sheets applied on top of the document's own
-	// <style> elements, such as the HTML document's for inline SVG.
+	// Sheets are style sheets for the document, such as those of the page
+	// around an inline SVG. They come before the document's own <style>
+	// elements, whose rules therefore win when both have the same
+	// specificity; a rule here overrides them with a higher one or with
+	// !important.
 	Sheets []*cascade.Sheet
-	// Env is the media environment for @media rules; nil means a
-	// screen the size of the image.
+	// Parent is the style of the element around an inline SVG, from the
+	// page's own cascade. The <svg> inherits from it (its color, which
+	// currentColor means, fonts, custom properties and language), rem, vw
+	// and vh are the page's, and the rules in Sheets match as in the page:
+	// they see the elements around the <svg>, though its siblings only with
+	// FromHTML, and the cascade's own pseudo-classes (its
+	// Context.PseudoClass) are asked. When nil, the <svg> is styled as if it
+	// stood alone. A Style isn't safe for concurrent use: neither are two
+	// builds with styles of the same page.
+	//
+	//	page.SetEnv(window)               // page is a *cascade.Cascade
+	//	page.Add(sheets...)
+	//	styles := page.StyleDocument(doc)
+	//	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+	Parent *cascade.Style
+	// Env is the media environment for @media rules. Nil means that of
+	// Parent's cascade, and without one a screen the size of the image.
 	Env *media.Env
 	// Load fetches the images, fonts and style sheets that the document
 	// refers to, and the sheets that Sheets import, for every document
@@ -57,10 +76,13 @@ type Options struct {
 	// means none of these limits, for trusted input only.
 	MaxTextChars int
 
-	nest *nesting // set for an SVG <image>'s document
+	nest   *nesting      // set for an SVG <image>'s document
+	around *surroundings // with Parent, by FromHTML
 }
 
-// Parse reads an SVG document and resolves it into a render tree.
+// Parse reads an SVG document and resolves it into a render tree. As in
+// browsers, a document that is cut off or malformed is drawn up to the error,
+// and Parse returns no error for it if its root element was read.
 func Parse(r io.Reader, opts *Options) (*Document, error) {
 	root, err := parseXML(r)
 	if err != nil {
@@ -75,13 +97,25 @@ func ParseString(s string, opts *Options) (*Document, error) {
 }
 
 // FromHTML resolves an <svg> element of a parsed HTML document (inline
-// SVG) into a render tree. Pass the HTML document's style sheets in
-// opts.Sheets for them to apply.
+// SVG) into a render tree. The page's style sheets apply when they are in
+// opts.Sheets, and what the element inherits from the page when the style of
+// the element around it is in opts.Parent.
 func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 	if n == nil || n.Type != html.ElementNode || n.Namespace != html.SVGNS || n.Data != "svg" {
 		return nil, ErrNotSVG
 	}
-	return Build(fromHTML(n), opts)
+	if opts == nil || opts.Parent == nil {
+		return Build(fromHTML(n, nil), opts)
+	}
+	o, in := *opts, &surroundings{svg: n}
+	if opts.Parent.Cascade().Context.PseudoClass != nil {
+		in.nodes = map[*Element]*html.Node{}
+	}
+	e := selector.HTML(n)
+	in.parent, in.prev, in.next = in.wrap(e.Parent()), in.wrap(e.PrevSibling()), in.wrap(e.NextSibling())
+	in.root = fromHTML(n, in.nodes)
+	o.around = in
+	return Build(in.root, &o)
 }
 
 // Build resolves a parsed element tree whose root is an <svg> element.
@@ -125,7 +159,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 				c.ids[id] = e
 			}
 		}
-		for _, ch := range e.Children {
+		for ch := range e.kids() {
 			index(ch)
 		}
 	}
@@ -142,13 +176,16 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		w, h = opts.nest.w, opts.nest.h
 	}
 	c.st = newStyler(root, opts, c.img)
-	if opts.Env == nil {
+	c.vp = []gfx.Rect{{W: w, H: h}}
+	c.st.view = c.vp[0]
+	inPage := opts.Parent != nil && c.st.inPage(opts)
+	if opts.Env == nil && !inPage {
 		c.st.c.SetEnv(media.Screen(w, h))
 	}
-	rs := c.st.style(root, nil)
-	c.rootFontSize = numPx(rs.Value("font-size"), 16)
-	c.vp = []gfx.Rect{{W: w, H: h}}
-	c.size = c.vp[0]
+	rs := c.st.style(root, c.st.page)
+	if opts.Parent == nil {
+		c.st.rem = numPx(rs.Value("font-size"), 16)
+	}
 	rw, wOK := c.geomLength(root, rs, "width", axisX)
 	rh, hOK := c.geomLength(root, rs, "height", axisY)
 	// A zero width or height disables rendering, but the size stays
@@ -167,13 +204,19 @@ func Build(root *Element, opts *Options) (*Document, error) {
 			w = h * vb.W / vb.H
 		}
 	}
-	if size := (gfx.Rect{W: w, H: h}); size != c.size {
-		c.size = size
+	if size := (gfx.Rect{W: w, H: h}); size != c.st.view && !inPage {
+		c.st.view = size
 		if opts.Env == nil {
 			// Media queries are about the picture's size.
-			c.st.setEnv(media.Screen(w, h))
-			rs = c.st.style(root, nil)
-			c.rootFontSize = numPx(rs.Value("font-size"), 16)
+			c.st.c.SetEnv(media.Screen(w, h))
+		}
+		clear(c.st.memo)
+		if opts.Parent == nil {
+			c.st.rem = 16 // for the root's own font size
+		}
+		rs = c.st.style(root, c.st.page)
+		if opts.Parent == nil {
+			c.st.rem = numPx(rs.Value("font-size"), 16)
 		}
 	}
 	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
@@ -215,7 +258,6 @@ type conv struct {
 	st          *styler
 	ids         map[string]*Element
 	vp          []gfx.Rect   // viewport stack, for percentages
-	size        gfx.Rect     // the picture's size, for vw and vh
 	budget      *int         // nodes left, shared with nested SVG images
 	img         *imageBudget // <image> content left, shared likewise
 	textChars   *int         // characters of text left, shared likewise
@@ -249,8 +291,6 @@ type conv struct {
 	pending map[*Group]pendingFX
 	// inClip is set while resolving a clipPath's content.
 	inClip bool
-	// rootFontSize is the root element's font size, for rem.
-	rootFontSize float64
 	// context is the element whose paints context-fill and context-stroke
 	// are, nil when there is none.
 	context *paintContext
@@ -375,8 +415,8 @@ func (c *conv) spendRepeat(e *Element) {
 		// up again.
 		n -= len(h) - len(h)/16
 	}
-	for _, ct := range e.Content {
-		n += len(ct.Text)
+	for it := e.first; it != nil; it = it.next {
+		n += len(it.text)
 	}
 	if n < repeatBytes {
 		return
@@ -403,15 +443,15 @@ const (
 // more for each: every lookup scans them.
 func attrBytes(e *Element) int {
 	n := 0
-	for _, a := range e.Attr {
-		n += 16 + len(a.Name.Space) + len(a.Name.Local) + len(a.Value)
+	for _, a := range e.attrs {
+		n += 16 + len(a.space) + len(a.name) + len(a.value)
 	}
 	return n
 }
 
 // children resolves e's child elements into g.
 func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
-	for _, ch := range e.Children {
+	for ch := range e.kids() {
 		c.element(ch, s, g)
 	}
 }
@@ -443,7 +483,7 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 		c.attach(out, g)
 	case "switch":
 		g := c.group(e, s)
-		for _, ch := range e.Children {
+		for ch := range e.kids() {
 			if ch.Space == NS && c.conditionsPass(ch) && isRenderable(ch) {
 				c.element(ch, s, g)
 				break
@@ -1097,19 +1137,17 @@ func (c *conv) isAncestor(a, e *Element) bool {
 		c.order = map[*Element][2]int32{}
 		n := int32(0)
 		type frame struct {
-			e *Element
-			i int
+			e, next *Element // next is the child to go on with
 		}
-		stack := []frame{{c.root, 0}}
+		stack := []frame{{c.root, childFrom(c.root.first)}}
 		c.order[c.root] = [2]int32{n, 0}
 		for len(stack) > 0 {
 			f := &stack[len(stack)-1]
-			if f.i < len(f.e.Children) {
-				ch := f.e.Children[f.i]
-				f.i++
+			if ch := f.next; ch != nil {
+				f.next = ch.nextElement()
 				n++
 				c.order[ch] = [2]int32{n, 0}
-				stack = append(stack, frame{ch, 0})
+				stack = append(stack, frame{ch, childFrom(ch.first)})
 				continue
 			}
 			o := c.order[f.e]

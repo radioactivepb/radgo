@@ -14,17 +14,30 @@ import (
 // servers, clip paths, masks, markers) and text have been resolved, so
 // that rendering only draws. Callers may walk or change the tree, or
 // render it with their own backend.
+//
+// What several shapes refer to can be in the tree once: a ClipPath, Mask,
+// Pattern or gradient, its Stops, and the picture of an Image. To change it
+// for one shape, give that shape a changed copy.
+//
+// A new Group needs a Transform (gfx.Identity) and an Opacity, a new Fill or
+// Stroke an Opacity, and a new gradient or Pattern a Transform: with their
+// zero values nothing is drawn.
+//
+// Rendering doesn't change a document, so several goroutines may render one
+// at a time, as long as none changes it.
 type Document struct {
 	// Width and Height are the image's intrinsic size in CSS px.
 	Width, Height float64
 	// Root holds the content, in a coordinate system of Width by Height
 	// px (the viewBox transform is part of Root's Transform).
 	Root *Group
-	// Source is the parsed document the tree was built from.
+	// Source is the parsed document the tree was built from. The tree
+	// doesn't follow edits of it; Build makes a new one.
 	Source *Element
 }
 
-// A Node is a *Group, *Path, *Image or *Glyph.
+// A Node is a *Group, *Path, *Image or *Glyph. Later versions may add
+// kinds, so a type switch needs a default.
 type Node interface {
 	isNode()
 }
@@ -43,6 +56,8 @@ type Group struct {
 	Isolate bool
 	// ClipPath, Mask and Filters, when set, apply to the group as a
 	// whole, in the order filter, clip, mask.
+	//
+	// Experimental: Filters, as package filtergraph is.
 	ClipPath *ClipPath
 	Mask     *Mask
 	Filters  []*Filter
@@ -148,7 +163,8 @@ type Stroke struct {
 	gfx.StrokeStyle
 }
 
-// A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern.
+// A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern. Later
+// versions may add kinds, so a type switch needs a default.
 type Paint interface {
 	isPaint()
 }
@@ -282,6 +298,8 @@ type Mask struct {
 
 // A Filter is an SVG filter or a CSS filter function, applied to the
 // group's rendering.
+//
+// Experimental: as package filtergraph is.
 type Filter struct {
 	// ID is the <filter> element's id; "" for a filter function.
 	ID string
@@ -291,14 +309,12 @@ type Filter struct {
 	Rect gfx.Rect
 	// Graph holds the primitives, in the group's coordinates. Its
 	// feImage ops that draw an element do so with RenderNode when the
-	// graph is applied directly; Document.Render instead draws them
-	// within its own budgets and nesting limit, which untrusted input
-	// needs.
+	// graph is applied directly; Document.Render instead draws what their
+	// Content refers to within its own budgets and nesting limit, which
+	// untrusted input needs. An op of your own is a new filtergraph.Image
+	// without that Content.
 	Graph *filtergraph.Graph
 
-	// images holds, by node index, the content of feImage nodes that
-	// draw an element, so a rendering can draw it with its own budgets.
-	images map[int]Node
 	// grow is, for a filter function, the box that its result stays in for
 	// content in a box.
 	grow func(gfx.Rect) gfx.Rect

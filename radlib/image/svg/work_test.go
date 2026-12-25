@@ -29,7 +29,7 @@ func TestRepeatedElementCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := root.Children[0].Children[0]
+	e := kid(kid(root, 0), 0)
 	c.vp = []gfx.Rect{{W: 1, H: 1}}
 	if l := c.lengthList(e, "x", nil, axisX, 2); len(l) != 2 || c.listEntries != 2 {
 		t.Errorf("%d values from %d entries read, want 2", len(l), c.listEntries)

@@ -3,6 +3,7 @@ package svg_test
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -87,4 +88,30 @@ func Example_text() {
 	}
 	walk(doc.Root)
 	// Output: "Hello, SVG" in 2 paths
+}
+
+// Every star but the first is taken out and the first one painted red.
+func ExampleElement() {
+	root, err := svg.ParseElement(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10">
+<path class="star" d="M5 0L10 10L0 6z"/><path class="star" d="M15 0L20 10L10 6z"/><path class="star" d="M25 0L30 10L20 6z"/></svg>`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	stars := 0
+	for e := range root.All() {
+		if class, _ := e.Attrib("", "class"); class != "star" {
+			continue
+		}
+		if stars++; stars > 1 {
+			e.Remove()
+			continue
+		}
+		e.SetAttrib("", "fill", "red")
+	}
+	doc, err := svg.Build(root, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(stars, "stars,", len(doc.Root.Children[0].(*svg.Group).Children), "left")
+	// Output: 3 stars, 1 left
 }

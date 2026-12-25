@@ -11,8 +11,6 @@ import (
 )
 
 // A FontSource picks font faces for text.
-//
-// Experimental: new in 0.3.
 type FontSource interface {
 	// Face returns the best face for req that has the character r, or
 	// nil. With r = 0 it returns the face of the first family in
@@ -23,8 +21,6 @@ type FontSource interface {
 }
 
 // A FontRequest is the computed font of a run of text.
-//
-// Experimental: new in 0.3.
 type FontRequest struct {
 	// Families lists the font-family names as written, generic names
 	// ("serif", "sans-serif", "monospace", "cursive", "fantasy",
@@ -52,8 +48,6 @@ type FontRequest struct {
 // are kept open (FontSetOptions.MaxOpen).
 //
 // A FontSet is safe for concurrent use.
-//
-// Experimental: new in 0.3.
 type FontSet struct {
 	fonts   []sysfont.Font
 	index   *sysfont.Index
@@ -75,8 +69,6 @@ type FontSet struct {
 
 // FontSetOptions configures NewFontSet. A nil *FontSetOptions or a zero
 // field means the documented default.
-//
-// Experimental: new in 0.3.
 type FontSetOptions struct {
 	// Generic maps generic family names ("serif", "sans-serif",
 	// "monospace", "cursive", "fantasy", "system-ui", "emoji") to the families
@@ -115,8 +107,6 @@ var genericFamilies = map[string]bool{
 
 // NewFontSet returns a FontSet over fonts. The slice is not copied and
 // must not change afterwards.
-//
-// Experimental: new in 0.3.
 func NewFontSet(fonts []sysfont.Font, opts *FontSetOptions) *FontSet {
 	s := &FontSet{
 		fonts:   fonts,
@@ -148,8 +138,6 @@ var (
 // (font/sysfont.Scan), with generic families from the platform's and
 // the user's settings. The first call scans the font directories,
 // which can take seconds on a cold disk cache.
-//
-// Experimental: new in 0.3.
 func SystemFonts() *FontSet {
 	systemFontsOnce.Do(func() {
 		systemFonts = NewFontSet(sysfont.Scan(), nil)

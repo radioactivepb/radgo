@@ -197,7 +197,7 @@ func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	}
 	save := c.inClip
 	c.inClip = true
-	for _, ch := range e.Children {
+	for ch := range e.kids() {
 		if !ch.is("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use") {
 			continue
 		}
@@ -337,6 +337,9 @@ func groupBounds(g *Group) gfx.Rect { return (*conv)(nil).groupBounds(g) }
 // groupBounds is groupBounds remembering the bounds of finished groups,
 // so that nested groups are not walked again for every ancestor.
 func (c *conv) groupBounds(g *Group) gfx.Rect {
+	if g == nil {
+		return gfx.Rect{}
+	}
 	if c != nil {
 		if b, ok := c.bounds[g]; ok {
 			return b
@@ -500,6 +503,9 @@ func transformRect(r gfx.Rect, m gfx.Affine) gfx.Rect {
 // measured at their extremes rather than their control points, as the
 // SVG object bounding box is defined.
 func tightBounds(p *gfx.Path) gfx.Rect {
+	if p == nil {
+		return gfx.Rect{}
+	}
 	r := geom.EmptyRect
 	var cur geom.Point
 	pt := func(q gfx.Point) geom.Point { return geom.Point{X: q.X, Y: q.Y} }

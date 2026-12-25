@@ -1182,12 +1182,14 @@ func (p *parser) textEntity(st drawing.Style, o *ocs.System, rec []pair, vcode i
 	if o.Tilted() {
 		return nil, nil // the glyphs would be distorted, not just moved
 	}
-	f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 72, vcode)
+	f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 71, 72, vcode)
 	if err != nil {
 		return nil, err
 	}
+	gen := int(f[71])
 	t := &drawing.Text{Style: st, Insert: drawing.Point{X: f[10], Y: f[20]}, Align: drawing.Point{X: f[11], Y: f[21]},
-		Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[vcode])}
+		Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[vcode]),
+		Backwards: gen&2 != 0, UpsideDown: gen&4 != 0}
 	o.Text(t, f[30], f[31])
 	for _, g := range rec {
 		switch g.code {

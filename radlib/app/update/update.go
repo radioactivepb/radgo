@@ -173,7 +173,9 @@ type Updater struct {
 
 	// Prerelease allows updating to versions with a pre-release part
 	// ("2.0.0-beta.1"). The running version being a pre-release also
-	// allows it.
+	// allows it. A running version that git describe made between tags
+	// ("1.2.0-3-g1a2b3c4") is no pre-release for this, but may be offered
+	// a later one of its kind.
 	Prerelease bool
 	// Client makes the requests; nil means http.DefaultClient.
 	Client *http.Client
@@ -255,7 +257,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if Compare(m.Version, u.Version) <= 0 {
 		return nil, nil
 	}
-	if !u.Prerelease && strings.Contains(vercmp.Trim(m.Version), "-") && !strings.Contains(vercmp.Trim(u.Version), "-") {
+	if !u.Prerelease && u.heldBack(m.Version) {
 		return nil, nil
 	}
 	goos, goarch := u.OS, u.Arch
@@ -283,6 +285,17 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 		return r, errors.New("update: manifest asset lacks url, size or sha256")
 	}
 	return r, nil
+}
+
+// heldBack reports whether version is a pre-release that the running
+// version does not ask for.
+func (u *Updater) heldBack(version string) bool {
+	running, between := vercmp.Release(u.Version)
+	if !strings.Contains(vercmp.Trim(version), "-") || strings.Contains(running, "-") {
+		return false
+	}
+	_, offeredBetween := vercmp.Release(version)
+	return !between || !offeredBetween
 }
 
 func (u *Updater) keys() ([]*minisign.PublicKey, error) {
@@ -361,7 +374,8 @@ func (u *Updater) open(ctx context.Context, rawURL string) (*http.Response, erro
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("update: GET %s: %s", redact.URL(rawURL), resp.Status)
+		// Not resp.Status: its words are the server's own.
+		return nil, fmt.Errorf("update: GET %s: %d %s", redact.URL(rawURL), resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	return resp, nil
 }

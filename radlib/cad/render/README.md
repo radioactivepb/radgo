@@ -150,7 +150,7 @@ var (
     // can't be used, such as a sheet that the drawing doesn't have.
     ErrOption = errors.New("render: invalid option")
     // ErrTooLarge is returned, wrapped, by [Image] for a picture of more
-    // than Options.MaxPixels pixels.
+    // than Options.MaxPixels pixels, or of more than 1<<24 on a side.
     ErrTooLarge = errors.New("render: picture too large")
 )
 ```
@@ -251,9 +251,9 @@ type Options struct {
     // nothing around a sheet, and a negative one nothing.
     Margin float64
     // MaxPixels is the size of the largest picture that [Image] makes.
-    // Zero means DefaultMaxPixels, and a negative value no limit. Lower it
-    // where Width and Height don't both come from the program, as the
-    // drawing then says how large the picture is.
+    // Zero means DefaultMaxPixels, and a negative value no limit but
+    // 1<<24 for each side. Lower it where Width and Height don't both come
+    // from the program, as the drawing then says how large the picture is.
     MaxPixels int
     // View, when its Scale is not zero, is the part of the drawing to show,
     // instead of what Width, Height, Scale and Margin say. Get one from

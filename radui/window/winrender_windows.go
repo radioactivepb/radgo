@@ -116,7 +116,7 @@ func (ww *winWindow) keep() {
 	if g.kept = true; ww.copying() {
 		return
 	}
-	g.kept = false
+	g.kept, ww.drawn = false, true // a frame is on its way to the window
 	pix, w, h, hwnd, wake := slices.Clone(ww.surf.Pix), ww.fbW, ww.fbH, ww.hwnd, ww.b.wakeRender
 	done := make(chan struct{})
 	g.copied = done
@@ -272,6 +272,7 @@ func (ww *winWindow) presentRender(damage []gfx.Rect) {
 	}
 	g.fresh, g.shown, g.shownAt = false, true, g.size
 	g.kept, g.aside = false, false
+	ww.drawn = true
 	ww.freeDIB()
 	if ww.sizeMove {
 		if r, ok := g.r.(render.WindowsWindow); ok {

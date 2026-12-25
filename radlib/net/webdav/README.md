@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/net/webdav"
 ```
 
-Package webdav is a WebDAV client \(RFC 4918, class 1 and 2\): it lists, reads, writes, copies, moves, deletes and locks resources on a WebDAV server such as Nextcloud, ownCloud, Apache mod\_dav, SabreDAV or WsgiDAV. The caldav and carddav packages below it build calendars \(RFC 4791\) and address books \(RFC 6352\) on top.
+Package webdav is a WebDAV client (RFC 4918, class 1 and 2): it lists, reads, writes, copies, moves, deletes and locks resources on a WebDAV server such as Nextcloud, ownCloud, Apache mod\_dav, SabreDAV or WsgiDAV. The caldav and carddav packages below it build calendars (RFC 4791) and address books (RFC 6352) on top.
 
 ### Quick start
 
@@ -15,7 +15,7 @@ c, err := webdav.New("https://cloud.example.com/remote.php/dav/files/me/",
 	&webdav.Options{Username: "me", Password: appPassword})
 list, err := c.List(ctx, "Notes/")
 for _, r := range list {
-	fmt.Println(r.Path, r.Length, r.ETag)
+	fmt.Println(r.Path, r.Size, r.ETag)
 }
 body, res, err := c.Get(ctx, "Notes/todo.md")
 // ... read and close body, edit ...
@@ -28,42 +28,46 @@ if errors.Is(err, webdav.ErrPreconditionFailed) {
 
 ### Paths
 
-Methods take a reference: a path relative to the endpoint \("Notes/todo.md"\), an absolute path on the endpoint's server \("/remote.php/dav/files/me/Notes/todo.md"\) or a full URL. Paths are plain text; each segment is escaped on the way out, so "a b\#1.txt" is a valid name. Resource.Path is a reference in the same form \(the decoded absolute path, or the full URL when the resource is on another host\), so it can be passed back. Collections end in "/".
+Methods take a reference: a path relative to the endpoint ("Notes/todo.md"), an absolute path on the endpoint's server ("/remote.php/dav/files/me/Notes/todo.md") or a full URL. Paths are plain text; each segment is escaped on the way out, so "a b\#1.txt" is a valid name. Resource.Path is a reference in the same form (the decoded absolute path, or the full URL when the resource is on another host), so it can be passed back. Collections end in "/".
 
-Hrefs in answers are resolved against the URL that answered, percent\-decoded and compared with and without a final "/". Raw hrefs that are not valid URLs \(unescaped spaces\) are escaped first. An href whose decoded path would not name the same resource again \(a "." or ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or "a%2Fb"\) is dropped from results.
+Hrefs in answers are resolved against the URL that answered, percent\-decoded and compared with and without a final "/". Raw hrefs that are not valid URLs (unescaped spaces) are escaped first. An href whose decoded path would not name the same resource again (a "." or ".." segment, or "/" or NUL inside a segment, such as "%2e%2e" or "a%2Fb") is dropped from results.
 
 ### Sync, locks, discovery and the fs.FS view
 
-Sync reads the changes to a collection since a token \(RFC 6578\). A server that cannot do that returns ErrNotDAV: compare the collection's CS:getctag, and the members' ETags from List, instead. Lock, RefreshLock and Unlock hold an exclusive write lock; pass Lock.Token in Conditions.LockToken to write. Quota reads RFC 4331 quota and CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds a CalDAV or CardDAV server from an email address \(RFC 6764\). Client.FS gives a read\-only fs.FS whose files support io.Seeker and io.ReaderAt through Range requests.
+Sync reads the changes to a collection since a token (RFC 6578). A server that cannot do that returns ErrNotDAV: compare the collection's CS:getctag, and the members' ETags from List, instead. Lock, RefreshLock and Unlock hold an exclusive write lock; pass Lock.Token in Conditions.LockToken to write, and name a locked collection in Conditions.LockPath to add a member to it. Quota reads RFC 4331 quota and CurrentUserPrincipal the RFC 5397 principal. DiscoverService finds a CalDAV or CardDAV server from an email address (RFC 6764). Client.FS gives a read\-only fs.FS whose files support io.Seeker and io.ReaderAt through Range requests.
 
 ### Authentication and where credentials go
 
-Options.Username and Password are sent with HTTP Basic authentication up front. Credentials \(Basic, and Authorization, Cookie or Proxy\-Authorization fields in Options.Header\) go only to:
+Options.Username and Password are sent with HTTP Basic authentication up front. Credentials (Basic, and Authorization, Cookie or Proxy\-Authorization fields in Options.Header) go only to:
 
-- the endpoint's origin \(scheme, host and port\), and
-- an https URL on the same port whose host has the same registrable domain as the endpoint \(net/psl, private suffixes included, so a.github.io and b.github.io differ\), when the endpoint is https too. iCloud needs this: the principal on caldav.icloud.com names a home set on pNN\-caldav.icloud.com. IP addresses match only their own origin.
+- the endpoint's origin (scheme, host and port), and
+- an https URL on the same port whose host has the same registrable domain as the endpoint (net/psl, private suffixes included, so a.github.io and b.github.io differ), when the endpoint is https too. iCloud needs this: the principal on caldav.icloud.com names a home set on pNN\-caldav.icloud.com. IP addresses match only their own origin.
 
 Options.LimitAuthToEndpoint narrows this to the endpoint's own path and what is below it, on the endpoint's origin only. It is off by default, because it breaks iCloud.
 
-Requests to any other URL, including redirects, carry no credentials: those fields, and a "user:password@" in the URL, are removed even from a request given to Do. A redirect from https to http is never followed. New refuses credentials over plain http to a host other than "localhost" or a loopback IP with ErrInsecureAuth unless Options.AllowInsecureAuth is set, and Do refuses the ones its request brings. Host names with non\-ASCII letters are compared and sent in their ASCII \(Punycode\) form. A password in a URL is shown as "xxxxx" in error messages.
+Requests to any other URL, including redirects, carry no credentials: those fields, and a "user:password@" in the URL, are removed even from a request given to Do. A redirect from https to http is never followed. New refuses credentials over plain http to a host other than "localhost" or a loopback IP with ErrInsecureAuth unless Options.AllowInsecureAuth is set, and Do refuses the ones its request brings. Host names with non\-ASCII letters are compared and sent in their ASCII (Punycode) form. A password in a URL is shown as "xxxxx" in error messages.
 
 Members of an answer whose href is on an origin that would not get the credentials are dropped from results, so a server cannot point the Client at a third party.
 
-Other schemes, such as OAuth bearer tokens \(Google\), come from the http.Client's Transport \(auth/oauth2.Transport\), which keeps its own stricter same\-origin rule. Digest and NTLM are not built in; wrap an http.RoundTripper for them. What the Transport or a cookie Jar in Options.Client adds follows their own rules, not the ones above.
+Other schemes, such as OAuth bearer tokens (Google), come from the http.Client's Transport (auth/oauth2.Transport), which keeps its own stricter same\-origin rule. Digest and NTLM are not built in; wrap an http.RoundTripper for them. What the Transport or a cookie Jar in Options.Client adds follows their own rules, not the ones above.
 
 ### Redirects
 
-The Client follows 301, 302, 307 and 308 itself, keeping the method and body, because net/http turns a redirected PROPFIND into a GET \(Nextcloud answers PROPFIND on /.well\-known/caldav with 301\). A 303 is followed for GET and HEAD only. A redirect that is not followed comes back as a \*StatusError: 303 for another method, https to http, and a request whose body cannot be sent again \(Put with a streamed reader\).
+The Client follows 301, 302, 307 and 308 itself, keeping the method and body, because net/http turns a redirected PROPFIND into a GET (Nextcloud answers PROPFIND on /.well\-known/caldav with 301). A 303 is followed for GET and HEAD only. A redirect that is not followed comes back as a \*StatusError: 303 for another method, https to http, and a request whose body cannot be sent again (Put with a streamed reader).
 
-A redirect may lead to any host. Each hop is checked by itself against the rule above: a hop to a URL that does not get credentials is still sent, but without them. The method, the body \(a file being Put, too\) and every other field do go there: the rest of Options.Header, fields set on a request given to Do, lock tokens and Destination. So keep secrets such as an API key out of other fields, or set Options.MaxRedirects to a negative value to follow no redirects.
+A redirect may lead to any host. Each hop is checked by itself against the rule above: a hop to a URL that does not get credentials is still sent, but without them. The method, the body (a file being Put, too) and every other field do go there: the rest of Options.Header, fields set on a request given to Do, lock tokens and Destination. So keep secrets such as an API key out of other fields, or set Options.MaxRedirects to a negative value to follow no redirects.
 
 ### Limits
 
-XML answers are read with encoding/xml \(no DTD expansion\), bounded by Options.MaxResponseSize, MaxResponses, MaxPropSize and MaxDepth. Going over returns an error wrapping ErrTooLarge. Error bodies are read up to 64 KiB for their DAV:error condition. File bodies from Get are not limited; the caller reads them.
+XML answers are read with encoding/xml (no DTD expansion), bounded by Options.MaxResponseSize, MaxResponses, MaxPropSize and MaxDepth. Going over returns an error wrapping ErrTooLarge. Error bodies are read up to 64 KiB for their DAV:error condition. File bodies from Get are not limited; the caller reads them.
 
 ### Errors
 
-Unexpected statuses come back as \*StatusError, which errors.Is maps to ErrNotFound \(also fs.ErrNotExist\), ErrExists, ErrPreconditionFailed, ErrLocked, ErrUnauthorized, ErrForbidden, ErrInsufficientStorage, ErrSyncTokenInvalid and ErrNotDAV. A 207 answer to DELETE, COPY, MOVE or PROPPATCH that names failures is a \*MultiStatusError.
+Unexpected statuses come back as \*StatusError, which errors.Is maps to ErrNotFound (also fs.ErrNotExist), ErrExists, ErrPreconditionFailed, ErrLocked, ErrUnauthorized, ErrForbidden, ErrInsufficientStorage, ErrSyncTokenInvalid and ErrNotDAV. A 207 answer to a write (Apache also answers 424) that names failures is a \*MultiStatusError.
+
+### Servers differ
+
+Some servers do less than RFC 4918 asks. nginx's dav module ignores If\-Match and If\-None\-Match on writes, sends no getetag in listings and has no PROPPATCH (ErrNotDAV). The drive of Cyrus creates missing parent collections and does not keep dead properties. A server that ignores If\-Match on GET (Radicale, Xandikos) cannot make GetRange return another version: it compares the answer's ETag too.
 
 ### Retries, proxies and large downloads
 
@@ -75,11 +79,11 @@ A Client is safe for concurrent use.
 
 ### Not supported
 
-Digest and NTLM authentication, ACL \(RFC 3744\) beyond reading properties, SEARCH \(RFC 5323\), vendor chunked uploads, and shared \(non\-exclusive\) locks. Client.Do is the escape hatch for anything else.
+Digest and NTLM authentication, ACL (RFC 3744) beyond reading properties, SEARCH (RFC 5323), vendor chunked uploads, and shared (non\-exclusive) locks. Client.Do is the escape hatch for anything else.
 
 ### Status
 
-Experimental: new in 0.3; checked against a fake server and the RFC examples, not yet against Nextcloud, iCloud or Fastmail.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Apache mod\_dav 2.4.58, nginx 1.24.0 (with the dav\_ext 3.0.0 module), WsgiDAV 4.4.1, the drive of Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (2015), with curl 8.5.0 and cadaver 0.24 for comparison. Not tried against Nextcloud, ownCloud, current SabreDAV (4.x), SharePoint or any hosted service; DiscoverService's DNS lookups only with a fake resolver.
 
 <details><summary>Example</summary>
 <p>
@@ -146,7 +150,7 @@ func main() {
 		return
 	}
 	for _, r := range list {
-		fmt.Println(r.Path, r.Length, r.ETag)
+		fmt.Println(r.Path, r.Size, r.ETag)
 	}
 
 	// Write only if nobody changed the file since it was listed.
@@ -177,61 +181,61 @@ true
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Client](<#Client>)
-  - [func DiscoverService\(ctx context.Context, service, input string, opt \*Options\) \(\*Client, error\)](<#DiscoverService>)
-  - [func New\(endpoint string, opt \*Options\) \(\*Client, error\)](<#New>)
-  - [func \(c \*Client\) Copy\(ctx context.Context, src, dst string, opt \*CopyOptions\) error](<#Client.Copy>)
-  - [func \(c \*Client\) CurrentUserPrincipal\(ctx context.Context\) \(string, error\)](<#Client.CurrentUserPrincipal>)
-  - [func \(c \*Client\) Delete\(ctx context.Context, p string, cond \*Conditions\) error](<#Client.Delete>)
-  - [func \(c \*Client\) Do\(ctx context.Context, req \*http.Request\) \(\*http.Response, error\)](<#Client.Do>)
-  - [func \(c \*Client\) Endpoint\(\) \*url.URL](<#Client.Endpoint>)
-  - [func \(c \*Client\) FS\(root string\) \*FS](<#Client.FS>)
-  - [func \(c \*Client\) Get\(ctx context.Context, p string\) \(io.ReadCloser, \*Resource, error\)](<#Client.Get>)
-  - [func \(c \*Client\) GetRange\(ctx context.Context, p string, off, n int64, etag string\) \(io.ReadCloser, error\)](<#Client.GetRange>)
-  - [func \(c \*Client\) List\(ctx context.Context, p string\) \(\[\]\*Resource, error\)](<#Client.List>)
-  - [func \(c \*Client\) Lock\(ctx context.Context, p string, opt \*LockOptions\) \(\*Lock, error\)](<#Client.Lock>)
-  - [func \(c \*Client\) Mkcol\(ctx context.Context, p string, opt \*MkcolOptions\) error](<#Client.Mkcol>)
-  - [func \(c \*Client\) Mkdir\(ctx context.Context, p string\) error](<#Client.Mkdir>)
-  - [func \(c \*Client\) Move\(ctx context.Context, src, dst string, opt \*CopyOptions\) error](<#Client.Move>)
-  - [func \(c \*Client\) PropFind\(ctx context.Context, p string, d Depth, props \[\]xml.Name\) \(\[\]\*Resource, error\)](<#Client.PropFind>)
-  - [func \(c \*Client\) PropPatch\(ctx context.Context, p string, set \[\]Prop, remove \[\]xml.Name\) error](<#Client.PropPatch>)
-  - [func \(c \*Client\) Put\(ctx context.Context, p string, body io.Reader, opt \*PutOptions\) \(string, error\)](<#Client.Put>)
-  - [func \(c \*Client\) Quota\(ctx context.Context, p string\) \(used, available int64, err error\)](<#Client.Quota>)
-  - [func \(c \*Client\) RefreshLock\(ctx context.Context, l \*Lock\) error](<#Client.RefreshLock>)
-  - [func \(c \*Client\) Report\(ctx context.Context, p string, d Depth, body \[\]byte\) \(\[\]\*Resource, error\)](<#Client.Report>)
-  - [func \(c \*Client\) Stat\(ctx context.Context, p string\) \(\*Resource, error\)](<#Client.Stat>)
-  - [func \(c \*Client\) Sync\(ctx context.Context, p, token string, opt \*SyncOptions\) \(\*SyncResult, error\)](<#Client.Sync>)
-  - [func \(c \*Client\) URL\(ref string\) \(\*url.URL, error\)](<#Client.URL>)
-  - [func \(c \*Client\) Unlock\(ctx context.Context, l \*Lock\) error](<#Client.Unlock>)
+  - [func DiscoverService(ctx context.Context, service, input string, opt \*Options) (\*Client, error)](<#DiscoverService>)
+  - [func New(endpoint string, opt \*Options) (\*Client, error)](<#New>)
+  - [func (c \*Client) Copy(ctx context.Context, src, dst string, opt \*CopyOptions) error](<#Client.Copy>)
+  - [func (c \*Client) CurrentUserPrincipal(ctx context.Context) (string, error)](<#Client.CurrentUserPrincipal>)
+  - [func (c \*Client) Delete(ctx context.Context, p string, cond \*Conditions) error](<#Client.Delete>)
+  - [func (c \*Client) Do(ctx context.Context, req \*http.Request) (\*http.Response, error)](<#Client.Do>)
+  - [func (c \*Client) Endpoint() \*url.URL](<#Client.Endpoint>)
+  - [func (c \*Client) FS(root string) \*FS](<#Client.FS>)
+  - [func (c \*Client) Get(ctx context.Context, p string) (io.ReadCloser, \*Resource, error)](<#Client.Get>)
+  - [func (c \*Client) GetRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, error)](<#Client.GetRange>)
+  - [func (c \*Client) List(ctx context.Context, p string) ([]\*Resource, error)](<#Client.List>)
+  - [func (c \*Client) Lock(ctx context.Context, p string, opt \*LockOptions) (\*Lock, error)](<#Client.Lock>)
+  - [func (c \*Client) Mkcol(ctx context.Context, p string, opt \*MkcolOptions) error](<#Client.Mkcol>)
+  - [func (c \*Client) Mkdir(ctx context.Context, p string) error](<#Client.Mkdir>)
+  - [func (c \*Client) Move(ctx context.Context, src, dst string, opt \*CopyOptions) error](<#Client.Move>)
+  - [func (c \*Client) PropFind(ctx context.Context, p string, d Depth, props []xml.Name) ([]\*Resource, error)](<#Client.PropFind>)
+  - [func (c \*Client) PropPatch(ctx context.Context, p string, set []Prop, remove []xml.Name, cond \*Conditions) error](<#Client.PropPatch>)
+  - [func (c \*Client) Put(ctx context.Context, p string, body io.Reader, opt \*PutOptions) (string, error)](<#Client.Put>)
+  - [func (c \*Client) Quota(ctx context.Context, p string) (used, available int64, err error)](<#Client.Quota>)
+  - [func (c \*Client) RefreshLock(ctx context.Context, l \*Lock) error](<#Client.RefreshLock>)
+  - [func (c \*Client) Report(ctx context.Context, p string, d Depth, body []byte) ([]\*Resource, error)](<#Client.Report>)
+  - [func (c \*Client) Stat(ctx context.Context, p string) (\*Resource, error)](<#Client.Stat>)
+  - [func (c \*Client) Sync(ctx context.Context, p, token string, opt \*SyncOptions) (\*SyncResult, error)](<#Client.Sync>)
+  - [func (c \*Client) URL(ref string) (\*url.URL, error)](<#Client.URL>)
+  - [func (c \*Client) Unlock(ctx context.Context, l \*Lock) error](<#Client.Unlock>)
 - [type Conditions](<#Conditions>)
 - [type CopyOptions](<#CopyOptions>)
 - [type Depth](<#Depth>)
 - [type FS](<#FS>)
-  - [func \(f \*FS\) Close\(\) error](<#FS.Close>)
-  - [func \(f \*FS\) Open\(name string\) \(fs.File, error\)](<#FS.Open>)
-  - [func \(f \*FS\) ReadDir\(name string\) \(\[\]fs.DirEntry, error\)](<#FS.ReadDir>)
-  - [func \(f \*FS\) ReadFile\(name string\) \(\[\]byte, error\)](<#FS.ReadFile>)
-  - [func \(f \*FS\) Stat\(name string\) \(fs.FileInfo, error\)](<#FS.Stat>)
-  - [func \(f \*FS\) Sub\(dir string\) \(fs.FS, error\)](<#FS.Sub>)
+  - [func (f \*FS) Close() error](<#FS.Close>)
+  - [func (f \*FS) Open(name string) (fs.File, error)](<#FS.Open>)
+  - [func (f \*FS) ReadDir(name string) ([]fs.DirEntry, error)](<#FS.ReadDir>)
+  - [func (f \*FS) ReadFile(name string) ([]byte, error)](<#FS.ReadFile>)
+  - [func (f \*FS) Stat(name string) (fs.FileInfo, error)](<#FS.Stat>)
+  - [func (f \*FS) Sub(dir string) (fs.FS, error)](<#FS.Sub>)
 - [type Lock](<#Lock>)
 - [type LockOptions](<#LockOptions>)
 - [type MkcolOptions](<#MkcolOptions>)
 - [type MultiStatusError](<#MultiStatusError>)
-  - [func \(e \*MultiStatusError\) Error\(\) string](<#MultiStatusError.Error>)
-  - [func \(e \*MultiStatusError\) Is\(target error\) bool](<#MultiStatusError.Is>)
+  - [func (e \*MultiStatusError) Error() string](<#MultiStatusError.Error>)
+  - [func (e \*MultiStatusError) Is(target error) bool](<#MultiStatusError.Is>)
 - [type Options](<#Options>)
 - [type PathStatus](<#PathStatus>)
 - [type Prop](<#Prop>)
-  - [func TextProp\(name xml.Name, s string\) Prop](<#TextProp>)
-  - [func \(p \*Prop\) Decode\(v any\) error](<#Prop.Decode>)
-  - [func \(p \*Prop\) Text\(\) string](<#Prop.Text>)
+  - [func TextProp(name xml.Name, s string) Prop](<#TextProp>)
+  - [func (p \*Prop) Decode(v any) error](<#Prop.Decode>)
+  - [func (p \*Prop) Text() string](<#Prop.Text>)
 - [type PutOptions](<#PutOptions>)
 - [type Resource](<#Resource>)
-  - [func \(r \*Resource\) Hrefs\(name xml.Name\) \[\]string](<#Resource.Hrefs>)
-  - [func \(r \*Resource\) Info\(\) fs.FileInfo](<#Resource.Info>)
-  - [func \(r \*Resource\) Prop\(name xml.Name\) \*Prop](<#Resource.Prop>)
+  - [func (r \*Resource) Hrefs(name xml.Name) []string](<#Resource.Hrefs>)
+  - [func (r \*Resource) Info() fs.FileInfo](<#Resource.Info>)
+  - [func (r \*Resource) Prop(name xml.Name) \*Prop](<#Resource.Prop>)
 - [type StatusError](<#StatusError>)
-  - [func \(e \*StatusError\) Error\(\) string](<#StatusError.Error>)
-  - [func \(e \*StatusError\) Is\(target error\) bool](<#StatusError.Is>)
+  - [func (e \*StatusError) Error() string](<#StatusError.Error>)
+  - [func (e \*StatusError) Is(target error) bool](<#StatusError.Is>)
 - [type SyncOptions](<#SyncOptions>)
 - [type SyncResult](<#SyncResult>)
 
@@ -275,12 +279,14 @@ const NS = davxml.NSDAV
 ```go
 var (
     // ErrNotFound: the resource does not exist (404 or 410), or a parent
-    // collection is missing (409 from MKCOL or PUT). It also matches
-    // fs.ErrNotExist.
-    ErrNotFound = &davError{"webdav: not found", fs.ErrNotExist}
-    // ErrExists: MKCOL or MKCALENDAR found something at the path (405).
-    // It also matches fs.ErrExist.
-    ErrExists = &davError{"webdav: already exists", fs.ErrExist}
+    // collection is missing (409 from MKCOL, MKCALENDAR, PUT, COPY, MOVE or
+    // LOCK that names no DAV, CalDAV or CardDAV precondition). It also
+    // matches fs.ErrNotExist.
+    ErrNotFound error = &davError{"webdav: not found", fs.ErrNotExist}
+    // ErrExists: MKCOL or MKCALENDAR found something at the path (405, or
+    // any status with DAV:resource-must-be-null). It also matches
+    // fs.ErrExist.
+    ErrExists error = &davError{"webdav: already exists", fs.ErrExist}
     // ErrPreconditionFailed: an If-Match, If-None-Match or If condition
     // failed (412), so nothing was changed.
     ErrPreconditionFailed = errors.New("webdav: precondition failed")
@@ -288,11 +294,11 @@ var (
     // lock token (423).
     ErrLocked = errors.New("webdav: locked")
     // ErrUnauthorized: the server wants credentials, or refused the ones
-    // sent (401).
-    ErrUnauthorized = &davError{"webdav: unauthorized", fs.ErrPermission}
+    // sent (401). It also matches fs.ErrPermission.
+    ErrUnauthorized error = &davError{"webdav: unauthorized", fs.ErrPermission}
     // ErrForbidden: the server refused the request (403). It also matches
     // fs.ErrPermission.
-    ErrForbidden = &davError{"webdav: forbidden", fs.ErrPermission}
+    ErrForbidden error = &davError{"webdav: forbidden", fs.ErrPermission}
     // ErrInsufficientStorage: the server is out of space or quota (507).
     ErrInsufficientStorage = errors.New("webdav: insufficient storage")
     // ErrSyncTokenInvalid: the server no longer accepts the sync token;
@@ -302,14 +308,18 @@ var (
     // resource (200), so the range cannot be read this way.
     ErrNoRange = errors.New("webdav: server does not support range requests")
     // ErrNotDAV: the server does not support the WebDAV method or report
-    // (405 or 501 to a WebDAV method, 403 with DAV:supported-report, or a
-    // plain 200 to PROPFIND or REPORT).
+    // (405 or 501 to a WebDAV method, any status with DAV:supported-report,
+    // or a plain 200 to PROPFIND or REPORT).
     ErrNotDAV = errors.New("webdav: WebDAV method or report not supported")
     // ErrInsecureAuth: credentials would go over plain http to a host
     // other than loopback, and Options.AllowInsecureAuth is false.
     ErrInsecureAuth = errors.New("webdav: refusing to send credentials over plain http")
     // ErrTooLarge: a response went over one of the limits in Options.
     ErrTooLarge = errors.New("webdav: response too large")
+    // ErrTruncated: the server marked a query or multiget of caldav or
+    // carddav as cut short (507 for the collection), so what came with the
+    // error is not everything.
+    ErrTruncated = errors.New("webdav: server returned only part of the result")
     // ErrBadResponse: the server's answer could not be read: malformed
     // XML, a missing or foreign href, a wrong Content-Range.
     ErrBadResponse = errors.New("webdav: bad response")
@@ -319,7 +329,7 @@ var (
 <a name="Client"></a>
 ## type Client
 
-Client talks to one WebDAV server. Create it with New. It is safe for concurrent use and holds no connections of its own \(they belong to the http.Client\), so it needs no Close.
+Client talks to one WebDAV server. Create it with New. It is safe for concurrent use and holds no connections of its own (they belong to the http.Client), so it needs no Close.
 
 ```go
 type Client struct {
@@ -334,11 +344,11 @@ type Client struct {
 func DiscoverService(ctx context.Context, service, input string, opt *Options) (*Client, error)
 ```
 
-DiscoverService finds the CalDAV or CardDAV server for input \(RFC 6764\) and returns a Client whose endpoint is the server's context path, such as "https://cloud.example.com/remote.php/dav/". service is "caldav" or "carddav". input is a URL \(used as it is\), an email address or a domain.
+DiscoverService finds the CalDAV or CardDAV server for input (RFC 6764) and returns a Client whose endpoint is the server's context path, such as "https://cloud.example.com/remote.php/dav/". service is "caldav" or "carddav". input is a URL (used as it is), an email address or a domain.
 
-For an email address or domain it looks up the \_caldavs.\_tcp \(or \_carddavs.\_tcp\) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
+For an email address or domain it looks up the \_caldavs.\_tcp (or \_carddavs.\_tcp) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
 
-Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there \(RFC 6764 section 8\); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason. With Options.LimitAuthToEndpoint any redirect out of the start URL's path is refused, which most well\-known URLs need: pass the server's URL instead of an address or domain. Every start URL tried, the SRV target included, gets the credentials.
+Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there (RFC 6764 section 8); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason. With Options.LimitAuthToEndpoint any redirect out of the start URL's path is refused, which most well\-known URLs need: pass the server's URL instead of an address or domain. Every start URL tried, the SRV target included, gets the credentials.
 
 <a name="New"></a>
 ### func New
@@ -349,10 +359,10 @@ func New(endpoint string, opt *Options) (*Client, error)
 
 New returns a Client for the collection at endpoint, an http or https URL such as "https://cloud.example.com/remote.php/dav/files/me/". A missing final "/" is added. New does no I/O.
 
-It returns an error wrapping ErrInsecureAuth when credentials \(Username, or a credential field in Header\) would go over plain http to a host other than loopback and AllowInsecureAuth is false.
+It returns an error wrapping ErrInsecureAuth when credentials (Username, or a credential field in Header) would go over plain http to a host other than loopback and AllowInsecureAuth is false.
 
 <a name="Client.Copy"></a>
-### func \(\*Client\) Copy
+### func (\*Client) Copy
 
 ```go
 func (c *Client) Copy(ctx context.Context, src, dst string, opt *CopyOptions) error
@@ -361,16 +371,16 @@ func (c *Client) Copy(ctx context.Context, src, dst string, opt *CopyOptions) er
 Copy copies src to dst, a collection with all its members unless opt.Shallow. opt may be nil. Failures on some members come back as a \*MultiStatusError.
 
 <a name="Client.CurrentUserPrincipal"></a>
-### func \(\*Client\) CurrentUserPrincipal
+### func (\*Client) CurrentUserPrincipal
 
 ```go
 func (c *Client) CurrentUserPrincipal(ctx context.Context) (string, error)
 ```
 
-CurrentUserPrincipal returns the principal URL of the signed\-in user \(RFC 5397\), in the form of Resource.Path, from a PROPFIND on the endpoint. It returns an error matching ErrNotFound when the server does not report one.
+CurrentUserPrincipal returns the principal URL of the signed\-in user (RFC 5397), in the form of Resource.Path, from a PROPFIND on the endpoint. It returns an error matching ErrNotFound when the server does not report one.
 
 <a name="Client.Delete"></a>
-### func \(\*Client\) Delete
+### func (\*Client) Delete
 
 ```go
 func (c *Client) Delete(ctx context.Context, p string, cond *Conditions) error
@@ -379,18 +389,18 @@ func (c *Client) Delete(ctx context.Context, p string, cond *Conditions) error
 Delete removes p; a collection is removed with all its members. cond may be nil. When some members could not be removed the error is a \*MultiStatusError naming them.
 
 <a name="Client.Do"></a>
-### func \(\*Client\) Do
+### func (\*Client) Do
 
 ```go
 func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error)
 ```
 
-Do sends req with the Client's credentials \(where the credential rule allows\), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is a path, resolved against the endpoint as for any other method \(a scheme\-relative "//host/x" is refused, and so is a URL with Opaque set\). To build a request for a Resource.Path, which is decoded, use the URL from Client.URL. A redirect is followed when its request can be sent again \(no body, or req.GetBody set\) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD, and a Location whose path has an encoded "/" or dot segment is not followed. ctx bounds the whole exchange, body included.
+Do sends req with the Client's credentials (where the credential rule allows), Options.Header fields and redirect handling, and returns the response whatever its status; the caller closes its body. A relative req.URL is a path, resolved against the endpoint as for any other method (a scheme\-relative "//host/x" is refused, and so is a URL with Opaque set). To build a request for a Resource.Path, which is decoded, use the URL from Client.URL. A redirect is followed when its request can be sent again (no body, or req.GetBody set) and it does not go from https to http; otherwise the 3xx response is returned. A 303 is followed only for GET and HEAD, and a Location whose path has an encoded "/" or dot segment is not followed. ctx bounds the whole exchange, body included.
 
 Credentials that req brings itself, "user:password@" in its URL or a credential field in its Header, follow the same rule as those of Options, and win over them: they are removed where the rule gives none, and over plain http to a host other than loopback Do returns ErrInsecureAuth unless Options.AllowInsecureAuth is set. A req.Host that names another host than the URL is sent, but then the credentials go only if the rule allows that host and port too. A redirect to a URL that gets no credentials ends the use of the request's own; later ones carry none at all then. To reach a server by another address, set DialContext in the Transport instead.
 
 <a name="Client.Endpoint"></a>
-### func \(\*Client\) Endpoint
+### func (\*Client) Endpoint
 
 ```go
 func (c *Client) Endpoint() *url.URL
@@ -399,13 +409,13 @@ func (c *Client) Endpoint() *url.URL
 Endpoint returns a copy of the endpoint URL, with its final "/".
 
 <a name="Client.FS"></a>
-### func \(\*Client\) FS
+### func (\*Client) FS
 
 ```go
 func (c *Client) FS(root string) *FS
 ```
 
-FS returns a read\-only fs.FS rooted at collection root \(a reference, as for List\). An empty root is the endpoint itself. It does no I/O.
+FS returns a read\-only fs.FS rooted at collection root (a reference, as for List). An empty root is the endpoint itself. It does no I/O.
 
 <details><summary>Example</summary>
 <p>
@@ -481,43 +491,43 @@ todo.md 11
 </details>
 
 <a name="Client.Get"></a>
-### func \(\*Client\) Get
+### func (\*Client) Get
 
 ```go
 func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, error)
 ```
 
-Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Length \(\-1 when unknown\), Modified and ContentType. The caller closes the body; ctx bounds the whole download.
+Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Size (\-1 when unknown), Modified and ContentType. The caller closes the body; ctx bounds the whole download. The resource is asked for as stored (Accept\-Encoding: identity): a compressed answer has another ETag (Apache appends "\-gzip") that If\-Match would refuse.
 
 <a name="Client.GetRange"></a>
-### func \(\*Client\) GetRange
+### func (\*Client) GetRange
 
 ```go
 func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, error)
 ```
 
-GetRange reads n bytes of p from byte offset off \(n \<= 0: to the end\) with a Range request. A non\-empty etag is sent as If\-Match, so a resource that changed fails with ErrPreconditionFailed. It returns ErrNoRange when the server sends the whole resource instead, and a \*StatusError with status 416 when off is at or past the end. The caller closes the body.
+GetRange reads n bytes of p from byte offset off (n \<= 0: to the end) with a Range request. A non\-empty etag, as Resource.ETag has it, makes a resource that changed fail with ErrPreconditionFailed: it is sent as If\-Match and compared with the ETag of the answer, because some servers (Radicale, Xandikos) ignore If\-Match on GET. A weak ETag, as Apache gives for a file just written, cannot be sent and is only compared. It returns ErrNoRange when the server sends the whole resource instead, and a \*StatusError with status 416 when off is at or past the end. The caller closes the body.
 
 <a name="Client.List"></a>
-### func \(\*Client\) List
+### func (\*Client) List
 
 ```go
 func (c *Client) List(ctx context.Context, p string) ([]*Resource, error)
 ```
 
-List returns the members of the collection p with the standard properties \(as Stat\), using PROPFIND with Depth 1. The collection itself is left out, whatever form of its href the server used, and so are members whose own status is not 2xx. The result is sorted by Path.
+List returns the members of the collection p with the standard properties (as Stat), using PROPFIND with Depth 1. The collection itself is left out, whatever form of its href the server used, and so are members whose own status is not 2xx. The result is sorted by Path.
 
 <a name="Client.Lock"></a>
-### func \(\*Client\) Lock
+### func (\*Client) Lock
 
 ```go
 func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, error)
 ```
 
-Lock takes an exclusive write lock on p \(RFC 4918 section 9.10\). A p that does not exist yet is created empty by most servers. Other clients then get ErrLocked when they write p without the token. Refresh the lock with RefreshLock before Timeout runs out, and release it with Unlock. When the answer has a Lock\-Token header but a body that cannot be read, the Lock is still returned, with Timeout 0, so the token is not lost. opt may be nil.
+Lock takes an exclusive write lock on p (RFC 4918 section 9.10). A p that does not exist yet is created empty by most servers. Other clients then get ErrLocked when they write p without the token. Refresh the lock with RefreshLock before Timeout runs out, and release it with Unlock. When the answer has a Lock\-Token header but a body that cannot be read, the Lock is still returned, with Timeout 0, so the token is not lost. opt may be nil.
 
 <a name="Client.Mkcol"></a>
-### func \(\*Client\) Mkcol
+### func (\*Client) Mkcol
 
 ```go
 func (c *Client) Mkcol(ctx context.Context, p string, opt *MkcolOptions) error
@@ -526,7 +536,7 @@ func (c *Client) Mkcol(ctx context.Context, p string, opt *MkcolOptions) error
 Mkcol creates the collection p with MKCOL or MKCALENDAR, setting properties in the same request. Errors as Mkdir; a server that refuses one of the properties returns a \*MultiStatusError or a \*StatusError.
 
 <a name="Client.Mkdir"></a>
-### func \(\*Client\) Mkdir
+### func (\*Client) Mkdir
 
 ```go
 func (c *Client) Mkdir(ctx context.Context, p string) error
@@ -535,7 +545,7 @@ func (c *Client) Mkdir(ctx context.Context, p string) error
 Mkdir creates the collection p with MKCOL. It returns an error matching ErrExists when something is there already, and ErrNotFound when the parent collection is missing.
 
 <a name="Client.Move"></a>
-### func \(\*Client\) Move
+### func (\*Client) Move
 
 ```go
 func (c *Client) Move(ctx context.Context, src, dst string, opt *CopyOptions) error
@@ -544,43 +554,43 @@ func (c *Client) Move(ctx context.Context, src, dst string, opt *CopyOptions) er
 Move moves src to dst. opt may be nil. Failures on some members come back as a \*MultiStatusError.
 
 <a name="Client.PropFind"></a>
-### func \(\*Client\) PropFind
+### func (\*Client) PropFind
 
 ```go
 func (c *Client) PropFind(ctx context.Context, p string, d Depth, props []xml.Name) ([]*Resource, error)
 ```
 
-PropFind sends PROPFIND with depth d \(Depth0 or Depth1\) for the properties props, or for all properties \(DAV:allprop\) when props is nil. Each Resource has the standard fields filled from whatever standard properties came back. The answer may include p itself.
+PropFind sends PROPFIND with depth d (Depth0 or Depth1) for the properties props, or for all properties (DAV:allprop) when props is nil. Each Resource has the standard fields filled from whatever standard properties came back. The answer may include p itself; when p is missing the error matches ErrNotFound.
 
 <a name="Client.PropPatch"></a>
-### func \(\*Client\) PropPatch
+### func (\*Client) PropPatch
 
 ```go
-func (c *Client) PropPatch(ctx context.Context, p string, set []Prop, remove []xml.Name) error
+func (c *Client) PropPatch(ctx context.Context, p string, set []Prop, remove []xml.Name, cond *Conditions) error
 ```
 
-PropPatch sets the properties in set and removes those named in remove, in one PROPPATCH. The server applies all or none. When it refuses any, the error is a \*MultiStatusError naming each property and its status \(424 Failed Dependency for the ones that would have worked\).
+PropPatch sets the properties in set and removes those named in remove, in one PROPPATCH. The server applies all or none. When it refuses any, the error is a \*MultiStatusError naming each property and its status (424 Failed Dependency for the ones that would have worked). cond may be nil; it holds the lock token of a locked p.
 
 <a name="Client.Put"></a>
-### func \(\*Client\) Put
+### func (\*Client) Put
 
 ```go
 func (c *Client) Put(ctx context.Context, p string, body io.Reader, opt *PutOptions) (string, error)
 ```
 
-Put uploads body to p, creating or replacing it. It returns the new ETag, or "" when the server sent none \(it may have changed the data; Stat or Get to learn the ETag\). A nil body uploads an empty resource. Put does not close body. When body is not one of the types PutOptions.Size names, a redirect cannot be followed and comes back as a \*StatusError.
+Put uploads body to p, creating or replacing it. It returns the new ETag, or "" when the server sent none (it may have changed the data; Stat or Get to learn the ETag). A nil body uploads an empty resource. Put does not close body. When body is not one of the types PutOptions.Size names, a redirect cannot be followed and comes back as a \*StatusError.
 
 <a name="Client.Quota"></a>
-### func \(\*Client\) Quota
+### func (\*Client) Quota
 
 ```go
 func (c *Client) Quota(ctx context.Context, p string) (used, available int64, err error)
 ```
 
-Quota returns the bytes used by and still available to collection p \(RFC 4331\), each \-1 when the server does not report it.
+Quota returns the bytes used by and still available to collection p (RFC 4331), each \-1 when the server does not report it.
 
 <a name="Client.RefreshLock"></a>
-### func \(\*Client\) RefreshLock
+### func (\*Client) RefreshLock
 
 ```go
 func (c *Client) RefreshLock(ctx context.Context, l *Lock) error
@@ -589,33 +599,33 @@ func (c *Client) RefreshLock(ctx context.Context, l *Lock) error
 RefreshLock renews l before its timeout runs out, asking for the same timeout, and updates l.Timeout from the answer.
 
 <a name="Client.Report"></a>
-### func \(\*Client\) Report
+### func (\*Client) Report
 
 ```go
 func (c *Client) Report(ctx context.Context, p string, d Depth, body []byte) ([]*Resource, error)
 ```
 
-Report sends a REPORT with depth d and the XML body \(a complete document\) and returns the members of its 207 answer, as PropFind does. It is the building block for the caldav and carddav packages and for reports this package does not know.
+Report sends a REPORT with depth d and the XML body (a complete document) and returns the members of its 207 answer, as PropFind does. It is the building block for the caldav and carddav packages and for reports this package does not know.
 
 <a name="Client.Stat"></a>
-### func \(\*Client\) Stat
+### func (\*Client) Stat
 
 ```go
 func (c *Client) Stat(ctx context.Context, p string) (*Resource, error)
 ```
 
-Stat returns the resource at p with the standard properties \(resourcetype, getcontentlength, getlastmodified, getetag, getcontenttype, displayname\), using PROPFIND with Depth 0.
+Stat returns the resource at p with the standard properties (resourcetype, getcontentlength, getlastmodified, getetag, getcontenttype, displayname), using PROPFIND with Depth 0.
 
 <a name="Client.Sync"></a>
-### func \(\*Client\) Sync
+### func (\*Client) Sync
 
 ```go
 func (c *Client) Sync(ctx context.Context, p, token string, opt *SyncOptions) (*SyncResult, error)
 ```
 
-Sync asks for the changes to the members of collection p since token \(RFC 6578 sync\-collection, sync level 1\). An empty token asks for all members. Members on origins the Client does not trust are left out.
+Sync asks for the changes to the members of collection p since token (RFC 6578 sync\-collection, sync level 1). An empty token asks for all members. Members on origins the Client does not trust are left out.
 
-It returns an error matching ErrSyncTokenInvalid when the server no longer accepts token \(403 or 409 with DAV:valid\-sync\-token, or 410\): throw the token away and sync again from "". A server without sync\-collection returns ErrNotDAV; then compare CS:getctag and list ETags with PropFind instead.
+It returns an error matching ErrSyncTokenInvalid when the server no longer accepts token (403 or 409 with DAV:valid\-sync\-token, or 410): throw the token away and sync again from "". A server without sync\-collection returns ErrNotDAV; then compare CS:getctag and list ETags with PropFind instead.
 
 <details><summary>Example</summary>
 <p>
@@ -710,16 +720,16 @@ no sync-collection: compare ETags from List instead
 </details>
 
 <a name="Client.URL"></a>
-### func \(\*Client\) URL
+### func (\*Client) URL
 
 ```go
 func (c *Client) URL(ref string) (*url.URL, error)
 ```
 
-URL returns the URL that the reference ref resolves to, with the same rules as every method \(see the package doc on paths\). It is for building request bodies that name resources, such as the hrefs of a multiget.
+URL returns the URL that the reference ref resolves to, with the same rules as every method (see the package doc on paths). It is for building request bodies that name resources, such as the hrefs of a multiget.
 
 <a name="Client.Unlock"></a>
-### func \(\*Client\) Unlock
+### func (\*Client) Unlock
 
 ```go
 func (c *Client) Unlock(ctx context.Context, l *Lock) error
@@ -732,11 +742,15 @@ Unlock releases l.
 
 Conditions are the preconditions of a write. The zero value means none.
 
+The server enforces them, and not every server does: nginx's dav module (1.24) ignores IfMatch and IfNoneMatch.
+
 ```go
 type Conditions struct {
     // IfMatch is an ETag, as Resource.ETag or Put returned it (quotes
     // kept): the write happens only if the resource still has it. A weak
-    // ETag never matches (RFC 9110 If-Match uses strong comparison).
+    // ETag (W/"...") never matches (RFC 9110 If-Match uses strong
+    // comparison). Apache gives one for about a second after a write; Stat
+    // again later for the strong one.
     IfMatch string
     // IfNoneMatch makes the write happen only if nothing exists at the
     // path yet (If-None-Match: *), so a create never overwrites.
@@ -744,6 +758,11 @@ type Conditions struct {
     // LockToken is a token from Lock, sent in an If header so a locked
     // resource can be written.
     LockToken string
+    // LockPath is the Lock.Path of LockToken, needed when the lock is on
+    // another resource than the request's: a member of a locked collection
+    // (Apache refuses a new one without), or the destination of Copy or
+    // Move. Empty means the request's own resource.
+    LockPath string
 }
 ```
 
@@ -775,7 +794,7 @@ Depth is the Depth header of PROPFIND, REPORT, COPY and LOCK.
 type Depth int
 ```
 
-<a name="Depth0"></a>Depth values. PROPFIND and REPORT accept only Depth0 and Depth1.
+<a name="Depth0"></a>Depth values. PropFind accepts only Depth0 and Depth1; Report sends any.
 
 ```go
 const (
@@ -788,11 +807,11 @@ const (
 <a name="FS"></a>
 ## type FS
 
-FS is a read\-only fs.FS view of a collection, for code that takes an fs.FS \(fs.WalkDir, template.ParseFS, archive/zip through Open's io.ReaderAt\). Create it with Client.FS. It is safe for concurrent use.
+FS is a read\-only fs.FS view of a collection, for code that takes an fs.FS (fs.WalkDir, template.ParseFS, archive/zip through Open's io.ReaderAt). Create it with Client.FS. It is safe for concurrent use.
 
 fs.FS calls take no context, so each call waits at most Options.FSTimeout for response headers; reading a file's body is not timed. Close cancels every request in flight, and calls after it fail with fs.ErrClosed.
 
-Files have mode 0444 and directories fs.ModeDir|0555. Directory entries are sorted by name; members whose name holds "/" or NUL, or is "." or "..", and members that are not direct children, are skipped. Files opened with Open also implement io.Seeker and io.ReaderAt using Range requests with If\-Match on the ETag seen at Open \(when it is a strong ETag\), so a file that changes while it is read fails with ErrPreconditionFailed instead of mixing two versions. Servers without Range support still work: the data before the offset is read and dropped.
+Files have mode 0444 and directories fs.ModeDir|0555. Directory entries are sorted by name; members whose name holds "/" or NUL, or is "." or "..", and members that are not direct children, are skipped. Files opened with Open also implement io.Seeker and io.ReaderAt using Range requests. A file that changes while it is read fails with ErrPreconditionFailed instead of mixing two versions, as far as the server's ETags tell: the one seen at Open, or else the first answer's (nginx lists none), is sent as If\-Match and compared with each answer's. Servers without Range support still work: the data before the offset is read and dropped.
 
 ```go
 type FS struct {
@@ -801,7 +820,7 @@ type FS struct {
 ```
 
 <a name="FS.Close"></a>
-### func \(\*FS\) Close
+### func (\*FS) Close
 
 ```go
 func (f *FS) Close() error
@@ -810,7 +829,7 @@ func (f *FS) Close() error
 Close cancels every request in flight. Later calls, and reads of files already open, fail with fs.ErrClosed. Close always returns nil.
 
 <a name="FS.Open"></a>
-### func \(\*FS\) Open
+### func (\*FS) Open
 
 ```go
 func (f *FS) Open(name string) (fs.File, error)
@@ -819,7 +838,7 @@ func (f *FS) Open(name string) (fs.File, error)
 Open opens name. Directories are fs.ReadDirFile; files also implement io.Seeker and io.ReaderAt.
 
 <a name="FS.ReadDir"></a>
-### func \(\*FS\) ReadDir
+### func (\*FS) ReadDir
 
 ```go
 func (f *FS) ReadDir(name string) ([]fs.DirEntry, error)
@@ -828,7 +847,7 @@ func (f *FS) ReadDir(name string) ([]fs.DirEntry, error)
 ReadDir lists directory name, sorted by name.
 
 <a name="FS.ReadFile"></a>
-### func \(\*FS\) ReadFile
+### func (\*FS) ReadFile
 
 ```go
 func (f *FS) ReadFile(name string) ([]byte, error)
@@ -837,7 +856,7 @@ func (f *FS) ReadFile(name string) ([]byte, error)
 ReadFile reads the whole file name.
 
 <a name="FS.Stat"></a>
-### func \(\*FS\) Stat
+### func (\*FS) Stat
 
 ```go
 func (f *FS) Stat(name string) (fs.FileInfo, error)
@@ -846,7 +865,7 @@ func (f *FS) Stat(name string) (fs.FileInfo, error)
 Stat returns the FileInfo for name.
 
 <a name="FS.Sub"></a>
-### func \(\*FS\) Sub
+### func (\*FS) Sub
 
 ```go
 func (f *FS) Sub(dir string) (fs.FS, error)
@@ -910,13 +929,16 @@ type MkcolOptions struct {
     // Calendar sends MKCALENDAR (RFC 4791 section 5.3.1) instead of MKCOL,
     // with Props in its body; leave DAV:resourcetype out.
     Calendar bool
+    // Cond are preconditions, such as the token of a locked parent
+    // collection with its LockPath.
+    Cond Conditions
 }
 ```
 
 <a name="MultiStatusError"></a>
 ## type MultiStatusError
 
-MultiStatusError is a DELETE, COPY, MOVE or PROPPATCH that the server answered with 207 Multi\-Status naming members or properties that failed. errors.Is matches the sentinel of any failed entry \(ErrLocked when one member was locked\).
+MultiStatusError is a write (DELETE, COPY, MOVE, PROPPATCH, PUT, MKCOL or LOCK) that the server answered with 207 Multi\-Status, or 424 with a multistatus body (Apache), naming members or properties that failed. errors.Is matches the sentinel of any failed entry (ErrLocked when one member was locked).
 
 ```go
 type MultiStatusError struct {
@@ -930,7 +952,7 @@ type MultiStatusError struct {
 ```
 
 <a name="MultiStatusError.Error"></a>
-### func \(\*MultiStatusError\) Error
+### func (\*MultiStatusError) Error
 
 ```go
 func (e *MultiStatusError) Error() string
@@ -939,7 +961,7 @@ func (e *MultiStatusError) Error() string
 
 
 <a name="MultiStatusError.Is"></a>
-### func \(\*MultiStatusError\) Is
+### func (\*MultiStatusError) Is
 
 ```go
 func (e *MultiStatusError) Is(target error) bool
@@ -1045,10 +1067,10 @@ Prop is one WebDAV property, as the server returned it or as a PropPatch sets it
 type Prop struct {
     // Name is the property's name, such as {DAV:, getetag}.
     Name xml.Name
-    // Status is the HTTP status of the property's DAV:propstat: 200 when
-    // found, 404 when the server does not have it. Zero in a Prop built
-    // for PropPatch, and when the server sent no status.
-    Status int
+    // StatusCode is the HTTP status of the property's DAV:propstat: 200
+    // when found, 404 when the server does not have it. Zero in a Prop
+    // built for PropPatch, and when the server sent no status.
+    StatusCode int
     // Value is the property's content as XML. In a returned Prop it is
     // re-encoded from what the server sent so it stands alone: each
     // element declares its namespace with xmlns, and text is escaped. In
@@ -1068,7 +1090,7 @@ func TextProp(name xml.Name, s string) Prop
 TextProp returns a Prop named name whose value is the text s, escaped.
 
 <a name="Prop.Decode"></a>
-### func \(\*Prop\) Decode
+### func (\*Prop) Decode
 
 ```go
 func (p *Prop) Decode(v any) error
@@ -1077,7 +1099,7 @@ func (p *Prop) Decode(v any) error
 Decode unmarshals the property, as the element Name with Value as its content, into v with encoding/xml.Unmarshal.
 
 <a name="Prop.Text"></a>
-### func \(\*Prop\) Text
+### func (\*Prop) Text
 
 ```go
 func (p *Prop) Text() string
@@ -1118,17 +1140,17 @@ type Resource struct {
     Path string
     // Href is the href as the server sent it.
     Href string
-    // Status is the response's own HTTP status when the server gave one
-    // instead of per-property statuses, such as 404 for a missing member
-    // of a multiget; zero otherwise.
-    Status int
+    // StatusCode is the response's own HTTP status when the server gave
+    // one instead of per-property statuses, such as 404 for a missing
+    // member of a multiget; zero otherwise.
+    StatusCode int
     // Collection reports whether DAV:resourcetype holds DAV:collection.
     Collection bool
     // Types are the elements inside DAV:resourcetype, such as
     // {DAV:, collection} and {urn:ietf:params:xml:ns:caldav, calendar}.
     Types []xml.Name
-    // Length is DAV:getcontentlength in bytes, or -1 when unknown.
-    Length int64
+    // Size is DAV:getcontentlength in bytes, or -1 when unknown.
+    Size int64
     // Modified is DAV:getlastmodified; zero when unknown.
     Modified time.Time
     // ETag is DAV:getetag as sent, quotes and any W/ prefix kept; empty
@@ -1138,32 +1160,32 @@ type Resource struct {
     ContentType string
     // DisplayName is DAV:displayname; empty when unknown.
     DisplayName string
-    // Props holds every property returned, found (Status 200) or not.
+    // Props holds every property returned, found (StatusCode 200) or not.
     Props []Prop
     // contains filtered or unexported fields
 }
 ```
 
 <a name="Resource.Hrefs"></a>
-### func \(\*Resource\) Hrefs
+### func (\*Resource) Hrefs
 
 ```go
 func (r *Resource) Hrefs(name xml.Name) []string
 ```
 
-Hrefs returns the DAV:href values inside the property called name \(such as \{DAV:, current\-user\-principal\}\), resolved and in the form of Resource.Path. Hrefs on an origin the Client would not send credentials to are left out. It returns nil when the property is missing or not found.
+Hrefs returns the DAV:href values inside the property called name (such as \{DAV:, current\-user\-principal\}), resolved and in the form of Resource.Path. Hrefs on an origin the Client would not send credentials to are left out. It returns nil when the property is missing or not found.
 
 <a name="Resource.Info"></a>
-### func \(\*Resource\) Info
+### func (\*Resource) Info
 
 ```go
 func (r *Resource) Info() fs.FileInfo
 ```
 
-Info returns r as an fs.FileInfo: Name is the last path segment, Size is Length \(0 when unknown\), Mode is fs.ModeDir|0555 for a collection and 0444 otherwise, and Sys returns r.
+Info returns r as an fs.FileInfo: Name is the last path segment, Size is r.Size (0 when unknown), Mode is fs.ModeDir|0555 for a collection and 0444 otherwise, and Sys returns r.
 
 <a name="Resource.Prop"></a>
-### func \(\*Resource\) Prop
+### func (\*Resource) Prop
 
 ```go
 func (r *Resource) Prop(name xml.Name) *Prop
@@ -1174,7 +1196,7 @@ Prop returns the property called name, or nil if the server did not return it.
 <a name="StatusError"></a>
 ## type StatusError
 
-StatusError is a request that got an unexpected HTTP status. errors.Is maps it to the sentinel for its status \(ErrNotFound, ErrLocked and so on\); errors.As gives the details.
+StatusError is a request that got an unexpected HTTP status. errors.Is maps it to the sentinel for its status (ErrNotFound, ErrLocked and so on); errors.As gives the details.
 
 ```go
 type StatusError struct {
@@ -1184,9 +1206,9 @@ type StatusError struct {
     Path string
     // StatusCode is the HTTP status, such as 404.
     StatusCode int
-    // Condition is the first child of a DAV:error body (RFC 4918 section
-    // 16), such as {DAV:, lock-token-submitted}; zero when the body had
-    // none.
+    // Condition is the first DAV, CalDAV or CardDAV element of a DAV:error
+    // body (RFC 4918 section 16), or else its first child, such as
+    // {DAV:, lock-token-submitted}; zero when the body had none.
     Condition xml.Name
     // Body is up to the first 1 KiB of the response body, as text.
     Body string
@@ -1195,7 +1217,7 @@ type StatusError struct {
 ```
 
 <a name="StatusError.Error"></a>
-### func \(\*StatusError\) Error
+### func (\*StatusError) Error
 
 ```go
 func (e *StatusError) Error() string
@@ -1204,7 +1226,7 @@ func (e *StatusError) Error() string
 
 
 <a name="StatusError.Is"></a>
-### func \(\*StatusError\) Is
+### func (\*StatusError) Is
 
 ```go
 func (e *StatusError) Is(target error) bool
@@ -1238,7 +1260,10 @@ type SyncResult struct {
     // Token is the new sync token: keep it and pass it to the next Sync.
     Token string
     // Changed are the members created or changed since the old token,
-    // with the asked properties.
+    // with the asked properties. A member the server reported with a
+    // status other than 2xx or 404 (403, say) is here too, with that
+    // StatusCode and without properties: the token is past it, so it is
+    // not reported again unless it changes again.
     Changed []*Resource
     // Removed are the Paths of members removed since the old token.
     Removed []string

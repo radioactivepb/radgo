@@ -17,10 +17,10 @@ import (
 type Prop struct {
 	// Name is the property's name, such as {DAV:, getetag}.
 	Name xml.Name
-	// Status is the HTTP status of the property's DAV:propstat: 200 when
-	// found, 404 when the server does not have it. Zero in a Prop built
-	// for PropPatch, and when the server sent no status.
-	Status int
+	// StatusCode is the HTTP status of the property's DAV:propstat: 200
+	// when found, 404 when the server does not have it. Zero in a Prop
+	// built for PropPatch, and when the server sent no status.
+	StatusCode int
 	// Value is the property's content as XML. In a returned Prop it is
 	// re-encoded from what the server sent so it stands alone: each
 	// element declares its namespace with xmlns, and text is escaped. In
@@ -62,17 +62,17 @@ type Resource struct {
 	Path string
 	// Href is the href as the server sent it.
 	Href string
-	// Status is the response's own HTTP status when the server gave one
-	// instead of per-property statuses, such as 404 for a missing member
-	// of a multiget; zero otherwise.
-	Status int
+	// StatusCode is the response's own HTTP status when the server gave
+	// one instead of per-property statuses, such as 404 for a missing
+	// member of a multiget; zero otherwise.
+	StatusCode int
 	// Collection reports whether DAV:resourcetype holds DAV:collection.
 	Collection bool
 	// Types are the elements inside DAV:resourcetype, such as
 	// {DAV:, collection} and {urn:ietf:params:xml:ns:caldav, calendar}.
 	Types []xml.Name
-	// Length is DAV:getcontentlength in bytes, or -1 when unknown.
-	Length int64
+	// Size is DAV:getcontentlength in bytes, or -1 when unknown.
+	Size int64
 	// Modified is DAV:getlastmodified; zero when unknown.
 	Modified time.Time
 	// ETag is DAV:getetag as sent, quotes and any W/ prefix kept; empty
@@ -82,7 +82,7 @@ type Resource struct {
 	ContentType string
 	// DisplayName is DAV:displayname; empty when unknown.
 	DisplayName string
-	// Props holds every property returned, found (Status 200) or not.
+	// Props holds every property returned, found (StatusCode 200) or not.
 	Props []Prop
 
 	c    *Client
@@ -107,7 +107,7 @@ func (r *Resource) Prop(name xml.Name) *Prop {
 // missing or not found.
 func (r *Resource) Hrefs(name xml.Name) []string {
 	p := r.Prop(name)
-	if p == nil || (p.Status != 0 && p.Status != 200) || r.c == nil || r.base == nil {
+	if p == nil || (p.StatusCode != 0 && p.StatusCode != 200) || r.c == nil || r.base == nil {
 		return nil
 	}
 	var out []string
@@ -120,7 +120,7 @@ func (r *Resource) Hrefs(name xml.Name) []string {
 }
 
 // Info returns r as an fs.FileInfo: Name is the last path segment,
-// Size is Length (0 when unknown), Mode is fs.ModeDir|0555 for a
+// Size is r.Size (0 when unknown), Mode is fs.ModeDir|0555 for a
 // collection and 0444 otherwise, and Sys returns r.
 func (r *Resource) Info() fs.FileInfo { return fileInfo{r} }
 
@@ -143,10 +143,10 @@ func r2path(p string) string {
 }
 
 func (fi fileInfo) Size() int64 {
-	if fi.r.Length < 0 {
+	if fi.r.Size < 0 {
 		return 0
 	}
-	return fi.r.Length
+	return fi.r.Size
 }
 
 func (fi fileInfo) Mode() fs.FileMode {

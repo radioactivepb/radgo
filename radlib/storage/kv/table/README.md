@@ -50,15 +50,27 @@ Keys and index values are byte strings compared as bytes. Uint64, Int64, Float64
 
 ### Consistency
 
-Put reads the record it replaces and changes only the index entries that differ; Delete removes the record's entries. Both run in the caller's transaction, so a commit stores the record and its entries together, a rollback or crash drops both, and kv's commit makes this hold across power loss. The entries of a record are always computed from the record as the codec decodes it, so a codec that does not round\-trip a field exactly (CBOR times, JSON floats) cannot leave a stale entry behind. Index functions must be pure. Check verifies a collection.
+Put reads the record it replaces and changes only the index entries that differ; Delete removes the record's entries. Both run in the caller's transaction, so a commit stores the record and its entries together, a rollback or crash drops both, and kv's commit makes this hold across power loss. The entries of a record are always computed from the record as the codec decodes it, so a codec that does not round\-trip a field exactly (the name of a time's zone, say) cannot leave a stale entry behind. Index functions must be pure. Check verifies a collection.
+
+An index function sees a time.Time as the codec returns it, with CBOR in the offset from UTC that it was put with. One whose result depends on the zone, such as the day of a time, should choose it: t.UTC() or t.In(loc).
 
 ### Schema changes
 
 Indexes are identified by name. When New finds a declared index that the file lacks, it builds it from the records; an index no longer declared is dropped; one whose Unique flag changed is rebuilt. To change what an index holds, rename it. Record layouts change through Migrations: the schema version is their number, and New runs the missing ones on every stored record, then rebuilds the indexes. All this happens in one write transaction, so a failed migration or a unique index that the records violate leaves the file as it was. A file written by a schema with more migrations fails with ErrNewerSchema.
 
+### Records that no longer decode
+
+A record that the codec cannot read, say after the type of a field was changed without a migration, makes the reads that reach it fail, and Put over it and Delete of it too, as its index entries are not known. New fails when it has to build an index or run a migration. The way out is one more Migration, which converts the record, or returns nil to drop it, and returns every other record as it is. All indexes are built anew then. Like every migration it has to stay in the list.
+
+Open each collection once for a DB. A second New with other indexes changes the file, and a Collection from before then writes and reads indexes that are not there any more.
+
 ### Status
 
-Experimental: new in 0.3.0; the API may change. The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records; it is documented here for tools, not as a promise.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked with random operations against a Go map, and with a writer process that is killed again and again, also while it builds indexes and migrates records, and on a small disk that gets full (TestTableKill): on Linux, with tmpfs, ext4 and XFS. A real power cut was not tried; kv's own tests simulate them.
+
+The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records. Later versions read what this one writes; tools should not build on more than that.
 
 <details><summary>Example</summary>
 <p>
@@ -135,7 +147,7 @@ func main() {
 			if err != nil {
 				return err
 			}
-			fmt.Println(e.ID, e.Title, e.Published.UTC().Format(time.DateOnly)) // CBOR times come back in Local
+			fmt.Println(e.ID, e.Title, e.Published.Format(time.DateOnly))
 		}
 		return nil
 	})
@@ -260,7 +272,9 @@ Uint64 returns v as 8 big\-endian bytes, so keys sort as numbers.
 <a name="CBOR"></a>
 ## type CBOR
 
-CBOR is the default codec: encoding/cbor with its default options. time.Time values are kept to within about a quarter of a microsecond (see cbor.EncOptions); index keys are taken from the decoded record, so this never leaves an index out of step.
+CBOR is the default codec: encoding/cbor, with times written as RFC 3339 strings (cbor.EncOptions.TimeRFC3339). A time.Time, also one nested in another value, comes back as the same instant to the nanosecond and with the same offset from UTC, so that GetBy finds a record by its own time. The name of the zone and the monotonic reading are not kept, and a time whose offset has seconds comes back in UTC. Put fails for a year outside 0 to 9999 and for an offset of 25 hours or more. A type with its own MarshalCBOR writes its times as it likes.
+
+Records with times as CBOR numbers, as cbor.Marshal writes them, are read too, with their times to within about a quarter of a microsecond.
 
 ```go
 type CBOR[T any] struct{}
@@ -314,7 +328,7 @@ type Collection[T any] struct {
 func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error)
 ```
 
-New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any whose Unique flag changed and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError. On a read\-only DB the collection must already be up to date.
+New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any whose Unique flag changed and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError. On a read\-only DB the collection must already be up to date. Do not call it inside a write transaction of db: it waits for that one for ever.
 
 <a name="Collection[T].Check"></a>
 ### func (\*Collection[T]) Check
@@ -332,7 +346,7 @@ Check reports whether the stored records and index entries agree: every record d
 func (c *Collection[T]) Delete(tx *kv.Tx, key []byte) error
 ```
 
-Delete removes the record with primary key key and its index entries. It is not an error if there is none.
+Delete removes the record with primary key key and its index entries. It is not an error if there is none. Delete fails if the record no longer decodes, as its entries are not known then (see "Records that no longer decode" in the package documentation).
 
 <a name="Collection[T].Find"></a>
 ### func (\*Collection[T]) Find
@@ -489,7 +503,7 @@ img4.jpg |
 func (c *Collection[T]) Put(tx *kv.Tx, v T) error
 ```
 
-Put stores v under its primary key, replacing any record there, and updates every index in the same transaction. A \*DuplicateError and the other errors found before writing (an empty or too long key, an encoding error) leave the transaction unchanged; any other error may leave it part\-way, so roll it back (DB.Update does when fn returns the error).
+Put stores v under its primary key, replacing any record there, and updates every index in the same transaction. A \*DuplicateError and the other errors found before writing (an empty or too long key, an encoding error) leave the transaction unchanged; any other error may leave it part\-way, so roll it back (DB.Update does when fn returns the error). Put fails if the record it would replace no longer decodes (see "Records that no longer decode" in the package documentation).
 
 <a name="DuplicateError"></a>
 ## type DuplicateError
@@ -548,7 +562,7 @@ type Index[T any] struct {
 <a name="JSON"></a>
 ## type JSON
 
-JSON is a codec that uses encoding/json.
+JSON is a codec that uses encoding/json. It keeps a time.Time to the nanosecond with its offset from UTC in whole minutes: the seconds of an offset are cut off, which moves the instant by as much, and Put fails for a year outside 0 to 9999 and for an offset of 24 hours or more. A string that is not valid UTF\-8 comes back changed, and a number in a field of type any comes back as a float64.
 
 ```go
 type JSON[T any] struct{}

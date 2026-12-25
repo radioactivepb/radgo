@@ -32,6 +32,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 - a11y (macOS, #639): a program with several windows no longer crashes now and then after one of them is closed.
 - window (macOS, #640): closed windows, dialogs, menus and tooltips no longer stay in memory, each with a few Mach ports, until the program ends.
+- widget/terminal: when the computer stalls for more than two seconds while the window is resized, a long line typed at the prompt no longer appears twice.
 - gfx/gpu: pictures that weren't drawn for 30 seconds give the card's memory back, except for the last ones, and a series of large pictures of one size uses the same memory again.
 - gfx/gpu (Linux): a graphics card is no longer taken for hung when a fence comes late after a rest, and a window at rest with large pictures no longer wakes the program.
 

@@ -79,6 +79,7 @@ type Drag struct {
 	action  window.DragAction // what the target under it would do
 	done    window.DragAction // what a drop in this process did
 	dropped bool
+	waiting bool // let go on a window of this process, the data still to come
 	img     *text.Layout
 	imgRect gfx.Rect // where the image was painted, window coordinates
 	endHook func()   // the source view's own end, before OnEnd
@@ -345,9 +346,10 @@ func (r *Root) BeginDrag(d *Drag) bool {
 		// with a button held here the old one has been let go. An app that
 		// was busy gets the release, the drop and the next press at once,
 		// before the end: wait for it (abandonAfter). It surely comes after
-		// a drop in this process, and may be a move, whose rows the source
-		// deletes only then: d would hold the old row numbers.
-		if !old.out || old == d || old.dropped || r.now().Sub(old.outAt) < abandonAfter {
+		// a drop in this process, also one that waits for its data, and may
+		// be a move, whose rows the source deletes only then: d would hold
+		// the old row numbers.
+		if !old.out || old == d || old.dropped || old.waiting || r.now().Sub(old.outAt) < abandonAfter {
 			return false
 		}
 		r.abandonDrag()
@@ -548,6 +550,9 @@ func (r *Root) endDragClosed() {
 	}
 	if h, ok := r.lateTarget.(dropHolder); ok {
 		h.freeDrop(r.late)
+	}
+	if r.late != nil {
+		r.late.waiting = false
 	}
 	r.over, r.late, r.lateTarget, r.handed = nil, nil, nil, nil
 	d := r.drag

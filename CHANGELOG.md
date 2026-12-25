@@ -99,6 +99,11 @@ Branch `v0.6`.
 - gfx/gpu (#263, Experimental): the GPU renderer works on Windows, with Direct3D 11, for apps that turn it on. Popups are drawn by the CPU there.
 - window (Windows, #400): frames follow the compositor's clock instead of a timer, so animations run at the screen's full rate, also after a window moved to another screen. While a window is resized each size is drawn at once, so the content keeps up with the edge.
 - platform/wayland (Experimental): new `Conn.Sync`, which tells by a callback when the compositor has processed the requests sent so far. (#278)
+- widget: F10 opens the first menu of a MenuBar drawn in the window, and closes it. (#462)
+- widget: a sideways scroll no longer moves a text field's or combo box's suggestion list, and touchpad scrolls move it by the distance scrolled. (#394)
+- widget/terminal: the pointer over a View takes the shape the program asks for with OSC 22. text/vt: the main and the alternate screen each have a shape of their own. (#393)
+- window: on Wayland a drop no longer stops the window while the other program sends its data; it may now take as long as it keeps sending. `DropEvent.Released` comes with every accepted drop there. (#392)
+- widget, terminal: pasting into text fields, editors and the terminal no longer stops the window on Linux while another program sends the text; what is typed meanwhile follows the paste, after at most 2 seconds. `Paste` of TextArea, CodeEditor and RichEditor can return before the text is in. (#391)
 
 ## Unreleased (0.5.2)
 

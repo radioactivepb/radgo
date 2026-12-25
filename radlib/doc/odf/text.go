@@ -45,9 +45,9 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // copies share its content (do not modify it); a document whose tables
 // expand to more than MaxCells cells, rows, spanned columns and nested
 // tables included, or whose copies would hold more than 128 MiB of text
-// and formatting, fails with ErrTooLarge. So does one whose link targets
-// over 256 bytes add up to more than 64 MiB, or whose images add up to
-// more than Options.MaxPartSize. An image file that several draw:image
+// and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets
+// over 256 bytes add up to more than 64 MiB, or whose images
+// decompress past the total of Options.MaxPartSize. An image file that several draw:image
 // elements refer to is likewise read once and shared. Text boxes are
 // read at most 8 deep.
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
@@ -74,7 +74,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	case t.tooLarge:
 		return nil, ErrTooLarge
 	case p.imagesTooLarge:
-		return nil, fmt.Errorf("%w: images past %d bytes", ErrTooLarge, p.opt.MaxPartSize)
+		return nil, fmt.Errorf("%w: images decompress past %d bytes", ErrTooLarge, p.opt.MaxPartSize)
 	case t.linkBytes > maxLinkBytes:
 		return nil, fmt.Errorf("%w: link targets repeat past %d bytes", ErrTooLarge, maxLinkBytes)
 	}
@@ -127,8 +127,11 @@ type cachedCell struct {
 const (
 	// maxCopied bounds the size of the content that repeated table cells
 	// and rows hold besides the first: the copies share memory, but every
-	// one is written out again.
-	maxCopied = 128 << 20
+	// one is written out again. What a copy has up to freeCopied bytes
+	// does not count, as MaxCells bounds that: a large sheet can well have
+	// millions of cells with the same short text.
+	maxCopied  = 128 << 20
+	freeCopied = 128
 	// maxLinkBytes bounds the link targets over longLink bytes that the
 	// runs of a document may have in all: a file holds a target once, and
 	// output repeats it for each link to it.
@@ -136,7 +139,7 @@ const (
 	longLink     = 256
 	// maxStyleName bounds the name of a paragraph's style, in bytes, which
 	// every paragraph of the style gets.
-	maxStyleName = 256
+	maxStyleName = 1024
 	// maxBoxDepth is how deep text boxes nest before deeper ones are
 	// skipped.
 	maxBoxDepth = 8
@@ -563,7 +566,7 @@ func (t *textReader) cellBlocks(c *node) []docx.Block {
 	if ok {
 		t.charge(cc.cost)
 		t.weight += cc.weight
-		if t.copied += cc.weight; t.copied > maxCopied {
+		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied {
 			t.tooLarge = true
 		}
 	} else {

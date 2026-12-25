@@ -180,7 +180,8 @@ func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
 // ranges, hidden sheets and the cells' looks. Repeated rows and cells are
 // expanded, and trailing empty ones dropped. A file that expands to more
 // than MaxCells cells, or whose repeated cells would hold more than 128
-// MiB of text in all, fails with ErrTooLarge.
+// MiB of text in all, not counting 128 bytes for each, fails with
+// ErrTooLarge.
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
@@ -225,7 +226,7 @@ type tableReader struct {
 	columns columnStyles
 	budget  *int
 	// copies is the bytes of text that repeated cells and rows may still
-	// hold besides the first.
+	// hold besides the first, past freeCopied in each.
 	copies *int
 	empty  int // empty rows not yet appended
 }
@@ -239,8 +240,8 @@ func (tr *tableReader) copied(n, size int) error {
 	return nil
 }
 
-// size is the bytes of a cell's content, which every copy of it writes.
-func (c *Cell) size() int { return len(c.Text) + len(c.Value) + len(c.Formula) }
+// copySize is what a copy of a cell takes off tableReader.copies.
+func (c *Cell) copySize() int { return max(len(c.Text)+len(c.Value)+len(c.Formula)-freeCopied, 0) }
 
 func readRows(e *node, sh *Sheet, looks *cellStyles, budget, copies *int) error {
 	tr := &tableReader{sh: sh, looks: looks, budget: budget, copies: copies}
@@ -290,7 +291,7 @@ func (tr *tableReader) rows(e *node) error {
 			if rep > 1 {
 				size := 0
 				for i := range row {
-					size += row[i].size()
+					size += row[i].copySize()
 				}
 				if err := tr.copied(rep-1, size); err != nil {
 					return err
@@ -339,7 +340,7 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 			return nil, ErrTooLarge
 		}
 		*budget -= pending + rep
-		if err := tr.copied(rep-1, cell.size()); err != nil {
+		if err := tr.copied(rep-1, cell.copySize()); err != nil {
 			return nil, err
 		}
 		for ; pending > 0; pending-- {

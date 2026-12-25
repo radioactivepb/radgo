@@ -96,6 +96,9 @@ func TestGuardXML(t *testing.T) {
 		"in a value":      {`<a b="` + strings.Repeat(" =>", many) + `"/>`, true},
 		"in many tags":    {strings.Repeat(`<a b="1" c="2"/>`, many), true},
 		"after other '":   {`<a b="'" c='"'>` + strings.Repeat(" ", many) + `</a>`, true},
+		"in a comment":    {`<a><!-- ` + strings.Repeat(" =", many) + ` --></a>`, true},
+		"in CDATA":        {`<a><![CDATA[` + strings.Repeat("\n", many) + `]]></a>`, true},
+		"after a comment": {`<!-- "x --><a` + strings.Repeat(` b=""`, many) + `/>`, false},
 		"after > in them": {`<a b=">"` + strings.Repeat(` c=""`, many) + `/>`, false},
 	} {
 		// bytes.Buffer gives all that is asked for in one Read.

@@ -23,10 +23,12 @@ var ErrFormat = errors.New("docx: not a valid document")
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (the main
-	// document, images), of all the images together and of all the header
-	// and footer parts together, in bytes; 0 means 512 MiB. A negative value means
-	// no limit, for trusted files only: a zip entry of a few KiB can then
-	// decompress to more bytes than memory holds.
+	// document, images), in bytes; 0 means 512 MiB. All the images
+	// together, and all the header and footer parts together, have the
+	// same limit, for which only what a part has beyond 32 times its
+	// compressed size counts. A negative value means no limit, for
+	// trusted files only: a zip entry of a few KiB can then decompress to
+	// more bytes than memory holds.
 	MaxPartSize int64
 	// NoImages skips loading image data (Image.Data stays nil).
 	NoImages bool
@@ -53,7 +55,8 @@ func ReadFile(name string, opt *Options) (*Document, error) {
 // dropped; fields show their results.
 //
 // A file made to cost far more than its size is refused with an error
-// wrapping ErrFormat: images past Options.MaxPartSize in all, or link
+// wrapping ErrFormat: images that decompress past the total of
+// Options.MaxPartSize, or link
 // targets over 256 bytes that add up to more than 64 MiB.
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	var o Options
@@ -167,7 +170,8 @@ type reader struct {
 	images        int
 	// imageData caches the bytes of each image part, nil for one that
 	// cannot be read, so a part referenced many times is read and retained
-	// once. imageLeft is the bytes all of them may still have.
+	// once. imageLeft is what they may still decompress to (see
+	// imagePart).
 	imageData map[string][]byte
 	imageLeft int64
 
@@ -192,7 +196,7 @@ type reader struct {
 	// hdrFtrCache holds each header or footer part's blocks, read once,
 	// by part name in lower case (parts are found without regard to
 	// case); hfNodes is the XML nodes all of them may still use, and
-	// hfBytes the bytes of XML.
+	// hfBytes the bytes of XML (see opc.Inflation).
 	hdrFtrCache map[string][]Block
 	hfNodes     int
 	hfBytes     int64
@@ -222,9 +226,9 @@ type style struct {
 
 const (
 	// maxStyleName bounds a style's name and ID, in bytes (Word's have at
-	// most 253 characters): every paragraph or run of a style looks at
-	// them.
-	maxStyleName = 256
+	// most 253 characters, of up to 4 bytes): every paragraph or run of a
+	// style looks at them.
+	maxStyleName = 1024
 	// maxPropValue bounds the values taken from a style's properties,
 	// which every run of the style gets.
 	maxPropValue = 256
@@ -1214,8 +1218,9 @@ func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
 }
 
 // imagePart returns the bytes of an image part, or nil for one that cannot
-// be read. All of a document's images together have at most maxPart bytes:
-// past that the document is refused.
+// be read. All of a document's images together may decompress to maxPart
+// bytes more than their compressed sizes explain: past that the document
+// is refused.
 func (rd *reader) imagePart(part string) []byte {
 	key := strings.ToLower(part) // as the package finds it
 	if data, ok := rd.imageData[key]; ok {
@@ -1225,16 +1230,16 @@ func (rd *reader) imagePart(part string) []byte {
 		rd.imageData = map[string][]byte{}
 	}
 	rd.imageData[key] = nil
-	switch size := rd.pkg.Size(part); {
-	case size > rd.maxPart:
+	if rd.pkg.Size(part) > rd.maxPart {
 		return nil // over the limit of a part
-	case size > rd.imageLeft:
-		rd.tooLarge = fmt.Sprintf("images past %d bytes", rd.maxPart)
+	}
+	n := rd.pkg.Inflation(part)
+	if n > rd.imageLeft {
+		rd.tooLarge = fmt.Sprintf("images decompress past %d bytes", rd.maxPart)
 		rd.imageLeft = 0
 		return nil
-	default:
-		rd.imageLeft -= size
 	}
+	rd.imageLeft -= n
 	data, err := rd.pkg.Read(part)
 	if err != nil {
 		return nil

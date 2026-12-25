@@ -85,7 +85,7 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	case maxPart < 0:
 		maxPart = math.MaxInt64 // no limit
 	}
-	if overlapping(zr.File) {
+	if Overlapping(zr.File) {
 		return nil, fmt.Errorf("%w: entries overlap", ErrFormat)
 	}
 	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart}
@@ -120,11 +120,11 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	return r, nil
 }
 
-// overlapping reports entries whose compressed data shares bytes of the
+// Overlapping reports entries whose compressed data shares bytes of the
 // file. No program writes such a ZIP, and it lets a small one hold any
 // number of parts that each decompress to the size limit. An entry whose
 // header cannot be read is passed over: opening it fails.
-func overlapping(files []*zip.File) bool {
+func Overlapping(files []*zip.File) bool {
 	type span struct{ from, to int64 }
 	spans := make([]span, 0, len(files))
 	for _, f := range files {
@@ -240,6 +240,31 @@ func (r *Reader) ReadXML(name string) ([]byte, error) {
 	return io.ReadAll(rc)
 }
 
+// freeInflation is how many times its compressed size a file may grow
+// before Inflation counts it. Photos do not grow and drawings and
+// uncompressed bitmaps grow some tens of times; DEFLATE allows 1032.
+const freeInflation = 32
+
+// Inflation returns the bytes a ZIP entry decompresses to beyond 32 for
+// each byte it takes in the file. A total over many entries counts these,
+// not their sizes: a large document that really holds its data is not what
+// such a total is for.
+func Inflation(f *zip.File) int64 {
+	size := min(f.UncompressedSize64, math.MaxInt64)
+	if f.CompressedSize64 > size/freeInflation {
+		return 0
+	}
+	return int64(size - freeInflation*f.CompressedSize64)
+}
+
+// Inflation is Inflation of a part, 0 for none.
+func (r *Reader) Inflation(name string) int64 {
+	if f, ok := r.files[strings.ToLower(Clean(name))]; ok {
+		return Inflation(f)
+	}
+	return 0
+}
+
 // Size returns the decompressed size the ZIP directory states for a part,
 // or 0 for none. Reading fails rather than give more.
 func (r *Reader) Size(name string) int64 {
@@ -250,8 +275,9 @@ func (r *Reader) Size(name string) int64 {
 	return int64(min(f.UncompressedSize64, math.MaxInt64))
 }
 
-// RelsSize is Size of the part holding the relationships of source.
-func (r *Reader) RelsSize(source string) int64 { return r.Size(relsName(source)) }
+// RelsInflation is Inflation of the part holding the relationships of
+// source.
+func (r *Reader) RelsInflation(source string) int64 { return r.Inflation(relsName(source)) }
 
 // maxTagSeparators bounds the white space and "=" in one XML tag, outside
 // its quoted values.
@@ -268,7 +294,8 @@ type xmlGuard struct {
 	r     io.Reader
 	n     int  // separators in the open tag
 	quote byte // the quote of an open attribute value, or 0
-	text  bool // past the last tag's ">"
+	first bool // at the first byte of a tag
+	text  bool // past the last tag's ">", or in a comment or CDATA
 }
 
 // guardChunk is the most xmlGuard looks at in one call: a tag that starts
@@ -281,10 +308,14 @@ func (g *xmlGuard) Read(p []byte) (int, error) {
 	b := p[:n]
 	// A tag holds no "<", so only what follows the last one is looked at.
 	if i := bytes.LastIndexByte(b, '<'); i >= 0 {
-		g.n, g.quote, g.text, b = 0, 0, false, b[i+1:]
+		g.n, g.quote, g.first, g.text, b = 0, 0, true, false, b[i+1:]
 	}
 	for i := 0; i < len(b) && !g.text; i++ {
-		switch c := b[i]; {
+		c, first := b[i], g.first
+		g.first = false
+		switch {
+		case first && c == '!':
+			g.text = true // no attributes, and any amount of text
 		case g.quote != 0:
 			if j := bytes.IndexByte(b[i:], g.quote); j >= 0 {
 				g.quote, i = 0, i+j

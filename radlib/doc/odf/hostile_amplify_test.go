@@ -3,6 +3,7 @@ package odf
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"math/rand/v2"
 	"runtime"
@@ -202,4 +203,38 @@ func TestOneTagAttributesCost(t *testing.T) {
 			t.Error("one tag with two million attributes was read")
 		}
 	})
+}
+
+// A document may hold any amount of pictures that take as much of the file.
+func TestImagesTotalCountsInflation(t *testing.T) {
+	noise := make([]byte, 1<<20) // does not compress
+	rand.NewChaCha8([32]byte{}).Read(noise)
+	var body strings.Builder
+	extra := map[string]string{}
+	for i := range 10 {
+		name := "p" + strconv.Itoa(i) + ".png"
+		body.WriteString(ampPictures(1, name))
+		extra[name] = string(noise)
+	}
+	if err := ampText(t, ampODF(t, "text", "", body.String(), extra), &Options{MaxPartSize: 2 << 20}); err != nil {
+		t.Error(err)
+	}
+}
+
+// Four million cells of the same short text are a large sheet, not a
+// hostile one.
+func TestRepeatedShortCells(t *testing.T) {
+	cell := `<table:table-cell table:number-columns-repeated="4" office:value-type="string"><text:p>` + strings.Repeat("a", 60) + `</text:p></table:table-cell>`
+	if err := ampSheet(t, ampODF(t, "spreadsheet", "", `<table:table table:name="a"><table:table-row table:number-rows-repeated="1000000">`+cell+`</table:table-row></table:table>`, nil)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestOverlappingEntries(t *testing.T) {
+	b := ampODF(t, "text", "", ampPictures(1, "p.png"), map[string]string{"p.png": "x"})
+	// Point the last directory record at the first entry.
+	binary.LittleEndian.PutUint32(b[bytes.LastIndex(b, []byte("PK\x01\x02"))+42:], 0)
+	if err := ampText(t, b, nil); !errors.Is(err, ErrFormat) {
+		t.Errorf("two entries over one: %v, want ErrFormat", err)
+	}
 }

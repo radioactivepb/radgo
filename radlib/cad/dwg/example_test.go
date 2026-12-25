@@ -28,11 +28,35 @@ func Example() {
 func ExampleParseVersion() {
 	v, err := dwg.ParseVersion("r2000")
 	fmt.Println(v, err)
-	_, err = dwg.ParseVersion("R2018")
+	v, err = dwg.ParseVersion("2018")
+	fmt.Println(v, err)
+	_, err = dwg.ParseVersion("R14")
 	fmt.Println(err)
 	// Output:
 	// AC1015 <nil>
-	// dwg: unsupported: version "R2018"
+	// AC1032 <nil>
+	// dwg: unsupported: version "R14"
+}
+
+// R2004 files hold true colours.
+func ExampleWrite_r2004() {
+	d := &drawing.Drawing{}
+	teal := drawing.Style{Color: drawing.Color{G: 128, B: 129}, TrueColor: true}
+	d.Entities = append(d.Entities, &drawing.Line{Style: teal, P2: drawing.Point{X: 10}})
+	var buf bytes.Buffer
+	if err := dwg.Write(&buf, d, &dwg.Options{Version: dwg.R2004}); err != nil {
+		panic(err)
+	}
+	fmt.Println(string(buf.Bytes()[:6]))
+	got, err := dwg.Read(&buf, nil) // Read finds the version itself
+	if err != nil {
+		panic(err)
+	}
+	st := got.Entities[0].EntityStyle()
+	fmt.Println(st.TrueColor, st.Color)
+	// Output:
+	// AC1018
+	// true {0 128 129}
 }
 
 func ExampleWriteFile() {

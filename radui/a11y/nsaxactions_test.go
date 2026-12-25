@@ -225,3 +225,85 @@ func TestPickedItem(t *testing.T) {
 		}
 	}
 }
+
+// On macOS a list whose rows say how many they are is a table (#272);
+// others stay lists.
+func TestListTable(t *testing.T) {
+	list := func(items ...*Node) *Tree {
+		tr := &Tree{Root: 1, Nodes: map[uint64]*Node{1: {ID: 1, Role: RoleList}}}
+		for i, n := range items {
+			n.ID = uint64(i + 2)
+			tr.Nodes[n.ID] = n
+			tr.Nodes[1].Children = append(tr.Nodes[1].Children, n.ID)
+		}
+		return tr
+	}
+	for _, c := range []struct {
+		name string
+		t    *Tree
+		want bool
+	}{
+		{"rows", list(&Node{Role: RoleListItem, Row: 3, Rows: 500}), true},
+		{"a header first", list(&Node{Role: RoleHeading, Row: 1, Rows: 500}, &Node{Role: RoleListItem, Row: 2, Rows: 500}), true},
+		{"tiles", list(&Node{Role: RoleListItem}, &Node{Role: RoleListItem}), false},
+		{"a menu", list(&Node{Role: RoleListItem, Row: 1}, &Node{Role: RoleListItem, Row: 2}), false},
+		{"empty", list(), false},
+		{"widgets", list(&Node{Role: RoleButton}), false},
+	} {
+		if got := listTable(c.t, c.t.Nodes[1]); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	tr := list(&Node{Role: RoleNone, Children: []uint64{3}}, &Node{Role: RoleListItem, Row: 1, Rows: 1})
+	tr.Nodes[1].Children = []uint64{2}
+	if !listTable(tr, tr.Nodes[1]) {
+		t.Error("rows in a node without a role do not count")
+	}
+}
+
+// The rows of such a table are its items and its sections' headers.
+func TestTableRow(t *testing.T) {
+	for _, c := range []struct {
+		n    Node
+		want Role
+	}{
+		{Node{Role: RoleListItem, Row: 1}, RoleTableRow},
+		{Node{Role: RoleHeading, Level: 2, Row: 1}, RoleTableRow},
+		{Node{Role: RoleHeading, Level: 2}, RoleHeading},
+		{Node{Role: RoleListItem}, RoleListItem},
+		{Node{Role: RoleTreeItem, Level: 2, Row: 1}, RoleTreeItem},
+		{Node{Role: RoleTextField}, RoleTextField},
+	} {
+		was := c.n
+		got := tableRow(&c.n)
+		if got.Role != c.want || got.Role == RoleTableRow && treeRow(got) {
+			t.Errorf("%+v is shown as %+v, want role %v", was, got, c.want)
+		}
+		if c.n.Role != was.Role {
+			t.Errorf("the tree's node was changed to %+v", c.n)
+		}
+	}
+	if m := partMask(actionMask(&Node{Role: RoleTableRow, Row: 1, Actions: []Action{Click, ShowMenu}})); m != axReveal|axPress {
+		t.Errorf("a row's cell offers %b, want press and scroll", m)
+	}
+}
+
+// A row with widgets in it needs a cell for them; one with cells does not.
+func TestBareRow(t *testing.T) {
+	tr := &Tree{Nodes: map[uint64]*Node{
+		1: {ID: 1, Role: RoleCheckBox}, 2: {ID: 2, Role: RoleTableCell},
+		3: {ID: 3, Role: RoleNone, Children: []uint64{2}}, 4: {ID: 4, Role: RoleNone, Children: []uint64{1}},
+		5: {ID: 5, Role: RoleTreeItem}, 6: {ID: 6, Role: RoleNone},
+	}}
+	for _, c := range []struct {
+		kids []uint64
+		want bool
+	}{
+		{nil, false}, {[]uint64{1}, true}, {[]uint64{2}, false}, {[]uint64{3}, false},
+		{[]uint64{4}, true}, {[]uint64{5}, false}, {[]uint64{6, 1}, true}, {[]uint64{99}, true},
+	} {
+		if got := bareRow(tr, &Node{Role: RoleTableRow, Children: c.kids}); got != c.want {
+			t.Errorf("children %v: %v, want %v", c.kids, got, c.want)
+		}
+	}
+}

@@ -127,6 +127,7 @@ func main() {
   - [func (c \*Conn) Lookup(id uint32) Object](<#Conn.Lookup>)
   - [func (c \*Conn) Register(p \*Proxy, obj Object)](<#Conn.Register>)
   - [func (c \*Conn) Roundtrip() error](<#Conn.Roundtrip>)
+  - [func (c \*Conn) Sync() (\*Callback, error)](<#Conn.Sync>)
   - [func (c \*Conn) Wake()](<#Conn.Wake>)
 - [type CursorShapeDevice](<#CursorShapeDevice>)
   - [func (c \*CursorShapeDevice) Destroy() error](<#CursorShapeDevice.Destroy>)
@@ -347,6 +348,7 @@ func main() {
   - [func (s \*Surface) Frame() (\*Callback, error)](<#Surface.Frame>)
   - [func (s \*Surface) SetBufferScale(scale int32) error](<#Surface.SetBufferScale>)
   - [func (s \*Surface) SetInputRegion(r \*Region) error](<#Surface.SetInputRegion>)
+  - [func (s \*Surface) SetOpaqueRegion(r \*Region) error](<#Surface.SetOpaqueRegion>)
 - [type SwipeGesture](<#SwipeGesture>)
   - [func (g \*SwipeGesture) Destroy() error](<#SwipeGesture.Destroy>)
   - [func (g \*SwipeGesture) Dispatch(op uint16, m \*Decoder) error](<#SwipeGesture.Dispatch>)
@@ -1039,6 +1041,17 @@ func (c *Conn) Roundtrip() error
 ```
 
 Roundtrip sends wl\_display.sync and dispatches events until the server answers, so every request sent before it has been processed. Event handlers run while it waits. Errors are those of Dispatch, or of sending the request.
+
+<a name="Conn.Sync"></a>
+### func (\*Conn) Sync
+
+```go
+func (c *Conn) Sync() (*Callback, error)
+```
+
+Sync sends wl\_display.sync: OnDone of the returned Callback runs when the server has processed every request sent before it. It is Roundtrip for a program that has its own Dispatch loop.
+
+Experimental: new in 0.6.
 
 <a name="Conn.Wake"></a>
 ### func (\*Conn) Wake
@@ -3478,6 +3491,17 @@ func (s *Surface) SetInputRegion(r *Region) error
 ```
 
 SetInputRegion sets where the surface takes pointer and touch input. nil means everywhere (the default); an empty region means nowhere. The region is copied, so it may be destroyed right away.
+
+<a name="Surface.SetOpaqueRegion"></a>
+### func (\*Surface) SetOpaqueRegion
+
+```go
+func (s *Surface) SetOpaqueRegion(r *Region) error
+```
+
+SetOpaqueRegion says which part of the surface is opaque, so that the compositor needn't draw what is behind it; what is transparent there all the same comes out wrong. nil means nothing (the default). It takes effect with the next Commit. The region is copied, so it may be destroyed right away.
+
+Experimental: new in 0.6.
 
 <a name="SwipeGesture"></a>
 ## type SwipeGesture

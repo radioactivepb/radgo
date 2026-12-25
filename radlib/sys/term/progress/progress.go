@@ -53,9 +53,10 @@ const (
 // than the 250 ms between two looks at the size on Windows.
 const settleWait = 300 * time.Millisecond
 
-// patience is how long the bars stand still when the window has become
-// too short for the rows they were drawn on, so that their top is above
-// it (see live.Region.Draw). A window that is only passing through a
+// patience is how long the bars stand still, and output for above them is
+// held back, when the window has become too short for the rows they were
+// drawn on, so that their top is above it (see live.Region.Draw), or while
+// its size goes on changing (see live.Region.Unsure). A window that is only passing through a
 // small size gets no copy of the top bars in its scrollback that way. A
 // window that stays so small gets the bars again after this long, drawn
 // in the rows it has.
@@ -264,10 +265,11 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 				continue
 			}
 			d.mu.Lock()
-			changed := d.region.Resize(int(ws.Col), int(ws.Row))
-			if changed {
+			if d.region.Resize(int(ws.Col), int(ws.Row)) {
 				d.region.Park()
 			}
+			// Another look at the size may have found it before.
+			changed := d.region.Resizing()
 			d.mu.Unlock()
 			if changed {
 				settled = time.After(settleWait)
@@ -284,6 +286,13 @@ func (d *Display) loop(ctx context.Context, sizes <-chan term.Winsize) {
 		case <-t.C:
 			d.mu.Lock()
 			d.frame++
+			// This draw can wait for a size that has not been heard of
+			// yet: the bars could be somewhere else by the time it
+			// gets to the terminal (#523).
+			if d.region.Check() {
+				d.region.Park()
+				settled = time.After(settleWait)
+			}
 			// Held output does not wait for a resize past its time.
 			if !d.region.Resizing() || len(d.held) > 0 && d.now().Sub(d.waiting) >= patience {
 				d.draw()
@@ -320,8 +329,9 @@ func (d *Display) Bar(label string, total int64, opt *BarOptions) *Bar {
 func (d *Display) Spinner(label string) *Bar { return d.Bar(label, -1, nil) }
 
 // Writer returns a writer whose lines appear above the bars. It is safe
-// for concurrent use. In a window too short for the bars the lines may
-// show a few seconds late (see the package comment).
+// for concurrent use. While the window's size changes, and in a window too
+// short for the bars, the lines may show a few seconds late (see the
+// package comment).
 func (d *Display) Writer() io.Writer { return displayWriter{d} }
 
 type displayWriter struct{ d *Display }
@@ -519,17 +529,20 @@ func (d *Display) plainLine(b *Bar) {
 	io.WriteString(d.out, ansi.Strip(d.line(b, 0))+"\n")
 }
 
-// holding reports whether output is to be held back: the top of the
-// rows drawn is above the window, or was and the size has not settled
-// since, and the time the bars wait for that is not up. Called with
-// d.mu held.
+// holding reports whether output is to be held back: the size of the
+// window is changing, or the top of the rows drawn is above the window, or
+// was and the size has not settled since, and the time the bars wait for
+// that is not up. Called with d.mu held.
 func (d *Display) holding() bool {
 	if !d.drawn || d.heldSize > maxHeld {
 		return false
 	}
 	// During a resize the region cannot always tell (tmux), so a wait
 	// that has begun goes on until the size settles.
-	if !(!d.waiting.IsZero() && d.region.Resizing()) && !d.region.OutOfReach() {
+	if d.region.Check() {
+		d.region.Park()
+	}
+	if !(!d.waiting.IsZero() && d.region.Resizing()) && !d.region.Unsure() && !d.region.OutOfReach() {
 		return false
 	}
 	if d.waiting.IsZero() {

@@ -20,7 +20,8 @@ import (
 // frame. The child Root is in no App's list and no rootSet; Run and
 // RunApp route a window no Root owns to the Root of its Owner chain.
 // The window is owned by the owner's window and modal to it (package
-// window holds the owner's input back).
+// window holds the owner's input back). A Root without a window is the
+// exception (dialogroot.go).
 
 // ErrNoDialogWindow is ShowDialogWindow's error when the Root's host
 // cannot open dialog windows: it is not a *window.Window.
@@ -37,15 +38,19 @@ type dialogWinHost interface {
 
 // dialogWinFactory opens a modal window owned by owner (the owner
 // Root's host), width by height logical units of the owner's host,
-// titled title.
-type dialogWinFactory func(owner Host, title string, width, height int) (dialogWinHost, error)
+// titled title, as a sheet where sheet is set and the platform has
+// them.
+type dialogWinFactory func(owner Host, title string, width, height int, sheet bool) (dialogWinHost, error)
 
-func windowDialogs(owner Host, title string, width, height int) (dialogWinHost, error) {
+func windowDialogs(owner Host, title string, width, height int, sheet bool) (dialogWinHost, error) {
+	if h, ok := owner.(*noWindowHost); ok {
+		return h.openDialog(title, width, height) // dialogroot.go
+	}
 	ow, ok := owner.(*window.Window)
 	if !ok {
 		return nil, ErrNoDialogWindow
 	}
-	w, err := ow.App().NewWindow(window.Options{Title: title, Width: width, Height: height, Owner: ow, Modal: true})
+	w, err := ow.App().NewWindow(window.Options{Title: title, Width: width, Height: height, Owner: ow, Modal: true, Sheet: sheet})
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +87,8 @@ func (d *Dialog) showingIn(r *Root) bool {
 }
 
 // ShowDialogWindow shows d in a window of its own, owned by r's window
-// and modal to it, sized to d's content (at least 320 logical pixels
+// and modal to it (no owner and not modal for a Root without a window,
+// see NewDialogRoot), sized to d's content (at least 320 logical pixels
 // wide, at most the owner's monitor work area), titled with d's title.
 // The user can resize the window, but not below the height d's content
 // needs (up to the work area's). When the content grows (a Prompt
@@ -102,6 +108,10 @@ func (d *Dialog) showingIn(r *Root) bool {
 // layer) does nothing; one showing in another Root is closed there
 // first. Call it on the UI goroutine.
 //
+// With DialogSheets on, the window is a sheet on macOS: it has no title
+// bar, cannot be moved or resized by the user (it still grows with its
+// content), and a second dialog of r waits until the first closes.
+//
 // Experimental: dialog windows are new in 0.3, tried by hand only on
 // Windows 11 and macOS; see "Dialog windows" in the package doc.
 func (r *Root) ShowDialogWindow(d *Dialog) error {
@@ -117,6 +127,9 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		return window.ErrBadOwner
 	}
 	d.Close() // showing elsewhere
+	if r.windowless() {
+		r.syncFollow() // no Frame may have run yet
+	}
 	// As Push for a modal layer.
 	r.closeMenus(func(*Layer) bool { return true })
 	// The dialog's Root is made first, on a host that draws nothing, so
@@ -127,12 +140,13 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	c.FollowSystem, c.following = false, false // the owner's theme rules
 	c.dlg = &dialogRoot{owner: r, d: d}
 	c.NativePopups, c.DialogWindows, c.newDialogHost = r.NativePopups, r.DialogWindows, r.newDialogHost
+	c.DialogSheets, c.canSheet = r.DialogSheets, r.canSheet
 	c.newToolHost = r.newToolHost
 	c.syncDialogRoot()
 	d.inWindow = true
 	c.SetContent(d)
 	w, h := r.dialogWindowSize(d)
-	host, err := r.newDialogHost(r.host, d.title, w, h)
+	host, err := r.newDialogHost(r.host, d.title, w, h, r.DialogSheets)
 	if err != nil {
 		c.SetContent(nil)
 		d.inWindow = false
@@ -491,18 +505,26 @@ func (r *Root) dialogDeadline() time.Duration {
 	return d
 }
 
+// stateHost is a host that knows its window state; *window.Window is
+// one.
+type stateHost interface {
+	State() window.WindowState
+}
+
 // wantsDialogWindow reports whether ShowDialog should try a window:
 // DialogWindows is on, the host can open one, and its window is not
 // fullscreen (a child window over a fullscreen space is unreliable on
-// macOS, and covers the owner elsewhere).
+// macOS, and covers the owner elsewhere). A macOS sheet belongs to a
+// fullscreen window as to any other (DialogSheets).
 func (r *Root) wantsDialogWindow() bool {
 	if !r.DialogWindows || r.newDialogHost == nil {
 		return false
 	}
-	if w, ok := r.host.(*window.Window); ok && w.State().Fullscreen {
-		return false
+	if r.DialogSheets && r.canSheet {
+		return true
 	}
-	return true
+	w, ok := r.host.(stateHost)
+	return !ok || !w.State().Fullscreen
 }
 
 // stepDialogEvent hands an accessibility event that is not r's to its

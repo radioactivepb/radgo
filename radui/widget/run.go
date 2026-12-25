@@ -70,6 +70,9 @@ type RunOptions struct {
 // their toplevel's Root, events for no window to every Root; a close
 // request for a window no Root owns closes it), then OnTick, then
 // Step(nil) for every Root, sleeping until the earliest Root.Deadline.
+// On Windows, while a screen reader listens, a new window's Root also has
+// a Step(nil) before the next sleep, so its first frame can come before
+// the first OnTick (#317).
 func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error {
 	return runLoop(ctx, app, opt, roots)
 }
@@ -125,6 +128,18 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		}
 	}()
 	for app.Running() && !s.quit {
+		if accessOpensAtOnce && acc != nil && acc.listening() {
+			// A window not drawn yet gets its first frame and tree before
+			// the Poll in which Windows asks for them (#317).
+			// By index: a Step may open a window, which needs its own.
+			for i := 0; i < len(s.roots); i++ {
+				if r := s.roots[i]; !r.stepped {
+					if err := r.Step(nil); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		timeout := time.Duration(-1)
 		for _, r := range s.roots {
 			if d := r.Deadline(); d >= 0 && (timeout < 0 || d < timeout) {
@@ -157,7 +172,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				continue
 			}
 			if r := s.rootOf(w); r != nil { // popups and dialog windows belong to their window's root
-				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w {
+				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w && !r.windowless() {
 					s.active = r
 				}
 				r.Step(ev)
@@ -192,8 +207,10 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 // dropped, and everything else goes to Handle. When r's host is a
 // *window.Window, events for other windows are ignored; any other host
 // cannot tell windows apart, so Step hands every event with a window to
-// Handle (a close request then asks no OnClose and closes nothing). It
-// draws nothing and returns nil.
+// Handle (a close request then asks no OnClose and closes nothing). A
+// Root without a window (NewDialogRoot) takes the events of its dialog
+// windows and ignores those of every other window. It draws nothing and
+// returns nil.
 //
 // With a nil event, Step runs the frame: Frame (due timers and
 // animations, layout, paint), and then, when r was added to an Access
@@ -211,6 +228,9 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 //	acc := widget.StartAccess(ctx, app, nil)
 //	defer acc.Close()
 //	acc.Add(root)
+//	if err := root.Step(nil); err != nil { // the first frame, before a screen reader asks
+//		return err
+//	}
 //	for app.Running() {
 //		for ev := range app.PollTimeout(root.Deadline()) {
 //			root.Step(ev) // handle only
@@ -222,6 +242,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 //	return app.Err()
 func (r *Root) Step(ev window.Event) error {
 	if ev == nil {
+		r.stepped = true
 		if r.hostClosed() {
 			if !r.tasksOff {
 				r.cancelTasks() // closed some other way than closeHost
@@ -278,16 +299,23 @@ func (r *Root) Step(ev window.Event) error {
 			return nil // another window's
 		}
 		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
-			if r.OnClose == nil || r.OnClose() {
-				r.closeHost()
-			} else {
-				r.closeRefused()
+			if !r.holdsInput(ev) {
+				r.closeAsked()
 			}
 			return nil
 		}
 	}
 	r.Handle(ev)
 	return nil
+}
+
+// closeAsked carries out the user's wish to close r's window.
+func (r *Root) closeAsked() {
+	if r.OnClose == nil || r.OnClose() {
+		r.closeHost()
+	} else {
+		r.closeRefused()
+	}
 }
 
 // A window is a full host.

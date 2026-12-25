@@ -111,6 +111,8 @@ const (
 	uiaExpandCollapseExpandCollapseStatePropertyID = 30070
 	uiaToggleToggleStatePropertyID                 = 30086
 	uiaLiveSettingPropertyID                       = 30135
+	uiaPositionInSetPropertyID                     = 30152
+	uiaSizeOfSetPropertyID                         = 30153
 	uiaLevelPropertyID                             = 30154
 	uiaHeadingLevelPropertyID                      = 30173
 	uiaIsDialogPropertyID                          = 30174
@@ -301,7 +303,7 @@ var rolePatterns = [...]ifaceSet{
 	RoleSlider:        setOf(uiRangeValue),
 	RoleProgressBar:   setOf(uiRangeValue),
 	RoleList:          setOf(uiSelection, uiScroll),
-	RoleListItem:      setOf(uiSelectionItem, uiInvoke),
+	RoleListItem:      setOf(uiSelectionItem, uiInvoke, uiText), // Text: a document's items
 	RoleTree:          setOf(uiSelection, uiScroll),
 	RoleTreeItem:      setOf(uiExpandCollapse, uiSelectionItem),
 	RoleTabList:       setOf(uiSelection),

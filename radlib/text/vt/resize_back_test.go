@@ -105,3 +105,20 @@ func TestResizeBackBelowFullRow(t *testing.T) {
 		}
 	}
 }
+
+// As TestResizeBackBelowFullRow, with the row for the cursor among those that
+// a low window pushed off the bottom (cutBelow).
+func TestResizeBackCutBelowFullRow(t *testing.T) {
+	full := strings.Repeat("Z", 21)
+	s, _ := newTest(21, 3)
+	s.SetScrollback(100)
+	s.PtySized(21)
+	s.SetShellEditing(true)
+	feed(s, "\x1b]133;A\a\x1b[?2004habcdefghijklmnopqrstu\r\nvwxyzabcdefghijklmnop\r\nqrs\x1b[1A\r"+full)
+	for _, z := range [][2]int{{28, 1}, {16, 3}, {21, 3}} {
+		s.Resize(z[0], z[1])
+	}
+	if got := allText(s); strings.Count(got, full) != 1 {
+		t.Errorf("the full row is not there once:\n%s", got)
+	}
+}

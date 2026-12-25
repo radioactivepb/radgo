@@ -420,7 +420,7 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
 
 // name encodes a layer, linetype or style name: characters that DXF and
-// AutoCAD do not allow in a name (< > / \ " : ; ? * | = and `) become
+// AutoCAD do not allow in a name (< > / \ " : ; ? * | , = and `) become
 // underscores and surrounding spaces are dropped. It returns "" for a name
 // with nothing left.
 func (w *writer) name(s string) string {

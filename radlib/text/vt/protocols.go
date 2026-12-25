@@ -61,12 +61,14 @@ func (s *Screen) TakeProgressChanged() bool {
 }
 
 // PointerShape is the pointer shape the program asked for with OSC 22, as
-// a CSS or X11 cursor name, or "" for the terminal's own.
+// a CSS or X11 cursor name, or "" for the terminal's own. The main and the
+// alternate screen each have their own.
 func (s *Screen) PointerShape() string { return s.pointerShape }
 
 // osc22 handles OSC 22 ; name. kitty also takes a stack: "=name" sets,
-// ">name" pushes, "<" pops; a comma-separated list gives fallbacks, of
-// which the first is used.
+// ">a,b" pushes each name, "<" pops; a full stack loses its oldest entry.
+// The main and the alternate screen each have a shape and a stack of
+// their own (switchScreen).
 func (s *Screen) osc22(p []byte) {
 	v := string(p)
 	if len(v) > 64 {
@@ -77,10 +79,14 @@ func (s *Screen) osc22(p []byte) {
 		s.osc22Query(v[1:])
 		return
 	case strings.HasPrefix(v, ">"):
-		if len(s.pointerStack) < 16 {
+		for name := range strings.SplitSeq(v[1:], ",") {
+			if len(s.pointerStack) == 16 {
+				s.pointerStack = append(s.pointerStack[:0], s.pointerStack[1:]...)
+			}
 			s.pointerStack = append(s.pointerStack, s.pointerShape)
+			s.pointerShape = strings.TrimSpace(name)
 		}
-		v = v[1:]
+		return
 	case strings.HasPrefix(v, "<"):
 		if n := len(s.pointerStack); n > 0 {
 			s.pointerShape = s.pointerStack[n-1]
@@ -101,8 +107,12 @@ func (s *Screen) osc22(p []byte) {
 func (s *Screen) UserVars() map[string]string { return s.userVars }
 
 // osc1337 handles the parts of iTerm2's OSC 1337 that mean something
-// here: SetUserVar=NAME=BASE64 and CurrentDir=PATH.
+// here: SetUserVar=NAME=BASE64, CurrentDir=PATH and inline images (see
+// iterm.go).
 func (s *Screen) osc1337(p []byte) {
+	if s.osc1337File(p) {
+		return
+	}
 	key, val, ok := strings.Cut(string(p), "=")
 	if !ok {
 		return

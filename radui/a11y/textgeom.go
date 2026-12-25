@@ -464,21 +464,41 @@ func (ln *TextLine) caretX(b int) float64 {
 	return ln.Bounds.X
 }
 
+// caretSpan is the leftmost and rightmost caret x from lo to hi, which is
+// not only those of its ends where directions mix: in a right-to-left
+// item after a bullet at the left, both ends are left of most of it.
+func (ln *TextLine) caretSpan(lo, hi int) (l, r float64) {
+	l, r = ln.caretX(lo), ln.caretX(hi)
+	l, r = min(l, r), max(l, r)
+	for i := max(lo+1, ln.xStart()); i < min(hi, ln.xEnd()+1); i++ {
+		if x := ln.at(i); !math.IsNaN(x) {
+			l, r = min(l, x), max(r, x)
+		}
+	}
+	return l, r
+}
+
 // offsetAt returns the byte offset of the character at (x, y) in window
-// coordinates, or -1 when the point is on no character.
+// coordinates, or -1 when the point is on no character. Where directions
+// mix, the box of the character before the change reaches over the text
+// after it, so the narrowest box there is the one.
 func offsetAt(tx *Text, x, y float64) int {
 	for _, ln := range tx.Lines {
 		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
 			continue
 		}
+		best, w := -1, math.Inf(1)
 		for b := ln.xStart(); b < min(ln.End, ln.xEnd()+1); b++ {
 			if math.IsNaN(ln.at(b)) {
 				continue
 			}
 			c := charBox(tx, b)
-			if x >= c.X && x < c.X+c.W {
-				return b
+			if x >= c.X && x < c.X+c.W && c.W < w {
+				best, w = b, c.W
 			}
+		}
+		if best >= 0 {
+			return best
 		}
 	}
 	return -1

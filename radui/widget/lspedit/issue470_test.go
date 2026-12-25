@@ -626,3 +626,55 @@ func TestRenameClangdOtherDocumentTypedIn(t *testing.T) {
 		t.Errorf("changed: a.c %q, h.h %q", ed.Text(), other.Text())
 	}
 }
+
+// A code lens's command is a command like any other: an edit it makes is
+// for the texts there were when the lens was clicked.
+func TestLensCommandEditTypedIn(t *testing.T) {
+	for _, typed := range []bool{false, true} {
+		ed, other := widget.NewCodeEditor(), widget.NewCodeEditor()
+		ed.SetText(srcA)
+		other.SetText(srcB)
+		h := widgettest.New(t, ed, nil)
+		ed.Focus()
+		h.Frame()
+		fakes := make(chan *fake, 1)
+		started, release := make(chan struct{}, 1), make(chan struct{})
+		ws := NewWorkspace(h.Root(), func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error) {
+			c, f := newFakeConn(t, opt, viewCaps, nil)
+			m := lensAt(0, 0)
+			m["command"] = command("run", "run.it")
+			f.answer(mLens, []any{m})
+			f.handle(mExec, func(json.RawMessage) (any, error) {
+				started <- struct{}{}
+				<-release
+				return nil, nil
+			})
+			fakes <- f
+			return c, nil
+		}, nil)
+		t.Cleanup(func() { ws.Close(context.Background()) })
+		if _, err := ws.Attach(ed, testURI, "go", &Options{CodeLenses: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.Attach(other, otherURI, "go", nil); err != nil {
+			t.Fatal(err)
+		}
+		until(t, h, "the lens", func() bool { return len(ed.CodeLenses()) == 1 })
+		f := <-fakes
+		other.Buffer().Insert(0, []byte("// one\n")) // before the click
+		ed.CodeLenses()[0].OnClick()
+		wait470(t, "the command", started)
+		if typed {
+			other.Buffer().Insert(0, []byte("// two\n"))
+		}
+		ok, why := serverEdit(t, h, f, countEdit(otherURI, 3, true))
+		wantA, wantB := "package a\n\nvar total = 1\n", "// one\npackage a\n\nvar y = total\n"
+		if typed {
+			wantA, wantB = srcA, "// two\n// one\n"+srcB
+		}
+		if ok == typed || typed && !strings.Contains(why, "changed while") || ed.Text() != wantA || other.Text() != wantB {
+			t.Errorf("typed %v: applied %v %q, texts %q %q", typed, ok, why, ed.Text(), other.Text())
+		}
+		close(release)
+	}
+}

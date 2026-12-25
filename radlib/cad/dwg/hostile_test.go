@@ -165,7 +165,7 @@ func readAlloc(t *testing.T, name string, b []byte) (uint64, error) {
 // hostileN is the count of crafted items: large enough that an
 // allocation per item shows above 8 x the file size.
 func hostileN() int {
-	if testing.Short() {
+	if quick() {
 		return 1 << 16
 	}
 	return 1 << 20
@@ -241,11 +241,11 @@ func TestReadHostileEED(t *testing.T) {
 func hatchHandle(t *testing.T, b []byte) uint64 {
 	t.Helper()
 	f, _ := parseFile(b, readLimits(nil), false)
-	first, _, err := f.modelSpace()
+	ms, err := f.modelSpace()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for h := first; h != 0; {
+	for h := ms.first; h != 0; {
 		o, err := f.obj(h, -1)
 		if err != nil {
 			t.Fatal(err)
@@ -400,10 +400,11 @@ func TestReadHostileLinks(t *testing.T) {
 	d.Entities = append(d.Entities, pl)
 	b := mustWrite(t, d)
 	f, _ := parseFile(b, readLimits(nil), false)
-	first, last, err := f.modelSpace()
+	ms, err := f.modelSpace()
 	if err != nil {
 		t.Fatal(err)
 	}
+	first, last := ms.first, ms.last
 	o, err := f.obj(first, -1)
 	if err != nil {
 		t.Fatal(err)

@@ -58,10 +58,10 @@ type Tray struct {
 	closed   bool
 	// fetched is the revision a host last got from GetLayout.
 	fetched uint32
-	// menuOpen says that a host shows the menu, or is about to, and
-	// pending is the menu to show once it no longer does (nil: none).
-	menuOpen bool
-	pending  *menuTree
+	// menuState says whether a host shows the menu, and pending is the
+	// menu to show once it no longer does (nil: none).
+	menuState menuState
+	pending   *menuTree
 	// echo asks for a LayoutUpdated when the host next gets the layout:
 	// see aboutToShow.
 	echo bool
@@ -70,10 +70,25 @@ type Tray struct {
 	menuWait  *time.Timer
 	menuWaits uint64
 
+	// menuMu is held while OnMenu runs, so that its calls take turns.
+	// It is not mu: OnMenu calls SetMenu.
+	menuMu   sync.Mutex
+	menuOpen bool // what OnMenu was last given
+
 	// setMu is held while SetMenu changes the menu and tells the host, so
 	// that the host hears of changes in their order. It is taken before mu.
 	setMu sync.Mutex
 }
+
+// menuState is what a host does with the menu.
+type menuState uint8
+
+const (
+	menuClosed  menuState = iota
+	menuAsked             // OnMenu(true) runs, the host waits for AboutToShow's answer
+	menuOpening           // OnMenu(true) runs after an "opened"
+	menuShown             // the menu is open, or about to be
+)
 
 // menuTree is a menu's items as nodes, by id and from the root.
 type menuTree struct {
@@ -342,7 +357,8 @@ func (t *Tray) SetStatus(s Status) {
 }
 
 // SetMenu replaces the menu. An open menu of the same shape changes in
-// place; one of another shape shows once the open menu has closed.
+// place; one of another shape shows once the open menu has closed (see
+// "An open menu" in the package doc).
 func (t *Tray) SetMenu(items []*MenuItem) {
 	t.setMu.Lock()
 	defer t.setMu.Unlock()
@@ -351,7 +367,7 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 	tree := t.newTree(items)
 	t.pending = nil
 	switch {
-	case t.menuOpen && sameNodes(t.root, tree.root):
+	case t.menuState != menuClosed && sameNodes(t.root, tree.root):
 		icons, updated := t.updateTree(tree)
 		t.mu.Unlock()
 		// Icons go first, on their own: Plasma clears an item's icon when
@@ -362,16 +378,18 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 		if len(updated) > 0 {
 			t.bus.Emit(menuPath, menuIface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", updated, []any{})
 		}
-	case t.menuOpen:
+	case t.menuState == menuShown:
 		// Plasma deletes the items of an open menu when others take their
 		// place, and can crash if a submenu is open.
 		t.pending = tree
 		t.mu.Unlock()
 	default:
 		t.showTree(tree)
-		rev := t.revision
+		rev, asked := t.revision, t.menuState == menuAsked
 		t.mu.Unlock()
-		t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
+		if !asked { // else AboutToShow's answer says it
+			t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
+		}
 	}
 }
 
@@ -381,7 +399,7 @@ func (t *Tray) showPending() {
 	defer t.setMu.Unlock()
 	t.mu.Lock()
 	tree := t.pending
-	if tree == nil || t.closed || t.menuOpen {
+	if tree == nil || t.closed || t.menuState != menuClosed {
 		t.mu.Unlock()
 		return
 	}
@@ -392,13 +410,20 @@ func (t *Tray) showPending() {
 	t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
 }
 
+// CloseMenu does nothing on Linux and the BSDs: a program cannot ask a
+// panel to close a menu.
+//
+// Experimental: new in 0.6.
+func (*Tray) CloseMenu() {}
+
 // aboutToShow handles the host's AboutToShow for the root menu and
 // reports whether the host must get the layout again.
 //
 // After a true answer Plasma gets the layout and pays no attention to the
-// next LayoutUpdated, which it takes for part of the same change. So one is
-// sent as the host gets the layout (echo): else it would miss the next
-// real change. Plasma does the same after any answer if its menu is empty.
+// next LayoutUpdated, which it takes for part of the same change. So none
+// is sent before the answer, and one as the host gets the layout (echo):
+// else it would miss the next real change. Plasma does the same after any
+// answer if its menu is empty.
 func (t *Tray) aboutToShow() bool {
 	t.menuEvent("AboutToShow")
 	t.mu.Lock()
@@ -414,44 +439,82 @@ func (t *Tray) aboutToShow() bool {
 }
 
 // menuEvent takes what the host says about the root menu: "AboutToShow",
-// or the events "opened" and "closed".
+// or the events "opened" and "closed". It runs OnMenu when that opens or
+// closes the menu.
 //
 // KDE Plasma calls AboutToShow as the menu opens and sends "opened" right
 // after. GNOME's AppIndicator extension sends "opened" first, and also
 // calls AboutToShow once as it loads the menu, with nothing opened: so an
 // AboutToShow that no "opened" follows counts as closed after openWait.
 func (t *Tray) menuEvent(what string) {
-	t.mu.Lock()
+	t.menuMu.Lock()
+	defer t.menuMu.Unlock()
 	if what != "AboutToShow" {
+		t.mu.Lock()
 		t.stopMenuWait()
+		t.mu.Unlock()
 	}
-	was := t.menuOpen
-	t.menuOpen = what != "closed"
-	if what == "AboutToShow" && !was && !t.closed {
+	if !t.setMenuOpen(what) || what != "AboutToShow" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed {
+		// The wait starts once OnMenu has returned: an "opened" that is
+		// already on its way is read after this call's answer.
 		t.menuWaits++
 		n := t.menuWaits
 		t.menuWait = time.AfterFunc(openWait, func() { t.menuNotOpened(n) })
-	}
-	t.mu.Unlock()
-	if what == "closed" {
-		t.showPending()
 	}
 }
 
 // menuNotOpened ends an opening that no "opened" followed, when wait n
 // is over.
 func (t *Tray) menuNotOpened(n uint64) {
+	t.menuMu.Lock()
+	defer t.menuMu.Unlock()
 	t.mu.Lock()
 	// Else "opened" or "closed" came, or Close.
 	current := t.menuWait != nil && t.menuWaits == n
 	if current {
 		t.menuWait = nil
-		t.menuOpen = false
 	}
 	t.mu.Unlock()
 	if current {
-		t.showPending()
+		t.setMenuOpen("closed")
 	}
+}
+
+// setMenuOpen runs OnMenu if what (see menuEvent) is news and the Tray is
+// not closed, and reports whether it was. menuMu is held, mu is not.
+func (t *Tray) setMenuOpen(what string) bool {
+	open := what != "closed"
+	t.mu.Lock()
+	if t.closed || t.menuOpen == open {
+		t.mu.Unlock()
+		return false
+	}
+	t.menuOpen = open
+	switch what {
+	case "AboutToShow":
+		t.menuState = menuAsked
+	case "opened":
+		t.menuState = menuOpening
+	default:
+		t.menuState = menuClosed
+	}
+	t.mu.Unlock()
+	if t.o.OnMenu != nil {
+		t.o.OnMenu(open)
+	}
+	if !open {
+		t.showPending()
+		return true
+	}
+	t.mu.Lock()
+	t.menuState = menuShown
+	t.mu.Unlock()
+	return true
 }
 
 // stopMenuWait ends the wait for "opened"; mu is held.
@@ -698,7 +761,7 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				if ev == "clicked" {
 					return nil, t.click(id)
 				}
-				// Other ids are submenus.
+				// Other ids are submenus, which OnMenu does not tell of.
 				if id == 0 && (ev == "opened" || ev == "closed") {
 					t.menuEvent(ev)
 				}

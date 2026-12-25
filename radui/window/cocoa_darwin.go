@@ -4,14 +4,18 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/mainloop"
+	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -43,8 +47,8 @@ func cocoaOrNil(b *cocoaBackend, err error) (backend, error) {
 //     NSMutableArray with action addObject:, so a click appends the
 //     sender to the array, which wait inspects;
 //   - shows frames by setting an IOSurface as the content view's layer
-//     contents, and paces Present with a timer at the screen's refresh
-//     rate.
+//     contents, and paces Present by the screen's refreshes, or a timer
+//     where macOS doesn't tell of them (cocoaclock_darwin.go).
 //
 // Known limits: AppKit runs its own loop while a window is being moved
 // or live-resized, so content is not redrawn until the mouse goes up.
@@ -65,7 +69,8 @@ type cocoaBackend struct {
 	sheetKey     uint16 // code + 1 of the key last pressed in a native sheet, until its release
 	kbFocus      *cocoaWindow
 	cursorHidden bool
-	plock        cocoaLock // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	plock        cocoaLock            // pointer lock and custom cursors (cocoapointerlock_darwin.go)
+	fileCursors  map[string]darwin.ID // the system's, by folder name (cocoacursor_darwin.go)
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
@@ -80,6 +85,9 @@ type cocoaBackend struct {
 	pen          macPen         // pen and trackpad pinch (cocoatouch_darwin.go)
 	delegate     appDelegate    // NSApp's delegate, for ReopenEvent (cocoaapp_darwin.go)
 	loop         *mainloop.Loop // work for this thread from other goroutines (widget/print)
+
+	renderers  renderDisplays[render.Display]
+	renderWake chan struct{} // a Renderer may be ready (cocoarender_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -88,7 +96,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	b := &cocoaBackend{app: a}
+	b := &cocoaBackend{app: a, renderWake: make(chan struct{}, 1)}
 	b.nsapp = darwin.Class("NSApplication").Send("sharedApplication")
 	if b.nsapp == 0 {
 		return nil, errors.New("window: no NSApplication")
@@ -110,6 +118,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
 	b.setAppDelegate()
 	b.nsapp.Send("finishLaunching")
+	b.setQuitHandler() // after AppKit has installed its own
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	b.loop = mainloop.Open(b.wake, b.runModal)
 	return b, nil
@@ -135,6 +144,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 func (b *cocoaBackend) close() {
 	b.loop.Close()
 	b.commitSize()
+	b.renderers.close()
 	b.secure.set(false)
 	b.closePointerLock()
 	b.closeAppDelegate()
@@ -210,6 +220,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 	if timeout > 0 {
 		deadline = time.Now().Add(timeout)
 	}
+	b.startQuitGrace()
 	for {
 		pool := darwin.PoolPush()
 		// Wait for the first event, no longer than the timeout, the next
@@ -220,11 +231,14 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 			limit = max(time.Until(deadline), 0)
 		}
 		for _, cw := range b.windows {
-			if cw.frameWait {
-				if d := max(time.Until(cw.nextFrame), 0); limit < 0 || d < limit {
+			if cw.pace.waiting {
+				if d := cw.pace.left(&cw.clock, refreshTime()); limit < 0 || d < limit {
 					limit = d
 				}
 			}
+		}
+		if d := b.sheetWait(); d >= 0 && (limit < 0 || d < limit) {
+			limit = d
 		}
 		if o := b.dnd.own; o != nil && !o.restAt.IsZero() {
 			if d := max(time.Until(o.restAt), 0); limit < 0 || d < limit {
@@ -244,9 +258,9 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		b.drain(date)
 		b.shareAtRest()
 		b.loop.Run()
-		held := b.sizing.win != nil && b.sizing.win.frameWait
+		held := b.sizing.win != nil && b.sizing.win.waitsForFrame()
 		b.pollState()
-		if held && b.sizing.win != nil && !b.sizing.win.frameWait {
+		if held && b.sizing.win != nil && !b.sizing.win.waitsForFrame() {
 			// The drags that eventMask held back. An app that paints
 			// all the time would wait for its next frame again before
 			// they had a turn.
@@ -259,6 +273,7 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 		}
 		b.finishOwnDrag()
 		b.settleDrop()
+		b.endIgnoredQuit()
 		darwin.PoolPop(pool)
 		// App.Post's wake-up event only ends the wait if the posted
 		// events are queued, as the other backends do (#195).
@@ -276,15 +291,10 @@ func (b *cocoaBackend) wait(timeout time.Duration) error {
 // pollState reports changes AppKit made without telling us: sizes,
 // scales, key window, frame timers and clicked close buttons or menus.
 func (b *cocoaBackend) pollState() {
-	now := time.Now()
 	var key *cocoaWindow
 	b.pollSheets()
 	for _, cw := range b.windows {
 		cw.sync()
-		if cw.frameWait && !now.Before(cw.nextFrame) {
-			cw.frameWait = false
-			cw.w.frameReady = true
-		}
 		if cw.win.SendBool("isKeyWindow") {
 			key = cw
 		}
@@ -316,7 +326,11 @@ func (b *cocoaBackend) pollState() {
 		cw.pollSources()
 	}
 	b.checkGrab()
-	b.drainStub()
+	b.drainStub() // the screen's refreshes too
+	for _, cw := range b.windows {
+		cw.pollPace()
+		cw.pollRender()
+	}
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
@@ -324,6 +338,9 @@ func (b *cocoaBackend) pollState() {
 			continue
 		}
 		if b.isScreenNote(sender) {
+			for _, cw := range b.windows {
+				cw.readInterval()
+			}
 			b.app.push(MonitorEvent{})
 			continue
 		}
@@ -744,7 +761,8 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 		b.trackKey(code, false)
 	}
 	key := macKey(code, b.keys.TranslatePlain(code))
-	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods})
+	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods,
+		Layout: macLayout(code, b.mods, pressed)})
 	if !pressed || ev == 0 {
 		return
 	}
@@ -846,24 +864,39 @@ type cocoaWindow struct {
 	curView  *gfx.Surface
 	// views holds the one gfx.Surface handed out for each IOSurface,
 	// so that it can be emptied before the IOSurface is released (#158).
-	views     map[*darwin.Surface]*gfx.Surface
-	shown     *darwin.Surface
-	frameWait bool
-	nextFrame time.Time
-	interval  time.Duration
+	views map[*darwin.Surface]*gfx.Surface
+	shown *darwin.Surface
+	last  *darwin.Surface // the one that previousFrame has locked, or nil
+	pace  framePace       // the next frame's time
+	clock cocoaClock      // cocoaclock_darwin.go
+	gpu   cocoaRender     // cocoarender_darwin.go
 
 	cursor    Cursor
 	inContent bool
 	held      []Button
+	fingers   bool // a touchpad scroll the app knows of has not ended
 
 	parent    *cocoaWindow // of a popup
 	owner     *cocoaWindow // Options.Owner (cocoaowned_darwin.go)
 	attached  bool         // a child window of owner now
+	title     titleStyle   // cocoatitlebar_darwin.go
+	floating  cocoaPlace   // from before the window was zoomed
+	restyled  bool         // title has changed since then
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
 	keepAbove bool         // SetKeepAbove(true)
+	fx        cocoaEffects // see-through and blurred (cocoaeffects_darwin.go)
 	grab      bool
 	dismissed bool
+
+	// Sheets (cocoaownedsheet_darwin.go): whether the window shows as
+	// one, the sheets it takes as an owner, and the one on its way out.
+	asSheet     bool
+	sheets      sheetQueue[*cocoaWindow]
+	endingSheet darwin.ID // retained (setEndingSheet)
+	// seenVisible: the window has been on screen since it opened or was
+	// shown (macSuspended).
+	seenVisible bool
 
 	text   *TextInputSpec // input method support, when enabled
 	marked string         // the input method's uncommitted text
@@ -887,12 +920,17 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if win == 0 {
 		return nil, errors.New("window: NSWindow init failed")
 	}
-	cw := &cocoaWindow{b: b, w: w, win: win, interval: time.Second / 60, ownCloseKey: o.HandleCloseKey}
+	cw := &cocoaWindow{b: b, w: w, win: win, pace: framePace{interval: time.Second / 60}, ownCloseKey: o.HandleCloseKey}
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
-	if o.CustomTitleBar {
-		customTitleStyle(win) // cocoatitlebar_darwin.go
+	if sheetWanted(o) {
+		// A sheet has no title bar to drag or double-click, also after
+		// SetDecorated.
+		w.customOption, w.customTitle = false, false
+	}
+	if cw.title = w.titleStyle(); cw.title != titleSystem {
+		setTitleStyle(win, cw.title) // cocoatitlebar_darwin.go
 	}
 	if o.MinWidth > 0 || o.MinHeight > 0 {
 		win.Send("setContentMinSize:", darwin.Size{W: float64(max(o.MinWidth, 1)), H: float64(max(o.MinHeight, 1))})
@@ -923,20 +961,22 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	cw.closeBtn = win.Send("standardWindowButton:", 0)
 	cw.closeBtn.Send("setTarget:", b.actions)
 	cw.closeBtn.Send("setAction:", darwin.Sel("addObject:"))
-	if scr := win.Send("screen"); scr != 0 && scr.SendBool("respondsToSelector:", darwin.Sel("maximumFramesPerSecond")) {
-		if fps := scr.SendUint("maximumFramesPerSecond"); fps >= 24 && fps <= 1000 {
-			cw.interval = time.Second / time.Duration(fps)
-		}
-	}
+	cw.readInterval()
 	if !cw.attachOwned(o) && !cw.placeStart(o) { // cocoaowned_darwin.go
 		win.Send("center")
 	}
+	if o.Maximized && !cw.asSheet {
+		// Before the window is on the screen, so it is not seen growing.
+		// AppKit keeps the frame it has now to go back to.
+		cw.zoom()
+	}
 	if startsDown(o) { // its owner is minimized: shown when it is restored
 		w.hidden, w.hiddenByOwner = true, true
-	} else {
+	} else if !cw.asSheet { // a sheet is put up at the next Poll
 		win.Send("makeKeyAndOrderFront:", darwin.ID(0))
 	}
 	b.windows = append(b.windows, cw)
+	b.delegate.quit.opened()
 	b.observeWindow(win)
 	w.width, w.height = 0, 0 // so sync reports the first size
 	cw.sync()
@@ -947,6 +987,8 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.syncFloating()
+	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
 	nw, nh := max(1, int(math.Round(fr.Size.W))), max(1, int(math.Round(fr.Size.H)))
 	s := cw.win.SendFloat("backingScaleFactor")
@@ -964,32 +1006,35 @@ func (cw *cocoaWindow) sync() {
 		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 		w.wantFrame()
 	}
-	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
 	w.setState(WindowState{
-		Maximized:  !full && cw.win.SendBool("isZoomed"),
+		Maximized:  !full && !cw.asSheet && cw.win.SendBool("isZoomed"),
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
 	cw.followMinimize(w.state.Minimized) // cocoaowned_darwin.go
+	cw.syncSuspended()
 	cw.checkScreen()
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
-	if cw.win.SendBool("isZoomed") != on {
-		cw.win.Send("zoom:", darwin.ID(0))
+	if !cw.asSheet && cw.win.SendBool("isZoomed") != on {
+		cw.zoom()
 	}
 	cw.sync()
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
-	const styleFullScreen = 1 << 14
-	if (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
+	if !cw.asSheet && (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
 		cw.win.Send("toggleFullScreen:", darwin.ID(0))
 	}
 }
 
-func (cw *cocoaWindow) minimize() { cw.win.Send("miniaturize:", darwin.ID(0)) }
+func (cw *cocoaWindow) minimize() {
+	if !cw.asSheet {
+		cw.win.Send("miniaturize:", darwin.ID(0))
+	}
+}
 
 // pos returns the event's location in content coordinates, top-left
 // origin, and whether it is inside the content.
@@ -1126,7 +1171,8 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
-		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet {
+		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet ||
+			w.asSheet && !w.win.SendBool("isVisible") { // waits its turn
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {
@@ -1179,7 +1225,9 @@ func (cw *cocoaWindow) leave() {
 
 func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	x, y, inside := cw.pos(ev)
-	if !inside && len(cw.held) == 0 {
+	phase := ev.SendUint("phase")
+	// The end of a scroll the app was told of counts from outside too.
+	if !inside && len(cw.held) == 0 && !(cw.fingers && phase&nsPhaseOver != 0) {
 		return
 	}
 	dx, dy := ev.SendFloat("scrollingDeltaX"), ev.SendFloat("scrollingDeltaY")
@@ -1187,12 +1235,14 @@ func (cw *cocoaWindow) scroll(ev darwin.ID) {
 	if precise {
 		dx, dy = dx/10, dy/10 // points to lines, matching the Wayland backend
 	}
-	if dx == 0 && dy == 0 {
+	end, momentum, report := cocoaScroll(phase, ev.SendUint("momentumPhase"), dx != 0 || dy != 0, &cw.fingers)
+	if !report {
 		return
 	}
+	at := time.Duration(ev.SendFloat("timestamp") * float64(time.Second)) // since the system started
 	// AppKit's deltas are content motion (positive y moves content down,
 	// which scrolls up); ours are scroll direction.
-	cw.b.app.push(ScrollEvent{cw.w, -dx, -dy, precise, x, y, cw.b.mods})
+	cw.b.app.push(ScrollEvent{Window: cw.w, DX: -dx, DY: -dy, Precise: precise, X: x, Y: y, Mods: cw.b.mods, Time: at, End: end, Momentum: momentum})
 }
 
 func (cw *cocoaWindow) applyCursor() {
@@ -1208,31 +1258,15 @@ func (cw *cocoaWindow) applyCursor() {
 			return
 		}
 	}
-	name := "arrowCursor"
-	switch cw.cursor {
-	case CursorText:
-		name = "IBeamCursor"
-	case CursorPointer:
-		name = "pointingHandCursor"
-	case CursorCrosshair:
-		name = "crosshairCursor"
-	case CursorMove:
-		name = "openHandCursor"
-	case CursorNotAllowed:
-		name = "operationNotAllowedCursor"
-	case CursorResizeEW:
-		name = "resizeLeftRightCursor"
-	case CursorResizeNS:
-		name = "resizeUpDownCursor"
-	case CursorResizeNESW:
-		name = "_windowResizeNorthEastSouthWestCursor"
-	case CursorResizeNWSE:
-		name = "_windowResizeNorthWestSouthEastCursor"
+	if c := b.fileCursor(cw.cursor); c != 0 {
+		c.Send("set")
+		return
 	}
 	cls := darwin.Class("NSCursor")
-	if !cls.SendBool("respondsToSelector:", darwin.Sel(name)) {
-		name = "arrowCursor"
-	}
+	name := cursorTable[resolveCursor(cw.cursor, func(c Cursor) bool {
+		n := cursorTable[c].ns
+		return n != "" && cls.SendBool("respondsToSelector:", darwin.Sel(n))
+	})].ns
 	cls.Send(name).Send("set")
 }
 
@@ -1249,6 +1283,7 @@ func (b *cocoaBackend) showCursor(show bool) {
 }
 
 func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
+	stopRender(cw)
 	if cw.cur != nil {
 		return cw.curView, nil
 	}
@@ -1307,26 +1342,29 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	if err != nil {
 		return nil, err
 	}
-	cw.cur = pick
-	v := gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
-	if old := cw.views[pick]; old != nil {
-		// Re-point the Surface the app may still hold from an earlier
-		// frame, so that releaseView can empty it.
-		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
-		old.ResetState()
-		v = old
-	} else {
-		if cw.views == nil {
-			cw.views = map[*darwin.Surface]*gfx.Surface{}
-		}
-		cw.views[pick] = v
-	}
-	cw.curView = v
+	cw.cur, cw.curView = pick, cw.viewOf(pick, pix)
 	cw.age = 0
 	if f := cw.frames[pick]; f != 0 {
 		cw.age = int(cw.presents + 1 - f)
 	}
 	return cw.curView, nil
+}
+
+// viewOf returns the gfx.Surface for s, whose pixels are pix now that it
+// is locked. It is the same one each time: the app may still hold it from
+// an earlier frame, and releaseView has to empty it.
+func (cw *cocoaWindow) viewOf(s *darwin.Surface, pix []byte) *gfx.Surface {
+	v := gfx.NewSurfaceFrom(pix, s.W, s.H, s.Stride)
+	if old := cw.views[s]; old != nil {
+		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
+		old.ResetState()
+		return old
+	}
+	if cw.views == nil {
+		cw.views = map[*darwin.Surface]*gfx.Surface{}
+	}
+	cw.views[s] = v
+	return v
 }
 
 // releaseView empties the Surface handed out for s before s is
@@ -1337,9 +1375,52 @@ func (cw *cocoaWindow) releaseView(s *darwin.Surface) {
 	delete(cw.views, s)
 }
 
-// previousFrame is nil: the shown IOSurface may be in use by the window
-// server, so scrolled views redraw instead.
-func (cw *cocoaWindow) previousFrame() *gfx.Surface { return nil }
+// previousFrame returns the pixels of the IOSurface that is shown, and
+// keeps it locked until the next present. The window server reads it
+// meanwhile, which a lock for reading leaves it free to do.
+func (cw *cocoaWindow) previousFrame() *gfx.Surface {
+	s := cw.shown
+	if s == nil || cw.presents == 0 || cw.frames[s] != cw.presents {
+		return nil
+	}
+	if fw, fh := cw.w.FramebufferSize(); s.W != fw || s.H != fh {
+		return nil
+	}
+	if cw.last != s {
+		cw.unlockLast()
+		pix, err := lockToRead(s)
+		if err != nil {
+			return nil // the app draws all of the frame instead
+		}
+		cw.last = s
+		return cw.viewOf(s, pix)
+	}
+	return cw.views[s]
+}
+
+// unlockLast ends what previousFrame began.
+func (cw *cocoaWindow) unlockLast() {
+	if s := cw.last; s != nil {
+		cw.last = nil
+		ffi.Call(darwin.Func("IOSurfaceUnlock"), s.Ref, lockReadOnly, 0)
+	}
+}
+
+const lockReadOnly = 1 // kIOSurfaceLockReadOnly
+
+// lockToRead is s.Lock for reading only: the system then doesn't take the
+// pixels for changed. End it with unlockLast.
+func lockToRead(s *darwin.Surface) ([]byte, error) {
+	if r := int32(ffi.Call(darwin.Func("IOSurfaceLock"), s.Ref, lockReadOnly, 0)); r != 0 {
+		return nil, fmt.Errorf("window: IOSurfaceLock for reading: %#x", uint32(r))
+	}
+	base := ffi.Call(darwin.Func("IOSurfaceGetBaseAddress"), s.Ref)
+	if base == 0 {
+		ffi.Call(darwin.Func("IOSurfaceUnlock"), s.Ref, lockReadOnly, 0)
+		return nil, errors.New("window: an IOSurface with no base address")
+	}
+	return unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), base)), s.Stride*s.H), nil
+}
 
 func (cw *cocoaWindow) framebufferAge() int {
 	if cw.cur == nil {
@@ -1348,39 +1429,28 @@ func (cw *cocoaWindow) framebufferAge() int {
 	return cw.age
 }
 
-// present shows the current surface. The layer always composites its
-// whole contents, so damage changes nothing here.
+// present shows the current surface.
 func (cw *cocoaWindow) present(damage []gfx.Rect) error {
+	cw.gpu.wanted, cw.gpu.asked = cw.gpu.asked, false
+	if cw.gpu.canvas != nil {
+		cw.presentRender(damage)
+		return nil
+	}
 	if _, err := cw.framebuffer(); err != nil {
 		return err
 	}
 	s := cw.cur
 	s.Unlock()
+	cw.unlockLast()
 	cw.cur, cw.curView = nil, nil
-	tx := darwin.Class("CATransaction")
-	tx.Send("begin")
-	tx.Send("setDisableActions:", true) // no cross-fade between frames
-	cw.layer.Send("setContentsScale:", cw.w.scale)
-	cw.layer.Send("setContents:", darwin.ID(s.Ref))
-	if s == cw.shown && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
-		cw.layer.Send("setContentsChanged")
-	}
-	tx.Send("commit")
+	cw.showContents(s.Ref, s == cw.shown)
 	cw.shown = s
 	if cw.frames == nil {
 		cw.frames = map[*darwin.Surface]uint64{}
 	}
 	cw.presents++
 	cw.frames[s] = cw.presents
-	if !cw.frameWait {
-		cw.frameWait = true
-		now := time.Now()
-		next := cw.nextFrame.Add(cw.interval)
-		if cw.b.sizing.win != cw || !next.After(now) {
-			next = now.Add(cw.interval)
-		} // else the time to paint does not slow a resize down
-		cw.nextFrame = next
-	}
+	cw.wait()
 	return nil
 }
 
@@ -1443,6 +1513,7 @@ func (cw *cocoaWindow) close() {
 		cw.cur.Unlock()
 		cw.cur = nil
 	}
+	cw.unlockLast()
 	if b.dnd.win == cw {
 		b.forgetDrop()
 	}
@@ -1453,6 +1524,8 @@ func (cw *cocoaWindow) close() {
 		b.dnd.backOver = nil
 	}
 	b.ownDragClosed(cw)
+	stopRender(cw)
+	cw.clock.close()
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {
 		cw.closeBtn.Send("setTarget:", darwin.ID(0))
@@ -1463,12 +1536,14 @@ func (cw *cocoaWindow) close() {
 	b.unobserveWindow(cw.win)
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner()
+	cw.setEndingSheet(0) // its own sheets are closed
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	if wasKey {
 		cw.passKey()
 	}
 	cw.win.Release()
+	cw.fx.release()
 	cw.view.Release()
 	for _, s := range cw.surfaces {
 		cw.releaseView(s)
@@ -1481,9 +1556,18 @@ func (cw *cocoaWindow) close() {
 			break
 		}
 	}
+	if cw.w.renderer != nil {
+		left := make([]*Window, 0, len(b.windows))
+		for _, x := range b.windows {
+			left = append(left, x.w)
+		}
+		b.renderers.drop(cw.w.renderer, left)
+	}
 }
 
-func (cw *cocoaWindow) pending() bool { return cw.frameWait }
+func (cw *cocoaWindow) pending() bool {
+	return cw.pace.waiting || cw.gpu.wanted && cw.gpu.canvas == nil && cw.startRender() && !renderReady(cw)
+}
 
 // --- clipboard ---
 

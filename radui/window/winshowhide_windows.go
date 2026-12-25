@@ -9,6 +9,10 @@ import "git.radon.win/radon/radgo/radlib/sys/win32"
 // tests, on GitHub's runners and a real Windows 11 PC; the others are
 // untested.
 
+// wmShowWindow comes before Windows shows or hides a window for another
+// one's sake, among others.
+const wmShowWindow = 0x0018
+
 func (ww *winWindow) hide() {
 	ww.releaseOwner() // before the window goes (win32owned_windows.go)
 	win32.ShowWindow(ww.hwnd, win32.SW_HIDE)
@@ -18,6 +22,7 @@ func (ww *winWindow) show() {
 	// SW_SHOWNA: shown in its old place and state, without taking
 	// activation; Activate does that.
 	win32.ShowWindow(ww.hwnd, win32.SW_SHOWNA)
+	ww.ownerDown = false
 	ww.holdOwner()
 	ww.sync()
 }

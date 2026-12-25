@@ -189,7 +189,7 @@ func (s *SheetWriter) AddComment(c Comment) error {
 		return fmt.Errorf("xlsx: comment cell %d,%d out of range", c.Col, c.Row)
 	}
 	if len(s.comments) >= maxImages {
-		return errors.New("xlsx: too many comments")
+		return fmt.Errorf("%w: too many comments", ErrTooLarge)
 	}
 	if utf16Len(c.Text) > 32767 {
 		return errors.New("xlsx: comment longer than 32767 characters")

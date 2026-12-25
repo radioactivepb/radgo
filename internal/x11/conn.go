@@ -99,7 +99,9 @@ type Conn struct {
 	// shapeInput: SHAPE 1.1 or later (input shapes) is there: 0 not
 	// asked yet, 1 yes, -1 no (ClearInputShape).
 	shapeInput int8
-	closeOne   sync.Once
+	// xkb is the same for XKEYBOARD, once UseExtension has been asked.
+	xkb      int8
+	closeOne sync.Once
 }
 
 // Extension is a QueryExtension answer.

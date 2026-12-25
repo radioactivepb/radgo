@@ -13,30 +13,33 @@ import (
 // AutoCAD 2004 worked out for the same text in Arial (#11). A file that
 // gives the alignment point as the start shows all of it starting there.
 func TestAlignedText(t *testing.T) {
+	t.Parallel()
 	pt := func(x, y float64) drawing.Point { return drawing.Point{X: x, Y: y} }
-	for _, c := range []struct {
-		text  drawing.Text
-		start drawing.Point
-		width float64
-	}{
-		{drawing.Text{Value: "ends at cross", HAlign: drawing.AlignRight, Align: pt(325, 156)}, pt(291.7667, 156), 1},
-		{drawing.Text{Value: "centred on cross", HAlign: drawing.AlignCenter, Align: pt(325, 144)}, pt(304.3452, 144), 1},
-		{drawing.Text{Value: "middle on cross", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle, Align: pt(325, 130)}, pt(305.4338, 128), 1},
-		{drawing.Text{Value: "fitted between crosses", HAlign: drawing.AlignFit, Insert: pt(280, 114), Align: pt(370, 114)}, pt(280, 114), 1.6187368},
-	} {
-		for _, insert := range []drawing.Point{c.text.Insert, c.text.Align, c.start, pt(-900, 3)} {
-			if c.text.HAlign == drawing.AlignFit {
-				insert = c.text.Insert // the first of the two points
-			}
-			e := c.text
-			e.Insert, e.Height = insert, 4
-			d, err := Read(bytes.NewReader(mustWrite(t, &drawing.Drawing{Entities: []drawing.Entity{&e}})), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			g := d.Entities[0].(*drawing.Text)
-			if math.Hypot(g.Insert.X-c.start.X, g.Insert.Y-c.start.Y) > 0.002 || math.Abs(g.WidthScale-c.width) > 1e-4 || g.Align != c.text.Align || g.Height != 4 {
-				t.Errorf("%q with start %v: starts at %v, want %v; width factor %v, want %v", e.Value, insert, g.Insert, c.start, g.WidthScale, c.width)
+	for _, ver := range []Version{R2000, R2004} {
+		for _, c := range []struct {
+			text  drawing.Text
+			start drawing.Point
+			width float64
+		}{
+			{drawing.Text{Value: "ends at cross", HAlign: drawing.AlignRight, Align: pt(325, 156)}, pt(291.7667, 156), 1},
+			{drawing.Text{Value: "centred on cross", HAlign: drawing.AlignCenter, Align: pt(325, 144)}, pt(304.3452, 144), 1},
+			{drawing.Text{Value: "middle on cross", HAlign: drawing.AlignCenter, VAlign: drawing.VAlignMiddle, Align: pt(325, 130)}, pt(305.4338, 128), 1},
+			{drawing.Text{Value: "fitted between crosses", HAlign: drawing.AlignFit, Insert: pt(280, 114), Align: pt(370, 114)}, pt(280, 114), 1.6187368},
+		} {
+			for _, insert := range []drawing.Point{c.text.Insert, c.text.Align, c.start, pt(-900, 3)} {
+				if c.text.HAlign == drawing.AlignFit {
+					insert = c.text.Insert // the first of the two points
+				}
+				e := c.text
+				e.Insert, e.Height = insert, 4
+				d, err := Read(bytes.NewReader(mustWriteAs(t, &drawing.Drawing{Entities: []drawing.Entity{&e}}, ver)), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				g := d.Entities[0].(*drawing.Text)
+				if math.Hypot(g.Insert.X-c.start.X, g.Insert.Y-c.start.Y) > 0.002 || math.Abs(g.WidthScale-c.width) > 1e-4 || g.Align != c.text.Align || g.Height != 4 {
+					t.Errorf("%v, %q with start %v: starts at %v, want %v; width factor %v, want %v", ver, e.Value, insert, g.Insert, c.start, g.WidthScale, c.width)
+				}
 			}
 		}
 	}

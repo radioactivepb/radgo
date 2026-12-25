@@ -51,15 +51,28 @@ type x11TitleBar struct {
 	swallow uint32
 }
 
-// setNoDecorations sets _MOTIF_WM_HINTS to "no decorations".
-func (ww *x11Window) setNoDecorations() {
+// decorationsChanged asks for the window manager's decorations or for none.
+func (ww *x11Window) decorationsChanged() {
+	ww.w.setSystemTitleBar(true)
+	ww.setDecorations(!ww.w.undecorated && !ww.w.customTitle)
+	ww.b.c.Flush()
+}
+
+var _ decorationsBackend = (*x11Window)(nil)
+
+// setDecorations sets _MOTIF_WM_HINTS to all decorations or none.
+func (ww *x11Window) setDecorations(on bool) {
 	c := ww.b.c
 	atom, err := c.InternAtom("_MOTIF_WM_HINTS", false)
 	if err != nil {
 		return
 	}
 	const hintsDecorations = 2
-	c.ChangeProperty32(ww.id, atom, atom, hintsDecorations, 0, 0, 0, 0) // flags, functions, decorations, input mode, status
+	all := uint32(0)
+	if on {
+		all = 1
+	}
+	c.ChangeProperty32(ww.id, atom, atom, hintsDecorations, 0, all, 0, 0) // flags, functions, decorations, input mode, status
 }
 
 // resizeDir returns the _NET_WM_MOVERESIZE size direction for logical

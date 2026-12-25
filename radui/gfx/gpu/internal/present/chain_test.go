@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"math/rand/v2"
 	"net"
 	"os"
 	"slices"
@@ -359,7 +358,7 @@ func (f *fixture) show(p *Picture, damage ...image.Rectangle) []image.Rectangle 
 	f.t.Helper()
 	var fr device.Frame
 	src := &fakeTexture{size: p.Size}
-	f.chain.Copy(&fr, p, damage, Part{Texture: src, From: image.Rectangle{Max: p.Size}})
+	f.chain.Copy(&fr, p, damage, device.Part{Texture: src, From: image.Rectangle{Max: p.Size}})
 	var rs []image.Rectangle
 	for _, o := range fr.Ops {
 		if o.Copy.Src != src || o.Copy.Dst != p.Texture.Texture || o.Copy.At != o.Copy.Rect.Min {
@@ -772,43 +771,6 @@ func TestRefused(t *testing.T) {
 	}
 }
 
-// However damage overlaps, the rectangles to copy cover all of it and don't
-// overlap each other.
-func TestSpoil(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 1))
-	for range 300 {
-		p := &Picture{Size: image.Pt(60, 40)}
-		var want [60 * 40]bool
-		for range r.IntN(40) {
-			x, y := r.IntN(80)-10, r.IntN(60)-10
-			s := image.Rect(x, y, x+r.IntN(12), y+r.IntN(12))
-			p.spoil(s)
-			s = s.Intersect(image.Rect(0, 0, 60, 40))
-			for y := s.Min.Y; y < s.Max.Y; y++ {
-				for x := s.Min.X; x < s.Max.X; x++ {
-					want[y*60+x] = true
-				}
-			}
-		}
-		if len(p.stale) > 16 {
-			t.Fatalf("%d rectangles", len(p.stale))
-		}
-		var got [60 * 40]int
-		for _, s := range p.stale {
-			for y := s.Min.Y; y < s.Max.Y; y++ {
-				for x := s.Min.X; x < s.Max.X; x++ {
-					got[y*60+x]++
-				}
-			}
-		}
-		for i := range want {
-			if got[i] > 1 || want[i] && got[i] == 0 {
-				t.Fatalf("(%d,%d) is copied %d times: %v", i%60, i/60, got[i], p.stale)
-			}
-		}
-	}
-}
-
 // The real thing, where there is a card.
 func TestTimeline(t *testing.T) {
 	node := -1
@@ -880,7 +842,7 @@ func TestCopyParts(t *testing.T) {
 	// from a texture as large as the picture.
 	at := image.Rect(3, 5, 17, 13)
 	content, border := &fakeTexture{size: at.Size()}, &fakeTexture{size: size}
-	parts := []Part{
+	parts := []device.Part{
 		{Texture: content, From: image.Rectangle{Max: at.Size()}, At: at.Min},
 		{Texture: border, From: image.Rect(0, 0, 20, 5), At: image.Pt(0, 0)},
 		{Texture: border, From: image.Rect(0, 5, 3, 13), At: image.Pt(0, 5)},

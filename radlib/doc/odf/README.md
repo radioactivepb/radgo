@@ -32,13 +32,13 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read, so a written file reads back to the same model.
+Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and the Style of cells without content, which ReadSpreadsheet does not give. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
 
-Not supported: presentations and drawings, encrypted files, writing flat XML files, and recalculating formulas.
+Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 ## Index
 
@@ -46,12 +46,15 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [Variables](<#variables>)
 - [func ReadText(r io.ReaderAt, size int64, opt \*Options) (\*docx.Document, error)](<#ReadText>)
 - [func ReadTextFile(name string, opt \*Options) (\*docx.Document, error)](<#ReadTextFile>)
+- [func WriteFlatText(w io.Writer, d \*docx.Document) error](<#WriteFlatText>)
 - [func WriteText(w io.Writer, d \*docx.Document) error](<#WriteText>)
+- [type Align](<#Align>)
 - [type Cell](<#Cell>)
   - [func (c Cell) Bool() (bool, bool)](<#Cell.Bool>)
   - [func (c Cell) Duration() (time.Duration, bool)](<#Cell.Duration>)
   - [func (c Cell) Float() (float64, bool)](<#Cell.Float>)
   - [func (c Cell) Time() (time.Time, bool)](<#Cell.Time>)
+- [type CellStyle](<#CellStyle>)
 - [type Options](<#Options>)
 - [type Sheet](<#Sheet>)
   - [func (s \*Sheet) Strings() [][]string](<#Sheet.Strings>)
@@ -59,6 +62,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func ReadSpreadsheet(r io.ReaderAt, size int64, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheet>)
   - [func ReadSpreadsheetFile(name string, opt \*Options) (\*Spreadsheet, error)](<#ReadSpreadsheetFile>)
   - [func (s \*Spreadsheet) Write(w io.Writer) error](<#Spreadsheet.Write>)
+  - [func (s \*Spreadsheet) WriteFlat(w io.Writer) error](<#Spreadsheet.WriteFlat>)
+- [type VAlign](<#VAlign>)
 
 
 ## Constants
@@ -77,7 +82,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, or a text document whose tables expand to more than MaxCells cells.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -90,7 +95,9 @@ var ErrTooLarge = errors.New("odf: document too large")
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
 ```
 
-ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, and the document properties. Tracked deletions, comments, headers and footers are left out.
+ReadText reads an OpenDocument text document into the docx package's document model, so it can be turned into text (Document.Text), Markdown (Document.Markdown) or a Word file (Document.Write). It reads headings, paragraphs with character formatting resolved through styles, lists (nesting, numbering, start values), links, tables with merged cells, images, footnotes and endnotes, sections and indexes, comments, headers and footers, and the document properties. Tracked deletions are left out.
+
+Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them, with Parent and Done for replies and resolved comments. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.6.)
 
 Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
 
@@ -138,6 +145,17 @@ Title words
 </p>
 </details>
 
+<a name="WriteFlatText"></a>
+## func WriteFlatText
+
+```go
+func WriteFlatText(w io.Writer, d *docx.Document) error
+```
+
+WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times, and at most 512 MiB of pictures are written: past that WriteFlatText returns an error wrapping ErrTooLarge. A flat file is one part to a reader, so ReadText refuses one over Options.MaxPartSize (256 MiB by default, which about 190 MiB of pictures reach, as base64 makes them a third larger) unless given a larger one. WriteText holds each picture once and apart from the text.
+
+Experimental: new in 0.6.
+
 <a name="WriteText"></a>
 ## func WriteText
 
@@ -145,9 +163,11 @@ Title words
 func WriteText(w io.Writer, d *docx.Document) error
 ```
 
-WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
+WriteText writes d as an OpenDocument text file (.odt): paragraphs with their styles, headings and alignment; run formatting (bold, italic, underline, strike, superscript, subscript, font, colour, highlight, code); lists with their nesting, numbering and start values; tables with header rows and merged cells; links; images; footnotes and endnotes; page size and margins; headers and footers; comments, as annotations; and the document properties. Page\-number and page\-count fields become ODF fields; other fields are written as their text. A page break starts a new paragraph on a new page.
 
-Left out, as ReadText does not read them: headers and footers, sections after the first (the last section's page is used, as Document.Write does), comments, and table styles. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it, as Document.Write does. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+The page, headers and footers are those of the last section (Document.Section); earlier sections are not written. Left out, as ReadText does not read them: table styles, columns and page borders (docx.Section). Comments that no run marks are left out, but for replies, which go with their thread's first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment (Done) are written as LibreOffice writes them, in its extension attributes; a reply to a reply answers the thread's first comment, as in Word. ODF comments hold paragraphs and lists only, so headings in one are written as paragraphs and a table's cells as paragraphs in turn, and headers and footers hold no comments or notes. Text\-box content is written as ordinary paragraphs after the paragraph that anchors it. A paragraph style that is not a heading is written as a named style of that name, with no formatting of its own.
+
+A picture whose name an earlier one has is given a number after it, as LibreOffice can drop one of two pictures with one name.
 
 Images whose size is 0 are shown at their pixel size at 96 dpi; those that are not PNG, JPEG or GIF and have no size are 1 inch square.
 
@@ -199,6 +219,31 @@ Plain and **bold**
 </p>
 </details>
 
+<a name="Align"></a>
+## type Align
+
+Align is a cell's horizontal text alignment: "", "left", "center", "right" or "justify".
+
+Experimental: new in 0.6.
+
+```go
+type Align string
+```
+
+<a name="AlignDefault"></a>Horizontal alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    AlignDefault Align = ""        // text left, numbers right
+    AlignLeft    Align = "left"    // at the left
+    AlignCenter  Align = "center"  // in the middle
+    AlignRight   Align = "right"   // at the right
+    AlignJustify Align = "justify" // from edge to edge
+)
+```
+
 <a name="Cell"></a>
 ## type Cell
 
@@ -222,6 +267,15 @@ type Cell struct {
     // this cell (0 or 1 for none). Covered marks cells hidden under one.
     SpanCols, SpanRows int
     Covered            bool // hidden under a merged range
+    // Style is how the cell looks, or nil for a plain cell.
+    // ReadSpreadsheet gives it on cells that have content. Cells that
+    // look the same may share one CellStyle: don't change it in place.
+    // A cell with a Style and no content is written but not read back, so
+    // a coloured empty cell is lost when a sheet is read and written
+    // again.
+    //
+    // Experimental: new in 0.6.
+    Style *CellStyle
 }
 ```
 
@@ -260,6 +314,35 @@ func (c Cell) Time() (time.Time, bool)
 ```
 
 Time returns a date cell's value, in UTC when no zone is given.
+
+<a name="CellStyle"></a>
+## type CellStyle
+
+CellStyle is how a spreadsheet cell looks. The zero value is a plain cell. Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written.
+
+Experimental: new in 0.6.
+
+```go
+type CellStyle struct {
+    Bold, Italic, Underline, Strike bool
+    Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
+    Size                            float64 // points, or 0 for the default
+    // Color is the text's colour and Fill the background's, as "RRGGBB",
+    // or "" for the default.
+    Color, Fill string
+    // Align places text across the cell and VAlign from top to bottom;
+    // AlignDefault and VAlignDefault place text and numbers as usual.
+    Align  Align
+    VAlign VAlign
+    Wrap   bool   // break long text into lines
+    Border string // "RRGGBB" of a thin line around the cell, or "" for none
+    // BorderTop, BorderRight, BorderBottom and BorderLeft are "RRGGBB"
+    // of a thin line on one side of the cell, or "". A side with "" has
+    // Border's line. ReadSpreadsheet gives Border when all four sides
+    // have a line of one colour, and the sides otherwise.
+    BorderTop, BorderRight, BorderBottom, BorderLeft string
+}
+```
 
 <a name="Options"></a>
 ## type Options
@@ -321,7 +404,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges and hidden sheets. Repeated rows and cells are expanded, and trailing empty ones dropped.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped.
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile
@@ -375,7 +458,7 @@ Formats: "1.00" is float 1
 func (s *Spreadsheet) Write(w io.Writer) error
 ```
 
-Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
+Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
 Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
 
@@ -420,5 +503,40 @@ func main() {
 
 </p>
 </details>
+
+<a name="Spreadsheet.WriteFlat"></a>
+### func (\*Spreadsheet) WriteFlat
+
+```go
+func (s *Spreadsheet) WriteFlat(w io.Writer) error
+```
+
+WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. A flat file is one part to a reader, so ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by default) unless given a larger one.
+
+Experimental: new in 0.6.
+
+<a name="VAlign"></a>
+## type VAlign
+
+VAlign is a cell's vertical text alignment: "", "top", "middle" or "bottom".
+
+Experimental: new in 0.6.
+
+```go
+type VAlign string
+```
+
+<a name="VAlignDefault"></a>Vertical alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    VAlignDefault VAlign = ""       // as usual
+    VAlignTop     VAlign = "top"    // at the top
+    VAlignMiddle  VAlign = "middle" // in the middle
+    VAlignBottom  VAlign = "bottom" // at the bottom
+)
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -158,9 +158,9 @@ type Run struct {
 	// TextBox is the content of a text box or shape anchored at this run
 	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
 	// the two Word writes for each box) and nests them at most 8 deep;
-	// Write writes the content as ordinary paragraphs after the run's
-	// paragraph. Text and Markdown leave text boxes out; TextWith and
-	// MarkdownWith include them.
+	// Write writes a text box (since 0.6; see TextBox). Text and Markdown
+	// leave text boxes out, except that Markdown keeps their pictures;
+	// TextWith and MarkdownWith include them.
 	//
 	// Experimental: new in 0.3.
 	TextBox *TextBox
@@ -168,10 +168,139 @@ type Run struct {
 
 // TextBox is the content of a text box or shape.
 //
+// Write writes a rectangular text box in the body, headers and footers.
+// Word has no text boxes inside text boxes, footnotes, endnotes or
+// comments: there the content is written as ordinary paragraphs after the
+// run's paragraph. Comment markers and note references inside a box, which
+// Word does not have either, are left out. A picture inside a box is a
+// run in the box's Blocks; before 0.6, Read returned it as a run of the
+// paragraph the box is anchored in. Markdown without
+// TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline
+// are new in 0.6 and Experimental.
+//
+// Not kept: the outline's width and dashes (Write draws 0.5 points), the
+// text's vertical alignment, and wrapping on one side only (it becomes
+// both sides). Write takes a Fill that is not a colour as none, an Outline
+// that is not one as black, and an unknown value in Float as its default.
+//
+// Read takes a box's size, place and look from its DrawingML drawing, and
+// from the VML copy only the colours the drawing leaves to the theme. It
+// also keeps the file's margins around the text, which Write writes back; a
+// box made by hand has Word's default ones (7.2 points left and right, 3.6
+// top and bottom).
+//
 // Experimental: new in 0.3.
 type TextBox struct {
 	Blocks []Block
+	// Width and Height are the box's size in points. A zero Width means
+	// the width of the text (the column, table or page); a zero Height
+	// makes a floating box grow to fit its text, and gives a box in the
+	// line a height estimated from its text.
+	//
+	// Experimental: new in 0.6.
+	Width, Height float64
+	// Float places the box at a position on the page, with the text
+	// wrapping around it; nil puts it in the line, as a large character.
+	//
+	// Experimental: new in 0.6.
+	Float *FloatPosition
+	// Fill is the background colour as RRGGBB hex, "" for none.
+	//
+	// Experimental: new in 0.6.
+	Fill string
+	// Outline is the border's colour as RRGGBB hex, "" for black, or
+	// "none" for no border.
+	//
+	// Experimental: new in 0.6.
+	Outline string
+	// insets are the file's left, top, right and bottom text margins in
+	// EMU; nil means Word's defaults.
+	insets *[4]int64
 }
+
+// FloatPosition places a floating object, today a text box, on the page.
+//
+// Experimental: new in 0.6.
+type FloatPosition struct {
+	// X and Y are the box's top-left corner, in points from the origin
+	// that HFrom and VFrom name.
+	X, Y float64
+	// HFrom is what X is measured from: OriginDefault is the column.
+	// VFrom is what Y is measured from: OriginDefault is the anchoring
+	// paragraph.
+	HFrom, VFrom Origin
+	// HAlign and VAlign align the box within HFrom and VFrom; when set,
+	// X or Y is not used. Word aligns vertically only within the margin
+	// or page, so VAlign with VFrom OriginDefault means OriginMargin.
+	HAlign HAlign
+	VAlign VAlign
+	// Wrap is how text goes around the box.
+	Wrap Wrap
+	// Behind puts the box behind the text rather than in front of it.
+	Behind bool
+}
+
+// Origin is what a floating object's position is measured from: "" (the
+// column or the anchoring paragraph), "margin" or "page".
+//
+// Experimental: new in 0.6.
+type Origin string
+
+// Origins of a position.
+//
+// Experimental: new in 0.6.
+const (
+	OriginDefault Origin = ""       // the column for X, the anchoring paragraph for Y
+	OriginMargin  Origin = "margin" // the page's margin
+	OriginPage    Origin = "page"   // the page's edge
+)
+
+// HAlign is the horizontal alignment of a floating object: "" (placed by
+// X), "left", "center" or "right". The text of a paragraph has Align.
+//
+// Experimental: new in 0.6.
+type HAlign string
+
+// Horizontal alignments.
+//
+// Experimental: new in 0.6.
+const (
+	HAlignNone   HAlign = ""       // placed by X
+	HAlignLeft   HAlign = "left"   // at the left
+	HAlignCenter HAlign = "center" // in the middle
+	HAlignRight  HAlign = "right"  // at the right
+)
+
+// VAlign is the vertical alignment of a floating object: "" (placed by
+// Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
+//
+// Experimental: new in 0.6.
+type VAlign string
+
+// Vertical alignments.
+//
+// Experimental: new in 0.6.
+const (
+	VAlignNone   VAlign = ""       // placed by Y
+	VAlignTop    VAlign = "top"    // at the top
+	VAlignMiddle VAlign = "center" // in the middle
+	VAlignBottom VAlign = "bottom" // at the bottom
+)
+
+// Wrap is how text goes around a floating object: "" on both sides,
+// "topAndBottom" or "none".
+//
+// Experimental: new in 0.6.
+type Wrap string
+
+// Ways text goes around an object.
+//
+// Experimental: new in 0.6.
+const (
+	WrapBothSides    Wrap = ""             // on both sides of the box
+	WrapTopAndBottom Wrap = "topAndBottom" // above and below only
+	WrapNone         Wrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 
 // Comment is a reviewer comment.
 //
@@ -182,6 +311,19 @@ type Comment struct {
 	Date time.Time
 	// Blocks is the comment's text.
 	Blocks []Block
+	// Parent is the ID in Document.Comments of the comment this one
+	// replies to, 0 for a comment of its own. Word threads are one level
+	// deep, so Write files a reply to a reply under the first comment. A
+	// reply whose ID no run marks is anchored over the same text as the
+	// comment it answers, so adding a reply needs no new markers. A Parent
+	// that names no comment is ignored.
+	//
+	// Experimental: new in 0.6.
+	Parent int
+	// Done marks a comment (and its thread) as resolved.
+	//
+	// Experimental: new in 0.6.
+	Done bool
 }
 
 // Image is a picture in the document.

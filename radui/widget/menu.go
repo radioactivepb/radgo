@@ -63,6 +63,11 @@ type menu struct {
 	lays   []*text.Layout
 	keys   []*text.Layout
 
+	// typed is the type-ahead of a Dropdown's list; other menus have
+	// none. from is where it searches from while nothing is highlighted.
+	typed *typeSearch
+	from  int
+
 	// A menu taller than the room it is given scrolls (issue #56).
 	scroll     float64 // how far the rows are scrolled up
 	scrolling  bool    // the rows do not fit; the scroll arrows show
@@ -546,13 +551,33 @@ func (m *menu) Event(e Event) bool {
 			return true
 		}
 		return true
+	case *TextEvent:
+		if m.typed == nil {
+			return false
+		}
+		cur := m.hover
+		if cur < 0 {
+			cur = m.from
+		}
+		i := m.typed.next(m.Root(), e.Text, len(m.items), cur,
+			func(i int) string { return m.items[i].Label },
+			func(i int) bool { return !m.enabled(i) })
+		if i < 0 {
+			return false
+		}
+		m.hoverTo(i)
+		return true
 	case *KeyEvent:
 		if !e.Pressed {
 			return true
 		}
+		if e.Key == window.KeySpace && m.typed != nil && m.typed.typingAhead(m.Root()) {
+			return true // part of the search: its TextEvent follows
+		}
 		// Right to left, submenus open to the left, so Left opens one
 		// and Right goes back, as in the menu bar's mirrored order.
-		switch m.visualKey(e.Key) {
+		// The menu uses every key, so no keypad key comes again for it.
+		switch m.visualKey(e.NavKey()) {
 		case window.KeyDown:
 			m.move(1)
 		case window.KeyUp:
@@ -581,6 +606,10 @@ func (m *menu) Event(e Event) bool {
 			}
 		case window.KeyEnter, window.KeyKPEnter, window.KeySpace:
 			m.activate(m.hover)
+		case window.KeyF10:
+			if e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0 && m.bar() != nil {
+				m.onDone()
+			}
 		case window.KeyEscape:
 			if m.parent != nil {
 				p := m.parent
@@ -598,15 +627,8 @@ func (m *menu) Event(e Event) bool {
 // barStep opens the menu d titles along in the menu bar the menu came
 // from, if it came from one, with its first item highlighted.
 func (m *menu) barStep(d int) {
-	top := m
-	for top.parent != nil {
-		top = top.parent
-	}
-	if top.layer == nil {
-		return
-	}
-	b, ok := top.layer.Owner.(*MenuBar)
-	if !ok {
+	b := m.bar()
+	if b == nil {
 		return
 	}
 	// Step over the titles laid out at the last Measure: a menu added
@@ -615,12 +637,54 @@ func (m *menu) barStep(d int) {
 	if b.open < 0 || n < 2 {
 		return
 	}
-	b.openMenu((b.open + d + n) % n)
+	b.openByKey((b.open + d + n) % n)
+}
+
+// bar returns the menu bar the menu, or the menu it is a submenu of, came
+// from, or nil.
+func (m *menu) bar() *MenuBar {
+	for m.parent != nil {
+		m = m.parent
+	}
+	if m.layer == nil {
+		return nil
+	}
+	b, _ := m.layer.Owner.(*MenuBar)
+	return b
+}
+
+// openByKey opens menu i with its first item highlighted.
+func (b *MenuBar) openByKey(i int) {
+	b.openMenu(i)
 	if r := b.Root(); r != nil {
 		if nm, ok := r.Focus().(*menu); ok {
 			nm.move(1)
 		}
 	}
+}
+
+// openMenuBar opens the first menu of the first visible, enabled MenuBar
+// under w that is drawn in the window, and reports whether there is one.
+func openMenuBar(w Widget) bool {
+	if w == nil {
+		return false
+	}
+	if b := w.WidgetBase(); b.hidden || b.disabled {
+		return false
+	}
+	if b, ok := w.(*MenuBar); ok && !b.native && len(b.menus) > 0 {
+		if len(b.x) < 2 && b.Root() != nil {
+			b.Root().Layout() // a key before the first frame
+		}
+		b.openByKey(0)
+		return b.open == 0
+	}
+	for _, c := range w.WidgetBase().Children() {
+		if openMenuBar(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // Attached takes focus so the keyboard drives the menu. It does so at
@@ -648,6 +712,11 @@ func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.Popup
 // popupMenu is PopupMenuAt for a menu that belongs to owner and takes its
 // theme.
 func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
+	return r.pushMenu(owner, items, anchor, side, onClose).onDone
+}
+
+// pushMenu is popupMenu returning the menu it shows.
+func (r *Root) pushMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *menu {
 	m := &menu{items: items, hover: -1}
 	closed := false
 	m.onDone = func() {
@@ -667,13 +736,16 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 	}
 	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone, Owner: owner}
 	r.Push(m.layer)
-	return m.onDone
+	return m
 }
 
 // MenuBar is a row of menu titles, each opening a menu. In a
 // right-to-left layout (Base.Direction) the titles run from the right
 // edge, each menu hangs from the right edge of its title, submenus open
 // to the left, and Left and Right move along the titles in that order.
+//
+// F10 opens the first menu when no widget, Root.OnKey or shortcut used the
+// key, and closes the menu again; Left and Right then go along the titles.
 //
 // On macOS the menus go into the system menu bar instead (the native
 // menu bar), after the application menu, while the bar's window is the

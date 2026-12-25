@@ -27,8 +27,8 @@ Nothing in it is specific to one application. It is layered so an app can
 take as much as it needs: only the rasterizer (headless), a window with a
 framebuffer, text on top of both, or the widgets.
 
-Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
-wlroots desktops. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
+Linux on Wayland works today: used on KDE Plasma, and tested without a
+screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, its tests run on
 GitHub's Macs, and its accessibility adapter (NSAccessibility) is
 tested in-process and tried twice by hand with VoiceOver: a short
@@ -74,7 +74,7 @@ the rest.
 | Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
-| Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux). |
+| Graphics card | `gfx/gpu` | your windows animate large areas, pictures or blurs: one option has the graphics card draw them (Linux with Wayland, Windows, and Macs with Apple silicon). |
 | Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
@@ -113,17 +113,17 @@ short quick start; `go doc` on it is the reference.
 | `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
-| `gfx/gpu` | **Experimental.** New in 0.5, Linux with Wayland | Draws windows with the graphics card through the system's Vulkan 1.3 driver, without cgo: the driver runs in a small helper process. Turned on by the app with `window.Options.Renderer`; popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
+| `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS, and with the system's Vulkan 1.3 driver, which runs in a small helper process, on Linux. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
-| `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
+| `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
 | `widget/tray` | Experimental | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
-| `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. On Windows `Widget` shows the common print dialog and draws the pages through GDI as images (not yet run on Windows), and `PDF` returns `ErrUnavailable`, as Windows cannot print a finished PDF. On macOS both show the system's print panel as a sheet on the window, and PDFKit prints; they need an open `window.App`. |
+| `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. On Windows `Widget` shows the common print dialog and draws the pages through GDI as images (not yet run on Windows), and `PDF` returns `ErrUnavailable`, as Windows cannot print a finished PDF. On macOS both show the system's print panel, with a preview of the pages, as a sheet on the window, and PDFKit prints; they need an open `window.App`. |
 | `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
-| `widget/dock` | Experimental | Dock panels for IDE-style editors and CAD apps: tab groups and splits around an optional central widget. The user drags a tab or a group's grip onto a tab strip, a group's side, the center's sides or the window's edge (a tinted area shows where), or uses the group's menu; F6 moves between groups. A panel dragged out of the window, or floated from the menu, gets a tool window of its own and docks again when dragged back. The layout (`Layout`) is plain data for the app's settings, with floating windows' size and place, and is checked against depth, node and window limits when restored. Checked with headless tests and window tests; floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested. |
+| `widget/dock` | Experimental | Dock panels for IDE-style editors and CAD apps: tab groups and splits around an optional central widget. The user drags a tab or a group's grip onto a tab strip, a group's side, the center's sides or the window's edge (a tinted area shows where), or uses the group's menu; F6 moves between groups. A panel dragged out of the window, or floated from the menu, gets a tool window of its own, which holds tab groups and splits as the dock does (splits new in 0.6), and docks again when dragged back; with `Options.Floating` set to `FloatWindowsOrInside` it floats inside the dock where the host has no windows (new in 0.6). The layout (`Layout`) is plain data for the app's settings, with floating windows' size and place, and is checked against depth, node and window limits when restored. With `Options.AutoHide`, panels can be unpinned to strips on the start, end and bottom sides, from which they slide out over the content and are pinned back (new in 0.6; checked with headless tests only). With `Options.Documents` the center area holds documents as panels that the app adds and removes while it runs, in tab groups the user can split (new in 0.6, checked with headless tests only). With one `Link` in the `Options` of several windows' docks, panels move between those windows (new in 0.6; `examples/dockwindows`; checked with headless tests and an X11 window test). Checked with headless tests and window tests; floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested. |
 | `widget/emojipicker` | Experimental | An emoji picker panel: search in the app's locale, category bar, recently used emoji, a skin tone choice and keyboard use. It inserts at a text widget's caret or reports the pick. Emoji the installed fonts cannot draw are hidden. |
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
@@ -215,7 +215,7 @@ How the loop behaves:
 | `TextEvent` | Text produced by typing, after the layout, modifiers, dead keys and compose sequences. Use this for text input and `KeyEvent` for shortcuts. |
 | `PointerEvent` | Motion, enter and leave, in logical units relative to the content area. |
 | `ButtonEvent` | A mouse button press or release with its position. |
-| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input. |
+| `ScrollEvent` | Scrolling in lines. `Precise` marks touchpad-style input, and `End` says when the fingers left the touchpad (not on Windows). |
 | `TouchEvent` | A finger on a touchscreen went down, moved, up or was cancelled, with its `ID`. The first finger is also reported as the pointer and left button unless `Options.NoTouchEmulation` is set. |
 | `PenEvent` | A pen came into range, moved, touched, lifted or left, with `Pressure`, `TiltX`, `TiltY`, `Eraser` and `BarrelButton`; also reported as the pointer unless `NoTouchEmulation`. |
 | `GestureEvent` | A touchpad pinch (`Scale`, `Rotation`), swipe or hold. Package widget turns two touchscreen fingers into pinches itself. |
@@ -259,6 +259,11 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 `StateEvent`, followed by a `ResizeEvent` when the size changes. The
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
+
+A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
+can be seen (minimized, covered, on another workspace, screen locked),
+so that an app can stop blinking and animating; on X11 and Windows that
+is little more than minimized. It is experimental.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
@@ -403,7 +408,8 @@ the app drives its own player. Package `widget/icon` has the matching
 media icons.
 
 `RichText` is a wrapped paragraph of spans in several styles (bold,
-italic, monospace, sizes, colours, backgrounds, underline, strikethrough
+italic (slanted from the upright letters where the system's font has no
+italic), monospace, sizes, colours, backgrounds, underline, strikethrough
 and links), selectable and copyable. It sits on `text.LayoutRich`, which
 lays out styled spans with the same line breaking, bidi and hit testing
 as plain text:
@@ -820,11 +826,13 @@ go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
+go run ./examples/lists                # long lists of text and of widgets, to try with a screen reader
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
 go run ./examples/lspedit file.go      # a code editor with language servers from a table (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
 go run ./examples/charts               # a live dashboard of line, bar, gauge and donut charts (widget/chart)
 go run ./examples/dock                 # IDE-style panels you can move, float and dock again (widget/dock)
+go run ./examples/dockwindows          # two windows whose panels move between them (dock.Link)
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is
@@ -856,7 +864,7 @@ useful under a headless compositor.
   (0.3) found faults, which are fixed since but not heard again (see
   Accessibility below). Content is redrawn while the
   user drags a window's border, but not while a window is moved.
-- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the core keyboard mapping (keys with mixed levels can map wrong); only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
@@ -913,11 +921,10 @@ useful under a headless compositor.
   windows.
 - **Damage.** The widget root tracks up to eight damaged rectangles
   per frame, merging those whose bounding box wastes little. Scrolling
-  copies the still-visible pixels from the last frame (Wayland keeps it
-  as `Window.PreviousFrame`) and repaints only the strip scrolled into
+  copies the still-visible pixels from the last frame
+  (`Window.PreviousFrame`) and repaints only the strip scrolled into
   view; it repaints the view when the move is not whole device pixels
-  (odd offsets at 1.5x), under a layer drawn in the window, or on macOS
-  with more than one buffer in flight. Widgets
+  (odd offsets at 1.5x), or under a layer drawn in the window. Widgets
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
@@ -964,8 +971,8 @@ useful under a headless compositor.
   `gfx.Surface` and is what `image/svg` uses; they are not part of
   `gfx.Filter` or `SaveFilterLayer`.
   Text gamma correction and stem darkening (text package, "Text
-  rendering") cover text in one colour drawn upright under 1024 device
-  pixels; gradient-filled, rotated and very large text is blended
+  rendering") cover text in one colour, not rotated or skewed, under 1024
+  device pixels; gradient-filled, rotated and very large text is blended
   without them.
 
 ## Testing

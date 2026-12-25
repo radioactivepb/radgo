@@ -49,13 +49,15 @@ func Check(ls []drawing.Layout) error {
 	return nil
 }
 
-// CleanName replaces the characters AutoCAD does not allow in a name.
+// CleanName replaces the characters AutoCAD does not allow in a name with
+// underscores, and drops the spaces around it. The list is that of AutoLISP's
+// snvalid.
 func CleanName(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		switch {
 		case r < 32 || r == 0x7f:
 			return ' '
-		case r == utf8.RuneError || strings.ContainsRune("<>/\\\":;?*|=`", r):
+		case r == utf8.RuneError || strings.ContainsRune("<>/\\\":;?*|,=`", r):
 			return '_'
 		}
 		return r

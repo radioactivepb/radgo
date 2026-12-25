@@ -1,8 +1,10 @@
 // Command lspedit is a small code editor with language servers: it opens
 // one file, colours it by its language, starts the server for it if one
-// is installed, and shows diagnostics, colours by meaning, completion,
-// hover text, signature help, go to definition, rename, formatting and
-// quick fixes (widget/lspedit). The status line shows the server's state.
+// is installed, and shows diagnostics, colours by meaning, completion with
+// snippets, hover text, signature help, go to definition, rename,
+// formatting, quick fixes, folding, inlay hints, code lenses and, with
+// Primary+Shift+O, the file's symbols (widget/lspedit). The status line
+// shows the server's state and messages.
 //
 //	go run ./examples/lspedit path/to/file.go
 //
@@ -37,6 +39,8 @@ const sample = `package main
 
 import "fmt"
 
+//go:generate go version
+
 func greet(name string, times int) {
 	for i := 0; i < times; i++ {
 		fmt.Println("Hello,", name)
@@ -70,6 +74,41 @@ var servers = []lsp.ServerConfig{
 	{Command: "bash-language-server", Args: []string{"start"},
 		Languages:   map[string]string{".sh": "shellscript", ".bash": "shellscript"},
 		RootMarkers: []string{".git"}},
+}
+
+// goplsSettings asks gopls for what it gives only when asked: inlay
+// hints, the "run test" lens and pulled diagnostics.
+var goplsSettings = map[string]any{
+	"hints": map[string]bool{
+		"assignVariableTypes": true,
+		"constantValues":      true,
+		"parameterNames":      true,
+		"rangeVariableTypes":  true,
+	},
+	"codelenses":      map[string]bool{"test": true},
+	"pullDiagnostics": true,
+}
+
+// configure sets a server's options before it starts. show gets what the
+// server has to tell the user.
+func configure(command string, o *lsp.Options, show func(string)) {
+	o.ClientName = "radui lspedit example"
+	o.OnMessage = func(m lsp.Message) {
+		if m.Show {
+			show(m.Message)
+		}
+	}
+	if command == "gopls" {
+		// gopls reads pullDiagnostics when it starts, and the rest when
+		// it asks for its settings.
+		o.InitializationOptions = goplsSettings
+		o.Settings = func(_ lsp.URI, section string) any {
+			if section != "gopls" {
+				return nil
+			}
+			return goplsSettings
+		}
+	}
 }
 
 // goBin is where "go install" puts programs, for a gopls that is not on
@@ -145,11 +184,20 @@ func main() {
 				}
 				status.SetText(msg)
 			},
-			Configure: func(_, _ string, o *lsp.Options) {
-				o.ClientName = "radui lspedit example"
+			Configure: func(command, _ string, o *lsp.Options) {
+				configure(command, o, func(msg string) {
+					r.Post(func() { status.SetText(strings.SplitN(msg, "\n", 2)[0]) })
+				})
 			},
 		})
 		b, err := ls.Open(ed, path, &lspedit.Options{
+			// Folding and snippets are on by default; these two are not.
+			InlayHints: true,
+			CodeLenses: true,
+			// A command that is the editor's to run, not the server's.
+			OnCommand: func(cmd lsp.Command) {
+				status.SetText(cmd.Title + ": not supported by this editor")
+			},
 			OnOpenLocation: func(loc lsp.Location) {
 				p, _ := loc.URI.Path()
 				status.SetText(fmt.Sprintf("defined in %s, line %d", p, loc.Range.Start.Line+1))

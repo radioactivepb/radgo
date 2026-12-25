@@ -378,7 +378,7 @@ func (s *SheetWriter) AddImage(img Image) error {
 		return ErrClosed
 	}
 	if len(s.images) >= maxImages {
-		return errors.New("xlsx: too many images")
+		return fmt.Errorf("%w: too many images", ErrTooLarge)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
 	if err != nil {

@@ -303,7 +303,7 @@ const (
 )
 ```
 
-<a name="WS_EX_TOPMOST"></a>Extended window styles (WS\_EX\_\*).
+<a name="WS_EX_DLGMODALFRAME"></a>Extended window styles (WS\_EX\_\*).
 
 ```go
 const (
@@ -316,14 +316,6 @@ const (
     WS_EX_APPWINDOW     = 0x00040000
     WS_EX_LAYERED       = 0x00080000
     WS_EX_NOACTIVATE    = 0x08000000
-)
-```
-
-<a name="GW_OWNER"></a>GetWindow relations (GW\_\*).
-
-```go
-const (
-    GW_OWNER = 4
 )
 ```
 
@@ -464,6 +456,8 @@ const (
     QS_SENDMESSAGE      = 0x0040
     QS_HOTKEY           = 0x0080
     QS_RAWINPUT         = 0x0400
+    QS_TOUCH            = 0x0800
+    QS_POINTER          = 0x1000
     QS_ALLINPUT         = 0x04FF
     MWMO_WAITALL        = 0x0001
     MWMO_ALERTABLE      = 0x0002
@@ -493,6 +487,7 @@ const (
     IDC_NO          = 32648
     IDC_HAND        = 32649
     IDC_APPSTARTING = 32650
+    IDC_HELP        = 32651
 
     IDI_APPLICATION = 32512
 )
@@ -714,6 +709,19 @@ const (
     DWMWA_WINDOW_CORNER_PREFERENCE = 33
     DWMWA_BORDER_COLOR             = 34
     DWMWA_CAPTION_COLOR            = 35
+    DWMWA_SYSTEMBACKDROP_TYPE      = 38 // Windows 11 22H2 (build 22621)
+)
+```
+
+<a name="DWMSBT_AUTO"></a>Values of DWMWA\_SYSTEMBACKDROP\_TYPE.
+
+```go
+const (
+    DWMSBT_AUTO            = 0
+    DWMSBT_NONE            = 1
+    DWMSBT_MAINWINDOW      = 2 // Mica
+    DWMSBT_TRANSIENTWINDOW = 3 // acrylic: what is behind the window, blurred
+    DWMSBT_TABBEDWINDOW    = 4
 )
 ```
 
@@ -770,6 +778,76 @@ const (
     ERROR_INSUFFICIENT_BUFFER  = 122
     ERROR_MORE_DATA            = 234
     ERROR_CLASS_ALREADY_EXISTS = 1410
+)
+```
+
+<a name="SEE_MASK_NOCLOSEPROCESS"></a>SEE\_MASK\_\* values for ShellExecuteInfo.Mask.
+
+```go
+const (
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040 // return the process in Process
+    SEE_MASK_NOASYNC        = 0x00000100 // finish before returning
+    SEE_MASK_FLAG_NO_UI     = 0x00000400 // no error dialogs
+)
+```
+
+<a name="PIPE_ACCESS_INBOUND"></a>Named pipe values for CreateNamedPipe.
+
+```go
+const (
+    PIPE_ACCESS_INBOUND           = 0x00000001
+    PIPE_ACCESS_OUTBOUND          = 0x00000002
+    PIPE_ACCESS_DUPLEX            = 0x00000003
+    FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+    FILE_FLAG_OVERLAPPED          = 0x40000000
+    PIPE_TYPE_BYTE                = 0x00000000
+    PIPE_READMODE_BYTE            = 0x00000000
+    PIPE_WAIT                     = 0x00000000
+    PIPE_REJECT_REMOTE_CLIENTS    = 0x00000008
+    ERROR_PIPE_CONNECTED          = 535
+    ERROR_IO_PENDING              = 997
+    ERROR_CANCELLED               = 1223
+)
+```
+
+<a name="SECURITY_SQOS_PRESENT"></a>Values for opening a pipe as a client with CreateFile: the server may identify the client but not act as it (SECURITY\_IDENTIFICATION).
+
+```go
+const (
+    SECURITY_SQOS_PRESENT   = 0x00100000
+    SECURITY_IDENTIFICATION = 0x00010000
+)
+```
+
+<a name="OWNER_SECURITY_INFORMATION"></a>Security information flags for GetKernelObjectSecurity.
+
+```go
+const (
+    OWNER_SECURITY_INFORMATION = 0x00000001
+    DACL_SECURITY_INFORMATION  = 0x00000004
+)
+```
+
+<a name="DRIVE_UNKNOWN"></a>Drive types from GetDriveType.
+
+```go
+const (
+    DRIVE_UNKNOWN     = 0
+    DRIVE_NO_ROOT_DIR = 1
+    DRIVE_REMOVABLE   = 2
+    DRIVE_FIXED       = 3
+    DRIVE_REMOTE      = 4
+    DRIVE_CDROM       = 5
+    DRIVE_RAMDISK     = 6
+)
+```
+
+<a name="PROCESS_QUERY_LIMITED_INFORMATION"></a>Process access rights for OpenProcess.
+
+```go
+const (
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+    SYNCHRONIZE                       = 0x00100000
 )
 ```
 
@@ -916,80 +994,24 @@ const (
 )
 ```
 
+<a name="GW_OWNER"></a>GetWindow relations (GW\_\*).
+
+```go
+const (
+    GW_OWNER = 4
+)
+```
+
 <a name="NOTIFYICON_VERSION_4"></a>NOTIFYICON\_VERSION\_4 is the NotifyIconData version (NIM\_SETVERSION) whose callback message carries the event in LOWORD(lParam), the icon ID in HIWORD(lParam) and the anchor point in wParam.
 
 ```go
 const NOTIFYICON_VERSION_4 = 4
 ```
 
-<a name="SEE_MASK_NOCLOSEPROCESS"></a>SEE\_MASK\_\* values for ShellExecuteInfo.Mask.
+<a name="TOUNICODE_KEEP_STATE"></a>TOUNICODE\_KEEP\_STATE is ToUnicodeEx's flag that leaves the keyboard state unchanged (Windows 10, version 1607, and later). The Windows headers give it no name.
 
 ```go
-const (
-    SEE_MASK_NOCLOSEPROCESS = 0x00000040 // return the process in Process
-    SEE_MASK_NOASYNC        = 0x00000100 // finish before returning
-    SEE_MASK_FLAG_NO_UI     = 0x00000400 // no error dialogs
-)
-```
-
-<a name="PIPE_ACCESS_INBOUND"></a>Named pipe values for CreateNamedPipe.
-
-```go
-const (
-    PIPE_ACCESS_INBOUND           = 0x00000001
-    PIPE_ACCESS_OUTBOUND          = 0x00000002
-    PIPE_ACCESS_DUPLEX            = 0x00000003
-    FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
-    FILE_FLAG_OVERLAPPED          = 0x40000000
-    PIPE_TYPE_BYTE                = 0x00000000
-    PIPE_READMODE_BYTE            = 0x00000000
-    PIPE_WAIT                     = 0x00000000
-    PIPE_REJECT_REMOTE_CLIENTS    = 0x00000008
-    ERROR_PIPE_CONNECTED          = 535
-    ERROR_IO_PENDING              = 997
-    ERROR_CANCELLED               = 1223
-)
-```
-
-<a name="SECURITY_SQOS_PRESENT"></a>Values for opening a pipe as a client with CreateFile: the server may identify the client but not act as it \(SECURITY\_IDENTIFICATION\).
-
-```go
-const (
-    SECURITY_SQOS_PRESENT   = 0x00100000
-    SECURITY_IDENTIFICATION = 0x00010000
-)
-```
-
-<a name="OWNER_SECURITY_INFORMATION"></a>Security information flags for GetKernelObjectSecurity.
-
-```go
-const (
-    OWNER_SECURITY_INFORMATION = 0x00000001
-    DACL_SECURITY_INFORMATION  = 0x00000004
-)
-```
-
-<a name="DRIVE_UNKNOWN"></a>Drive types from GetDriveType.
-
-```go
-const (
-    DRIVE_UNKNOWN     = 0
-    DRIVE_NO_ROOT_DIR = 1
-    DRIVE_REMOVABLE   = 2
-    DRIVE_FIXED       = 3
-    DRIVE_REMOTE      = 4
-    DRIVE_CDROM       = 5
-    DRIVE_RAMDISK     = 6
-)
-```
-
-<a name="PROCESS_QUERY_LIMITED_INFORMATION"></a>Process access rights for OpenProcess.
-
-```go
-const (
-    PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
-    SYNCHRONIZE                       = 0x00100000
-)
+const TOUNICODE_KEEP_STATE = 0x4
 ```
 
 <a name="FromLParam"></a>
@@ -1553,7 +1575,7 @@ Width returns Right\-Left.
 <a name="ShellExecuteInfo"></a>
 ## type ShellExecuteInfo
 
-ShellExecuteInfo is SHELLEXECUTEINFOW, the argument of ShellExecuteEx. ShellExecuteEx sets Size. With SEE\_MASK\_NOCLOSEPROCESS in Mask, Process holds the started process \(if any\) when the call returns; the caller closes it.
+ShellExecuteInfo is SHELLEXECUTEINFOW, the argument of ShellExecuteEx. ShellExecuteEx sets Size. With SEE\_MASK\_NOCLOSEPROCESS in Mask, Process holds the started process (if any) when the call returns; the caller closes it.
 
 ```go
 type ShellExecuteInfo struct {

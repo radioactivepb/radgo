@@ -8,7 +8,10 @@
 // glyph masks per device size. SystemFonts loads the platform UI font, and
 // a Catalog (ScanFonts) finds installed fonts by family and weight.
 // On macOS the UI font is San Francisco, with the shapes and spacing the
-// system gives it at each size.
+// system gives it at each size. Chinese is drawn with PingFang where the
+// Mac has it in a form that can be read, installed or among the fonts macOS
+// has downloaded (not every Mac does), and with Hiragino Sans GB and Heiti
+// TC otherwise.
 //
 // # When to use it
 //
@@ -84,6 +87,22 @@
 // same with and without. Its rules are based in part on the work of the
 // FreeType Team (https://freetype.org, see NOTICE).
 //
+// # Synthetic italic
+//
+// Some families have no italic, among them GNOME's Cantarell, the UI font
+// on a desktop that names none. Asked for their italic, a Catalog
+// (UIItalic, and Family with italic set) gives the upright font slanted by
+// 0.2 about the baseline, as fontconfig has Pango draw it on Linux
+// (Font.SyntheticSlant). Its glyphs and advances are the upright ones, so
+// text measures and wraps the same. A variable font with an ital axis, or a
+// slnt axis that leans right, is set to that instead. Hinting, subpixel text and variable
+// font instances work as for any font; colour glyphs stay upright. Only
+// the first Font of the list is slanted: a character it lacks comes from
+// its fallback upright, where a browser would slant that too. A synthetic
+// italic is not a drawn one: letters keep their upright shapes, and the
+// last of a line leans past the line's width by up to a fifth of the
+// ascent, which whoever clips text to its measured width must allow for.
+//
 // # Line breaking
 //
 // Lines wrap at the break opportunities of UAX #14
@@ -116,5 +135,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package text

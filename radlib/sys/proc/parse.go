@@ -2,8 +2,12 @@ package proc
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"path"
 	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -250,4 +254,70 @@ func capArgs(args []string, max int) ([]string, bool) {
 		return []string{a[:cut]}, true
 	}
 	return args, false
+}
+
+// macOS's struct kinfo_proc, which sysctl KERN_PROC_PID returns, as a
+// 64-bit program sees it: <sys/sysctl.h>, with extern_proc from
+// <sys/proc.h>. The layout is the same on arm64 and amd64. The kernel
+// fills it for any caller, another user's process and zombies included.
+const (
+	sizeofKinfoProc = 648
+	kinfoStartSec   = 0   // kp_proc.p_starttime.tv_sec, int64
+	kinfoStartUsec  = 8   // kp_proc.p_starttime.tv_usec, int32
+	kinfoStat       = 36  // kp_proc.p_stat, char
+	kinfoPID        = 40  // kp_proc.p_pid
+	kinfoComm       = 243 // kp_proc.p_comm, MAXCOMLEN+1 bytes
+	kinfoUID        = 420 // kp_eproc.e_ucred.cr_uid, the effective user
+	kinfoPPID       = 560 // kp_eproc.e_ppid
+	kinfoPGID       = 564 // kp_eproc.e_pgid
+
+	maxComLen = 16 // MAXCOMLEN: bytes of the name in p_comm
+	maxPName  = 32 // 2*MAXCOMLEN: bytes of the name in pbi_name
+	szomb     = 5  // p_stat and pbi_status of a zombie
+)
+
+// kinfoFields are the fields of kinfo_proc this package uses.
+type kinfoFields struct {
+	ppid, pgid, uid int
+	comm            string
+	start           time.Time
+	zombie          bool
+}
+
+// parseKinfoProc parses what sysctl KERN_PROC_PID returned for pid. ok
+// is false when b is not one whole kinfo_proc for that PID; the kernel
+// returns no bytes, and no error, for a PID no process has.
+func parseKinfoProc(b []byte, pid int) (k kinfoFields, ok bool) {
+	if len(b) != sizeofKinfoProc {
+		return k, false
+	}
+	le := binary.LittleEndian // both macOS architectures
+	i32 := func(off int) int { return int(int32(le.Uint32(b[off:]))) }
+	if i32(kinfoPID) != pid {
+		return k, false
+	}
+	comm := b[kinfoComm : kinfoComm+maxComLen]
+	if i := bytes.IndexByte(comm, 0); i >= 0 {
+		comm = comm[:i]
+	}
+	return kinfoFields{
+		ppid:   i32(kinfoPPID),
+		pgid:   i32(kinfoPGID),
+		uid:    int(le.Uint32(b[kinfoUID:])),
+		comm:   string(comm),
+		start:  time.Unix(int64(le.Uint64(b[kinfoStartSec:])), int64(i32(kinfoStartUsec))*1000),
+		zombie: b[kinfoStat] == szomb,
+	}, true
+}
+
+// longName returns the name for a process of which the kernel gave only
+// comm, its first 16 bytes: the executable's file name when comm is full
+// and that name starts with it, cut to the 32 bytes pbi_name holds, so
+// that it is the same Name the owner of the process gets; else comm.
+func longName(comm, exe string) string {
+	base := path.Base(exe)
+	if len(comm) < maxComLen || !strings.HasPrefix(base, comm) {
+		return comm
+	}
+	return base[:min(len(base), maxPName)]
 }

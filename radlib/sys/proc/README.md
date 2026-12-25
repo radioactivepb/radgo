@@ -38,7 +38,7 @@ A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
-- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs.
+- macOS: libproc (proc\_listallpids, proc\_pidinfo, proc\_pidpath) and sysctl KERN\_PROCARGS2 and KERN\_PROC through sys/ffi, and kill. Group waits use kqueue NOTE\_EXIT. Tested on GitHub's Macs. Another user's process, a setuid program the caller started (top) and a zombie have PID, parent, group, user, start time, executable and name, but no command line, CPU time or memory (ps is setuid root and shows those). The system keeps only 16 bytes of the name for them; when the executable's file name starts with those, Name is that file name, up to the 32 bytes it has for the caller's own processes, and else the 16 bytes (as for a zombie).
 - Windows: Toolhelp snapshots, NtQueryInformationProcess for the command line (Windows 8.1 and later), the process environment block for the working directory, and job objects. Tested on GitHub's Windows machines.
 - Every other system: every function returns an error matching errors.ErrUnsupported.
 
@@ -46,7 +46,7 @@ The functions are safe for concurrent use, and so are Group's methods.
 
 ### Status
 
-Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
+Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machines only. The structure offsets the package reads (proc\_taskallinfo, kinfo\_proc, PROCESS\_MEMORY\_COUNTERS, the process environment block) are taken from the system headers. Stopping a console program gracefully is not tested on Windows.
 
 ## Index
 
@@ -256,8 +256,9 @@ type Process struct {
     PGID int
     // Name is the system's short name for the process: the executable's
     // file name on Linux when it starts with the kernel's 15-byte comm
-    // name (else comm itself), pbi_name on macOS, the image file name
-    // ("notepad.exe") on Windows.
+    // name (else comm itself), pbi_name on macOS (for another user's
+    // process see the package doc), the image file name ("notepad.exe")
+    // on Windows.
     Name string
     // Exe is the absolute path of the executable, or "" when unreadable.
     // On Linux an executable deleted or replaced since the process
@@ -283,7 +284,7 @@ type Process struct {
     // RSS is the resident memory in bytes (the working set on Windows).
     RSS uint64
     // Zombie is set for a process that has ended but whose parent has not
-    // yet collected its exit status (Linux and macOS). Most other fields
+    // yet collected its exit status (Linux and macOS). Exe, Args and RSS
     // are then empty.
     Zombie bool
 }

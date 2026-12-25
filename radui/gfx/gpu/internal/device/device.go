@@ -50,6 +50,9 @@ type Info struct {
 	// DualSource: a shader may give each colour channel an alpha of its
 	// own, which RGB text needs.
 	DualSource bool
+	// NoHelper is why the driver runs in the app and not in a helper
+	// process, where that is meant to be.
+	NoHelper error
 }
 
 // Device is an open graphics card. Its methods can be called from any
@@ -126,6 +129,10 @@ type WindowChain interface {
 	Finish(timeout time.Duration) error
 	// Close ends the chain. The window keeps what it shows.
 	Close()
+	// Gone returns a channel that is closed once the chain is gone after
+	// Close. That takes longer if the driver hangs in another process, and
+	// until then whoever draws on the window waits for the driver too.
+	Gone() <-chan struct{}
 }
 
 // Shader names a program that draws instances. All of them use the type

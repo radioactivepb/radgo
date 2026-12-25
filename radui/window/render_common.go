@@ -15,10 +15,11 @@ import (
 // change is made between two frames.
 
 const (
-	// A Renderer that failed on a window gets it back after a while, but
-	// not for ever.
+	// A Renderer that failed on a window gets it back after a while, which
+	// doubles each time, but not for ever. Windows can need a minute after it
+	// has reset a graphics driver until that works again.
 	renderPause = 5 * time.Second
-	renderFails = 3
+	renderFails = 4
 	// Failures count only if they come this soon after each other. A card
 	// that is lost whenever a laptop sleeps comes back every time.
 	renderForgive = 5 * time.Minute
@@ -113,7 +114,7 @@ func renderFailed(h renderHost, err error) {
 		z.fails++
 	}
 	z.err, z.never = err, z.fails > renderFails || errors.Is(err, render.ErrUnsupported)
-	z.after = now.Add(renderPause)
+	z.after = now.Add(renderPause << max(z.fails-1, 0))
 	if had {
 		// What was drawn last may never have been shown.
 		h.redraw()
@@ -225,9 +226,9 @@ func staleRender(h renderHost) bool {
 
 // renderInfo is Window.RendererInfo. presents says whether the window has
 // shown a frame.
-func renderInfo(h renderHost, card string, presents bool) RendererInfo {
+func renderInfo(h renderHost, card render.Card, presents bool) RendererInfo {
 	g := h.rendering()
-	i := RendererInfo{GPU: g.r != nil, Err: h.troubles().err, Card: card}
+	i := RendererInfo{GPU: g.r != nil, Err: h.troubles().err, Card: card.Name, NoHelper: card.NoHelper}
 	if g.r != nil {
 		i.Err = nil
 	} else if i.Err == nil && !g.wanted && !g.asked && presents {
@@ -238,7 +239,7 @@ func renderInfo(h renderHost, card string, presents bool) RendererInfo {
 
 // renderDisplay is what a Renderer's display has on every system.
 type renderDisplay interface {
-	Card() string
+	Card() render.Card
 	Close()
 }
 
@@ -283,12 +284,12 @@ func (m renderDisplays[D]) close() {
 	}
 }
 
-// card returns the name of r's graphics card, or "".
-func (m renderDisplays[D]) card(r Renderer) string {
+// card returns what is known of r's graphics card.
+func (m renderDisplays[D]) card(r Renderer) render.Card {
 	if d, ok := m[r.WindowRenderer()]; ok && any(d) != nil {
 		return d.Card()
 	}
-	return ""
+	return render.Card{}
 }
 
 // errRendererSystem is for a Renderer that has no way in for this system.

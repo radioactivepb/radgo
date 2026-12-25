@@ -240,6 +240,9 @@ func (c *chain) Finish(timeout time.Duration) error {
 	return c.d.Err()
 }
 
+// Gone is closed by Close.
+func (c *chain) Gone() <-chan struct{} { return c.there.Gone() }
+
 // Close ends the chain. The window keeps what it shows.
 func (c *chain) Close() {
 	if c.image != nil {

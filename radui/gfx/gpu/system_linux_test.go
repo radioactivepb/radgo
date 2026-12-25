@@ -134,7 +134,7 @@ func refused(t *testing.T, d render.Display, why string) {
 			t.Errorf("NewWindow = %v, %v, want an error with %q", w, err, why)
 		}
 	}
-	if d.Card() != "" {
+	if d.Card().Name != "" {
 		t.Errorf("Card = %q", d.Card())
 	}
 	d.Close()

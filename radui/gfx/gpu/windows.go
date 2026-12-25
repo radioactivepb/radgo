@@ -18,8 +18,8 @@ import (
 // windows are drawn on it: Windows shows them on the screens of other cards
 // as well.
 var openCard = func(uint64) (device.Device, error) {
-	d, err := openHelped(remote.Options{}, func() (device.Device, error) {
-		return helper.Open(remote.Options{})
+	d, err := openHelped(remote.Options{}, func(why error) (device.Device, error) {
+		return helper.Open(remote.Options{}, why)
 	})
 	if err == nil {
 		d3d11.HadCard() // the next one may be opened in the app
@@ -65,7 +65,7 @@ type windowsDisplay struct{ display }
 func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render.WindowsWindow, error) {
 	var c *windowsChain
 	w, err := d.newWindow(o, func(card device.Device) (chain, error) {
-		c = &windowsChain{card: card.(windowsCard), hwnd: hwnd, wake: d.wake}
+		c = &windowsChain{card: card.(windowsCard), hwnd: hwnd, wake: d.wake, gone: make(chan struct{})}
 		return c, nil
 	})
 	if w == nil || err != nil {
@@ -79,7 +79,8 @@ func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render
 type windowsCard interface {
 	device.Device
 	// NewChain makes what shows pictures in a window. The function wake is
-	// called when Missed changes later than Show returns.
+	// called when Missed changes later than Show returns. A chain that comes
+	// with device.ErrBusy is only there to be closed.
 	NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error)
 	// Drawn reports whether a frame is drawn, and calls wake as Ready does.
 	Drawn(t device.Ticket, caller any, wake func()) (bool, error)
@@ -108,6 +109,8 @@ func (w windowsWindow) Finish(timeout time.Duration) error {
 	return w.chain.chain.Finish(timeout)
 }
 
+func (w windowsWindow) Gone() <-chan struct{} { return w.chain.gone }
+
 // windowsChain is the picture that a window is shown from. There is only
 // one, since Windows copies it.
 type windowsChain struct {
@@ -119,6 +122,7 @@ type windowsChain struct {
 	whole  bool                    // the picture has the last frame shown
 	damage []image.Rectangle       // in which the next one differs
 	frames [maxAhead]device.Ticket // the last ones shown, oldest first
+	gone   chan struct{}           // closed when chain is gone after Close
 }
 
 // maxAhead is how many frames of a window the card may be behind. With more
@@ -135,10 +139,10 @@ func (c *windowsChain) Next(size image.Point) (picture, error) {
 	}
 	if c.chain == nil {
 		x, err := c.card.NewChain(c.hwnd, size, c.wake)
+		c.chain, c.size = x, size // also with ErrBusy
 		if err != nil {
 			return nil, err
 		}
-		c.chain, c.size = x, size
 	} else if size != c.size {
 		c.whole, c.size = false, image.Point{}
 		if err := c.chain.Resize(size); err != nil {
@@ -190,7 +194,19 @@ func (c *windowsChain) Show(_ picture, t device.Ticket) error {
 }
 
 func (c *windowsChain) Close() {
-	if c.chain != nil {
-		c.chain.Close()
+	if c.chain == nil {
+		close(c.gone)
+		return
+	}
+	c.chain.Close()
+	select {
+	case <-c.chain.Gone():
+		close(c.gone)
+	default:
+		go func() {
+			<-c.chain.Gone()
+			close(c.gone)
+			c.wake()
+		}()
 	}
 }

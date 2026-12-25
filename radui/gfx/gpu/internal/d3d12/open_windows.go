@@ -35,6 +35,8 @@ type Options struct {
 	// Windows is for a device that shows its pictures in windows: it opens
 	// Direct3D 11 too, and fails if that can't work together with it.
 	Windows bool
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with one graphics card. It is a [device.Device].
@@ -143,7 +145,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d12: %w", err)
 	}
-	d := &Device{pipelines: map[pipelineKey]object{}, wakers: map[waker]func(){}, live: map[*texture]struct{}{}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, pipelines: map[pipelineKey]object{}, wakers: map[waker]func(){}, live: map[*texture]struct{}{}, lim: cardLimits, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	if err = d.open(o); err != nil {

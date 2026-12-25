@@ -21,6 +21,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -653,14 +654,14 @@ func (v *View) keypadText(text string) {
 	if v.kpKey == window.KeyUnknown {
 		return
 	}
-	code := keys.KittyKey(evdevOf(v.kpKey), keys.Mods{}).Code
+	code := keys.KittyKey(codeOf(v.kpKey), keys.Mods{}).Code
 	if v.kpKey == window.KeyKPDecimal && text == "," {
 		code = keys.KittyKPSeparator
 	}
 	v.kpCode[v.kpKey] = code
 	v.kpKey = window.KeyUnknown
 	if m := v.c.scr.Modes(); v.kitty == nil && m.KeyFlags&vt.KeyAllAsEscapes != 0 {
-		v.kitty, v.kittyFlg, v.kittyLay = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags, false
+		v.kitty, v.kittyFlg, v.kittyLay = &keys.Key{Mods: keymap.Mods(v.kpMods)}, m.KeyFlags, false
 	}
 	if v.kitty != nil {
 		v.kitty.Code = code
@@ -672,7 +673,7 @@ func (v *View) keypadText(text string) {
 // alone in the French ones, always with the option numpad:mac). Its
 // TextEvent is then next in the queue, so the key is sent after that.
 func (v *View) navKey(e *widget.KeyEvent, m vt.Modes) {
-	v.kpCode[e.Key] = keypadNav[e.Key].kitty
+	v.kpCode[e.Key] = keys.KittyKey(keymap.Code(e.Key).Nav(), keys.Mods{}).Code
 	v.input()
 	v.c.clearSel()
 	v.altGr = encodeNav(e, m)
@@ -737,7 +738,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		return false // the app's shortcuts
 	}
 	m := v.c.scr.Modes()
-	if _, ok := keypadNav[e.Key]; ok {
+	if navigates(e.Key) {
 		if v.kpCode == nil {
 			v.kpCode = map[window.Key]rune{}
 		}
@@ -750,13 +751,13 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		}
 	}
 	char, macOption := isChar(e), isMac && e.Mods.Has(window.ModAlt)
-	mods := keyMods(e.Mods)
+	mods := keymap.Mods(e.Mods)
 	if char {
 		mods = charMods(e, macOption)
 	} else if isMac {
 		mods.Alt = false
 	}
-	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && (char || typesText(code)) &&
+	if code := codeOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && (char || typesText(code)) &&
 		!mods.Ctrl && !mods.Alt && !mods.Super {
 		// The layout's character comes with the TextEvent: hold the
 		// press until then (or until the key's release).
@@ -779,7 +780,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	if out == nil && !drop {
 		// Plain typing comes as a TextEvent; anything else sends
 		// nothing but is still the program's key.
-		return (char || evdevOf(e.Key) != 0) && !isModKey(e.Key)
+		return (char || codeOf(e.Key) != 0) && !isModKey(e.Key)
 	}
 	v.dropText = drop
 	v.input()
@@ -804,19 +805,19 @@ func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	if m.KeyFlags&vt.KeyEventTypes == 0 {
 		return false
 	}
-	code := evdevOf(e.Key)
+	code := codeOf(e.Key)
 	if code == 0 && !isChar(e) {
 		return false
 	}
-	k := keys.KittyKey(code, keyMods(e.Mods))
+	k := keys.KittyKey(code, keymap.Mods(e.Mods))
 	k.Shifted, k.Base = 0, 0 // not known without a KeyLayout
 	if isChar(e) {
-		k = charKitty(e, keyMods(e.Mods))
+		k = charKitty(e, keymap.Mods(e.Mods))
 	}
 	if kp != 0 {
 		k.Code = kp
-		if kp == keypadNav[e.Key].kitty {
-			k.Mods = navMods(e.Mods)
+		if nav, mods := keymap.Nav(e.Key, e.Mods); navigates(e.Key) && kp == keys.KittyKey(nav, mods).Code {
+			k.Mods = mods
 		}
 	}
 	k.Event = keys.Release

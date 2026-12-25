@@ -19,8 +19,8 @@ import (
 
 // openCard opens the Mac's graphics card. Those with Apple silicon have one.
 var openCard = func(uint64) (device.Device, error) {
-	return openHelped(remote.Options{}, func() (device.Device, error) {
-		d, err := metal.Open(metal.Options{})
+	return openHelped(remote.Options{}, func(why error) (device.Device, error) {
+		d, err := metal.Open(metal.Options{NoHelper: why})
 		if err != nil {
 			return nil, err // not a nil *metal.Device
 		}

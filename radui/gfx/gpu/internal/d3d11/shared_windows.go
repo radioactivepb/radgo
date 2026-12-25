@@ -122,6 +122,9 @@ func (f *Fences) Flush() {
 func (d *Device) NewShared(size image.Point) (device.Texture, win32.Handle, error) {
 	d.life.RLock()
 	defer d.life.RUnlock()
+	// Most of DXGI may not be used beside the immediate context.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
 		return nil, 0, err
 	}

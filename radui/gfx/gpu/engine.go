@@ -24,11 +24,19 @@ func unsupported(err error) error {
 
 // turnedOff returns an error if the user has turned the package off.
 func turnedOff() error {
-	switch strings.ToLower(os.Getenv("RADUI_GPU")) {
-	case "off", "no", "false", "0":
+	if isOff(os.Getenv("RADUI_GPU")) {
 		return unsupported(errors.New("it is turned off by RADUI_GPU"))
 	}
 	return nil
+}
+
+// isOff reports whether an environment variable turns something off.
+func isOff(v string) bool {
+	switch strings.ToLower(v) {
+	case "off", "no", "false", "0":
+		return true
+	}
+	return false
 }
 
 // screen is where the windows of a display are shown. Each system has its
@@ -69,7 +77,7 @@ type display struct {
 	number     uint64   // of the card that was opened
 	recheck    bool     // the screen may be another card's now
 	err        error
-	name       string
+	about      render.Card
 }
 
 // engine draws with an open card. When that is lost, windows change to
@@ -138,14 +146,15 @@ func (d *display) open() error {
 		}
 	}
 	if card != nil {
-		d.opening, d.name = nil, card.Info().Name
+		i := card.Info()
+		d.opening, d.about = nil, render.Card{Name: i.Name, NoHelper: i.NoHelper}
 		d.engine = &engine{card: card, display: d, painter: paint.New(card, d.cacheBytes), users: 1}
 		card.remember(d.engine)
 	}
 	return nil
 }
 
-func (d *display) Card() string { return d.name }
+func (d *display) Card() render.Card { return d.about }
 
 func (d *display) Close() {
 	if d.opening != nil {
@@ -228,13 +237,13 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	}
 	if n := content.Size(); s.canvas == nil {
 		if s.canvas, err = s.painter.NewCanvas(n.X, n.Y); err != nil {
-			return nil, err
+			return nil, s.problem(err)
 		}
 		s.canvas.Opaque = !s.options.Translucent
 	} else if n != s.content.Size() {
 		s.whole = false
 		if err := s.canvas.Resize(n.X, n.Y); err != nil {
-			return nil, err
+			return nil, s.problem(err)
 		}
 	}
 	if content != s.content {
@@ -256,7 +265,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	if border != nil {
 		if err := s.newBorder(strips); err != nil {
 			s.canvas.End(nil)
-			return err
+			return s.problem(err)
 		}
 	}
 	if damage == nil || !s.kept {

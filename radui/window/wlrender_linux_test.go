@@ -197,11 +197,13 @@ type fakeDisplay struct {
 	ids map[uint32]bool // of all the renderer's buffers
 }
 
-func (d *fakeDisplay) Card() string {
+var errFakeHelper = errors.New("no helper here")
+
+func (d *fakeDisplay) Card() render.Card {
 	if d.r.opening {
-		return ""
+		return render.Card{}
 	}
-	return "fake card"
+	return render.Card{Name: "fake card", NoHelper: errFakeHelper}
 }
 
 func (d *fakeDisplay) Close() { d.closes++ }
@@ -612,7 +614,7 @@ func TestRenderOpeningThenRenderer(t *testing.T) {
 	}
 	f.events()
 	f.info(true, "")
-	if i := f.w.RendererInfo(); i.Card != "fake card" {
+	if i := f.w.RendererInfo(); i.Card != "fake card" || i.NoHelper != errFakeHelper {
 		t.Errorf("card %q", i.Card)
 	}
 	if age := f.w.FramebufferAge(); age != 0 {

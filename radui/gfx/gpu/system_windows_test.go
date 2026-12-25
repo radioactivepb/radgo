@@ -29,7 +29,7 @@ func openTest(name string, log func(string)) (device.Device, error) {
 	if o := (remote.Options{Software: true, Name: name, Log: log}); remotely {
 		d, err = remote.Open(o)
 	} else {
-		d, err = helper.Open(o)
+		d, err = helper.Open(o, nil)
 	}
 	if err != nil {
 		return nil, err

@@ -67,6 +67,7 @@ const (
 	dcbRtsControlMask = 3 << 12
 	dcbRtsEnable      = 1 << 12
 	dcbRtsHandshake   = 2 << 12
+	dcbRtsToggle      = 3 << 12 // on while there are bytes to send
 	dcbAbortOnError   = 1 << 14
 )
 
@@ -276,6 +277,15 @@ func (s *sysPort) configure(o Options, open bool) error {
 		}
 		return err
 	}
+	if o.RS485 {
+		// Some drivers take the DCB and drop what they do not know.
+		if err := call(procGetCommState, uintptr(s.h), uintptr(unsafe.Pointer(&d))); err != nil {
+			return err
+		}
+		if d.Flags&dcbRtsControlMask != dcbRtsToggle {
+			return fmt.Errorf("%w: the driver did not take RTS toggling", ErrUnsupported)
+		}
+	}
 	return nil
 }
 
@@ -298,6 +308,8 @@ func lineFlags(f uint32, o Options, dtr, rts bool) uint32 {
 	switch {
 	case o.HardwareFlowControl:
 		f |= dcbRtsHandshake | dcbOutxCtsFlow
+	case o.RS485:
+		f |= dcbRtsToggle
 	case rts:
 		f |= dcbRtsEnable
 	}

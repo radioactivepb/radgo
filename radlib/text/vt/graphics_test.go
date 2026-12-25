@@ -3,6 +3,7 @@ package vt
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -184,6 +185,44 @@ func TestPixelSizeReports(t *testing.T) {
 	if string(*rep) != want {
 		t.Fatalf("got %q want %q", *rep, want)
 	}
+}
+
+// TestImagesFollowCellSize checks that images stay on their cells when the
+// cells change size, with their proportions, and come back to the same size
+// after any number of changes.
+func TestImagesFollowCellSize(t *testing.T) {
+	s, _ := newGfxScreen(40, 20) // cells of 10 by 20
+	s.SetCellPixels(10, 20)
+	put := func(x, y int, ctl string) {
+		fmt.Fprintf(s, "\x1b[%d;%dH\x1b_Ga=T,f=24,s=30,v=40,C=1,%s;%s\x1b\\", y, x, ctl,
+			base64.StdEncoding.EncodeToString(make([]byte, 30*40*3)))
+	}
+	put(1, 1, "i=1")                   // 30 by 40, on 3 by 2 cells
+	put(11, 1, "i=2,c=4,r=3")          // fills its cells
+	put(21, 1, "i=3,X=5,Y=10,c=4,r=3") // and begins inside the first
+	put(1, 11, "i=4,r=4")              // 60 by 80
+	want := func(cw, ch int, sizes [4][4]int) {
+		t.Helper()
+		s.SetCellPixels(cw, ch)
+		for i, v := range s.Images(0) {
+			if got := [4]int{v.X, v.Y, v.W, v.H}; got != sizes[i] {
+				t.Errorf("cells of %d by %d: image %d at %v, want %v", cw, ch, i+1, got, sizes[i])
+			}
+			if (v.X+v.W+cw-1)/cw > v.Cols || (v.Y+v.H+ch-1)/ch > v.Rows {
+				t.Errorf("cells of %d by %d: image %d, %d by %d, leaves its %d by %d cells", cw, ch, i+1, v.W, v.H, v.Cols, v.Rows)
+			}
+		}
+		if !s.Dirty(0) || !s.Dirty(10) {
+			t.Errorf("cells of %d by %d: rows not dirty", cw, ch)
+		}
+		s.ClearDirty()
+	}
+	first := [4][4]int{{0, 0, 30, 40}, {0, 0, 40, 60}, {5, 10, 35, 50}, {0, 0, 60, 80}}
+	want(20, 40, [4][4]int{{0, 0, 60, 80}, {0, 0, 80, 120}, {10, 20, 70, 100}, {0, 0, 120, 160}})
+	want(10, 25, [4][4]int{{0, 0, 30, 40}, {0, 0, 40, 75}, {5, 12, 35, 62}, {0, 0, 60, 80}})
+	want(7, 13, [4][4]int{{0, 0, 19, 26}, {0, 0, 28, 39}, {3, 6, 24, 32}, {0, 0, 39, 52}})
+	want(1, 1, [4][4]int{{0, 0, 1, 2}, {0, 0, 4, 3}, {0, 0, 3, 2}, {0, 0, 3, 4}})
+	want(10, 20, first)
 }
 
 // TestKittyChunkPadding sends an image in chunks that each are base64 of

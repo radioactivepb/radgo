@@ -26,6 +26,10 @@ type BackgroundOptions struct {
 // optionally to start at login, through the Background portal (used by
 // sandboxed programs; the desktop may ask the user). It returns what
 // was granted.
+//
+// It is meant for sandboxed programs. For others the desktop cannot
+// tell which application asks: KDE Plasma 5.27 then writes an autostart
+// entry without a name. Use sys/autostart there.
 func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (background, autostart bool, err error) {
 	if o == nil {
 		o = &BackgroundOptions{}
@@ -51,6 +55,8 @@ func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (b
 
 // SetBackgroundStatus sets the short status message the desktop shows
 // for the program while it runs in the background (Background version 2).
+// Only sandboxed programs may set it (others get an *Error), and the
+// message is one line of at most 96 characters.
 func (p *Portal) SetBackgroundStatus(ctx context.Context, message string) error {
 	_, err := p.call(ctx, busName, objPath, "org.freedesktop.portal.Background", "SetStatus", "a{sv}",
 		map[string]any{"message": message})

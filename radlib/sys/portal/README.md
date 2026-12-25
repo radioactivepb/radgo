@@ -18,13 +18,15 @@ if err != nil {
 defer p.Close()
 ```
 
-A Portal serves calls from any number of goroutines. Calls that show UI block until the user answers, or until their context ends, which closes the dialog.
+A Portal serves calls from any number of goroutines. Calls that show UI block until the user answers, or until their context ends, which closes the dialog (GNOME leaves its screenshot question and colour picker on screen). When the portal service goes away meanwhile they fail with ErrUnavailable.
 
 The package exists only on Unix; on other systems it is empty. Guard its use with a build constraint (//go:build unix).
 
 ### Status
 
-Experimental: nothing here has run against xdg\-desktop\-portal itself or a real desktop backend. This package's tests use a fake portal on a private bus and cover Settings, the FileChooser calls (OpenFile, OpenFolder, SaveFile), OpenURI, OpenDirectory, Inhibit, PreparePrint and Print (including the document's file descriptor reaching the portal), Screenshot and PickColor, and the unavailable case. Print's use with a real portal is untested: which document formats a desktop's print backend accepts (PDF is the one to expect), and the exact settings and page\-setup keys it returns, follow the portal documentation and GTK's print settings, not a run against xdg\-desktop\-portal. GlobalShortcuts and NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenLocalFile, Background, PowerSaver and WatchPowerSaver have no tests.
+Experimental: it has run against xdg\-desktop\-portal 1.18.4 with KDE's backend 5.27.11 (on KWin), GNOME's 46.2 (on GNOME Shell 46.0) and GTK's 1.15.1, all headless with injected input: Version, Settings and its watches, the file dialogs, OpenURI, OpenLocalFile, OpenDirectory, Screenshot, PickColor, PreparePrint and Print (into a private CUPS 2.4.7 queue), Inhibit, Background, NetworkStatus, CanReach and PowerSaver (with a stand\-in power\-profiles\-daemon).
+
+Not shown on a real desktop, which is why it is not yet Stable: no global shortcut has been delivered (KDE 5.27 bound none, GNOME 46 has no GlobalShortcuts) and WatchNetwork has seen no change. Plasma 6, GNOME 47 and later, a real Flatpak (only a stand\-in for one) and a real printer have not been tried.
 
 <details><summary>Example</summary>
 <p>
@@ -245,7 +247,8 @@ type FileOptions struct {
     // (-1 or out of range for the portal's choice). Zero picks the
     // first filter.
     Filter int
-    // Folder is the folder to start in.
+    // Folder is the folder to start in. KDE's dialog (Plasma 5.27)
+    // ignores it for OpenFolder.
     Folder string
     // Multiple lets the user choose more than one file (OpenFile) or
     // folder (OpenFolder). SaveFile ignores it.
@@ -275,7 +278,9 @@ type FileResult struct {
 <a name="Filter"></a>
 ## type Filter
 
-Filter is a named file type for a file dialog; a file matches when it matches any of the glob patterns (such as "\*.png", case\-sensitive) or MIME types (such as "image/png" or "image/\*").
+Filter is a named file type for a file dialog; a file matches when it matches any of the glob patterns (such as "\*.png", case\-sensitive) or MIME types (such as "image/png" or "image/\*"). A Filter with neither matches every file (the portal itself refuses an empty one).
+
+KDE's dialog (Plasma 5.27) takes either patterns or MIME types: when any of the filters names a MIME type, it shows one list of all the MIME types and drops the patterns of every filter, and it does not know wildcards such as "image/\*". To be shown right there, give all filters patterns only, or all of them exact MIME types.
 
 ```go
 type Filter struct {
@@ -395,7 +400,7 @@ Open connects to the session bus and subscribes to the portal's signals. ctx bou
 func (p *Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error)
 ```
 
-AccentColor returns the user's accent colour, with components from 0 to 1; ok is false when the user hasn't chosen one.
+AccentColor returns the user's accent colour, with components from 0 to 1; ok is false when the user hasn't chosen one, and on a desktop that does not report one (GNOME 46, for example).
 
 <a name="Portal.Bus"></a>
 ### func (\*Portal) Bus
@@ -431,7 +436,7 @@ Close closes the connection; calls in progress return ErrClosed.
 func (p *Portal) ColorScheme(ctx context.Context) (ColorScheme, error)
 ```
 
-ColorScheme returns the user's color scheme preference.
+ColorScheme returns the user's color scheme preference, NoPreference on a desktop that has none to report.
 
 <a name="Portal.GlobalShortcuts"></a>
 ### func (\*Portal) GlobalShortcuts
@@ -449,7 +454,7 @@ GlobalShortcuts starts a global shortcuts session. Bind then asks for the shortc
 func (p *Portal) HighContrast(ctx context.Context) (bool, error)
 ```
 
-HighContrast reports whether the user asked for higher contrast.
+HighContrast reports whether the user asked for higher contrast. It is false on a desktop that does not report it (KDE Plasma 5.27 and GNOME 46, for example).
 
 <a name="Portal.Inhibit"></a>
 ### func (\*Portal) Inhibit
@@ -638,7 +643,7 @@ func (p *Portal) PickColor(ctx context.Context, parent string) (r, g, b float64,
 
 PickColor lets the user pick the colour of one pixel on the screen (Screenshot portal, PickColor). The components are sRGB, from 0 to 1 (values a portal sends outside that range are clamped, and a value that is not a number is an error). parent identifies the window the picker belongs to, as FileOptions.Parent does; empty means none.
 
-It returns ErrCancelled when the user cancels, ErrFailed when the desktop refuses, and ErrUnavailable (wrapped in the D\-Bus error) when no Screenshot portal runs.
+It returns ErrCancelled when the user cancels (GNOME's picker stays on screen when ctx ends), ErrFailed when the desktop refuses, and ErrUnavailable (wrapped in the D\-Bus error) when no Screenshot portal runs.
 
 <a name="Portal.PowerSaver"></a>
 ### func (\*Portal) PowerSaver
@@ -658,6 +663,8 @@ func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *Pr
 
 PreparePrint shows the print dialog, for the user to choose a printer, settings and page setup before the application lays out its pages. title is the dialog's title; parent identifies the window, as FileOptions.Parent does. It returns ErrCancelled when the user closes the dialog. Pass the result's Token to Print to print with it.
 
+Backends don't all take every option: KDE's (Plasma 5.27) ignores AcceptLabel, and its dialog may start from the printer's own paper rather than PageSetup's.
+
 <a name="Portal.Print"></a>
 ### func (\*Portal) Print
 
@@ -668,6 +675,8 @@ func (p *Portal) Print(ctx context.Context, parent, title string, doc *os.File, 
 Print prints the document doc, an open file the portal reads (a PDF is what desktops accept), passing the file itself so it works from inside a sandbox. With opt.Token from PreparePrint it prints with that setup; with none the portal shows its print dialog first. title names the print job; parent identifies the window, as FileOptions.Parent does. It returns when the job has been handed to the desktop, or ErrCancelled when the user closes the dialog.
 
 The portal reads doc from its current offset, which it shares with the caller (the descriptor itself is passed): seek doc to the start before printing a file just written, or one printed before. Print does not close doc. It needs a bus that can pass file descriptors, as a Unix\-socket session bus can.
+
+Neither KDE's nor GTK's (GNOME's) backend applies the dialog's page ranges: write only the chosen pages into doc. KDE's backend (as of Plasma 5.27, and in its source to 6.7) also answers a job CUPS took as a failure: ErrCancelled on Plasma 5, ErrFailed on Plasma 6.
 
 <details><summary>Example</summary>
 <p>
@@ -738,6 +747,8 @@ func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (b
 
 RequestBackground asks to keep running in the background, and optionally to start at login, through the Background portal (used by sandboxed programs; the desktop may ask the user). It returns what was granted.
 
+It is meant for sandboxed programs. For others the desktop cannot tell which application asks: KDE Plasma 5.27 then writes an autostart entry without a name. Use sys/autostart there.
+
 <a name="Portal.SaveFile"></a>
 ### func (\*Portal) SaveFile
 
@@ -745,7 +756,7 @@ RequestBackground asks to keep running in the background, and optionally to star
 func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string) (*FileResult, error)
 ```
 
-SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again ("Save As"), which also sets the starting folder.
+SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again ("Save As"), which also sets the starting folder. With file and no name the file's own name is suggested. With file, GNOME and GTK show the file's name whatever name says.
 
 <details><summary>Example</summary>
 <p>
@@ -796,6 +807,8 @@ func (p *Portal) Screenshot(ctx context.Context, o *ScreenshotOptions) (path str
 Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG.
 
 The file belongs to the desktop: some desktops write it into the user's Pictures folder, others into a temporary folder. Screenshot does not open, read or delete it. Treat its contents as untrusted input (another process wrote it): check its size before decoding.
+
+Desktops differ in how they report trouble: GNOME answers a closed interactive picker with ErrFailed, KDE Plasma 5.27 answers ErrCancelled when it cannot save the file (no Pictures folder), and GNOME leaves its permission question or picker on screen when ctx ends.
 
 It returns ErrCancelled when the user closes the dialog, ErrFailed when the desktop refuses (some desktops refuse a non\-interactive screenshot the user has not allowed), ErrUnavailable (wrapped in the D\-Bus error) when no Screenshot portal runs, and an error when the portal answers with anything but a local file: URI.
 
@@ -848,7 +861,7 @@ func main() {
 func (p *Portal) SetBackgroundStatus(ctx context.Context, message string) error
 ```
 
-SetBackgroundStatus sets the short status message the desktop shows for the program while it runs in the background (Background version 2).
+SetBackgroundStatus sets the short status message the desktop shows for the program while it runs in the background (Background version 2). Only sandboxed programs may set it (others get an \*Error), and the message is one line of at most 96 characters.
 
 <a name="Portal.Setting"></a>
 ### func (\*Portal) Setting
@@ -857,7 +870,7 @@ SetBackgroundStatus sets the short status message the desktop shows for the prog
 func (p *Portal) Setting(ctx context.Context, namespace, key string) (any, error)
 ```
 
-Setting reads one setting, such as ("org.freedesktop.appearance", "color\-scheme"), as the Go types of dbus.Decoder.Value.
+Setting reads one setting, such as ("org.freedesktop.appearance", "color\-scheme"), as the Go types of dbus.Decoder.Value. A setting the desktop does not have is an \*Error named "org.freedesktop.portal.Error.NotFound"; which keys exist differs between desktops.
 
 <a name="Portal.Version"></a>
 ### func (\*Portal) Version
@@ -875,7 +888,7 @@ Version returns the version of a portal interface, such as "org.freedesktop.port
 func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func())
 ```
 
-Watch calls f whenever a setting changes. Calls come one at a time on a goroutine of the portal's own; f may call the portal but should not block for long. The returned function stops watching.
+Watch calls f whenever a setting changes. The Portal's watch functions (this, WatchColorScheme, WatchNetwork, WatchPowerSaver) are called one at a time, in order, on a goroutine of its own: f may call the portal, but the others wait while it runs, and of more than 1024 changes waiting the oldest are dropped. The returned function stops watching.
 
 <a name="Portal.WatchColorScheme"></a>
 ### func (\*Portal) WatchColorScheme
@@ -921,6 +934,8 @@ type PrintOptions struct {
     // back unchanged; nil for the desktop's defaults. They are sent as
     // they are, so values must be types D-Bus can carry (see
     // dbus.SignatureOf): the strings and float64s the portal sends are.
+    // KDE's backend writes "page-ranges" counted from 0 but reads them
+    // counted from 1: add one to pass them back to it.
     Settings  map[string]any
     PageSetup map[string]any
     // Token is PrintSetup.Token from PreparePrint (Print only): the

@@ -76,6 +76,7 @@ Branch `v0.6`.
 - app/build (#404), change to an experimental API: `DefaultAppImageRuntimeURL`, `DefaultFlatpakRuntimeVersion` and `DefaultFlatpakRuntimeRepo` are functions now, since what they name changes with time.
 - app/pack (#404), **behaviour change**: Flatpaks are built on runtime 26.08 by default, instead of 24.08.
 - app/pack (#404): a `DesktopAction` needs a `Name` and an `ID` of its own of letters, digits and "-". The fields new in 0.6 are Experimental.
+- app/build (#404): now Stable, under the compatibility promise from 0.6.0, except `ExeOptions.SignWindows` and publishing to GitHub, which stay Experimental.
 
 ### RadUI
 - window (#281, Experimental): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tried on KDE Plasma and macOS 27, not on Windows.

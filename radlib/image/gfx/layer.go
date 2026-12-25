@@ -138,12 +138,14 @@ func (s *Surface) SaveLayer(alpha float64, mode BlendMode) {
 }
 
 // row returns n pixels of the drawing target starting at device (x, y):
-// the surface itself, or the innermost layer.
+// the surface itself, whose Freeze ends as they will be written, or the
+// innermost layer.
 func (s *Surface) row(x, y, n int) []byte {
 	if l := s.layer; l != nil {
 		i := (y-l.box.Min.Y)*l.stride + (x-l.box.Min.X)*4
 		return l.pix[i : i+n*4 : i+n*4]
 	}
+	s.frozen = 0
 	i := y*s.Stride + x*4
 	return s.Pix[i : i+n*4 : i+n*4]
 }

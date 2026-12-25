@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"math"
 	"sync/atomic"
+
+	"git.radon.win/radon/radgo/internal/frozen"
 )
 
 // DefaultTolerance is the default maximum distance, in device pixels,
@@ -30,30 +32,27 @@ type Surface struct {
 	mp      maskedPainter // reused by wrap
 	lcdFull []uint8       // full coverage, for drawLCD
 	layer   *layer        // innermost SaveLayer target, nil for the surface
-	frozen  uint64        // see Freeze
+	frozen  uint64        // see Freeze; 0 without a promise
 }
 
 var freezes atomic.Uint64
 
-// Freeze promises that the pixels stay as they are, also those that are
-// written to Pix directly. A renderer that has a copy of the picture on the
-// graphics card then needn't read it each time it is drawn, only to find out
-// whether it is still the same. That pays for large pictures that are drawn
-// in many frames, such as the background of a window. Nothing else changes,
-// and without the promise the picture is right too.
+func init() { frozen.Of = func(s any) uint64 { return s.(*Surface).frozen } }
+
+// Freeze promises that nothing writes to Pix from now on. A renderer that
+// has a copy of the picture on the graphics card then needn't read it each
+// time it is drawn, only to find out whether it is still the same. That pays
+// for large pictures that are drawn in many frames, such as the background of
+// a window. Nothing else changes, and without the promise the picture is
+// right too.
 //
-// After changing the pixels all the same, call Freeze again before the next
-// time the picture is drawn, or the old one may be shown.
+// Drawing on s, Set and CopyFrom end the promise by themselves: call Freeze
+// again when the picture is finished. They can't know of other writes, those
+// to Pix or through another Surface with the same memory. After such a write
+// call Freeze before the picture is drawn, or the old one may be shown.
 //
 // Experimental: new in 0.7.
 func (s *Surface) Freeze() { s.frozen = freezes.Add(1) }
-
-// Frozen returns a number for the pixels that Freeze was called for last, or
-// 0 if it never was. No other call of Freeze in this process gives the same
-// one. It is for renderers.
-//
-// Experimental: new in 0.7.
-func (s *Surface) Frozen() uint64 { return s.frozen }
 
 type state struct {
 	xf   Affine
@@ -363,6 +362,7 @@ func (s *Surface) Set(x, y int, c color.Color) {
 		return
 	}
 	p := fromStd(c)
+	s.frozen = 0
 	i := y*s.Stride + x*4
 	s.Pix[i], s.Pix[i+1], s.Pix[i+2], s.Pix[i+3] = p.b, p.g, p.r, p.a
 }
@@ -410,6 +410,7 @@ func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int) {
 	if w <= 0 || h <= 0 {
 		return
 	}
+	s.frozen = 0
 	n := w * 4
 	if src == s && dy > sy {
 		// Moving down within one surface: copy bottom rows first.

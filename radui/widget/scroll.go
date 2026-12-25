@@ -25,6 +25,7 @@ type scrollState struct {
 	dragFrom float64 // pointer position along the bar at grab
 	dragOff  float64
 	stopAnim func()
+	animOn   *Root  // where stopAnim's glide runs
 	onScroll func() // called after the offset changes
 	// area, if set, is the part of the owner (its coordinates) whose
 	// pixels move rigidly with the offset, so scrolling can copy them.
@@ -190,6 +191,13 @@ func (s *scrollState) clampNow() {
 
 // scrollBy scrolls by d pixels, gliding when smooth.
 func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
+	r := s.owner.root
+	if s.stopAnim != nil && s.animOn != r {
+		// Moved to another window mid-glide: the old one's frames may
+		// never come, and they would not draw this one (#480).
+		s.stopAnim()
+		s.stopAnim = nil
+	}
 	if s.stopAnim == nil {
 		s.target = s.off
 	}
@@ -200,7 +208,6 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 		return false
 	}
 	s.target = t
-	r := s.owner.root
 	if !smooth || r == nil || r.ReducedMotion() {
 		if s.stopAnim != nil {
 			s.stopAnim()
@@ -210,6 +217,7 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 	}
 	if s.stopAnim == nil {
 		last := r.now()
+		s.animOn = r
 		s.stopAnim = r.Animate(func(now time.Time) bool {
 			dt := now.Sub(last).Seconds()
 			last = now

@@ -2,11 +2,13 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,10 +61,7 @@ func normalize(d *drawing.Drawing) {
 		}
 		st.TrueColor = false
 		if st.Lineweight > 0 {
-			st.Lineweight = drawing.Lineweights()[lwIndex(st.Lineweight)]
-			if st.Lineweight == 0 {
-				st.Lineweight, st.Hairline = 0, true
-			}
+			st.Lineweight = drawing.NearestLineweight(float64(st.Lineweight) / 100)
 		} else if st.Lineweight < -2 {
 			st.Lineweight, st.Hairline = 0, false // the default weight
 		}
@@ -79,6 +78,11 @@ func normalize(d *drawing.Drawing) {
 			st.Linetype = "ByBlock"
 		case "CONTINUOUS":
 			st.Linetype = "Continuous"
+		default:
+			// Write takes a name that is not listed for ByLayer.
+			if !slices.ContainsFunc(d.Linetypes, func(lt drawing.Linetype) bool { return key(lt.Name) == key(st.Linetype) }) {
+				st.Linetype = ""
+			}
 		}
 		switch t := e.(type) {
 		case *drawing.Text:
@@ -87,6 +91,9 @@ func normalize(d *drawing.Drawing) {
 			}
 			if t.HAlign == 0 && t.VAlign == 0 {
 				t.Align = drawing.Point{}
+			} else { // Write works out where it starts, and how large it is
+				at := placeText(t, textStyleOf(d, t.TextStyle), t.WidthScale)
+				t.Insert, t.Height, t.WidthScale, t.Rotation = at.start, at.height, at.width, at.rotation
 			}
 			t.Rotation = deg(rad(t.Rotation))
 			t.Oblique = deg(rad(t.Oblique))
@@ -109,6 +116,16 @@ func normalize(d *drawing.Drawing) {
 	for i := range d.Layers {
 		d.Layers[i] = storedLayer(d.Layers[i])
 	}
+}
+
+// textStyleOf returns the style that Write takes for the name.
+func textStyleOf(d *drawing.Drawing, name string) drawing.TextStyle {
+	for _, s := range d.TextStyles {
+		if key(s.Name) == key(cmp.Or(name, "Standard")) {
+			return s
+		}
+	}
+	return drawing.TextStyle{FontFile: "arial.ttf"}
 }
 
 // roundTrip writes d, reads it back with the test reader, verifies
@@ -186,8 +203,9 @@ func TestImplicitTables(t *testing.T) {
 	if len(got.Layers) != 2 || got.Layers[1].Name != "NEW" {
 		t.Errorf("layers %+v", got.Layers)
 	}
-	if len(got.Linetypes) != 1 || got.Linetypes[0].Name != "HIDDEN" {
-		t.Errorf("linetypes %+v", got.Linetypes)
+	// A linetype that is not listed means ByLayer, as in cad/dxf.
+	if len(got.Linetypes) != 0 || got.Entities[0].EntityStyle().Linetype != "" {
+		t.Errorf("linetypes %+v, entity 0 has %q", got.Linetypes, got.Entities[0].EntityStyle().Linetype)
 	}
 	if got.Entities[1].EntityStyle().Layer != "NEW" || got.Entities[1].EntityStyle().Linetype != "ByBlock" {
 		t.Errorf("entity 1 style %+v", got.Entities[1].EntityStyle())

@@ -29,6 +29,8 @@ const codeEllipsis = "…"
 type FoldKind uint8
 
 // FoldKind values.
+//
+// Experimental: new in 0.6.
 const (
 	FoldCode    FoldKind = iota // a block of code, or anything else
 	FoldComment                 // a comment

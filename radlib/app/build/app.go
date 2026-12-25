@@ -45,8 +45,9 @@ type AppSpec struct {
 	App pack.App
 	// Main is the main package to build. Empty means ".".
 	Main string
-	// Exe is the program's file name inside packages and archives.
-	// Empty means App.Name in lower case without spaces.
+	// Exe is the program's file name inside packages and archives (in the
+	// .app: MacApp.Executable). Empty means App.Name in lower case without
+	// spaces.
 	Exe string
 	// Icon draws the program's icon at a size in pixels. It is called
 	// for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
@@ -73,11 +74,11 @@ type AppSpec struct {
 	// Build.Windows is set.
 	NoWindowsResources bool
 	// Flatpak sets the Flatpak runtime and permissions; its Icons,
-	// Target and Dir fields are ignored.
+	// Target, Dir and Programs fields are ignored.
 	Flatpak FlatpakOptions
 	// AppImage sets AppImage options, above all RuntimeSHA256 to pin
-	// the downloaded runtime. Its Icons field is ignored, and
-	// -Dappimage-runtimes=DIR replaces its RuntimeDir.
+	// the downloaded runtime. Its Icons and Programs fields are ignored,
+	// and -Dappimage-runtimes=DIR replaces its RuntimeDir.
 	AppImage AppImageOptions
 	// Files are documents that go into every package, relative to the
 	// project root (README, LICENSE), or folders of them, which keep
@@ -101,14 +102,15 @@ type AppSpec struct {
 	// [Builder.WindowsInstaller]); they join the packages, the checksums
 	// and the release. With Icon and no Icons of its own, the setup
 	// program has the drawn icon. It has no effect without a Windows
-	// target.
+	// target. Its Programs field is ignored; use AppSpec.Programs.
 	//
 	// Experimental: new in 0.4.
 	WindowsInstaller *WindowsInstallerOptions
 	// FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
 	// makes a .flatpak file of the Flatpak manifest (see
 	// [Builder.FlatpakBundle]); it joins the packages, the checksums and
-	// the release. It needs flatpak-builder on the machine that builds.
+	// the release. It needs flatpak-builder on the machine that builds,
+	// unless FlatpakBundleOptions.NoSandbox is set.
 	// It has no effect without a Linux target.
 	FlatpakBundle *FlatpakBundleOptions
 	// Artifacts are your own steps whose output files are released too:
@@ -185,8 +187,9 @@ type AppSteps struct {
 // version information and a manifest (see AppSpec.Build and
 // ExeOptions.Windows), which leaves zz_appbuild_windows_ARCH.syso in
 // the main package's directory; AppSpec.NoWindowsResources turns
-// this off. App panics if App.ID or App.Name is empty, and if a step
-// name is already used.
+// this off. App panics if App.ID or App.Name is empty, if two Files
+// have one name, if a Program has no Name or Main, a repeated name, or a
+// space, "/" or "\" in its name, and if a step name is already used.
 func (b *Builder) App(spec *AppSpec) *AppSteps {
 	if spec == nil || spec.App.ID == "" || spec.App.Name == "" {
 		panic("build: App needs App.ID and App.Name")

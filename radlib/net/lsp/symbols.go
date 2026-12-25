@@ -10,7 +10,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
 )
 
-// SymbolKind says what a symbol is.
+// SymbolKind says what a symbol is. Zero means the server gave none, or
+// one that could not be read.
 //
 // Experimental: new in 0.6.
 type SymbolKind int

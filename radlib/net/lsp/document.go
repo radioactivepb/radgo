@@ -17,8 +17,10 @@ import (
 // valid.
 type DocumentOptions struct {
 	// OnDiagnostics receives the server's diagnostics for the document,
-	// on the client's dispatch goroutine; with Options.PullDiagnostics it
-	// receives the pulled ones too. Each Diagnostic's Span holds
+	// on the client's dispatch goroutine. With Options.PullDiagnostics it
+	// receives the pulled ones too, and those calls come from another
+	// goroutine; no callback runs while another does. Each Diagnostic's
+	// Span holds
 	// byte offsets in the text of version: the version the server named,
 	// or else the version last sent to it. ok is false, and the Spans
 	// zero, when that text is no longer kept (Options.MaxHistory); use
@@ -38,7 +40,8 @@ type DocumentOptions struct {
 	// diagnostics pulled, inlay hints or code lenses it gave may be out
 	// of date (workspace/diagnostic/refresh, workspace/inlayHint/refresh
 	// and workspace/codeLens/refresh), as OnSemanticTokensRefresh does
-	// for tokens. Ask again.
+	// for tokens. Ask again. Servers are told of OnDiagnosticsRefresh
+	// only with Options.PullDiagnostics.
 	//
 	// Experimental: new in 0.6.
 	OnDiagnosticsRefresh, OnInlayHintRefresh, OnCodeLensRefresh func()

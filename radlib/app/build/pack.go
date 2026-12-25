@@ -314,6 +314,12 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 // appImageRuntime returns the runtime's path for arch, downloading it
 // into the cache when needed.
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
+	if o.RuntimeURL == DefaultAppImageRuntimeURL {
+		// Naming the default is the default: its sums are checked.
+		c := *o
+		c.RuntimeURL = ""
+		o = &c
+	}
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
 	cache := filepath.Join(b.cacheDir, "appimage")
@@ -469,7 +475,8 @@ func writeAtomic(p string, data []byte, perm os.FileMode) error {
 }
 
 // FlatpakOptions configure [Builder.Flatpak]. The zero value packages
-// the linux/amd64 build with pack's default runtime and permissions.
+// the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's
+// default permissions.
 type FlatpakOptions struct {
 	// Icons replace App.Icons; nil keeps them.
 	Icons []string
@@ -479,8 +486,10 @@ type FlatpakOptions struct {
 	// project root. Empty means OutDir/flatpak. The folder app in it is
 	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
-	// Runtime, RuntimeVersion and Permissions are passed to
-	// pack.FlatpakOptions; empty means pack's defaults.
+	// Runtime and RuntimeVersion name the Flatpak runtime. Empty means
+	// org.freedesktop.Platform and DefaultFlatpakRuntimeVersion; another
+	// Runtime needs its RuntimeVersion. Permissions: nil means
+	// pack.FlatpakPermissions.
 	Runtime, RuntimeVersion string
 	Permissions             []string
 	// Programs are further Exe steps whose programs ship beside the main
@@ -512,7 +521,10 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
-	if o.Runtime == "" && o.RuntimeVersion == "" {
+	if o.RuntimeVersion == "" {
+		if o.Runtime != "" && o.Runtime != "org.freedesktop.Platform" {
+			panic(fmt.Sprintf("build: Flatpak: Runtime %s needs a RuntimeVersion", o.Runtime))
+		}
 		o.RuntimeVersion = DefaultFlatpakRuntimeVersion
 	}
 	o.Programs = programSteps(o.Programs)

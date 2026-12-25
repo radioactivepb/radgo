@@ -590,7 +590,7 @@ type CodeLens struct {
 func (l CodeLens) MarshalJSON() ([]byte, error)
 ```
 
-MarshalJSON sends the lens as it was received, for resolve.
+MarshalJSON sends the lens as it was received, for resolve. Changes made to its fields are not in it.
 
 Experimental: new in 0.6.
 
@@ -777,8 +777,8 @@ type DiagnosticReport struct {
     // the document's last pull. Diagnostics then holds that pull's
     // diagnostics, so a caller need not keep them.
     Unchanged bool
-    // Diagnostics is the whole set for the document, with Spans in the
-    // text of the Pending's Version.
+    // Diagnostics is the whole set for the document, cut at
+    // Options.MaxItems, with Spans in the text of the Pending's Version.
     Diagnostics []Diagnostic
     // Related holds diagnostics of other documents that the server sent
     // along, such as of a header file. Their Spans are zero. Documents
@@ -1167,8 +1167,10 @@ DocumentOptions configures a Document. The zero value (or nil) is valid.
 ```go
 type DocumentOptions struct {
     // OnDiagnostics receives the server's diagnostics for the document,
-    // on the client's dispatch goroutine; with Options.PullDiagnostics it
-    // receives the pulled ones too. Each Diagnostic's Span holds
+    // on the client's dispatch goroutine. With Options.PullDiagnostics it
+    // receives the pulled ones too, and those calls come from another
+    // goroutine; no callback runs while another does. Each Diagnostic's
+    // Span holds
     // byte offsets in the text of version: the version the server named,
     // or else the version last sent to it. ok is false, and the Spans
     // zero, when that text is no longer kept (Options.MaxHistory); use
@@ -1188,7 +1190,8 @@ type DocumentOptions struct {
     // diagnostics pulled, inlay hints or code lenses it gave may be out
     // of date (workspace/diagnostic/refresh, workspace/inlayHint/refresh
     // and workspace/codeLens/refresh), as OnSemanticTokensRefresh does
-    // for tokens. Ask again.
+    // for tokens. Ask again. Servers are told of OnDiagnosticsRefresh
+    // only with Options.PullDiagnostics.
     //
     // Experimental: new in 0.6.
     OnDiagnosticsRefresh, OnInlayHintRefresh, OnCodeLensRefresh func()
@@ -1374,7 +1377,7 @@ type InlayHint struct {
 func (h InlayHint) MarshalJSON() ([]byte, error)
 ```
 
-MarshalJSON sends the hint as it was received, for resolve.
+MarshalJSON sends the hint as it was received, for resolve. Changes made to its fields are not in it.
 
 Experimental: new in 0.6.
 
@@ -2065,7 +2068,7 @@ type Span struct {
 <a name="SymbolKind"></a>
 ## type SymbolKind
 
-SymbolKind says what a symbol is.
+SymbolKind says what a symbol is. Zero means the server gave none, or one that could not be read.
 
 Experimental: new in 0.6.
 

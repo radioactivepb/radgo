@@ -94,8 +94,8 @@
 // does not say a document's item's place. A list that takes no focus and
 // has nothing to pick, such as a document's bulleted list, is AT-SPI's
 // list, and others its list box. A list item may have a Text, which then
-// begins with its marker, as a DocView's does. None of this has been
-// heard with Orca, Narrator or VoiceOver yet.
+// begins with its marker, as a DocView's does. This was heard with Orca
+// and VoiceOver, not with Narrator yet.
 //
 // # Scrolling and tables
 //

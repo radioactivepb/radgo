@@ -44,6 +44,9 @@ type Cell struct {
 	// Style is how the cell looks, or nil for a plain cell.
 	// ReadSpreadsheet gives it on cells that have content. Cells that
 	// look the same may share one CellStyle: don't change it in place.
+	// A cell with a Style and no content is written but not read back, so
+	// a coloured empty cell is lost when a sheet is read and written
+	// again.
 	//
 	// Experimental: new in 0.6.
 	Style *CellStyle

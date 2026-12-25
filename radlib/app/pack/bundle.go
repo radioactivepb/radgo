@@ -16,7 +16,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
-// App describes a macOS application bundle.
+// App describes a program for every package this library makes.
 type App struct {
 	ID         string // CFBundleIdentifier, reverse DNS ("org.example.Notes")
 	Name       string // the bundle name and the name shown to people
@@ -67,7 +67,8 @@ type App struct {
 	// desktop entry.
 	GenericName string
 	// DesktopKeys are more keys for the desktop entry, such as "TryExec"
-	// or "X-KDE-AuthorizeAction".
+	// or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
+	// too.
 	DesktopKeys map[string]string
 	// Actions are what a menu or task bar offers besides starting the
 	// program ("New Window"), on Linux.

@@ -436,6 +436,10 @@ type winWindow struct {
 	lastX      float64
 	lastY      float64
 
+	// showMax is what SetMaximized asked of a hidden window, for show: 1 to
+	// maximize it, -1 to restore it. ShowWindow does neither without
+	// showing the window.
+	showMax    int8
 	fullscreen bool
 	savedStyle uint32
 	savedPlace win32.WindowPlacement
@@ -546,6 +550,7 @@ func (ww *winWindow) sync() {
 	}
 	rc, err := win32.GetClientRect(ww.hwnd)
 	if err != nil || win32.IsIconic(ww.hwnd) {
+		ww.offScreen()
 		ww.syncState()
 		return
 	}
@@ -734,10 +739,10 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if ww.hoverStays(h, trackClient) {
 			return 0, true
 		}
-		ww.inContent = false
-		if len(ww.held) == 0 {
+		if ww.inContent && len(ww.held) == 0 {
 			b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
 		}
+		ww.inContent = false
 		return 0, true
 	case win32.WM_LBUTTONDOWN, win32.WM_LBUTTONDBLCLK:
 		ww.button(ButtonLeft, true, lp)
@@ -938,6 +943,12 @@ func (ww *winWindow) setMaximized(on bool) {
 	if ww.fullscreen {
 		ww.setFullscreen(false)
 	}
+	if ww.w.hidden {
+		if ww.showMax = -1; on {
+			ww.showMax = 1
+		}
+		return
+	}
 	if on {
 		win32.ShowWindow(ww.hwnd, win32.SW_MAXIMIZE)
 	} else {
@@ -963,19 +974,37 @@ func (ww *winWindow) setFullscreen(on bool) {
 		ww.fullscreen = true
 		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle&^win32.WS_OVERLAPPEDWINDOW|win32.WS_POPUP))
 		m := mi.Monitor
-		win32.SetWindowPos(h, win32.HWND_TOP, m.Left, m.Top, m.Width(), m.Height(),
-			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED|win32.SWP_SHOWWINDOW)
+		flags := uint32(win32.SWP_NOOWNERZORDER | win32.SWP_FRAMECHANGED | win32.SWP_SHOWWINDOW)
+		if ww.w.hidden {
+			flags ^= win32.SWP_SHOWWINDOW | win32.SWP_NOACTIVATE // for show
+		}
+		win32.SetWindowPos(h, win32.HWND_TOP, m.Left, m.Top, m.Width(), m.Height(), flags)
 	} else {
 		ww.fullscreen = false
-		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle))
+		// Whether it shows may have changed since.
+		shows := uint32(win32.GetWindowLongPtr(h, win32.GWL_STYLE)) & win32.WS_VISIBLE
+		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle&^win32.WS_VISIBLE|shows))
+		if ww.w.hidden {
+			if ww.savedPlace.ShowCmd == win32.SW_SHOWMAXIMIZED {
+				ww.showMax = 1
+			}
+			ww.savedPlace.ShowCmd = win32.SW_HIDE
+		}
 		win32.SetWindowPlacement(h, &ww.savedPlace)
-		win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|
-			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED)
+		flags := uint32(win32.SWP_NOMOVE | win32.SWP_NOSIZE | win32.SWP_NOZORDER | win32.SWP_NOOWNERZORDER | win32.SWP_FRAMECHANGED)
+		if ww.w.hidden {
+			flags |= win32.SWP_NOACTIVATE
+		}
+		win32.SetWindowPos(h, 0, 0, 0, 0, 0, flags)
 	}
 	ww.sync()
 }
 
-func (ww *winWindow) minimize() { win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE) }
+func (ww *winWindow) minimize() {
+	if !ww.w.hidden { // it would show in the task bar
+		win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE)
+	}
+}
 
 func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	b := ww.b

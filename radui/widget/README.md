@@ -82,7 +82,7 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 ### Drag and drop
 
-List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Another program using this package is such an app: Items stay in their process, and a drag from it that carries nothing else is refused. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 
 ### Zoom
 
@@ -6685,7 +6685,7 @@ Replace replaces bytes [start, end) of the text with s as one undo step, as a pr
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
 ```
 
-ReplaceAll replaces every match of re, found as Find finds them, with repl, in which $1 or $\{name\} stand for the match's groups as in regexp.Regexp.Expand ($$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
+ReplaceAll replaces every match of re, found as Find finds them, with repl, in which \$1 or \$\{name\} stand for the match's groups as in regexp.Regexp.Expand (\$\$ for a dollar sign). It is one undo step, as a program's edit: the caret and selection stay, moved by the changes before them. OnChange is called once if anything was replaced. It returns how many matches it replaced; with a nil re it replaces nothing and returns 0.
 
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
@@ -9131,7 +9131,7 @@ Drag is a drag and drop of items between widgets: rows of a List, Table or Tree,
 
 A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
 
-A drag that comes from another application is a Drag too, with no Source and no Items: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
+A drag that comes from another application is a Drag too, with no Source and no Items, also when that application uses this package: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
 
 ```go
 type Drag struct {
@@ -9272,7 +9272,7 @@ Experimental: new in 0.3.
 func (d *Drag) Mimes() []string
 ```
 
-Mimes returns the MIME types a drag from another application offers; nil for a drag from this process.
+Mimes returns the MIME types a drag from another application offers, without those private to this package's drags; nil for a drag from this process.
 
 <a name="DragTarget"></a>
 ## type DragTarget
@@ -10006,7 +10006,7 @@ A FindBar is a container: it shows the bar, while open, above content, the widge
 
 Replace and Replace All are each one undo step in the target, as a program's edit. A read\-only target (TextArea.SetReadOnly, CodeEditor.SetReadOnly, RichEditor.SetReadOnly, any DocView) gets no replacement field.
 
-In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps ($1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
+In a RichEditor the bar searches the editing text (RichEditor.Text), Markdown kept as source included. A match does not span a hard line break or a picture. A replacement takes the formats and link of the text it replaces (the first character's, where a match has several); with Regexp, what a group keeps (\$1) keeps its own. A link that shows its own address follows a change to it. Paragraphs keep their formats.
 
 The count is taken again shortly after the target's text changes, and at each step; it stops at FindCountLimit. Counting and Find read a CodeEditor's text a line at a time without copying it, so a bar over a 10 MB file stays usable while typing (see CodeEditor.Find); the other targets are searched as one string. The count is a plain label: it is not announced to screen readers when it changes.
 
@@ -10334,7 +10334,7 @@ SetQuery sets the text searched for and, when the bar is open, selects the first
 func (f *FindBar) SetReplacement(s string)
 ```
 
-SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template ($1, $\{name\}, $$ for a dollar sign).
+SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
 ## type FindOptions
@@ -12546,8 +12546,15 @@ type Layer struct {
     Modal bool
     // Dismiss, if set, is called when a pointer press lands outside the
     // layer (and outside any layer above it) or Escape is pressed while
-    // it is the topmost layer with a Dismiss. A press outside a Modal
-    // layer dismisses nothing. Dismiss usually pops the layer.
+    // it is the topmost layer with a Dismiss that takes the keyboard
+    // (Escape never calls an Overlay's). A press outside a Modal layer
+    // dismisses nothing. Dismiss usually pops the layer.
+    //
+    // A press that calls Dismiss is used up, also by an Overlay layer and
+    // whether or not Dismiss pops the layer: there is no click-through.
+    // What is under the pointer, such as another button or the text
+    // field the layer belongs to, does not get the press or the focus,
+    // so it takes a second click.
     Dismiss func()
     // Owner, if set, is the widget the layer belongs to, such as the
     // button that opened it: the layer inherits its theme (Base.Theme).
@@ -12561,7 +12568,8 @@ type Layer struct {
     // Overlay layers take pointer input but leave the keyboard where it
     // is: Tab and Escape keep working on the layers below. Toasts and
     // floating tool panels use it. They are drawn inside the window.
-    // Pushing one leaves an open tooltip open.
+    // Pushing one leaves an open tooltip open. A press outside one with
+    // a Dismiss is used up, as for any layer (see Dismiss).
     Overlay bool
     // contains filtered or unexported fields
 }

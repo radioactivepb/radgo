@@ -136,8 +136,15 @@ type Layer struct {
 	Modal bool
 	// Dismiss, if set, is called when a pointer press lands outside the
 	// layer (and outside any layer above it) or Escape is pressed while
-	// it is the topmost layer with a Dismiss. A press outside a Modal
-	// layer dismisses nothing. Dismiss usually pops the layer.
+	// it is the topmost layer with a Dismiss that takes the keyboard
+	// (Escape never calls an Overlay's). A press outside a Modal layer
+	// dismisses nothing. Dismiss usually pops the layer.
+	//
+	// A press that calls Dismiss is used up, also by an Overlay layer and
+	// whether or not Dismiss pops the layer: there is no click-through.
+	// What is under the pointer, such as another button or the text
+	// field the layer belongs to, does not get the press or the focus,
+	// so it takes a second click.
 	Dismiss func()
 	// Owner, if set, is the widget the layer belongs to, such as the
 	// button that opened it: the layer inherits its theme (Base.Theme).
@@ -151,7 +158,8 @@ type Layer struct {
 	// Overlay layers take pointer input but leave the keyboard where it
 	// is: Tab and Escape keep working on the layers below. Toasts and
 	// floating tool panels use it. They are drawn inside the window.
-	// Pushing one leaves an open tooltip open.
+	// Pushing one leaves an open tooltip open. A press outside one with
+	// a Dismiss is used up, as for any layer (see Dismiss).
 	Overlay bool
 
 	// passive layers (tooltips) never take input

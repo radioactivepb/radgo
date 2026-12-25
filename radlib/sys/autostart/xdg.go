@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
 )

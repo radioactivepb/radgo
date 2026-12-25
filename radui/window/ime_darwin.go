@@ -120,6 +120,7 @@ func setMarked(s string) {
 // its replies are shared by every view, so it can't answer nil for one
 // field only, and the context isn't given the presses anyway.
 func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	wasPassword := cw.text != nil && cw.text.Password
 	password := spec != nil && spec.Password
 	if (spec == nil || password) && cw.text != nil && cw.marked != "" {

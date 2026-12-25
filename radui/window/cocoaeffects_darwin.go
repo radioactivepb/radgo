@@ -109,6 +109,7 @@ func (cw *cocoaWindow) addEffectView() {
 // blurChanged reports whether macOS blurs: not while the user has Reduce
 // transparency on.
 func (cw *cocoaWindow) blurChanged() bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	cw.translucentChanged()
 	return !darwin.Class("NSWorkspace").Send("sharedWorkspace").
 		SendBool("accessibilityDisplayShouldReduceTransparency")

@@ -450,6 +450,7 @@ func (cw *cocoaWindow) dragPos(sender darwin.ID) (float64, float64) {
 
 // acceptDrop sets what the next draggingUpdated: answers.
 func (cw *cocoaWindow) acceptDrop(mime string, _ bool) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	d := &cw.b.dnd
 	if d.own != nil {
 		d.own.accept(cw, mime)

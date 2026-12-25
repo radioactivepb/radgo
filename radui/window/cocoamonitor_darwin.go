@@ -157,6 +157,7 @@ func (cw *cocoaWindow) zoomed() bool {
 }
 
 func (cw *cocoaWindow) setSize(width, height int) error {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.asSheet { // never full screen; AppKit may call it zoomed, having no resize border
 		cw.resizeSheet(width, height) // cocoaownedsheet_darwin.go
 		return nil
@@ -170,6 +171,7 @@ func (cw *cocoaWindow) setSize(width, height int) error {
 }
 
 func (cw *cocoaWindow) setSizeLimits(minW, minH, maxW, maxH int) error {
+	defer darwin.PoolPop(darwin.PoolPush())
 	cw.win.Send("setContentMinSize:", darwin.Size{W: float64(max(minW, 1)), H: float64(max(minH, 1))})
 	mw, mh := float64(maxW), float64(maxH)
 	if mw <= 0 {

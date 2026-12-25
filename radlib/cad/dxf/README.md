@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/cad/dxf"
 
 Package dxf reads and writes AutoCAD DXF files in the ASCII form, from and to the model in cad/drawing.
 
-[Write](<#Write>) produces R2000 to R2018 files (AC1015 to AC1032) that AutoCAD, BricsCAD, LibreCAD and ezdxf open without a recovery prompt: LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use, and a layout tab for each [drawing.Layout] that shows its window of the model.
+[Write](<#Write>) produces R2000 to R2018 files (AC1015 to AC1032). ezdxf's auditor accepts them, and AutoCAD 2004 has opened some; no newer AutoCAD and no other CAD program has been tried. It writes LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities in model space, with the layer, linetype and text style tables they use, and a layout tab for each [drawing.Layout] that shows its window of the model.
 
 ```
 var d drawing.Drawing

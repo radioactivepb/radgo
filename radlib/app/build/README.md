@@ -134,7 +134,7 @@ A [Builder](<#Builder>) is described from one goroutine, then run once with [Bui
 
 ### Status
 
-Experimental: new in December 2026, used by radui/build.go (the Notes app). Not yet tried on the systems they are for: the AppImage and Flatpak on a Linux desktop, CodeSign with a Developer ID, and the setup program. [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
+Experimental: new in December 2026, used by radui/build.go (the Notes app). Not yet tried on the systems they are for: the AppImage and Flatpak on a Linux desktop, and the setup program. [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
 
 <details><summary>Example</summary>
 <p>
@@ -388,8 +388,9 @@ type AppSpec struct {
     App pack.App
     // Main is the main package to build. Empty means ".".
     Main string
-    // Exe is the program's file name inside packages and archives.
-    // Empty means App.Name in lower case without spaces.
+    // Exe is the program's file name inside packages and archives (in the
+    // .app: MacApp.Executable). Empty means App.Name in lower case without
+    // spaces.
     Exe string
     // Icon draws the program's icon at a size in pixels. It is called
     // for each size (16, 20, 24, 32, 40, 48, 64, 128, 256, 512 and 1024;
@@ -416,11 +417,11 @@ type AppSpec struct {
     // Build.Windows is set.
     NoWindowsResources bool
     // Flatpak sets the Flatpak runtime and permissions; its Icons,
-    // Target and Dir fields are ignored.
+    // Target, Dir and Programs fields are ignored.
     Flatpak FlatpakOptions
     // AppImage sets AppImage options, above all RuntimeSHA256 to pin
-    // the downloaded runtime. Its Icons field is ignored, and
-    // -Dappimage-runtimes=DIR replaces its RuntimeDir.
+    // the downloaded runtime. Its Icons and Programs fields are ignored,
+    // and -Dappimage-runtimes=DIR replaces its RuntimeDir.
     AppImage AppImageOptions
     // Files are documents that go into every package, relative to the
     // project root (README, LICENSE), or folders of them, which keep
@@ -444,14 +445,15 @@ type AppSpec struct {
     // [Builder.WindowsInstaller]); they join the packages, the checksums
     // and the release. With Icon and no Icons of its own, the setup
     // program has the drawn icon. It has no effect without a Windows
-    // target.
+    // target. Its Programs field is ignored; use AppSpec.Programs.
     //
     // Experimental: new in 0.4.
     WindowsInstaller *WindowsInstallerOptions
     // FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
     // makes a .flatpak file of the Flatpak manifest (see
     // [Builder.FlatpakBundle]); it joins the packages, the checksums and
-    // the release. It needs flatpak-builder on the machine that builds.
+    // the release. It needs flatpak-builder on the machine that builds,
+    // unless FlatpakBundleOptions.NoSandbox is set.
     // It has no effect without a Linux target.
     FlatpakBundle *FlatpakBundleOptions
     // Artifacts are your own steps whose output files are released too:
@@ -571,7 +573,7 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-macos\-universal.zip, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/Name\-VERSION\-ARCH.flatpak, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows), OutDir/Name\-VERSION\-windows\-ARCH\-setup.exe and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-macos\-universal.zip, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/Name\-VERSION\-ARCH.flatpak, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows), OutDir/Name\-VERSION\-windows\-ARCH\-setup.exe and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, if two Files have one name, if a Program has no Name or Main, a repeated name, or a space, "/" or "\\" in its name, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
@@ -1139,7 +1141,7 @@ type FlatpakBundleOptions struct {
 <a name="FlatpakOptions"></a>
 ## type FlatpakOptions
 
-FlatpakOptions configure [Builder.Flatpak](<#Builder.Flatpak>). The zero value packages the linux/amd64 build with pack's default runtime and permissions.
+FlatpakOptions configure [Builder.Flatpak](<#Builder.Flatpak>). The zero value packages the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's default permissions.
 
 ```go
 type FlatpakOptions struct {
@@ -1151,8 +1153,10 @@ type FlatpakOptions struct {
     // project root. Empty means OutDir/flatpak. The folder app in it is
     // replaced; Run fails if it has files that no Flatpak step wrote.
     Dir string
-    // Runtime, RuntimeVersion and Permissions are passed to
-    // pack.FlatpakOptions; empty means pack's defaults.
+    // Runtime and RuntimeVersion name the Flatpak runtime. Empty means
+    // org.freedesktop.Platform and DefaultFlatpakRuntimeVersion; another
+    // Runtime needs its RuntimeVersion. Permissions: nil means
+    // pack.FlatpakPermissions.
     Runtime, RuntimeVersion string
     Permissions             []string
     // Programs are further Exe steps whose programs ship beside the main
@@ -1295,7 +1299,8 @@ Program is a further program that ships with an app, such as a command\-line too
 
 ```go
 type Program struct {
-    // Name is the program's file name, without ".exe". Required.
+    // Name is the program's file name, without ".exe", spaces or slashes.
+    // Required.
     Name string
     // Main is its main package. Required.
     Main string

@@ -50,7 +50,7 @@ Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -476,7 +476,7 @@ type CellImage struct {
     // Data is a PNG or JPEG file. It is nil when read with
     // Options.NoImages.
     Data []byte
-    // ContentType is the MIME type; Write takes it from the data.
+    // ContentType is the MIME type; WriteRow takes it from the data.
     ContentType string
     // AltText describes the picture for screen readers.
     AltText string
@@ -597,8 +597,8 @@ Experimental: new in 0.6.
 
 ```go
 type IconSet struct {
-    // Set names the icons; "" means Icons3TrafficLights1. Write refuses
-    // a name that has no constant.
+    // Set names the icons; "" means Icons3TrafficLights1.
+    // AddConditionalFormat refuses a name that has no constant.
     Set IconSetType
     // Thresholds are where each icon starts, lowest first, one per icon:
     // a value gets the icon of the last threshold it reaches. The first
@@ -627,7 +627,7 @@ Experimental: new in 0.6.
 type IconSetType string
 ```
 
-<a name="Icons3Arrows"></a>Icon sets Write supports. Sets added in Excel 2010 (stars, triangles, boxes) are not among them.
+<a name="Icons3Arrows"></a>Icon sets AddConditionalFormat supports. Sets added in Excel 2010 (stars, triangles, boxes) are not among them.
 
 Experimental: new in 0.6.
 
@@ -740,11 +740,14 @@ Experimental: new in 0.6.
 
 ```go
 type Post struct {
-    // Author is the name shown with the message.
+    // Author is the name shown with the message. Threads gives "" when the
+    // file does not name the person; AddThread needs a name, of at most
+    // 255 characters.
     Author string
     // Date is when it was written; zero when not recorded.
     Date time.Time
     // Text is the message, plain text; mentions read as their names.
+    // AddThread needs one, of at most 32,767 characters.
     Text string
 }
 ```
@@ -898,7 +901,8 @@ type Rule struct {
     // StopIfTrue stops rules of lower priority when this one holds.
     StopIfTrue bool
     // Priority orders rules across the sheet, 1 first. Read fills it;
-    // Write numbers rules in the order they are added and ignores it.
+    // AddConditionalFormat numbers rules in the order they are added and
+    // ignores it.
     Priority int
     // Scale has the 2 or 3 stops of a RuleColorScale.
     Scale []ColorStop
@@ -912,26 +916,31 @@ type Rule struct {
     // Text is what a RuleContainsText, RuleNotContainsText,
     // RuleBeginsWith or RuleEndsWith rule looks for, without regard to
     // case, at most 255 characters; in the two contains rules each ?, *
-    // and ~ counts twice, as the formula must escape it. Write builds the
-    // rule's formula from Text; when Text is "" (Excel rules that look for
-    // another cell's text), Formulas[0] is written as the formula.
+    // and ~ counts twice, as the formula must escape it.
+    // AddConditionalFormat builds the rule's formula from Text; when Text
+    // is "" (Excel rules that look for another cell's text), Formulas[0]
+    // is written as the formula.
     //
     // Experimental: new in 0.6.
     Text string
     // Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
     // 10); with Percent set it is a percentage of the cells, 1 to 100.
-    // Bottom picks the lowest values instead of the highest.
     //
     // Experimental: new in 0.6.
     Rank int
+    // Percent makes Rank a percentage of the cells; Bottom picks the
+    // lowest values instead of the highest (RuleTop10).
+    //
     // Experimental: new in 0.6.
     Percent, Bottom bool
-    // A RuleAboveAverage rule picks values above the average; with Below
-    // set, below it. EqualAverage includes the average itself. StdDev, 1
-    // to 3, asks for that many standard deviations from the average.
+    // Below picks values below the average instead of above it;
+    // EqualAverage includes the average itself (RuleAboveAverage).
     //
     // Experimental: new in 0.6.
     Below, EqualAverage bool
+    // StdDev, 1 to 3, asks for that many standard deviations from the
+    // average (RuleAboveAverage); 0 means the average itself.
+    //
     // Experimental: new in 0.6.
     StdDev int
     // Period is when the dates of a RuleTimePeriod rule are.
@@ -952,7 +961,7 @@ Experimental: new in 0.3.
 type RuleType string
 ```
 
-<a name="RuleCellIs"></a>Rule types Write supports.
+<a name="RuleCellIs"></a>Rule types AddConditionalFormat supports.
 
 Experimental: new in 0.3.
 
@@ -965,7 +974,7 @@ const (
 )
 ```
 
-<a name="RuleIconSet"></a>The other rule types Write supports.
+<a name="RuleIconSet"></a>The other rule types AddConditionalFormat supports.
 
 Experimental: new in 0.6.
 
@@ -1126,6 +1135,8 @@ func (s *Sheet) Threads() ([]Thread, error)
 
 Threads returns the sheet's threaded comments, in the order of their first messages in the file. Excel saves a plain note with each thread, which Comments returns too (its author starts with "tc="). The parts are read on each call, with the limits of Comments: past 65,536 messages, 1 MiB of text in one, or Options.MaxPartSize bytes of text in all, Threads returns an error wrapping ErrTooLarge and the threads read before it.
 
+To copy a sheet's comments, leave out those of Comments whose Author starts with "tc=": AddThread writes them itself.
+
 Experimental: new in 0.6.
 
 <a name="Sheet.Validations"></a>
@@ -1168,7 +1179,7 @@ Experimental: new in 0.3.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error
 ```
 
-AddConditionalFormat adds conditional formatting to the sheet. Rules get priorities in the order they are added to the sheet. It reports an error for a rule Write does not support or that is incomplete.
+AddConditionalFormat adds conditional formatting to the sheet. Rules get priorities in the order they are added to the sheet. It reports an error for a rule it does not support or that is incomplete.
 
 Experimental: new in 0.3.
 
@@ -1301,7 +1312,7 @@ B1 Ann Checked
 func (s *SheetWriter) AddThread(t Thread) error
 ```
 
-AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding all its messages.
+AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding its messages, cut at the 32,767 characters a note can have.
 
 Experimental: new in 0.6.
 
@@ -1469,7 +1480,7 @@ type Thread struct {
 <a name="Threshold"></a>
 ## type Threshold
 
-Threshold is a point of a colour scale or data bar, with Value the number or formula for every Type but "min" and "max".
+Threshold is a point of a colour scale, data bar or icon set, with Value the number or formula for every Type but "min" and "max".
 
 Experimental: new in 0.3.
 

@@ -3501,6 +3501,8 @@ func (s *Surface) SetOpaqueRegion(r *Region) error
 
 SetOpaqueRegion says which part of the surface is opaque, so that the compositor needn't draw what is behind it; what is transparent there all the same comes out wrong. nil means nothing (the default). It takes effect with the next Commit. The region is copied, so it may be destroyed right away.
 
+Experimental: new in 0.6.
+
 <a name="SwipeGesture"></a>
 ## type SwipeGesture
 

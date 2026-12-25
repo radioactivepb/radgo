@@ -1135,7 +1135,7 @@ Transform returns c with its points transformed by m.
 <a name="CurveHit"></a>
 ## type CurveHit
 
-CurveHit is one intersection found on a curve. T is the parameter on the receiver, U the parameter on the other segment or line (the point is A \+ U·(B−A)), and P the point, computed on the receiver.
+CurveHit is one intersection found on a curve. T is the parameter on the receiver, U the parameter on the other curve, segment or line (on a segment or line the point is A \+ U·(B−A)), and P the point, computed on the receiver.
 
 ```go
 type CurveHit struct {

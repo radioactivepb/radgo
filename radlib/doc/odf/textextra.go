@@ -1,6 +1,8 @@
 package odf
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
@@ -54,6 +56,7 @@ func (t *textReader) annotation(e *node, link string) []docx.Run {
 		if c.Initials == "" {
 			c.Initials = e.child(nsLOExt, "sender-initials").textContent0()
 		}
+		c.Done = e.attr(nsLOExt, "resolved") == "true"
 		t.inComment = true
 		saved := t.lastList
 		t.lastList = nil
@@ -65,6 +68,18 @@ func (t *textReader) annotation(e *node, link string) []docx.Run {
 		}
 		id := len(t.doc.Comments) + 1
 		t.doc.Comments[id] = c
+		if name != "" && t.names[name] == 0 {
+			if t.names == nil {
+				t.names = map[string]int{}
+			}
+			t.names[name] = id
+		}
+		if parent := e.attr(nsLOExt, "parent-name"); parent != "" {
+			if t.parents == nil {
+				t.parents = map[int]string{}
+			}
+			t.parents[id] = parent
+		}
 		runs := []docx.Run{{CommentStart: id, Link: link}}
 		if name == "" || !t.ends[name] || t.open[name] != 0 {
 			return append(runs, docx.Run{CommentEnd: id, Link: link})
@@ -76,6 +91,33 @@ func (t *textReader) annotation(e *node, link string) []docx.Run {
 		return runs
 	}
 	return nil
+}
+
+// threads sets the Parent of the replies. It runs after the whole text
+// is read, as LibreOffice writes a reply before the comment it answers.
+// A name that no comment has, and a circle of names, leave Parent 0.
+func (t *textReader) threads() {
+	for id, name := range t.parents {
+		t.doc.Comments[id].Parent = t.names[name]
+	}
+	// done holds the comments whose chain of parents is known to end.
+	done := map[int]bool{}
+	for _, id := range slices.Sorted(maps.Keys(t.parents)) {
+		var path []int
+		onPath := map[int]bool{}
+		cur := id
+		for cur != 0 && !done[cur] && !onPath[cur] {
+			onPath[cur] = true
+			path = append(path, cur)
+			cur = t.doc.Comments[cur].Parent
+		}
+		if cur != 0 && onPath[cur] {
+			t.doc.Comments[path[len(path)-1]].Parent = 0
+		}
+		for _, p := range path {
+			done[p] = true
+		}
+	}
 }
 
 // masterPage returns the master page the document starts with: the one

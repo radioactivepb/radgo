@@ -11,7 +11,9 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,7 +40,11 @@ const maxWriteDepth = 32
 // The page, headers and footers are those of the last section
 // (Document.Section); earlier sections are not written. Left out, as
 // ReadText does not read them: table styles. Comments that no run
-// marks are left out; ODF comments hold paragraphs and lists only, so
+// marks are left out, but for replies, which go with their thread's
+// first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment
+// (Done) are written as LibreOffice writes them, in its extension
+// attributes; a reply to a reply answers the thread's first comment, as
+// in Word. ODF comments hold paragraphs and lists only, so
 // headings in one are written as paragraphs and a table's cells as
 // paragraphs in turn, and headers and footers hold no comments or
 // notes. Text-box content is written as ordinary paragraphs after the
@@ -112,6 +118,7 @@ func writeTextParts(d *docx.Document, flat bool) (*odtWriter, string, error) {
 			tw.scanComments(blocks, 0)
 		}
 	}
+	tw.threads()
 	var body strings.Builder
 	tw.blocks(&body, d.Blocks, 0)
 	tw.closeList(&body)
@@ -258,9 +265,13 @@ type odtWriter struct {
 
 	// noMarks is set where there are no comments or notes (headers and
 	// footers, comments), and inComment in a comment. ended lists the
-	// comments with an end marker, state what was written of each.
+	// comments with an end marker, marked those with a start marker,
+	// state what was written of each. rootOf and replies are the threads
+	// whose first comment is marked.
 	noMarks, inComment bool
-	ended              map[int]bool
+	ended, marked      map[int]bool
+	rootOf             map[int]int
+	replies            map[int][]int
 	state              map[int]uint8
 }
 
@@ -286,7 +297,7 @@ const (
 	annEnded
 )
 
-// scanComments notes which comments have an end marker.
+// scanComments notes which comments have a start and an end marker.
 func (tw *odtWriter) scanComments(blocks []docx.Block, depth int) {
 	if depth > maxWriteDepth || len(tw.doc.Comments) == 0 {
 		return
@@ -298,6 +309,15 @@ func (tw *odtWriter) scanComments(blocks []docx.Block, depth int) {
 				continue
 			}
 			for _, r := range x.Runs {
+				if r.TextBox != nil {
+					tw.scanComments(r.TextBox.Blocks, depth+1)
+				}
+				if r.CommentStart != 0 {
+					if tw.marked == nil {
+						tw.marked = map[int]bool{}
+					}
+					tw.marked[r.CommentStart] = true
+				}
 				if r.CommentEnd != 0 {
 					if tw.ended == nil {
 						tw.ended = map[int]bool{}
@@ -318,8 +338,59 @@ func (tw *odtWriter) scanComments(blocks []docx.Block, depth int) {
 	}
 }
 
+// threads finds the replies to the marked comments. A Parent that names
+// no comment, or leads round in a circle, is ignored.
+func (tw *odtWriter) threads() {
+	c := tw.doc.Comments
+	// roots holds the first comment of each comment's thread, 0 while
+	// it is being followed.
+	roots := map[int]int{}
+	for _, id := range slices.Sorted(maps.Keys(c)) {
+		var path []int
+		cur, root := id, 0
+		for {
+			if r, seen := roots[cur]; seen {
+				root = r
+				break
+			}
+			roots[cur] = 0
+			path = append(path, cur)
+			x := c[cur]
+			if x == nil || x.Parent == 0 || c[x.Parent] == nil {
+				root = cur
+				break
+			}
+			cur = x.Parent
+		}
+		for _, p := range path {
+			roots[p] = root
+			if root == 0 || root == p || !tw.marked[root] {
+				continue
+			}
+			if tw.rootOf == nil {
+				tw.rootOf, tw.replies = map[int]int{}, map[int][]int{}
+			}
+			tw.rootOf[p] = root
+			tw.replies[root] = append(tw.replies[root], p)
+		}
+	}
+	for _, r := range tw.replies {
+		slices.Sort(r)
+	}
+}
+
+// ranged reports whether a comment's annotation has an end: a reply
+// without markers covers the text of the comment it answers.
+func (tw *odtWriter) ranged(id int) bool {
+	if root := tw.rootOf[id]; root != 0 && !tw.marked[id] {
+		return tw.ended[root]
+	}
+	return tw.ended[id]
+}
+
 // commentStart writes the annotation of a comment whose range starts
-// here; one without an end is a comment on a point.
+// here; one without an end is a comment on a point. The replies to it
+// that no run marks follow it.
 func (tw *odtWriter) commentStart(b *strings.Builder, id, depth int) {
 	c := tw.doc.Comments[id]
 	if id == 0 || c == nil || tw.noMarks || tw.state[id] != 0 || depth >= maxWriteDepth {
@@ -330,8 +401,14 @@ func (tw *odtWriter) commentStart(b *strings.Builder, id, depth int) {
 	}
 	tw.state[id] = annStarted
 	b.WriteString(`<office:annotation`)
-	if tw.ended[id] {
+	if tw.ranged(id) || len(tw.replies[id]) > 0 {
 		fmt.Fprintf(b, ` office:name="__Annotation__%d"`, id)
+	}
+	if root := tw.rootOf[id]; root != 0 {
+		fmt.Fprintf(b, ` loext:parent-name="__Annotation__%d"`, root)
+	}
+	if c.Done {
+		b.WriteString(` loext:resolved="true"`)
 	}
 	b.WriteString(">")
 	if c.Author != "" {
@@ -353,15 +430,25 @@ func (tw *odtWriter) commentStart(b *strings.Builder, id, depth int) {
 	tw.listID, tw.items = saveID, saveItems
 	b.WriteString(cb.String())
 	b.WriteString(`</office:annotation>`)
+	for _, re := range tw.replies[id] {
+		if !tw.marked[re] {
+			tw.commentStart(b, re, depth)
+		}
+	}
 }
 
 // commentEnd ends the range of a comment that started.
 func (tw *odtWriter) commentEnd(b *strings.Builder, id int) {
-	if id == 0 || tw.noMarks || tw.state[id] != annStarted || !tw.ended[id] {
+	if id == 0 || tw.noMarks || tw.state[id] != annStarted || !tw.ranged(id) {
 		return
 	}
 	tw.state[id] = annStarted | annEnded
 	fmt.Fprintf(b, `<office:annotation-end office:name="__Annotation__%d"/>`, id)
+	for _, re := range tw.replies[id] {
+		if !tw.marked[re] {
+			tw.commentEnd(b, re)
+		}
+	}
 }
 
 // noteRef is a note written: its ID and citation.

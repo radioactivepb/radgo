@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
@@ -32,9 +33,8 @@ func init() {
 	}
 	runtime.LockOSThread() // the main goroutine stays on the main thread
 	liveCalls = make(chan func())
-	run := testMain
-	testMain = func(m *testing.M) {
-		go run(m) // ends the program itself
+	mainThread = func(m *testing.M) {
+		go testutil.IsolatedMain(m) // ends the program itself
 		for f := range liveCalls {
 			f()
 		}

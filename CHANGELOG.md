@@ -77,6 +77,7 @@ Branch `v0.6`.
 - app/pack (#404), **behaviour change**: Flatpaks are built on runtime 26.08 by default, instead of 24.08.
 - app/pack (#404): a `DesktopAction` needs a `Name` and an `ID` of its own of letters, digits and "-". The fields new in 0.6 are Experimental.
 - app/build (#404): now Stable, under the compatibility promise from 0.6.0, except `ExeOptions.SignWindows` and publishing to GitHub, which stay Experimental.
+- net/lsp (#97): `Apply` keeps marks, folds and the cursor in the unchanged lines of an edit over several lines, not only of one that replaces most of the text.
 
 ### RadUI
 - window (#281, Experimental): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tried on KDE Plasma, macOS 27 and Windows 11.
@@ -126,6 +127,7 @@ Branch `v0.6`.
 - gfx/gpu, widget/dock (Experimental): `gpu.Renderer` (macOS, Windows) and `dock.Options` can no longer be compared with `==` or used as map keys.
 - window (#406, macOS), **behaviour change**: Quit from the Dock menu and the app switcher, AppleScript's "quit app", and logging out, restarting or shutting down now send a `QuitEvent` and a `CloseEvent` per window, as Quit in the app menu does, instead of ending the process at once. So a program can save first. The process still ends by itself when, 10 seconds after it handled the event, it shows no window and has not left its loop.
 - widget (#407): `NewDialogRoot` and `App.DialogRoot` show messages, questions and one-line prompts (`Alert`, `Confirm`, `Prompt`, `ShowDialog`) from a program with no window open, such as a tray program, each in a window of its own. Experimental.
+- widget (#97): `CodeEditor.SetFolded` may be called before the fold ranges are set, as before a language server has sent them.
 
 ## Unreleased (0.5.3)
 

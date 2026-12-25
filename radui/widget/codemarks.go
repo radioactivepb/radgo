@@ -166,7 +166,7 @@ func (c *CodeEditor) adjustMarks(ch buffer.Change) {
 // clearMarks drops every mark, decoration and token (SetText).
 func (c *CodeEditor) clearMarks() {
 	c.markSets, c.decoSets, c.tokens = nil, nil, nil
-	c.folds = nil
+	c.folds, c.foldWant = nil, nil
 	c.hints, c.hintCols = nil, 0
 	c.lenses, c.lensHot, c.lensDown, c.lensRight = nil, nil, nil, 0
 	c.recountFolds()

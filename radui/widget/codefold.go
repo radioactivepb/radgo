@@ -86,6 +86,10 @@ func (c *CodeEditor) SetFoldRanges(ranges []FoldRange) {
 			closed[c.buf.LineOf(f.start)] = true
 		}
 	}
+	for _, off := range c.foldWant {
+		closed[c.buf.LineOf(off)] = true
+	}
+	c.foldWant = nil
 	rs := make([]FoldRange, 0, min(len(ranges), codeFoldLimit))
 	for _, r := range ranges {
 		r.End = min(r.End, n-1)
@@ -140,12 +144,20 @@ func (c *CodeEditor) FoldRanges() []FoldRange {
 }
 
 // Folded returns the first lines of the closed folds, in order. Keep
-// them to open a file again as it was left (SetFolded).
+// them to open a file again as it was left (SetFolded). With no ranges
+// set, it returns the lines SetFolded holds for them.
 //
 // Experimental: new in 0.6.
 func (c *CodeEditor) Folded() []int {
 	c.flush()
 	var out []int
+	if len(c.folds) == 0 {
+		for _, off := range c.foldWant {
+			out = append(out, c.buf.LineOf(off))
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
 	for i := range c.folds {
 		if a, _, ok := c.foldLines(i); ok && c.folds[i].closed {
 			out = append(out, a)
@@ -155,8 +167,15 @@ func (c *CodeEditor) Folded() []int {
 }
 
 // SetFolded closes the folds that start on lines, as Folded returned
-// them, and opens all others. Set the ranges first. A caret in a fold
-// that closes moves to the end of its first line.
+// them, and opens all others. A caret in a fold that closes moves to the
+// end of its first line.
+//
+// A line that no range starts on yet is remembered until the next
+// SetFoldRanges, which closes a range that starts there, unless the
+// caret is in it by then. So an app can call SetFolded as soon as it has
+// set the text, before a language server has sent the ranges. The lines
+// follow edits; SetText, another SetFolded and Fold, Unfold,
+// ToggleFold, FoldAll and UnfoldAll, the user's included, forget them.
 //
 // Experimental: new in 0.6.
 func (c *CodeEditor) SetFolded(lines []int) {
@@ -165,9 +184,19 @@ func (c *CodeEditor) SetFolded(lines []int) {
 	for _, l := range lines[:min(len(lines), codeFoldLimit)] {
 		want[l] = true
 	}
+	c.foldWant = nil
 	c.refold(-1, func() {
+		found := make(map[int]bool, len(want))
 		for i := range c.folds {
-			c.folds[i].closed = want[c.buf.LineOf(c.folds[i].start)]
+			ln := c.buf.LineOf(c.folds[i].start)
+			c.folds[i].closed = want[ln]
+			found[ln] = true
+		}
+		n := c.buf.LineCount()
+		for ln := range want {
+			if !found[ln] && ln >= 0 && ln < n {
+				c.foldWant = append(c.foldWant, c.buf.LineStart(ln))
+			}
 		}
 		c.leaveFolds()
 	})
@@ -218,6 +247,7 @@ func (c *CodeEditor) foldStarting(line int) int {
 // Experimental: new in 0.6.
 func (c *CodeEditor) Fold(line int) bool {
 	c.flush()
+	c.foldWant = nil
 	i := c.foldAt(line, false)
 	if i < 0 {
 		return false
@@ -235,6 +265,7 @@ func (c *CodeEditor) Fold(line int) bool {
 // Experimental: new in 0.6.
 func (c *CodeEditor) Unfold(line int) bool {
 	c.flush()
+	c.foldWant = nil
 	var open []int
 	for i := range c.folds {
 		if !c.folds[i].closed {
@@ -273,6 +304,7 @@ func (c *CodeEditor) ToggleFold(line int) bool {
 // Experimental: new in 0.6.
 func (c *CodeEditor) FoldAll() {
 	c.flush()
+	c.foldWant = nil
 	c.refold(-1, func() {
 		for i := range c.folds {
 			c.folds[i].closed = true
@@ -286,6 +318,7 @@ func (c *CodeEditor) FoldAll() {
 // Experimental: new in 0.6.
 func (c *CodeEditor) UnfoldAll() {
 	c.flush()
+	c.foldWant = nil
 	c.refold(-1, func() {
 		for i := range c.folds {
 			c.folds[i].closed = false

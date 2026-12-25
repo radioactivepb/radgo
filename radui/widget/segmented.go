@@ -28,9 +28,14 @@ import (
 // Home and End the first and last. Each change made by the user calls
 // OnChange; Select does not. A disabled control does nothing.
 //
+// SetSegmentDisabled turns single segments off, for a choice that is
+// not there at the moment: the user cannot select one, and the arrow,
+// Home and End keys pass over it.
+//
 // Assistive technologies see a group (named by Base.Label, which a
 // segmented control should have, such as "Theme") of radio buttons, one
-// per segment, named by the segment's label.
+// per segment, named by the segment's label. A disabled segment's button
+// is there too, marked disabled.
 //
 // Make one with NewSegmentedControl; a SegmentedControl literal is not
 // focusable and has no segments.
@@ -51,6 +56,7 @@ type segItem struct {
 	label string
 	icon  Icon
 	lay   *text.Layout
+	off   bool // SetSegmentDisabled
 }
 
 // NewSegmentedControl returns a focusable control with one segment per
@@ -93,6 +99,33 @@ func (s *SegmentedControl) SetSegmentIcon(i int, ic Icon) {
 	s.Invalidate()
 }
 
+// SetSegmentDisabled says whether the user is kept from selecting
+// segment i, which is then drawn muted. Select and a bound value can
+// still select it, and disabling the selected segment leaves it
+// selected. It panics if i is out of range.
+func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool) {
+	if s.segs[i].off != disabled {
+		s.segs[i].off = disabled
+		s.Invalidate()
+		s.accessChanged()
+	}
+}
+
+// SegmentDisabled reports whether SetSegmentDisabled has disabled
+// segment i. It panics if i is out of range.
+func (s *SegmentedControl) SegmentDisabled(i int) bool { return s.segs[i].off }
+
+// next returns the first segment the user can select going from from
+// towards step (1 or -1), or from when there is none that way.
+func (s *SegmentedControl) next(from, step int) int {
+	for i := from + step; i >= 0 && i < len(s.segs); i += step {
+		if !s.segs[i].off {
+			return i
+		}
+	}
+	return from
+}
+
 // Selected returns the index of the selected segment, or -1 when there
 // are no segments or Select(-1) cleared the selection.
 func (s *SegmentedControl) Selected() int { return s.sel }
@@ -125,7 +158,7 @@ func (s *SegmentedControl) changed() {
 
 // pick selects segment i for the user, calling OnChange.
 func (s *SegmentedControl) pick(i int) {
-	if i < 0 || i >= len(s.segs) || i == s.sel || s.Disabled() {
+	if i < 0 || i >= len(s.segs) || i == s.sel || s.segs[i].off || s.Disabled() {
 		return
 	}
 	s.Select(i)
@@ -257,12 +290,12 @@ func (s *SegmentedControl) Paint(p *Painter) {
 		switch {
 		case i == s.sel:
 			face := t.Control
-			if dis {
+			if dis || s.segs[i].off {
 				face = Mix(face, t.Window, 0.55)
 			}
 			p.FillRound(r, inner, face)
 			p.StrokeRound(r, inner, t.BorderWidth, Mix(t.Border, face, 0.4))
-		case i == s.hover && !dis:
+		case i == s.hover && !dis && !s.segs[i].off:
 			p.FillRound(r, inner, t.Hover)
 		}
 		// A separator between two neighbours that are both unselected.
@@ -275,7 +308,7 @@ func (s *SegmentedControl) Paint(p *Painter) {
 		}
 	}
 	for i := range s.segs {
-		s.paintContent(p, i, dis)
+		s.paintContent(p, i, dis || s.segs[i].off)
 	}
 	if s.focused && s.Root().WindowFocused() {
 		p.FocusRing(tr, rad)
@@ -366,13 +399,13 @@ func (s *SegmentedControl) Event(e Event) bool {
 		}
 		switch k := s.visualKey(e.Key); {
 		case k == window.KeyRight:
-			s.pick(min(s.sel+1, len(s.segs)-1))
-		case k == window.KeyLeft:
-			s.pick(max(s.sel-1, 0))
-		case e.Key == window.KeyHome:
-			s.pick(0)
+			s.pick(s.next(s.sel, 1))
+		case k == window.KeyLeft && s.sel >= 0:
+			s.pick(s.next(s.sel, -1))
+		case k == window.KeyLeft, e.Key == window.KeyHome:
+			s.pick(s.next(-1, 1))
 		case e.Key == window.KeyEnd:
-			s.pick(len(s.segs) - 1)
+			s.pick(s.next(len(s.segs), -1))
 		default:
 			return false
 		}
@@ -396,19 +429,23 @@ func (s *SegmentedControl) Access(c *AccessContext) {
 		if i == s.sel {
 			n.States |= a11y.Checked
 		}
-		n.Actions = []a11y.Action{a11y.Click}
+		if g.off {
+			n.States |= a11y.Disabled
+		} else {
+			n.Actions = []a11y.Action{a11y.Click}
+		}
 	}
 	if s.sel >= 0 {
 		c.FocusVirtual(s.sel)
 	} else {
-		c.FocusVirtual(0)
+		c.FocusVirtual(max(0, s.next(-1, 1)))
 	}
 }
 
 // AccessRequest selects segment key for an assistive technology
 // (AccessActor).
 func (s *SegmentedControl) AccessRequest(key int, r a11y.Request) bool {
-	if key < 0 || key >= len(s.segs) || r.Kind != a11y.DoAction || s.Disabled() {
+	if key < 0 || key >= len(s.segs) || r.Kind != a11y.DoAction || s.segs[key].off || s.Disabled() {
 		return false
 	}
 	if r.Action != a11y.Click && r.Action != a11y.Focus {

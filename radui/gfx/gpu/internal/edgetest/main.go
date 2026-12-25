@@ -43,7 +43,24 @@ func main() {
 	length := flag.Duration("time", 5*time.Second, "how long to drag")
 	load := flag.Duration("load", 0, "extra time that the app takes for each frame")
 	out := flag.String("out", "", "directory for pictures of the worst moments")
+	trial := flag.String("trial", "", "the trial of #509: ways to run, such as inside,A,B")
+	soft := flag.Bool("software", false, "for -trial: allow the software driver")
+	way := flag.String("serve", "", "for -trial: be the helper")
 	flag.Parse()
+	if *way != "" {
+		if err := serve(*way); err != nil {
+			fmt.Fprintln(os.Stderr, "helper:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *trial != "" {
+		if err := runTrial(*trial, *out, *length, *soft); err != nil {
+			fmt.Fprintln(os.Stderr, "edgetest:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*cpu, *length, *load, *out); err != nil {
 		fmt.Fprintln(os.Stderr, "edgetest:", err)
 		os.Exit(1)

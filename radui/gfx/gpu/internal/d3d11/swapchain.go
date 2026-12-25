@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"runtime"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -30,6 +31,7 @@ type Chain struct {
 	size   image.Point
 	whole  bool // the buffer has the last frame shown
 	missed bool // but the window doesn't
+	flip   bool // it has two buffers, which take turns
 	damage []image.Rectangle
 	dirty  []rect
 	params presentParameters
@@ -64,11 +66,61 @@ func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	// Alt+Enter is the app's key, and full screen windows are the window's
 	// own matter.
 	err = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
+	if err != nil && Trial != nil { // the trial's window can be another process's
+		Trial(err)
+		err = nil
+	}
 	if err == nil {
 		err = c.buffer()
 	}
 	if err != nil {
 		c.Close()
+		return nil, d.lost(err)
+	}
+	return c, nil
+}
+
+// Trial is set by the trial of #509. It gets errors that it goes on after.
+var Trial func(error)
+
+var idFactoryMedia = syscall.GUID{Data1: 0x41e7d1f2, Data2: 0xa591, Data3: 0x4f7b, Data4: [8]byte{0xa2, 0xe5, 0xfa, 0x9c, 0x84, 0x3e, 0x1c, 0x12}}
+
+// NewSurfaceChain makes a chain for a composition surface, which another
+// process can put into its window with DirectComposition.
+func (d *Device) NewSurfaceChain(surface win32.Handle, size image.Point, translucent bool) (*Chain, error) {
+	d.life.RLock()
+	defer d.life.RUnlock()
+	if err := d.Err(); err != nil {
+		return nil, err
+	}
+	var adapter, factory object
+	if err := d.dxgi.try("GetAdapter", dxgiGetAdapter, uintptr(unsafe.Pointer(&adapter))); err != nil {
+		return nil, d.lost(err)
+	}
+	defer adapter.release()
+	if err := adapter.try("GetParent", dxgiGetParent, uintptr(unsafe.Pointer(&idFactoryMedia)), uintptr(unsafe.Pointer(&factory))); err != nil {
+		return nil, d.lost(err)
+	}
+	defer factory.release()
+	const flipSequential, premultiplied, ignore = 3, 1, 3
+	desc := swapChainDesc{
+		Width: uint32(size.X), Height: uint32(size.Y), Format: formatBGRA8, Samples: 1,
+		Usage: usageBackBuffer, Buffers: 2, Effect: flipSequential, Alpha: ignore,
+	}
+	if translucent {
+		desc.Alpha = premultiplied
+	}
+	c := &Chain{d: d, size: size, flip: true}
+	const createForSurface = 3
+	err := factory.try("CreateSwapChainForCompositionSurfaceHandle", createForSurface, uintptr(d.dev), uintptr(surface),
+		uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&c.chain)))
+	if err == nil {
+		err = c.buffer()
+	}
+	if err != nil {
+		if c.chain != 0 {
+			c.Close()
+		}
 		return nil, d.lost(err)
 	}
 	return c, nil
@@ -168,7 +220,7 @@ func (c *Chain) Show() error {
 	if err := c.present(); err != nil {
 		return err
 	}
-	c.whole = true
+	c.whole = !c.flip
 	return nil
 }
 

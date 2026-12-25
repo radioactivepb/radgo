@@ -13,13 +13,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 )
 
 // DefaultAppImageRuntimeURL is where [Builder.AppImage] downloads the
@@ -202,7 +202,8 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	if err := secureURL(url); err != nil {
 		return "", err
 	}
-	r.Logf("downloading %s", url)
+	shown := redact.URL(url)
+	r.Logf("downloading %s", shown)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
@@ -213,21 +214,21 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("downloading %s: %s", url, resp.Status)
+		return "", fmt.Errorf("downloading %s: %s", shown, resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRuntimeSize+1))
 	if err != nil {
 		return "", err
 	}
 	if len(data) > maxRuntimeSize {
-		return "", fmt.Errorf("downloading %s: larger than %d bytes", url, maxRuntimeSize)
+		return "", fmt.Errorf("downloading %s: larger than %d bytes", shown, maxRuntimeSize)
 	}
 	if len(data) < 11 || string(data[8:11]) != "AI\x02" {
-		return "", fmt.Errorf("downloading %s: not an AppImage type 2 runtime", url)
+		return "", fmt.Errorf("downloading %s: not an AppImage type 2 runtime", shown)
 	}
 	if want != "" {
 		if got := hex.EncodeToString(sha256Sum(data)); got != want {
-			return "", fmt.Errorf("downloading %s: SHA-256 is %s, want %s", url, got, want)
+			return "", fmt.Errorf("downloading %s: SHA-256 is %s, want %s", shown, got, want)
 		}
 	}
 	return p, writeAtomic(p, data, 0o755)
@@ -268,7 +269,7 @@ func secureClient(c *http.Client) *http.Client {
 // to this machine (for tests and local mirrors). Tokens and downloaded
 // programs must not cross the network in the clear.
 func secureURL(raw string) error {
-	u, err := url.Parse(raw)
+	u, err := redact.Parse(raw)
 	if err != nil {
 		return err
 	}

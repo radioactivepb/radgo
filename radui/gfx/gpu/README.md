@@ -29,7 +29,7 @@ On Windows the package calls Direct3D, a part of the system, inside the app. If 
 
 On Linux the system's Vulkan driver is written in C and runs in a process of its own, a helper of a few hundred bytes of machine code that the app starts through the system's program loader. The two share memory. If a driver crashes, the helper dies and the window goes on with the CPU renderer. The helper ends when the last window closes, or with the app. It protects from drivers that crash or hang, not from hostile ones: it runs with the rights of the user, as the app does.
 
-A window that lost the card goes back to it by itself after some seconds, unless that happens again and again in a short time.
+A window that lost the card goes back to it by itself after some seconds, unless that happens again and again in a short time. While there is no card at all, as during an update of the driver on Windows, it asks at least once a minute.
 
 The card is opened in the background when the first window appears, so an app starts as fast as without it; the CPU renderer draws until then.
 

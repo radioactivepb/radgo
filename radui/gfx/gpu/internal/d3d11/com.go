@@ -63,28 +63,47 @@ func check(what string, r uintptr) error {
 	return nil
 }
 
-// ErrReset is an error of a card whose driver is starting again.
-var ErrReset error = &callError{"D3D11CreateDevice", win32.HRESULT(-(1<<32 - deviceReset))}
+// ErrDriver is an error of a card whose driver fails.
+var ErrDriver error = &callError{"D3D11CreateDevice", win32.HRESULT(-(1<<32 - driverInternalError))}
 
-var (
-	errNoCard = errors.New("there is no graphics card")
-	hadCard   atomic.Bool // this process has opened one
-)
+// ErrNoCard is the error of [Open] if Windows has no card.
+var ErrNoCard = errors.New("there is no graphics card")
+
+// hadCard says that this process has opened a card.
+var hadCard atomic.Bool
 
 // Passing reports whether err, from [Open], may be gone the next time: the
-// card was lost meanwhile or there was no memory. What else fails will fail
-// again.
+// card was lost meanwhile or away, or there was no memory. What else fails
+// will fail again.
 func Passing(err error) bool {
-	if errors.Is(err, errNoCard) {
-		return hadCard.Load() // Windows has none while it updates the driver
-	}
-	var c *callError
-	if !errors.As(err, &c) {
-		return false
-	}
-	switch uint32(c.result) {
+	switch code(err) {
 	case deviceRemoved, deviceHung, deviceReset, driverInternalError, outOfMemory:
 		return true
 	}
-	return false
+	return Away(err)
+}
+
+// Away reports whether err, from [Open], says nothing against the card.
+// While Windows updates a driver, which can take minutes, it has no card or
+// one that can't be opened, for whatever reason it gives. So once a card did
+// open, all errors of Windows are of this kind but those of a driver that
+// fails.
+func Away(err error) bool {
+	switch code(err) {
+	case outOfMemory:
+		return true
+	case deviceHung, driverInternalError:
+		return false
+	case 0:
+		return errors.Is(err, ErrNoCard) && hadCard.Load()
+	}
+	return hadCard.Load()
+}
+
+// code returns the result of the call that failed with err, or 0.
+func code(err error) uint32 {
+	if c := (*callError)(nil); errors.As(err, &c) {
+		return uint32(c.result)
+	}
+	return 0
 }

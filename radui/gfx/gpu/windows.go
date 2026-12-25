@@ -26,8 +26,11 @@ var openCard = func(uint64) (device.Device, error) {
 
 // passing reports whether a card that couldn't be opened because of err may
 // open the next time: Windows was starting its driver again, for example.
-// That counts as a loss.
+// That counts as a loss, unless the card was only away.
 func passing(err error) bool { return d3d11.Passing(err) }
+
+// away reports whether a passing err is no loss.
+func away(err error) bool { return d3d11.Away(err) }
 
 func (r *Renderer) setup() {
 	all := newCards()

@@ -18,39 +18,160 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis and media/opus. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
-- text/vt/keys (#546, breaking; the package is Experimental): a key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key and codes of their own for the keypad's navigation keys. `EncodeRune` and `USText` take `Mods`.
+- text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes.
+- text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `keys.EncodeMouse` takes the format (it was `EncodeMouseAs`), the kitty flags are only `keys.Kitty…`, `vt.Modes.MouseSGR` is gone, and `ColorOverrides.HasCur` is `HasCursor`.
+- text/vt (#548, breaking): `Screen.SetShell(ShellBash | ShellZsh | ShellOther)` says which shell is at the prompt, in place of `SetEraseStartsPrompt` and `SetRedrawSign`.
+- sys/portal (Experimental, breaking): `Open` takes a context and `OpenContext` is gone; option structs are passed by pointer; `OpenFile`'s `multiple` is now `FileOptions.Multiple`; `Screenshot`'s parent is now `ScreenshotOptions.Parent`.
+- sys/elevate (Experimental, breaking): `ErrCanceled` is `ErrCancelled`.
+- sys/hotkey (Experimental, breaking): `Register` takes `*Options`; nil means all defaults.
+- script/js/ast, web/fetch, web/origin (Experimental, breaking): no longer public; sketches under radlib/internal/sketch.
+- text/ocr (Experimental, breaking): removed `NewBuiltin`, `Builtin`, `ErrModel` and `Options.MinConfidence` until there is a model.
+- encoding/uuid (breaking): `Nil`, `Max` and the four `Namespace` values are functions; the package is now Stable.
+- sys/ffi (breaking, macOS): `RTLD_DEFAULT` is a `Library`, as on Linux.
+- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error; `Compare` and `Relation` are Stable.
+- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`; `Read` ends with `io.EOF` on every system.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
 - sys/appctl (#411, new, Experimental): `AskQuit` asks another running program to quit, `BringToFront` brings its window to the front.
+- sys/shellenv (#414, Experimental): `SessionEnviron` returns the graphical session's variables to a program started over ssh or by a service.
 - sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
 - text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
+- text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
+- text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- sys/elevate (Windows): the helper serves only pipes that belong to the user who called `Start`, also when that program has ended while the prompt was open. The app and its helper must both be built with 0.7 or later: with only one of them, `Start` fails after the prompt. Restart an app after updating it in place.
+- sys/atomicfile: `Create`, `WriteFile` and `Rename` no longer follow a symbolic link that another user put in a shared folder such as /tmp; the error matches `fs.ErrPermission`. Your own links are followed as before.
+- sys/service (macOS, documentation): a program or log folder that the admin group can write can be changed without a password; the package now says so and names the stricter places.
 - app/pack: two `Programs` with one file name are an error; one overwrote the other.
 - app/settings: an empty map entry is kept.
 - media/opus: a seek to before the start is an error.
 - media/ogg: a file that is cut in a page header ends with `io.EOF`.
 - sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
+- doc/docx, doc/xlsx, doc/odf, doc/pdf: the names marked Experimental are now Stable, but for the two new ones of #585 below.
+- doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
+- doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
+- doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
+- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
+- doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
+- doc/docx: margins and header distances of 0 are kept, and a text box no longer gets an alignment of the other axis. doc/odf: a style can set alignment and colour back to automatic. doc/pdf: errors for damaged Flate data match `ErrMalformed`.
+- cad/dxf, cad/dwg (549): a text style whose font file ends in .ttc or .otf stores its family name and its bold and italic flags, as one of a .ttf font does.
+
+#### Damaged and hostile files
+Small files made to cost a program minutes or gigabytes no longer do; no file was found that crashes a reader.
+- doc/docx, doc/xlsx, doc/odf (#583): limits on what a small file can unpack or repeat. Files whose zip entries overlap are refused with `ErrFormat`, a second sheet that names the same worksheet part is left out, repeated spreadsheet cells may hold 128 MiB of text in all, and all images of a document count together against `Options.MaxPartSize`.
+- cad/dxf, cad/dwg, cad/render (#582): long names and texts that many entities share no longer make reading, writing or drawing take hours. After about 8 MiB of long texts in one drawing the rest of them show as grey bars.
+- media/ogg, media/opus, media/vorbis, media/matroska, media/mp4 (#581): chains of very many streams, damaged pages and repeated headers are read in time that grows with the file. A small mp4 whose tables name the same data again and again is refused with `ErrTooLarge`. Sound made up for a long loss in Opus ends in silence after 2 s.
 
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
-- widget/terminal/keymap (#546, new, Experimental): turns window's key events into the keys that radlib/text/vt/keys encodes.
+- widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
+- widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
+- widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
+- widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
+- widget/terminal (#99, Experimental): in a shell with integration, from prompt to prompt, select all output of a command, and marks in the scroll bar (`Options.PromptMarks`, off by default).
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
-- widget: `CaretRect` of a widget outside a `Root` no longer panics.
+- widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - pdfcanvas: text masks made for LCD screens are drawn.
+- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so.
+- window, gfx/gpu (#509, #512): a lost graphics card is tried again after 5, 10, 20 and 40 seconds. One that fails on the last frame before an app goes idle is noticed, and on Windows a frame under way when the computer went to sleep no longer counts as hung.
+- image/gfx, gfx/gpu (#522, Experimental): `Surface.Freeze` promises that the pixels of a picture no longer change, so that a window drawn by the graphics card does not read them in every frame: about 1 ms less for a background picture in a 4K window.
+- text (#580): after scrolling at a scale such as 150%, a line of text no longer sits a pixel higher than after a repaint.
+- window (Windows, #432): signing out, restarting or shutting down, and an installer that asks the program to close, send a `QuitEvent` and a `CloseEvent` per window. A window that stays open holds up the sign-out until the user decides; a program that shows none has 4 seconds to end.
+- window (Windows, #566): a key's text comes right behind its key press, also when the app was busy; `KeyEvent` and `TextEvent` promise that order on every system.
+- window (Wayland): a press, scroll or gesture is no longer lost after `SetTitleBarAreas` took an area from under a still pointer (#466). On KDE, hiding a window or menu with a mouse button held no longer loses the button's release, a drag dropped where a menu or window had just closed ends, and a window hidden under a drag no longer gets the drop.
+- platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
+- a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
+- a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
+- a11y (Linux, #468): Orca reads a link once in flat review and says it as a link. widget: a DocView task's check box is named after its task.
+- widget (#432, documentation): a press that calls `Layer.Dismiss` is used up, also over an `Overlay`, and Escape never calls an `Overlay`'s `Dismiss`.
+- apps/notes (#492): a new note's name follows its first line, instead of its first letter.
+
+#### Editors, docking and screen readers
+From a bug hunt.
+- Find Next no longer sticks on a match inside a character cluster (a decomposed é, a skin-tone emoji) in CodeEditor, and Replace replaces it.
+- Replace All and a formatter's many edits in a very long line no longer freeze the app when a language server is attached.
+- One undo takes back a completion together with the import it added.
+- Completion lists follow the language server's order and preselection, so Enter takes the item it meant.
+- A slow Go to Definition, Find References, Rename or Quick Fix no longer acts on what you type or go to meanwhile.
+- A late completion list or signature help no longer pops up after the keyboard has left the editor.
+- Format Document with a formatter that reindents or changes line ends no longer throws the caret to the end of the block or opens closed folds.
+- FromHTML keeps <br> and block boundaries inside <pre> and <code> as line breaks, so code lines are no longer joined.
+- RichEditor keeps line breaks and indentation when pasting HTML with white-space: pre or pre-wrap (code copied from VS Code arrives as a code block).
+- RichEditor replaces a picture with its alternative text where its paragraph becomes or joins a code block, instead of showing a stray character and not saving it; Tab over code lines no longer leaves one.
+- RichEditor keeps headings of level 3 to 6 on one line (Shift+Enter splits them), as they are saved.
+- WrapSelection with "*" or "_" (Italic) on bold text in TextArea and CodeEditor adds italic instead of removing the bold.
+- RichEditor no longer stalls a screen reader's next tree for seconds after thousands of links are replaced.
+- middle-click paste from a RichEditor gives other programs line breaks and pictures' alternative text, as Copy does.
+- Screen readers no longer hear a stale position on a Panes or SplitView divider after another divider moved or the ratio changed.
+- A floating dock panel's resize control takes the panel's new title for screen readers.
+- Screen readers can now use code completion and hear which command palette result the arrow keys reach.
+- A click or drag past the end of a line that mixes Hebrew or Arabic with Latin text goes to the end of the line, no longer to before its last word (TextField, TextArea, RichEditor, CodeEditor, RichText).
+- A caret move by a screen reader scrolls it into view, calls OnSelect, updates the RichEditor toolbar, and Up and Down go from the new place.
+- A screen reader or automation tool that sets a RichEditor's text no longer flattens the document, and stray picture characters and carriage returns are dropped from text it sends.
+- Large text areas and rich text editors no longer lag while a screen reader is on.
+- A selection in Hebrew or Arabic text shows in CodeEditor, and one that starts or ends inside such a word covers the right letters there and in RichText and the document views; so do a DiffView's changed words, find marks and wavy underlines.
+- Left and Right follow the screen in Hebrew and Arabic paragraphs in TextField, TextArea and RichEditor.
+- The caret stays next to what was just typed where text changes direction (numbers after Hebrew), and a click puts it at the edge of the letter clicked.
+- Spaces typed at the end of Hebrew text, or of a line longer than the field, no longer take the caret out of view.
+- The mark of a selected line break is at the end of a right-to-left line, no longer at its start.
+- TextArea and CodeEditor scroll to where text is being composed with an input method.
+- Text being composed with an input method is kept, committed, when the window loses the focus; it vanished at the next key.
+- A click, Undo or an arrow key while composing leaves the composed text where it was written, no longer moving it to the caret's new place or over the selected word.
+- One Undo takes back an input method's correction of a word.
+- CodeEditor offers completions for text an input method commits.
+- Select on a CodeEditor, TextArea or RichEditor that is not laid out yet (a new or background tab) scrolls to the caret once it is shown.
+- CaretRect on a TextField, TextArea or RichEditor out of a window returns an empty rectangle instead of panicking.
+- CodeEditor and DiffView highlighting, and the FindBar and terminal match counts, no longer stop for good when the window they were working in closes (a floating dock panel docked again).
+- A terminal in a background or auto-hidden dock tab keeps taking its program's output and answering its queries, instead of stalling it until shown.
+- Opening, closing or moving a dock panel no longer commits half typed IME text, closes completion lists or scrolls views in the panels that did not move.
+- lspedit's Quick Fix menu, Rename prompt, symbol list and messages open in the window the editor is in (a floating dock panel), not in the one Attach was given.
+- in a TextArea or RichEditor, Up and Down after Left, Right, Home or End go on from the caret's new column.
+- Tab and IndentList in RichEditor no longer indent a list item deeper than Markdown can save, nor add an undo step when nothing changes.
+- Enter while composing goes on with a list and leaves a heading, and takes no code completion.
+- lspedit's refresh timers and the server restart after a crash no longer stop when the window the editor was first in closes.
+- a TabBar narrower than one tab no longer jumps at every layout.
+- RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
 
 ## 0.6.3 (2026-12-25)
 
 Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 
+### Security
+From an audit of the whole module. Nearly all of these are in earlier versions too, so please update.
+- image/svg: the 16 MB limit on entity expansion holds for every way to write the DOCTYPE; a small file could take about 1 GB of memory. Entities with markup in them work in all of them.
+- text/vt: replies no longer repeat names the terminal doesn't know, which could put text on the shell's command line. OSC 21 answers an unknown key with `unknown=` and the key in base64, as kitty does. `OSC 22 ; ?__current__` names only shapes that `Options.PointerShapeKnown` knows. XTGETTCAP and OSC 52 leave out what isn't valid.
+- text/vt: `WorkingDir` no longer gives a network share as a directory of this machine. OSC 8 links whose URI has control, bidirectional or line-separating characters or invalid UTF-8 are not made into links.
+- sys/assoc (Windows): `Open` percent-encodes quotes, spaces and a trailing backslash in URLs, and refuses control characters and quotes in paths, and a file without an extension when a program of the same name is beside it.
+- sys/elevate (Windows): a `Start` that gives up keeps its pipe names until the helper has ended. On Linux the helper leaves the terminal of the program that started it, so Ctrl-C there no longer ends it in the middle of a command.
+- net/download: a partial download is resumed only from the URL it came from (the query does not count), so partial files of earlier versions start over. `ToDir` never replaces a file or follows a link that appears while it downloads. Files of other users in shared folders such as /tmp are not used.
+- net/ssh: `KnownHosts.Check` returns a `KeyMismatchError`, not a `KeyUnknownError`, when a host with recorded keys presents a key of a type not recorded for it. A connection whose server never re-keys ends before a packet number would repeat under the same keys.
+- net/dtls: a server with `RequestClientCert` or `VerifyClientCertIfGiven` calls `VerifyPeerCertificate` with an empty list when the client sends no certificate, as crypto/tls does. The callback must check the length.
+- net/netrc: a value may start with "#", a keyword without a value no longer takes the next entry's words, and a quoted value ends with its line at the latest, so no entry returns another one's credentials.
+- archive/extract: a path of more than 255 names fails with `ErrTooMany`, folders that no entry names have a limit of their own, and the time for an entry no longer grows with the square of its depth. On Windows, symlinks with names that Windows does not keep as written are refused.
+- app/update: a `Checker` no longer offers or installs a release older than the update that is installed and waits for a restart.
+- app/update, app/build, net/download, net/doh, net/sse, net/websocket, web/pagemeta: a password in a URL no longer appears in error messages or the build log.
+- app/instance: `XDG_RUNTIME_DIR` is used only when it belongs to the user and nobody else can write to it. A lock file that is a link is refused.
+- net/lsp: `FindRoot` passes over a marker that another user put in a folder open to everyone, and `ServerConfig.Start` leaves relative folders out of the server's PATH. `Options.MaxItems` applies before a list is decoded, and many edits on one long line no longer take a minute.
+- net/jsonrpc: `MaxQueuedBytes` also counts what each waiting request takes beside its text.
+- widget/lspedit: on Windows a file URI from a server counts as local only when it names a path on a drive. A server's edit of an open file is also refused when it names the file through a link and "..".
+- sys/thumbnail, widget (`ImageCache`): pictures are opened only when they are regular files; a named pipe no longer blocks the load.
+- sys/notify (macOS): the text of a notification is no longer in the arguments of osascript, which other users can read.
+
 ### RadUI
 - window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#559, Wayland): on GNOME, opening a menu while another window's menu was open, or over one that had just closed, no longer ends the app.
+- window (#560, Linux): a mouse button held when a drag starts, or when its window is minimized, hidden or loses a menu, is released for the app, and another program can use the pointer again. A drag always ends with a `DragEndEvent` on sway, also when a menu opens during it.
+- window (#561, Wayland): `SetSize` is no longer undone by an older size from the compositor.
 - window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
 - window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
 - platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.
@@ -59,6 +180,9 @@ Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 - gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
 
 ### RadLib
+- text/vt (#528): a drag no longer costs a line of output when the prompt and the typed line exactly fill their last row in zsh or bash.
+- text/vt (#568): a wrapped line of output is no longer cut in two in the history when bash 5.3 clears the screen for a new size and `OSC 133 ; A` comes before its prompt. Found and fixed by RadTerm.
+- text/vt (#576): pictures that a program sends over the kitty protocol with each chunk padded, as chafa does, are shown.
 - sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
 - sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
 

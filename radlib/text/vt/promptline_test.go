@@ -20,7 +20,7 @@ func TestPromptIsItsOwnLine(t *testing.T) {
 	for _, mark := range []bool{true, false} {
 		s := NewScreen(12, 4, &Options{Scrollback: 100})
 		s.PtySized(12)
-		s.SetEraseStartsPrompt(!mark)
+		s.SetShell(zshIf(!mark))
 		s.SetShellEditing(true)
 		prompt := "\x1b[J$ "
 		if mark {

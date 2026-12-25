@@ -3,6 +3,7 @@ package terminal
 import (
 	"image"
 	"math"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -111,6 +112,9 @@ func (c *core) paint(p *widget.Painter) {
 		clear(c.runs)
 	}
 	c.trimSized()
+	if !c.shown.ok || !ps.device {
+		c.syncPictures(!ps.device)
+	}
 	sz := c.base.Size()
 	p.Fill(gfx.Rect{W: sz.W, H: sz.H}, ps.bg)
 	if !ps.clip.Empty() {
@@ -124,6 +128,7 @@ func (c *core) paint(p *widget.Painter) {
 		p.Restore()
 	}
 	c.bar.Paint(p)
+	c.paintMarks(p)
 }
 
 // fracPx is c.frac in device pixels.
@@ -203,6 +208,7 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 		return
 	}
 	spans := c.findMark.line(ln)
+	c.paintPictures(p, ps, ln, y, math.MinInt32, belowBackground-1)
 	// Backgrounds, in runs of one colour.
 	runStart, runBG := from, ps.bg
 	flush := func(end int) {
@@ -238,6 +244,8 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 		}
 	}
 	flush(to)
+	c.paintPictures(p, ps, ln, y, belowBackground, -1)
+	c.paintPlaceholders(p, ps, line, y)
 	// Text, then the lines on it.
 	to = min(to, len(line))
 	p.Canvas.SetTransform(ps.lg)
@@ -279,6 +287,7 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 		c.drawSized(p, ps, t, line[col], col, end, y, looks[col].bold, looks[col].fg)
 		col = end - 1
 	}
+	c.paintPictures(p, ps, ln, y, 0, math.MaxInt32)
 	c.paintCursor(p, ps, ln, line, y)
 	if ln == c.cursorLine() {
 		c.paintPreedit(p, ps, y)
@@ -305,7 +314,7 @@ func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y 
 	}
 	// (A cell can have no text: one left at the end of a row where a block
 	// of sized text did not fit.)
-	if s := c.scr.CellText(cell); s != "" {
+	if s := c.scr.CellText(cell); s != "" && !(c.opt.Pictures.shows() && strings.HasPrefix(s, string(rune(vt.PlaceholderRune)))) {
 		c.drawText(p, ps, s, bold, x, y, w, fg)
 	}
 }

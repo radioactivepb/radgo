@@ -57,7 +57,8 @@ func filterFrom(v any) (Filter, bool) {
 	return f, true
 }
 
-// FileOptions configures a file dialog. Every field may be left zero.
+// FileOptions configures a file dialog. Every field may be left zero,
+// and a nil *FileOptions is the same as a zero one.
 type FileOptions struct {
 	// Parent identifies the window the dialog belongs to: "x11:XID" or
 	// "wayland:HANDLE" (an xdg-foreign export handle).
@@ -72,6 +73,9 @@ type FileOptions struct {
 	Filter int
 	// Folder is the folder to start in.
 	Folder string
+	// Multiple lets the user choose more than one file (OpenFile) or
+	// folder (OpenFolder). SaveFile ignores it.
+	Multiple bool
 }
 
 func (o *FileOptions) options() map[string]any {
@@ -133,11 +137,14 @@ func fileResult(results map[string]any) (*FileResult, error) {
 	return r, nil
 }
 
-// OpenFile asks the user to choose a file to open; with multiple, one
+// OpenFile asks the user to choose a file to open; with o.Multiple, one
 // or more files.
-func (p *Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (*FileResult, error) {
+func (p *Portal) OpenFile(ctx context.Context, o *FileOptions) (*FileResult, error) {
+	if o == nil {
+		o = &FileOptions{}
+	}
 	opts := o.options()
-	if multiple {
+	if o.Multiple {
 		opts["multiple"] = true
 	}
 	res, err := p.request(ctx, ifFileChooser, "OpenFile", "ssa{sv}", opts, o.Parent, o.Title)
@@ -147,10 +154,17 @@ func (p *Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (*F
 	return fileResult(res)
 }
 
-// OpenFolder asks the user to choose a folder (FileChooser version 3).
-func (p *Portal) OpenFolder(ctx context.Context, o FileOptions) (*FileResult, error) {
+// OpenFolder asks the user to choose a folder (FileChooser version 3);
+// with o.Multiple, one or more folders.
+func (p *Portal) OpenFolder(ctx context.Context, o *FileOptions) (*FileResult, error) {
+	if o == nil {
+		o = &FileOptions{}
+	}
 	opts := o.options()
 	opts["directory"] = true
+	if o.Multiple {
+		opts["multiple"] = true
+	}
 	res, err := p.request(ctx, ifFileChooser, "OpenFile", "ssa{sv}", opts, o.Parent, o.Title)
 	if err != nil {
 		return nil, err
@@ -161,7 +175,10 @@ func (p *Portal) OpenFolder(ctx context.Context, o FileOptions) (*FileResult, er
 // SaveFile asks the user where to save a file. name is the suggested
 // file name; file, if set, is an existing file being saved again
 // ("Save As"), which also sets the starting folder.
-func (p *Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (*FileResult, error) {
+func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string) (*FileResult, error) {
+	if o == nil {
+		o = &FileOptions{}
+	}
 	opts := o.options()
 	if name != "" {
 		opts["current_name"] = name

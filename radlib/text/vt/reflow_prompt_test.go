@@ -49,7 +49,7 @@ func newTwoLinePrompt(marks bool) *twoLinePrompt {
 	s, _ := newTest(40, 8)
 	s.SetScrollback(100)
 	s.SetShellEditing(true)
-	s.SetEraseStartsPrompt(!marks)
+	s.SetShell(zshIf(!marks))
 	s.PtySized(40)
 	p := &twoLinePrompt{s: s, marks: marks, knows: 40}
 	feed(s, "$ echo hi\r\nhi\r\n")
@@ -206,7 +206,7 @@ func TestReflowKeepsPromptRowPulledFromHistory(t *testing.T) {
 		for _, job := range []string{"JOB", "JOBJOBJOBJOB", "JOB45"} {
 			for _, back := range []int{3, 8, 100} {
 				s := NewScreen(20, 1, &Options{Scrollback: back})
-				s.SetEraseStartsPrompt(c.zsh)
+				s.SetShell(zshIf(c.zsh))
 				s.Write([]byte(older + c.prompt + job))
 				s.SetShellEditing(true)
 				for _, size := range [][2]int{{5, 2}, {20, 3}, {5, 4}, {20, 5}} {

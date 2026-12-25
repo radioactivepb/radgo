@@ -9,8 +9,6 @@ import (
 	"os/signal"
 	"syscall"
 	"unsafe"
-
-	"git.radon.win/radon/radgo/radlib/sys/pty"
 )
 
 type sysState struct {
@@ -61,9 +59,9 @@ func makeMode(f *os.File, m mode) (*State, error) {
 }
 
 func size(f *os.File) (Winsize, error) {
-	ws, err := pty.Size(f)
-	if err != nil {
-		return Winsize{}, notTerminal(err)
+	var ws Winsize
+	if err := ioctl(f, syscall.TIOCGWINSZ, unsafe.Pointer(&ws)); err != nil {
+		return Winsize{}, err
 	}
 	return ws, nil
 }

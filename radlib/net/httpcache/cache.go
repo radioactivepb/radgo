@@ -48,8 +48,8 @@
 //
 // Most programs that fetch from the web (a feed reader, an API client, a
 // downloader) want net/http's client with this cache and a cookie jar.
-// This is the recipe; it is not a browser loader (web/fetch is the
-// browser's, with page origins, CORS and Referrer-Policy):
+// This is the recipe; it is not a browser loader (it has no page origins,
+// CORS or Referrer-Policy):
 //
 //	client := &http.Client{
 //		Transport: &httpcache.Transport{

@@ -31,7 +31,7 @@ func TestResizeSmallAndBackUnanswered(t *testing.T) {
 				r := rand.New(rand.NewSource(seed))
 				s, _ := newTest(40, 6)
 				s.SetScrollback(500)
-				s.SetEraseStartsPrompt(c.zsh)
+				s.SetShell(zshIf(c.zsh))
 				s.PtySized(40)
 				for i := range 20 {
 					feed(s, fmt.Sprintf("L%02d.\r\n", i))

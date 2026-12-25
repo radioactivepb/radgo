@@ -6,21 +6,14 @@ import (
 	"math"
 )
 
-// modelData is the trained character model in the format that
-// tools/train/train.py writes (see its doc string). No model has been
-// trained and checked in yet, so it is empty and NewBuiltin returns
-// ErrModel. When a model is added it will be embedded here with
-// go:embed.
-var modelData []byte
-
 const netIn = 32 // input is netIn x netIn
 
 // maxClasses bounds the class count a model may declare.
 const maxClasses = 1 << 16
 
-// net is the character classifier: three 3x3 convolutions with ReLU and
-// 2x2 max pooling, then two fully connected layers. Immutable after
-// loading, so safe for concurrent use.
+// net is the builtin engine's character classifier: three 3x3
+// convolutions with ReLU and 2x2 max pooling, then two fully connected
+// layers. Immutable after loading, so safe for concurrent use.
 type net struct {
 	chars                        []rune // class i < len(chars) is chars[i]; the last class rejects
 	classes                      int
@@ -28,21 +21,24 @@ type net struct {
 	f1w, f1b, f2w, f2b           []float32
 }
 
+// loadNet reads a model in the format that tools/train/train.py writes
+// (see its doc string). No model has been trained and checked in yet;
+// when one is, it will be embedded with go:embed.
 func loadNet(b []byte) (*net, error) {
 	if len(b) < 16 || string(b[:4]) != "ROCR" || binary.LittleEndian.Uint32(b[4:]) != 1 {
-		return nil, fmt.Errorf("%w: header", ErrModel)
+		return nil, fmt.Errorf("%w: header", errModel)
 	}
 	// Compare as uint32 first: on 32-bit systems int(uint32) can be
 	// negative and 16+cl can wrap.
 	classes, cl32 := binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:])
 	if uint64(cl32) > uint64(len(b)-16) || classes > maxClasses {
-		return nil, fmt.Errorf("%w: charset", ErrModel)
+		return nil, fmt.Errorf("%w: charset", errModel)
 	}
 	n := &net{classes: int(classes)}
 	cl := int(cl32)
 	n.chars = []rune(string(b[16 : 16+cl]))
 	if len(n.chars)+1 != n.classes {
-		return nil, fmt.Errorf("%w: class count", ErrModel)
+		return nil, fmt.Errorf("%w: class count", errModel)
 	}
 	b = b[16+cl:]
 	take := func(k int) []float32 {
@@ -63,7 +59,7 @@ func loadNet(b []byte) (*net, error) {
 	n.f1w, n.f1b = take(128*1024), take(128)
 	n.f2w, n.f2b = take(n.classes*128), take(n.classes)
 	if n.f2b == nil || len(b) != 0 {
-		return nil, fmt.Errorf("%w: size", ErrModel)
+		return nil, fmt.Errorf("%w: size", errModel)
 	}
 	return n, nil
 }

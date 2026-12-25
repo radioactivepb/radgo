@@ -74,16 +74,6 @@ type Adapter struct {
 	activeMu sync.Mutex
 }
 
-// terminalHold is how long a terminal's text events wait for more output.
-// Orca reads new text only when the caret is at its end, and asks for the
-// caret some milliseconds after the event. A command's output and the
-// prompt after it often come as two updates 1 ms apart: Orca would find
-// the caret behind the prompt and leave the output out (radgo #259). It
-// is counted from the first change, so output that goes on is told of
-// this often, and is too short to be noticed. Typed letters don't
-// wait (isOutput): Orca echoes them one by one.
-const terminalHold = 50 * time.Millisecond
-
 type heldText struct {
 	win uint32
 	id  uint64
@@ -809,13 +799,6 @@ var stateEvents = []struct {
 	{Editable, "editable"}, {ReadOnly, "read-only"}, {Invalid, "invalid-entry"},
 }
 
-// activeWindow reports whether t is the tree of a window that has the
-// keyboard.
-func activeWindow(t *Tree) bool {
-	r := t.Nodes[t.Root]
-	return r != nil && r.Role == RoleWindow && r.States&Active != 0
-}
-
 // diff reports the changes between old and w to listeners, looking at
 // the nodes ids (sorted), which hold every node that may differ.
 func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
@@ -935,18 +918,14 @@ func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 		if !terminal {
 			at, del, ins = textChange(o.Value, n.Value)
 		} else {
-			ov, oc := o.Value, o.Caret
-			if gone := scrolledOff(ov, n.Value); gone != "" && !clearedAbove(ov[len(gone):], n.Value, n.Caret) {
+			var gone string
+			gone, at, del, ins = terminalEdit(o, n)
+			if gone != "" {
 				a.emit(path, evObject, "TextChanged", "delete", 0, int32(utf8.RuneCountInString(gone)), dbus.Variant{Sig: "s", Value: eventText(gone)})
-				ov, oc = ov[len(gone):], max(0, oc-len(gone))
 			}
-			at, del, ins = terminalChange(ov, n.Value, oc, n.Caret)
 		}
 		if del != "" {
 			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
-		}
-		if terminal {
-			ins = cutAtCaret(ins, at, runes(n.Value, n.Caret))
 		}
 		if ins != "" {
 			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: eventText(ins)})
@@ -1066,7 +1045,7 @@ func (a *Adapter) interfaces(t target) []string {
 		return []string{ifAcc, ifApp}
 	}
 	out := []string{ifAcc, ifComp}
-	if len(t.n.Actions) > 0 {
+	if len(a.actionNames(t)) > 0 {
 		out = append(out, ifAction)
 	}
 	if t.n.Value != nil {
@@ -1225,7 +1204,7 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	case ifApp + ".Id":
 		return a.appID.Load(), true
 	case ifAction + ".NActions":
-		return int32(len(t.n.Actions)), true
+		return int32(len(a.actionNames(t))), true
 	case ifValue + ".MinimumValue":
 		return t.n.Value.Min, true
 	case ifValue + ".MaximumValue":
@@ -1335,7 +1314,7 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 	case "GetIndexInParent":
 		return "i", []any{a.indexInParent(t)}, nil, true
 	case "GetRelationSet":
-		return "a(ua(so))", []any{[]any{}}, nil, true
+		return "a(ua(so))", []any{a.relations(t)}, nil, true
 	case "GetRole":
 		return "u", []any{atspiRole(t)}, nil, true
 	case "GetRoleName", "GetLocalizedRoleName":
@@ -1619,25 +1598,25 @@ func (a *Adapter) hit(t target, x, y float64) uint64 {
 // --- Action ---
 
 func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Request, bool) {
-	acts := t.n.Actions
+	acts, names := t.n.Actions, a.actionNames(t)
 	i := int(arg[int32](vs, 0))
-	valid := i >= 0 && i < len(acts)
+	valid := i >= 0 && i < len(names)
 	switch member {
 	case "GetName", "GetLocalizedName":
 		if !valid {
 			return "s", []any{""}, nil, true
 		}
-		return "s", []any{acts[i].String()}, nil, true
+		return "s", []any{names[i]}, nil, true
 	case "GetDescription", "GetKeyBinding":
 		return "s", []any{""}, nil, true
 	case "GetActions":
-		out := make([]any, len(acts))
-		for j, ac := range acts {
-			out[j] = []any{ac.String(), "", ""}
+		out := make([]any, len(names))
+		for j, name := range names {
+			out[j] = []any{name, "", ""}
 		}
 		return "a(sss)", []any{out}, nil, true
 	case "DoAction":
-		if !valid {
+		if !valid || i >= len(acts) { // a link that can't be followed
 			return "b", []any{false}, nil, true
 		}
 		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: DoAction, Action: acts[i]}, true

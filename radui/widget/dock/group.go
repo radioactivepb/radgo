@@ -15,13 +15,14 @@ import (
 // a menu button, and below it the selected panel's content.
 type groupView struct {
 	widget.Base
-	d    *Dock
-	n    *node
-	grip *grip
-	tabs *widget.TabBar
-	menu *widget.Button
-	body widget.Widget
-	ids  []string // the panels on the tabs: n's, without the auto-hidden
+	d     *Dock
+	n     *node
+	grip  *grip
+	tabs  *widget.TabBar
+	menu  *widget.Button
+	body  widget.Widget
+	shown string   // the panel body is of
+	ids   []string // the panels on the tabs: n's, without the auto-hidden
 }
 
 func newGroupView(d *Dock, n *node) *groupView {
@@ -52,6 +53,7 @@ func newGroupView(d *Dock, n *node) *groupView {
 			n.sel = g.ids[i]
 			d.activate(n.sel)
 			g.showBody()
+			d.park()
 			if f := d.m.floatOf(n); f != nil {
 				f.active = n.sel
 				if fv := d.floats[f]; fv != nil {
@@ -95,6 +97,24 @@ func newGroupView(d *Dock, n *node) *groupView {
 	return g
 }
 
+// update brings a group view that a rebuild keeps up to date with its
+// panels and the selected one.
+func (g *groupView) update() {
+	anyNoClose := false
+	for i, id := range g.ids {
+		p := g.d.panels[id]
+		g.tabs.SetTitle(i, p.Title)
+		g.tabs.SetIcon(i, p.Icon)
+		g.tabs.SetModified(i, p.Modified)
+		anyNoClose = anyNoClose || p.NoClose
+	}
+	g.tabs.NoClose = anyNoClose
+	if i := indexOf(g.ids, g.n.sel); i >= 0 && i != g.tabs.Selected() {
+		g.tabs.Select(i)
+	}
+	g.showBody()
+}
+
 func indexOf(s []string, v string) int {
 	for i, x := range s {
 		if x == v {
@@ -106,9 +126,9 @@ func indexOf(s []string, v string) int {
 
 // showBody puts the selected panel's content in the group.
 func (g *groupView) showBody() {
-	g.body = nil
+	g.body, g.shown = nil, ""
 	if p := g.d.panels[g.n.sel]; p != nil && p.Content != nil {
-		g.body = p.Content
+		g.body, g.shown = p.Content, p.ID
 	}
 	kids := []widget.Widget{g.grip, g.tabs, g.menu}
 	if g.body != nil {

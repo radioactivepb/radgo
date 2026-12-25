@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -78,6 +80,29 @@ func TestServerConfigFind(t *testing.T) {
 		_, err := (&ServerConfig{Command: cmd}).Find(ctx)
 		if err == nil || errors.Is(err, exec.ErrNotFound) {
 			t.Errorf("Find(%q) = %v, want it refused", cmd, err)
+		}
+	}
+}
+
+func TestAbsolutePATH(t *testing.T) {
+	a, b := filepath.Join(t.TempDir(), "a"), filepath.Join(t.TempDir(), "b")
+	list := func(dirs ...string) string { return strings.Join(dirs, string(filepath.ListSeparator)) }
+	rel := filepath.Join("node_modules", ".bin")
+	for _, c := range []struct{ in, want []string }{
+		{[]string{"X=.", "PATH=" + list(a, b), "Y="}, []string{"X=.", "PATH=" + list(a, b), "Y="}},
+		{[]string{"PATH=" + list(".", a, "", rel, b, "")}, []string{"PATH=" + list(a, b)}},
+		{[]string{"PATH=" + list(".", rel), "X=1"}, []string{"X=1"}},
+		{[]string{"PATH="}, []string{}},
+		{[]string{"MANPATH=" + list("", a)}, []string{"MANPATH=" + list("", a)}},
+	} {
+		if got := absolutePATH(c.in); !slices.Equal(got, c.want) {
+			t.Errorf("absolutePATH(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		got := absolutePATH([]string{`=C:=C:\x`, `Path=.;"C:\a;b";C:\c;\d;C:e`})
+		if want := []string{`=C:=C:\x`, `Path="C:\a;b";C:\c`}; !slices.Equal(got, want) {
+			t.Errorf("absolutePATH = %q, want %q", got, want)
 		}
 	}
 }

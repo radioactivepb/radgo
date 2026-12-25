@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -50,10 +49,7 @@ func (d *Reader) open(t *media.Track, held *media.Packet) error {
 	d.id, d.scale = t.ID, t.Timescale
 	d.exact = d.scale == int64(id.rate)
 	d.blind = d.scale <= 0 || d.exact && !sameModes(pktdur.NewVorbis(h[0], h[2]), id, d.dec.setup)
-	d.group = d.group[:0]
-	for _, x := range d.dm.Tracks() {
-		d.group = append(d.group, x.ID)
-	}
+	d.learn()
 	d.next, d.known, d.silence, d.off, d.n = 0, 0, 0, 0, 0
 	d.resumed = false
 
@@ -107,17 +103,21 @@ func (d *Reader) build(id ident, header []byte) error {
 	} else {
 		left = budget{min(left.entries, d.work), min(left.vectors, 4*d.work)}
 	}
-	s, err := parseSetup(header, id.channels, left)
+	s, work, err := parseSetup(header, id.channels, left)
 	if err == errBooks && left != limits {
 		return errWork
 	}
-	if err != nil {
-		return err
-	}
 	if !first {
-		if d.work -= s.work + decoderWork(id); d.work < 0 {
+		// A header that fails late took as long as a good one.
+		if err == nil {
+			work += decoderWork(id)
+		}
+		if d.work -= work; d.work < 0 {
 			return errWork
 		}
+	}
+	if err != nil {
+		return err
 	}
 	d.dec, d.setup = newDecoder(id, s), header
 	return nil
@@ -172,11 +172,12 @@ func (d *Reader) fetch() {
 			d.ahead, d.aheadErr = p, nil
 			return
 		}
-		if !slices.Contains(d.group, p.Track) {
+		if !d.group[p.Track] {
 			// The next stream of a chained Ogg file.
 			t := d.find(p.Track)
 			if t == nil && d.chained {
-				continue // not Vorbis; what follows it may be
+				d.group[p.Track] = true // looked for once
+				continue                // not Vorbis; what follows it may be
 			}
 			d.ahead, d.aheadErr = p, errNext
 			return
@@ -186,11 +187,22 @@ func (d *Reader) fetch() {
 
 // skip goes on, after open has failed, to the next stream of a chained file.
 func (d *Reader) skip() {
-	d.id, d.group = -1, d.group[:0]
-	for _, x := range d.dm.Tracks() {
-		d.group = append(d.group, x.ID)
-	}
+	d.id = -1
+	d.learn()
 	d.fetch()
+}
+
+// learn puts the tracks of the container in group. A chained file can have
+// very many, so only those that are new since the last call are gone through.
+func (d *Reader) learn() {
+	ts := d.dm.Tracks()
+	if n := d.grouped; d.group == nil || n > len(ts) || n > 0 && ts[n-1].ID != d.lastID {
+		d.group, d.grouped = map[int]bool{}, 0 // another list
+	}
+	for _, x := range ts[d.grouped:] {
+		d.group[x.ID], d.lastID = true, x.ID
+	}
+	d.grouped = len(ts)
 }
 
 // left reports whether the container has left out a stream since the last
@@ -208,8 +220,20 @@ func (d *Reader) left() bool {
 // find returns the Vorbis track with an ID, or the first one for 0.
 func (d *Reader) find(id int) *media.Track {
 	ts := d.dm.Tracks()
-	for i := range ts {
-		if t := &ts[i]; t.Codec == media.CodecVorbis && (id == 0 || t.ID == id) {
+	if id == 0 {
+		for i := range ts {
+			if ts[i].Codec == media.CodecVorbis {
+				return &ts[i]
+			}
+		}
+		return nil
+	}
+	// From the end: in a chained file the one that is asked for is new.
+	for i := len(ts) - 1; i >= 0; i-- {
+		if t := &ts[i]; t.ID == id {
+			if t.Codec != media.CodecVorbis {
+				break
+			}
 			return t
 		}
 	}

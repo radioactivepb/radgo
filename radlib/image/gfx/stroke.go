@@ -171,16 +171,19 @@ func strokePolys(lines []polyline, st StrokeStyle, tol float64) []polyline {
 			if math.Abs(cross) < 1e-12 && d0.Dot(d1) > 0 {
 				continue // straight on
 			}
-			if st.Join == RoundJoin {
-				circle(p)
-				continue
-			}
 			sgn := 1.0
 			if cross > 0 {
 				sgn = -1
 			}
 			n0 := Point{-d0.Y, d0.X}.Mul(hw * sgn)
 			n1 := Point{-d1.Y, d1.X}.Mul(hw * sgn)
+			if st.Join == RoundJoin {
+				// Only the sector outside the bend: a whole circle would show
+				// past the flat end of a line that ends close by.
+				turn := -sgn * math.Abs(math.Atan2(n0.Cross(n1), n0.Dot(n1)))
+				emit(sector(p, n0, n1, turn, hw, tol, maxN)...)
+				continue
+			}
 			mid := n0.Add(n1).Mul(0.5)
 			ml := mid.Dot(mid)
 			if st.Join == MiterJoin && ml > 0 && hw*hw/ml <= limit*limit {
@@ -205,6 +208,32 @@ const (
 // circlePoly approximates a circle with chords no further than tol from
 // it, using at most maxN points (and at least 8).
 func circlePoly(c Point, r, tol float64, maxN int) []Point {
+	pts := make([]Point, circlePts(r, tol, maxN))
+	for i := range pts {
+		s, co := math.Sincos(2 * math.Pi * float64(i) / float64(len(pts)))
+		pts[i] = Point{c.X + r*co, c.Y + r*s}
+	}
+	return pts
+}
+
+// sector is the part of such a circle from c+from to c+to, turn further on.
+func sector(c, from, to Point, turn, r, tol float64, maxN int) []Point {
+	a := math.Atan2(from.Y, from.X)
+	if math.IsNaN(turn) {
+		turn = 0
+	}
+	n := int(math.Ceil(math.Abs(turn) / (2 * math.Pi) * float64(circlePts(r, tol, maxN))))
+	pts := make([]Point, 0, n+2)
+	pts = append(pts, c, c.Add(from))
+	for i := 1; i < n; i++ {
+		s, co := math.Sincos(a + turn*float64(i)/float64(n))
+		pts = append(pts, Point{c.X + r*co, c.Y + r*s})
+	}
+	return append(pts, c.Add(to))
+}
+
+// circlePts is how many points circlePoly gives a circle.
+func circlePts(r, tol float64, maxN int) int {
 	n := 8
 	if tol < r {
 		// For tol/r below 1e-16 the acos is 0 and the quotient infinite;
@@ -215,14 +244,7 @@ func circlePoly(c Point, r, tol float64, maxN int) []Point {
 			n = int(f)
 		}
 	}
-	n = max(n, 8)
-	n = min(n, maxN)
-	pts := make([]Point, n)
-	for i := range pts {
-		s, co := math.Sincos(2 * math.Pi * float64(i) / float64(n))
-		pts[i] = Point{c.X + r*co, c.Y + r*s}
-	}
-	return pts
+	return min(max(n, 8), maxN)
 }
 
 func signedArea(pts []Point) float64 {

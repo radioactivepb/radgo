@@ -39,6 +39,10 @@ type extras struct {
 	// text of hintVer.
 	hintCover []lsp.Span
 	hintVer   int32
+	// hintWhole is set when the server gives hints far outside the range
+	// it is asked for, so that several asks would each bring the whole
+	// file's; hintSplit when the whole was too much all the same.
+	hintWhole, hintSplit bool
 	// scrollTimer stops the timer that follows a scroll, nil for none.
 	scrollTimer func()
 
@@ -170,13 +174,13 @@ func (p *puller) stop() {
 // pull waits for r, the request p made, and gives its answer to apply when
 // it is about the text as it is now.
 func pull[T any](b *Binding, p *puller, r *lsp.Pending[T], apply func(T)) {
-	pullAll(b, p, []*lsp.Pending[T]{r}, func(res []T) { apply(res[0]) })
+	pullAll(b, p, []*lsp.Pending[T]{r}, func(res []T) { apply(res[0]) }, nil)
 }
 
 // pullAll is pull for the requests that one ask of p made, whose answers
 // apply takes together, in their order. A part with too much in it is left
-// out.
-func pullAll[T any](b *Binding, p *puller, rs []*lsp.Pending[T], apply func([]T)) {
+// out; when all are, tooLarge, if not nil, reports whether to ask again.
+func pullAll[T any](b *Binding, p *puller, rs []*lsp.Pending[T], apply func([]T), tooLarge func() bool) {
 	p.seq++
 	seq := p.seq
 	p.busy, p.cancel = true, func() {
@@ -209,7 +213,10 @@ func pullAll[T any](b *Binding, p *puller, rs []*lsp.Pending[T], apply func([]T)
 			case failed == nil:
 				p.tries = 0
 				older := func(r *lsp.Pending[T]) bool { return r.Version() != b.doc.Version() }
-				if large < len(rs) && !slices.ContainsFunc(rs, older) {
+				switch {
+				case large == len(rs):
+					again = tooLarge != nil && tooLarge() || again
+				case !slices.ContainsFunc(rs, older):
 					apply(res)
 				}
 			case errors.Is(failed, lsp.ErrClosed):

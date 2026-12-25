@@ -175,6 +175,27 @@ func TestHiddenImagesStay(t *testing.T) {
 	}
 }
 
+// Nor do they move when a shell that draws its prompt again takes rows out of
+// the history.
+func TestHiddenImageStaysAtRedraw(t *testing.T) {
+	s, _ := newGfxScreen(10, 6)
+	s.Write([]byte("\x1b[?47h\x1b[3H" + rawImage("i=1,C=1", 10, 20) + "\x1b[?47l\x1b[6H" + strings.Repeat("\n", 5)))
+	s.dropHistoryFrom(1, nil)
+	s.Write([]byte("\x1b[?47h"))
+	if got, want := placed(s), "1: row 2+1 y 0 h 20 src 0-20"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// An image that is off the screen as soon as it is placed is not kept.
+func TestSixelGoneAtOnce(t *testing.T) {
+	s, _ := newGfxScreen(20, 1)
+	s.Write([]byte("\x1b[?1049h" + strings.Repeat("\x1b[H\x1bP0;1q\"1;1;10;18#1!10~-!10~-!10~\x1b\\", 5)))
+	if len(s.gfx.placements) != 0 || len(s.gfx.images) != 0 {
+		t.Errorf("%d placements and %d images are kept", len(s.gfx.placements), len(s.gfx.images))
+	}
+}
+
 // Whether an image is partly below the region depends on the screen's height.
 func TestImageAfterNewHeight(t *testing.T) {
 	s, _ := newGfxScreen(20, 10)
@@ -263,24 +284,36 @@ func TestKittyDeleteLargeIDs(t *testing.T) {
 
 // The base64 of a whole image may be cut anywhere.
 func TestKittyChunksCutAnywhere(t *testing.T) {
-	pix := make([]byte, 4*3*3)
-	for i := range pix {
-		pix[i] = byte(i * 77)
-	}
-	all := base64.StdEncoding.EncodeToString(pix)
-	for k := 1; k < len(all); k++ {
-		s, rep := newGfxScreen(10, 5)
-		in := "\x1b_Gi=1,f=24,s=4,v=3,m=1;"
-		for rest := all; ; in += "\x1b_Gm=1;" {
-			n := min(k, len(rest))
-			in, rest = in+rest[:n]+"\x1b\\", rest[n:]
-			if rest == "" {
-				break
+	for _, bpp := range []int{3, 4} {
+		for w := 9; w <= 12; w++ {
+			pix := make([]byte, bpp*w)
+			for i := range pix {
+				if pix[i] = byte(i * 77); i%4 == 3 && bpp == 4 {
+					pix[i] = 255 // opaque
+				}
 			}
-		}
-		s.Write([]byte(in + "\x1b_Gm=0;\x1b\\"))
-		if img := s.gfx.images[1]; img == nil || img.Pix.Pix[4*11+2] != pix[35] {
-			t.Errorf("parts of %d: %q", k, *rep)
+			all := base64.StdEncoding.EncodeToString(pix)
+			for k := 1; k < len(all); k++ {
+				parts := []string{all[:k], all[k:]}
+				for len(parts[len(parts)-1]) > k {
+					last := parts[len(parts)-1]
+					parts = append(parts[:len(parts)-1], last[:k], last[k:])
+				}
+				for _, parts := range [][]string{{all[:k], all[k:]}, parts} {
+					s, rep := newGfxScreen(20, 5)
+					fmt.Fprintf(s, "\x1b_Gi=1,f=%d,s=%d,v=1,m=1;%s\x1b\\", 8*bpp, w, parts[0])
+					for i, part := range parts[1:] {
+						more := 1
+						if i == len(parts)-2 {
+							more = 0
+						}
+						fmt.Fprintf(s, "\x1b_Gm=%d;%s\x1b\\", more, part)
+					}
+					if img := s.gfx.images[1]; img == nil || img.Pix.Pix[4*(w-1)] != pix[bpp*(w-1)] {
+						t.Errorf("%d bytes in parts of %d: %q", len(pix), k, *rep)
+					}
+				}
+			}
 		}
 	}
 }

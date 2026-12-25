@@ -55,8 +55,8 @@
 // partly checked: the list of registry changes is tested on every system,
 // and registering and unregistering run in a test on GitHub's Windows
 // machines. Registering a file type was also tried by hand on Windows 11
-// (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run
-// there.
+// (0.3). Default and IsDefault have run on a Windows 11 PC;
+// ShowDefaultAppsSettings has not been run there.
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
 // yet checked on real desktops. On Linux they are tested against desktop

@@ -1,7 +1,7 @@
 // Package ocr reads printed text from images.
 //
 // EXPERIMENTAL, WORK IN PROGRESS: the only engine is the one built into
-// Windows, which has not been run on Windows. See Status below.
+// Windows, which has so far only been tried on drawn text. See Status below.
 //
 // Engine is the interface to a text recognizer. NewWindows gives the one
 // that implements it here: the Windows.Media.Ocr engine built into
@@ -43,8 +43,9 @@
 //
 // # Status
 //
-// Experimental: EXPERIMENTAL, WORK IN PROGRESS. Windows has not been run
-// on Windows yet. FindText has been tested on synthetic drawings only.
+// Experimental: EXPERIMENTAL, WORK IN PROGRESS. The Windows engine has
+// run on a Windows 11 PC on two drawn lines of large text, which it read
+// correctly. FindText has been tested on synthetic drawings only.
 //
 // The package holds the unfinished parts of a pure-Go engine (line
 // reading, character splitting and a small convolutional network), meant
@@ -60,7 +61,7 @@
 //     line whose shapes are taller across it (median), so text set in
 //     characters as wide as they are tall or wider (a column of W, M or
 //     wide symbols) can come out in the wrong direction.
-//   - The Windows engine has never been run on Windows.
+//   - The Windows engine has not been tried on scans or photographs.
 //   - The licences of the fonts used for training are an open question
 //     to settle before any model is merged.
 //

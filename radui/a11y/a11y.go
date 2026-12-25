@@ -66,8 +66,10 @@
 // tests) on the GitHub Windows runners (amd64, 386 and arm64) on every
 // push. Those runners have no screen reader and no real user input. On a
 // Windows 11 PC Narrator was heard reading a document and following
-// typing in text fields; the rest of NARRATOR_CHECKLIST.md, NVDA and
-// Accessibility Insights have not been tried (issue #51).
+// typing in text fields, and a script checked what it says for plain
+// controls and, in part, a terminal; menus, tables, the rest of
+// NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights have not been
+// tried (issue #51).
 //
 // # Formatted text
 //

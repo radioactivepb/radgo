@@ -50,7 +50,7 @@ Temporary files are named ".name.tmp\-" plus random hex in the target's folder; 
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested on Linux, and by CI on GitHub's Windows and macOS runners.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tested on Linux, on a Windows 11 PC, and by CI on GitHub's Windows and macOS runners.
 
 ## Index
 

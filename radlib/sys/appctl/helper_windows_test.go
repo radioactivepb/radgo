@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -197,4 +198,14 @@ func TestAskQuitWindows(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// TestLiveApp asks the program named by APPCTL_PID to quit and reports
+// what AskQuit said.
+func TestLiveApp(t *testing.T) {
+	pid, err := strconv.Atoi(os.Getenv("APPCTL_PID"))
+	if err != nil {
+		t.Skip("set APPCTL_PID")
+	}
+	t.Log("AskQuit:", appctl.AskQuit(context.Background(), pid))
 }

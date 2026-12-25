@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -58,12 +59,38 @@ const (
 	maxContentType = 255
 )
 
+// ErrBudget reports XML that costs far more to read than the file's size
+// accounts for: see NodeBudget and OpenXML. It wraps ErrTooLarge.
+var ErrBudget = fmt.Errorf("%w: the file's XML costs more than a file of its size may", ErrTooLarge)
+
 // Reader reads a package.
 type Reader struct {
 	zr    *zip.Reader
 	files map[string]*zip.File // by lower-case part name
 	types contentTypes
 	max   int64
+	nodes int // NodeBudget of the file
+
+	// The parts opened as XML, and what they may still decompress to
+	// beyond freeXMLInflation times their compressed sizes (see OpenXML).
+	mu      sync.Mutex
+	charged map[*zip.File]bool
+	xmlLeft int64
+}
+
+// NodeBudget is how many XML nodes may be read from a file of size bytes:
+// half a million for any file, and 32 more for each byte of it. A node
+// takes hundreds of bytes of memory once parsed and DEFLATE shrinks a
+// repeated one to almost nothing, so without this a 16 KB file takes
+// gigabytes to read. Documents stay far below it: large ones made of one
+// row or paragraph over and over have about 12 nodes for each byte, and of
+// empty paragraphs, which have about 40, it takes millions to pass it.
+func NodeBudget(size int64) int {
+	const free, perByte = 1 << 19, 32
+	if size > (math.MaxInt-free)/perByte {
+		return math.MaxInt
+	}
+	return free + perByte*int(max(size, 0))
 }
 
 type contentTypes struct {
@@ -73,7 +100,8 @@ type contentTypes struct {
 
 // NewReader opens a package. maxPart limits the decompressed size of any
 // part read (0 means 512 MiB, a negative value means no limit), which
-// guards against ZIP bombs.
+// guards against ZIP bombs. Unless there is no limit, the XML of the parts
+// is bounded together too: see OpenXML and ReadXML.
 func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil {
@@ -88,12 +116,19 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	if Overlapping(zr.File) {
 		return nil, fmt.Errorf("%w: entries overlap", ErrFormat)
 	}
-	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart}
+	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart, nodes: NodeBudget(size), charged: map[*zip.File]bool{}, xmlLeft: maxPart}
+	if maxPart == math.MaxInt64 {
+		r.nodes = math.MaxInt
+	}
 	for _, f := range zr.File {
 		r.files[strings.ToLower(Clean(f.Name))] = f
 	}
 	r.types = contentTypes{defaults: map[string]string{}, overrides: map[string]string{}}
-	if b, err := r.ReadXML("[Content_Types].xml"); err == nil {
+	b, err := r.ReadXML("[Content_Types].xml")
+	if errors.Is(err, ErrBudget) {
+		return nil, err
+	}
+	if err == nil {
 		var ct struct {
 			Default []struct {
 				Extension   string `xml:"Extension,attr"`
@@ -216,10 +251,23 @@ func (r *Reader) Read(name string) ([]byte, error) {
 	return io.ReadAll(rc)
 }
 
+// NodeBudget returns how many XML nodes may be read from the package, all
+// parts together: NodeBudget of its size, or math.MaxInt for a reader with
+// no limit.
+func (r *Reader) NodeBudget() int { return r.nodes }
+
 // OpenXML is Open for a part that will be parsed as XML: reading a tag
 // with more attributes than any document has returns ErrTooLarge (see
 // GuardXML).
+//
+// The parts opened this way may together decompress to the size limit
+// beyond 256 times their compressed sizes; a part past that returns
+// ErrBudget. Each part counts once, however often it is opened, and one
+// part within the limit always fits.
 func (r *Reader) OpenXML(name string) (io.ReadCloser, error) {
+	if err := r.charge(name); err != nil {
+		return nil, err
+	}
 	rc, err := r.Open(name)
 	if err != nil {
 		return nil, err
@@ -230,31 +278,82 @@ func (r *Reader) OpenXML(name string) (io.ReadCloser, error) {
 	}{GuardXML(rc), rc}, nil
 }
 
-// ReadXML is Read for a part that will be parsed as XML; see OpenXML.
+// charge takes an XML part off what such parts may decompress to together.
+func (r *Reader) charge(name string) error {
+	f, ok := r.files[strings.ToLower(Clean(name))]
+	if !ok || r.max == math.MaxInt64 {
+		return nil // Open reports a missing part
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.charged[f] {
+		return nil
+	}
+	// A part over its own limit fails when read.
+	n := min(beyond(f, freeXMLInflation), r.max)
+	if n > r.xmlLeft {
+		return fmt.Errorf("%w: %q and the parts before it decompress past %d bytes", ErrBudget, name, r.max)
+	}
+	r.xmlLeft -= n
+	r.charged[f] = true
+	return nil
+}
+
+// maxWholeTags bounds the tags of a part ReadXML reads, which describes the
+// package or a document's styles: reading one into values takes several
+// times the memory of a content part, and the largest a real file holds (a
+// relationship for each of a million links) is within it.
+const maxWholeTags = 1 << 21
+
+// ReadXML is Read for a part that will be parsed as XML whole, into a
+// value: see OpenXML. Unless there is no limit, a part with more than
+// 2,097,152 tags, more tags than the file's NodeBudget allows, or more than
+// 6,291,456 attributes, returns ErrBudget.
 func (r *Reader) ReadXML(name string) ([]byte, error) {
 	rc, err := r.OpenXML(name)
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-	return io.ReadAll(rc)
+	b, err := io.ReadAll(rc)
+	// Every tag takes a "<", and every attribute two quotes. (Its "=" says
+	// little: the addresses of links are full of them.)
+	count := func(c string) int { return bytes.Count(b, []byte(c)) }
+	if err == nil && r.max != math.MaxInt64 && (count("<") > min(r.nodes, maxWholeTags) || (count(`"`)+count("'"))/2 > 3*maxWholeTags) {
+		return nil, fmt.Errorf("%w: %q has too many elements", ErrBudget, name)
+	}
+	return b, err
 }
 
 // freeInflation is how many times its compressed size a file may grow
 // before Inflation counts it. Photos do not grow and drawings and
 // uncompressed bitmaps grow some tens of times; DEFLATE allows 1032.
-const freeInflation = 32
+// freeXMLInflation is the same for XML, which grows far more: large
+// spreadsheets grow 50 to 200 times, and documents of one paragraph over
+// and over almost 300.
+const (
+	freeInflation    = 32
+	freeXMLInflation = 256
+)
 
 // Inflation returns the bytes a ZIP entry decompresses to beyond 32 for
 // each byte it takes in the file. A total over many entries counts these,
 // not their sizes: a large document that really holds its data is not what
 // such a total is for.
-func Inflation(f *zip.File) int64 {
+func Inflation(f *zip.File) int64 { return beyond(f, freeInflation) }
+
+// XMLInflation is Inflation for XML parts: beyond 256 bytes for each byte
+// in the file.
+func XMLInflation(f *zip.File) int64 { return beyond(f, freeXMLInflation) }
+
+// beyond returns the bytes an entry decompresses to past free for each
+// byte it takes in the file.
+func beyond(f *zip.File, free uint64) int64 {
 	size := min(f.UncompressedSize64, math.MaxInt64)
-	if f.CompressedSize64 > size/freeInflation {
+	if f.CompressedSize64 > size/free {
 		return 0
 	}
-	return int64(size - freeInflation*f.CompressedSize64)
+	return int64(size - free*f.CompressedSize64)
 }
 
 // Inflation is Inflation of a part, 0 for none.

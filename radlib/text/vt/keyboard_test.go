@@ -1,6 +1,10 @@
 package vt
 
-import "testing"
+import (
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+)
 
 // TestKittyKeyboardFlags follows the kitty keyboard protocol's rules for
 // its flag stack: push, pop, set with the three modes, and the query.
@@ -8,7 +12,7 @@ func TestKittyKeyboardFlags(t *testing.T) {
 	const q = "\x1b[?u"
 	tests := []struct {
 		name, in, want string
-		flags          uint8
+		flags          keys.KittyFlags
 	}{
 		{"default", q, "\x1b[?0u", 0},
 		{"push", "\x1b[>1u" + q, "\x1b[?1u", 1},
@@ -34,8 +38,8 @@ func TestKittyKeyboardFlags(t *testing.T) {
 		if got := string(*rep); got != tt.want {
 			t.Errorf("%s: reply %q, want %q", tt.name, got, tt.want)
 		}
-		if got := s.Modes().KeyFlags; got != tt.flags {
-			t.Errorf("%s: Modes().KeyFlags = %d, want %d", tt.name, got, tt.flags)
+		if got := s.Modes().KittyFlags; got != tt.flags {
+			t.Errorf("%s: Modes().KittyFlags = %d, want %d", tt.name, got, tt.flags)
 		}
 	}
 }
@@ -44,15 +48,15 @@ func TestKittyKeyboardFlags(t *testing.T) {
 func TestKittyKeyboardPerScreen(t *testing.T) {
 	s, rep := newTest(20, 5)
 	feed(s, "\x1b[>1u\x1b[?1049h")
-	if f := s.Modes().KeyFlags; f != 0 {
+	if f := s.Modes().KittyFlags; f != 0 {
 		t.Fatalf("alternate screen starts with flags %d", f)
 	}
 	feed(s, "\x1b[>15u\x1b[>3u\x1b[?u")
-	if f := s.Modes().KeyFlags; f != 3 {
+	if f := s.Modes().KittyFlags; f != 3 {
 		t.Fatalf("alternate screen flags %d, want 3", f)
 	}
 	feed(s, "\x1b[?1049l\x1b[?u")
-	if f := s.Modes().KeyFlags; f != 1 {
+	if f := s.Modes().KittyFlags; f != 1 {
 		t.Fatalf("main screen flags %d after leaving the alternate screen, want 1", f)
 	}
 	// The alternate screen's stack is still there.
@@ -71,17 +75,17 @@ func TestKittyKeyboardStackLimit(t *testing.T) {
 	}
 	feed(s, "\x1b[>2u")
 	for i := 0; i < keyStackSize; i++ {
-		if f := s.Modes().KeyFlags; f == 0 || f == 16 {
+		if f := s.Modes().KittyFlags; f == 0 || f == 16 {
 			t.Fatalf("after %d pops: flags %d", i, f)
 		}
 		feed(s, "\x1b[<u")
 	}
 	// The stack is empty now: the original 16 was evicted long ago.
-	if f := s.Modes().KeyFlags; f != 1 {
+	if f := s.Modes().KittyFlags; f != 1 {
 		t.Errorf("flags %d at the bottom of the stack, want 1", f)
 	}
 	feed(s, "\x1b[<u")
-	if f := s.Modes().KeyFlags; f != 0 {
+	if f := s.Modes().KittyFlags; f != 0 {
 		t.Errorf("flags %d after emptying the stack", f)
 	}
 }

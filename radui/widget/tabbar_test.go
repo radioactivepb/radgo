@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -417,4 +418,109 @@ func TestTabBarNarrow(t *testing.T) {
 			}
 		}
 	}
+}
+
+func fullTabBar(t *testing.T) (*Root, *TabBar, *Label) {
+	t.Helper()
+	tb := NewTabBar()
+	for range 20 {
+		tb.Add("Document")
+	}
+	status := NewLabel("Ln 1")
+	r, _ := newTestRoot(t, 400, 100, Column(tb, status, NewSpacer()))
+	return r, tb, status
+}
+
+func wheelTabs(r *Root, tb *TabBar, notches float64) {
+	tb.Event(&PointerEvent{Kind: PointerScroll, Pos: gfx.Point{X: 100, Y: 10}, Scroll: gfx.Point{Y: notches}})
+	r.Frame()
+}
+
+// inBar reports whether tab i is wholly inside the bar.
+func inBar(tb *TabBar, i int) bool {
+	rc := tb.TabRect(i)
+	return rc.X >= -0.5 && rc.X+rc.W <= tb.rect.W+0.5
+}
+
+func TestTabBarStaysWhereScrolled(t *testing.T) {
+	r, tb, status := fullTabBar(t)
+	wheelTabs(r, tb, 5)
+	before := tb.scroll
+	status.SetText("Ln 2, Col 7 (a longer status)")
+	r.Frame()
+	if before == 0 || tb.scroll != before {
+		t.Errorf("a status label moved the scrolled bar from %v to %v", before, tb.scroll)
+	}
+	tb.SetTitle(3, "a much longer document name.txt")
+	tb.Remove(18)
+	r.Frame()
+	if tb.scroll != before {
+		t.Errorf("changes to other tabs moved the bar from %v to %v", before, tb.scroll)
+	}
+	wheelTabs(r, tb, 100)
+	before = tb.scroll
+	tb.Remove(17)
+	r.Frame()
+	if tb.scroll < before-200 {
+		t.Errorf("closing a tab moved the bar from %v to %v", before, tb.scroll)
+	}
+}
+
+func TestTabBarShowsSelection(t *testing.T) {
+	r, tb, _ := fullTabBar(t)
+	check := func(what string) {
+		t.Helper()
+		r.Frame()
+		if !inBar(tb, tb.Selected()) {
+			t.Errorf("%s: selected tab %d is out of view (%v in %v)", what, tb.Selected(), tb.TabRect(tb.Selected()), tb.rect.W)
+		}
+	}
+	tb.Select(15)
+	check("Select")
+	tb.Select(tb.Add("new.txt"))
+	check("Select of a tab just added")
+	for range 6 {
+		tb.Insert(0, "before")
+	}
+	check("tabs inserted before a visible selection")
+	tb.SetTitle(tb.Selected(), "a much longer document name.txt")
+	check("renaming the selected tab")
+	wheelTabs(r, tb, -100)
+	tb.Remove(tb.Selected())
+	check("closing the selected tab")
+	wheelTabs(r, tb, -100)
+	h := r.host.(*testHost)
+	h.w, h.fb = 300, nil // the window narrows
+	r.Layout()
+	check("a narrower bar")
+}
+
+func TestTabBarContextMenuOnTab(t *testing.T) {
+	tb := NewTabBar()
+	tb.Add("a.txt")
+	tb.Add("b.txt")
+	tb.Reorderable = true
+	tb.ContextMenu = func() []*MenuItem { return []*MenuItem{{Label: "Close others"}} }
+	r, _ := newTestRoot(t, 400, 300, Column(tb, NewSpacer()))
+	button := func(b window.Button, down bool, x float64) {
+		r.Handle(window.ButtonEvent{Button: b, Pressed: down, X: x, Y: 10})
+		r.Frame()
+	}
+	move(r, 30, 10)
+	button(window.ButtonRight, true, 30)
+	button(window.ButtonRight, false, 30)
+	if len(r.layers) != 1 {
+		t.Fatalf("right click on a tab opened %d layers", len(r.layers))
+	}
+	press(r, window.KeyEscape, 0)
+	// Not in the middle of a reorder drag.
+	move(r, 30, 10)
+	button(window.ButtonLeft, true, 30)
+	move(r, 100, 10)
+	button(window.ButtonRight, true, 100)
+	button(window.ButtonRight, false, 100)
+	if len(r.layers) != 0 {
+		t.Errorf("right press during a drag opened a menu")
+	}
+	button(window.ButtonLeft, false, 100)
 }

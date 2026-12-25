@@ -133,7 +133,7 @@ Other virtual files (attachments and messages from a mail app, files in a zip fo
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), pointer lock and custom cursors.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock and custom cursors.
 
 <details><summary>Example</summary>
 <p>
@@ -1359,6 +1359,23 @@ type DropEvent struct {
     // Experimental: package widget can't take a move yet, and Windows and
     // macOS have none; see AcceptDropMove.
     Action DragAction
+    // Mods are the modifier keys held while the drag is over the window
+    // (DropEnter, DropMove) and, on DropDrop and a DropMove with Released
+    // set, as it was let go. A window a drag is over need not have the
+    // keyboard, so KeyEvent and PointerEvent don't tell them. A change
+    // with the pointer at rest comes as a DropMove, where the system says.
+    // Only ModsKnown tells "nothing held" from "not told".
+    //
+    // Experimental: new in 0.7, and not tried on real desktops.
+    Mods Mods
+    // ModsKnown says that the system told the modifiers: Mods is 0 and
+    // means nothing otherwise. Windows tells Shift, Control and Alt.
+    // Wayland tells them only while a window of the app has the keyboard,
+    // as in a drag the app started, and compositors differ in whether they
+    // report a change made during a drag. A DropLeave has none.
+    //
+    // Experimental: new in 0.7, and not tried on real desktops.
+    ModsKnown bool
 
     // Released is set on the DropMove that says the drag was let go and
     // its DropDrop or DropLeave will follow. AcceptDrop does nothing

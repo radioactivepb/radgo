@@ -1042,3 +1042,41 @@ func TestRichEditorAnnounceHeadingLevels(t *testing.T) {
 		}
 	}
 }
+
+// Enter on a second empty last line of kept source leaves it for a
+// paragraph, in one undo step.
+func TestRichEditorEnterLeavesKeptSource(t *testing.T) {
+	for _, src := range []string{"| a |\n| --- |\n| 1 |\n", "<div>\nx\n</div>\n"} {
+		e, r := richEditorRoot(t, src)
+		e.Select(len(e.Text()), len(e.Text()))
+		press(r, window.KeyEnter, 0)
+		press(r, window.KeyEnter, 0)
+		if f := e.ParagraphFormat(); !f.Source {
+			t.Fatalf("%q: left after two Enters", src)
+		}
+		before := e.Text()
+		press(r, window.KeyEnter, 0)
+		if f := e.ParagraphFormat(); f != (ParagraphFormat{}) {
+			t.Errorf("%q: after three Enters in %+v", src, f)
+		}
+		richCheck(t, e)
+		typeText(r, "Hi")
+		if got, want := e.Markdown(), src+"\nHi\n"; got != want {
+			t.Errorf("%q: saved %q, want %q", src, got, want)
+		}
+		e.Undo() // the typing
+		e.Undo()
+		if e.Text() != before || !e.ParagraphFormat().Source {
+			t.Errorf("%q: undo gives %q, %+v", src, e.Text(), e.ParagraphFormat())
+		}
+	}
+	// An empty line inside the block is only a line of it.
+	e, r := richEditorRoot(t, "| a |\n| --- |\n| 1 |\n")
+	e.Select(3, 3)
+	for range 3 {
+		press(r, window.KeyEnter, 0)
+		if !e.ParagraphFormat().Source {
+			t.Fatalf("Enter inside the table left it: %q", e.Text())
+		}
+	}
+}

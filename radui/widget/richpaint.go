@@ -353,8 +353,8 @@ func (e *RichEditor) tab(outdent bool) bool {
 	return true
 }
 
-// enter splits the paragraph, or ends an empty item or code line's
-// block.
+// enter splits the paragraph, or ends an empty item, a code line's
+// block or, on its second empty last line, kept source.
 func (e *RichEditor) enter() {
 	ed := &e.area.ed
 	a, b := ed.selection()
@@ -369,6 +369,16 @@ func (e *RichEditor) enter() {
 		return
 	case empty && f.Kind == BlockCode && (k+1 == len(e.doc.paras) || e.doc.paras[k+1].Kind != BlockCode):
 		e.setParas(func(f *ParagraphFormat) { f.Kind, f.Lang = BlockParagraph, "" })
+		return
+	case empty && f.Source && e.sourceTail(k):
+		// The empty line before goes too: one paragraph, undone at once.
+		e.replaceMany([]richEdit{{a: pa - 1, b: pa}}, func(string) {
+			e.doc.paras[k-1] = ParagraphFormat{Quote: f.Quote}
+		})
+		e.area.sync(true)
+		e.syncActions()
+		e.kindNow = e.kindName(e.ParagraphFormat())
+		e.announce(e.kindNow)
 		return
 	case empty && f.Quote && f.Kind == BlockParagraph:
 		e.setParas(func(f *ParagraphFormat) { f.Quote = false })
@@ -396,6 +406,17 @@ func (e *RichEditor) enter() {
 	if ok && a == b && atEnd {
 		e.autoFence(k, a)
 	}
+}
+
+// sourceTail reports whether empty paragraph k ends a kept-source block
+// after another empty line of it, so that Enter leaves the block. One
+// empty line stays in it, as a footnote's text may need.
+func (e *RichEditor) sourceTail(k int) bool {
+	if k == 0 || k+1 < len(e.doc.paras) && sameBand(e.doc.paras[k], e.doc.paras[k+1]) || !sameBand(e.doc.paras[k-1], e.doc.paras[k]) {
+		return false
+	}
+	a, b := e.bounds(k - 1)
+	return a == b
 }
 
 // backspace at a paragraph's start takes its format off before joining

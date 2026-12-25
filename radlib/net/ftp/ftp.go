@@ -33,10 +33,13 @@ const (
 var (
 	// ErrTooLarge is returned when a reply or a listing is over its limit.
 	ErrTooLarge = errors.New("ftp: reply or listing too large")
-	// ErrProtocol is returned for a reply that is not FTP: no three-digit
-	// code, a malformed PASV, EPSV, SIZE, MDTM or PWD answer. The
-	// connection is unusable afterwards when the reply itself was
-	// malformed.
+	// ErrProtocol is returned for a reply that breaks the protocol. Size,
+	// ModTime and CurrentDir return it for an answer whose text they cannot
+	// use (a SIZE that is not a number, say), and the Conn stays usable.
+	// Every other case makes the Conn unusable: a reply line without a
+	// three-digit code, a PASV or EPSV answer without a usable port, too
+	// many 1xx replies, no answer in step after an abandoned transfer, and
+	// an active data connection from an address that is not the server's.
 	ErrProtocol = errors.New("ftp: malformed server reply")
 	// ErrBusy is returned by a call made while a reader from Retrieve is
 	// still open.
@@ -165,10 +168,10 @@ type Options struct {
 // Conn is a logged-in FTP control connection. Its methods may be called
 // from any goroutine, but run one at a time; while a reader returned by
 // Retrieve is open, other calls return ErrBusy. After a network error, a
-// malformed reply or a cancelled ctx in the middle of a command, the Conn
-// is unusable and every call returns that error. Close may be called at
-// any time from any goroutine: it does not wait for a call in progress,
-// which then returns ErrClosed.
+// reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the
+// middle of a command, the Conn is unusable and every call returns that
+// error. Close may be called at any time from any goroutine: it does not
+// wait for a call in progress, which then returns ErrClosed.
 type Conn struct {
 	opt        Options
 	host       string // host part of the address dialed
@@ -689,22 +692,26 @@ func (c *Conn) CurrentDir(ctx context.Context) (dir string, err error) {
 		if err != nil {
 			return err
 		}
-		dir, err = parsePWD(r.Text)
-		return err
+		if dir, err = parsePWD(r.Text); err != nil {
+			return &keepConn{err} // the reply was read whole
+		}
+		return nil
 	})
 	return dir, err
 }
 
 // parsePWD takes the quoted directory out of a 257 reply; "" inside the
 // quotes is one quote (RFC 959 appendix II). A single quote that neither a
-// space nor the end follows belongs to the name: Pure-FTPd does not double
-// them.
+// space nor the end follows belongs to the name, since Pure-FTPd does not
+// double them, unless no later quote ends it: then the first such quote does
+// (`"/home".`).
 func parsePWD(text string) (string, error) {
 	i := strings.IndexByte(text, '"')
 	if i < 0 {
 		return "", fmt.Errorf("%w: PWD reply without a quoted directory", ErrProtocol)
 	}
 	var b strings.Builder
+	lone := -1 // the name's length at the first lone quote
 	for j := i + 1; j < len(text); j++ {
 		if text[j] != '"' {
 			b.WriteByte(text[j])
@@ -716,10 +723,16 @@ func parsePWD(text string) (string, error) {
 			continue
 		}
 		if j+1 < len(text) && text[j+1] != ' ' {
+			if lone < 0 {
+				lone = b.Len()
+			}
 			b.WriteByte('"')
 			continue
 		}
 		return b.String(), nil
+	}
+	if lone >= 0 {
+		return b.String()[:lone], nil
 	}
 	return "", fmt.Errorf("%w: PWD reply without a closing quote", ErrProtocol)
 }
@@ -783,7 +796,7 @@ func (c *Conn) Size(ctx context.Context, path string) (n int64, err error) {
 		}
 		n, err = strconv.ParseInt(strings.TrimSpace(r.Text), 10, 64)
 		if err != nil || n < 0 {
-			return fmt.Errorf("%w: SIZE %q", ErrProtocol, truncate(r.Text))
+			return &keepConn{fmt.Errorf("%w: SIZE %q", ErrProtocol, truncate(r.Text))}
 		}
 		return nil
 	})
@@ -800,8 +813,10 @@ func (c *Conn) ModTime(ctx context.Context, path string) (t time.Time, err error
 		if err != nil {
 			return err
 		}
-		t, err = parseMDTM(strings.TrimSpace(r.Text))
-		return err
+		if t, err = parseMDTM(strings.TrimSpace(r.Text)); err != nil {
+			return &keepConn{err}
+		}
+		return nil
 	})
 	return t, err
 }

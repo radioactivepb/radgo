@@ -760,6 +760,7 @@ func (c *CodeEditor) showChoices() {
 	c.placeCompletions()
 	r.Push(cp.layer)
 	c.placeCompletions()
+	c.announceCompletion()
 }
 
 // choiceStands reports whether the choices still belong to the

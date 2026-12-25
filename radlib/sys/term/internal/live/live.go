@@ -589,6 +589,29 @@ func (r *Region) sync() bool {
 	return true
 }
 
+// Check asks the terminal for its size (Size) and takes a new one as Resize
+// does. It reports whether there was one. A caller whose draw can wait calls
+// it before the draw: the terminal may have a size that the program has not
+// heard of yet.
+func (r *Region) Check() bool {
+	if r.Size == nil {
+		return false
+	}
+	cols, height, ok := r.Size()
+	return ok && cols >= 1 && r.Resize(cols, height)
+}
+
+// Unsure reports whether a draw now might erase output above the region, or
+// leave a copy of its top: the size is changing and the cursor is not parked,
+// so the draw has to count the rows above the cursor at the width the
+// terminal has now. By the time it gets there the terminal may have another
+// width, all the more on a busy computer. A caller that can wait does so
+// until Settle. With no rows, or on a terminal that does not reflow, there is
+// nothing to count.
+func (r *Region) Unsure() bool {
+	return r.resizing && !r.parked && !r.last && !r.noReflow && len(r.rows) > 0
+}
+
 // Resizing reports whether a Resize has not been followed by Settle.
 // Callers do not draw while it does, unless they must. A draw that
 // finds the terminal at a new size (Size) counts as a Resize, so a

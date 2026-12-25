@@ -98,7 +98,8 @@ type AppOptions struct {
 	// with a tray icon does. To end an app that keeps running, cancel
 	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
 	// which is experimental, makes it return nil instead. Quit in the
-	// macOS app menu ends it too, once every window has closed (see
+	// macOS app menu ends it too, once every window has closed, and
+	// from 0.6 so do Quit in the Dock menu and a log out (see
 	// window.QuitEvent).
 	LastWindow LastWindowPolicy
 	// OnReopen is called on the UI goroutine when the user asks the

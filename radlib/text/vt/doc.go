@@ -97,10 +97,11 @@
 //     stacks, prompt marks and command events are each bounded; history is
 //     [Options.Scrollback] lines.
 //
-// Replies never echo a control character from the request, so a query
-// cannot type a command into the shell. Images are read from files only
-// when [Options.FileMedia] allows it, and then only regular files outside
-// /proc, /sys and /dev.
+// Replies never echo a control character or free text from the request, so
+// a query cannot type a command into the shell: what they repeat are names
+// the terminal knows, ids of a restricted form, and hex or base64. Images
+// are read from files only when [Options.FileMedia] allows it, and then only
+// regular files outside /proc, /sys and /dev.
 //
 // Grapheme clusters and OSC 8 link URIs are interned in tables of each
 // Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster])

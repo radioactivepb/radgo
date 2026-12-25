@@ -24,6 +24,7 @@ type TypedKeys struct {
 	chars uint64 // letters so far
 	line  uint64 // those of them before the last Enter
 	last  typedKind
+	stars bool      // the last letters are what masks show
 	at    time.Time // of the last key
 }
 
@@ -40,6 +41,7 @@ const (
 // echoes itself. Pasted text is not typed: use Key for it.
 func (t *TypedKeys) Text(s string) {
 	t.chars += uint64(utf8.RuneCountInString(s))
+	t.stars = masked(s)
 	t.key(typedChar)
 }
 
@@ -79,6 +81,8 @@ const (
 	// rowLate comes by itself, and may be progress: it is said once the
 	// row has rested for speechPause.
 	rowLate
+	// rowMask is stars for the letters of a password.
+	rowMask
 )
 
 // rowKeys follows a terminal's TypedKeys and the letters that have shown.
@@ -180,6 +184,9 @@ func (k *rowKeys) change(o, n *Text, now time.Time) (typed, out bool, c rowChang
 		return skip > 0, false, rowNone, 0
 	case added && shown(rest, skip):
 		k.echo(rest)
+		if masked(rest) && !k.seen.stars {
+			return false, false, rowMask, 0
+		}
 		return true, false, rowNone, 0
 	case startsRow(o, n) && !k.redrawn:
 		k.echo(rest)
@@ -225,8 +232,8 @@ func (k *rowKeys) output(o, n *Text, c rowChange, skip int) string {
 		}
 	}
 	rest := row[at:]
-	if blank(rest) {
-		return ""
+	if blank(rest) || c == rowMask {
+		return strings.TrimSpace(rest)
 	}
 	if c == rowLate {
 		w := onlyLetters(rest)
@@ -293,6 +300,13 @@ func commonStart(a, b string) int {
 // don't count (oneLetter).
 func letters(s string) int {
 	return utf8.RuneCountInString(strings.TrimLeft(strings.ReplaceAll(s, "\n", ""), " "))
+}
+
+// masked reports whether s is only what programs show in place of the letters
+// of a password.
+func masked(s string) bool {
+	s = strings.TrimSpace(s)
+	return s != "" && strings.Trim(s, "*•●") == ""
 }
 
 // shown reports whether s is no more than typed letters that show.

@@ -1353,6 +1353,19 @@ func TestUIATerminalOutput(t *testing.T) {
 	if d := time.Since(start); d >= uiaOutputQuiet+speechPause {
 		t.Errorf("completed: said after %v", d)
 	}
+
+	// The star that stands for a password's letter is raised without a wait.
+	row("$ make\nbuild failed\nPassword: |")
+	quiet("a question in the row")
+	keys.Text("z")
+	start = time.Now()
+	row("$ make\nbuild failed\nPassword: *|")
+	if got, want := r.notesOf(1), []string{"*" + how}; !slices.Equal(got, want) {
+		t.Errorf("a star: %q, want %q", got, want)
+	}
+	if d := time.Since(start); d >= uiaOutputQuiet {
+		t.Errorf("a star: said after %v", d)
+	}
 	show("$ make\nbuild failed\n$ ls|")
 
 	// The provider raising it is the terminal's element.

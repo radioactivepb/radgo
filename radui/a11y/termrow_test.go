@@ -66,7 +66,6 @@ func TestTerminalRow(t *testing.T) {
 		{"a suggestion drawn before the cursor is back", []string{"$ g|", "!i", "$ git commit|", "$ gi|t commit"}, nil},
 		{"with the command's output", []string{"$ |", "!ls -l\r", "$ ls -l\nfile\n$ |"}, []string{"file/$"}},
 		{"ahead of the prompt", []string{"$ a|", "!\rls", "$ a\nls|", "$ a\nout\n$ ls|"}, []string{"out/$ ls"}},
-		{"stars", []string{"Password: |", "!abc", "Password: ***|"}, nil},
 		{"erased", []string{"$ lsx|", "!^", "$ ls|", "!^", "$ l|"}, nil},
 		{"the caret moves over a word", []string{"$ make |test", "!^", "$ make test|"}, nil},
 		{"Tab in a form", []string{"[|a ] [b ]", "!\t", "[a ] [|b ]"}, nil},
@@ -113,6 +112,64 @@ func TestTerminalRow(t *testing.T) {
 				t.Errorf("%s (latest %v): said %q, want %q", c.name, latest, got, c.want)
 			}
 		}
+	}
+}
+
+// Narrator says each key pressed, also those of a password, unless a
+// notification cuts it off: Windows Terminal says the stars that show.
+// VoiceOver says what shows by itself.
+func TestTerminalPasswordStars(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		steps []string
+		want  []string
+	}{
+		{"one by one", []string{"Password: |", "!z", "Password: *|", "!q", "Password: **|"}, []string{"*", "*"}},
+		{"blank left out", []string{"Password:|", "!z", "Password: *|"}, []string{"*"}},
+		{"fast", []string{"Password: |", "!abc", "Password: ***|"}, []string{"***"}},
+		{"dots", []string{"Password: |", "!z", "Password: •|"}, []string{"•"}},
+		{"on an empty row", []string{"Password:\n|", "!z", "Password:\n*|"}, []string{"*"}},
+		{"the prompt still waits", []string{"!\r", "x\n|", "x\nPassword: |", "!z", "x\nPassword: *|"}, []string{"Password:/*"}},
+		{"then output", []string{"Password: |", "!z", "Password: *|", "!\r", "Password: *\nwelcome\n$ |"}, []string{"*", "welcome/$"}},
+		{"a star typed", []string{"$ ls |", "!*", "$ ls *|"}, nil},
+		{"nothing shown", []string{"Password: |", "!z", "~", "!q", "~"}, nil},
+		{"a key takes one away", []string{"Password: **|", "!^", "Password: *|"}, nil},
+	} {
+		for _, latest := range []bool{false, true} {
+			r := newSpeechRun(latest)
+			var keys TypedKeys
+			for _, s := range c.steps {
+				if s == "~" {
+					r.wait(time.Second)
+				} else if k, ok := strings.CutPrefix(s, "!"); ok {
+					press(&keys, k, r.now)
+				} else {
+					tx := textAt(s)
+					tx.Typed = keys
+					r.show(termTree(tx))
+				}
+			}
+			got := r.take()
+			if latest {
+				if strings.ContainsAny(strings.Join(got, ""), "*•") {
+					t.Errorf("%s: said %q where the reader says it", c.name, got)
+				}
+			} else if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s: said %q, want %q", c.name, got, c.want)
+			}
+		}
+	}
+
+	// At once: Narrator has begun to say the letter.
+	r := newSpeechRun(false)
+	var keys TypedKeys
+	r.show(termTree(textAt("Password: |")))
+	press(&keys, "z", r.now)
+	tx := textAt("Password: *|")
+	tx.Typed = keys
+	r.show(termTree(tx))
+	if at, ok := r.s.due(); !ok || at.After(r.now) {
+		t.Errorf("due %v after it showed, %v", at.Sub(r.now), ok)
 	}
 }
 

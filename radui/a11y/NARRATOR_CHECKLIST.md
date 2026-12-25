@@ -166,3 +166,5 @@ Use the check program (`check544`, a shell in a
     "Checking..." is read, and 2 seconds later "ok" and the prompt. y/n
 44. Run `1..20 | % { Write-Host -NoNewline "`r$_ MB"; sleep 1 }`. No more
     than the first number is read, and then the prompt. y/n
+45. In PowerShell run `Read-Host -AsSecureString` and type z q x j. Each
+    time "star" is read and not the letter, as in Windows Terminal. y/n

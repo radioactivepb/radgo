@@ -135,7 +135,9 @@
 package tray
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"image"
 )
 
@@ -252,3 +254,13 @@ type Options struct {
 // (no taskbar, as in a service). Options.WaitForHost waits for a tray
 // instead.
 var ErrUnavailable = errors.New("tray: no system tray")
+
+// unavailableAfterWait makes the error of a New that waited for a host
+// (Options.WaitForHost) and whose ctx ended match ErrUnavailable as well as
+// ctx.Err().
+func unavailableAfterWait(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); err != nil && cerr != nil && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, cerr)
+	}
+	return err
+}

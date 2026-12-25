@@ -136,9 +136,12 @@ type node struct {
 // With Options.WaitForHost, New waits for the watcher and a host, the 5
 // seconds do not apply, and a ctx that ends during the wait gives an
 // error wrapping both ErrUnavailable and ctx.Err().
-func New(ctx context.Context, o *Options) (*Tray, error) {
+func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 	if o == nil {
 		o = &Options{}
+	}
+	if o.WaitForHost {
+		defer func() { err = unavailableAfterWait(ctx, err) }()
 	}
 	if _, ok := ctx.Deadline(); !ok && !o.WaitForHost {
 		var cancel context.CancelFunc
@@ -199,9 +202,6 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	}
 	if err := register(ctx); err != nil {
 		t.Close()
-		if cerr := ctx.Err(); cerr != nil && o.WaitForHost {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, cerr)
-		}
 		if dbus.NoService(err) {
 			return nil, ErrUnavailable
 		}
@@ -228,21 +228,32 @@ func (t *Tray) waitRegister(ctx context.Context) error {
 	delay := hostRetry
 	for {
 		seen := t.watchers.Load()
-		present, ready := t.lookForHost(ctx)
+		// Each try has a limit of its own, so that a watcher that never
+		// answers does not hide one that takes its place.
+		try, cancel := context.WithTimeout(ctx, defaultSetupTimeout)
+		present, ready := t.lookForHost(try)
 		if ready {
-			switch err := t.register(ctx); {
+			err := t.register(try)
+			if err != nil && try.Err() != nil && ctx.Err() == nil {
+				err = errNoAnswer
+			}
+			switch {
 			case err == nil:
 				t.waiting.Store(false)
 				// A watcher that came meanwhile was left to us.
 				if t.watchers.Load() == seen {
+					cancel()
 					return nil
 				}
 				t.waiting.Store(true)
+				cancel()
 				continue
-			case !notYet(err):
+			case err != errNoAnswer && !notYet(err):
+				cancel()
 				return err
 			}
 		}
+		cancel()
 		// Without a watcher there is nothing to ask until one appears.
 		var retry <-chan time.Time
 		if present {
@@ -274,6 +285,9 @@ func (t *Tray) lookForHost(ctx context.Context) (present, ready bool) {
 	}
 	return true, v != false
 }
+
+// errNoAnswer marks a registration that a watcher did not answer in time.
+var errNoAnswer = errors.New("tray: the watcher did not answer")
 
 // notYet reports whether a registration failed because the watcher is
 // not ready or went away.

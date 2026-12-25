@@ -5,7 +5,6 @@ package tray
 import (
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"strings"
 	"sync"
@@ -36,9 +35,12 @@ type Tray struct {
 // With Options.WaitForHost, New tries again while the shell refuses the
 // icon, and a ctx that ends during the wait gives an error wrapping both
 // ErrUnavailable and ctx.Err().
-func New(ctx context.Context, o *Options) (*Tray, error) {
+func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 	if o == nil {
 		o = &Options{}
+	}
+	if o.WaitForHost {
+		defer func() { err = unavailableAfterWait(ctx, err) }()
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -71,9 +73,6 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	if err != nil {
 		w.Close(st.remove)
 		if cerr := ctx.Err(); cerr != nil {
-			if o.WaitForHost {
-				return nil, fmt.Errorf("%w: %w", ErrUnavailable, cerr)
-			}
 			return nil, cerr
 		}
 		return nil, ErrUnavailable

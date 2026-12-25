@@ -33,7 +33,7 @@ func turnedOff() error {
 
 // screen is where the windows of a display are shown. Each system has its
 // own, and so have the tests. It also has the variable openCard, which opens a
-// card by its number, and the function passing for what that returns.
+// card by its number, and the functions passing and away for what that returns.
 type screen interface {
 	// Card returns the number of the graphics card that puts the screen
 	// together: the one to draw on.

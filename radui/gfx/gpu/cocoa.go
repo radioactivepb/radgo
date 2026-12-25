@@ -28,6 +28,9 @@ var openCard = func(uint64) (device.Device, error) {
 // open the next time: only if there was no memory for it.
 func passing(err error) bool { return errors.Is(err, metal.ErrMemory) }
 
+// away reports whether a passing err is no loss.
+func away(err error) bool { return passing(err) }
+
 func (r *Renderer) setup() {
 	all := newCards()
 	r.inside.Cocoa = func(wake func()) render.Display {

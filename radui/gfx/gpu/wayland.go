@@ -25,14 +25,19 @@ var openCard = func(number uint64) (device.Device, error) {
 
 // passing reports whether a card that couldn't be opened because of err may
 // open the next time: its driver crashed or hung, lost the card or had no
-// memory. That counts as a loss. What a card or driver lacks it will lack
-// again.
+// memory. That counts as a loss, unless the card was only away. What a card or
+// driver lacks it will lack again.
 func passing(err error) bool {
-	const noHostMemory, noCardMemory, cardLost = -1, -2, -4 // of Vulkan
-	if c := (*chelper.CallError)(nil); errors.As(err, &c) {
-		return c.Result == noHostMemory || c.Result == noCardMemory || c.Result == cardLost
-	}
-	return errors.Is(err, chelper.ErrEnded)
+	const cardLost = -4 // of Vulkan
+	c := (*chelper.CallError)(nil)
+	return away(err) || errors.As(err, &c) && c.Result == cardLost || errors.Is(err, chelper.ErrEnded)
+}
+
+// away reports whether a passing err is no loss: there was no memory.
+func away(err error) bool {
+	const noHostMemory, noCardMemory = -1, -2 // of Vulkan
+	c := (*chelper.CallError)(nil)
+	return errors.As(err, &c) && (c.Result == noHostMemory || c.Result == noCardMemory)
 }
 
 func (r *Renderer) setup() {

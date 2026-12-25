@@ -19,8 +19,9 @@ import (
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
-// errCrash is what opening a card returns when it may open the next time.
-var errCrash = metal.ErrMemory
+// errAway is what opening a card returns when it may open the next time. None
+// of its errors count as a loss.
+var errCrash, errAway = error(nil), metal.ErrMemory
 
 // openTest opens the Mac's card, as there is no software driver. What
 // Metal's own checks find ends the test program (see package metal).

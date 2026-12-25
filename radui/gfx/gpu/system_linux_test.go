@@ -30,8 +30,9 @@ var validate = sync.OnceFunc(func() {
 	}
 })
 
-// errCrash is what opening a card returns when its driver crashes.
-var errCrash = chelper.ErrEnded
+// errCrash is what opening a card returns when its driver crashes, errAway
+// when there is no memory.
+var errCrash, errAway error = chelper.ErrEnded, &chelper.CallError{Func: "vkCreateDevice", Result: -2}
 
 func openTest(name string, log func(string)) (device.Device, error) {
 	validate()

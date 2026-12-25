@@ -128,6 +128,7 @@ Branch `v0.6`.
 - window (#406, macOS), **behaviour change**: Quit from the Dock menu and the app switcher, AppleScript's "quit app", and logging out, restarting or shutting down now send a `QuitEvent` and a `CloseEvent` per window, as Quit in the app menu does, instead of ending the process at once. So a program can save first. The process still ends by itself when, 10 seconds after it handled the event, it shows no window and has not left its loop.
 - widget (#407): `NewDialogRoot` and `App.DialogRoot` show messages, questions and one-line prompts (`Alert`, `Confirm`, `Prompt`, `ShowDialog`) from a program with no window open, such as a tray program, each in a window of its own. Experimental.
 - widget (#97): `CodeEditor.SetFolded` may be called before the fold ranges are set, as before a language server has sent them.
+- gfx/gpu (#511): a window goes back to the graphics card also when that was away for longer than 15 seconds, as during an update of its driver on Windows.
 
 ## Unreleased (0.5.3)
 

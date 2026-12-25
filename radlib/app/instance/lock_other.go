@@ -11,6 +11,10 @@ var errLocked = errors.New("locked")
 
 func tryLock(*os.File) error { return errors.ErrUnsupported }
 
+const lockFlags = 0
+
+func ownDir(string) bool { return true }
+
 func connectionLost(error) bool { return false }
 
 func allowRaise(string) {}

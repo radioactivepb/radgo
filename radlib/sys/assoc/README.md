@@ -33,7 +33,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 The Windows registration (Register, Unregister, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run there.
 
-Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux, Handlers, Default and what RegisterContext writes were compared with gio mime (GLib 2.80) and xdg\-mime 1.1.3 over desktop files and mimeapps.list files made for the comparison. Otherwise they are tested against temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
+Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux, Handlers, Default and what Register writes were compared with gio mime (GLib 2.80) and xdg\-mime 1.1.3 over desktop files and mimeapps.list files made for the comparison. Otherwise they are tested against temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
 
 <details><summary>Example</summary>
 <p>
@@ -249,7 +249,7 @@ On Linux h.ID names the desktop file (any installed one, not only one from Handl
 func Register(ctx context.Context, app App, t Types) error
 ```
 
-Register makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, and nothing else changes; a group added for it carries a comment, so that Unregister can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
+Register makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, also in the defaults listed under an alias of the type, and it is taken out of what was removed from the type under any name. Nothing else changes; a group added for it carries a comment, so that Unregister can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
@@ -513,7 +513,7 @@ func main() {
 func HandlersForFile(path string) ([]Handler, error)
 ```
 
-HandlersForFile returns Handlers for the type of the file at path, as sys/mimeinfo's TypeOfFile tells it (from its name and first bytes; "inode/directory" for a folder).
+HandlersForFile returns Handlers for the type of the file at path, as sys/mimeinfo's TypeOfFile tells it (from its name and first bytes; "inode/directory" for a folder). A symbolic link that leads to no file is an error.
 
 <details><summary>Example</summary>
 <p>

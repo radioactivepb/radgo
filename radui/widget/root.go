@@ -602,7 +602,7 @@ func (r *Root) Close() {
 	r.closeHost()
 }
 
-// closeRefused notes that OnClose kept the window open: a quit on macOS
+// closeRefused notes that OnClose kept the window open: a quit
 // (window.QuitEvent) still waiting for the windows to close is called
 // off, as AppKit does when a window refuses.
 func (r *Root) closeRefused() {

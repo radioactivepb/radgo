@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
@@ -72,6 +73,7 @@ type core struct {
 
 	queue    []chunk
 	stopFeed func()
+	resumes  resumes
 	watch    func() // the FindBar's watch, called after the text changes
 
 	ver       uint64  // changes with the text
@@ -128,6 +130,14 @@ type chunk struct {
 	done func()
 }
 
+// resumes carries vt's OnResume, which comes on any goroutine, to the UI
+// goroutine: a picture that the screen waited for is decoded.
+type resumes struct {
+	mu   sync.Mutex
+	root *widget.Root
+	due  bool
+}
+
 // runKey keys the shaped-text cache.
 type runKey struct {
 	s    string
@@ -154,6 +164,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	}
 	o.FileMedia = false
 	o.TextSizing = c.opt.TextSizing
+	o.OnResume = c.resumeDue
 	c.scr = vt.NewScreen(c.cols, c.rows, &o)
 	c.scr.SetWordSeparators(c.opt.WordSeparators)
 	c.bar = termhook.NewScrollBar(base)
@@ -527,7 +538,13 @@ func (c *core) changed() {
 // written. UI goroutine only.
 func (c *core) enqueue(p []byte, done func()) {
 	c.queue = append(c.queue, chunk{b: p, done: done})
-	if c.stopFeed != nil {
+	c.feed()
+}
+
+// feed starts writing the queue, unless that is under way or has to wait
+// for a picture the screen decodes: resume then goes on with it.
+func (c *core) feed() {
+	if c.stopFeed != nil || len(c.queue) == 0 || c.scr.Waiting() {
 		return
 	}
 	r := c.base.Root()
@@ -536,12 +553,40 @@ func (c *core) enqueue(p []byte, done func()) {
 	}
 	c.stopFeed = r.Animate(func(time.Time) bool {
 		c.drain(feedBudget, feedTime)
-		if len(c.queue) == 0 {
+		if len(c.queue) == 0 || c.scr.Waiting() {
 			c.stopFeed = nil
 			return false
 		}
 		return true
 	})
+}
+
+// resumeDue has resume called on the UI goroutine. Any goroutine.
+func (c *core) resumeDue() {
+	r := &c.resumes
+	r.mu.Lock()
+	r.due = true
+	root := r.root
+	r.mu.Unlock()
+	if root != nil {
+		root.Post(c.resume)
+	}
+}
+
+// resume shows the picture the screen waited for and goes on with the
+// output after it.
+func (c *core) resume() {
+	r := &c.resumes
+	r.mu.Lock()
+	due := r.due
+	r.due = false
+	r.mu.Unlock()
+	if !due || !c.scr.Waiting() {
+		return
+	}
+	c.scr.Resume()
+	c.wrote()
+	c.feed()
 }
 
 // drain writes queued output up to budget bytes or d of time.
@@ -550,7 +595,7 @@ func (c *core) drain(budget int, d time.Duration) {
 		return
 	}
 	start := time.Now()
-	for len(c.queue) > 0 && budget > 0 {
+	for len(c.queue) > 0 && budget > 0 && !c.scr.Waiting() {
 		q := &c.queue[0]
 		n := min(len(q.b), feedPiece, budget)
 		c.scr.Write(q.b[:n])
@@ -579,13 +624,11 @@ func (c *core) attached() {
 		c.stopFeed()
 		c.stopFeed = nil
 	}
-	if len(c.queue) > 0 {
-		q := c.queue
-		c.queue = nil
-		for _, ch := range q {
-			c.enqueue(ch.b, ch.done)
-		}
-	}
+	c.resumes.mu.Lock()
+	c.resumes.root = c.base.Root()
+	c.resumes.mu.Unlock()
+	c.resume() // it may have been due while there was no window
+	c.feed()
 }
 
 // cellAt returns the cell position (its stable line and column) under

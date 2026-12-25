@@ -2,6 +2,7 @@ package vt
 
 import (
 	"bytes"
+	"image"
 
 	"git.radon.win/radon/radgo/radlib/image/sixel"
 )
@@ -27,10 +28,17 @@ func (s *Screen) dcs(data []byte) {
 	if !s.workLeft() {
 		return
 	}
-	img := sixel.DecodeOptions(data[i+1:], &sixel.Options{MaxSide: maxImageSide, MaxPixels: int(s.imageLimit() / 4)})
-	if img == nil {
-		return
-	}
+	opt := &sixel.Options{MaxSide: maxImageSide, MaxPixels: int(s.imageLimit() / 4)}
+	var img *image.RGBA
+	s.besides(func() { img = sixel.DecodeOptions(data[i+1:], opt) }, func(ok bool) {
+		if ok && img != nil {
+			s.showSixel(img)
+		}
+	})
+}
+
+// showSixel shows a sixel image at the cursor.
+func (s *Screen) showSixel(img *image.RGBA) {
 	im := &Image{ID: s.gfx.newID(), Pix: img, own: true}
 	x := s.cur.x
 	p := &Placement{Image: im, Src: img.Bounds()}

@@ -104,6 +104,7 @@ type parser struct {
 	escOver bool   // the escape sequence had too many intermediates
 	oscBEL  bool   // the OSC being dispatched ended with BEL, not ST
 	oscOver bool   // the OSC outgrew maxOSC and will be dropped
+	stop    bool   // write is to return after this step: see pictureWait
 	utf8buf [utf8.UTFMax]byte
 	utf8n   int
 	utf8len int
@@ -116,7 +117,9 @@ func newParser(h handler) *parser { return &parser{h: h} }
 // time path.
 var asciiFastPath = true
 
-func (ps *parser) write(data []byte) {
+// write takes data apart and returns how much of it, which is less than all
+// only when a handler has set stop.
+func (ps *parser) write(data []byte) int {
 	for i := 0; i < len(data); i++ {
 		if b := data[i]; b >= 0x20 && b < 0x7f && ps.state == stGround && ps.utf8len == 0 && asciiFastPath {
 			j := i + 1
@@ -140,7 +143,12 @@ func (ps *parser) write(data []byte) {
 			}
 		}
 		ps.step(data[i])
+		if ps.stop {
+			ps.stop = false
+			return i + 1
+		}
 	}
+	return len(data)
 }
 
 func (ps *parser) step(b byte) {

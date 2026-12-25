@@ -66,11 +66,11 @@ Open each collection once for a DB. A second New with other indexes changes the 
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Experimental: the file layout has no version yet, so it may still change.
 
 Checked with random operations against a Go map, and with a writer process that is killed again and again, also while it builds indexes and migrates records, and on a small disk that gets full (TestTableKill): on Linux, with tmpfs, ext4 and XFS. A real power cut was not tried; kv's own tests simulate them.
 
-The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records. Later versions read what this one writes; tools should not build on more than that.
+The bucket layout is: 'r'\+key for records, 'i'\+id\+value for index entries and 'm'... for the schema's own records; it is documented here for tools, not as a promise.
 
 <details><summary>Example</summary>
 <p>

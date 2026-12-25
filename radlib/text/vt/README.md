@@ -31,6 +31,8 @@ Decoding a large image takes long: a PNG of 4K a third of a second. With [Option
 OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
 ```
 
+[Screen.SetTracer](<#Screen.SetTracer>) shows what a program sends, piece by piece, and which sequences the Screen does not know.
+
 Grapheme clusters and character widths come from unicode/segment and unicode/width, and sixel decoding from image/sixel.
 
 ### Text of other sizes
@@ -201,6 +203,7 @@ func main() {
   - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
+  - [func (s \*Screen) SetTracer(f func(Trace))](<#Screen.SetTracer>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
   - [func (s \*Screen) SettleRedraw()](<#Screen.SettleRedraw>)
   - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
@@ -228,6 +231,9 @@ func main() {
 - [type SizeAlign](<#SizeAlign>)
 - [type SizedText](<#SizedText>)
 - [type Style](<#Style>)
+- [type Trace](<#Trace>)
+- [type TraceKind](<#TraceKind>)
+  - [func (k TraceKind) String() string](<#TraceKind.String>)
 - [type UnderlineStyle](<#UnderlineStyle>)
 
 
@@ -1482,6 +1488,21 @@ func (s *Screen) SetShellEditing(on bool)
 
 SetShellEditing says whether the shell is in the foreground, editing its command line, so that it will redraw that line when told of a new size. The line is then not rewrapped by Resize: see reflower.
 
+<a name="Screen.SetTracer"></a>
+### func (\*Screen) SetTracer
+
+```go
+func (s *Screen) SetTracer(f func(Trace))
+```
+
+SetTracer has f called with each piece of the output once the screen has carried it out, in order: for a view that shows what a program sends and what of it the terminal does not know. nil turns it off, and then it costs nothing.
+
+Text comes in runs, which can end anywhere between two characters. A sequence that is cut by the end of a Write comes once it is whole; one that has begun before SetTracer does not come. A control character inside a sequence takes effect at once, so it comes before the sequence and is not in its Raw. A picture that the screen waits for (Options.OnResume) comes when it is shown.
+
+f runs inside Write or Resume. It may read the Screen, but must not call what changes it.
+
+Experimental: new in 0.7.
+
 <a name="Screen.SetWordSeparators"></a>
 ### func (\*Screen) SetWordSeparators
 
@@ -1757,6 +1778,68 @@ type Style struct {
     UL  uint16
 }
 ```
+
+<a name="Trace"></a>
+## type Trace
+
+Trace is one piece of a program's output: a run of characters, a control character or a whole sequence. See Screen.SetTracer.
+
+Experimental: new in 0.7.
+
+```go
+type Trace struct {
+    Kind TraceKind
+    // Raw is the piece as it came, with what starts and ends it. Of a
+    // sequence longer than 512 bytes it has the first 512; text comes in
+    // pieces that are short enough. It is valid during the call only.
+    Raw []byte
+    // Size is how many bytes there were.
+    Size int
+    // Handled is false if the screen does not know the sequence or has
+    // dropped it: for its length, because another sequence or CAN came
+    // before its end, or as its arguments make no sense. A sequence that
+    // changes nothing at the moment is handled, and so is one that the
+    // screen has answered with an error. One with several codes (modes,
+    // colours and styles) is handled if the screen knows any of them, unless
+    // there are more than 32 of them.
+    Handled bool
+}
+```
+
+<a name="TraceKind"></a>
+## type TraceKind
+
+TraceKind is what a Trace is about.
+
+Experimental: new in 0.7.
+
+```go
+type TraceKind uint8
+```
+
+<a name="TraceText"></a>
+
+```go
+const (
+    TraceText    TraceKind = iota // characters
+    TraceControl                  // one control character, such as LF or BEL
+    TraceESC                      // an escape sequence that is none of those below
+    TraceCSI                      // ESC [
+    TraceOSC                      // ESC ]
+    TraceDCS                      // ESC P
+    TraceAPC                      // ESC _
+    TraceString                   // ESC X (SOS) or ESC ^ (PM), which mean nothing here
+)
+```
+
+<a name="TraceKind.String"></a>
+### func (TraceKind) String
+
+```go
+func (k TraceKind) String() string
+```
+
+String returns the kind's usual name: "text", "control", "ESC", "CSI" and so on.
 
 <a name="UnderlineStyle"></a>
 ## type UnderlineStyle

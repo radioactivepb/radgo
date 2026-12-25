@@ -193,7 +193,7 @@ func TestPictureWaitCancel(t *testing.T) {
 	waitQuick(t, 0)
 	var replies strings.Builder
 	s := NewScreen(40, 12, &Options{OnReply: func(b []byte) { replies.Write(b) }, OnResume: func() {}})
-	s.CancelWait() // nothing to cancel
+	s.CancelWait()            // nothing to cancel
 	pic := pngOf(900, 900, 1) // not ready at once, whatever the scheduler does
 	fmt.Fprintf(s, "\x1b_Ga=T,i=1,f=100;%s\x1b\\one\x1b_Ga=T,i=2,f=100;%s\x1b\\two\x1bPq~~\x1b\\\x1b]1337;File=inline=1:%s\a", pic, pic, pic)
 	s.Write([]byte("three"))

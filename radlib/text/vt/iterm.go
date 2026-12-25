@@ -40,6 +40,7 @@ func (s *Screen) osc1337File(p []byte) bool {
 		s.gfx.file = nil
 		args, data, ok := bytes.Cut(val, []byte{':'})
 		if !ok || !itermInline(args) || !s.workLeft() {
+			s.unknown()
 			return true
 		}
 		f := &itermFile{args: args}
@@ -134,6 +135,7 @@ func (s *Screen) showItermFile(f *itermFile) {
 		f.decode(f.rest)
 	}
 	if f.bad || !s.workLeft() {
+		s.unknown()
 		return
 	}
 	var pix *image.RGBA
@@ -144,9 +146,11 @@ func (s *Screen) showItermFile(f *itermFile) {
 			return
 		}
 		s.addWork(work.done)
-		if pix != nil {
-			s.placeItermFile(args, pix)
+		if pix == nil {
+			s.unknown()
+			return
 		}
+		s.placeItermFile(args, pix)
 	})
 }
 

@@ -573,6 +573,7 @@ func (s *Screen) apcDropped(head []byte) {
 func (s *Screen) apc(data []byte) {
 	c, payload := cutKitty(data)
 	if c == nil {
+		s.unknown()
 		return
 	}
 	g := &s.gfx
@@ -630,6 +631,8 @@ func (s *Screen) apc(data []byte) {
 		if err != nil {
 			s.kittyReply(c, err.Error())
 		}
+	default:
+		s.unknown()
 	}
 }
 

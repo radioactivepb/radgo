@@ -54,6 +54,7 @@ type params struct {
 	n     int
 	cur   int
 	have  bool
+	over  bool // there were more, which are left out
 }
 
 func (p *params) reset() { *p = params{} }
@@ -72,6 +73,8 @@ func (p *params) next(isColon bool) {
 			p.colon[p.n+1] = isColon
 		}
 		p.n++
+	} else {
+		p.over = true
 	}
 	p.cur, p.have = 0, false
 }
@@ -108,6 +111,9 @@ type parser struct {
 	utf8buf [utf8.UTFMax]byte
 	utf8n   int
 	utf8len int
+
+	tr      *tracing // see trace.go; nil without a tracer
+	unknown bool     // the handler does not know what it was given last
 }
 
 func newParser(h handler) *parser { return &parser{h: h} }
@@ -120,6 +126,9 @@ var asciiFastPath = true
 // write takes data apart and returns how much of it, which is less than all
 // only when a handler has set stop.
 func (ps *parser) write(data []byte) int {
+	if ps.tr != nil {
+		return ps.writeTraced(data)
+	}
 	for i := 0; i < len(data); i++ {
 		if b := data[i]; b >= 0x20 && b < 0x7f && ps.state == stGround && ps.utf8len == 0 && asciiFastPath {
 			j := i + 1

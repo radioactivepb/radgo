@@ -31,10 +31,12 @@ func (s *Screen) ClipboardReply(req ClipboardRequest, data []byte) {
 // text to store, or "?" to ask for the contents.
 func (s *Screen) oscClipboard(args []byte) {
 	if s.onClipboard == nil {
+		s.unknown()
 		return
 	}
 	sel, data, ok := bytes.Cut(args, []byte{';'})
 	if !ok {
+		s.unknown()
 		return
 	}
 	var clip, primary bool
@@ -50,7 +52,8 @@ func (s *Screen) oscClipboard(args []byte) {
 		clip = true
 	}
 	if !clip && !primary {
-		return // cut buffers and the like
+		s.unknown() // cut buffers and the like
+		return
 	}
 	req := ClipboardRequest{sel: string(sel), term: s.oscTerminator()}
 	if string(data) == "?" {

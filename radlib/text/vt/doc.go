@@ -33,6 +33,9 @@
 //
 //	OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
 //
+// [Screen.SetTracer] shows what a program sends, piece by piece, and which
+// sequences the Screen does not know.
+//
 // Grapheme clusters and character widths come from unicode/segment and
 // unicode/width, and sixel decoding from image/sixel.
 //

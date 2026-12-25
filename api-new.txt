@@ -26,3 +26,4 @@ radlib/auth/oidc: -
 radlib/sys/pty: -
 radlib/sys/elevate: -
 radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFooter
+radlib/sys/icontheme: -

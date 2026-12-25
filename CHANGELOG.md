@@ -28,6 +28,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
 - text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
 - text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
+- sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
+- sys/thumbnail is Stable: thumbnails made by KDE and by Xfce's Tumbler are found, and a named pipe or unreadable entry in the cache no longer hangs or fails `Thumbnail`.
+- sys/icontheme is Stable and picks files as GTK and KDE do: a missing size shrinks a larger icon, `UserTheme` is right on KDE and on unchanged desktops, themes installed later are found, and `Theme.MaxFileSize` is new.
+- sys/assoc: default programs agree with GIO: choices under a type's alias and programs in subfolders count, hidden or uninstalled programs are skipped, the user's programs come first and gnome-mimeapps.list adds no associations.
 
 #### Added
 
@@ -46,6 +50,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt: an animation could stand still when `Animate` was called less often than all of its frames take.
 - sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
 - app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.
+- sys/idle: `Watch` reports idle under Plasma and other Wayland desktops, where `Time` now gives `ErrUnsupported` instead of 0; KDE on X11 reports the right time and no false unlock.
+- sys/power: `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME's and Xfce's automatic suspend.
+- sys/netmon: a pulled cable reports offline without NetworkManager, and Local and Limited mean what NetworkManager means.
+- sys/portal, sys/screenshot: missing appearance settings are not errors, requests no longer hang when the portal restarts, and closing GNOME's picker gives `ErrCancelled`.
+- sys/recent: KDE programs and this package no longer lose each other's entries.
+- sys/mimeinfo: file types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
+- sys/volume (Linux): btrfs and encrypted volumes on removable drives are `Removable`, and `Mount`, `Unmount` and `Eject` follow links to devices.
+- sys/sysinfo (Linux): cores and threads are counted rightly on POWER, ARM and s390x.
 
 ### RadUI
 
@@ -71,6 +83,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal: animations and many pictures upon each other could keep the window busy.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 - gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
+- widget/print (Linux): a chosen page range prints only those pages, and KDE prints are no longer reported as cancelled; a job the print system refuses is an error.
 
 ## 0.7.0 (2026-12-25)
 

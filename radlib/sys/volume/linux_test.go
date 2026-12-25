@@ -55,10 +55,18 @@ func TestVolumeLabelsAndRemovable(t *testing.T) {
 	link("8:1", "pci0/ata1/block/sda/sda1")
 	link("8:17", "pci0/usb2/2-1/block/sdb/sdb1")
 	link("179:1", "pci0/sdhci/block/mmcblk0/mmcblk0p1")
+	// An unlocked LUKS partition on the USB stick, and one on the fixed
+	// disk: dm devices are virtual, their disks are under slaves/.
+	for dm, under := range map[string]string{"dm-0": "pci0/usb2/2-1/block/sdb/sdb1", "dm-1": "pci0/ata1/block/sda/sda1"} {
+		mk("virtual/block/"+dm+"/slaves", nil)
+		os.Symlink(filepath.Join(devices, under), filepath.Join(devices, "virtual/block", dm, "slaves", filepath.Base(under)))
+	}
+	link("253:0", "virtual/block/dm-0")
+	link("253:1", "virtual/block/dm-1")
 	old := sysBlockDir
 	sysBlockDir = blk
 	defer func() { sysBlockDir = old }()
-	for dev, want := range map[string]bool{"8:1": false, "8:17": true, "179:1": true, "9:9": false, "../8:1": false, "": false} {
+	for dev, want := range map[string]bool{"8:1": false, "8:17": true, "179:1": true, "253:0": true, "253:1": false, "9:9": false, "../8:1": false, "": false} {
 		if got := removable(dev); got != want {
 			t.Errorf("removable(%q) = %v", dev, got)
 		}
@@ -236,5 +244,30 @@ func TestVolumeWatchNoFDLeak(t *testing.T) {
 	}
 	if n > before {
 		t.Errorf("%d descriptors open before, %d after 50 Watch cycles", before, n)
+	}
+}
+
+// TestVolumeBtrfsDevice: a btrfs mount's number in mountinfo ("0:55 ...
+// - btrfs /dev/loop1") names no block device, so the source's is used.
+func TestVolumeBtrfsDevice(t *testing.T) {
+	for rdev, want := range map[uint64]string{
+		0x0701:   "7:1",
+		0x0811:   "8:17",
+		0x10300:  "259:0",
+		0x100803: "8:259",
+		0xfd00:   "253:0",
+	} {
+		if got := devNumbers(rdev); got != want {
+			t.Errorf("devNumbers(%#x) = %q, want %q", rdev, got, want)
+		}
+	}
+	// Not a block device, or not under /dev: the mount's own number.
+	for _, source := range []string{"/dev/null", "/dev/radlib-no-such-device", "server:/export", "tmpfs"} {
+		if got := blockDevice("0:55", source); got != "0:55" {
+			t.Errorf("blockDevice(0:55, %q) = %q", source, got)
+		}
+	}
+	if got := blockDevice("8:1", "/dev/radlib-no-such-device"); got != "8:1" {
+		t.Errorf("a real number changed: %q", got)
 	}
 }

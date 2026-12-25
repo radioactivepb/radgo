@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"image/color"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -571,5 +572,17 @@ func TestValidationMessagesOff(t *testing.T) {
 				t.Errorf("validation %d: off %v, want %v", i, got, want)
 			}
 		}
+	}
+}
+
+func TestAddValidationQuotedListLimit(t *testing.T) {
+	s, err := NewWriter(io.Discard, nil).NewSheet("s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Validation{Ranges: []Range{{FromCol: 0, FromRow: 0, ToCol: 0, ToRow: 0}}, Type: "list",
+		Formula1: `"` + strings.Repeat("a", 256) + `"`}
+	if err := s.AddValidation(v); err == nil {
+		t.Error("a list of 256 characters written out was accepted")
 	}
 }

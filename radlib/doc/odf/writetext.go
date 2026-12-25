@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 )
 
 // maxWriteDepth bounds the nesting of tables, notes and text boxes
@@ -175,8 +176,9 @@ func (tw *odtWriter) master() masterParts {
 	// In ODF the page's margin reaches to the header, and the header's
 	// height and spacing to the text.
 	top, bottom := tw.marginT, tw.marginB
-	distance := func(d, margin float64) float64 {
-		if !(d > 0) {
+	_, zeroHeader, zeroFooter := pagehook.Zeros(&sec.Page)
+	distance := func(d, margin float64, zero bool) float64 {
+		if !(d > 0) && !(zero && d == 0) {
 			d = 35.4
 		}
 		if d >= margin {
@@ -186,11 +188,11 @@ func (tw *odtWriter) master() masterParts {
 	}
 	var headerStyle, footerStyle string
 	if header != "" {
-		top = distance(sec.Page.Header, tw.marginT)
+		top = distance(sec.Page.Header, tw.marginT, zeroHeader)
 		headerStyle = `<style:header-style><style:header-footer-properties fo:min-height="` + pt(tw.marginT-top) + `" fo:margin-bottom="0pt"/></style:header-style>`
 	}
 	if footer != "" {
-		bottom = distance(sec.Page.Footer, tw.marginB)
+		bottom = distance(sec.Page.Footer, tw.marginB, zeroFooter)
 		footerStyle = `<style:footer-style><style:header-footer-properties fo:min-height="` + pt(tw.marginB-bottom) + `" fo:margin-top="0pt"/></style:footer-style>`
 	}
 	var auto strings.Builder
@@ -484,11 +486,10 @@ func (tw *odtWriter) page() {
 	}
 	tw.pageW, tw.pageH = page.Width, page.Height
 	tw.marginT, tw.marginR, tw.marginB, tw.marginL = m, m, m, m
-	// The last section's page, unless PageSize or Margins are set and
-	// differ from it (Read makes them equal), as Document.Write does.
+	// The last section's page, unless PageSize or Margins were set by hand
+	// or changed since the document was read, as Document.Write does.
 	if s := d.Section; s != nil {
-		sizeWins := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
-		marginWins := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+		sizeWins, marginWins := pagehook.Wins(d)
 		if !sizeWins {
 			if s.Page.Size.Width > 0 && s.Page.Size.Height > 0 {
 				tw.pageW, tw.pageH = s.Page.Size.Width, s.Page.Size.Height
@@ -496,7 +497,8 @@ func (tw *odtWriter) page() {
 				tw.pageW, tw.pageH = tw.pageH, tw.pageW
 			}
 		}
-		if mg := s.Page.Margins; mg != (docx.PageMargins{}) && !marginWins {
+		zero, _, _ := pagehook.Zeros(&s.Page)
+		if mg := s.Page.Margins; (mg != (docx.PageMargins{}) || zero) && !marginWins {
 			// ODF margins are not negative. Word's top and bottom are
 			// negative for a margin of that size the header does not
 			// push down.

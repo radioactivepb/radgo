@@ -15,35 +15,41 @@ import (
 // footers. A document's last section is Document.Section; each earlier
 // one is the SectionEnd of the paragraph that ends it.
 //
-// Experimental: new in 0.3.
+// The zero value is a section that starts on a new page of the document's
+// size and margins, with one column and no borders, headers or footers.
 type Section struct {
 	Page   PageSetup
 	Header HeaderFooter
 	Footer HeaderFooter
-	// Break is how the section starts: "" on a new page, or
-	// "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
-	// section break types). Write ignores other values.
-	Break string
+	// Break is how the section starts; Write takes a value without a
+	// constant as BreakNextPage.
+	Break SectionBreak
 	// Columns lays the section's text out in columns; the zero value is
 	// one column.
-	//
-	// Experimental: new in 0.6.
 	Columns Columns
 	// Borders draws lines around the section's pages; the zero value
 	// draws none.
-	//
-	// Experimental: new in 0.6.
 	Borders PageBorders
 }
+
+// SectionBreak is how a section starts, by its Word name.
+type SectionBreak string
+
+// Section breaks.
+const (
+	BreakNextPage   SectionBreak = ""           // on a new page
+	BreakContinuous SectionBreak = "continuous" // on the same page
+	BreakEvenPage   SectionBreak = "evenPage"   // on the next even page
+	BreakOddPage    SectionBreak = "oddPage"    // on the next odd page
+	BreakNextColumn SectionBreak = "nextColumn" // in the next column
+)
 
 // Columns is a section's text columns. In a section with columns Write sizes
 // tables, and text boxes of zero Width, to a column, the narrowest one when
 // they are unequal, and shrinks only pictures wider than the widest column.
-//
-// Experimental: new in 0.6.
 type Columns struct {
 	// Count is the number of equal columns, at most 45; 0 and 1 mean one.
-	// It is not used when Widths is set.
+	// It is not used when Widths holds two columns or more.
 	Count int
 	// Space is the gap between equal columns in points; 0 means 36
 	// (Word's default). It is not used when NoSpace is set.
@@ -58,16 +64,12 @@ type Columns struct {
 }
 
 // Column is one of a section's unequal columns.
-//
-// Experimental: new in 0.6.
 type Column struct {
 	Width float64 // in points
 	Space float64 // the gap after it, in points; not used on the last
 }
 
 // PageBorders are the lines around a section's pages.
-//
-// Experimental: new in 0.6.
 type PageBorders struct {
 	Top, Left, Bottom, Right Border
 	// FromPage measures each Border.Space from the page's edge (Word's
@@ -79,13 +81,9 @@ type PageBorders struct {
 
 // BorderPages says which pages of a section have its page borders: ""
 // all, "first" or "notFirst".
-//
-// Experimental: new in 0.6.
 type BorderPages string
 
 // Pages with borders.
-//
-// Experimental: new in 0.6.
 const (
 	PagesAll      BorderPages = ""         // every page
 	PagesFirst    BorderPages = "first"    // the first only
@@ -93,8 +91,6 @@ const (
 )
 
 // Border is one line of a page border.
-//
-// Experimental: new in 0.6.
 type Border struct {
 	// Style is the kind of line; BorderNone means no line. Write leaves
 	// out a line with a value that has no constant (the picture borders
@@ -112,12 +108,11 @@ type Border struct {
 // BorderStyle is a page border's kind of line, by its Word name in
 // ST_Border: "single", "double", "dotted", "dashed", "wave" and so on.
 //
-// Experimental: new in 0.6.
+// Read leaves out picture borders. More constants may be added, and Read
+// may then return them.
 type BorderStyle string
 
 // Line styles.
-//
-// Experimental: new in 0.6.
 const (
 	BorderNone                   BorderStyle = ""                       // no line
 	BorderSingle                 BorderStyle = "single"                 // one line
@@ -163,15 +158,11 @@ const (
 // distinct first page; empty means a blank one). Even, when not nil, is
 // the even pages' (the document uses different odd and even headers; odd
 // pages show Default).
-//
-// Experimental: new in 0.3.
 type HeaderFooter struct {
 	Default, First, Even []Block
 }
 
 // PageSetup is a section's page. Lengths are in points.
-//
-// Experimental: new in 0.3.
 type PageSetup struct {
 	// Size is the page as it appears: wider than tall when Landscape.
 	// Zero, when writing, means Document.PageSize (or Letter).
@@ -205,17 +196,14 @@ func (p *PageSetup) margins(def float64) PageMargins {
 // space on the inside edge), in points. Top and Bottom can be negative:
 // Word then keeps the text there even under a taller header or footer.
 // Negative Right, Left and Gutter are written as 0.
-//
-// Experimental: new in 0.3.
 type PageMargins struct {
 	Top, Right, Bottom, Left, Gutter float64
 }
 
 // FieldNames returns the field keywords Read keeps in Run.Field: page and
 // section numbers, dates and document properties, which are what headers
-// and footers hold.
-//
-// Experimental: new in 0.3.
+// and footers hold. The list may grow, and Read then keeps those fields in
+// Run.Field too.
 func FieldNames() []string { return slices.Clone(fieldNames) }
 
 var fieldNames = []string{
@@ -258,8 +246,6 @@ func fieldKeyword(instr string) string {
 // FieldKeyword returns the keyword of the run's field instruction,
 // upper-cased ("PAGE" for `PAGE \* roman`), or "" when the run is not a
 // field of FieldNames.
-//
-// Experimental: new in 0.3.
 func (r Run) FieldKeyword() string { return fieldKeyword(r.Field) }
 
 // maxHdrFtrRefs bounds the header and footer references read from one
@@ -290,8 +276,9 @@ func hfKind(typ string) int {
 // section reads a sectPr element of a part with the given relationships.
 func (rd *reader) section(sp *elem, rels map[string]opc.Rel) *Section {
 	s := &Section{}
-	if t := sp.child("type"); t != nil && sectionBreaks[t.attr("val")] {
-		s.Break = t.attr("val")
+	// "nextPage" is not kept: it is the zero value.
+	if t := sp.child("type"); t != nil && sectionBreaks[SectionBreak(t.attr("val"))] {
+		s.Break = SectionBreak(t.attr("val"))
 	}
 	if sz := sp.child("pgSz"); sz != nil {
 		w := twipAttr(sz, "w")
@@ -364,8 +351,8 @@ func signedTwipAttr(e *elem, name string) float64 {
 	return v / 20
 }
 
-// sectionBreaks are the section break types Section.Break takes.
-var sectionBreaks = map[string]bool{"continuous": true, "evenPage": true, "oddPage": true, "nextColumn": true}
+// sectionBreaks are the section breaks a file names: all but the default.
+var sectionBreaks = map[SectionBreak]bool{BreakContinuous: true, BreakEvenPage: true, BreakOddPage: true, BreakNextColumn: true}
 
 // resolveSections fills each section's headers and footers in document
 // order, applying Word's inheritance between sections.
@@ -563,7 +550,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 		}
 	}
 	orient := ""
-	if s.Page.Landscape {
+	if s.Page.Landscape || (s.Page.Size.Width <= 0 || s.Page.Size.Height <= 0) && size.Width > size.Height {
 		orient = ` w:orient="landscape"`
 	}
 	m := s.Page.margins(dw.margin)
@@ -576,7 +563,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	}
 	// The break type follows the references, before pgSz.
 	if sectionBreaks[s.Break] {
-		b.WriteString(`<w:type w:val="` + s.Break + `"/>`)
+		b.WriteString(`<w:type w:val="` + string(s.Break) + `"/>`)
 	}
 	fmt.Fprintf(b, `<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`,
 		twips(size.Width), twips(size.Height), orient,
@@ -637,17 +624,16 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	return id
 }
 
-// lastSection returns the section to write at the end of the body. When
-// PageSize or Margins is set and differs from the section's page (Read
-// makes them equal), it wins, so code written for 0.2 that changes them
-// on a document it read still changes the page.
+// lastSection returns the section to write at the end of the body. A
+// PageSize or Margins that was set by hand, or changed since Read, wins
+// over the section's page, so code written for 0.2 that changes them on a
+// document it read still changes the page.
 func (d *Document) lastSection() *Section {
 	s := d.Section
 	if s == nil {
 		return nil
 	}
-	size := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
-	margin := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+	size, margin := d.overrides(s)
 	if !size && !margin {
 		return s
 	}

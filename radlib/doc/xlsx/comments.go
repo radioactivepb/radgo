@@ -15,8 +15,6 @@ import (
 
 // Comment is a cell comment (a note in Excel 365, which shows it when
 // the pointer is over the cell).
-//
-// Experimental: new in 0.3.
 type Comment struct {
 	Col, Row int // 0-based
 	Author   string
@@ -30,9 +28,10 @@ type Comment struct {
 // characters).
 const maxCommentText = 1 << 20
 
-// Comments returns the sheet's comments, in file order. Excel 365
-// threaded comments are read through the plain comment Excel saves
-// with each of them. The comments part is read on each call. Past 65,536
+// Comments returns the sheet's comments, in file order. Excel 365 saves a
+// plain comment with each threaded one; it is returned too, with an Author
+// that starts with "tc=" (see Threads for the messages themselves). The
+// comments part is read on each call. Past 65,536
 // comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in
 // all, Comments returns an error wrapping ErrTooLarge. On any error, the
 // comments read before it are returned with it.
@@ -41,8 +40,6 @@ const maxCommentText = 1 << 20
 // many comments, threads or drawing parts that reading them for each sheet
 // means parsing 64 MiB again, only the first sheet referring to a part gets
 // it: Comments, Threads and Images return ErrTooLarge for the others.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) Comments() ([]Comment, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
@@ -186,9 +183,8 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 }
 
 // AddComment adds a comment (an Excel note) to a cell. A cell has at
-// most one comment.
-//
-// Experimental: new in 0.3.
+// most one comment, a sheet at most 65,536, and Text at most 32,767
+// characters; AddComment returns an error past that.
 func (s *SheetWriter) AddComment(c Comment) error {
 	if s.w.closed {
 		return ErrClosed

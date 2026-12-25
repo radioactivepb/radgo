@@ -36,21 +36,21 @@ err := w.Close()
 
 ### Conditional formatting and data validation
 
-Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too. (Experimental: new in 0.6.)
+Sheet.ConditionalFormats and Sheet.Validations read a sheet's rules (cell comparisons, formulas, colour scales, data bars; list, number, date, time, text\-length and custom validations, including lists from other sheets); SheetWriter.AddConditionalFormat and AddValidation write them. Icon sets, rules on text, the top or bottom values, the average, duplicates, blanks, errors and dates are read and written too.
 
 ### Images and comments
 
-Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them. (Experimental: new in 0.3.)
+Sheet.Images reads a sheet's pictures with their anchors (one\-cell, two\-cell and absolute) and data; Sheet.Comments reads its cell comments (notes, and the plain text Excel saves with threaded comments). SheetWriter.AddImage places PNG and JPEG pictures and AddComment adds notes, written with the VML drawing Excel needs to show them.
 
-Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them. (Experimental: new in 0.6.)
+Sheet.Threads reads the threaded comments of Excel 365, with their replies and resolved state, and SheetWriter.AddThread writes them.
 
-A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!. (Experimental: new in 0.6.)
+A CellImage given to WriteRow is a picture that is the cell's value (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel 365 shows these; other programs show \#VALUE\!.
 
 Not supported: charts, pivot tables, shapes, pictures inside groups, mentions in threaded comments, the Excel 2010 rule extensions (their icon sets and data bar settings), encryption and the binary .xls and .xlsb formats. CSV is the standard library's encoding/csv.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -245,9 +245,7 @@ var ErrFormat = errors.New("xlsx: not a valid workbook")
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 ```
 
-<a name="ErrTooManyRules"></a>ErrTooManyRules is returned when a sheet would have more than 65,536 conditional formatting rules, validations or ranges in one of them. It wraps ErrTooLarge.
-
-Experimental: new in 0.3.
+<a name="ErrTooManyRules"></a>ErrTooManyRules is returned by AddConditionalFormat and AddValidation when a sheet would have more than 65,536 conditional formatting rules or validations, or one of them more than 65,536 ranges. It wraps ErrTooLarge, which is what ConditionalFormats and Validations return.
 
 ```go
 var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
@@ -370,8 +368,6 @@ const (
 
 Anchor places an image. From is its top\-left corner. A two\-cell anchor sets To (the bottom\-right corner) and leaves Width and Height 0; a one\-cell anchor leaves To nil and sets Width and Height, in points. An absolute anchor has Absolute set, its position in From.DX and From.DY (From.Col and From.Row are 0) and its size in Width and Height.
 
-Experimental: new in 0.3.
-
 ```go
 type Anchor struct {
     From          Marker
@@ -462,11 +458,9 @@ Time converts a number cell to a time, for cells that IsDate. Times carry no tim
 
 CellImage is a picture that is a cell's value, as Excel 365's "Place in Cell" makes: it moves, sorts and filters with the cell and is scaled to fit it. (A picture placed over the cells is an Image.)
 
-Give a CellImage or \*CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell.
+Give a CellImage or \*CellImage to WriteRow as a value, alone or in a Styled. Only Excel 365 shows it: older Excel, LibreOffice and most other programs show \#VALUE\! in the cell. Reading the cells of such a sheet gives an Error cell with the value "\#VALUE\!"; Sheet.CellImages gives the pictures.
 
-WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a workbook holds at most 65,536 different pictures (by data and AltText). Any number of cells may show one of them.
-
-Experimental: new in 0.6.
+WriteRow refuses a picture that is not a PNG or JPEG or whose AltText is over 32,767 characters, and a workbook holds at most 65,536 different pictures (by data and AltText; past that WriteRow returns an error wrapping ErrTooLarge). Any number of cells may show one of them.
 
 ```go
 type CellImage struct {
@@ -510,11 +504,11 @@ const (
 
 ColorStop is a colour of a colour scale at a threshold.
 
-Experimental: new in 0.3.
-
 ```go
 type ColorStop struct {
-    At    Threshold
+    At  Threshold
+    // Color is nil when read from a file that gives a theme colour;
+    // AddConditionalFormat needs one.
     Color color.Color
 }
 ```
@@ -523,8 +517,6 @@ type ColorStop struct {
 ## type Comment
 
 Comment is a cell comment (a note in Excel 365, which shows it when the pointer is over the cell).
-
-Experimental: new in 0.3.
 
 ```go
 type Comment struct {
@@ -542,13 +534,11 @@ type Comment struct {
 
 ConditionalFormat gives cells a look that depends on their values.
 
-Experimental: new in 0.3.
-
 ```go
 type ConditionalFormat struct {
     // Ranges are the cells the rules apply to.
     Ranges []Range
-    // Rules are applied in priority order.
+    // Rules are the rules in file order; Rule.Priority says which wins.
     Rules []Rule
 }
 ```
@@ -558,12 +548,14 @@ type ConditionalFormat struct {
 
 DataBar draws a bar in each cell, from Min to Max.
 
-Experimental: new in 0.3.
-
 ```go
 type DataBar struct {
+    // Min and Max are the values of the shortest and longest bar; a zero
+    // Threshold means the lowest and the highest value of the cells.
     Min, Max Threshold
-    Color    color.Color
+    // Color is nil when read from a file that gives a theme colour;
+    // AddConditionalFormat needs one.
+    Color color.Color
     // HideValue shows the bar without the cell's value.
     HideValue bool
 }
@@ -573,8 +565,6 @@ type DataBar struct {
 ## type ErrorStyle
 
 ErrorStyle says what happens when a validated value is refused: "" or "stop" (the value is refused), "warning" or "information" (the user may keep the value).
-
-Experimental: new in 0.4.
 
 ```go
 type ErrorStyle string
@@ -593,8 +583,6 @@ type Formula string
 ## type IconSet
 
 IconSet puts an icon in each cell, chosen by the cell's value.
-
-Experimental: new in 0.6.
 
 ```go
 type IconSet struct {
@@ -617,15 +605,11 @@ type IconSet struct {
 
 IconSetType is Excel's name of the icons of an IconSet: "3Arrows", "4Rating", "5Quarters" and so on. The number at the start says how many icons it has.
 
-Experimental: new in 0.6.
-
 ```go
 type IconSetType string
 ```
 
 <a name="Icons3Arrows"></a>Icon sets AddConditionalFormat supports. Sets added in Excel 2010 (stars, triangles, boxes) are not among them.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -654,8 +638,6 @@ const (
 
 IconStop is where one icon of an IconSet starts.
 
-Experimental: new in 0.6.
-
 ```go
 type IconStop struct {
     // At is the value. Types "num", "percent", "percentile" and
@@ -672,8 +654,6 @@ type IconStop struct {
 
 Image is a picture on a sheet.
 
-Experimental: new in 0.3.
-
 ```go
 type Image struct {
     Anchor Anchor
@@ -681,7 +661,8 @@ type Image struct {
     // that use the same part share one Data slice: copy it before
     // changing it.
     Data []byte
-    // ContentType is the MIME type, such as "image/png".
+    // ContentType is the MIME type, such as "image/png". AddImage takes ""
+    // as "look at the data" and refuses a type that does not match it.
     ContentType string
     // Name is the picture's name in Excel's selection pane; AltText is
     // its description for screen readers.
@@ -705,8 +686,6 @@ type Link struct {
 
 Marker is a point on a sheet: a cell (0\-based) and an offset inside it in points.
 
-Experimental: new in 0.3.
-
 ```go
 type Marker struct {
     Col, Row int
@@ -718,8 +697,6 @@ type Marker struct {
 ## type Operator
 
 Operator is a comparison in a Rule or a Validation: "between", "notBetween", "equal", "notEqual", "greaterThan", "lessThan", "greaterThanOrEqual" or "lessThanOrEqual". Other rule types may use values of their own ("containsText", ...).
-
-Experimental: new in 0.4.
 
 ```go
 type Operator string
@@ -737,10 +714,8 @@ type Options struct {
     // value means no limit, for trusted files only: a zip entry of a few
     // KiB can then decompress to more bytes than memory holds.
     MaxPartSize int64
-    // NoImages makes Sheet.Images skip loading image data (Image.Data
-    // stays nil).
-    //
-    // Experimental: new in 0.3.
+    // NoImages makes Sheet.Images and Sheet.CellImages skip loading image
+    // data (Image.Data and CellImage.Data stay nil).
     NoImages bool
 }
 ```
@@ -750,15 +725,15 @@ type Options struct {
 
 Post is one message of a Thread.
 
-Experimental: new in 0.6.
-
 ```go
 type Post struct {
     // Author is the name shown with the message. Threads gives "" when the
     // file does not name the person; AddThread needs a name, of at most
     // 255 characters.
     Author string
-    // Date is when it was written; zero when not recorded.
+    // Date is when it was written; zero when not recorded. A time without
+    // a zone, as Excel writes it, reads as UTC. AddThread stores it in UTC,
+    // to hundredths of a second.
     Date time.Time
     // Text is the message, plain text; mentions read as their names.
     // AddThread needs one, of at most 32,767 characters.
@@ -897,26 +872,30 @@ Row returns the row read by the last successful Next. Its Cells slice is reused 
 
 Rule is one conditional formatting rule.
 
-Experimental: new in 0.3.
-
 ```go
 type Rule struct {
     Type RuleType
     // Operator compares for RuleCellIs. Other rule types may use it too.
     Operator Operator
     // Formulas are the rule's formulas, without "=", as Excel stores
-    // them: references are relative to the top-left cell of the first
-    // range.
+    // them: relative references are relative to the top-left cell of the
+    // first range. With several ranges, put first one that starts in the
+    // top row and leftmost column of them all: some programs
+    // (LibreOffice) take that corner whatever the order.
     Formulas []string
     // Style is the look applied when the rule holds (a differential
     // format): Bold, Italic, Underline, Strike, Color, Fill, Border and
-    // NumFormat are used; Read fills colours given as RGB only.
+    // NumFormat are used. When reading, colours not given as RGB (theme
+    // colours) are nil.
     Style *Style
     // StopIfTrue stops rules of lower priority when this one holds.
     StopIfTrue bool
-    // Priority orders rules across the sheet, 1 first. Read fills it;
-    // AddConditionalFormat numbers rules in the order they are added and
-    // ignores it.
+    // Priority orders rules across the sheet, 1 first: of two rules that
+    // set the same thing, the one with the lower number wins.
+    // ConditionalFormats fills it. When writing, rules with a Priority
+    // come first, lowest first, and rules with 0 or less follow; equal
+    // ones keep the order they were added in. The file numbers them from 1
+    // in that order, so the numbers read back can differ but not the order.
     Priority int
     // Scale has the 2 or 3 stops of a RuleColorScale.
     Scale []ColorStop
@@ -924,8 +903,6 @@ type Rule struct {
     Bar *DataBar
 
     // Icons describes a RuleIconSet.
-    //
-    // Experimental: new in 0.6.
     Icons *IconSet
     // Text is what a RuleContainsText, RuleNotContainsText,
     // RuleBeginsWith or RuleEndsWith rule looks for, without regard to
@@ -934,32 +911,20 @@ type Rule struct {
     // AddConditionalFormat builds the rule's formula from Text; when Text
     // is "" (Excel rules that look for another cell's text), Formulas[0]
     // is written as the formula.
-    //
-    // Experimental: new in 0.6.
     Text string
     // Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
     // 10); with Percent set it is a percentage of the cells, 1 to 100.
-    //
-    // Experimental: new in 0.6.
     Rank int
     // Percent makes Rank a percentage of the cells; Bottom picks the
     // lowest values instead of the highest (RuleTop10).
-    //
-    // Experimental: new in 0.6.
     Percent, Bottom bool
     // Below picks values below the average instead of above it;
     // EqualAverage includes the average itself (RuleAboveAverage).
-    //
-    // Experimental: new in 0.6.
     Below, EqualAverage bool
     // StdDev, 1 to 3, asks for that many standard deviations from the
     // average (RuleAboveAverage); 0 means the average itself.
-    //
-    // Experimental: new in 0.6.
     StdDev int
     // Period is when the dates of a RuleTimePeriod rule are.
-    //
-    // Experimental: new in 0.6.
     Period TimePeriod
 }
 ```
@@ -969,15 +934,11 @@ type Rule struct {
 
 RuleType is the kind of a conditional formatting rule.
 
-Experimental: new in 0.3.
-
 ```go
 type RuleType string
 ```
 
 <a name="RuleCellIs"></a>Rule types AddConditionalFormat supports.
-
-Experimental: new in 0.3.
 
 ```go
 const (
@@ -989,8 +950,6 @@ const (
 ```
 
 <a name="RuleIconSet"></a>The other rule types AddConditionalFormat supports.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -1034,8 +993,6 @@ func (s *Sheet) CellImages() ([]CellImage, error)
 
 CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data: copy it before changing it.
 
-Experimental: new in 0.6.
-
 <a name="Sheet.Comments"></a>
 ### func (\*Sheet) Comments
 
@@ -1043,11 +1000,9 @@ Experimental: new in 0.6.
 func (s *Sheet) Comments() ([]Comment, error)
 ```
 
-Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
+Comments returns the sheet's comments, in file order. Excel 365 saves a plain comment with each threaded one; it is returned too, with an Author that starts with "tc=" (see Threads for the messages themselves). The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
 
 A comments part belongs to one sheet. In a file whose sheets share so many comments, threads or drawing parts that reading them for each sheet means parsing 64 MiB again, only the first sheet referring to a part gets it: Comments, Threads and Images return ErrTooLarge for the others.
-
-Experimental: new in 0.3.
 
 <a name="Sheet.ConditionalFormats"></a>
 ### func (\*Sheet) ConditionalFormats
@@ -1056,9 +1011,7 @@ Experimental: new in 0.3.
 func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error)
 ```
 
-ConditionalFormats returns the sheet's conditional formatting, in file order. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both; the slices are shared with later calls and must not be modified. A sheet with more than 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all its formats and validations gives an error wrapping ErrTooLarge. On any error, the formats read before it are returned with it.
-
-Experimental: new in 0.3.
+ConditionalFormats returns the sheet's conditional formatting, in file order. Rules that Excel 2010 and later keep in the sheet's extension list (their icon sets, rules that refer to other sheets) are not read. The first call of ConditionalFormats or Validations reads the sheet part once (skipping its cells) and keeps both; the slices are shared with later calls and must not be modified. A sheet with more than 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all its formats and validations gives an error wrapping ErrTooLarge. On any error, the formats read before it are returned with it.
 
 <a name="Sheet.Images"></a>
 ### func (\*Sheet) Images
@@ -1068,8 +1021,6 @@ func (s *Sheet) Images() ([]Image, error)
 ```
 
 Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. One call reads at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
-
-Experimental: new in 0.3.
 
 <a name="Sheet.ReadAll"></a>
 ### func (\*Sheet) ReadAll
@@ -1153,8 +1104,6 @@ Threads returns the sheet's threaded comments, in the order of their first messa
 
 To copy a sheet's comments, leave out those of Comments whose Author starts with "tc=": AddThread writes them itself.
 
-Experimental: new in 0.6.
-
 <a name="Sheet.Validations"></a>
 ### func (\*Sheet) Validations
 
@@ -1163,8 +1112,6 @@ func (s *Sheet) Validations() ([]Validation, error)
 ```
 
 Validations returns the sheet's data validations, including those Excel keeps in its extension list (lists from other sheets). It has the limits of ConditionalFormats, with 65,536 validations; on any error, the validations read before it are returned with it.
-
-Experimental: new in 0.3.
 
 <a name="SheetWriter"></a>
 ## type SheetWriter
@@ -1184,9 +1131,7 @@ type SheetWriter struct {
 func (s *SheetWriter) AddComment(c Comment) error
 ```
 
-AddComment adds a comment (an Excel note) to a cell. A cell has at most one comment.
-
-Experimental: new in 0.3.
+AddComment adds a comment (an Excel note) to a cell. A cell has at most one comment, a sheet at most 65,536, and Text at most 32,767 characters; AddComment returns an error past that.
 
 <a name="SheetWriter.AddConditionalFormat"></a>
 ### func (\*SheetWriter) AddConditionalFormat
@@ -1195,9 +1140,7 @@ Experimental: new in 0.3.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error
 ```
 
-AddConditionalFormat adds conditional formatting to the sheet. Rules get priorities in the order they are added to the sheet. It reports an error for a rule it does not support or that is incomplete.
-
-Experimental: new in 0.3.
+AddConditionalFormat adds conditional formatting to the sheet. Rules apply in the order of Rule.Priority; those without one follow in the order they are added, so formats read with ConditionalFormats keep their order when copied. It reports an error for a rule it does not support or that is incomplete, and then adds nothing.
 
 <details><summary>Example</summary>
 <p>
@@ -1261,9 +1204,7 @@ B1:B4 [pass fail]
 func (s *SheetWriter) AddImage(img Image) error
 ```
 
-AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. Name defaults to "Picture N". The data is copied; pictures with the same data share one part of the file.
-
-Experimental: new in 0.3.
+AddImage places a PNG or JPEG picture on the sheet. ContentType may be left empty: it is taken from the data. A one\-cell or absolute anchor with Width and Height 0 shows the image at its pixel size at 96 dpi; if only one of them is 0, it follows the image's aspect ratio. A picture with a two\-cell anchor moves with its cells and keeps its size when they are resized. Name defaults to "Picture N". The data is copied; pictures with the same data share one part of the file.
 
 <details><summary>Example</summary>
 <p>
@@ -1330,8 +1271,6 @@ func (s *SheetWriter) AddThread(t Thread) error
 
 AddThread adds a threaded comment to a cell. A cell has one thread or one comment (AddComment), not both. Programs without threaded comments, older Excel and LibreOffice among them, show the plain note that is written with each thread, holding its messages, cut at the 32,767 characters a note can have.
 
-Experimental: new in 0.6.
-
 <a name="SheetWriter.AddValidation"></a>
 ### func (\*SheetWriter) AddValidation
 
@@ -1339,9 +1278,7 @@ Experimental: new in 0.6.
 func (s *SheetWriter) AddValidation(v Validation) error
 ```
 
-AddValidation adds a data validation to the sheet.
-
-Experimental: new in 0.3.
+AddValidation adds a data validation to the sheet. It returns an error for one that is incomplete or has a value outside the documented limits, and for Type "", which Validations gives for a prompt without a limit.
 
 <a name="SheetWriter.AutoFilter"></a>
 ### func (\*SheetWriter) AutoFilter
@@ -1481,12 +1418,11 @@ type Styled struct {
 
 Thread is a threaded comment on a cell: what Excel 365 calls a comment, with replies (the older kind, Comment, it calls a note). [MS\-XLSX] describes the parts that hold them.
 
-Experimental: new in 0.6.
-
 ```go
 type Thread struct {
     Col, Row int // 0-based
-    // Posts are the comment and the replies to it, oldest first.
+    // Posts are the comment and the replies to it, the replies in the order
+    // of the file, which Excel keeps oldest first.
     Posts []Post
     // Done marks the thread as resolved.
     Done bool
@@ -1497,8 +1433,6 @@ type Thread struct {
 ## type Threshold
 
 Threshold is a point of a colour scale, data bar or icon set, with Value the number or formula for every Type but "min" and "max".
-
-Experimental: new in 0.3.
 
 ```go
 type Threshold struct {
@@ -1512,8 +1446,6 @@ type Threshold struct {
 
 ThresholdType says what a Threshold's Value is: "min", "max", "num", "percent", "percentile" or "formula".
 
-Experimental: new in 0.4.
-
 ```go
 type ThresholdType string
 ```
@@ -1523,15 +1455,11 @@ type ThresholdType string
 
 TimePeriod is when the dates of a RuleTimePeriod rule are, seen from the day the workbook is looked at. Weeks start on Sunday.
 
-Experimental: new in 0.6.
-
 ```go
 type TimePeriod string
 ```
 
 <a name="PeriodToday"></a>Time periods.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -1553,8 +1481,6 @@ const (
 
 Validation limits what can be typed into cells.
 
-Experimental: new in 0.3.
-
 ```go
 type Validation struct {
     // Ranges are the cells validated.
@@ -1567,12 +1493,12 @@ type Validation struct {
     // as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
     // for "custom" a formula that must be true.
     Formula1, Formula2 string
-    // List is an inline list of choices. Read fills it when Formula1 is
+    // List is an inline list of choices. Validations fills it when Formula1 is
     // a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
     // items in a sheet, are in Formula1 only); when writing, a non-empty
     // List is used instead of Formula1 and must fit in 255 characters,
     // without commas or quotes in its items. A file can hold a list with
-    // commas in its items beside the formula: Read gives those items in
+    // commas in its items beside the formula: Validations gives those items in
     // List, and in Formula1 what Excel gives programs that do not know
     // them, with the items run together. AddValidation refuses such a
     // List.
@@ -1581,7 +1507,8 @@ type Validation struct {
     // drop-down arrow.
     AllowBlank, NoDropdown bool
     // PromptTitle and Prompt are shown when a cell is selected;
-    // ErrorTitle and Error when a value is refused.
+    // ErrorTitle and Error when a value is refused. AddValidation takes
+    // titles of at most 32 characters and texts of at most 255.
     PromptTitle, Prompt, ErrorTitle, Error string
     // ErrorStyle is how a refused value is treated; "" means "stop".
     ErrorStyle ErrorStyle
@@ -1598,8 +1525,6 @@ type Validation struct {
 ## type ValidationType
 
 ValidationType is what a Validation allows: "list", "whole", "decimal", "date", "time", "textLength" or "custom" ("" when reading means any value, used for an input prompt alone).
-
-Experimental: new in 0.4.
 
 ```go
 type ValidationType string

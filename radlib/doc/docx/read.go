@@ -153,6 +153,7 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	if rd.tooLarge != "" {
 		return nil, fmt.Errorf("%w: %s", ErrFormat, rd.tooLarge)
 	}
+	doc.markRead()
 	return doc, nil
 }
 

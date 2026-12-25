@@ -55,8 +55,6 @@ type Cell struct {
 	// ReadSpreadsheet gives it on cells with and without content (see
 	// Sheet.Rows). Cells that look the same may share one CellStyle:
 	// don't change it in place.
-	//
-	// Experimental: new in 0.6.
 	Style *CellStyle
 }
 

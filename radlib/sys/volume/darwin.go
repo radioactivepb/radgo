@@ -33,11 +33,11 @@ func list() ([]Volume, error) {
 			return nil, err
 		}
 		if m < len(buf) {
-			return volumesFromStatfs(buf[:m]), nil
+			return unhidden(volumesFromStatfs(buf[:m])), nil
 		}
 		// More mounts appeared between the calls: ask again.
 	}
-	return volumesFromStatfs(buf), nil
+	return unhidden(volumesFromStatfs(buf)), nil
 }
 
 func volumesFromStatfs(sts []syscall.Statfs_t) []Volume {

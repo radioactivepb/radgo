@@ -263,6 +263,37 @@ func mountedAt(vols []Volume, mp string) (Volume, bool) {
 	return Volume{}, false
 }
 
+// unhidden returns vols, which are in mount order, without those hidden
+// by a later mount on the same mount point.
+func unhidden(vols []Volume) []Volume {
+	last := make(map[string]int, len(vols))
+	for i, v := range vols {
+		last[v.MountPoint] = i
+	}
+	out := make([]Volume, 0, len(last))
+	for i, v := range vols {
+		if last[v.MountPoint] == i {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// folderOf returns the folder that holds the file path, or reports false
+// for a folder and for a path that does not exist. A symbolic link's
+// folder is that of the file it leads to.
+func folderOf(path string) (string, bool) {
+	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+		return "", false
+	}
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return "", false
+		}
+	}
+	return filepath.Dir(path), true
+}
+
 // under reports whether p is mp or lies inside it; fold is as for
 // containing.
 func under(p, mp string, fold bool) bool {

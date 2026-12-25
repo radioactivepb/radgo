@@ -36,6 +36,8 @@ One key for several programs. The signature covers the manifest only, not its UR
 
 Policy. A Checker wraps an Updater with what every self\-updating program needs around Check and Install: checks on a schedule with jitter (Run), "skip this version" and "remind me later" (Skip, Later, ShouldOffer), and a trial for each installed update: the replaced version is kept next to the target until the new one calls Healthy, and Start rolls back to it if the new one keeps failing to start. Its State is a plain struct for the program's settings. The release notes are Manifest.Notes, and Trial.Notes after the restart.
 
+Notice only. A program that only says that a newer version is out, and installs nothing, needs no manifest or key: a Forge reads the newest release of a repository on GitHub, Forgejo or Gitea, and NewForgeChecker runs it on the same schedule. None of that is signed, so never run or install what such a release points to.
+
 Limits: a version is offered only when it is newer than the running one (Compare), and by a Checker only when it is not older than one installed and awaiting restart, which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
 Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on a real Windows machine. The tests, the bundle fixture among them, have also passed on a real Mac (Apple silicon, macOS 27); updating an installed app has not been tried there.
@@ -103,6 +105,7 @@ func main() {
 - [type Asset](<#Asset>)
 - [type Checker](<#Checker>)
   - [func NewChecker(u \*Updater, st State, save func(State) error) \*Checker](<#NewChecker>)
+  - [func NewForgeChecker(f \*Forge, st State, save func(State) error) \*Checker](<#NewForgeChecker>)
   - [func (c \*Checker) Apply(rel \*Release) error](<#Checker.Apply>)
   - [func (c \*Checker) Check(ctx context.Context) (\*Release, error)](<#Checker.Check>)
   - [func (c \*Checker) Healthy() error](<#Checker.Healthy>)
@@ -116,6 +119,8 @@ func main() {
   - [func (c \*Checker) Start() error](<#Checker.Start>)
   - [func (c \*Checker) State() State](<#Checker.State>)
   - [func (c \*Checker) Updater() \*Updater](<#Checker.Updater>)
+- [type Forge](<#Forge>)
+  - [func (f \*Forge) Check(ctx context.Context) (\*Release, error)](<#Forge.Check>)
 - [type Manifest](<#Manifest>)
 - [type Patch](<#Patch>)
 - [type Release](<#Release>)
@@ -450,6 +455,17 @@ func NewChecker(u *Updater, st State, save func(State) error) *Checker
 
 NewChecker returns a Checker for u that starts from st (the zero State the first time) and calls save, if not nil, with the new State after every change. save must not call the Checker. For the rollback after failed starts to work, save must have written the state when it returns: with app/settings, call Store.Save after Store.Update (or open the store with a negative SaveDelay), since Update alone saves only after SaveDelay and a new version that crashes sooner would never be counted. See the Checker example.
 
+<a name="NewForgeChecker"></a>
+### func NewForgeChecker
+
+```go
+func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker
+```
+
+NewForgeChecker returns a Checker that finds releases with f, to only say that a newer version is out. It takes st and save as NewChecker does, and Check, Run, ShouldOffer, Skip and Later work as there, with the same schedule. Nothing can be installed: Install and Apply return ErrNoAsset, Start and Healthy do nothing, Rollback returns ErrNoPrevious, a Trial in st is ignored, and Updater returns nil. What f finds is not signed (see Forge).
+
+Experimental: new in 1.0, with Forge.
+
 <a name="Checker.Apply"></a>
 ### func (\*Checker) Apply
 
@@ -571,7 +587,83 @@ State returns the current state.
 func (c *Checker) Updater() *Updater
 ```
 
-Updater returns the Updater the Checker was made with.
+Updater returns the Updater the Checker was made with, nil for a Checker from NewForgeChecker.
+
+<a name="Forge"></a>
+## type Forge
+
+Forge finds the newest release of a repository on GitHub, Forgejo or Gitea, for a program that only says that a newer version is out. It needs no manifest and no signing key.
+
+Nothing it returns is signed or otherwise verified: whoever controls the server, the repository or an account that may publish releases chooses the version, the notes and the page. Show them to the user, and never run or install what they point to. To install updates, use Updater, which verifies a signature.
+
+Set the fields and call Check, or give the Forge to NewForgeChecker for checks on a schedule. Check may be called from several goroutines while the fields are not changed.
+
+Experimental: new in 1.0, not yet run against both a Forgejo server and GitHub.
+
+```go
+type Forge struct {
+    // Server is the server's base URL, such as "https://codeberg.org" or
+    // "https://github.com" (as app/build.Release.Server). It must be
+    // https; http is allowed for localhost only. It must not hold a user
+    // name or password.
+    Server string
+    // Repo is "owner/name".
+    Repo string
+    // Version is the running version, compared with Compare.
+    Version string
+    // TagPrefix is what stands before the version in a release's tag,
+    // such as "release-" for "release-1.4.0". Empty means an optional
+    // "v": "v1.4.0" and "1.4.0" are both the version 1.4.0.
+    TagPrefix string
+    // Client makes the requests; nil means http.DefaultClient. A redirect
+    // to plain http (except between localhost addresses) is refused.
+    Client *http.Client
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+
+
+```go
+// A stand-in for the server.
+s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	io.WriteString(w, `{"tag_name":"v1.5.0","html_url":"https://example.org/me/app/releases/tag/v1.5.0"}`)
+}))
+defer s.Close()
+
+f := &Forge{Server: s.URL, Repo: "me/app", Version: "1.4.0"}
+rel, err := f.Check(context.Background())
+if err != nil {
+	fmt.Println(err)
+	return
+}
+if rel != nil {
+	fmt.Println(rel.Version, "is out:", rel.Page)
+}
+// Output: 1.5.0 is out: https://example.org/me/app/releases/tag/v1.5.0
+```
+
+#### Output
+
+```
+1.5.0 is out: https://example.org/me/app/releases/tag/v1.5.0
+```
+
+</p>
+</details>
+
+<a name="Forge.Check"></a>
+### func (\*Forge) Check
+
+```go
+func (f *Forge) Check(ctx context.Context) (*Release, error)
+```
+
+Check asks the server for the repository's newest release, without a token, so the repository must be readable by anyone. It returns nil and no error when the running version is current, and also when the newest release is a draft or a pre\-release (by its mark or its version). Of the Release, only Version, Notes, Page and Date are set; its Download and Install return ErrNoAsset. Page is https, and Notes has no control characters but newlines and tabs.
+
+Only the release that the server calls the latest is read. It is an error if its tag is not TagPrefix followed by a version, if it has no https page, if the server's answer is over 1 MiB, or if there is no release (the server then answers 404, as for a repository that is not public).
 
 <a name="Manifest"></a>
 ## type Manifest

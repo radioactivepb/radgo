@@ -56,6 +56,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a Dropdown's menu opens at the current choice, and Down and Up go on from there. It closes with its dropdown, and an open menu closes when a dialog comes up. Cut and Copy in the context menu no longer empty the clipboard when the selection is gone. (#429)
 - widget (#97): while a `CodeEditor`'s completion list is open, moving the keyboard elsewhere, as a command palette does, now works; typing went on into the editor before.
 - window (macOS): a Cmd+Q the app refuses no longer closes the panels in floating windows (#475).
+- widget/CodeEditor (#469): with the completion list open, moving the caret or changing the text from the program (Select, SelectAll, Go to Definition, Replace, Undo, buffer edits) no longer makes Enter, Tab or a click delete text or panic, and a late answer's item no longer deletes a line break or program text put inside its range.
 
 ## 0.5.1 (2026-12-24)
 

@@ -26,7 +26,7 @@ var allCodes = []Code{
 func TestCodes(t *testing.T) {
 	seen := map[rune]Code{}
 	for _, c := range allCodes {
-		k := KittyKey(c, Mods{})
+		k := kittyKey{Code: kittyCode(c)}
 		if k.Code == 0 {
 			t.Errorf("key %d has no kitty code", c)
 		}
@@ -35,7 +35,7 @@ func TestCodes(t *testing.T) {
 		}
 		seen[k.Code] = c
 		if nav := c.Nav(); nav != c {
-			if keypadMain[nav] == 0 || Encode(nav, Mods{}, Modes{}) == nil {
+			if keypadMain[nav] == 0 || legacy(nav, Mods{}, Modes{}) == nil {
 				t.Errorf("key %d is %d without Num Lock, which sends nothing", c, nav)
 			}
 			if c < KeyKP7 || c > KeyKPDecimal {
@@ -61,8 +61,8 @@ func TestKeypadNav(t *testing.T) {
 		{KeyKPDecimal, "\x1b[3~", "\x1b[3~", "\x1b[3;5~", "\x1b[57426u"},
 	} {
 		nav := c.key.Nav()
-		kitty, _ := EncodeKitty(KittyKey(nav, Mods{}), KittyDisambiguate)
-		for i, got := range [][]byte{Encode(nav, Mods{}, Modes{}), Encode(nav, Mods{}, app), Encode(nav, Mods{Ctrl: true}, app), kitty} {
+		kitty, _ := encodeKitty(kittyKey{Code: kittyCode(nav)}, KittyDisambiguate)
+		for i, got := range [][]byte{legacy(nav, Mods{}, Modes{}), legacy(nav, Mods{}, app), legacy(nav, Mods{Ctrl: true}, app), kitty} {
 			if want := []string{c.legacy, c.app, c.ctrl, c.kitt}[i]; string(got) != want {
 				t.Errorf("key %d, case %d: %q, want %q", c.key, i, got, want)
 			}

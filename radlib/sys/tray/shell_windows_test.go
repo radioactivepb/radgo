@@ -7,8 +7,12 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
 // TestWindowsTray puts a real icon in the notification area for a moment
@@ -47,4 +51,80 @@ func TestWindowsTray(t *testing.T) {
 	if err := tr.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestMenuItemInfoSize(t *testing.T) {
+	want := uintptr(48)
+	if unsafe.Sizeof(uintptr(0)) == 8 {
+		want = 80
+	}
+	if got := unsafe.Sizeof(menuItemInfo{}); got != want {
+		t.Errorf("MENUITEMINFOW is %d bytes, want %d", got, want)
+	}
+}
+
+// refresh changes a real menu where it is, read back with the system's
+// own calls. It needs no popup.
+func TestSetWinMenu(t *testing.T) {
+	getInfo := menuUser32.Proc("GetMenuItemInfoW")
+	getState := menuUser32.Proc("GetMenuState")
+
+	before := []shellEntry{
+		{id: 1, label: "one"},
+		{flags: win32.MF_SEPARATOR},
+		{id: 2, label: "two", flags: win32.MF_GRAYED | win32.MF_CHECKED},
+		{label: "sub", flags: win32.MF_POPUP, sub: []shellEntry{{id: 3, label: "deep"}, {id: 4, label: "radio", radio: true}}},
+	}
+	after := []shellEntry{
+		{id: 11, label: "a longer &one", flags: win32.MF_GRAYED | win32.MF_CHECKED},
+		{flags: win32.MF_SEPARATOR},
+		{id: 12, label: "2", radio: true},
+		{label: "submenu", flags: win32.MF_POPUP | win32.MF_GRAYED, sub: []shellEntry{{id: 13, label: "deeper", flags: win32.MF_CHECKED}, {id: 14, label: "no radio"}}},
+	}
+	m, err := buildWinMenu(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer win32.DestroyMenu(m)
+	setWinMenu(m, after)
+
+	var check func(m win32.HMENU, entries []shellEntry)
+	check = func(m win32.HMENU, entries []shellEntry) {
+		for i, e := range entries {
+			if e.flags&win32.MF_SEPARATOR != 0 {
+				continue
+			}
+			var buf [64]uint16
+			info := menuItemInfo{mask: miimFType | miimString | miimID, typeData: &buf[0], cch: uint32(len(buf))}
+			info.size = uint32(unsafe.Sizeof(info))
+			if ok, _, err := getInfo.Call(uintptr(m), uintptr(i), 1, uintptr(unsafe.Pointer(&info))); ok == 0 {
+				t.Fatal("GetMenuItemInfo:", err)
+			}
+			if got := syscall.UTF16ToString(buf[:]); got != e.label {
+				t.Errorf("label %q, want %q", got, e.label)
+			}
+			if e.flags&win32.MF_POPUP == 0 && info.id != e.id {
+				t.Errorf("%q: ID %d, want %d", e.label, info.id, e.id)
+			}
+			if radio := info.ftype&mftRadioCheck != 0; radio != e.radio {
+				t.Errorf("%q: radio %v, want %v", e.label, radio, e.radio)
+			}
+			// For a submenu the high byte is its number of items.
+			state, _, _ := getState.Call(uintptr(m), uintptr(i), uintptr(win32.MF_BYPOSITION))
+			if got, want := uint32(state)&win32.MF_GRAYED, e.flags&win32.MF_GRAYED; got != want {
+				t.Errorf("%q: grayed %#x, want %#x", e.label, got, want)
+			}
+			if got, want := uint32(state)&win32.MF_CHECKED != 0, e.radio || e.flags&win32.MF_CHECKED != 0; got != want {
+				t.Errorf("%q: checked %v, want %v", e.label, got, want)
+			}
+			if e.flags&win32.MF_POPUP != 0 {
+				sub, _, _ := procGetSubMenu.Call(uintptr(m), uintptr(i))
+				if sub == 0 {
+					t.Fatalf("%q lost its submenu", e.label)
+				}
+				check(win32.HMENU(sub), e.sub)
+			}
+		}
+	}
+	check(m, after)
 }

@@ -500,6 +500,24 @@ func (fl *pasteFlow) code(n *html.Node) {
 		n.RemoveChild(ch)
 		pre.AppendChild(ch)
 	}
+	// Visual Studio Code writes the spaces as no-break ones on Windows,
+	// which no compiler reads.
+	for d := pre.FirstChild; d != nil; {
+		if d.Type == html.TextNode {
+			d.Data = strings.ReplaceAll(d.Data, "\u00a0", " ")
+		}
+		if d.FirstChild != nil {
+			d = d.FirstChild
+			continue
+		}
+		for d != pre && d.NextSibling == nil {
+			d = d.Parent
+		}
+		if d == pre {
+			break
+		}
+		d = d.NextSibling
+	}
 	// Its lines, read the way the whole paste will be.
 	md, err := markdown.FromHTMLNode(pre, nil)
 	if err != nil {

@@ -385,15 +385,32 @@ func (e *RichEditor) accSetText(s string) bool {
 	}
 	e.doc.retarget(t, own)
 	e.doc.dropEmptySource(t)
+	first, tail := edits[0].a, len(old)-edits[len(edits)-1].b
+	caret := len(t) - tail // after the last change
+	if more := e.doc.unfitAll(t); len(more) > 0 {
+		// A paragraph joined to one of a format that can't hold it.
+		wide := spliced(t, 0, len(t), more)
+		if !ed.fits(0, len(old), wide) {
+			for i := range more {
+				more[i].s = ""
+			}
+			wide = spliced(t, 0, len(t), more)
+		}
+		e.doc.runs = e.doc.refit(t, more)
+		e.doc.normalize(wide)
+		first, tail = min(first, more[0].a), min(tail, len(t)-more[len(more)-1].b)
+		caret = movedBy(more, caret)
+		t = wide
+	}
 	after := e.doc.state()
 	e.doc.restore(before)
-	first, last := ed.snap(edits[0].a), ed.snapUp(edits[len(edits)-1].b)
-	tail := len(old) - edits[len(edits)-1].b // the caret goes after the last change
+	first, last := ed.snap(first), ed.snapUp(len(old)-tail)
 	e.ins, e.post = &richRun{}, func(string, int, string) { e.doc.restore(after) }
+	e.exact = true
 	ok := ed.replaceKeep(first, last, t[first:len(t)-(len(old)-last)])
-	e.ins, e.post = nil, nil
+	e.ins, e.post, e.exact = nil, nil, false
 	if ok && ed.text == t { // OnChange may have changed it
-		ed.setCaret(len(t)-tail, len(t)-tail)
+		ed.setCaret(caret, caret)
 	}
 	return ok
 }

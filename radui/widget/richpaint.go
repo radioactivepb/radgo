@@ -175,7 +175,12 @@ func (e *RichEditor) event(ev Event) bool {
 		esc := e.esc
 		e.esc = ev.Key == window.KeyEscape
 		if e.area.ed.preedit != "" {
-			return false
+			if ev.Key != window.KeyTab {
+				return false
+			}
+			if e.area.ed.finishPreedit() {
+				return true
+			}
 		}
 		return e.key(ev, esc)
 	case *PointerEvent:

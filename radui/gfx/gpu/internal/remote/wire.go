@@ -9,6 +9,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
@@ -45,9 +46,14 @@ const (
 // them are answered.
 const FirstSystem Op = 64
 
-// maxMessage is far more than any message has, so what claims to be longer
-// is none.
-const maxMessage = 256 << 20
+// No message has nearly as many bytes as these, so what claims to be longer is
+// none. The helper only says short things, and a driver that has lost its mind
+// must not have the app make much memory.
+const (
+	maxOrder = 256 << 20
+	maxSaid  = 1 << 20
+	maxText  = 64 << 10 // of what a driver says
+)
 
 // Kind says what follows from an error of the driver.
 type Kind uint32
@@ -121,7 +127,20 @@ func (b *Body) Err(err error, kind func(error) Kind) {
 		k = kind(err)
 	}
 	b.U32(uint32(k))
-	b.Text(err.Error())
+	b.Text(cut(err.Error()))
+}
+
+// cut returns the first maxText bytes of s, or up to three fewer so as not to
+// cut a letter in two.
+func cut(s string) string {
+	if len(s) <= maxText {
+		return s
+	}
+	n := maxText
+	for n > maxText-3 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // Reader reads a Body. When there is nothing left it returns zeros.
@@ -195,14 +214,15 @@ func appendMessage(b []byte, op Op, body []byte) []byte {
 	return append(b, body...)
 }
 
-// readMessage reads the next message. The body is new memory.
-func readMessage(r io.Reader) (Op, []byte, error) {
+// readMessage reads the next message, of at most limit bytes. The body is new
+// memory.
+func readMessage(r io.Reader, limit uint32) (Op, []byte, error) {
 	var head [8]byte
 	if _, err := io.ReadFull(r, head[:]); err != nil {
 		return 0, nil, err
 	}
 	n := binary.LittleEndian.Uint32(head[:])
-	if n > maxMessage {
+	if n > limit {
 		return 0, nil, fmt.Errorf("remote: a message of %d bytes", n)
 	}
 	body := make([]byte, n)

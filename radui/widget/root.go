@@ -402,6 +402,7 @@ type Root struct {
 	timers  []*timer
 	timerID int
 	anims   []*animator
+	animAt  time.Time // when Deadline asks for them; zero: once the host is ready
 	// clock gives the time for timers, animations and Deadline; nil
 	// means time.Now. Tests set it to step frames at a fixed rate, so
 	// what they count does not depend on how fast the machine runs.
@@ -786,9 +787,20 @@ func (r *Root) damage(rect gfx.Rect) {
 		// Behind a blurred scrim, a change spreads as far as the blur.
 		rect = rect.Inset(-math.Ceil(3*r.theme.ScrimBlur + 2))
 	}
+	if !r.shows(rect) {
+		return
+	}
 	r.damaged = r.damaged.add(rect)
 	r.dirty = true
 	r.backdropOK, r.backdropKept = false, false
+}
+
+// shows reports whether a change in rect needs a frame: not when it is
+// outside the window. When something scrolled since the last frame, what is
+// outside now may have been in view in that frame, whose pixels are copied:
+// shiftDamage must hear of it.
+func (r *Root) shows(rect gfx.Rect) bool {
+	return len(r.shifts) > 0 || !rect.Intersect(r.fullRect()).Empty()
 }
 
 // damageAll repaints the whole window.
@@ -805,8 +817,10 @@ func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
 	if m := r.blurModal(); m >= 0 {
 		for _, l := range r.layers[m:] {
 			if l.Widget == top {
-				r.damaged = r.damaged.add(rect)
-				r.dirty = true
+				if r.shows(rect) {
+					r.damaged = r.damaged.add(rect)
+					r.dirty = true
+				}
 				return
 			}
 		}
@@ -1888,6 +1902,10 @@ type timer struct {
 	dead bool
 }
 
+// animPause is the time to the next call of the animations after one that
+// changed nothing on the screen, so that no frame sets their pace.
+const animPause = 16 * time.Millisecond
+
 type animator struct {
 	fn   func(now time.Time) bool
 	dead bool
@@ -1911,6 +1929,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	a := &animator{fn: fn}
 	r.anims = append(r.anims, a) // Deadline asks for a frame
+	r.animAt = time.Time{}
 	return func() { a.dead = true }
 }
 
@@ -1939,11 +1958,17 @@ func (r *Root) Deadline() time.Duration {
 // ownDeadline is Deadline for r's own window, without its dialog
 // windows.
 func (r *Root) ownDeadline() time.Duration {
-	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0 || len(r.heldMsgs) > 0 && r.buttons == 0) && !r.host.FramePending() || r.popupWork() {
+	ready := !r.host.FramePending()
+	if (r.dirty || r.needLayout || len(r.commits) > 0 || len(r.heldMsgs) > 0 && r.buttons == 0) && ready || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
 	now := r.now()
+	if len(r.anims) > 0 && ready {
+		if d = r.animAt.Sub(now); d <= 0 {
+			return 0
+		}
+	}
 	for _, t := range r.timers {
 		if t.dead {
 			continue
@@ -2250,6 +2275,8 @@ func (r *Root) Frame() error {
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
+		// Nothing else says when to go on if this frame changes nothing.
+		r.animAt = now.Add(animPause)
 	}
 	// Window.Hide closes the popups of a window. Without a layout, their
 	// layers would stay unseen after Show, and still take input.
@@ -2368,6 +2395,7 @@ func (r *Root) Frame() error {
 	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
 	r.damaged = nil
+	r.animAt = time.Time{} // when the host is ready for another frame
 	var err error
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
 		// In the host's pixels; changed itself stays in hist.

@@ -690,7 +690,24 @@ func (b *Base) invalidate(part gfx.Rect, reach func(Widget) float64) {
 	if reach != nil {                       // else part says exactly what changed
 		r = r.Inset(-reach(b.self))
 	}
+	if len(b.root.shifts) == 0 { // see Root.shows
+		if r = b.clipped(r); r.Empty() {
+			return
+		}
+	}
 	b.root.damageFrom(top, r)
+}
+
+// clipped returns the part of r, in window coordinates, that the widgets
+// around b let it draw on (SetClip), such as the ScrollView it is in.
+func (b *Base) clipped(r gfx.Rect) gfx.Rect {
+	for b.parent != nil && b.shift == (gfx.Point{}) {
+		b = b.parent.WidgetBase()
+		if b.clip && b.shift == (gfx.Point{}) {
+			r = r.Intersect(b.WindowRect())
+		}
+	}
+	return r
 }
 
 // Relayout asks for the tree to be measured and arranged again before

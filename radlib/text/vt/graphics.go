@@ -767,13 +767,10 @@ func (l *kittyLoader) decode(payload []byte) (*Image, error) {
 	c := &l.c
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
-	payload = bytes.TrimRight(payload, "=")
-	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
-	n, err := base64.RawStdEncoding.Decode(raw, payload)
+	raw, err := decodeChunks(payload)
 	if err != nil {
 		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
-	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
 	consume := func(int) bool { return false }
 	switch c.medium {
@@ -1202,4 +1199,21 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	}
 	s.markAllDirty()
+}
+
+// decodeChunks decodes base64 that is joined from the chunks of an image.
+// Most programs cut up the base64 of the whole image, but some (chafa) encode
+// each chunk on its own, with padding at its end.
+func decodeChunks(b64 []byte) ([]byte, error) {
+	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(b64)))
+	n := 0
+	for len(b64) > 0 {
+		chunk, rest, _ := bytes.Cut(b64, []byte("="))
+		m, err := base64.RawStdEncoding.Decode(raw[n:], chunk)
+		if err != nil {
+			return nil, err
+		}
+		n, b64 = n+m, bytes.TrimLeft(rest, "=")
+	}
+	return raw[:n], nil
 }

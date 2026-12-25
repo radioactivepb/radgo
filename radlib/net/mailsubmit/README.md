@@ -188,7 +188,7 @@ var (
 func SendMail(ctx context.Context, addr string, opt *Options, m *mailmsg.Message) error
 ```
 
-SendMail dials addr with opt, sends m with SendMessage and quits: the one\-call path for a "Send feedback" button. ctx bounds all of it. The connection is closed whatever happens; an error from QUIT after the message was accepted is returned only when nothing else failed.
+SendMail dials addr with opt, sends m with SendMessage and quits: the one\-call path for a "Send feedback" button. ctx bounds all of it. The connection is closed whatever happens. Once the server has accepted the message SendMail returns nil, whatever QUIT does.
 
 <details><summary>Example</summary>
 <p>

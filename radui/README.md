@@ -864,7 +864,7 @@ that is untried may work, and nobody has seen it work.
 | Popups, file dialogs, dark mode and accent colour | Supported |
 | Clipboard | Supported. The rich clipboard was tried by hand only in part |
 | Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
-| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
+| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) were looked at on a PC |
 | Graphics card drawing (`gfx/gpu`) | Supported, and off unless the app asks for it. Popups are drawn by the CPU. Direct3D 12 (`RADUI_GPU=d3d12`) is for trying out only |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
 | Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
@@ -875,7 +875,8 @@ that is untried may work, and nobody has seen it work.
 | Custom cursors | Experimental, as on every system: untried on a PC |
 | Window icon, size limits | Supported: checked by script on a PC |
 | The attention flash | Run on a PC by test; nobody has looked at it |
-| A second screen, sleep and wake | Untried |
+| Sleep and lock | Tried on a PC while the graphics card draws: the window went on moving after both |
+| A second screen | Untried |
 
 ## Known gaps
 
@@ -890,12 +891,13 @@ that is untried may work, and nobody has seen it work.
   Accessibility below). Content is redrawn while the user drags a
   window's border, but not while a window is moved.
 
-  Not yet proven on a Mac, by name: Japanese and Chinese input sources
-  with their Eisu and Kana keys; pinch and pen or tablet input on
+  Not yet proven on a Mac, by name: Chinese input sources, and a
+  Japanese keyboard (Japanese input with the Eisu and Kana keys passes by
+  test); pinch and pen or tablet input on
   hardware; external and non-Retina screens, scales other than 2 and
   moving a window between screens; keeping a window above others, pointer
-  lock, custom cursors and dragging by a custom title bar; sleep, lock and
-  screen changes while the graphics card draws; a page from a printer;
+  lock, custom cursors and dragging by a custom title bar; a screen
+  connected or taken away while the graphics card draws; a page from a printer;
   updating an installed app and restarting it; Intel Macs.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** [Windows](#windows) says what is supported. Windows,

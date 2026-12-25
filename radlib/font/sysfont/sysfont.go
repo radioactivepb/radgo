@@ -43,6 +43,8 @@ type Font struct {
 	// ones, and the longer one of a style such as "Inter Display Black"),
 	// each followed by a NUL; a string so that Fonts stay comparable.
 	others string
+	// width is the OS/2 width class: 1 to 9, 5 is normal, 0 not known.
+	width uint8
 }
 
 // Dirs returns the font directories for the running platform, most
@@ -263,10 +265,10 @@ func readFile(path string) []Font {
 	}
 	var out []Font
 	read := func(i int) (n int) {
-		v, others, n, err := sfnthook.ReadInfo(f, i)
+		v, others, width, n, err := sfnthook.ReadInfo(f, i)
 		info, _ := v.(sfnt.Info)
 		if err == nil && info.Family != "" {
-			font := Font{Path: path, Index: i, Info: info}
+			font := Font{Path: path, Index: i, Info: info, width: width}
 			if len(others) > 0 {
 				font.others = strings.Join(others, "\x00") + "\x00"
 			}
@@ -306,6 +308,9 @@ func Families(fonts []Font) []string {
 // variable font whose default is another weight. A program that cannot
 // draw other weights can set MinWeight and MaxWeight to 0 in its copy of
 // fonts, and match by default weights only.
+//
+// A condensed or expanded face is chosen only where the family has no face
+// of normal width that is about as close.
 //
 // As in fontconfig, family names compare
 // case-insensitively and without their spaces ("DejaVuSans" is "DejaVu
@@ -397,9 +402,7 @@ func closest(fonts []Font, cand []int, weight int, italic bool) int {
 		if f.Style.Italic != italic {
 			score += 10000
 		}
-		// Prefer glyf outlines and regular widths when otherwise tied.
-		if strings.Contains(strings.ToLower(f.Subfamily), "condensed") ||
-			strings.Contains(strings.ToLower(f.Subfamily), "expanded") {
+		if f.otherWidth() {
 			score += 500
 		}
 		if best < 0 || score < bestScore || score == bestScore && axis < bestAxis {
@@ -407,6 +410,22 @@ func closest(fonts []Font, cand []int, weight int, italic bool) int {
 		}
 	}
 	return best
+}
+
+// otherWidth reports whether f is a condensed or expanded face, such as
+// Arial Narrow, whose family is Arial. Not every font has its width in the
+// OS/2 table, so the name of its style counts too.
+func (f *Font) otherWidth() bool {
+	if f.width != 0 && f.width != 5 {
+		return true
+	}
+	style := strings.ToLower(f.Subfamily)
+	for _, w := range []string{"condensed", "narrow", "compressed", "expanded", "extended"} {
+		if strings.Contains(style, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func abs(v int) int {

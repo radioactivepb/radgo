@@ -1,0 +1,26 @@
+# mode | keys | seconds to listen | words that must be said (a regular expression; ! before it: must not) | what is checked
+controls | tab | 2 | save file.*button | name and kind of a button
+controls | tab | 2 | wrap lines.*check | checkbox
+controls | space | 2 | (^|\| )(wrap lines,? ?)?(check ?box,? ?)?(checked|ticked) | the new state is said
+controls | tab | 2 | small size.*radio|small size.*selected | radio button
+controls | down | 2 | large size | arrow moves to the other radio button
+controls | tab | 2 | slider|40 | slider and its value
+controls | right | 2 | 50 | the new value
+controls | tab | 2 | your name.*(edit|text) | text field with its placeholder as name
+controls | a | 2 | a | a typed letter
+controls | left | 2 | a | the letter at the cursor
+controls | tab | 2 | secret word.*(password|secure) | password field
+controls | z | 2 | !(^|\W)z(\W|$) | a password letter must never be said
+controls | tab | 2 | red | dropdown and its value
+controls | tab | 2 | apple|list | list
+controls | down | 2 | apple|banana | list item
+controls | down | 2 | banana|cherry | next list item
+terminal | h | 2 | (^|\W)h(\W|$) | a typed letter in the terminal
+terminal | left | 2 | | what is said at an arrow key (this shell doesn't move the cursor)
+terminal | backspace | 2 | (^|\W)h(\W|$) | the deleted letter
+terminal | h e l l o enter | 4 | answer is forty two | OUTPUT IS READ (#544)
+terminal | s l o w enter | 8 | finished the program | output that comes later is read (#544)
+terminal | m a n y enter | 6 | | a flood of 60 lines: it must not read for minutes, note what is said
+terminal | f u l l enter | 5 | full screen program | a program that takes the whole screen
+terminal | q | 4 | | back from it: note what is said
+terminal | h e l l o enter | 4 | answer is forty two | output is read again afterwards

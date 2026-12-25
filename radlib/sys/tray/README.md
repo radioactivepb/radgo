@@ -123,7 +123,7 @@ func main() {
 - [type Options](<#Options>)
 - [type Status](<#Status>)
 - [type Tray](<#Tray>)
-  - [func New(ctx context.Context, o \*Options) (\*Tray, error)](<#New>)
+  - [func New(ctx context.Context, o \*Options) (tr \*Tray, err error)](<#New>)
   - [func (t \*Tray) Close() error](<#Tray.Close>)
   - [func (\*Tray) CloseMenu()](<#Tray.CloseMenu>)
   - [func (t \*Tray) Poll()](<#Tray.Poll>)
@@ -404,7 +404,7 @@ type Tray struct {
 ### func New
 
 ```go
-func New(ctx context.Context, o *Options) (*Tray, error)
+func New(ctx context.Context, o *Options) (tr *Tray, err error)
 ```
 
 New shows an item in the tray. A nil o means all defaults. New keeps a copy of \*o; changing it afterwards has no effect. ctx bounds the registration calls on the session bus; cancel it or give it a deadline to stop a missing or stuck watcher from blocking New. When ctx has no deadline, such as context.Background(), New still stops after 5 seconds, so a watcher that accepts the registration but never replies cannot hang it; a deadline on ctx replaces that bound, longer or shorter. The bound covers the whole of New, including the dial of the session bus, which ctx also cancels. If ctx is canceled or expires, New returns an error wrapping ctx.Err(), not ErrUnavailable.

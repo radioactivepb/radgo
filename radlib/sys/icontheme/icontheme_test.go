@@ -2,6 +2,7 @@ package icontheme
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -123,11 +124,11 @@ Type=Scalable
 		{"a", 32, 2, "hicolor/32x32@2/apps/a.png"},   // Scale must match
 		{"a", 128, 1, "hicolor/scalable/apps/a.svg"}, // Scalable range
 		{"b", 16, 1, "hicolor/16x16/apps/b.svg"},     // svg before xpm
-		{"c", 24, 1, "hicolor/16x16/apps/c.png"},     // closest: 8 from 16 vs 24 from 48
+		{"c", 24, 1, "hicolor/48x48/apps/c.png"},     // shrink 48 rather than enlarge 16
 		{"c", 40, 1, "hicolor/48x48/apps/c.png"},     // closest: 8 from 48
 		{"d", 16, 1, "hicolor/scalable/apps/d.svg"},  // only one
 		{"d", 20, 2, "hicolor/scalable/apps/d.svg"},  // scale 2 in scale-1 dir
-		{"e", 35, 1, "hicolor/22x22/apps/e.png"},     // tie (13): first listed
+		{"e", 35, 1, "hicolor/48x48/apps/e.png"},     // shrink 48 rather than enlarge 22
 		{"a", 64, 2, "hicolor/scalable/apps/a.svg"},  // no scale-2 match: distance 0 at 128
 	} {
 		if got := iconthemeRel(t, th, root, c.name, c.size, c.scale); got != c.want {
@@ -159,6 +160,61 @@ func TestIconthemeDistance(t *testing.T) {
 		}
 		if d := c.s.distance(c.size, c.scale); d != c.dist {
 			t.Errorf("%+v distance(%d,%d) = %d, want %d", c.s, c.size, c.scale, d, c.dist)
+		}
+	}
+}
+
+// TestIconthemeNoExactSize has the choices GTK 4.14 and KDE Frameworks
+// 5.115 make over installed hicolor and Breeze themes when no directory
+// matches: they shrink a larger icon rather than enlarge a nearer smaller
+// one.
+func TestIconthemeNoExactSize(t *testing.T) {
+	root := t.TempDir()
+	dirs := []string{"16", "16@2", "16@3", "22", "32", "48", "64", "128"}
+	index := "[Icon Theme]\nDirectories=" + strings.Join(dirs, ",") + "\n"
+	files := map[string]string{}
+	for _, d := range dirs {
+		size, scale, ok := strings.Cut(d, "@")
+		if !ok {
+			scale = "1"
+		}
+		index += "[" + d + "]\nSize=" + size + "\nScale=" + scale + "\n"
+	}
+	// vlc: hicolor's 16 and 32, asked for 22 (4 above 16's range, 8
+	// below 32's).
+	files["hicolor/16/vlc.png"], files["hicolor/32/vlc.png"] = "", ""
+	// kwalletmanager: 72 pixels are as near 64 as 128.
+	files["hicolor/64/wallet.png"], files["hicolor/128/wallet.png"] = "", ""
+	// kmymoney in Breeze: the 16@2 icon is drawn for 16, not for 22.
+	files["hicolor/16@2/money.svg"], files["hicolor/48/money.svg"] = "", ""
+	// 24@2: the 16@3 icon has exactly 48 pixels but is drawn for 16.
+	files["hicolor/16@3/folder.svg"], files["hicolor/64/folder.svg"] = "", ""
+	// Both large enough: the one of the wanted scale or lower.
+	files["hicolor/16@3/x.svg"], files["hicolor/22/x.svg"] = "", ""
+	// actions in Breeze: 16@2 has 32 pixels, but 24 is nearest to the
+	// drawing made for 22.
+	files["hicolor/16@2/open.svg"], files["hicolor/22/open.svg"] = "", ""
+	// Nothing large enough: the largest.
+	files["hicolor/16/small.svg"], files["hicolor/16@3/small.svg"] = "", ""
+	files["hicolor/index.theme"] = index
+	iconthemeFiles(t, root, files)
+	th := &Theme{Path: []string{root}}
+	for _, c := range []struct {
+		name        string
+		size, scale int
+		want        string
+	}{
+		{"vlc", 22, 1, "hicolor/32/vlc.png"},
+		{"vlc", 24, 1, "hicolor/32/vlc.png"},
+		{"wallet", 24, 3, "hicolor/128/wallet.png"},
+		{"money", 22, 1, "hicolor/48/money.svg"},
+		{"open", 25, 1, "hicolor/22/open.svg"},
+		{"folder", 24, 2, "hicolor/64/folder.svg"},
+		{"x", 20, 1, "hicolor/22/x.svg"},
+		{"small", 64, 1, "hicolor/16@3/small.svg"},
+	} {
+		if got := iconthemeRel(t, th, root, c.name, c.size, c.scale); got != c.want {
+			t.Errorf("Find(%q, %d, %d) = %s, want %s", c.name, c.size, c.scale, got, c.want)
 		}
 	}
 }
@@ -296,6 +352,14 @@ func TestIconthemeLoad(t *testing.T) {
 	if _, _, err := th.Load("large", 48, 1); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("large: %v", err)
 	}
+	small := &Theme{Path: []string{root}, MaxFileSize: 5}
+	if _, _, err := small.Load("x", 32, 1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over MaxFileSize: %v", err)
+	}
+	all := &Theme{Path: []string{root}, MaxFileSize: math.MaxInt64}
+	if data, _, err := all.Load("x", 32, 1); err != nil || string(data) != "<svg/>" {
+		t.Errorf("huge MaxFileSize: %q, %v", data, err)
+	}
 	if _, _, err := th.Load("none", 48, 1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("none: %v", err)
 	}
@@ -409,19 +473,30 @@ Type=Fixed
 
 func TestIconthemeUserTheme(t *testing.T) {
 	cfg := t.TempDir()
-	if got := userTheme(nil, cfg); got != "hicolor" {
+	if got := userTheme(nil, []string{cfg}, ""); got != "hicolor" {
 		t.Errorf("nothing set: %q", got)
 	}
+	// Plasma and GNOME store no theme while theirs is the default one.
+	for desktop, want := range map[string]string{"KDE": "breeze", "ubuntu:GNOME": "Adwaita", "XFCE": "hicolor"} {
+		if got := userTheme(nil, []string{cfg}, desktop); got != want {
+			t.Errorf("nothing set on %s: %q", desktop, got)
+		}
+	}
+	sys := t.TempDir()
+	iconthemeFiles(t, sys, map[string]string{"kdeglobals": "[Icons]\nTheme=oxygen\n"})
+	if got := userTheme(nil, []string{cfg, sys}, "KDE"); got != "oxygen" {
+		t.Errorf("system kdeglobals: %q", got)
+	}
 	iconthemeFiles(t, cfg, map[string]string{"kdeglobals": "[General]\nx=1\n[Icons]\nTheme=breeze-dark\n"})
-	if got := userTheme(nil, cfg); got != "breeze-dark" {
+	if got := userTheme(nil, []string{cfg}, ""); got != "breeze-dark" {
 		t.Errorf("kdeglobals: %q", got)
 	}
 	iconthemeFiles(t, cfg, map[string]string{"gtk-3.0/settings.ini": "[Settings]\ngtk-icon-theme-name = Papirus\n"})
-	if got := userTheme(nil, cfg); got != "Papirus" {
+	if got := userTheme(nil, []string{cfg}, ""); got != "Papirus" {
 		t.Errorf("gtk-3.0: %q", got)
 	}
 	iconthemeFiles(t, cfg, map[string]string{"gtk-4.0/settings.ini": "[Settings]\ngtk-icon-theme-name=../bad\n"})
-	if got := userTheme(nil, cfg); got != "Papirus" {
+	if got := userTheme(nil, []string{cfg}, ""); got != "Papirus" {
 		t.Errorf("bad gtk-4.0 name: %q", got)
 	}
 	portal := map[string]any{"org.kde.kdeglobals.Icons/Theme": "breeze", "org.gnome.desktop.interface/icon-theme": uint32(3)}
@@ -431,11 +506,11 @@ func TestIconthemeUserTheme(t *testing.T) {
 		}
 		return nil, errors.New("no such setting")
 	}
-	if got := userTheme(setting, cfg); got != "breeze" {
+	if got := userTheme(setting, []string{cfg}, ""); got != "breeze" {
 		t.Errorf("portal kde: %q", got)
 	}
 	portal["org.gnome.desktop.interface/icon-theme"] = "Adwaita"
-	if got := userTheme(setting, cfg); got != "Adwaita" {
+	if got := userTheme(setting, []string{cfg}, ""); got != "Adwaita" {
 		t.Errorf("portal gnome: %q", got)
 	}
 }

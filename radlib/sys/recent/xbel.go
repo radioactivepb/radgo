@@ -22,6 +22,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/dirs"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
+	"git.radon.win/radon/radgo/radlib/sys/mimeinfo"
 )
 
 // Limits for recently-used.xbel files.
@@ -100,14 +101,14 @@ func (x *XBEL) List(ctx context.Context) ([]Item, error) {
 // file and its folder are created when missing. See the package
 // documentation for the lock that ctx bounds the wait for.
 func (x *XBEL) Add(ctx context.Context, path string, o *Options) error {
-	abs, fi, err := check(ctx, path)
+	abs, _, err := check(ctx, path)
 	if err != nil {
 		return err
 	}
-	return x.add(ctx, abs, fi, o)
+	return x.add(ctx, abs, o)
 }
 
-func (x *XBEL) add(ctx context.Context, abs string, fi fs.FileInfo, o *Options) error {
+func (x *XBEL) add(ctx context.Context, abs string, o *Options) error {
 	if o == nil {
 		o = &Options{}
 	}
@@ -121,7 +122,7 @@ func (x *XBEL) add(ctx context.Context, abs string, fi fs.FileInfo, o *Options) 
 	}
 	mt := o.MIMEType
 	if mt == "" {
-		mt = guessMIME(abs, fi)
+		mt = guessMIME(abs)
 	}
 	uri := fileURI(abs, winPaths)
 	return x.update(ctx, func(bs []*bookmark) ([]*bookmark, bool) {
@@ -138,7 +139,7 @@ func (x *XBEL) add(ctx context.Context, abs string, fi fs.FileInfo, o *Options) 
 			bs = append(bs, b)
 		}
 		b.modified, b.visited = now, now
-		if o.MIMEType != "" || b.mime == "" {
+		if o.MIMEType != "" || b.mime == "" || b.mime == unknownType || b.mime == emptyType {
 			b.mime = mt
 		}
 		for _, g := range o.Groups {
@@ -208,6 +209,11 @@ func (x *XBEL) update(ctx context.Context, change func([]*bookmark) ([]*bookmark
 			// atomic replace still keeps the file whole.
 		}
 	}
+	release, err := lockKDE(ctx, p)
+	if err != nil {
+		return fmt.Errorf("recent: %w", err)
+	}
+	defer release()
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("recent: %w", err)
 	}
@@ -613,14 +619,25 @@ func defaultAppName() string {
 	return n
 }
 
-func guessMIME(abs string, fi fs.FileInfo) string {
-	if fi != nil && fi.IsDir() {
-		return "inode/directory"
-	}
-	if t := mime.TypeByExtension(filepath.Ext(abs)); t != "" {
-		if mt, _, err := mime.ParseMediaType(t); err == nil {
-			return mt
+// guessMIME returns the type of the file as the desktop tells it
+// (sys/mimeinfo: by name and, failing that, by content), which is what
+// GTK and KDE record and what a file dialog's type filter compares.
+func guessMIME(abs string) string {
+	t, err := mimeinfo.TypeOfFile(abs)
+	if err != nil || t == "" || t == unknownType {
+		// Unreadable, or unknown to the desktop's database.
+		if e := mime.TypeByExtension(filepath.Ext(abs)); e != "" {
+			if mt, _, err := mime.ParseMediaType(e); err == nil {
+				return mt
+			}
 		}
+		return unknownType
 	}
-	return "application/octet-stream"
+	return t
 }
+
+// Types that say little: an entry having one takes a later guess.
+const (
+	unknownType = "application/octet-stream"
+	emptyType   = "application/x-zerosize"
+)

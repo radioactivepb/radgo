@@ -498,3 +498,32 @@ func FuzzRecentXBEL(f *testing.F) {
 		}
 	})
 }
+
+// GTK records the type it tells from the file, not from the extension
+// alone: an empty file is application/x-zerosize, and text without an
+// extension is text. A type that said little is replaced on the next use.
+func TestRecentAddGuessesAsGTK(t *testing.T) {
+	dir := t.TempDir()
+	x := &XBEL{Path: filepath.Join(dir, "list.xbel")}
+	f := filepath.Join(dir, "notes")
+	ctx := context.Background()
+	for _, c := range []struct{ content, want string }{
+		{"", "application/x-zerosize"},
+		{"some text\n", "text/plain"},
+		{"", "text/plain"}, // a telling type is kept
+	} {
+		if err := os.WriteFile(f, []byte(c.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.Add(ctx, f, nil); err != nil {
+			t.Fatal(err)
+		}
+		items, err := x.List(ctx)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("List = %v, %v", items, err)
+		}
+		if items[0].MIMEType != c.want {
+			t.Errorf("content %q: MIME type %q, want %q", c.content, items[0].MIMEType, c.want)
+		}
+	}
+}

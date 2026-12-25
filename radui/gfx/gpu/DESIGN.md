@@ -21,6 +21,7 @@ package documentation (README.md).
 | `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
 | `internal/edgetest` | Drags the corner of a real window on Windows and photographs its edge. |
+| `internal/losetest` | Draws windows and logs who draws them, to try a real driver failure, sleep or a locked screen by hand. |
 
 ## Why a helper process on Linux
 
@@ -327,3 +328,12 @@ On a Mac set `MTL_DEBUG_LAYER=1` for the first two, and run
 `RADUI_E2E=1 go test -run Cocoa ./radui/window` too. The last one draws
 moving frames at 4K with the card and with the CPU. A 144 Hz screen leaves
 6.9 ms for one.
+
+The tests only pretend that a card is lost. To try the real thing, run
+
+    go run ./radui/gfx/gpu/internal/losetest -out lose.txt
+
+and meanwhile restart the driver (Win+Ctrl+Shift+B on Windows), turn the card
+off and on in the Device Manager, lock the screen or let the computer sleep.
+The windows have to stay, drawn by the CPU within about a second, and by the
+card again after some seconds. The log says when that was, and why.

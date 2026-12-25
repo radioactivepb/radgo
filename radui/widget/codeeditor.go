@@ -334,6 +334,10 @@ type CodeEditor struct {
 	restCancel func()
 	restAt     gfx.Point
 	resting    bool
+	// viewHook is called when the lines in view change (viewhook.go), and
+	// viewSeen is what was in view at its last call.
+	viewHook func()
+	viewSeen codeSeen
 }
 
 // codeRow is one line laid out for display.
@@ -382,6 +386,7 @@ func NewCodeEditor() *CodeEditor {
 		if c.OnScroll != nil {
 			c.OnScroll(c.s.off)
 		}
+		c.noteView()
 	}
 	c.SetFocusable(true)
 	return c
@@ -1435,6 +1440,7 @@ func (c *CodeEditor) sync(reveal bool) {
 		up := c.lensAbove(ln) // its lenses come into view with it
 		c.s.reveal(gfx.Rect{X: x - m, Y: c.lineTop(ln) - up, W: 2*m + c.textLeft() + barWide, H: up + lh + 2*pad + barWide})
 	}
+	c.noteView() // a taller view shows more lines
 	c.Invalidate()
 	c.selMoved()
 }
@@ -1765,6 +1771,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 	c.paints++
 	c.flush()
 	c.scrollRange() // the fields (TabWidth, HideLineNumbers) may have changed
+	c.noteView()
 	t := p.Theme
 	r := c.Bounds()
 	bg, border := t.Field, t.BorderStrong

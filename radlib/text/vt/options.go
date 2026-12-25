@@ -68,6 +68,16 @@ type Options struct {
 	// Experimental: new in 0.6.
 	TextSizing bool
 
+	// NoPictures says that the front end draws no pictures. Programs that
+	// ask are then told so: DA1 does not name sixel, XTSMGRAPHICS is
+	// refused, and commands of kitty's graphics protocol are not answered.
+	// So they can show something else, such as text. Pictures that come all
+	// the same are ignored, also iTerm2's, and take no room on the screen.
+	// False, the default, keeps them for Screen.Images.
+	//
+	// Experimental: new in 1.0.
+	NoPictures bool
+
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name
 	// and a version such as "myterm 1.2". Empty means "vt".
 	Version string

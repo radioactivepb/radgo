@@ -405,7 +405,10 @@ func TestCodeEditorLensDeleted(t *testing.T) {
 // Page Down and Page Up go by height where lenses take rows of the view:
 // every line is wholly in view at one press or another.
 func TestCodeEditorLensPaging(t *testing.T) {
-	const lines = 400
+	lines := 400
+	if smallRuns() {
+		lines = 160 // half the presses, every combination
+	}
 	for _, every := range []int{1, 3, 5, 10, 20} {
 		for _, folds := range []bool{false, true} {
 			for _, start := range []int{0, 7, 19} {

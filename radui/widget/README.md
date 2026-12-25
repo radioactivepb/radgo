@@ -20339,11 +20339,11 @@ type Strings struct {
     // RichEditor: the levels of heading its actions do not set, and a
     // checklist item ticked or unticked from the keyboard.
     // Experimental.
-    RichHeading4       string // "Heading 4"
-    RichHeading5       string // "Heading 5"
-    RichHeading6       string // "Heading 6"
-    RichTaskChecked    string // "Checked"
-    RichTaskNotChecked string // "Not checked"
+    RichHeading4       string // "Heading 4". Experimental.
+    RichHeading5       string // "Heading 5". Experimental.
+    RichHeading6       string // "Heading 6". Experimental.
+    RichTaskChecked    string // "Checked". Experimental.
+    RichTaskNotChecked string // "Not checked". Experimental.
 }
 ```
 

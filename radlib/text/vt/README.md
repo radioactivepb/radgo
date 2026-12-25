@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, left and right margins, kitty graphics, sixel and iTerm2 inline images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -25,7 +25,7 @@ for y := range 24 {
 
 A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write or [Screen.Resume](<#Screen.Resume>); only OnResume comes from another goroutine.
 
-Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume](<#Options>) Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
+Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume] Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
 
 ```
 OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
@@ -37,7 +37,7 @@ Grapheme clusters and character widths come from unicode/segment and unicode/wid
 
 ### Text of other sizes
 
-With [Options.TextSizing](<#Options>) programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
 
 Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
 
@@ -49,13 +49,13 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
-- With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
+- With [Options.OnResume], one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
-Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 

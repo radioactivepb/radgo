@@ -221,8 +221,12 @@ func TestPasteLateSameAsAtOnce(t *testing.T) {
 		}
 		return out
 	}
+	seeds := uint64(30)
+	if smallRuns() {
+		seeds = 12
+	}
 	for kind := range kinds {
-		for seed := range uint64(30) {
+		for seed := range seeds {
 			if a, b := run(kind, seed, false), run(kind, seed, true); a != b {
 				t.Fatalf("%s, seed %d:\nat once\n%s\nlate\n%s", kind, seed, a, b)
 			}

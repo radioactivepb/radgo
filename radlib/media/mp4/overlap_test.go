@@ -68,8 +68,16 @@ func TestSharedSamples(t *testing.T) {
 	if _, err := NewReader(bytes.NewReader(sharedSamples(20000, 1<<20))); !errors.Is(err, ErrTooLarge) || !errors.Is(err, media.ErrTooLarge) {
 		t.Errorf("20 GB of samples: %v", err)
 	}
+	// The caller can say that it is meant, as for a loop of many hours.
+	r, err := NewReaderOptions(bytes.NewReader(sharedSamples(20000, 1<<20)), &ReaderOptions{MaxPacket: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := r.ReadPacket(); err != nil || len(p.Data) != 1<<20 {
+		t.Error(len(p.Data), err)
+	}
 	// Some samples that share bytes are fine.
-	r, err := NewReader(bytes.NewReader(sharedSamples(200, 1<<20)))
+	r, err = NewReader(bytes.NewReader(sharedSamples(200, 1<<20)))
 	if err != nil {
 		t.Fatal(err)
 	}

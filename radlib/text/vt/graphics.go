@@ -191,11 +191,15 @@ func (p *Placement) scale(cellW, cellH int) {
 
 // DroppedImageBytes counts the bytes of decoded pixels, frames included, of
 // all images that the screen has let go of since it was made: deleted by the
-// program, cleared away, or pushed out by newer ones. It only grows.
+// program, cleared away, pushed out by newer ones, or replaced by an edit of a
+// frame. It only grows. (What a front end still holds of them, such as a
+// [Placement], keeps their memory.)
 //
 // The Go runtime collects when more memory is asked for, so a program with
 // nothing to do keeps such pixels. One that sees this number grow by a lot
 // can call [runtime/debug.FreeOSMemory] when it is idle.
+//
+// Experimental: new in 1.0.
 func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 
 // Images returns the placements visible in a view scrolled back by offset,

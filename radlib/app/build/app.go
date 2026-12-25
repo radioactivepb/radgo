@@ -17,7 +17,8 @@ import (
 
 // DefaultAppTargets returns the platforms [Builder.App] builds for when
 // AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and
-// Windows on amd64 and arm64.
+// Windows on amd64 and arm64. A later version of this package may add
+// to the list.
 func DefaultAppTargets() []Target {
 	return MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64")
 }

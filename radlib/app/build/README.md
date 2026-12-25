@@ -187,9 +187,11 @@ radlib
 
 ## Index
 
-- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func CodeSign(opt \*CodeSignOptions) func(ctx context.Context, r \*Run, bundle string) error](<#CodeSign>)
+- [func DefaultAppImageRuntimeURL() string](<#DefaultAppImageRuntimeURL>)
+- [func DefaultFlatpakRuntimeRepo() string](<#DefaultFlatpakRuntimeRepo>)
+- [func DefaultFlatpakRuntimeVersion() string](<#DefaultFlatpakRuntimeVersion>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type AppSpec](<#AppSpec>)
 - [type AppSteps](<#AppSteps>)
@@ -279,26 +281,6 @@ radlib
 - [type WindowsInstallerOptions](<#WindowsInstallerOptions>)
 
 
-## Constants
-
-<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
-
-```go
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
-```
-
-<a name="DefaultFlatpakRuntimeRepo"></a>DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime.
-
-```go
-const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-```
-
-<a name="DefaultFlatpakRuntimeVersion"></a>DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
-
-```go
-const DefaultFlatpakRuntimeVersion = "26.08"
-```
-
 ## Variables
 
 <a name="ErrUsage"></a>Errors returned by [Builder.Run](<#Builder.Run>). A failed step is reported as a [\\\*StepError](<#StepError>).
@@ -331,6 +313,33 @@ MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
 	NotaryProfile: "notary",
 })},
 ```
+
+<a name="DefaultAppImageRuntimeURL"></a>
+## func DefaultAppImageRuntimeURL
+
+```go
+func DefaultAppImageRuntimeURL() string
+```
+
+DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
+
+<a name="DefaultFlatpakRuntimeRepo"></a>
+## func DefaultFlatpakRuntimeRepo
+
+```go
+func DefaultFlatpakRuntimeRepo() string
+```
+
+DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime: Flathub's. A later version of this package may name another.
+
+<a name="DefaultFlatpakRuntimeVersion"></a>
+## func DefaultFlatpakRuntimeVersion
+
+```go
+func DefaultFlatpakRuntimeVersion() string
+```
+
+DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
 
 <a name="AppImageOptions"></a>
 ## type AppImageOptions
@@ -1657,7 +1666,7 @@ type Target struct {
 func DefaultAppTargets() []Target
 ```
 
-DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64.
+DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64. A later version of this package may add to the list.
 
 <a name="Host"></a>
 ### func Host

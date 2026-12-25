@@ -287,10 +287,10 @@ func TestFlatpakBundle(t *testing.T) {
 		}
 		got, _ := os.ReadFile(log)
 		want := []string{"flatpak-builder --force-clean --arch=x86_64 --default-branch=stable",
-			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo}
+			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo()}
 		if noSandbox {
 			want = []string{"flatpak build-init --arch=x86_64 ",
-				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion,
+				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion(),
 				"flatpak build-finish --command=exe --socket=wayland",
 				"flatpak build-export --arch=x86_64 --disable-sandbox",
 				"flatpak build-bundle --arch=x86_64"}
@@ -336,7 +336,7 @@ func TestDefaultRuntimePinned(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the go command")
 	}
-	for _, opt := range []*AppImageOptions{nil, {RuntimeURL: DefaultAppImageRuntimeURL}} {
+	for _, opt := range []*AppImageOptions{nil, {RuntimeURL: DefaultAppImageRuntimeURL()}} {
 		dir := module(t)
 		fakeRuntime(t, dir, "fake")
 		data, _ := os.ReadFile(filepath.Join(dir, "fake"))

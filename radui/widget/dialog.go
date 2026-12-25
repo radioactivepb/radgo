@@ -220,13 +220,21 @@ func (d *Dialog) Event(e Event) bool {
 // focusable widget (the default button if none comes first). Showing
 // a dialog that is already showing in r does nothing; one showing in
 // another window is closed there first. With DialogWindows on, it
-// shows d in a window of its own (ShowDialogWindow) where it can.
+// shows d in a window of its own (ShowDialogWindow) where it can. A
+// Root without a window (NewDialogRoot) always does, and posts
+// d.OnCancel when the window cannot open.
 func (r *Root) ShowDialog(d *Dialog) {
 	if d.child != nil {
 		if d.child.dlg.owner == r {
 			return
 		}
 		d.Close() // its window belongs to another Root
+	}
+	if r.windowless() {
+		if r.ShowDialogWindow(d) != nil {
+			r.cancelUnshown(d)
+		}
+		return
 	}
 	if r.wantsDialogWindow() && r.ShowDialogWindow(d) == nil {
 		return
@@ -282,7 +290,8 @@ func (d *Dialog) addButtonOr(label string, pick func(*Strings) string, fn func()
 // empty) above a field holding initial, all selected. onResult gets
 // the text and true for the confirm button or Enter, or false when
 // cancelled. confirm labels the confirm button ("" for the Root's
-// Strings.OK). The dialog closes itself.
+// Strings.OK). The dialog closes itself. A program with no window of
+// its own uses the Root of NewDialogRoot.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog {
 	field := NewTextField("")
 	field.SetText(initial)
@@ -311,7 +320,8 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 }
 
 // Alert shows a message with an OK button (the Root's Strings.OK). OK
-// and Escape close it and call onOK, if set.
+// and Escape close it and call onOK, if set. A program with no window
+// of its own uses the Root of NewDialogRoot.
 func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 	d := NewDialog(title, NewParagraph(message))
 	ok := d.addDefault(pickOK, ButtonPrimary, func() bool {
@@ -329,7 +339,10 @@ func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 // Confirm asks a yes/no question; onResult, if set, gets true for the
 // confirm button and false for the cancel button or Escape. confirm and
 // cancel label the buttons ("" for the Root's Strings.OK and
-// Strings.Cancel). The dialog closes itself.
+// Strings.Cancel). The dialog closes itself. The keyboard focus starts
+// on the cancel button, so that an Enter meant for something else
+// confirms nothing; Tab moves it to the confirm button. A program with
+// no window of its own uses the Root of NewDialogRoot.
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog {
 	d := NewDialog(title, NewParagraph(message))
 	done := func(v bool) {

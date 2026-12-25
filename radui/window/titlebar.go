@@ -68,7 +68,7 @@ func (w *Window) TitleBarAreas() []TitleBarArea {
 // CustomTitleBar reports whether the app draws the window's title bar: it was
 // opened with Options.CustomTitleBar, and neither has the desktop a title bar
 // for it that Options.PreferSystemTitleBar prefers, nor is it without
-// decorations (SetDecorations). A TitleBarEvent reports a change.
+// decorations (SetDecorated). A TitleBarEvent reports a change.
 func (w *Window) CustomTitleBar() bool { return w.customTitle }
 
 // SystemButtons returns the part of a custom title bar that the

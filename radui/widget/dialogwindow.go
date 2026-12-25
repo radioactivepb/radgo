@@ -20,7 +20,8 @@ import (
 // frame. The child Root is in no App's list and no rootSet; Run and
 // RunApp route a window no Root owns to the Root of its Owner chain.
 // The window is owned by the owner's window and modal to it (package
-// window holds the owner's input back).
+// window holds the owner's input back). A Root without a window is the
+// exception (dialogroot.go).
 
 // ErrNoDialogWindow is ShowDialogWindow's error when the Root's host
 // cannot open dialog windows: it is not a *window.Window.
@@ -42,6 +43,9 @@ type dialogWinHost interface {
 type dialogWinFactory func(owner Host, title string, width, height int, sheet bool) (dialogWinHost, error)
 
 func windowDialogs(owner Host, title string, width, height int, sheet bool) (dialogWinHost, error) {
+	if h, ok := owner.(*noWindowHost); ok {
+		return h.openDialog(title, width, height) // dialogroot.go
+	}
 	ow, ok := owner.(*window.Window)
 	if !ok {
 		return nil, ErrNoDialogWindow
@@ -83,7 +87,8 @@ func (d *Dialog) showingIn(r *Root) bool {
 }
 
 // ShowDialogWindow shows d in a window of its own, owned by r's window
-// and modal to it, sized to d's content (at least 320 logical pixels
+// and modal to it (no owner and not modal for a Root without a window,
+// see NewDialogRoot), sized to d's content (at least 320 logical pixels
 // wide, at most the owner's monitor work area), titled with d's title.
 // The user can resize the window, but not below the height d's content
 // needs (up to the work area's). When the content grows (a Prompt
@@ -122,6 +127,9 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 		return window.ErrBadOwner
 	}
 	d.Close() // showing elsewhere
+	if r.windowless() {
+		r.syncFollow() // no Frame may have run yet
+	}
 	// As Push for a modal layer.
 	r.closeMenus(func(*Layer) bool { return true })
 	// The dialog's Root is made first, on a host that draws nothing, so

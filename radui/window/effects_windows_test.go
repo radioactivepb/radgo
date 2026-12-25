@@ -72,7 +72,7 @@ func TestEffectsWindowsApplied(t *testing.T) {
 	}
 	// Without a title bar DWM must not draw its caption buttons.
 	for _, on := range []bool{false, true} {
-		w.SetDecorations(on)
+		w.SetDecorated(on)
 		fxDrawFront(w, 0)
 		if h.ww.fx.noTitle == on || h.ww.fx.blurMargins().Top == 0 == on {
 			t.Errorf("decorations %v: %+v, margins %+v", on, h.ww.fx, h.ww.fx.blurMargins())

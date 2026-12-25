@@ -100,7 +100,7 @@ type Options struct {
 	// Experimental: new in 0.6.
 	PreferSystemTitleBar bool
 	// Undecorated opens the window without a title bar and border; see
-	// Window.SetDecorations, which changes it later.
+	// Window.SetDecorated, which changes it later.
 	//
 	// Experimental: new in 0.6.
 	Undecorated bool
@@ -139,15 +139,15 @@ type Options struct {
 	// is closed or hidden. The sheet appears with the first Poll after
 	// NewWindow or Show; it also waits while the owner is minimized or
 	// has a panel of macOS's own. Positioned, CustomTitleBar and
-	// Undecorated are ignored for it, SetScreenPosition and SetKeepAbove
-	// return false, and SetDecorations, SetMaximized, SetFullscreen and
+	// Undecorated are ignored for it, SetScreenPosition, SetKeepAbove
+	// and SetDecorated return false, and SetMaximized, SetFullscreen and
 	// Minimize do nothing.
 	//
 	// Ignored on other platforms, where the window is an ordinary modal
 	// one, and without Owner and Modal.
 	//
-	// Experimental: new in 0.6, and not yet tried by hand on a Mac; see
-	// "Owned and modal windows" in the package doc.
+	// Experimental: new in 0.6, and tried on macOS 27; see "Owned and
+	// modal windows" in the package doc.
 	Sheet bool
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
@@ -209,11 +209,13 @@ type Options struct {
 	Renderer Renderer
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
-	// a window without it, such pixels come out dark when a Renderer draws
-	// them. The CPU renderer on Wayland goes by the pixels alone; macOS
-	// and Windows go by this option alone. It changes nothing on X11.
-	// SetTranslucent changes it later, and SetBlur blurs what shows
-	// through.
+	// a window without it, such pixels come out dark, or on macOS mixed
+	// with the window's own background colour. Only the CPU renderer on
+	// Wayland goes by the pixels then and shows what is behind them. So
+	// false promises nothing, whereas SetTranslucent(false) promises that
+	// every pixel is opaque. It changes nothing on X11, where
+	// Window.Translucent stays false. SetTranslucent changes it later, and
+	// SetBlur blurs what shows through.
 	//
 	// Experimental: new in 0.5.
 	Translucent bool
@@ -506,7 +508,7 @@ type Window struct {
 	state         WindowState
 	customOption  bool           // Options.CustomTitleBar
 	preferSystem  bool           // Options.PreferSystemTitleBar
-	undecorated   bool           // Options.Undecorated, SetDecorations
+	undecorated   bool           // Options.Undecorated, SetDecorated
 	customTitle   bool           // the app draws the title bar now (decorations.go)
 	suspended     bool           // Suspended (suspend.go)
 	sessionName   string         // Options.SessionName

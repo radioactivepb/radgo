@@ -89,6 +89,19 @@ func terminalChange(ov, nv string, oc, nc int) (at int, del, ins string) {
 	return utf8.RuneCountInString(ov[:p]), del, ins
 }
 
+// terminalEdit is how a terminal's text o became n: the lines gone went
+// off the top, then ins took the place of del at character at. Every
+// adapter goes by it: Linux tells clients of the edit, Windows and macOS
+// say what of it is output (terminalOutput).
+func terminalEdit(o, n *Text) (gone string, at int, del, ins string) {
+	ov, oc := o.Value, o.Caret
+	if g := scrolledOff(ov, n.Value); g != "" && !clearedAbove(ov[len(g):], n.Value, n.Caret) {
+		gone, ov, oc = g, ov[len(g):], max(0, oc-len(g))
+	}
+	at, del, ins = terminalChange(ov, n.Value, oc, n.Caret)
+	return gone, at, del, cutAtCaret(ins, at, runes(n.Value, n.Caret))
+}
+
 // clearedAbove reports whether the rows above the caret's went away with
 // nothing written, as by Ctrl+L: what is left of the text, ov, and nv
 // differ only in empty rows below the caret, the byte nc of nv. Told as

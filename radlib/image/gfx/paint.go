@@ -96,7 +96,7 @@ const lutN = 1024
 // canvases that paint elsewhere, such as on a GPU, and are to look the
 // same as a Surface.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 type GradientTable struct {
 	// Colors are the colours, with blue in the lowest byte, then green,
 	// red and alpha.
@@ -139,7 +139,7 @@ func (l *GradientTable) at(t float64, x, y int) uint32 {
 // GradientTableOptions are the fields of a gradient, such as a
 // [LinearGradient], that a GradientTable depends on besides the stops.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 type GradientTableOptions struct {
 	Unpremultiplied bool
 	Dither          bool
@@ -149,7 +149,7 @@ type GradientTableOptions struct {
 // opt stands for a gradient that sets neither field. It returns nil when
 // there are no stops, as such a gradient paints nothing.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable {
 	var set GradientTableOptions
 	if opt != nil {

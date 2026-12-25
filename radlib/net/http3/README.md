@@ -172,6 +172,7 @@ AltRoundTripper sends a request to an alternative endpoint addr ("host:port") wh
 
 ```go
 type AltRoundTripper interface {
+    // RoundTripAlt sends req to addr and returns the response.
     RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
 }
 ```

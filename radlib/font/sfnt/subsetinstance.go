@@ -25,8 +25,6 @@ const maxSubsetGlyf = 1 << 27
 // glyph the font does not have (that error also wraps ErrNoGlyph), when
 // the head or hhea table is missing or short, and when the outlines would
 // take more than 128 MiB.
-//
-// Experimental: new in 0.5.
 func (f *Font) SubsetInstance(order []GlyphID) ([]byte, error) {
 	if f.glyf == nil {
 		return nil, fmt.Errorf("%w: an instance without TrueType outlines", ErrUnsupported)

@@ -43,7 +43,7 @@ A section name without '/' matches the file name in the .editorconfig file's dir
 - '?' matches one character except '/';
 - "[name]" matches one character of name, "[\!name]" (or "[^name]") one character not in name and not '/'; name may hold ranges such as "a\-z". A '[' with no ']' after it, or with a '/' before its ']', is an ordinary character;
 - "\{s1,s2,s3\}" matches any of the strings, which may be empty and may hold globs and nested braces; braces without a comma ("\{a\}") and unbalanced braces are ordinary characters;
-- "\{num1..num2\}" matches an integer from num1 to num2 (either may be negative), written without leading zeros;
+- "\{num1..num2\}" matches an integer from num1 to num2 (either may be negative), written without leading zeros. "0" itself counts as a leading zero and never matches, as in the cores;
 - '\\' makes the next character ordinary ("\\\*", "\\[", "\\\{").
 
 Matching is case\-sensitive on every system, as in the cores on Unix (editorconfig\-vim folds case on Windows; this package does not guess from the operating system).
@@ -54,7 +54,9 @@ An .editorconfig file comes with a cloned repository, so it is untrusted. Files 
 
 ### Status
 
-Experimental: new in 0.3.0 (\#480) and not yet reviewed; the API may still change. Globs, parsing, precedence and the core defaults pass the EditorConfig core tests (editorconfig\-core\-test, vendored in testdata/core\-test) except the command\-line tests; behaviour beyond them follows editorconfig\-core\-py and the editorconfig\-vim core except where the package doc above says otherwise. Find is tested on Linux, and on GitHub's Windows and macOS machines, not by hand on either.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Globs, parsing, precedence and the core defaults pass the EditorConfig core tests (editorconfig\-core\-test, vendored in testdata/core\-test) except the command\-line tests; behaviour beyond them follows editorconfig\-core\-py and the editorconfig\-vim core except where the package doc above says otherwise. Find is tested on Linux, and on GitHub's Windows and macOS machines, not by hand on either.
 
 ## Index
 

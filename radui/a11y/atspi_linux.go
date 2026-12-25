@@ -397,8 +397,6 @@ func (a *Adapter) Active() bool { return !a.lost.Load() && (a.status.Load() || a
 // assistive technologies on or off (org.a11y.Status). A registry
 // (at-spi2-registryd) that restarts on a bus that stays up is not
 // noticed.
-//
-// Experimental: new in 0.6.
 func (a *Adapter) Done() <-chan struct{} { return a.done }
 
 func (a *Adapter) end() { a.endOnce.Do(func() { close(a.done) }) }

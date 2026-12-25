@@ -9,8 +9,6 @@ import (
 
 // ClipboardRequest says what Window.RequestClipboard reads. The zero
 // value reads the clipboard's text.
-//
-// Experimental: new in 0.6.
 type ClipboardRequest struct {
 	// Types are the MIME types wanted, best first; the first one that
 	// the clipboard has is read. Empty means MimeText, which gives the
@@ -28,13 +26,9 @@ type ClipboardRequest struct {
 }
 
 // DefaultClipboardStall is ClipboardRequest.Stall's default.
-//
-// Experimental: new in 0.6.
 const DefaultClipboardStall = 10 * time.Second
 
 // ClipboardEvent is the answer to Window.RequestClipboard.
-//
-// Experimental: new in 0.6.
 type ClipboardEvent struct {
 	// Window is the window that asked, ID what RequestClipboard returned
 	// and Primary the request's.
@@ -59,8 +53,6 @@ type ClipboardEvent struct {
 func (e ClipboardEvent) Target() *Window { return e.Window }
 
 // Errors a ClipboardEvent carries.
-//
-// Experimental: new in 0.6.
 var (
 	ErrNoClipboardData   = errors.New("window: the clipboard has nothing of the types asked for")
 	ErrClipboardStalled  = errors.New("window: the clipboard's owner stopped sending")
@@ -107,8 +99,6 @@ type clipRequester interface {
 //
 // On a closed window nothing is read and no answer comes. IDs start at
 // 1, so an app can use 0 for none.
-//
-// Experimental: new in 0.6.
 func (w *Window) RequestClipboard(q ClipboardRequest) int {
 	a := w.app
 	a.clipID++
@@ -162,8 +152,6 @@ func (w *Window) RequestClipboard(q ClipboardRequest) int {
 // CancelClipboard ends a read that RequestClipboard began; no
 // ClipboardEvent comes for it any more. It does nothing for an ID that
 // was answered, or that is another window's.
-//
-// Experimental: new in 0.6.
 func (w *Window) CancelClipboard(id int) {
 	w.app.endClipReads(func(r *clipRead) bool { return r.id == id && r.win == w })
 }

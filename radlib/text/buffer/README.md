@@ -1218,8 +1218,6 @@ func (s Snapshot) NextWordOptions(off int, o *segment.Options) int
 
 NextWordOptions is [Snapshot.NextWord](<#Snapshot.NextWord>) with options for finding words, such as a dictionary for Thai. A nil o is the same as NextWord.
 
-Experimental: new in 0.4.
-
 <a name="Snapshot.Offset"></a>
 ### func (Snapshot) Offset
 
@@ -1323,8 +1321,6 @@ func (s Snapshot) PrevWordOptions(off int, o *segment.Options) int
 
 PrevWordOptions is [Snapshot.PrevWord](<#Snapshot.PrevWord>) with options for finding words. A nil o is the same as PrevWord.
 
-Experimental: new in 0.4.
-
 <a name="Snapshot.ReadAt"></a>
 ### func (Snapshot) ReadAt
 
@@ -1396,8 +1392,6 @@ func (s Snapshot) WordAtOptions(off int, o *segment.Options) (start, end int)
 ```
 
 WordAtOptions is [Snapshot.WordAt](<#Snapshot.WordAt>) with options for finding words. A nil o is the same as WordAt.
-
-Experimental: new in 0.4.
 
 <a name="Snapshot.WriteTo"></a>
 ### func (Snapshot) WriteTo

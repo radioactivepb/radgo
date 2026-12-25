@@ -1051,8 +1051,6 @@ func (c *Conn) Sync() (*Callback, error)
 
 Sync sends wl\_display.sync: OnDone of the returned Callback runs when the server has processed every request sent before it. It is Roundtrip for a program that has its own Dispatch loop.
 
-Experimental: new in 0.6.
-
 <a name="Conn.Wake"></a>
 ### func (\*Conn) Wake
 
@@ -1587,7 +1585,7 @@ Sync asks the server to emit done on the returned callback once all earlier requ
 
 DmabufFeedback is zwp\_linux\_dmabuf\_feedback\_v1. The compositor sends a table of formats, the main device and then the tranches, best first: the device, flags and formats of each, and OnTrancheDone. OnDone ends the list. The whole of it can come again.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type DmabufFeedback struct {
@@ -1633,7 +1631,7 @@ Dispatch decodes event op for the DmabufFeedback (Object).
 
 DmabufManager is zwp\_linux\_dmabuf\_v1. Bind it at version 4: before that it has no feedback, and version 6 says some of it in another way.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type DmabufManager struct{ Proxy }
@@ -1689,7 +1687,7 @@ GetSurfaceFeedback asks the same for one surface. The answer changes when the su
 
 DmabufParams is zwp\_linux\_buffer\_params\_v1: a buffer in the making. It makes one buffer; destroy it after that.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type DmabufParams struct {
@@ -2184,6 +2182,7 @@ Object is a protocol object known to a Conn.
 
 ```go
 type Object interface {
+    // ID returns the object's protocol id.
     ID() uint32
     // Dispatch handles one event addressed to the object.
     Dispatch(opcode uint16, d *Decoder) error
@@ -2601,7 +2600,7 @@ SetSize sets the popup's window geometry size; both must be positive.
 
 Presentation is wp\_presentation.
 
-Experimental: new in 0.5.
+Experimental: only a test program of this module uses it yet.
 
 ```go
 type Presentation struct {
@@ -2643,7 +2642,7 @@ Feedback asks when the next commit of s is on the screen.
 
 PresentationFeedback is wp\_presentation\_feedback. One of its functions is called once, and then the object is gone.
 
-Experimental: new in 0.5.
+Experimental: only a test program of this module uses it yet.
 
 ```go
 type PresentationFeedback struct {
@@ -2667,7 +2666,7 @@ Dispatch decodes event op for the PresentationFeedback (Object).
 
 Presented says how a frame got on the screen.
 
-Experimental: new in 0.5.
+Experimental: only a test program of this module uses it yet.
 
 ```go
 type Presented struct {
@@ -2684,7 +2683,7 @@ type Presented struct {
 
 PresentedFlags are details of a [Presented](<#Presented>).
 
-Experimental: new in 0.5.
+Experimental: only a test program of this module uses it yet.
 
 ```go
 type PresentedFlags uint32
@@ -3501,8 +3500,6 @@ func (s *Surface) SetOpaqueRegion(r *Region) error
 
 SetOpaqueRegion says which part of the surface is opaque, so that the compositor needn't draw what is behind it; what is transparent there all the same comes out wrong. nil means nothing (the default). It takes effect with the next Commit. The region is copied, so it may be destroyed right away.
 
-Experimental: new in 0.6.
-
 <a name="SwipeGesture"></a>
 ## type SwipeGesture
 
@@ -3544,7 +3541,7 @@ Dispatch decodes event op for the SwipeGesture (Object). A short event calls no 
 
 SyncobjManager is wp\_linux\_drm\_syncobj\_manager\_v1.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type SyncobjManager struct{ Proxy }
@@ -3591,7 +3588,7 @@ ImportTimeline gives the compositor a DRM syncobj. It gets a copy of fd.
 
 SyncobjSurface is wp\_linux\_drm\_syncobj\_surface\_v1.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type SyncobjSurface struct{ Proxy }
@@ -3638,7 +3635,7 @@ SetReleasePoint names the point that the compositor signals when it is done with
 
 SyncobjTimeline is wp\_linux\_drm\_syncobj\_timeline\_v1.
 
-Experimental: new in 0.5.
+Experimental: made for package gfx/gpu, and may change with it.
 
 ```go
 type SyncobjTimeline struct{ Proxy }

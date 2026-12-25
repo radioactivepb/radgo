@@ -132,6 +132,7 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	}
 	// As Push for a modal layer.
 	r.closeMenus(func(*Layer) bool { return true })
+	r.dismissUnderModal()
 	// The dialog's Root is made first, on a host that draws nothing, so
 	// the dialog is measured where it will live and the window opens at
 	// its size. Work that attaching would start (a wizard page's) waits

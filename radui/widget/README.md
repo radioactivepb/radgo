@@ -7310,7 +7310,7 @@ NewColorButton returns a button showing c.
 func (b *ColorButton) Access(c *AccessContext)
 ```
 
-Access describes the button as one that opens a colour picker, named by its colour in hex (such as \#1a73e8), expandable, and expanded while the picker shows.
+Access describes the button as one that opens a colour picker, named by its colour in hex (such as \#1a73e8; with a Label or form label, by that, its value the hex), expandable, and expanded while the picker shows.
 
 <a name="ColorButton.AccessRequest"></a>
 ### func (\*ColorButton) AccessRequest
@@ -8070,7 +8070,7 @@ NewDatePicker returns a picker showing sel; a zero sel shows the placeholder unt
 func (d *DatePicker) Access(c *AccessContext)
 ```
 
-Access describes the picker as a combo box named by its date, expandable, and expanded while the calendar shows.
+Access describes the picker as a combo box named by its date (with a Label or form label, named by that, its value the date), expandable, and expanded while the calendar shows.
 
 <a name="DatePicker.AccessRequest"></a>
 ### func (\*DatePicker) AccessRequest
@@ -9615,7 +9615,7 @@ NewDropdown returns a dropdown with option sel chosen; a sel outside options sho
 func (d *Dropdown) Access(c *AccessContext)
 ```
 
-Access describes the Dropdown to assistive technology (Accessible): a combo box named by its chosen option, expandable, and expanded while its menu shows.
+Access describes the Dropdown to assistive technology (Accessible): a combo box named by its chosen option (with a Label or form label, named by that, its value the option), expandable, and expanded while its menu shows.
 
 <a name="Dropdown.AccessRequest"></a>
 ### func (\*Dropdown) AccessRequest
@@ -12882,6 +12882,9 @@ type Layer struct {
     Dismiss func()
     // Owner, if set, is the widget the layer belongs to, such as the
     // button that opened it: the layer inherits its theme (Base.Theme).
+    // A layer with a Dismiss is dismissed when an Owner that was shown
+    // at Push has left the tree or been hidden, so a context menu or a
+    // popover does not outlive its row or dialog.
     Owner Widget
     // Place, if set, positions the layer instead of Anchor, Pos and
     // Center: it gets the layer's measured size and the window's size
@@ -14150,7 +14153,9 @@ type MenuItem struct {
     // "Ctrl+" means the Control key on every platform. A label that parses
     // is shown, and read out to screen readers, in the platform's form
     // (window.Shortcut.String: "⌘S" or "Ctrl+S"); any other text is shown
-    // as written and binds nothing.
+    // as written and binds nothing. A shortcut that is a character
+    // ("N", "Space", "Shift+M") does not run while that character is
+    // typed into a text widget (see Root.OnKey).
     Shortcut string
     Action   func()
     Disabled bool
@@ -16289,6 +16294,11 @@ type Root struct {
     // Menu key and Shift+F10 open the focused widget's context menu,
     // Escape dismisses a layer).
     //
+    // A press that types a character into the focused text widget (a
+    // TextInputClient that is not read-only) runs no shortcut: a menu
+    // item or action bound to "N" or "Space" waits until the keyboard is
+    // elsewhere. OnKey still sees it.
+    //
     // A keypad key keeps its own Key (KeyKP7) here and in every widget
     // and shortcut first. When none of them used a press that navigates
     // (KeyEvent.NavKey, such as Home with Num Lock off), it is sent again
@@ -17025,7 +17035,7 @@ func (r *Root) Push(l *Layer)
 
 Push shows l above the content and every layer already shown. The Root takes l.Widget into its tree, and on a platform with popups opens it as one when Root.NativePopups allows (see Layer). Pop removes it.
 
-A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
+A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it, and dismisses the popovers, except those that the user's input opened it from (a button in a popover that asks "Delete?"). Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
 <a name="Root.ReducedMotion"></a>
 ### func (\*Root) ReducedMotion
@@ -22623,7 +22633,8 @@ type TextField struct {
     // Suggest, if set, offers completions in a list under the field as
     // the user types: after each edit of the user's it is called with
     // the text and the caret's byte offset, and the list shows what it
-    // returns (none closes it; at most 500 are kept). Down or Alt+Down
+    // returns (none closes it; at most 500 are kept). The list shows
+    // as many rows as fit below or above the field. Down or Alt+Down
     // asks for and opens the list without an edit. While it shows, Up
     // and Down move the highlight, Enter or a click puts the
     // highlighted suggestion in (Suggestion.Insert over its Start..End,
@@ -23900,7 +23911,7 @@ SetChildren replaces the bar's items, keeping the window buttons.
 <a name="Toast"></a>
 ## type Toast
 
-Toast is a short, non\-blocking message shown at the bottom of the window, such as "Note deleted" with an Undo action. Show one with Root.ShowToast or Base.ShowToast; several stack upwards, newest at the bottom.
+Toast is a short, non\-blocking message shown at the bottom of the window, such as "Note deleted" with an Undo action. Show one with Root.ShowToast or Base.ShowToast; several stack upwards, newest at the bottom. A click on a toast leaves the keyboard where it is, and a new toast goes above an open dialog.
 
 ```go
 type Toast struct {
@@ -23923,7 +23934,8 @@ type Toast struct {
     // OnClose is called once the toast is gone, however it closed.
     OnClose func()
     // Content, if set, is shown instead of Text and Icon: any widget,
-    // for progress bars or richer messages.
+    // for progress bars or richer messages. Screen readers announce
+    // Text, or without it the labels in Content.
     Content Widget
 }
 ```

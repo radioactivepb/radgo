@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -10,7 +12,8 @@ import (
 // Toast is a short, non-blocking message shown at the bottom of the
 // window, such as "Note deleted" with an Undo action. Show one with
 // Root.ShowToast or Base.ShowToast; several stack upwards, newest at
-// the bottom.
+// the bottom. A click on a toast leaves the keyboard where it is, and a
+// new toast goes above an open dialog.
 type Toast struct {
 	// Text is the message.
 	Text string
@@ -31,7 +34,8 @@ type Toast struct {
 	// OnClose is called once the toast is gone, however it closed.
 	OnClose func()
 	// Content, if set, is shown instead of Text and Icon: any widget,
-	// for progress bars or richer messages.
+	// for progress bars or richer messages. Screen readers announce
+	// Text, or without it the labels in Content.
 	Content Widget
 }
 
@@ -49,6 +53,8 @@ func (r *Root) ShowToast(t Toast) (close func()) {
 			return gfx.Point{X: (win.W - s.W) / 2, Y: win.H - s.H - 16}
 		}}
 		r.Push(st.layer)
+	} else {
+		r.raiseLayer(st.layer)
 	}
 	card.startTimer()
 	r.Invalidate()
@@ -80,6 +86,29 @@ func (b *Base) ShowToast(t Toast) (close func()) {
 type toastStack struct {
 	Flex
 	layer *Layer
+}
+
+// HitTest leaves the room between and beside the cards to what is below.
+func (s *toastStack) HitTest(p gfx.Point) bool {
+	for _, c := range s.Children() {
+		if contains(c.WidgetBase().rect, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// raiseLayer moves l above a modal layer that was pushed after it, so
+// that what it shows next can be seen and clicked.
+func (r *Root) raiseLayer(l *Layer) {
+	i := slices.Index(r.layers, l)
+	if i < 0 || !slices.ContainsFunc(r.layers[i+1:], func(l *Layer) bool { return l.Modal }) {
+		return
+	}
+	r.layers = append(slices.Concat(r.layers[:i], r.layers[i+1:]), l)
+	r.needLayout, r.dirty = true, true
+	r.damageAll()
+	r.updateHover()
 }
 
 func (s *toastStack) remove(c *toastCard) {
@@ -262,4 +291,21 @@ func (c *toastCard) Event(e Event) bool {
 func (c *toastCard) Access(ac *AccessContext) {
 	ac.Node.Role = a11y.RoleAlert
 	ac.Node.Name = c.t.Text
+	if ac.Node.Name == "" && c.t.Content != nil {
+		// Adapters announce the name: without one a toast says nothing.
+		var says []string
+		Walk(c.t.Content, func(w Widget) bool {
+			b := w.WidgetBase()
+			if b.hidden {
+				return false
+			}
+			if l, ok := w.(*Label); ok && b.Label == "" {
+				says = append(says, l.text)
+			} else if b.Label != "" {
+				says = append(says, b.Label)
+			}
+			return true
+		})
+		ac.Node.Name = strings.Join(says, ", ")
+	}
 }

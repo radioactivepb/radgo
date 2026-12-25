@@ -356,9 +356,13 @@ func (r *Reader) give(pcm []float32, n int64) {
 // frame, as the format wants it, so that the samples from there on are nearly
 // the same as without the seek. A position past the end is the end. It
 // returns an error that matches audio.ErrNotSeekable, and changes nothing,
-// when the input cannot seek.
+// when the input cannot seek. A negative frame is an error and changes nothing
+// either.
 func (r *Reader) SeekFrame(frame int64) error {
-	frame = min(max(frame, 0), maxSeek)
+	if _, ok := r.t.dm.(media.Seeker); ok && frame < 0 {
+		return errors.New("opus: negative frame")
+	}
+	frame = min(frame, maxSeek)
 	err := r.t.seek(frame)
 	if h := r.t.link().head; err == nil && (h.channels != r.format.Channels || h.layout != r.format.Layout) {
 		err = errChange

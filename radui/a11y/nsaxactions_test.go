@@ -184,6 +184,16 @@ func TestDialogText(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
+	// The pieces of a list item's text are not said again after it.
+	list := &Node{Name: "Note", Role: RoleDialog}
+	items := nodes(list, &Node{Role: RoleList}, &Node{Role: RoleListItem, Name: "• read the guide first", Text: &Text{}},
+		label("• read the"), label("first"))
+	list.Children = []uint64{3}
+	items.Nodes[3].Children = []uint64{4}
+	items.Nodes[4].Children = []uint64{5, 6}
+	if got := dialogText(items, list, "dialog"); got != "Note dialog. • read the guide first" {
+		t.Errorf("list item pieces: %q", got)
+	}
 	// A tree that goes round is walked once.
 	d := &Node{Name: "Loop"}
 	l := label("x")

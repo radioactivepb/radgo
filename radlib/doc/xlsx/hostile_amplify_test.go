@@ -67,9 +67,7 @@ func ampCost(t *testing.T, maxMB uint64, maxTime time.Duration, f func()) {
 	var a, b runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&a)
-	start := time.Now()
-	f()
-	d := time.Since(start)
+	d := testutil.Cost(f)
 	runtime.ReadMemStats(&b)
 	if testutil.RaceEnabled {
 		maxTime *= 10

@@ -4,19 +4,30 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/unicode/linebreak"
+	"git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
-// lineWidth is the width WritePO wraps strings at, as msgcat and msgmerge
-// do by default.
+// lineWidth is the width, in columns, that WritePO wraps lines at, as
+// msgcat and msgmerge do by default.
 const lineWidth = 79
 
 // WritePO writes f as a PO file: the header (when it is not zero), then
 // each entry, separated by blank lines. Long strings and strings with
-// inner newlines are split over several lines as GNU gettext's tools do,
-// at 79 columns and after each "\n". An entry with IDPlural (or more
+// inner newlines are split over several lines as GNU gettext's tools
+// split them: after each "\n", and, unless the entry is flagged
+// "no-wrap", at UAX #14 break opportunities to stay within 79 columns,
+// East Asian wide characters counting two. Where gettext 0.21 departs
+// from today's UAX #14, WritePO follows gettext: it also breaks between
+// ".", ",", ":" or ";" and a letter, and not between a quotation mark
+// and an opening bracket. An entry with IDPlural (or more
 // than one Str) is written with msgid_plural and msgstr[N]; one without
 // Str gets an empty msgstr.
 func (f *File) WritePO(w io.Writer) error {
@@ -47,7 +58,11 @@ func writeEntry(w *bufio.Writer, e *Entry, header bool) {
 		}
 	}
 	for _, c := range e.ExtractedComments {
-		w.WriteString("#. " + oneLine(c) + "\n")
+		if c == "" {
+			w.WriteString("#.\n")
+		} else {
+			w.WriteString("#. " + oneLine(c) + "\n")
+		}
 	}
 	if len(e.References) > 0 {
 		line := "#:"
@@ -68,6 +83,11 @@ func writeEntry(w *bufio.Writer, e *Entry, header bool) {
 		}
 		w.WriteString("#, " + strings.Join(fl, ", ") + "\n")
 	}
+	// msgcat leaves the strings of a "no-wrap" entry as long as they are.
+	room := lineWidth - 2 // between the quotes
+	if slices.Contains(e.Flags, "no-wrap") {
+		room = math.MaxInt32
+	}
 	prefix := ""
 	if e.Obsolete {
 		prefix = "#~ "
@@ -77,24 +97,24 @@ func writeEntry(w *bufio.Writer, e *Entry, header bool) {
 		prev = "#~| "
 	}
 	if e.PrevContext != "" {
-		writeString(w, prev, "msgctxt", e.PrevContext)
+		writeString(w, prev, "msgctxt", e.PrevContext, room)
 	}
 	if e.PrevID != "" {
-		writeString(w, prev, "msgid", e.PrevID)
+		writeString(w, prev, "msgid", e.PrevID, room)
 	}
 	if e.PrevIDPlural != "" {
-		writeString(w, prev, "msgid_plural", e.PrevIDPlural)
+		writeString(w, prev, "msgid_plural", e.PrevIDPlural, room)
 	}
 	if e.Context != "" {
-		writeString(w, prefix, "msgctxt", e.Context)
+		writeString(w, prefix, "msgctxt", e.Context, room)
 	}
 	id := e.ID
 	if header {
 		id = ""
 	}
-	writeString(w, prefix, "msgid", id)
+	writeString(w, prefix, "msgid", id, room)
 	if e.IDPlural != "" || len(e.Str) > 1 {
-		writeString(w, prefix, "msgid_plural", e.IDPlural)
+		writeString(w, prefix, "msgid_plural", e.IDPlural, room)
 		n := len(e.Str)
 		if n == 0 {
 			n = 2
@@ -104,7 +124,7 @@ func writeEntry(w *bufio.Writer, e *Entry, header bool) {
 			if i < len(e.Str) {
 				s = e.Str[i]
 			}
-			writeString(w, prefix, "msgstr["+strconv.Itoa(i)+"]", s)
+			writeString(w, prefix, "msgstr["+strconv.Itoa(i)+"]", s, room)
 		}
 		return
 	}
@@ -112,96 +132,140 @@ func writeEntry(w *bufio.Writer, e *Entry, header bool) {
 	if len(e.Str) > 0 {
 		s = e.Str[0]
 	}
-	writeString(w, prefix, "msgstr", s)
+	writeString(w, prefix, "msgstr", s, room)
 }
 
 // oneLine keeps a comment on one line.
 func oneLine(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 
-// writeString writes `prefix keyword "s"`, wrapped when it is long or has
-// inner newlines.
-func writeString(w *bufio.Writer, prefix, kw, s string) {
+// writeString writes `prefix keyword "s"`, split into lines as GNU
+// gettext's tools split it: after each "\n", and at UAX #14 break
+// opportunities (see wrap) where the text between a line's quotes would
+// be wider than room columns, less the prefix.
+func writeString(w *bufio.Writer, prefix, kw, s string, room int) {
+	portions := strings.SplitAfter(s, "\n")
+	if n := len(portions); n > 1 && portions[n-1] == "" {
+		portions = portions[:n-1]
+	}
+	room -= len(prefix)
+	// The keyword's line holds the string only when no line break is
+	// needed there; otherwise it gets "" and the lines follow.
 	head := prefix + kw + " "
-	chunks := wrap(s, lineWidth-len(prefix))
-	if len(chunks) == 1 && len(head)+len(chunks[0])+2 <= lineWidth {
-		w.WriteString(head + `"` + chunks[0] + "\"\n")
-		return
+	if len(portions) == 1 {
+		text, fixed := escape(portions[0])
+		if len(wrap(text, fixed, room, len(kw)+1)) == 1 {
+			w.WriteString(head + `"` + text + "\"\n")
+			return
+		}
 	}
 	w.WriteString(head + "\"\"\n")
-	for _, c := range chunks {
-		w.WriteString(prefix + `"` + c + "\"\n")
+	for _, portion := range portions {
+		text, fixed := escape(portion)
+		for _, c := range wrap(text, fixed, room, 0) {
+			w.WriteString(prefix + `"` + c + "\"\n")
+		}
 	}
 }
 
-// wrap escapes s and splits it into chunks: after each "\n", and where a
-// chunk with its quotes would be wider than width, after its last space
-// (or anywhere between escapes when it has none).
-func wrap(s string, width int) []string {
-	max := width - 2 // the quotes
-	if max < 8 {
-		max = 8
-	}
-	var chunks []string
-	var cur strings.Builder
-	lastSpace := -1 // byte length of cur after its last space
+// escape returns s as it stands between the quotes of a PO string, and
+// for each byte offset of that text whether a line must not be broken
+// there: inside an escape, and before a final \n.
+func escape(s string) (string, []bool) {
+	b := make([]byte, 0, len(s)+2)
+	fixed := make([]bool, 0, len(s)+2)
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
 		tok := s[i : i+n]
-		if r == utf8.RuneError && n == 1 {
+		switch {
+		case r == utf8.RuneError && n == 1:
 			tok = fmt.Sprintf("\\%03o", s[i])
-		} else {
-			tok = escape(r, tok)
+		case r == '"':
+			tok = `\"`
+		case r == '\\':
+			tok = `\\`
+		case r == '\n':
+			tok = `\n`
+		case r == '\t':
+			tok = `\t`
+		case r == '\r':
+			tok = `\r`
+		case r == '\a':
+			tok = `\a`
+		case r == '\b':
+			tok = `\b`
+		case r == '\f':
+			tok = `\f`
+		case r == '\v':
+			tok = `\v`
+		case r < 0x20 || r == 0x7f:
+			tok = fmt.Sprintf("\\%03o", r)
+		}
+		escaped := len(tok) != n
+		b = append(b, tok...)
+		fixed = append(fixed, r == '\n' && i+n == len(s))
+		for j := 1; j < len(tok); j++ {
+			fixed = append(fixed, escaped)
 		}
 		i += n
-		if cur.Len()+len(tok) > max && cur.Len() > 0 {
-			text := cur.String()
-			if lastSpace > 0 && lastSpace < len(text) {
-				chunks = append(chunks, text[:lastSpace])
-				rest := text[lastSpace:]
-				cur.Reset()
-				cur.WriteString(rest)
-			} else {
-				chunks = append(chunks, text)
-				cur.Reset()
-			}
-			lastSpace = -1
-		}
-		cur.WriteString(tok)
-		if r == ' ' {
-			lastSpace = cur.Len()
-		}
-		if r == '\n' && i < len(s) {
-			chunks = append(chunks, cur.String())
-			cur.Reset()
-			lastSpace = -1
-		}
 	}
-	return append(chunks, cur.String())
+	return string(b), fixed
 }
 
-func escape(r rune, tok string) string {
-	switch r {
-	case '"':
-		return `\"`
-	case '\\':
-		return `\\`
-	case '\n':
-		return `\n`
-	case '\t':
-		return `\t`
-	case '\r':
-		return `\r`
-	case '\a':
-		return `\a`
-	case '\b':
-		return `\b`
-	case '\f':
-		return `\f`
-	case '\v':
-		return `\v`
+// wrap splits escaped text into lines of at most room columns, the first
+// starting at column col, as gettext's width-limited line breaker does:
+// each piece between two break opportunities goes to the next line when
+// it does not fit, and a piece wider than a line stays whole.
+func wrap(text string, fixed []bool, room, col int) []string {
+	var lines []string
+	start, last := 0, 0 // the current line, and the last break seen
+	piece, seen := 0, 0 // the columns of text[last:seen]
+	end := func() {
+		if last > start && col+piece > room {
+			lines = append(lines, text[start:last])
+			start, col = last, 0
+		}
 	}
-	if r < 0x20 || r == 0x7f {
-		return fmt.Sprintf("\\%03o", r)
+	at := func(p int) {
+		if p < len(text) && (fixed[p] || quoteThenOpen(text, p)) {
+			return
+		}
+		piece += columns(text[seen:p])
+		seen = p
+		end()
+		if p < len(text) {
+			col, piece, last = col+piece, 0, p
+		}
 	}
-	return tok
+	b := linebreak.NewBreaker(text)
+	done := 0
+	for {
+		p, _ := b.Next()
+		if p < 0 {
+			break
+		}
+		// gettext also breaks between ".,:;" and a letter ("org." /
+		// "freedesktop"), which UAX #14 keeps together.
+		for q := done + 1; q < p; q++ {
+			if strings.IndexByte(".,:;", text[q-1]) >= 0 {
+				if r, _ := utf8.DecodeRuneInString(text[q:]); unicode.IsLetter(r) {
+					at(q)
+				}
+			}
+		}
+		at(p)
+		done = p
+	}
+	return append(lines, text[start:])
 }
+
+// quoteThenOpen reports whether p parts a quotation mark from an
+// opening bracket, with only spaces between: "“%s” (". gettext keeps
+// them together, the rule of UAX #14 before Unicode 15.1.
+func quoteThenOpen(text string, p int) bool {
+	next, _ := utf8.DecodeRuneInString(text[p:])
+	prev, _ := utf8.DecodeLastRuneInString(strings.TrimRight(text[:p], " "))
+	return linebreak.Class(next) == "OP" && linebreak.Class(prev) == "QU"
+}
+
+// columns counts the terminal columns of s, rune by rune, as gettext does.
+func columns(s string) int { return width.Runes(s) }

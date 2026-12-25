@@ -71,7 +71,8 @@ func TestFileURIUnix(t *testing.T) {
 func TestFilePathUnix(t *testing.T) {
 	ok := map[string]string{
 		"file://localhost/etc/x": "/etc/x",
-		"FILE:///a%2Fb":          "/a/b",
+		"FILE:///a%20b":          "/a b",
+		"file:///a?b#c%zz":       "/a",
 		"file:/short/form":       "/short/form",
 	}
 	for u, want := range ok {
@@ -79,7 +80,8 @@ func TestFilePathUnix(t *testing.T) {
 			t.Errorf("filePath(%q) = %q, %v; want %q", u, got, err, want)
 		}
 	}
-	for _, u := range []string{"https://x/y", "file://server/share", "file:rel", "file:///a%00b", "file:///%zz", "mailto:x"} {
+	for _, u := range []string{"https://x/y", "file://server/share", "file:rel", "file:///a%00b", "file:///%zz", "mailto:x",
+		"file:///a%2Fb", "file:///tmp/x%2f..%2F..%2Fetc"} {
 		if _, err := filePath(u, false, true); !errors.Is(err, ErrNotFile) {
 			t.Errorf("filePath(%q): err=%v", u, err)
 		}

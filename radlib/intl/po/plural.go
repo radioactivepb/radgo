@@ -39,8 +39,10 @@ const germanic = "nplurals=2; plural=(n != 1);"
 // "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);".
 // The expression is GNU gettext's C subset: the variable n, decimal
 // constants, parentheses, ! (unary), * / %, + -, < > <= >=, == !=, &&, ||
-// and ?:, with C precedence. An invalid header returns an error wrapping
-// ErrPluralForms.
+// and ?:, with C precedence. What follows once both nplurals and plural
+// have been read is ignored, as gettext ignores it (real headers end in
+// a stray "\n" written out as two characters). An invalid header returns
+// an error wrapping ErrPluralForms.
 func ParsePluralForms(s string) (*PluralForms, error) {
 	var nplurals, expr string
 	var haveN, haveE bool
@@ -58,6 +60,9 @@ func ParsePluralForms(s string) (*PluralForms, error) {
 			nplurals, haveN = strings.TrimSpace(v), true
 		case "plural":
 			expr, haveE = strings.TrimSpace(v), true
+		}
+		if haveN && haveE {
+			break
 		}
 	}
 	if !haveN || !haveE {

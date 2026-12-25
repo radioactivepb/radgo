@@ -116,4 +116,5 @@ type Page struct {
 	// does not grow with what every page points at.
 	icc, xmp, jpegTables entry
 	bpsErr               error // BitsPerSample values that differ
+	noPhotometric        bool  // no PhotometricInterpretation tag
 }

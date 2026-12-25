@@ -155,7 +155,8 @@ func (p *Painter) end(c *Canvas, ok bool) {
 }
 
 // rest gives back the pictures that weren't drawn for a while, and comes
-// again as long as there are too many.
+// again as long as there are too many of which some can go. After that the
+// next frame starts it.
 func (p *Painter) rest() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -163,14 +164,14 @@ func (p *Painter) rest() {
 		return
 	}
 	size := p.size
-	p.evict(false, p.limit/restShare, time.Now().Add(-p.restIn))
+	more := p.evict(false, p.limit/restShare, time.Now().Add(-p.restIn))
 	if p.size != size {
 		// Without another frame nobody else would have the card do it.
 		if d, ok := p.dev.(interface{ Idle() (bool, error) }); ok {
 			_, _ = d.Idle() // whoever draws finds out about an error
 		}
 	}
-	if p.resting = nil; p.size > p.limit/restShare {
+	if p.resting = nil; more {
 		p.resting = time.AfterFunc(p.restIn/4, p.rest)
 	}
 }
@@ -234,8 +235,9 @@ func (p *Painter) freeSpares(before uint64) {
 // evict drops pictures, or shadows, those first that weren't used for
 // longest, until the others have at most size bytes. Pages of pictures go
 // as a whole. If before isn't zero, those that were used since then stay, and
-// so do those that were used last.
-func (p *Painter) evict(shadows bool, size int, before time.Time) {
+// so do those that were used last. It reports whether some stay that can go
+// later without another frame.
+func (p *Painter) evict(shadows bool, size int, before time.Time) (more bool) {
 	type old struct {
 		used uint64
 		seen time.Time
@@ -260,8 +262,16 @@ func (p *Painter) evict(shadows bool, size int, before time.Time) {
 	}
 	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(a.used, b.used) })
 	for _, x := range all {
-		if *total <= size || !before.IsZero() && (!x.seen.Before(before) || x.used == all[len(all)-1].used) {
+		if *total <= size {
 			break
+		}
+		if !before.IsZero() {
+			if x.used == all[len(all)-1].used {
+				break
+			}
+			if !x.seen.Before(before) {
+				return true
+			}
 		}
 		if x.page != nil {
 			p.drop(&p.colours, x.page)
@@ -269,6 +279,7 @@ func (p *Painter) evict(shadows bool, size int, before time.Time) {
 			p.forget(x.key).Free()
 		}
 	}
+	return false
 }
 
 // reuse returns the texture of the picture of w x h pixels that wasn't used

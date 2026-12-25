@@ -241,17 +241,21 @@ func (d *Device) collect() error {
 	b.Reset()
 	if n > 0 {
 		// They are done, but Vulkan wants to hear it from the fences. A
-		// fence may follow a moment later; then the frames stay for now.
-		p, fences := chelper.Slice[uint64](b, n)
-		for i, f := range d.flying[:n] {
-			fences[i] = f.fence
+		// fence may follow a moment later; then its frame and the later ones
+		// stay for now. Those before it don't: one of long ago would pass
+		// for slow.
+		said := make([]chelper.Result, 0, maxFlying+extra)
+		for _, f := range d.flying[:n] {
+			p, fence := chelper.New[uint64](b)
+			*fence = f.fence
+			said = append(said, b.Call(d.dv.WaitForFences, d.dev, 1, uint64(p), 1, 0).Check())
 		}
-		r := b.Call(d.dv.WaitForFences, d.dev, uint64(n), uint64(p), 1, 0).Check()
 		if err := d.run(b, 0); err != nil {
 			return d.fail(err)
 		}
-		if r.Int32() == resultTimeout {
-			n = 0
+		n = 0
+		for n < len(said) && said[n].Int32() != resultTimeout {
+			n++
 		}
 		for _, f := range d.flying[:n] {
 			f.recycle()

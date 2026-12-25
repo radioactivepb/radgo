@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
@@ -337,7 +338,7 @@ func TestLargePictureTiles(t *testing.T) {
 
 	// What isn't kept any more leaves nothing behind.
 	p.mu.Lock()
-	p.evict(false, 0)
+	p.evict(false, 0, time.Time{})
 	p.mu.Unlock()
 	if len(p.places) != 0 || p.size != 0 {
 		t.Errorf("%d places, %d bytes", len(p.places), p.size)

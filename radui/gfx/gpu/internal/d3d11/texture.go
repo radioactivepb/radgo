@@ -34,6 +34,7 @@ func (t *texture) Free() {
 	if !t.freed {
 		t.freed = true
 		t.release()
+		t.d.flush = true
 	}
 }
 

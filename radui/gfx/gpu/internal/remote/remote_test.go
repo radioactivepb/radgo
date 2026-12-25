@@ -221,6 +221,8 @@ func (d *fake) Err() error {
 	return d.err
 }
 
+func (d *fake) Idle() (bool, error) { return true, d.trouble("idle") }
+
 func (d *fake) Close() { _ = d.trouble("close") }
 
 type fakeTicket struct{ d *fake }
@@ -694,6 +696,20 @@ func TestMemoryShrinks(t *testing.T) {
 	}
 	if len(d.free) != 4 || held > 2*large {
 		t.Errorf("%d frames hold %d bytes", len(d.free), held)
+	}
+}
+
+// Freed textures are given back without another frame: the driver is asked to.
+func TestFreeAtRest(t *testing.T) {
+	d := openFake(t, "lose idle 1")
+	texture8(t, d, 10, 10).Free()
+	for end := time.Now().Add(10 * time.Second); d.Err() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the driver wasn't asked")
+		}
+	}
+	if err := d.Err(); !strings.Contains(err.Error(), "fell out") {
+		t.Error(err)
 	}
 }
 

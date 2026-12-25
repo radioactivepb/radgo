@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -13,6 +14,7 @@ import (
 type budget struct {
 	device.Device
 	left int
+	made int // textures
 	live map[device.Texture]bool
 }
 
@@ -36,6 +38,7 @@ func (b *budget) NewTexture(f device.Format, w, h int, target bool) (device.Text
 		return nil, err
 	}
 	b.left -= bytesOf(t)
+	b.made++
 	x := &budgetTexture{t, b}
 	b.live[x] = true
 	return x, nil
@@ -217,4 +220,72 @@ func TestFilterDraws(t *testing.T) {
 		t.Errorf("%d draws are counted as %d", n, c.draws)
 	}
 	end(t, c)
+}
+
+// leaf draws a new picture of 200 x 200 pixels, 160 kB, in each of n frames.
+func leaf(t *testing.T, b *budget, c *Canvas, n int) (last *gfx.Surface) {
+	t.Helper()
+	for i := range n {
+		s := gfx.NewSurface(200, 200)
+		cover(s, gfx.RGB(uint8(i), uint8(i>>8), 77))
+		begin(t, c)
+		c.DrawImage(s, gfx.Rect{W: 200, H: 200})
+		end(t, c)
+		if n, worst := difference(b.pixels(t, c), s, 0); n > 0 {
+			t.Fatalf("picture %d: %d pixels, %s", i, n, worst)
+		}
+		last = s
+	}
+	return last
+}
+
+// Pictures of one size that follow each other use the same textures again
+// when the limit is reached.
+func TestPicturesReuse(t *testing.T) {
+	b := newBudget(t, 1<<30)
+	p := New(b, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 200, 200)
+	defer c.Close()
+	leaf(t, b, c, 100)
+	const fit = 1<<20/(200*200*4) + 1 // and the canvas
+	if b.made > fit {
+		t.Errorf("%d textures made for 100 pictures, want %d", b.made, fit)
+	}
+	if n := p.CacheBytes(); n > 1<<20 || n < 1<<20*3/4 {
+		t.Errorf("%d bytes are kept", n)
+	}
+}
+
+// What wasn't drawn for a while goes without another frame, but for the last
+// pictures.
+func TestPicturesRest(t *testing.T) {
+	b := newBudget(t, 1<<30)
+	p := New(b, 1<<20)
+	p.restIn = 50 * time.Millisecond
+	defer p.Close()
+	c := newCanvas(t, p, 200, 200)
+	defer c.Close()
+	last := leaf(t, b, c, 6)
+	for end := time.Now().Add(10 * time.Second); p.CacheBytes() > 1<<20/restShare; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d bytes are still kept", p.CacheBytes())
+		}
+	}
+	p.mu.Lock()
+	live := len(b.live)
+	p.mu.Unlock()
+	if live != 2 {
+		t.Errorf("%d textures live, want the canvas and one picture", live)
+	}
+	made := b.made
+	begin(t, c)
+	c.DrawImage(last, gfx.Rect{W: 200, H: 200})
+	end(t, c)
+	if b.made != made {
+		t.Error("the last picture had gone too")
+	}
+	if n, worst := difference(b.pixels(t, c), last, 0); n > 0 {
+		t.Errorf("%d pixels, %s", n, worst)
+	}
 }

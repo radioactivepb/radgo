@@ -165,10 +165,11 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 	if err := d.draw(df); err != nil {
 		return nil, err
 	}
-	t, err := d.newTicket()
+	t, err := d.newTicket() // which flushes
 	if err != nil {
 		return nil, d.fail(err)
 	}
+	d.flush = false
 	d.report()
 	if len(d.flying) == 0 {
 		d.looked = time.Now()
@@ -215,13 +216,18 @@ func (d *Device) count(now time.Time) {
 }
 
 // Idle reports whether the card has drawn all frames. The error says if it
-// failed.
+// failed. It has Direct3D give back the memory of freed textures, which
+// otherwise waits for the next frame.
 func (d *Device) Idle() (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	err := d.collect()
 	if err == nil {
 		err = d.removed()
+	}
+	if err == nil && d.flush {
+		d.flush = false
+		d.ctx.call(ctxFlush)
 	}
 	return len(d.flying) == 0, err
 }

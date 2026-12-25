@@ -61,8 +61,9 @@
 // notes are Manifest.Notes, and Trial.Notes after the restart.
 //
 // Limits: a version is offered only when it is newer than the running
-// one (Compare), which stops rollbacks to old signed releases, but a
-// server can still withhold new releases; use the trusted comment or
+// one (Compare), and by a Checker only when it is not older than one
+// installed and awaiting restart, which stops rollbacks to old signed
+// releases, but a server can still withhold new releases; use the trusted comment or
 // Manifest.Date if that matters. The directory swap for .app bundles is
 // two renames, not one atomic exchange.
 //

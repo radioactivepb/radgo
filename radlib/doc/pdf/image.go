@@ -51,6 +51,14 @@ type ImageOptions struct {
 	// is still an *image.Alpha. To get a soft mask by itself, decode the
 	// stream that the image's /SMask entry refers to.
 	NoMask bool
+
+	// MaxStreamSize stands for Options.MaxStreamSize for the streams of
+	// this image (its data, unpacked samples, masks, colour table and
+	// profile), so that a scan may be larger than the reader's limit
+	// allows other streams. Zero keeps the reader's. A negative value
+	// means no limit, for trusted files only, as in Options.
+	// Options.MaxDecodeTotal still applies.
+	MaxStreamSize int64
 }
 
 // maxImagePixels is the limit when there is none: pixels whose bytes an
@@ -120,7 +128,7 @@ func (o *ImageOptions) maxPixels() int64 {
 // 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
-// and Options.MaxDecodeTotal, whether the data has them all or not, and a
+// (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the data has them all or not, and a
 // pixel counts as at least half a byte against the total, one of a JBIG2
 // image as a byte more. The masks and
 // colour tables of an image (and the profile, in ImageICC) are counted
@@ -174,7 +182,8 @@ func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error) 
 // result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for
 // a CMYK image with a mask, decode with NoMask, since the mask makes
 // DecodeImage convert it. A profile inside the JPEG itself is not looked
-// for. Of opt, only Resources is used, as in DecodeImage. The errors are
+// for. Of opt, only Resources and MaxStreamSize are used, as in
+// DecodeImage. The errors are
 // those of ReadStream and, for the colour space, of DecodeImage.
 func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
 	d := newImageDecoder(r, s, opt)
@@ -190,7 +199,7 @@ func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
 	p := r.plan(s)
 	r.mu.Unlock()
 	if n := len(p.steps); n > 0 && p.steps[n-1].name == "DCTDecode" {
-		data, _, err := r.runPlan(&p, true, d.ps)
+		data, _, err := r.runPlan(&p, true, d.ps, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -221,6 +230,10 @@ func newImageDecoder(r *Reader, s *Stream, opt *ImageOptions) *imageDecoder {
 	d := &imageDecoder{r: r, max: opt.maxPixels(), ps: r.passFor(s, nil)}
 	if opt != nil {
 		d.res, d.noMask = opt.Resources, opt.NoMask
+		d.ps.stream = opt.MaxStreamSize
+		if d.ps.stream < 0 || d.ps.stream > noLimitStream {
+			d.ps.stream = noLimitStream
+		}
 	}
 	return d
 }
@@ -278,7 +291,7 @@ func (d *imageDecoder) charge(n int64) error {
 // chargeSamples counts unpacked samples of n bytes, held of which are
 // counted already.
 func (d *imageDecoder) chargeSamples(n, held int64) error {
-	if n > d.r.opt.MaxStreamSize {
+	if n > d.r.maxStream(d.ps) {
 		return ErrTooLarge
 	}
 	return d.charge(n - held)
@@ -483,7 +496,7 @@ func (d *imageDecoder) load(s *Stream, kind imageKind) (*rawImage, error) {
 	d.r.mu.Lock()
 	p := d.r.plan(s)
 	d.r.mu.Unlock()
-	data, last, err := d.r.runPlan(&p, true, d.ps)
+	data, last, err := d.r.runPlan(&p, true, d.ps, nil)
 	if err != nil {
 		return nil, err
 	}

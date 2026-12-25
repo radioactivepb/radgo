@@ -77,6 +77,10 @@ type File struct {
 	size  int64
 	bo    binary.ByteOrder
 	d     Decoder
+	// Written by Open only: the Exif directories looked at, and how many
+	// bytes of them.
+	cameras  map[int64]bool
+	exifRead int64
 }
 
 // TIFF field types.
@@ -341,7 +345,69 @@ const (
 	tagJPEGTables   = 347
 	tagXMP          = 700
 	tagICC          = 34675
+
+	// Tags that only say what a page is (Page.Reduced and the like).
+	tagNewSubfileType = 254
+	tagSubfileType    = 255
+	tagOrientation    = 274
+	tagSubIFDs        = 330
+	tagExifIFD        = 34665
+	tagDNGVersion     = 50706
 )
+
+// kind fills in what the tags say a page is. A tag that cannot be read
+// counts as absent: none of these is needed to decode the page.
+func (f *File) kind(tags map[uint16]entry, p *Page) {
+	value := func(tag uint16) uint64 {
+		v, err := f.uint(tags, tag, 0)
+		if err != nil {
+			return 0
+		}
+		return v
+	}
+	sub := value(tagNewSubfileType)
+	p.Reduced = sub&1 != 0 || value(tagSubfileType) == 2
+	p.Mask = sub&4 != 0
+	p.Orientation = 1
+	if o := value(tagOrientation); o >= 1 && o <= 8 {
+		p.Orientation = int(o)
+	}
+	_, p.HasSubIFDs = tags[tagSubIFDs]
+	_, p.DNG = tags[tagDNGVersion]
+	if off := value(tagExifIFD); off != 0 {
+		p.Camera = f.camera(int64(off))
+	}
+}
+
+// camera reports whether the Exif directory at off has a tag that says how
+// a picture was taken. Pages may share a directory, which is read once, and
+// directories that overlap are not read without end: past as many bytes of
+// them as the file has, and a megabyte more, the answer is false.
+func (f *File) camera(off int64) bool {
+	if found, ok := f.cameras[off]; ok {
+		return found
+	}
+	found := false
+	if b, err := f.readAt(off, 2); err == nil {
+		n := int64(f.bo.Uint16(b))
+		if n <= maxIFDEntries && f.exifRead+12*n <= f.size+1<<20 {
+			f.exifRead += 12 * n
+			if b, err = f.readAt(off+2, 12*n); err == nil {
+				for i := int64(0); i < n && !found; i++ {
+					switch f.bo.Uint16(b[12*i:]) {
+					case 0x829A, 0x829D, 0x8827, 0x920A: // ExposureTime, FNumber, ISO, FocalLength
+						found = true
+					}
+				}
+			}
+		}
+	}
+	if f.cameras == nil {
+		f.cameras = map[int64]bool{}
+	}
+	f.cameras[off] = found
+	return found
+}
 
 // page fills a Page from an IFD's tags. Errors here are structural; what
 // is unsupported is reported by File.Decode.
@@ -424,6 +490,7 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 	}
 	p.XResolution = f.rational(tags, tagXRes)
 	p.YResolution = f.rational(tags, tagYRes)
+	f.kind(tags, &p)
 	p.icc = blobEntry(tags, tagICC)
 	p.xmp = blobEntry(tags, tagXMP)
 	p.jpegTables = blobEntry(tags, tagJPEGTables)

@@ -65,6 +65,7 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/trash`, only for apps that tested both errors: look at `ctx.Err()` first; the item may have been moved.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
+- `radlib/image/exif`: `Orient` keeps an `*image.Gray` or `*image.Gray16` as it is where it returned an `*image.NRGBA`. An app that asserts the result to `*image.NRGBA` draws it into one with `image/draw`.
 
 ## New
 

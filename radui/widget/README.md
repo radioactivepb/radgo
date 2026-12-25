@@ -12591,7 +12591,7 @@ List is a virtualized, scrolling list of equal\-height rows: only the rows on sc
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
-Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off).
+Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Without Multi, Down selects the first row of a list with nothing selected. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off).
 
 With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 

@@ -41,7 +41,7 @@ The second process shows up beside the app in the system's list of processes, wi
 
 ### Status
 
-Experimental: new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above.
 
 ## Index
 
@@ -55,8 +55,6 @@ Experimental: new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.
 ## type Options
 
 Options configure a Renderer. The zero Options are good for most apps.
-
-Experimental: new in 0.5.
 
 ```go
 type Options struct {
@@ -73,8 +71,6 @@ type Options struct {
 ## type Renderer
 
 Renderer draws windows with the graphics card. All windows that are to use it should share one, since each Renderer opens the card for itself. They can belong to several window.Apps on different goroutines. It is a [window.Renderer]. A nil Renderer stands for the CPU renderer.
-
-Experimental: new in 0.5.
 
 ```go
 type Renderer struct {

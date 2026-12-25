@@ -119,7 +119,7 @@ type Modes struct {
 	FocusReport bool // 1004: send CSI I / CSI O when focus changes
 	SyncOutput  bool // 2026: the program is mid-update; see SyncHold
 	// 2027: a grapheme cluster takes one cell group, as wide as the
-	// cluster; see Screen.cluster. Off, every character advances the
+	// cluster. Off, every character advances the
 	// cursor by its own width, as wcwidth has it.
 	GraphemeCluster bool
 	// 2031: report the theme turning dark or light (CSI ? 997 ; 1|2 n).
@@ -144,8 +144,6 @@ type Modes struct {
 }
 
 // Keys returns the modes that change what keys send, for keys.Encode.
-//
-// Experimental: new in 0.7.
 func (m Modes) Keys() keys.Modes {
 	return keys.Modes{
 		AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline,
@@ -566,8 +564,6 @@ func (s *Screen) Shifted() int { return s.shift }
 // back (see ResizeAtRedraw). As long as it stays the same, the line of a
 // number (see Pos) never changes, so a drawing of it can be kept. Lines
 // that come in at the end or are dropped at the start do not count.
-//
-// Experimental: new in 0.4.
 func (s *Screen) HistoryEdits() int { return s.histEdits }
 
 func (s *Screen) markAllDirty() {
@@ -578,7 +574,7 @@ func (s *Screen) markAllDirty() {
 }
 
 // Resize changes the grid size. When the width changes, the primary screen
-// and its history are reflowed (see reflow.go): wrapped lines are joined
+// and its history are reflowed: wrapped lines are joined
 // and wrapped again, and the cursor stays on its character. The alternate
 // screen is truncated or padded, and so is the primary screen when only
 // the height changes: if the cursor would fall off the bottom then, the

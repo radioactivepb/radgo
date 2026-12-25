@@ -12,8 +12,12 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (internal/keys) with package vt. Key
-// and Encode for a whole key event are new in 0.7.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// The package comes from RadTerm (internal/keys) with package vt, and
+// widget/terminal and sys/term/lineedit use it too. [Key] and [Encode] for a
+// whole key event are new in 0.7.
 package keys
 
 // Mods is the modifier state relevant to encoding.

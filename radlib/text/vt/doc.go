@@ -139,9 +139,16 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (internal/vt), where it is the
-// terminal every RadTerm window runs. It is checked against RadTerm's own
-// tests and daily use, not against xterm's or kitty's test suites; sixel
-// and kitty graphics, reflow and the shell integration heuristics are the
-// least checked parts.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"),
+// but for the names marked Experimental: those new in 0.7 that no app has
+// used for long yet, text of other sizes, and the calls that take a new size
+// when the shell draws its prompt again ([Screen.ResizeAtRedraw] and what
+// belongs to it), which still change with the shells they follow.
+//
+// The package comes from RadTerm (internal/vt), where it is the terminal
+// every window runs. It is checked against RadTerm's own tests and daily
+// use, not against xterm's or kitty's test suites; sixel and kitty graphics,
+// reflow and the shell integration heuristics are the least checked parts.
+// How it takes a sequence may still get closer to what xterm does.
 package vt

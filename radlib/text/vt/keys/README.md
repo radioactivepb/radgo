@@ -14,7 +14,9 @@ The other direction, from the bytes a terminal sends to keys, is [Decoder](<#Dec
 
 ### Status
 
-Experimental: contributed from RadTerm (internal/keys) with package vt. Key and Encode for a whole key event are new in 0.7.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The package comes from RadTerm (internal/keys) with package vt, and widget/terminal and sys/term/lineedit use it too. [Key](<#Key>) and [Encode](<#Encode>) for a whole key event are new in 0.7.
 
 <details><summary>Example</summary>
 <p>
@@ -543,8 +545,6 @@ type Input struct {
 
 Key is a key event, with what the key means on the keyboard layout in use. What is not known can be left out; USKey makes one without a keyboard.
 
-Experimental: new in 0.7.
-
 ```go
 type Key struct {
     // Code is the key by what is printed on it, as shortcuts take it: KeyQ is
@@ -621,8 +621,6 @@ func USKey(code Code, m Mods) Key
 ```
 
 USKey returns the press of a key with m held on a US keyboard, with the text it types there: for a key that comes from no keyboard, such as one that the user has bound to another.
-
-Experimental: new in 0.7.
 
 <a name="Modes"></a>
 ## type Modes

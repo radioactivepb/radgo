@@ -78,8 +78,9 @@
 //
 // # Status
 //
-// Experimental: the Pty type is new in 0.7, in place of an *os.File. It
-// has run on a Mac (macOS, Apple silicon) but not yet on Windows.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+// The Pty type is new in 0.7, in place of an *os.File.
 //
 // The package comes from RadTerm (radterm #32, #52), where the Linux code
 // runs every shell. Before 0.7, with the *os.File API, the tests, Close

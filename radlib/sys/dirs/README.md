@@ -547,7 +547,7 @@ Comparing the strings gets this wrong, so Compare asks the file system. Symbolic
 
 Neither path has to exist. The names below the last existing folder are compared as that folder would store them: ignoring case if it, or else a folder above it on the same drive, is seen to do so (on Windows and macOS also when there is nothing to judge by). On macOS the two Unicode forms of an accented letter are one name.
 
-A folder reached twice by a means that is not a link, such as a Linux bind mount or a Windows subst drive, is recognised itself, but the folders above the place it was taken from are not seen as holding it.
+A folder reached twice by a means that is not a link, such as a Linux bind mount, a Windows subst drive or a junction on a network share, is recognised itself, but the folders above the place it was taken from are not seen as holding it.
 
 The answer is about the disk as it is now. An error means it could not be told: a path is empty, runs through a file or a loop of links, or may not be looked at.
 

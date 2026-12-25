@@ -55,3 +55,28 @@ func TestCompareShortName(t *testing.T) {
 	check(t, filepath.Join(short, "new"), long, Inside)
 	check(t, filepath.Join(short, "new"), filepath.Join(long, "new"), Same)
 }
+
+// A junction may name its target by the volume's own name instead of a
+// drive letter.
+func TestCompareJunctionVolumeName(t *testing.T) {
+	d := t.TempDir()
+	sub := mkdir(t, filepath.Join(d, "real", "sub"))
+	vol := filepath.VolumeName(sub)
+	root, err := syscall.UTF16PtrFromString(vol + `\`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [64]uint16
+	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetVolumeNameForVolumeMountPointW")
+	if r, _, err := proc.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r == 0 {
+		t.Skip("no volume name:", err)
+	}
+	target := syscall.UTF16ToString(buf[:]) + strings.TrimPrefix(sub, vol+`\`)
+	link := filepath.Join(d, "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Skipf("mklink: %v: %s", err, out)
+	}
+	check(t, link, sub, Same)
+	check(t, link, filepath.Join(d, "real"), Inside)
+	check(t, filepath.Join(link, "new"), filepath.Join(d, "real"), Inside)
+}

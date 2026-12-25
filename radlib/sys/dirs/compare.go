@@ -62,8 +62,9 @@ func (r Relation) String() string {
 // forms of an accented letter are one name.
 //
 // A folder reached twice by a means that is not a link, such as a Linux
-// bind mount or a Windows subst drive, is recognised itself, but the
-// folders above the place it was taken from are not seen as holding it.
+// bind mount, a Windows subst drive or a junction on a network share, is
+// recognised itself, but the folders above the place it was taken from
+// are not seen as holding it.
 //
 // The answer is about the disk as it is now. An error means it could not
 // be told: a path is empty, runs through a file or a loop of links, or
@@ -224,7 +225,7 @@ func resolve(path string) (location, error) {
 		if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 			target, err := os.Readlink(next)
 			switch {
-			case err == nil && !isVolume(target):
+			case err == nil && !isVolume(target) && (fi.Mode()&fs.ModeSymlink != 0 || leadsTo(next, target)):
 				if links++; links > maxLinks {
 					return l, errors.New("too many links")
 				}
@@ -247,8 +248,9 @@ func resolve(path string) (location, error) {
 				return l, err
 			}
 			// A drive mounted on a folder stays where it is, so that the
-			// folders above it still hold it. So does any other kind of
-			// reparse point.
+			// folders above it still hold it. So does a junction whose
+			// target is not a path of this computer, and any other kind
+			// of reparse point.
 			if st, err := os.Stat(next); err == nil {
 				fi = st
 			}
@@ -275,9 +277,27 @@ func names(p string) []string {
 }
 
 // isVolume reports whether a link target is a whole Windows volume, as
-// for a drive mounted on a folder.
+// for a drive mounted on a folder, and not a folder on one.
 func isVolume(target string) bool {
-	return strings.HasPrefix(target, `\\?\Volume{`) || strings.HasPrefix(target, `\??\Volume{`)
+	rest, ok := strings.CutPrefix(target, `\\?\Volume{`)
+	if !ok {
+		rest, ok = strings.CutPrefix(target, `\??\Volume{`)
+	}
+	_, folder, _ := strings.Cut(rest, `\`)
+	return ok && folder == ""
+}
+
+// leadsTo reports whether the junction link leads to what target names
+// here. One on a network share does not: the server follows it, and
+// target is a path on the server's own drives. A junction that leads
+// nowhere is taken at its word.
+func leadsTo(link, target string) bool {
+	to, err := os.Stat(link)
+	if err != nil {
+		return true
+	}
+	fi, err := os.Stat(target)
+	return err == nil && os.SameFile(to, fi)
 }
 
 // ignoresCase reports whether the last folder of chain takes two names
@@ -314,7 +334,9 @@ func probeFolder(dir string) (folds, ok bool) {
 		if slices.Contains(list, other) {
 			return false, true // two entries
 		}
-		return probeName(dir, name)
+		if folds, ok := probeName(dir, name); ok {
+			return folds, true
+		}
 	}
 	return false, false
 }
@@ -330,17 +352,15 @@ func probeName(dir, name string) (folds, ok bool) {
 		return false, false
 	}
 	a, err := lstatName(filepath.Join(dir, other))
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, true
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, false
 	}
-	b, err := lstatName(filepath.Join(dir, name))
-	if err != nil {
+	// Asked second: a name that has gone meanwhile tells nothing.
+	b, err2 := lstatName(filepath.Join(dir, name))
+	if err2 != nil {
 		return false, false
 	}
-	return os.SameFile(a, b), true
+	return err == nil && os.SameFile(a, b), true
 }
 
 // swapCase changes the case of the ASCII letters, which every file system

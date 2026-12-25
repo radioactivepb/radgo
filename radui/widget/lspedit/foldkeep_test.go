@@ -1,6 +1,7 @@
 package lspedit
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,25 @@ func TestFormatLineKeepsFolds(t *testing.T) {
 // half the text, as ruff sends it.
 func TestFormatOneBlockKeepsFolds(t *testing.T) {
 	formatKeepsFolds(t, []lsp.TextEdit{{Range: rng(6, 0, 11, 0), NewText: "\ttwo( )\n}\n\nfunc b() {\n\tthree( )\n"}})
+}
+
+// Folds closed before the server's first ranges, as an app does when it
+// opens a file again.
+func TestSetFoldedBeforeFirstRanges(t *testing.T) {
+	gate := make(chan struct{})
+	h, ed, b, _ := viewSetup(t, foldKeepSrc, nil, nil, func(f *fake) {
+		f.handle(mFold, func(json.RawMessage) (any, error) {
+			<-gate
+			return []any{fold(2, 11, 7, 0, ""), fold(9, 10, 11, 0, "")}, nil
+		})
+	})
+	ed.SetFolded([]int{9})
+	close(gate)
+	until(t, h, "folds", func() bool { return len(ed.FoldRanges()) == 2 })
+	idle(t, h, b)
+	if got := ed.Folded(); !slices.Equal(got, []int{9}) {
+		t.Errorf("closed folds: %v, want [9]", got)
+	}
 }
 
 // A server that answers with no ranges while the file does not parse, as

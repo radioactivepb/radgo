@@ -796,3 +796,63 @@ func TestCodeEditorFoldSelectedMark(t *testing.T) {
 		}
 	}
 }
+
+// SetFolded before the ranges are known, as when a file is opened again
+// while a language server is still starting.
+func TestSetFoldedBeforeRanges(t *testing.T) {
+	const src = "package x\n\nfunc a() {\n\tone()\n\ttwo()\n}\n\nfunc b() {\n\tthree()\n}\n"
+	ranges := []FoldRange{{Start: 2, End: 4}, {Start: 7, End: 8}}
+	c, _, _ := newTestCode(t, src)
+	c.SetFolded([]int{7, 2, 2, 99, -1})
+	if got := c.Folded(); !slices.Equal(got, []int{2, 7}) {
+		t.Fatalf("Folded before the ranges: %v, want [2 7]", got)
+	}
+	c.Replace(0, 0, "// new\n")
+	c.SetFoldRanges([]FoldRange{{Start: 3, End: 5}, {Start: 8, End: 9}})
+	if got := c.Folded(); !slices.Equal(got, []int{3, 8}) {
+		t.Fatalf("after a line was inserted: %v, want [3 8]", got)
+	}
+	// Only the next ranges take them.
+	c.UnfoldAll()
+	c.SetFoldRanges(nil)
+	c.SetFoldRanges([]FoldRange{{Start: 3, End: 5}})
+	if got := c.Folded(); len(got) != 0 {
+		t.Fatalf("closed again after UnfoldAll: %v", got)
+	}
+
+	// Lines without a range are held beside the ones that have one.
+	c.SetText(src)
+	c.SetFoldRanges(ranges[:1])
+	c.SetFolded([]int{2, 7})
+	c.SetFoldRanges(ranges)
+	if got := c.Folded(); !slices.Equal(got, []int{2, 7}) {
+		t.Fatalf("a range that came later: %v, want [2 7]", got)
+	}
+
+	// SetText and a fold call forget them.
+	for name, forget := range map[string]func(){
+		"SetText":   func() { c.SetText(src) },
+		"Fold":      func() { c.Fold(0) },
+		"Unfold":    func() { c.Unfold(0) },
+		"Toggle":    func() { c.ToggleFold(0) },
+		"FoldAll":   func() { c.FoldAll() },
+		"UnfoldAll": func() { c.UnfoldAll() },
+	} {
+		c.SetText(src)
+		c.SetFolded([]int{2})
+		forget()
+		c.SetFoldRanges(ranges)
+		if got := c.Folded(); len(got) != 0 {
+			t.Errorf("after %s: %v, want none", name, got)
+		}
+	}
+
+	// The fold the caret is in stays open.
+	c.SetText(src)
+	c.SetFolded([]int{2})
+	c.Select(c.buf.LineStart(3), c.buf.LineStart(3))
+	c.SetFoldRanges(ranges)
+	if got := c.Folded(); len(got) != 0 {
+		t.Errorf("closed on the caret: %v", got)
+	}
+}

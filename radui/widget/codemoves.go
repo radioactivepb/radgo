@@ -21,8 +21,13 @@ func (c *CodeEditor) settle() {
 	cs := c.moved
 	c.moved = nil
 	c.adjustHints(cs)
-	if len(c.folds) > 0 || len(c.lenses) > 0 {
+	if len(c.folds) > 0 || len(c.foldWant) > 0 || len(c.lenses) > 0 {
 		runs := codeRuns(cs)
+		for i := range c.foldWant {
+			for k := range runs {
+				c.foldWant[i], _ = runs[k].move(c.foldWant[i], false)
+			}
+		}
 		c.adjustFolds(runs)
 		c.adjustLenses(runs)
 	}

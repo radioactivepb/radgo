@@ -112,3 +112,28 @@ func TestCopyKeyOfAForeignDrag(t *testing.T) {
 		t.Errorf("CopyKey %v, want true then false", copyKey)
 	}
 }
+
+// A copy key that changed between the last move and the drop counts for
+// files from another program too: the action the drop gets must not be the
+// move of before.
+func TestForeignDropActionFollowsLastCopyKey(t *testing.T) {
+	l := NewList(3, func(int) string { return "l" })
+	l.OnDragOver = func(d *Drag, _ DropAt) window.DragAction {
+		if d.CopyKey() {
+			return window.DragCopy
+		}
+		return window.DragMove
+	}
+	var got []window.DragAction
+	l.OnDrop = func(_ *Drag, _ DropAt, a window.DragAction) { got = append(got, a) }
+	r, _ := dnd235Root(t, 300, 300, l)
+	p := dnd235Row(l, 1, 0.5)
+	r.Handle(window.DropEvent{Kind: window.DropEnter, X: p.X, Y: p.Y, Mimes: []string{"text/uri-list"}, ModsKnown: true})
+	r.Handle(window.DropEvent{Kind: window.DropDrop, X: p.X, Y: p.Y, Mime: "text/uri-list", Data: []byte("file:///a\r\n"), Mods: dragCopyMod, ModsKnown: true})
+	if !slices.Equal(got, []window.DragAction{window.DragCopy}) {
+		t.Errorf("dropped as %v, want one copy", got)
+	}
+	if l.dnd.show {
+		t.Error("the drop line stays")
+	}
+}

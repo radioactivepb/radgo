@@ -1531,7 +1531,16 @@ func (r *Root) drop(e window.DropEvent) {
 		r.dropMimes, r.over, r.refused = nil, nil, nil
 	case window.DropDrop:
 		t, d := r.dropTarget, r.over
+		copied := d.copyKey
 		r.noteDropMods(d, e)
+		if dt, ok := t.(DragTarget); ok && d.Source == nil && d.copyKey != copied && t.WidgetBase().root == r {
+			// The key changed since the last move: the target says again
+			// what it would do. (deliverDrop asks for a drag of ours.) The
+			// data is here already, so a refusal comes too late.
+			if a := dt.DragOver(d, t.WidgetBase().ToLocal(p)); a != window.DragNone {
+				d.action = a
+			}
+		}
 		r.setDropTarget(nil, "")
 		r.dropMimes, r.over, r.refused = nil, nil, nil
 		r.deliverDrop(t, d, e, p)

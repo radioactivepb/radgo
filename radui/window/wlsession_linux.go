@@ -41,6 +41,9 @@ type wlPlace struct {
 	// the size to us.
 	floatW, floatH int
 	ownSize        bool // Options.SessionOwnSize
+	// openedFixed means the session brought the window back maximized,
+	// fullscreen or tiled, and it has not floated since.
+	openedFixed bool
 }
 
 func (b *wlBackend) openSession(id string) (string, error) {
@@ -176,6 +179,26 @@ func (ww *wlWindow) afterShow(resized bool, w, h int) {
 func (ww *wlWindow) ownSessionSize() bool {
 	p := &ww.place
 	if !p.ownSize || p.ts == nil || !p.ts.Restored || ww.fixedSize() {
+		return false
+	}
+	ww.sizeSet, ww.cfgW, ww.cfgH = true, ww.pendW, ww.pendH
+	return true
+}
+
+// firstFloat reports whether a window with Options.SessionOwnSize that its
+// session opened maximized, fullscreen or tiled now floats for the first
+// time. KWin does not store the floating size with such a window, so it
+// configures the size it had until now; the app's own size goes before that.
+func (ww *wlWindow) firstFloat(first bool) bool {
+	p := &ww.place
+	if first {
+		p.openedFixed = p.ownSize && p.ts != nil && p.ts.Restored && ww.fixedSize()
+	}
+	if !p.openedFixed || ww.fixedSize() {
+		return false
+	}
+	p.openedFixed = false
+	if p.floatW == 0 {
 		return false
 	}
 	ww.sizeSet, ww.cfgW, ww.cfgH = true, ww.pendW, ww.pendH

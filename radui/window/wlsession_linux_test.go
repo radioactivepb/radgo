@@ -329,7 +329,7 @@ func TestWaylandSessionNew(t *testing.T) {
 }
 
 // SessionOwnSize keeps the app's size for a floating window, also when the
-// compositor repeats its own, and not for one that was maximized.
+// compositor repeats its own, and for one that was maximized once it floats.
 func TestWaylandSessionOwnSize(t *testing.T) {
 	f := newSessionWlFake(t, &sessionWlFake{known: "old", names: map[string]bool{"main": false, "big": true}})
 	a := NewApp()
@@ -352,6 +352,16 @@ func TestWaylandSessionOwnSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionWlSize(t, b, "restored maximized", 900, 700-decoTitle, true)
+	// KWin has no floating size for such a window and configures the one it
+	// had: the app's own goes before that, once.
+	f.configure(f.wlFake, 900, 700, wayland.StateActivated)
+	wlPump(t, a, "floats", func() bool { return !b.State().Maximized })
+	sessionWlSize(t, b, "floats for the first time", 500, 400, false)
+	f.configure(f.wlFake, 900, 700, wayland.StateMaximized)
+	wlPump(t, a, "maximized again", func() bool { return b.State().Maximized })
+	f.configure(f.wlFake, 600, 450+decoTitle, wayland.StateActivated)
+	wlPump(t, a, "floats again", func() bool { return !b.State().Maximized })
+	sessionWlSize(t, b, "the compositor's size after that", 600, 450, false)
 }
 
 // When another client takes the session over, its objects are destroyed and

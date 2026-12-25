@@ -176,7 +176,8 @@ func (d *Reader) fetch() {
 			// The next stream of a chained Ogg file.
 			t := d.find(p.Track)
 			if t == nil && d.chained {
-				continue // not Vorbis; what follows it may be
+				d.group[p.Track] = true // looked for once
+				continue                // not Vorbis; what follows it may be
 			}
 			d.ahead, d.aheadErr = p, errNext
 			return

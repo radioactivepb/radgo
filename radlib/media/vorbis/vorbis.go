@@ -160,7 +160,8 @@ type Reader struct {
 	exact bool  // the times are in samples
 	blind bool  // the times are of no use, see sameModes
 	// group has the tracks that belong to the parts of a chained file that were
-	// opened: the first grouped ones of the container, the last one lastID.
+	// opened, the first grouped ones of the container, the last one lastID, and
+	// those met since that are not Vorbis.
 	group   map[int]bool
 	grouped int
 	lastID  int

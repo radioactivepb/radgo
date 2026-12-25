@@ -453,6 +453,43 @@ func TestManyStreams(t *testing.T) {
 	}
 }
 
+// TestOtherStreams has packets of an Opus stream that began long before many
+// others in a chained file. Each cost a look at all of those.
+func TestOtherStreams(t *testing.T) {
+	const streams = 60000
+	b := bytes.NewBuffer(chain(t, 2, largeSetup(4, 0)))
+	w := ogg.NewPageWriter(b)
+	page := func(serial, seq, flags int, p string) {
+		g := &ogg.Page{Serial: uint32(serial), Sequence: uint32(seq), Flags: uint8(flags), Granule: int64(max(seq-1, 0)) * 120, Segments: []byte{byte(len(p))}, Data: []byte(p)}
+		if err := w.WritePage(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range streams {
+		page(i+2, 0, ogg.FlagBOS, "OpusHead\x01\x01\x00\x00\x80\xbb\x00\x00\x00\x00\x00")
+		page(i+2, 1, 0, "OpusTags\x00\x00\x00\x00\x00\x00\x00\x00")
+		page(2, i+2, 0, "\x80\x00")
+	}
+	for i := range streams {
+		page(2, streams+i+2, 0, "\x80\x00")
+	}
+	b.Write(chain(t, 3, largeSetup(4, 0)))
+	start := time.Now()
+	r, err := NewReader(b, &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, buf := 0, make([]float32, 8192)
+	for err == nil {
+		var n int
+		n, err = r.ReadFloat32(buf)
+		samples += n
+	}
+	if d := time.Since(start); err != io.EOF || samples != 128+2*128 || d > 5*time.Second {
+		t.Errorf("%d samples, %v after %v", samples, err, d)
+	}
+}
+
 // TestCodecDelay hides samples at the start.
 func TestCodecDelay(t *testing.T) {
 	track, ps := newSynth(5100, 2).stream(t, 40)

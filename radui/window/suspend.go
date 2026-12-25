@@ -33,8 +33,6 @@ package window
 // follow.
 //
 // A SuspendEvent also reaches a window that a modal window holds back.
-//
-// Experimental: new in 0.6.
 type SuspendEvent struct {
 	// Window is the window the event concerns; Suspended says whether
 	// nothing of it can be seen now.
@@ -52,8 +50,6 @@ func (e SuspendEvent) Target() *Window { return e.Window }
 // each platform. It is false where the platform does not say, for a
 // hidden or closed window, and for a new one until the window system
 // says otherwise. For a popup it is that of its Toplevel.
-//
-// Experimental: new in 0.6.
 func (w *Window) Suspended() bool { return !w.closed && w.Toplevel().suspended }
 
 // setSuspended records what the backend saw, or that Hide ends it, and

@@ -6,7 +6,7 @@ package wayland
 
 // Presentation is wp_presentation.
 //
-// Experimental: new in 0.5.
+// Experimental: only a test program of this module uses it yet.
 type Presentation struct {
 	Proxy
 	// OnClockID names the clock of the times, as clock_gettime does.
@@ -35,7 +35,7 @@ func (p *Presentation) Feedback(s *Surface) (*PresentationFeedback, error) {
 
 // Presented says how a frame got on the screen.
 //
-// Experimental: new in 0.5.
+// Experimental: only a test program of this module uses it yet.
 type Presented struct {
 	Sec     uint64 // the time, on the clock of Presentation.OnClockID
 	Nsec    uint32
@@ -46,7 +46,7 @@ type Presented struct {
 
 // PresentedFlags are details of a [Presented].
 //
-// Experimental: new in 0.5.
+// Experimental: only a test program of this module uses it yet.
 type PresentedFlags uint32
 
 const (
@@ -59,7 +59,7 @@ const (
 // PresentationFeedback is wp_presentation_feedback. One of its functions is
 // called once, and then the object is gone.
 //
-// Experimental: new in 0.5.
+// Experimental: only a test program of this module uses it yet.
 type PresentationFeedback struct {
 	Proxy
 	OnPresented func(p Presented)

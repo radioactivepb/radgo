@@ -24,7 +24,8 @@ const codeSnippetLimit = 1000
 // a language server's completions can be. The editor takes it parsed: it
 // reads no snippet syntax. See CodeEditor.InsertSnippet.
 //
-// Experimental: new in 0.6.
+// Experimental: new in 0.6. SnippetStop.Ranges may become a slice of
+// structs before snippets are declared stable.
 type Snippet struct {
 	// Text is the text to insert, placeholders and all. Its line breaks
 	// may be "\n", "\r\n" or "\r"; the document's own are inserted.
@@ -37,7 +38,7 @@ type Snippet struct {
 
 // SnippetStop is one tab stop of a Snippet.
 //
-// Experimental: new in 0.6.
+// Experimental: see Snippet.
 type SnippetStop struct {
 	// Ranges are byte ranges [start, end) of Snippet.Text; an empty one
 	// is a bare caret position. More than one means mirrors: the first
@@ -198,7 +199,7 @@ func (c *CodeEditor) restoreSnippet(sn *codeSnippet, redo bool) bool {
 // boundaries. A read-only editor does nothing. OnChange is called. Call
 // it from the UI goroutine; s is not retained.
 //
-// Experimental: new in 0.6.
+// Experimental: see Snippet.
 func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 	if c.readOnly {
 		return
@@ -271,13 +272,13 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 // SnippetActive reports whether the editor is in snippet mode (see
 // InsertSnippet).
 //
-// Experimental: new in 0.6.
+// Experimental: see Snippet.
 func (c *CodeEditor) SnippetActive() bool { return c.snip != nil }
 
 // EndSnippet leaves snippet mode, as Escape does; the text and the
 // selection stay.
 //
-// Experimental: new in 0.6.
+// Experimental: see Snippet.
 func (c *CodeEditor) EndSnippet() {
 	if c.snip == nil {
 		return

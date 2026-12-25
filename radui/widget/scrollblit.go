@@ -26,6 +26,9 @@ import (
 // any buffer age, and parts of an older framebuffer are brought up to
 // date by copying rather than repainting.
 type FrameCopier interface {
+	// PreviousFrame returns the pixels of the frame presented last, or nil
+	// when they are not kept. The Root only reads them, before the next
+	// Present.
 	PreviousFrame() *gfx.Surface
 }
 

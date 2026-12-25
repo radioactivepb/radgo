@@ -426,8 +426,6 @@ func (d *Dropdown) Select(i int) {
 // dropdown chooses v's value now and whenever it changes (as Select),
 // and the user's picks set v before OnChange is called. Binding again
 // (or BindSelected(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (d *Dropdown) BindSelected(v *Value[int]) (unbind func()) {
 	return d.bound.bind(v, func(i int) {
 		if i != d.sel {

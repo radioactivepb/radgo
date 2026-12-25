@@ -1,7 +1,9 @@
 package objc
 
 import (
+	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,5 +160,20 @@ func TestPoolStaysOnItsThread(t *testing.T) {
 		t.Error("another goroutine started on the pool's thread while the pool was open")
 	} else {
 		t.Log("the pool's thread stayed reserved (expected with the lock)")
+	}
+}
+
+// Printing an ID, of whatever class or none, prints its address and sends
+// it no message.
+func TestFormat(t *testing.T) {
+	for _, f := range []string{"%v", "%d", "%#v", "%#x", "%08x"} {
+		// Not an object: a message to it would crash.
+		got, want := fmt.Sprintf(f, ID(8)), fmt.Sprintf(f, uintptr(8))
+		if got != want {
+			t.Errorf("%s: %q, want %q", f, got, want)
+		}
+	}
+	if got := fmt.Sprintf("%#v", struct{ A ID }{8}); !strings.Contains(got, "A:0x8") {
+		t.Errorf("in a struct: %q", got)
 	}
 }

@@ -198,8 +198,6 @@ func (f *TextField) SetText(s string) {
 // also when it runs for a change of v. Binding again (or BindText(nil))
 // ends the previous binding. A SearchField or password field binds the
 // same way. See Bind.
-//
-// Experimental: see Value.
 func (f *TextField) BindText(v *Value[string]) (unbind func()) {
 	return f.bound.bind(v, func(s string) {
 		if f.Text() != s {
@@ -311,8 +309,11 @@ func (f *TextField) SetPreedit(s string, cursor int) {
 func (f *TextField) editState() editState { return f.ed.state() }
 
 // CaretRect returns the caret in window coordinates, for placing an IME
-// candidate window.
+// candidate window. It is empty while the field is not in a Root.
 func (f *TextField) CaretRect() gfx.Rect {
+	if f.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := f.ed.caretRect()
 	w := f.WindowRect()
 	x, y := f.textOrigin()
@@ -884,8 +885,6 @@ func (a *TextArea) SetText(s string) {
 // the old text back. An OnChange that normalizes with SetText or Replace
 // makes an edit, also when it runs for a change of v. Binding again (or
 // BindText(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (a *TextArea) BindText(v *Value[string]) (unbind func()) {
 	return a.bound.bind(v, func(s string) {
 		if a.Text() != s {
@@ -1006,8 +1005,12 @@ func (a *TextArea) SetPreedit(s string, cursor int) {
 
 func (a *TextArea) editState() editState { return a.ed.state() }
 
-// CaretRect returns the caret in window coordinates.
+// CaretRect returns the caret in window coordinates. It is empty while
+// the text area is not in a Root.
 func (a *TextArea) CaretRect() gfx.Rect {
+	if a.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := a.ed.caretRect()
 	w := a.WindowRect()
 	x, y := a.textOrigin()

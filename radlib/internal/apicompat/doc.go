@@ -6,7 +6,9 @@
 // which holds radlib/ and radui/; API.md, "Compatibility and
 // deprecation"): before a release, every incompatible change since the
 // last tag must either be undone or be listed, with its reason, in
-// api-breaks.txt at the module root. It uses only the standard
+// api-breaks.txt at the module root; and every new name of a Stable package
+// must either carry an "Experimental:" mark or be listed in api-new.txt,
+// which promises it. It uses only the standard
 // library (go/parser, go/types, go/build, and git and go through os/exec).
 //
 // # When to use it
@@ -79,7 +81,10 @@
 //	-platforms l    comma-separated GOOS/GOARCH list (default as above)
 //	-allow file     allowlist (default <dir>/api-breaks.txt; a missing default
 //	                file is an empty allowlist, a missing -allow file an error)
-//	-only-breaks    leave compatible additions out of the report
+//	-accept file    accepted new names (default <dir>/api-new.txt, with the
+//	                same rule for a missing file)
+//	-only-breaks    leave compatible additions and accepted new names out of
+//	                the report
 //	-json           write the report as JSON
 //	-v              log where trees and required modules come from
 //	-modsrc m=dir   take required module m from the git repository (or plain
@@ -87,8 +92,9 @@
 //
 // # Exit codes
 //
-//	0  no failing break (allowed, experimental and compatible changes only)
-//	1  at least one failing break
+//	0  no failing break and no new name left to accept
+//	1  at least one failing break, or a new unmarked name of a Stable package
+//	   that api-new.txt does not list
 //	2  usage error, or a git, module resolution, parse or type-check error
 //
 // # What is a break
@@ -104,13 +110,17 @@
 // that is no longer comparable (comparable); a constant's changed type
 // (const-type) or value (const-value); a changed number of type parameters
 // (type-params); a constraint that is tightened, or changed so that neither
-// side contains the other (constraint); an interface that gained an
-// unexported method, so no type outside the package implements it (sealed).
+// side contains the other (constraint); an interface that became sealed
+// (sealed).
+//
+// An interface is sealed when no type outside the module can implement it:
+// it has an unexported method, or an exported method whose signature names a
+// type of an internal package that no public alias gives away (short of
+// generics tricks).
 //
 // Compatible changes are listed for information: added packages,
 // identifiers, methods and fields (package-added, added), a method added
-// to an interface that has an unexported method, so only its own package
-// implements it (sealed-method-added), and a loosened constraint
+// to a sealed interface (sealed-method-added), and a loosened constraint
 // (constraint-loosened).
 //
 // Constraints are compared by type set: methods, type terms (with ~) and
@@ -129,6 +139,56 @@
 // "experimental (not failing)" and do not fail the check. The old tree
 // decides because it is the release users built against: marking a stable
 // package experimental does not excuse its breaks in the same release.
+//
+// # Marked names
+//
+// A name of a Stable package is outside the promise while its doc comment
+// says so: with a line that starts "Experimental:", or with a sentence or
+// paragraph that starts "Experimental:" or "Experimental.". The word in the
+// middle of a sentence ("F and G are Experimental") does not count.
+//
+// The mark of a const or var group covers the group. A mark in the doc
+// comment of one line of a group, of one field or of one interface method
+// covers that line and the lines below it that have no doc comment and no
+// blank line in between; a trailing comment covers its line only. A marked
+// type covers what is listed under its own name (its fields, interface
+// methods and methods, in any file) and its constants, but not its
+// variables, the functions that return it, or the same members listed under
+// an alias or a type that embeds them. A member promoted through a marked
+// embedded field is marked. A mark counts when every platform that has the
+// name carries it, and a package is experimental when every platform that
+// has it says so.
+//
+// As with packages, the OLD tree decides: a break of a marked name is
+// "experimental (not failing)". A method added to or changed in an interface
+// that others can implement is judged by the interface's mark, because it is
+// the interface that breaks. Adding a mark to a name that was released
+// without one takes it out of the promise, which is a break of its own
+// (demoted), also when nothing else changes; the same holds for a package
+// that becomes Experimental. An api-breaks.txt line "PACKAGE: NAME: became
+// Experimental — ..." allows it (NAME "-" for a package). Removing a mark,
+// or a package's Experimental line, joins the name to the promise; it does
+// not fail and is always listed (graduated), so read the list: a blank line
+// put into a marked block does that too.
+//
+// # New names
+//
+// A name that the old tree does not have, in a Stable package, without a
+// mark, is promised from the next release on. That is not left to chance:
+// it fails the check until api-new.txt at the module root lists it
+// (status "new"; "accepted" once listed). One line per package:
+//
+//	PACKAGE: NAME[, NAME...]
+//
+// NAME is an exported name or Type.Member for a new member of a released
+// type; a new type's name covers its members. "-" accepts every new name of
+// a package that is new or was Experimental in the old tree, and nothing
+// else. The report ends with the lines to paste. A line that accepts
+// nothing is printed as a warning, but one that names a marked name fails:
+// it would not be promised. A new name that only the head of its block marks
+// is printed as a note. A promoted or aliased name is left to its own
+// listing when that is new and unmarked too. The lines are deleted at the
+// release that ships the names, when the old tree has them.
 //
 // # Package status
 //

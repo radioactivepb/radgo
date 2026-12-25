@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -433,6 +434,34 @@ func TestShrink(t *testing.T) {
 	}
 	if got := read(t, d, x).Pixel(0, 0); got != gfx.RGB(309-256, 0, 0) {
 		t.Errorf("%v", got)
+	}
+}
+
+// Several large frames under way at once, as of a window that plays a large
+// film, and then one at a time: all of them give their memory back, not only
+// the one that is used again.
+func TestShrinkResting(t *testing.T) {
+	d := open(t)
+	var large []*device.Frame
+	for range 3 {
+		f := newFrame(t, d)
+		f.Texels.Append(33 << 20)
+		large = append(large, f)
+	}
+	for _, f := range large {
+		submit(t, d, f)
+	}
+	for range 200 {
+		submit(t, d, newFrame(t, d)).Wait(time.Minute)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := 0
+	for _, f := range slices.Concat(d.free, d.flying) {
+		held += f.held()
+	}
+	if held > 4<<20 {
+		t.Errorf("%d MB are still held after 200 small frames", held>>20)
 	}
 }
 

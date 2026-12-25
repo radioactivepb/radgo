@@ -14,8 +14,6 @@ import (
 //
 // A character is 0 where the key types none: a navigation or modifier key,
 // a dead key, or a key that types more than one character.
-//
-// Experimental: new in 0.6.
 type KeyLayout struct {
 	// Position is the key that is in this place on a US keyboard, whatever
 	// the layout: the key right of P is KeyLeftBracket, also where it
@@ -53,8 +51,6 @@ type KeyLayout struct {
 // Lock off or with Shift. A release has no Typed, so Mods alone decide
 // for it, whatever its press did. The keypad of macOS has no Num Lock and
 // always types: there NavKey returns e.Key.
-//
-// Experimental: new in 0.6.
 func (e KeyEvent) NavKey() Key { return e.navKey(runtime.GOOS == "darwin") }
 
 // navKey is NavKey as on macOS (mac true) or as on Linux and Windows, so

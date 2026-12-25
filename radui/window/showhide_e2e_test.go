@@ -4,7 +4,6 @@ package window
 
 import (
 	"encoding/binary"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -96,8 +95,8 @@ func TestShowHideWaylandE2E(t *testing.T) {
 // mapped again, and _NET_ACTIVE_WINDOW and _NET_WM_STATE requests must
 // reach the root. The window keeps working afterwards.
 func TestShowHideX11E2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	a := NewApp()

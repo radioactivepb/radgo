@@ -1868,11 +1868,9 @@ FillRect fills r. Rectangles that land on whole device pixels take a fast path; 
 func (s *Surface) Freeze()
 ```
 
-Freeze promises that nothing writes to Pix from now on. A renderer that has a copy of the picture on the graphics card then needn't read it each time it is drawn, only to find out whether it is still the same. That pays for large pictures that are drawn in many frames, such as the background of a window. Nothing else changes, and without the promise the picture is right too.
+Freeze promises that nothing writes to Pix from now on. A renderer that has a copy of the picture on the graphics card then needn't read it each time it is drawn, only to find out whether it is still the same. That pays for pictures that are drawn in many frames: large ones, such as the background of a window, and many small ones, such as emoji in a text. Nothing else changes, and without the promise the picture is right too.
 
 Drawing on s, Set and CopyFrom end the promise by themselves: call Freeze again when the picture is finished. They can't know of other writes, those to Pix or through another Surface with the same memory. After such a write call Freeze before the picture is drawn, or the old one may be shown.
-
-Experimental: new in 0.7.
 
 <a name="Surface.Pixel"></a>
 ### func (\*Surface) Pixel

@@ -9,6 +9,19 @@
 // over as an open file (Print). The PDF is written to a temporary file
 // that is deleted before it is printed, so nothing is left behind.
 //
+// Neither KDE's nor GTK's print backend passes the dialog's page ranges
+// to the printer (GTK and Qt leave that to the application), so this
+// package takes the chosen pages out of the document itself: page
+// numbers drawn on them stay as they were. It cannot do that to a
+// damaged PDF, nor to some encrypted ones, and then returns an error
+// rather than print every page. When none of the chosen pages is in the
+// document, nothing is printed.
+//
+// KDE's backend (as of Plasma 5.27, and in its source to 6.7) answers
+// a job that CUPS took as a failure. So on KDE a failure of that last
+// step counts as success, and a job that lp could not take goes
+// unnoticed on Plasma 5.
+//
 // On Windows Widget shows the common print dialog (PrintDlgEx) and
 // draws the pages through GDI: each page is painted as an image at the
 // printer's resolution (up to 600 dpi), with the same page breaks as
@@ -61,7 +74,8 @@
 //
 // The paper size the user picks in the dialog is the page size Widget
 // lays the content out on, unless Options.PDF sets Size. PDF prints a
-// finished PDF as it is.
+// finished PDF as it is, apart from leaving out the pages the user did
+// not choose.
 //
 // # Threading
 //
@@ -82,10 +96,12 @@
 // panel and printing are tested with real windows, but only to a file:
 // no page has come out of a printer yet. The preview in the panel is
 // new; it has run on a Mac, checked by tests and pictures. The portal path
-// is tested against a fake portal on a private bus, including the PDF
-// reaching it through the passed file; it has not run against a real
-// xdg-desktop-portal or printer, so which settings a backend returns
-// and how it treats the PDF are untested. The Windows path is
+// has run against xdg-desktop-portal 1.18.4 with KDE's backend 5.27.11
+// and GNOME's 46.2, printing into a private CUPS 2.4.7 queue (PDF with
+// chosen pages, copies, collation and both-sided printing checked in
+// the CUPS job), and against a fake portal in tests; no page has come
+// out of a printer, and Plasma 6 and Flatpak have not been tried. The
+// Windows path is
 // untested: it builds and vets, and its page geometry, raster pages
 // and the mapping between Setup and the printer's DEVMODE are tested
 // on Linux, but the dialog, GDI printing and closing the dialog when
@@ -210,7 +226,8 @@ func widgetJob(content widget.Widget, opt *Options) job {
 }
 
 // PDF shows the print dialog and prints the PDF read from doc as it is:
-// the dialog's paper choice does not change its pages. It reads doc
+// the dialog's paper choice does not change its pages (but see the
+// package doc on the pages left out on Linux). It reads doc
 // only after the user has chosen to print, except on macOS, where it
 // reads all of doc before the dialog opens, for the preview. It returns
 // as Widget does, or an error from reading doc.

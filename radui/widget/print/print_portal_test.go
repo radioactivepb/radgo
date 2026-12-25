@@ -9,7 +9,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +53,10 @@ type printFake struct {
 	cancel  string // "PreparePrint" or "Print": answer that call with cancelled
 	noPrint bool   // answer the Print interface with UnknownMethod
 	page    map[string]any
+	// extra settings the dialog returns, and the code Print answers
+	// with.
+	extra     map[string]any
+	printCode uint32
 	// onPrepare, if set, runs while PreparePrint's dialog "shows",
 	// before the fake answers it.
 	onPrepare func()
@@ -146,9 +152,18 @@ func (f *printFake) serve() {
 			for k, v := range c.settings {
 				settings[k] = v
 			}
+			f.mu.Lock()
+			for k, v := range f.extra {
+				settings[k] = v
+			}
+			f.mu.Unlock()
 			res["settings"] = settings
 			res["page-setup"] = page
 			res["token"] = uint32(7)
+		case m.Member == "Print":
+			f.mu.Lock()
+			code = f.printCode
+			f.mu.Unlock()
 		}
 		f.bus.EmitValues(handle, printFakeRequest, "Response", "ua{sv}", code, res)
 	}
@@ -380,5 +395,77 @@ func TestPrintWriteError(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(f.tmp); len(ents) != 0 {
 		t.Errorf("TMPDIR holds %d files", len(ents))
+	}
+}
+
+// Neither backend passes the dialog's page ranges to the printer, so
+// the document the portal gets holds only the chosen pages.
+func TestPrintChosenPages(t *testing.T) {
+	doc := pagesDoc(t, 3)
+	for desktop, ranges := range map[string]string{"GNOME": "1-2", "KDE": "2-3"} {
+		f := printFakeStart(t)
+		t.Setenv("XDG_CURRENT_DESKTOP", desktop)
+		// Both backends answer in ranges counted from 0.
+		f.mu.Lock()
+		f.extra = map[string]any{"print-pages": "ranges", "page-ranges": "1-2"}
+		f.mu.Unlock()
+		setup, err := PDF(printCtx(t), bytes.NewReader(doc), &Options{Setup: &Setup{Pages: []PageRange{{2, 3}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := f.printCalls()
+		if len(calls) != 2 {
+			t.Fatalf("%s: calls %+v", desktop, calls)
+		}
+		// KDE's backend reads them counted from 1.
+		if got := calls[0].settings["page-ranges"]; got != ranges {
+			t.Errorf("%s: the dialog was given %v, want %v", desktop, got, ranges)
+		}
+		if !reflect.DeepEqual(setup.Pages, []PageRange{{2, 3}}) {
+			t.Errorf("%s: pages %v", desktop, setup.Pages)
+		}
+		if got := pagesTexts(t, calls[1].doc); !slices.Equal(got, []string{"page 2 200", "page 3 300"}) {
+			t.Errorf("%s: printed %q", desktop, got)
+		}
+	}
+
+	// Pages the document does not have print nothing.
+	f := printFakeStart(t)
+	f.mu.Lock()
+	f.extra = map[string]any{"print-pages": "ranges", "page-ranges": "7"}
+	f.mu.Unlock()
+	if _, err := PDF(printCtx(t), bytes.NewReader(doc), nil); err != nil {
+		t.Fatal(err)
+	}
+	if calls := f.printCalls(); len(calls) != 1 {
+		t.Errorf("calls %+v", calls)
+	}
+}
+
+// KDE's backend answers a job that lp took with "cancelled" (Plasma 5)
+// or "failed" (Plasma 6).
+func TestPrintKDEAnswer(t *testing.T) {
+	for _, c := range []struct {
+		yes, version string // how the settings say yes, $KDE_SESSION_VERSION
+		code         uint32
+		want         error
+	}{
+		{"yes", "5", 1, nil},
+		{"yes", "5", 2, nil},
+		{"yes", "", 1, nil},
+		{"yes", "6", 2, nil},
+		{"yes", "6", 1, ErrCancelled},
+		{"true", "5", 1, ErrCancelled},
+		{"true", "5", 2, portal.ErrFailed},
+	} {
+		f := printFakeStart(t)
+		t.Setenv("KDE_SESSION_VERSION", c.version)
+		f.mu.Lock()
+		f.extra, f.printCode = map[string]any{"collate": c.yes}, c.code
+		f.mu.Unlock()
+		setup, err := PDF(printCtx(t), strings.NewReader("%PDF-"), nil)
+		if !errors.Is(err, c.want) || (c.want == nil) != (setup != nil) {
+			t.Errorf("%+v: %v, %v", c, setup, err)
+		}
 	}
 }

@@ -17,3 +17,4 @@ radui/widget: TextField.OnSuggestion, SegmentedControl.SetSegmentDisabled, Segme
 radlib/doc/pdf: Reader.ReadStreamInfo, ReadOptions, StreamInfo, FilterStage, ImageOptions.MaxStreamSize
 radlib/image/tiff: Page.Orientation, Page.Reduced, Page.Mask, Page.HasSubIFDs, Page.DNG
 radlib/image/gfx: Surface.Freeze
+radlib/image/svg: -

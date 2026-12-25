@@ -21,7 +21,7 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Experimental: the API may still change. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental: [Filter](<#Filter>), Group.Filters and [Glyph](<#Glyph>). How a document is drawn can still change where it comes closer to the browsers'. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
 
 ### Conformance
 
@@ -1004,11 +1004,13 @@ type Group struct {
     Isolate bool
     // ClipPath, Mask and Filters, when set, apply to the group as a
     // whole, in the order filter, clip, mask.
-    //
-    // Experimental: Filters, as package filtergraph is.
     ClipPath *ClipPath
     Mask     *Mask
-    Filters  []*Filter
+    // Filters are applied one after another.
+    //
+    // Experimental: as package filtergraph is.
+    Filters []*Filter
+
     Children []Node
     // Text holds, for a group made from a <text> element, its
     // characters in logical order, after white space handling, for

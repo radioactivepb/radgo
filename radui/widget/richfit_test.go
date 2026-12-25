@@ -146,3 +146,42 @@ func TestRichEditorOneLineHeading(t *testing.T) {
 		richSaved(t, c.name, e)
 	}
 }
+
+// The primary selection, which other programs paste with the middle
+// button, holds what a copy does.
+func TestRichEditorPrimarySelection(t *testing.T) {
+	e, r := richEditorRoot(t, "one\\\ntwo ![cat](cat.png) end\n")
+	e.SelectAll()
+	if got := r.PrimarySelection(); got != "one\ntwo cat end" {
+		t.Errorf("primary selection %q", got)
+	}
+}
+
+// Indent goes at most one below the item before, the depth Markdown can
+// save.
+func TestRichEditorIndentFirstItem(t *testing.T) {
+	for _, c := range []struct {
+		src  string
+		all  bool
+		at   int
+		want string
+	}{
+		{"- one\n- two\n", false, 0, "- one\n- two\n"},
+		{"text\n\n- one\n", false, 5, "text\n\n- one\n"},
+		{"- one\n- two\n", false, 4, "- one\n  - two\n"},
+		{"- one\n  - two\n", false, 4, "- one\n  - two\n"},
+		{"- one\n- two\n- three\n", true, 0, "- one\n  - two\n  - three\n"},
+	} {
+		e, r := richEditorRoot(t, c.src)
+		if c.all {
+			e.SelectAll()
+		} else {
+			e.Select(c.at, c.at)
+		}
+		press(r, window.KeyTab, 0)
+		if got := e.Markdown(); got != c.want {
+			t.Errorf("%q: %q, want %q", c.src, got, c.want)
+		}
+		richSaved(t, c.src, e)
+	}
+}

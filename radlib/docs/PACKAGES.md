@@ -209,6 +209,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/proc`](../sys/proc) | lists the system's processes (parent, name, executable, command line, user, start time, CPU and memory), reads a process's working directory, and ends a program together with everything it started: gracefully, then by force, through process groups on Linux and macOS and job objects on Windows. |
 | [`sys/pty`](../sys/pty) | opens pseudo-terminals and starts programs on them, as a terminal emulator does for its shell. |
 | [`sys/recent`](../sys/recent) | adds files to the desktop's list of recently used files, the list that file dialogs, file managers, the dock or taskbar and "Open Recent" menus of other programs show, and reads it back. |
+| [`sys/sandbox`](../sys/sandbox) | tells whether the program runs inside a Flatpak or Snap sandbox. |
 | [`sys/screenshot`](../sys/screenshot) | takes still screenshots: the whole desktop, an area of it, one window, or what the user picks. |
 | [`sys/serial`](../sys/serial) | opens serial ports (RS-232, USB serial adapters, RS-485 converters) and lists the ones a machine has. |
 | [`sys/service`](../sys/service) | runs a program as a background service under the platform's service manager, and installs, removes, starts, stops and queries services. |
@@ -223,6 +224,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/tray`](../sys/tray) | puts an icon with a menu in the system tray (the notification area on Linux desktops and Windows, the menu bar's status items on macOS). |
 | [`sys/volume`](../sys/volume) | lists the mounted file systems (volumes), reports how much space a path has left, mounts, unmounts and ejects removable drives, and tells a program when volumes come and go: for a file manager's sidebar, a downloader that checks for room before it starts, backup and media-import tools, and installers. |
 | [`sys/win32`](../sys/win32) | calls the Windows API without cgo: the parts of user32, gdi32, kernel32, imm32, dwmapi, comdlg32, shell32 and advapi32 that a windowing toolkit or a desktop application needs. |
+| [`sys/winname`](../sys/winname) | tells whether a name can be used as a file name on Windows. |
 | [`text/ansi`](../text/ansi) | measures and cuts text that may hold terminal escape sequences, such as SGR colour codes and OSC 8 links. |
 | [`text/buffer`](../text/buffer) | is a text buffer for editors: fast edits anywhere in large files, unlimited undo and redo, line and column lookups, marks that follow edits, and cheap snapshots for background work such as syntax highlighting, search or saving. |
 | [`text/columns`](../text/columns) | lines up tab-separated cells into columns by display width, for the output of command-line programs. |

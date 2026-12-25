@@ -2,11 +2,13 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"image/color"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,7 +141,7 @@ type IconStop struct {
 type ConditionalFormat struct {
 	// Ranges are the cells the rules apply to.
 	Ranges []Range
-	// Rules are applied in priority order.
+	// Rules are the rules in file order; Rule.Priority says which wins.
 	Rules []Rule
 }
 
@@ -188,9 +190,12 @@ type Rule struct {
 	Style *Style
 	// StopIfTrue stops rules of lower priority when this one holds.
 	StopIfTrue bool
-	// Priority orders rules across the sheet, 1 first. Read fills it;
-	// AddConditionalFormat numbers rules in the order they are added and
-	// ignores it.
+	// Priority orders rules across the sheet, 1 first: of two rules that
+	// set the same thing, the one with the lower number wins.
+	// ConditionalFormats fills it. When writing, rules with a Priority
+	// come first, lowest first, and rules with 0 or less follow; equal
+	// ones keep the order they were added in. The file numbers them from 1
+	// in that order, so the numbers read back can differ but not the order.
 	Priority int
 	// Scale has the 2 or 3 stops of a RuleColorScale.
 	Scale []ColorStop
@@ -937,8 +942,10 @@ var cellIsOps = map[Operator]bool{
 var thresholdTypes = map[ThresholdType]bool{"min": true, "max": true, "num": true, "percent": true, "percentile": true, "formula": true}
 
 // AddConditionalFormat adds conditional formatting to the sheet. Rules
-// get priorities in the order they are added to the sheet. It reports
-// an error for a rule it does not support or that is incomplete.
+// apply in the order of Rule.Priority; those without one follow in the
+// order they are added, so formats read with ConditionalFormats keep their
+// order when copied. It reports an error for a rule it does not support
+// or that is incomplete, and then adds nothing.
 //
 // Experimental: new in 0.3.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
@@ -956,18 +963,72 @@ func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
 			return err
 		}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, `<conditionalFormatting sqref="%s">`, sqref(cf.Ranges))
-	for _, r := range cf.Rules {
-		s.nRules++
-		if err := s.writeRule(&b, r, s.nRules, cf.Ranges[0]); err != nil {
-			s.nRules -= 1
+	f := condFormat{sqref: sqref(cf.Ranges), rules: make([]condRule, len(cf.Rules))}
+	for i, r := range cf.Rules {
+		attrs, body, err := ruleXML(r, cf.Ranges[0])
+		if err != nil {
 			return err
 		}
+		f.rules[i] = condRule{priority: r.Priority, attrs: attrs, rest: ">" + body + "</cfRule>"}
+		if r.StopIfTrue {
+			f.rules[i].rest = ` stopIfTrue="1"` + f.rules[i].rest
+		}
 	}
-	b.WriteString("</conditionalFormatting>")
-	s.cfXML = append(s.cfXML, b.String())
+	// Styles are added once every rule is good.
+	for i, r := range cf.Rules {
+		if r.Style != nil && r.Type != RuleColorScale && r.Type != RuleDataBar && r.Type != RuleIconSet {
+			f.rules[i].attrs += fmt.Sprintf(` dxfId="%d"`, s.w.styles.dxf(r.Style))
+		}
+	}
+	s.cfs = append(s.cfs, f)
+	s.nRules += len(f.rules)
 	return nil
+}
+
+// condFormat is a conditionalFormatting element added to a sheet.
+type condFormat struct {
+	sqref string
+	rules []condRule
+}
+
+// condRule is a cfRule element without its priority number, which is only
+// known when every rule of the sheet has been added: attrs are the
+// attributes before it and rest is what follows it.
+type condRule struct {
+	priority    int // Rule.Priority
+	number      int // the one written
+	attrs, rest string
+}
+
+// writeConditionalFormats writes the sheet's conditional formats,
+// numbering the rules: those with a Priority first, lowest first, then the
+// others, equal ones in the order they were added.
+func (s *SheetWriter) writeConditionalFormats(b *bytes.Buffer) {
+	order := make([]*condRule, 0, s.nRules)
+	for _, f := range s.cfs {
+		for i := range f.rules {
+			order = append(order, &f.rules[i])
+		}
+	}
+	slices.SortStableFunc(order, func(a, c *condRule) int {
+		if (a.priority > 0) != (c.priority > 0) {
+			if a.priority > 0 {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(max(a.priority, 0), max(c.priority, 0))
+	})
+	for i, r := range order {
+		r.number = i + 1
+	}
+	for _, f := range s.cfs {
+		fmt.Fprintf(b, `<conditionalFormatting sqref="%s">`, f.sqref)
+		for _, r := range f.rules {
+			fmt.Fprintf(b, `<cfRule%s priority="%d"%s`, r.attrs, r.number, r.rest)
+		}
+		b.WriteString("</conditionalFormatting>")
+	}
 }
 
 func checkRange(r Range) error {
@@ -1096,7 +1157,10 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 	return nil
 }
 
-func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Range) error {
+// ruleXML returns a cfRule's attributes, without the dxfId and priority,
+// and its content.
+func ruleXML(r Rule, first Range) (attributes, content string, err error) {
+	fail := func(err error) (string, string, error) { return "", "", err }
 	attrs := fmt.Sprintf(` type="%s"`, r.Type)
 	// cell is where the rule's relative references start.
 	cell := CellName(first.FromCol, first.FromRow)
@@ -1107,47 +1171,47 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 	switch r.Type {
 	case RuleCellIs:
 		if !cellIsOps[r.Operator] {
-			return fmt.Errorf("xlsx: cellIs rule with operator %q", r.Operator)
+			return fail(fmt.Errorf("xlsx: cellIs rule with operator %q", r.Operator))
 		}
 		n := 1
 		if r.Operator == "between" || r.Operator == "notBetween" {
 			n = 2
 		}
 		if len(r.Formulas) < n {
-			return fmt.Errorf("xlsx: cellIs %s rule needs %d formulas", r.Operator, n)
+			return fail(fmt.Errorf("xlsx: cellIs %s rule needs %d formulas", r.Operator, n))
 		}
 		for _, f := range r.Formulas[:n] {
 			if formulaText(f) == "" {
-				return errors.New("xlsx: cellIs rule with an empty formula")
+				return fail(errors.New("xlsx: cellIs rule with an empty formula"))
 			}
 			body.WriteString("<formula>" + opc.Escape(formulaText(f)) + "</formula>")
 		}
 		attrs += ` operator="` + string(r.Operator) + `"`
 	case RuleExpression:
 		if len(r.Formulas) < 1 || formulaText(r.Formulas[0]) == "" {
-			return errors.New("xlsx: expression rule needs a formula")
+			return fail(errors.New("xlsx: expression rule needs a formula"))
 		}
 		body.WriteString("<formula>" + opc.Escape(formulaText(r.Formulas[0])) + "</formula>")
 	case RuleColorScale:
 		if len(r.Scale) < 2 || len(r.Scale) > 3 {
-			return errors.New("xlsx: colour scale needs 2 or 3 stops")
+			return fail(errors.New("xlsx: colour scale needs 2 or 3 stops"))
 		}
 		body.WriteString("<colorScale>")
 		for _, st := range r.Scale {
 			if err := writeCfvo(&body, st.At); err != nil {
-				return err
+				return fail(err)
 			}
 		}
 		for _, st := range r.Scale {
 			if st.Color == nil {
-				return errors.New("xlsx: colour scale stop without a colour")
+				return fail(errors.New("xlsx: colour scale stop without a colour"))
 			}
 			fmt.Fprintf(&body, `<color rgb="%s"/>`, argb(st.Color))
 		}
 		body.WriteString("</colorScale>")
 	case RuleDataBar:
 		if r.Bar == nil || r.Bar.Color == nil {
-			return errors.New("xlsx: data bar rule needs Bar with a colour")
+			return fail(errors.New("xlsx: data bar rule needs Bar with a colour"))
 		}
 		body.WriteString("<dataBar")
 		if r.Bar.HideValue {
@@ -1162,15 +1226,15 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 			max.Type = "max"
 		}
 		if err := writeCfvo(&body, min); err != nil {
-			return err
+			return fail(err)
 		}
 		if err := writeCfvo(&body, max); err != nil {
-			return err
+			return fail(err)
 		}
 		fmt.Fprintf(&body, `<color rgb="%s"/></dataBar>`, argb(r.Bar.Color))
 	case RuleIconSet:
 		if err := writeIconSet(&body, r.Icons); err != nil {
-			return err
+			return fail(err)
 		}
 	case RuleContainsText, RuleNotContainsText, RuleBeginsWith, RuleEndsWith:
 		op := string(r.Type)
@@ -1186,14 +1250,14 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 				n += strings.Count(r.Text, "~") + strings.Count(r.Text, "*") + strings.Count(r.Text, "?")
 			}
 			if n > maxRuleText {
-				return fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText)
+				return fail(fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText))
 			}
 			attrs += ` text="` + opc.Escape(r.Text) + `"`
 			formula(&body, textFormula(r.Type, r.Text, cell))
 		case len(r.Formulas) > 0 && formulaText(r.Formulas[0]) != "":
 			formula(&body, formulaText(r.Formulas[0]))
 		default:
-			return fmt.Errorf("xlsx: %s rule needs Text", r.Type)
+			return fail(fmt.Errorf("xlsx: %s rule needs Text", r.Type))
 		}
 	case RuleTop10:
 		rank, most := r.Rank, 1000
@@ -1205,7 +1269,7 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 			attrs += ` percent="1"`
 		}
 		if rank < 1 || rank > most {
-			return fmt.Errorf("xlsx: top10 rule with rank %d, not 1 to %d", r.Rank, most)
+			return fail(fmt.Errorf("xlsx: top10 rule with rank %d, not 1 to %d", r.Rank, most))
 		}
 		if r.Bottom {
 			attrs += ` bottom="1"`
@@ -1213,7 +1277,7 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 		attrs += ` rank="` + strconv.Itoa(rank) + `"`
 	case RuleAboveAverage:
 		if r.StdDev < 0 || r.StdDev > 3 {
-			return fmt.Errorf("xlsx: aboveAverage rule with %d standard deviations", r.StdDev)
+			return fail(fmt.Errorf("xlsx: aboveAverage rule with %d standard deviations", r.StdDev))
 		}
 		if r.Below {
 			attrs += ` aboveAverage="0"`
@@ -1236,22 +1300,14 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 	case RuleTimePeriod:
 		f := periodFormulas[r.Period]
 		if f == "" {
-			return fmt.Errorf("xlsx: time period %q", r.Period)
+			return fail(fmt.Errorf("xlsx: time period %q", r.Period))
 		}
 		attrs += ` timePeriod="` + string(r.Period) + `"`
 		formula(&body, strings.ReplaceAll(f, "@", cell))
 	default:
-		return fmt.Errorf("xlsx: rule type %q cannot be written", r.Type)
+		return fail(fmt.Errorf("xlsx: rule type %q cannot be written", r.Type))
 	}
-	if r.Style != nil && r.Type != RuleColorScale && r.Type != RuleDataBar && r.Type != RuleIconSet {
-		attrs += fmt.Sprintf(` dxfId="%d"`, s.w.styles.dxf(r.Style))
-	}
-	fmt.Fprintf(b, `<cfRule%s priority="%d"`, attrs, prio)
-	if r.StopIfTrue {
-		b.WriteString(` stopIfTrue="1"`)
-	}
-	b.WriteString(">" + body.String() + "</cfRule>")
-	return nil
+	return attrs, body.String(), nil
 }
 
 func writeCfvo(b *strings.Builder, t Threshold) error {

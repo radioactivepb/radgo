@@ -105,11 +105,11 @@ func TestLiveLauncherDarwin(t *testing.T) {
 		app    objc.ID
 		bounce int64
 	)
+	// Before the first onMain, whose autorelease pool needs the runtime.
+	if ferr := errors.Join(objc.Framework("AppKit"), objc.Framework("CoreGraphics")); ferr != nil {
+		t.Skip(ferr)
+	}
 	onMain(time.Second, func() {
-		if ferr := errors.Join(objc.Framework("AppKit"), objc.Framework("CoreGraphics")); ferr != nil {
-			skip = ferr.Error()
-			return
-		}
 		session, cerr := objc.CallFunc("CGSessionCopyCurrentDictionary")
 		if cerr != nil || session == 0 {
 			skip = "no window server session"

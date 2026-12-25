@@ -27,30 +27,33 @@ type dragNudge struct {
 	done   chan struct{}
 }
 
-// dragNudgeEvery is the time between two moves. The first is posted after it:
-// by then the loop runs as a rule, and otherwise the next one does it.
-const dragNudgeEvery = 10 * time.Millisecond
+// The first move is posted after dragNudgeFirst: by then the loop runs as a
+// rule, and otherwise a later one does it. The time between two of them doubles
+// up to dragNudgeMost, so that they don't fill the queue when DoDragDrop hangs.
+const (
+	dragNudgeFirst = 10 * time.Millisecond
+	dragNudgeMost  = time.Second
+)
 
-// start begins to post moves with the drag's buttons (MK flags) to h. The UI
-// thread calls it right before DoDragDrop.
-func (n *dragNudge) start(h win32.HWND, buttons uint32) {
+// start begins to post moves to h with keys, the MK flags of the drag's buttons
+// and of Ctrl and Shift, which choose between a copy and a move. The UI thread
+// calls it right before DoDragDrop.
+func (n *dragNudge) start(h win32.HWND, keys uint32) {
 	p, err := win32.GetCursorPos()
 	if err != nil {
 		return // no desktop, and so no drag
 	}
 	p = win32.ScreenToClient(h, p)
-	n.hwnd, n.wp = h, uintptr(buttons)
+	n.hwnd, n.wp = h, uintptr(keys)
 	n.lp = uintptr(uint32(uint16(p.X)) | uint32(uint16(p.Y))<<16)
 	n.quit, n.done = make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(n.done)
-		t := time.NewTicker(dragNudgeEvery)
-		defer t.Stop()
-		for {
+		for wait := dragNudgeFirst; ; wait = min(2*wait, dragNudgeMost) {
 			select {
 			case <-n.quit:
 				return
-			case <-t.C:
+			case <-time.After(wait):
 			}
 			if n.ticked.Load() || win32.PostMessage(n.hwnd, win32.WM_MOUSEMOVE, n.wp, n.lp) != nil {
 				return

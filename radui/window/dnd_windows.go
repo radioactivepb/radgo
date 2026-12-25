@@ -1050,7 +1050,15 @@ func (b *winBackend) runDrag() {
 	b.dragging, b.running = true, d
 	b.modal++
 	_ = win32.SetTimer(d.ww.hwnd, dragTimer, uint32(max(d.ww.pace.interval.Milliseconds(), 1)))
-	d.nudge.start(d.ww.hwnd, d.buttons)
+	keys := d.buttons
+	mods := b.mods()
+	if mods.Has(ModCtrl) {
+		keys |= win32.MK_CONTROL
+	}
+	if mods.Has(ModShift) {
+		keys |= win32.MK_SHIFT
+	}
+	d.nudge.start(d.ww.hwnd, keys)
 	var effect uint32
 	hr, _, _ := procDoDragDrop.Call(d.data, src, uintptr(d.allowed), uintptr(unsafe.Pointer(&effect)))
 	d.nudge.stop()

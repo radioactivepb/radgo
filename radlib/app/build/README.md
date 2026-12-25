@@ -1142,7 +1142,11 @@ type FlatpakBundleOptions struct {
     // "flatpak build-init", "build-finish" and "build-export
     // --disable-sandbox", for containers in which bubblewrap cannot run
     // (no user namespaces). The runtime and SDK must be installed, and
-    // Args are not used.
+    // Args are not used. The software catalogue that flatpak-builder
+    // writes, which "flatpak info" and software centres take the version
+    // and release notes from, is made with appstreamcli where it and its
+    // compose plugin are installed (the package appstream-compose);
+    // without them the step says so and the bundle has none.
     NoSandbox bool
 }
 ```

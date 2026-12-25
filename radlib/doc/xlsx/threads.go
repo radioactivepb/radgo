@@ -168,7 +168,7 @@ func writePersons(p *opc.Writer, persons []string) error {
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n")
 	b.WriteString(`<personList xmlns="` + nsThreads + `" xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`)
 	for _, name := range persons {
-		n := opc.Escape(name)
+		n := opc.Escape(escapeXString(name))
 		fmt.Fprintf(&b, `<person displayName="%s" id="%s" userId="%s" providerId="None"/>`, n, guid("person", name), n)
 	}
 	b.WriteString("</personList>")
@@ -237,9 +237,12 @@ func readPersons(pkg *opc.Reader, part string) (map[string]string, error) {
 			return nil, partErr("persons", err)
 		}
 		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "person" {
-			// Longer names than Write takes are not real.
-			if name, id := attr(se, "displayName"), threadID(attr(se, "id")); len(name) <= 4*maxAuthor && id != "" {
-				names[id] = name
+			// Longer names than Write takes are not real. An escape in
+			// the file takes up to 7 bytes a character.
+			if name, id := attr(se, "displayName"), threadID(attr(se, "id")); len(name) <= 7*maxAuthor && id != "" {
+				if name = unescapeX(name); len(name) <= 4*maxAuthor {
+					names[id] = name
+				}
 			}
 		}
 	}

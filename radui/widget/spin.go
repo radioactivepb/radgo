@@ -13,8 +13,10 @@ import (
 // SpinBox is a number field with step buttons. Type a number and press
 // Enter (or leave the field), click the arrows (hold to repeat), or use
 // Up/Down and Page Up/Down; the scroll wheel steps it while focused.
-// Text that is not a number goes back to the value. Make one with
-// NewSpinBox; the zero SpinBox has no field.
+// Text that is not a number goes back to the value. Enter takes the
+// typed number and goes on to what is around the box, such as a
+// dialog's default button. Make one with NewSpinBox; the zero SpinBox
+// has no field.
 //
 // By default the number is shown with ASCII digits and a point
 // ("1234.5"), and typed text may use a point or a comma as the decimal
@@ -81,7 +83,6 @@ func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
 	s.field.spin = s
 	s.field.rightPad = spinButtons
 	s.field.keyHook = s.key
-	s.field.OnSubmit = func(string) { s.commit() }
 	s.field.focusHook = func(f bool) {
 		if !f {
 			blurCheck(s, &s.vmsg, s.commit)
@@ -138,6 +139,9 @@ func (s *SpinBox) clampValue(v float64) float64 {
 	p := math.Pow(10, float64(min(max(0, s.Decimals), 15)))
 	if r := math.Round(v*p) / p; !math.IsInf(r, 0) && !math.IsNaN(r) {
 		v = clamp(r, lo, hi)
+	}
+	if v == 0 {
+		v = 0 // not -0, which shows as "-0"
 	}
 	return v
 }
@@ -214,6 +218,11 @@ func (s *SpinBox) stepBy(n float64) {
 }
 
 func (s *SpinBox) key(e *KeyEvent) bool {
+	if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+		// Not used up: Enter goes on to a dialog's default button.
+		s.commit()
+		return false
+	}
 	if !e.Pressed || commandMods(e) {
 		return false
 	}

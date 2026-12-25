@@ -19349,7 +19349,7 @@ widget.NewRichText(widget.Plain("Press "), widget.Code("Ctrl+S"), widget.Plain("
 <a name="SpinBox"></a>
 ## type SpinBox
 
-SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Make one with NewSpinBox; the zero SpinBox has no field.
+SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Enter takes the typed number and goes on to what is around the box, such as a dialog's default button. Make one with NewSpinBox; the zero SpinBox has no field.
 
 By default the number is shown with ASCII digits and a point ("1234.5"), and typed text may use a point or a comma as the decimal separator. Set LocaleFormat to show and read it in the locale's digits, separators and sign placement instead.
 

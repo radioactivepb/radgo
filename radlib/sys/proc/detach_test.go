@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,6 +34,28 @@ func TestStartDetachedRunning(t *testing.T) {
 	p, err := Find(c.Process.Pid)
 	if err != nil || p.Zombie {
 		t.Fatalf("the program is not running: %+v, %v", p, err)
+	}
+}
+
+// The program goes on after the one that started it has ended.
+func TestStartDetachedOutlives(t *testing.T) {
+	launcher := procHelperCmd("launch")
+	out, err := launcher.Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatalf("the launcher said %q", out)
+	}
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(pid); err == nil {
+			p.Kill()
+		}
+	})
+	time.Sleep(500 * time.Millisecond)
+	if p, err := Find(pid); err != nil || p.Zombie {
+		t.Errorf("the program ended with its launcher: %+v, %v", p, err)
 	}
 }
 

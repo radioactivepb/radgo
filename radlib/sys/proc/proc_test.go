@@ -41,6 +41,7 @@ func TestMain(m *testing.M) {
 // ("ready", or the PIDs of the helpers it started):
 //
 //	sleep          sleep
+//	launch         start a sleeper with StartDetached, print its PID, exit
 //	succeed        exit with status 0
 //	complain       say why on stderr and exit with status 1
 //	ignoreterm     ignore SIGTERM, then sleep
@@ -57,6 +58,14 @@ func procHelper(mode string) {
 	switch {
 	case mode == "sleep":
 		fmt.Println("ready")
+	case mode == "launch":
+		c := procHelperCmd("sleep")
+		if err := StartDetached(context.Background(), c, 100*time.Millisecond); err != nil {
+			fmt.Println("error", err)
+			os.Exit(2)
+		}
+		fmt.Println(c.Process.Pid)
+		os.Exit(0)
 	case mode == "succeed":
 		os.Exit(0)
 	case mode == "complain":

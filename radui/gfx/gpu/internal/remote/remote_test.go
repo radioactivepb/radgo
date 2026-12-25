@@ -664,8 +664,8 @@ func TestDrawnUnasked(t *testing.T) {
 			t.Fatal("the app doesn't learn what is drawn")
 		}
 	}
-	// If this machine stands still for a moment the app does ask.
-	for last, since := uint64(0), uint64(0); ; late() {
+	// The app does ask when the card is behind.
+	for n := 0; n < 20; late() {
 		k, err := paint(d, x, 1)
 		if err != nil {
 			t.Fatal(err)
@@ -673,12 +673,8 @@ func TestDrawnUnasked(t *testing.T) {
 		if err := d.Taken(k, 10*time.Second); err != nil {
 			t.Fatal(err)
 		}
-		_, drawn, asked := state()
-		if asked != last {
-			last, since = asked, drawn
-		}
-		if drawn >= since+20 {
-			break
+		if _, drawn, asked := state(); drawn > asked {
+			n++
 		}
 	}
 	for begin = time.Now(); ; time.Sleep(10 * time.Millisecond) {

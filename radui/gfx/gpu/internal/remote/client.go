@@ -667,6 +667,9 @@ func (d *Device) frameTaken(r *Reader, err error) {
 	}
 	d.taken++
 	err = d.gotDrawn(r.U64())
+	// If the card is behind, the frame that somebody will wait for can be
+	// any but the newest.
+	d.tell(d.taken - 1)
 	d.change()
 	if err != nil {
 		go d.fail(fmt.Errorf("remote: %w: %w", ErrEnded, err))

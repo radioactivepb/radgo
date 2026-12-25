@@ -14,7 +14,6 @@ import (
 	"unicode"
 
 	"git.radon.win/radon/radgo/radlib/internal/redact"
-	"git.radon.win/radon/radgo/radlib/internal/vercmp"
 )
 
 // Forge finds the newest release of a repository on GitHub, Forgejo or
@@ -64,11 +63,18 @@ var errInsecureRedirect = errors.New("redirect to plain http refused")
 // Check asks the server for the repository's newest release, without a
 // token, so the repository must be readable by anyone. It returns nil and
 // no error when the running version is current, and also when the newest
-// release is a draft or a pre-release (by its mark or its version). Of
+// release is marked as a draft or a pre-release. Of
 // the Release, only Version, Notes, Page and Date are set; its Download
 // and Install return ErrNoAsset. Page is an https URL on Server's host
 // (github.com for GitHub), and Notes has no control characters but
 // newlines and tabs.
+//
+// A version with a "-", such as a tag v0.4.0-2 or v3.0.17-radon.2, is a
+// pre-release to Compare: it sorts before the version without the suffix,
+// and, as with an Updater, it is offered only to a running version that is
+// a pre-release too. A program that numbers its own builds of a version
+// this way must give every release a suffix, the first one included, or
+// those releases are never offered. Build metadata ("+2") is not compared.
 //
 // Only the release that the server calls the latest is read, so
 // TagPrefix does not let several programs share a repository. It is an
@@ -109,7 +115,7 @@ func (f *Forge) Check(ctx context.Context) (*Release, error) {
 		}
 		return nil, fmt.Errorf("update: GET %s: the release's tag is not %q followed by a version", redact.URL(api), prefix)
 	}
-	if strings.Contains(vercmp.Trim(version), "-") || Compare(version, f.Version) <= 0 {
+	if heldBack(f.Version, version) || Compare(version, f.Version) <= 0 {
 		return nil, nil
 	}
 	server, err := redact.Parse(f.Server)

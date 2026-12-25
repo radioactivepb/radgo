@@ -115,10 +115,7 @@ func FuzzHref(f *testing.F) {
 		if !c.trusted(v) || v.Host != u.Host {
 			t.Fatalf("%q: ref %q goes to %s", href, ref, v)
 		}
-		p := href
-		if i := strings.IndexAny(p, "?#"); i >= 0 {
-			p = p[:i]
-		}
+		p := notQuery.Replace(href) // "?" and "#" are part of the name
 		if strings.HasPrefix(p, "//") || strings.Contains(strings.SplitN(p, "/", 2)[0], ":") {
 			return // other authority or scheme: not resolved by hand here
 		}

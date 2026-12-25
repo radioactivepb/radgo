@@ -70,10 +70,12 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. Tested against an in-process fake server
-// and against aiosmtpd 1.4.6 (STARTTLS, implicit TLS, AUTH PLAIN and
-// LOGIN, SMTPUTF8; see radlib/internal/interop). The checks against a
-// real provider (run with the internal/mailsmoke tool) are on the 0.3
-// smoke list. XOAUTH2 and OAUTHBEARER have not been tested against a
-// real server.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried against Postfix 3.8.6 (with Cyrus SASL
+// 2.1.28 and with Dovecot 2.3.21 authentication), Dovecot 2.3.21's
+// submission server and aiosmtpd 1.4.6, each with STARTTLS and implicit
+// TLS, beside swaks and curl: AUTH PLAIN, LOGIN and CRAM-MD5, XOAUTH2 and
+// OAUTHBEARER with Keycloak 26.8.4 tokens checked by Dovecot, PIPELINING,
+// SIZE, SMTPUTF8 and refusals. Not run against a hosted provider such as
+// Gmail or Microsoft 365 (the internal/mailsmoke tool is for that).
 package mailsubmit

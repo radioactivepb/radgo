@@ -142,7 +142,7 @@ func TestLoopbackFlow(t *testing.T) {
 			}
 		}()
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestLoopbackFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	in, err := cfg.Introspect(context.Background(), "at", "")
-	if err != nil || !in.Active || in.Sub != "u1" {
+	if err != nil || !in.Active || in.Subject != "u1" {
 		t.Fatal(in, err)
 	}
 }
@@ -184,7 +184,7 @@ func TestAuthStyleAuto(t *testing.T) {
 	if _, err := cfg.ClientCredentials(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.styleSeen != AuthStyleParams {
+	if s, _ := styles.Load([2]string{cfg.TokenURL, cfg.ClientID}); s != AuthStyleParams {
 		t.Fatal("style not remembered")
 	}
 	cfg2 := f.config()
@@ -200,7 +200,7 @@ func TestDeviceFlow(t *testing.T) {
 	f := newFake(t)
 	cfg := f.config()
 	da, err := cfg.DeviceAuth(context.Background())
-	if err != nil || da.UserCode != "WDJB-MJHT" || da.Interval != 1 {
+	if err != nil || da.UserCode != "WDJB-MJHT" || da.Interval != time.Second {
 		t.Fatal(da, err)
 	}
 	tok, err := cfg.DeviceAccessToken(context.Background(), da)

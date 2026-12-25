@@ -59,6 +59,12 @@ func TestInterop(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// From here, so that what goes was there at the token: a server need
+	// not report a member made and removed since.
+	full, err := c.Sync(ctx, p, start.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
 	objs, err := c.Query(ctx, p, &Query{Props: []PropFilter{{Name: "EMAIL", Matches: []TextMatch{{Text: "@example.com", MatchType: EndsWith}}}}})
 	if err != nil || len(objs) != 2 {
 		t.Errorf("ends-with: %d %v", len(objs), err)
@@ -84,11 +90,11 @@ func TestInterop(t *testing.T) {
 	if err := c.Delete(ctx, p+"0.vcf", nil); err != nil {
 		t.Errorf("delete: %v", err)
 	}
-	res, err := c.Sync(ctx, p, start.Token)
+	res, err := c.Sync(ctx, p, full.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Changed) != 2 || len(res.Removed) != 1 {
+	if len(res.Changed) != 0 || len(res.Removed) != 1 {
 		t.Errorf("sync: %d changed, removed %v", len(res.Changed), res.Removed)
 	}
 }

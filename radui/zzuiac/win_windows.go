@@ -243,6 +243,9 @@ func front(hwnd uintptr) bool {
 // start starts the window in a mode; stop closes it.
 func start(exe, mode string) (hwnd uintptr, stop func(), err error) {
 	cmd := exec.Command(exe, "-mode", mode)
+	if mode == "control" {
+		cmd = exec.Command("pwsh", "-NoProfile", "-STA", "-File", exe)
+	}
 	if err := cmd.Start(); err != nil {
 		return 0, nil, err
 	}

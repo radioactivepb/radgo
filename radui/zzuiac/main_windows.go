@@ -200,7 +200,11 @@ func hello(what string, hwnd uintptr, narrator bool) {
 func run(appFirst, narrator bool) error {
 	var hwnd uintptr
 	startApp := func() error {
-		h, stop, err := start(`.\zzsr.exe`, "terminal")
+		exe, mode := `.\zzsr.exe`, "terminal"
+		if control {
+			exe, mode = `control.ps1`, "control"
+		}
+		h, stop, err := start(exe, mode)
 		if err != nil {
 			return err
 		}
@@ -239,6 +243,13 @@ func run(appFirst, narrator bool) error {
 		say("back to the app, front %v", front(hwnd))
 		time.Sleep(3 * time.Second)
 	}
+	if narrator {
+		where("first")
+	}
+	if control {
+		listen("control", hwnd)
+		return nil
+	}
 	hello("first", hwnd, narrator)
 	hello("second", hwnd, narrator)
 	other, stop, err := start(`.\zzsr.exe`, "controls")
@@ -249,6 +260,9 @@ func run(appFirst, narrator bool) error {
 	time.Sleep(3 * time.Second)
 	say("back to the app, front %v", front(hwnd))
 	time.Sleep(3 * time.Second)
+	if narrator {
+		where("after switch")
+	}
 	hello("after switch", hwnd, narrator)
 	stop()
 	time.Sleep(time.Second)
@@ -260,9 +274,48 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
+var control bool
+
+// where says what Narrator said last, and what it says for Narrator+Tab,
+// its "read the current item".
+func where(what string) {
+	say("%s: Narrator last said %q", what, said())
+	const insert, tab = 0x2D, 0x09
+	send(insert, keyExtended)
+	send(tab, 0)
+	send(tab, keyUp)
+	send(insert, keyExtended|keyUp)
+	time.Sleep(3 * time.Second)
+	say("%s: Narrator+Tab said %q", what, said())
+}
+
+// listen collects what Narrator says of the control window's messages.
+func listen(what string, hwnd uintptr) {
+	if !isFront(hwnd) {
+		say("%s: the window is NOT in front", what)
+		return
+	}
+	mu.Lock()
+	heard = nil
+	mu.Unlock()
+	var phrases []string
+	for end := time.Now().Add(9 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		if h := said(); h != notCopied && h != "" && (len(phrases) == 0 || phrases[len(phrases)-1] != h) {
+			phrases = append(phrases, h)
+		}
+	}
+	mu.Lock()
+	got := strings.Contains(strings.Join(heard, " "), "control message")
+	mu.Unlock()
+	say("RESULT %s: client got the output: %v", what, got)
+	all := strings.Join(phrases, " | ")
+	say("RESULT %s: Narrator said the output: %v (%s)", what, strings.Contains(all, "control message"), all)
+}
+
 func main() {
 	appFirst := flag.Bool("appfirst", false, "start the program before the client")
 	narrator := flag.Bool("narrator", false, "turn Narrator on as well")
+	flag.BoolVar(&control, "control", false, "watch control.ps1, a WPF window, instead")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

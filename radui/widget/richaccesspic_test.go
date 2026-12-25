@@ -117,8 +117,8 @@ func TestRichEditorDeletedPictureFreed(t *testing.T) {
 	accessParts(r)
 	e.Replace(0, len(e.Text()), "")
 	accessParts(r)
-	if len(e.ax.gone) != 1 {
-		t.Fatalf("%d nodes remembered, want 1", len(e.ax.gone))
+	if e.ax.gone.n != 1 {
+		t.Fatalf("%d nodes remembered, want 1", e.ax.gone.n)
 	}
 	// Later edits push it out of the history and of the model's buffers.
 	for range maxUndo + 10 {

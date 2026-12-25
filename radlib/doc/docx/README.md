@@ -477,6 +477,8 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
 
 Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
 
+A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize, or link targets over 256 bytes that add up to more than 64 MiB.
+
 <a name="ReadFile"></a>
 ### func ReadFile
 
@@ -536,7 +538,7 @@ Add appends blocks to the document.
 func (d *Document) Markdown(imageURL func(*Image) string) string
 ```
 
-Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are.
+Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are. A picture shown more than once is repeated as a data: URI for at most 64 MiB of picture data in all; past that its later places have an empty address.
 
 <a name="Document.MarkdownWith"></a>
 ### func (\*Document) MarkdownWith
@@ -732,9 +734,12 @@ Options configure reading.
 ```go
 type Options struct {
     // MaxPartSize limits the decompressed size of each part (the main
-    // document, images), in bytes; 0 means 512 MiB. A negative value means
-    // no limit, for trusted files only: a zip entry of a few KiB can then
-    // decompress to more bytes than memory holds.
+    // document, images), in bytes; 0 means 512 MiB. All the images
+    // together, and all the header and footer parts together, have the
+    // same limit, for which only what a part has beyond 32 times its
+    // compressed size counts. A negative value means no limit, for
+    // trusted files only: a zip entry of a few KiB can then decompress to
+    // more bytes than memory holds.
     MaxPartSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool

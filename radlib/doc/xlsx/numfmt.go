@@ -2,8 +2,11 @@ package xlsx
 
 import (
 	"math"
+	"math/big"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -35,12 +38,19 @@ type section struct {
 // parseSection splits one section of a format code into tokens.
 func parseSection(s string) section {
 	var sec section
-	lit := func(t string) {
-		if n := len(sec.toks); n > 0 && sec.toks[n-1].kind == 'l' {
-			sec.toks[n-1].s += t
-			return
+	// Neighbouring literals are one token, joined once: += for each
+	// character would be quadratic.
+	var text strings.Builder
+	flush := func() {
+		if text.Len() > 0 {
+			sec.toks = append(sec.toks, fmtToken{'l', text.String()})
+			text.Reset()
 		}
-		sec.toks = append(sec.toks, fmtToken{'l', t})
+	}
+	lit := func(t string) { text.WriteString(t) }
+	add := func(t fmtToken) {
+		flush()
+		sec.toks = append(sec.toks, t)
 	}
 	for i := 0; i < len(s); {
 		c := s[i]
@@ -80,7 +90,7 @@ func parseSection(s string) section {
 			low := strings.ToLower(in)
 			switch {
 			case low != "" && strings.Trim(low, "h") == "", low != "" && strings.Trim(low, "m") == "", low != "" && strings.Trim(low, "s") == "":
-				sec.toks = append(sec.toks, fmtToken{'t', "[" + low + "]"})
+				add(fmtToken{'t', "[" + low + "]"})
 				sec.date = true
 			case strings.HasPrefix(in, ">") || strings.HasPrefix(in, "<") || strings.HasPrefix(in, "="):
 				op := strings.TrimRight(in, "0123456789.-+eE ")
@@ -96,31 +106,31 @@ func parseSection(s string) section {
 			i += j + 1
 			continue
 		case lc == 'g' && len(s)-i >= 7 && strings.EqualFold(s[i:i+7], "general"):
-			sec.toks = append(sec.toks, fmtToken{'g', ""})
+			add(fmtToken{'g', ""})
 			i += 7
 			continue
 		case c == '0' || c == '#' || c == '?':
-			sec.toks = append(sec.toks, fmtToken{'d', string(c)})
+			add(fmtToken{'d', string(c)})
 		case c == '.':
-			sec.toks = append(sec.toks, fmtToken{'.', "."})
+			add(fmtToken{'.', "."})
 		case c == ',':
-			sec.toks = append(sec.toks, fmtToken{',', ","})
+			add(fmtToken{',', ","})
 		case c == '%':
-			sec.toks = append(sec.toks, fmtToken{'%', "%"})
+			add(fmtToken{'%', "%"})
 		case c == '@':
-			sec.toks = append(sec.toks, fmtToken{'@', ""})
+			add(fmtToken{'@', ""})
 			sec.text = true
 		case lc == 'e' && i+1 < len(s) && (s[i+1] == '+' || s[i+1] == '-'):
-			sec.toks = append(sec.toks, fmtToken{'E', s[i+1 : i+2]})
+			add(fmtToken{'E', s[i+1 : i+2]})
 			i += 2
 			continue
 		case lc == 'a' && len(s)-i >= 5 && strings.EqualFold(s[i:i+5], "am/pm"):
-			sec.toks = append(sec.toks, fmtToken{'t', "am/pm"})
+			add(fmtToken{'t', "am/pm"})
 			sec.date = true
 			i += 5
 			continue
 		case lc == 'a' && len(s)-i >= 3 && strings.EqualFold(s[i:i+3], "a/p"):
-			sec.toks = append(sec.toks, fmtToken{'t', "a/p"})
+			add(fmtToken{'t', "a/p"})
 			sec.date = true
 			i += 3
 			continue
@@ -133,7 +143,7 @@ func parseSection(s string) section {
 			for j < len(s) && s[j]|0x20 == lc {
 				j++
 			}
-			sec.toks = append(sec.toks, fmtToken{'t', strings.Repeat(string(lc), j-i)})
+			add(fmtToken{'t', strings.Repeat(string(lc), j-i)})
 			sec.date = true
 			i = j
 			continue
@@ -148,6 +158,7 @@ func parseSection(s string) section {
 		}
 		i++
 	}
+	flush()
 	return sec
 }
 
@@ -183,30 +194,61 @@ func splitSections(code string) []string {
 	return append(out, code[start:])
 }
 
+// Parsed codes are kept, as a sheet has a few codes and millions of cells.
+const maxCachedFormats = 256
+
+var formatCache struct {
+	sync.RWMutex
+	m map[string][]section
+}
+
+// sections returns the sections of a format code, parsed. They are shared:
+// don't change them.
+func sections(code string) []section {
+	formatCache.RLock()
+	secs, ok := formatCache.m[code]
+	formatCache.RUnlock()
+	if ok {
+		return secs
+	}
+	parts := splitSections(code)
+	// Only the first four sections are used.
+	parts = parts[:min(len(parts), 4)]
+	secs = make([]section, len(parts))
+	for i, p := range parts {
+		secs[i] = parseSection(p)
+	}
+	if len(code) <= maxFormatCode {
+		formatCache.Lock()
+		if len(formatCache.m) >= maxCachedFormats || formatCache.m == nil {
+			formatCache.m = map[string][]section{}
+		}
+		formatCache.m[strings.Clone(code)] = secs
+		formatCache.Unlock()
+	}
+	return secs
+}
+
 // isDateFormat reports whether a format shows numbers as dates or times.
 func isDateFormat(code string) bool {
 	if code == "" || code == "General" {
 		return false
 	}
-	return parseSection(splitSections(code)[0]).date
+	return sections(code)[0].date
 }
 
 // FormatNumber formats a number with an Excel number format code, as
 // Excel shows it in the en-US locale: digit placeholders (0 # ?),
 // thousands separators and scaling, percentages, scientific notation,
 // sections for positive, negative and zero values with conditions,
-// literals, dates and times (including elapsed [h]:mm), and General.
-// Colors are ignored, and fractions are shown as decimals. A code longer
+// fractions, literals, dates and times (including elapsed [h]:mm), and
+// General. Colors are ignored. A code longer
 // than 1024 bytes (Excel allows 255 characters) is treated as General.
 func FormatNumber(v float64, code string, date1904 bool) string {
 	if code == "" || len(code) > maxFormatCode || strings.EqualFold(code, "General") || math.IsNaN(v) || math.IsInf(v, 0) {
 		return general(v)
 	}
-	parts := splitSections(code)
-	secs := make([]section, 0, len(parts))
-	for _, p := range parts {
-		secs = append(secs, parseSection(p))
-	}
+	secs := sections(code)
 	// Choose the section: conditions first, then sign.
 	var sec section
 	abs := false
@@ -424,35 +466,27 @@ func formatNum(v float64, sec section) string {
 			return s
 		}
 	}
-	for i, t := range toks {
-		if t.kind != ',' {
+	// A comma between digit placeholders groups thousands; commas right
+	// after the integer digits scale. A run of commas is looked at once.
+	for i := 0; i < len(toks); i++ {
+		if toks[i].kind != ',' {
 			continue
 		}
-		// A comma between digit placeholders groups thousands; commas
-		// right after the integer digits scale.
-		before, after := false, false
-		for j := i - 1; j >= 0 && !before; j-- {
-			if toks[j].kind == 'd' {
-				before = true
-			} else if toks[j].kind != ',' {
-				break
+		end := i
+		for end < len(toks) && toks[end].kind == ',' {
+			end++
+		}
+		before := i > 0 && toks[i-1].kind == 'd'
+		after := end < len(toks) && toks[end].kind == 'd'
+		for ; i < end; i++ {
+			switch {
+			case before && after:
+				grouping = true
+			case before && (i > lastDigit || (i+1 < len(toks) && toks[i+1].kind == '.')):
+				v /= 1000
 			}
 		}
-		for j := i + 1; j < len(toks); j++ {
-			if toks[j].kind == 'd' {
-				after = true
-				break
-			}
-			if toks[j].kind != ',' {
-				break
-			}
-		}
-		switch {
-		case before && after:
-			grouping = true
-		case before && (i > lastDigit || (i+1 < len(toks) && toks[i+1].kind == '.')):
-			v /= 1000
-		}
+		i--
 	}
 	if f, zero, ok := formatFraction(v, toks); ok {
 		if neg && !zero {
@@ -498,9 +532,7 @@ func formatNum(v float64, sec section) string {
 			exp = -exp
 		}
 		expStr = strconv.Itoa(exp)
-		for len(expStr) < expPh {
-			expStr = "0" + expStr
-		}
+		expStr = strings.Repeat("0", max(expPh-len(expStr), 0)) + expStr
 		expStr = esign + expStr
 	} else {
 		intStr, fracStr, _ = strings.Cut(fixed(v, fracPh), ".")
@@ -524,6 +556,10 @@ func formatNum(v float64, sec section) string {
 	seenDot, seenE = false, false
 	expPos := 0
 	digitsLeft := len(intStr) // integer digits not yet written
+	// Found once, not for each digit: where the fraction's trailing zeros
+	// start, and the last fraction placeholder that is a '0'.
+	zerosFrom := len(strings.TrimRight(fracStr, "0"))
+	lastZero := lastZeroPlaceholder(toks)
 	writeInt := func(ph string, k int) {
 		// k is this placeholder's index from the left among intPh.
 		fromRight := intPh - 1 - k
@@ -587,7 +623,7 @@ func formatNum(v float64, sec section) string {
 				if fracPos < len(fracStr) {
 					d := fracStr[fracPos]
 					// Trailing zeros show only for '0' placeholders.
-					if d == '0' && strings.Trim(fracStr[fracPos:], "0") == "" && !zeroPlaceholderAhead(toks, fracPos, t.s) {
+					if d == '0' && fracPos >= zerosFrom && t.s != "0" && lastZero <= fracPos {
 						if t.s == "?" {
 							b.WriteByte(' ')
 						}
@@ -609,14 +645,11 @@ func formatNum(v float64, sec section) string {
 	return out
 }
 
-// zeroPlaceholderAhead reports whether the fraction placeholder at index
-// pos (counting fraction placeholders) or any after it is a '0', which
-// forces trailing zeros to show.
-func zeroPlaceholderAhead(toks []fmtToken, pos int, cur string) bool {
-	if cur == "0" {
-		return true
-	}
-	seenDot, k := false, 0
+// lastZeroPlaceholder returns the index, counting fraction placeholders,
+// of the last one that is a '0', or -1: it forces the trailing zeros before
+// it to show.
+func lastZeroPlaceholder(toks []fmtToken) int {
+	seenDot, k, last := false, 0, -1
 	for _, t := range toks {
 		if t.kind == '.' {
 			seenDot = true
@@ -626,13 +659,13 @@ func zeroPlaceholderAhead(toks []fmtToken, pos int, cur string) bool {
 			break
 		}
 		if seenDot && t.kind == 'd' {
-			if k > pos && t.s == "0" {
-				return true
+			if t.s == "0" {
+				last = k
 			}
 			k++
 		}
 	}
-	return false
+	return last
 }
 
 var (
@@ -652,6 +685,8 @@ func formatDate(v float64, sec section, date1904 bool) string {
 			}
 		}
 	}
+	// Nanoseconds at most; Excel writes three. More would overflow.
+	fracDigits = min(fracDigits, 9)
 	scale := 86400 * math.Pow(10, float64(fracDigits))
 	units := math.Round(v * scale) // in 10^-fracDigits seconds
 	v = units / scale
@@ -691,6 +726,7 @@ func formatDate(v float64, sec section, date1904 bool) string {
 		lastDate = i
 	}
 	pad := func(n, w int) string { return pad64(int64(n), w) }
+	frac := pad64(subsec, fracDigits)
 	var b strings.Builder
 	fracPos := 0
 	afterSecs := false
@@ -707,7 +743,7 @@ func formatDate(v float64, sec section, date1904 bool) string {
 			b.WriteByte('.')
 		case 'd':
 			if afterSecs && fracPos < fracDigits {
-				b.WriteString(pad64(subsec, fracDigits)[fracPos : fracPos+1])
+				b.WriteString(frac[fracPos : fracPos+1])
 				fracPos++
 				continue
 			}
@@ -781,16 +817,33 @@ func formatDate(v float64, sec section, date1904 bool) string {
 	return b.String()
 }
 
+// maxRepeatedText is the longest result of a text section that shows the
+// text more than once; past it the text is shown as it is.
+const maxRepeatedText = 1 << 16
+
 // formatText shows text through a format's text section.
 func formatText(s, code string) string {
-	parts := splitSections(code)
+	secs := sections(code)
 	var sec section
 	switch {
-	case len(parts) >= 4:
-		sec = parseSection(parts[3])
+	case len(secs) >= 4:
+		sec = secs[3]
 	default:
-		sec = parseSection(parts[0])
+		sec = secs[0]
 		if !sec.text {
+			return s
+		}
+	}
+	// A code can show the text a thousand times over.
+	size, shown := 0, 0
+	for _, t := range sec.toks {
+		switch t.kind {
+		case '@':
+			size, shown = size+len(s), shown+1
+		case 'l':
+			size += len(t.s)
+		}
+		if shown > 1 && size > maxRepeatedText {
 			return s
 		}
 	}
@@ -862,43 +915,32 @@ func formatFraction(v float64, toks []fmtToken) (string, bool, bool) {
 		den = fixedDen
 		num = int(math.Round(frac * float64(den)))
 	} else {
-		maxDen := int(math.Pow(10, float64(min(denPh, 4)))) - 1
-		best := math.Inf(1)
-		for d := 1; d <= maxDen; d++ {
-			n := math.Round(frac * float64(d))
-			if e := math.Abs(frac - n/float64(d)); e < best-1e-12 {
-				best, num, den = e, int(n), d
-			}
-		}
+		num, den = nearestFraction(frac, int(math.Pow(10, float64(min(denPh, 4))))-1)
 	}
 	if hasInt && num == den && den > 0 {
 		ip++
 		num = 0
 	}
 	pad := func(s string, ph []fmtToken, left bool) string {
-		for len(s) < len(ph) {
-			c := ph[len(ph)-len(s)-1].s
-			if !left {
-				c = ph[len(s)].s
+		var fill []byte // the padding, from s outwards
+		for n := len(s); n < len(ph); n++ {
+			c := ph[n].s
+			if left {
+				c = ph[len(ph)-n-1].s
 			}
-			switch c {
-			case "0":
-				c = "0"
-			case "?":
-				c = " "
-			default:
-				c = ""
-			}
-			if c == "" {
+			if c == "0" {
+				fill = append(fill, '0')
+			} else if c == "?" {
+				fill = append(fill, ' ')
+			} else {
 				break
 			}
-			if left {
-				s = c + s
-			} else {
-				s += c
-			}
 		}
-		return s
+		if left {
+			slices.Reverse(fill)
+			return string(fill) + s
+		}
+		return s + string(fill)
 	}
 	var b strings.Builder
 	intDone := false
@@ -949,11 +991,63 @@ func formatFraction(v float64, toks []fmtToken) (string, bool, bool) {
 	return b.String(), ip == 0 && num == 0, true
 }
 
+// nearestFraction returns the fraction closest to x (not negative) with a
+// denominator of at most maxDen, the one with the smallest denominator when
+// several are as close.
+func nearestFraction(x float64, maxDen int) (num, den int) {
+	if !(x < 1<<49) {
+		// Nothing left of a fraction, and x*maxDen would not fit an int.
+		return int(math.Round(x)), 1
+	}
+	if maxDen <= 99 {
+		best := math.Inf(1)
+		for d := 1; d <= maxDen; d++ {
+			n := math.Round(x * float64(d))
+			if e := math.Abs(x - n/float64(d)); e < best-1e-12 {
+				best, num, den = e, int(n), d
+			}
+		}
+		return num, den
+	}
+	// Trying every denominator up to 9999 costs too much for each cell of
+	// a sheet: walk the continued fraction of x, which is exact here.
+	r := new(big.Rat).SetFloat64(x)
+	n, d := new(big.Int).Set(r.Num()), new(big.Int).Set(r.Denom())
+	limit := big.NewInt(int64(maxDen))
+	p0, q0, p1, q1 := big.NewInt(0), big.NewInt(1), big.NewInt(1), big.NewInt(0)
+	a, rest := new(big.Int), new(big.Int)
+	for d.Sign() != 0 {
+		a.QuoRem(n, d, rest)
+		q2 := new(big.Int).Mul(a, q1)
+		if q2.Add(q2, q0).Cmp(limit) > 0 {
+			break
+		}
+		p2 := new(big.Int).Mul(a, p1)
+		p2.Add(p2, p0)
+		p0, q0, p1, q1 = p1, q1, p2, q2
+		n, d, rest = d, rest, n
+	}
+	if d.Sign() == 0 {
+		return int(p1.Int64()), int(q1.Int64()) // x itself
+	}
+	// The closest is the last convergent or the semiconvergent with the
+	// largest denominator that fits.
+	k := new(big.Int).Sub(limit, q0)
+	k.Quo(k, q1)
+	p0.Add(p0, new(big.Int).Mul(k, p1))
+	q0.Add(q0, new(big.Int).Mul(k, q1))
+	last := new(big.Rat).SetFrac(p1, q1)
+	semi := new(big.Rat).SetFrac(p0, q0)
+	dl := new(big.Rat).Sub(last, r)
+	ds := new(big.Rat).Sub(semi, r)
+	if c := dl.Abs(dl).Cmp(ds.Abs(ds)); c < 0 || c == 0 && q1.Cmp(q0) <= 0 {
+		return int(p1.Int64()), int(q1.Int64())
+	}
+	return int(p0.Int64()), int(q0.Int64())
+}
+
 // pad64 formats n with at least w digits.
 func pad64(n int64, w int) string {
 	s := strconv.FormatInt(n, 10)
-	for len(s) < w {
-		s = "0" + s
-	}
-	return s
+	return strings.Repeat("0", max(w-len(s), 0)) + s
 }

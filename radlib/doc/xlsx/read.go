@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ type Workbook struct {
 	metadataPart, valueRelPart, richValuePart, structurePart string
 
 	tails    *tailCache
+	shared   *sharedParts
 	noImages bool
 	maxPart  int64 // MaxPartSize with defaults applied
 }
@@ -97,7 +99,8 @@ func (wb *Workbook) Close() error {
 }
 
 // Open reads a workbook's sheet list, shared strings and styles. Sheet
-// data is read when asked for.
+// data is read when asked for. A sheet listed with the same part as one
+// before it is left out.
 func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	var o Options
 	if opt != nil {
@@ -118,7 +121,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	case wb.maxPart < 0:
 		wb.maxPart = math.MaxInt64
 	}
-	b, err := pkg.Read(main)
+	b, err := pkg.ReadXML(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -178,6 +181,9 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		}
 		return ok
 	})
+	// Each sheet has a part of its own. A file naming one part many times
+	// would have it read as often by a program that reads every sheet.
+	used := map[string]bool{}
 	for _, s := range doc.Sheets {
 		var id string
 		for _, a := range s.Attrs {
@@ -189,8 +195,13 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		if !ok || rel.External || !rel.HasType("/worksheet") {
 			continue // chart sheets, dialog sheets, broken references
 		}
+		if used[partKey(rel.Target)] {
+			continue
+		}
+		used[partKey(rel.Target)] = true
 		wb.Sheets = append(wb.Sheets, &Sheet{Name: s.Name, Hidden: s.State == "hidden" || s.State == "veryHidden", wb: wb, part: rel.Target})
 	}
+	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets)}
 	return wb, nil
 }
 
@@ -214,7 +225,7 @@ func xmlBool(s string) bool { return s == "1" || s == "true" }
 // readSharedStrings reads the shared string table: plain and rich text,
 // without phonetic runs.
 func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -245,8 +256,12 @@ func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
 		case xml.EndElement:
 			switch t.Name.Local {
 			case "si":
-				inSI = false
-				out = append(out, unescapeX(cur.String()))
+				// Once for each item: one nested in another would give
+				// its text again at every level.
+				if inSI {
+					inSI = false
+					out = append(out, unescapeX(cur.String()))
+				}
 			case "rPh":
 				skip--
 			case "t":
@@ -289,7 +304,7 @@ const maxFormatCode = 1024
 // readStyles returns the number format code of each cell style (cellXfs);
 // ok reports whether part could be read.
 func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
-	b, err := pkg.Read(part)
+	b, err := pkg.ReadXML(part)
 	if err != nil {
 		return nil, false
 	}
@@ -384,7 +399,9 @@ func (c Cell) Time() (time.Time, bool) {
 }
 
 // String returns the cell's value as Excel shows it: numbers and dates
-// through their format, booleans as TRUE or FALSE, text as is.
+// through their format, booleans as TRUE or FALSE, text as is or through
+// its format's text section. A format that shows the text several times
+// leaves it as it is when the result would pass 64 KiB.
 func (c Cell) String() string {
 	if c.Type != Number {
 		if c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@" {
@@ -441,18 +458,59 @@ type Row struct {
 
 // Strings returns the row's cells as displayed (Cell.String), with empty
 // strings for columns without a cell, from column A to the last column
-// that has one.
+// that has one. Once number formats have made 64 MiB of text for the
+// row, cells with text show their value as it is.
 func (r Row) Strings() []string {
+	left := maxRowText
+	return r.strings(&left)
+}
+
+// Bounds on the text that number formats make: a file holds a code and a
+// shared string once, and every cell that uses them gets a result of its
+// own. maxReadAllText is ReadAll's for a sheet, maxRowText is Strings'
+// for a row.
+const (
+	maxReadAllText = 1 << 28
+	maxRowText     = 1 << 26
+	// freeCellText of each result does not count: a sheet of 16 million
+	// dates or numbers is large, not hostile.
+	freeCellText = 64
+)
+
+// strings is Strings, taking the bytes of the formatted text off *left.
+// Once it is used up, cells with text show their value as it is.
+func (r Row) strings(left *int) []string {
 	if len(r.Cells) == 0 {
 		return nil
 	}
-	n := 0
+	n, ordered := 0, true
 	for _, c := range r.Cells {
+		ordered = ordered && c.Col >= n
 		n = max(n, c.Col+1)
 	}
 	out := make([]string, n)
-	for _, c := range r.Cells {
+	// A file can repeat a cell; the last one is shown, and only it is
+	// formatted.
+	var last []int
+	if !ordered {
+		last = make([]int, n)
+		for i, c := range r.Cells {
+			last[c.Col] = i
+		}
+	}
+	for i, c := range r.Cells {
+		if last != nil && last[c.Col] != i {
+			continue
+		}
+		formatted := c.Type == Number || c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@"
+		if c.Type == String && *left < 0 {
+			out[c.Col] = c.Value
+			continue
+		}
 		out[c.Col] = c.String()
+		if formatted {
+			*left -= max(len(out[c.Col])-freeCellText, 0)
+		}
 	}
 	return out
 }
@@ -476,6 +534,7 @@ type Rows struct {
 	next   int // index of the next row when rows omit r
 	shared map[string]sharedFormula
 	fbytes int // bytes of over-long formulas produced so far
+	sbytes int // bytes past freeFormulaBytes of shared formulas
 	merged []Range
 	done   bool
 }
@@ -485,9 +544,12 @@ type sharedFormula struct {
 	text     string
 }
 
-// Rows starts reading the sheet's rows.
+// Rows starts reading the sheet's rows. Reading stops with ErrTooLarge
+// on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB,
+// or whose shared formulas add up to more than 512 MiB, counting only
+// what each cell's formula has past 512 bytes.
 func (s *Sheet) Rows() (*Rows, error) {
-	rc, err := s.wb.pkg.Open(s.part)
+	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -649,7 +711,7 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 		case xml.EndElement:
 			if depth == 0 {
 				c = finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text.String(), f.typ, f.si)
-				if r.fbytes > maxFormulaBytes {
+				if r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes {
 					return c, ErrTooLarge
 				}
 				return c, nil
@@ -708,6 +770,7 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 				c.Formula = ftext
 			} else if m, ok := r.shared[si]; ok {
 				c.Formula = shiftFormula(m.text, c.Col-m.col, c.Row-m.row)
+				r.sbytes += max(len(c.Formula)-freeFormulaBytes, 0)
 			}
 		default:
 			c.Formula = ftext
@@ -724,6 +787,14 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 // formula is copied into every cell that refers to it.
 const maxFormulaBytes = 64 << 20
 
+// A shared formula is stored once and made anew for every cell that uses
+// it. A Rows reader counts what each one has past freeFormulaBytes, and
+// gives up at maxSharedBytes of that.
+const (
+	freeFormulaBytes = 512
+	maxSharedBytes   = 1 << 29
+)
+
 // MaxReadAllCells is the most cells ReadAll returns, counting the empty
 // ones that pad rows to their last cell and each empty row as one. A
 // small file can describe a vast sparse grid (one cell in column XFD on
@@ -734,12 +805,15 @@ const MaxReadAllCells = 1 << 24
 
 // ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll
 // returns it for a grid too big to hold; Sheet.Rows reads such sheets.
+// Both return it for a sheet whose formulas expand too far (see
+// Sheet.Rows).
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per
 // row from the first row, each as long as its last non-empty cell, with
 // empty rows as nil. It gives ErrTooLarge for sheets whose padded grid
-// would exceed MaxReadAllCells.
+// would exceed MaxReadAllCells, or whose number formats would make more
+// than 256 MiB of text, not counting 64 bytes for each cell.
 func (s *Sheet) ReadAll() ([][]string, error) {
 	rows, err := s.Rows()
 	if err != nil {
@@ -747,7 +821,7 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 	}
 	defer rows.Close()
 	var out [][]string
-	budget := MaxReadAllCells
+	budget, text := MaxReadAllCells, maxReadAllText
 	for rows.Next() {
 		r := rows.Row()
 		if len(r.Cells) == 0 {
@@ -768,71 +842,64 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 		for len(out) < r.Index {
 			out = append(out, nil)
 		}
+		row := r.strings(&text)
+		if text < 0 {
+			return nil, ErrTooLarge
+		}
 		if r.Index < len(out) {
-			out[r.Index] = r.Strings() // out of order or repeated: the later row wins
+			out[r.Index] = row // out of order or repeated: the later row wins
 			continue
 		}
-		out = append(out, r.Strings())
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }
 
 // shiftFormula moves the relative cell references of a shared formula
-// by the offset between the cell using it and the one defining it.
+// by the offset between the cell using it and the one defining it. It
+// runs for every cell that uses one, so it makes one allocation.
 func shiftFormula(f string, dc, dr int) string {
 	if dc == 0 && dr == 0 {
 		return f
 	}
-	var b strings.Builder
+	b := make([]byte, 0, len(f)+len(f)/4+8)
+	from := 0 // f[from:i] is still to be copied as it is
 	for i := 0; i < len(f); {
 		c := f[i]
-		if c == '"' { // string literal
-			j := i + 1
-			for j < len(f) {
-				if f[j] == '"' {
-					if j+1 < len(f) && f[j+1] == '"' {
-						j += 2
-						continue
-					}
-					break
-				}
-				j++
+		if c == '"' { // string literal; a doubled quote starts it again
+			j := strings.IndexByte(f[i+1:], '"')
+			if j < 0 {
+				break
 			}
-			j = min(j+1, len(f))
-			b.WriteString(f[i:j])
-			i = j
+			i += j + 2
 			continue
 		}
 		if c == '\'' { // quoted sheet name
 			j := strings.IndexByte(f[i+1:], '\'')
 			if j < 0 {
-				b.WriteString(f[i:])
 				break
 			}
-			b.WriteString(f[i : i+j+2])
 			i += j + 2
 			continue
 		}
-		if isRefStart(c) && (i == 0 || !isNameChar(f[i-1])) {
-			j := i
-			for j < len(f) && (isNameChar(f[j]) || f[j] == '$') {
-				j++
-			}
-			tok := f[i:j]
-			if j < len(f) && (f[j] == '(' || f[j] == '!') {
-				b.WriteString(tok) // function or sheet name
-			} else if s, ok := shiftRef(tok, dc, dr); ok {
-				b.WriteString(s)
-			} else {
-				b.WriteString(tok)
-			}
-			i = j
+		if !isRefStart(c) || i > 0 && isNameChar(f[i-1]) {
+			i++
 			continue
 		}
-		b.WriteByte(c)
-		i++
+		j := i
+		for j < len(f) && (isNameChar(f[j]) || f[j] == '$') {
+			j++
+		}
+		if j == len(f) || f[j] != '(' && f[j] != '!' { // else a function or sheet name
+			if ref, ok := parseRef(f[i:j]); ok {
+				b = append(b, f[from:i]...)
+				b = ref.appendShifted(b, dc, dr)
+				from = j
+			}
+		}
+		i = j
 	}
-	return b.String()
+	return string(append(b, f[from:]...))
 }
 
 func isRefStart(c byte) bool {
@@ -843,46 +910,63 @@ func isNameChar(c byte) bool {
 	return (c|0x20) >= 'a' && (c|0x20) <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.'
 }
 
-// shiftRef shifts an A1 reference's relative parts.
-func shiftRef(tok string, dc, dr int) (string, bool) {
+// cellRef is an A1 reference in a formula.
+type cellRef struct {
+	col, row       int
+	absCol, absRow bool
+}
+
+// parseRef parses tok as an A1 reference, such as "$B7".
+func parseRef(tok string) (r cellRef, ok bool) {
 	i := 0
-	absCol := i < len(tok) && tok[i] == '$'
-	if absCol {
+	if tok[0] == '$' {
+		r.absCol = true
 		i++
 	}
-	cs := i
+	letters := i
 	for i < len(tok) && (tok[i]|0x20) >= 'a' && (tok[i]|0x20) <= 'z' {
+		if r.col = r.col*26 + int(tok[i]|0x20-'a') + 1; r.col > MaxCols {
+			return r, false
+		}
 		i++
 	}
-	letters := tok[cs:i]
-	absRow := i < len(tok) && tok[i] == '$'
-	if absRow {
+	if i == letters {
+		return r, false
+	}
+	if i < len(tok) && tok[i] == '$' {
+		r.absRow = true
 		i++
 	}
-	digits := tok[i:]
-	if len(letters) == 0 || len(letters) > 3 || len(digits) == 0 {
-		return "", false
+	for ; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return r, false
+		}
+		if r.row = r.row*10 + int(tok[i]-'0'); r.row > MaxRows {
+			return r, false
+		}
 	}
-	col, row, err := ParseCell(letters + digits)
-	if err != nil {
-		return "", false
+	r.col--
+	r.row--
+	return r, r.row >= 0
+}
+
+// appendShifted appends the reference with its relative parts shifted.
+func (r cellRef) appendShifted(b []byte, dc, dr int) []byte {
+	if !r.absCol {
+		r.col += dc
 	}
-	if !absCol {
-		col += dc
+	if !r.absRow {
+		r.row += dr
 	}
-	if !absRow {
-		row += dr
+	if r.col < 0 || r.row < 0 || r.col >= MaxCols || r.row >= MaxRows {
+		return append(b, "#REF!"...)
 	}
-	if col < 0 || row < 0 || col >= MaxCols || row >= MaxRows {
-		return "#REF!", true
+	if r.absCol {
+		b = append(b, '$')
 	}
-	out := ""
-	if absCol {
-		out = "$"
+	b = append(b, ColumnName(r.col)...)
+	if r.absRow {
+		b = append(b, '$')
 	}
-	out += ColumnName(col)
-	if absRow {
-		out += "$"
-	}
-	return out + strconv.Itoa(row+1), true
+	return strconv.AppendInt(b, int64(r.row)+1, 10)
 }

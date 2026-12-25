@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -74,17 +75,30 @@ func readFrame(r io.Reader, max int) (*frame, error) {
 	if t := bytes.TrimLeft(b, " \t\r\n"); len(t) == 0 || t[0] != '{' {
 		return nil, fmt.Errorf("%w: not a JSON object", errProtocol)
 	}
-	if err := checkKeys(b); err != nil {
+	unknown, err := checkKeys(b)
+	if err != nil {
 		return nil, err
+	}
+	// Of a hello, the version first: another version's may not decode as f.
+	var v struct {
+		Kind    string `json:"kind"`
+		Version int    `json:"version"`
+	}
+	if json.Unmarshal(b, &v); v.Kind == kindHello && v.Version > 0 && v.Version != protocolVersion {
+		return nil, fmt.Errorf("%w (its channel has version %d, this program's %d)", ErrVersion, v.Version, protocolVersion)
 	}
 	var f frame
 	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("%w: %v", errProtocol, err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("%w: trailing data", errProtocol)
+	}
+	// A hello may name more than this version knows: a later helper says
+	// there what else it can do, and a caller uses only what it knows.
+	if unknown != "" && f.Kind != kindHello {
+		return nil, fmt.Errorf("%w: unknown field %s", errProtocol, unknown)
 	}
 	if err := f.check(); err != nil {
 		return nil, err
@@ -105,32 +119,40 @@ var frameKeys = func() map[string]bool {
 // checkKeys refuses a frame that names a field twice or in another case:
 // encoding/json takes the last of two and ignores case, where another
 // JSON reader may see something else. It looks at the frame's own names;
-// what is inside args and value belongs to the commands.
-func checkKeys(b []byte) error {
+// what is inside args and value belongs to the commands. unknown is the
+// first name that is no field of a frame, "" if there is none.
+func checkKeys(b []byte) (unknown string, err error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if _, err := dec.Token(); err != nil { // the opening brace
-		return fmt.Errorf("%w: %v", errProtocol, err)
+		return "", fmt.Errorf("%w: %v", errProtocol, err)
 	}
 	seen := map[string]bool{}
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
-			return fmt.Errorf("%w: %v", errProtocol, err)
+			return "", fmt.Errorf("%w: %v", errProtocol, err)
 		}
 		k, _ := t.(string)
 		if !frameKeys[k] {
-			return fmt.Errorf("%w: unknown field %q", errProtocol, sanitize(k, 64))
+			for known := range frameKeys {
+				if strings.EqualFold(k, known) { // encoding/json would take it
+					return "", fmt.Errorf("%w: field %q is not spelled %q", errProtocol, sanitize(k, 64), known)
+				}
+			}
+			if unknown == "" {
+				unknown = strconv.Quote(sanitize(k, 64)) // never ""
+			}
 		}
 		if seen[k] {
-			return fmt.Errorf("%w: field %q twice", errProtocol, k)
+			return "", fmt.Errorf("%w: field %q twice", errProtocol, sanitize(k, 64))
 		}
 		seen[k] = true
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
-			return fmt.Errorf("%w: %v", errProtocol, err)
+			return "", fmt.Errorf("%w: %v", errProtocol, err)
 		}
 	}
-	return nil
+	return unknown, nil
 }
 
 // check refuses a frame whose fields do not fit its kind.

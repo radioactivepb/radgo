@@ -14,7 +14,7 @@ import (
 // ErrNoSessions is returned by App.OpenSession where the desktop does not
 // remember windows. It matches errors.ErrUnsupported.
 //
-// Experimental: new in 0.6.
+// Experimental: see App.OpenSession.
 var ErrNoSessions error = unsupportedError("window: the desktop has no window sessions")
 
 var (
@@ -53,7 +53,9 @@ type sessionBackend interface {
 // the error is ErrNoSessions, which matches errors.ErrUnsupported, and
 // SessionName does nothing.
 //
-// Experimental: new in 0.6. Checked against a fake compositor only.
+// Experimental: xdg-session-management-v1 is still in staging and may
+// change, and no other system has anything like it yet. Checked with KDE
+// Plasma 6.8 and against a fake compositor.
 func (a *App) OpenSession(id string) (string, error) {
 	if a.err != nil {
 		return "", a.err

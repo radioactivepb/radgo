@@ -48,14 +48,14 @@
 // top-level window's frame in the same desktop coordinates on X11,
 // Windows and macOS (Position is a popup's place in its parent).
 // Wayland apps can neither learn nor choose where their windows are, so
-// there both report false and the compositor places the window. These
-// are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the
-// monitor calls are checked on Wayland against a fake compositor and on
-// X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11
-// (Xvfb without a window manager). On Windows and macOS the owned-window
-// tests read positions, on GitHub's runners and on a real Windows 11 PC
-// and Mac; the rest of that code has no test of its own and has not been
-// tried by hand, nor have real compositors and window managers.
+// there both report false and the compositor places the window.
+//
+// SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are
+// checked on Wayland against a fake compositor and on X11 against Xvfb
+// only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window
+// manager). On Windows and macOS tests set sizes and read positions, on
+// GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and
+// SetMaxSize have no test on a window there.
 //
 // # Opening as it was
 //
@@ -71,10 +71,11 @@
 //
 // Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland
 // compositors without xdg-session-management-v1), the names do nothing; an
-// app that wants its size back there saves Size and State itself. These are
-// experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11
-// with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and
-// against a fake compositor.
+// app that wants its size back there saves Size and State itself. Sessions
+// are experimental, as that protocol is still in staging and may change;
+// Maximized is not. Maximized is checked on headless KWin, Mutter and
+// Weston, on X11 with Openbox and, for Windows, under Wine; sessions on
+// KDE Plasma 6.8 and against a fake compositor.
 //
 // # Debugging input on macOS
 //
@@ -87,33 +88,32 @@
 // # Show, hide, activate and keep-above
 //
 // Hide takes a window off the screen without closing it (an app that
-// closes to the tray calls it from its close handler) and Show brings
-// it back; Visible reports which. Activate shows, restores and raises a
+// closes to the tray calls it from its close handler) and Show brings it
+// back; Visible reports which. Activate shows, restores and raises a
 // window and asks for the keyboard focus, with the activation token a
-// later launch of the app forwarded (package widget's RunApp does this
-// for AppOptions.SingleInstance) or "" for the app's own input.
-// SetKeepAbove keeps a window above others where the platform can (not
-// on Wayland, which has no protocol for it). These are experimental:
-// they are checked on Wayland (headless sway and Weston, and a fake
-// compositor) and X11 (Xvfb without a window manager, and a fake
-// server), so the window managers' side of X11 activation and keep-above
-// is untested. On Windows and macOS, Hide and Show run in the
-// owned-window tests (GitHub's runners and a real PC and Mac); Activate
-// and SetKeepAbove are untested there.
+// later launch of the app forwarded (package widget's RunApp does this for
+// AppOptions.SingleInstance) or "" for the app's own input. SetKeepAbove
+// keeps a window above others where the platform can (not on Wayland,
+// which has no protocol for it). These are checked on Wayland (headless
+// sway and Weston, and a fake compositor) and X11 (Xvfb without a window
+// manager, and a fake server), so the window managers' side of X11
+// activation and keep-above is untested. On Windows and macOS, Hide and
+// Show run in the owned-window tests (GitHub's runners and a real PC and
+// Mac), and Activate in tests on macOS; Activate on Windows and what
+// SetKeepAbove does on both have no test.
 //
-// RequestAttention marks a window as wanting the user's attention
-// without taking the focus: a highlighted task bar entry, a flashing
-// task bar button, a bouncing dock icon. Experimental too: X11
-// (_NET_WM_STATE_DEMANDS_ATTENTION) and Wayland (an xdg-activation-v1
-// token with no input serial) are checked against a fake server and
-// compositor only; the Windows (FlashWindowEx) and macOS
-// (requestUserAttention:) code is built and vetted but untested.
+// RequestAttention marks a window as wanting the user's attention without
+// taking the focus: a highlighted task bar entry, a flashing task bar
+// button, a bouncing dock icon. X11 (_NET_WM_STATE_DEMANDS_ATTENTION) and
+// Wayland (an xdg-activation-v1 token with no input serial) are checked
+// against a fake server and compositor only; the Windows (FlashWindowEx)
+// and macOS (requestUserAttention:) code is built and vetted but untested.
 //
 // A SuspendEvent, and Window.Suspended, say when nothing of a window can
 // be seen (minimized, covered, on another workspace, screen locked), so
 // that an app can stop its animations and blinking. It is a hint that
-// covers less on some platforms; SuspendEvent has the list. Experimental:
-// tried on KDE Plasma, macOS 27 and Windows 11; checked on X11 against a
+// covers less on some platforms; SuspendEvent has the list. It was tried
+// on KDE Plasma, macOS 27 and Windows 11, and checked on X11 against a
 // fake server only.
 //
 // # Owned and modal windows
@@ -147,16 +147,17 @@
 // (beginSheet:completionHandler: with no handler, and endSheet:; one at
 // a time per window, the rest wait their turn), which the other
 // platforms ignore. The same filter holds back a window that has a
-// sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland
-// against a fake compositor, on X11 against a fake server and Xvfb
-// without a window manager, and on Windows and macOS by tests that run on
-// GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog
-// windows were tried by hand on Windows 11 and macOS, dock panels there
-// and on KDE Plasma (0.3); dialog windows are untested on real Linux
-// desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
-// return on macOS are fixed since (#111). Sheets (Options.Sheet) are
-// newer: the macOS code is cross-compiled and vetted, and its tests are
-// written for GitHub's Mac runners; they were also tried on macOS 27,
+// sheet of macOS's own, such as widget/print's.
+//
+// Owned windows are checked on Wayland against a fake compositor, on X11
+// against a fake server and Xvfb without a window manager, and on Windows
+// and macOS by tests that run on GitHub's runners and passed on a real
+// Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11
+// and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are
+// untested on real Linux desktops. Those tries found faults with dialogs;
+// Cmd+Q and keyboard return on macOS are fixed since (#111). Sheets
+// (Options.Sheet) are experimental: new in 0.6, and used by no app yet.
+// Their tests passed on a real Mac, and they were tried on macOS 27,
 // driven by a script.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
@@ -172,14 +173,12 @@
 // and where: X11 and Windows tell both, macOS tells the point and
 // guesses the kind from the last button release and key press, and
 // Wayland tells only a drop the compositor reports (dnd_drop_performed).
-// Tool windows, positions and drag results are experimental too, checked
-// like owned windows.
+// Tool windows, positions and drag results are checked like owned windows.
 //
 // # Pointer shapes
 //
 // Window.SetCursor takes a Cursor for each of the CSS cursor shapes,
-// and CursorByName finds one by its CSS name (experimental, new in 0.6,
-// except for the shapes up to CursorHidden). Where the platform has no
+// and CursorByName finds one by its CSS name. Where the platform has no
 // such shape it shows a near one: an edge's two-sided arrow for a
 // one-sided one, the hand for CursorGrab, the plain arrow for zooming.
 //
@@ -204,16 +203,17 @@
 //
 // # Pointer lock and custom cursors
 //
-// LockPointer hides the cursor and keeps it in place while motion comes
-// as RelativeMotionEvents, for endless drags (orbiting a 3D view,
-// dragging a value without limit); PointerLockEvents say when the lock
-// takes effect and ends (on UnlockPointer or when the window loses the
-// focus). App.NewCursor makes a Cursor from an image with a hot spot,
-// such as a brush outline sized to the brush, for SetCursor or package
-// widget's Cursorer; ReleaseCursor frees it. Both are experimental:
-// checked on Wayland against a fake compositor and headless sway and on
-// X11 against Xvfb only, and untested on Windows, macOS, other
-// compositors and window managers.
+// LockPointer hides the cursor and keeps it in place while motion comes as
+// RelativeMotionEvents, for endless drags (orbiting a 3D view, dragging a
+// value without limit); PointerLockEvents say when the lock takes effect
+// and ends (on UnlockPointer or when the window loses the focus).
+// App.NewCursor makes a Cursor from an image with a hot spot, such as a
+// brush outline sized to the brush, for SetCursor or package widget's
+// Cursorer; ReleaseCursor frees it. Both are experimental, as no try on a
+// real desktop is known: they are checked on Wayland against a fake
+// compositor and headless sway and on X11 against Xvfb only, and on
+// Windows and macOS not at all, apart from a test of how Windows' raw
+// mouse input is read.
 //
 // # Custom title bars
 //
@@ -224,18 +224,18 @@
 // content move it (TitleBarDrag), which are the app's controls, and
 // which is its maximize button (Snap Layouts on Windows 11), and
 // SystemButtons where macOS keeps its traffic lights. Package widget's
-// TitleBar does all of this. Experimental: checked on Wayland against a
+// TitleBar does all of this. The areas are checked on Wayland against a
 // fake compositor and on X11 against Xvfb; on macOS only a press on a
-// title bar button is tested, on GitHub's runners.
+// title bar button is tested, and on Windows Snap Layouts has no test.
 //
 // With Options.PreferSystemTitleBar the app draws its bar only where the
 // desktop has none for the window, as under GNOME on Wayland.
 // Options.Undecorated and SetDecorated take the title bar and border away
 // altogether, also while the window is open. Window.CustomTitleBar says
 // whether the app has to draw a bar now, and a TitleBarEvent when that
-// changes. All of this is new in 0.6 and experimental: checked with KDE Plasma
-// 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13
-// and, on X11, Openbox.
+// changes. All of this is checked with KDE Plasma 6.8, macOS 27 and
+// Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11,
+// Openbox.
 //
 // # Translucent windows
 //
@@ -244,7 +244,7 @@
 // may; SetTranslucent(false) tells the desktop that it needn't draw what is
 // behind. SetBlur blurs what shows through, on desktops that can: Wayland
 // compositors with a protocol for it, macOS, and Windows 11 from 22H2 on.
-// None of it is there on X11. Experimental: checked with KDE Plasma 6.8,
+// None of it is there on X11. It is checked with KDE Plasma 6.8,
 // macOS 27 and Windows 11.
 //
 // # Clipboard
@@ -261,7 +261,7 @@
 // are capped at 64 MiB. The primary selection stays text only. On
 // macOS a picture another app offers only as TIFF (public.tiff) is
 // listed as image/tiff, not converted to PNG. The rich clipboard is
-// experimental: checked on Wayland against a fake compositor and on X11
+// checked on Wayland against a fake compositor and on X11
 // against Xvfb; on Windows the format conversions ("HTML Format",
 // CF_HDROP, CF_DIBV5) are unit-tested. Copying rich text, and pasting it
 // and pictures, were tried by hand on Windows 11 and macOS (0.3); other
@@ -270,7 +270,7 @@
 // Window.RequestClipboard reads in the background: the window goes on
 // while the other program sends, and the answer comes as a
 // ClipboardEvent. Its limit is on the time in which nothing comes, not
-// on the whole. Experimental: tried on KDE Plasma, macOS 27 and Windows
+// on the whole. It was tried on KDE Plasma, macOS 27 and Windows
 // 11, and checked on X11 against a server without a desktop.
 //
 // # Kinetic scrolling
@@ -278,7 +278,7 @@
 // A ScrollEvent has a Time, and End says when the fingers left a
 // touchpad, so that an app can scroll on: it starts at an End without
 // Momentum (macOS scrolls on itself, and sets it). Windows never says
-// that the fingers left. Experimental: the Wayland and X11 parts are
+// that the fingers left. The Wayland and X11 parts are
 // checked against a fake compositor and made-up XInput events only, the
 // macOS part was tried with a Mac's touchpad, and the Windows part is built
 // and vetted only.
@@ -286,17 +286,18 @@
 // # Touch, pens and gestures
 //
 // TouchEvents report each finger on a touchscreen, PenEvents a stylus
-// (pressure, tilt, the barrel button and the eraser) and GestureEvents
-// a touchpad pinch. Unless Options.NoTouchEmulation is set the first
-// finger, and a pen's tip, are also reported as the mouse pointer with
-// the left button, so a tap is a click; package widget adds panning,
-// two-finger pinches and long-press right clicks on top. App.TouchInput
-// says whether the backend reports touches: X11 does not (it has no
-// XInput 2.2 touch; the X server's own pointer emulation is what X11
-// users get). This is experimental: Wayland is checked against a fake
-// compositor only (no touchscreen, tablet or touchpad), and the Windows
-// (WM_POINTER, the precision-touchpad pinch as Control and the wheel)
-// and macOS (tablet and magnify events) code is built and vetted only.
+// (pressure, tilt, the barrel button and the eraser) and GestureEvents a
+// touchpad pinch. Unless Options.NoTouchEmulation is set the first finger,
+// and a pen's tip, are also reported as the mouse pointer with the left
+// button, so a tap is a click; package widget adds panning, two-finger
+// pinches and long-press right clicks on top. App.TouchInput says whether
+// the backend reports touches: X11 does not (it has no XInput 2.2 touch;
+// the X server's own pointer emulation is what X11 users get). This is
+// experimental, as no real touchscreen, tablet or pinch is known to have
+// been tried: Wayland is checked against a fake compositor only (no
+// touchscreen, tablet or touchpad), and the Windows (WM_POINTER, the
+// precision-touchpad pinch as Control and the wheel) and macOS (tablet and
+// magnify events) code is built and vetted only.
 //
 // # Keyboard shortcuts
 //
@@ -332,40 +333,40 @@
 // drop until macOS clears the temporary folder. PLAN.md phase 4 lists
 // what the macOS backend does and doesn't do yet.
 //
-// The Windows backend is experimental and has had little time on real
-// Windows. Each App's windows live on an OS thread of their own, which
-// runs only while the app's goroutine waits for it, so the app keeps
-// drawing while the user resizes or moves a window. Windows,
-// keyboard and text input, the mouse and wheel, per-monitor DPI,
-// cursors, the clipboard, maximize, minimize and fullscreen, the
-// desktop's dark mode and accent colour, and file dialogs work. Popups
-// are layered windows owned by their parent that never take the
-// keyboard; a grabbing popup is dismissed when its window loses
-// activation, and every popup when its top-level window moves or resizes.
-// Input methods (IMM32) compose inline at the caret, as on Wayland and
-// macOS, only in windows that called EnableTextInput and never in
-// password fields; this is untested on real Windows. Not yet: a primary
-// selection (it is kept inside the app).
-// Drag and drop uses OLE (dnd_windows.go; tested on GitHub's Windows
-// machines and tried by hand on Windows 11 with 0.3, where dropping a
-// picture from a web browser failed; that is fixed since and tested with
-// stand-in data, not tried by hand again). A drop lists every type the
-// source offers that maps to a MIME type, through the same table as the
-// clipboard: files and web links as text/uri-list, text as
-// text/plain;charset=utf-8, text/html, image/png, text/rtf ("Rich Text
-// Format") and formats registered under a MIME
-// type's name. Only the accepted type is read. StartDrag drags text,
+// The Windows backend is experimental: it is newer than the others, and
+// some of it has no test on real Windows, as said above and below. That is
+// about how it behaves; its API is the one that all systems share. Each
+// App's windows live on an OS thread of their own, which runs only while
+// the app's goroutine waits for it, so the app keeps drawing while the
+// user resizes or moves a window. Windows, keyboard and text input, the
+// mouse and wheel, per-monitor DPI, cursors, the clipboard, maximize,
+// minimize and fullscreen, the desktop's dark mode and accent colour, and
+// file dialogs work. Popups are layered windows owned by their parent that
+// never take the keyboard; a grabbing popup is dismissed when its window
+// loses activation, and every popup when its top-level window moves or
+// resizes. Input methods (IMM32) compose inline at the caret, as on
+// Wayland and macOS, only in windows that called EnableTextInput and never
+// in password fields; this is untested on real Windows. Not yet: a primary
+// selection (it is kept inside the app). Drag and drop uses OLE
+// (dnd_windows.go; tested on GitHub's Windows machines and tried by hand
+// on Windows 11 with 0.3, where dropping a picture from a web browser
+// failed; that is fixed since and tested with stand-in data, not tried by
+// hand again). A drop lists every type the source offers that maps to a
+// MIME type, through the same table as the clipboard: files and web links
+// as text/uri-list, text as text/plain;charset=utf-8, text/html,
+// image/png, text/rtf ("Rich Text Format") and formats registered under a
+// MIME type's name. Only the accepted type is read. StartDrag drags text,
 // files and links out, and every other type in the formats
 // SetClipboardData writes it as. An image/ type in a drag without a
 // text/uri-list is offered as a temporary file too, for copying only, so
-// Explorer and web pages take the drop. Explorer's drag image shows over the
-// window. A drop is always offered as a copy (files as a link where the
-// source allows no copy): Ctrl and Shift do not change the effect or the
-// cursor. Drop data is refused when it decodes to more than 64 MiB. A
+// Explorer and web pages take the drop. Explorer's drag image shows over
+// the window. A drop is always offered as a copy (files as a link where
+// the source allows no copy): Ctrl and Shift do not change the effect or
+// the cursor. Drop data is refused when it decodes to more than 64 MiB. A
 // picture dragged from Edge or Chrome comes as a virtual file, a name and
-// its bytes without a file on disk. A single virtual file with the name
-// of a picture, from any source, is offered under the type that name
-// stands for (image/png, image/jpeg, image/gif, image/webp, image/avif,
+// its bytes without a file on disk. A single virtual file with the name of
+// a picture, from any source, is offered under the type that name stands
+// for (image/png, image/jpeg, image/gif, image/webp, image/avif,
 // image/bmp, image/svg+xml or image/tiff), whatever its bytes are, and a
 // JPEG, GIF or WebP as image/png too, converted when the app takes that.
 //
@@ -385,5 +386,8 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"), except for what this documentation or a
-// symbol's documentation marks experimental.
+// symbol's documentation marks experimental: window sessions
+// (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet,
+// drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed),
+// pointer lock and custom cursors, and touch, pen and gesture input.
 package window

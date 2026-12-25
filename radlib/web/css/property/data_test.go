@@ -71,3 +71,15 @@ func TestData(t *testing.T) {
 		t.Logf("unresolved <%s> used by %v", n, missing[n])
 	}
 }
+
+func TestAliases(t *testing.T) {
+	r := Standard()
+	for name, to := range aliasData {
+		if p := r.Lookup(name); p == nil || p.Name != to {
+			t.Errorf("%s isn't %s", name, to)
+		}
+	}
+	if aliasData["-webkit-clip-path"] != "clip-path" {
+		t.Error("-webkit-clip-path isn't clip-path")
+	}
+}

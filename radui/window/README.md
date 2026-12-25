@@ -47,7 +47,7 @@ if err == nil && id != saved {
 w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
 ```
 
-Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions against a fake compositor only.
+Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and against a fake compositor.
 
 ### Debugging input on macOS
 
@@ -65,7 +65,7 @@ A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the End of a touchpad scroll it delivered, the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; nobody has tried it by hand.
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; they were also tried on macOS 27, driven by a script.
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
 
@@ -97,7 +97,7 @@ Window.RequestClipboard reads in the background: the window goes on while the ot
 
 ### Kinetic scrolling
 
-A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, and the macOS and Windows parts are built and vetted only.
+A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, the macOS part was tried with a Mac's touchpad, and the Windows part is built and vetted only.
 
 ### Touch, pens and gestures
 
@@ -1055,7 +1055,9 @@ type ClipboardEvent struct {
     // Err is nil when the read worked, ErrNoClipboardData when the
     // clipboard has none of the types, ErrClipboardStalled when its owner
     // stopped sending, ErrClipboardTooLarge when it sent more than 64
-    // MiB, or another error. Data is nil then: a part is not reported.
+    // MiB, or another error. ErrClipboardStalled and ErrClipboardTooLarge
+    // come on Linux only: elsewhere data over 64 MiB is
+    // ErrNoClipboardData. Data is nil then: a part is not reported.
     Err error
     // contains filtered or unexported fields
 }
@@ -2239,9 +2241,10 @@ type Options struct {
     // a time: a second one waits, not yet on the screen, until the first
     // is closed or hidden. The sheet appears with the first Poll after
     // NewWindow or Show; it also waits while the owner is minimized or
-    // has a panel of macOS's own. Positioned and CustomTitleBar are
-    // ignored for it, SetScreenPosition and SetKeepAbove return false, and
-    // SetMaximized, SetFullscreen and Minimize do nothing.
+    // has a panel of macOS's own. Positioned, CustomTitleBar and
+    // Undecorated are ignored for it, SetScreenPosition and SetKeepAbove
+    // return false, and SetDecorations, SetMaximized, SetFullscreen and
+    // Minimize do nothing.
     //
     // Ignored on other platforms, where the window is an ordinary modal
     // one, and without Owner and Modal.
@@ -3776,6 +3779,8 @@ Several requests can run at once, and are answered in any order. CancelClipboard
 
 Only Wayland and X11 read in the background. On Windows and macOS the contents are read during the call, as ClipboardData does, and the event is queued then: there the data is as a rule with the system already.
 
+On a closed window nothing is read and no answer comes. IDs start at 1, so an app can use 0 for none.
+
 Experimental: new in 0.6.
 
 <a name="Window.Scale"></a>
@@ -3853,7 +3858,7 @@ SetDecorations takes the window's title bar and border away, or puts them back, 
 
 The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
 
-It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A macOS sheet (Options.Sheet) never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
 
 Experimental: new in 0.6.
 

@@ -59,7 +59,7 @@ A parsed Font is read\-only and safe for concurrent use, so one set of fonts can
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -612,7 +612,9 @@ func (f *Font) SyntheticSlant() float64
 
 SyntheticSlant returns how far f's glyphs are leaned to stand in for an italic: the shift to the right per unit of height above the baseline. It is 0 for a Font drawn as its file has it, a real italic included, and above 0 for the synthetic italic that a Catalog gives where italic is wanted and the family has none.
 
-Such a Font has the glyphs, advances and Sfnt of the upright one, so text measures and breaks as it does upright. The Renderer and GlyphPath slant its outlines, though not its colour glyphs. A GlyphDrawer that draws Sfnt's glyphs itself must slant them by this much, about each glyph's own origin (Glyph.X already allows for the offsets of marks). Experimental: new in 0.6.
+Such a Font has the glyphs, advances and Sfnt of the upright one, so text measures and breaks as it does upright. The Renderer and GlyphPath slant its outlines, though not its colour glyphs. A GlyphDrawer that draws Sfnt's glyphs itself must slant them by this much, about each glyph's own origin (Glyph.X already allows for the offsets of marks).
+
+Experimental: new in 0.6.
 
 <a name="Glyph"></a>
 ## type Glyph

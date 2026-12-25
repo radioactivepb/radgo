@@ -91,6 +91,11 @@
 // hides whole lines, so a range's last line stays in view when it has more
 // than the server folded, such as "} else {" or a closing brace.
 //
+// The ranges come some time after Attach, and nothing says when. To open
+// a file again as it was left, give the editor the lines its Folded
+// returned (SetFolded) as soon as its text is set: it holds them until
+// the first ranges arrive and closes those folds then.
+//
 // Inlay hints and code lenses change what the editor looks like, so a
 // program asks for them with Options.InlayHints and Options.CodeLenses.
 // Hints are asked for the lines in view and some around them. A click on

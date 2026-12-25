@@ -845,7 +845,7 @@ type Document struct {
 func (d *Document) Apply(from int32, edits []TextEdit) error
 ```
 
-Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change elsewhere since from does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
+Apply makes edits, whose ranges refer to the text of version from, as one undo step (buffer.Apply). Edits move to the current text as marks do; if the text an edit replaces, or the place it inserts at, was changed since from, nothing is applied and the error wraps ErrContentModified. A single edit that replaces several lines or most of the text, as some formatters send, is first split into the lines that really change (text/diff), so marks and the cursor in unchanged lines stay put, and a change since from to a line it leaves alone does not stop it. Apply fails inside a buffer group (BeginGroup) that has changed the text, because the document learns of those changes only when the group ends.
 
 <a name="Document.CanApply"></a>
 ### func (\*Document) CanApply
@@ -967,6 +967,8 @@ func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint]
 ```
 
 InlayHints asks for the inlay hints from byte offset start to end (textDocument/inlayHint), such as the lines in view, in the order the server gave them. Many servers give none until a setting asks for them (Options.Settings).
+
+Some servers, gopls among them, answer with hints outside the range too. Those are left out when there are more than Options.MaxItems in all.
 
 Experimental: new in 0.6.
 

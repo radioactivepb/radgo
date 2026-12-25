@@ -180,6 +180,8 @@ Match returns the font of the first family in families that is installed, choosi
 
 A variable font with a weight axis (MaxWeight above 0) has every weight from MinWeight to MaxWeight: it is as close to weight as the nearest of them. Draw the Font that Match returns at weight, with sfnt.Font.Instance(map[string]float64\{"wght": float64(weight)\}) (or radui/text.Font.Instance); as it is, it has its default weight, Style.Weight. Among equally close faces one that is that close without its axis comes first, so a static Regular or Bold is chosen over a variable font whose default is another weight. A program that cannot draw other weights can set MinWeight and MaxWeight to 0 in its copy of fonts, and match by default weights only.
 
+A condensed or expanded face is chosen only where the family has no face of normal width that is about as close.
+
 As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>

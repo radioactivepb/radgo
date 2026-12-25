@@ -82,7 +82,8 @@ func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render
 type windowsCard interface {
 	device.Device
 	// NewChain makes what shows pictures in a window. The function wake is
-	// called when Missed changes later than Show returns.
+	// called when Missed changes later than Show returns. A chain that comes
+	// with device.ErrBusy is only there to be closed.
 	NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error)
 	// Drawn reports whether a frame is drawn, and calls wake as Ready does.
 	Drawn(t device.Ticket, caller any, wake func()) (bool, error)
@@ -141,10 +142,10 @@ func (c *windowsChain) Next(size image.Point) (picture, error) {
 	}
 	if c.chain == nil {
 		x, err := c.card.NewChain(c.hwnd, size, c.wake)
+		c.chain, c.size = x, size // also with ErrBusy
 		if err != nil {
 			return nil, err
 		}
-		c.chain, c.size = x, size
 	} else if size != c.size {
 		c.whole, c.size = false, image.Point{}
 		if err := c.chain.Resize(size); err != nil {

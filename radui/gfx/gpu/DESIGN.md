@@ -65,11 +65,14 @@ nothing above it knows of the helper.
 - **The app doesn't wait for a frame.** `Submit` sends it off, and two
   answers come later: that the driver has taken it, and that it is drawn. An
   error in between counts as the loss of the card. The app does wait where it
-  needs an answer: for a new texture or chain, pixels it reads, and up to
-  100 ms for the first picture of a new size.
+  needs an answer: up to a second for a new texture or chain, up to 100 ms
+  for the first picture of a new size, and for pixels that it reads. After
+  one wait was in vain the next ones aren't tried until the helper says
+  something. That is `device.ErrBusy`: the CPU draws the frame.
 - **A hung driver is found by its silence.** The helper owes an answer to
   everything it gets. If it owes one and says nothing for four seconds (30
-  with a software driver), the app ends it. The time is counted in short
+  with a software driver), or if the card alone is at work and needs more than
+  ten, the app ends it. The time is counted in short
   steps, so that a computer that slept doesn't look like a hung driver.
 - **Any end of the helper is a loss of the card**: the window goes on with
   the CPU renderer and tries again later, as on Linux. A window at rest is
@@ -89,6 +92,10 @@ that for another process's window.
   never lets GDI draw again on a window that has had a chain of the newer
   kind (flip model). The price is one copy a frame on the card. `Present`
   doesn't wait for the screen; `radui/window/frameclock.go` times frames.
+- **After a reset of the driver GDI waits too**, on each window that a hung
+  driver still has its hands on, until the system has got rid of the helper.
+  That can take ten seconds and more. Until `WindowChain.Gone` the app draws
+  in memory only, and shows its last frame then.
 - **The helper leaves the app's messages alone.** DXGI can't hook the window
   procedure of another process, so what it does about Alt+Enter otherwise
   doesn't happen. Inside the app all calls of a chain are made on the UI

@@ -167,19 +167,16 @@ type frame struct {
 func newFrame(start Time, w int64, float *time.Location) frame {
 	f := frame{date: start.Date, floating: start.Floating && !start.Date, float: float}
 	if !f.date && !f.floating {
-		f.loc = start.Location()
+		f.loc = start.Time.Location()
 	}
 	f.tod = w - floorDiv(w, secsPerDay)*secsPerDay
 	return f
 }
 
-// wallOf returns t's own wall clock in wall seconds.
-func wallOf(t Time) int64 {
-	if t.Date || t.Floating {
-		return t.Time.Unix() - zoneOffset(t.Time)
-	}
-	return t.Time.Unix() + zoneOffset(t.Time)
-}
+// wallOf returns t's own wall clock in wall seconds: the reading t.Time
+// shows in its own zone, which for a date or a floating time built by a
+// caller need not be UTC.
+func wallOf(t Time) int64 { return t.Time.Unix() + zoneOffset(t.Time) }
 
 func zoneOffset(t time.Time) int64 {
 	_, off := t.Zone()

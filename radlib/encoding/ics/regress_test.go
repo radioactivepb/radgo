@@ -68,7 +68,7 @@ func TestTimeInGapAndOverlap(t *testing.T) {
 			want := wall - int64(before)
 			p := &Property{Name: "DTSTART", Params: Params{"TZID": {zone}}, Value: v}
 			got, err := p.Time(nil)
-			if err != nil || got.Unix() != want {
+			if err != nil || got.Time.Unix() != want {
 				t.Errorf("%s %s: Property.Time %v, %v, want %v", zone, v, got.Time, err, time.Unix(want, 0).In(loc))
 			}
 			direct, err := ParseDateTime(v, loc)
@@ -110,7 +110,7 @@ func TestDurationDaysAndTime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, oc.End.Format(time.RFC3339))
+		got = append(got, oc.End.Time.Format(time.RFC3339))
 	}
 	// Clocks go forward on 8 March: a day later is 12:00, two hours more 14:00.
 	if strings.Join(got, " ") != "2026-03-08T14:00:00-04:00" {
@@ -129,7 +129,7 @@ func TestEmptyDateList(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, off := oc.Start.Zone(); off != 3600 {
+		if _, off := oc.Start.Time.Zone(); off != 3600 {
 			t.Errorf("offset %d", off)
 		}
 		n++
@@ -181,7 +181,7 @@ func TestTimePropertySecondOfRepeat(t *testing.T) {
 	} {
 		p := TimeProperty("DTSTART", Time{Time: at})
 		back, err := p.Time(nil)
-		if err != nil || !back.Equal(at) {
+		if err != nil || !back.Time.Equal(at) {
 			t.Errorf("%v written as %v %s, read back %v %v", at, p.Params, p.Value, back.Time, err)
 		}
 	}

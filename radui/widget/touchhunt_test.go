@@ -448,6 +448,48 @@ func TestTouchScrollsPopupLists(t *testing.T) {
 	})
 }
 
+// A finger scrolls a diff and a tab bar with more tabs than fit.
+func TestTouchScrollsDiffAndTabs(t *testing.T) {
+	t.Run("diff", func(t *testing.T) {
+		var a, b string
+		for i := range 100 {
+			a += fmt.Sprint("line ", i, "\n")
+			b += fmt.Sprint("line ", i, " new\n")
+		}
+		d := NewDiffView()
+		if err := d.SetTexts(a, b, nil); err != nil {
+			t.Fatal(err)
+		}
+		r, _ := newTestRoot(t, 300, 300, d)
+		swipeTouch(&fingers{r: r}, 1, 100, 200, 100, 50)
+		if len(d.SelectedLines()) != 0 || d.s.off.Y < 100 {
+			t.Errorf("selected %d lines, scrolled to %v", len(d.SelectedLines()), d.s.off.Y)
+		}
+	})
+	t.Run("tab bar", func(t *testing.T) {
+		tb := NewTabBar()
+		for i := range 8 {
+			tb.Add(fmt.Sprint("Document number ", i))
+		}
+		tb.Reorderable = true
+		tb.OnReorder = func(int, int) { t.Error("a swipe moved a tab") }
+		picked := 0
+		tb.OnSelect = func(int) { picked++ }
+		r, _ := newTestRoot(t, 300, 100, Column(tb))
+		x, y := pointIn(tb, 0.8, 0.5)
+		f := &fingers{r: r}
+		swipeTouch(f, 1, x, y, x-150, y)
+		if picked != 0 || tb.scroll < 140 || tb.scroll > 160 {
+			t.Errorf("picked %d, scrolled %v by a finger that went 150", picked, tb.scroll)
+		}
+		r.stopGlide()
+		tapTouch(f, 2, x, y)
+		if picked != 1 {
+			t.Errorf("a tap picked %d", picked)
+		}
+	})
+}
+
 // A vertical swipe over something that scrolls only sideways scrolls the
 // page it is in, and nothing sideways.
 func TestTouchSwipeOverSidewaysStrip(t *testing.T) {

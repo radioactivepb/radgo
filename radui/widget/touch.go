@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -489,6 +490,8 @@ func (l *List) panAxes() (x, y bool)        { return l.s.axes() }
 func (a *TextArea) panAxes() (x, y bool)    { return a.s.axes() }
 func (c *CodeEditor) panAxes() (x, y bool)  { return c.s.axes() }
 func (g *GridView) panAxes() (x, y bool)    { return g.s.axes() }
+func (d *DiffView) panAxes() (x, y bool)    { return d.s.axes() }
+func (t *TabBar) panAxes() (x, y bool)      { return t.overflows(), false }
 func (m *menu) panAxes() (x, y bool)        { return false, m.maxScroll() > 0 }
 func (p *suggestPopup) panAxes() (x, y bool) {
 	return false, len(p.f.sug.items) > p.rows()
@@ -502,7 +505,50 @@ func panAxes(w Widget) (x, y bool) {
 	if p, ok := w.(touchPanner); ok {
 		return p.panAxes()
 	}
+	if t, ok := hookTouch(w); ok {
+		return false, t.Scrolls()
+	}
 	return false, false
+}
+
+// hookTouch returns how a finger treats a scrolling widget of another
+// package, the terminal's.
+func hookTouch(w Widget) (termhook.TouchTarget, bool) {
+	for _, f := range termhook.Touch {
+		if t, ok := f(w); ok {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// fingerScroll is the scroll event that moves w by a finger's motion d.
+// Only up and down moves what scrolls only sideways nowhere: a wheel
+// would, turned sideways (scrollState.event).
+func fingerScroll(w Widget, p, d gfx.Point) PointerEvent {
+	if x, y := panAxes(w); x && !y {
+		d.Y = 0
+	}
+	return PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
+}
+
+// panStart scrolls the innermost panning widget at or above w that can
+// scroll the way a finger's motion d mostly goes, else one that can
+// scroll by it at all, and returns it, or nil.
+func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
+	side := math.Abs(d.Y) < math.Abs(d.X)
+	for _, along := range [2]bool{true, false} {
+		for q := w; q != nil; q = q.WidgetBase().parent {
+			x, y := panAxes(q)
+			if !x && !y || along && !(side && x || !side && y) {
+				continue
+			}
+			if r.pointerEvent(q, fingerScroll(q, p, d)) {
+				return q
+			}
+		}
+	}
+	return nil
 }
 
 // touchDragger is implemented by the widgets that have something a
@@ -545,6 +591,9 @@ func touchDrags(w Widget, p gfx.Point) (x, y bool) {
 			dx, dy := d.touchDrags(w.WidgetBase().ToLocal(p))
 			x, y = x || dx, y || dy
 		}
+		if _, ok := hookTouch(w); ok {
+			x = true // a finger selects along a terminal's line
+		}
 	}
 	return x, y
 }
@@ -564,6 +613,12 @@ func onThumb(w Widget, p gfx.Point) bool {
 		s = &v.s
 	case *CodeEditor:
 		s = &v.s
+	case *DiffView:
+		s = &v.s
+	}
+	if t, ok := hookTouch(w); ok {
+		q := w.WidgetBase().ToLocal(p)
+		return t.OnBar(q.X, q.Y)
 	}
 	return s != nil && s.onThumb(w.WidgetBase().ToLocal(p))
 }
@@ -578,35 +633,6 @@ func (s *scrollState) onThumb(p gfx.Point) bool {
 		return p.X >= th.X && p.X < th.X+th.W
 	}
 	return p.Y >= th.Y && p.Y < th.Y+th.H
-}
-
-// fingerScroll is the scroll event that moves w by a finger's motion d.
-// Only up and down moves what scrolls only sideways nowhere: a wheel
-// would, turned sideways (scrollState.event).
-func fingerScroll(w Widget, p, d gfx.Point) PointerEvent {
-	if x, y := panAxes(w); x && !y {
-		d.Y = 0
-	}
-	return PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
-}
-
-// panStart scrolls the innermost panning widget at or above w that can
-// scroll the way a finger's motion d mostly goes, else one that can
-// scroll by it at all, and returns it, or nil.
-func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
-	side := math.Abs(d.Y) < math.Abs(d.X)
-	for _, along := range [2]bool{true, false} {
-		for q := w; q != nil; q = q.WidgetBase().parent {
-			x, y := panAxes(q)
-			if !x && !y || along && !(side && x || !side && y) {
-				continue
-			}
-			if r.pointerEvent(q, fingerScroll(q, p, d)) {
-				return q
-			}
-		}
-	}
-	return nil
 }
 
 // panEnd returns the view that a finger's motion d would scroll if it

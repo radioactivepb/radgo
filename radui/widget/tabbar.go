@@ -541,7 +541,11 @@ func (t *TabBar) Event(e Event) bool {
 				}
 			}
 			if t.overflows() {
-				t.scroll = clamp(t.scroll+d*40, 0, t.tabX[len(t.tabX)-1]-t.rect.W)
+				step := 40.0
+				if e.Precise {
+					step = 10 // the window reports touchpad pixels / 10
+				}
+				t.scroll = clamp(t.scroll+d*step, 0, t.tabX[len(t.tabX)-1]-t.rect.W)
 				t.Invalidate()
 				return true
 			}

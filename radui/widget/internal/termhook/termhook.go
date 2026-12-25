@@ -3,7 +3,7 @@
 // scroll bar every scrolling widget shares, the scale a Root paints at,
 // and repainting less than a whole widget. Package widget fills
 // NewScrollBar, Scale, Invalidate and Scrolled when it is initialised;
-// package terminal appends to FindTargets in its own init. Nothing else
+// package terminal appends to FindTargets and Touch in its own init. Nothing else
 // may set them.
 //
 // The hooks exist because package widget is Stable and package terminal
@@ -53,6 +53,20 @@ type FindTarget interface {
 // that is not one of package widget's types. Each returns the target
 // for w and true, or false when w is not its type.
 var FindTargets []func(w any) (FindTarget, bool)
+
+// TouchTarget is a widget outside package widget that a finger scrolls.
+type TouchTarget interface {
+	// Scrolls reports whether it has anywhere to scroll up or down.
+	Scrolls() bool
+	// OnBar reports whether (x, y), in the widget's coordinates, is on
+	// its scroll bar.
+	OnBar(x, y float64) bool
+}
+
+// Touch are tried, in order, by package widget for a finger on a widget
+// that is not one of its own types. Each returns the target for w and
+// true, or false when w is not its type.
+var Touch []func(w any) (TouchTarget, bool)
 
 // ScrollBar is the vertical overlay scroll bar of package widget (the
 // one ScrollView, List and TextArea draw), driven by an owner that

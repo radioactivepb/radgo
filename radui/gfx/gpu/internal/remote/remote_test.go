@@ -104,6 +104,7 @@ type fake struct {
 	mu    sync.Mutex
 	count map[string]int
 	err   error
+	last  *fakeTicket
 }
 
 func (d *fake) trouble(where string) error {
@@ -203,7 +204,7 @@ func (d *fake) Submit(f *device.Frame) (device.Ticket, error) {
 			upload(o.Upload)
 		}
 	}
-	return fakeTicket{d}, nil
+	return d.draw(), nil
 }
 
 func (d *fake) Drop(*device.Frame) {}
@@ -223,10 +224,38 @@ func (d *fake) Err() error {
 
 func (d *fake) Close() { _ = d.trouble("close") }
 
-type fakeTicket struct{ d *fake }
+// fakeTicket is a frame that the fake card draws, after the one before.
+type fakeTicket struct{ drawn chan struct{} }
 
-func (t fakeTicket) Done() bool              { return true }
-func (t fakeTicket) Wait(time.Duration) bool { _ = t.d.trouble("draw"); return true }
+func (d *fake) draw() device.Ticket {
+	t, before := &fakeTicket{make(chan struct{})}, d.last
+	d.last = t
+	go func() {
+		if before != nil {
+			<-before.drawn
+		}
+		_ = d.trouble("draw")
+		close(t.drawn)
+	}()
+	return t
+}
+
+func (t *fakeTicket) Done() bool {
+	select {
+	case <-t.drawn:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *fakeTicket) Wait(timeout time.Duration) bool {
+	select {
+	case <-t.drawn:
+	case <-time.After(timeout):
+	}
+	return t.Done()
+}
 
 // openFake opens a device whose driver fails as the name says.
 func openFake(t testing.TB, name string) *Device {
@@ -618,6 +647,48 @@ func TestSlow(t *testing.T) {
 	}
 }
 
+// While frames follow each other the app doesn't have to ask what is drawn,
+// and it learns of the last one all the same.
+func TestDrawnUnasked(t *testing.T) {
+	d := openFake(t, "")
+	x := texture8(t, d, 10, 10)
+	state := func() (sent, drawn, asked uint64) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.sent, d.drawn, d.asked
+	}
+	begin := time.Now()
+	late := func() {
+		if time.Since(begin) > 10*time.Second {
+			t.Helper()
+			t.Fatal("the app doesn't learn what is drawn")
+		}
+	}
+	// If this machine stands still for a moment the app does ask.
+	for last, since := uint64(0), uint64(0); ; late() {
+		k, err := paint(d, x, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Taken(k, 10*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		_, drawn, asked := state()
+		if asked != last {
+			last, since = asked, drawn
+		}
+		if drawn >= since+20 {
+			break
+		}
+	}
+	for begin = time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		if sent, drawn, _ := state(); sent == drawn {
+			break
+		}
+		late()
+	}
+}
+
 // When the card is behind, Ready says so and calls back, and NewFrame waits.
 func TestBehind(t *testing.T) {
 	quickly(t)
@@ -673,8 +744,12 @@ func TestMemoryShrinks(t *testing.T) {
 		fs = append(fs, f)
 	}
 	for _, f := range fs {
-		if _, err := d.Submit(f); err != nil {
+		k, err := d.Submit(f)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if f == fs[len(fs)-1] {
+			k.Wait(10 * time.Second)
 		}
 	}
 	small := texture8(t, d, 10, 10)

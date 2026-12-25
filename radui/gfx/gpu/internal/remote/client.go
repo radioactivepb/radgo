@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,9 +70,11 @@ type Device struct {
 	lim      limits
 	numbers  uint32 // the last number of a texture or memory
 	owed     []func(*Reader, error)
-	sent     uint64 // frames submitted
-	taken    uint64 // of them, those that the driver has
-	drawn    uint64 // and those that the card is done with
+	sent     uint64    // frames submitted
+	taken    uint64    // of them, those that the driver has
+	drawn    uint64    // and those that the card is done with, as far as known
+	asked    uint64    // the helper says at once when so many are
+	last     time.Time // when the last one was submitted
 	flying   []*frame
 	free     []*frame
 	wakers   map[waker]func()
@@ -84,13 +87,15 @@ type Device struct {
 	// The watch for a helper that hangs, and for a card that does: other
 	// answers say nothing about that.
 	watching     bool
+	timer        *time.Timer
 	heard, drew  bool          // from the helper, and that a frame is drawn, since the last look
 	quiet, still time.Duration // for so long not
 	looked       time.Time
 
-	outMu sync.Mutex
-	out   []byte // messages that haven't gone out yet
-	more  chan struct{}
+	outMu   sync.Mutex
+	out     []byte // messages that haven't gone out yet
+	writing bool   // write has others, which go first
+	more    chan struct{}
 }
 
 var _ device.Device = (*Device)(nil)
@@ -166,11 +171,30 @@ func (d *Device) post(op Op, body Body) {
 	}
 	d.outMu.Lock()
 	d.out = appendMessage(d.out, op, body)
-	d.outMu.Unlock()
-	select {
-	case d.more <- struct{}{}:
-	default:
+	if !d.writing {
+		// Most of the time the pipe has room, and no other thread has to wake.
+		d.out = append(d.out[:0], d.out[tryWrite(d.proc.in, d.out):]...)
 	}
+	left := len(d.out) > 0
+	d.outMu.Unlock()
+	if left {
+		select {
+		case d.more <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// tell has the helper say it as soon as a frame is drawn. Otherwise the app
+// learns of it with the answer to a later frame. d.mu is held.
+func (d *Device) tell(frame uint64) {
+	if d.drawn >= frame || d.asked >= frame {
+		return
+	}
+	d.asked = frame
+	var b Body
+	b.U64(frame)
+	d.post(opTell, b)
 }
 
 // ask sends an order that is answered. The function then gets the answer, on
@@ -280,17 +304,21 @@ func (d *Device) patient(ok func() bool, timeout time.Duration) bool {
 	return yes
 }
 
-// write sends messages. It is a goroutine of its own because a pipe takes no
-// more when the helper hangs.
+// write sends the messages that post couldn't. It is a goroutine of its own
+// because a pipe takes no more when the helper hangs.
 func (d *Device) write() {
 	var b []byte
 	for range d.more {
 		d.outMu.Lock()
 		b, d.out = d.out, b[:0]
+		d.writing = true
 		d.outMu.Unlock()
 		if _, err := d.proc.in.Write(b); err != nil {
 			return // read finds out why
 		}
+		d.outMu.Lock()
+		d.writing = false
+		d.outMu.Unlock()
 		if cap(b) > 1<<20 {
 			b = nil
 		}
@@ -343,22 +371,13 @@ func (d *Device) hear(op Op, r *Reader) error {
 		then(r, err)
 		d.mu.Lock()
 	case sayDrawn:
-		if d.drawn == d.sent {
-			return errors.New("a frame that nobody sent is drawn")
-		}
-		d.drawn++
-		d.drew = true
-		d.flying[0].recycle()
-		copy(d.flying, d.flying[1:])
-		d.flying[len(d.flying)-1] = nil
-		d.flying = d.flying[:len(d.flying)-1]
-		for k, wake := range d.wakers {
-			if k.frame <= d.drawn {
-				delete(d.wakers, k)
-				go wake()
-			}
+		if err := d.gotDrawn(r.U64()); err != nil {
+			return err
 		}
 		d.change()
+		if d.drawn == d.sent && len(d.owed) == 0 && d.watching && d.timer.Stop() {
+			d.watching = false
+		}
 	case sayLost:
 		err := r.Err()
 		if err == nil || r.Over {
@@ -367,6 +386,30 @@ func (d *Device) hear(op Op, r *Reader) error {
 		go d.fail(err)
 	default:
 		return fmt.Errorf("what does %d mean", op)
+	}
+	return nil
+}
+
+// gotDrawn takes note that the card has drawn the first n frames. d.mu is
+// held.
+func (d *Device) gotDrawn(n uint64) error {
+	if n > d.sent {
+		return errors.New("a frame that nobody sent is drawn")
+	}
+	if n <= d.drawn {
+		return nil
+	}
+	done := d.flying[:n-d.drawn]
+	for _, f := range done {
+		f.recycle()
+	}
+	d.flying = slices.Delete(d.flying, 0, len(done))
+	d.drawn, d.drew = n, true
+	for k, wake := range d.wakers {
+		if k.frame <= n {
+			delete(d.wakers, k)
+			go wake()
+		}
 	}
 	return nil
 }
@@ -411,7 +454,7 @@ func (d *Device) watch() {
 		return
 	}
 	d.watching, d.heard, d.drew, d.quiet, d.still, d.looked = true, false, false, 0, 0, time.Now()
-	time.AfterFunc(d.pause(), d.look)
+	d.timer = time.AfterFunc(d.pause(), d.look)
 }
 
 func (d *Device) pause() time.Duration { return min(d.lim.quiet/8, 250*time.Millisecond) }
@@ -439,16 +482,19 @@ func (d *Device) look() {
 	quiet, still := d.quiet, d.still
 	hung := len(d.owed) > 0 && quiet >= d.lim.quiet
 	idle := still >= d.lim.drawing
+	if time.Since(d.last) > pause/4 {
+		d.tell(d.sent) // no other frame may follow that would do it
+	}
+	if !hung && !idle {
+		d.timer.Reset(pause)
+	}
 	d.mu.Unlock()
 	switch {
 	case hung:
 		d.fail(fmt.Errorf("remote: %w: it hadn't answered for %v", ErrEnded, quiet.Round(100*time.Millisecond)))
-		return
 	case idle:
 		d.fail(fmt.Errorf("remote: %w: the card hadn't drawn anything for %v", ErrEnded, still.Round(100*time.Millisecond)))
-		return
 	}
-	time.AfterFunc(pause, d.look)
 }
 
 // NewTexture makes a texture.
@@ -538,6 +584,9 @@ const (
 func (d *Device) NewFrame() (*device.Frame, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.sent >= maxFlying+extra {
+		d.tell(d.sent - (maxFlying + extra) + 1)
+	}
 	ok := d.patient(func() bool { return len(d.flying) < maxFlying+extra }, d.lim.slot)
 	if d.err != nil {
 		return nil, d.err
@@ -600,20 +649,28 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 	f.taken = false
 	d.flying = append(d.flying, f)
 	d.sent++
+	d.last = time.Now()
 	d.ask(opFrame, b, d.frameTaken)
 	return &ticket{d, d.sent}, nil
 }
 
 // frameTaken gets the answer to a frame.
-func (d *Device) frameTaken(_ *Reader, err error) {
+func (d *Device) frameTaken(r *Reader, err error) {
 	if err != nil {
 		d.fail(err)
 		return
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.err != nil {
+		return
+	}
 	d.taken++
+	err = d.gotDrawn(r.U64())
 	d.change()
+	if err != nil {
+		go d.fail(fmt.Errorf("remote: %w: %w", ErrEnded, err))
+	}
 }
 
 // known is for device.Frame.Check. d.mu is held.
@@ -635,6 +692,7 @@ type waker struct {
 func (d *Device) Idle() (bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.tell(d.sent)
 	return d.drawn == d.sent, d.err
 }
 
@@ -666,6 +724,7 @@ func (d *Device) reached(frame uint64, caller any, wake func()) (bool, error) {
 	if wake != nil {
 		d.wakers[waker{frame, caller}] = wake
 	}
+	d.tell(frame)
 	return false, nil
 }
 
@@ -691,7 +750,10 @@ type ticket struct {
 }
 
 // done is called with d.mu held.
-func (t *ticket) done() bool { return t.d.drawn >= t.frame || t.d.err != nil }
+func (t *ticket) done() bool {
+	t.d.tell(t.frame)
+	return t.d.drawn >= t.frame || t.d.err != nil
+}
 
 func (t *ticket) Done() bool {
 	t.d.mu.Lock()

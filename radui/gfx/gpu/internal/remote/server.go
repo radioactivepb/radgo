@@ -45,9 +45,14 @@ type Server struct {
 	dev      device.Device
 	textures map[uint32]device.Texture
 	memories map[uint32]*memory
-	tickets  chan device.Ticket // of frames that the card hasn't drawn yet
 	last     device.Ticket
 	lost     sync.Once // has been said
+
+	mu     sync.Mutex
+	flying []device.Ticket // of frames that the card hasn't drawn, as far as known
+	drawn  uint64          // the number of those before
+	wanted uint64          // up to which the app wants to be told
+	want   chan struct{}   // that has changed
 }
 
 // Serve is the helper. It ends the process when the app has ended or has no
@@ -67,7 +72,7 @@ func serve(sys System) error {
 	}
 	os.Unsetenv(variable) // a program that a driver starts is no helper
 	leaveAlone()
-	s := &Server{sys: sys, out: out, textures: map[uint32]device.Texture{}, memories: map[uint32]*memory{}, tickets: make(chan device.Ticket, 64)}
+	s := &Server{sys: sys, out: out, textures: map[uint32]device.Texture{}, memories: map[uint32]*memory{}, want: make(chan struct{}, 1)}
 	var hello Body
 	hello.Text(version())
 	s.say(sayHello, hello)
@@ -200,17 +205,28 @@ func (s *Server) do(o order) error {
 		}
 	case opFrame:
 		t, err := s.frame(r)
-		s.answer(err, nil)
+		var b Body
 		if err == nil {
 			s.last = t
-			s.tickets <- t
+			n, _ := s.look(t)
+			b.U64(n)
 		}
+		s.answer(err, b)
 	case opRead:
 		t, m, area := s.textures[r.U32()], s.memories[r.U32()], r.Rect()
 		if t == nil || m == nil {
 			return errors.New("a read of nothing")
 		}
 		s.answer(s.dev.Read(t, area, m.bytes(), area.Dx()*t.Format().Size()), nil)
+	case opTell:
+		n := r.U64()
+		s.mu.Lock()
+		s.wanted = max(s.wanted, n)
+		s.mu.Unlock()
+		select {
+		case s.want <- struct{}{}:
+		default:
+		}
 	default:
 		if o.op < FirstSystem || s.sys.Order == nil {
 			return fmt.Errorf("what does %d mean", o.op)
@@ -313,22 +329,62 @@ func (s *Server) fill(r *Reader, f *device.Frame) error {
 	return err
 }
 
-// watch tells the app when frames are drawn, and when the card is lost.
-func (s *Server) watch() {
-	for t := range s.tickets {
-		for !t.Wait(time.Second) {
-			// The app decides how long is too long.
-		}
-		err := s.dev.Err()
+// look returns how many frames the card has drawn. A new one is added to
+// those that it looks for. It has said what the error is.
+func (s *Server) look(added ...device.Ticket) (drawn uint64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.flying = append(s.flying, added...)
+	for len(s.flying) > 0 {
+		t := s.flying[0]
+		done, err := false, s.dev.Err()
 		if d, ok := s.dev.(interface {
 			Drawn(t device.Ticket, caller any, wake func()) (bool, error)
 		}); ok && err == nil {
-			_, err = d.Drawn(t, s, nil) // which also looks how it went
+			done, err = d.Drawn(t, s, nil) // which also looks how it went
+		} else if err == nil {
+			done = t.Done()
 		}
 		if err != nil {
 			s.sayLost(err)
-			return
+			return s.drawn, err
 		}
-		s.say(sayDrawn, nil)
+		if !done {
+			break
+		}
+		s.drawn++
+		s.flying[0] = nil
+		s.flying = s.flying[1:]
+	}
+	return s.drawn, nil
+}
+
+// watch tells the app when the frames are drawn that it asked about. For the
+// others it is enough that the answer to a later one says so: a wait for the
+// card costs more than all the rest that the helper does for a frame, since
+// the runtime looks every 20 µs after a thread that waits in the system.
+func (s *Server) watch() {
+	for range s.want {
+		for {
+			s.mu.Lock()
+			var t device.Ticket
+			if s.drawn < s.wanted && len(s.flying) > 0 {
+				t = s.flying[0]
+			}
+			s.mu.Unlock()
+			if t == nil {
+				break
+			}
+			for !t.Wait(time.Second) {
+				// The app decides how long is too long.
+			}
+			n, err := s.look()
+			if err != nil {
+				return
+			}
+			var b Body
+			b.U64(n)
+			s.say(sayDrawn, b)
+		}
 	}
 }

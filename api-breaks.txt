@@ -58,3 +58,4 @@ radlib/net/jsonrpc: Options: a negative limit means no limit instead of the defa
 radlib/text/semver: Options: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
 radlib/crypto/bcrypt: CompareOptions.MaxCost: a negative value means no limit below MaxCost (31) instead of refusing every hash — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
 radlib/font/sysfont: Match: a variable font counts at every weight of its axis, so it is picked over a static face of a near weight; draw it at the weight with sfnt.Font.Instance — v0.6.0 — the old answer missed weights the font has (#292)
+radlib/app/pack: FlatpakOptions.RuntimeVersion: empty (and nil options) means "26.08" instead of "24.08" — v0.6.0 — one default with app/build, on a runtime that still gets updates

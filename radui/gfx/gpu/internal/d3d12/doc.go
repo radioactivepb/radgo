@@ -3,6 +3,6 @@
 // shaders, and calls the system's libraries through package syscall.
 //
 // Direct3D 12 never touches a window, since after one of its frames GDI, and
-// so the CPU renderer, could not draw there again. A [Chain] hands its
+// so the CPU renderer, could not draw there again. A [device.WindowChain] hands its
 // pictures to Direct3D 11 on the same card, which shows them.
 package d3d12

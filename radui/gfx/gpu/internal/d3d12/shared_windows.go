@@ -103,26 +103,28 @@ func (d *Device) lost(err error) error {
 	return err
 }
 
-// Chain shows pictures in a window, by way of Direct3D 11's chain. Its
-// methods belong on the window's thread. It is a device.WindowChain.
-type Chain struct {
+// chain shows pictures in a window, by way of Direct3D 11's chain. It is a
+// device.WindowChain.
+type chain struct {
 	d     *Device
-	chain *d3d11.Chain
+	there device.WindowChain // Direct3D 11's
+	size  image.Point
 	image *texture // may be larger than the window
 }
 
-// NewChain makes what shows pictures in the window. The device must have been
-// opened for it.
-func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
+// NewChain makes what shows pictures in the window, which may be another
+// process's. The device must have been opened for it. The function is not
+// needed here: Missed is always right.
+func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error) {
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
-	chain, err := d.screen.dev.NewChain(hwnd, size)
+	there, err := d.screen.dev.NewChain(hwnd, size, wake)
 	if err != nil {
 		return nil, d.lost(err)
 	}
-	c := &Chain{d: d, chain: chain}
-	if err := c.newImage(size); err != nil {
+	c := &chain{d: d, there: there, size: size}
+	if err := c.newImage(); err != nil {
 		c.Close()
 		return nil, err
 	}
@@ -132,10 +134,10 @@ func (d *Device) NewChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 // newImage gets a texture that is large enough, and not much too large. The
 // size goes in steps, so that a window whose edge is dragged keeps it for a
 // while.
-func (c *Chain) newImage(size image.Point) error {
+func (c *chain) newImage() error {
 	const step = 128
 	up := func(n int) int { return min((n+step-1)/step*step, max(n, c.d.info.MaxTexture)) }
-	want := image.Pt(up(size.X), up(size.Y))
+	want := image.Pt(up(c.size.X), up(c.size.Y))
 	if c.image != nil {
 		if c.image.size == want {
 			return nil
@@ -151,58 +153,62 @@ func (c *Chain) newImage(size image.Point) error {
 	return nil
 }
 
-// Size returns the size of the window's picture.
-func (c *Chain) Size() image.Point { return c.chain.Size() }
-
 // Resize gives the picture another size, if it has another one. What was in
 // it is gone, but the window keeps what it shows.
-func (c *Chain) Resize(size image.Point) error {
+func (c *chain) Resize(size image.Point) error {
 	if err := c.d.Err(); err != nil {
 		return err
 	}
-	if size == c.chain.Size() && c.image != nil {
+	if size == c.size && c.image != nil {
 		return nil
 	}
-	if err := c.chain.Resize(size); err != nil {
+	if err := c.there.Resize(size); err != nil {
 		return c.d.lost(err)
 	}
-	return c.newImage(size)
+	c.size = size
+	return c.newImage()
 }
 
 // Texture returns the picture, to copy a frame to. It can be larger than the
 // window; what is outside doesn't show.
-func (c *Chain) Texture() device.Texture { return c.image }
+func (c *chain) Texture() device.Texture {
+	if c.image == nil {
+		return nil
+	}
+	return c.image
+}
 
-// Show shows the picture once the frame is drawn that t stands for. Only the
-// parts in dirty have changed, if there are any. Without a ticket it shows the
-// last one again.
-func (c *Chain) Show(t device.Ticket, dirty []image.Rectangle) error {
+// Show has Direct3D 11 copy the dirty parts to its buffer when the frame is
+// drawn, and show that. Without a ticket it shows the buffer again.
+func (c *chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	if err := c.d.Err(); err != nil {
 		return err
 	}
 	if t == nil {
-		if ok, err := c.chain.Repaint(); err != nil {
+		if err := c.there.Show(nil, nil); err != nil {
 			return c.d.lost(err)
-		} else if ok {
-			return nil
 		}
-	}
-	all := image.Rectangle{Max: c.chain.Size()}
-	if len(dirty) == 0 {
-		dirty = []image.Rectangle{all}
+		return nil
 	}
 	s := c.d.screen
-	if t != nil {
-		if err := s.fences.Wait(t.(ticket).n); err != nil {
-			return c.d.lost(err)
-		}
+	if err := s.fences.Wait(t.(ticket).n); err != nil {
+		return c.d.lost(err)
 	}
 	f, err := s.dev.NewFrame()
 	if err != nil {
 		return c.d.lost(err)
 	}
-	c.chain.Copy(f, dirty, device.Part{Texture: c.image.shared.texture, From: all})
-	if _, err := s.dev.Submit(f); err != nil {
+	all := []image.Rectangle{{Max: c.size}}
+	if len(dirty) == 0 {
+		dirty = all
+	}
+	for _, r := range dirty {
+		if r = r.Intersect(all[0]); !r.Empty() {
+			f.Copy(c.there.Texture(), r.Min, c.image.shared.texture, r)
+		}
+	}
+	t11, err := s.dev.Submit(f)
+	if err != nil {
 		return c.d.lost(err)
 	}
 	s.mu.Lock()
@@ -216,31 +222,29 @@ func (c *Chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	c.d.mu.Lock()
 	c.image.shared.read = n
 	c.d.mu.Unlock()
-	if err := c.chain.Show(); err != nil {
+	if err := c.there.Show(t11, dirty); err != nil {
 		s.fences.Flush() // or the next frame would wait for ever
 		return c.d.lost(err)
 	}
 	return nil
 }
 
-// Missed reports whether Windows left out the last picture, as d3d11's Chain
-// does.
-func (c *Chain) Missed() bool { return c.chain.Missed() }
+func (c *chain) Missed() bool { return c.there.Missed() }
 
 // Finish waits until the card has done everything so far, what was shown
 // included, or until the time is up.
-func (c *Chain) Finish(timeout time.Duration) error {
-	if err := c.chain.Finish(timeout); err != nil {
+func (c *chain) Finish(timeout time.Duration) error {
+	if err := c.there.Finish(timeout); err != nil {
 		return fmt.Errorf("d3d12: %w", c.d.lost(err))
 	}
 	return c.d.Err()
 }
 
 // Close ends the chain. The window keeps what it shows.
-func (c *Chain) Close() {
+func (c *chain) Close() {
 	if c.image != nil {
 		c.image.Free()
 		c.image = nil
 	}
-	c.chain.Close()
+	c.there.Close()
 }

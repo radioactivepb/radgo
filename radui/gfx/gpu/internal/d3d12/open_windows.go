@@ -230,7 +230,7 @@ func (d *Device) create(adapter object, name string, o Options) error {
 	if err := check("D3D12CreateDevice", r); err != nil {
 		return err
 	}
-	d.info.Name = name
+	d.info.Name = name + " (Direct3D 12)" // else nobody could tell
 	if x, err := d.dev.query(&idDevice8); err == nil {
 		d.notZeroed = heapFlagNotZeroed
 		x.release()

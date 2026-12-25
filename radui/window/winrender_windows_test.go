@@ -45,6 +45,7 @@ type winFakeRenderer struct {
 	// What the display and its windows do from now on.
 	opening                            bool // the card is still being opened
 	newErr, readyErr, beginErr, endErr error
+	lost                               error // Err
 	repaintErr, finishErr              error
 	gone                               bool // Repaint has no last frame
 	missed                             bool // Windows leaves frames out
@@ -199,6 +200,11 @@ func (w *winFakeWindow) use(what string) {
 func (w *winFakeWindow) fail(err error) error {
 	w.failed = w.failed || err != nil
 	return err
+}
+
+func (w *winFakeWindow) Err() error {
+	w.use("Err")
+	return w.fail(w.d.r.lost)
 }
 
 func (w *winFakeWindow) Ready(size image.Point) (bool, error) {
@@ -639,6 +645,29 @@ func TestWinRenderFreshAfterFailure(t *testing.T) {
 	f.w.Framebuffer().Clear(winEdgeColor)
 	f.present(gfx.Rect{W: 1, H: 1})
 	f.pixel(f.w, 100, 100, winFrameColor)
+}
+
+// A window at rest is drawn again when the card is lost, by the CPU: its last
+// frame may be lost too.
+func TestWinRenderLostAtRest(t *testing.T) {
+	f := newWinRenderFixture(t)
+	f.frame()
+	f.settle()
+	f.ui(func() { f.r.lost = errors.New("crashed") })
+	f.r.displays[0].wake()
+	again := false
+	for e := range f.a.PollTimeout(10 * time.Second) {
+		if _, again = e.(ResizeEvent); again {
+			break
+		}
+	}
+	if !again {
+		t.Error("no ResizeEvent")
+	}
+	f.info(false, "crashed")
+	if n := f.r.window().closes; n != 1 {
+		t.Errorf("the Renderer's window was closed %d times", n)
+	}
 }
 
 // FramePending is true while the Renderer has no picture free, and Poll

@@ -23,7 +23,8 @@ package window
 //     cases, once the window has been on screen; minimized also before
 //     that.
 //
-// There is one event per change. A window that can be seen when it
+// There is one event per change, and none for a change that is over
+// before the app gets its event. A window that can be seen when it
 // opens gets none, and neither does Close. Popups get none: they go
 // with their top-level window. Hide is the app's own doing and is not
 // reported (see Visible), but a suspended window stops being suspended
@@ -39,6 +40,8 @@ type SuspendEvent struct {
 	// nothing of it can be seen now.
 	Window    *Window
 	Suspended bool
+
+	own bool // from setSuspended, not the app's own (Post)
 }
 
 // Target returns the window the event is for (Event).
@@ -60,7 +63,22 @@ func (w *Window) setSuspended(on bool) {
 		return
 	}
 	w.suspended = on
-	w.app.push(SuspendEvent{w, on})
+	w.app.push(SuspendEvent{w, on, true})
+}
+
+// news reports whether the app, which is about to be given e, needs it,
+// and takes it as given. A change that is over by now is left out: Hide,
+// Show and Activate of a minimized window end the suspension twice.
+func (e SuspendEvent) news() bool {
+	if !e.own {
+		return true
+	}
+	w := e.Window
+	if e.Suspended != w.suspended || e.Suspended == w.toldSuspended {
+		return false
+	}
+	w.toldSuspended = e.Suspended
+	return true
 }
 
 // macSuspended decides from NSWindow's occlusionState and isMiniaturized.

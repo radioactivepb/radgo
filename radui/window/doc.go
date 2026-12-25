@@ -113,8 +113,8 @@
 // be seen (minimized, covered, on another workspace, screen locked), so
 // that an app can stop its animations and blinking. It is a hint that
 // covers less on some platforms; SuspendEvent has the list. Experimental:
-// tried on KDE Plasma and macOS 27; checked on X11 against a fake server,
-// and on Windows by reading only.
+// tried on KDE Plasma, macOS 27 and Windows 11; checked on X11 against a
+// fake server only.
 //
 // # Owned and modal windows
 //

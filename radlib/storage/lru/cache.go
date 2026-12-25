@@ -134,6 +134,9 @@ func (c *Cache[K, V]) Add(key K, value V) bool {
 
 // AddTTL is like Add but the entry expires ttl after now instead of after
 // Options.TTL. A ttl of zero or less means the entry does not expire.
+//
+// Experimental: what a ttl of zero or less means may change, so that an
+// entry that has already expired is not kept for ever.
 func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 	c.mu.Lock()
 	c.hook()

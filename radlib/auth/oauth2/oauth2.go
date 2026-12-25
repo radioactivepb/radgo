@@ -586,6 +586,9 @@ type RefreshingSource struct {
 	// used. It is called one token at a time, on the refresh's own
 	// goroutine, before any caller gets the token; it must not call back
 	// into the source.
+	//
+	// Experimental: it may take a context and return an error, so that a
+	// failed save of the token can be reported.
 	OnRefresh func(*Token)
 
 	cache tokenCache

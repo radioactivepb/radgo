@@ -190,6 +190,8 @@ func SendMail(ctx context.Context, addr string, opt *Options, m *mailmsg.Message
 
 SendMail dials addr with opt, sends m with SendMessage and quits: the one\-call path for a "Send feedback" button. ctx bounds all of it. The connection is closed whatever happens. Once the server has accepted the message SendMail returns nil, whatever QUIT does.
 
+Experimental: opt and m may change places, so that options come last.
+
 <details><summary>Example</summary>
 <p>
 
@@ -324,6 +326,8 @@ The message's line ends are made CRLF (a bare LF or CR becomes CRLF, so no line 
 Addresses with a control character, space, '\<' or '\>', and a non\-ASCII local part without opt.UTF8, fail with ErrInvalidArg before anything is sent.
 
 msg is read on the calling goroutine. ctx and Close stop a Send that waits on the network, but not one blocked in msg's Read: give a reader that returns when ctx ends.
+
+Experimental: it may also return the server's answer, which only OnReply sees now.
 
 <a name="Client.SendMessage"></a>
 ### func (\*Client) SendMessage

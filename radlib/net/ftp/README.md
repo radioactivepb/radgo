@@ -267,6 +267,8 @@ List returns the lines of a directory listing (LIST) of path, or of the current 
 
 A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
 
+Experimental: it may be renamed ListLines, which leaves List for a parsed listing.
+
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
 
@@ -293,6 +295,8 @@ func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
 NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
+
+Experimental: it may be renamed or changed together with List.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit

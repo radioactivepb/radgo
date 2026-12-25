@@ -347,7 +347,8 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     # Each old repository had 30 minutes for its own tree, tools included;
-    # this runs both. go test's -timeout (20m) is per package binary.
+    # this runs both. go test's -timeout (35m) is per package binary: a slow runner
+    # needs 20 for the longest with -race.
     # linux-amd64 also installs LibreOffice and runs the office interop
     # step (radgo #9), so the limit has room for it.
     timeout-minutes: 75
@@ -433,7 +434,7 @@ jobs:
           RADLIB_SOUND_LIVE: "1"
         run: |
           set -o pipefail
-          args=(-json -timeout 20m)
+          args=(-json -timeout 35m)
           export CGO_ENABLED=0
           if [ "${{ matrix.short }}" = true ]; then args+=(-short); fi
           if [ "${{ matrix.race }}" = true ]; then

@@ -207,8 +207,7 @@
 //
 // Experimental: new in December 2026, used by radui/build.go (the Notes
 // app). Not yet tried on the systems they are for: the AppImage and
-// Flatpak on a Linux desktop, CodeSign with a Developer ID, and the
-// setup program.
+// Flatpak on a Linux desktop, and the setup program.
 // [Builder.Publish] is tested against a fake server written from the
 // Gitea and Forgejo API documentation, not against a live server.
 // Watch mode and a CI workflow generator are not implemented.

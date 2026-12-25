@@ -6496,7 +6496,7 @@ func (c *CodeEditor) EndSnippet()
 
 EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
 
-Experimental: may change in any release.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
@@ -6693,7 +6693,7 @@ Inside snippet mode, a snippet with two or more stops starts the mode afresh wit
 
 start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
 
-Experimental: may change in any release.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -7169,7 +7169,7 @@ func (c *CodeEditor) SnippetActive() bool
 
 SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
 
-Experimental: may change in any release.
+Experimental: new in 0.6.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7953,7 +7953,7 @@ type CompletionItem struct {
     // tab stops, as InsertSnippet does: a language server's snippet,
     // parsed.
     //
-    // Experimental: may change in any release.
+    // Experimental: new in 0.6.
     Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
@@ -10840,6 +10840,8 @@ type FoldKind uint8
 ```
 
 <a name="FoldCode"></a>FoldKind values.
+
+Experimental: new in 0.6.
 
 ```go
 const (
@@ -16312,7 +16314,7 @@ type Root struct {
     // inside the window. Dialogs shown from a sheet are sheets on it.
     // Off by default.
     //
-    // Experimental: new in 0.6, and not yet tried by hand on a Mac.
+    // Experimental: new in 0.6.
     DialogSheets bool
 
     // Transitions plays the built-in transitions: Tabs fade between
@@ -19171,7 +19173,7 @@ Value returns the value.
 
 Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
 
-Experimental: may change in any release.
+Experimental: new in 0.6.
 
 ```go
 type Snippet struct {
@@ -19190,7 +19192,7 @@ type Snippet struct {
 
 SnippetStop is one tab stop of a Snippet.
 
-Experimental: may change in any release.
+Experimental: new in 0.6.
 
 ```go
 type SnippetStop struct {

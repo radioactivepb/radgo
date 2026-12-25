@@ -475,7 +475,8 @@ func writeAtomic(p string, data []byte, perm os.FileMode) error {
 }
 
 // FlatpakOptions configure [Builder.Flatpak]. The zero value packages
-// the linux/amd64 build with pack's default runtime and permissions.
+// the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's
+// default permissions.
 type FlatpakOptions struct {
 	// Icons replace App.Icons; nil keeps them.
 	Icons []string
@@ -485,8 +486,10 @@ type FlatpakOptions struct {
 	// project root. Empty means OutDir/flatpak. The folder app in it is
 	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
-	// Runtime, RuntimeVersion and Permissions are passed to
-	// pack.FlatpakOptions; empty means pack's defaults.
+	// Runtime and RuntimeVersion name the Flatpak runtime. Empty means
+	// org.freedesktop.Platform and DefaultFlatpakRuntimeVersion; another
+	// Runtime needs its RuntimeVersion. Permissions: nil means
+	// pack.FlatpakPermissions.
 	Runtime, RuntimeVersion string
 	Permissions             []string
 	// Programs are further Exe steps whose programs ship beside the main

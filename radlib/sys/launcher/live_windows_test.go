@@ -31,7 +31,7 @@ import (
 // window.
 func liveButton(t *testing.T, title string) {
 	const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $a = [System.Windows.Automation.AutomationElement]
 $cond = New-Object System.Windows.Automation.PropertyCondition($a::ClassNameProperty, 'Shell_TrayWnd')

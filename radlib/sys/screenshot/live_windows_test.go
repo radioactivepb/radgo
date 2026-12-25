@@ -192,7 +192,7 @@ func TestLiveScreenshotWindow(t *testing.T) {
 	}
 	defer win32.UnregisterClass(class, inst)
 	at := origin.Add(image.Pt(120, 120))
-	hwnd, err := win32.CreateWindowEx(win32.WS_EX_TOPMOST|win32.WS_EX_TOOLWINDOW, class, "screenshot test",
+	hwnd, err := win32.CreateWindowEx(win32.WS_EX_TOPMOST|win32.WS_EX_TOOLWINDOW|win32.WS_EX_NOACTIVATE, class, "screenshot test",
 		win32.WS_POPUP|win32.WS_VISIBLE, int32(at.X), int32(at.Y), w, h, 0, 0, inst, 0)
 	if err != nil {
 		t.Fatal(err)

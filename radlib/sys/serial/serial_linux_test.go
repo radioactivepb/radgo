@@ -221,6 +221,34 @@ func TestExclusive(t *testing.T) {
 	}
 }
 
+// A closed pseudo-terminal can be opened again while its other end is open.
+func TestReopen(t *testing.T) {
+	_, name := openPty(t)
+	for _, o := range []*Options{nil, {BaudRate: 9600}} {
+		p, err := Open(name, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Root could open an exclusive one too, so ask.
+	f, err := os.OpenFile(name, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const getExcl = 2<<30 | 4<<16 | 'T'<<8 | 0x40 // TIOCGEXCL
+	exclusive := int32(-1)
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), getExcl, uintptr(unsafe.Pointer(&exclusive))); e != 0 {
+		t.Skip("TIOCGEXCL:", e)
+	}
+	if exclusive != 0 {
+		t.Errorf("exclusive = %d after Close", exclusive)
+	}
+}
+
 func TestSetOptionsAndFlush(t *testing.T) {
 	m, name := openPty(t)
 	p, err := Open(name, nil)

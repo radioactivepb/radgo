@@ -445,12 +445,12 @@ ColorOverrides are the colours a program set, on top of the theme.
 
 ```go
 type ColorOverrides struct {
-    Foreground, Background, Cursor       uint32
+    Foreground, Background, Cursor          uint32
     HasForeground, HasBackground, HasCursor bool
-    Selection, SelectionFG               uint32 // OSC 17, 19
-    HasSelection, HasSelectionFG         bool
-    Palette                              [256]uint32
-    HasPalette                           [256]bool
+    Selection, SelectionFG                  uint32 // OSC 17, 19
+    HasSelection, HasSelectionFG            bool
+    Palette                                 [256]uint32
+    HasPalette                              [256]bool
 }
 ```
 

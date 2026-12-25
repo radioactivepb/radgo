@@ -27,6 +27,9 @@ func TestMain(m *testing.M) {
 	case "deny":
 		fmt.Fprintln(os.Stderr, "\x1b[31mError executing command as another user: Not authorized")
 		os.Exit(127)
+	case "noagent":
+		fmt.Fprintln(os.Stderr, "Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address")
+		os.Exit(127)
 	case "crash":
 		fmt.Fprintln(os.Stderr, "something broke")
 		os.Exit(3)
@@ -168,7 +171,10 @@ func TestStartExitMapping(t *testing.T) {
 	for mode, check := range map[string]func(error) bool{
 		"cancel": func(err error) bool { return errors.Is(err, ErrCanceled) },
 		"deny": func(err error) bool {
-			return errors.Is(err, ErrDenied) && strings.Contains(err.Error(), "Not authorized") && !strings.Contains(err.Error(), "\x1b")
+			return errors.Is(err, ErrDenied) && strings.HasSuffix(err.Error(), "the password prompt was canceled, or the password was not accepted")
+		},
+		"noagent": func(err error) bool {
+			return errors.Is(err, ErrDenied) && strings.HasSuffix(err.Error(), "this session has no password prompt")
 		},
 		"crash": func(err error) bool { return err != nil && strings.Contains(err.Error(), "status 3: something broke") },
 	} {

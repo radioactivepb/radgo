@@ -150,7 +150,7 @@ func (a asked) next(t *testing.T) string {
 func TestAskQuitWindows(t *testing.T) {
 	t.Run("hidden window", func(t *testing.T) {
 		a := startHelper(t, "quits")
-		if err := appctl.AskQuit(context.Background(), a.pid); err != nil {
+		if err := appctl.AskQuit(context.Background(), of(t, a.pid)); err != nil {
 			t.Fatal(err)
 		}
 		if got := []string{a.next(t), a.next(t)}; !slices.Equal(got, []string{"end 1 1", "(ended)"}) {
@@ -159,7 +159,7 @@ func TestAskQuitWindows(t *testing.T) {
 	})
 	t.Run("visible window", func(t *testing.T) {
 		a := startHelper(t, "visible")
-		if err := appctl.AskQuit(context.Background(), a.pid); err != nil {
+		if err := appctl.AskQuit(context.Background(), of(t, a.pid)); err != nil {
 			t.Fatal(err)
 		}
 		if got := []string{a.next(t), a.next(t), a.next(t)}; !slices.Equal(got, []string{"end 1 1", "close", "(ended)"}) {
@@ -168,7 +168,7 @@ func TestAskQuitWindows(t *testing.T) {
 	})
 	t.Run("refused", func(t *testing.T) {
 		a := startHelper(t, "no")
-		if err := appctl.AskQuit(context.Background(), a.pid); !errors.Is(err, appctl.ErrRefused) {
+		if err := appctl.AskQuit(context.Background(), of(t, a.pid)); !errors.Is(err, appctl.ErrRefused) {
 			t.Fatal(err)
 		}
 		// Both windows are told the session goes on.
@@ -184,7 +184,7 @@ func TestAskQuitWindows(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		start := time.Now()
-		err := appctl.AskQuit(ctx, a.pid)
+		err := appctl.AskQuit(ctx, of(t, a.pid))
 		if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, fs.ErrPermission) {
 			t.Error(err)
 		}
@@ -194,7 +194,7 @@ func TestAskQuitWindows(t *testing.T) {
 	})
 	t.Run("no window", func(t *testing.T) {
 		a := startHelper(t, "none")
-		if err := appctl.AskQuit(context.Background(), a.pid); !errors.Is(err, appctl.ErrNoApp) {
+		if err := appctl.AskQuit(context.Background(), of(t, a.pid)); !errors.Is(err, appctl.ErrNoApp) {
 			t.Error(err)
 		}
 	})
@@ -207,5 +207,5 @@ func TestLiveApp(t *testing.T) {
 	if err != nil {
 		t.Skip("set APPCTL_PID")
 	}
-	t.Log("AskQuit:", appctl.AskQuit(context.Background(), pid))
+	t.Log("AskQuit:", appctl.AskQuit(context.Background(), of(t, pid)))
 }

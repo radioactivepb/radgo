@@ -714,7 +714,9 @@ type Options struct {
     // have the same limit on what they decompress to far past their
     // compressed sizes: see Open and Sheet.Images. A negative value means
     // no limit, for trusted files only: a zip entry of a few KiB can then
-    // decompress to more bytes than memory holds.
+    // decompress to more bytes than memory holds. It also lifts the
+    // totals on what shared formulas (Sheet.Rows) and formatted text
+    // (ReadAll) may make.
     MaxPartSize int64
     // NoImages makes Sheet.Images and Sheet.CellImages skip loading image
     // data (Image.Data and CellImage.Data stay nil).

@@ -349,7 +349,8 @@ type Options struct {
     // image has beyond 32 times its compressed size counts.
     // A negative value or math.MaxInt64 means no limit, for trusted files
     // only: a zip entry of a few KiB can then decompress to more bytes
-    // than memory holds. With any other value, a file whose XML has more
+    // than memory holds, and the totals on what repeated table cells and
+    // link targets may add up to are lifted too. With any other value, a file whose XML has more
     // nodes (elements and runs of text) than 524,288 plus 32 for each of
     // its bytes fails with ErrTooLarge; documents are far below that.
     MaxPartSize int64

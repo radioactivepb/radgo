@@ -103,6 +103,9 @@ func TestRepeatedLinkTarget(t *testing.T) {
 	if _, err := ampRead(b, nil); !errors.Is(err, ErrFormat) {
 		t.Errorf("200 links with a 1 MiB target: %v, want ErrFormat", err)
 	}
+	if _, err := ampRead(b, &Options{MaxPartSize: -1}); err != nil {
+		t.Errorf("200 links with a 1 MiB target, no limit: %v", err)
+	}
 }
 
 func TestDocDefaultsJunkCost(t *testing.T) {

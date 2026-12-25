@@ -30,10 +30,11 @@ const (
 	portalTimeout = 2 * time.Minute
 )
 
-// sandboxed reports whether the program runs inside Flatpak or Snap. The
+// sandboxed reports whether the program runs inside Flatpak or belongs to
+// a Snap, classic ones too, whose launchers may move $XDG_DATA_HOME. The
 // sandbox's $XDG_DATA_HOME is private to the app, so its Trash is one no
 // file manager shows; the Trash portal is used instead.
-func sandboxed() bool { return sandbox.Any() }
+func sandboxed() bool { return sandbox.Flatpak() || sandbox.Snap() }
 
 // movePortal trashes abs through the org.freedesktop.portal.Trash
 // portal on the session bus.

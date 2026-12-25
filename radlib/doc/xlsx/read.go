@@ -38,7 +38,9 @@ type Options struct {
 	// have the same limit on what they decompress to far past their
 	// compressed sizes: see Open and Sheet.Images. A negative value means
 	// no limit, for trusted files only: a zip entry of a few KiB can then
-	// decompress to more bytes than memory holds.
+	// decompress to more bytes than memory holds. It also lifts the
+	// totals on what shared formulas (Sheet.Rows) and formatted text
+	// (ReadAll) may make.
 	MaxPartSize int64
 	// NoImages makes Sheet.Images and Sheet.CellImages skip loading image
 	// data (Image.Data and CellImage.Data stay nil).
@@ -501,9 +503,10 @@ func (r Row) Strings() []string {
 // shared string once, and every cell that uses them gets a result of its
 // own. maxReadAllText is ReadAll's for a sheet, maxRowText is Strings'
 // for a row.
+var maxReadAllText = 1 << 28 // a variable for the tests
+
 const (
-	maxReadAllText = 1 << 28
-	maxRowText     = 1 << 26
+	maxRowText = 1 << 26
 	// freeCellText of each result does not count: a sheet of 16 million
 	// dates or numbers is large, not hostile.
 	freeCellText = 64
@@ -743,7 +746,7 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 		case xml.EndElement:
 			if depth == 0 {
 				c = finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text.String(), f.typ, f.si)
-				if r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes {
+				if r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes && r.s.wb.maxPart != math.MaxInt64 {
 					return c, ErrTooLarge
 				}
 				return c, nil
@@ -822,10 +825,9 @@ const maxFormulaBytes = 64 << 20
 // A shared formula is stored once and made anew for every cell that uses
 // it. A Rows reader counts what each one has past freeFormulaBytes, and
 // gives up at maxSharedBytes of that.
-const (
-	freeFormulaBytes = 512
-	maxSharedBytes   = 1 << 29
-)
+const freeFormulaBytes = 512
+
+var maxSharedBytes = 1 << 29 // a variable for the tests
 
 // MaxReadAllCells is the most cells ReadAll returns, counting the empty
 // ones that pad rows to their last cell and each empty row as one. A
@@ -856,6 +858,9 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 	defer rows.Close()
 	var out [][]string
 	budget, text := MaxReadAllCells, maxReadAllText
+	if s.wb.maxPart == math.MaxInt64 { // no limit
+		text = math.MaxInt
+	}
 	for rows.Next() {
 		r := rows.Row()
 		if len(r.Cells) == 0 {

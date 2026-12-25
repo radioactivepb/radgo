@@ -311,7 +311,7 @@ Read reads the terminal's output. It waits until there is some, and returns io.E
 func (p *Pty) SetReadDeadline(t time.Time) error
 ```
 
-SetReadDeadline sets the time after which Read returns an error matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero time means never.
+SetReadDeadline sets the time after which Read returns an error matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero time means never. After Close it returns an error matching os.ErrClosed.
 
 <a name="Pty.SetSize"></a>
 ### func (\*Pty) SetSize
@@ -373,7 +373,7 @@ Size returns the terminal's size (TIOCGWINSZ), which a program in it can change 
 func (p *Pty) Write(b []byte) (int, error)
 ```
 
-Write writes b to the terminal as typed input.
+Write writes b to the terminal as typed input. Writing nothing does nothing and returns nil, also after Close.
 
 <a name="Winsize"></a>
 ## type Winsize

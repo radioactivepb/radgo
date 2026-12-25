@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -48,9 +49,12 @@ func away(err error) bool {
 func (r *Renderer) setup() {
 	all := newCards()
 	r.inside.Cocoa = func(wake func()) render.Display {
-		return &cocoaDisplay{display{
-			cards: all, cacheBytes: r.cacheBytes, wake: wake, show: cocoaScreen{}, err: turnedOff(),
-		}}
+		return &cocoaDisplay{
+			display: display{
+				cards: all, cacheBytes: r.cacheBytes, wake: wake, show: cocoaScreen{}, err: turnedOff(),
+			},
+			later: &later{wake: wake},
+		}
 	}
 }
 
@@ -60,11 +64,30 @@ func (cocoaScreen) Card() (uint64, error) { return 0, nil }
 func (cocoaScreen) Close()                {}
 
 // cocoaDisplay draws the windows of a window.App.
-type cocoaDisplay struct{ display }
+type cocoaDisplay struct {
+	display
+	later *later
+}
+
+// later wakes an app after askAgain. That has all of its windows ask, so
+// there is one timer for them: with one for each the timers would multiply.
+type later struct {
+	wake func()
+	set  atomic.Bool
+}
+
+func (l *later) start() {
+	if l.set.CompareAndSwap(false, true) {
+		time.AfterFunc(askAgain, func() {
+			l.set.Store(false) // first, since a window may ask at once
+			l.wake()
+		})
+	}
+}
 
 func (d *cocoaDisplay) NewWindow(show func(surface uintptr), o render.WindowOptions) (render.Window, error) {
 	return d.newWindow(o, func(card device.Device) (chain, error) {
-		return &cocoaChain{card: card.(cocoaCard), show: show, wake: d.wake}, nil
+		return &cocoaChain{card: card.(cocoaCard), show: show, wake: d.wake, later: d.later}, nil
 	})
 }
 
@@ -96,6 +119,7 @@ type cocoaChain struct {
 	card     cocoaCard
 	show     func(surface uintptr)
 	wake     func()
+	later    *later
 	pictures []*cocoaPicture
 	next     *cocoaPicture // that Next returned, until it is shown
 	last     *cocoaPicture // the one shown last
@@ -165,7 +189,7 @@ func (c *cocoaChain) Next(size image.Point) (picture, error) {
 			c.full = time.Now()
 		}
 		if oldest == nil || time.Since(c.full) < tooLong {
-			time.AfterFunc(askAgain, c.wake)
+			c.later.start()
 			return nil, nil
 		}
 		oldest.free()

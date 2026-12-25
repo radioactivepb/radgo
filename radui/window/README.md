@@ -186,6 +186,7 @@ func main() {
 - [func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64)](<#PlacePopup>)
 - [type App](<#App>)
   - [func NewApp() \*App](<#NewApp>)
+  - [func NewAppWithOptions(o \*AppOptions) \*App](<#NewAppWithOptions>)
   - [func (a \*App) Appearance() AppearanceEvent](<#App.Appearance>)
   - [func (a \*App) Clipboard() (text string, ok bool)](<#App.Clipboard>)
   - [func (a \*App) ClipboardData(mime string) (data []byte, ok bool)](<#App.ClipboardData>)
@@ -208,6 +209,7 @@ func main() {
   - [func (a \*App) SetKeepRunning(on bool)](<#App.SetKeepRunning>)
   - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
   - [func (a \*App) TouchInput() error](<#App.TouchInput>)
+- [type AppOptions](<#AppOptions>)
 - [type AppearanceEvent](<#AppearanceEvent>)
   - [func (AppearanceEvent) Target() \*Window](<#AppearanceEvent.Target>)
 - [type Button](<#Button>)
@@ -578,6 +580,17 @@ func NewApp() *App
 
 NewApp connects to the window system. A connection error is reported by Err and by the first NewWindow call, and Running then returns false.
 
+<a name="NewAppWithOptions"></a>
+### func NewAppWithOptions
+
+```go
+func NewAppWithOptions(o *AppOptions) *App
+```
+
+NewAppWithOptions is NewApp with settings for the app as a whole; nil means all defaults, as NewApp has them. It copies the options.
+
+Experimental: new in 0.7.
+
 <a name="App.Appearance"></a>
 ### func (\*App) Appearance
 
@@ -938,6 +951,39 @@ func (a *App) TouchInput() error
 TouchInput reports whether the backend delivers TouchEvent, PenEvent and GestureEvent: nil when it does (Wayland, Windows, macOS), or an error wrapping ErrUnsupported (X11, and no backend). On macOS only pens and touchpad gestures exist; on Wayland each kind also needs the compositor's support (wl\_touch, tablet\-v2, pointer\-gestures), and a compositor without it simply sends none.
 
 Where it fails, the window system usually still moves the mouse pointer for a touchscreen or a pen (X11 does), so plain pointer and button events arrive as from a mouse.
+
+<a name="AppOptions"></a>
+## type AppOptions
+
+AppOptions are the settings of an app as a whole, for NewAppWithOptions. The zero value is what NewApp does. So far they are all about macOS, which adds items of its own to an app's menus; other systems ignore them.
+
+Experimental: new in 0.7.
+
+```go
+type AppOptions struct {
+    // NoSystemTabs turns off macOS's window tabs for the app, such as
+    // one with tabs of its own. The system then adds no Show Tab Bar,
+    // Show All Tabs, Move Tab to New Window or Merge All Windows item to
+    // the View and Window menus, and a new window never joins another as
+    // a tab, neither in full screen nor where the user prefers tabs. It
+    // holds for every window of the program, those of other libraries
+    // included, until App.Close. False leaves it to the system. It does
+    // nothing on other systems.
+    //
+    // Experimental: new in 0.7.
+    NoSystemTabs bool
+    // NoSystemFullScreenItem stops macOS from adding an "Enter Full
+    // Screen" item of its own to the menus, for an app whose menus have
+    // one. Window.SetFullscreen and the window's green button work as
+    // before. It registers NSFullScreenMenuItemEverywhere as a default
+    // of the running program only: nothing is written to the user's
+    // settings, a value set there wins, and it lasts until the program
+    // ends, also after App.Close. It does nothing on other systems.
+    //
+    // Experimental: new in 0.7.
+    NoSystemFullScreenItem bool
+}
+```
 
 <a name="AppearanceEvent"></a>
 ## type AppearanceEvent
@@ -3954,7 +4000,7 @@ func (w *Window) SetMenu(menus []MenuItem) bool
 
 SetMenu makes menus the window's native menus and reports whether the platform has a native menu bar; it returns false, and does nothing, where it has none (everywhere but macOS for now). A true result does not mean the menus are showing right now: on macOS another window's may be. Each top\-level item is a menu: its Label is the title (give each a non\-empty, distinct title; an empty one makes an invisible menu) and its Submenu the items. Choosing an item with the mouse sends a MenuEvent with its ID; its Shortcut arrives as a KeyEvent (see MenuItem.Shortcut; on macOS, with no window holding the keyboard, a shortcut chooses the item itself).
 
-On macOS the menus go into the system menu bar while the window (or a popup of it) is the key window, after the application menu (About, Settings, Services, Hide, Hide Others, Show All and Quit) and with the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit, else the menu titled "Edit") gets the Emoji & Symbols item, the Window menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items and the window list, and the Help menu (MenuRoleHelp or "Help") the help search; when there is no Edit or Window menu the standard one is added (Edit after the first menu, Window before Help or at the end). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items (and Quit and Close) are disabled.
+On macOS the menus go into the system menu bar while the window (or a popup of it) is the key window, after the application menu (About, Settings, Services, Hide, Hide Others, Show All and Quit) and with the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit, else the menu titled "Edit") gets the Emoji & Symbols item, the Window menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items and the window list, and the Help menu (MenuRoleHelp or "Help") the help search; when there is no Edit or Window menu the standard one is added (Edit after the first menu, Window before Help or at the end). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. macOS adds items of its own too, for window tabs and full screen; AppOptions turns those off. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items (and Quit and Close) are disabled.
 
 Call SetMenu again to change the menus, also to enable, disable, check or uncheck items: when only those (and labels) change, the shown items are updated in place, so an open menu stays open. The window keeps a copy of menus.
 

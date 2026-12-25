@@ -503,6 +503,37 @@ func TestRunSendsTreeBeforeFirstPoll(t *testing.T) {
 	}
 }
 
+// A window that a first frame opens gets its own frame and tree before the
+// first Poll too (#317).
+func TestRunSendsTreeOfWindowOpenedByFirstFrame(t *testing.T) {
+	a := appWinTestApp(t, testTheme(t, Light), false)
+	one, err := a.OpenWindow(window.Options{}, func(*Root) Widget { return NewLabel("one") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := &fakeAdapter{active: true}
+	fixedAdapter(t, ad)
+	accessOpensAtOnce = true
+	var two *Root
+	one.Post(func() {
+		two, err = a.OpenWindow(window.Options{}, func(*Root) Widget { return NewLabel("two") })
+	})
+	app := &firstPoll{fakeApp: newFakeApp()}
+	trees, frames := -1, -1
+	app.first = func() {
+		if two != nil {
+			trees, frames = ad.count(2), two.host.(*testHost).presents
+		}
+	}
+	app.Post(wakeEvent{})
+	if err := runSet(context.Background(), app, &RunOptions{OnTick: app.stop}, a.set); err != nil {
+		t.Fatal(err)
+	}
+	if two == nil || trees != 1 || frames != 1 {
+		t.Errorf("before the first Poll: %d trees and %d frames of the second window, want 1 of each", trees, frames)
+	}
+}
+
 func TestRunWithNoAccess(t *testing.T) {
 	useAdapter(t, func(context.Context, *a11y.Options) (accessAdapter, error) {
 		t.Error("NoAccess opened an adapter")

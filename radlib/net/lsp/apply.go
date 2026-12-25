@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/docsync"
@@ -57,10 +58,11 @@ func (d *Document) ServerVersion() int32 { return d.sync.Sent() }
 // do; if the text an edit replaces, or the place it inserts at, was
 // changed since from, nothing is applied and the error wraps
 // ErrContentModified. A single edit that replaces several lines or most
-// of the text, as some formatters send, is first split into the lines
-// that really change (text/diff), so marks and the cursor in unchanged
-// lines stay put, and a change since from to a line it leaves alone does
-// not stop it. Apply fails inside a
+// of the text, as some formatters send, is first split into what really
+// changes in its lines (text/diff), so that marks and the cursor stay in
+// their lines, also in ones that only get other white space or line ends,
+// and a change since from to text it leaves alone does not stop it.
+// Apply fails inside a
 // buffer group (BeginGroup) that has changed the text, because the
 // document learns of those changes only when the group ends.
 func (d *Document) Apply(from int32, edits []TextEdit) error {
@@ -152,43 +154,118 @@ func bufferEdits(t *docsync.Text, edits []TextEdit) ([]buffer.Edit, error) {
 const splitWork = 1 << 24
 
 // splitEdit splits an edit that replaces several lines, or most of s,
-// into the lines that change. It gives e alone when there is nothing to
-// gain or the diff fails.
+// into the changes to its lines. Lines that differ in white space only
+// (reindented, or "\r\n" turned into "\n") count as the same line, and
+// of each line that is matched with another only what differs is
+// replaced, so marks stay in their line. It gives e alone when there is
+// nothing to gain or the diff fails.
 func splitEdit(s buffer.Snapshot, e buffer.Edit) []buffer.Edit {
 	if e.Len == 0 || len(e.Text) == 0 {
 		return []buffer.Edit{e}
 	}
-	var opt *diff.Options
+	opt := &diff.Options{Space: diff.SpaceAll, StripCR: true}
 	if 2*e.Len < s.Len() {
 		if s.LineOf(e.Off) == s.LineOf(e.Off+e.Len) {
 			return []buffer.Edit{e}
 		}
 		// Bounded: a long edit that changes nearly every line stays one
 		// replacement rather than taking a second to compare.
-		opt = &diff.Options{MaxWork: splitWork}
+		opt.MaxWork = splitWork
 	}
 	old := s.Slice(e.Off, e.Off+e.Len)
 	sc, err := diff.Text(old, e.Text, diff.Lines, opt)
 	if err != nil {
 		return []buffer.Edit{e}
 	}
-	var out []buffer.Edit
-	for _, x := range sc.Edits {
-		switch x.Op {
-		case diff.Delete:
-			out = append(out, buffer.Edit{Off: e.Off + x.AStart, Len: x.AEnd - x.AStart})
-		case diff.Insert:
-			if n := len(out); n > 0 && out[n-1].Off+out[n-1].Len == e.Off+x.AStart && out[n-1].Text == nil {
-				out[n-1].Text = e.Text[x.BStart:x.BEnd] // the Delete before it: a replacement
-				continue
-			}
-			out = append(out, buffer.Edit{Off: e.Off + x.AStart, Text: e.Text[x.BStart:x.BEnd]})
+	out := []buffer.Edit{} // stays empty when nothing changes
+	// [a0, a1) of old becomes [b0, b1) of e.Text: the lines the diff
+	// could not match, gathered until the next that it did.
+	a0, a1, b0, b1 := 0, 0, 0, 0
+	replaced := func() {
+		a, b := old[a0:a1], e.Text[b0:b1]
+		switch {
+		case len(a) == 0 && len(b) == 0:
+		case countLines(a) == countLines(b):
+			out = lineEdits(out, e.Off+a0, a, b)
+		default:
+			out = append(out, buffer.Edit{Off: e.Off + a0, Len: len(a), Text: b})
 		}
 	}
-	if out == nil {
-		return []buffer.Edit{} // no change at all
+	for _, x := range sc.Edits {
+		if x.Op == diff.Equal {
+			replaced()
+			out = lineEdits(out, e.Off+x.AStart, old[x.AStart:x.AEnd], e.Text[x.BStart:x.BEnd])
+			a0, a1, b0, b1 = x.AEnd, x.AEnd, x.BEnd, x.BEnd
+			continue
+		}
+		a1, b1 = x.AEnd, x.BEnd
+	}
+	replaced()
+	return out
+}
+
+// countLines counts the lines of b, one without a line end included.
+func countLines(b []byte) int {
+	n := bytes.Count(b, []byte("\n"))
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		n++
+	}
+	return n
+}
+
+// lineEdits appends the edits that turn the lines of a, at byte off,
+// into those of b, which are as many.
+func lineEdits(out []buffer.Edit, off int, a, b []byte) []buffer.Edit {
+	// cut takes the first line off p: what it holds and its line end.
+	cut := func(p []byte) (line, end, rest []byte) {
+		n := bytes.IndexByte(p, '\n') + 1
+		if n == 0 {
+			return p, nil, nil
+		}
+		i := n - 1
+		if i > 0 && p[i-1] == '\r' {
+			i--
+		}
+		return p[:i], p[i:n], p[n:]
+	}
+	for len(a) > 0 && len(b) > 0 {
+		al, ae, ar := cut(a)
+		bl, be, br := cut(b)
+		// The line and its end apart: a caret at the end of a line that
+		// loses a "\r" stays there.
+		out = changed(out, off, al, bl)
+		out = changed(out, off+len(al), ae, be)
+		off += len(al) + len(ae)
+		a, b = ar, br
 	}
 	return out
+}
+
+// changed appends the edit that turns a, at byte off, into b, without
+// the bytes both end and begin with. The end comes first, so that of a
+// new indentation only the white space changes.
+func changed(out []buffer.Edit, off int, a, b []byte) []buffer.Edit {
+	if bytes.Equal(a, b) {
+		return out
+	}
+	// starts reports whether i is not inside a character of p.
+	starts := func(p []byte, i int) bool { return i == len(p) || utf8.RuneStart(p[i]) }
+	n := 0
+	for n < len(a) && n < len(b) && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	for n > 0 && !starts(a, len(a)-n) {
+		n--
+	}
+	a, b = a[:len(a)-n], b[:len(b)-n]
+	p := 0
+	for p < len(a) && p < len(b) && a[p] == b[p] {
+		p++
+	}
+	for p > 0 && !(starts(a, p) && starts(b, p)) {
+		p--
+	}
+	return append(out, buffer.Edit{Off: off + p, Len: len(a) - p, Text: b[p:]})
 }
 
 // ApplyFile applies edits to the file at path, which no Document holds,

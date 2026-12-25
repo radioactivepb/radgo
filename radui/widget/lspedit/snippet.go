@@ -51,7 +51,8 @@ func (b *Binding) snippetVars(off int) func(name string) (string, bool) {
 	snap := b.ed.Buffer().Snapshot()
 	line := snap.LineOf(off)
 	ls, le := snap.LineStart(line), snap.LineEnd(line)
-	path, err := localPath(b.uri)
+	// Only text here, so the app's own file may be on a share too.
+	path, err := b.uri.Path()
 	if err != nil {
 		path = ""
 	}

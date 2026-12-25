@@ -52,7 +52,7 @@ func readSysfs(root string) (Status, []float64) {
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
-	mains, mainsOnline := false, false
+	mains, plugged := false, false
 	discharging := false
 	for _, name := range names {
 		u := readUevent(filepath.Join(root, name, "uevent"))
@@ -72,8 +72,9 @@ func readSysfs(root string) (Status, []float64) {
 				continue
 			}
 			mains = true
-			if u["ONLINE"] == "1" {
-				mainsOnline = true
+			// 1, or 2 for USB Power Delivery's programmable supply.
+			if num("ONLINE") != 0 {
+				plugged = true
 			}
 		case "Battery":
 			if u["SCOPE"] == "Device" || u["PRESENT"] == "0" {
@@ -116,7 +117,10 @@ func readSysfs(root string) (Status, []float64) {
 			caps = append(caps, full)
 		}
 	}
-	st.OnBattery = discharging || (mains && !mainsOnline && len(st.Batteries) > 0)
+	// As UPower has it: a battery that drains while a supply is connected
+	// (too weak a charger, or one of two batteries) does not put the
+	// system on battery.
+	st.OnBattery = !plugged && (discharging || (mains && len(st.Batteries) > 0))
 	return st, caps
 }
 
@@ -187,16 +191,34 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 			bus.Close()
 		}
 	}
-	// logind: the inhibitor lasts as long as the file descriptor.
+	kind := "idle"
+	if what == InhibitSleep {
+		kind = "sleep"
+	}
+	release, err = logindInhibit(ctx, kind, app, reason)
+	if what == InhibitSleep {
+		// Some desktops suspend an idle machine whatever logind's locks
+		// say (logind lets a user's own suspend past the user's own
+		// locks), so their own inhibitor is taken too.
+		if desktop := desktopSleepInhibit(ctx, app, reason); desktop != nil {
+			if err != nil {
+				return desktop, nil
+			}
+			logind := release
+			return func() { desktop(); logind() }, nil
+		}
+	}
+	return release, err
+}
+
+// logindInhibit takes a block lock of logind's, which lasts as long as
+// the file descriptor it gives.
+func logindInhibit(ctx context.Context, kind, app, reason string) (func(), error) {
 	bus, err := dbus.SystemClient()
 	if err != nil {
 		return nil, ErrUnsupported
 	}
 	defer bus.Close()
-	kind := "idle"
-	if what == InhibitSleep {
-		kind = "sleep"
-	}
 	vs, err := bus.Call(ctx, "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager",
 		"Inhibit", "ssss", kind, app, reason, "block")
 	if err != nil {
@@ -215,6 +237,51 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 		return nil, ErrUnsupported
 	}
 	return func() { f.Close() }, nil
+}
+
+// desktopSleepInhibit keeps the desktop's own power manager from
+// suspending: GNOME's asks its session manager only, and Xfce's and
+// others have org.freedesktop.PowerManagement.Inhibit. It returns nil
+// where there is neither. KDE's takes logind's locks as its own, so it
+// is not asked a second time. The inhibitor ends with the connection.
+func desktopSleepInhibit(ctx context.Context, app, reason string) func() {
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		return nil
+	}
+	// Only a service that is running: a call must not start one.
+	running := func(name string) bool {
+		ok, err := bus.NameHasOwner(ctx, name)
+		return err == nil && ok
+	}
+	inhibit := func(name, path, undo, sig string, args ...any) func() {
+		vs, err := bus.Call(ctx, name, path, name, "Inhibit", sig, args...)
+		if err != nil || len(vs) != 1 {
+			return nil
+		}
+		cookie, ok := vs[0].(uint32)
+		if !ok {
+			return nil
+		}
+		return func() {
+			bus.Call(context.Background(), name, path, name, undo, "u", cookie)
+			bus.Close()
+		}
+	}
+	var release func()
+	const suspend = uint32(4) // GNOME's flag for "the session is not to be suspended"
+	switch {
+	case running("org.gnome.SessionManager"):
+		release = inhibit("org.gnome.SessionManager", "/org/gnome/SessionManager", "Uninhibit",
+			"susu", app, uint32(0), reason, suspend)
+	case running("org.freedesktop.PowerManagement.Inhibit") && !running("org.kde.Solid.PowerManagement"):
+		release = inhibit("org.freedesktop.PowerManagement.Inhibit", "/org/freedesktop/PowerManagement/Inhibit", "UnInhibit",
+			"ss", app, reason)
+	}
+	if release == nil {
+		bus.Close()
+	}
+	return release
 }
 
 // sleepEvents reports logind's PrepareForSleep: true before suspending,

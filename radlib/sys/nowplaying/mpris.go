@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -209,7 +208,7 @@ func (m *mprisBackend) setMetadata(st *snapshot) error {
 		Artists:      md.Artists,
 		AlbumArtists: md.AlbumArtists,
 		Length:       md.Length,
-		TrackNumber:  int32(min(md.TrackNumber, math.MaxInt32)),
+		TrackNumber:  md.TrackNumber,
 		ArtURL:       md.ArtURL,
 	}
 	if st.track != 0 {

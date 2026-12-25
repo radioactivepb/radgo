@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,9 @@ func New(ctx context.Context, name string, o *Options) (*Player, error) {
 		p.o.SupportedURISchemes = append([]string(nil), o.SupportedURISchemes...)
 		p.o.SupportedMIMETypes = append([]string(nil), o.SupportedMIMETypes...)
 	}
+	p.o.Identity, p.o.DesktopEntry = text(p.o.Identity), text(p.o.DesktopEntry)
+	p.o.SupportedURISchemes = texts(p.o.SupportedURISchemes)
+	p.o.SupportedMIMETypes = texts(p.o.SupportedMIMETypes)
 	if p.o.Identity == "" {
 		p.o.Identity = name
 	}
@@ -158,8 +162,18 @@ func (p *Player) SetStatus(s Status) error {
 // track's metadata. The player keeps m's slices and map; don't modify
 // them afterwards. The position stays the one last reported: when the
 // track changes, call SetPosition first with where the new one starts.
+//
+// D-Bus strings cannot hold NUL bytes, which some files' tags do: they
+// are dropped, and invalid UTF-8 is replaced with U+FFFD. An entry of
+// Extra whose value has no D-Bus form is left out and reported with an
+// ErrInvalidValue; the rest of m is shown all the same.
 func (p *Player) SetMetadata(m Metadata) error {
-	return p.update(func() map[string]any {
+	m.Title, m.Album = text(m.Title), text(m.Album)
+	m.ArtURL, m.URL = text(m.ArtURL), text(m.URL)
+	m.Artists, m.AlbumArtists = texts(m.Artists), texts(m.AlbumArtists)
+	var bad []string
+	m.Extra, bad = sendable(m.Extra)
+	err := p.update(func() map[string]any {
 		p.meta = m
 		if t := trackPath(p.prefix, m.TrackID); t != p.trackPath {
 			p.trackPath = t
@@ -167,6 +181,55 @@ func (p *Player) SetMetadata(m Metadata) error {
 		}
 		return map[string]any{"Metadata": p.metadataLocked()}
 	})
+	if err == nil && len(bad) > 0 {
+		err = fmt.Errorf("%w: no D-Bus form for Extra %q", ErrInvalidValue, bad)
+	}
+	return err
+}
+
+// text drops the NUL bytes of s, which D-Bus strings cannot hold
+// (sys/dbus replaces invalid UTF-8 itself).
+func text(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+
+// texts is text for a list; it copies the list only when an entry changes.
+func texts(l []string) []string {
+	for _, s := range l {
+		if strings.IndexByte(s, 0) >= 0 {
+			out := make([]string, len(l))
+			for i := range l {
+				out[i] = text(l[i])
+			}
+			return out
+		}
+	}
+	return l
+}
+
+// sendable returns extra with its strings cleaned and without the entries
+// that cannot be sent, whose keys it returns in order. One such entry
+// would fail every reply and signal that carries the metadata, and the
+// desktop would drop the player.
+func sendable(extra map[string]any) (map[string]any, []string) {
+	if len(extra) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]any, len(extra))
+	var bad []string
+	for k, v := range extra {
+		switch x := v.(type) {
+		case string:
+			v = text(x)
+		case []string:
+			v = texts(x)
+		}
+		if strings.IndexByte(k, 0) >= 0 || new(dbus.Msg).Value("v", v) != nil {
+			bad = append(bad, k)
+			continue
+		}
+		out[k] = v
+	}
+	slices.Sort(bad)
+	return out, bad
 }
 
 // SetPosition reports the playback position in the current track. While
@@ -378,10 +441,10 @@ func (p *Player) metadataLocked() map[string]any {
 		set("xesam:url", "s", m.URL)
 	}
 	if m.TrackNumber > 0 {
-		set("xesam:trackNumber", "i", m.TrackNumber)
+		set("xesam:trackNumber", "i", int32(min(int64(m.TrackNumber), math.MaxInt32)))
 	}
 	if m.DiscNumber > 0 {
-		set("xesam:discNumber", "i", m.DiscNumber)
+		set("xesam:discNumber", "i", int32(min(int64(m.DiscNumber), math.MaxInt32)))
 	}
 	return out
 }

@@ -15,4 +15,4 @@ func Locked(context.Context) (bool, error) { return false, ErrUnsupported }
 
 func lockEvents(context.Context) (<-chan bool, func()) { return nil, func() {} }
 
-func newSource() source { return plainSource{} }
+func newSource(time.Duration) source { return plainSource{} }

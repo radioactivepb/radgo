@@ -20,8 +20,12 @@
 // On Linux the battery comes from /sys/class/power_supply, sleep events
 // from systemd-logind, power saver mode from the XDG desktop portal (or
 // power-profiles-daemon), and inhibitors from the portal (in a sandbox),
-// org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they
-// come from IOKit's power sources and power assertions and NSProcessInfo.
+// org.freedesktop.ScreenSaver (idle) and logind (sleep, and idle without
+// a screen saver service). For InhibitSleep GNOME's session manager, or
+// org.freedesktop.PowerManagement.Inhibit (Xfce and others), is asked as
+// well, since GNOME's idle suspend does not heed a lock of the user's own
+// in logind. On macOS they come from IOKit's power sources and power
+// assertions and NSProcessInfo.
 // On Windows the status comes from GetSystemPowerStatus as one combined
 // battery named "System battery" (TimeToFull is 0), inhibitors are power
 // requests with the reason as their text (powercfg /requests lists them),
@@ -36,10 +40,13 @@
 //
 // # Status
 //
-// Experimental: the Linux backend has been tested against sysfs fixtures
-// and a fake logind and fake screen saver service on a private bus, not
-// against the real services. The macOS backend compiles but has never run
-// on a Mac; there sleep and wake are noticed by polling. The Windows
+// Experimental: the macOS backend has never run on a Mac; there sleep and
+// wake are noticed by polling. On Linux the battery was compared with
+// UPower 1.90.3 over made-up power supplies (no real battery); power saver
+// mode was read from power-profiles-daemon 0.21 and through
+// xdg-desktop-portal 1.18; inhibitors were checked in systemd-logind 255,
+// GNOME's session manager 46 and KDE's PowerDevil 5.27. Sleep events have
+// only come from a fake logind: no machine was suspended. The Windows
 // backend is new in 0.3; its tests run on GitHub's Windows machines, and a
 // change between charger and battery was seen by hand on Windows 11. Sleep
 // and resume have not been tried. On systems with Modern Standby, Windows

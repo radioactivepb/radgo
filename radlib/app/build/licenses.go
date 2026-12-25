@@ -115,6 +115,7 @@ func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Ste
 		r.Logf("licenses of %d modules and Go in %s", modules, dir)
 		return nil
 	})
+	s.claim(dir, "give one of them another name")
 	return s.DependOn(exes...).Outputs(dir)
 }
 

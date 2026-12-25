@@ -96,6 +96,10 @@ func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
 	if a.ReleaseDate.IsZero() {
 		a.ReleaseDate = b.SourceDate()
 	}
+	a.Icons = slices.Clone(a.Icons)
+	for i, f := range a.Icons {
+		a.Icons[i] = b.abs(f, "")
+	}
 	a.LinuxFiles = b.absValues(a.LinuxFiles)
 	a.Resources = b.absValues(a.Resources)
 	if a.SVGIcon != "" {
@@ -238,6 +242,7 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 		s.Inputs(o.RuntimeDir)
 	}
 	for _, t := range targets {
+		s.claim(out[t], "give one of the apps another name or version")
 		s.Outputs(out[t])
 		if zsync {
 			s.Outputs(out[t] + ".zsync")
@@ -257,6 +262,11 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 			want = runtimeSHA256[arch]
 		}
 		cache = filepath.Join(cache, runtimeRelease)
+	}
+	if o.RuntimeURL != "" {
+		// Another URL is another runtime, not the one downloaded before.
+		sum := sha256.Sum256([]byte(o.RuntimeURL))
+		cache = filepath.Join(cache, hex.EncodeToString(sum[:8]))
 	}
 	pinned := func(p string) error {
 		if want == "" {
@@ -458,6 +468,7 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		return err
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
+	s.claim(filepath.Join(dir, "app"), "set FlatpakOptions.Dir for one of them")
 	s.Outputs(filepath.Join(dir, a.ID+".json"), filepath.Join(dir, "app"))
 	s.flatpak = &flatpakInfo{manifest: filepath.Join(dir, a.ID+".json"), id: a.ID, name: a.Name, version: a.Version, arch: flatpakArch(o.Target.Arch)}
 	return s
@@ -548,6 +559,7 @@ func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptio
 		return err
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o.Icons, o.Sign != nil, main)).Inputs(a.Icons...).Inputs(extraInputs(&a)...)
+	s.claim(filepath.Join(b.outDir, a.Name+".app"), "give one of the apps another name")
 	s.Outputs(filepath.Join(b.outDir, a.Name+".app"))
 	arch := "universal"
 	if len(targets) == 1 {

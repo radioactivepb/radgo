@@ -54,11 +54,19 @@ type styleKey struct {
 }
 
 // svgProperties are the standard properties, with the names that SVG 1.1
-// gave the writing modes.
+// gave the writing modes, and with bare numbers for the stroke's lengths:
+// SVG allows them there in style sheets too, unlike anywhere else, and
+// Illustrator, matplotlib and others write them.
 var svgProperties = sync.OnceValue(func() *property.Registry {
 	r := property.NewRegistry(property.Standard())
-	p := property.Standard().Lookup("writing-mode")
-	r.Add(property.NewProperty(p.Name, p.Syntax().String()+" | lr | lr-tb | rl | rl-tb | tb | tb-rl", p.Initial, p.Inherited))
+	also := func(name, syntax string) {
+		p := property.Standard().Lookup(name)
+		r.Add(property.NewProperty(p.Name, p.Syntax().String()+" | "+syntax, p.Initial, p.Inherited))
+	}
+	also("writing-mode", "lr | lr-tb | rl | rl-tb | tb | tb-rl")
+	also("stroke-width", "<number>")
+	also("stroke-dashoffset", "<number>")
+	also("stroke-dasharray", "[ <length-percentage> | <number> ]+#")
 	return r
 })
 

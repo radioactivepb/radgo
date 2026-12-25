@@ -255,7 +255,7 @@ Strings are stored as ASCII bytes (R2000 has no Unicode strings): other characte
 
 A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as cad/dxf stores them: an arc whose angles differ by 360 degrees or more either way (|EndAngle\-StartAngle| \>= 360) is stored as a circle. Otherwise the counterclockwise sweep is taken from the angle difference before the angles are reduced to one turn, so a near\-full turn whose stored angles round to equal (such as 0 to \-1e\-15, or \-10 to \-10\-1e\-14) is stored as a circle, and an arc that sweeps nothing or a sliver whose stored angles round to equal (10 to 10, \-1e\-15 to 0) is stored as an arc with equal angles.
 
-An entity whose linetype the drawing does not list is written as ByLayer, as [drawing.Style] says.
+An entity whose linetype the drawing does not list is written as ByLayer, as [drawing.Style] says, and a TEXT whose style it does not list has the Standard style.
 
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 

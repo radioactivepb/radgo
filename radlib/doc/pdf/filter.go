@@ -124,10 +124,10 @@ func (r *Reader) plan(s *Stream) streamPlan {
 			}
 			d = rd
 		}
-		if n == "CCITTFaxDecode" && d["Rows"] == nil {
-			// An image's Height is its row count: decoding stops there,
-			// so bytes after the last row (the separator before an
-			// inline image's EI, padding) are not read as rows.
+		if n == "CCITTFaxDecode" {
+			// ccittDecode needs an image's Height, which is no
+			// parameter of the filter; d is a copy.
+			delete(d, "Height")
 			h := s.Dict["Height"]
 			if h == nil && s.Ref.Num == 0 {
 				h = s.Dict["H"]
@@ -136,7 +136,7 @@ func (r *Reader) plan(s *Stream) streamPlan {
 				if d == nil {
 					d = Dict{}
 				}
-				d["Rows"] = v
+				d["Height"] = v
 			}
 		}
 		p.steps = append(p.steps, filterStep{n, d})

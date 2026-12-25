@@ -99,3 +99,36 @@ func TestCCITTHeightIsRows(t *testing.T) {
 		t.Fatalf("err %v, %d bytes", err, len(got))
 	}
 }
+
+// With EndOfBlock, which is the default, Rows does not end the data: an
+// image whose Rows is less than its Height has all its rows.
+func TestCCITTHeightOverRows(t *testing.T) {
+	data, raw := readVector(t, "g4_small.bin"), readVector(t, "g4_small.raw")
+	const stride = (61 + 7) / 8
+	for _, c := range []struct {
+		name, entries string
+		rows          int
+	}{
+		{"small Rows", "/Height 40 /DecodeParms << /K -1 /Columns 61 /Rows 10 >>", 40},
+		{"Rows 0", "/Height 30 /DecodeParms << /K -1 /Columns 61 /Rows 0 >>", 30},
+		{"Height too large", "/Height 90 /DecodeParms << /K -1 /Columns 61 /Rows 10 >>", 40},
+		{"Height less than Rows", "/Height 10 /DecodeParms << /K -1 /Columns 61 /Rows 40 >>", 40},
+		{"no end of block", "/Height 40 /DecodeParms << /K -1 /Columns 61 /Rows 10 /EndOfBlock false >>", 10},
+		{"no Height", "/DecodeParms << /K -1 /Columns 61 /Rows 10 >>", 10},
+		{"Height among the parameters", "/DecodeParms << /K -1 /Columns 61 /Rows 10 /Height 40 >>", 10},
+	} {
+		r, s := ccittPDFDict(t, data, c.entries, nil)
+		got, err := r.ReadStream(s)
+		if err != nil || !bytes.Equal(got, raw[:c.rows*stride]) {
+			t.Errorf("%s: err %v, %d rows, want %d", c.name, err, len(got)/stride, c.rows)
+		}
+	}
+	// Without the end-of-block code, bytes after the last row that are no
+	// row do not lose the picture.
+	bad := append(append([]byte{}, data[:len(data)-4]...), 0x03, 0xc0, 0, 0)
+	r, s := ccittPDFDict(t, bad, "/Height 60 /DecodeParms << /K -1 /Columns 61 /Rows 38 >>", nil)
+	got, err := r.ReadStream(s)
+	if err != nil || len(got) < 38*stride || !bytes.Equal(got[:38*stride], raw[:38*stride]) {
+		t.Errorf("no end-of-block code: err %v, %d rows", err, len(got)/stride)
+	}
+}

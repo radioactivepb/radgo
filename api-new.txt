@@ -17,3 +17,5 @@ radlib/net/netrc: -
 radlib/net/webdav: -
 radlib/net/ftp: -
 radlib/net/download: -
+radlib/auth/oauth2: -
+radlib/auth/oidc: -

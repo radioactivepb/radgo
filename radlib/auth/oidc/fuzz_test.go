@@ -46,7 +46,7 @@ func FuzzDiscover(f *testing.F) {
 				t.Fatalf("verifier accepts %q", a)
 			}
 		}
-		p.EndSessionURL("hint", "client", "https://app.example/", "st")
+		p.EndSessionURL(&EndSessionOptions{IDTokenHint: "hint", ClientID: "client", PostLogoutRedirectURL: "https://app.example/", State: "st"})
 		p.OAuth2Config("client", "", "https://app.example/cb")
 	})
 }

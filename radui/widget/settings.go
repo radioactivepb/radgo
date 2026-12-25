@@ -300,7 +300,7 @@ func (v *SettingsView) paintSidebarRow(p *Painter, i int, r gfx.Rect, st RowStat
 	}
 	align := text.AlignStart
 	if rtl {
-		align = text.AlignEnd
+		align = text.AlignRight // AlignEnd is left for Hebrew
 	}
 	lay := t.Body().Layout(pg.Title(), text.Options{MaxWidth: w, Truncate: true, Align: align})
 	p.DrawLayout(lay, x, r.Y+(r.H-lay.Height)/2, col)

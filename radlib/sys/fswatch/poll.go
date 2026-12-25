@@ -2,6 +2,7 @@ package fswatch
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -93,7 +94,7 @@ func scanRoot(path string, wantDir bool, old map[string]entry, once bool) (map[s
 	return wholeScan(old, func() (map[string]entry, bool, error) {
 		var des []os.DirEntry
 		err := try(func() (err error) {
-			des, err = listDir(path)
+			des, err = scanDir(path)
 			return err
 		})
 		if err != nil {
@@ -120,9 +121,22 @@ func scanRoot(path string, wantDir bool, old map[string]entry, once bool) (map[s
 			}
 			m[d.Name()] = e
 		}
+		// A listing is read through a handle, which goes with its
+		// directory when that is renamed: entries that had left it for
+		// somewhere else by then are not listed. If the path is gone,
+		// what was read says nothing about it (#612).
+		if old != nil && !maps.Equal(old, m) {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				return nil, false, err
+			}
+		}
 		return m, vanished, nil
 	})
 }
+
+// scanDir is listDir as scanRoot calls it, a variable so that tests can
+// rename a directory while it is being listed.
+var scanDir = listDir
 
 // rescanRoot is scanRoot as rescan calls it, a variable so that tests can
 // make it fail.

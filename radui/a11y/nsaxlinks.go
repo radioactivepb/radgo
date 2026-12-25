@@ -89,10 +89,10 @@ func (p *axPieces) split(t *Tree) *Tree {
 		m.Children = kids
 		switch {
 		case n.Role == RoleListItem:
-			// It stays the list's item, a group without a name of its
-			// own: the pieces say it all. Its Text marks its list as a
-			// document's (documentList).
-			m.Name = ""
+			// It stays the list's item, with its name and its Text, which
+			// marks its list as a document's (documentList). Without a
+			// name VoiceOver's list of links had a stop of its own on
+			// the text before a link.
 		case n.States&(Focusable|Focused|Invalid) != 0 || t.Focus == n.ID || n.Description != "" || len(n.Actions) > 0:
 			m.Role, m.Name, m.Text = RoleGroup, s, nil
 		default:

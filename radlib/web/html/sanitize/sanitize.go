@@ -8,7 +8,8 @@ import (
 )
 
 // maxPasses bounds the re-parse loop that makes the output a fixed point.
-// Fuzzing has found no input that needs more than this.
+// Markup that the parser restructures more times than this ends up as
+// plain text.
 const maxPasses = 4
 
 // alwaysDrop are HTML elements removed with everything inside them, even
@@ -33,21 +34,26 @@ var neverKeep = map[string]bool{"html": true, "body": true}
 // the element is unwrapped.
 var breakElements = map[string]bool{
 	"address": true, "article": true, "aside": true, "blockquote": true,
-	"br": true, "caption": true, "dd": true, "details": true, "div": true,
-	"dl": true, "dt": true, "fieldset": true, "figcaption": true,
-	"figure": true, "footer": true, "h1": true, "h2": true, "h3": true,
-	"h4": true, "h5": true, "h6": true, "header": true, "hr": true,
-	"li": true, "main": true, "nav": true, "ol": true, "p": true,
-	"pre": true, "section": true, "summary": true, "table": true,
-	"td": true, "th": true, "tr": true, "ul": true,
+	"br": true, "caption": true, "center": true, "dd": true,
+	"details": true, "dialog": true, "dir": true, "div": true, "dl": true,
+	"dt": true, "fieldset": true, "figcaption": true, "figure": true,
+	"footer": true, "form": true, "h1": true, "h2": true, "h3": true,
+	"h4": true, "h5": true, "h6": true, "header": true, "hgroup": true,
+	"hr": true, "legend": true, "li": true, "listing": true, "main": true,
+	"menu": true, "nav": true, "ol": true, "p": true, "plaintext": true,
+	"pre": true, "search": true, "section": true, "summary": true,
+	"table": true, "td": true, "th": true, "tr": true, "ul": true,
 }
 
 // Sanitize parses s as an HTML fragment (the contents of a body element,
 // as innerHTML does), removes everything the policy does not allow and
-// returns the serialized result. The result is a fixed point: parsing it
-// as a body fragment and serializing again gives the same string, and
-// sanitizing it again changes nothing. It returns ErrTooLarge when s is
-// over MaxBytes or holds more than MaxNodes nodes.
+// returns the serialized result. The result is a fixed point: sanitizing
+// it again changes nothing, and parsing it as a body fragment gives the
+// tree that was checked. It returns ErrTooLarge when s is over MaxBytes
+// or holds more than MaxNodes nodes.
+//
+// Where the text of a pre or listing element starts with a newline, the
+// result has one more, because parsing drops the first.
 func (p *Policy) Sanitize(s string) (string, error) {
 	if mb := p.maxBytes(); mb > 0 && len(s) > mb {
 		return "", ErrTooLarge
@@ -68,7 +74,10 @@ func (p *Policy) SanitizeNodes(nodes ...*html.Node) (string, error) {
 
 // ParseFragment sanitizes s like Sanitize and returns the result as
 // detached nodes, parsed as the children of a body element. Rendering
-// them in order gives exactly the string Sanitize returns.
+// them in order gives the string Sanitize returns, with one exception:
+// the HTML serialization does not put back the newline that parsing
+// drops at the start of a pre or listing, so a rendering of text that
+// begins with one loses it. Use Sanitize when a string is wanted.
 func (p *Policy) ParseFragment(s string) ([]*html.Node, error) {
 	out, err := p.Sanitize(s)
 	if err != nil {
@@ -100,8 +109,8 @@ func (p *Policy) settle(nodes []*html.Node) (string, error) {
 		}
 		out = again
 	}
-	// Not reached by any input found so far; plain escaped text is
-	// always a fixed point.
+	// The markup is still changing: give it up and keep the text, which
+	// the parser has nothing to restructure in.
 	return html.OuterHTML(&html.Node{Type: html.TextNode, Data: PlainText(parseFragment(out)...)}), nil
 }
 
@@ -116,6 +125,7 @@ type cleanItem struct {
 // serializes it. It walks with an explicit stack, so input depth does
 // not matter.
 func (p *Policy) clean(nodes []*html.Node) (string, error) {
+	urls := &cleaner{Policy: p}
 	root := &html.Node{Type: html.DocumentFragmentNode}
 	maxNodes, maxDepth := p.maxNodes(), p.maxDepth()
 	stack := make([]cleanItem, 0, 64)
@@ -129,6 +139,7 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 	}
 	count := 0
 	var owed *html.Node // the node owed a word break before its next content
+	var pres []*html.Node
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -160,12 +171,15 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 			allowed, ok := p.Elements[n.Data]
 			if ok && !neverKeep[n.Data] && it.depth < maxDepth {
 				e := &html.Node{Type: html.ElementNode, Data: n.Data, Namespace: html.HTMLNS}
-				e.Attr = p.cleanAttrs(n, allowed)
+				e.Attr = urls.cleanAttrs(n, allowed)
 				if owed == it.dst {
 					wordBreak(it.dst)
 				}
 				owed = nil
 				it.dst.AppendChild(e)
+				if n.Data == "pre" || n.Data == "listing" {
+					pres = append(pres, e)
+				}
 				pushChildren(n, e, it.depth+1)
 				continue
 			}
@@ -179,6 +193,15 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 		}
 		// Comments, doctypes and processing instructions are dropped.
 	}
+	// Parsing drops a newline that starts a pre or listing, and the
+	// serialization does not put it back: without a second one the text
+	// would lose a line at every pass. A carriage return, which only a
+	// character reference leaves in text, parses back as a newline.
+	for _, e := range pres {
+		if t := e.FirstChild; t != nil && t.Type == html.TextNode && (t.Data[0] == '\n' || t.Data[0] == '\r') {
+			e.InsertBefore(&html.Node{Type: html.TextNode, Data: "\n"}, t)
+		}
+	}
 	out := html.OuterHTML(root)
 	if mb := p.maxBytes(); mb > 0 && len(out) > mb {
 		return "", ErrTooLarge
@@ -186,15 +209,10 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 	return out, nil
 }
 
-// appendText adds s to dst, joining it to a text node already last.
+// appendText adds s to dst as a text node of its own. Neighbouring text
+// nodes serialize as one; joining them here would copy the text over and
+// over, which is quadratic on input that unwraps into many pieces.
 func appendText(dst *html.Node, s string) {
-	if s == "" {
-		return
-	}
-	if l := dst.LastChild; l != nil && l.Type == html.TextNode {
-		l.Data += s
-		return
-	}
 	dst.AppendChild(&html.Node{Type: html.TextNode, Data: s})
 }
 
@@ -209,7 +227,7 @@ func wordBreak(dst *html.Node) {
 	case ' ', '\t', '\n', '\r', '\f':
 		return
 	}
-	l.Data += " "
+	appendText(dst, " ")
 }
 
 // safeRel are the rel keywords an allowed rel attribute keeps.
@@ -235,7 +253,7 @@ func deniedAttr(k string) bool {
 	return strings.HasPrefix(k, "on") || k == "srcdoc" || k == "ping" || k == "is"
 }
 
-func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
+func (c *cleaner) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 	var out []html.Attribute
 	var rel string
 	hasHref := false
@@ -245,20 +263,20 @@ func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 		if a.Namespace != "" || deniedAttr(k) {
 			continue
 		}
-		if !slices.Contains(allowed, k) && !slices.Contains(p.GlobalAttrs, k) {
+		if !slices.Contains(allowed, k) && !slices.Contains(c.GlobalAttrs, k) {
 			continue
 		}
 		v, ok := a.Val, true
 		switch {
 		case k == "style":
-			v, ok = p.cleanStyle(v)
+			v, ok = c.cleanStyle(v)
 		case k == "srcset":
-			v, ok = p.cleanSrcset(v, dataImage)
+			v, ok = c.cleanSrcset(v, dataImage)
 		case k == "rel":
 			rel = v
 			continue
 		case urlAttrs[k]:
-			v, ok = p.cleanURL(v, dataImage && k == "src")
+			v, ok = c.cleanURL(v, dataImage && k == "src")
 			if ok && k == "href" {
 				hasHref = true
 			}
@@ -279,9 +297,9 @@ func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 		}
 		rel = strings.Join(toks, " ")
 	}
-	if (n.Data == "a" || n.Data == "area") && hasHref && len(p.LinkRel) > 0 {
+	if (n.Data == "a" || n.Data == "area") && hasHref && len(c.LinkRel) > 0 {
 		toks := strings.Fields(rel)
-		for _, r := range p.LinkRel {
+		for _, r := range c.LinkRel {
 			if !slices.ContainsFunc(toks, func(t string) bool { return strings.EqualFold(t, r) }) {
 				toks = append(toks, r)
 			}

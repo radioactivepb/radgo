@@ -1,10 +1,10 @@
 package sanitize
 
 import (
-	"net/url"
 	"slices"
 	"strings"
 
+	weburl "git.radon.win/radon/radgo/radlib/net/url"
 	"git.radon.win/radon/radgo/radlib/web/css"
 )
 
@@ -13,7 +13,7 @@ import (
 // Standard's parser strips (leading and trailing C0 controls and spaces,
 // every tab and newline) before finding the scheme, so "java\tscript:"
 // and "&#x20;javascript:" are seen as the javascript: URLs browsers see.
-func (p *Policy) cleanURL(v string, dataImage bool) (string, bool) {
+func (c *cleaner) cleanURL(v string, dataImage bool) (string, bool) {
 	s := strings.Map(func(r rune) rune {
 		if r == '\t' || r == '\n' || r == '\r' {
 			return -1
@@ -33,54 +33,75 @@ func (p *Policy) cleanURL(v string, dataImage bool) (string, bool) {
 			s = s[:len(scheme)+1] + "//" + rest[2:]
 		} else {
 			// "https:/x" and "http:x" are relative to a page with the
-			// same scheme, so browsers resolve them against the page.
-			return p.cleanSpecialRelative(scheme, rest)
+			// same scheme, and name a host on any other page. They are
+			// kept only resolved against a BaseURL of that scheme.
+			if c.BaseURL == nil || !strings.EqualFold(c.BaseURL.Scheme, scheme) {
+				return "", false
+			}
+			// A second scheme or a backslash further on is not worth
+			// guessing at.
+			rest = strings.TrimPrefix(rest, "\\")
+			if _, has, ok := splitScheme(rest); has || !ok || strings.Contains(rest, "\\") {
+				return "", false
+			}
+			return c.resolve(s)
 		}
 	}
 	if hasScheme {
 		if scheme == "data" {
-			return s, dataImage && p.AllowDataImages && isDataImage(s[len("data:"):])
+			return s, dataImage && c.AllowDataImages && isDataImage(s[len("data:"):])
 		}
-		return s, slices.Contains(p.URLSchemes, scheme)
+		return s, c.allowedScheme(scheme)
 	}
-	if p.BaseURL != nil {
-		u, err := url.Parse(s)
-		if err != nil {
-			return "", false
-		}
-		abs := p.BaseURL.ResolveReference(u).String()
-		scheme, hasScheme, ok := splitScheme(abs)
-		if !ok || !hasScheme || scheme == "data" || !slices.Contains(p.URLSchemes, scheme) {
-			return "", false
-		}
-		return abs, true
+	if c.BaseURL != nil {
+		return c.resolve(s)
 	}
-	return s, p.AllowRelativeURLs
+	return s, c.AllowRelativeURLs
+}
+
+// maxResolveBytes bounds the work of one pass over relative URLs: each
+// costs a copy of BaseURL, which may come from untrusted input (a feed
+// item's address), so a very long one with many links would otherwise
+// take quadratic time. Past it, relative URLs are dropped.
+const maxResolveBytes = 64 << 20
+
+// A cleaner is one pass of a Policy over a tree.
+type cleaner struct {
+	*Policy
+	base           *weburl.URL // BaseURL parsed, on first use
+	baseLen, spent int
+}
+
+// resolve makes ref absolute against BaseURL as a browser does (the URL
+// Standard, not RFC 3986: "\\\\host" and "///host" name a host), and
+// checks the result's scheme.
+func (c *cleaner) resolve(ref string) (string, bool) {
+	if c.baseLen == 0 {
+		s := c.BaseURL.String()
+		c.baseLen = max(len(s), 1)
+		c.base, _ = weburl.Parse(s)
+	}
+	if c.base == nil || c.spent > maxResolveBytes-c.baseLen {
+		return "", false
+	}
+	c.spent += c.baseLen
+	u, err := c.base.Resolve(ref)
+	if err != nil || u.Scheme == "data" || !c.allowedScheme(u.Scheme) {
+		return "", false
+	}
+	return u.Href(), true
+}
+
+// allowedScheme reports whether a URL of the scheme (lowercase) is
+// kept: it is in URLSchemes and does not run script.
+func (p *Policy) allowedScheme(scheme string) bool {
+	return scheme != "javascript" && scheme != "vbscript" && slices.Contains(p.URLSchemes, scheme)
 }
 
 // specialScheme are the URL Standard's special schemes, whose URLs a
 // browser reads as relative when "//" does not follow the colon.
 var specialScheme = map[string]bool{
 	"http": true, "https": true, "ws": true, "wss": true, "ftp": true, "file": true,
-}
-
-// cleanSpecialRelative handles a special-scheme URL without "//", such
-// as "https:/account/delete": on a page of that scheme it is the
-// relative URL rest, and on any other page it names a host. It is kept
-// only resolved against BaseURL when the base has the same scheme.
-func (p *Policy) cleanSpecialRelative(scheme, rest string) (string, bool) {
-	if p.BaseURL == nil || !strings.EqualFold(p.BaseURL.Scheme, scheme) {
-		return "", false
-	}
-	if strings.HasPrefix(rest, "\\") {
-		rest = "/" + rest[1:]
-	}
-	// A backslash elsewhere is a slash to a browser but not to every
-	// parser, and a second scheme would be read differently here.
-	if _, has, ok := splitScheme(rest); has || !ok || strings.Contains(rest, "\\") {
-		return "", false
-	}
-	return p.cleanURL(rest, false)
 }
 
 // splitScheme finds the URL's scheme, lowercased. A colon before the
@@ -145,7 +166,7 @@ func isSpace(c byte) bool {
 // cleanSrcset parses a srcset value as the HTML Standard does ("parse a
 // srcset attribute"), checks each candidate's URL and keeps candidates
 // with good URLs and well-formed descriptors.
-func (p *Policy) cleanSrcset(v string, dataImage bool) (string, bool) {
+func (c *cleaner) cleanSrcset(v string, dataImage bool) (string, bool) {
 	var out []string
 	i := 0
 	for i < len(v) {
@@ -180,7 +201,7 @@ func (p *Policy) cleanSrcset(v string, dataImage bool) (string, bool) {
 			desc = strings.TrimSpace(v[i:k])
 			i = k
 		}
-		cu, ok := p.cleanURL(u, dataImage)
+		cu, ok := c.cleanURL(u, dataImage)
 		if !ok || cu == "" || strings.ContainsAny(cu, " \t\n\r\f") || strings.HasSuffix(cu, ",") {
 			continue
 		}

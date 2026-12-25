@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.3 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- window (macOS, #641): a window that the app had placed with `SetScreenPosition` could stay in memory after it was closed.
+
 ## 0.7.2 (2026-12-25)
 
 Release notes: [release/v0.7.2-notes.md](release/v0.7.2-notes.md).

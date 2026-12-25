@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 )
 
 // Client is an EventSource: it opens an event stream and keeps it open,
@@ -152,6 +154,9 @@ func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) e
 // once runs one connection. permanent reports an error that must not
 // lead to a reconnect. *delivered counts the events passed to fn.
 func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(Event) error, retry *time.Duration, delivered *int) (err error, permanent bool) {
+	if _, err := redact.Parse(url); err != nil {
+		return err, true
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err, true

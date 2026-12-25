@@ -4169,7 +4169,7 @@ Suspended reports whether nothing of the window can be seen now, as far as the w
 func (w *Window) SystemButtons() gfx.Rect
 ```
 
-SystemButtons returns the part of a custom title bar that the platform's own window buttons cover, in logical content coordinates, so the app leaves it empty: macOS keeps its close, minimize and zoom buttons at the top left. It is empty elsewhere, where the app draws its own buttons, and for other windows.
+SystemButtons returns the part of a custom title bar that the platform's own window buttons cover, in logical content coordinates, so the app leaves it empty: macOS keeps its close, minimize and zoom buttons at the top left, or at the top right where the system lays the window out right to left, and the rectangle reaches from the window's edge on that side. It is empty elsewhere, where the app draws its own buttons, and for other windows.
 
 <a name="Window.Title"></a>
 ### func (\*Window) Title

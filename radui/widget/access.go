@@ -102,6 +102,28 @@ type accCache struct {
 	focus    uint64    // the focused node in its subtree, or 0
 }
 
+// accListKeyer is a widget whose arrow keys move the highlight of a list
+// that does not take the keyboard: a code editor's completions, a command
+// palette's results.
+type accListKeyer interface{ accKeyList() *List }
+
+// accPointedList returns the list whose highlighted row a screen reader's
+// focus is on, instead of the focused widget, or nil.
+func (r *Root) accPointedList() *List {
+	k, ok := r.focus.(accListKeyer)
+	if !ok || !r.winFocus {
+		return nil
+	}
+	l := k.accKeyList()
+	if l == nil || !l.accPointed || l.root != r || !accessLive(l) {
+		return nil
+	}
+	if first, last := l.visible(); l.cursor < first || l.cursor >= last {
+		return nil // the row has no node: the focus stays
+	}
+	return l
+}
+
 // AccessTree describes the window's interface for assistive
 // technologies. title names the window.
 //
@@ -133,6 +155,19 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.accBuild++
 	r.accWinFocus = r.winFocus
 	r.accZoom = r.zoom()
+	if l := r.accPointedList(); l != r.accList {
+		// The focus goes between a widget and a row of another one, which
+		// must both be built again.
+		for _, was := range []*List{r.accList, l} {
+			if was != nil {
+				was.accessChanged()
+			}
+		}
+		if r.focus != nil {
+			r.focus.WidgetBase().accessChanged()
+		}
+		r.accList = l
+	}
 	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
 	for _, id := range r.accDetached {
 		if t.Nodes[id] != nil {
@@ -335,6 +370,13 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		n.States |= b.accStates()
 	}
 	focused := r.focus == w && r.winFocus
+	if l := r.accList; l != nil {
+		if w == Widget(l) {
+			focused = true
+		} else if w == r.focus {
+			focused = false
+		}
+	}
 	into := parent
 	if n.Role != a11y.RoleNone {
 		n.States |= states

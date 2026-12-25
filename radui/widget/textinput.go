@@ -45,6 +45,9 @@ type TextField struct {
 	// accDesc, if set, is the field's accessible description (CommandPalette
 	// uses it to announce the selected result).
 	accDesc string
+	// keyList is the list whose highlight the field's arrow keys move (a
+	// CommandPalette's results).
+	keyList *List
 	// OnChange, if set, is called after every change to the text: the
 	// user's edits, and SetText and Replace too; OnSubmit, if set, when
 	// Enter is pressed. If the field was composing with an input method when it
@@ -288,6 +291,8 @@ func (f *TextField) setRevealed(on bool) {
 	f.reveal()
 	f.Invalidate()
 }
+
+func (f *TextField) accKeyList() *List { return f.keyList }
 
 // Selection returns the selected byte range.
 func (f *TextField) Selection() (start, end int) { return f.ed.selection() }

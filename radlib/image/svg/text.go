@@ -74,7 +74,7 @@ func (c *conv) collectText(e *Element, s *cascade.Style) *textDoc {
 	var walk func(idx int)
 	walk = func(idx int) {
 		el, preserve := d.els[idx].e, keepsSpaces(d.els[idx].s)
-		for _, ct := range el.Content {
+		for _, ct := range el.content {
 			if d.over {
 				return
 			}

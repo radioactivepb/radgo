@@ -160,7 +160,7 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 				link(href, kind, list)
 			}
 		}
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			walk(ch)
 		}
 	}
@@ -193,11 +193,11 @@ func (st *styler) style(e *Element, parent *cascade.Style) *cascade.Style {
 		return s
 	}
 	o := cascade.Options{Parent: parent}
-	for _, a := range e.Attr {
-		if a.Name.Space == XMLNS && a.Name.Local == "space" {
+	for _, a := range e.attrs {
+		if a.space == XMLNS && a.name == "space" {
 			// xml:space is white-space of old.
 			mode := "collapse"
-			if strings.TrimSpace(a.Value) == "preserve" {
+			if strings.TrimSpace(a.value) == "preserve" {
 				mode = "preserve-spaces"
 			}
 			if d, ok := presentationDecl(st.c.Registry(), "white-space-collapse", mode); ok {
@@ -205,10 +205,10 @@ func (st *styler) style(e *Element, parent *cascade.Style) *cascade.Style {
 			}
 			continue
 		}
-		if a.Name.Space != "" || !presentation[a.Name.Local] && !geometryHint(e, a.Name.Local, a.Value) {
+		if a.space != "" || !presentation[a.name] && !geometryHint(e, a.name, a.value) {
 			continue
 		}
-		if d, ok := presentationDecl(st.c.Registry(), a.Name.Local, a.Value); ok {
+		if d, ok := presentationDecl(st.c.Registry(), a.name, a.value); ok {
 			o.Hints = append(o.Hints, d)
 		}
 	}
@@ -278,18 +278,18 @@ func (u useElement) Parent() selector.Element {
 }
 
 func (u useElement) FirstChild() selector.Element {
-	if len(u.e.Children) == 0 {
+	if len(u.e.children) == 0 {
 		return nil
 	}
-	return u.in(u.e.Children[0])
+	return u.in(u.e.children[0])
 }
 
 func (u useElement) sibling(step int) selector.Element {
 	i := u.e.index + step
-	if u.e == u.root || u.e.parent == nil || i < 0 || i >= len(u.e.parent.Children) {
+	if u.e == u.root || u.e.parent == nil || i < 0 || i >= len(u.e.parent.children) {
 		return nil
 	}
-	return u.in(u.e.parent.Children[i])
+	return u.in(u.e.parent.children[i])
 }
 
 func (u useElement) PrevSibling() selector.Element { return u.sibling(-1) }

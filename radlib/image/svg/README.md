@@ -242,10 +242,17 @@ func main() {
   - [func (d \*Document) Render(cv gfx.Canvas)](<#Document.Render>)
 - [type Element](<#Element>)
   - [func ParseElement(r io.Reader) (\*Element, error)](<#ParseElement>)
+  - [func (e \*Element) All() iter.Seq[\*Element]](<#Element.All>)
+  - [func (e \*Element) AppendChild(c \*Element)](<#Element.AppendChild>)
+  - [func (e \*Element) AppendText(text string)](<#Element.AppendText>)
   - [func (e \*Element) Attrib(space, name string) (string, bool)](<#Element.Attrib>)
+  - [func (e \*Element) Children() iter.Seq[\*Element]](<#Element.Children>)
+  - [func (e \*Element) Clone() \*Element](<#Element.Clone>)
+  - [func (e \*Element) Content() iter.Seq[Content]](<#Element.Content>)
   - [func (e \*Element) EachAttr(fn func(namespace, name, value string) bool)](<#Element.EachAttr>)
   - [func (e \*Element) FirstChild() selector.Element](<#Element.FirstChild>)
   - [func (e \*Element) ID() string](<#Element.ID>)
+  - [func (e \*Element) InsertBefore(c, ref \*Element)](<#Element.InsertBefore>)
   - [func (e \*Element) IsEmpty() bool](<#Element.IsEmpty>)
   - [func (e \*Element) LocalName() string](<#Element.LocalName>)
   - [func (e \*Element) Namespace() string](<#Element.Namespace>)
@@ -253,6 +260,11 @@ func main() {
   - [func (e \*Element) Parent() selector.Element](<#Element.Parent>)
   - [func (e \*Element) ParentElement() \*Element](<#Element.ParentElement>)
   - [func (e \*Element) PrevSibling() selector.Element](<#Element.PrevSibling>)
+  - [func (e \*Element) Remove()](<#Element.Remove>)
+  - [func (e \*Element) RemoveAttrib(space, name string)](<#Element.RemoveAttrib>)
+  - [func (e \*Element) RemoveChild(c \*Element)](<#Element.RemoveChild>)
+  - [func (e \*Element) SetAttrib(space, name, value string)](<#Element.SetAttrib>)
+  - [func (e \*Element) SetText(text string)](<#Element.SetText>)
   - [func (e \*Element) TextContent() string](<#Element.TextContent>)
 - [type Fill](<#Fill>)
 - [type Filter](<#Filter>)
@@ -283,13 +295,13 @@ func main() {
 
 ## Constants
 
-<a name="NS"></a>Namespaces used in SVG documents.
+<a name="NS"></a>Namespaces used in SVG documents, with the names that package web/html has for them.
 
 ```go
 const (
     NS      = "http://www.w3.org/2000/svg"
     XLinkNS = "http://www.w3.org/1999/xlink"
-    XMLNS   = "http://www.w3.org/XML/1998/namespace"
+    XMLNS   = "http://www.w3.org/XML/1998/namespace" // of xml:lang and xml:space
 )
 ```
 
@@ -378,6 +390,10 @@ type Content struct {
 
 A Document is a parsed and resolved SVG image: a tree of groups, paths and images in which styles, units, references (use, paint servers, clip paths, masks, markers) and text have been resolved, so that rendering only draws. Callers may walk or change the tree, or render it with their own backend.
 
+What several shapes refer to can be in the tree once: a ClipPath, Mask, Pattern or gradient, its Stops, and the picture of an Image. To change it for one shape, give that shape a changed copy.
+
+Rendering doesn't change a document, so several goroutines may render one at a time, as long as none changes it.
+
 ```go
 type Document struct {
     // Width and Height are the image's intrinsic size in CSS px.
@@ -385,7 +401,8 @@ type Document struct {
     // Root holds the content, in a coordinate system of Width by Height
     // px (the viewBox transform is part of Root's Transform).
     Root *Group
-    // Source is the parsed document the tree was built from.
+    // Source is the parsed document the tree was built from. The tree
+    // doesn't follow edits of it; Build makes a new one.
     Source *Element
 }
 ```
@@ -449,19 +466,65 @@ Render draws the document onto a canvas, in the canvas's current transform, with
 
 An Element is an element of an SVG document as parsed, before styling and rendering. It implements selector.Element, so CSS selectors match it.
 
+Its methods edit it: attributes with SetAttrib and RemoveAttrib, what it holds with AppendChild, InsertBefore, RemoveChild, AppendText and SetText. A new element is &Element\{Space: NS, Name: "rect"\}. Build only reads the tree, and a Document doesn't change with it: build it again after an edit. Several goroutines may read a tree or build it at a time, as long as none edits it.
+
 ```go
 type Element struct {
     // Space is the namespace URI and Name the local name.
     Space, Name string
-    Attr        []xml.Attr
-    Children    []*Element
-
-    // Text is the element's character data, with child elements' text
-    // marked by their position in Content.
-    Content []Content
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Every star but the first is taken out and the first one painted red.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/image/svg"
+)
+
+func main() {
+	root, err := svg.ParseElement(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 10">
+<path class="star" d="M5 0L10 10L0 6z"/><path class="star" d="M15 0L20 10L10 6z"/><path class="star" d="M25 0L30 10L20 6z"/></svg>`))
+	if err != nil {
+		log.Fatal(err)
+	}
+	stars := 0
+	for e := range root.All() {
+		if class, _ := e.Attrib("", "class"); class != "star" {
+			continue
+		}
+		if stars++; stars > 1 {
+			e.Remove()
+			continue
+		}
+		e.SetAttrib("", "fill", "red")
+	}
+	doc, err := svg.Build(root, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(stars, "stars,", len(doc.Root.Children[0].(*svg.Group).Children), "left")
+}
+```
+
+#### Output
+
+```
+3 stars, 1 left
+```
+
+</p>
+</details>
 
 <a name="ParseElement"></a>
 ### func ParseElement
@@ -470,7 +533,34 @@ type Element struct {
 func ParseElement(r io.Reader) (*Element, error)
 ```
 
-ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build.
+ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build. Comments, processing instructions and namespace declarations are left out.
+
+<a name="Element.All"></a>
+### func (\*Element) All
+
+```go
+func (e *Element) All() iter.Seq[*Element]
+```
+
+All returns an iterator over the descendants of e (not e itself) in document order. The loop may remove the element that it is given; that element's children are still visited.
+
+<a name="Element.AppendChild"></a>
+### func (\*Element) AppendChild
+
+```go
+func (e *Element) AppendChild(c *Element)
+```
+
+AppendChild adds c as the last child of e. It panics if c has a parent already, or if e is c or inside it.
+
+<a name="Element.AppendText"></a>
+### func (\*Element) AppendText
+
+```go
+func (e *Element) AppendText(text string)
+```
+
+AppendText adds text after what e holds.
 
 <a name="Element.Attrib"></a>
 ### func (\*Element) Attrib
@@ -480,6 +570,33 @@ func (e *Element) Attrib(space, name string) (string, bool)
 ```
 
 Attrib returns the value of the attribute with the given local name and namespace ("" for none).
+
+<a name="Element.Children"></a>
+### func (\*Element) Children
+
+```go
+func (e *Element) Children() iter.Seq[*Element]
+```
+
+Children returns an iterator over the child elements. The loop may edit the element: it goes on with the children that were there at its start.
+
+<a name="Element.Clone"></a>
+### func (\*Element) Clone
+
+```go
+func (e *Element) Clone() *Element
+```
+
+Clone returns a copy of e, with all that it holds and without a parent.
+
+<a name="Element.Content"></a>
+### func (\*Element) Content
+
+```go
+func (e *Element) Content() iter.Seq[Content]
+```
+
+Content returns an iterator over the child elements and the text between them, in document order. The loop may edit the element, as with Children.
 
 <a name="Element.EachAttr"></a>
 ### func (\*Element) EachAttr
@@ -507,6 +624,15 @@ func (e *Element) ID() string
 ```
 
 ID returns the id attribute.
+
+<a name="Element.InsertBefore"></a>
+### func (\*Element) InsertBefore
+
+```go
+func (e *Element) InsertBefore(c, ref *Element)
+```
+
+InsertBefore adds c as a child of e in front of its child ref, or as the last one if ref is nil. It panics where AppendChild does, and if ref isn't a child of e.
 
 <a name="Element.IsEmpty"></a>
 ### func (\*Element) IsEmpty
@@ -570,6 +696,51 @@ func (e *Element) PrevSibling() selector.Element
 ```
 
 PrevSibling returns the previous sibling element, or nil.
+
+<a name="Element.Remove"></a>
+### func (\*Element) Remove
+
+```go
+func (e *Element) Remove()
+```
+
+Remove removes e from its parent, if it has one.
+
+<a name="Element.RemoveAttrib"></a>
+### func (\*Element) RemoveAttrib
+
+```go
+func (e *Element) RemoveAttrib(space, name string)
+```
+
+RemoveAttrib removes the attribute with the given local name and namespace, if there is one.
+
+<a name="Element.RemoveChild"></a>
+### func (\*Element) RemoveChild
+
+```go
+func (e *Element) RemoveChild(c *Element)
+```
+
+RemoveChild removes c, a child of e, which can then be added elsewhere. It panics if c isn't a child of e.
+
+<a name="Element.SetAttrib"></a>
+### func (\*Element) SetAttrib
+
+```go
+func (e *Element) SetAttrib(space, name, value string)
+```
+
+SetAttrib sets the attribute with the given local name and namespace ("" for none), adding it if needed.
+
+<a name="Element.SetText"></a>
+### func (\*Element) SetText
+
+```go
+func (e *Element) SetText(text string)
+```
+
+SetText replaces what e holds, its children included, by text, which may be "".
 
 <a name="Element.TextContent"></a>
 ### func (\*Element) TextContent
@@ -853,7 +1024,7 @@ type Mask struct {
 <a name="Node"></a>
 ## type Node
 
-A Node is a \*Group, \*Path, \*Image or \*Glyph.
+A Node is a \*Group, \*Path, \*Image or \*Glyph. Later versions may add kinds, so a type switch needs a default.
 
 ```go
 type Node interface {
@@ -915,7 +1086,7 @@ type Options struct {
 <a name="Paint"></a>
 ## type Paint
 
-A Paint is a Color, \*LinearGradient, \*RadialGradient or \*Pattern.
+A Paint is a Color, \*LinearGradient, \*RadialGradient or \*Pattern. Later versions may add kinds, so a type switch needs a default.
 
 ```go
 type Paint interface {

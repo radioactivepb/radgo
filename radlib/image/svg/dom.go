@@ -12,29 +12,38 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
-// Namespaces used in SVG documents.
+// Namespaces used in SVG documents, with the names that package web/html
+// has for them.
 const (
 	NS      = "http://www.w3.org/2000/svg"
 	XLinkNS = "http://www.w3.org/1999/xlink"
-	XMLNS   = "http://www.w3.org/XML/1998/namespace"
+	XMLNS   = "http://www.w3.org/XML/1998/namespace" // of xml:lang and xml:space
 )
 
 // An Element is an element of an SVG document as parsed, before
 // styling and rendering. It implements selector.Element, so CSS
 // selectors match it.
+//
+// Its methods edit it: attributes with SetAttrib and RemoveAttrib, what it
+// holds with AppendChild, InsertBefore, RemoveChild, AppendText and SetText.
+// A new element is &Element{Space: NS, Name: "rect"}. Build only reads the
+// tree, and a Document doesn't change with it: build it again after an edit.
+// Several goroutines may read a tree or build it at a time, as long as none
+// edits it.
 type Element struct {
 	// Space is the namespace URI and Name the local name.
 	Space, Name string
-	Attr        []xml.Attr
-	Children    []*Element
-	parent      *Element
-	index       int // position among the parent's element children
-	// Text is the element's character data, with child elements' text
-	// marked by their position in Content.
-	Content []Content
+
+	attrs    []attribute
+	children []*Element
+	content  []Content // the children, and the text between them
+	parent   *Element
+	index    int // position among the parent's children
 	// sheets are the <?xml-stylesheet?> instructions in front of the root.
 	sheets []string
 }
+
+type attribute struct{ space, name, value string }
 
 // Content is one piece of an element's content in document order:
 // text, or a child element.
@@ -46,9 +55,9 @@ type Content struct {
 // Attrib returns the value of the attribute with the given local name
 // and namespace ("" for none).
 func (e *Element) Attrib(space, name string) (string, bool) {
-	for _, a := range e.Attr {
-		if a.Name.Local == name && a.Name.Space == space {
-			return a.Value, true
+	for i := range e.attrs {
+		if a := &e.attrs[i]; a.name == name && a.space == space {
+			return a.value, true
 		}
 	}
 	return "", false
@@ -93,7 +102,7 @@ func (e *Element) TextContent() string {
 	var b strings.Builder
 	var walk func(*Element)
 	walk = func(e *Element) {
-		for _, c := range e.Content {
+		for _, c := range e.content {
 			if c.Child != nil {
 				walk(c.Child)
 			} else {
@@ -117,10 +126,10 @@ func (e *Element) Parent() selector.Element {
 
 // FirstChild returns the first child element, or nil.
 func (e *Element) FirstChild() selector.Element {
-	if len(e.Children) == 0 {
+	if len(e.children) == 0 {
 		return nil
 	}
-	return e.Children[0]
+	return e.children[0]
 }
 
 // PrevSibling returns the previous sibling element, or nil.
@@ -128,15 +137,15 @@ func (e *Element) PrevSibling() selector.Element {
 	if e.parent == nil || e.index == 0 {
 		return nil
 	}
-	return e.parent.Children[e.index-1]
+	return e.parent.children[e.index-1]
 }
 
 // NextSibling returns the next sibling element, or nil.
 func (e *Element) NextSibling() selector.Element {
-	if e.parent == nil || e.index+1 >= len(e.parent.Children) {
+	if e.parent == nil || e.index+1 >= len(e.parent.children) {
 		return nil
 	}
-	return e.parent.Children[e.index+1]
+	return e.parent.children[e.index+1]
 }
 
 // LocalName returns the element's local name, such as "rect".
@@ -147,8 +156,8 @@ func (e *Element) Namespace() string { return e.Space }
 
 // EachAttr calls fn for each attribute until fn returns false.
 func (e *Element) EachAttr(fn func(namespace, name, value string) bool) {
-	for _, a := range e.Attr {
-		if !fn(a.Name.Space, a.Name.Local, a.Value) {
+	for _, a := range e.attrs {
+		if !fn(a.space, a.name, a.value) {
 			return
 		}
 	}
@@ -157,10 +166,10 @@ func (e *Element) EachAttr(fn func(namespace, name, value string) bool) {
 // IsEmpty reports whether the element has no child elements and no
 // text, for the :empty selector.
 func (e *Element) IsEmpty() bool {
-	if len(e.Children) > 0 {
+	if len(e.children) > 0 {
 		return false
 	}
-	for _, c := range e.Content {
+	for _, c := range e.content {
 		if c.Text != "" {
 			return false
 		}
@@ -290,7 +299,7 @@ func parseXML(r io.Reader) (*Element, error) {
 	var ptext []byte
 	flush := func() {
 		if pel != nil {
-			pel.Content = append(pel.Content, Content{Text: string(ptext)})
+			pel.content = append(pel.content, Content{Text: string(ptext)})
 			pel, ptext = nil, nil
 		}
 	}
@@ -316,7 +325,7 @@ func parseXML(r io.Reader) (*Element, error) {
 			if count > maxElements {
 				return nil, errors.New("svg: too many elements")
 			}
-			e := &Element{Space: t.Name.Space, Name: t.Name.Local, Attr: cleanAttrs(t.Attr)}
+			e := &Element{Space: t.Name.Space, Name: t.Name.Local, attrs: cleanAttrs(t.Attr)}
 			if len(stack) == 0 {
 				if root != nil {
 					continue
@@ -325,9 +334,9 @@ func parseXML(r io.Reader) (*Element, error) {
 				root.sheets = sheets
 			} else {
 				p := stack[len(stack)-1]
-				e.parent, e.index = p, len(p.Children)
-				p.Children = append(p.Children, e)
-				p.Content = append(p.Content, Content{Child: e})
+				e.parent, e.index = p, len(p.children)
+				p.children = append(p.children, e)
+				p.content = append(p.content, Content{Child: e})
 			}
 			stack = append(stack, e)
 		case xml.EndElement:
@@ -350,19 +359,22 @@ func parseXML(r io.Reader) (*Element, error) {
 }
 
 // cleanAttrs drops namespace declarations and resolves the xml prefix.
-func cleanAttrs(as []xml.Attr) []xml.Attr {
-	out := as[:0:0]
+func cleanAttrs(as []xml.Attr) []attribute {
+	var out []attribute
 	for _, a := range as {
-		if a.Name.Space == "xmlns" || (a.Name.Space == "" && a.Name.Local == "xmlns") {
+		space := a.Name.Space
+		switch {
+		case space == "xmlns" || space == "" && a.Name.Local == "xmlns":
 			continue
+		case space == "xml":
+			space = XMLNS
+		case space == "xlink":
+			space = XLinkNS
 		}
-		if a.Name.Space == "xml" {
-			a.Name.Space = XMLNS
+		if out == nil {
+			out = make([]attribute, 0, len(as))
 		}
-		if a.Name.Space == "xlink" {
-			a.Name.Space = XLinkNS
-		}
-		out = append(out, a)
+		out = append(out, attribute{space, a.Name.Local, a.Value})
 	}
 	return out
 }
@@ -374,17 +386,17 @@ func fromHTML(n *html.Node) *Element {
 	conv = func(n *html.Node, parent *Element) *Element {
 		e := &Element{Space: n.Namespace, Name: n.Data, parent: parent}
 		for _, a := range n.Attr {
-			e.Attr = append(e.Attr, xml.Attr{Name: xml.Name{Space: a.Namespace, Local: a.Key}, Value: a.Val})
+			e.attrs = append(e.attrs, attribute{a.Namespace, a.Key, a.Val})
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			switch c.Type {
 			case html.ElementNode:
 				ch := conv(c, e)
-				ch.index = len(e.Children)
-				e.Children = append(e.Children, ch)
-				e.Content = append(e.Content, Content{Child: ch})
+				ch.index = len(e.children)
+				e.children = append(e.children, ch)
+				e.content = append(e.content, Content{Child: ch})
 			case html.TextNode:
-				e.Content = append(e.Content, Content{Text: c.Data})
+				e.content = append(e.content, Content{Text: c.Data})
 			}
 		}
 		return e
@@ -394,5 +406,6 @@ func fromHTML(n *html.Node) *Element {
 
 // ParseElement reads an SVG document into its element tree without
 // resolving it, for callers that inspect or edit the source before
-// passing it to Build.
+// passing it to Build. Comments, processing instructions and namespace
+// declarations are left out.
 func ParseElement(r io.Reader) (*Element, error) { return parseXML(r) }

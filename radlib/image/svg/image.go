@@ -3,7 +3,6 @@ package svg
 import (
 	"bytes"
 	"compress/gzip"
-	"encoding/xml"
 	"errors"
 	"image"
 	_ "image/gif" // <image> formats
@@ -385,21 +384,12 @@ func (c *conv) svgImage(im *loaded, k svgView) *loaded {
 // names: a <view> element, or svgView(viewBox(...)).
 func setView(root *Element, view string) {
 	view = string(url.PercentDecode(view))
-	set := func(name, value string) {
-		for i, a := range root.Attr {
-			if a.Name.Space == "" && a.Name.Local == name {
-				root.Attr = slices.Delete(root.Attr, i, i+1)
-				break
-			}
-		}
-		root.Attr = append(root.Attr, xml.Attr{Name: xml.Name{Local: name}, Value: value})
-	}
 	attrs := []string{"viewBox", "preserveAspectRatio"}
 	if list, ok := strings.CutPrefix(view, "svgView("); ok {
 		for _, part := range strings.Split(strings.TrimSuffix(list, ")"), ";") {
 			name, value, _ := strings.Cut(strings.TrimSpace(part), "(")
 			if slices.Contains(attrs, name) {
-				set(name, strings.TrimSuffix(value, ")"))
+				root.SetAttrib("", name, strings.TrimSuffix(value, ")"))
 			}
 		}
 		return
@@ -409,7 +399,7 @@ func setView(root *Element, view string) {
 		if e.ID() == view {
 			return e
 		}
-		for _, ch := range e.Children {
+		for _, ch := range e.children {
 			if f := find(ch); f != nil {
 				return f
 			}
@@ -419,7 +409,7 @@ func setView(root *Element, view string) {
 	if v := find(root); v.is("view") {
 		for _, name := range attrs {
 			if value, ok := v.attr(name); ok {
-				set(name, value)
+				root.SetAttrib("", name, value)
 			}
 		}
 	}

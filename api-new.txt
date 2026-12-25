@@ -29,5 +29,5 @@ radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFoot
 radlib/sys/icontheme: -
 radlib/auth/oauth2: Config.AllowInsecureAuth, Config.RequireIssuer, ErrInsecureAuth, LoopbackOptions.RequireIssuer
 radlib/net/ftp: ErrInsecureAuth, Options.AllowInsecureAuth
-radlib/doc/pdf: Reader.ReadStreamInfo, StreamInfo, FilterStage, ImageOptions.MaxStreamSize
+radlib/doc/pdf: Reader.ReadStreamInfo, ReadOptions, StreamInfo, FilterStage, ImageOptions.MaxStreamSize
 radlib/image/tiff: Page.Orientation, Page.Reduced, Page.Mask, Page.HasSubIFDs, Page.DNG

@@ -6,6 +6,7 @@ import (
 	"compress/zlib"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"testing"
 )
@@ -74,7 +75,7 @@ func TestReadStreamInfo(t *testing.T) {
 	} {
 		s := &Stream{Dict: Dict{"Filter": c.filter}, data: c.data}
 		want, wantErr := r.ReadStream(s)
-		data, info, err := r.ReadStreamInfo(s)
+		data, info, err := r.ReadStreamInfo(s, nil)
 		if !bytes.Equal(data, want) || (err == nil) != (wantErr == nil) {
 			t.Errorf("%s: %d bytes, %v; ReadStream gives %d bytes, %v", c.name, len(data), err, len(want), wantErr)
 		}
@@ -86,7 +87,7 @@ func TestReadStreamInfo(t *testing.T) {
 		if st.In != int64(len(c.data)) || st.Cut != c.cut || st.Damaged != c.damaged || st.BadChecksum != c.badSum || c.out >= 0 && st.Out != int64(c.out) {
 			t.Errorf("%s: %+v, want in %d, out %d, cut %v, damaged %v, bad checksum %v", c.name, st, len(c.data), c.out, c.cut, c.damaged, c.badSum)
 		}
-		if _, again, _ := r.ReadStreamInfo(s); !reflect.DeepEqual(again, info) {
+		if _, again, _ := r.ReadStreamInfo(s, nil); !reflect.DeepEqual(again, info) {
 			t.Errorf("%s: the second read says %+v, the first %+v", c.name, again, info)
 		}
 	}
@@ -101,7 +102,7 @@ func TestReadStreamInfoChains(t *testing.T) {
 	}
 	hexed = append(hexed, '>')
 	read := func(filter Object, data []byte) ([]FilterStage, error) {
-		_, info, err := r.ReadStreamInfo(&Stream{Dict: Dict{"Filter": filter}, data: data})
+		_, info, err := r.ReadStreamInfo(&Stream{Dict: Dict{"Filter": filter}, data: data}, nil)
 		return info.Stages, err
 	}
 	two := Array{Name("ASCIIHexDecode"), Name("FlateDecode")}
@@ -186,7 +187,7 @@ func TestReadStreamInfoFax(t *testing.T) {
 		{"fewer rows than the Height", "/Height 50 /DecodeParms << /K -1 /Columns 61 >>", data, true},
 	} {
 		r, s := ccittPDFDict(t, c.data, c.entries, nil)
-		out, info, err := r.ReadStreamInfo(s)
+		out, info, err := r.ReadStreamInfo(s, nil)
 		if err != nil || len(info.Stages) != 1 {
 			t.Errorf("%s: %v, %+v", c.name, err, info)
 			continue
@@ -202,14 +203,14 @@ func TestReadStreamInfoFax(t *testing.T) {
 		{"mh_aligned", "<< /Columns 203 /Rows 90 /EncodedByteAlign true /EndOfBlock false >>"},
 	} {
 		r, s := ccittPDF(t, readVector(t, v.name+".bin"), v.parms, nil)
-		if _, info, err := r.ReadStreamInfo(s); err != nil || info.Stages[0].Damaged || info.Stages[0].Cut {
+		if _, info, err := r.ReadStreamInfo(s, nil); err != nil || info.Stages[0].Damaged || info.Stages[0].Cut {
 			t.Errorf("%s: %v, %+v", v.name, err, info)
 		}
 	}
 	// Rows that are decoded and then thrown away for a bad one count.
 	bad := append(bytes.Clone(data[:len(data)/2]), bytes.Repeat([]byte{0x55, 0}, 20)...)
 	r, s := ccittPDF(t, bad, "<< /K -1 /Columns 61 /Rows 40 >>", nil)
-	out, info, err := r.ReadStreamInfo(s)
+	out, info, err := r.ReadStreamInfo(s, nil)
 	if err == nil || out != nil || len(info.Stages) != 1 || !info.Stages[0].Damaged || info.Stages[0].Out < stride {
 		t.Errorf("bad row: %d bytes, %v, %+v", len(out), err, info)
 	}
@@ -229,7 +230,7 @@ func TestReadStreamInfoFaxPadding(t *testing.T) {
 		{"a row missing", "/Height 41 /DecodeParms << /K -1 /Columns 61 /Rows 48 >>", true},
 	} {
 		r, s := ccittPDFDict(t, data, c.entries, nil)
-		out, info, err := r.ReadStreamInfo(s)
+		out, info, err := r.ReadStreamInfo(s, nil)
 		if err != nil || len(info.Stages) != 1 || info.Stages[0].Cut != c.cut || info.Stages[0].Damaged {
 			t.Errorf("%s: %d rows, %v, %+v", c.name, len(out)/8, err, info)
 		}
@@ -240,7 +241,7 @@ func TestReadStreamInfoFaxPadding(t *testing.T) {
 func TestReadStreamInfoRefused(t *testing.T) {
 	r, _ := ccittPDF(t, []byte{0}, "/K -1", nil)
 	read := func(d Dict, data []byte) ([]FilterStage, error) {
-		_, info, err := r.ReadStreamInfo(&Stream{Dict: d, data: data})
+		_, info, err := r.ReadStreamInfo(&Stream{Dict: d, data: data}, nil)
 		return info.Stages, err
 	}
 	z := zlibBytes(make([]byte, 1000))
@@ -317,9 +318,48 @@ func TestReadStreamInfoCutAndDamaged(t *testing.T) {
 		{"FlateDecode", "\x78", true, false},
 		{"FlateDecode", "\x78\x9c\xff\xff\xff", false, true},
 	} {
-		_, info, _ := r.ReadStreamInfo(&Stream{Dict: Dict{"Filter": c.filter}, data: []byte(c.data)})
+		_, info, _ := r.ReadStreamInfo(&Stream{Dict: Dict{"Filter": c.filter}, data: []byte(c.data)}, nil)
 		if len(info.Stages) != 1 || info.Stages[0].Cut != c.cut || info.Stages[0].Damaged != c.damaged {
 			t.Errorf("%s %q: %+v, want cut %v, damaged %v", c.filter, c.data, info.Stages, c.cut, c.damaged)
 		}
+	}
+}
+
+func TestReadStreamInfoLimit(t *testing.T) {
+	const size = 1 << 17
+	r, _ := ccittPDF(t, []byte{0}, "/K -1", &Options{MaxStreamSize: 1 << 16})
+	z := zlibBytes(make([]byte, size))
+	packed := &Stream{Dict: Dict{"Filter": Name("FlateDecode")}, data: z}
+	for _, c := range []struct {
+		name string
+		opt  *ReadOptions
+		ok   bool
+	}{
+		{"nil", nil, false},
+		{"zero", &ReadOptions{}, false},
+		{"a byte short", &ReadOptions{MaxStreamSize: size - 1}, false},
+		{"enough", &ReadOptions{MaxStreamSize: size}, true},
+		{"none", &ReadOptions{MaxStreamSize: -1}, true},
+		{"above any", &ReadOptions{MaxStreamSize: math.MaxInt64}, true},
+	} {
+		data, info, err := r.ReadStreamInfo(packed, c.opt)
+		if c.ok != (err == nil) || !c.ok && !errors.Is(err, ErrTooLarge) || c.ok && len(data) != size {
+			t.Errorf("%s: %d bytes, %v", c.name, len(data), err)
+		}
+		if len(info.Stages) != 1 || info.Stored != int64(len(z)) || info.Stages[0].Cut || info.Stages[0].Damaged {
+			t.Errorf("%s: %+v", c.name, info)
+		}
+	}
+	// A limit of one read may be the lower one, and reaches the stored data
+	// of a file.
+	obj := fmt.Sprintf("<< /Length %d /Filter /FlateDecode >>\nstream\n%s\nendstream", len(z), z)
+	file, inFile := imageReader(t, nil, obj)
+	got, info, err := file.ReadStreamInfo(inFile, &ReadOptions{MaxStreamSize: int64(len(z)) - 1})
+	if !errors.Is(err, ErrTooLarge) || got != nil || info.Stored != 0 || len(info.Stages) != 0 {
+		t.Errorf("below the stored data: %v, %+v", err, info)
+	}
+	// Other reads keep the reader's limit.
+	if _, err := r.ReadStream(packed); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("ReadStream after: %v", err)
 	}
 }

@@ -12,8 +12,8 @@ import (
 )
 
 // ErrTooLarge is wrapped by the error returned when a decoded stream
-// would exceed Options.MaxStreamSize (ImageOptions.MaxStreamSize for an
-// image that has one), when a page's content, forms and glyph procedures
+// would exceed Options.MaxStreamSize (or the MaxStreamSize of an
+// ImageOptions or ReadOptions that sets one), when a page's content, forms and glyph procedures
 // together would, and when a page passes one of the interpreter's own caps
 // (see Page.Chars). ErrDecodeBudget wraps it.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
@@ -238,17 +238,31 @@ type FilterStage struct {
 	BadChecksum bool
 }
 
+// ReadOptions configure Reader.ReadStreamInfo. A nil *ReadOptions means all
+// defaults. Later versions may add fields.
+type ReadOptions struct {
+	// MaxStreamSize stands for Options.MaxStreamSize for this read: it
+	// bounds the stored data and what each filter writes. Zero keeps the
+	// reader's. A negative value means no limit, for trusted files only,
+	// as in Options. Options.MaxDecodeTotal still applies.
+	MaxStreamSize int64
+}
+
 // ReadStreamInfo is ReadStream, and also says what each filter read and
-// wrote and whether its data was cut short or damaged. The data and the error are
-// those of ReadStream; the StreamInfo is filled when the read fails too,
+// wrote and whether its data was cut short or damaged. A nil opt means the
+// defaults, with which the data and the error are those of ReadStream; the StreamInfo is filled when the read fails too,
 // as far as the read got, and on every call. Cut or damaged data is often
 // no error: what comes before the damage is returned, as viewers show it.
-func (r *Reader) ReadStreamInfo(s *Stream) ([]byte, StreamInfo, error) {
+func (r *Reader) ReadStreamInfo(s *Stream, opt *ReadOptions) ([]byte, StreamInfo, error) {
 	var info StreamInfo
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	data, last, err := r.runPlan(&p, true, r.passFor(s, nil), &info)
+	ps := r.passFor(s, nil)
+	if opt != nil {
+		ps.stream = streamLimit(opt.MaxStreamSize)
+	}
+	data, last, err := r.runPlan(&p, true, ps, &info)
 	if err == nil && last != nil {
 		return nil, info, ErrImageFilter
 	}
@@ -297,7 +311,7 @@ type pass struct {
 	used  int64
 	every bool // charged on every read: no object number to know a reread by
 	// stream stands for Options.MaxStreamSize in this read when not zero
-	// (ImageOptions.MaxStreamSize).
+	// (ImageOptions.MaxStreamSize, ReadOptions.MaxStreamSize).
 	stream int64
 }
 
@@ -324,6 +338,15 @@ func (r *Reader) passFor(s *Stream, ps *pass) *pass {
 		return &pass{every: true}
 	}
 	return &pass{key: passKey{page: -1, ref: s.Ref}}
+}
+
+// streamLimit returns pass.stream for the MaxStreamSize of one read's
+// options: zero stays zero, the reader's.
+func streamLimit(max int64) int64 {
+	if max < 0 || max > noLimitStream {
+		return noLimitStream
+	}
+	return max
 }
 
 // maxStream returns the most one stream of ps may decode to.

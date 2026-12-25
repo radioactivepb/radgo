@@ -235,13 +235,13 @@ func TestOpenWith(t *testing.T) {
 	// The child gets neither this program's activation token nor one run
 	// per target when its Exec line takes no target.
 	handlersWrite(t, filepath.Join(apps, "env.desktop"), handlersDesktop("Env", `/bin/sh -c "env > `+work+`/out/env.tmp; mv `+work+`/out/env.tmp `+work+`/out/run.1"`, "", ""))
-	t.Setenv("DESKTOP_STARTUP_ID", "radlib-test-startup")
-	t.Setenv("XDG_ACTIVATION_TOKEN", "radlib-test-token")
+	t.Setenv("DESKTOP_STARTUP_ID", "radlib-assoc-startup")
+	t.Setenv("XDG_ACTIVATION_TOKEN", "radlib-assoc-token")
 	if err := OpenWith(ctx, Handler{ID: "env.desktop"}, "/tmp/a", "/tmp/b"); err != nil {
 		t.Fatal(err)
 	}
-	if got := handlersRuns(t, work, 1); len(got) != 1 || strings.Contains(got[0], "radlib-test-") || !strings.Contains(got[0], "HOME=") {
-		t.Errorf("env run: %d runs, tokens passed: %v", len(got), strings.Contains(got[0], "radlib-test-"))
+	if got := handlersRuns(t, work, 1); len(got) != 1 || strings.Contains(got[0], "radlib-assoc-") || !strings.Contains(got[0], "HOME=") {
+		t.Errorf("env run: %d runs, tokens passed: %v", len(got), strings.Contains(got[0], "radlib-assoc-"))
 	}
 	time.Sleep(100 * time.Millisecond)
 

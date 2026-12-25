@@ -7,10 +7,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // XDG_RUNTIME_DIR is used only when it is this user's own; else the files
-// go to the private directory in the temporary one.
+// go to the private directory in the temporary one. Where sys/dirs does not
+// read the variable at all, as on macOS, they always go there.
 func TestRuntimeDirOwner(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -26,7 +29,12 @@ func TestRuntimeDirOwner(t *testing.T) {
 	if err := os.Mkdir(own, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	check("own", own, own)
+	t.Setenv("XDG_RUNTIME_DIR", own)
+	if _, reads := dirs.Default().RuntimeDir(); reads {
+		check("own", own, own)
+	} else {
+		check("own, on a system without XDG_RUNTIME_DIR", own, fallback)
+	}
 	check("missing", filepath.Join(tmp, "none"), fallback)
 	if err := os.Chmod(own, 0o777); err != nil {
 		t.Fatal(err)

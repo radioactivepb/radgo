@@ -95,6 +95,10 @@ func newPipe() (r, w *os.File, err error) {
 	return os.NewFile(uintptr(from), "|0"), os.NewFile(uintptr(to), "|1"), nil
 }
 
+// tryWrite writes nothing: this kind of pipe would have the app wait if the
+// helper hangs.
+func tryWrite(*os.File, []byte) int { return 0 }
+
 // inherit gives the process its ends of the pipes.
 func inherit(c *exec.Cmd, in, out *os.File) string {
 	hs := []syscall.Handle{syscall.Handle(in.Fd()), syscall.Handle(out.Fd())}

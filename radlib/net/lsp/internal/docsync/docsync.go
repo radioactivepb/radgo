@@ -96,13 +96,13 @@ func (d *Doc) Edit(cs []buffer.Change, after buffer.Snapshot) {
 	lo, hiB, hiA := union(cs, before.after.Len())
 	nb.loneCR = before.loneCR - countLoneCR(before.after, lo-1, hiB) + countLoneCR(after, lo-1, hiA)
 	var out []Change
-	switch {
-	case d.opt.Full || before.loneCR > 0 || nb.loneCR > 0:
-		out = nil
-	case ascending(cs):
+	// The whole text goes when the server wants it, when a lone CR makes
+	// ranges doubtful, and when the changes are more than may wait.
+	whole := d.opt.Full || before.loneCR > 0 || nb.loneCR > 0 || len(cs) > d.opt.MaxPending
+	if !whole && ascending(cs) {
 		out = exact(cs, before.after, after)
 	}
-	if out == nil && !d.opt.Full && before.loneCR == 0 && nb.loneCR == 0 {
+	if out == nil && !whole {
 		bs, as := before.after, after
 		if !splitsCRLF(bs, lo, hiB) &&
 			!straddles(bs.Slice(max(0, lo-3), lo), bs.Slice(lo, hiB), as.Slice(lo, hiA), bs.Slice(hiB, min(bs.Len(), hiB+3))) {
@@ -333,7 +333,7 @@ func ascending(cs []buffer.Change) bool {
 // change are the same in the text after the batch; the removed text is
 // read from the text before it.
 func exact(cs []buffer.Change, before, after buffer.Snapshot) []Change {
-	t := NewText(after, false)
+	w := NewText(after, false).Walk() // reads each line once, however many changes it has
 	out := make([]Change, 0, len(cs))
 	delta := 0
 	for _, c := range cs {
@@ -349,7 +349,7 @@ func exact(cs []buffer.Change, before, after buffer.Snapshot) []Change {
 			after.Slice(c.Off, c.Off+c.Inserted), before.Slice(bo+c.Removed, min(before.Len(), bo+c.Removed+3))) {
 			return nil
 		}
-		start := t.Pos(c.Off)
+		start := w.Pos(c.Off)
 		end := start
 		if c.Removed > 0 {
 			lines, last := extent(before.Slice(bo, bo+c.Removed))

@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -319,5 +320,39 @@ func TestWorkspaceEditTwice(t *testing.T) {
 		{"textDocument": {"uri": "file:///a", "version": 1}, "edits": []}]}`
 	if err := json.Unmarshal([]byte(in), &w); err == nil {
 		t.Error("a document named twice was accepted")
+	}
+}
+
+// A server's many edits to one long line cost the edits and the line,
+// not their product.
+func TestApplyLongLine(t *testing.T) {
+	const n = 5000
+	b := buffer.NewString(strings.Repeat(`{"é":1,"b":2},------`, n) + "\nend\n")
+	es := make([]TextEdit, n)
+	for i := range es {
+		// Out of order, as a server may send them.
+		c := uint32((n-1-i)*20 + 7)
+		es[i] = TextEdit{Range: Range{Position{0, c}, Position{0, c}}, NewText: " "}
+	}
+	tx := docsync.TextOf(b.Snapshot())
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	bes, err := bufferEdits(tx, es)
+	runtime.ReadMemStats(&m1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 20 {
+		t.Errorf("%d edits to a %d byte line allocated %d MB", n, b.Len(), got)
+	}
+	for i := range es {
+		// Each 20 units before it are 21 bytes, and so are its own 7.
+		if want := (n-1-i)*21 + 8; bes[i].Off != want || bes[i].Len != 0 {
+			t.Fatalf("edit %d at %d+%d, want %d", i, bes[i].Off, bes[i].Len, want)
+		}
+	}
+	es = []TextEdit{{Range: Range{Position{1, 2}, Position{1, 1}}}}
+	if _, err := bufferEdits(tx, es); err == nil {
+		t.Error("a range that ends before it starts was taken")
 	}
 }

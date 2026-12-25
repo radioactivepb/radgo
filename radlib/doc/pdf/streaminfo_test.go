@@ -203,3 +203,89 @@ func TestReadStreamInfoFax(t *testing.T) {
 		t.Errorf("bad row: %d bytes, %v, %+v", len(out), err, info)
 	}
 }
+
+// Bytes after the rows that a fax image shows are no cut row.
+func TestReadStreamInfoFaxPadding(t *testing.T) {
+	// 40 white rows of Group 4 data, a bit each, without an end-of-block
+	// code, and a space after them that reads as the start of a row.
+	data := append(bytes.Repeat([]byte{0xff}, 5), ' ')
+	for _, c := range []struct {
+		name, entries string
+		damaged       bool
+	}{
+		{"Rows above the Height", "/Height 40 /DecodeParms << /K -1 /Columns 61 /Rows 48 >>", false},
+		{"Rows below the Height", "/Height 48 /DecodeParms << /K -1 /Columns 61 /Rows 40 >>", false},
+		{"a row missing", "/Height 41 /DecodeParms << /K -1 /Columns 61 /Rows 48 >>", true},
+	} {
+		r, s := ccittPDFDict(t, data, c.entries, nil)
+		out, info, err := r.ReadStreamInfo(s)
+		if err != nil || len(info.Stages) != 1 || info.Stages[0].Damaged != c.damaged {
+			t.Errorf("%s: %d rows, %v, %+v", c.name, len(out)/8, err, info)
+		}
+	}
+}
+
+// What fails after decoding still counts what it decoded.
+func TestReadStreamInfoRefused(t *testing.T) {
+	r, _ := ccittPDF(t, []byte{0}, "/K -1", nil)
+	read := func(d Dict, data []byte) ([]FilterStage, error) {
+		_, info, err := r.ReadStreamInfo(&Stream{Dict: d, data: data})
+		return info.Stages, err
+	}
+	z := zlibBytes(make([]byte, 1000))
+	got, err := read(Dict{"Filter": Name("FlateDecode"), "DecodeParms": Dict{"Predictor": int64(12), "Colors": int64(99)}}, z)
+	if want := (FilterStage{Filter: "FlateDecode", In: int64(len(z)), Out: 1000, Damaged: true}); !errors.Is(err, ErrMalformed) || len(got) != 1 || got[0] != want {
+		t.Errorf("bad predictor: %+v, %v", got, err)
+	}
+
+	// An image filter that does not close the chain fails, and is named
+	// like any other filter that cannot be run.
+	got, err = read(Dict{"Filter": Array{Name("AHx"), Name("DCT"), Name("Fl")}}, []byte("4142>"))
+	var uf *UnsupportedFilterError
+	if !errors.As(err, &uf) || len(got) != 2 || got[1] != (FilterStage{Filter: "DCTDecode", In: 2}) {
+		t.Errorf("image filter in the middle: %+v, %v", got, err)
+	}
+
+	// A last group of fewer characters can be above 32 bits too.
+	got, err = read(Dict{"Filter": Name("ASCII85Decode")}, []byte("uuuu~>"))
+	if err != nil || len(got) != 1 || !got[0].Damaged {
+		t.Errorf("short group above 32 bits: %+v, %v", got, err)
+	}
+	for _, s := range []string{"rr~>", "s8N~>", "s8W*~>"} { // 1 to 3 bytes of 0xff
+		if got, err = read(Dict{"Filter": Name("ASCII85Decode")}, []byte(s)); err != nil || len(got) != 1 || got[0].Damaged {
+			t.Errorf("%s: %+v, %v", s, got, err)
+		}
+	}
+}
+
+// The limit of one image reaches its mask, colour table and profile, and
+// the image's own limit may be the lower one.
+func TestImageStreamLimitParts(t *testing.T) {
+	const reader = 1 << 10
+	stream := func(entries string, n int) string {
+		z := zlibBytes(make([]byte, n))
+		return fmt.Sprintf("<< %s /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream", entries, len(z), z)
+	}
+	small := "/Type /XObject /Subtype /Image /Width 4 /Height 4 /BitsPerComponent 8 "
+	mask := "/Type /XObject /Subtype /Image /Width 64 /Height 64 /BitsPerComponent 8 /ColorSpace /DeviceGray"
+	for _, c := range []struct{ name, image, part string }{
+		{"soft mask", small + "/ColorSpace /DeviceGray /SMask 5 0 R", stream(mask, 64*64)},
+		{"colour table", small + "/ColorSpace [/Indexed /DeviceRGB 255 5 0 R]", stream("", 4096)},
+		{"profile", small + "/ColorSpace [/ICCBased 5 0 R]", stream("/N 1", 4096)},
+	} {
+		r, s := imageReader(t, &Options{MaxStreamSize: reader}, stream(c.image, 16), c.part)
+		for _, max := range []int64{0, 4095, 4096, -1} {
+			opt := &ImageOptions{MaxStreamSize: max}
+			_, err := r.DecodeImage(s, opt)
+			if c.name == "profile" {
+				_, err = r.ImageICC(s, opt)
+			}
+			if ok := max < 0 || max == 4096; ok != (err == nil) || !ok && !errors.Is(err, ErrTooLarge) {
+				t.Errorf("%s, limit %d: %v", c.name, max, err)
+			}
+		}
+		if _, err := r.ReadStream(r.Object(Ref{Num: 5}).(*Stream)); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: ReadStream after: %v", c.name, err)
+		}
+	}
+}

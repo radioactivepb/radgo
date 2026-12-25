@@ -130,9 +130,11 @@
 // can take it (a Tabs whose page was hidden), or clears it.
 //
 // Input methods: a TextField or TextArea that is composing (an
-// underlined preedit from an input method) when it loses the focus or
-// leaves the tree keeps the composed text, as a native control does: it
-// is committed into that field and the input method is reset. Inside an
+// underlined preedit from an input method) when it or the window loses the
+// focus, or it leaves the tree, keeps the composed text, as a native
+// control does: it is committed into that field and the input method is
+// reset. The same goes for a click in the field, Undo, and a key the input
+// method leaves to it that moves the caret or edits. Inside an
 // event handler (an OnClick, OnChange or OnEvent called from
 // Root.Handle) the commit and its OnChange arrive when the handler
 // returns, not inside it, so right after b.Focus() the old field's Text

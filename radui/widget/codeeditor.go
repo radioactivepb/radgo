@@ -517,6 +517,7 @@ func (c *CodeEditor) undo(redo bool) {
 	if c.readOnly {
 		return
 	}
+	c.finishPreedit()
 	done := c.snippetHistory(redo)
 	var ch []buffer.Change
 	if redo {
@@ -1105,6 +1106,7 @@ func closer(open byte) byte {
 
 // tab handles Tab (out false) and Shift+Tab (out true).
 func (c *CodeEditor) tab(out bool) {
+	c.finishPreedit()
 	a, b := c.Selection()
 	la, lb := c.buf.LineOf(a), c.buf.LineOf(b)
 	withBreak := false
@@ -2161,6 +2163,9 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 	shift := m.Has(window.ModShift)
 	m &^= window.ModShift
 	word := m == ModWord
+	if endsPreedit(e) && c.finishPreedit() {
+		return true
+	}
 	esc := c.tabEsc
 	c.tabEsc = e.Key == window.KeyEscape
 	p := c.caret.Offset()
@@ -2271,6 +2276,9 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 
 // pointer handles a press, drag or release.
 func (c *CodeEditor) pointer(e *PointerEvent) bool {
+	if e.Kind == PointerDown && c.finishPreedit() {
+		return true
+	}
 	at := func() int { return c.offsetAt(e.Pos) }
 	switch e.Kind {
 	case PointerDown:
@@ -2459,28 +2467,33 @@ func (c *CodeEditor) TextInputSpec() window.TextInputSpec {
 }
 
 // IME applies an input method update.
-func (c *CodeEditor) IME(e window.IMEEvent) {
+func (c *CodeEditor) IME(e window.IMEEvent) { c.ime(e, true) }
+
+// ime is IME. live is false for the commit of a composition that something
+// else ended, which offers no completions.
+func (c *CodeEditor) ime(e window.IMEEvent, live bool) {
 	c.flush()
 	if c.readOnly {
 		return
 	}
+	// What it deletes and what it commits in its place are one undo step.
+	from, to := c.Selection()
 	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
-		a, b := c.Selection()
+		a, b := from, to
 		snap := c.buf.Snapshot()
-		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
+		from, to = a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, snap.Len()-b)
 		for from > 0 && from < snap.Len() && !utf8.RuneStart(snap.ByteAt(from)) {
 			from--
 		}
 		for to < snap.Len() && !utf8.RuneStart(snap.ByteAt(to)) {
 			to++
 		}
-		c.replace(from, to, "")
+		if e.Commit == "" {
+			c.replace(from, to, "")
+		}
 	}
 	if e.Commit != "" {
-		c.insert(c.lineBreaks(e.Commit))
-		if c.OnTyped != nil {
-			defer c.OnTyped(e.Commit)
-		}
+		c.replace(from, to, c.lineBreaks(e.Commit))
 	}
 	c.preedit = e.Preedit
 	c.preeditCursor = len(e.Preedit)
@@ -2495,6 +2508,28 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 	c.Invalidate()
 	c.resetBlink()
 	c.sync(true)
+	if e.Commit != "" {
+		// As for typed text: some input methods commit every key.
+		if live && c.preedit == "" {
+			c.typedForCompletion(e.Commit)
+		}
+		if c.OnTyped != nil {
+			c.OnTyped(e.Commit)
+		}
+	}
+	c.checkCompletions()
+}
+
+// finishPreedit ends a composition where it is: see editor.finishPreedit.
+func (c *CodeEditor) finishPreedit() (gone bool) {
+	pre, r := c.preedit, c.root
+	if pre == "" {
+		return false
+	}
+	c.preedit, c.held = "", ""
+	r.cancelComposition(&c.Base)
+	c.ime(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}, false)
+	return c.root != r
 }
 
 // holdPreedit and commitHeld are the two halves of Root.endComposition
@@ -2511,7 +2546,7 @@ func (c *CodeEditor) commitHeld(pre string) {
 		return
 	}
 	c.held = ""
-	c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	c.ime(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}, false)
 }
 
 // --- accessibility ---

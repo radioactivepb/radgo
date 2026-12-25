@@ -528,6 +528,12 @@ func (ed *editor) insert(s string, kind int) bool {
 // whole leaves the text and selection as they were. It reports whether
 // the text changed.
 func (ed *editor) userInsert(s string, kind int) bool {
+	a, b := ed.selection()
+	return ed.userReplace(a, b, s, kind)
+}
+
+// userReplace is userInsert over text[a:b].
+func (ed *editor) userReplace(a, b int, s string, kind int) bool {
 	if ed.filter != nil && *ed.filter != nil && s != "" {
 		f := *ed.filter
 		s = strings.Map(func(r rune) rune {
@@ -540,10 +546,11 @@ func (ed *editor) userInsert(s string, kind int) bool {
 			return false
 		}
 	}
-	return ed.insert(s, kind)
+	return ed.replace(a, b, s, kind)
 }
 
 func (ed *editor) doUndo(redo bool) {
+	ed.finishPreedit()
 	from, to := &ed.undo, &ed.redo
 	if redo {
 		from, to = to, from
@@ -804,6 +811,9 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	shift := m.Has(window.ModShift)
 	m &^= window.ModShift
 	word := m == ModWord
+	if endsPreedit(e) && ed.finishPreedit() {
+		return true
+	}
 	r := ed.owner.root
 	esc := ed.tabEsc
 	ed.tabEsc = e.Key == window.KeyEscape
@@ -1022,6 +1032,9 @@ func lineLast(l interface {
 
 // pointer handles a press, drag or release at p in layout coordinates.
 func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
+	if e.Kind == PointerDown && ed.finishPreedit() {
+		return true
+	}
 	l := ed.current()
 	if l == nil {
 		return false
@@ -1208,6 +1221,42 @@ func (ed *editor) spec(ox, oy float64) window.TextInputSpec {
 	return sp
 }
 
+// finishPreedit ends a composition where it is, before the user moves the
+// caret or edits some other way: what shows is committed there, as native
+// fields do, and the input method starts afresh. Else the text would go
+// along with the caret. gone is true when OnChange took the widget out of
+// the tree: there is nothing more to do in it.
+func (ed *editor) finishPreedit() (gone bool) {
+	pre, r := ed.preedit, ed.owner.root
+	if pre == "" {
+		return false
+	}
+	ed.preedit, ed.held = "", ""
+	r.cancelComposition(ed.owner)
+	ed.ime(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	if ed.lay != nil && ed.owner.Theme() != nil {
+		ed.layout(ed.layW)
+	}
+	return ed.owner.root != r
+}
+
+// endsPreedit reports whether the key press e moves the caret or edits the
+// text of an editor, so that a composition it was not part of has to end
+// first (finishPreedit). An input method keeps the keys it uses.
+func endsPreedit(e *KeyEvent) bool {
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	switch e.Key {
+	case window.KeyLeft, window.KeyRight, window.KeyUp, window.KeyDown, window.KeyHome, window.KeyEnd,
+		window.KeyPageUp, window.KeyPageDown, window.KeyBackspace, window.KeyDelete, window.KeyEnter, window.KeyKPEnter:
+		return e.Pressed
+	case window.KeyA, window.KeyX, window.KeyV, window.KeyZ, window.KeyY:
+		return e.Pressed && m&^window.ModShift == ModCommand
+	case window.KeyInsert:
+		return e.Pressed && m == window.ModShift
+	}
+	return false
+}
+
 // imeCount clamps an input method's delete count n to 0..room: a
 // negative count deletes nothing, and one past the text stops at its
 // end.
@@ -1218,18 +1267,21 @@ func (ed *editor) ime(e window.IMEEvent) {
 	if ed.readOnly {
 		return
 	}
-	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
-		a, b := ed.selection()
+	// What it deletes and what it commits in its place are one edit, a
+	// correction that one Undo takes back.
+	from, to := ed.selection()
+	del := e.DeleteBefore > 0 || e.DeleteAfter > 0
+	if del {
+		a, b := from, to
 		// Clamp the counts before adding, so a huge or negative count
 		// cannot overflow (radui-go issue #176).
-		from, to := a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, len(ed.text)-b)
+		from, to = a-imeCount(e.DeleteBefore, a), b+imeCount(e.DeleteAfter, len(ed.text)-b)
 		for from > 0 && from < len(ed.text) && !utf8.RuneStart(ed.text[from]) {
 			from--
 		}
 		for to < len(ed.text) && !utf8.RuneStart(ed.text[to]) {
 			to++
 		}
-		ed.replace(from, to, "", kindNone)
 	}
 	committed := false
 	if e.Commit != "" {
@@ -1237,7 +1289,10 @@ func (ed *editor) ime(e window.IMEEvent) {
 		if !ed.multiline {
 			s = oneLine(s)
 		}
-		committed = ed.userInsert(s, kindType)
+		committed = ed.userReplace(from, to, s, kindType)
+	}
+	if del && !committed {
+		ed.replace(from, to, "", kindNone)
 	}
 	ed.preedit = e.Preedit
 	ed.preeditCursor = len(e.Preedit)
@@ -1339,6 +1394,7 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 // caret gets the indent string, or loses one on outdent; a selection
 // spanning lines has every line indented or outdented.
 func (ed *editor) tabKey(outdent bool) {
+	ed.finishPreedit()
 	a, b := ed.selection()
 	multi := strings.Contains(ed.text[a:b], "\n")
 	if !outdent && !multi {

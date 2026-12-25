@@ -550,7 +550,7 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 func (f *TextField) pressButton(b fieldButton) {
 	switch b {
 	case clearButton:
-		f.ed.preedit, f.ed.held = "", ""
+		f.ed.finishPreedit()
 		f.ed.replace(0, len(f.ed.text), "", kindNone)
 		f.reveal()
 	case revealButton:
@@ -662,6 +662,9 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+			if f.ed.finishPreedit() {
+				return true
+			}
 			if f.OnSubmit != nil {
 				f.OnSubmit(f.ed.text)
 				return true

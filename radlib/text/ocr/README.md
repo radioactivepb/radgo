@@ -8,13 +8,9 @@ import "git.radon.win/radon/radgo/radlib/text/ocr"
 
 Package ocr reads printed text from images.
 
-EXPERIMENTAL, WORK IN PROGRESS: the builtin engine is unimplemented in practice, because no character model has been trained yet: [NewBuiltin](<#NewBuiltin>) always returns [ErrModel](<#ErrUnsupported>). The Windows engine has not been run on Windows. See Status below.
+EXPERIMENTAL, WORK IN PROGRESS: the only engine is the one built into Windows, which has not been run on Windows. See Status below.
 
-Two engines implement the Engine interface:
-
-- Builtin is a pure\-Go recognizer meant to carry an embedded character model (a small convolutional network) trained on sans\-serif and single\-stroke CAD lettering in Latin letters, digits and common technical symbols (° ± Ω µ Ø). It would need no files and run everywhere. It expects dark text on a light background with even lighting (see image/docscan) and reads horizontal lines; rotate the image for vertical text.
-
-- Windows uses the Windows.Media.Ocr engine built into Windows 10 and 11, called through WinRT without cgo. It needs an installed OCR language (Settings, Time and language, Language). On other systems NewWindows returns ErrUnsupported.
+Engine is the interface to a text recognizer. NewWindows gives the one that implements it here: the Windows.Media.Ocr engine built into Windows 10 and 11, called through WinRT without cgo. It needs an installed OCR language (Settings, Time and language, Language). On other systems NewWindows returns ErrUnsupported. There is no engine in pure Go yet, because no character model has been trained.
 
 Usage:
 
@@ -31,7 +27,7 @@ Positions are in pixels of the input image.
 
 ### Finding text
 
-FindText finds the blocks and lines of text in a drawing, horizontal and vertical, without reading them, so they can be cropped for any Engine (the Windows one included):
+FindText finds the blocks and lines of text in a drawing, horizontal and vertical, without reading them, so they can be cropped for any Engine (the Windows one included). It runs on every system:
 
 ```
 blocks, err := ocr.FindText(ctx, img, nil)
@@ -45,16 +41,16 @@ for _, b := range blocks {
 }
 ```
 
-Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the comparisons between ink shapes and lines, and FindText and Builtin.Recognize return ErrWorkBudget past it.
+Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the comparisons between ink shapes and lines, and FindText returns ErrWorkBudget past it.
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. Builtin has no trained model, so NewBuiltin returns ErrModel until one is added; the line finding, character splitting and network code around it have only been checked on synthetic photos of electrical drawings. It does not read handwriting, joined scripts or non\-Latin text. Windows has not been run on Windows yet. Its tests cover the error paths, the no\-model state, and the Builtin pipeline run with an untrained all\-zero stand\-in network (so they check that it runs safely, not what it reads). FindText has been tested on synthetic drawings only.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. Windows has not been run on Windows yet. FindText has been tested on synthetic drawings only.
+
+The package holds the unfinished parts of a pure\-Go engine (line reading, character splitting and a small convolutional network), meant for sans\-serif and single\-stroke CAD lettering. No model has been trained, so it is not part of the API. The tests run it with an all\-zero stand\-in network, so they check that it runs safely, not what it reads.
 
 ### Known issues
 
-- Builtin is unreachable today: NewBuiltin returns ErrModel until a trained model is added.
-- Builtin.Recognize checks ctx during line finding and between text lines, not within a line.
 - FindText cannot tell which way vertical text reads (up or down). A shape that fits a horizontal and a vertical line goes with the line whose shapes are taller across it (median), so text set in characters as wide as they are tall or wider (a column of W, M or wide symbols) can come out in the wrong direction.
 - The Windows engine has never been run on Windows.
 - The licences of the fonts used for training are an open question to settle before any model is merged.
@@ -64,7 +60,7 @@ The Python scripts in tools/train generate training samples and train the model 
 <details><summary>Example</summary>
 <p>
 
-Pick an engine: the builtin one when it has a model, else the system one.
+Read a scan with the engine built into Windows.
 
 ```go
 package main
@@ -79,13 +75,13 @@ import (
 )
 
 func main() {
-	var eng ocr.Engine
-	if b, err := ocr.NewBuiltin(nil); err == nil {
-		eng = b
-	} else if w, err := ocr.NewWindows(nil); err == nil {
-		eng = w
-	} else if errors.Is(err, ocr.ErrUnsupported) {
+	eng, err := ocr.NewWindows(nil)
+	if errors.Is(err, ocr.ErrUnsupported) {
 		fmt.Println("no OCR engine here")
+		return
+	}
+	if err != nil {
+		fmt.Println(err)
 		return
 	}
 	img := image.NewGray(image.Rect(0, 0, 640, 480)) // your scan
@@ -109,9 +105,6 @@ func main() {
 - [Variables](<#variables>)
 - [type Block](<#Block>)
   - [func FindText(ctx context.Context, img image.Image, opt \*Options) ([]Block, error)](<#FindText>)
-- [type Builtin](<#Builtin>)
-  - [func NewBuiltin(opt \*Options) (\*Builtin, error)](<#NewBuiltin>)
-  - [func (e \*Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error)](<#Builtin.Recognize>)
 - [type Direction](<#Direction>)
   - [func (d Direction) String() string](<#Direction.String>)
 - [type Engine](<#Engine>)
@@ -150,8 +143,6 @@ var (
     ErrUnsupported = errs.Unsupported("ocr: engine not available on this system")
     // ErrTooLarge is returned for images over Options.MaxPixels.
     ErrTooLarge = errors.New("ocr: image too large")
-    // ErrModel is returned when the embedded model cannot be loaded.
-    ErrModel = errors.New("ocr: bad model")
 )
 ```
 
@@ -188,7 +179,7 @@ func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, erro
 
 FindText finds the blocks and lines of text in img, both horizontal and vertical, without reading them. It is meant for flattened drawings and scans with dark text on a light background (see image/docscan), in front of any Engine: crop each block or line from the image and pass the crop to Recognize.
 
-It uses Options.MaxPixels, MinHeight, MaxHeight (the cap height range of text to find) and MaxWork; MinConfidence and Language are ignored. A nil opt gives the defaults.
+It uses Options.MaxPixels, MinHeight, MaxHeight (the cap height range of text to find) and MaxWork; Language is ignored. A nil opt gives the defaults.
 
 FindText cannot tell vertical text that reads bottom to top (turned 90° counterclockwise, the usual drawing convention) from text that reads top to bottom. Rotate a Vertical crop 90° clockwise before recognizing it, and the other way if that reads nothing useful. An ink shape that fits both a horizontal and a vertical line goes with the one whose shapes measure the larger median cap height across it (characters are taller than they are wide), so the direction does not depend on how many lines are stacked; a Vertical line needs at least two shapes, so a single character is always Horizontal. Text of characters as wide as they are tall (or wider, such as a column of W) can come out in the wrong direction.
 
@@ -247,35 +238,6 @@ vertical (200,60)-(220,112) 1 line(s)
 
 </p>
 </details>
-
-<a name="Builtin"></a>
-## type Builtin
-
-Builtin is the pure\-Go engine. It is safe for concurrent use.
-
-```go
-type Builtin struct {
-    // contains filtered or unexported fields
-}
-```
-
-<a name="NewBuiltin"></a>
-### func NewBuiltin
-
-```go
-func NewBuiltin(opt *Options) (*Builtin, error)
-```
-
-NewBuiltin returns the pure\-Go engine. It fails with ErrModel if the embedded model is missing or damaged. No model has been trained yet, so for now it always returns ErrModel.
-
-<a name="Builtin.Recognize"></a>
-### func (\*Builtin) Recognize
-
-```go
-func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error)
-```
-
-Recognize reads the horizontal text lines in img. Positions are in img's own coordinates (relative to the parent for a SubImage). It returns ErrTooLarge for images over Options.MaxPixels, ErrWorkBudget when finding the lines needs more than Options.MaxWork comparisons, an error wrapping ctx.Err() when ctx ends, and an error for a nil or malformed image.
 
 <a name="Direction"></a>
 ## type Direction
@@ -407,17 +369,13 @@ type Options struct {
     // MinHeight and MaxHeight bound the cap height of text to read, in
     // pixels. Zero or negative means 6 and 200.
     MinHeight, MaxHeight float64
-    // MinConfidence drops characters the model is less sure of (0 to
-    // 1). Zero or negative means 0.3. Builtin only.
-    MinConfidence float64
     // Language is the BCP-47 tag of the language to read, such as
     // "en-US". Empty means the user's profile languages. Windows only.
     Language string
     // MaxWork limits the work of finding the text layout, counted in
     // comparisons between ink shapes and between lines; past it
-    // FindText and Builtin.Recognize return ErrWorkBudget. Zero means
-    // DefaultMaxWork. A negative value means no limit, for trusted images
-    // only: a page crowded with small shapes can then keep a call busy for
+    // FindText returns ErrWorkBudget. Zero means DefaultMaxWork. A
+    // negative value means no limit, for trusted images only: a page crowded with small shapes can then keep a call busy for
     // minutes, stopped only by its context. Windows ignores it.
     MaxWork int
 }

@@ -56,14 +56,23 @@ Linux)
 	# a venv, from a requirements file pinned with hashes, not as root.
 	if command -v python3 >/dev/null; then
 		[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_MAILMSG_PYTHON=1" >>"$GITHUB_ENV"
-		venv="${RUNNER_TEMP:-/tmp}/radgo-mail-venv"
 		req="$(dirname "$0")/../radlib/internal/interop/requirements-mail.txt"
-		python3 -m venv "$venv" >/dev/null 2>&1 &&
+		# Never a fixed name under /tmp: another user could have made it,
+		# and its python would run as us.
+		if [ -n "${RUNNER_TEMP:-}" ]; then
+			venv="$RUNNER_TEMP/radgo-mail-venv"
+		else
+			venv=$(mktemp -d) || venv=
+		fi
+		if [ -n "$venv" ] && python3 -m venv "$venv" >/dev/null 2>&1; then
 			"$venv/bin/python" -m pip install -q --require-hashes -r "$req" >/dev/null 2>&1 ||
-			warn "aiosmtpd install failed"
-		if "$venv/bin/python" -I -c "import aiosmtpd" 2>/dev/null; then
-			[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_SMTP_AIOSMTPD=1" >>"$GITHUB_ENV" &&
-				echo "RADLIB_PYTHON=$venv/bin/python" >>"$GITHUB_ENV"
+				warn "aiosmtpd install failed"
+			if "$venv/bin/python" -I -c "import aiosmtpd" 2>/dev/null; then
+				[ -n "${GITHUB_ENV:-}" ] && echo "RADLIB_SMTP_AIOSMTPD=1" >>"$GITHUB_ENV" &&
+					echo "RADLIB_PYTHON=$venv/bin/python" >>"$GITHUB_ENV"
+			fi
+		else
+			warn "aiosmtpd install failed: no venv"
 		fi
 	fi
 	# LibreOffice for radlib/doc's interop tests (radgo #9). Writer and

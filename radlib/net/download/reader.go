@@ -47,7 +47,11 @@ type ReaderOptions struct {
 
 	// Header holds extra request header fields, such as Authorization
 	// or User-Agent, sent with every request. Range, If-Range and
-	// Accept-Encoding are set by the package and override these.
+	// Accept-Encoding are set by the package and override these. On a
+	// redirect to a host that is neither the first one nor a subdomain
+	// of it, net/http drops Authorization and Cookie but not other
+	// fields: for a token in a field of its own, set
+	// Client.CheckRedirect.
 	Header http.Header
 
 	// Retry is the retry policy for network errors and transient

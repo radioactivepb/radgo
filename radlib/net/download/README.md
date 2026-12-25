@@ -23,6 +23,8 @@ A validator is only as good as the server's: two versions of a file that it give
 
 Network errors and transient statuses (408, 429, 5xx) are retried with net/retry, honouring Retry\-After; each retry resumes from the bytes already written, and the backoff starts over whenever an attempt got further than any before it. Options.Limiter caps the bandwidth (a net/retry Limiter, so one limiter can be shared by several downloads), and Options.OnProgress reports bytes, rate and estimated time left.
 
+There is no timeout of its own: a server that stops sending without closing is waited for until ctx ends (for a Reader, until Close). Bound it with ctx.
+
 Verification is by Subresource Integrity metadata (web/sri, such as "sha384\-..."), by any hash.Hash and expected sum, or both. The hashes are fed as the data arrives (and from the ".part" file on resume), so there is no second read of the file. A file that fails verification is deleted with its ".part" file.
 
 ToDir names the file from the response: the Content\-Disposition filename (RFC 6266, with RFC 8187 filename\* preferred), else the last segment of the URL path, made safe by SafeName and numbered "name (1).ext" when the folder already has one. ParseDisposition and SafeName are exported for apps that choose the name themselves.
@@ -222,7 +224,10 @@ type Options struct {
 
     // Header holds extra request header fields, such as Authorization or
     // User-Agent, sent with every request. Range, If-Range and
-    // Accept-Encoding are set by the package and override these.
+    // Accept-Encoding are set by the package and override these. On a
+    // redirect to a host that is neither the first one nor a subdomain of
+    // it, net/http drops Authorization and Cookie but not other fields: for
+    // a token in a field of its own, set Client.CheckRedirect.
     Header http.Header
 
     // Retry is the retry policy for network errors and transient
@@ -458,7 +463,11 @@ type ReaderOptions struct {
 
     // Header holds extra request header fields, such as Authorization
     // or User-Agent, sent with every request. Range, If-Range and
-    // Accept-Encoding are set by the package and override these.
+    // Accept-Encoding are set by the package and override these. On a
+    // redirect to a host that is neither the first one nor a subdomain
+    // of it, net/http drops Authorization and Cookie but not other
+    // fields: for a token in a field of its own, set
+    // Client.CheckRedirect.
     Header http.Header
 
     // Retry is the retry policy for network errors and transient

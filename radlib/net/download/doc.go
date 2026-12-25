@@ -39,6 +39,10 @@
 // one limiter can be shared by several downloads), and Options.OnProgress
 // reports bytes, rate and estimated time left.
 //
+// There is no timeout of its own: a server that stops sending without
+// closing is waited for until ctx ends (for a Reader, until Close). Bound it
+// with ctx.
+//
 // Verification is by Subresource Integrity metadata (web/sri, such as
 // "sha384-..."), by any hash.Hash and expected sum, or both. The hashes
 // are fed as the data arrives (and from the ".part" file on resume), so

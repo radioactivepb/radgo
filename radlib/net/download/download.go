@@ -77,7 +77,10 @@ type Options struct {
 
 	// Header holds extra request header fields, such as Authorization or
 	// User-Agent, sent with every request. Range, If-Range and
-	// Accept-Encoding are set by the package and override these.
+	// Accept-Encoding are set by the package and override these. On a
+	// redirect to a host that is neither the first one nor a subdomain of
+	// it, net/http drops Authorization and Cookie but not other fields: for
+	// a token in a field of its own, set Client.CheckRedirect.
 	Header http.Header
 
 	// Retry is the retry policy for network errors and transient
@@ -566,8 +569,12 @@ func (j *job) attempt(ctx context.Context) error {
 			return errors.New("download: server sent a range that was not asked for")
 		}
 		start, end, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if !ok || start != j.from || (size >= 0 && end != size-1) ||
-			(size >= 0 && j.val.length >= 0 && size != j.val.length) || j.val.conflicts(resp) {
+		if ok && size < 0 {
+			size = j.val.length // "/*": as the file was when we began it
+		}
+		// Without a size, the end of the file cannot be told from a part.
+		if !ok || size < 0 || start != j.from || end != size-1 ||
+			(j.val.length >= 0 && size != j.val.length) || j.val.conflicts(resp) {
 			return j.startOver() // not the rest of the file we have part of
 		}
 		if j.from < j.off { // asked only whether the file is unchanged

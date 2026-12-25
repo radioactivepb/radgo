@@ -12,8 +12,8 @@ const (
 	createBreakawayFromJob = 0x01000000
 	createNoWindow         = 0x08000000
 
-	jobObjectBasicLimitInformation = 2
-	jobObjectLimitBreakawayOK      = 0x00000800
+	jobObjectExtendedLimitInformation = 9
+	jobObjectLimitBreakawayOK         = 0x00000800
 )
 
 // detach gives cmd its own process group and console, and takes it out of
@@ -39,14 +39,15 @@ func detach(cmd *exec.Cmd) error {
 // mayBreakAway reports whether this process is in a job that lets a child
 // leave it. Asking to leave one that does not fails the start.
 func mayBreakAway() bool {
-	// JOBOBJECT_BASIC_LIMIT_INFORMATION: two 64-bit times, then
-	// LimitFlags; 64 bytes, or 48 in a 32-bit program.
-	var info [8]uint64
-	size := uintptr(48)
+	// The flag is only documented for JOBOBJECT_EXTENDED_LIMIT_INFORMATION:
+	// two 64-bit times, then LimitFlags; 144 bytes, or 112 in a 32-bit
+	// program.
+	var info [18]uint64
+	size := uintptr(112)
 	if ptrSize == 8 {
-		size = 64
+		size = 144
 	}
-	r, _, _ := procQueryInformationJobObject.Call(0, jobObjectBasicLimitInformation,
+	r, _, _ := procQueryInformationJobObject.Call(0, jobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info[0])), size, 0)
 	return r != 0 && uint32(info[2])&jobObjectLimitBreakawayOK != 0
 }

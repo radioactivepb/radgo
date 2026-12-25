@@ -277,3 +277,37 @@ func TestSettingsRowDescriptionKeepsOwn(t *testing.T) {
 		t.Errorf("row's description not followed: %q", sw.formDesc)
 	}
 }
+
+// In a right-to-left view the sidebar's titles are at the right, whatever
+// their own direction.
+func TestSettingsSidebarTitlesAtRight(t *testing.T) {
+	for _, title := range []string{"General", "כללי", "عام"} {
+		v := NewSettingsView()
+		v.AddPage(title, nil)
+		v.AddPage("x", nil)
+		v.SetDirection(DirRTL)
+		r, h := newTestRoot(t, 700, 400, v)
+		v.SetPage(1) // the first row unselected: a plain background
+		r.Layout()
+		row := v.sidebar.WindowRect()
+		row.H = v.sidebar.Theme().ControlHeight
+		fb := h.Framebuffer()
+		r.Paint(fb)
+		bg := fb.At(int(row.X+row.W/2), int(row.Y)+4)
+		lo, hi := -1, -1
+		for x := int(row.X) + 6; x < int(row.X+row.W)-6; x++ {
+			for y := int(row.Y) + 6; y < int(row.Y+row.H)-6; y++ {
+				if fb.At(x, y) != bg {
+					if lo < 0 {
+						lo = x
+					}
+					hi = x
+					break
+				}
+			}
+		}
+		if lo < 0 || float64(lo)-row.X < row.X+row.W-float64(hi) {
+			t.Errorf("%q: drawn at %d..%d in a row from %v to %v", title, lo, hi, row.X, row.X+row.W)
+		}
+	}
+}

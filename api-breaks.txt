@@ -43,6 +43,7 @@ radlib/app/pack: FlatpakOptions.RuntimeVersion: empty (and nil options) means "2
 radlib/script/js/ast: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/script/js/ast — v0.7.0 — no parser or engine builds its trees yet (API.md keeps such designs out of the public tree)
 radlib/web/fetch: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/fetch — v0.7.0 — it has no loader, so it cannot load anything
 radlib/web/origin: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/origin — v0.7.0 — not ready for use in applications, and only web/fetch used it
+radlib/text/ocr: NewBuiltin and Builtin and ErrModel and Options.MinConfidence: removed — v0.7.0 — no character model exists, so NewBuiltin always returned ErrModel
 
 # radgo 0.7: marks that the package doc of radui/window had in words only.
 radui/window: App.NewCursor: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too

@@ -139,12 +139,16 @@ func (d *Device) open(o Options) error {
 	}
 	if o.Software && strings.Contains(softwareName, o.Name) {
 		d.info.Name, d.info.Software, d.lim = softwareName, true, softwareLimits
-		return d.create(0, driverWARP, o.Log != nil)
+		err := d.create(0, driverWARP, o.Log != nil)
+		if err == nil {
+			hadCard.Store(true)
+		}
+		return err
 	}
 	if failed == nil {
-		failed = errNoCard
+		failed = ErrNoCard
 		if o.Name != "" {
-			failed = fmt.Errorf("%w with %q in its name", errNoCard, o.Name)
+			failed = fmt.Errorf("%w with %q in its name", ErrNoCard, o.Name)
 		}
 	}
 	return failed

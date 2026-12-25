@@ -3,6 +3,7 @@ package d3d11
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"math"
 	"math/rand/v2"
@@ -604,7 +605,33 @@ func TestOpen(t *testing.T) {
 	if _, err := Open(Options{Software: true, Name: "no such card"}); err == nil || !strings.Contains(err.Error(), "no such card") {
 		t.Errorf("Open = %v", err)
 	}
-	if !Passing(ErrReset) || Passing(errors.New("something else")) {
-		t.Error("Passing is wrong")
+	// What an error of Open means before and after a card has opened.
+	had := hadCard.Load()
+	defer hadCard.Store(had)
+	hr := func(code uint32) error {
+		return fmt.Errorf("d3d11: %w", &callError{"D3D11CreateDevice", win32.HRESULT(int32(code))})
+	}
+	const refused = 0x80004005 // E_FAIL
+	for _, z := range []struct {
+		err                                    error
+		passing, away, passingAfter, awayAfter bool
+	}{
+		{hr(deviceRemoved), true, false, true, true},
+		{hr(deviceReset), true, false, true, true},
+		{hr(deviceHung), true, false, true, false},
+		{ErrDriver, true, false, true, false},
+		{hr(outOfMemory), true, true, true, true},
+		{hr(refused), false, false, true, true},
+		{ErrNoCard, false, false, true, true},
+		{errors.New("something else"), false, false, false, false},
+	} {
+		hadCard.Store(false)
+		if p, a := Passing(z.err), Away(z.err); p != z.passing || a != z.away {
+			t.Errorf("%v: Passing %v, Away %v before a card opened", z.err, p, a)
+		}
+		hadCard.Store(true)
+		if p, a := Passing(z.err), Away(z.err); p != z.passingAfter || a != z.awayAfter {
+			t.Errorf("%v: Passing %v, Away %v after a card opened", z.err, p, a)
+		}
 	}
 }

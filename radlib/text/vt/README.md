@@ -172,6 +172,7 @@ func main() {
   - [func (s \*Screen) LastOutput() (a, b Pos, ok bool)](<#Screen.LastOutput>)
   - [func (s \*Screen) Line(y int) []Cell](<#Screen.Line>)
   - [func (s \*Screen) LinkURI(id uint16) string](<#Screen.LinkURI>)
+  - [func (s \*Screen) MainText(rows int) string](<#Screen.MainText>)
   - [func (s \*Screen) Modes() Modes](<#Screen.Modes>)
   - [func (s \*Screen) OutputAt(n int64) (a, b Pos, ok bool)](<#Screen.OutputAt>)
   - [func (s \*Screen) Placeholders(line []Cell) []PlaceholderView](<#Screen.Placeholders>)
@@ -1213,6 +1214,17 @@ func (s *Screen) LinkURI(id uint16) string
 ```
 
 LinkURI returns the URI of link id (a Cell.Link of s), or "" for none.
+
+<a name="Screen.MainText"></a>
+### func (\*Screen) MainText
+
+```go
+func (s *Screen) MainText(rows int) string
+```
+
+MainText returns the text of the last rows rows of the main screen and its history, also while a program shows the alternate screen: to save a session, for example, or to show the output before a full\-screen program. The blank rows at the end are left out and do not count. 0 or less means all rows. The text is as from Text: lines that were soft\-wrapped come whole and trailing blanks are dropped. It starts in the middle of a line when the first of the rows does.
+
+Experimental: new in 0.7.
 
 <a name="Screen.Modes"></a>
 ### func (\*Screen) Modes

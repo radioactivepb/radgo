@@ -56,16 +56,14 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. On Linux the signal was received by the real
-// code of two launchers on a private bus, and each showed the count, the
-// bar, the urgent flag and Close's clearing as sent: KDE Plasma 5.27.12's
-// task manager (its SmartLauncherItem) and the LauncherEntry code of
-// Ubuntu's dock 90ubuntu3, run under gjs 1.80 without GNOME Shell. Neither
-// was looked at on screen, and other launchers were not tried. The Windows
-// backend's calls have run on a Windows 11 PC by test, without errors;
-// nobody has looked at what they show there. On a Mac (macOS 27) the badge
-// was set and read back and the progress bar put in the Dock tile, before
-// 0.7.0; nobody has looked at the tile.
+// Experimental: nobody has looked at the Dock tile or the task bar button,
+// and the newer live test has not reported from a Mac. On Linux the signal
+// was received by the real code of KDE Plasma 5.27.12's task manager and
+// Ubuntu's dock 90ubuntu3 on a private bus, and each showed it as sent;
+// neither was looked at on screen, and other launchers were not tried. On a
+// Windows 11 x64 PC the live test's calls all succeeded. On a Mac (Apple
+// silicon, macOS 27) an earlier run set the badge, read it back and put the
+// progress bar in the Dock tile.
 package launcher
 
 import (

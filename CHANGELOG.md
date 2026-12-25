@@ -47,6 +47,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
 - text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
+- sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported. File types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
+- sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`). On Linux, cores and threads are counted rightly on POWER, ARM and s390x.
+- sys/volume is Stable, but for `Eject`, which now unmounts every mount of a file system and returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged. btrfs and encrypted volumes on removable drives are `Removable`, `Mount`, `Unmount` and `Eject` follow links to devices, and on macOS `Containing` returns the volume a file is really on (#598).
+- sys/power is Stable, but for `Sleeping`, `Resumed` and `Event.Slept` (behaviour): `Watch` no longer takes a stall of a few seconds for a sleep, without logind `Inhibit` returns `ErrUnsupported`, on unsupported systems `Read` returns `ErrUnsupported` instead of an empty status, and `State.String` no longer panics for a value out of range. `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME's and Xfce's automatic suspend.
 - sys/thumbnail is Stable: thumbnails made by KDE and by Xfce's Tumbler are found, and a named pipe or unreadable entry in the cache no longer hangs or fails `Thumbnail`.
 - sys/icontheme is Stable and picks files as GTK and KDE do: a missing size shrinks a larger icon, `UserTheme` is right on KDE and on unchanged desktops, themes installed later are found, and `Theme.MaxFileSize` is new.
 - sys/assoc: default programs agree with GIO: choices under a type's alias and programs in subfolders count, hidden or uninstalled programs are skipped, the user's programs come first and gnome-mimeapps.list adds no associations.
@@ -70,19 +74,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/svg (#609): a path with a comma between the sets of numbers of a command is no longer cut off there; about half of the OpenMoji drawings lost parts of their outlines.
 - doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
 - sys/pty (#606): `SetReadDeadline` after `Close` gives an error that matches `os.ErrClosed`.
-- sys/volume (macOS, #598): `Containing` returns the volume a file is really on; it said that files in the home folder were on the read-only system volume.
 - text/vt/keys (#594): Ctrl with a keypad key that types sends what it types, as in xterm. Ctrl and the 4 sent ^\, which ends the running program.
 - text/vt: an animation could stand still when `Animate` was called less often than all of its frames take.
 - sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
 - app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.
 - sys/idle: `Watch` reports idle under Plasma and other Wayland desktops, where `Time` now gives `ErrUnsupported` instead of 0; KDE on X11 reports the right time and no false unlock.
-- sys/power: `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME's and Xfce's automatic suspend.
-- sys/netmon: a pulled cable reports offline without NetworkManager, and Local and Limited mean what NetworkManager means.
+- sys/netmon: a pulled cable reports offline without NetworkManager, Local and Limited mean what NetworkManager means, and `Connectivity.String` no longer panics for a value out of range.
 - sys/portal, sys/screenshot: missing appearance settings are not errors, requests no longer hang when the portal restarts, and closing GNOME's picker gives `ErrCancelled`.
 - sys/recent: KDE programs and this package no longer lose each other's entries.
-- sys/mimeinfo: file types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
-- sys/volume (Linux): btrfs and encrypted volumes on removable drives are `Removable`, and `Mount`, `Unmount` and `Eject` follow links to devices.
-- sys/sysinfo (Linux): cores and threads are counted rightly on POWER, ARM and s390x.
 
 ### RadUI
 

@@ -38,7 +38,7 @@ What is not supported: Mount, Unmount and Eject return ErrUnsupported on macOS a
 
 ### Status
 
-Experimental: on Linux (kernel 6.18, in a virtual machine) the list, free space and Containing were compared with findmnt and df, and Watch was run over mounts, remounts and unmounts of tmpfs, ramfs, ext4 and bind mounts in a private namespace. Mount, Unmount and Eject were run against UDisks2 2.10.1 and polkit 124 on a private bus, on ext4 loop devices: mounted and not mounted, busy and forced, several partitions on one drive, a user who is not allowed. Without udevd there, UDisks2 was told about the devices by hand and took about 20 seconds for each change. No physical drive was used, so ejecting a medium and powering a drive off have only met a fake, as have encrypted volumes. Labels were checked with links named as udev names them, the removable flag by setting it on a loop device. The Windows code has listed volumes and read free space on a Windows 11 PC; no change was seen by Watch there. On a Mac (Apple silicon, macOS 27) the list, free space and change notifications ran with disk images, before 0.7.0. Other systems return ErrUnsupported.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). On Linux (kernel 6.18, a virtual machine) the list, free space and Containing were compared with findmnt and df, Watch was run over mounts and unmounts, and Mount, Unmount and Eject against UDisks2 2.10.1 and polkit 124 on loop devices and a fake; no physical drive was used, so Eject is Experimental. On a Windows 11 x64 PC the list and free space agreed with the system's own tools; Watch on Windows has never been seen to report a change. On a Mac (Apple silicon, macOS 27) the list, free space, Containing and Watch over a disk image agreed with mount, df and diskutil. Other systems return ErrUnsupported.
 
 ## Index
 
@@ -108,7 +108,11 @@ var (
 func Eject(ctx context.Context, device string, opt *Options) error
 ```
 
-Eject makes the drive that holds device safe to remove, as a file manager's "Eject" or "Safely remove" does: it unmounts every file system on the drive (any of its partitions, and file systems inside encrypted partitions, which it then locks), ejects the medium if the drive can eject (an optical disc, some card readers), and powers the drive off if the system allows it (USB drives). Once Eject returns nil the drive may be unplugged, even when it could not be powered off. device may be the whole drive or any partition on it. opt may be nil. Eject returns ErrNotFound, ErrBusy, ErrNotAuthorized, or ErrUnsupported for a device on no drive (a loop device), on systems other than Linux, or without UDisks2.
+Eject makes the drive that holds device safe to remove, as a file manager's "Eject" or "Safely remove" does: it unmounts every file system on the drive (any of its partitions, and file systems inside encrypted partitions, which it then locks) everywhere it is mounted, ejects the medium if the drive can eject (an optical disc, some card readers), and powers the drive off if the system allows it (USB drives). Once Eject returns nil the drive may be unplugged, even when it could not be powered off. device may be the whole drive or any partition on it. opt may be nil. Eject returns ErrNotFound, ErrBusy, ErrNotAuthorized, or ErrUnsupported for a device on no drive (a loop device), on systems other than Linux, or without UDisks2.
+
+ErrBusy also means that something else still uses the drive: swap on it, or a device built on it (LVM, software RAID), which Eject does not take down, with or without opt.Force; or the system says the drive is busy when asked to power it off. With opt.Force files still open are cut off, and what their programs had not written yet can be lost.
+
+Experimental: no physical drive has been ejected or powered off; encrypted drives only met a fake.
 
 <a name="Mount"></a>
 ## func Mount

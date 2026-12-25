@@ -40,24 +40,24 @@
 //
 // # Status
 //
-// Experimental: on Linux the battery was compared with UPower 1.90.3 over
-// made-up power supplies (no real battery); power saver mode was read from
-// power-profiles-daemon 0.21 and through xdg-desktop-portal 1.18;
-// inhibitors were checked in systemd-logind 255, GNOME's session manager
-// 46 and KDE's PowerDevil 5.27. Sleep events have only come from a fake
-// logind: no machine was suspended. On a Mac (Apple silicon, macOS 27)
-// reading the battery and power saver mode and holding an idle inhibitor
-// worked, before 0.7.0; sleep and wake, noticed there by polling, have not
-// been tried. The Windows backend is new in 0.3; its tests run on GitHub's
-// Windows machines, and a change between charger and battery was seen by
-// hand on Windows 11. Sleep and resume have not been tried. On systems
-// with Modern Standby, Windows may not send the suspend and resume
-// messages, and such a sleep is then not reported. On other systems Read
-// returns an empty Status with a nil error rather than ErrUnsupported.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). On Linux the battery was compared with UPower
+// 1.90.3 over made-up power supplies (no real battery), power saver mode
+// read from power-profiles-daemon 0.21 and the portal, and inhibitors
+// checked in systemd-logind 255, GNOME's session manager 46 and KDE's
+// PowerDevil 5.27. On a Windows 11 x64 PC and a Mac (Apple silicon,
+// macOS 27) the status and inhibitors agreed with the system's own tools,
+// and on Windows a change between charger and battery was seen by hand.
+// No real suspend or resume has been tried on any system, so Sleeping,
+// Resumed and Event.Slept are Experimental. On systems with Modern Standby,
+// Windows may not send the suspend and resume messages, and such a sleep
+// is then not reported. On other systems Read and Inhibit return
+// ErrUnsupported.
 package power
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -77,7 +77,11 @@ const (
 
 // String returns the State as readable text.
 func (s State) String() string {
-	return [...]string{"unknown", "charging", "discharging", "full", "not charging"}[s]
+	names := [...]string{"unknown", "charging", "discharging", "full", "not charging"}
+	if s < 0 || int(s) >= len(names) {
+		return fmt.Sprintf("State(%d)", int(s))
+	}
+	return names[s]
 }
 
 // Battery is one battery of the system (not of a mouse or headset).
@@ -120,9 +124,13 @@ type EventKind int
 const (
 	// Sleeping: the system is about to suspend (Linux with logind,
 	// Windows).
+	//
+	// Experimental: no real suspend has been tried on any system.
 	Sleeping EventKind = iota
 	// Resumed: the system woke up. Event.Slept says for how long, when
 	// known.
+	//
+	// Experimental: no real suspend has been tried on any system.
 	Resumed
 	// Changed: the power status changed (Event.Status).
 	Changed
@@ -132,7 +140,10 @@ const (
 type Event struct {
 	Kind   EventKind
 	Status Status
-	Slept  time.Duration
+	// Slept is how long a Resumed event's sleep was, or 0 when unknown.
+	//
+	// Experimental: no real suspend has been tried on any system.
+	Slept time.Duration
 }
 
 // ErrUnsupported is returned where the system offers no way to do
@@ -193,8 +204,12 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 					last = st
 					send(Event{Kind: Changed, Status: st})
 				}
-			case now := <-tick.C:
-				wall := time.Now().Round(0)
+			case <-tick.C:
+				// The time now, not the tick's: the ticker gives the time
+				// it was due, so a stall (a stopped process, a slow
+				// receiver) would look like sleep.
+				now := time.Now()
+				wall := now.Round(0)
 				slept := wall.Sub(lastWall) - now.Sub(lastMono)
 				lastWall, lastMono = wall, now
 				if slept > 3*time.Second {

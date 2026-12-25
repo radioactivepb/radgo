@@ -101,17 +101,14 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. The Linux side was compared with gio 2.80 on
-// Ubuntu 24.04 with shared-mime-info 2.4: the types of 105,000 real files,
-// devices and links, of 143,000 links giving those files names that need
-// their content read, and of 390,000 names made from the database's globs
-// in odd spellings; the descriptions of all 1,306 types and aliases in
-// eleven languages; and IsA for 731,000 pairs. Apart from the cases listed
-// under "Where GIO answers differently" the answers agree. It has not been
-// compared on another distribution or database version, or on the BSDs.
-// The Windows registry code has run on a Windows 11 PC for .txt, .png and
-// .pdf. The macOS Uniform Type Identifier code answered for common file
-// types on macOS 27, before 0.7.0. Changes to the database are noticed by
-// the package-level functions within CheckInterval; a DB from Open does
-// not change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). On Linux the answers agree with gio 2.80
+// (shared-mime-info 2.4, Ubuntu 24.04) on 105,000 real files, 390,000
+// names, the descriptions of all types in eleven languages and 731,000 IsA
+// pairs, apart from the cases under "Where GIO answers differently"; other
+// distributions, database versions and the BSDs were not compared. On a
+// Windows 11 x64 PC the answers for common file types agree with the
+// registry, and on a Mac (Apple silicon, macOS 27) with Uniform Type
+// Identifiers. The package-level functions notice changes to the system's
+// database within 5 seconds; a DB from Open does not change.
 package mimeinfo

@@ -57,6 +57,7 @@ type wlBackend struct {
 	// Mutter and Weston refuse a release's or an enter's serial and
 	// dismiss the popup or ignore the drag (#215).
 	pressSerial uint32 // of the latest pointer button press
+	pressButton uint32 // which button that was
 	grabSerial  uint32 // of the latest button or key press, for popup grabs
 
 	windows map[uint32]*wlWindow // by wl_surface id
@@ -362,6 +363,7 @@ type wlWindow struct {
 	// means SetSize changed the size since (wlmonitor_linux.go).
 	cfgW, cfgH int
 	sizeSet    bool
+	geoms      wlGeoms             // window geometries that a late configure can repeat
 	icons      []*wayland.ShmImage // buffers of the icon set last
 	mon        uint32              // output object id of Monitor, 0 none
 	subpix     Subpixel            // the last answer of subpixel
@@ -421,6 +423,7 @@ type wlWindow struct {
 	popupW, popupH int // window geometry size
 	pendX, pendY   int // from xdg_popup.configure, relative to the parent's geometry
 	dismissed      bool
+	grabbed        bool        // has an xdg_popup grab (grabFree)
 	early          *earlyPopup // until a popup that waits for its parent is configured
 	repositions    uint32
 }
@@ -754,6 +757,7 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	}
 	sb := ww.cur
 	ww.cur = nil
+	ww.leaveOutside()
 	if ww.roleless() {
 		// No role, so nothing may be attached. The buffer's contents
 		// are no frame the age count knows.
@@ -857,6 +861,9 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 		return err
 	}
 	ww.geomWaits = false
+	if ww.top != nil {
+		ww.geomShown()
+	}
 	if ww.frame.settle == frameDraws {
 		ww.awaitSettled()
 	}
@@ -1278,14 +1285,12 @@ type heldButton struct {
 // window would never end.
 func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
 	b := ww.b
-	if ww.grab == 0 && ww.inContent && ww.w.customTitle {
-		if part, _ := ww.hit(b.ptrX, b.ptrY); part == partTitle {
-			ww.pointerMoved() // SetTitleBarAreas changed what is under the pointer
-		}
-	}
 	if ww.grab == 0 && !ww.inContent {
 		ww.decoButton(serial, button, pressed)
 		return
+	}
+	if ww.grab == 0 && !pressed {
+		return // of a press whose release the app has had, at the start of a drag
 	}
 	var btn Button
 	switch button {
@@ -1346,11 +1351,18 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 	p.OnButton = func(serial, _, button, state uint32) {
 		b.serial = serial
 		if state == wayland.ButtonPressed {
-			b.pressSerial, b.grabSerial = serial, serial
+			b.pressSerial, b.grabSerial, b.pressButton = serial, serial, button
+		} else if b.dragging() && button == b.pressButton {
+			// The compositor keeps the release that ends a drag: it had
+			// sent this one before it read start_drag, and ignored that.
+			b.clip.dnd.src.OnCancelled()
 		}
 		ww := b.ptrFocus
 		if ww == nil {
 			return
+		}
+		if part, _ := ww.hit(b.ptrX, b.ptrY); part == partContent && !ww.inContent && ww.grab == 0 && state == wayland.ButtonPressed {
+			ww.pointerMoved() // it hasn't moved since a drag that ended over ww
 		}
 		ww.pointerButton(serial, button, state == wayland.ButtonPressed)
 	}

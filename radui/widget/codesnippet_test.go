@@ -15,7 +15,7 @@ import (
 // Stops may nest.
 func codeSnip(s string) Snippet {
 	var text strings.Builder
-	ranges := map[byte][][2]int{}
+	ranges := map[byte][]SnippetRange{}
 	type open struct {
 		n     byte
 		start int
@@ -27,12 +27,12 @@ func codeSnip(s string) Snippet {
 		case strings.HasPrefix(s[i:], "«"):
 			n := s[i+len("«")]
 			stack = append(stack, open{n, text.Len(), len(ranges[n])})
-			ranges[n] = append(ranges[n], [2]int{})
+			ranges[n] = append(ranges[n], SnippetRange{})
 			i += len("«") + 2
 		case strings.HasPrefix(s[i:], "»"):
 			o := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			ranges[o.n][o.at] = [2]int{o.start, text.Len()}
+			ranges[o.n][o.at] = SnippetRange{o.start, text.Len()}
 			i += len("»")
 		default:
 			text.WriteByte(s[i])
@@ -448,7 +448,7 @@ func TestCodeEditorSnippetIME(t *testing.T) {
 func TestCodeEditorSnippetTextForms(t *testing.T) {
 	c, r, h := newTestCode(t, "  a\r\nb")
 	c.UseTabs = true
-	c.InsertSnippet(3, 3, Snippet{Text: "{\r\n\t\n}", Stops: []SnippetStop{{Ranges: [][2]int{{4, 4}}}}})
+	c.InsertSnippet(3, 3, Snippet{Text: "{\r\n\t\n}", Stops: []SnippetStop{{Ranges: []SnippetRange{{4, 4}}}}})
 	wantSnip(t, c, "  a{\r\n  \t[]\r\n  }\r\nb")
 	// A stop over several lines, and one in a line laid out in chunks.
 	long := strings.Repeat("ab ", codeLongLine)
@@ -478,10 +478,10 @@ func TestCodeEditorSnippetBadInput(t *testing.T) {
 
 	c, r, h := newTestCode(t, "héllo")
 	c.InsertSnippet(-5, 99, Snippet{Text: "é€", Stops: []SnippetStop{
-		{Ranges: [][2]int{{-1, 2}, {3, 1}, {0, 99}}},
-		{Ranges: [][2]int{{1, 3}, {0, 5}, {0, 5}, {0, 2}}},
+		{Ranges: []SnippetRange{{-1, 2}, {3, 1}, {0, 99}}},
+		{Ranges: []SnippetRange{{1, 3}, {0, 5}, {0, 5}, {0, 2}}},
 		{},
-		{Ranges: [][2]int{{5, 5}}},
+		{Ranges: []SnippetRange{{5, 5}}},
 	}})
 	if c.Text() != "é€" {
 		t.Fatalf("text %q", c.Text())
@@ -492,7 +492,7 @@ func TestCodeEditorSnippetBadInput(t *testing.T) {
 	// Very many stops are cut off, keeping the last.
 	many := Snippet{Text: strings.Repeat("a", 3000)}
 	for i := range 3000 {
-		many.Stops = append(many.Stops, SnippetStop{Ranges: [][2]int{{i, i + 1}}})
+		many.Stops = append(many.Stops, SnippetStop{Ranges: []SnippetRange{{i, i + 1}}})
 	}
 	c.SetText("")
 	c.InsertSnippet(0, 0, many)
@@ -515,7 +515,7 @@ func TestCodeEditorSnippetBadInput(t *testing.T) {
 			var st SnippetStop
 			for range rng.Intn(4) {
 				a := rng.Intn(text.Len() + 2)
-				st.Ranges = append(st.Ranges, [2]int{a, a + rng.Intn(6)*rng.Intn(2)})
+				st.Ranges = append(st.Ranges, SnippetRange{a, a + rng.Intn(6)*rng.Intn(2)})
 			}
 			s.Stops = append(s.Stops, st)
 		}
@@ -815,8 +815,8 @@ func TestCodeEditorSnippetMirrorCompletion(t *testing.T) {
 func TestCodeEditorSnippetChoiceProgramText(t *testing.T) {
 	c, r, _ := newTestCode(t, "")
 	c.InsertSnippet(0, 0, Snippet{Text: "f(x)", Stops: []SnippetStop{
-		{Ranges: [][2]int{{2, 3}}, Choices: []string{"x", "choice"}},
-		{Ranges: [][2]int{{4, 4}}},
+		{Ranges: []SnippetRange{{2, 3}}, Choices: []string{"x", "choice"}},
+		{Ranges: []SnippetRange{{4, 4}}},
 	}})
 	c.Replace(3, 3, "+1") // taken into the stop and its selection
 	wantSnip(t, c, "f([x+1])")

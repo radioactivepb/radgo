@@ -112,6 +112,7 @@ func (ww *wlWindow) beginFrame() FrameCanvas {
 // presentRender is present for a frame of the Renderer.
 func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 	g := &ww.gpu
+	ww.leaveOutside()
 	if ww.roleless() {
 		g.canvas = nil
 		g.r.Drop()

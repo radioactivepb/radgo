@@ -134,10 +134,10 @@ type dialogResult struct {
 // dialog refuses them (a printer that is gone), it starts again from
 // the defaults.
 func dialog(ctx context.Context, o *Options) (*dialogResult, error) {
-	prefs := prefsFromSetup(o.Setup)
-	res, err := showDialog(ctx, o, prefs)
-	if errors.Is(err, errDialogFailed) && ctx.Err() == nil && prefs != (devPrefs{}) {
-		res, err = showDialog(ctx, o, devPrefs{})
+	prefs, ranges := prefsFromSetup(o.Setup), dialogRanges(o.Setup)
+	res, err := showDialog(ctx, o, prefs, ranges)
+	if errors.Is(err, errDialogFailed) && ctx.Err() == nil && (prefs != (devPrefs{}) || ranges != nil) {
+		res, err = showDialog(ctx, o, devPrefs{}, nil)
 	}
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -153,7 +153,7 @@ type dlgMem struct {
 	ranges [maxPageRanges]pageRange
 }
 
-func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult, error) {
+func showDialog(ctx context.Context, o *Options, prefs devPrefs, ranges []pageRange) (*dialogResult, error) {
 	m := new(dlgMem)
 	pd := &m.pd
 	*pd = printDlgEx{
@@ -169,6 +169,10 @@ func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult,
 		StartPage:      startPageGeneral,
 	}
 	pd.StructSize = uint32(unsafe.Sizeof(*pd))
+	if len(ranges) > 0 {
+		pd.Flags |= pdPageNums
+		pd.NPageRanges = uint32(copy(m.ranges[:], ranges))
+	}
 	if pd.Owner == 0 {
 		// PrintDlgEx needs an owner window: a hidden one of this
 		// thread's own.
@@ -239,6 +243,7 @@ func showDialog(ctx context.Context, o *Options, prefs devPrefs) (*dialogResult,
 		res.ranges = append(res.ranges, m.ranges[:min(int(pd.NPageRanges), maxPageRanges)]...)
 	}
 	res.setup = res.paper.setup(got)
+	res.setup.Pages = setupRanges(res.ranges)
 	return res, nil
 }
 

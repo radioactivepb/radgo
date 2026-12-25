@@ -60,6 +60,7 @@ type semantic struct {
 	changes int                 // buffer changes so far
 	retries int                 // failures in a row
 	timer   func()              // stops the timer that asks, nil for none
+	timerOn *widget.Root        // whose timer it is
 	unwatch func()
 
 	cancel   func() // cancels the request that waits
@@ -150,16 +151,17 @@ func (b *Binding) semClose() {
 }
 
 // semLater asks after d. A timer that runs already stays, unless restart
-// is set.
+// is set or its window is not the editor's any more (later).
 func (b *Binding) semLater(d time.Duration, restart bool) {
-	s := &b.sem
-	if s.mode == semOff || s.timer != nil && !restart {
+	s, r := &b.sem, b.ui()
+	if s.mode == semOff || s.timer != nil && s.timerOn == r && !restart {
 		return
 	}
 	if s.timer != nil {
 		s.timer()
 	}
-	s.timer = b.r.After(d, func() {
+	s.timerOn = r
+	s.timer = r.After(d, func() {
 		s.timer = nil
 		b.semAsk()
 	})
@@ -281,7 +283,7 @@ func (b *Binding) semGiveUp() {
 func (b *Binding) semWait(cancel func()) {
 	s := &b.sem
 	s.busy, s.slow, s.gaveUp, s.cancel = true, false, false, cancel
-	s.patience = b.r.After(semPatience<<min(s.lost, semPatienceMax), func() {
+	s.patience = b.ui().After(semPatience<<min(s.lost, semPatienceMax), func() {
 		s.patience, s.slow = nil, true
 		if s.again {
 			b.semGiveUp()
@@ -668,7 +670,7 @@ func (b *Binding) semTheme() *highlight.Theme {
 	}
 	t := b.ed.Theme()
 	if t == nil {
-		t = b.r.Theme()
+		t = b.ui().Theme()
 	}
 	i := 0
 	if t.Scheme == widget.Dark {

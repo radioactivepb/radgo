@@ -272,6 +272,7 @@ func asks(t *testing.T, card *metal.Device, windows int) int {
 		case <-woken:
 			n++
 			for _, c := range cs {
+				c.full = time.Now() // or a slow machine gets to tooLong, and a new picture
 				if p, err := c.Next(size); p != nil || err != nil {
 					t.Fatal(p, err)
 				}

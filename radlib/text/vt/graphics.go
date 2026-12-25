@@ -54,6 +54,11 @@ type Placement struct {
 	line  int64
 	Col   int
 	alt   bool
+	grid  bool // the program gave its size as columns and rows
+
+	// The size and offset as placed, with the cell of that time, for
+	// SetCellPixels.
+	was struct{ w, h, x, y, cellW, cellH int }
 }
 
 // ImageView is a placement as seen in a (possibly scrolled) view.
@@ -127,9 +132,37 @@ type emptyRows struct {
 }
 
 // SetCellPixels tells the screen the size of a cell in pixels, so images
-// can be sized in cells and size queries answered.
+// can be sized in cells and size queries answered. Images that are shown
+// already get larger or smaller with the cells, so that they stay on the
+// cells they cover.
 func (s *Screen) SetCellPixels(w, h int) {
-	s.cellW, s.cellH = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
+	w, h = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
+	if w == s.cellW && h == s.cellH {
+		return
+	}
+	s.cellW, s.cellH = w, h
+	for _, p := range s.gfx.placements {
+		p.scale(w, h)
+	}
+	if len(s.gfx.placements)+len(s.gfx.virtual) > 0 {
+		s.markAllDirty()
+	}
+}
+
+// scale fits p to cells of another size. A picture keeps its proportions,
+// unless the program gave it a number of columns and rows to fill.
+func (p *Placement) scale(cellW, cellH int) {
+	o := &p.was
+	nw, dw, nh, dh := cellW, o.cellW, cellH, o.cellH
+	if !p.grid {
+		if cellW*o.cellH < cellH*o.cellW {
+			nh, dh = nw, dw
+		} else {
+			nw, dw = nh, dh
+		}
+	}
+	p.X, p.Y = mulDiv(o.x, cellW, o.cellW), mulDiv(o.y, cellH, o.cellH)
+	p.W, p.H = max(mulDiv(o.w, nw, dw), 1), max(mulDiv(o.h, nh, dh), 1)
 }
 
 // Images returns the placements visible in a view scrolled back by offset,
@@ -405,6 +438,7 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
+	p.was.w, p.was.h, p.was.x, p.was.y, p.was.cellW, p.was.cellH = p.W, p.H, p.X, p.Y, s.cellW, s.cellH
 	if p.ID != 0 && p.Image.placed > 0 {
 		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
 		s.markPlaced(old)
@@ -767,13 +801,10 @@ func (l *kittyLoader) decode(payload []byte) (*Image, error) {
 	c := &l.c
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
-	payload = bytes.TrimRight(payload, "=")
-	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
-	n, err := base64.RawStdEncoding.Decode(raw, payload)
+	raw, err := decodeChunks(payload)
 	if err != nil {
 		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
-	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
 	consume := func(int) bool { return false }
 	switch c.medium {
@@ -1111,6 +1142,7 @@ func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
 	switch {
 	case c.cols > 0 && c.rows > 0:
 		p.W, p.H = c.cols*cw-c.cx, c.rows*ch-c.cy
+		p.grid = true
 	case c.cols > 0:
 		p.W = c.cols*cw - c.cx
 		p.H = mulDiv(src.Dy(), p.W, src.Dx())
@@ -1202,4 +1234,21 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	}
 	s.markAllDirty()
+}
+
+// decodeChunks decodes base64 that is joined from the chunks of an image.
+// Most programs cut up the base64 of the whole image, but some (chafa) encode
+// each chunk on its own, with padding at its end.
+func decodeChunks(b64 []byte) ([]byte, error) {
+	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(b64)))
+	n := 0
+	for len(b64) > 0 {
+		chunk, rest, _ := bytes.Cut(b64, []byte("="))
+		m, err := base64.RawStdEncoding.Decode(raw[n:], chunk)
+		if err != nil {
+			return nil, err
+		}
+		n, b64 = n+m, bytes.TrimLeft(rest, "=")
+	}
+	return raw[:n], nil
 }

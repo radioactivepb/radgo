@@ -24,7 +24,8 @@ const (
 	MouseMotion = 32
 )
 
-// MouseFormat is how a mouse report is written.
+// MouseFormat is how a mouse report is written: vt.Modes.MouseEncoding says
+// which one the program has asked for.
 type MouseFormat uint8
 
 const (
@@ -35,24 +36,14 @@ const (
 	FormatSGRPixels                    // mode 1016: SGR with x and y in pixels
 )
 
-// EncodeMouse returns the report for a mouse event: code is a button code
-// above plus modifier and motion bits, col and row are 0-based cells, and
-// press is false for a button release. sgr selects the SGR encoding (mode
-// 1006); see EncodeMouseAs.
-func EncodeMouse(code, col, row int, press, sgr bool) []byte {
-	f := FormatX10
-	if sgr {
-		f = FormatSGR
-	}
-	return EncodeMouseAs(f, code, col, row, press)
-}
-
-// EncodeMouseAs writes a mouse report in format f. x and y are 0-based
-// cells, or pixels for FormatSGRPixels. The SGR formats tell releases
-// apart by their final byte and have no size limit; the others report
-// every release as button 3, have no wheel "releases" (nil), and the byte
-// formats can't express positions past 223 (2015 in UTF-8): nil there.
-func EncodeMouseAs(f MouseFormat, code, x, y int, press bool) []byte {
+// EncodeMouse returns the report for a mouse event in format f: code is a
+// button code above plus modifier and motion bits, x and y are 0-based
+// cells, or pixels for FormatSGRPixels, and press is false for a button
+// release. The SGR formats tell releases apart by their final byte and have
+// no size limit; the others report every release as button 3, have no wheel
+// "releases" (nil), and the byte formats can't express positions past 223
+// (2015 in UTF-8): nil there.
+func EncodeMouse(f MouseFormat, code, x, y int, press bool) []byte {
 	x, y = x+1, y+1
 	switch f {
 	case FormatSGR, FormatSGRPixels:

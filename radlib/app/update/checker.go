@@ -187,12 +187,17 @@ func (c *Checker) Next() time.Time {
 // the next check: Interval plus jitter from now, or RetryInterval plus
 // jitter if the check failed. It returns the release even if it is
 // skipped or held back by Later (a check the user asked for should show
-// it); use ShouldOffer for scheduled checks. An error saving the state
-// is returned only when the check itself succeeded.
+// it); use ShouldOffer for scheduled checks. A release older than an
+// update that is installed and awaiting restart is no update: Check then
+// returns nil and no error. An error saving the state is returned only
+// when the check itself succeeded.
 func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	rel, err := c.u.Check(ctx)
 	if err != nil && ctx.Err() != nil {
 		return rel, err // cancelled: no new schedule
+	}
+	if rel != nil && olderThanTrial(rel, c.State().Trial) != nil {
+		rel, err = nil, nil
 	}
 	now := c.now().Round(0)
 	failed := err != nil && !errors.Is(err, ErrNoAsset)
@@ -212,6 +217,17 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 		err = serr
 	}
 	return rel, err
+}
+
+// olderThanTrial returns an error if rel is older than the installed update
+// t. The Updater compares with the running version only, so without this a
+// server could put an older signed release in place of a newer one that
+// waits for the restart.
+func olderThanTrial(rel *Release, t Trial) error {
+	if t.Version != "" && Compare(rel.Version, t.Version) < 0 {
+		return fmt.Errorf("update: version %s is older than %s, which is already installed", rel.Version, t.Version)
+	}
+	return nil
 }
 
 // ShouldOffer reports whether rel should be offered without the user
@@ -323,6 +339,9 @@ func PreviousPath(target string) string {
 // Install downloads rel and applies it with Apply. progress is as for
 // Release.Install.
 func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done, total int64)) error {
+	if err := olderThanTrial(rel, c.State().Trial); err != nil {
+		return err
+	}
 	if err := rel.Download(ctx, progress); err != nil {
 		return err
 	}
@@ -333,7 +352,8 @@ func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done,
 // keeps the version it replaces at PreviousPath and records the trial
 // in the State, for Start, Healthy and Rollback. If an earlier trial is
 // still waiting for Healthy, its previous version, the last one known
-// to work, is kept instead of the trial.
+// to work, is kept instead of the trial. A release older than that trial
+// is refused.
 //
 // The new trial is saved before the swap, so that a swap is never left
 // without its trial. If the save fails, Apply changes nothing. If the
@@ -351,6 +371,9 @@ func (c *Checker) Apply(rel *Release) error {
 	c.mu.Lock()
 	old := c.st.Trial
 	c.mu.Unlock()
+	if err := olderThanTrial(rel, old); err != nil {
+		return err
+	}
 	// What the swap replaces: the earlier trial's version if there is
 	// one (installed, maybe not yet running), else the running one.
 	t := Trial{From: c.u.Version}

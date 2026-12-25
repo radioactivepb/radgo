@@ -10,7 +10,7 @@ import (
 
 // A push-to-talk key that works while other programs have focus.
 func Example() {
-	hk, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+	hk, err := hotkey.Register(context.Background(), &hotkey.Options{AppID: "org.example.App"},
 		hotkey.Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
 		hotkey.Hotkey{ID: "show", Description: "Show the main window", Keys: "Super+Shift+E"},
 	)

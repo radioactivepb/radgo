@@ -406,6 +406,41 @@ func TestViewKeyWait(t *testing.T) {
 	}
 }
 
+// An Option that the window has act as Alt chooses no character and no text
+// comes: the terminal sends Alt at once (#564).
+func TestViewOptionAsAlt(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = true
+	v, h, p := newViewH(t)
+	press := func(l window.KeyLayout, mods window.Mods) {
+		h.Root().Handle(window.KeyEvent{Key: window.KeyE, Pressed: true, Mods: mods, Layout: l})
+	}
+	asAlt := window.KeyLayout{Position: window.KeyE, Plain: 'e', Shifted: 'E', Typed: 'e'}
+	press(asAlt, window.ModAlt)
+	if got := p.take(t, 2); got != "\x1be" {
+		t.Errorf("as Alt: %q", got)
+	}
+	asAlt.Typed, asAlt.Consumed = 'E', window.ModShift
+	press(asAlt, window.ModAlt|window.ModShift)
+	if got := p.take(t, 2); got != "\x1bE" {
+		t.Errorf("as Alt, with Shift: %q", got)
+	}
+	feed(t, h, p, v, "\x1b[>1u")
+	asAlt.Typed, asAlt.Consumed = 'e', 0
+	press(asAlt, window.ModAlt)
+	if got := p.take(t, 7); got != "\x1b[101;3u" {
+		t.Errorf("as Alt, kitty: %q", got)
+	}
+	feed(t, h, p, v, "\x1b[<u")
+	chooses := window.KeyLayout{Position: window.KeyE, Plain: 'e', Shifted: 'E', Typed: '€', Consumed: window.ModAlt}
+	press(chooses, window.ModAlt)
+	h.Send(window.TextEvent{Text: "€"})
+	if got := p.take(t, 3); got != "€" {
+		t.Errorf("a character of Option's: %q", got)
+	}
+}
+
 // TestViewTyping sends keys, text, a paste and focus reports through a
 // stream, and drops the text a Ctrl key already sent.
 func TestViewTyping(t *testing.T) {

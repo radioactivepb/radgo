@@ -13,9 +13,10 @@ import (
 // Repainting only what changed.
 //
 // Everything a row shows depends on that row alone (paintRow clips it),
-// apart from what rowKey.blocks and the cursor say, so the core keeps a key for each row in view that says what the row
-// shows. After anything changes, refresh works the keys out again and
-// asks for the rows whose key is another to be repainted. When the rows
+// apart from what rowKey.blocks, rowKey.pictures and the cursor say, so the
+// core keeps a key for each row in view that says what the row shows. After
+// anything changes, refresh works the keys out again and asks for the rows
+// whose key is another to be repainted. When the rows
 // moved (new output at the end, or the user scrolling) the Root is asked
 // to copy their pixels, and only the rows that came into view and those
 // that changed are painted.
@@ -36,6 +37,7 @@ type rowKey struct {
 	marks      uint64 // a hash of the find marks on the row, 0 for none
 	link       uint16 // the hovered link, if the row has a part of it
 	blocks     uint64 // see blocksKey
+	pictures   uint64 // see picturesKey
 	// The cursor and the text an input method composes, on its row. On
 	// sized text the cursor is on all rows of the block.
 	// cursorX is the column plus one, also while the cursor is hidden:
@@ -61,6 +63,7 @@ type shownKey struct {
 type barKey struct {
 	thumb   gfx.Rect
 	hot, ok bool
+	marks   promptMarksKey
 }
 
 // shown is what the widget shows, as of the last refresh.
@@ -78,12 +81,14 @@ type shown struct {
 func (c *core) refresh() {
 	c.updateMarks()
 	c.syncBlink()
-	c.syncText()
 	if c.cw <= 0 || c.base.Root() == nil {
+		c.syncText()
 		c.shown.ok = false
 		c.base.Invalidate()
 		return
 	}
+	c.syncPictures(false)
+	c.syncText()
 	old := &c.shown
 	now := shown{ok: true, rows: c.shownNext[:0], frac: c.fracPx()}
 	now.all = shownKey{size: c.base.Size(), look: c.lookGen, cols: c.cols, rows: c.rows, edits: c.scr.HistoryEdits()}
@@ -91,7 +96,7 @@ func (c *core) refresh() {
 	a.fg, a.bg, a.cur, a.selFG, a.selBG = c.shownColors()
 	a.colors = c.ovVer
 	strip, thumb, hot, ok := c.bar.Look()
-	now.bar = barKey{thumb, hot, ok}
+	now.bar = barKey{thumb, hot, ok, c.marksKey(trackPx(strip, c.mScale))}
 	now.rows = c.rowKeys(now.rows, now.frac)
 	defer func() { c.shownNext, c.shown = old.rows, now }()
 
@@ -202,6 +207,7 @@ func (c *core) rowKeys(rows []rowKey, frac int) []rowKey {
 		if c.opt.TextSizing {
 			k.blocks = c.blocksKey(ln)
 		}
+		k.pictures = c.picturesKey(ln)
 		if ln == cursor && c.showCursor {
 			x, _ := c.scr.Cursor()
 			k.cursorX, k.cursor, k.preedit = x+1, c.cursorLook(), c.preedit

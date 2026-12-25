@@ -2,11 +2,13 @@ package xlsx
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"image/color"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,13 +19,9 @@ import (
 )
 
 // RuleType is the kind of a conditional formatting rule.
-//
-// Experimental: new in 0.3.
 type RuleType string
 
 // Rule types AddConditionalFormat supports.
-//
-// Experimental: new in 0.3.
 const (
 	RuleCellIs     RuleType = "cellIs"     // compare the cell with Formulas, by Operator
 	RuleExpression RuleType = "expression" // Formulas[0] is true for the cell
@@ -32,8 +30,6 @@ const (
 )
 
 // The other rule types AddConditionalFormat supports.
-//
-// Experimental: new in 0.6.
 const (
 	RuleIconSet           RuleType = "iconSet"           // an icon from Icons
 	RuleContainsText      RuleType = "containsText"      // the cell has Text in it
@@ -53,13 +49,9 @@ const (
 
 // TimePeriod is when the dates of a RuleTimePeriod rule are, seen from
 // the day the workbook is looked at. Weeks start on Sunday.
-//
-// Experimental: new in 0.6.
 type TimePeriod string
 
 // Time periods.
-//
-// Experimental: new in 0.6.
 const (
 	PeriodToday     TimePeriod = "today"
 	PeriodYesterday TimePeriod = "yesterday"
@@ -76,14 +68,10 @@ const (
 // IconSetType is Excel's name of the icons of an IconSet: "3Arrows",
 // "4Rating", "5Quarters" and so on. The number at the start says how many
 // icons it has.
-//
-// Experimental: new in 0.6.
 type IconSetType string
 
 // Icon sets AddConditionalFormat supports. Sets added in Excel 2010
 // (stars, triangles, boxes) are not among them.
-//
-// Experimental: new in 0.6.
 const (
 	Icons3Arrows         IconSetType = "3Arrows"         // three arrows
 	Icons3ArrowsGray     IconSetType = "3ArrowsGray"     // three grey arrows
@@ -105,8 +93,6 @@ const (
 )
 
 // IconSet puts an icon in each cell, chosen by the cell's value.
-//
-// Experimental: new in 0.6.
 type IconSet struct {
 	// Set names the icons; "" means Icons3TrafficLights1.
 	// AddConditionalFormat refuses a name that has no constant.
@@ -122,8 +108,6 @@ type IconSet struct {
 }
 
 // IconStop is where one icon of an IconSet starts.
-//
-// Experimental: new in 0.6.
 type IconStop struct {
 	// At is the value. Types "num", "percent", "percentile" and
 	// "formula" are allowed.
@@ -134,12 +118,10 @@ type IconStop struct {
 }
 
 // ConditionalFormat gives cells a look that depends on their values.
-//
-// Experimental: new in 0.3.
 type ConditionalFormat struct {
 	// Ranges are the cells the rules apply to.
 	Ranges []Range
-	// Rules are applied in priority order.
+	// Rules are the rules in file order; Rule.Priority says which wins.
 	Rules []Rule
 }
 
@@ -147,50 +129,46 @@ type ConditionalFormat struct {
 // "notBetween", "equal", "notEqual", "greaterThan", "lessThan",
 // "greaterThanOrEqual" or "lessThanOrEqual". Other rule types may use
 // values of their own ("containsText", ...).
-//
-// Experimental: new in 0.4.
 type Operator string
 
 // ThresholdType says what a Threshold's Value is: "min", "max", "num",
 // "percent", "percentile" or "formula".
-//
-// Experimental: new in 0.4.
 type ThresholdType string
 
 // ValidationType is what a Validation allows: "list", "whole",
 // "decimal", "date", "time", "textLength" or "custom" ("" when reading
 // means any value, used for an input prompt alone).
-//
-// Experimental: new in 0.4.
 type ValidationType string
 
 // ErrorStyle says what happens when a validated value is refused: "" or
 // "stop" (the value is refused), "warning" or "information" (the user
 // may keep the value).
-//
-// Experimental: new in 0.4.
 type ErrorStyle string
 
 // Rule is one conditional formatting rule.
-//
-// Experimental: new in 0.3.
 type Rule struct {
 	Type RuleType
 	// Operator compares for RuleCellIs. Other rule types may use it too.
 	Operator Operator
 	// Formulas are the rule's formulas, without "=", as Excel stores
-	// them: references are relative to the top-left cell of the first
-	// range.
+	// them: relative references are relative to the top-left cell of the
+	// first range. With several ranges, put first one that starts in the
+	// top row and leftmost column of them all: some programs
+	// (LibreOffice) take that corner whatever the order.
 	Formulas []string
 	// Style is the look applied when the rule holds (a differential
 	// format): Bold, Italic, Underline, Strike, Color, Fill, Border and
-	// NumFormat are used; Read fills colours given as RGB only.
+	// NumFormat are used. When reading, colours not given as RGB (theme
+	// colours) are nil.
 	Style *Style
 	// StopIfTrue stops rules of lower priority when this one holds.
 	StopIfTrue bool
-	// Priority orders rules across the sheet, 1 first. Read fills it;
-	// AddConditionalFormat numbers rules in the order they are added and
-	// ignores it.
+	// Priority orders rules across the sheet, 1 first: of two rules that
+	// set the same thing, the one with the lower number wins.
+	// ConditionalFormats fills it. When writing, rules with a Priority
+	// come first, lowest first, and rules with 0 or less follow; equal
+	// ones keep the order they were added in. The file numbers them from 1
+	// in that order, so the numbers read back can differ but not the order.
 	Priority int
 	// Scale has the 2 or 3 stops of a RuleColorScale.
 	Scale []ColorStop
@@ -198,8 +176,6 @@ type Rule struct {
 	Bar *DataBar
 
 	// Icons describes a RuleIconSet.
-	//
-	// Experimental: new in 0.6.
 	Icons *IconSet
 	// Text is what a RuleContainsText, RuleNotContainsText,
 	// RuleBeginsWith or RuleEndsWith rule looks for, without regard to
@@ -208,65 +184,51 @@ type Rule struct {
 	// AddConditionalFormat builds the rule's formula from Text; when Text
 	// is "" (Excel rules that look for another cell's text), Formulas[0]
 	// is written as the formula.
-	//
-	// Experimental: new in 0.6.
 	Text string
 	// Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
 	// 10); with Percent set it is a percentage of the cells, 1 to 100.
-	//
-	// Experimental: new in 0.6.
 	Rank int
 	// Percent makes Rank a percentage of the cells; Bottom picks the
 	// lowest values instead of the highest (RuleTop10).
-	//
-	// Experimental: new in 0.6.
 	Percent, Bottom bool
 	// Below picks values below the average instead of above it;
 	// EqualAverage includes the average itself (RuleAboveAverage).
-	//
-	// Experimental: new in 0.6.
 	Below, EqualAverage bool
 	// StdDev, 1 to 3, asks for that many standard deviations from the
 	// average (RuleAboveAverage); 0 means the average itself.
-	//
-	// Experimental: new in 0.6.
 	StdDev int
 	// Period is when the dates of a RuleTimePeriod rule are.
-	//
-	// Experimental: new in 0.6.
 	Period TimePeriod
 }
 
 // Threshold is a point of a colour scale, data bar or icon set, with Value the
 // number or formula for every Type but "min" and "max".
-//
-// Experimental: new in 0.3.
 type Threshold struct {
 	Type  ThresholdType
 	Value string
 }
 
 // ColorStop is a colour of a colour scale at a threshold.
-//
-// Experimental: new in 0.3.
 type ColorStop struct {
-	At    Threshold
+	At Threshold
+	// Color is nil when read from a file that gives a theme colour;
+	// AddConditionalFormat needs one.
 	Color color.Color
 }
 
 // DataBar draws a bar in each cell, from Min to Max.
-//
-// Experimental: new in 0.3.
 type DataBar struct {
+	// Min and Max are the values of the shortest and longest bar; a zero
+	// Threshold means the lowest and the highest value of the cells.
 	Min, Max Threshold
-	Color    color.Color
+	// Color is nil when read from a file that gives a theme colour;
+	// AddConditionalFormat needs one.
+	Color color.Color
 	// HideValue shows the bar without the cell's value.
 	HideValue bool
 }
 
 // Validation limits what can be typed into cells.
-//
-// Experimental: new in 0.3.
 type Validation struct {
 	// Ranges are the cells validated.
 	Ranges []Range
@@ -278,20 +240,31 @@ type Validation struct {
 	// as serial numbers, references ("Lists!$A$1:$A$3" for a list), or
 	// for "custom" a formula that must be true.
 	Formula1, Formula2 string
-	// List is an inline list of choices. Read fills it when Formula1 is
+	// List is an inline list of choices. Validations fills it when Formula1 is
 	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
 	// items in a sheet, are in Formula1 only); when writing, a non-empty
 	// List is used instead of Formula1 and must fit in 255 characters,
-	// without commas or quotes in its items, as Excel requires.
+	// without commas or quotes in its items. A file can hold a list with
+	// commas in its items beside the formula: Validations gives those items in
+	// List, and in Formula1 what Excel gives programs that do not know
+	// them, with the items run together. AddValidation refuses such a
+	// List.
 	List []string
 	// AllowBlank accepts empty cells; NoDropdown hides a list's
 	// drop-down arrow.
 	AllowBlank, NoDropdown bool
 	// PromptTitle and Prompt are shown when a cell is selected;
-	// ErrorTitle and Error when a value is refused.
+	// ErrorTitle and Error when a value is refused. AddValidation takes
+	// titles of at most 32 characters and texts of at most 255.
 	PromptTitle, Prompt, ErrorTitle, Error string
 	// ErrorStyle is how a refused value is treated; "" means "stop".
 	ErrorStyle ErrorStyle
+	// NoErrorMessage turns the refusal off: any value can be typed, and
+	// no error is shown. NoInputMessage keeps PromptTitle and Prompt
+	// from being shown. The texts are kept either way.
+	//
+	// Experimental: new in 0.7.
+	NoErrorMessage, NoInputMessage bool
 }
 
 // maxRules bounds the conditional formatting rules, validations and
@@ -323,14 +296,14 @@ type tail struct {
 }
 
 // ConditionalFormats returns the sheet's conditional formatting, in file
-// order. The first call of ConditionalFormats or Validations reads the
+// order. Rules that Excel 2010 and later keep in the sheet's extension
+// list (their icon sets, rules that refer to other sheets) are not read.
+// The first call of ConditionalFormats or Validations reads the
 // sheet part once (skipping its cells) and keeps both; the slices are
 // shared with later calls and must not be modified. A sheet with more than
 // 65,536 rules, 65,536 ranges in one format, or 1,048,576 ranges in all
 // its formats and validations gives an error wrapping ErrTooLarge. On any
 // error, the formats read before it are returned with it.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error) {
 	t := s.readTail()
 	return t.cfs, t.cfErr
@@ -340,8 +313,6 @@ func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error) {
 // Excel keeps in its extension list (lists from other sheets). It has
 // the limits of ConditionalFormats, with 65,536 validations; on any error,
 // the validations read before it are returned with it.
-//
-// Experimental: new in 0.3.
 func (s *Sheet) Validations() ([]Validation, error) {
 	t := s.readTail()
 	return t.vals, t.valErr
@@ -377,7 +348,7 @@ func (s *Sheet) scanTail(t *tail) {
 			t.valErr = err
 		}
 	}
-	rc, err := s.wb.pkg.Open(s.part)
+	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
 		fail(err)
 		return
@@ -415,7 +386,9 @@ func (s *Sheet) scanTail(t *tail) {
 		case "sheetData":
 			err = d.Skip()
 		case "conditionalFormatting":
-			if t.cfErr != nil || strings.Contains(se.Name.Space, "schemas.microsoft.com") {
+			// A namespace name is shared by every element in it, so only
+			// a short one is searched.
+			if t.cfErr != nil || len(se.Name.Space) <= 256 && strings.Contains(se.Name.Space, "schemas.microsoft.com") {
 				// x14 conditional formats (icon sets and data bar
 				// extensions) are not read.
 				err = d.Skip()
@@ -642,6 +615,9 @@ func parseRGB(s string) color.Color {
 	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: uint8(v >> 24)}
 }
 
+// nsMC is the namespace of markup compatibility, ECMA-376 Part 3.
+const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
 // readValidation reads a dataValidation element, of the main namespace
 // or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref). cut
 // reports ranges past the limits.
@@ -649,9 +625,12 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 	v = Validation{
 		Type: ValidationType(attr(se, "type")), Operator: Operator(attr(se, "operator")),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
-		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
-		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
+		PromptTitle: unescapeX(attr(se, "promptTitle")), Prompt: unescapeX(attr(se, "prompt")),
+		ErrorTitle: unescapeX(attr(se, "errorTitle")), Error: unescapeX(attr(se, "error")),
 		ErrorStyle: ErrorStyle(attr(se, "errorStyle")),
+		// Both are off when the file does not say.
+		NoErrorMessage: !xmlBool(attr(se, "showErrorMessage")),
+		NoInputMessage: !xmlBool(attr(se, "showInputMessage")),
 	}
 	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
 	if v.Type == "none" {
@@ -664,10 +643,13 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		v.ErrorStyle = ""
 	}
 	// Collect the text of formula1, formula2 and sqref children; their
-	// own children (xm:f) hold it in the x14 form.
+	// own children (xm:f) hold it in the x14 form. Excel writes a list
+	// with a comma in an item as x12ac:list, in an mc:AlternateContent
+	// whose Fallback has a formula1 for programs that do not know it: the
+	// elements of the mc namespace are looked through.
 	var cur *string
 	var text bytes.Buffer
-	var sqref string
+	var sqref, list string
 	depth := 0
 	for {
 		tok, err := d.Token()
@@ -676,10 +658,15 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			depth++
 			if depth == 1 {
 				text.Reset()
 				switch t.Name.Local {
+				case "list":
+					cur = &list
 				case "formula1":
 					cur = &v.Formula1
 				case "formula2":
@@ -695,14 +682,30 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 				text.Write(t)
 			}
 		case xml.EndElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			if depth == 0 {
 				if sqref != "" && len(v.Ranges) == 0 {
 					v.Ranges, cut = parseSqref(sqref, budget)
 				}
 				// Lists are split within a sheet-wide item budget: a list
 				// of commas would otherwise make a string per input byte.
-				if n := strings.Count(v.Formula1, ",") + 1; n <= *items && len(v.Formula1) <= maxInlineList {
-					if v.List = inlineList(v.Type, v.Formula1); v.List != nil {
+				src := v.Formula1
+				if list != "" {
+					src = unescapeX(list)
+					if v.Formula1 == "" {
+						v.Formula1 = `"` + strings.ReplaceAll(src, `"`, "") + `"`
+					}
+				}
+				if n := strings.Count(src, ",") + 1; n <= *items && len(src) <= maxInlineList {
+					switch {
+					case list == "":
+						v.List = inlineList(v.Type, src)
+					case v.Type == "list":
+						v.List = splitList(src)
+					}
+					if v.List != nil {
 						*items -= n
 					}
 				}
@@ -730,6 +733,29 @@ func inlineList(typ ValidationType, f string) []string {
 		return nil
 	}
 	return strings.Split(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",")
+}
+
+// splitList returns the items of an x12ac:list: separated by commas, with
+// those that hold one between quotes, and a quote doubled inside them.
+func splitList(s string) []string {
+	var out []string
+	var item strings.Builder
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' && quoted && i+1 < len(s) && s[i+1] == '"':
+			item.WriteByte('"')
+			i++
+		case c == '"':
+			quoted = !quoted
+		case c == ',' && !quoted:
+			out = append(out, item.String())
+			item.Reset()
+		default:
+			item.WriteByte(c)
+		}
+	}
+	return append(out, item.String())
 }
 
 // xDxf is a differential format as the styles part holds it.
@@ -770,7 +796,7 @@ func (wb *Workbook) readDxfs() []*Style {
 	if wb.stylesPart == "" {
 		return nil
 	}
-	rc, err := wb.pkg.Open(wb.stylesPart)
+	rc, err := wb.pkg.OpenXML(wb.stylesPart)
 	if err != nil {
 		return nil
 	}
@@ -857,11 +883,10 @@ func (v *xVal) on() bool {
 
 // Writing.
 
-// ErrTooManyRules is returned when a sheet would have more than 65,536
-// conditional formatting rules, validations or ranges in one of them. It
-// wraps ErrTooLarge.
-//
-// Experimental: new in 0.3.
+// ErrTooManyRules is returned by AddConditionalFormat and AddValidation
+// when a sheet would have more than 65,536 conditional formatting rules or
+// validations, or one of them more than 65,536 ranges. It wraps
+// ErrTooLarge, which is what ConditionalFormats and Validations return.
 var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
 
 var cellIsOps = map[Operator]bool{
@@ -872,10 +897,10 @@ var cellIsOps = map[Operator]bool{
 var thresholdTypes = map[ThresholdType]bool{"min": true, "max": true, "num": true, "percent": true, "percentile": true, "formula": true}
 
 // AddConditionalFormat adds conditional formatting to the sheet. Rules
-// get priorities in the order they are added to the sheet. It reports
-// an error for a rule it does not support or that is incomplete.
-//
-// Experimental: new in 0.3.
+// apply in the order of Rule.Priority; those without one follow in the
+// order they are added, so formats read with ConditionalFormats keep their
+// order when copied. It reports an error for a rule it does not support
+// or that is incomplete, and then adds nothing.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
 	if s.w.closed {
 		return ErrClosed
@@ -891,18 +916,72 @@ func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {
 			return err
 		}
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, `<conditionalFormatting sqref="%s">`, sqref(cf.Ranges))
-	for _, r := range cf.Rules {
-		s.nRules++
-		if err := s.writeRule(&b, r, s.nRules, cf.Ranges[0]); err != nil {
-			s.nRules -= 1
+	f := condFormat{sqref: sqref(cf.Ranges), rules: make([]condRule, len(cf.Rules))}
+	for i, r := range cf.Rules {
+		attrs, body, err := ruleXML(r, cf.Ranges[0])
+		if err != nil {
 			return err
 		}
+		f.rules[i] = condRule{priority: r.Priority, attrs: attrs, rest: ">" + body + "</cfRule>"}
+		if r.StopIfTrue {
+			f.rules[i].rest = ` stopIfTrue="1"` + f.rules[i].rest
+		}
 	}
-	b.WriteString("</conditionalFormatting>")
-	s.cfXML = append(s.cfXML, b.String())
+	// Styles are added once every rule is good.
+	for i, r := range cf.Rules {
+		if r.Style != nil && r.Type != RuleColorScale && r.Type != RuleDataBar && r.Type != RuleIconSet {
+			f.rules[i].attrs += fmt.Sprintf(` dxfId="%d"`, s.w.styles.dxf(r.Style))
+		}
+	}
+	s.cfs = append(s.cfs, f)
+	s.nRules += len(f.rules)
 	return nil
+}
+
+// condFormat is a conditionalFormatting element added to a sheet.
+type condFormat struct {
+	sqref string
+	rules []condRule
+}
+
+// condRule is a cfRule element without its priority number, which is only
+// known when every rule of the sheet has been added: attrs are the
+// attributes before it and rest is what follows it.
+type condRule struct {
+	priority    int // Rule.Priority
+	number      int // the one written
+	attrs, rest string
+}
+
+// writeConditionalFormats writes the sheet's conditional formats,
+// numbering the rules: those with a Priority first, lowest first, then the
+// others, equal ones in the order they were added.
+func (s *SheetWriter) writeConditionalFormats(b *bytes.Buffer) {
+	order := make([]*condRule, 0, s.nRules)
+	for _, f := range s.cfs {
+		for i := range f.rules {
+			order = append(order, &f.rules[i])
+		}
+	}
+	slices.SortStableFunc(order, func(a, c *condRule) int {
+		if (a.priority > 0) != (c.priority > 0) {
+			if a.priority > 0 {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(max(a.priority, 0), max(c.priority, 0))
+	})
+	for i, r := range order {
+		r.number = i + 1
+	}
+	for _, f := range s.cfs {
+		fmt.Fprintf(b, `<conditionalFormatting sqref="%s">`, f.sqref)
+		for _, r := range f.rules {
+			fmt.Fprintf(b, `<cfRule%s priority="%d"%s`, r.attrs, r.number, r.rest)
+		}
+		b.WriteString("</conditionalFormatting>")
+	}
 }
 
 func checkRange(r Range) error {
@@ -1031,7 +1110,10 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 	return nil
 }
 
-func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Range) error {
+// ruleXML returns a cfRule's attributes, without the dxfId and priority,
+// and its content.
+func ruleXML(r Rule, first Range) (attributes, content string, err error) {
+	fail := func(err error) (string, string, error) { return "", "", err }
 	attrs := fmt.Sprintf(` type="%s"`, r.Type)
 	// cell is where the rule's relative references start.
 	cell := CellName(first.FromCol, first.FromRow)
@@ -1042,47 +1124,47 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 	switch r.Type {
 	case RuleCellIs:
 		if !cellIsOps[r.Operator] {
-			return fmt.Errorf("xlsx: cellIs rule with operator %q", r.Operator)
+			return fail(fmt.Errorf("xlsx: cellIs rule with operator %q", r.Operator))
 		}
 		n := 1
 		if r.Operator == "between" || r.Operator == "notBetween" {
 			n = 2
 		}
 		if len(r.Formulas) < n {
-			return fmt.Errorf("xlsx: cellIs %s rule needs %d formulas", r.Operator, n)
+			return fail(fmt.Errorf("xlsx: cellIs %s rule needs %d formulas", r.Operator, n))
 		}
 		for _, f := range r.Formulas[:n] {
 			if formulaText(f) == "" {
-				return errors.New("xlsx: cellIs rule with an empty formula")
+				return fail(errors.New("xlsx: cellIs rule with an empty formula"))
 			}
 			body.WriteString("<formula>" + opc.Escape(formulaText(f)) + "</formula>")
 		}
 		attrs += ` operator="` + string(r.Operator) + `"`
 	case RuleExpression:
 		if len(r.Formulas) < 1 || formulaText(r.Formulas[0]) == "" {
-			return errors.New("xlsx: expression rule needs a formula")
+			return fail(errors.New("xlsx: expression rule needs a formula"))
 		}
 		body.WriteString("<formula>" + opc.Escape(formulaText(r.Formulas[0])) + "</formula>")
 	case RuleColorScale:
 		if len(r.Scale) < 2 || len(r.Scale) > 3 {
-			return errors.New("xlsx: colour scale needs 2 or 3 stops")
+			return fail(errors.New("xlsx: colour scale needs 2 or 3 stops"))
 		}
 		body.WriteString("<colorScale>")
 		for _, st := range r.Scale {
 			if err := writeCfvo(&body, st.At); err != nil {
-				return err
+				return fail(err)
 			}
 		}
 		for _, st := range r.Scale {
 			if st.Color == nil {
-				return errors.New("xlsx: colour scale stop without a colour")
+				return fail(errors.New("xlsx: colour scale stop without a colour"))
 			}
 			fmt.Fprintf(&body, `<color rgb="%s"/>`, argb(st.Color))
 		}
 		body.WriteString("</colorScale>")
 	case RuleDataBar:
 		if r.Bar == nil || r.Bar.Color == nil {
-			return errors.New("xlsx: data bar rule needs Bar with a colour")
+			return fail(errors.New("xlsx: data bar rule needs Bar with a colour"))
 		}
 		body.WriteString("<dataBar")
 		if r.Bar.HideValue {
@@ -1097,15 +1179,15 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 			max.Type = "max"
 		}
 		if err := writeCfvo(&body, min); err != nil {
-			return err
+			return fail(err)
 		}
 		if err := writeCfvo(&body, max); err != nil {
-			return err
+			return fail(err)
 		}
 		fmt.Fprintf(&body, `<color rgb="%s"/></dataBar>`, argb(r.Bar.Color))
 	case RuleIconSet:
 		if err := writeIconSet(&body, r.Icons); err != nil {
-			return err
+			return fail(err)
 		}
 	case RuleContainsText, RuleNotContainsText, RuleBeginsWith, RuleEndsWith:
 		op := string(r.Type)
@@ -1121,14 +1203,14 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 				n += strings.Count(r.Text, "~") + strings.Count(r.Text, "*") + strings.Count(r.Text, "?")
 			}
 			if n > maxRuleText {
-				return fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText)
+				return fail(fmt.Errorf("xlsx: %s rule text longer than %d characters", r.Type, maxRuleText))
 			}
 			attrs += ` text="` + opc.Escape(r.Text) + `"`
 			formula(&body, textFormula(r.Type, r.Text, cell))
 		case len(r.Formulas) > 0 && formulaText(r.Formulas[0]) != "":
 			formula(&body, formulaText(r.Formulas[0]))
 		default:
-			return fmt.Errorf("xlsx: %s rule needs Text", r.Type)
+			return fail(fmt.Errorf("xlsx: %s rule needs Text", r.Type))
 		}
 	case RuleTop10:
 		rank, most := r.Rank, 1000
@@ -1140,7 +1222,7 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 			attrs += ` percent="1"`
 		}
 		if rank < 1 || rank > most {
-			return fmt.Errorf("xlsx: top10 rule with rank %d, not 1 to %d", r.Rank, most)
+			return fail(fmt.Errorf("xlsx: top10 rule with rank %d, not 1 to %d", r.Rank, most))
 		}
 		if r.Bottom {
 			attrs += ` bottom="1"`
@@ -1148,7 +1230,7 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 		attrs += ` rank="` + strconv.Itoa(rank) + `"`
 	case RuleAboveAverage:
 		if r.StdDev < 0 || r.StdDev > 3 {
-			return fmt.Errorf("xlsx: aboveAverage rule with %d standard deviations", r.StdDev)
+			return fail(fmt.Errorf("xlsx: aboveAverage rule with %d standard deviations", r.StdDev))
 		}
 		if r.Below {
 			attrs += ` aboveAverage="0"`
@@ -1171,22 +1253,14 @@ func (s *SheetWriter) writeRule(b *strings.Builder, r Rule, prio int, first Rang
 	case RuleTimePeriod:
 		f := periodFormulas[r.Period]
 		if f == "" {
-			return fmt.Errorf("xlsx: time period %q", r.Period)
+			return fail(fmt.Errorf("xlsx: time period %q", r.Period))
 		}
 		attrs += ` timePeriod="` + string(r.Period) + `"`
 		formula(&body, strings.ReplaceAll(f, "@", cell))
 	default:
-		return fmt.Errorf("xlsx: rule type %q cannot be written", r.Type)
+		return fail(fmt.Errorf("xlsx: rule type %q cannot be written", r.Type))
 	}
-	if r.Style != nil && r.Type != RuleColorScale && r.Type != RuleDataBar && r.Type != RuleIconSet {
-		attrs += fmt.Sprintf(` dxfId="%d"`, s.w.styles.dxf(r.Style))
-	}
-	fmt.Fprintf(b, `<cfRule%s priority="%d"`, attrs, prio)
-	if r.StopIfTrue {
-		b.WriteString(` stopIfTrue="1"`)
-	}
-	b.WriteString(">" + body.String() + "</cfRule>")
-	return nil
+	return attrs, body.String(), nil
 }
 
 func writeCfvo(b *strings.Builder, t Threshold) error {
@@ -1206,9 +1280,10 @@ func writeCfvo(b *strings.Builder, t Threshold) error {
 
 var validationTypes = map[ValidationType]bool{"list": true, "whole": true, "decimal": true, "date": true, "time": true, "textLength": true, "custom": true}
 
-// AddValidation adds a data validation to the sheet.
-//
-// Experimental: new in 0.3.
+// AddValidation adds a data validation to the sheet. It returns an error
+// for one that is incomplete or has a value outside the documented
+// limits, and for Type "", which Validations gives for a prompt without a
+// limit.
 func (s *SheetWriter) AddValidation(v Validation) error {
 	if s.w.closed {
 		return ErrClosed
@@ -1249,6 +1324,10 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	if f1 == "" {
 		return errors.New("xlsx: validation needs Formula1 or List")
 	}
+	// A list written out in Formula1 has List's limit.
+	if v.Type == "list" && len(f1) > 1 && f1[0] == '"' && f1[len(f1)-1] == '"' && utf16Len(f1)-2 > 255 {
+		return errors.New("xlsx: inline list longer than 255 characters")
+	}
 	twoFormulas := (op == "between" || op == "notBetween") && v.Type != "list" && v.Type != "custom"
 	if twoFormulas && f2 == "" {
 		return fmt.Errorf("xlsx: %s validation needs Formula2", op)
@@ -1280,10 +1359,15 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	if v.NoDropdown {
 		b.WriteString(` showDropDown="1"`)
 	}
-	b.WriteString(` showInputMessage="1" showErrorMessage="1"`)
+	if !v.NoInputMessage {
+		b.WriteString(` showInputMessage="1"`)
+	}
+	if !v.NoErrorMessage {
+		b.WriteString(` showErrorMessage="1"`)
+	}
 	for _, a := range [][2]string{{"errorTitle", v.ErrorTitle}, {"error", v.Error}, {"promptTitle", v.PromptTitle}, {"prompt", v.Prompt}} {
 		if a[1] != "" {
-			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(a[1]))
+			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(escapeXString(a[1])))
 		}
 	}
 	fmt.Fprintf(&b, ` sqref="%s"><formula1>%s</formula1>`, sqref(v.Ranges), opc.Escape(f1))

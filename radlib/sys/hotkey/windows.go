@@ -59,8 +59,8 @@ type Binding struct {
 // Register registers the hotkeys with RegisterHotKey, all or none: if
 // one cannot be registered, those before it are released again and the
 // error names the keys (wrapping ErrInUse when another program holds
-// them).
-func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error) {
+// them). Windows uses nothing of o, which may be nil.
+func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error) {
 	type parsed struct {
 		k       Hotkey
 		c       combo

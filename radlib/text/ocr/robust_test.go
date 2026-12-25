@@ -15,7 +15,7 @@ import (
 
 // standInModel is a well-formed model with all-zero weights (every
 // class equally likely). It is not a trained model: it only lets the
-// tests drive the whole Builtin pipeline.
+// tests drive the whole builtin engine.
 func standInModel(chars string) []byte {
 	classes := len([]rune(chars)) + 1
 	b := []byte("ROCR")
@@ -27,7 +27,7 @@ func standInModel(chars string) []byte {
 	return append(b, make([]byte, 4*n)...)
 }
 
-func standInEngine(t testing.TB, o Options) *Builtin {
+func standInEngine(t testing.TB, o Options) *builtin {
 	n, err := loadNet(standInModel("ab"))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,8 @@ func textImage(r image.Rectangle) *image.Gray {
 }
 
 func TestRecognizeSubImage(t *testing.T) {
-	e := standInEngine(t, Options{MinConfidence: 0.01})
+	e := standInEngine(t, Options{})
+	e.minConf = 0.01
 	want, err := e.Recognize(context.Background(), textImage(image.Rect(0, 0, 130, 40)))
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +148,8 @@ func TestLoadNetHugeCharsetLength(t *testing.T) {
 	// A charset length near 2³² must not wrap the bounds check (it did
 	// on 32-bit systems).
 	b := []byte("ROCR\x01\x00\x00\x00\x02\x00\x00\x00\xf8\xff\xff\xffab")
-	if _, err := loadNet(b); !errors.Is(err, ErrModel) {
-		t.Errorf("err = %v, want ErrModel", err)
+	if _, err := loadNet(b); !errors.Is(err, errModel) {
+		t.Errorf("err = %v, want errModel", err)
 	}
 	if _, err := loadNet(standInModel("ab")); err != nil {
 		t.Errorf("stand-in model: %v", err)

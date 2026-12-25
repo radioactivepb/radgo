@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -55,7 +56,8 @@ type Device struct {
 	args     arguments
 	lim      limits
 	free     []*frame
-	flying   []flying // in the order they were submitted
+	flying   []flying  // in the order they were submitted
+	looked   time.Time // at them, the last time
 	wakers   map[waker]func()
 	released bool
 

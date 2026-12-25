@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -267,6 +268,7 @@ func (t *TabBar) Measure(c Constraints) Size {
 
 // Arrange shrinks the tabs to fit, down to a minimum, then scrolls.
 func (t *TabBar) Arrange() {
+	was, scroll := slices.Clone(t.tabX), t.scroll
 	t.tabX = t.tabX[:0]
 	total := 0.0
 	ws := make([]float64, len(t.tabs))
@@ -292,6 +294,9 @@ func (t *TabBar) Arrange() {
 	if t.sel >= 0 {
 		t.reveal(t.sel)
 	}
+	if t.scroll != scroll || !slices.Equal(t.tabX, was) {
+		t.accessChanged() // the tabs moved in a bar that did not
+	}
 }
 
 func (t *TabBar) reveal(i int) {
@@ -303,7 +308,7 @@ func (t *TabBar) reveal(i int) {
 	case l < t.scroll:
 		t.scroll = l
 	case r > t.scroll+t.rect.W:
-		t.scroll = r - t.rect.W
+		t.scroll = min(r-t.rect.W, l) // of one wider than the bar, the start
 	}
 }
 

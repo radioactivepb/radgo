@@ -11,7 +11,7 @@ Package hotkey registers global keyboard shortcuts: keys that reach the program 
 On Linux it uses the XDG desktop portal's GlobalShortcuts interface (KDE Plasma 5.27\+, GNOME 48\+, Hyprland and others). There the user is in charge: the desktop may ask them to confirm or change each key, and the key a program asks for is only a suggestion. On macOS it uses Carbon's RegisterEventHotKey. On Windows it uses RegisterHotKey on a hidden window with its own thread: Windows reports only the press, so the key is polled every 15 ms while held to report the release (push to talk works; the release can come late while an elevated program or the secure desktop has the keyboard). Holding the keys gives one press, not repeats. A combination another program or Windows itself holds (many Win\+ keys, and F12 while a debugger is attached) gives ErrInUse. Configure and HandleEvent do nothing there.
 
 ```
-hk, err := hotkey.Register(ctx, hotkey.Options{AppID: "org.example.App"},
+hk, err := hotkey.Register(ctx, &hotkey.Options{AppID: "org.example.App"},
 	hotkey.Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
 )
 for ev := range hk.Events() {
@@ -42,7 +42,7 @@ import (
 )
 
 func main() {
-	hk, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+	hk, err := hotkey.Register(context.Background(), &hotkey.Options{AppID: "org.example.App"},
 		hotkey.Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
 		hotkey.Hotkey{ID: "show", Description: "Show the main window", Keys: "Super+Shift+E"},
 	)
@@ -80,7 +80,7 @@ func main() {
 - [type Event](<#Event>)
 - [type Hotkey](<#Hotkey>)
 - [type Manager](<#Manager>)
-  - [func Register(ctx context.Context, o Options, keys ...Hotkey) (\*Manager, error)](<#Register>)
+  - [func Register(ctx context.Context, o \*Options, keys ...Hotkey) (\*Manager, error)](<#Register>)
   - [func (m \*Manager) Bindings() []Binding](<#Manager.Bindings>)
   - [func (m \*Manager) Close() error](<#Manager.Close>)
   - [func (m \*Manager) Configure(ctx context.Context, parent string) error](<#Manager.Configure>)
@@ -162,10 +162,10 @@ type Manager struct {
 ### func Register
 
 ```go
-func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error)
+func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error)
 ```
 
-Register asks for the hotkeys. On Linux the desktop may show a dialog first, so this can take until the user answers; Bindings then lists what was bound.
+Register asks for the hotkeys. On Linux the desktop may show a dialog first, so this can take until the user answers; Bindings then lists what was bound. o may be nil.
 
 <details><summary>Example (Errors)</summary>
 <p>
@@ -184,7 +184,7 @@ import (
 )
 
 func main() {
-	_, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+	_, err := hotkey.Register(context.Background(), &hotkey.Options{AppID: "org.example.App"},
 		hotkey.Hotkey{ID: "x", Keys: "Ctrl+NoSuchKey"})
 	switch {
 	case errors.Is(err, hotkey.ErrBadKeys):
@@ -243,7 +243,7 @@ import (
 )
 
 func main() {
-	m, err := hotkey.Register(context.Background(), hotkey.Options{AppID: "org.example.App"},
+	m, err := hotkey.Register(context.Background(), &hotkey.Options{AppID: "org.example.App"},
 		hotkey.Hotkey{ID: "show", Description: "Show the window", Keys: "Ctrl+Alt+S"})
 	if err != nil {
 		log.Print(err)
@@ -280,7 +280,7 @@ HandleEvent does nothing on Linux; see the macOS documentation.
 <a name="Options"></a>
 ## type Options
 
-Options configure Register.
+Options configure Register. Nil means all defaults.
 
 ```go
 type Options struct {

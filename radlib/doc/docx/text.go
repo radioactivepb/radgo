@@ -49,15 +49,15 @@ func (d *Document) note(k noteKey) []Block {
 // endnotes at the end, numbered in order of reference ([1] in the text).
 // List items, headings and formatting are not marked; see Markdown for
 // that.
-func (d *Document) Text() string { return d.TextWith(TextOptions{}) }
+func (d *Document) Text() string { return d.TextWith(nil) }
 
-// TextWith is Text with options; TextWith(TextOptions{}) is Text().
-//
-// Experimental: new in 0.3.
-func (d *Document) TextWith(opt TextOptions) string {
+// TextWith is Text with options; nil means the defaults, which is Text().
+func (d *Document) TextWith(opt *TextOptions) string {
 	var b strings.Builder
 	var n notes
-	n.opt = opt
+	if opt != nil {
+		n.opt = *opt
+	}
 	writeText(&b, d.Blocks, &n)
 	for i := 0; i < len(n.order); i++ { // notes can refer to notes
 		b.WriteString("[" + strconv.Itoa(i+1) + "] ")

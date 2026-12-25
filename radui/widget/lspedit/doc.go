@@ -40,7 +40,14 @@
 //
 // Everything runs on the UI goroutine: a Binding asks the server from
 // there and gets the answers back through Root.Post, dropping answers
-// that a newer request or an edit made stale. Hover text and diagnostics
+// that a newer request or an edit made stale. An answer that would move
+// the caret or take the keyboard (Go to Definition, Find References, the
+// Rename prompt, the Quick Fix menu, the symbol list) is dropped when the
+// user has typed, moved the caret or left the editor since asking, and so
+// are a completion list and signature help that the keyboard has left.
+// Completions are listed in the order of their sortText (the label when
+// they have none), and the one the server preselects is selected while
+// nothing of the word is typed. Hover text and diagnostics
 // show together in one box when the pointer rests on the text; signature
 // help shows above the caret as the server's trigger characters are
 // typed. Ctrl+click (Command+click on macOS) goes to a definition.
@@ -54,6 +61,18 @@
 // editor, also when its window closes. Every running server whose
 // workspace has a written file, or whose folders are not known (Attach),
 // is told (lsp.Client.FilesChanged).
+//
+// No rename, quick fix or other workspace edit from a server changes what
+// is in the folder of a version control system (.git, .hg or .svn), whose
+// hooks and settings can name commands to run: one that names such a file,
+// open or not, is refused as a whole, also for a file the user opened
+// there. The name is matched in any case, in the path as the server writes
+// it and where its links lead; on Windows also with dots or spaces after
+// it, with a stream (".git::$INDEX_ALLOCATION") or as a short name such as
+// GIT~1. Format Document and completion, which change only the text of the
+// editor they were asked from, work there. This does not make server edits
+// safe to take from a server that is not trusted: it can still change a
+// build script or another file of the project that something will run.
 //
 // Many servers, clangd among them, do not say which version of a document
 // their edits are for, and may read the other open documents at any time

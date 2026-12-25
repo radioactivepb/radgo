@@ -39,8 +39,9 @@ const (
 // formatSpan is the Format unit around byte offset b: the text between
 // the nearest places where a run starts or ends. Such a place before a
 // line break moves past it, so the break stays with the text it ends. A
-// place inside a link does not count: Narrator says "link" for every unit,
-// so a link with a bold word would be read as three (#296).
+// place inside a link or a picture does not count: Narrator says "link"
+// for every unit, so a link with a bold word would be read as three
+// (#296).
 func formatSpan(t *Text, b int) (int, int) {
 	s := t.Value
 	n := 2 * len(t.Runs)
@@ -55,13 +56,13 @@ func formatSpan(t *Text, b int) (int, int) {
 		}
 		return p
 	}
-	links := textLinks(t)
+	parts := textParts(t)
 	usable := func(p int) bool {
 		if p <= 0 || p >= len(s) || !utf8.RuneStart(s[p]) {
 			return false
 		}
-		i := sort.Search(len(links), func(k int) bool { return links[k].end > p })
-		return i == len(links) || links[i].start >= p
+		i := sort.Search(len(parts), func(k int) bool { return parts[k].end > p })
+		return i == len(parts) || parts[i].start >= p
 	}
 	j := sort.Search(n, func(k int) bool { return at(k) > b })
 	start, end := 0, len(s)
@@ -339,23 +340,23 @@ func rangeFindAttribute(o *comObject, a *callArgs) uintptr {
 	return uintptr(sOK)
 }
 
-// linksIn are the text's links that [bs, be) touches; an empty range
-// touches the link that holds it.
-func linksIn(t *Text, bs, be int) []textLink {
+// partsIn are the text's links and pictures that [bs, be) touches; an
+// empty range touches the one that holds it.
+func partsIn(t *Text, bs, be int) []textPart {
 	if be == bs {
 		be++
 	}
-	links := textLinks(t)
-	i := sort.Search(len(links), func(k int) bool { return links[k].end > bs })
+	parts := textParts(t)
+	i := sort.Search(len(parts), func(k int) bool { return parts[k].end > bs })
 	j := i
-	for j < len(links) && links[j].start < be {
+	for j < len(parts) && parts[j].start < be {
 		j++
 	}
-	return links[i:j]
+	return parts[i:j]
 }
 
-// rangeEnclosing is GetEnclosingElement: the link that holds the whole
-// range, or else the text's element.
+// rangeEnclosing is GetEnclosingElement: the link or picture that holds
+// the whole range, or else the text's element.
 func rangeEnclosing(o *comObject, a *callArgs) uintptr {
 	r, hr := rangeOf(o)
 	if hr != sOK {
@@ -368,16 +369,16 @@ func rangeEnclosing(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	id := r.id
-	if in := linksIn(rc.tx, rc.bs, rc.be); len(in) == 1 && in[0].start <= rc.bs && rc.be <= in[0].end && rc.c.s.node(in[0].id) != nil {
+	if in := partsIn(rc.tx, rc.bs, rc.be); len(in) == 1 && in[0].start <= rc.bs && rc.be <= in[0].end && rc.c.s.node(in[0].id) != nil {
 		id = in[0].id
 	}
 	give(a, 0, r.w.objFor(rc.c.s, id), uiSimple)
 	return uintptr(sOK)
 }
 
-// rangeChildren is GetChildren: the elements of the links in the range. A
-// link that holds the whole range is its enclosing element, not a child;
-// Narrator would say it once more after its text (#296).
+// rangeChildren is GetChildren: the elements of the links and pictures in
+// the range. One that holds the whole range is its enclosing element, not
+// a child; Narrator would say a link once more after its text (#296).
 func rangeChildren(o *comObject, a *callArgs) uintptr {
 	r, hr := rangeOf(o)
 	if hr != sOK {
@@ -390,7 +391,7 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 		return uintptr(hr)
 	}
 	var objs []*comObject
-	for _, l := range linksIn(rc.tx, rc.bs, rc.be) {
+	for _, l := range partsIn(rc.tx, rc.bs, rc.be) {
 		if rc.c.s.node(l.id) == nil || l.start <= rc.bs && rc.be <= l.end || len(objs) >= math.MaxUint16 {
 			continue
 		}
@@ -401,7 +402,8 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 	return giveRanges(a, 0, objs...)
 }
 
-// textRangeFromChild is RangeFromChild(element): the text of a link.
+// textRangeFromChild is RangeFromChild(element): the text of a link or
+// the place of a picture.
 func textRangeFromChild(o *comObject, a *callArgs) uintptr {
 	c, hr := pattern(o, uiText, false)
 	if hr != sOK {
@@ -415,13 +417,13 @@ func textRangeFromChild(o *comObject, a *callArgs) uintptr {
 	if hr != sOK {
 		return uintptr(hr)
 	}
-	links := textLinks(c.n.Text)
-	i := slices.IndexFunc(links, func(l textLink) bool { return l.id == k.id })
+	parts := textParts(c.n.Text)
+	i := slices.IndexFunc(parts, func(l textPart) bool { return l.id == k.id })
 	if k.w != c.w || i < 0 {
 		return uintptr(eInvalidArg)
 	}
 	s := c.n.Text.Value
-	q := newRangeObj(c.w, c.id, c.n.Role, byteToU16(s, links[i].start), byteToU16(s, links[i].end))
+	q := newRangeObj(c.w, c.id, c.n.Role, byteToU16(s, parts[i].start), byteToU16(s, parts[i].end))
 	if q == nil {
 		return uintptr(eOutOfMemory)
 	}

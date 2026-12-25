@@ -1089,10 +1089,18 @@ func TestCocoaMenuE2E(t *testing.T) {
 			}
 			// A standard item's key equivalent still works natively:
 			// Command-W (no app item has it) closes through the menu.
+			// The menu sends it to the window AppKit has as its key window.
+			pumpUntil(a, 3*time.Second, func([]Event) bool {
+				return cw.b.nsapp.SendBool("isActive") && cw.b.nsapp.Send("keyWindow") == cw.win
+			})
 			postKey(num, true, 0x0D, darwin.FlagCommand, "w")
 			postKey(num, false, 0x0D, darwin.FlagCommand, "w")
-			if c, ok := find[CloseEvent](pump(a, 200*time.Millisecond)); !ok || c.Window != w {
-				t.Errorf("Command-W: close event %v", ok)
+			evs, _ = pumpUntil(a, 3*time.Second, func(evs []Event) bool {
+				_, ok := find[CloseEvent](evs)
+				return ok
+			})
+			if c, ok := find[CloseEvent](evs); !ok || c.Window != w {
+				t.Errorf("Command-W: close event %v; %s", ok, appState())
 			}
 		} else {
 			t.Log("window did not become key; key equivalents skipped")
@@ -1143,9 +1151,8 @@ func TestCocoaEditKeysE2E(t *testing.T) {
 			native.Send("setContentView:", text)
 			native.Send("makeKeyAndOrderFront:", darwin.ID(0))
 			native.Send("makeFirstResponder:", text)
-			pump(a, 300*time.Millisecond)
-			if !native.SendBool("isKeyWindow") {
-				t.Error("the native window did not become key")
+			if _, key := pumpUntil(a, 3*time.Second, func([]Event) bool { return native.SendBool("isKeyWindow") }); !key {
+				t.Errorf("the native window did not become key; %s", appState())
 				return
 			}
 			n := int(native.SendUint("windowNumber"))

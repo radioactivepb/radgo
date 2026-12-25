@@ -15,7 +15,7 @@
 // Win+ keys, and F12 while a debugger is attached) gives ErrInUse.
 // Configure and HandleEvent do nothing there.
 //
-//	hk, err := hotkey.Register(ctx, hotkey.Options{AppID: "org.example.App"},
+//	hk, err := hotkey.Register(ctx, &hotkey.Options{AppID: "org.example.App"},
 //		hotkey.Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
 //	)
 //	for ev := range hk.Events() {
@@ -65,7 +65,7 @@ type Event struct {
 	ActivationToken string
 }
 
-// Options configure Register.
+// Options configure Register. Nil means all defaults.
 type Options struct {
 	// AppID is the program's ID ("org.example.App").
 	AppID string

@@ -192,6 +192,7 @@ func main() {
 - [func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64)](<#PlacePopup>)
 - [type App](<#App>)
   - [func NewApp() \*App](<#NewApp>)
+  - [func NewAppWithOptions(o \*AppOptions) \*App](<#NewAppWithOptions>)
   - [func (a \*App) Appearance() AppearanceEvent](<#App.Appearance>)
   - [func (a \*App) Clipboard() (text string, ok bool)](<#App.Clipboard>)
   - [func (a \*App) ClipboardData(mime string) (data []byte, ok bool)](<#App.ClipboardData>)
@@ -214,6 +215,7 @@ func main() {
   - [func (a \*App) SetKeepRunning(on bool)](<#App.SetKeepRunning>)
   - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
   - [func (a \*App) TouchInput() error](<#App.TouchInput>)
+- [type AppOptions](<#AppOptions>)
 - [type AppearanceEvent](<#AppearanceEvent>)
   - [func (AppearanceEvent) Target() \*Window](<#AppearanceEvent.Target>)
 - [type Button](<#Button>)
@@ -268,6 +270,7 @@ func main() {
   - [func (e MonitorEvent) Target() \*Window](<#MonitorEvent.Target>)
 - [type MoveEvent](<#MoveEvent>)
   - [func (e MoveEvent) Target() \*Window](<#MoveEvent.Target>)
+- [type OptionAsAlt](<#OptionAsAlt>)
 - [type Options](<#Options>)
 - [type PenEvent](<#PenEvent>)
   - [func (e PenEvent) Target() \*Window](<#PenEvent.Target>)
@@ -371,6 +374,7 @@ func main() {
   - [func (w \*Window) SetMaximized(on bool)](<#Window.SetMaximized>)
   - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
   - [func (w \*Window) SetMinSize(width, height int) error](<#Window.SetMinSize>)
+  - [func (w \*Window) SetOptionAsAlt(o OptionAsAlt) bool](<#Window.SetOptionAsAlt>)
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
   - [func (w \*Window) SetScreenPosition(x, y int) bool](<#Window.SetScreenPosition>)
   - [func (w \*Window) SetShortcutCapture(on bool) bool](<#Window.SetShortcutCapture>)
@@ -577,6 +581,17 @@ func NewApp() *App
 ```
 
 NewApp connects to the window system. A connection error is reported by Err and by the first NewWindow call, and Running then returns false.
+
+<a name="NewAppWithOptions"></a>
+### func NewAppWithOptions
+
+```go
+func NewAppWithOptions(o *AppOptions) *App
+```
+
+NewAppWithOptions is NewApp with settings for the app as a whole; nil means all defaults, as NewApp has them. It copies the options.
+
+Experimental: new in 0.7.
 
 <a name="App.Appearance"></a>
 ### func (\*App) Appearance
@@ -921,7 +936,7 @@ It fails for an empty map, an empty type name or one over 255 bytes, and after C
 func (a *App) SetKeepRunning(on bool)
 ```
 
-SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (from 0.6, see QuitEvent).
+SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS and Windows a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (see QuitEvent).
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -942,6 +957,39 @@ func (a *App) TouchInput() error
 TouchInput reports whether the backend delivers TouchEvent, PenEvent and GestureEvent: nil when it does (Wayland, Windows, macOS), or an error wrapping ErrUnsupported (X11, and no backend). On macOS only pens and touchpad gestures exist; on Wayland each kind also needs the compositor's support (wl\_touch, tablet\-v2, pointer\-gestures), and a compositor without it simply sends none.
 
 Where it fails, the window system usually still moves the mouse pointer for a touchscreen or a pen (X11 does), so plain pointer and button events arrive as from a mouse.
+
+<a name="AppOptions"></a>
+## type AppOptions
+
+AppOptions are the settings of an app as a whole, for NewAppWithOptions. The zero value is what NewApp does. So far they are all about macOS, which adds items of its own to an app's menus; other systems ignore them.
+
+Experimental: new in 0.7.
+
+```go
+type AppOptions struct {
+    // NoSystemTabs turns off macOS's window tabs for the app, such as
+    // one with tabs of its own. The system then adds no Show Tab Bar,
+    // Show All Tabs, Move Tab to New Window or Merge All Windows item to
+    // the View and Window menus, and a new window never joins another as
+    // a tab, neither in full screen nor where the user prefers tabs. It
+    // holds for every window of the program, those of other libraries
+    // included, until App.Close. False leaves it to the system. It does
+    // nothing on other systems.
+    //
+    // Experimental: new in 0.7.
+    NoSystemTabs bool
+    // NoSystemFullScreenItem stops macOS from adding an "Enter Full
+    // Screen" item of its own to the menus, for an app whose menus have
+    // one. Window.SetFullscreen and the window's green button work as
+    // before. It registers NSFullScreenMenuItemEverywhere as a default
+    // of the running program only: nothing is written to the user's
+    // settings, a value set there wins, and it lasts until the program
+    // ends, also after App.Close. It does nothing on other systems.
+    //
+    // Experimental: new in 0.7.
+    NoSystemFullScreenItem bool
+}
+```
 
 <a name="AppearanceEvent"></a>
 ## type AppearanceEvent
@@ -1808,6 +1856,8 @@ KeyEvent reports a key press, release or auto\-repeat. Keys still down when the 
 
 A release reported because the focus went ends the press and should not act on it: package widget's buttons don't click then.
 
+The text that a press types, a repeated one too, comes as a TextEvent right behind its KeyEvent: from the same Poll, with no other event between the two. A press with anything else behind it, or nothing, types no text. That is so for shortcuts, for keys such as Enter and the arrows, and for a dead key, whose accent comes with the text of the press after it. A press that an input method takes for itself has no TextEvent either, and on most systems no KeyEvent: what it does comes as IMEEvents.
+
 ```go
 type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
@@ -2115,6 +2165,35 @@ func (e MoveEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="OptionAsAlt"></a>
+## type OptionAsAlt
+
+OptionAsAlt says which Option keys of a Mac act as Alt instead of choosing characters (Window.SetOptionAsAlt).
+
+Experimental: new in 0.7.
+
+```go
+type OptionAsAlt uint8
+```
+
+<a name="OptionAsAltNone"></a>OptionAsAlt values. Experimental, as OptionAsAlt is.
+
+```go
+const (
+    // OptionAsAltNone is the default: Option chooses characters, as the
+    // keyboard layout says, and starts its dead keys.
+    OptionAsAltNone  OptionAsAlt = iota
+    OptionAsAltLeft              // the left Option key is Alt
+    OptionAsAltRight             // the right Option key is Alt
+    OptionAsAltBoth              // both Option keys are Alt
+    // OptionAsAltAuto is OptionAsAltBoth while the keyboard layout is a
+    // US one (U.S., ABC or U.S. International), whose Option characters
+    // few programs miss, and OptionAsAltNone on other layouts, where
+    // Option is needed for characters such as @ or brackets.
+    OptionAsAltAuto
+)
+```
 
 <a name="Options"></a>
 ## type Options
@@ -2497,11 +2576,15 @@ Mirror returns the side a popup takes in a right\-to\-left layout: Right and Lef
 <a name="QuitEvent"></a>
 ## type QuitEvent
 
-QuitEvent means the user or the system asked the app to quit. Only macOS sends it: for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
+QuitEvent means the user or the system asked the app to quit. macOS sends it for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. Windows sends it, from 0.7, when the user signs out, restarts or shuts down, and when an installer asks the program to close (the Restart Manager). It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
 
-The event does not end the process. The app does, so it can save first. A log out, restart or shut down waits for the process to end. macOS gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed.
+The event does not end the process. The app does, so it can save first, and a log out, restart or shut down waits for it, within the limits below.
 
-In one case the process is still ended for the app. An app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
+On macOS the system gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed. In one case the process is still ended for the app: an app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
+
+Windows asks the program first and waits for the answer, which this package gives when the app polls again after the events. While it waits, Windows may show a screen that names the program, from which the user can end it anyway or call the sign\-out off. So an app saves before its next Poll or PollTimeout. If it then still shows a window (Window.Visible), because it asks the user or did not close on the CloseEvent, the answer is no, and Windows shows that screen. If it shows none, the answer is yes and the app has 4 seconds to end. That is the time for the code that follows App.Close, and also for an app that ignored the event and polls on: Windows ends it then, and no deferred function runs. A forced shut down is answered yes at once, before the events, so the app cannot refuse it.
+
+An app gets the events only while it polls. One that has quit stays quit when another program then calls the sign\-out off.
 
 ```go
 type QuitEvent struct{}
@@ -2658,7 +2741,14 @@ Target returns the window the event is for (Event).
 <a name="ScrollEvent"></a>
 ## type ScrollEvent
 
-ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch is 1); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
+ScrollEvent reports scrolling. Positive DY scrolls down, positive DX right.
+
+What DX and DY count depends on the device:
+
+- A wheel gives 1 for each notch. How far a notch scrolls is up to the app; about 3 lines of text are usual. A wheel with finer steps gives parts of a notch, and macOS makes a notch count more or less with the speed of the wheel.
+- A touchpad gives lines of 10 logical pixels, usually parts of one, so DY\*10 is how far the content moves under the fingers. On Windows, and on X11, a touchpad counts in notches as a wheel does.
+
+Precise tells the two apart where the system does. It is set for touchpads and other smooth sources on Wayland and macOS. X11 and Windows don't name the device: there it is set for a delta that is not a whole number of notches.
 
 An app that scrolls on after the fingers left a touchpad (kinetic scrolling) takes their speed from the DX, DY and Time of the latest events and starts at one with End && \!Momentum. Not every scroll has an End, and an End can come long after the last movement: the fingers rested, so there is no speed left.
 
@@ -2878,6 +2968,8 @@ Target returns the window the event is for (Event).
 ## type TextEvent
 
 TextEvent carries text typed by a key press, after layout, modifiers and dead keys are applied. Control characters are not included.
+
+It comes right behind the KeyEvent of that press (see there). Text can also come without a press, from the Character Viewer of macOS, an on\-screen keyboard, Alt with a number on the keypad on Windows, or another program: the event before it is then something else than a press.
 
 ```go
 type TextEvent struct {
@@ -3898,7 +3990,7 @@ func (w *Window) SetMenu(menus []MenuItem) bool
 
 SetMenu makes menus the window's native menus and reports whether the platform has a native menu bar; it returns false, and does nothing, where it has none (everywhere but macOS for now). A true result does not mean the menus are showing right now: on macOS another window's may be. Each top\-level item is a menu: its Label is the title (give each a non\-empty, distinct title; an empty one makes an invisible menu) and its Submenu the items. Choosing an item with the mouse sends a MenuEvent with its ID; its Shortcut arrives as a KeyEvent (see MenuItem.Shortcut; on macOS, with no window holding the keyboard, a shortcut chooses the item itself).
 
-On macOS the menus go into the system menu bar while the window (or a popup of it) is the key window, after the application menu (About, Settings, Services, Hide, Hide Others, Show All and Quit) and with the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit, else the menu titled "Edit") gets the Emoji & Symbols item, the Window menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items and the window list, and the Help menu (MenuRoleHelp or "Help") the help search; when there is no Edit or Window menu the standard one is added (Edit after the first menu, Window before Help or at the end). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items (and Quit and Close) are disabled.
+On macOS the menus go into the system menu bar while the window (or a popup of it) is the key window, after the application menu (About, Settings, Services, Hide, Hide Others, Show All and Quit) and with the standard Edit and Window menus kept: the Edit menu (MenuRoleEdit, else the menu titled "Edit") gets the Emoji & Symbols item, the Window menu (MenuRoleWindow or "Window") the Minimize, Zoom and Close items and the window list, and the Help menu (MenuRoleHelp or "Help") the help search; when there is no Edit or Window menu the standard one is added (Edit after the first menu, Window before Help or at the end). A standard item whose key equivalent one of menus' items also uses gives the key up to that item. The standard items' and menus' titles are English for now. macOS adds items of its own too, for window tabs and full screen; AppOptions turns those off. When another window is key the menus stay until a window with menus of its own takes over, and while no window is key the bar shows those of a window that has some; nil or empty menus give the window none, and closing it removes them. While a native file dialog is open the app's items (and Quit and Close) are disabled.
 
 Call SetMenu again to change the menus, also to enable, disable, check or uncheck items: when only those (and labels) change, the shown items are updated in place, so an open menu stays open. The window keeps a copy of menus.
 
@@ -3910,6 +4002,19 @@ func (w *Window) SetMinSize(width, height int) error
 ```
 
 SetMinSize sets the smallest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MinWidth and MinHeight, and is capped at 16384 as they are. A window smaller than the new limit is not resized by this call on every platform; call SetSize too. Errors are as for SetSize.
+
+<a name="Window.SetOptionAsAlt"></a>
+### func (\*Window) SetOptionAsAlt
+
+```go
+func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool
+```
+
+SetOptionAsAlt makes Option keys act as Alt while the window has the keyboard, for programs such as terminals that send Alt combinations on. A press with such an Option held arrives as a KeyEvent with ModAlt and no TextEvent: the input method does not see it, so Option\+E starts no dead key, and KeyLayout.Typed is the character without Option. Releases and the Option key's own events are as ever.
+
+It reports whether the system has Option keys: macOS only. Elsewhere, and on a closed window, it does nothing and returns false. On a popup it applies to the window the popup belongs to.
+
+Experimental: new in 0.7.
 
 <a name="Window.SetPrimarySelection"></a>
 ### func (\*Window) SetPrimarySelection
@@ -3970,6 +4075,8 @@ func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 ```
 
 SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
+
+The new areas hold from the next press, also when the pointer has not moved since. On Wayland, where the pointer over a TitleBarDrag area is not over the content, new areas that change which of the two a still pointer is on send the PointerEnter or PointerLeave at once.
 
 <a name="Window.SetTranslucent"></a>
 ### func (\*Window) SetTranslucent

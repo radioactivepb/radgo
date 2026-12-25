@@ -55,16 +55,13 @@ func TestWinPrintParent(t *testing.T) {
 	}
 }
 
-// TestWinPrintSetupMapping: a Setup from the portal (or an earlier
-// Windows print) becomes the DEVMODE the dialog starts from, and the
-// DEVMODE the dialog returns comes back as the same Setup keys.
+// TestWinPrintSetupMapping: a Setup becomes the DEVMODE the dialog
+// starts from, and the DEVMODE the dialog returns comes back the same.
 func TestWinPrintSetupMapping(t *testing.T) {
 	s := &Setup{
-		Settings: map[string]any{
-			"printer": "Büro Laser", "n-copies": "3", "collate": "false",
-			"orientation": "reverse-landscape", "duplex": "horizontal",
-		},
-		PageSetup: map[string]any{"Name": "iso_a4", "Width": 210.0, "Height": 297.0},
+		Printer: "Büro Laser", Copies: 3, Collate: Uncollated,
+		Orientation: ReverseLandscape, Duplex: LongEdge,
+		Paper: Paper{Name: "iso_a4", Width: 210, Height: 297},
 	}
 	p := prefsFromSetup(s)
 	want := devPrefs{printer: "Büro Laser", copies: 3, collate: 2, landscape: 1, duplex: dmDupVertical, paper: 9}
@@ -77,7 +74,7 @@ func TestWinPrintSetupMapping(t *testing.T) {
 	}
 
 	// An unknown paper goes by its size, in tenths of a millimetre.
-	p = prefsFromSetup(&Setup{PageSetup: map[string]any{"Width": 100.0, "Height": 148.0, "Orientation": "portrait"}})
+	p = prefsFromSetup(&Setup{Paper: Paper{Width: 100, Height: 148}, Orientation: Portrait})
 	if want := (devPrefs{landscape: 2, paperW: 1000, paperL: 1480}); p != want {
 		t.Errorf("custom paper %+v, want %+v", p, want)
 	}
@@ -85,18 +82,15 @@ func TestWinPrintSetupMapping(t *testing.T) {
 		t.Errorf("custom paper round trip %+v", back)
 	}
 
-	// Values that are not settings are left out.
-	p = prefsFromSetup(&Setup{
-		Settings:  map[string]any{"n-copies": "0", "collate": "maybe", "duplex": 2, "printer": 7},
-		PageSetup: map[string]any{"Width": "210", "Height": 297.0},
-	})
+	// Values the dialog can't use are left out.
+	p = prefsFromSetup(&Setup{Copies: -1, Collate: "maybe", Duplex: "both", Paper: Paper{Height: 297}})
 	if p != (devPrefs{}) {
 		t.Errorf("junk setup %+v", p)
 	}
 	if prefsFromSetup(nil) != (devPrefs{}) {
 		t.Error("nil setup")
 	}
-	if p := prefsFromSetup(&Setup{Settings: map[string]any{"n-copies": "100000"}}); p.copies != maxCopies {
+	if p := prefsFromSetup(&Setup{Copies: 100000}); p.copies != maxCopies {
 		t.Errorf("copies %d, want the cap", p.copies)
 	}
 
@@ -144,31 +138,31 @@ var winPrintA4At600 = paper{dpiX: 600, dpiY: 600, w: 4960, h: 7016, offX: 100, o
 
 func TestWinPrintPaperSetup(t *testing.T) {
 	s := winPrintA4At600.setup(devPrefs{printer: "P", copies: 2, collate: 1, landscape: 2, duplex: dmDupHorizontal, paper: 9})
-	wantSettings := map[string]any{"printer": "P", "n-copies": "2", "collate": "true", "duplex": "vertical", "orientation": "portrait"}
-	if !reflect.DeepEqual(s.Settings, wantSettings) {
-		t.Errorf("settings %v", s.Settings)
+	want := Setup{Printer: "P", Copies: 2, Collate: Collated, Duplex: ShortEdge, Orientation: Portrait, Paper: s.Paper}
+	if !reflect.DeepEqual(*s, want) {
+		t.Errorf("setup %+v, want %+v", *s, want)
 	}
-	if s.PageSetup["Name"] != "iso_a4" || s.PageSetup["Orientation"] != "portrait" {
-		t.Errorf("page setup %v", s.PageSetup)
+	if s.Paper.Name != "iso_a4" {
+		t.Errorf("paper %+v", s.Paper)
 	}
 	size, ok := s.PageSize()
 	if !ok || math.Abs(size.Width-595.2) > 0.1 || math.Abs(size.Height-841.92) > 0.1 {
 		t.Errorf("page size %v %v", size, ok)
 	}
 
-	// Landscape: the DC's page is wide, PageSetup keeps the portrait
-	// paper and says landscape, so PageSize turns it back.
+	// Landscape: the DC's page is wide, Paper keeps the upright
+	// sheet and Orientation says landscape, so PageSize turns it back.
 	wide := paper{dpiX: 300, dpiY: 300, w: 3508, h: 2480}
 	s = wide.setup(devPrefs{landscape: 1})
-	if s.PageSetup["Width"].(float64) > s.PageSetup["Height"].(float64) || s.Settings["orientation"] != "landscape" {
-		t.Errorf("landscape page setup %v %v", s.PageSetup, s.Settings)
+	if s.Paper.Width > s.Paper.Height || s.Orientation != Landscape {
+		t.Errorf("landscape setup %+v", s)
 	}
 	if size, _ := s.PageSize(); math.Abs(size.Width-wide.size().Width) > 1e-6 || math.Abs(size.Height-wide.size().Height) > 1e-6 {
 		t.Errorf("landscape PageSize %v, want %v", size, wide.size())
 	}
 	// No orientation in the DEVMODE: the page's shape says.
-	if s := wide.setup(devPrefs{}); s.Settings["orientation"] != "landscape" {
-		t.Errorf("unset orientation of a wide page: %v", s.Settings)
+	if s := wide.setup(devPrefs{}); s.Orientation != Landscape {
+		t.Errorf("unset orientation of a wide page: %+v", s)
 	}
 
 	// A DC with a nonsense page gives no paper size.
@@ -379,7 +373,7 @@ func TestWinPrintDevmodeGolden(t *testing.T) {
 // hold in tenths of a millimetre is left out, as a long one is.
 func TestWinPrintWidePaper(t *testing.T) {
 	for _, wh := range [][2]float64{{4000, 200}, {200, 4000}} {
-		p := prefsFromSetup(&Setup{PageSetup: map[string]any{"Width": wh[0], "Height": wh[1]}})
+		p := prefsFromSetup(&Setup{Paper: Paper{Width: wh[0], Height: wh[1]}})
 		if p.paperW != 0 || p.paperL != 0 {
 			t.Errorf("%v mm: paper %d x %d", wh, p.paperW, p.paperL)
 		}
@@ -462,5 +456,26 @@ func TestWinPrintHugePage(t *testing.T) {
 	}
 	if _, err := newRasterDoc(widget.NewMarkdownView("x"), pdfexport.Options{Theme: th, Size: pdf.Size{Width: 14400, Height: 14400}}, pdf.A4, 600, 600); err != nil {
 		t.Errorf("largest page refused: %v", err)
+	}
+}
+
+func TestWinPrintPageRanges(t *testing.T) {
+	in := []PageRange{{1, 3}, {5, 5}}
+	got := dialogRanges(&Setup{Pages: in})
+	if want := []pageRange{{1, 3}, {5, 5}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("dialog ranges %v, want %v", got, want)
+	}
+	if back := setupRanges(got); !reflect.DeepEqual(back, in) {
+		t.Errorf("round trip %v, want %v", back, in)
+	}
+	for _, s := range []*Setup{
+		nil, {},
+		{Pages: []PageRange{{3, 1}}},
+		{Pages: []PageRange{{1, maxDialogPage + 1}}},
+		{Pages: make([]PageRange, maxPageRanges+1)},
+	} {
+		if got := dialogRanges(s); got != nil {
+			t.Errorf("%+v: %v, want none", s, got)
+		}
 	}
 }

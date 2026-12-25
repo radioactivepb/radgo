@@ -19,10 +19,10 @@ func openURL(u string) {
 			exec.Command("open", u).Run()
 			return
 		}
-		if p, err := portal.Open(); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if p, err := portal.Open(ctx); err == nil {
 			defer p.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
 			if p.OpenURI(ctx, "", u, false) == nil {
 				return
 			}

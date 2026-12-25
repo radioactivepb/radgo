@@ -17,7 +17,13 @@ func sanitizeCheck(t testing.TB, p *Policy, in, out string) {
 	t.Helper()
 	nodes := html.ParseFragment(out, nil)
 	var b strings.Builder
-	for _, n := range nodes {
+	for _, n := range html.ParseFragment(out, nil) {
+		// The HTML serialization leaves out the newline that parsing
+		// drops at the start of a pre or listing.
+		for e := range n.All() {
+			sanitizeRestoreNewline(e)
+		}
+		sanitizeRestoreNewline(n)
 		b.WriteString(html.OuterHTML(n))
 	}
 	if b.String() != out {
@@ -77,6 +83,13 @@ func sanitizeCheck(t testing.TB, p *Policy, in, out string) {
 				}
 			}
 		}
+	}
+}
+
+func sanitizeRestoreNewline(n *html.Node) {
+	if c := n.FirstChild; (n.IsHTML("pre") || n.IsHTML("listing")) && c != nil &&
+		c.Type == html.TextNode && strings.HasPrefix(c.Data, "\n") {
+		c.Data = "\n" + c.Data
 	}
 }
 

@@ -16,7 +16,9 @@ import (
 // keyboard would: whatever program is in front gets it, unless it is a
 // global shortcut.
 func postChord(t *testing.T, code uint16) {
-	const flags = 0x20000 | 0x40000 | 0x80000 | 0x100000 // Shift, Control, Option, Command
+	// Shift, Control, Option, Command, and Fn, which a keyboard sends with
+	// a function key: without it macOS takes F19 for no shortcut.
+	const flags = 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x800000
 	for _, down := range []uintptr{1, 0} {
 		var f ffi.Frame
 		f.Int(0).Int(uintptr(code)).Int(down)

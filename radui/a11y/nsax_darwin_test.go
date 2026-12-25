@@ -1063,3 +1063,87 @@ func TestDialogWindowSubrole(t *testing.T) {
 		}
 	})
 }
+
+// A label with a link is not static text holding it, which VoiceOver
+// does not look into, but the text and the link in turn (#467). With the
+// keyboard focus it is a group around them.
+func TestNSAccessibilityLinks(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "links", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		const s = "see the docs today"
+		tree := func(focus uint64, linked bool) *a11y.Tree {
+			tx := &a11y.Text{Value: s, Runs: []a11y.TextRun{}}
+			label := &a11y.Node{ID: 2, Role: a11y.RoleLabel, Name: s, Text: tx, Bounds: gfx.Rect{W: 200, H: 20}}
+			nodes := map[uint64]*a11y.Node{1: {ID: 1, Role: a11y.RoleWindow, Children: []uint64{2}}, 2: label}
+			if linked {
+				tx.Runs = []a11y.TextRun{{Start: 8, End: 12, Link: 3}}
+				label.Children = []uint64{3}
+				nodes[3] = &a11y.Node{ID: 3, Role: a11y.RoleLink, Name: "docs", Actions: []a11y.Action{a11y.Click}}
+			}
+			return &a11y.Tree{Root: 1, Nodes: nodes, Focus: focus}
+		}
+		view := darwin.ID(w.Native())
+		read := func(o darwin.ID) string {
+			var out []string
+			kids := o.Send("accessibilityChildren")
+			for i := range int(kids.SendUint("count")) {
+				k := kids.Send("objectAtIndex:", i)
+				name := k.Send("accessibilityLabel")
+				if k.Send("accessibilityRole").GoString() == "AXStaticText" {
+					name = k.Send("accessibilityValue")
+				}
+				out = append(out, k.Send("accessibilityRole").GoString()+" "+name.GoString())
+			}
+			return strings.Join(out, ", ")
+		}
+		const pieces = "AXStaticText see the, AXLink docs, AXStaticText today"
+		for _, c := range []struct {
+			what   string
+			focus  uint64
+			linked bool
+			want   string
+		}{
+			{"plain", 0, false, "AXStaticText " + s},
+			{"given a link", 0, true, pieces},
+			{"focused", 2, true, "AXGroup " + s},
+			{"left again", 0, true, pieces},
+			{"link taken away", 0, false, "AXStaticText " + s},
+		} {
+			ad.Update(1, tree(c.focus, c.linked))
+			if got := read(view); got != c.want {
+				t.Errorf("%s: %s, want %s", c.what, got, c.want)
+			}
+			if c.focus != 0 {
+				if got := read(view.Send("accessibilityChildren").Send("objectAtIndex:", 0)); got != pieces {
+					t.Errorf("%s, in the group: %s, want %s", c.what, got, pieces)
+				}
+			}
+		}
+		ad.Remove(1)
+		w.Close()
+		pump(app, 100*time.Millisecond)
+	})
+}

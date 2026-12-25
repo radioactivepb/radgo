@@ -23,7 +23,11 @@
 //	client := &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
 //
 // Only CONNECT is supported: no BIND, no UDP ASSOCIATE and no GSSAPI
-// authentication. [Server] serves SOCKS5 CONNECT requests and hands each
+// authentication. Servers differ in what they take: Dante has SOCKS4 but
+// not SOCKS4a (use socks4 or SOCKS5 with it), and OpenSSH's dynamic
+// forward closes the connection rather than say why it cannot reach a
+// target, so that error matches [ErrHandshake] without being a
+// *[ReplyError]. [Server] serves SOCKS5 CONNECT requests and hands each
 // target, unresolved, to its Dial function:
 //
 //	srv := &socks.Server{Dial: sshClient.Dial} // like "ssh -D"
@@ -43,11 +47,8 @@
 //
 // # Status
 //
-// Experimental: contributed from gurl (radon/radlib-go PR #215); tested
-// against an in-process fake proxy only, not yet against a real SOCKS
-// server such as Dante or OpenSSH's dynamic forwarding. Server (new in
-// 0.3) is tested against this package's Dialer only, not yet against
-// curl or a browser.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package socks
 
 import (
@@ -223,8 +224,8 @@ func NewDialer(proxy *url.URL, opt *Options) (*Dialer, error) {
 // ctx bounds the whole setup (name lookup, proxy connection and
 // handshake); once DialContext returns, ctx no longer affects the
 // connection. Errors from the SOCKS exchange match [ErrHandshake]; a
-// refused request is a *[ReplyError] and a refused login matches
-// [ErrAuth]. When ctx ends first the error wraps ctx.Err().
+// request the proxy refuses with a reply is a *[ReplyError] and a refused
+// login matches [ErrAuth]. When ctx ends first the error wraps ctx.Err().
 func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	switch network {
 	case "tcp", "tcp4", "tcp6":
@@ -256,10 +257,9 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil {
 		return nil, fmt.Errorf("socks: connect to proxy %s: %w", d.addr, err)
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		c.SetDeadline(dl)
-	}
-	// a cancelled ctx unblocks the handshake too
+	// The end of ctx, cancelled or timed out, unblocks the handshake. The
+	// deadline is not set on c as well: c's timer could fire before ctx's,
+	// and the error would not match ctx.Err().
 	stop := context.AfterFunc(ctx, func() { c.SetDeadline(time.Unix(1, 0)) })
 	if d.scheme == "socks4" || d.scheme == "socks4a" {
 		err = d.socks4(c, host, ip, pn)
@@ -307,6 +307,9 @@ func (d *Dialer) socks4(c net.Conn, host string, ip net.IP, port int) error {
 	// both are NUL terminated on the wire
 	if strings.IndexByte(host, 0) >= 0 || strings.IndexByte(d.user, 0) >= 0 {
 		return handshakeErr("NUL in SOCKS4 host name or user id")
+	}
+	if ip == nil && host == "" {
+		return handshakeErr("SOCKS4a host name empty")
 	}
 	req := []byte{4, 1, byte(port >> 8), byte(port)}
 	if ip != nil {

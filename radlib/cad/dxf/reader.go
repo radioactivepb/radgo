@@ -79,6 +79,11 @@ type ReadOptions struct {
 	// four times as many things to look at is ErrTooLarge even if they
 	// give no entity.
 	//
+	// Where MaxEntities or MaxVertices is zero, the copies are also limited
+	// by the size of the file: 262,144 entities and 16 for each byte, and
+	// 2,097,152 vertices and 64 for each byte. CAD programs write far fewer;
+	// set the limit to read a small file that stands for more.
+	//
 	// Experimental: new in 0.6.
 	Expand bool
 	// Skipped, if not nil, is set to how many model space entities are not
@@ -228,13 +233,17 @@ func recordLimit(maxVertices int) int {
 // for a binary DXF file, or the error from r.
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	o := readLimits(opt)
-	br := bufio.NewReaderSize(r, 1<<16)
+	read := &counted{r: r}
+	br := bufio.NewReaderSize(read, 1<<16)
 	if b, _ := br.Peek(18); string(b) == "AutoCAD Binary DXF" {
 		return nil, fmt.Errorf("%w: binary DXF", ErrUnsupported)
 	}
 	p := &parser{r: br, o: o, d: &drawing.Drawing{}, enc: textenc.Lookup("windows-1252"), budget: o.MaxVertices}
 	if o.Expand {
 		p.x = newExpansion()
+		p.x.read = read
+		p.x.anyEntities = opt == nil || opt.MaxEntities == 0
+		p.x.anyVertices = opt == nil || opt.MaxVertices == 0
 	}
 	if err := p.run(); err != nil {
 		return nil, err
@@ -246,6 +255,18 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 		*o.Skipped = p.leftOut.Map()
 	}
 	return p.d, nil
+}
+
+// counted counts the bytes read of a file.
+type counted struct {
+	r io.Reader
+	n int64
+}
+
+func (c *counted) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n += int64(n)
+	return n, err
 }
 
 type pair struct {

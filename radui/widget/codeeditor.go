@@ -240,6 +240,8 @@ type CodeEditor struct {
 
 	preedit       string
 	preeditCursor int
+	preeditCols   int // columns of the caret's line with preedit in it
+	after         int // the caret offset that belongs to the character before it (editor.after)
 	held          string
 
 	sets uint64 // counts SetText's calls: a paste on its way is for the text it was asked for
@@ -469,6 +471,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 	c.flush()
 	c.anchor.Set(c.snapOff(anchor))
 	c.caret.Set(c.snapOff(caret))
+	c.after = 0
 	c.hasPrefer = false
 	c.buf.Seal()
 	c.checkCompletions() // the list is for the word the caret was in
@@ -527,6 +530,7 @@ func (c *CodeEditor) undo(redo bool) {
 	}
 	last := ch[len(ch)-1]
 	c.caret.Set(last.Off + last.Inserted)
+	c.after = last.Off + last.Inserted
 	c.anchor.Set(last.Off + last.Inserted)
 	c.edited()
 	c.sync(true)
@@ -987,6 +991,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	}
 	c.ownEdit = false
 	c.caret.Set(a + len(s))
+	c.after = a + len(s)
 	c.anchor.Set(a + len(s))
 	done() // a snippet's mirrors
 	c.edited()
@@ -1206,6 +1211,10 @@ func (c *CodeEditor) backspace(word bool) {
 func (c *CodeEditor) move(to int, extend bool) {
 	to = c.clampOff(to)
 	c.buf.Seal()
+	if c.after != 0 {
+		c.after = 0
+		c.Invalidate()
+	}
 	if c.caret.Offset() == to && (extend || c.anchor.Offset() == to) {
 		return
 	}
@@ -1215,6 +1224,26 @@ func (c *CodeEditor) move(to int, extend bool) {
 	}
 	c.Invalidate()
 	c.resetBlink()
+}
+
+// forward moves the caret on to offset to, past the character before it.
+func (c *CodeEditor) forward(to int, extend bool) {
+	c.move(to, extend)
+	c.after = c.caret.Offset()
+}
+
+// moveNear moves the caret to the offset i that offsetAt gave for the
+// point p, on the side where it is nearer to p.
+func (c *CodeEditor) moveNear(i int, p gfx.Point, extend bool) {
+	c.move(i, extend)
+	i = c.caret.Offset()
+	ln := c.buf.LineOf(i)
+	r := c.row(ln)
+	ox, _ := c.origin()
+	d := c.srcToDisp(r, ln, i)
+	if x := p.X - ox; absf(r.caretAfter(d)-x) < absf(r.caretAt(d)-x) {
+		c.after = i
+	}
 }
 
 // vertical moves the caret n lines down (up when negative), keeping
@@ -1433,7 +1462,7 @@ func (c *CodeEditor) sync(reveal bool) {
 	if reveal {
 		p := c.caret.Offset()
 		ln = c.buf.LineOf(p)
-		x = c.caretX(ln, p) // lays the line out, so its width is known
+		x = c.cursorX(ln) // lays the line out, so its width is known
 	}
 	c.scrollRange()
 	if reveal && c.root != nil { // OnScroll may have removed it
@@ -1452,6 +1481,9 @@ func (c *CodeEditor) scrollRange() {
 	cols := max(c.maxCols, c.hintCols) + 2
 	if c.nClosed > 0 {
 		cols += 2 // the "…" after a long line
+	}
+	if c.preedit != "" {
+		cols = max(cols, c.preeditCols+2)
 	}
 	c.s.content = Size{
 		W: c.textLeft() + max(float64(cols)*c.cellW(), c.lensRight) + barWide,
@@ -1744,6 +1776,29 @@ func (c *CodeEditor) caretX(ln, off int) float64 {
 	return r.caretAt(c.srcToDisp(r, ln, off))
 }
 
+// caretLineX returns the x of the caret, which is in line ln, in layout
+// coordinates; while an input method is composing, where the composed text
+// starts.
+func (c *CodeEditor) caretLineX(ln int) float64 {
+	p := c.caret.Offset()
+	r := c.row(ln)
+	d := c.srcToDisp(r, ln, p)
+	if c.after == p && p > c.buf.LineStart(ln) {
+		return r.caretAfter(d)
+	}
+	return r.caretAt(d)
+}
+
+// cursorX is caretLineX, but the input method's cursor while it is
+// composing.
+func (c *CodeEditor) cursorX(ln int) float64 {
+	if c.preedit != "" && c.preeditCursor > 0 {
+		r := c.row(ln)
+		return r.caretAfter(r.toDisp(r.at + min(c.preeditCursor, r.shift)))
+	}
+	return c.caretLineX(ln)
+}
+
 // offsetAt returns the text offset nearest the point p of the editor's
 // coordinates.
 func (c *CodeEditor) offsetAt(p gfx.Point) int {
@@ -1894,12 +1949,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 	}
 	if focused && c.blinkOn && !c.readOnly {
-		row := c.row(caretLine)
-		d := c.srcToDisp(row, caretLine, caret)
-		if c.preedit != "" {
-			d = row.toDisp(row.at + min(c.preeditCursor, row.shift))
-		}
-		cx := row.caretAt(d)
+		cx := c.cursorX(caretLine)
 		p.Fill(gfx.Rect{X: ox + cx - 0.5, Y: oy + c.lineTop(caretLine), W: 1.5, H: lh}, t.Text)
 	}
 	p.Restore()
@@ -2137,7 +2187,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		case macKeys && m == window.ModSuper:
 			c.move(c.buf.LineEnd(c.buf.LineOf(p)), shift)
 		case word:
-			c.move(c.skipFolds(p, c.nextWord(p)), shift)
+			c.forward(c.skipFolds(p, c.nextWord(p)), shift)
 		case c.hasSelection() && !shift:
 			_, b := c.Selection()
 			c.move(b, false)
@@ -2146,7 +2196,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			if ln := c.buf.LineOf(p); p == c.buf.LineEnd(ln) && ln+1 < c.buf.LineCount() {
 				n = c.buf.LineStart(ln + 1) // over "\r\n" in one step
 			}
-			c.move(c.skipFolds(p, n), shift)
+			c.forward(c.skipFolds(p, n), shift)
 		}
 	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && m == 0:
 		n := 1
@@ -2263,7 +2313,7 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			c.caret.Set(b)
 		default:
 			c.dragUnit = 1
-			c.move(i, e.Mods.Has(window.ModShift))
+			c.moveNear(i, e.Pos, e.Mods.Has(window.ModShift))
 		}
 		c.buf.Seal()
 		c.hasPrefer = false
@@ -2290,12 +2340,12 @@ func (c *CodeEditor) pointer(e *PointerEvent) bool {
 			}
 			c.Invalidate()
 		default:
-			c.move(i, true)
+			c.moveNear(i, e.Pos, true)
 		}
 		return true
 	case PointerUp:
 		if e.Button == window.ButtonMiddle && c.root != nil && !c.readOnly {
-			c.move(at(), false)
+			c.moveNear(at(), e.Pos, false)
 			c.askPaste(true)
 		}
 		c.dragUnit = 0
@@ -2377,7 +2427,7 @@ func (c *CodeEditor) CaretRect() gfx.Rect {
 	ln := c.buf.LineOf(p)
 	ox, oy := c.origin()
 	w := c.WindowRect()
-	return gfx.Rect{X: w.X + ox + c.caretX(ln, p), Y: w.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
+	return gfx.Rect{X: w.X + ox + c.caretLineX(ln), Y: w.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
 }
 
 // TextInputSpec describes the editor to the input method. The
@@ -2436,6 +2486,11 @@ func (c *CodeEditor) IME(e window.IMEEvent) {
 	c.preeditCursor = len(e.Preedit)
 	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
 		c.preeditCursor = e.CursorBegin
+	}
+	if c.preedit != "" {
+		p := c.caret.Offset()
+		ln := c.buf.LineOf(p)
+		c.preeditCols = columns(c.slice(c.buf.LineStart(ln), p)+c.preedit+c.slice(p, max(p, c.buf.LineEnd(ln))), c.tabWidth())
 	}
 	c.Invalidate()
 	c.resetBlink()

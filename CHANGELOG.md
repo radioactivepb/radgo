@@ -65,6 +65,7 @@ Branch `v0.6`.
 - app/build, app/pack (#479): spaces in .zsync URLs, programs below bin/ in AppImages, a changed `RuntimeURL`, relative `App.Icons`, and metainfo without a date.
 - doc/odf (#95): comment replies (`docx.Comment.Parent`) and resolved comments (`Done`) are written and read, as LibreOffice's extension attributes; a reply no run marks was dropped.
 - net/lsp: `Document.InlayHints` works in files with more than `Options.MaxItems` hints when the server answers for the whole file, as gopls does.
+- sys/win32: new `QueueStatus`, which tells what kinds of messages wait for the calling thread, with `QS_TOUCH` and `QS_POINTER`.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.

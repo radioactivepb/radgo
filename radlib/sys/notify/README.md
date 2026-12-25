@@ -28,15 +28,27 @@ for ev := range n.Events() {
 
 With a context that has no deadline, such as context.Background(), New, Send, Withdraw and Capabilities are bounded by Options.CallTimeout, which defaults to DefaultCallTimeout (25 seconds): on a stuck server, Send, Withdraw and Capabilities stop after CallTimeout with context.DeadlineExceeded rather than hang; the bound covers the whole method call. A negative CallTimeout turns the bound off. New bounds each setup request to the server separately (so a stuck portal does not use up the time the freedesktop fallback needs), and reports a server that does not answer in time as ErrUnavailable. A deadline on the context replaces the bound, longer or shorter.
 
-Clicks on the notification's body arrive as the action DefaultAction. Which features show depends on the notification server: some ignore actions, images, sounds or urgency, and Capabilities lists what the server says it supports.
+Clicks on the notification's body arrive as the action DefaultAction (not on macOS outside an .app bundle). Which features show depends on the notification server: some ignore actions, images, sounds or urgency, and Capabilities lists what the server says it supports.
 
 ### Status
 
-Experimental: the freedesktop.org and portal backends are tested against a fake notification server and a fake portal on a private bus. On KDE Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a click on a button and one on the body arrived, and so did the close when the user dismissed a notification. It has not been tried with GNOME Shell, dunst or mako, and the portal backend has not run against xdg\-desktop\-portal itself. On macOS only the AppleScript route, for a program outside an app bundle, has been tried by hand: a banner showed on a real Mac (0.2). The Windows balloon backend's message handling is tested with a fake shell. The Windows backends compile for 386, amd64 and arm64. A WinRT toast with a picture and a button was tried by hand on Windows 11 (0.3); the balloon backend has not been tried by hand.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The freedesktop.org and portal backends are tested against a fake notification server and a fake portal on a private bus. On KDE Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a click on a button and one on the body arrived, and so did the close when the user dismissed a notification. It has not been tried with GNOME Shell, dunst or mako, and the portal backend has not run against xdg\-desktop\-portal itself. On macOS the AppleScript route, for a program outside an app bundle, was tried by hand (0.2): a banner showed. Clicks on macOS are new in 0.7.1 and were tried by hand on macOS 27 with an ad hoc signed app: clicks on the notification and on its buttons arrived, with the app in front and behind another one. The Windows balloon backend's message handling is tested with a fake shell. The Windows backends compile for 386, amd64 and arm64. A WinRT toast with a picture and a button was tried by hand on Windows 11 (0.3); the balloon backend has not been tried by hand.
 
 ### macOS
 
-From an .app bundle, Send waits for macOS's answer. It returns an error matching ErrUnavailable when macOS does not let the program notify, and that error also matches fs.ErrPermission when macOS has said no: the user turned the program's notifications off, or macOS refused it without asking, as it can do for an ad hoc signed program. New succeeds all the same, so that a later Send works once notifications are turned on in System Settings. New asks for permission and does not wait for the reply. While the user has not answered, Send returns an error matching ErrUnavailable and shows nothing; send again later. In the first 2 seconds after New, Send may wait that long for macOS's reply. A bundled program that macOS refuses does not fall back to AppleScript.
+From an .app bundle, Send waits for macOS's answer. It returns an error matching ErrUnavailable when macOS does not let the program notify, and that error also matches fs.ErrPermission when macOS has said no: the user turned the program's notifications off, or macOS refused it without asking. New succeeds all the same, so that a later Send works once notifications are turned on in System Settings. New asks for permission and does not wait for the reply. While the user has not answered, Send returns an error matching only ErrUnavailable and shows nothing; send again later. In the first 2 seconds after New, Send may wait that long for macOS's reply. A bundled program that macOS refuses does not fall back to AppleScript.
+
+macOS refuses an app that is started from a temporary folder, such as /tmp or the one that os.TempDir gives. It asks no question and doesn't list the app in System Settings, and Send's error names the folder. The same app works from the Applications folder, or the one in the home folder. An ad hoc signature is enough.
+
+In an .app bundle a click on the notification arrives as DefaultAction and one on a button as its action, each followed by a close with ClosedDismissed. A click on the notification brings the program to the front; one on a button does not, so raise the window for it if it should. Where macOS shows the buttons is up to the user's choice of banners or alerts: they may be behind a menu. macOS does not tell when a notification times out, and tells of one that the user removes without a click only if it has buttons (ClosedDismissed). Clicks need a program whose main thread runs an event loop, as one with a window does. Clicks on notifications of an earlier run, or of a Notifier that is closed, are not reported.
+
+Notifications also show while the program is in front, as on the other systems.
+
+For all this New sets the delegate of the program's UNUserNotificationCenter, and the last Close takes it away. A program that has set a delegate of its own keeps it: clicks go there, none to Events, and notifications show without buttons. A program with notification categories of its own sets them before the first Send with Actions, which adds its buttons to them.
+
+Outside a bundle, with AppleScript, no clicks are reported and no buttons shown.
 
 ### Windows
 
@@ -238,13 +250,11 @@ func main() {
 
 <a name="ActivationArg"></a>ActivationArg is the first argument Windows gives the program when a click on one of its notifications starts it (Options.StartOnClick). COM adds "\-Embedding" after it. See IsActivation.
 
-Experimental: new in 0.4.
-
 ```go
 const ActivationArg = "--radlib-notification"
 ```
 
-<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks; macOS and the portal always report them.
+<a name="DefaultAction"></a>DefaultAction is the action ID of a click on the notification itself rather than on a button. Include an Action with this ID (its label is usually not shown) to be told about such clicks on every system; the portal, Windows and, in an .app bundle, macOS report them without it.
 
 ```go
 const DefaultAction = "default"
@@ -280,8 +290,6 @@ func IsActivation(args []string) bool
 
 IsActivation reports whether args (os.Args) are those of a program that a click on a notification started (Options.StartOnClick). Check it before parsing flags: the click itself then arrives in Events. It is always false on systems other than Windows.
 
-Experimental: new in 0.4.
-
 <a name="Unregister"></a>
 ## func Unregister
 
@@ -290,8 +298,6 @@ func Unregister(appID string) error
 ```
 
 Unregister removes what New registered for appID (an Options.DesktopEntry) so that toasts can be shown: the key HKEY\_CURRENT\_USER\\Software\\Classes\\AppUserModelId\\\<appID\>, which also removes the app from Windows' notification settings. It is meant for uninstallers. It returns nil when nothing is registered, and an error for an appID New would not accept. It does nothing and returns nil on other systems.
-
-Experimental: new in 0.3.
 
 <a name="Action"></a>
 ## type Action
@@ -326,8 +332,6 @@ const (
 ```
 
 <a name="WinRT"></a>WinRT is the Windows toast backend (Windows.UI.Notifications): buttons, pictures, replacing by ID, Notification Center. It needs Options.DesktopEntry as the AppUserModelID; see the package doc "Windows".
-
-Experimental: new in 0.3.
 
 ```go
 const WinRT Backend = "winrt"
@@ -441,7 +445,7 @@ func New(ctx context.Context, o *Options) (*Notifier, error)
 
 New connects to the platform's notification service. A nil o means all defaults. ctx bounds the connection and setup calls (not later Send calls); cancel it or give it a deadline to stop a stuck notification server from blocking New.
 
-When ctx has no deadline and o.CallTimeout is zero, each backend attempt (freedesktop, then the portal, or the other way round in a sandbox) gets its own 5 seconds, as in 1.x, so a stuck server delays the fallback by 5 seconds rather than 25. A positive CallTimeout instead bounds each setup request; a negative one and no deadline let a stuck server block New. A deadline on ctx covers the whole of New, fallbacks included, and replaces these bounds.
+When ctx has no deadline and o.CallTimeout is zero, each backend attempt (freedesktop, then the portal, or the other way round in a sandbox) gets its own 5 seconds, so a stuck server delays the fallback by 5 seconds rather than 25. A positive CallTimeout instead bounds each setup request; a negative one and no deadline let a stuck server block New. A deadline on ctx covers the whole of New, fallbacks included, and replaces these bounds.
 
 The session bus is dialled with ctx, so a ctx deadline also bounds the dial; without one the dial stops after 2 seconds (dbus.SessionClient). If ctx is canceled or expires, New returns an error wrapping ctx.Err() (check it with errors.Is(err, context.Canceled)), not ErrUnavailable. The macOS backend does no waiting I/O and ignores ctx.
 
@@ -461,7 +465,7 @@ Backend reports which backend New chose.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 ```
 
-Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list. "body\-markup" is about the server only: Notification.Body is plain text all the same, as Send escapes it there.
+Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends don't ask the system: they list what they can do ("actions" on macOS only where clicks are reported). "body\-markup" is about the server only: Notification.Body is plain text all the same, as Send escapes it there.
 
 <a name="Notifier.Close"></a>
 ### func (\*Notifier) Close
@@ -561,8 +565,6 @@ type Options struct {
     // with ActivationArg as its first argument. See "Clicks that start
     // the program" in the package doc. Other systems and backends ignore
     // it.
-    //
-    // Experimental: new in 0.4.
     StartOnClick bool
     // CallTimeout bounds Send, Withdraw and Capabilities, and each of
     // New's setup requests, when the context they were given has no

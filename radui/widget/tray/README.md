@@ -131,7 +131,7 @@ func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))
 
 NotifyEvents calls fn on r's UI goroutine with each click and close that n reports (notify.Notifier.Events), in order, until n is closed. Like the Tray's callbacks, fn runs after r's window has closed as long as the app's loop runs. Call it once per Notifier: it takes the Notifier's events for itself.
 
-Experimental: it passes on the types of sys/notify, which is not Stable.
+Experimental: no app uses it yet.
 
 <details><summary>Example</summary>
 <p>

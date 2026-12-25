@@ -46,7 +46,8 @@
 // main. See the next section for what that means for an app. Should it not
 // start there, because something on the computer forbids it, say, the driver
 // runs inside the app, and one that crashes takes the app along;
-// RendererInfo.NoHelper has the reason.
+// RendererInfo.NoHelper has the reason. That is always so in Apple's App
+// Sandbox, which apps in the App Store need.
 //
 // A window that lost the card goes back to it by itself after some seconds,
 // unless that happens again and again in a short time. While there is no card

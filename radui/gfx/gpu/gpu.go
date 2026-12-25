@@ -51,8 +51,8 @@
 // Sandbox, which apps in the App Store need. A driver that has failed in a
 // helper is never run inside the app afterwards.
 //
-// A window that lost the card goes back to it by itself after some seconds,
-// unless that happens again and again in a short time. While there is no card
+// A window that lost the card goes back to it by itself after some seconds, and
+// after ten minutes if that happens again and again. While there is no card
 // at all, as during an update of the driver on Windows, it asks at least once
 // a minute.
 //

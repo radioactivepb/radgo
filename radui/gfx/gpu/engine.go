@@ -130,10 +130,7 @@ func (d *display) open() error {
 		}
 		d.number = number
 		if card, d.opening, err = d.cards.open(number, d); err != nil {
-			if !passing(err) || errors.Is(err, render.ErrUnsupported) {
-				d.err = err
-			}
-			return err
+			return err // the window asks again after a while
 		}
 	}
 	if d.opening != nil {

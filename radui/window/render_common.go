@@ -16,15 +16,19 @@ import (
 
 const (
 	// A Renderer that failed on a window gets it back after a while, which
-	// doubles each time, but not for ever. Windows can need a minute after it
-	// has reset a graphics driver until that works again.
+	// doubles each time. Windows can need a minute after it has reset a
+	// graphics driver until that works again.
 	renderPause = 5 * time.Second
 	renderFails = 4
+	// After more failures than that it is hardly worth trying, but a window
+	// can stay open for weeks, and what was wrong may be over.
+	renderRest = 10 * time.Minute
 	// A card that has too much to do is tried again for ever, but not more
 	// often than that in the end.
 	renderLongest = time.Minute
-	// Failures count only if they come this soon after each other. A card
-	// that is lost whenever a laptop sleeps comes back every time.
+	// Failures count only if they come this soon after each other, which is
+	// after the pause. A card that is lost whenever a laptop sleeps comes back
+	// every time.
 	renderForgive = 5 * time.Minute
 	// Without an answer from the compositor for so long, the frame is
 	// drawn by the CPU.
@@ -116,14 +120,17 @@ func renderFailed(h renderHost, err error) {
 	}
 	pause := renderPause
 	if !errors.Is(err, render.ErrBusy) {
-		z.fails++
-		pause <<= z.fails - 1
+		if z.fails++; z.fails > renderFails {
+			pause = renderRest
+		} else {
+			pause <<= z.fails - 1
+		}
 	} else if had {
 		// It took so long that the window stood still.
 		z.busy++
 		pause = min(pause<<min(z.busy-1, 10), renderLongest)
 	}
-	z.err, z.never = err, z.fails > renderFails || errors.Is(err, render.ErrUnsupported)
+	z.err, z.never = err, errors.Is(err, render.ErrUnsupported)
 	z.after = now.Add(pause)
 	if had {
 		// What was drawn last may never have been shown.

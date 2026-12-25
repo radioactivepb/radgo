@@ -8,7 +8,8 @@ import (
 )
 
 // A task's check box is named after its task, and in the tree the task's
-// text follows it, by which the Linux adapter relates the two (#468).
+// text follows it, or is the text of the list item it is in, by which the
+// Linux adapter relates the two (#468).
 func TestDocViewTaskNames(t *testing.T) {
 	task := func(blocks ...Block) Block { return Block{Kind: BlockItem, Task: true, Children: blocks} }
 	para := func(spans ...Span) Block { return Block{Kind: BlockParagraph, Spans: spans} }
@@ -43,6 +44,9 @@ func TestDocViewTaskNames(t *testing.T) {
 		for i, id := range p.Children {
 			box := tr.Nodes[id]
 			if box.Role != a11y.RoleCheckBox || box.Name == "Done" || box.Name == "Own body" {
+				continue
+			}
+			if p.Role == a11y.RoleListItem && p.Text != nil && p.Text.Value == box.Name {
 				continue
 			}
 			if i+1 == len(p.Children) {

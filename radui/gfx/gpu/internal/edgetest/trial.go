@@ -114,7 +114,9 @@ func (p *painter) do(o order) (a answer) {
 	case opMemory:
 		a.N = memory(^uintptr(0)) // this process
 	case opHang:
-		select {}
+		for {
+			time.Sleep(time.Hour)
+		}
 	case opClose:
 		if p.c != nil {
 			p.c.Close()
@@ -209,10 +211,26 @@ var (
 	kernel32       = win32.NewDLL("kernel32.dll")
 	memoryInfo     = kernel32.Proc("K32GetProcessMemoryInfo")
 	setProcessInfo = kernel32.Proc("SetProcessInformation")
+	counter        = kernel32.Proc("QueryPerformanceCounter")
+	frequency      = kernel32.Proc("QueryPerformanceFrequency")
 	dcompLib       = win32.NewDLL("dcomp.dll")
 	createDComp    = dcompLib.Proc("DCompositionCreateDevice2")
 	createSurface  = dcompLib.Proc("DCompositionCreateSurfaceHandle")
 )
+
+// stamp is a time; Go's clock moves in steps of half a millisecond.
+type stamp int64
+
+func now() (t stamp) {
+	counter.Call(uintptr(unsafe.Pointer(&t)))
+	return t
+}
+
+func since(t stamp) time.Duration {
+	var f int64
+	frequency.Call(uintptr(unsafe.Pointer(&f)))
+	return time.Duration(float64(now()-t) / float64(f) * 1e9)
+}
 
 // noThrottle keeps Windows 11 from slowing a process without windows down.
 func noThrottle() {
@@ -518,7 +536,7 @@ func (t *trial) proc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		win32.EndPaint(h, &ps)
 		return 0
 	case msg == win32.WM_SIZE && h == t.h && t.resize && t.broken == nil:
-		start := time.Now()
+		start := now()
 		if t.way == "B" && t.under != 0 {
 			t.gdi(0, t.under)
 		}
@@ -529,7 +547,7 @@ func (t *trial) proc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		if t.r.dragging.Load() {
 			t.resizes++
 			t.r.sizes++
-			t.r.took[2] = append(t.r.took[2], time.Since(start))
+			t.r.took[2] = append(t.r.took[2], since(start))
 		}
 	}
 	return win32.DefWindowProc(h, msg, wp, lp)
@@ -651,7 +669,7 @@ func load(name string) *gfx.Surface {
 // connect starts a helper, or what stands for it, and has it draw the first
 // frame.
 func (t *trial) connect(c uint32, quiet bool) error {
-	begin := time.Now()
+	begin := now()
 	var err error
 	if t.help, err = start(t.way); err != nil {
 		return err
@@ -660,7 +678,7 @@ func (t *trial) connect(c uint32, quiet bool) error {
 	if err != nil {
 		return fmt.Errorf("opening the card: %w", err)
 	}
-	opened := time.Since(begin)
+	opened := since(begin)
 	name := string(a.Err[:a.N])
 	o := t.frame(opChain, c)
 	o.Handle = uint64(t.h)
@@ -701,7 +719,7 @@ func (t *trial) connect(c uint32, quiet bool) error {
 		}
 	}
 	if !quiet {
-		t.say("      %s; card open after %d ms, first frame after %d ms", name, opened.Milliseconds(), time.Since(begin).Milliseconds())
+		t.say("      %s; card open after %d ms, first frame after %d ms", name, opened.Milliseconds(), since(begin).Milliseconds())
 	}
 	return nil
 }
@@ -734,12 +752,12 @@ func (t *trial) speed() error {
 		var l []time.Duration
 		for i := range k.n {
 			o := t.frame(k.op, blue)
-			begin := time.Now()
+			begin := now()
 			_, err := t.help.do(o, 5*time.Second)
 			if err != nil {
 				return fmt.Errorf("%s: %w", k.what, err)
 			}
-			l = append(l, time.Since(begin))
+			l = append(l, since(begin))
 			if k.op != opPing {
 				pump(0)
 				time.Sleep(4 * time.Millisecond) // as an app that animates
@@ -794,7 +812,7 @@ func (t *trial) crashes() error {
 		{"killed at rest", -1}, {"killed while it draws", -2}, {"ends between drawing and showing", opEndDraw},
 		{"ends while resizing", opEndResize}, {"hangs", opHang},
 	} {
-		begin := time.Now()
+		begin := now()
 		var err error
 		switch k.op {
 		case -1:
@@ -808,7 +826,7 @@ func (t *trial) crashes() error {
 			}
 			time.Sleep(3 * time.Millisecond)
 			t.help.cmd.Process.Kill()
-			begin = time.Now()
+			begin = now()
 			for err = nil; err == nil; {
 				_, err = t.help.do(order{Op: int32(opPing)}, 2*time.Second)
 			}
@@ -819,7 +837,7 @@ func (t *trial) crashes() error {
 			}
 			_, err = t.help.do(o, 300*time.Millisecond)
 		}
-		known := time.Since(begin)
+		known := since(begin)
 		if err == nil {
 			t.say("WRONG %s: the helper lives", k.what)
 		}
@@ -845,7 +863,7 @@ func (t *trial) crashes() error {
 
 // blocked has the helper draw while the app's thread takes no messages.
 func (t *trial) blocked() {
-	begin := time.Now()
+	begin := now()
 	n := 0
 	for i := range 20 {
 		o := t.frame(opDraw, blue)
@@ -856,7 +874,7 @@ func (t *trial) blocked() {
 		}
 		n++
 	}
-	t.say("ok    %d frames of changing size while the app takes no messages, in %d ms", n, time.Since(begin).Milliseconds())
+	t.say("ok    %d frames of changing size while the app takes no messages, in %d ms", n, since(begin).Milliseconds())
 	t.help.do(t.frame(opDraw, blue), time.Second)
 	pump(50 * time.Millisecond)
 }
@@ -1030,6 +1048,12 @@ func runTrial(ways, out string, length time.Duration, software bool) error {
 	pump(300 * time.Millisecond)
 	defer win32.DestroyWindow(t.behind)
 	t.way = ways
+	time.AfterFunc(length+90*time.Second, func() {
+		t.say("FAILED it takes too long")
+		buf := make([]byte, 64<<10)
+		os.Stdout.Write(buf[:runtime.Stack(buf, true)])
+		os.Exit(1)
+	})
 	if err := t.opaque(length); err != nil {
 		t.say("FAILED %v", err)
 	}

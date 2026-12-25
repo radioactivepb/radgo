@@ -63,7 +63,8 @@ type GutterMark struct {
 	// Color, if not transparent, replaces the kind's theme colour.
 	Color gfx.Color
 	// Tip, if set, shows when the pointer rests on the line's gutter,
-	// below the tips of other marks on the line.
+	// below the tips of other marks on the line. While a closed fold
+	// hides the line, see SetGutterMarks.
 	Tip string
 }
 
@@ -94,6 +95,23 @@ type codeMark struct {
 type codeMarkSet struct {
 	name  string
 	marks []codeMark // by off
+	// diags are the places in marks of each of codeDiagKinds, to find
+	// those a closed fold hides without going through them all. Edits
+	// move the offsets of marks, never their order.
+	diags [len(codeDiagKinds)][]int32
+}
+
+// codeDiagKinds are the kinds of mark that say something is wrong with a
+// line, the most severe first. The first line of a closed fold shows
+// them for the lines it hides.
+var codeDiagKinds = [...]GutterMarkKind{GutterError, GutterWarning, GutterInfo}
+
+// diagsIn returns the places in s.marks of the marks of kind
+// codeDiagKinds[k] at offsets [lo, hi].
+func (s *codeMarkSet) diagsIn(k, lo, hi int) []int32 {
+	d := s.diags[k]
+	d = d[sort.Search(len(d), func(i int) bool { return s.marks[d[i]].off >= lo }):]
+	return d[:sort.Search(len(d), func(i int) bool { return s.marks[d[i]].off > hi })]
 }
 
 // codeDeco is a CodeDecoration whose range follows edits.
@@ -185,6 +203,15 @@ func (c *CodeEditor) clearMarks() {
 // (MarkerColumn) or, without it, colours the line number; where several
 // are on a line the first kind of GutterBreakpoint, GutterError,
 // GutterWarning and GutterInfo shows.
+//
+// The errors, warnings and notes of lines that a closed fold hides show
+// on the fold's first line. The gutter there shows the most severe of
+// them and the line's own mark (a breakpoint of its own still goes
+// first), the "…" takes the colour of the most severe hidden one, and
+// resting the pointer on either shows their Tips after their line
+// numbers: up to five, the most severe first, then "+" and how many more
+// are hidden. Hidden breakpoints and change bars do not show. Marks are
+// not given to assistive technology, on these lines or others.
 func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark) {
 	c.flush()
 	i := slices.IndexFunc(c.markSets, func(s *codeMarkSet) bool { return s.name == set })
@@ -208,6 +235,11 @@ func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark) {
 		s.marks = append(s.marks, codeMark{off: c.buf.LineStart(m.Line), m: m})
 	}
 	sort.SliceStable(s.marks, func(a, b int) bool { return s.marks[a].off < s.marks[b].off })
+	for j, m := range s.marks {
+		if k := slices.Index(codeDiagKinds[:], m.m.Kind); k >= 0 {
+			s.diags[k] = append(s.diags[k], int32(j))
+		}
+	}
 	if i >= 0 {
 		c.markSets[i] = s
 	} else {
@@ -430,27 +462,76 @@ func codeKindColor(t *Theme, k GutterMarkKind) gfx.Color {
 	return t.Accent
 }
 
+// codeMarkColor is the colour m is drawn in.
+func codeMarkColor(t *Theme, m GutterMark) gfx.Color {
+	if m.Color.A != 0 {
+		return m.Color
+	}
+	return codeKindColor(t, m.Kind)
+}
+
+// hiddenBy returns the offsets [lo, hi] of the lines that a closed fold
+// hides after the shown line ln; ok is false when none does.
+func (c *CodeEditor) hiddenBy(ln int) (lo, hi int, ok bool) {
+	next := c.nextLine(ln)
+	if next <= ln+1 {
+		return 0, 0, false
+	}
+	return c.buf.LineStart(ln + 1), c.buf.LineEnd(next - 1), true
+}
+
+// hiddenDiag returns the most severe error, warning or note on the lines
+// that a closed fold hides after the shown line ln: of equals, the first
+// of the first set.
+func (c *CodeEditor) hiddenDiag(ln int) (GutterMark, bool) {
+	if len(c.markSets) == 0 {
+		return GutterMark{}, false
+	}
+	lo, hi, ok := c.hiddenBy(ln)
+	if !ok {
+		return GutterMark{}, false
+	}
+	for k := range codeDiagKinds {
+		for _, s := range c.markSets {
+			if in := s.diagsIn(k, lo, hi); len(in) > 0 {
+				return s.marks[in[0]].m, true
+			}
+		}
+	}
+	return GutterMark{}, false
+}
+
 // gutterMarks returns the marks of the lines shown from first to last,
-// one entry each, or nil when there are none.
+// one entry each, or nil when there are none. The first line of a closed
+// fold has the diagnostics of the lines it hides too.
 func (c *CodeEditor) gutterMarks(t *Theme, first, last int) []codeLineMarks {
 	var out []codeLineMarks
+	entry := func(ln int) *codeLineMarks {
+		if out == nil {
+			out = make([]codeLineMarks, c.lineIndex(last)-c.lineIndex(first)+1)
+		}
+		return &out[c.lineIndex(ln)-c.lineIndex(first)]
+	}
 	lo, hi := c.buf.LineStart(first), c.buf.LineEnd(last)
 	for _, s := range c.markSets {
 		j := sort.Search(len(s.marks), func(i int) bool { return s.marks[i].off >= lo })
-		for ; j < len(s.marks) && s.marks[j].off <= hi; j++ {
+		for j < len(s.marks) && s.marks[j].off <= hi {
 			m := s.marks[j].m
-			col := m.Color
-			if col.A == 0 {
-				col = codeKindColor(t, m.Kind)
-			}
 			ln := c.buf.LineOf(s.marks[j].off)
 			if c.lineHidden(ln) {
+				// On past the fold in one step, however many marks
+				// it hides.
+				next := c.nextLine(c.shownLine(ln))
+				if next >= c.buf.LineCount() {
+					break
+				}
+				start := c.buf.LineStart(next)
+				j += sort.Search(len(s.marks)-j, func(i int) bool { return s.marks[j+i].off >= start })
 				continue
 			}
-			if out == nil {
-				out = make([]codeLineMarks, c.lineIndex(last)-c.lineIndex(first)+1)
-			}
-			lm := &out[c.lineIndex(ln)-c.lineIndex(first)]
+			j++
+			col := codeMarkColor(t, m)
+			lm := entry(ln)
 			switch {
 			case m.Kind.icon():
 				if lm.icon == 0 || m.Kind < lm.icon {
@@ -460,6 +541,16 @@ func (c *CodeEditor) gutterMarks(t *Theme, first, last int) []codeLineMarks {
 				lm.bar, lm.barCol = m.Kind, col
 			case m.Kind == GutterDeleted:
 				lm.del, lm.delCol = true, col
+			}
+		}
+	}
+	if c.nClosed > 0 {
+		// After the lines' own marks, which win over hidden equals.
+		for ln := first; ln <= last; ln = c.nextLine(ln) {
+			if m, ok := c.hiddenDiag(ln); ok {
+				if lm := entry(ln); lm.icon == 0 || m.Kind < lm.icon {
+					lm.icon, lm.iconCol = m.Kind, codeMarkColor(t, m)
+				}
 			}
 		}
 	}
@@ -540,6 +631,46 @@ func (c *CodeEditor) gutterClick(e *PointerEvent) bool {
 
 // --- tips ---
 
+// codeHiddenTips is the most tips of hidden diagnostics one tooltip
+// lists.
+const codeHiddenTips = 5
+
+// hiddenTips returns the tips of the errors, warnings and notes that a
+// closed fold hides after the shown line ln, each after its line number,
+// the most severe first; with more than it lists, "+" and their number
+// last. It returns none when no hidden mark has a tip.
+func (c *CodeEditor) hiddenTips(ln int) []string {
+	lo, hi, ok := c.hiddenBy(ln)
+	if !ok {
+		return nil
+	}
+	var tips []string
+	total, said := 0, 0
+	for k := range codeDiagKinds {
+		for _, s := range c.markSets {
+			in := s.diagsIn(k, lo, hi)
+			total += len(in)
+			for _, i := range in {
+				if len(tips) == codeHiddenTips {
+					break
+				}
+				m := &s.marks[i]
+				if m.m.Tip == "" {
+					continue
+				}
+				said++
+				if tip := strconv.Itoa(c.buf.LineOf(m.off)+1) + ": " + m.m.Tip; !slices.Contains(tips, tip) {
+					tips = append(tips, tip)
+				}
+			}
+		}
+	}
+	if len(tips) > 0 && total > said {
+		tips = append(tips, "+"+strconv.Itoa(total-said))
+	}
+	return tips
+}
+
 // tipAt returns the tips of the marks or decorations at p, in the
 // editor's coordinates.
 func (c *CodeEditor) tipAt(p gfx.Point) string {
@@ -568,7 +699,13 @@ func (c *CodeEditor) tipAt(p gfx.Point) string {
 				add(s.marks[j].m.Tip)
 			}
 		}
+		tips = append(tips, c.hiddenTips(ln)...)
 	} else {
+		if _, ok := c.foldHit(p); ok {
+			if hidden := c.hiddenTips(ln); len(hidden) > 0 {
+				return strings.Join(hidden, "\n")
+			}
+		}
 		off := c.offsetAt(p)
 		for _, s := range c.decoSets {
 			s.each(ls, le, func(d *codeDeco) {

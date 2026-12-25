@@ -63,7 +63,8 @@ type codeFold struct {
 // one folds or unfolds it, as do Ctrl+Shift+[ and Ctrl+Shift+] at the
 // caret (Command+Shift+[ and ], or Command+Option+[ and ], on macOS). A
 // closed fold shows "…" after its first line, and a click on that opens
-// it. Nil or none removes them all, and the column.
+// it; its first line also shows the diagnostics of the lines it hides
+// (SetGutterMarks). Nil or none removes them all, and the column.
 //
 // A range that starts on the line where a closed one did stays closed, so
 // a language server can send the ranges again after each edit. Ranges
@@ -628,11 +629,17 @@ func (c *CodeEditor) foldMark(ln int) gfx.Rect {
 func (c *CodeEditor) paintFoldMark(p *Painter, ln int) {
 	b := c.foldMark(ln)
 	t := p.Theme
-	p.FillRound(b, 3, t.Text.WithAlpha(28))
+	fill, ink := t.Text.WithAlpha(28), t.TextMuted
+	// In the colour of the worst diagnostic it stands for.
+	if m, ok := c.hiddenDiag(ln); ok {
+		ink = codeMarkColor(t, m)
+		fill = ink.WithAlpha(48)
+	}
+	p.FillRound(b, 3, fill)
 	if c.ellipsis == nil {
 		c.ellipsis = c.face().Layout(codeEllipsis, text.Options{Align: text.AlignLeft})
 	}
-	p.DrawLayout(c.ellipsis, b.X+(b.W-c.ellipsis.Width)/2, b.Y+(b.H-c.ellipsis.Height)/2, t.TextMuted)
+	p.DrawLayout(c.ellipsis, b.X+(b.W-c.ellipsis.Width)/2, b.Y+(b.H-c.ellipsis.Height)/2, ink)
 }
 
 // foldHit returns the line whose chevron or "…" is at p, in the editor's

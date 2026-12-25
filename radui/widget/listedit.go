@@ -176,6 +176,9 @@ func (le *listEdit) endKeep(h editHost, commit, keep bool) bool {
 	if f == nil {
 		return true
 	}
+	if commit {
+		f.finishComposing()
+	}
 	row, col, orig, text := le.row, le.col, le.orig, f.Text()
 	t := editTable(h)
 	if col >= 0 && commit && text != orig && row < h.editCount() && t != nil && t.OnEdit != nil && le.committing != f {
@@ -225,6 +228,17 @@ func (le *listEdit) endKeep(h editHost, commit, keep bool) bool {
 		on(row, text)
 	}
 	return true
+}
+
+// finishComposing puts what an input method composes into the field,
+// before its text is taken: what shows, or what a focus move took off
+// the screen and has yet to commit (Root.endComposition), which would
+// come too late.
+func (f *TextField) finishComposing() {
+	if r := f.root; f.ed.preedit != "" && r != nil && r.focus == Widget(f) {
+		r.endComposition(f) // still on screen: hold it, reset the input method
+	}
+	f.commitHeld(f.ed.held)
 }
 
 // editing returns the item a rename is open on, or -1. A Table cell

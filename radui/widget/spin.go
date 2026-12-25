@@ -83,6 +83,7 @@ func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
 	s.field.OnSubmit = func(string) { s.commit() }
 	s.field.focusHook = func(f bool) {
 		if !f {
+			s.field.finishComposing()
 			s.commit()
 		}
 	}

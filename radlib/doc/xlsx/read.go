@@ -472,6 +472,9 @@ func (r Row) Strings() []string {
 const (
 	maxReadAllText = 1 << 28
 	maxRowText     = 1 << 26
+	// freeCellText of each result does not count: a sheet of 16 million
+	// dates or numbers is large, not hostile.
+	freeCellText = 64
 )
 
 // strings is Strings, taking the bytes of the formatted text off *left.
@@ -506,7 +509,7 @@ func (r Row) strings(left *int) []string {
 		}
 		out[c.Col] = c.String()
 		if formatted {
-			*left -= len(out[c.Col])
+			*left -= max(len(out[c.Col])-freeCellText, 0)
 		}
 	}
 	return out
@@ -543,7 +546,7 @@ type sharedFormula struct {
 
 // Rows starts reading the sheet's rows. Reading stops with ErrTooLarge
 // on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB,
-// or whose shared formulas add up to more than 128 MiB, counting only
+// or whose shared formulas add up to more than 512 MiB, counting only
 // what each cell's formula has past 512 bytes.
 func (s *Sheet) Rows() (*Rows, error) {
 	rc, err := s.wb.pkg.OpenXML(s.part)
@@ -789,7 +792,7 @@ const maxFormulaBytes = 64 << 20
 // gives up at maxSharedBytes of that.
 const (
 	freeFormulaBytes = 512
-	maxSharedBytes   = 1 << 27
+	maxSharedBytes   = 1 << 29
 )
 
 // MaxReadAllCells is the most cells ReadAll returns, counting the empty
@@ -810,7 +813,7 @@ var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 // row from the first row, each as long as its last non-empty cell, with
 // empty rows as nil. It gives ErrTooLarge for sheets whose padded grid
 // would exceed MaxReadAllCells, or whose number formats would make more
-// than 256 MiB of text.
+// than 256 MiB of text, not counting 64 bytes for each cell.
 func (s *Sheet) ReadAll() ([][]string, error) {
 	rows, err := s.Rows()
 	if err != nil {
@@ -853,62 +856,50 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 }
 
 // shiftFormula moves the relative cell references of a shared formula
-// by the offset between the cell using it and the one defining it.
+// by the offset between the cell using it and the one defining it. It
+// runs for every cell that uses one, so it makes one allocation.
 func shiftFormula(f string, dc, dr int) string {
 	if dc == 0 && dr == 0 {
 		return f
 	}
-	var b strings.Builder
-	b.Grow(len(f) + len(f)/4)
+	b := make([]byte, 0, len(f)+len(f)/4+8)
+	from := 0 // f[from:i] is still to be copied as it is
 	for i := 0; i < len(f); {
 		c := f[i]
-		if c == '"' { // string literal
-			j := i + 1
-			for j < len(f) {
-				if f[j] == '"' {
-					if j+1 < len(f) && f[j+1] == '"' {
-						j += 2
-						continue
-					}
-					break
-				}
-				j++
+		if c == '"' { // string literal; a doubled quote starts it again
+			j := strings.IndexByte(f[i+1:], '"')
+			if j < 0 {
+				break
 			}
-			j = min(j+1, len(f))
-			b.WriteString(f[i:j])
-			i = j
+			i += j + 2
 			continue
 		}
 		if c == '\'' { // quoted sheet name
 			j := strings.IndexByte(f[i+1:], '\'')
 			if j < 0 {
-				b.WriteString(f[i:])
 				break
 			}
-			b.WriteString(f[i : i+j+2])
 			i += j + 2
 			continue
 		}
-		if isRefStart(c) && (i == 0 || !isNameChar(f[i-1])) {
-			j := i
-			for j < len(f) && (isNameChar(f[j]) || f[j] == '$') {
-				j++
-			}
-			tok := f[i:j]
-			if j < len(f) && (f[j] == '(' || f[j] == '!') {
-				b.WriteString(tok) // function or sheet name
-			} else if s, ok := shiftRef(tok, dc, dr); ok {
-				b.WriteString(s)
-			} else {
-				b.WriteString(tok)
-			}
-			i = j
+		if !isRefStart(c) || i > 0 && isNameChar(f[i-1]) {
+			i++
 			continue
 		}
-		b.WriteByte(c)
-		i++
+		j := i
+		for j < len(f) && (isNameChar(f[j]) || f[j] == '$') {
+			j++
+		}
+		if j == len(f) || f[j] != '(' && f[j] != '!' { // else a function or sheet name
+			if ref, ok := parseRef(f[i:j]); ok {
+				b = append(b, f[from:i]...)
+				b = ref.appendShifted(b, dc, dr)
+				from = j
+			}
+		}
+		i = j
 	}
-	return b.String()
+	return string(append(b, f[from:]...))
 }
 
 func isRefStart(c byte) bool {
@@ -919,46 +910,63 @@ func isNameChar(c byte) bool {
 	return (c|0x20) >= 'a' && (c|0x20) <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.'
 }
 
-// shiftRef shifts an A1 reference's relative parts.
-func shiftRef(tok string, dc, dr int) (string, bool) {
+// cellRef is an A1 reference in a formula.
+type cellRef struct {
+	col, row       int
+	absCol, absRow bool
+}
+
+// parseRef parses tok as an A1 reference, such as "$B7".
+func parseRef(tok string) (r cellRef, ok bool) {
 	i := 0
-	absCol := i < len(tok) && tok[i] == '$'
-	if absCol {
+	if tok[0] == '$' {
+		r.absCol = true
 		i++
 	}
-	cs := i
+	letters := i
 	for i < len(tok) && (tok[i]|0x20) >= 'a' && (tok[i]|0x20) <= 'z' {
+		if r.col = r.col*26 + int(tok[i]|0x20-'a') + 1; r.col > MaxCols {
+			return r, false
+		}
 		i++
 	}
-	letters := tok[cs:i]
-	absRow := i < len(tok) && tok[i] == '$'
-	if absRow {
+	if i == letters {
+		return r, false
+	}
+	if i < len(tok) && tok[i] == '$' {
+		r.absRow = true
 		i++
 	}
-	digits := tok[i:]
-	if len(letters) == 0 || len(letters) > 3 || len(digits) == 0 {
-		return "", false
+	for ; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return r, false
+		}
+		if r.row = r.row*10 + int(tok[i]-'0'); r.row > MaxRows {
+			return r, false
+		}
 	}
-	col, row, err := ParseCell(letters + digits)
-	if err != nil {
-		return "", false
+	r.col--
+	r.row--
+	return r, r.row >= 0
+}
+
+// appendShifted appends the reference with its relative parts shifted.
+func (r cellRef) appendShifted(b []byte, dc, dr int) []byte {
+	if !r.absCol {
+		r.col += dc
 	}
-	if !absCol {
-		col += dc
+	if !r.absRow {
+		r.row += dr
 	}
-	if !absRow {
-		row += dr
+	if r.col < 0 || r.row < 0 || r.col >= MaxCols || r.row >= MaxRows {
+		return append(b, "#REF!"...)
 	}
-	if col < 0 || row < 0 || col >= MaxCols || row >= MaxRows {
-		return "#REF!", true
+	if r.absCol {
+		b = append(b, '$')
 	}
-	out := ""
-	if absCol {
-		out = "$"
+	b = append(b, ColumnName(r.col)...)
+	if r.absRow {
+		b = append(b, '$')
 	}
-	out += ColumnName(col)
-	if absRow {
-		out += "$"
-	}
-	return out + strconv.Itoa(row+1), true
+	return strconv.AppendInt(b, int64(r.row)+1, 10)
 }

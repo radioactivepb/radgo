@@ -35,9 +35,12 @@ const maxCommentText = 1 << 20
 // with each of them. The comments part is read on each call. Past 65,536
 // comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in
 // all, Comments returns an error wrapping ErrTooLarge. On any error, the
-// comments read before it are returned with it. A comments part belongs
-// to one sheet: one that several sheets refer to is read for the first of
-// them only. The same goes for the parts Threads and Images read.
+// comments read before it are returned with it.
+//
+// A comments part belongs to one sheet. In a file whose sheets share so
+// many comments, threads or drawing parts that reading them for each sheet
+// means parsing 64 MiB again, only the first sheet referring to a part gets
+// it: Comments, Threads and Images return ErrTooLarge for the others.
 //
 // Experimental: new in 0.3.
 func (s *Sheet) Comments() ([]Comment, error) {
@@ -52,10 +55,13 @@ func (s *Sheet) Comments() ([]Comment, error) {
 	var out []Comment
 	budget := s.wb.maxPart
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] || !s.owns(rel.Target) {
+		if rel.External || !rel.HasType("/comments") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
+		if err := s.sharedPart(rel.Target); err != nil {
+			return out, err
+		}
 		if out, err = readComments(pkg, rel.Target, out, &budget); err != nil {
 			return out, err
 		}

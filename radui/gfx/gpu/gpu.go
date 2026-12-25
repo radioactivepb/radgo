@@ -79,8 +79,11 @@
 //
 // # Status
 //
-// Experimental: new in 0.5, on Windows and macOS in 0.6, with a helper
-// there in 0.7.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+// The package is new in 0.5, on Windows and macOS in 0.6, with a helper there
+// in 0.7. Which cards and drivers it uses, and how, can change in any release;
+// so can the picture, within the level or two said above.
 package gpu
 
 import (
@@ -89,8 +92,6 @@ import (
 )
 
 // Options configure a Renderer. The zero Options are good for most apps.
-//
-// Experimental: new in 0.5.
 type Options struct {
 	// CacheBytes is how much of the card's memory pictures may take that
 	// are kept for the next time they are drawn; 0 means 256 MiB. Those
@@ -104,8 +105,6 @@ type Options struct {
 // use it should share one, since each Renderer opens the card for itself.
 // They can belong to several window.Apps on different goroutines. It is a
 // [window.Renderer]. A nil Renderer stands for the CPU renderer.
-//
-// Experimental: new in 0.5.
 type Renderer struct {
 	cacheBytes int
 	inside     render.Renderer

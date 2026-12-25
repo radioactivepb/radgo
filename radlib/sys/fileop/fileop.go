@@ -689,6 +689,12 @@ func (o *op) place(ctx context.Context, src, dst string, li fs.FileInfo, top, ca
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("fileop: %w", err)
 	}
+	if o.move {
+		// removeCopied compares li with what is at src after the copy. On
+		// Windows, os.Lstat notes only the path, and the first os.SameFile
+		// looks which file is there: have it look now.
+		os.SameFile(li, li)
+	}
 	info := li
 	isLink := li.Mode()&fs.ModeSymlink != 0
 	if !o.move {

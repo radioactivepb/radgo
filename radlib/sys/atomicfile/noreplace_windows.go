@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
@@ -29,6 +30,13 @@ func renameNoReplace(ctx context.Context, src, dst string) error {
 		}
 		select {
 		case <-ctx.Done():
+			// A busy src hides that dst is taken. A change of letter case
+			// finds src itself there.
+			if d, derr := os.Lstat(dst); derr == nil {
+				if s, serr := os.Lstat(src); serr != nil || !os.SameFile(s, d) {
+					return &os.LinkError{Op: "rename", Old: src, New: dst, Err: fs.ErrExist}
+				}
+			}
 			return fmt.Errorf("%w (%w)", lerr, ctx.Err())
 		case <-time.After(delay):
 		}

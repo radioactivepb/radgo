@@ -68,6 +68,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ### 2026-12-25
 
+- [radui] 2026-12-25, thread "Fix open Mac issues for 1.0" (Sonnet 5.6), #564: Option as Alt is one type, Window.SetOptionAsAlt(OptionAsAlt), with None, Left, Right, Both and Auto, not two booleans, so that a later choice needs no new method. Auto goes by the keyboard layout's ID (U.S., ABC, U.S. International) rather than by comparing what Option types: a wrong table of characters would be a silent fault. Source: radui/window/optionalt.go.
 - [radlib] 2026-12-25, engineer-senior (Sonnet 5.6, design by Opus 5.6) on v0.7-b1-apicompat-marks, B1 of the 1.0 API plan: apicompat reads `Experimental:` marks on single names, as before 1.0 it read whole packages only. A change to a marked name does not fail; adding a mark to a released name does (demoted); a new unmarked name of a Stable package fails until the new root file api-new.txt lists it. A mark that heads a block of lines covers the block, because released ones are written that way (window's cursor constants, widget.PointerEvent.Momentum, window.DragEndEvent.ScreenKnown, groups in cad/dwg, the LSP server and MPRIS). An interface also counts as sealed when a method names an internal type, so window.Renderer may gain methods after it graduates.
 
 ### 2026-12-24

@@ -1035,6 +1035,12 @@ func (s *Screen) eraseDisplay(mode int) {
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
 				s.prompt.unmarked = d.marked
+				if s.cleared.sure {
+					// Now, while the history still ends right above the rows:
+					// a line that goes on in them would be cut there once the
+					// shell's drawing has scrolled into it.
+					s.settleCleared(0)
+				}
 			} else if again {
 				s.promptStarts(d.partial)
 				s.prompt.marked, s.prompt.unmarked = true, true

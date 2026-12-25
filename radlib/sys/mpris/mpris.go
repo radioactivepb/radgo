@@ -37,7 +37,9 @@
 // go to the next track only when OnNext is set, it can seek only when
 // OnSeek or OnSetPosition is set, and so on. SetCanGoNext and the other
 // SetCan… methods turn a capability off and on again while the program
-// runs, for example at the end of a queue.
+// runs, for example at the end of a queue. Set OnPlay or OnPlayPause:
+// GNOME Shell shows, and playerctl reads the metadata of, only a player
+// with CanPlay.
 //
 // Positions and lengths are time.Duration values; the package converts
 // them to the specification's microseconds.
@@ -48,9 +50,12 @@
 //
 // # Status
 //
-// Experimental: tested against a client on a private dbus-daemon that
-// checks every property, method and signal, not yet against GNOME Shell,
-// KDE Plasma or playerctl themselves.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried on Ubuntu 24.04 against playerctl and
+// playerctld 2.4.1, KDE Plasma 5.27's MPRIS data engine and GNOME Shell
+// 46's media controls: what each shows, and the commands it sends. Not
+// tried: the desktops' media keys, lock screens, Bluetooth headsets, a
+// newer Plasma or GNOME, and BSD.
 package mpris
 
 import (
@@ -136,9 +141,11 @@ type Metadata struct {
 	ArtURL string
 	// URL is the track's own location (xesam:url).
 	URL string
-	// TrackNumber and DiscNumber are 1-based. Zero leaves them out.
-	TrackNumber int32
-	DiscNumber  int32
+	// TrackNumber and DiscNumber are 1-based. Zero leaves them out. The
+	// specification's numbers are 32-bit: a larger one is sent as the
+	// largest of those.
+	TrackNumber int
+	DiscNumber  int
 	// Extra holds further xesam: or vendor keys, such as "xesam:genre"
 	// ([]string) or "xesam:userRating" (float64). Values use sys/dbus's
 	// Go types; wrap a value in dbus.Variant when its D-Bus type is not

@@ -33,7 +33,7 @@ p.SetMetadata(mpris.Metadata{
 p.SetStatus(mpris.Playing)
 ```
 
-Capabilities follow the callbacks: the player tells the desktop it can go to the next track only when OnNext is set, it can seek only when OnSeek or OnSetPosition is set, and so on. SetCanGoNext and the other SetCan… methods turn a capability off and on again while the program runs, for example at the end of a queue.
+Capabilities follow the callbacks: the player tells the desktop it can go to the next track only when OnNext is set, it can seek only when OnSeek or OnSetPosition is set, and so on. SetCanGoNext and the other SetCan… methods turn a capability off and on again while the program runs, for example at the end of a queue. Set OnPlay or OnPlayPause: GNOME Shell shows, and playerctl reads the metadata of, only a player with CanPlay.
 
 Positions and lengths are time.Duration values; the package converts them to the specification's microseconds.
 
@@ -41,7 +41,7 @@ Not supported: the optional TrackList and Playlists interfaces, Fullscreen, and 
 
 ### Status
 
-Experimental: tested against a client on a private dbus\-daemon that checks every property, method and signal, not yet against GNOME Shell, KDE Plasma or playerctl themselves.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried on Ubuntu 24.04 against playerctl and playerctld 2.4.1, KDE Plasma 5.27's MPRIS data engine and GNOME Shell 46's media controls: what each shows, and the commands it sends. Not tried: the desktops' media keys, lock screens, Bluetooth headsets, a newer Plasma or GNOME, and BSD.
 
 <details><summary>Example</summary>
 <p>
@@ -214,9 +214,11 @@ type Metadata struct {
     ArtURL string
     // URL is the track's own location (xesam:url).
     URL string
-    // TrackNumber and DiscNumber are 1-based. Zero leaves them out.
-    TrackNumber int32
-    DiscNumber  int32
+    // TrackNumber and DiscNumber are 1-based. Zero leaves them out. The
+    // specification's numbers are 32-bit: a larger one is sent as the
+    // largest of those.
+    TrackNumber int
+    DiscNumber  int
     // Extra holds further xesam: or vendor keys, such as "xesam:genre"
     // ([]string) or "xesam:userRating" (float64). Values use sys/dbus's
     // Go types; wrap a value in dbus.Variant when its D-Bus type is not
@@ -451,6 +453,8 @@ func (p *Player) SetMetadata(m Metadata) error
 ```
 
 SetMetadata reports the current track, replacing all of the previous track's metadata. The player keeps m's slices and map; don't modify them afterwards. The position stays the one last reported: when the track changes, call SetPosition first with where the new one starts.
+
+D\-Bus strings cannot hold NUL bytes, which some files' tags do: they are dropped, and invalid UTF\-8 is replaced with U\+FFFD. An entry of Extra whose value has no D\-Bus form is left out and reported with an ErrInvalidValue; the rest of m is shown all the same.
 
 <a name="Player.SetPosition"></a>
 ### func (\*Player) SetPosition

@@ -86,8 +86,17 @@
 // linked into the programs, for the packages to ship.
 // [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
-// build.go. Of two of them that would write one file, the one made later
+// build.go (except [ChecksumsOptions].File and [FlatpakOptions].Dir). Of two of them that would write one file, the one made later
 // fails when it is to run.
+//
+// In the names of the files the packaging steps write, Name stands for the
+// program's name made safe for release servers: ASCII letters, digits,
+// '.', '_', '+' and '-' stay, accented Latin letters lose the accent, and
+// every run of anything else is one '-'. "Café Pad (Beta)" is released as
+// Cafe-Pad-Beta-1.0.0-x86_64.AppImage; the .app inside its zip keeps its
+// name. GitHub changes other characters, and SHA256SUMS and .zsync files
+// would then name files that are not on the release. A name with no ASCII
+// letter or digit is an error.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of
@@ -198,13 +207,11 @@
 // There is no watch mode and no CI workflow generator.
 // [Builder.Publish] has been run against a Gitea server, whose API
 // Forgejo shares, but against GitHub only as written from its
-// documentation. GitHub stores a space in a file name as a dot, so there
-// SHA256SUMS and a .zsync file would name files that are not on the
-// release: give an App a Name without spaces for a release on GitHub.
-// Windows resources are checked by reading them back from the object and
-// from programs linked for 386, amd64 and arm64, and against llvm-rc's
-// output (byte for byte for the version information, icon and manifest),
-// but Explorer's icon and Properties have not been looked at.
+// documentation. Windows resources are checked by reading them back from
+// the object and from programs linked for 386, amd64 and arm64, and
+// against llvm-rc's output (byte for byte for the version information,
+// icon and manifest), but Explorer's icon and Properties have not been
+// looked at.
 //
 // # Status
 //

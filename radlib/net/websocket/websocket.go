@@ -218,7 +218,7 @@ func (d *Dialer) Dial(ctx context.Context, rawURL string) (*Conn, *http.Response
 		return nil, resp, fmt.Errorf("%w: %s", ErrBadHandshake, fmt.Sprintf(format, args...))
 	}
 	if resp.StatusCode != http.StatusSwitchingProtocols {
-		return fail("status %s", resp.Status)
+		return fail("status %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if !tokenListContains(resp.Header.Values("Upgrade"), "websocket") {
 		return fail("missing Upgrade: websocket")

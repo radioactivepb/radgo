@@ -69,8 +69,10 @@
 // there. The name is matched in any case, in the path as the server writes
 // it and where its links lead; on Windows also with dots or spaces after
 // it, with a stream (".git::$INDEX_ALLOCATION") or as a short name such as
-// GIT~1. Format Document and completion, which change only the text of the
-// editor they were asked from, work there. This does not make server edits
+// GIT~1. Only these names are matched: a bare repository under another name,
+// such as .bare or repo.git, is not recognised. Format Document and
+// completion, which change only the text of the editor they were asked
+// from, work there. This does not make server edits
 // safe to take from a server that is not trusted: it can still change a
 // build script or another file of the project that something will run.
 //

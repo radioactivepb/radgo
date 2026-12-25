@@ -16,7 +16,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 
 **Design: primitives, not a framework**
 
-RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3 and still Experimental), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
+RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
@@ -85,7 +85,7 @@ short quick start; `go doc` on it is the reference.
 
 - **Never cgo.** No C compiler, no linked C libraries. Wayland is spoken
   over its socket, keymaps are parsed by our own XKB reader, fonts by
-  `radlib-go/font/sfnt`.
+  `radlib/font/sfnt`.
 - **No external dependencies.** Go standard library and radlib-go only.
 - **General-purpose code lives in radlib-go.** Font parsing, Unicode
   algorithms, memfd and the C-call bridge are there, and radui-go imports
@@ -103,26 +103,26 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `gfx/gpu`, `platform/darwin`, `platform/wayland/staging` and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `gfx/gpu`, `platform/darwin`, `platform/wayland/staging`, `widget/terminal/keymap` (new in 0.7) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 0.2.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
 | `gfx` | Working | Aliases of radlib-go's `image/gfx` (radui's rasterizer, moved there so other radlib packages can draw), so the two packages share one set of types. CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
-| `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
+| `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS; Windows experimental; X11 fallback on Linux (input methods through IBus, drag and drop; untested on real machines) | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib-go/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
-| `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), a code editor on `radlib/text/buffer` (line numbers, highlighting, indentation, large files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `gfx/gpu` | **Experimental.** New in 0.5: Linux with Wayland; 0.6: Windows, and macOS on Apple silicon; 0.7: the driver in a helper process there too | Draws windows with the graphics card without cgo: with Direct3D 11 on Windows, Metal on macOS and Vulkan 1.3 on Linux. The driver runs in a helper process, so the app survives when it crashes or hangs. Turned on by the app with `window.Options.Renderer`; on Linux popups use it too. The CPU renderer takes over where there is no fitting card or the driver fails. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
-| `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
-| `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
-| `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
-| `widget/tray` | Stable | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
+| `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
+| `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib/text/highlight` (16 bundled languages). |
+| `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
+| `widget/tray` | Experimental | Opt-in tray glue over `radlib/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
 | `widget/print` | Experimental | Prints a widget tree or a PDF through the system print dialog: the XDG Print portal on Linux (works in Flatpak), the chosen paper becoming the page size. On Windows `Widget` shows the common print dialog and draws the pages through GDI as images (not yet run on Windows), and `PDF` returns `ErrUnavailable`, as Windows cannot print a finished PDF. On macOS both show the system's print panel, with a preview of the pages, as a sheet on the window, and PDFKit prints; they need an open `window.App`. |
-| `widget/updateprompt` | Experimental | The update prompt for `radlib-go/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
+| `widget/updateprompt` | Experimental | The update prompt for `radlib/app/update`: a release offered as dialogs or as a `Banner`, with release notes, Skip, Later and Install, download progress with Cancel, Retry on failure and "Restart now". Skipping and scheduling are left to the app. |
 | `widget/dock` | Experimental | Dock panels for IDE-style editors and CAD apps: tab groups and splits around an optional central widget. The user drags a tab or a group's grip onto a tab strip, a group's side, the center's sides or the window's edge (a tinted area shows where), or uses the group's menu; F6 moves between groups. A panel dragged out of the window, or floated from the menu, gets a tool window of its own, which holds tab groups and splits as the dock does (splits new in 0.6), and docks again when dragged back; with `Options.Floating` set to `FloatWindowsOrInside` it floats inside the dock where the host has no windows (new in 0.6). The layout (`Layout`) is plain data for the app's settings, with floating windows' size and place, and is checked against depth, node and window limits when restored. With `Options.AutoHide`, panels can be unpinned to strips on the start, end and bottom sides, from which they slide out over the content and are pinned back (new in 0.6; checked with headless tests only). With `Options.Documents` the center area holds documents as panels that the app adds and removes while it runs, in tab groups the user can split (new in 0.6, checked with headless tests only). With one `Link` in the `Options` of several windows' docks, panels move between those windows (new in 0.6; `examples/dockwindows`; checked with headless tests and an X11 window test). Checked with headless tests and window tests; floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested. |
 | `widget/emojipicker` | Experimental | An emoji picker panel: search in the app's locale, category bar, recently used emoji, a skin tone choice and keyboard use. It inserts at a text widget's caret or reports the pick. Emoji the installed fonts cannot draw are hidden. |
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
@@ -133,7 +133,7 @@ short quick start; `go doc` on it is the reference.
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML. Session management and a window blur have run from radui against KWin (KDE Plasma 6.8); no other compositor has been tried. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
-| `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
+| `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
 | `internal/wltest` | Tests | Drives a wlroots compositor from tests: virtual pointer and a fake input method. |
 
 Dependencies point one way: `text` uses `gfx`; `window` uses `gfx`, `text`
@@ -263,7 +263,7 @@ Wayland has no way to read back "minimized".
 A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
 can be seen (minimized, covered, on another workspace, screen locked),
 so that an app can stop blinking and animating; on X11 and Windows that
-is little more than minimized. It is experimental.
+is little more than minimized.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
@@ -278,9 +278,8 @@ user's attention without taking the focus
 with no input serial on Wayland, `FlashWindowEx` on Windows,
 `requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
 a second launch hands its arguments to `OnOpen` in the first and the
-window is raised with the launch's activation token. All of this is
-experimental; on Windows and macOS only parts of it are tested (see the
-package documentation).
+window is raised with the launch's activation token. On Windows and
+macOS only parts of this are tested (see the package documentation).
 
 ### Popups
 
@@ -377,7 +376,7 @@ functions; the package doc lists the few whose zero value works.
 `Calendar` and `DatePicker` pick a day. Month and weekday names, digits,
 the first day of the week, the weekend and week numbers follow
 `Root.Locale()`, which comes from LC_ALL, LC_TIME or LANG
-(`radlib-go/intl/locale.FromEnv`) and can be set with `Root.SetLocale`;
+(`radlib/intl/locale.FromEnv`) and can be set with `Root.SetLocale`;
 right-to-left locales get a mirrored grid. Calendars take `Min`, `Max`
 and a `DayDisabled` function, and `PaintDay` replaces or decorates the
 day cells:
@@ -398,7 +397,7 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 `ColorPicker` edits a colour with a saturation and brightness square,
 hue and opacity sliders, a field that takes any CSS colour, and optional
 swatches; `ColorButton` opens one in a popover. Colour models and CSS
-parsing come from `radlib-go/image/colorspace`.
+parsing come from `radlib/image/colorspace`.
 
 `SeekBar`, `VolumeControl` and `TransportControls` are a media player's
 control bar: a seek bar with elapsed and remaining time, a buffered band
@@ -479,7 +478,7 @@ tabs.OnSelect = func(i int) { editor.SetText(docs[i]) }
 ```
 
 `MarkdownView` shows Markdown (CommonMark and GitHub's extensions,
-parsed by `radlib-go/doc/markdown`) as a formatted document: headings,
+parsed by `radlib/doc/markdown`) as a formatted document: headings,
 rich text and links, quotes, bulleted, numbered and task lists, code
 blocks, tables, rules, images and footnotes. Ticking a task box edits
 the source and reports it through `OnEdit`. It is a `DocView`, which
@@ -487,7 +486,7 @@ renders any markup converted to `Block`s, with hooks for loading images
 (`LoadImage`, or `LoadImageAsync` to fetch them in the background,
 with a context that is cancelled when the image's block goes away),
 colouring code (`Highlight`) and replacing the widget for any block
-(`Custom`). `HTMLBlocks` converts HTML parsed by `radlib-go/web/html`
+(`Custom`). `HTMLBlocks` converts HTML parsed by `radlib/web/html`
 (a safe, bounded subset, such as a feed item) into `Block`s; when one
 of its limits cuts the content short it also returns an error wrapping
 `widget.ErrTooLarge`, with the blocks converted so far.
@@ -546,7 +545,7 @@ preview.Highlight = syntax.CodeBlocks(nil, themes.ForMode(dark))
 root.OnThemeChange = func(t *widget.Theme) { /* switch the syntax theme */ }
 ```
 
-For source code, `CodeEditor` keeps its text in a `radlib-go/text/buffer`
+For source code, `CodeEditor` keeps its text in a `radlib/text/buffer`
 piece table and lays out only the lines in view, so files of a hundred
 thousand lines open and scroll at once. It has a line-number gutter,
 monospace tab stops, Tab/Shift+Tab indenting, Enter that keeps the
@@ -845,7 +844,7 @@ useful under a headless compositor.
 - Rasterizer coordinates are clamped to about ±10⁹ device pixels, and
   non-finite coordinates are dropped, so hostile path data cannot index
   outside the surface.
-- Fonts inherit the limits of `radlib-go/font/sfnt`: composite glyphs are
+- Fonts inherit the limits of `radlib/font/sfnt`: composite glyphs are
   capped in depth and total size.
 - The glyph cache is an LRU with a byte budget (`Renderer.Budget`, 4 MiB
   by default). `Renderer.CacheSize` reports what it holds.
@@ -892,7 +891,7 @@ useful under a headless compositor.
   move (the windows run on their own UI thread); this was checked by
   hand on Windows 11 on Arm with 1.0. PLAN.md "Windows
   backend" has the plan.
-- **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
+- **Shaping.** Text is shaped with `radlib/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
   0.3 µs a character, 1.6x what plain cmap lookups and pair kerning
@@ -962,9 +961,10 @@ useful under a headless compositor.
   sets the row's AXDisclosing); an expander's header is pressed. With
   VoiceOver on macOS 27 a `Tree` row was expanded and collapsed this way
   (0.4); an expander has not been tried (issue #9). Scroll positions and
-  table row and column numbers are served on Windows only (Experimental,
-  new in 0.4, untried with Narrator and NVDA): AT-SPI and
-  NSAccessibility ignore them. On Windows a table cell scrolled out of
+  table row and column numbers are served on Windows (new in 0.4, untried
+  with Narrator and NVDA); the macOS adapter counts rows and columns by
+  them and says which column a cell of a row is in, and AT-SPI ignores
+  them. On Windows a table cell scrolled out of
   view is not offered until it is scrolled into view, rows drawn with
   their own widgets (`List.Row`) get no cells, and there are no row
   headers.
@@ -1088,8 +1088,8 @@ libxkbcommon. Neither is needed to build or test.
 - Run `gofmt`, `go vet ./...`, `GOOS=darwin go vet ./...` and
   `go test ./...` from the radgo root before pushing. `-race` needs cgo and
   is not used.
-- Fixes go on a branch off `main` (the 0.4.x line). 0.5 work goes on a
-  branch off `v0.5` named `v0.5-<issue>-<slug>`; see
+- `main` is the 0.7.x line: bug fixes, and what 1.0 needs. Work goes on a
+  short-lived branch off `main`; see
   [HANDOFF.md](../HANDOFF.md) section 3.
 - New general-purpose code goes in `radlib/` in the same module. There is
   no go.mod bump or re-pin.

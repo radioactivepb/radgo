@@ -1,7 +1,7 @@
 # sys/ffi callbacks: design (issue #346)
 
-Callbacks are part of sys/ffi. On macOS they are inside the compatibility
-promise. On Linux the whole backend is outside it (see sys/ffi/dynlink) and
+Callbacks are part of sys/ffi, which is Experimental: outside the
+compatibility promise. On Linux the backend (see sys/ffi/dynlink) is also
 documented as not ready for use in applications.
 
 ## Decision

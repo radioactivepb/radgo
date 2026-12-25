@@ -254,11 +254,20 @@ type Options struct {
     Template bool
     // AttentionIcon and AttentionImage show while Status is
     // NeedsAttention (Linux, Windows).
+    //
+    // Experimental: not seen on a real desktop, and there is no way to say
+    // whether the picture is a macOS template.
     AttentionIcon  string
     AttentionImage image.Image
-    Tooltip        string
-    Status         Status // empty is Active
-    Menu           []*MenuItem
+    // Tooltip is the text shown while the pointer rests on the icon.
+    Tooltip string
+    // Status is how prominently the item shows; see the Status type.
+    //
+    // Experimental: not seen on a real desktop, and Passive hides the icon
+    // altogether on Windows and macOS.
+    Status Status // empty is Active
+    // Menu holds the entries of the item's menu.
+    Menu []*MenuItem
 
     // OnActivate runs on a primary click (Linux and Windows; on macOS
     // only when the item has no menu). OnSecondaryActivate runs on a
@@ -266,7 +275,10 @@ type Options struct {
     // the icon (Linux), with the delta as the panel sends it.
     OnActivate          func()
     OnSecondaryActivate func()
-    OnScroll            func(delta int, horizontal bool)
+    // Experimental: panels disagree on the unit and the direction of delta
+    // (Plasma sends 120 a notch, GNOME 1, with opposite signs), and no real one
+    // was tried.
+    OnScroll func(delta int, horizontal bool)
 
     // OnMenu runs with true when the menu opens and with false once it
     // has closed. The two take turns, starting with true. It must return
@@ -376,6 +388,8 @@ func main() {
 
 Status is how prominently the item shows.
 
+Experimental: not seen on a real desktop, and Passive hides the icon altogether on Windows and macOS.
+
 ```go
 type Status string
 ```
@@ -453,6 +467,8 @@ func (t *Tray) SetAttention(name string, img image.Image)
 
 SetAttention changes the icon shown in the NeedsAttention state: a theme name, or an image if img is not nil.
 
+Experimental: not seen on a real desktop, and there is no way to say whether the picture is a macOS template.
+
 <a name="Tray.SetIcon"></a>
 ### func (\*Tray) SetIcon
 
@@ -488,6 +504,8 @@ func (t *Tray) SetStatus(s Status)
 ```
 
 SetStatus changes how prominently the item shows.
+
+Experimental: not seen on a real desktop, and Passive hides the icon altogether on Windows and macOS.
 
 <details><summary>Example</summary>
 <p>

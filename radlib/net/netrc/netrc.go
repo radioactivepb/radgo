@@ -100,6 +100,9 @@ type Options struct {
 	// environment variable when it is set, otherwise .netrc in the user's
 	// home directory; on Windows only, _netrc there when .netrc does not
 	// exist.
+	//
+	// Experimental: a file named here that does not exist may become an error;
+	// now it reads as one without an entry.
 	Path string
 	// MaxSize is the largest file read, in bytes. Zero means
 	// DefaultMaxSize; negative means no limit.
@@ -167,6 +170,9 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 // host matches no machine entry. ok is false when no entry applies, and
 // when a quoted token that does not end comes first ([Lookup] reports
 // that as [ErrSyntax]). Text Find does not understand is skipped.
+//
+// Experimental: it may return an error, as a broken file now reads as one
+// with no entry.
 func Find(data []byte, host string) (e Entry, ok bool) {
 	e, ok, _ = find(data, host)
 	return e, ok

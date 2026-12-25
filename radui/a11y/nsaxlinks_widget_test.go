@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testfont"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -27,7 +28,11 @@ func (h linkHost) SetCursor(window.Cursor)   {}
 func TestAXMarkdownLinks(t *testing.T) {
 	v := widget.NewMarkdownView("see the [docs](https://example.com) today\n\n" +
 		"- read the [guide](https://example.com/g) first\n\n[only](https://example.com/o)\n")
-	r := widget.NewRoot(linkHost{gfx.NewSurface(600, 400)}, widget.MustTheme(widget.Light))
+	fonts, err := testfont.Fonts() // CI has none of its own
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := widget.NewRoot(linkHost{gfx.NewSurface(600, 400)}, widget.NewThemeFonts(widget.Light, fonts.Regular, fonts.Bold, fonts.Mono))
 	r.SetContent(v)
 	r.Layout()
 	tr := a11y.SplitLinks(r.AccessTree("links"))

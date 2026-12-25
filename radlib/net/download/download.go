@@ -96,9 +96,9 @@ type Options struct {
 	Limiter *retry.Limiter
 
 	// Integrity is Subresource Integrity metadata (web/sri) that the file
-	// must match, such as "sha256-<base64>". Empty means no check. As in
-	// the SRI specification, metadata with no known algorithm accepts any
-	// file.
+	// must match, such as "sha256-<base64>". Empty means no check.
+	// Metadata with no known algorithm is an error, where a web page's
+	// would accept any file.
 	Integrity string
 
 	// Hash and Sum check the file with any hash: Hash makes a new hash
@@ -249,6 +249,9 @@ func newJob(rawURL string, o *Options) (*job, error) {
 	}
 	if (j.opt.Hash == nil) != (j.opt.Sum == nil) {
 		return nil, errors.New("download: Options.Hash and Options.Sum must be set together")
+	}
+	if j.opt.Integrity != "" && len(sri.Parse(j.opt.Integrity)) == 0 {
+		return nil, errors.New("download: Options.Integrity has no known algorithm")
 	}
 	if j.opt.now == nil {
 		j.opt.now = time.Now

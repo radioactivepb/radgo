@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-With Options.Pictures set to PicturesShown the widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. Otherwise their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. With Options.Pictures set to PicturesHidden their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Shell integration
 
@@ -29,7 +29,7 @@ After a change the widgets repaint only the rows that look different, and rows t
 
 ### Security
 
-Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 16 screenfuls, are not drawn. The copies made of pictures take up to 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size takes meanwhile, at most two at a time; pictures for which there is no room are not drawn. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
+Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 4 screenfuls, are not drawn. The copies made of pictures take up to 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size takes meanwhile, at most two at a time; pictures for which there is no room are not drawn. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
 
 ### Platforms
 
@@ -179,8 +179,8 @@ type Options struct {
     // Experimental: new in 0.6.
     TextSizing bool
     // Pictures says whether to draw the pictures that programs show with
-    // kitty's graphics protocol, sixel or iTerm2's inline images. Where
-    // they are not drawn their place is blank.
+    // kitty's graphics protocol, sixel or iTerm2's inline images. They are
+    // drawn unless it is PicturesHidden, which leaves their place blank.
     //
     // Experimental: new in 0.7.
     Pictures PictureMode
@@ -316,7 +316,7 @@ Attached starts showing output that writers queued before the Output was in a wi
 func (o *Output) Clear()
 ```
 
-Clear empties the screen and the history. Output still queued from writers is shown after it.
+Clear empties the screen and the history. Output still queued from writers is shown after it. While a large picture in the output is being decoded, Clear takes effect only once the picture is ready.
 
 <a name="Output.Copy"></a>
 ### func (\*Output) Copy
@@ -478,7 +478,7 @@ type PictureMode uint8
 
 ```go
 const (
-    PicturesDefault PictureMode = iota // as the package has it: hidden for now
+    PicturesDefault PictureMode = iota // as the package has it: shown
     PicturesShown
     PicturesHidden
 )
@@ -499,7 +499,7 @@ A program may also give the pointer a shape over the View (OSC 22), by its CSS n
 
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
-Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken and its queries are answered.
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken, its queries are answered and OnTitle, OnBell and OnNotify run, though Root returns nil there.
 
 ```go
 type View struct {
@@ -527,12 +527,12 @@ type View struct {
     // Experimental: new in 0.3.
     OnPixels func(width, height int)
     // OnExit is called once the stream has ended: the program closed
-    // it or exited (EOF, or EIO from a pty), or Close was called. err is
-    // the error that ended it, nil for a normal end; after Start it is
-    // the error from the command's Wait (an *exec.ExitError for a
-    // non-zero exit). The View has closed the stream by then. After
-    // Start, the program's exit ends the stream within a moment even
-    // when a process it left running keeps the terminal open.
+    // it or exited (EOF; also EIO from a Linux pty opened by other code),
+    // or Close was called. err is the error that ended it, nil for a
+    // normal end; after Start it is the error from the command's Wait (an
+    // *exec.ExitError for a non-zero exit). The View has closed the stream
+    // by then. After Start, the program's exit ends the stream within a
+    // moment even when a process it left running keeps the terminal open.
     OnExit func(err error)
     // OnClipboard is called when the program asks to set the clipboard
     // or the primary selection (OSC 52). Return true to allow it. Nil

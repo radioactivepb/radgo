@@ -140,6 +140,8 @@ type Options struct {
 	// ListHidden makes List and NameList ask for hidden files too, with
 	// the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
 	// leave out otherwise. The listing may then have "." and ".." entries.
+	//
+	// Experimental: it may move into options of List.
 	ListHidden bool
 	// DisableEPSV makes passive mode use only PASV.
 	DisableEPSV bool

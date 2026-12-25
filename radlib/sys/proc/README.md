@@ -192,7 +192,7 @@ End ends the process p, as List or Find saw it, and only that process: its desce
 
 On Windows, End does not close the window of a console, which would end everything that runs in that console: a console program is forced after grace. Only visible windows are asked, as with EndTree.
 
-End does nothing and returns nil when p has ended (a zombie counts as ended, and so on Linux does a process whose main thread has ended while others run on), and when p.PID now belongs to a process with another start time: that one is not p. It also returns nil when the system refuses to signal p but p is gone shortly afterwards; the refusal is returned (one matching fs.ErrPermission for lack of rights) only if p stays. A p with a zero Start cannot be told from another process under its PID: End leaves it alone and returns an error matching fs.ErrInvalid. If ctx ends first, the error wraps ctx.Err(), and p may still be running.
+End does nothing and returns nil when p has ended (a zombie counts as ended, and so on Linux does a process whose main thread has ended while others run on), and when p.PID now belongs to a process with another start time: that one is not p. It also returns nil when the system refuses to signal p but p is gone shortly afterwards; the refusal is returned (one matching fs.ErrPermission for lack of rights) only if p stays. A p with a zero Start cannot be told from another process under its PID: End leaves it alone and returns an error matching fs.ErrInvalid. That is also the answer, in place of fs.ErrPermission, for a process on Windows that the caller may not even query, as its Start is zero. If ctx ends first, the error wraps ctx.Err(), and p may still be running.
 
 Take p from this program's own List or Find. Linux counts start times from the system's boot time, which shifts when the clock is set, so a Process saved by an earlier run of a program may no longer match, and End then takes it for gone. On Linux before 5.3, and on macOS, a small window remains between the check of the start time and the signal.
 
@@ -245,6 +245,8 @@ On Windows only visible windows are asked, so a program that has none showing, s
 
 EndTree takes the process that has pid when it is called. A PID that was noted earlier may be another program's by then: where that matters, keep the Process from Find, and End it, which checks that it is still the same one (End ends that process only, not its descendants). From then on EndTree checks each process's start time before it signals, so a PID recycled during the call is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
+Experimental: it may take a Process, as End does, instead of a PID that may be reused.
+
 <a name="StartDetached"></a>
 ## func StartDetached
 
@@ -270,6 +272,8 @@ func WaitExit(ctx context.Context, pid int) error
 ```
 
 WaitExit waits until the process with the given PID has ended (a zombie counts as ended), checking every 50 ms or so, and returns nil; or an error wrapping ctx.Err() if ctx ends first. A process that has already ended returns nil at once, and so does a PID of zero or less. A PID recycled by a new process while WaitExit polls is told apart by its start time. To wait for a child the caller started, prefer exec.Cmd.Wait or Group.Wait, which also collect its exit status.
+
+Experimental: it may take a Process, as End does, instead of a PID that may be reused.
 
 <a name="DetachOptions"></a>
 ## type DetachOptions

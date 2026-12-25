@@ -213,6 +213,8 @@ var (
 
 Decoder decodes single packets, as a program gets them that receives Opus over a network (RTP, WebRTC). For files, use Reader. Make one with NewDecoder; the zero value is not usable. Use it from one goroutine at a time.
 
+Experimental: no program has received Opus over a network with it yet, and in\-band FEC is missing.
+
 ```go
 type Decoder struct {
     // contains filtered or unexported fields
@@ -278,6 +280,8 @@ func NewDecoder(channels int, opt *DecoderOptions) (*Decoder, error)
 
 NewDecoder returns a Decoder that gives 1 or 2 channels; for another number the error matches ErrUnsupported. The Decoder takes mono and stereo packets alike: a mono packet is given to both channels, and a stereo packet is mixed to one. opt may be nil.
 
+Experimental: no program has received Opus over a network with it yet, and in\-band FEC is missing.
+
 <a name="Decoder.Conceal"></a>
 ### func (\*Decoder) Conceal
 
@@ -311,6 +315,8 @@ Reset forgets the packets so far, for the start of another stream.
 ## type DecoderOptions
 
 DecoderOptions configures a Decoder. There are no settings yet; pass nil.
+
+Experimental: no program has received Opus over a network with it yet, and in\-band FEC is missing.
 
 ```go
 type DecoderOptions struct{}

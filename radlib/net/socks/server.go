@@ -26,6 +26,9 @@ import (
 // SOCKS5 is served: no SOCKS4, no BIND, no UDP ASSOCIATE and no
 // authentication, so listen on a loopback address unless every host
 // that can reach the listener may use the server.
+//
+// Experimental: Serve and ServeConn may take a context, as there is now no
+// way to stop the server.
 type Server struct {
 	// Dial connects to the target ("host:port", network "tcp"). Required.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)

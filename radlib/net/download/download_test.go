@@ -399,6 +399,18 @@ func TestDownloadExhausted(t *testing.T) {
 	downloadOnly(t, dir)
 }
 
+// A misspelled hash must not turn the check off.
+func TestDownloadIntegrityUnknown(t *testing.T) {
+	u := downloadStart(t, &downloadServer{data: downloadData(100)})
+	dir := t.TempDir()
+	for _, s := range []string{"sha-256-x", "sha256:00", "blake3-abc"} {
+		if _, err := File(context.Background(), u, filepath.Join(dir, "out.bin"), &Options{Integrity: s}); err == nil {
+			t.Errorf("Integrity %q: no error", s)
+		}
+	}
+	downloadOnly(t, dir)
+}
+
 func TestDownloadMismatch(t *testing.T) {
 	data := downloadData(10_000)
 	srv := &downloadServer{data: data, etag: `"x"`}

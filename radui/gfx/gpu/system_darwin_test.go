@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
@@ -46,6 +48,35 @@ func openTest(name string, _ func(string)) (device.Device, error) {
 }
 
 func left(*testing.T) int { return 0 }
+
+// held counts files and the rights to Mach ports, which shared memory and
+// pictures are.
+func held(t *testing.T) int {
+	// Names only: ReadDir looks at each, and one may be closed by then.
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	l, err := dir.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := objc.Load(); err != nil {
+		t.Fatal(err)
+	}
+	self := ffi.Call(objc.Func("mach_task_self"))
+	var names, types uintptr
+	var n, m uint32
+	if r := ffi.Call(objc.Func("mach_port_names"), self, uintptr(unsafe.Pointer(&names)), uintptr(unsafe.Pointer(&n)),
+		uintptr(unsafe.Pointer(&types)), uintptr(unsafe.Pointer(&m))); uint32(r) != 0 {
+		t.Fatalf("mach_port_names: %#x", uint32(r))
+	}
+	for _, p := range []uintptr{names, types} {
+		ffi.Call(objc.Func("vm_deallocate"), self, p, uintptr(n)*4)
+	}
+	return len(l) + int(n)
+}
 
 func lose(_ *testing.T, d device.Device) {
 	d.(interface{ Lose(error) }).Lose(errors.New("a test took it away"))

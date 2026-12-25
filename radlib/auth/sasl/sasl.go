@@ -195,6 +195,9 @@ func saslname(s string) string {
 // considered, as the others send the password or token itself: Choose
 // picks it with a Username and no Token, and returns "" otherwise. The
 // order may change when mechanisms are added.
+//
+// Experimental: encrypted may move into an options struct, as channel
+// binding will need more than a bool.
 func Choose(offered []string, c Credentials, encrypted bool) string {
 	has := map[string]bool{}
 	for _, m := range offered {

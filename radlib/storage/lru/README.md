@@ -314,6 +314,8 @@ func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool
 
 AddTTL is like Add but the entry expires ttl after now instead of after Options.TTL. A ttl of zero or less means the entry does not expire.
 
+Experimental: what a ttl of zero or less means may change, so that an entry that has already expired is not kept for ever.
+
 <a name="Cache[K, V].Cap"></a>
 ### func (\*Cache[K, V]) Cap
 
@@ -779,6 +781,8 @@ func (c *Unlocked[K, V]) AddTTL(key K, value V, ttl time.Duration) bool
 ```
 
 AddTTL is like Add but the entry expires ttl after now; a ttl of zero or less means it does not expire.
+
+Experimental: what a ttl of zero or less means may change, so that an entry that has already expired is not kept for ever.
 
 <a name="Unlocked[K, V].Cap"></a>
 ### func (\*Unlocked[K, V]) Cap

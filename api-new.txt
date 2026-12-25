@@ -9,7 +9,6 @@
 # its fields and methods.
 #
 # The lines are deleted at the release that ships the names.
-radlib/sys/objc: ID.Format
 radlib/sys/dirs: Unknown
 radui/widget: SnippetRange
 radlib/doc/docx: SectionBreak, BreakNextPage, BreakContinuous, BreakEvenPage, BreakOddPage, BreakNextColumn, TextBox.NoOutline
@@ -19,7 +18,6 @@ radlib/net/netrc: -
 radui/a11y: Node.Pos, Node.SetSize
 radui/widget: ToolWindowOptions.ScreenX, ToolWindowOptions.ScreenY
 radlib/net/webdav: -
-radlib/net/ftp: -
 radlib/net/download: -
 radlib/auth/oauth2: -
 radlib/auth/oidc: -

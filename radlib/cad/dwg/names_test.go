@@ -22,22 +22,25 @@ func TestCleanNames(t *testing.T) {
 				&drawing.Line{Style: drawing.Style{Layer: "N" + string(r)}, P2: drawing.Point{X: 1}}},
 			Layouts: []drawing.Layout{{Name: raw, Width: 100, Height: 100, Max: drawing.Point{X: 10, Y: 10}}},
 		}
-		var x, w bytes.Buffer
+		var x bytes.Buffer
 		if err := dxf.Write(&x, d, nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := dwg.Write(&w, d, nil); err != nil {
 			t.Fatal(err)
 		}
 		fromDXF, err := dxf.Read(&x, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fromDWG, err := dwg.Read(&w, nil)
-		if err != nil {
-			t.Fatal(err)
+		read := map[string]*drawing.Drawing{"DXF": fromDXF}
+		for _, v := range []dwg.Version{dwg.R2000, dwg.R2004, dwg.R2007, dwg.R2010, dwg.R2013, dwg.R2018} {
+			var w bytes.Buffer
+			if err := dwg.Write(&w, d, &dwg.Options{Version: v}); err != nil {
+				t.Fatal(err)
+			}
+			if read["DWG "+string(v)], err = dwg.Read(&w, nil); err != nil {
+				t.Fatal(err)
+			}
 		}
-		for kind, got := range map[string]*drawing.Drawing{"DXF": fromDXF, "DWG": fromDWG} {
+		for kind, got := range read {
 			var layers []string
 			for _, l := range got.Layers {
 				layers = append(layers, l.Name)

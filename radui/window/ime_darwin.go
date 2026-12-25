@@ -266,6 +266,24 @@ func tisCurrentID() string {
 	return darwin.ID(ffi.Call(get, src, uintptr(key))).GoString() // not owned: no release
 }
 
+// tisLayoutID is the ID of the keyboard layout in use, also under an
+// input method, or "" if it cannot be read.
+func tisLayoutID() string {
+	f := darwin.Func("TISCopyCurrentKeyboardLayoutInputSource")
+	get, key := darwin.Func("TISGetInputSourceProperty"), darwin.Global("kTISPropertyInputSourceID")
+	if f == 0 || get == 0 || key == 0 {
+		return ""
+	}
+	src := ffi.Call(f)
+	if src == 0 {
+		return ""
+	}
+	defer darwin.CFRelease(src)
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	return darwin.ID(ffi.Call(get, src, uintptr(key))).GoString() // not owned: no release
+}
+
 // tisSelect selects the enabled input source with this ID
 // (TISCreateInputSourceList, TISSelectInputSource) and reports whether
 // the system took it.

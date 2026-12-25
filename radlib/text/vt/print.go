@@ -18,6 +18,9 @@ func (s *Screen) textBegins(r rune) {
 	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers {
 		s.editDraws()
 	}
+	if s.prompt.turn.set {
+		s.turnDraws()
+	}
 	if s.prompt.first {
 		s.drawingBegins(r)
 	}
@@ -105,6 +108,9 @@ func (s *Screen) printASCII(run []byte) {
 	}
 	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers {
 		s.editDraws()
+	}
+	if s.prompt.turn.set && len(run) > 0 {
+		s.turnDraws()
 	}
 	if s.prompt.first && len(run) > 0 {
 		s.drawingBegins(rune(run[0]))

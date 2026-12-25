@@ -22,6 +22,9 @@ func idOf(_ string, info fs.FileInfo) fileID {
 	return fileID{}
 }
 
+// readID is idOf. The identity is in info, so the path is not read again.
+func readID(path string, info fs.FileInfo) (id fileID, gone bool) { return idOf(path, info), false }
+
 func isNotDir(err error) bool { return pathErrno(err) == syscall.ENOTDIR }
 
 func pathErrno(err error) syscall.Errno {

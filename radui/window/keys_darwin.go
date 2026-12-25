@@ -44,7 +44,7 @@ func isMacCharKey(code uint16) bool {
 // with no modifiers in the current layout.
 func macKey(code uint16, plain string) Key {
 	if isMacCharKey(code) && len(plain) == 1 {
-		if k := keyFromChar(plain[0]); k != KeyUnknown {
+		if k := keyFromChar(plain[0]); k != KeyUnknown && charNames(plain[0], macKeys[code]) {
 			return k
 		}
 	}

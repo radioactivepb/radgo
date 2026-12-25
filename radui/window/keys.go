@@ -6,7 +6,8 @@ package window
 // Cyrillic, has the Key of its place on a US keyboard, or on Linux the one
 // it has in the user's Latin layout, when there is one too; on Windows the
 // layout itself names it by a Latin letter. A key that types "+" with no
-// modifier held, as on a German layout, is KeyEqual.
+// modifier held, as on a German layout, is KeyEqual; the Czech 1 key, which
+// does too, stays Key1 on Windows and macOS.
 type Key uint16
 
 // Key values.

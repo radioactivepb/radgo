@@ -202,7 +202,7 @@ func TestPictureInBox(t *testing.T) {
 		if md := d.Markdown(x); md != "Anchor![company logo](x)\n" {
 			t.Errorf("Markdown %q", md)
 		}
-		if md := d.MarkdownWith(x, TextOptions{TextBoxes: true}); md != "Anchor\n\n![company logo](x)\n" {
+		if md := d.MarkdownWith(x, &TextOptions{TextBoxes: true}); md != "Anchor\n\n![company logo](x)\n" {
 			t.Errorf("MarkdownWith %q", md)
 		}
 	}

@@ -232,7 +232,16 @@ type mediaUse struct {
 	sized bool
 }
 
-func twips(pt float64) int { return int(math.Round(pt * 20)) }
+// twips is pt in twentieths of a point, held to a number a file can
+// carry: NaN is 0.
+func twips(pt float64) int {
+	if math.IsNaN(pt) {
+		return 0
+	}
+	return int(math.Round(max(-maxTwips, min(pt*20, maxTwips))))
+}
+
+const maxTwips = 1 << 30
 
 func esc(s string) string { return opc.Escape(s) }
 

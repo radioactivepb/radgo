@@ -56,10 +56,11 @@ func (d *Document) ServerVersion() int32 { return d.sync.Sent() }
 // one undo step (buffer.Apply). Edits move to the current text as marks
 // do; if the text an edit replaces, or the place it inserts at, was
 // changed since from, nothing is applied and the error wraps
-// ErrContentModified. A single edit that replaces most of the text, as
-// some formatters send, is first split into the lines that really change
-// (text/diff), so marks and the cursor in unchanged lines stay put, and
-// a change elsewhere since from does not stop it. Apply fails inside a
+// ErrContentModified. A single edit that replaces several lines or most
+// of the text, as some formatters send, is first split into the lines
+// that really change (text/diff), so marks and the cursor in unchanged
+// lines stay put, and a change since from to a line it leaves alone does
+// not stop it. Apply fails inside a
 // buffer group (BeginGroup) that has changed the text, because the
 // document learns of those changes only when the group ends.
 func (d *Document) Apply(from int32, edits []TextEdit) error {
@@ -140,15 +141,28 @@ func bufferEdits(t *docsync.Text, edits []TextEdit) ([]buffer.Edit, error) {
 	return bes, nil
 }
 
-// splitEdit splits an edit that replaces most of s into the lines that
-// change. It gives e alone when that is not worth it or the diff is too
-// costly.
+// splitWork bounds the diff of an edit of under half the text
+// (diff.Options.MaxWork): about 0.1 s for a very long one.
+const splitWork = 1 << 24
+
+// splitEdit splits an edit that replaces several lines, or most of s,
+// into the lines that change. It gives e alone when there is nothing to
+// gain or the diff fails.
 func splitEdit(s buffer.Snapshot, e buffer.Edit) []buffer.Edit {
-	if e.Len == 0 || 2*e.Len < s.Len() || len(e.Text) == 0 {
+	if e.Len == 0 || len(e.Text) == 0 {
 		return []buffer.Edit{e}
 	}
+	var opt *diff.Options
+	if 2*e.Len < s.Len() {
+		if s.LineOf(e.Off) == s.LineOf(e.Off+e.Len) {
+			return []buffer.Edit{e}
+		}
+		// Bounded: a long edit that changes nearly every line stays one
+		// replacement rather than taking a second to compare.
+		opt = &diff.Options{MaxWork: splitWork}
+	}
 	old := s.Slice(e.Off, e.Off+e.Len)
-	sc, err := diff.Text(old, e.Text, diff.Lines, nil)
+	sc, err := diff.Text(old, e.Text, diff.Lines, opt)
 	if err != nil {
 		return []buffer.Edit{e}
 	}

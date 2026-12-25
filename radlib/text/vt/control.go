@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -921,13 +922,12 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 		case 1004:
 			s.modes.FocusReport = on
 		case 1005, 1006, 1015, 1016:
-			enc := map[int]MouseEncoding{1005: MouseUTF8, 1006: MouseSGREnc, 1015: MouseURXVT, 1016: MouseSGRPixels}[p.vals[i]]
+			enc := map[int]keys.MouseFormat{1005: keys.FormatUTF8, 1006: keys.FormatSGR, 1015: keys.FormatURXVT, 1016: keys.FormatSGRPixels}[p.vals[i]]
 			if on {
 				s.modes.MouseEncoding = enc
 			} else if s.modes.MouseEncoding == enc {
-				s.modes.MouseEncoding = MouseX10
+				s.modes.MouseEncoding = keys.FormatX10
 			}
-			s.modes.MouseSGR = s.modes.MouseEncoding == MouseSGREnc
 		case 1007:
 			s.modes.AltScroll = on
 		case 2031:

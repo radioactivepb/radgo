@@ -133,7 +133,6 @@ func main() {
   - [func NewMatcher(q Query) (\*Matcher, error)](<#NewMatcher>)
 - [type Modes](<#Modes>)
   - [func (m Modes) Keys() keys.Modes](<#Modes.Keys>)
-- [type MouseEncoding](<#MouseEncoding>)
 - [type MouseMode](<#MouseMode>)
 - [type Notification](<#Notification>)
 - [type Options](<#Options>)
@@ -239,19 +238,6 @@ func main() {
 
 
 ## Constants
-
-<a name="KeyDisambiguate"></a>The kitty keyboard protocol's progressive enhancement flags (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
-
-```go
-const (
-    KeyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
-    KeyEventTypes                     // report repeats and releases
-    KeyAlternates                     // report shifted and base-layout keys
-    KeyAllAsEscapes                   // text keys and modifiers as CSI u too
-    KeyText                           // embed the text a key types
-
-)
-```
 
 <a name="DefaultMaxImageBytes"></a>DefaultMaxImageBytes is how many bytes of decoded pixels (frames included) a screen keeps for all its images together, when Options.MaxImageBytes is zero. Past it the oldest images are dropped. One image, as RGBA at 4 bytes a pixel, may take at most all of that budget, this or Options.MaxImageBytes; a larger one is refused before it is decoded.
 
@@ -461,7 +447,7 @@ ColorOverrides are the colours a program set, on top of the theme.
 ```go
 type ColorOverrides struct {
     Foreground, Background, Cursor       uint32
-    HasForeground, HasBackground, HasCur bool
+    HasForeground, HasBackground, HasCursor bool
     Selection, SelectionFG               uint32 // OSC 17, 19
     HasSelection, HasSelectionFG         bool
     Palette                              [256]uint32
@@ -601,10 +587,9 @@ type Modes struct {
     BracketedPaste bool
     AltScreen      bool
     Mouse          MouseMode
-    MouseSGR       bool // 1006: report as CSI < b;x;y M/m
     // MouseEncoding is how mouse reports are written (modes 1005, 1006,
-    // 1015, 1016; the last one set wins). MouseSGR is kept for mode 1006.
-    MouseEncoding MouseEncoding
+    // 1015, 1016; the last one set wins).
+    MouseEncoding keys.MouseFormat
     // AltScroll (mode 1007, on by default): the wheel on the alternate
     // screen sends arrow keys when the program doesn't take the mouse.
     AltScroll   bool
@@ -623,7 +608,7 @@ type Modes struct {
     // given to SetCursorDefault.
     CursorShape CursorShape
     CursorBlink bool
-    // KeyFlags are the kitty keyboard protocol flags (KeyDisambiguate...)
+    // KeyFlags are the kitty keyboard protocol flags (keys.KittyDisambiguate...)
     // of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
     KeyFlags        uint8
     ModifyOtherKeys uint8
@@ -646,27 +631,6 @@ func (m Modes) Keys() keys.Modes
 Keys returns the modes that change what keys send, for keys.Encode.
 
 Experimental: new in 0.7.
-
-<a name="MouseEncoding"></a>
-## type MouseEncoding
-
-MouseEncoding is a mouse report format.
-
-```go
-type MouseEncoding uint8
-```
-
-<a name="MouseX10"></a>
-
-```go
-const (
-    MouseX10       MouseEncoding = iota // CSI M b x y, bytes, up to 223
-    MouseUTF8                           // 1005: the same, coordinates in UTF-8
-    MouseSGREnc                         // 1006: CSI < b ; x ; y M/m
-    MouseURXVT                          // 1015: CSI b ; x ; y M
-    MouseSGRPixels                      // 1016: SGR, in pixels
-)
-```
 
 <a name="MouseMode"></a>
 ## type MouseMode

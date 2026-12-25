@@ -24,7 +24,7 @@ func (c *conv) markers(e *Element, s *cascade.Style, p *Path) {
 	}
 	var segs []segment
 	if e.Name == "path" {
-		_, segs, _ = parsePath(pathData(e, s), true)
+		_, segs, _ = parsePath(c.pathData(e, s), true)
 	} else {
 		segs = lineSegments(p.Data)
 	}

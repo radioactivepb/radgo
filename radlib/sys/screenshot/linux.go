@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"slices"
+	"strings"
 
 	"git.radon.win/radon/radgo/internal/x11"
 	"git.radon.win/radon/radgo/radlib/sys/portal"
@@ -103,6 +105,11 @@ func monitors(ctx context.Context) ([]Monitor, error) {
 func hasPermission() bool     { return true }
 func requestPermission() bool { return true }
 
+// onGNOME reports whether the session is GNOME's.
+func onGNOME() bool {
+	return slices.Contains(strings.Split(os.Getenv("XDG_CURRENT_DESKTOP"), ":"), "GNOME")
+}
+
 // portalShot takes a screenshot through the portal and decodes the file
 // it wrote.
 func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error) {
@@ -123,6 +130,9 @@ func portalShot(ctx context.Context, o *Options, interactive bool) (*Shot, error
 		return nil, ErrCancelled
 	case errors.Is(err, portal.ErrFailed) && !interactive:
 		return nil, fmt.Errorf("%w: %w", ErrPermission, err)
+	case errors.Is(err, portal.ErrFailed) && onGNOME():
+		// GNOME answers a picker the user closed like a failure.
+		return nil, fmt.Errorf("%w: %w", ErrCancelled, err)
 	case errors.Is(err, portal.ErrUnavailable):
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	default:

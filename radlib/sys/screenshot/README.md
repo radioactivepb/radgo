@@ -45,7 +45,7 @@ Area takes points; the image is in pixels (Shot.Scale is 2 on a Retina display),
 
 ### Status
 
-Experimental: the X11 path has run on Xvfb and against a fake X server, the portal path only against a fake portal, the Windows and macOS paths on CI runners and by hand (0.3): screen and window captures on Windows 11; on macOS a window capture, while the system's picker answered permission denied.
+Experimental: the X11 path has run on Xvfb and against a fake X server. The portal path has run against xdg\-desktop\-portal 1.18.4 with KDE's backend 5.27.11 (on KWin) and GNOME's 46.2 (on GNOME Shell 46.0), headless: Screen and Pick, the permission refused (GNOME), cancel and an ended ctx; not on Plasma 6, later GNOME or other desktops. The Windows and macOS paths ran on CI runners and by hand (0.3): screen and window captures on Windows 11; on macOS a window capture, while the system's picker answered permission denied, so Pick has never returned a picture there.
 
 ## Index
 
@@ -250,7 +250,7 @@ Area captures r, in desktop coordinates, clipped to the desktop. Parts of r that
 func Pick(ctx context.Context, o *Options) (*Shot, error)
 ```
 
-Pick lets the user choose the screen, a window or an area with the desktop's own tool and returns what they chose. ErrCancelled if they cancel; ErrUnsupported on Windows and on X11 without a portal; ErrPermission on macOS without the Screen Recording permission, which its own picker needs too when a program starts it.
+Pick lets the user choose the screen, a window or an area with the desktop's own tool and returns what they chose. ErrCancelled if they cancel (on GNOME, whose portal does not tell a closed picker from a failed capture, a failure is ErrCancelled too, and matches portal.ErrFailed); ErrUnsupported on Windows and on X11 without a portal; ErrPermission on macOS without the Screen Recording permission, which its own picker needs too when a program starts it.
 
 <details><summary>Example</summary>
 <p>

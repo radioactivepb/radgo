@@ -378,7 +378,7 @@ func (s *SheetWriter) AddImage(img Image) error {
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
 	if err != nil {
-		return fmt.Errorf("xlsx: image: %v", err)
+		return fmt.Errorf("xlsx: image: %w", err)
 	}
 	ct := "image/" + format
 	if format != "png" && format != "jpeg" {

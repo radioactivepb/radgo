@@ -151,8 +151,10 @@ type Rule struct {
 	// Operator compares for RuleCellIs. Other rule types may use it too.
 	Operator Operator
 	// Formulas are the rule's formulas, without "=", as Excel stores
-	// them: references are relative to the top-left cell of the first
-	// range.
+	// them: relative references are relative to the top-left cell of the
+	// first range. With several ranges, put first one that starts in the
+	// top row and leftmost column of them all: some programs
+	// (LibreOffice) take that corner whatever the order.
 	Formulas []string
 	// Style is the look applied when the rule holds (a differential
 	// format): Bold, Italic, Underline, Strike, Color, Fill, Border and
@@ -1279,8 +1281,9 @@ func writeCfvo(b *strings.Builder, t Threshold) error {
 var validationTypes = map[ValidationType]bool{"list": true, "whole": true, "decimal": true, "date": true, "time": true, "textLength": true, "custom": true}
 
 // AddValidation adds a data validation to the sheet. It returns an error
-// for one that is incomplete or that Excel would refuse, and for Type "",
-// which Validations gives for a prompt without a limit.
+// for one that is incomplete or has a value outside the documented
+// limits, and for Type "", which Validations gives for a prompt without a
+// limit.
 func (s *SheetWriter) AddValidation(v Validation) error {
 	if s.w.closed {
 		return ErrClosed
@@ -1320,6 +1323,10 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	}
 	if f1 == "" {
 		return errors.New("xlsx: validation needs Formula1 or List")
+	}
+	// A list written out in Formula1 has List's limit.
+	if v.Type == "list" && len(f1) > 1 && f1[0] == '"' && f1[len(f1)-1] == '"' && utf16Len(f1)-2 > 255 {
+		return errors.New("xlsx: inline list longer than 255 characters")
 	}
 	twoFormulas := (op == "between" || op == "notBetween") && v.Type != "list" && v.Type != "custom"
 	if twoFormulas && f2 == "" {

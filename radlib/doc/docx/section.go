@@ -550,7 +550,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 		}
 	}
 	orient := ""
-	if s.Page.Landscape {
+	if s.Page.Landscape || (s.Page.Size.Width <= 0 || s.Page.Size.Height <= 0) && size.Width > size.Height {
 		orient = ` w:orient="landscape"`
 	}
 	m := s.Page.margins(dw.margin)

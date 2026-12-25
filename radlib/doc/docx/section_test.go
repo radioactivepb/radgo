@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"flag"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -619,5 +620,30 @@ func TestZeroPageMargins(t *testing.T) {
 	x := writePart(t, &Document{Section: &Section{}}, "word/document.xml")
 	if !strings.Contains(x, `w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708"`) {
 		t.Errorf("defaults: %s", x)
+	}
+}
+
+// A wide page from the writer's default is marked landscape, and a size
+// that is no number doesn't write one.
+func TestSectionPageDefaultLandscape(t *testing.T) {
+	d := &Document{PageSize: PageSize{Width: 792, Height: 612}, Section: &Section{}, Margins: math.NaN()}
+	d.Add(Para(Text("x")))
+	d.markRead() // as read: PageSize alone does not win over the section
+	var b bytes.Buffer
+	if err := d.Write(&b); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Read(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !back.Section.Page.Landscape {
+		t.Errorf("page %+v is not landscape", back.Section.Page)
+	}
+	if got := twips(math.NaN()); got != 0 {
+		t.Errorf("twips(NaN) = %d", got)
+	}
+	if got := twips(math.Inf(1)); got != maxTwips {
+		t.Errorf("twips(+Inf) = %d", got)
 	}
 }

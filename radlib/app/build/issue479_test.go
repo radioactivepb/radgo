@@ -41,6 +41,10 @@ func TestReleaseFiles(t *testing.T) {
 	if _, err := releaseFiles([]string{p("bin/linux-amd64/cli"), p("bin/linux-arm64/cli")}, nil, false); err == nil {
 		t.Error("two files of one name: no error")
 	}
+	got, err = releaseFiles([]string{p("d/SHA256SUMS"), p("d/z.zip")}, nil, false)
+	if err != nil || !slices.Equal(got, []string{p("d/z.zip"), p("d/SHA256SUMS")}) {
+		t.Errorf("own SHA256SUMS: %v, %v", got, err)
+	}
 	spaced := []string{p("a/My Pad.zip"), p("b/My.Pad.zip")}
 	if _, err := releaseFiles(spaced, nil, false); err != nil {
 		t.Error(err)

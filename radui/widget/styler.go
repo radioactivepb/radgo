@@ -57,6 +57,8 @@ type TextStyler interface {
 // text rather than adding the text to what it held.
 type TextResetter interface {
 	TextStyler
+	// ResetText makes text the whole text, in place of any the styler
+	// held.
 	ResetText(text string)
 }
 

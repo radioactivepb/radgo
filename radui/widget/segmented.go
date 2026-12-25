@@ -113,8 +113,6 @@ func (s *SegmentedControl) Select(i int) {
 // -1 clears, other values outside the segments are ignored), and the
 // user's choices set v before OnChange is called. Binding again (or
 // BindSelected(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func()) {
 	return s.bound.bind(v, s.Select)
 }

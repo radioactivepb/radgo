@@ -205,6 +205,9 @@ type List struct {
 	stopAuto  func()
 
 	byNode bool // a Tree's rows: a move reaches them through Refresh
+	// parentHook returns the row of the node that row i is in (Tree), or
+	// -1. Nil where rows hold no rows.
+	parentHook func(i int) int
 
 	// clickRow is the row of the press being handled, or -1: OnSelect
 	// may move or remove it before the press clicks or activates it.
@@ -362,6 +365,9 @@ func (l *List) Refresh() {
 			l.focusRow = i
 		}
 		delete(l.rows, i)
+		if i < l.count {
+			l.root.heir(w, l.self)
+		}
 		l.spare = append(l.spare, w)
 	}
 	l.Relayout()
@@ -420,11 +426,13 @@ func (l *List) Selected() []int {
 
 // SelectedIndex returns the first selected row, or -1.
 func (l *List) SelectedIndex() int {
-	s := l.Selected()
-	if len(s) == 0 {
-		return -1
+	first := -1
+	for i := range l.selected {
+		if first < 0 || i < first {
+			first = i
+		}
 	}
-	return s[0]
+	return first
 }
 
 // IsSelected reports whether row i is selected.
@@ -443,10 +451,42 @@ func (l *List) Select(i int) {
 	l.Invalidate()
 }
 
+// SetSelected selects the rows in rows and no others, without calling
+// OnSelect: Select for several rows, to put a selection back after the
+// app sorted or reloaded them, say. The cursor and the anchor of a Shift
+// range go to the first one selected, which is scrolled into view, so
+// give the row the cursor belongs on first. Rows outside the list and
+// section headers are passed over, and a list without Multi takes only
+// the first. No rows clears the selection.
+//
+// Experimental: new in 0.7.
+func (l *List) SetSelected(rows []int) {
+	clear(l.selected)
+	first := -1
+	for _, i := range rows {
+		if i < 0 || i >= l.count || l.IsSectionHeader(i) {
+			continue
+		}
+		l.selected[i] = true
+		if first < 0 {
+			first = i
+		}
+		if !l.Multi {
+			break
+		}
+	}
+	if first >= 0 {
+		l.cursor, l.anchor = first, first
+		l.ScrollToRow(first)
+	}
+	l.Invalidate()
+}
+
 // ScrollToRow scrolls the least distance that shows row i completely, and stops any
 // scroll animation in progress. It does not select the row. A row
 // taller than the list shows its top. The offset is clamped to the
-// content.
+// content. In a list with section headers the row is shown clear of the
+// header pinned at the top.
 //
 // In a variable-height list the row is measured on the way, so it
 // lands where asked even when its height was only estimated.
@@ -456,7 +496,8 @@ func (l *List) ScrollToRow(i int) {
 		return
 	}
 	h := l.rowH()
-	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
+	above := l.pinnedAbove(i)
+	l.s.reveal(gfx.Rect{Y: float64(i)*h - above, W: 1, H: h + above})
 	l.syncRows()
 }
 
@@ -555,6 +596,7 @@ func (l *List) syncRows() {
 				focusRow = i
 			}
 			delete(l.rows, i)
+			r.heir(w, l.self)
 			l.spare = append(l.spare, w)
 		}
 	}
@@ -715,7 +757,11 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 func (l *List) PaintOver(p *Painter) {
 	l.paintSticky(p)
 	l.paintDrop(p)
-	if l.dragging {
+	// No line where the drop would do nothing: inside a moved folder.
+	if l.dragging && !l.intoItself(l.dragGap, func(i int) bool {
+		// The rows that move (moved), without listing them.
+		return i == l.pressRow || l.selected[l.pressRow] && l.selected[i]
+	}) {
 		t := p.Theme
 		y := l.rowTop(l.dragGap) - l.s.off.Y
 		y = clamp(y, 1, l.rect.H-1)
@@ -1041,12 +1087,38 @@ func (l *List) moveSelection(down bool) {
 	}
 	to := rows[0] - 1
 	if down {
-		to = rows[len(rows)-1] + 2
+		end := rows[len(rows)-1] + 1
+		for end < l.count && l.intoItself(end, movingRows(rows)) {
+			end++ // past what is in an open folder, which moves along
+		}
+		to = end + 1
 	}
 	if to < 0 || to > l.count {
 		return
 	}
 	l.move(rows, to)
+}
+
+// intoItself reports whether the gap before row at, or row at itself, is
+// inside a Tree's node that is being moved: under a row moving reports.
+func (l *List) intoItself(at int, moving func(int) bool) bool {
+	if l.parentHook == nil || at >= l.count {
+		return false
+	}
+	for p := l.parentHook(at); p >= 0; p = l.parentHook(p) {
+		if moving(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// movingRows is intoItself's moving for rows, which are sorted.
+func movingRows(rows []int) func(int) bool {
+	return func(i int) bool {
+		_, ok := slices.BinarySearch(rows, i)
+		return ok
+	}
 }
 
 // activate calls the activate hook and OnActivate for row i and
@@ -1071,6 +1143,9 @@ func (l *List) activate(i int) bool {
 func (l *List) move(rows []int, to int) {
 	if len(rows) == 0 {
 		return
+	}
+	if l.intoItself(to, movingRows(rows)) {
+		return // a folder does not go into itself
 	}
 	// A gap inside or at the edges of a contiguous block moves nothing.
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {

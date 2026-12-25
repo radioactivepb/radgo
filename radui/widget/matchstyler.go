@@ -4,6 +4,7 @@ import (
 	"regexp"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 )
 
 // MatchStyler is a TextStyler that marks every match of a pattern, as
@@ -41,7 +42,7 @@ func (m *MatchStyler) StyleLine(i int, line string) []TextStyle {
 		}
 	}
 	var out []TextStyle
-	for _, loc := range m.Pattern.FindAllStringIndex(line, -1) {
+	for _, loc := range findword.All(m.Pattern, []byte(line), -1) {
 		if loc[0] == loc[1] {
 			continue
 		}

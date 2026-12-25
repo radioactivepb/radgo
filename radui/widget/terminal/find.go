@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 )
 
@@ -234,7 +235,7 @@ func (c *core) updateMarks() {
 	// Line by line, as the FindBar matches, so ^ and $ mean the same.
 	f := finder{c: c}
 	f.Lines(0, func(ls int, line []byte) bool {
-		for _, loc := range fm.re.FindAllIndex(line, maxMarks-len(fm.spans)) {
+		for _, loc := range findword.All(fm.re, line, maxMarks-len(fm.spans)) {
 			if loc[0] == loc[1] {
 				continue
 			}

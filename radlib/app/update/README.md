@@ -464,8 +464,6 @@ func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker
 
 NewForgeChecker returns a Checker that finds releases with f, to only say that a newer version is out. It takes st and save as NewChecker does, and Check, Run, ShouldOffer, Skip and Later work as there, with the same schedule. Nothing can be installed: Install and Apply return ErrNoAsset, Start and Healthy do nothing, Rollback returns ErrNoPrevious, a Trial in st is ignored, and Updater returns nil. What f finds is not signed (see Forge).
 
-Experimental: new in 1.0, with Forge.
-
 <a name="Checker.Apply"></a>
 ### func (\*Checker) Apply
 
@@ -597,8 +595,6 @@ Forge finds the newest release of a repository on GitHub, Forgejo or Gitea, for 
 Nothing it returns is signed or otherwise verified: whoever controls the server, the repository or an account that may publish releases chooses the version, the notes and the page. Show them to the user, and never run or install what they point to. To install updates, use Updater, which verifies a signature.
 
 Set the fields and call Check, or give the Forge to NewForgeChecker for checks on a schedule. Check may be called from several goroutines while the fields are not changed.
-
-Experimental: new in 1.0, not yet run against both a Forgejo server and GitHub.
 
 ```go
 type Forge struct {

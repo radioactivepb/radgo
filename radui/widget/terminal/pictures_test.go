@@ -101,6 +101,20 @@ func pictureRig(t testing.TB, scheme widget.Scheme) (*gridW, *widgettest.Harness
 	return g, h
 }
 
+// send writes out to the screen and waits until all of it has arrived: a
+// picture that takes more than 2 ms to decode, as any can on a busy
+// machine, holds up what follows it until another goroutine is done.
+func send(t testing.TB, frame func(), c *core, out string) {
+	t.Helper()
+	c.write([]byte(out))
+	for end := time.Now().Add(time.Minute); c.scr.Waiting(); frame() {
+		if time.Now().After(end) {
+			t.Fatal("a picture does not arrive")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // at returns the colour shown at a pixel of a cell.
 func (g *gridW) at(s *image.RGBA, col, row, x, y int) color.NRGBA {
 	x += int(pad) + col*g.c.cellPx[0]
@@ -115,9 +129,9 @@ func TestPicturesShown(t *testing.T) {
 	c := g.c
 	cw, ch := c.cellPx[0], c.cellPx[1]
 	m := gradient(3*cw, 2*ch, 90, 255)
-	c.write([]byte("\x1b[2;3H" + kitty(m, "a=T,i=1")))
-	c.write([]byte("\x1b[5;1H\x1bP9;1q#1;2;100;0;0#1!20~\x1b\\"))
-	c.write([]byte("\x1b[6;1H" + kitty(m, "a=T,U=1,i=7,c=3,r=2") + placeholders(7, 3, 2)))
+	send(t, h.Frame, c, "\x1b[2;3H"+kitty(m, "a=T,i=1"))
+	send(t, h.Frame, c, "\x1b[5;1H\x1bP9;1q#1;2;100;0;0#1!20~\x1b\\")
+	send(t, h.Frame, c, "\x1b[6;1H"+kitty(m, "a=T,U=1,i=7,c=3,r=2")+placeholders(7, 3, 2))
 	h.Frame()
 	s := h.Image()
 	for y := range 2 * ch {
@@ -146,7 +160,7 @@ func TestPicturesHidden(t *testing.T) {
 	for _, m := range []PictureMode{defaultPictures, PicturesHidden} {
 		g := newGridW(&Options{Pictures: m})
 		h := harness(t, g, 420, 260, widget.Dark)
-		g.c.write([]byte("\x1b[2;3H" + kitty(gradient(40, 40, 90, 255), "a=T,i=1")))
+		send(t, h.Frame, g.c, "\x1b[2;3H"+kitty(gradient(40, 40, 90, 255), "a=T,i=1"))
 		h.Frame()
 		s := h.Image()
 		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); m.shows() != (got != bg) {
@@ -180,13 +194,13 @@ func TestPictureLayers(t *testing.T) {
 		{"\x1b[38;2;0;0;238m█\x1b[m\b" + mid(red, -1), blue},
 		{"\x1b[38;2;0;0;238m█\x1b[m\b" + mid(red, 0), red},
 	} {
-		c.write([]byte("\x1b[2J\x1b[3;4H" + tc.out + "\x1b[1;1H"))
+		send(t, h.Frame, c, "\x1b[2J\x1b[3;4H"+tc.out+"\x1b[1;1H")
 		h.Frame()
 		if got := g.at(h.Image(), 3, 2, c.cellPx[0]/2, c.cellPx[1]/2); got != tc.want {
 			t.Errorf("%d: %v, want %v", i, got, tc.want)
 		}
 	}
-	c.write([]byte("\x1b[2J\x1b[3;4H" + mid(red, 5)))
+	send(t, h.Frame, c, "\x1b[2J\x1b[3;4H"+mid(red, 5))
 	h.Frame()
 	if got := g.at(h.Image(), 3, 2, c.cellPx[0]/2, c.cellPx[1]/2); got == red {
 		t.Error("the picture hides the cursor")
@@ -200,7 +214,7 @@ func TestPictureScroll(t *testing.T) {
 	host := &bufHost{w: 300, h: 200, scale: 1, bufs: make([]*gfx.Surface, 2), keep: true}
 	r := newDirtyRig(t, v, v.c, host, widget.Dark)
 	c := v.c
-	c.write([]byte(strings.Repeat("line\r\n", 40) + kitty(gradient(120, 5*c.cellPx[1], 9, 255), "a=T") + strings.Repeat("\r\nafter", c.rows)))
+	send(t, r.frame, c, strings.Repeat("line\r\n", 40)+kitty(gradient(120, 5*c.cellPx[1], 9, 255), "a=T")+strings.Repeat("\r\nafter", c.rows))
 	r.frame()
 	r.check("output")
 	if n := len(c.pics.views); n != 0 {
@@ -275,9 +289,9 @@ func TestPictureAnimation(t *testing.T) {
 	g, h := pictureRig(t, widget.Dark)
 	c := g.c
 	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
-	c.write([]byte(kitty(filled(40, 40, red), "a=T,C=1,i=1") +
-		kitty(filled(40, 40, green), "a=f,i=1,z=40") +
-		"\x1b_Gq=2,a=a,i=1,r=1,z=40\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\"))
+	send(t, h.Frame, c, kitty(filled(40, 40, red), "a=T,C=1,i=1")+
+		kitty(filled(40, 40, green), "a=f,i=1,z=40")+
+		"\x1b_Gq=2,a=a,i=1,r=1,z=40\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\")
 	seen := map[color.NRGBA]bool{}
 	for i := 0; i < 200 && len(seen) < 2; i++ {
 		seen[g.at(h.Image(), 1, 0, 0, 0)] = true
@@ -306,7 +320,7 @@ func TestPictureBounds(t *testing.T) {
 		var top color.NRGBA
 		for i := range 200 {
 			top = color.NRGBA{uint8(i), 0, 0, alpha}
-			c.write([]byte("\x1b[1;1H" + kitty(filled(2, 2, top), "a=T,C=1,c=1000,r=1000")))
+			send(t, h.Frame, c, "\x1b[1;1H"+kitty(filled(2, 2, top), "a=T,C=1,c=1000,r=1000"))
 		}
 		h.Frame()
 		v := c.pics.views

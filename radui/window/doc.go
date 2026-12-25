@@ -210,7 +210,7 @@
 // App.NewCursor makes a Cursor from an image with a hot spot, such as a
 // brush outline sized to the brush, for SetCursor or package widget's
 // Cursorer; ReleaseCursor frees it. Both are experimental, as no try on a
-// real desktop is known: they are checked on Wayland against a fake
+// real desktop is known (the names are marked): they are checked on Wayland against a fake
 // compositor and headless sway and on X11 against Xvfb only, and on
 // Windows and macOS not at all, apart from a test of how Windows' raw
 // mouse input is read.
@@ -292,9 +292,8 @@
 // button, so a tap is a click; package widget adds panning, two-finger
 // pinches and long-press right clicks on top. App.TouchInput says whether
 // the backend reports touches: X11 does not (it has no XInput 2.2 touch;
-// the X server's own pointer emulation is what X11 users get). This is
-// experimental, as no real touchscreen, tablet or pinch is known to have
-// been tried: Wayland is checked against a fake compositor only (no
+// the X server's own pointer emulation is what X11 users get). No real
+// touchscreen, tablet or pinch is known to have been tried: Wayland is checked against a fake compositor only (no
 // touchscreen, tablet or touchpad), and the Windows (WM_POINTER, the
 // precision-touchpad pinch as Control and the wheel) and macOS (tablet and
 // magnify events) code is built and vetted only.
@@ -389,5 +388,5 @@
 // symbol's documentation marks experimental: window sessions
 // (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet,
 // drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed),
-// pointer lock and custom cursors, and touch, pen and gesture input.
+// pointer lock and custom cursors.
 package window

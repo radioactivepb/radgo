@@ -504,7 +504,7 @@ preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
 editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 ```
 
-`RichEditor` (new in 0.3, Experimental) is the editing side: styled
+`RichEditor` (new in 0.3) is the editing side: styled
 text for a mail or chat composer, with bold, italic, strikethrough and
 code, links and pictures, headings, bulleted, numbered and task lists,
 quotes and code blocks. It reads and writes Markdown, `Block`s and HTML,

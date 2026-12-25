@@ -124,6 +124,9 @@
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. It is the first piece of
 // the planned web/fetch, so the API may still change while fetch, csp and
 // storage are built on it, and it is not ready for use in applications.
+// Until then it is a sketch under internal/sketch, not public API; it
+// moves to web/origin with web/fetch (API.md, "Stability and experimental
+// packages").
 package origin
 
 import (

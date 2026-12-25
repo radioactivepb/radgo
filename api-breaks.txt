@@ -38,3 +38,8 @@ radlib/crypto/bcrypt: CompareOptions.MaxCost: a negative value means no limit be
 radlib/font/sysfont: Match: a variable font counts at every weight of its axis, so it is picked over a static face of a near weight; draw it at the weight with sfnt.Font.Instance — v0.6.0 — the old answer missed weights the font has (#292)
 radui/widget/dock: Options.NoFloat: removed; use Options.Floating: FloatNone (Panel.NoFloat is unchanged) — v0.6.0 — one field says where panels float, instead of NoFloat beside the new in-window floating; the package is Experimental (#96)
 radlib/app/pack: FlatpakOptions.RuntimeVersion: empty (and nil options) means "26.08" instead of "24.08" — v0.6.0 — one default with app/build, on a runtime that still gets updates
+
+# radgo 0.7
+radlib/script/js/ast: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/script/js/ast — v0.7.0 — no parser or engine builds its trees yet (API.md keeps such designs out of the public tree)
+radlib/web/fetch: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/fetch — v0.7.0 — it has no loader, so it cannot load anything
+radlib/web/origin: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/origin — v0.7.0 — not ready for use in applications, and only web/fetch used it

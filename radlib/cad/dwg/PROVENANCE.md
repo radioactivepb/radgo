@@ -260,7 +260,6 @@ not depend on any of them.
 
 | Question | Taken here | Why it is open |
 |---|---|---|
-| Length of the far copies 0x12-0x1F (lz.go) | Low four bits + 2 | §4.7 p. 32 says so, but then 0x18-0x1F could be the offset's high bit, as each other form has one job a bit. AutoCAD's 58 copies of this form are all 0x12-0x17, which read the same both ways, and its pages are too small to need that bit of the offset |
 | Which bits of an ENC with flags are the index (bitread.go) | The low 13, 0x1FFF | §2.11 p. 13 names only the flags. AutoCAD wrote 0x80CD, index 205 |
 | An ENC with 0x4000, a colour book, or 0x2000, a transparency (bitread.go) | As §2.11 p. 13, but for the RGB value, which only 0x8000 without 0x4000 has (see "Drawings of AutoCAD 2007 and later") | No such entity in the drawings |
 | HATCH with a gradient, VIEWPORT with frozen layers, 2D POLYLINE (read.go) | As the spec; a gradient is refused | None in the drawings |
@@ -495,6 +494,7 @@ What the spec leaves open or has otherwise:
 | First byte of a CMC's value (§2.11 p. 13 only says "RGB value") | C0 ByLayer, C1 ByBlock, C2 RGB, C3 index in the last byte | bits.go `aciValue`, `rgbValue` |
 | RGB value of an ENC (§2.11 p. 13 has a BS) | BL with the first byte C2; the index stays in the low bits beside the flag 0x8000 | bits.go `enc` |
 | Offset of a compressed copy (§4.7 pp. 32-34) | One less than the distance | lz.go |
+| Far copies 0x10-0x1F of a compressed page (§4.7 p. 32) | The low three bits + 2 are the length, or a long length follows if they are 0. The bit 0x08 adds 0x4000 to the offset. The spec takes four bits as the length. Only the section map of a large file is long enough to need that bit: in a drawing of 10 MB in the 2018 format it has 30 such copies, 0x18, 0x1A, 0x1B and 0x1C, and has the size that its header gives, with 2,489 right pages, only when it is read this way | lz.go |
 | End of compressed data | 0x11, then two zero bytes, on every page | lz.go `lzCompress` |
 | Literal length byte 0x0F (§4.7 p. 33) | 18 | lz.go |
 | Compressed page of zeros | Not written, as §4.5 p. 27 has it: the revision history has no page | container.go `dataPages` |

@@ -130,8 +130,9 @@ func checkOverlap(bes []buffer.Edit) error {
 // bufferEdits converts LSP edits to byte offsets in t.
 func bufferEdits(t *docsync.Text, edits []TextEdit) ([]buffer.Edit, error) {
 	bes := make([]buffer.Edit, len(edits))
+	offs := offsetsOf(t, len(edits), func(i int) Range { return edits[i].Range })
 	for i, e := range edits {
-		s, end := t.Offset(docsync.Position(e.Range.Start)), t.Offset(docsync.Position(e.Range.End))
+		s, end := offs[i].Start, offs[i].End
 		if end < s {
 			return nil, fmt.Errorf("lsp: an edit's range ends before it starts")
 		}

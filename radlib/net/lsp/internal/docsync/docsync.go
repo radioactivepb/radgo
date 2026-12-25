@@ -321,7 +321,11 @@ func ascending(cs []buffer.Change) bool {
 // change are the same in the text after the batch; the removed text is
 // read from the text before it.
 func exact(cs []buffer.Change, before, after buffer.Snapshot) []Change {
-	t := NewText(after, false)
+	pos := NewText(after, false).Pos
+	if len(cs) > 1 {
+		// One pass, also when they are all on one long line.
+		pos = NewText(after, false).Walk().Pos
+	}
 	out := make([]Change, 0, len(cs))
 	delta := 0
 	for _, c := range cs {
@@ -337,7 +341,7 @@ func exact(cs []buffer.Change, before, after buffer.Snapshot) []Change {
 			after.Slice(c.Off, c.Off+c.Inserted), before.Slice(bo+c.Removed, min(before.Len(), bo+c.Removed+3))) {
 			return nil
 		}
-		start := t.Pos(c.Off)
+		start := pos(c.Off)
 		end := start
 		if c.Removed > 0 {
 			lines, last := extent(before.Slice(bo, bo+c.Removed))

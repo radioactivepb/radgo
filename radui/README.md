@@ -115,7 +115,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib-go/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
-| `widget/tray` | Stable | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; Windows and macOS untested). |
+| `widget/tray` | Stable | Opt-in tray glue over `radlib-go/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows run by test and not looked at; macOS untested). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
 | `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
@@ -863,14 +863,15 @@ that is untried may work, and nobody has seen it work.
 | Popups, file dialogs, dark mode and accent colour | Supported |
 | Clipboard | Supported. The rich clipboard was tried by hand only in part |
 | Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
-| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) are untried |
+| Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
 | Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
 | Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing; the rest of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
 | Printing (`widget/print`) | Experimental, and untried on a PC |
 | Input methods | Untried with a real input method; tested with stand-ins |
 | Touch, pen and touchpad gestures | Untried with devices |
-| Pointer lock, the attention flash | Untried on a PC |
+| Pointer lock, window icon, size limits | Supported: checked by script on a PC |
+| The attention flash | Run on a PC by test; nobody has looked at it |
 | A second screen, sleep and wake | Untried |
 
 ## Known gaps
@@ -936,7 +937,7 @@ that is untried may work, and nobody has seen it work.
   against a fake compositor only (no touchscreen, tablet or touchpad);
   the Windows and macOS input code has not been tried with real devices.
   On Windows and macOS the rich clipboard was tried by hand only in part,
-  and `SetIcon` and `SetMaxSize` have no test on a window there (see the
+  and `SetIcon` and `SetMaxSize` were checked on a Windows 11 PC (see the
   package doc). Dialogs are drawn inside the
   window unless the app calls `Root.ShowDialogWindow` or sets
   `Root.DialogWindows`, which open them in windows of their own (new in

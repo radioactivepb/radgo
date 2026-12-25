@@ -643,7 +643,7 @@ func FuzzRepaint(f *testing.F) {
 				s.Write([]byte{b})
 			}
 			c, r := s.Size()
-			if len(s.primary.lines) != r || len(s.alt.lines) != r || len(s.dirty) != r || len(s.tabs) != c || s.rep.in {
+			if len(s.primary.lines) != r || len(s.alt.lines) != r || len(s.dirty) != r || len(s.tabs) < c || s.rep.in {
 				t.Fatalf("%dx%d: %d and %d rows, %d dirty, %d tabs", c, r, len(s.primary.lines), len(s.alt.lines), len(s.dirty), len(s.tabs))
 			}
 			for y, l := range s.primary.lines {

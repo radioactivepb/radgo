@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -93,6 +94,7 @@ type rootTouch struct {
 	freshOn bool
 	press   *heldPress // the primary's press, not yet delivered
 	drop    bool       // the primary's release is to be dropped: its press was
+	halt    bool       // the primary stopped a glide: it presses nothing
 	// The ways the primary drags what it went down on (touchDrags).
 	dragX, dragY bool
 }
@@ -185,12 +187,20 @@ func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
 	t := &r.touch
 	if e.Pressed {
 		r.dropPress()
+		t.drop = false
 		i := t.find(t.primary)
-		if !t.emu || i < 0 || t.pts[i].pos != p || !holdsPress(t.target) || t.dragX && t.dragY {
-			return false // the mouse, or a finger where nothing scrolls
+		if !t.emu || i < 0 || t.pts[i].pos != p {
+			return false // the mouse
+		}
+		if t.halt {
+			t.drop = true
+			return true
+		}
+		if !holdsPress(t.target) || t.dragX && t.dragY {
+			return false // nothing scrolls under the finger
 		}
 		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
-		t.press, t.drop = h, false
+		t.press = h
 		h.cancel = r.After(touchPressDelay, r.flushPress)
 		return true
 	}
@@ -309,7 +319,7 @@ func (r *Root) touchRestart(f touchPt) {
 	r.stopGlide()
 	t.primary, t.emu, t.claimed, t.panning, t.held = f.id, true, false, false, false
 	t.target, t.panner, t.vel, t.lastAt = r.hitTest(f.pos), nil, gfx.Point{}, r.now()
-	t.drop = false
+	t.halt = false
 	t.dragX, t.dragY = touchDrags(t.target, f.pos)
 	t.afterUp = 0
 	id := f.id
@@ -342,12 +352,14 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 		if i = t.find(e.ID); i >= 0 {
 			return
 		}
+		// A finger that lands on what still glides only stops it.
+		halt := len(t.pts) == 0 && t.glide != nil && slices.Contains(chain(r.hitTest(p)), t.panner)
 		r.stopGlide()
 		t.pts = append(t.pts, touchPt{id: e.ID, pos: p, start: p, win: e.Window})
 		switch len(t.pts) {
 		case 1:
 			r.dropPress()
-			t.drop = false
+			t.halt = halt
 			t.primary, t.emu, t.claimed, t.panning, t.held = e.ID, true, false, false, false
 			t.target, t.panner, t.vel, t.lastAt = r.hitTest(p), nil, gfx.Point{}, r.now()
 			t.dragX, t.dragY = touchDrags(t.target, p)

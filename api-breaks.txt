@@ -57,3 +57,4 @@ radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the packag
 radlib/sys/hotkey: Register: takes *Options instead of Options; nil means all defaults — v0.7.0 — as other calls with an options struct, so a caller with nothing to set passes nil
 # radgo 0.7
 radlib/sys/elevate: ErrCanceled: removed; it became ErrCancelled — v0.7.0 — one spelling across radgo, as sys/portal, sys/screenshot, net/lsp and widget/print have it
+radui/widget/tray: Status and Active and Passive and NeedsAttention: became sys/tray's Status, a string, instead of a uint8; the zero value is "" (shows as Active, is not equal to Active) — v0.7.0 — one type for one thing in both packages

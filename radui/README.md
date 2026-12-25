@@ -9,7 +9,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS and Windows support is still marked experimental (details below).
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; Windows support is still marked experimental (details below).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **Few dependencies.** RadUI uses only the Go standard library and RadLib. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -28,12 +28,13 @@ take as much as it needs: only the rasterizer (headless), a window with a
 framebuffer, text on top of both, or the widgets.
 
 Linux on Wayland works today: used on KDE Plasma, and tested without a
-screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
-(Apple silicon) with input methods and drag and drop, its tests run on
-GitHub's Macs and passed on a real one (Apple silicon) before 0.7.0, the
+screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS on Apple silicon is supported, like
+Linux: it has run on macOS 27 with input methods and drag and drop, its
+tests run on GitHub's Macs and passed on a real one before 0.7.0, the
 clipboard test apart, and its accessibility adapter (NSAccessibility) is
-tested in-process and has been tried with VoiceOver in parts only (see
-Known gaps). Windows support is **experimental** too: it is tested on
+tested in-process and with VoiceOver. What is not yet proven is named
+under Known gaps. Intel Macs are compiled and vetted only.
+Windows support is **experimental**: it is tested on
 GitHub's Windows machines and has had little time on real Windows.
 Popups and drag and drop were tried there with 0.3, and Narrator has
 read a document and followed typing; inline input methods and NVDA were
@@ -129,7 +130,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/inspect` | Experimental | A debugging overlay an app attaches to a Root and toggles with Ctrl+Shift+I: widget outlines, Tab order, the widget under the pointer with its type, constraints, margin, padding and accessibility node, repainted areas flashed, and frame times. Takes no input. |
 | `widget/widgettest` | Working | A headless test harness for apps: a Root on an offscreen host with a fake clock and bundled fonts; find widgets by role and accessible name, click, drag, scroll, type, press keys and send input-method updates, run frames and timers, check text, focus, selection and pixels, and compare with golden PNGs within a tolerance. No display needed. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux; macOS and Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process; tried with VoiceOver in parts only), and on Windows a UI Automation adapter (tested against a fake UI Automation core and on GitHub's Windows machines; on Windows 11 Narrator has read a document and followed typing, NVDA has not been tried); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux and macOS; Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process; tried with VoiceOver on macOS 27), and on Windows a UI Automation adapter (tested against a fake UI Automation core and on GitHub's Windows machines; on Windows 11 Narrator has read a document and followed typing, NVDA has not been tried); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1, xdg-dialog-v1 and, Experimental, linux-dmabuf-v1, presentation-time and linux-drm-syncobj-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
 | `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML. Session management and a window blur have run from radui against KWin (KDE Plasma 6.8); no other compositor has been tried. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
@@ -860,9 +861,17 @@ useful under a headless compositor.
   (NSTextInputClient, NSDraggingDestination/Source) are answered by
   `ffi.Stub` from replies set beforehand and recorded for the backend to
   turn into events after the AppKit call returns. Accessibility
-  (NSAccessibility) is experimental: tested in-process and tried with
-  VoiceOver in parts only (see Accessibility below). Content is redrawn while the
-  user drags a window's border, but not while a window is moved.
+  (NSAccessibility) is tested in-process and with VoiceOver (see
+  Accessibility below). Content is redrawn while the user drags a
+  window's border, but not while a window is moved.
+
+  Not yet proven on a Mac, by name: Japanese and Chinese input sources
+  with their Eisu and Kana keys; pinch and pen or tablet input on
+  hardware; external and non-Retina screens, scales other than 2 and
+  moving a window between screens; keeping a window above others, pointer
+  lock, custom cursors and dragging by a custom title bar; sleep, lock and
+  screen changes while the graphics card draws; a page from a printer;
+  updating an installed app and restarting it; Intel Macs.
 - **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** Experimental, with little time on real Windows. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
@@ -940,18 +949,19 @@ useful under a headless compositor.
 - **Fractional scales.** Fractional-scale buffers and keyboard focus
   are tested in-process. On real machines fractional scales have had
   only a short look by hand, with 0.2: at 125% and 150% on
-  KDE Plasma and on Windows 11 on Arm. An Apple silicon Mac was looked
-  at on its Retina display at two sizes. Pixel checks of 0.7 on KDE
+  KDE Plasma and on Windows 11 on Arm. An Apple silicon Mac's Retina display
+  (scale 2) showed frames pixel for pixel at four window sizes, odd ones
+  included. Pixel checks of 0.7 on KDE
   Plasma 6.8.4, on a virtual screen with no monitor, passed at 150% and
   200%, and at 125% in pictures of the whole screen (pictures of a single
   window came out resampled).
-- **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
-  Experimental (tested in-process). With VoiceOver a short check passed
-  (1.0), and a longer one (0.3) found faults, which are fixed since; that
-  one has not been repeated. Later checks on macOS 27, driven by a script
-  that read VoiceOver's caption panel, covered trees, tables and calendar
-  days, long lists and Markdown lists; a link inside a Markdown list item
-  was not said. Text exposes characters, words, sentences and visual lines
+- **Accessibility.** AT-SPI on Linux and NSAccessibility on macOS
+  (tested in-process). On macOS 27, before 0.7.0, a run with VoiceOver
+  read controls, text fields, tables, tabs, headings, links, a picture in
+  a rich editor and a Markdown preview; in a terminal typing was read, but
+  whole lines of new output could go unsaid (#544). Trees, calendar days
+  and long lists were checked earlier, by a script that read VoiceOver's
+  caption panel. Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
   from the layout; password fields expose neither. While an assistive
   technology listens, the tree is updated after each painted frame,

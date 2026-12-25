@@ -51,8 +51,7 @@
 // silicon, macOS 27), the clipboard test apart, which was left out there.
 // Intel Macs (amd64) are compiled and vetted only. Package a11y's
 // NSAccessibility adapter uses this package; it is tested in-process and
-// tried with VoiceOver: a short check passed (1.0); a longer one (0.3)
-// found faults, which are fixed since, and has not been repeated; later
-// checks of trees, tables, long lists and Markdown lists on macOS 27 were
-// driven by a script.
+// with VoiceOver on macOS 27: a run before 0.7.0 of controls, text,
+// tables, tabs, headings, links and a terminal, where whole lines of new
+// output could go unsaid (#544).
 package darwin

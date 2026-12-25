@@ -38,14 +38,15 @@
 //
 // Experimental: the Linux backend has been tested against sysfs fixtures
 // and a fake logind and fake screen saver service on a private bus, not
-// against the real services. The macOS backend compiles but has never run
-// on a Mac; there sleep and wake are noticed by polling. The Windows
-// backend is new in 0.3; its tests run on GitHub's Windows machines, and a
-// change between charger and battery was seen by hand on Windows 11. Sleep
-// and resume have not been tried. On systems with Modern Standby, Windows
-// may not send the suspend and resume messages, and such a sleep is then
-// not reported. On other systems Read returns an empty Status with a nil
-// error rather than ErrUnsupported.
+// against the real services. On a Mac (Apple silicon, macOS 27) reading
+// the battery and power saver mode and holding an idle inhibitor worked,
+// before 0.7.0; sleep and wake, noticed there by polling, have not been
+// tried. The Windows backend is new in 0.3; its tests run on GitHub's
+// Windows machines, and a change between charger and battery was seen by
+// hand on Windows 11. Sleep and resume have not been tried. On systems
+// with Modern Standby, Windows may not send the suspend and resume
+// messages, and such a sleep is then not reported. On other systems Read
+// returns an empty Status with a nil error rather than ErrUnsupported.
 package power
 
 import (

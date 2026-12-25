@@ -189,6 +189,8 @@ func Compare(a, b string) int
 
 Compare compares two version strings by Semantic Versioning precedence and returns \-1, 0 or \+1. A leading "v" is ignored, missing components count as zero ("1.2" equals "1.2.0"), a pre\-release sorts before its release ("1.0.0\-rc.1" \< "1.0.0"), and build metadata after "\+" is ignored. Strings that are not semantic versions are compared component by component, numbers numerically, so "2024.10" \> "2024.9".
 
+The suffix git describe adds between tags, which app/build puts in the version of an untagged build, is the one exception to Semantic Versioning: "1.2.0\-3\-g1a2b3c4", "1.2.0\-dirty" and both together come after 1.2.0, not before it, ordered by the number of commits.
+
 <a name="HashFile"></a>
 ## func HashFile
 
@@ -742,7 +744,9 @@ type Updater struct {
 
     // Prerelease allows updating to versions with a pre-release part
     // ("2.0.0-beta.1"). The running version being a pre-release also
-    // allows it.
+    // allows it. A running version that git describe made between tags
+    // ("1.2.0-3-g1a2b3c4") is no pre-release for this, but may be offered
+    // a later one of its kind.
     Prerelease bool
     // Client makes the requests; nil means http.DefaultClient.
     Client *http.Client

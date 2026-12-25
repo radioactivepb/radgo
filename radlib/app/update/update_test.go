@@ -2,13 +2,16 @@ package update
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"math/rand"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -380,5 +383,63 @@ func TestName(t *testing.T) {
 	f.publish(t, m)
 	if r, err := f.u.Check(context.Background()); err != nil || r == nil {
 		t.Fatalf("matching Name: %v, %v", r, err)
+	}
+}
+
+// A program built a few commits after a release is not offered that
+// release again, and is not treated as a pre-release build.
+func TestDescribeBuild(t *testing.T) {
+	f := setup(t, []byte("x"))
+	f.u.Version = "1.2.0-7-g1a2b3c4"
+	asset := []Asset{{OS: "linux", URL: "x", Size: 1, SHA256: sum(nil)}}
+	for _, c := range []struct {
+		version string
+		offered bool
+	}{
+		{"1.2.0", false},
+		{"1.3.0-beta.1", false},
+		{"1.2.0-3-g0000abc", false},
+		{"1.2.0-9-g0000abc", true}, // a later build between tags
+		{"1.2.1", true},
+	} {
+		f.publish(t, &Manifest{Version: c.version, Assets: asset})
+		r, err := f.u.Check(context.Background())
+		if err != nil || (r != nil) != c.offered {
+			t.Errorf("running %s, published %s: got %v, %v; offered should be %v", f.u.Version, c.version, r, err, c.offered)
+		}
+	}
+	// A release build is still not offered a build between tags unless
+	// it asks for pre-releases.
+	f.u.Version = "1.2.0"
+	f.publish(t, &Manifest{Version: "1.2.0-9-g0000abc", Assets: asset})
+	if r, err := f.u.Check(context.Background()); r != nil || err != nil {
+		t.Errorf("release build offered a build between tags: %v, %v", r, err)
+	}
+}
+
+// The error of a refused request holds the status code and Go's own words
+// for it, not the server's.
+func TestStatusTextIsNotTheServers(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			bufio.NewReader(c).ReadString('\n')
+			io.WriteString(c, "HTTP/1.1 404 \x1b[31mpay at example.invalid\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+			c.Close()
+		}
+	}()
+	f := setup(t, []byte("x"))
+	f.u.ManifestURL = "http://" + ln.Addr().String() + "/latest.json"
+	_, err = f.u.Check(context.Background())
+	if err == nil || !strings.HasSuffix(err.Error(), ": 404 Not Found") {
+		t.Fatalf("error %q, want one that ends in the code and Go's text", err)
 	}
 }

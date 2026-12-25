@@ -818,8 +818,10 @@ func (ww *winWindow) paint(dc win32.HDC) {
 		return
 	}
 	if !ww.free() {
-		ww.gpu.aside = true
-		ww.keep()
+		if ww.gpu.r == nil { // else its frame comes next, and mustn't be overtaken
+			ww.gpu.aside = true
+			ww.keep()
+		}
 		return
 	}
 	win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)

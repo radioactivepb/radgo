@@ -56,14 +56,13 @@
 //
 // # Status
 //
-// Experimental: nobody has looked at the Dock tile or the task bar button,
-// and the newer live test has not reported from a Mac. On Linux the signal
-// was received by the real code of KDE Plasma 5.27.12's task manager and
-// Ubuntu's dock 90ubuntu3 on a private bus, and each showed it as sent;
-// neither was looked at on screen, and other launchers were not tried. On a
-// Windows 11 x64 PC the live test's calls all succeeded. On a Mac (Apple
-// silicon, macOS 27) an earlier run set the badge, read it back and put the
-// progress bar in the Dock tile.
+// Experimental: nobody has looked at the Dock tile or the task bar button.
+// On Linux the signal was received by the real code of KDE Plasma 5.27.12's
+// task manager and Ubuntu's dock 90ubuntu3 on a private bus, and each
+// showed it as sent; neither was looked at on screen, and other launchers
+// were not tried. On a Windows 11 x64 PC the live test's calls all
+// succeeded. On a Mac (Apple silicon, macOS 27) the live test set the badge
+// and the progress bar and read them back from the Dock tile.
 package launcher
 
 import (

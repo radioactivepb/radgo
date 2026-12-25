@@ -24,6 +24,7 @@ type DB struct {
 	magic          []section // highest priority first
 	magicSize      int
 	names          map[string]string   // key -> the type as the database spells it
+	own            map[string]bool     // types with globs or magic of their own
 	aliases        map[string]string   // key -> type
 	parents        map[string][]string // key -> parent keys
 	icons, generic map[string]string   // key -> icon name
@@ -47,6 +48,7 @@ func Open(dirs []string) (*DB, error) {
 	db := &DB{
 		dirs:    slices.Clone(dirs),
 		names:   map[string]string{},
+		own:     map[string]bool{},
 		aliases: map[string]string{},
 		parents: map[string][]string{},
 		icons:   map[string]string{},
@@ -62,13 +64,14 @@ func Open(dirs []string) (*DB, error) {
 	}
 	noGlobs := map[string]bool{} // types whose globs higher folders replaced
 	noMagic := map[string]bool{} // the same for magic
-	// Globs already added, by pattern (in lower case unless
-	// case-sensitive) and type key: as in xdgmime, the first in load
-	// order is kept and later copies, whatever their weight or flags,
-	// are dropped.
-	globSeen := map[[2]string]bool{}
-	order := 0
-	for _, dir := range dirs {
+	for dirNum, dir := range dirs {
+		// Globs of this folder already added, by pattern as written and
+		// type key: the first is kept, as in xdgmime.
+		// update-mime-database follows a case-sensitive glob ("*.C:cs")
+		// with a copy without the flag for old readers, which must not
+		// make it match "x.c". Copies in other folders stay: each folder
+		// has its own longest pattern (see matchGlobs).
+		globSeen := map[[2]string]bool{}
 		// globs2, or the older globs when a folder has no globs2.
 		var gs []globEntry
 		var blocked []string
@@ -86,17 +89,13 @@ func Open(dirs []string) (*DB, error) {
 			if noGlobs[k] {
 				continue
 			}
-			pk := g.pattern
-			if !g.cs {
-				pk = strings.ToLower(pk)
-			}
-			if globSeen[[2]string{pk, k}] {
+			if globSeen[[2]string{g.pattern, k}] {
 				continue
 			}
-			globSeen[[2]string{pk, k}] = true
-			g.order = order
-			order++
+			globSeen[[2]string{g.pattern, k}] = true
+			g.dir = dirNum
 			db.addGlob(g)
+			db.own[k] = true
 			setOnce(db.names, k, g.mime)
 		}
 		for _, t := range blocked {
@@ -112,6 +111,7 @@ func Open(dirs []string) (*DB, error) {
 				k := strings.ToLower(s.mime)
 				if !noMagic[k] {
 					db.magic = append(db.magic, s)
+					db.own[k] = true
 					setOnce(db.names, k, s.mime)
 				}
 			}
@@ -251,8 +251,8 @@ func (db *DB) TypeOf(name string, head []byte) string {
 	// From here as GIO's g_content_type_guess: the content is sniffed
 	// with the magic rules or, failing those, as text/plain when it
 	// looks like text.
-	sniffed, pri, ok := db.matchMagic(head, globs)
-	if !ok && looksText(head) {
+	sniffed, pri, ok := db.matchMagic(head)
+	if !ok && textual(head) {
 		sniffed = textPlain
 	}
 	if name != "" && strings.EqualFold(sniffed, desktopEntry) {
@@ -298,6 +298,13 @@ func (db *DB) IconNames(mime string) []string {
 	if m == "" || strings.HasSuffix(m, "/*") {
 		return nil
 	}
+	// shared-mime-info lists some types both as aliases and as types
+	// with globs of their own (application/x-x509-ca-cert): those keep
+	// their own names, as in GIO, and get the alias target's after them.
+	var alias string
+	if c := clean(mime); db.own[strings.ToLower(c)] && !strings.EqualFold(c, m) {
+		alias, m = m, db.names[strings.ToLower(c)]
+	}
 	k := strings.ToLower(m)
 	d := derivedIcons(m)
 	var out []string
@@ -305,6 +312,9 @@ func (db *DB) IconNames(mime string) []string {
 		out = append(out, ic)
 	}
 	out = append(out, d[0])
+	if alias != "" {
+		out = append(out, derivedIcons(alias)[0])
+	}
 	if g := db.generic[k]; g != "" {
 		out = append(out, g)
 	} else {

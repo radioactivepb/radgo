@@ -383,3 +383,57 @@ func TestExpandExec(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultAsGIO records what gio mime (GLib 2.80) and xdg-mime 1.1.3
+// answered for this layout.
+func TestDefaultAsGIO(t *testing.T) {
+	home := handlersSandbox(t)
+	isA := mimeIsA
+	mimeIsA = func(m, p string) bool {
+		// application/x-pdf is an alias of application/pdf.
+		canon := func(s string) string { return strings.Replace(strings.ToLower(s), "/x-pdf", "/pdf", 1) }
+		return isA(canon(m), canon(p))
+	}
+	t.Setenv("XDG_CURRENT_DESKTOP", "GNOME")
+	user := filepath.Join(home, ".local/share/applications")
+	sys := filepath.Join(home, "sys/share/applications")
+	for path, extra := range map[string]string{
+		filepath.Join(sys, "b.desktop"):          "",
+		filepath.Join(sys, "c.desktop"):          "",
+		filepath.Join(sys, "e.desktop"):          "",
+		filepath.Join(sys, "vendor/sub.desktop"): "",
+		filepath.Join(sys, "hid.desktop"):        "",
+		filepath.Join(sys, "try.desktop"):        "TryExec=radlib-no-such-program\n",
+		filepath.Join(user, "mine.desktop"):      "",
+	} {
+		handlersWrite(t, path, handlersDesktop("App", "true %F", "image/png;", extra))
+	}
+	handlersWrite(t, filepath.Join(user, "hid.desktop"), handlersDesktop("App", "true", "", "Hidden=true\n"))
+	handlersWrite(t, filepath.Join(home, ".config/mimeapps.list"), "[Default Applications]\n"+
+		"application/x-pdf=e.desktop\n"+
+		"text/x-a=vendor-sub.desktop\n"+
+		"text/x-b=hid.desktop;c.desktop\n"+
+		"text/x-c=try.desktop;c.desktop\n")
+	// Only mimeapps.list adds associations.
+	handlersWrite(t, filepath.Join(home, ".config/gnome-mimeapps.list"), "[Added Associations]\nimage/png=c.desktop;\n")
+	handlersWrite(t, filepath.Join(sys, "mimeapps.list"), "[Default Applications]\napplication/pdf=b.desktop\n")
+
+	for mime, want := range map[string]string{
+		// The user's choice under an alias beats the system's.
+		"application/pdf":   "e.desktop",
+		"application/x-pdf": "e.desktop",
+		"text/x-a":          "vendor-sub.desktop",
+		"text/x-b":          "c.desktop", // hidden by the user's file
+		"text/x-c":          "c.desktop", // TryExec is missing
+	} {
+		if got, err := Default(mime); err != nil || got != want {
+			t.Errorf("Default(%s) = %q, %v; want %q", mime, got, err, want)
+		}
+	}
+	// The user's programs first, then by name and ID.
+	hs, err := Handlers("image/png")
+	want := []string{"mine.desktop", "b.desktop", "c.desktop", "e.desktop", "vendor-sub.desktop"}
+	if got := handlerIDs(hs); err != nil || !slices.Equal(got, want) {
+		t.Errorf("Handlers(image/png) = %v, %v; want %v", got, err, want)
+	}
+}

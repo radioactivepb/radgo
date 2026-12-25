@@ -239,6 +239,43 @@ func parseCPUInfo(b []byte) CPU {
 	return c
 }
 
+// linuxCPU completes what cpuinfo says. Its form differs by
+// architecture: s390x numbers its processors in a way not counted above,
+// and ARM, POWER and others give no core numbers, so the threads come
+// from /proc/stat where needed and the cores from sysfs's topology, as
+// lscpu's do.
+func linuxCPU(fsys fs.FS, c CPU, stat []byte) CPU {
+	_, perCore, _ := parseStat(stat)
+	if c.Threads == 0 {
+		c.Threads = len(perCore)
+		c.Cores = c.Threads
+	}
+	const dir = "sys/devices/system/cpu"
+	ents, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return c
+	}
+	cores := map[string]bool{}
+	seen := 0
+	for _, e := range ents {
+		n, ok := strings.CutPrefix(e.Name(), "cpu")
+		if !ok || n == "" || strings.Trim(n, "0123456789") != "" || seen >= maxEntries {
+			continue
+		}
+		// The threads of one core have the same list. A processor that
+		// is offline has no topology.
+		if siblings := readLine(fsys, path.Join(dir, e.Name(), "topology/thread_siblings_list")); siblings != "" {
+			cores[siblings] = true
+			seen++
+		}
+	}
+	// Only when every processor counted was described.
+	if seen == c.Threads && len(cores) > 0 {
+		c.Cores = len(cores)
+	}
+	return c
+}
+
 // parseStat parses the cpu lines of /proc/stat.
 func parseStat(b []byte) (total CPUTimes, perCore []CPUTimes, err error) {
 	found := false

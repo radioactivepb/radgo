@@ -60,7 +60,8 @@ func readCPU(ctx context.Context) (CPU, error) {
 	if err != nil {
 		return CPU{}, err
 	}
-	return parseCPUInfo(b), nil
+	stat, _ := readProc("proc/stat")
+	return linuxCPU(rootFS, parseCPUInfo(b), stat), nil
 }
 
 func readCPUTimes(ctx context.Context) (CPUTimes, []CPUTimes, error) {

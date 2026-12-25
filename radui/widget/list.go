@@ -365,6 +365,9 @@ func (l *List) Refresh() {
 			l.focusRow = i
 		}
 		delete(l.rows, i)
+		if i < l.count {
+			l.root.heir(w, l.self)
+		}
 		l.spare = append(l.spare, w)
 	}
 	l.Relayout()
@@ -593,6 +596,7 @@ func (l *List) syncRows() {
 				focusRow = i
 			}
 			delete(l.rows, i)
+			r.heir(w, l.self)
 			l.spare = append(l.spare, w)
 		}
 	}

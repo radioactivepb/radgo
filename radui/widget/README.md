@@ -5496,7 +5496,7 @@ Calendar shows a month as a grid of days to pick one from. Month and weekday nam
 
 In a right\-to\-left layout (Base.Direction) the grid is mirrored, the first day of the week on the right, and the previous month's arrow at the right. It follows the layout direction, not the locale: an app opts in with Root.SetDirection(LocaleDirection(locale)), and a calendar given an Arabic or Hebrew Locale inside a left\-to\-right layout keeps a left\-to\-right grid.
 
-Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start and end of the week, Page Up and Page Down move a month (with Shift, a year), and Enter or Space picks the day. The scroll wheel changes the month.
+Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start and end of the week, Page Up and Page Down move a month (with Shift, a year), and Enter or Space picks the day. The scroll wheel changes the month. From a month with no day inside Min and Max (today's, when Max is years back), a step toward them goes straight there.
 
 Days are time.Time values at midnight in the location of the day given to NewCalendar or SetSelected (time.Local if none); only their year, month and day matter. A day whose clocks go forward over midnight has no midnight and starts when they have (01:00).
 
@@ -19107,6 +19107,7 @@ type Slider struct {
     // until it is next set.
     Min, Max float64
     // Step rounds values to multiples of Step from Min; 0 is continuous.
+    // Max can be picked even when it is no such multiple.
     // Right, Up and Page Up move the value toward Max, also when Max is
     // below Min.
     Step float64
@@ -19391,7 +19392,7 @@ widget.NewRichText(widget.Plain("Press "), widget.Code("Ctrl+S"), widget.Plain("
 <a name="SpinBox"></a>
 ## type SpinBox
 
-SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Make one with NewSpinBox; the zero SpinBox has no field.
+SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Enter takes the typed number and goes on to what is around the box, such as a dialog's default button. Make one with NewSpinBox; the zero SpinBox has no field.
 
 By default the number is shown with ASCII digits and a point ("1234.5"), and typed text may use a point or a comma as the decimal separator. Set LocaleFormat to show and read it in the locale's digits, separators and sign placement instead.
 
@@ -22589,7 +22590,7 @@ TextField is a one\-line text input with selection, clipboard, undo and redo, wo
 
 In a right\-to\-left layout (Base.Direction) the field's start is its right edge: text and placeholder align right and an empty field has its caret at the right. Text takes its direction from its first letter (a strong character, Unicode bidi rules P2 and P3); text with none, such as "\-5", "12 34" or a phone number, stays left to right, as HTML's dir=auto does, so a SpinBox value keeps its sign at the left.
 
-Validation: Validate checks the text, and SetError shows an error or a FieldWarning of the app's (a name already taken, say); either way the message appears under the field's box, in one line cut short with an ellipsis, the box's border takes its colour, and the field grows by the message's height while it shows. In a Form the labels stay centred on the boxes. ValidateAll checks every field of a form.
+Validation: Validate checks the text, and SetError shows an error or a FieldWarning of the app's (a name already taken, say); either way the message appears under the field's box, in one line cut short with an ellipsis, the box's border takes its colour, and the field grows by the message's height while it shows (when a mouse press takes the focus away, only once the button is up, so that the click lands where it was aimed). In a Form the labels stay centred on the boxes. ValidateAll checks every field of a form.
 
 Options: SetMaxLength limits the length, Filter the characters the user may enter, and SetReadOnly makes a field whose text can be selected and copied but not edited (keys, tokens, paths to copy). SetLeadingIcon draws an icon at the start, SetClearButton adds a button that empties the field, and SetRevealButton gives a password field a button that shows the password. The icons and buttons lie within the box, beside the text.
 
@@ -23574,7 +23575,7 @@ TimePicker is a field for a time of day: hour and minute (and, with Seconds, sec
 
 It is one Tab stop. Left and Right choose a field, Up and Down step it (wrapping, without carrying into the next field), Home and End go to its first and last value, and typing digits sets it, moving on once the field is full; a letter picks AM or PM by its first letter. A click chooses the field under the pointer; the arrow buttons at the end, and the scroll wheel while focused, step the chosen field.
 
-The time keeps the date, location and sub\-second part it was given (NewTimePicker, SetTime); only the hour, minute and second change. On a day when the clock jumps (a daylight saving change), a time that does not exist is moved as time.Date moves it; stepping skips the missing hour, so a step always changes the time shown.
+The time keeps the date, location and sub\-second part it was given (NewTimePicker, SetTime); only the hour, minute and second change. On a day when the clock jumps (a daylight saving change), a time that does not exist is moved as time.Date moves it; stepping skips the missing hour, so a step always changes the time shown. In an hour that comes twice, a change keeps the time's zone offset, so a step of the minutes moves by a minute in either of the two.
 
 In a right\-to\-left layout (Base.Direction) the time is laid out right to left, Left and Right still follow the screen, and the arrows are at the left. To screen readers it is a group (named by Label, or a form label) of spin buttons, one per field, named by Strings.Hour, Minute, Second and DayPeriod; the chosen one has the focus.
 

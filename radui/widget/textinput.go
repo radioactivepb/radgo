@@ -27,7 +27,9 @@ import (
 // a FieldWarning of the app's (a name already taken, say); either way
 // the message appears under the field's box, in one line cut short
 // with an ellipsis, the box's border takes its colour, and the field
-// grows by the message's height while it shows. In a Form the labels
+// grows by the message's height while it shows (when a mouse press
+// takes the focus away, only once the button is up, so that the click
+// lands where it was aimed). In a Form the labels
 // stay centred on the boxes. ValidateAll checks every field of a form.
 //
 // Options: SetMaxLength limits the length, Filter the characters the
@@ -99,7 +101,7 @@ type TextField struct {
 	vmsg    fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
 	// ended with a focus move, or a paste comes that was waited for, so
-	// onChange validates it if the focus has left.
+	// onChange validates it (a SpinBox takes it) if the focus has left.
 	lateCommit bool
 
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
@@ -147,7 +149,7 @@ func (f *TextField) init(placeholder string) {
 		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
 			// A composition or paste that came once the focus had moved on:
 			// validate as leaving after the edit would have.
-			f.Check()
+			blurCheck(f, &f.vmsg, func() { f.Check() })
 		} else {
 			f.revalidate()
 		}
@@ -159,6 +161,10 @@ func (f *TextField) init(placeholder string) {
 				f.changeHook(s)
 			}
 		})
+		if f.spin != nil && f.lateCommit && !f.focused {
+			// Likewise a spin box, which took the number before this.
+			blurCheck(f.spin, &f.spin.vmsg, f.spin.commit)
+		}
 		f.suggestEdited()
 	}
 	f.ed.late = func(paste func()) {
@@ -706,7 +712,7 @@ func (f *TextField) Event(e Event) bool {
 			if e.Focused {
 				f.vmsg.seen = f.ed.text
 			} else if f.Validate != nil && f.ed.text != f.vmsg.seen {
-				f.Check()
+				blurCheck(f, &f.vmsg, func() { f.Check() })
 			}
 		}
 		if f.focusHook != nil {

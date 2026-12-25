@@ -417,11 +417,80 @@ func TestIconthemeCache(t *testing.T) {
 	}
 	// A changed index.theme makes the cache stale.
 	th.mu.Lock()
-	th.c.themes["hicolor"].mod = old
+	index := filepath.Join(root, "hicolor", "index.theme")
+	was := th.c.probed[index]
+	was.mod = old
+	th.c.probed[index] = was
 	stale := th.c.stale()
 	th.mu.Unlock()
 	if !stale {
 		t.Error("changed index.theme not seen")
+	}
+}
+
+// expire makes the next lookup check the disk.
+func expire(th *Theme) {
+	th.mu.Lock()
+	th.c.checked = time.Now().Add(-2 * CheckInterval)
+	th.mu.Unlock()
+}
+
+// A theme installed after first use is found, and so is an index.theme
+// that appears in an earlier directory of the path.
+func TestIconthemeInstalledLater(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	// hicolor has the icon, so no lookup lists the path's directories.
+	iconthemeFiles(t, b, map[string]string{
+		"hicolor/index.theme":      iconthemeHicolor,
+		"hicolor/48x48/apps/x.png": "",
+	})
+	th := &Theme{Name: "new", Path: []string{a, b}}
+	if got := iconthemeRel(t, th, b, "x", 48, 1); got != "hicolor/48x48/apps/x.png" {
+		t.Fatal(got)
+	}
+	const index = "[Icon Theme]\nDirectories=apps\n[apps]\nSize=48\n"
+	iconthemeFiles(t, b, map[string]string{"new/index.theme": index, "new/apps/x.png": ""})
+	expire(th)
+	if got := iconthemeRel(t, th, b, "x", 48, 1); got != "new/apps/x.png" {
+		t.Errorf("installed theme: %s", got)
+	}
+
+	// The theme's folder is in a already, without an index.theme.
+	iconthemeFiles(t, a, map[string]string{"new/other/x.png": ""})
+	th.Refresh()
+	if got := iconthemeRel(t, th, b, "x", 48, 1); got != "new/apps/x.png" {
+		t.Fatal(got)
+	}
+	iconthemeFiles(t, a, map[string]string{"new/index.theme": strings.ReplaceAll(index, "apps", "other")})
+	expire(th)
+	if got := iconthemeRel(t, th, a, "x", 48, 1); got != "new/other/x.png" {
+		t.Errorf("index.theme in an earlier directory: %s", got)
+	}
+}
+
+// A folder or a dangling link named like an icon does not hide the icon.
+func TestIconthemeNotAFile(t *testing.T) {
+	root := t.TempDir()
+	iconthemeFiles(t, root, map[string]string{
+		"hicolor/index.theme":      iconthemeHicolor,
+		"hicolor/48x48/apps/d.svg": "",
+		"hicolor/48x48/apps/l.svg": "",
+		"p.svg":                    "",
+	})
+	for _, d := range []string{"hicolor/48x48/apps/d.png", "p.png"} {
+		if err := os.Mkdir(filepath.Join(root, filepath.FromSlash(d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := map[string]string{"d": "hicolor/48x48/apps/d.svg", "p": "p.svg"}
+	if err := os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "hicolor/48x48/apps/l.png")); err == nil {
+		want["l"] = "hicolor/48x48/apps/l.svg" // Windows may not allow links
+	}
+	th := &Theme{Path: []string{root}}
+	for name, path := range want {
+		if got := iconthemeRel(t, th, root, name, 48, 1); got != path {
+			t.Errorf("%s: %s, want %s", name, got, path)
+		}
 	}
 }
 
@@ -512,6 +581,19 @@ func TestIconthemeUserTheme(t *testing.T) {
 	portal["org.gnome.desktop.interface/icon-theme"] = "Adwaita"
 	if got := userTheme(setting, []string{cfg}, ""); got != "Adwaita" {
 		t.Errorf("portal gnome: %q", got)
+	}
+	// On KDE, GNOME's key and the GTK files may be another session's.
+	if got := userTheme(setting, []string{cfg}, "KDE"); got != "breeze" {
+		t.Errorf("portal on KDE: %q", got)
+	}
+	if got := userTheme(nil, []string{cfg}, "KDE"); got != "breeze-dark" {
+		t.Errorf("files on KDE: %q", got)
+	}
+	// The system's kdeglobals too comes before the user's GTK files.
+	user := t.TempDir()
+	iconthemeFiles(t, user, map[string]string{"gtk-3.0/settings.ini": "[Settings]\ngtk-icon-theme-name=Papirus\n"})
+	if got := userTheme(nil, []string{user, sys}, "KDE"); got != "oxygen" {
+		t.Errorf("system kdeglobals against GTK on KDE: %q", got)
 	}
 }
 

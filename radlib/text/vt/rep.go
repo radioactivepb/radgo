@@ -39,17 +39,19 @@ func (s *Screen) repeat(n int) {
 	var (
 		prev     repState // before the step before this one
 		prevDone int      // its prints
+		prevMiss int      // and its misses, see misses
 		plain    int      // steps in a row before this one that did not wrap
 
 		mark      repState // after the last step that wrapped
 		markLeft  int      // n then
+		markWait  int      // s.clusters.wait then
 		markWraps uint     // s.wraps then
 		marked    bool     // there is such a step, and s.repRow is its row
 		wait      int      // rows to go by before comparing all of them again
 	)
 	for n > 0 {
 		s.textBegins(s.lastRune)
-		before, wraps := s.repState(), s.wraps
+		before, wraps, waited := s.repState(), s.wraps, s.clusters.wait
 		done := s.printRow(n)
 		if done == 0 {
 			s.print(s.lastRune)
@@ -63,13 +65,14 @@ func (s *Screen) repeat(n int) {
 			// autowrap off, or a cluster that is full. The steps have to
 			// begin at what a step here has left, as what is in the cells
 			// counts too.
+			miss := waited - s.clusters.wait
 			switch {
 			case plain >= 1 && now == before:
-				n %= done
+				n -= s.misses(n/done, miss) * done
 			case plain >= 2 && now == prev:
-				n %= done + prevDone
+				n -= s.misses(n/(done+prevDone), miss+prevMiss) * (done + prevDone)
 			}
-			prev, prevDone = before, done
+			prev, prevDone, prevMiss = before, done, miss
 			plain++
 			continue
 		}
@@ -81,23 +84,43 @@ func (s *Screen) repeat(n int) {
 				if wait > 0 {
 					wait--
 				} else if ok, later := s.canSkipRows(); ok {
-					s.skipRows(k)
+					if k = s.misses(k, markWait-s.clusters.wait); k > 0 {
+						s.skipRows(k)
+					}
 					n -= k * period
 					// With mode 2027 off the cluster state can take turns
 					// from one row to the next; nothing shows it.
 					if k&1 != 0 {
 						s.gb = mark.gb
 					}
-					marked = false // less than a row is left
+					// Less than a row is left, or room in the table of
+					// clusters is looked for soon.
+					marked = false
 					continue
 				} else {
 					wait = later
 				}
 			}
 		}
-		mark, markLeft, markWraps, marked = now, n, s.wraps, true
+		mark, markLeft, markWait, markWraps, marked = now, n, s.clusters.wait, s.wraps, true
 		s.repRow = append(s.repRow[:0], s.buf.lines[s.cur.y]...)
 	}
+}
+
+// misses returns how many of k repetitions change nothing, and counts them
+// against the table of clusters. When that is full, a character that finds
+// no room to join the one before is a miss, and after some of them there can
+// be room again (see refill). miss is how many the last repetition had.
+func (s *Screen) misses(k, miss int) int {
+	if miss == 0 {
+		return k
+	}
+	if miss < 0 { // it has just been looked for
+		return 0
+	}
+	k = min(k, s.clusters.wait/miss)
+	s.clusters.wait -= k * miss
+	return k
 }
 
 // sameRow reports whether the cursor's row and the state are as they were at
@@ -127,14 +150,9 @@ func (s *Screen) scrollsToHistory() bool { return s.top == 0 && s.buf == s.prima
 
 // canSkipRows is asked when a row has gone by that left the cursor and its
 // row as they were: whether every further one does nothing but scroll rows
-// that are all alike. If not, later is how many rows to print before asking
-// again.
+// that are all alike, or that lie between margins. If not, later is how many
+// rows to print before asking again.
 func (s *Screen) canSkipRows() (ok bool, later int) {
-	// With the table of clusters full, a flag that stayed two letters can
-	// find room in it later.
-	if s.modes.GraphemeCluster && len(s.clusters.free) == 0 && len(s.clusters.text) >= maxClusters {
-		return false, 0
-	}
 	if s.cur.y != s.bot {
 		return true, 0 // the last row below the region, over and over
 	}
@@ -142,7 +160,9 @@ func (s *Screen) canSkipRows() (ok bool, later int) {
 	sized := func(row []Cell) bool {
 		return s.sized.any && slices.ContainsFunc(row, func(c Cell) bool { return isSized(c.Rune) })
 	}
-	if sized(s.buf.lines[s.cur.y]) {
+	// Blocks outside of the margins stay where they are.
+	lines, l, r := s.buf.lines, s.left, s.right+1
+	if sized(lines[s.cur.y][l:r]) {
 		return false, 0
 	}
 	if s.scrollsToHistory() {
@@ -157,10 +177,14 @@ func (s *Screen) canSkipRows() (ok bool, later int) {
 	if s.top == s.bot {
 		return true, 0
 	}
-	lines, l, r := s.buf.lines, s.left, s.right+1
 	full := lines[s.bot-1][l:r] // the row just finished
 	if sized(full) {
 		return false, 0
+	}
+	// Between margins skipRows moves the rows itself, but not blocks, which
+	// are cut as they leave.
+	if s.margined() && (!s.sized.any || !slices.ContainsFunc(lines[s.top:s.bot], func(row []Cell) bool { return sized(row[l:r]) })) {
+		return true, 0
 	}
 	for y := s.bot - 2; y >= s.top; y-- {
 		if !sameCells(lines[y][l:r], full) {
@@ -171,7 +195,8 @@ func (s *Screen) canSkipRows() (ok bool, later int) {
 }
 
 // skipRows is what k more rows of the same do once canSkipRows has said yes.
-// No cell changes: they are all alike already.
+// No cell changes, but for rows between margins: the others are all alike
+// already.
 func (s *Screen) skipRows(k int) {
 	if s.cur.y != s.bot {
 		return
@@ -194,6 +219,19 @@ func (s *Screen) skipRows(k int) {
 		// Images stop above the region, after at most this many.
 		for range min(k, s.bot-s.top+2) {
 			s.shiftPlacements(s.top, s.bot, -1)
+		}
+	}
+	if s.margined() && s.top < s.bot {
+		// The rows between the margins go up, and each new one is as the
+		// one just finished, above the cursor's.
+		rows, l, r := s.buf.lines[s.top:s.bot], s.left, s.right+1
+		full := rows[len(rows)-1]
+		for y := range rows[:len(rows)-1] {
+			from := full
+			if k < len(rows)-y {
+				from = rows[y+k]
+			}
+			copy(rows[y][l:r], from[l:r])
 		}
 	}
 	if s.top == 0 && s.bot == s.rows-1 && s.rows > 1 && !s.margined() {
@@ -270,9 +308,10 @@ func (s *Screen) printRow(n int) int {
 		}
 	}
 	if per == 2 {
-		if char = s.combine(r, r); char == r {
-			return 0
+		if t := &s.clusters; t.full() && t.ids[string([]rune{r, r})] == 0 {
+			return 0 // print counts the misses
 		}
+		char = s.combine(r, r)
 	}
 	if turns {
 		for range m {

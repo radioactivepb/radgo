@@ -46,3 +46,6 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
+
+# radgo 0.7: changes of behaviour in Stable packages.
+radlib/doc/odf: Sheet.Rows: each row now goes on to its last cell with content or a look (Cell.Style), not only content, so rows can be longer and there can be more of them; a look that reaches column 1,024 or row 65,536 is given only as far as the rest of the sheet reaches — v0.7.0 — coloured empty cells were lost when a spreadsheet was read and written again (#503)

@@ -32,7 +32,7 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and the Style of cells without content, which ReadSpreadsheet does not give. Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
+Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and for looks that fill a sheet to its edge (see Sheet.Rows). Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
@@ -68,7 +68,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 ## Constants
 
-<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into (and ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge.
+<a name="MaxCells"></a>MaxCells is the most cells ReadSpreadsheet expands a file into (and ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file describe millions of cells; past this (about four million, half a gigabyte of Cell values), reading fails with ErrTooLarge. Cells that only have a look don't make it fail: see Sheet.Rows.
 
 ```go
 const MaxCells = 1 << 22
@@ -268,11 +268,9 @@ type Cell struct {
     SpanCols, SpanRows int
     Covered            bool // hidden under a merged range
     // Style is how the cell looks, or nil for a plain cell.
-    // ReadSpreadsheet gives it on cells that have content. Cells that
-    // look the same may share one CellStyle: don't change it in place.
-    // A cell with a Style and no content is written but not read back, so
-    // a coloured empty cell is lost when a sheet is read and written
-    // again.
+    // ReadSpreadsheet gives it on cells with and without content (see
+    // Sheet.Rows). Cells that look the same may share one CellStyle:
+    // don't change it in place.
     //
     // Experimental: new in 0.6.
     Style *CellStyle
@@ -372,7 +370,17 @@ type Sheet struct {
     Name   string // the tab name
     Hidden bool   // hidden from the tab bar
     // Rows are the sheet's rows from the first, each as long as its last
-    // non-empty cell; trailing empty rows are dropped.
+    // cell with content or a look (Cell.Style); trailing rows with neither
+    // are dropped. A coloured cell without content is a Cell with only its
+    // Style set.
+    //
+    // Sheets are often coloured to their edge. A look of cells without
+    // content that reaches column 1,024 (a whole row, say) or row 65,536
+    // (a whole column) is given only as far as the rest of the sheet
+    // reaches: its content and its other looks. So a coloured row under a
+    // table's heading is as wide as the table, not as the sheet. Looks
+    // are also left out where their cells would take the spreadsheet past
+    // MaxCells; they never make reading fail.
     Rows [][]Cell
 }
 ```
@@ -404,7 +412,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing ones with neither content nor a look dropped (see Sheet.Rows).
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile
@@ -458,7 +466,7 @@ Formats: "1.00" is float 1
 func (s *Spreadsheet) Write(w io.Writer) error
 ```
 
-Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells and empty rows are written repeated. A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
+Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells, of cells that only look the same, and of empty rows are written repeated. A look that reaches column 1,024 or row 65,536 on cells without content is written but read back only as far as the rest of the sheet reaches (see Sheet.Rows). A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
 Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
 

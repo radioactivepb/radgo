@@ -52,9 +52,8 @@ func TestCellStyles(t *testing.T) {
 	if rows[0][0].Style != rows[0][1].Style {
 		t.Error("equal looks are not shared")
 	}
-	// The cell with a fill and nothing in it is written but, having no
-	// content, not read.
-	if len(rows[0]) != 2 {
+	// The cell with a fill and nothing in it is read back too.
+	if len(rows[0]) != 3 || rows[0][2].Style == nil || rows[0][2] != (Cell{Style: rows[0][2].Style}) {
 		t.Errorf("row %+v", rows[0])
 	}
 	c := content(t, data)

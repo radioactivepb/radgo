@@ -787,3 +787,61 @@ func TestInvalidText(t *testing.T) {
 		t.Errorf("metadata %q", m)
 	}
 }
+
+// A tag's NUL byte, or an Extra value D-Bus has no type for, failed every
+// reply and signal that carried the metadata, so that playerctl 2.4.1 said
+// "No player could handle this command" until the next track.
+func TestMetadataDBusCannotCarry(t *testing.T) {
+	startBus(t)
+	p, err := New(context.Background(), "test", &Options{Identity: "Ta\x00g", DesktopEntry: "org.example\x00.Test",
+		SupportedMIMETypes: []string{"audio/mpeg\x00"}, OnPlayPause: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	c := controller(t)
+	ctx := context.Background()
+	artists := []string{"A\x00B"}
+	err = p.SetMetadata(Metadata{TrackID: "1\x00", Title: "Tail\x00", Album: "latin1 \xe9\x00", Artists: artists,
+		ArtURL: "file:///a\x00", Extra: map[string]any{
+			"xesam:genre": []string{"Jazz\x00"}, "xesam:comment": nil, "bad\x00key": "v",
+			"xesam:useCount": 4, "x:nested": dbus.Variant{Sig: "s", Value: "a\x00"}}})
+	if !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), `"bad\x00key" "x:nested" "xesam:comment"`) {
+		t.Errorf("SetMetadata: %v", err)
+	}
+	if artists[0] != "A\x00B" {
+		t.Error("SetMetadata changed the caller's slice")
+	}
+	got, err := c.GetAllProperties(ctx, p.BusName(), ObjectPath, playerIface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"mpris:trackid": "/test/track/1_00", "xesam:title": "Tail", "xesam:album": "latin1 \uFFFD",
+		"xesam:artist": []string{"AB"}, "mpris:artUrl": "file:///a", "xesam:genre": []string{"Jazz"},
+		"xesam:useCount": int32(4),
+	}
+	md, _ := got["Metadata"].(map[string]any)
+	for k, v := range want {
+		g := md[k]
+		if k == "xesam:useCount" {
+			if g == nil {
+				t.Errorf("%s missing", k)
+			}
+			continue
+		}
+		if !reflect.DeepEqual(g, v) {
+			t.Errorf("%s = %#v, want %#v", k, g, v)
+		}
+	}
+	if len(md) != len(want) {
+		t.Errorf("metadata %v", md)
+	}
+	root, err := c.GetAllProperties(ctx, p.BusName(), ObjectPath, rootIface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root["Identity"] != "Tag" || root["DesktopEntry"] != "org.example.Test" {
+		t.Errorf("root %v", root)
+	}
+}

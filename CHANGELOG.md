@@ -21,6 +21,7 @@ Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 ### RadLib
 - app/pack (#535): an AppImage's process is named after its program, not "AppRun". `os.Args[0]` is now the program's path inside the image, and `$ARGV0` has what was typed; the window class, accessibility name and cli name that radgo takes from it by default are the program's name now. An AppImage needs `/bin/sh`.
 - app/build (#536): a .flatpak made with NoSandbox has the software catalogue (version and release notes) where appstreamcli and its compose plugin are installed.
+- app/build: `Licenses` finds Go's license with a Go from Homebrew, MacPorts, Debian or Ubuntu; it failed with "no Go LICENSE in GOROOT".
 - app/pack (#537): AppImages are a few percent smaller, and take longer to write.
 - font/sysfont (#534): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
 - cad/dwg, cad/dxf (531): a comma in the name of a layer, linetype, text style or sheet becomes an underscore, as AutoCAD does not allow it there. `Write` of cad/dwg now does the same with the other characters that are not allowed (`<>/\":;?*|=` and the backquote) and drops spaces around a name, as cad/dxf did already.

@@ -107,9 +107,11 @@
 //
 // # Status
 //
-// Experimental: the StatusNotifierItem and dbusmenu backend has been tested
-// against a fake StatusNotifierWatcher and host on a private bus, not
-// against a real panel. On macOS a menu-bar icon with New Note and Quit was
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// The StatusNotifierItem and dbusmenu backend is tested against a fake
+// StatusNotifierWatcher and host on a private bus. On macOS a menu-bar icon with New Note and Quit was
 // tried by hand through the Notes app (0.2). The Windows backend's message
 // handling is tested with a fake shell; it compiles for 386, amd64 and
 // arm64. The icon, its tooltip and its menu were tried by hand on Windows
@@ -121,7 +123,10 @@
 // what it sends was read in the source of its AppIndicator extension 57.
 //
 // Options.WaitForHost is new in 0.7. It is tested against a fake watcher
-// and a fake shell, not at a real login.
+// and a fake shell, and was tried with a panel already running on KDE
+// Plasma, macOS and Windows 11, not at a real login.
+//
+// After Close the setters do nothing.
 //
 // # Windows limits
 //
@@ -212,7 +217,7 @@ type Options struct {
 	// OnActivate runs on a primary click (Linux and Windows; on macOS
 	// only when the item has no menu). OnSecondaryActivate runs on a
 	// middle click (Linux, Windows). OnScroll gets wheel movement over
-	// the icon (Linux).
+	// the icon (Linux), with the delta as the panel sends it.
 	OnActivate          func()
 	OnSecondaryActivate func()
 	OnScroll            func(delta int, horizontal bool)

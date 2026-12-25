@@ -89,10 +89,11 @@ func (c *conv) radii(e *Element, s *cascade.Style) (rx, ry float64) {
 
 // pathData is the path data of a path element: the d property, which a
 // style rule may set, or the d attribute.
-func pathData(e *Element, s *cascade.Style) string {
+func (c *conv) pathData(e *Element, s *cascade.Style) string {
 	if d := s.Declared("d"); d != nil {
 		if v := css.TrimWhitespace(s.Value("d")); len(v) == 1 && v[0].IsFunction("path") {
 			_, data := pathFunction(v[0])
+			c.spendN(len(data) / repeatBytes)
 			return data
 		}
 		return ""

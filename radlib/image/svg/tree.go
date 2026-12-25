@@ -299,4 +299,15 @@ type Filter struct {
 	// images holds, by node index, the content of feImage nodes that
 	// draw an element, so a rendering can draw it with its own budgets.
 	images map[int]Node
+	// grow is, for a filter function, the box that its result stays in for
+	// content in a box.
+	grow func(gfx.Rect) gfx.Rect
+}
+
+// moveTo makes a filter function's box that for content in box.
+func (f *Filter) moveTo(box gfx.Rect) {
+	f.Rect = f.grow(box)
+	g := *f.Graph
+	g.Region = f.Rect
+	f.Graph = &g
 }

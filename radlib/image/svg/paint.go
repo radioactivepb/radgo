@@ -273,7 +273,11 @@ func (c *conv) strokeStyle(s *cascade.Style) gfx.StrokeStyle {
 	var dash []float64
 	sum := 0.0
 	valid := true
-	for _, v := range s.Value("stroke-dasharray") {
+	dashes := s.Value("stroke-dasharray")
+	if !c.spendN(len(dashes) / repeatValues) {
+		dashes = nil
+	}
+	for _, v := range dashes {
 		switch v.Type {
 		case css.Whitespace, css.Comma:
 			continue

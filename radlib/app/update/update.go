@@ -60,6 +60,12 @@
 // Its State is a plain struct for the program's settings. The release
 // notes are Manifest.Notes, and Trial.Notes after the restart.
 //
+// Notice only. A program that only says that a newer version is out, and
+// installs nothing, needs no manifest or key: a Forge reads the newest
+// release of a repository on GitHub, Forgejo or Gitea, and
+// NewForgeChecker runs it on the same schedule. None of that is signed,
+// so never run or install what such a release points to.
+//
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), and by a Checker only when it is not older than one
 // installed and awaiting restart, which stops rollbacks to old signed

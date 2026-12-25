@@ -34,6 +34,13 @@
 //		f.ShowDialog() // or put f.Banner() above the content
 //	}
 //
+// A release with no download, as update.Forge finds, is not installed:
+// when Options.Install is nil and the release has no Asset.URL but an
+// https Page, the offer has "Open release page" in place of Install.
+// It opens Page in the browser and then counts as Later; if the browser
+// cannot be opened the Flow is Failed, and Retry tries again. Such a
+// release is not signed: see update.Forge.
+//
 // The Flow moves through the States Available, Downloading, Ready and
 // Failed, and to Dismissed when the user picks Skip or Later. Install
 // downloads, verifies and applies the release with Release.Install
@@ -54,7 +61,8 @@
 // # Status
 //
 // Experimental: new in 0.3, the API may change before it is marked
-// stable. The flow is tested with a stand-in for Release.Install, and
+// stable. Opening a release page is tested with a stand-in, not with a
+// real browser. The flow is tested with a stand-in for Release.Install, and
 // Watch and Checker.Install with a manifest and release served from
 // memory into a temporary directory; Restart and the real network are
 // app/update's and are not exercised here, nor on real Windows or
@@ -66,8 +74,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"git.radon.win/radon/radgo/radlib/app/update"
+	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
@@ -129,6 +139,8 @@ type Strings struct {
 	FailedTitle   string // "Update failed"
 	ReleaseNotes  string // "Release notes"
 	WhatsNew      string // "What's new in version %s"
+	OpenPage      string // "Open release page"
+	OpenFailed    string // "The release page could not be opened: " (the error follows)
 }
 
 var english = Strings{
@@ -151,6 +163,8 @@ var english = Strings{
 	FailedTitle:   "Update failed",
 	ReleaseNotes:  "Release notes",
 	WhatsNew:      "What's new in version %s",
+	OpenPage:      "Open release page",
+	OpenFailed:    "The release page could not be opened: ",
 }
 
 // Options configures New. A nil *Options means the zero Options.
@@ -241,7 +255,8 @@ func fillStrings(s *Strings) {
 		{&s.Retry, english.Retry}, {&s.Close, english.Close},
 		{&s.DownloadTitle, english.DownloadTitle}, {&s.ReadyTitle, english.ReadyTitle},
 		{&s.FailedTitle, english.FailedTitle}, {&s.ReleaseNotes, english.ReleaseNotes},
-		{&s.WhatsNew, english.WhatsNew},
+		{&s.WhatsNew, english.WhatsNew}, {&s.OpenPage, english.OpenPage},
+		{&s.OpenFailed, english.OpenFailed},
 	}
 	for _, p := range pairs {
 		if *p.dst == "" {
@@ -284,6 +299,9 @@ func (f *Flow) Message() string {
 		if errors.Is(f.err, update.ErrManaged) {
 			return f.str.Managed
 		}
+		if f.pageOnly() {
+			return f.str.OpenFailed + f.err.Error()
+		}
 		return f.str.Failed + f.err.Error()
 	}
 	return ""
@@ -293,9 +311,15 @@ func (f *Flow) Message() string {
 // Failed (where it retries); otherwise it does nothing. The flow is
 // Downloading until it ends in Ready or Failed; Cancel stops it. When
 // it was Restart that failed, the update is already installed, and
-// Install retries Restart instead of downloading again.
+// Install retries Restart instead of downloading again. For a release
+// with no download (see the package doc) it opens the release's page
+// instead.
 func (f *Flow) Install() {
 	if f.state != Available && f.state != Failed {
+		return
+	}
+	if f.pageOnly() {
+		f.openPage()
 		return
 	}
 	if f.state == Failed && f.done {
@@ -328,6 +352,55 @@ func (f *Flow) Install() {
 		OnDone:     f.installed,
 	})
 	f.setState(Downloading)
+}
+
+// openURL opens a release's page; tests replace it.
+var openURL = assoc.Open
+
+// pageOnly reports whether the release can only be looked at: it has no
+// download, the app brings no Install of its own, and its page is https.
+func (f *Flow) pageOnly() bool {
+	if f.opt.Install != nil || f.rel.Asset.URL != "" {
+		return false
+	}
+	u, err := url.Parse(f.rel.Page)
+	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+// openPage opens the release's page off the UI goroutine and then
+// dismisses the flow as the user's Later.
+func (f *Flow) openPage() {
+	if f.task != nil {
+		return // already opening
+	}
+	page, open := f.rel.Page, openURL
+	f.task = f.root.Go(nil, func(ctx context.Context, _ func(widget.TaskProgress)) error {
+		return open(ctx, page)
+	}, &widget.TaskOptions{Name: f.str.OpenPage, OnDone: f.opened})
+}
+
+func (f *Flow) opened(err error) {
+	f.task = nil
+	if f.state == Dismissed {
+		return
+	}
+	switch {
+	case err == nil:
+		f.userLater()
+	case errors.Is(err, context.Canceled):
+		// The window closing: the offer stays.
+	default:
+		f.err = err
+		f.setState(Failed)
+	}
+}
+
+// installLabel is the text of the button that runs Install.
+func (f *Flow) installLabel() string {
+	if f.pageOnly() {
+		return f.str.OpenPage
+	}
+	return f.str.Install
 }
 
 func (f *Flow) progress(p widget.TaskProgress) {
@@ -491,7 +564,7 @@ func (f *Flow) updateBanner() {
 	kind := widget.BannerInfo
 	switch f.state {
 	case Available:
-		b.AddAction(f.str.Install, f.Install).Kind = widget.ButtonPrimary
+		b.AddAction(f.installLabel(), f.Install).Kind = widget.ButtonPrimary
 		b.AddAction(f.str.Skip, f.userSkip)
 	case Downloading:
 		b.AddAction(f.str.Cancel, f.Cancel)
@@ -546,7 +619,7 @@ func (f *Flow) updateDialog() {
 		d = widget.NewDialog(f.str.Title, body)
 		d.AddButton(f.str.Skip, widget.ButtonNormal, f.dialogAction(f.userSkip))
 		d.AddButton(f.str.Later, widget.ButtonNormal, f.dialogAction(f.userLater))
-		d.AddButton(f.str.Install, widget.ButtonPrimary, f.dialogAction(f.Install))
+		d.AddButton(f.installLabel(), widget.ButtonPrimary, f.dialogAction(f.Install))
 	case Downloading:
 		f.label = msg
 		f.bar = widget.NewProgressBar(-1)

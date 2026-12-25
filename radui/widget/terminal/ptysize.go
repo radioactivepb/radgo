@@ -185,7 +185,7 @@ func (v *View) shellEditing() bool {
 	kind, pg, parent := notShell, 0, 0
 	if v.ptyF != nil && !v.exitd {
 		var err error
-		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
+		if pg, err = v.ptyF.ForegroundPgrp(); err == nil && pg > 0 {
 			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
 				kind, parent = kindOf(p.Name), p.PPID
 			}
@@ -197,7 +197,7 @@ func (v *View) shellEditing() bool {
 		// runs a command of its own has left the terminal reading
 		// lines, has nothing to draw again and gives a new size no
 		// answer. Where the system cannot tell, it counts as editing.
-		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
+		if canon, err := v.ptyF.Canonical(); err == nil && canon {
 			kind = notShell
 		}
 	}
@@ -289,7 +289,7 @@ func (v *View) holdSize() bool {
 		return false // the program has this size and will not draw again
 	}
 	z.given = ws
-	pty.SetSize(v.ptyF, ws)
+	v.ptyF.SetSize(ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
 	v.sizeTimer(z.wait())
@@ -448,7 +448,7 @@ func (v *View) givePtySize() {
 	}
 	if ws := v.winsize(); ws != z.given {
 		z.given = ws
-		pty.SetSize(v.ptyF, ws)
+		v.ptyF.SetSize(ws)
 	}
 }
 

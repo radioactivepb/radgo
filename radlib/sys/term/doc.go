@@ -17,10 +17,10 @@
 //	ws, _ := term.Size(os.Stdout)
 //	fmt.Printf("%dx%d\r\n", ws.Col, ws.Row) // raw mode: "\r\n" ends a line
 //
-// Functions take the terminal as an *os.File, as sys/pty does, and reach
+// Functions take the terminal as an *os.File and reach
 // its descriptor through SyscallConn, so they do not switch it to
 // blocking mode as Fd does. On Linux and macOS any descriptor of the
-// terminal will do: input, output or the other side of a pty. The
+// terminal will do: input, output or the other side of a pty (its Pty.File). The
 // Windows console has an input and one or more outputs with separate
 // modes, so there MakeRaw, MakeCbreak and ReadPassword take the input
 // (os.Stdin) and Size, EnableVT and DetectColor an output (os.Stdout or

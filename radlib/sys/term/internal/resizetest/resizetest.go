@@ -7,7 +7,7 @@ package resizetest
 
 import (
 	"fmt"
-	"os"
+	"io"
 	"os/exec"
 	"slices"
 	"strings"
@@ -89,7 +89,7 @@ type Term struct {
 	t     *testing.T
 	mu    sync.Mutex // guards s and wrote
 	s     *vt.Screen
-	f     *os.File
+	f     *pty.Pty
 	wrote time.Time
 }
 
@@ -161,7 +161,7 @@ func (p *Term) Rows() []string {
 }
 
 // Type sends s to the program as typed input.
-func (p *Term) Type(s string) { p.f.WriteString(s) }
+func (p *Term) Type(s string) { io.WriteString(p.f, s) }
 
 // Settle waits until ok holds for the rows joined without spaces, and
 // the program has written nothing for quiet (if it is Busy: until quiet
@@ -193,7 +193,7 @@ func (p *Term) Drag(steps []Step) {
 		p.mu.Lock()
 		p.s.Resize(z.W, z.H)
 		p.mu.Unlock()
-		if err := pty.SetSize(p.f, pty.Winsize{Col: uint16(z.W), Row: uint16(z.H)}); err != nil {
+		if err := p.f.SetSize(pty.Winsize{Col: uint16(z.W), Row: uint16(z.H)}); err != nil {
 			p.t.Fatal(err)
 		}
 		if z.Rest >= Stop || i == len(steps)-1 {

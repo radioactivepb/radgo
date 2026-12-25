@@ -83,7 +83,7 @@ Digest and NTLM authentication, ACL (RFC 3744) beyond reading properties, SEARCH
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Apache mod\_dav 2.4.58, nginx 1.24.0 (with the dav\_ext 3.0.0 module), WsgiDAV 4.4.1 and the drive of Cyrus IMAP 3.8.2, with curl 8.5.0 and cadaver 0.24 for comparison. Not tried against Nextcloud, ownCloud, other SabreDAV servers, SharePoint or any hosted service; DiscoverService's DNS lookups only with a fake resolver.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Apache mod\_dav 2.4.58, nginx 1.24.0 (with the dav\_ext 3.0.0 module), WsgiDAV 4.4.1, the drive of Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (2015), with curl 8.5.0 and cadaver 0.24 for comparison. Not tried against Nextcloud, ownCloud, current SabreDAV (4.x), SharePoint or any hosted service; DiscoverService's DNS lookups only with a fake resolver.
 
 <details><summary>Example</summary>
 <p>
@@ -282,11 +282,11 @@ var (
     // collection is missing (409 from MKCOL, MKCALENDAR, PUT, COPY, MOVE or
     // LOCK that names no DAV, CalDAV or CardDAV precondition). It also
     // matches fs.ErrNotExist.
-    ErrNotFound = &davError{"webdav: not found", fs.ErrNotExist}
+    ErrNotFound error = &davError{"webdav: not found", fs.ErrNotExist}
     // ErrExists: MKCOL or MKCALENDAR found something at the path (405, or
     // any status with DAV:resource-must-be-null). It also matches
     // fs.ErrExist.
-    ErrExists = &davError{"webdav: already exists", fs.ErrExist}
+    ErrExists error = &davError{"webdav: already exists", fs.ErrExist}
     // ErrPreconditionFailed: an If-Match, If-None-Match or If condition
     // failed (412), so nothing was changed.
     ErrPreconditionFailed = errors.New("webdav: precondition failed")
@@ -295,10 +295,10 @@ var (
     ErrLocked = errors.New("webdav: locked")
     // ErrUnauthorized: the server wants credentials, or refused the ones
     // sent (401). It also matches fs.ErrPermission.
-    ErrUnauthorized = &davError{"webdav: unauthorized", fs.ErrPermission}
+    ErrUnauthorized error = &davError{"webdav: unauthorized", fs.ErrPermission}
     // ErrForbidden: the server refused the request (403). It also matches
     // fs.ErrPermission.
-    ErrForbidden = &davError{"webdav: forbidden", fs.ErrPermission}
+    ErrForbidden error = &davError{"webdav: forbidden", fs.ErrPermission}
     // ErrInsufficientStorage: the server is out of space or quota (507).
     ErrInsufficientStorage = errors.New("webdav: insufficient storage")
     // ErrSyncTokenInvalid: the server no longer accepts the sync token;
@@ -308,8 +308,8 @@ var (
     // resource (200), so the range cannot be read this way.
     ErrNoRange = errors.New("webdav: server does not support range requests")
     // ErrNotDAV: the server does not support the WebDAV method or report
-    // (405 or 501 to a WebDAV method, 403 with DAV:supported-report, or a
-    // plain 200 to PROPFIND or REPORT).
+    // (405 or 501 to a WebDAV method, any status with DAV:supported-report,
+    // or a plain 200 to PROPFIND or REPORT).
     ErrNotDAV = errors.New("webdav: WebDAV method or report not supported")
     // ErrInsecureAuth: credentials would go over plain http to a host
     // other than loopback, and Options.AllowInsecureAuth is false.
@@ -497,7 +497,7 @@ todo.md 11
 func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, error)
 ```
 
-Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Size (\-1 when unknown), Modified and ContentType. The caller closes the body; ctx bounds the whole download.
+Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Size (\-1 when unknown), Modified and ContentType. The caller closes the body; ctx bounds the whole download. The resource is asked for as stored (Accept\-Encoding: identity): a compressed answer has another ETag (Apache appends "\-gzip") that If\-Match would refuse.
 
 <a name="Client.GetRange"></a>
 ### func (\*Client) GetRange
@@ -794,7 +794,7 @@ Depth is the Depth header of PROPFIND, REPORT, COPY and LOCK.
 type Depth int
 ```
 
-<a name="Depth0"></a>Depth values. PROPFIND and REPORT accept only Depth0 and Depth1.
+<a name="Depth0"></a>Depth values. PropFind accepts only Depth0 and Depth1; Report sends any.
 
 ```go
 const (
@@ -1206,9 +1206,9 @@ type StatusError struct {
     Path string
     // StatusCode is the HTTP status, such as 404.
     StatusCode int
-    // Condition is the first child of a DAV:error body (RFC 4918 section
-    // 16), such as {DAV:, lock-token-submitted}; zero when the body had
-    // none.
+    // Condition is the first DAV, CalDAV or CardDAV element of a DAV:error
+    // body (RFC 4918 section 16), or else its first child, such as
+    // {DAV:, lock-token-submitted}; zero when the body had none.
     Condition xml.Name
     // Body is up to the first 1 KiB of the response body, as text.
     Body string
@@ -1260,7 +1260,10 @@ type SyncResult struct {
     // Token is the new sync token: keep it and pass it to the next Sync.
     Token string
     // Changed are the members created or changed since the old token,
-    // with the asked properties.
+    // with the asked properties. A member the server reported with a
+    // status other than 2xx or 404 (403, say) is here too, with that
+    // StatusCode and without properties: the token is past it, so it is
+    // not reported again unless it changes again.
     Changed []*Resource
     // Removed are the Paths of members removed since the old token.
     Removed []string

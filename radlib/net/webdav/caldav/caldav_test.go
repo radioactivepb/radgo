@@ -324,6 +324,27 @@ func TestSyncMultigetGaps(t *testing.T) {
 	}
 }
 
+// A member the sync answer refuses is changed with ErrNoData, not dropped.
+func TestSyncRefusedMember(t *testing.T) {
+	const refused = `<D:response><D:href>/c/a.ics</D:href><D:status>HTTP/1.1 403 Forbidden</D:status></D:response>`
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		token := "<D:sync-token>urn:t2</D:sync-token>"
+		if strings.Contains(string(b), "-multiget") {
+			token = ""
+		}
+		w.WriteHeader(207)
+		io.WriteString(w, `<D:multistatus xmlns:D="DAV:">`+refused+token+`</D:multistatus>`)
+	}), nil, nil)
+	res, err := c.Sync(ctx, "/c/", "urn:t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Changed) != 1 || res.Changed[0].Path != "/c/a.ics" || !errors.Is(res.Changed[0].Err, ErrNoData) || len(res.Removed) != 0 {
+		t.Errorf("%+v", res)
+	}
+}
+
 // A server that leaves results out says so with 507 for the collection
 // (RFC 6352 section 8.6.2 shows the form). What is left must not look like
 // all there is.

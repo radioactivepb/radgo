@@ -153,9 +153,9 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). Tried against Apache mod_dav 2.4.58, nginx
-// 1.24.0 (with the dav_ext 3.0.0 module), WsgiDAV 4.4.1 and the drive of
-// Cyrus IMAP 3.8.2, with curl 8.5.0 and cadaver 0.24 for comparison. Not
-// tried against Nextcloud, ownCloud, other SabreDAV servers, SharePoint
-// or any hosted service; DiscoverService's DNS lookups only with a fake
-// resolver.
+// 1.24.0 (with the dav_ext 3.0.0 module), WsgiDAV 4.4.1, the drive of
+// Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (2015), with curl 8.5.0 and
+// cadaver 0.24 for comparison. Not tried against Nextcloud, ownCloud,
+// current SabreDAV (4.x), SharePoint or any hosted service;
+// DiscoverService's DNS lookups only with a fake resolver.
 package webdav

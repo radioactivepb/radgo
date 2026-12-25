@@ -7,15 +7,18 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
 
 // The answers below are as real servers sent them: Apache mod_dav 2.4.58,
-// Cyrus 3.8.2, Radicale 3.9.4, Xandikos 0.2.10 and nginx 1.24.
+// Cyrus 3.8.2, Radicale 3.9.4, Xandikos 0.2.10, nginx 1.24 and SabreDAV
+// 1.8.12.
 
 func answer(code int, ctype, body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -60,8 +63,14 @@ func TestServerStatuses(t *testing.T) {
 		radUID = "<?xml version='1.0' encoding='utf-8'?>\n<error xmlns=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\"><C:no-uid-conflict /></error>"
 		// Apache, to MKCOL or COPY without a parent: no DAV:error.
 		apacheParent = "<!DOCTYPE HTML PUBLIC \"-//IETF//DTD HTML 2.0//EN\">\n<html><head>\n<title>409 Conflict</title>\n</head></html>\n"
-		// The shape of SabreDAV's error body, not recorded.
-		sabreParent = `<?xml version="1.0"?><d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns"><s:exception>Sabre\DAV\Exception\Conflict</s:exception></d:error>`
+		// SabreDAV, to MKCOL without a parent.
+		sabreParent = `<?xml version="1.0" encoding="utf-8"?>
+<d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">
+  <s:exception>Sabre\DAV\Exception\Conflict</s:exception>
+  <s:message>Parent node does not exist</s:message>
+  <s:sabredav-version>1.8.12</s:sabredav-version>
+</d:error>
+`
 	)
 	mkcol := func(c *Client) error { return c.Mkcol(ctx, "x/", &MkcolOptions{Calendar: true}) }
 	put := func(c *Client) error { _, err := c.Put(ctx, "x/y.ics", strings.NewReader("z"), nil); return err }
@@ -85,7 +94,7 @@ func TestServerStatuses(t *testing.T) {
 		{"copy no parent", 409, "text/html", apacheParent, copyTo, ErrNotFound},
 		{"move no parent", 409, "text/html", apacheParent, move, ErrNotFound},
 		{"lock no parent", 409, "text/html", apacheParent, lock, ErrNotFound},
-		{"sabre no parent", 409, xmlType, sabreParent, put, ErrNotFound},
+		{"sabre no parent", 409, xmlType, sabreParent, mkcol, ErrNotFound},
 	} {
 		c := newTest(t, "https://dav.example.com/", answer(tt.code, tt.ctype, tt.body), nil, nil)
 		err := tt.do(c)
@@ -99,6 +108,163 @@ func TestServerStatuses(t *testing.T) {
 				t.Errorf("%s: errors.Is(%v, %v) = %v", tt.name, err, e, e != tt.want)
 			}
 		}
+	}
+}
+
+// SabreDAV puts its own elements before the DAV condition.
+func TestSabreCondition(t *testing.T) {
+	// Recorded: SabreDAV 1.8.12 to a sync-collection REPORT.
+	const noReport = `<?xml version="1.0" encoding="utf-8"?>
+<d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">
+  <s:exception>Sabre\DAV\Exception\ReportNotSupported</s:exception>
+  <s:message/>
+  <s:sabredav-version>1.8.12</s:sabredav-version>
+  <d:supported-report/>
+</d:error>
+`
+	// Not recorded (1.8.12 has no sync): the same form with the condition
+	// of RFC 6578.
+	const badToken = `<?xml version="1.0" encoding="utf-8"?>
+<d:error xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">
+  <s:exception>Sabre\DAV\Exception\InvalidSyncToken</s:exception>
+  <s:message>Invalid or unknown sync token</s:message>
+  <s:sabredav-version>2.1.0</s:sabredav-version>
+  <d:valid-sync-token/>
+</d:error>
+`
+	for _, tt := range []struct {
+		code       int
+		body, cond string
+		want       error
+	}{
+		{403, noReport, "supported-report", ErrNotDAV},
+		{409, noReport, "supported-report", ErrNotDAV},
+		{403, badToken, "valid-sync-token", ErrSyncTokenInvalid},
+	} {
+		c := newTest(t, "https://dav.example.com/", answer(tt.code, "application/xml; charset=utf-8", tt.body), nil, nil)
+		_, err := c.Sync(ctx, "c/", "t", nil)
+		var se *StatusError
+		if !errors.As(err, &se) || !errors.Is(err, tt.want) || se.Condition != (xml.Name{Space: "DAV:", Local: tt.cond}) {
+			t.Errorf("%d %s: %v", tt.code, tt.cond, err)
+		}
+	}
+}
+
+// Apache with DEFLATE gives a compressed answer the ETag "...-gzip", which
+// If-Match then refuses, so Get asks for the file as stored.
+func TestGetAsStored(t *testing.T) {
+	var s seen
+	c := newTest(t, "https://dav.example.com/", answer(200, "text/plain", "x"), &s, nil)
+	body, _, err := c.Get(ctx, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body.Close()
+	if r, _ := s.last(); r.Header.Get("Accept-Encoding") != "identity" {
+		t.Errorf("Accept-Encoding %q", r.Header.Get("Accept-Encoding"))
+	}
+}
+
+// The sentinels are plain errors: their type is not part of the API.
+func TestSentinelTypes(t *testing.T) {
+	for _, p := range []any{&ErrNotFound, &ErrExists, &ErrUnauthorized, &ErrForbidden} {
+		if k := reflect.TypeOf(p).Elem(); k != reflect.TypeFor[error]() {
+			t.Errorf("sentinel of type %v", k)
+		}
+	}
+}
+
+// The token moves past a member the server refuses, so Sync must name it.
+func TestSyncRefusedMember(t *testing.T) {
+	const body = `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/c/a</D:href><D:status>HTTP/1.1 403 Forbidden</D:status></D:response><D:response><D:href>/c/b</D:href><D:status>HTTP/1.1 404 Not Found</D:status></D:response><D:sync-token>urn:t2</D:sync-token></D:multistatus>`
+	c := newTest(t, "https://dav.example.com/", multistatus207(body), nil, nil)
+	res, err := c.Sync(ctx, "c/", "urn:t1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Changed) != 1 || res.Changed[0].Path != "/c/a" || res.Changed[0].StatusCode != 403 || !slices.Equal(res.Removed, []string{"/c/b"}) {
+		t.Errorf("%+v", res)
+	}
+}
+
+// nginx lists no ETag, so two first ReadAt calls that overlap both go out
+// without If-Match and can get different versions.
+func TestFSOverlappingFirstReads(t *testing.T) {
+	const list = `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/f</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`
+	for name, ranged := range map[string]bool{"ranges": true, "whole": false} {
+		var n atomic.Int32
+		// Ranged, each call makes one request, else two: hold each round
+		// until both calls are in it.
+		var rounds [2]sync.WaitGroup
+		rounds[0].Add(2)
+		rounds[1].Add(2)
+		c := newTest(t, "https://dav.example.com/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "PROPFIND" {
+				multistatus207(list)(w, r)
+				return
+			}
+			i := n.Add(1)
+			if i <= 4 {
+				rounds[(i-1)/2].Done()
+				rounds[(i-1)/2].Wait()
+			}
+			newETagServer(`"`+strconv.Itoa(int(i))+`"`, "0123456789", false, ranged).ServeHTTP(w, r)
+		}, nil, nil)
+		fsys := c.FS("")
+		f, err := fsys.Open("f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		errs := make(chan error)
+		for range 2 {
+			go func() {
+				_, err := f.(io.ReaderAt).ReadAt(make([]byte, 3), 2)
+				errs <- err
+			}()
+		}
+		failed := 0
+		for range 2 {
+			if err := <-errs; errors.Is(err, ErrPreconditionFailed) {
+				failed++
+			} else if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		if failed != 1 {
+			t.Errorf("%s: %d of 2 reads failed, want 1", name, failed)
+		}
+		f.Close()
+		fsys.Close()
+	}
+}
+
+// A weak ETag in the listing and none on GET: GetRange cannot tell the
+// version and refuses, the FS reads on.
+func TestFSNoETagOnGet(t *testing.T) {
+	const list = `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/f</D:href><D:propstat><D:prop><D:resourcetype/><D:getcontentlength>10</D:getcontentlength><D:getetag>W/"1"</D:getetag></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response></D:multistatus>`
+	for name, ranged := range map[string]bool{"ranges": true, "whole": false} {
+		s := newETagServer("", "0123456789", false, ranged)
+		c := newTest(t, "https://dav.example.com/", func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "PROPFIND" {
+				multistatus207(list)(w, r)
+				return
+			}
+			s.ServeHTTP(w, r)
+		}, nil, nil)
+		fsys := c.FS("")
+		if b, err := fs.ReadFile(fsys, "f"); err != nil || string(b) != "0123456789" {
+			t.Errorf("%s: ReadFile %q %v", name, b, err)
+		}
+		f, err := fsys.Open("f")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := make([]byte, 3)
+		if _, err := f.(io.ReaderAt).ReadAt(p, 2); err != nil || string(p) != "234" {
+			t.Errorf("%s: ReadAt %q %v", name, p, err)
+		}
+		f.Close()
+		fsys.Close()
 	}
 }
 

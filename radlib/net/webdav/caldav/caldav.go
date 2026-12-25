@@ -52,11 +52,13 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). Tried against Radicale 3.1.8 and 3.9.4,
-// Xandikos 0.4.11 and Cyrus IMAP 3.8.2. Xandikos 0.2.10, as Ubuntu 24.04
-// ships it, is not good enough: it drops a new calendar's description,
-// color and component set and answers 500 to some queries and to a bad
-// sync token. Not tried against Nextcloud, Baikal or other SabreDAV
-// servers, iCloud, Fastmail or Google.
+// Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no
+// sync-collection, and fails a whole multiget with 404 when one of its
+// paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not
+// good enough: it drops a new calendar's description, color and component
+// set and answers 500 to some queries and to a bad sync token. Not tried
+// against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or
+// Google; sync against any SabreDAV server is untested.
 package caldav
 
 import (
@@ -564,12 +566,12 @@ type SyncResult struct {
 // objects): sync-collection for the changed hrefs, repeated while the
 // server truncates, then calendar-multiget for their data. Each Path
 // appears once, in Changed or Removed, in its final state. A server that
-// truncates more than 1000 times in a row, or reports more than a
-// million changes, gets an error wrapping webdav.ErrTooLarge. A changed
-// object that the multiget answers 404 Not Found for is in Removed; one it
-// does not return at all, or returns without calendar data, is in Changed
-// with Err wrapping ErrNoData. See the package doc for the other errors
-// to expect.
+// truncates more than 1000 times in a row, or reports more than a million
+// changes, gets an error wrapping webdav.ErrTooLarge. A changed object
+// that the multiget answers 404 Not Found for is in Removed; one it does
+// not return, or returns with another error status or without calendar
+// data, is in Changed with Err wrapping ErrNoData. See the package doc
+// for the other errors to expect.
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error) {
 	changed, removed, tok, err := davsync.Collect(ctx, c.dav, cal, token)
 	if err != nil {

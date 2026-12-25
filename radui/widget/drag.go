@@ -363,7 +363,7 @@ func (r *Root) BeginDrag(d *Drag) bool {
 	d.overOwn, d.leftAt = false, time.Time{}
 	if d.Label != "" || d.Icon != nil || d.Count > 1 {
 		face := r.theme.Body()
-		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true})
+		d.img = face.Layout(d.Label, text.Options{MaxWidth: 240, Truncate: true, Align: text.AlignLeft})
 	}
 	if c := r.capture; c != nil {
 		r.capture = nil

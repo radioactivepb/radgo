@@ -36,6 +36,9 @@ type Image struct {
 	own             bool
 	placed, virtual int    // how many placements show it
 	older, newer    *Image // the images kept, in the order they came
+	order           uint64 // see graphics.order
+	alt             bool   // on which screen it came, or was last placed
+	cleared         bool   // it went with a clear of the screen
 }
 
 // Animated reports whether the image has frames to show in turn.
@@ -54,6 +57,7 @@ type Placement struct {
 	Rows  int
 	line  int64
 	Col   int
+	order uint64 // see graphics.order
 	alt   bool
 	grid  bool // the program gave its size as columns and rows
 
@@ -122,6 +126,10 @@ type graphics struct {
 	// change (see findVirtual).
 	byID   map[virtualKey]*Placement
 	nextID uint32
+	// order counts images and placements as they come. Of two placements
+	// with the same z the one of the later image is above, as in kitty. An
+	// image sent again with its id keeps its place, as does a placement.
+	order  uint64
 	bytes  int
 	oldest *Image // of images, linked by Image.newer
 	newest *Image
@@ -181,7 +189,8 @@ func (p *Placement) scale(cellW, cellH int) {
 }
 
 // Images returns the placements visible in a view scrolled back by offset,
-// lowest z first.
+// from the lowest to the topmost: by z, and with the same z in the order
+// in which the program first sent the images, as in kitty.
 func (s *Screen) Images(offset int) []ImageView {
 	s.dropScrolledOff()
 	var out []ImageView
@@ -195,8 +204,13 @@ func (s *Screen) Images(offset int) []ImageView {
 		}
 		out = append(out, ImageView{p, row})
 	}
-	slices.SortStableFunc(out, func(a, b ImageView) int { return cmp.Compare(a.Z, b.Z) })
+	slices.SortFunc(out, func(a, b ImageView) int { return a.compare(b.Placement) })
 	return out
+}
+
+// compare says whether p is drawn below q (negative) or above it (positive).
+func (p *Placement) compare(q *Placement) int {
+	return cmp.Or(cmp.Compare(p.Z, q.Z), cmp.Compare(p.Image.order, q.Image.order), cmp.Compare(p.order, q.order))
 }
 
 // dropScrolledOff forgets placements whose lines left the history.
@@ -212,7 +226,12 @@ func (s *Screen) dropScrolledOff() {
 func (s *Screen) addPlacement(p *Placement) {
 	g := &s.gfx
 	g.empty = emptyRows{}
+	if p.order == 0 {
+		g.order++
+		p.order = g.order
+	}
 	p.Image.placed++
+	p.Image.alt = p.alt
 	g.placements = append(g.placements, p)
 	if len(g.placements) > maxPlacements {
 		first := g.placements[0]
@@ -385,8 +404,14 @@ func (s *Screen) addImage(img *Image) bool {
 		g.images = map[uint32]*Image{}
 	}
 	if old := g.images[img.ID]; old != nil {
+		img.order = old.order
 		s.deleteImage(old)
 	}
+	if img.order == 0 {
+		g.order++
+		img.order = g.order
+	}
+	img.alt, img.cleared = s.modes.AltScreen, false
 	g.images[img.ID] = img
 	g.bytes += img.size()
 	if img.older = g.newest; img.older != nil {
@@ -472,6 +497,23 @@ func (s *Screen) clearImages(all bool) {
 	s.deletePlacements(func(p *Placement) bool {
 		return p.alt == alt && p.line+int64(p.Rows) > base
 	})
+	if !s.rep.in { // that is not the program's doing
+		s.freeUnplaced(alt)
+	}
+}
+
+// freeUnplaced forgets the images of a screen that nothing shows, after a
+// clear of it: as in kitty also those a program knows by an id. It has
+// often ended by then, and nobody else would delete them.
+func (s *Screen) freeUnplaced(alt bool) {
+	for img := s.gfx.oldest; img != nil; {
+		next := img.newer
+		if img.alt == alt && img.placed == 0 && img.virtual == 0 {
+			s.gfx.forgetImage(img)
+			img.cleared = true
+		}
+		img = next
+	}
 }
 
 // place puts img at the cursor and moves the cursor past it unless
@@ -511,7 +553,13 @@ func (s *Screen) show(p *Placement, down int) {
 	p.alt = s.modes.AltScreen
 	p.wasNow(s.cellW, s.cellH)
 	if p.ID != 0 && p.Image.placed > 0 {
-		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
+		old := func(q *Placement) bool {
+			if q.Image != p.Image || q.ID != p.ID {
+				return false
+			}
+			p.order = q.order
+			return true
+		}
 		s.markPlaced(old)
 		p.Image.placed++ // the image stays when its last placement goes
 		s.deletePlacements(old)
@@ -556,6 +604,7 @@ type kittyCmd struct {
 	z         int32
 	stay      bool  // C=1
 	virtual   bool  // U=1
+	relative  bool  // P: placed relative to another placement
 	from, to  int64 // x and y again, for a range of ids
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
@@ -625,6 +674,8 @@ func parseKitty(ctrl string) *kittyCmd {
 			c.z = int32(n)
 		case 'C':
 			c.stay = n == 1
+		case 'P':
+			c.relative = n != 0
 		case 'U':
 			c.virtual = n == 1
 		case 'd':
@@ -713,6 +764,10 @@ func (s *Screen) apc(data []byte) {
 		return
 	}
 
+	if c.id != 0 && c.num != 0 {
+		s.kittyReply(c, "EINVAL:both an image id and a number")
+		return
+	}
 	switch c.action {
 	case 't', 'T', 'q':
 		s.kittyLoad(c, payload, func(img *Image, err error) { s.kittyShow(c, img, err) })
@@ -1226,6 +1281,10 @@ func mediumPathAllowed(path string) bool {
 }
 
 func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
+	if c.relative {
+		// At the cursor it would be in a wrong place.
+		return fmt.Errorf("ENOTSUP:relative placements are not supported")
+	}
 	b := img.Pix.Bounds()
 	src := image.Rect(c.x, c.y, c.x+c.sw, c.y+c.sh)
 	if c.sw <= 0 {

@@ -941,7 +941,7 @@ AbsLine returns the line with stable number n, or nil if it is gone.
 func (s *Screen) Animate(now time.Time) (next time.Time, changed bool)
 ```
 
-Animate shows the frames that are due by now. It reports when the next one is due for an animation that is visible (the zero time if none is), and whether any frame changed.
+Animate shows the frames that are due by now. It reports when the next one is due for an animation that is visible (the zero time if none is), and whether any frame changed. Visible is what the screen shows when it is not scrolled back, also through Unicode placeholders.
 
 <a name="Screen.Base"></a>
 ### func (\*Screen) Base
@@ -1122,7 +1122,7 @@ HistoryLen returns how many lines of history are available.
 func (s *Screen) Images(offset int) []ImageView
 ```
 
-Images returns the placements visible in a view scrolled back by offset, lowest z first.
+Images returns the placements visible in a view scrolled back by offset, from the lowest to the topmost: by z, and with the same z in the order in which the program first sent the images, as in kitty.
 
 <a name="Screen.InputStart"></a>
 ### func (\*Screen) InputStart

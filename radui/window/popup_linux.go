@@ -47,9 +47,10 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
 	}
 	ww.updateScale()
-	if pw.dismissed && pw.popup == nil && pw.early == nil {
-		// dismissPopup took the parent off the screen, and its CloseEvent is
-		// still to come: this popup goes the same way.
+	if pw.dismissed && pw.early == nil {
+		// The parent's CloseEvent is still to come: this popup goes the
+		// same way. dismissPopup has taken the parent off the screen, or
+		// the compositor has, and Mutter allows no popup over it then.
 		ww.dismissed = true
 		b.app.push(CloseEvent{w})
 		return ww, nil
@@ -76,7 +77,7 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 	b, w := ww.b, ww.w
 	var err error
-	grab := o.Grab && b.seat != nil && serial != 0 && ww.grabFree()
+	grab := o.Grab && b.seat != nil && serial != 0 && !b.dragging() && ww.grabFree()
 	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
 		return err
 	}

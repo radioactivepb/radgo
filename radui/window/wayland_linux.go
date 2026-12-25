@@ -1294,6 +1294,9 @@ func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
 		ww.decoButton(serial, button, pressed)
 		return
 	}
+	if ww.grab == 0 && !pressed {
+		return // of a press whose release the app has had, at the start of a drag
+	}
 	var btn Button
 	switch button {
 	case wayland.BtnLeft:
@@ -1354,10 +1357,10 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		b.serial = serial
 		if state == wayland.ButtonPressed {
 			b.pressSerial, b.grabSerial, b.pressButton = serial, serial, button
-		} else if d := &b.clip.dnd; d.src != nil && d.srcSerial == b.pressSerial && button == b.pressButton {
+		} else if b.dragging() && button == b.pressButton {
 			// The compositor keeps the release that ends a drag: it had
 			// sent this one before it read start_drag, and ignored that.
-			d.src.OnCancelled()
+			b.clip.dnd.src.OnCancelled()
 		}
 		ww := b.ptrFocus
 		if ww == nil {

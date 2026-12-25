@@ -285,6 +285,15 @@ func (ww *wlWindow) acceptDrop(mime string, move bool) {
 	}
 }
 
+// dragging reports whether the drag of the last button press goes on, as far
+// as the app knows. The pointer is the compositor's then. A popup must not
+// grab it with that press: wlroots gives it the grab, forgets the drag and
+// tells its source nothing, so that DragEndEvent never came.
+func (b *wlBackend) dragging() bool {
+	d := &b.clip.dnd
+	return d.src != nil && d.srcSerial == b.pressSerial
+}
+
 // startDrag offers data from a drag that began with the last button
 // press in this window. The button must be held still: the compositor
 // ignores start_drag for a press that is over, without cancelling the

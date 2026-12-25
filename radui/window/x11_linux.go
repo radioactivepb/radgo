@@ -1559,6 +1559,9 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 			// gets the release (a grab moved the pointer to a popup),
 			// or it was already released for it.
 			b.routeRelease(ww, ie, btn)
+			if h := b.heldGrab; h != nil && len(h.held) == 0 {
+				b.endHeldGrab(h) // the release after a cancelled drag
+			}
 			return
 		}
 	}

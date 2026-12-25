@@ -286,7 +286,12 @@ func TestNoticeKind(t *testing.T) {
 }
 
 func TestFindGoLicense(t *testing.T) {
-	root, other := t.TempDir(), filepath.Join(t.TempDir(), "LICENSE")
+	// findGoLicense resolves links, and on Windows short names (RUNNER~1).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "LICENSE")
 	if _, err := findGoLicense(root, []string{other}); err == nil {
 		t.Error("found a license where there is none")
 	}

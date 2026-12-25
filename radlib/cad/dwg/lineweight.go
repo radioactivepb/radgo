@@ -30,7 +30,7 @@ func lineweightCode(st *drawing.Style) byte {
 	case st.Lineweight <= 0:
 		return lwCodeDefault
 	}
-	return lwIndex(st.Lineweight)
+	return lwIndex(drawing.NearestLineweight(float64(st.Lineweight) / 100))
 }
 
 // lwIndex returns the code of the standard weight nearest to w

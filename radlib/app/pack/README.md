@@ -278,7 +278,7 @@ DesktopEntry returns the app's desktop entry, named ID \+ ".desktop" when instal
 func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error)
 ```
 
-Flatpak writes a flatpak\-builder manifest for the prebuilt executable into dir as ID \+ ".json", with the files it installs under dir/app, and returns the manifest's path. Build and install it with
+Flatpak writes a flatpak\-builder manifest for the prebuilt executable into dir as ID \+ ".json", with the files it installs under dir/app, which is replaced (one that has files but was not written here is refused), and returns the manifest's path. Build and install it with
 
 ```
 flatpak-builder --user --install --force-clean build dir/ID.json

@@ -114,7 +114,11 @@ func (l *Label) Measure(c Constraints) Size {
 		}
 	}
 	lay := l.layoutFor(w)
-	return c.Clamp(Size{lay.Width, lay.Height})
+	width := lay.Width
+	if l.Wrap && l.Align == text.AlignStart {
+		width = widestLine(lay) // a right-to-left paragraph is laid out w wide
+	}
+	return c.Clamp(Size{width, lay.Height})
 }
 
 // Paint draws the text, vertically centered in the label's height.

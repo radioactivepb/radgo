@@ -35,6 +35,9 @@ const maxItermArgs = 16 << 10
 // false for any other.
 func (s *Screen) osc1337File(p []byte) bool {
 	key, val, _ := bytes.Cut(p, []byte{'='})
+	if s.noPictures {
+		return false
+	}
 	switch string(key) {
 	case "File":
 		s.gfx.file = nil

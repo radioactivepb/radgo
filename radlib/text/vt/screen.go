@@ -277,6 +277,7 @@ type Screen struct {
 	shell            ShellKind      // see SetShell
 	ul               ulTable        // true underline colours (style.go)
 	textSizing       bool           // Options.TextSizing
+	noPictures       bool           // Options.NoPictures
 	editorWidth      func(rune) int // SetLineEditorWidth
 	atEditor         bool           // OSC 133 A has come, and no C since
 	sized            sizedTable     // text of other sizes in cells (sizedtext.go)
@@ -378,7 +379,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	}
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
-		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
+		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing, noPictures: o.NoPictures}
 	s.wait.onResume = o.OnResume
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes

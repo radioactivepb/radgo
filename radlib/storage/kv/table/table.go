@@ -124,7 +124,8 @@ const maxIndexName = 128
 // and drops those the schema no longer declares; if a unique index cannot
 // be built because two records share a value, nothing changes and New
 // returns a *DuplicateError. On a read-only DB the collection must already
-// be up to date.
+// be up to date. Do not call it inside a write transaction of db: it waits
+// for that one for ever.
 func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error) {
 	c, err := newCollection(s, db.Stats().PageSize/8)
 	if err != nil {
@@ -319,6 +320,8 @@ func (c *Collection[T]) GetBy(tx *kv.Tx, index string, value []byte) (T, bool, e
 // other errors found before writing (an empty or too long key, an encoding
 // error) leave the transaction unchanged; any other error may leave it
 // part-way, so roll it back (DB.Update does when fn returns the error).
+// Put fails if the record it would replace no longer decodes (see "Records
+// that no longer decode" in the package documentation).
 func (c *Collection[T]) Put(tx *kv.Tx, v T) error {
 	b, err := c.bucket(tx)
 	if err != nil {
@@ -414,7 +417,9 @@ func (c *Collection[T]) put(b *kv.Bucket, pk, data []byte, nv T) error {
 }
 
 // Delete removes the record with primary key key and its index entries. It
-// is not an error if there is none.
+// is not an error if there is none. Delete fails if the record no longer
+// decodes, as its entries are not known then (see "Records that no longer
+// decode" in the package documentation).
 func (c *Collection[T]) Delete(tx *kv.Tx, key []byte) error {
 	b, err := c.bucket(tx)
 	if err != nil {

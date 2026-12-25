@@ -3,6 +3,7 @@
 package d3d11
 
 import (
+	"errors"
 	"image"
 	"syscall"
 	"unsafe"
@@ -65,7 +66,7 @@ func (d *Device) OpenFences(theirs, ours win32.Handle) (*Fences, error) {
 		err = dev.try("OpenSharedFence", dev5OpenSharedFence, uintptr(ours), uintptr(unsafe.Pointer(&idFence)), uintptr(unsafe.Pointer(&f.ours)))
 	}
 	if err != nil {
-		f.Close()
+		f.release()
 		return nil, err
 	}
 	return f, nil
@@ -73,10 +74,27 @@ func (d *Device) OpenFences(theirs, ours win32.Handle) (*Fences, error) {
 
 // Close lets go of the fences. It must be called before the device is closed.
 func (f *Fences) Close() {
+	f.d.mu.Lock()
+	defer f.d.mu.Unlock()
+	f.release()
+}
+
+func (f *Fences) release() {
 	for _, x := range []object{f.theirs, f.ours, f.ctx} {
 		x.release()
 	}
 	f.theirs, f.ours, f.ctx = 0, 0, 0
+}
+
+// err returns why the fences can't be used, or nil. The device's mu is held.
+func (f *Fences) err() error {
+	if err := f.d.Err(); err != nil {
+		return err
+	}
+	if f.ctx == 0 {
+		return errors.New("d3d11: the fences are closed")
+	}
+	return nil
 }
 
 // Wait has the card do what follows only when the other device's fence has
@@ -84,7 +102,7 @@ func (f *Fences) Close() {
 func (f *Fences) Wait(n uint64) error {
 	f.d.mu.Lock()
 	defer f.d.mu.Unlock()
-	if err := f.d.Err(); err != nil {
+	if err := f.err(); err != nil {
 		return err
 	}
 	if err := f.ctx.try("Wait", ctx4Wait, uintptr(f.theirs), uintptr(n)); err != nil {
@@ -99,7 +117,7 @@ func (f *Fences) Wait(n uint64) error {
 func (f *Fences) Signal(n uint64) error {
 	f.d.mu.Lock()
 	defer f.d.mu.Unlock()
-	if err := f.d.Err(); err != nil {
+	if err := f.err(); err != nil {
 		return err
 	}
 	if err := f.ctx.try("Signal", ctx4Signal, uintptr(f.ours), uintptr(n)); err != nil {
@@ -112,7 +130,7 @@ func (f *Fences) Signal(n uint64) error {
 func (f *Fences) Flush() {
 	f.d.mu.Lock()
 	defer f.d.mu.Unlock()
-	if !f.d.released {
+	if f.ctx != 0 {
 		f.ctx.call(ctxFlush)
 	}
 }

@@ -112,6 +112,25 @@ func TestShrinkResting(t *testing.T) {
 	}
 }
 
+// The texture for copies inside one goes back when there are no more of them.
+func TestShrinkCopies(t *testing.T) {
+	d := open(t)
+	x := devicetest.Texture(t, d, device.BGRA8, 100, 100, true)
+	have := func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.scratch[device.BGRA8] != nil }
+	f := devicetest.Frame(t, d)
+	f.Copy(x, image.Pt(50, 50), x, image.Rect(0, 0, 40, 40))
+	devicetest.Submit(t, d, f)
+	if !have() {
+		t.Fatal("there is no texture for the copy")
+	}
+	for range 2 * often {
+		devicetest.Submit(t, d, devicetest.Frame(t, d)).Wait(10 * time.Second)
+	}
+	if have() {
+		t.Error("the texture is still there")
+	}
+}
+
 // Memory of textures goes back when the card is done with them, and is used
 // for the next ones, whose pixels are what the frame draws all the same.
 func TestTextureMemory(t *testing.T) {
@@ -386,6 +405,33 @@ func TestCloseBusy(t *testing.T) {
 	}
 }
 
+// Close doesn't wait for Direct3D 11, which may be lost and then never says
+// that it has read the last picture.
+func TestCloseUnread(t *testing.T) {
+	d := open(t)
+	var err error
+	d.screen = &screen{}
+	if d.screen.back, err = d.newFence(0); err != nil {
+		t.Fatal(err)
+	}
+	x, y := devicetest.Texture(t, d, device.BGRA8, 50, 50, false), devicetest.Texture(t, d, device.BGRA8, 50, 50, true)
+	x.(*texture).shared = &shared{read: 1, texture: noTexture{}}
+	f := devicetest.Frame(t, d)
+	f.Pass(y, device.Clear, [4]float32{1, 1, 1, 1})
+	f.Copy(x, image.Point{}, y, devicetest.Whole(y))
+	k := devicetest.Submit(t, d, f)
+	if k.Wait(50 * time.Millisecond) {
+		t.Fatal("the frame doesn't wait for the picture to be read")
+	}
+	if d.Close(); d.dev != 0 {
+		t.Error("the device isn't released")
+	}
+}
+
+type noTexture struct{ device.Texture }
+
+func (noTexture) Free() {}
+
 func TestOpen(t *testing.T) {
 	if _, err := Open(Options{Software: true, Name: "no such card"}); err == nil || !strings.Contains(err.Error(), "no such card") {
 		t.Errorf("Open = %v", err)
@@ -519,6 +565,53 @@ func TestChainResize(t *testing.T) {
 	}
 	if err := c.Finish(10 * time.Second); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// While Direct3D 11 is behind, a picture is missed and not lost: the next Show
+// has all of it.
+func TestShowBusy(t *testing.T) {
+	d := openFor(t, true)
+	s := d.screen
+	size := image.Pt(200, 100)
+	w, err := d.NewChain(testWindow(t), size, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	c := w.(*chain)
+	canvas := devicetest.Texture(t, d, device.BGRA8, size.X, size.Y, true)
+	draw := func(color gfx.Color) device.Ticket {
+		f := devicetest.Frame(t, d)
+		devicetest.Fill(f, f.Pass(canvas, device.Discard, [4]float32{}), devicetest.Whole(canvas), devicetest.Whole(canvas), color, device.Replace)
+		f.Copy(c.Texture(), image.Point{}, canvas, devicetest.Whole(canvas))
+		return devicetest.Submit(t, d, f)
+	}
+	red, green := gfx.RGB(255, 0, 0), gfx.RGB(0, 255, 0)
+	if err := c.Show(draw(red), nil); err != nil {
+		t.Fatal(err)
+	}
+	k := draw(green)
+	// It waits for a frame that comes later, with as many of its own as it
+	// takes, which are as many as here.
+	if err := s.fences.Wait(k.(ticket).n + 1); err != nil {
+		t.Fatal(err)
+	}
+	for range maxFlying + extra {
+		devicetest.Submit(t, s.dev, devicetest.Frame(t, s.dev))
+	}
+	if err := c.Show(k, []image.Rectangle{image.Rect(0, 0, 9, 9)}); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Missed() {
+		t.Fatal("the picture isn't missed")
+	}
+	devicetest.Submit(t, d, devicetest.Frame(t, d))
+	if err := c.Show(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := devicetest.Read(t, s.dev, c.there.Texture()); c.due || got.Pixel(5, 5) != green || got.Pixel(150, 50) != green {
+		t.Errorf("%v and %v are shown, due: %v", got.Pixel(5, 5), got.Pixel(150, 50), c.due)
 	}
 }
 

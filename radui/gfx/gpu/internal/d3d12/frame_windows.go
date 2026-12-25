@@ -186,6 +186,9 @@ func (d *Device) Drop(df *device.Frame) {
 	}
 }
 
+// often is for how many frames memory is kept that they don't need.
+const often = 100
+
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
 	f.taken = false
@@ -197,7 +200,7 @@ func (f *frame) recycle() {
 		f.release()
 		return
 	}
-	const large, often = 4 << 20, 100
+	const large = 4 << 20
 	need := f.f.Instances.Len() + f.f.Paints.Len() + f.f.Texels.Len()
 	have := f.held()
 	if need > have/16 {

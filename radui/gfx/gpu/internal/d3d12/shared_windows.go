@@ -3,6 +3,7 @@
 package d3d12
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"sync"
@@ -52,6 +53,14 @@ func (d *Device) openScreen(adapter object, log func(string)) error {
 	}
 	s.fences, err = s.dev.OpenFences(handles[0], handles[1])
 	return err
+}
+
+// giveUp has the card go on where it waits for Direct3D 11, which may be gone
+// and then never raises the fence. Nothing is shown any more after it.
+func (s *screen) giveUp() {
+	if s.back != 0 {
+		s.back.call(fenceSignal, 1<<62)
+	}
 }
 
 func (s *screen) close() {
@@ -110,6 +119,10 @@ type chain struct {
 	there device.WindowChain // Direct3D 11's
 	size  image.Point
 	image *texture // may be larger than the window
+	drawn uint64   // number of the last frame that was to be shown
+	// due says that this frame is in image and never got to Direct3D 11,
+	// which was busy or had no memory.
+	due bool
 }
 
 // NewChain makes what shows pictures in the window, which may be another
@@ -165,7 +178,7 @@ func (c *chain) Resize(size image.Point) error {
 	if err := c.there.Resize(size); err != nil {
 		return c.d.lost(err)
 	}
-	c.size = size
+	c.size, c.due = size, false
 	return c.newImage()
 }
 
@@ -180,56 +193,76 @@ func (c *chain) Texture() device.Texture {
 
 // Show has Direct3D 11 copy the dirty parts to its buffer when the frame is
 // drawn, and show that. Without a ticket it shows the buffer again.
+//
+// If Direct3D 11 is behind, that is no error, as the picture is still there:
+// it counts as missed, and the next Show takes all of it.
 func (c *chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	if err := c.d.Err(); err != nil {
 		return err
 	}
-	if t == nil {
+	if t == nil && !c.due {
 		if err := c.there.Show(nil, nil); err != nil {
 			return c.d.lost(err)
 		}
 		return nil
 	}
-	s := c.d.screen
-	if err := s.fences.Wait(t.(ticket).n); err != nil {
-		return c.d.lost(err)
+	if t != nil {
+		c.drawn = t.(ticket).n
 	}
-	f, err := s.dev.NewFrame()
+	all := image.Rectangle{Max: c.size}
+	if len(dirty) == 0 || c.due {
+		dirty = []image.Rectangle{all}
+	}
+	c.due = true
+	t11, err := c.copy(dirty)
 	if err != nil {
-		return c.d.lost(err)
-	}
-	all := []image.Rectangle{{Max: c.size}}
-	if len(dirty) == 0 {
-		dirty = all
-	}
-	for _, r := range dirty {
-		if r = r.Intersect(all[0]); !r.Empty() {
-			f.Copy(c.there.Texture(), r.Min, c.image.shared.texture, r)
+		if err = c.d.lost(err); c.d.Err() == nil && (errors.Is(err, device.ErrBusy) || d3d11.Passing(err)) {
+			return nil
 		}
+		return err
 	}
-	t11, err := s.dev.Submit(f)
-	if err != nil {
-		return c.d.lost(err)
-	}
-	s.mu.Lock()
-	s.last++
-	n := s.last
-	err = s.fences.Signal(n)
-	s.mu.Unlock()
-	if err != nil {
-		return c.d.lost(err)
-	}
-	c.d.mu.Lock()
-	c.image.shared.read = n
-	c.d.mu.Unlock()
+	c.due = false
 	if err := c.there.Show(t11, dirty); err != nil {
-		s.fences.Flush() // or the next frame would wait for ever
+		c.d.screen.fences.Flush() // or the next frame would wait for ever
 		return c.d.lost(err)
 	}
 	return nil
 }
 
-func (c *chain) Missed() bool { return c.there.Missed() }
+// copy has Direct3D 11 copy parts of the picture to its buffer.
+func (c *chain) copy(parts []image.Rectangle) (device.Ticket, error) {
+	s := c.d.screen
+	if err := s.fences.Wait(c.drawn); err != nil {
+		return nil, err
+	}
+	f, err := s.dev.NewFrame()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range parts {
+		if r = r.Intersect(image.Rectangle{Max: c.size}); !r.Empty() {
+			f.Copy(c.there.Texture(), r.Min, c.image.shared.texture, r)
+		}
+	}
+	t, err := s.dev.Submit(f)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.last++
+	if err := s.fences.Signal(s.last); err != nil {
+		return nil, err
+	}
+	c.d.mu.Lock()
+	c.image.shared.read = s.last
+	c.d.mu.Unlock()
+	return t, nil
+}
+
+// Missed reports whether the last picture isn't in the window: Windows left it
+// out, or Direct3D 11 didn't get it.
+func (c *chain) Missed() bool { return c.due || c.there.Missed() }
 
 // Finish waits until the card has done everything so far, what was shown
 // included, or until the time is up.

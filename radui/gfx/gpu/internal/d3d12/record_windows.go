@@ -3,6 +3,7 @@
 package d3d12
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"unsafe"
@@ -45,6 +46,9 @@ func (d *Device) prepare(f *frame) error {
 				}
 			}
 		case o.Copy.Dst != nil:
+			if o.Copy.Src.(*texture).shared != nil {
+				return errors.New("d3d12: a copy from a window's picture")
+			}
 			if o.Copy.Dst.(*texture).target != 0 {
 				changes++
 				if _, err := d.pipeline(pipelineKey{copying, device.Replace, o.Copy.Dst.Format()}); err != nil {
@@ -97,13 +101,21 @@ func (d *Device) prepare(f *frame) error {
 	return f.commands.reset(d)
 }
 
-// enlarge makes the texture for copies inside one at least as large as need.
+// enlarge makes the texture for copies inside one at least as large as need,
+// and gives it back when it wasn't needed for a while.
 func (d *Device) enlarge(f device.Format, need image.Point) error {
 	old := d.scratch[f]
-	if need == (image.Point{}) || old != nil && need.X <= old.size.X && need.Y <= old.size.Y {
+	if need == (image.Point{}) {
+		if old != nil && d.last-old.last > often {
+			d.bury(old)
+			d.scratch[f] = nil
+		}
 		return nil
 	}
 	if old != nil {
+		if need.X <= old.size.X && need.Y <= old.size.Y {
+			return nil
+		}
 		need = image.Pt(max(need.X, old.size.X), max(need.Y, old.size.Y))
 	}
 	t, err := d.newTexture(f, need.X, need.Y, false)
@@ -111,13 +123,18 @@ func (d *Device) enlarge(f device.Format, need image.Point) error {
 		return err
 	}
 	if old != nil {
-		d.graves = append(d.graves, grave{old.last, old.memory})
-		d.mem.Lock()
-		delete(d.live, old)
-		d.mem.Unlock()
+		d.bury(old)
 	}
 	d.scratch[f] = t
 	return nil
+}
+
+// bury frees a texture of the device's own once the card is done with it.
+func (d *Device) bury(t *texture) {
+	d.graves = append(d.graves, grave{t.last, t.memory})
+	d.mem.Lock()
+	delete(d.live, t)
+	d.mem.Unlock()
 }
 
 // record records the frame's operations. It returns the number of the picture

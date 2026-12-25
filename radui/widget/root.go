@@ -447,6 +447,7 @@ type Root struct {
 	acc        *Access           // the Access the root was added to, or nil
 	accessWin  uint32            // this root's window number in acc
 	accSent    uint64            // accessStamp of the tree last sent to acc, 0 for none
+	stepped    bool              // Step(nil) has run
 	lastRegion gfx.Rect          // box around what the last frame repainted, for tests
 	lastRects  region            // what the last frame repainted
 

@@ -65,6 +65,8 @@ type dialogRoot struct {
 	d      *Dialog
 	locale *locale.Tag
 	minH   int
+	// from is the owner's layers that the dialog was opened from.
+	from []*Layer
 }
 
 // Window returns the dialog's own window while it shows in one
@@ -139,7 +141,7 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	// for the window (sizing, startPending).
 	c := NewRoot(sizingHost{}, r.theme)
 	c.FollowSystem, c.following = false, false // the owner's theme rules
-	c.dlg = &dialogRoot{owner: r, d: d}
+	c.dlg = &dialogRoot{owner: r, d: d, from: r.actingIn}
 	c.NativePopups, c.DialogWindows, c.newDialogHost = r.NativePopups, r.DialogWindows, r.newDialogHost
 	c.DialogSheets, c.canSheet = r.DialogSheets, r.canSheet
 	c.newToolHost = r.newToolHost

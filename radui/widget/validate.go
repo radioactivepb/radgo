@@ -283,6 +283,17 @@ func (r *Root) releaseMessages() {
 	r.heldMsgs = nil
 }
 
+// forgetMessage releases the message of w, which leaves the tree: r
+// might not see the end of the press, or w be in another Root by then.
+func (r *Root) forgetMessage(w Widget) {
+	r.heldMsgs = slices.DeleteFunc(r.heldMsgs, func(h heldMsg) bool {
+		if h.w == w {
+			h.m.held = false
+		}
+		return h.w == w
+	})
+}
+
 // measuredUnder is the room w kept for a message at its last Measure.
 func measuredUnder(w Widget) float64 {
 	var m *fieldMsg

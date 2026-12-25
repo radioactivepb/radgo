@@ -127,6 +127,10 @@ type Base struct {
 	// outlives keeps a popover showing this widget open when the widget
 	// it belongs to is gone (treehook.Outlive).
 	outlives bool
+	// hidByLeave says that the widget was hidden as the pointer or the
+	// focus moved, such as a button that shows while its row is hovered:
+	// its menu stays open (Root.closeOrphans).
+	hidByLeave bool
 
 	// measure cache
 	mcOK bool
@@ -531,8 +535,13 @@ func (b *Base) Hidden() bool { return b.hidden }
 // it, moves the focus to the nearest ancestor that can take it, or
 // clears it; a pointer press held on it is cancelled (PointerCancel).
 func (b *Base) SetHidden(h bool) {
+	if h && b.hidden && b.hidByLeave && !b.root.isLeaving() {
+		b.hidByLeave = false // now for good
+		b.Relayout()
+	}
 	if b.hidden != h {
 		b.hidden = h
+		b.hidByLeave = h && b.root.isLeaving()
 		b.invalidateTree()
 		b.Relayout()
 		if h && b.root != nil {

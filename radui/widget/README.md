@@ -12884,7 +12884,10 @@ type Layer struct {
     // button that opened it: the layer inherits its theme (Base.Theme).
     // A layer with a Dismiss is dismissed when an Owner that was shown
     // at Push has left the tree or been hidden, so a context menu or a
-    // popover does not outlive its row or dialog.
+    // popover does not outlive its dialog or page. It stays when the
+    // Owner is hidden as the pointer or the focus leaves it (a button
+    // that shows on hover), or was in a row that a List or GridView
+    // scrolls away or builds anew.
     Owner Widget
     // Place, if set, positions the layer instead of Anchor, Pos and
     // Center: it gets the layer's measured size and the window's size
@@ -17035,7 +17038,7 @@ func (r *Root) Push(l *Layer)
 
 Push shows l above the content and every layer already shown. The Root takes l.Widget into its tree, and on a platform with popups opens it as one when Root.NativePopups allows (see Layer). Pop removes it.
 
-A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it, and dismisses the popovers, except those that the user's input opened it from (a button in a popover that asks "Delete?"). Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
+A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it, and dismisses the popovers, except those that the user's input opened it from: a button in a popover that asks "Delete?", also once a task (Go) or file dialog that the button started is done, but not from a goroutine's Post. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
 <a name="Root.ReducedMotion"></a>
 ### func (\*Root) ReducedMotion

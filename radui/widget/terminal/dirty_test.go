@@ -722,8 +722,7 @@ func TestDamageHistoryEdits(t *testing.T) {
 	r := newDirtyRig(t, v, c, host, widget.Dark)
 	s := c.scr
 	s.SetShellEditing(true)
-	s.SetEraseStartsPrompt(true)
-	s.SetRedrawSign(vt.RedrawErasesScreen)
+	s.SetShell(vt.ShellZsh)
 	prompt := "\r\ntop of the prompt\r\nmiddle\r\nlower\r\n> "
 	c.write([]byte("one\r\ntwo\r\nthree\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
 	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n" + prompt))

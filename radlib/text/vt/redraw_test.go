@@ -189,8 +189,7 @@ func TestResizeAtRedrawTakenAtScreenSwitch(t *testing.T) {
 func TestResizeAtRedrawKeepsWhatIsNotThePrompts(t *testing.T) {
 	s := NewScreen(20, 2, &Options{Scrollback: 100})
 	s.SetShellEditing(true)
-	s.SetEraseStartsPrompt(true)
-	s.SetRedrawSign(RedrawErasesScreen)
+	s.SetShell(ShellZsh)
 	s.Write([]byte("one\r\n\r\x1b[J% \x1b[?2004h"))
 	// A job prints under the prompt, and zsh draws its prompt again
 	// below that.
@@ -223,8 +222,7 @@ func TestResizeAtRedrawHeldRows(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := NewScreen(10, 1, &Options{Scrollback: 100})
 			s.SetShellEditing(true)
-			s.SetEraseStartsPrompt(true)
-			s.SetRedrawSign(RedrawErasesScreen)
+			s.SetShell(ShellZsh)
 			s.Write([]byte("one\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
 			s.Write([]byte(c.between))
 			s.ResizeAtRedraw(40, 10)
@@ -729,8 +727,7 @@ func TestResizeAtRedrawDrawnTwice(t *testing.T) {
 	start := func(cols, rows int, line string) *Screen {
 		s := NewScreen(cols, rows, &Options{Scrollback: 100})
 		s.SetShellEditing(true)
-		s.SetEraseStartsPrompt(true)
-		s.SetRedrawSign(RedrawErasesScreen)
+		s.SetShell(ShellZsh)
 		s.Write([]byte("one\r\ntwo\r\n\r\x1b[J% \x1b[?2004h" + line))
 		return s
 	}
@@ -765,8 +762,7 @@ func TestResizeAtRedrawDrawnTwice(t *testing.T) {
 func TestResizeAtRedrawRowAbovePrompt(t *testing.T) {
 	s := NewScreen(40, 8, &Options{Scrollback: 100})
 	s.SetShellEditing(true)
-	s.SetEraseStartsPrompt(true)
-	s.SetRedrawSign(RedrawErasesScreen)
+	s.SetShell(ShellZsh)
 	s.Write([]byte("out\r\n10:15\r\n\r\x1b[J% \x1b[?2004hls"))
 	s.ResizeAtRedraw(50, 8)
 	s.Write([]byte("\r\r\x1b[J% ls"))

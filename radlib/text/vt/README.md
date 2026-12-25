@@ -145,7 +145,6 @@ func main() {
 - [type ProgressState](<#ProgressState>)
 - [type PromptMark](<#PromptMark>)
 - [type Query](<#Query>)
-- [type RedrawSign](<#RedrawSign>)
 - [type Screen](<#Screen>)
   - [func NewScreen(cols, rows int, opt \*Options) \*Screen](<#NewScreen>)
   - [func (s \*Screen) AbsLine(n int64) []Cell](<#Screen.AbsLine>)
@@ -197,12 +196,11 @@ func main() {
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
   - [func (s \*Screen) SetColors(c \*Colors)](<#Screen.SetColors>)
   - [func (s \*Screen) SetCursorDefault(shape CursorShape, blink bool)](<#Screen.SetCursorDefault>)
-  - [func (s \*Screen) SetEraseStartsPrompt(on bool)](<#Screen.SetEraseStartsPrompt>)
   - [func (s \*Screen) SetFileMedia(allow bool)](<#Screen.SetFileMedia>)
   - [func (s \*Screen) SetGraphemeDefault(on bool)](<#Screen.SetGraphemeDefault>)
-  - [func (s \*Screen) SetRedrawSign(k RedrawSign)](<#Screen.SetRedrawSign>)
   - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
+  - [func (s \*Screen) SetShell(k ShellKind)](<#Screen.SetShell>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
   - [func (s \*Screen) SetTracer(f func(Trace))](<#Screen.SetTracer>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
@@ -229,6 +227,7 @@ func main() {
   - [func (s \*Screen) WordAt(p Pos) (Pos, Pos)](<#Screen.WordAt>)
   - [func (s \*Screen) WorkingDir() (host, path string, ok bool)](<#Screen.WorkingDir>)
   - [func (s \*Screen) Write(p []byte) (int, error)](<#Screen.Write>)
+- [type ShellKind](<#ShellKind>)
 - [type SizeAlign](<#SizeAlign>)
 - [type SizedText](<#SizedText>)
 - [type Style](<#Style>)
@@ -941,29 +940,6 @@ type Query struct {
 }
 ```
 
-<a name="RedrawSign"></a>
-## type RedrawSign
-
-RedrawSign is how a shell's output shows that it starts to draw its prompt and command line again.
-
-```go
-type RedrawSign uint8
-```
-
-<a name="RedrawErases"></a>
-
-```go
-const (
-    // RedrawErases: the shell first erases from column 0, to the end of
-    // the line or of the screen, as bash does. This is the default.
-    RedrawErases RedrawSign = iota
-    // RedrawErasesScreen: only an erase to the end of the screen from
-    // column 0 counts, for a shell that erases single lines in the
-    // middle of a redraw too, as zsh does.
-    RedrawErasesScreen
-)
-```
-
 <a name="Screen"></a>
 ## type Screen
 
@@ -1437,15 +1413,6 @@ func (s *Screen) SetCursorDefault(shape CursorShape, blink bool)
 
 SetCursorDefault sets the cursor shape and blinking used until a program chooses its own (and after it resets to the default with DECSCUSR 0).
 
-<a name="Screen.SetEraseStartsPrompt"></a>
-### func (\*Screen) SetEraseStartsPrompt
-
-```go
-func (s *Screen) SetEraseStartsPrompt(on bool)
-```
-
-SetEraseStartsPrompt says that the shell erases to the end of the screen from where it is about to draw its prompt, as zsh does, so that the prompt's first row is known without OSC 133 marks.
-
 <a name="Screen.SetFileMedia"></a>
 ### func (\*Screen) SetFileMedia
 
@@ -1464,15 +1431,6 @@ func (s *Screen) SetGraphemeDefault(on bool)
 
 SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see Modes.GraphemeCluster) is on when the screen starts and after a reset; it is off unless set. Changing the default also sets the mode now, and what XTSAVE saved; setting the same default again leaves alone what a program chose.
 
-<a name="Screen.SetRedrawSign"></a>
-### func (\*Screen) SetRedrawSign
-
-```go
-func (s *Screen) SetRedrawSign(k RedrawSign)
-```
-
-SetRedrawSign says how the shell starts a redraw: see ResizeAtRedraw.
-
 <a name="Screen.SetRepaintsOnResize"></a>
 ### func (\*Screen) SetRepaintsOnResize
 
@@ -1490,6 +1448,17 @@ func (s *Screen) SetScrollback(lines int)
 ```
 
 SetScrollback sets how many lines of history the primary screen keeps.
+
+<a name="Screen.SetShell"></a>
+### func (\*Screen) SetShell
+
+```go
+func (s *Screen) SetShell(k ShellKind)
+```
+
+SetShell says which shell is at the prompt. How a shell draws its prompt again after a new size differs from one to the next, and the screen needs to tell its drawing from output (see Resize and ResizeAtRedraw). zsh erases to the end of the screen from where it is about to draw, so its prompt's first row is known without OSC 133 marks too.
+
+Call it when a shell comes to the foreground; while a command of its own runs, the kind stays that of the shell. Saying the same kind again changes nothing. When another shell takes over, ShellChanged is to be called too.
 
 <a name="Screen.SetShellEditing"></a>
 ### func (\*Screen) SetShellEditing
@@ -1540,7 +1509,7 @@ SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that a
 func (s *Screen) ShellChanged()
 ```
 
-ShellChanged says that another shell edits at the terminal than the one before: whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
+ShellChanged says that another shell edits at the terminal than the one before, as when one was started from the other: call it then besides SetShell, also when both are of the same kind. Whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted
@@ -1734,6 +1703,27 @@ func (s *Screen) Write(p []byte) (int, error)
 ```
 
 Write feeds program output into the terminal. It takes all of p and never fails. With Options.OnResume it can return before all of it is shown: see Waiting.
+
+<a name="ShellKind"></a>
+## type ShellKind
+
+ShellKind is a shell whose way of drawing its prompt the screen knows.
+
+```go
+type ShellKind uint8
+```
+
+<a name="ShellOther"></a>
+
+```go
+const (
+    // ShellOther is any other shell, or none: only what every shell does
+    // is counted on. It is what a new Screen starts with.
+    ShellOther ShellKind = iota
+    ShellBash
+    ShellZsh
+)
+```
 
 <a name="SizeAlign"></a>
 ## type SizeAlign

@@ -99,35 +99,26 @@ const settleWait = 10 * time.Millisecond
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
 
-// shellKind is a shell known to draw its prompt again the way
-// described above, counting the rows it drew.
-type shellKind uint8
-
-const (
-	notShell shellKind = iota
-	bashShell
-	zshShell
-)
-
 // kindOf tells a known shell by the name of its program: "bash",
 // "-zsh" (a login shell), "bash-5.2", "zsh.exe". Only bash and zsh are
-// known. A line editor can as well count on the terminal having
+// known to draw their prompt again as described above, counting the rows
+// they drew. A line editor can as well count on the terminal having
 // rewrapped its line before it draws, as package lineedit does, and
 // going by the wrong one loses the rows above the prompt; fish draws in
 // a way of its own that is not followed yet. Any other program gets
 // every size at once on a grid that rewraps everything, which is what
 // terminals do.
-func kindOf(name string) shellKind {
+func kindOf(name string) vt.ShellKind {
 	name = strings.TrimPrefix(filepath.Base(name), "-")
 	name = strings.TrimSuffix(name, ".exe")
 	name, _, _ = strings.Cut(name, "-")
 	switch name {
 	case "bash":
-		return bashShell
+		return vt.ShellBash
 	case "zsh":
-		return zshShell
+		return vt.ShellZsh
 	}
-	return notShell
+	return vt.ShellOther
 }
 
 // interactive reports whether a shell started with args (the first is
@@ -173,7 +164,7 @@ func interactive(args []string) bool {
 // size changes, so it may not have seen the outer one.
 func startsShells(pid int) bool {
 	p, err := proc.Find(pid)
-	return err == nil && (kindOf(p.Name) != notShell || strings.TrimPrefix(p.Name, "-") == "fish") && interactive(p.Args)
+	return err == nil && (kindOf(p.Name) != vt.ShellOther || strings.TrimPrefix(p.Name, "-") == "fish") && interactive(p.Args)
 }
 
 // shellEditing looks at which program is in the foreground of the
@@ -182,7 +173,7 @@ func startsShells(pid int) bool {
 // not the one that was started: a shell can run another shell, or
 // replace itself with another program (exec).
 func (v *View) shellEditing() bool {
-	kind, pg, parent := notShell, 0, 0
+	kind, pg, parent := vt.ShellOther, 0, 0
 	if v.ptyF != nil && !v.exitd {
 		var err error
 		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
@@ -191,17 +182,17 @@ func (v *View) shellEditing() bool {
 			}
 		}
 	}
-	if kind != notShell {
+	if kind != vt.ShellOther {
 		// And it is at its prompt: its line editor reads the keys
 		// itself. A shell that runs a script, is still starting or
 		// runs a command of its own has left the terminal reading
 		// lines, has nothing to draw again and gives a new size no
 		// answer. Where the system cannot tell, it counts as editing.
 		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
-			kind = notShell
+			kind = vt.ShellOther
 		}
 	}
-	if kind != notShell && pg != v.sz.shell {
+	if kind != vt.ShellOther && pg != v.sz.shell {
 		// Not for the first one seen, if no other shell started it: it
 		// may be in a function of its own that reads keys, with
 		// bracketed paste off for that.
@@ -210,18 +201,14 @@ func (v *View) shellEditing() bool {
 		}
 		v.sz.shell = pg
 	}
-	on, s := kind != notShell, v.c.scr
+	on, s := kind != vt.ShellOther, v.c.scr
 	if on && !v.sz.editing {
 		v.sz.silent = false // back at its prompt: it may answer now
 	}
 	v.sz.editing = on
 	s.SetShellEditing(on)
 	if on {
-		s.SetEraseStartsPrompt(kind == zshShell)
-		s.SetRedrawSign(vt.RedrawErases)
-		if kind == zshShell {
-			s.SetRedrawSign(vt.RedrawErasesScreen)
-		}
+		s.SetShell(kind)
 	}
 	return on
 }

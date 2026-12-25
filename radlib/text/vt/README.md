@@ -199,6 +199,7 @@ func main() {
   - [func (s \*Screen) SetCursorDefault(shape CursorShape, blink bool)](<#Screen.SetCursorDefault>)
   - [func (s \*Screen) SetFileMedia(allow bool)](<#Screen.SetFileMedia>)
   - [func (s \*Screen) SetGraphemeDefault(on bool)](<#Screen.SetGraphemeDefault>)
+  - [func (s \*Screen) SetLineEditorWidth(width func(r rune) int)](<#Screen.SetLineEditorWidth>)
   - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShell(k ShellKind)](<#Screen.SetShell>)
@@ -609,9 +610,9 @@ type Modes struct {
     // given to SetCursorDefault.
     CursorShape CursorShape
     CursorBlink bool
-    // KeyFlags are the kitty keyboard protocol flags (keys.KittyDisambiguate...)
-    // of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
-    KeyFlags        uint8
+    // KittyFlags are the kitty keyboard protocol's flags of the screen in use.
+    KittyFlags keys.KittyFlags
+    // ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2.
     ModifyOtherKeys uint8
     // ReverseVideo (DECSCNM, mode 5): the screen's default foreground and
     // background change places, as tput flash does for a moment.
@@ -734,20 +735,6 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
-
-    // LineEditorWidth, if set, is how many cells the shell's line editor
-    // counts for a character. It is asked for the characters after ASCII
-    // that are printed at a prompt, from OSC 133 ; A to C on the main
-    // screen, while mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2
-    // are taken as they are; anything else means the usual width. A shell
-    // that counts otherwise than the terminal puts the cursor in the wrong
-    // place: zsh on macOS, for one, takes 2 cells for each of a flag's two
-    // letters, where wcwidth has 1. Programs that the shell runs, one on
-    // another machine among them, are not asked about. Nil is the usual
-    // width for all.
-    //
-    // Experimental: new in 0.7.
-    LineEditorWidth func(r rune) int
 
     // Version is the answer to XTVERSION (CSI > q), conventionally a name
     // and a version such as "myterm 1.2". Empty means "vt".
@@ -1414,6 +1401,19 @@ func (s *Screen) SetGraphemeDefault(on bool)
 ```
 
 SetGraphemeDefault sets whether mode 2027 (grapheme clusters, see Modes.GraphemeCluster) is on when the screen starts and after a reset; it is off unless set. Changing the default also sets the mode now, and what XTSAVE saved; setting the same default again leaves alone what a program chose.
+
+<a name="Screen.SetLineEditorWidth"></a>
+### func (\*Screen) SetLineEditorWidth
+
+```go
+func (s *Screen) SetLineEditorWidth(width func(r rune) int)
+```
+
+SetLineEditorWidth sets how many cells the line editor of the shell at the prompt counts for a character. width is asked for the characters after ASCII that are printed at a prompt, from OSC 133 ; A to C on the main screen, while mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2 are taken as they are; anything else means the usual width. A shell that counts otherwise than the terminal puts the cursor in the wrong place: zsh on macOS, for one, takes 2 cells for each of a flag's two letters, where wcwidth has 1. Programs that the shell runs, one on another machine among them, are not asked about. Nil, as in a new Screen, is the usual width for all.
+
+Set it when another shell comes to the prompt, as with SetShell. What is on the screen already stays as it is.
+
+Experimental: new in 0.7.
 
 <a name="Screen.SetRepaintsOnResize"></a>
 ### func (\*Screen) SetRepaintsOnResize

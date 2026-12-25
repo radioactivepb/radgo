@@ -1,13 +1,13 @@
-# Upgrading from radgo 0.2.1 to 0.6
+# Upgrading radgo, from 0.2.1 up to 0.7
 
-For an app that requires `git.radon.win/radon/radgo v0.2.1`. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06). Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
 ## Steps
 
 Import paths do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v0.6.0 && go mod tidy
+go get git.radon.win/radon/radgo@v0.7.0 && go mod tidy
 go vet ./...
 ```
 
@@ -103,7 +103,8 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 What breaks:
 
 - **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`.
-  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`.
+  - `Encode(code, mods, modes)` is `Encode(USKey(code, mods), modes)`, or `Encode(Key{Code: code, Mods: mods}, modes)` for a key that types nothing. With Ctrl+Shift some keys send what xterm sends now: `#`, `$`, `%`, `&` and `*` for 3, 4, 5, 7 and 8, where a control character came, 0x7f for `/` (it was 0x1f), and 0x1e for `` ` `` (it was `~`).
+  - `EncodeRune(r, ctrl, alt)` is `Encode(Key{Plain: r, Typed: r, Text: string(r), Mods: Mods{Ctrl: ctrl, Alt: alt}}, modes)`. `EncodeRune` returned nil for Ctrl with a character that has no control code, and callers went on to `Encode` with the key's code. `Encode` does all of that itself: give the `Code` and `Position` too, and Ctrl with a Cyrillic letter sends the control character of that key; for other characters it sends the character.
   - `EncodeKitty(k, flags)` is `Encode` with `Modes.KittyFlags`, `EncodeModifyOther` with `Modes.ModifyOtherKeys` and `EncodeKeypad` with `Modes.AppKeypad`. `KittyKey`, `KittyKeypadText`, `KittyModifier`, `KittyCodeForSym` and the constants `KittyEscape` to `KittyISOLevel5Shift` are gone: give the `Code`.
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
@@ -113,10 +114,15 @@ What breaks:
   |---|---|
   | `vt.MouseEncoding`, `vt.MouseX10`, `MouseUTF8`, `MouseSGREnc`, `MouseURXVT`, `MouseSGRPixels` | `keys.MouseFormat`, `keys.FormatX10`, `FormatUTF8`, `FormatSGR`, `FormatURXVT`, `FormatSGRPixels` |
   | `vt.Modes.MouseSGR` | `MouseEncoding == keys.FormatSGR` |
-  | `keys.EncodeMouseAs(f, …)` | `keys.EncodeMouse(f, …)` |
-  | `keys.EncodeMouse(…, press, sgr)` | pass `keys.FormatSGR` or `keys.FormatX10` first |
+  | `vt.Modes.KeyFlags`, a `uint8` | `vt.Modes.KittyFlags`, a `keys.KittyFlags` |
   | `vt.KeyDisambiguate`, `KeyEventTypes`, `KeyAlternates`, `KeyAllAsEscapes`, `KeyText` | `keys.KittyDisambiguate`, `KittyEventTypes`, `KittyAlternates`, `KittyAllKeys`, `KittyText` |
   | `vt.ColorOverrides.HasCur` | `HasCursor` |
+- **text/vt/keys** (Experimental), the mouse: `EncodeMouse(code, x, y, press, sgr)` and `EncodeMouseAs(f, code, x, y, press)` are `EncodeMouse(Mouse{…}, f)`, with `keys.FormatSGR` or `keys.FormatX10` for `sgr`. The button is a `MouseButton`. `MouseShift`, `MouseAlt`, `MouseCtrl` and `MouseMotion` are gone: set `Mods` and `Motion`, and `Release` where `press` was false. For `FormatSGRPixels` the position goes in `PixelX` and `PixelY`; both can always be given.
+
+  ```go
+  keys.EncodeMouseAs(f, keys.MouseLeft|keys.MouseMotion|keys.MouseShift, col, row, true)                          // before
+  keys.EncodeMouse(keys.Mouse{Button: keys.MouseLeft, Motion: true, Mods: keys.Mods{Shift: true}, X: col, Y: row}, f) // now
+  ```
 - **text/vt** (#548): `SetEraseStartsPrompt(true)` and `SetRedrawSign(RedrawErasesScreen)` are `SetShell(ShellZsh)`. `SetEraseStartsPrompt(false)` and `SetRedrawSign(RedrawErases)` are `SetShell(ShellBash)` for bash, else `SetShell(ShellOther)`.
 - **sys/elevate** on Windows: an app and its helper must both be built with 0.7. With only one of them, `Start` fails after the prompt.
 - **sys/atomicfile**: a link that another user put in a shared folder such as /tmp is refused with an error matching `fs.ErrPermission`.
@@ -146,7 +152,9 @@ What compiles and behaves differently:
 
 - **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
 - **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
+- **doc/pdf**: a fax image whose `Rows` is less than its `Height` is read to `Height` rows, unless `EndOfBlock` is false. A memory budget worked out from `Rows` is too low now.
 - **net/netrc**: files are read as curl 8.23 reads them. A `default` entry that stands first hides the machines after it, and a file with a quoted value that never ends gives nothing (`Lookup` returns `ErrSyntax`).
+- **radui/widget**: `WizardPage.Next` is called for every frame, so that the button can follow the choice on the page; keep it quick and without side effects. A reorder inside a list gives its drag's `OnEnd` a `DragNone`.
 - **radui/widget**: a character typed into a text field runs no menu or action shortcut that is only a character, such as "N". Menus and popovers close when the widget they belong to is removed or hidden. Whole-word search counts letters outside ASCII.
 - **radui/window** on Windows: signing out or shutting down sends a `QuitEvent` and a `CloseEvent` per window. An app that shows a window when it gets them holds up the sign-out until the user decides; one that shows none has 4 seconds to end.
 - **radui/a11y** on Windows and macOS: the output of a focused terminal is read by screen readers. An app that announced it itself should stop, or it is heard twice.

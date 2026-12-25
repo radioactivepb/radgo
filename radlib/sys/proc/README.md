@@ -31,7 +31,7 @@ A snapshot is not atomic: processes start and end while it is taken, so a parent
 
 Start runs an exec.Cmd as the head of a group that holds everything it starts: a new process group on Linux and macOS (or the session it leads, when the command sets SysProcAttr.Setsid), a job object on Windows. Group.Stop ends the whole group gracefully, waits up to a grace period, then forces the rest and waits, with a context, until every member is gone. Group.Kill forces at once. EndTree does the same for a process not started with Start (another program's, or a shell started with sys/pty.Start), following parent links only. End ends one process from a snapshot, without its descendants, and only if it is still the same one. WaitExit waits for any process to end.
 
-Graceful means SIGTERM on Linux and macOS. On Windows, which has no such signal, it means WM\_CLOSE to each process's visible top\-level windows and, for a Group, CTRL\_BREAK\_EVENT to its console process group; console programs started some other way only end when forced. Forced means SIGKILL, or TerminateProcess and TerminateJobObject with exit code 1.
+Graceful means SIGTERM on Linux and macOS. On Windows, which has no such signal, it means WM\_CLOSE to each process's visible top\-level windows and, for a Group, CTRL\_BREAK\_EVENT to its console process group. A console program that has a console window of its own (one in the classic console host, not in Windows Terminal) gets WM\_CLOSE on that window from Stop and EndTree, which closes the console: Windows then ends every program in it, also one that is not a descendant, such as a program that attached itself to that console. End leaves console windows alone. Console programs without a window only end when forced. Forced means SIGKILL, or TerminateProcess and TerminateJobObject with exit code 1.
 
 A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is still found through its parent links while its parent lives; one whose parent has already exited and that also left the group is out of reach. Zombies (ended but not yet reaped) count as gone.
 
@@ -190,6 +190,8 @@ func End(ctx context.Context, p Process, grace time.Duration) error
 
 End ends the process p, as List or Find saw it, and only that process: its descendants are left running (EndTree ends those too). It signals p gracefully (see the package doc), waits up to grace for it to end, then forces it and waits until it is gone. A grace of zero forces at once.
 
+On Windows, End does not close the window of a console, which would end everything that runs in that console: a console program is forced after grace. Only visible windows are asked, as with EndTree.
+
 End does nothing and returns nil when p has ended (a zombie counts as ended, and so on Linux does a process whose main thread has ended while others run on), and when p.PID now belongs to a process with another start time: that one is not p. It also returns nil when the system refuses to signal p but p is gone shortly afterwards; the refusal is returned (one matching fs.ErrPermission for lack of rights) only if p stays. A p with a zero Start cannot be told from another process under its PID: End leaves it alone and returns an error matching fs.ErrInvalid. If ctx ends first, the error wraps ctx.Err(), and p may still be running.
 
 Take p from this program's own List or Find. Linux counts start times from the system's boot time, which shifts when the clock is set, so a Process saved by an earlier run of a program may no longer match, and End then takes it for gone. On Linux before 5.3, and on macOS, a small window remains between the check of the start time and the signal.
@@ -239,7 +241,7 @@ func EndTree(ctx context.Context, pid int, grace time.Duration) error
 
 EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error. A PID of zero or less names no process: EndTree returns nil without signalling anything (on Unix, kill(0) and kill(\-n) would address whole process groups).
 
-On Windows only visible windows are asked, so a program that has none showing, such as one in the notification area, is forced after grace; ask it with sys/appctl.AskQuit first, which also lets it refuse.
+On Windows only visible windows are asked, so a program that has none showing, such as one in the notification area, is forced after grace; ask it with sys/appctl.AskQuit first, which also lets it refuse. A console program's own console window is such a window: closing it ends every program in that console, also one outside the tree (see the package doc).
 
 EndTree takes the process that has pid when it is called. A PID that was noted earlier may be another program's by then: where that matters, keep the Process from Find, and End it, which checks that it is still the same one (End ends that process only, not its descendants). From then on EndTree checks each process's start time before it signals, so a PID recycled during the call is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
@@ -397,6 +399,8 @@ func (g *Group) Stop(ctx context.Context, grace time.Duration) error
 ```
 
 Stop ends the group: it signals every member gracefully (see the package doc), waits up to grace for all to end, then forces those left and waits until every member has ended and the head has been reaped. A grace of zero forces at once. It returns nil when all are gone, or an error wrapping ctx.Err() if ctx ends first. Stopping a group whose processes have all ended returns nil. On Linux and macOS, once the head has exited, the members are the processes that were in its process group when it exited (taken before it is reaped, while its group ID cannot belong to anyone else), and what they start in turn: an unrelated group that later gets the same group ID is left alone. A member's child started after the head exited is missed if its parent has ended before Stop or Kill looks.
+
+On Windows a member's own console window is closed too, which ends every program in that console, also one that is not a member (see the package doc).
 
 <a name="Group.Wait"></a>
 ### func (\*Group) Wait

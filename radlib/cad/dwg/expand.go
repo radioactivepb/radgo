@@ -71,12 +71,20 @@ func (f *rdFile) expand(ms rdBlock, t *tables, layers []drawing.Layer) ([]drawin
 		return nil, nil, err
 	}
 	run := x.expander(layers)
+	// What the caller has not limited goes by the size of the file.
+	e, v := expand.ForFile(f.fileSize, run.MaxEntities, run.MaxVertices)
+	if f.anyEntities {
+		run.MaxEntities = e
+	}
+	if f.anyVertices {
+		run.MaxVertices = v
+	}
 	es, err := run.Run(top)
 	switch {
 	case errors.Is(err, expand.ErrEntities):
-		return nil, nil, tooLarge("more than %d entities with the copies of blocks", f.lim.MaxEntities)
+		return nil, nil, tooLarge("more than %d entities with the copies of blocks", run.MaxEntities)
 	case errors.Is(err, expand.ErrVertices):
-		return nil, nil, tooLarge("more than %d vertices, long strings among them, with the copies of blocks", f.lim.MaxVertices)
+		return nil, nil, tooLarge("more than %d vertices, long strings among them, with the copies of blocks", run.MaxVertices)
 	case err != nil:
 		return nil, nil, err
 	}

@@ -594,3 +594,67 @@ func TestCheckerInstallCopiesPrevious(t *testing.T) {
 		t.Error("not rolled back")
 	}
 }
+
+// TestCheckerOlderThanTrial: while 1.3.0 waits for the restart, a server
+// that goes back to 1.2.0 cannot replace it, though 1.2.0 is newer than
+// the running version.
+func TestCheckerOlderThanTrial(t *testing.T) {
+	f := newCheckerFixture(t)
+	c := f.checker("1.0.0", State{})
+	publish := func(version string) {
+		b := []byte("program " + version)
+		f.srv.put("/rel/"+version, b)
+		f.publish(t, &Manifest{Version: version, Assets: []Asset{{OS: "linux", URL: version, Size: int64(len(b)), SHA256: sum(b)}}})
+	}
+	ctx := context.Background()
+	publish("1.2.0")
+	older, err := c.Check(ctx)
+	if err != nil || older == nil {
+		t.Fatal(older, err)
+	}
+	if err := older.Download(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	publish("1.3.0")
+	rel, err := c.Check(ctx)
+	if err != nil || rel == nil {
+		t.Fatal(rel, err)
+	}
+	if err := c.Install(ctx, rel, nil); err != nil {
+		t.Fatal(err)
+	}
+	trial := c.State().Trial
+
+	publish("1.2.0")
+	f.clock.add(time.Hour)
+	if rel, err := c.Check(ctx); rel != nil || err != nil {
+		t.Errorf("Check offers %v, %v", rel, err)
+	}
+	if st := c.State(); !st.LastCheck.Equal(f.clock.now()) {
+		t.Error("the check was not recorded")
+	}
+	if err := c.Apply(older); err == nil {
+		t.Error("Apply took the older release")
+	}
+	if err := c.Install(ctx, older, nil); err == nil {
+		t.Error("Install took the older release")
+	}
+	if got, _ := os.ReadFile(f.target); string(got) != "program 1.3.0" {
+		t.Errorf("target holds %q", got)
+	}
+	if got := c.State().Trial; got != trial {
+		t.Errorf("trial %+v, want %+v", got, trial)
+	}
+
+	// The same version may be installed again, and a newer one.
+	for _, v := range []string{"1.3.0", "1.4.0"} {
+		publish(v)
+		rel, err := c.Check(ctx)
+		if err != nil || rel == nil {
+			t.Fatal(v, rel, err)
+		}
+		if err := c.Install(ctx, rel, nil); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+}

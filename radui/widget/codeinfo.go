@@ -102,8 +102,8 @@ func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 		_, n := c.buf.RuneAt(off)
 		r := c.row(ln)
 		x1, x2 := c.spanX(r, ln, off, off+n) // the character, without hints
-		if x2 != x1 {
-			w, x = math.Abs(x2-x1), min(x1, x2)
+		if x2 > x1 {
+			w, x = x2-x1, x1
 		}
 	}
 	wr := c.WindowRect()

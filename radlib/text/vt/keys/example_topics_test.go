@@ -20,8 +20,8 @@ func ExampleEncode() {
 // Mouse reports for a left click at zero-based cell (10, 5), as press and
 // release in SGR format (cells are reported one-based).
 func ExampleEncodeMouse() {
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.MouseLeft, 10, 5, true, true))
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.MouseLeft, 10, 5, false, true))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, true))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, false))
 	// Output:
 	// "\x1b[<0;11;6M"
 	// "\x1b[<0;11;6m"

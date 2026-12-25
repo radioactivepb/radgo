@@ -34,9 +34,10 @@ type dndState struct {
 
 	drops []*wlDrop // let go, with data still to come: one per window
 
-	src     *wayland.DataSource // our own drag, if any
-	srcWin  *wlWindow
-	srcDone bool
+	src    *wayland.DataSource // our own drag, if any
+	srcWin *wlWindow
+	// srcSerial is the serial of the press that src began with.
+	srcSerial uint32
 }
 
 // wlDrop is a drop whose data a goroutine is reading, so that the app
@@ -67,12 +68,19 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 		return x.Float() - m, y.Float() - m - t
 	}
 	dev.OnEnter = func(serial, surf uint32, x, y wayland.Fixed, o *wayland.DataOffer) {
-		ww := b.windows[surf]
-		if ww == nil || o == nil {
-			return
-		}
 		if d.offer != nil && d.offer != o && d.offer != b.clip.offer {
 			d.offer.Destroy()
+		}
+		ww := b.windows[surf]
+		if o == nil {
+			d.offer, d.win = nil, nil
+			return
+		}
+		if ww == nil || ww.roleless() {
+			// Sent before the compositor knew that the window is gone.
+			d.offer, d.win = o, nil
+			o.Accept(serial, "")
+			return
 		}
 		d.offer, d.serial, d.win, d.accepted, d.move = o, serial, ww, "", false
 		d.entered = false
@@ -103,7 +111,13 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 	dev.OnDrop = func() {
 		o, ww, mime, move := d.offer, d.win, d.accepted, d.move
 		d.offer, d.win = nil, nil
-		if o == nil || ww == nil {
+		if o == nil {
+			return
+		}
+		if ww == nil { // closed under the drag (dndClosed)
+			if o != b.clip.offer {
+				o.Destroy()
+			}
 			return
 		}
 		if mime == "" {
@@ -234,12 +248,7 @@ func (b *wlBackend) dropDone(l *wlDrop) {
 // source makes the compositor cancel the drag.
 func (b *wlBackend) dndClosed(ww *wlWindow) {
 	d := &b.clip.dnd
-	if d.win == ww {
-		if d.offer != nil && d.offer != b.clip.offer {
-			d.offer.Destroy()
-		}
-		d.offer, d.win, d.accepted = nil, nil, ""
-	}
+	b.dndRefuse(ww)
 	d.drops = slices.DeleteFunc(d.drops, func(l *wlDrop) bool {
 		if l.win != ww {
 			return false
@@ -254,6 +263,38 @@ func (b *wlBackend) dndClosed(ww *wlWindow) {
 		}
 		d.src, d.srcWin = nil, nil
 	}
+}
+
+// dndRefuse ends a drag's stay over ww, which goes off the screen. The offer
+// stays until the drag leaves or is dropped: with it destroyed, KWin took
+// what the window had accepted last as the answer to a drop there, and the
+// source never heard of the end.
+func (b *wlBackend) dndRefuse(ww *wlWindow) {
+	d := &b.clip.dnd
+	if d.win != ww {
+		return
+	}
+	if d.offer != nil {
+		d.offer.Accept(d.serial, "")
+		d.offer.SetActions(wayland.DndNone, wayland.DndNone)
+	}
+	d.win, d.accepted, d.entered = nil, "", false
+}
+
+// letGo ends what the pointer does in ww, which is about to be hidden or
+// dismissed, as a leave does. KWin may send neither a leave nor the release
+// of a button held there, and it gives a window it has hidden the drop of a
+// drag that was over it.
+func (ww *wlWindow) letGo() {
+	b := ww.b
+	if b.finger.win == ww {
+		b.endFingerScroll()
+	}
+	ww.pointerLeft()
+	if d := &b.clip.dnd; d.win == ww && d.entered {
+		b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: d.x, Y: d.y})
+	}
+	b.dndRefuse(ww)
 }
 
 // acceptDrop tells the drag source which type the window would take, and
@@ -282,6 +323,15 @@ func (ww *wlWindow) acceptDrop(mime string, move bool) {
 	default:
 		d.offer.SetActions(wayland.DndCopy, wayland.DndCopy)
 	}
+}
+
+// dragging reports whether the drag of the last button press goes on, as far
+// as the app knows. The pointer is the compositor's then. A popup must not
+// grab it with that press: wlroots gives it the grab, forgets the drag and
+// tells its source nothing, so that DragEndEvent never came.
+func (b *wlBackend) dragging() bool {
+	d := &b.clip.dnd
+	return d.src != nil && d.srcSerial == b.pressSerial
 }
 
 // startDrag offers data from a drag that began with the last button
@@ -347,11 +397,14 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 			end(true)
 		}
 	}
-	d.src, d.srcWin = src, ww
-	// The pointer grab ends with the drag; whatever the app thought was
-	// held is released from its point of view.
+	d.src, d.srcWin, d.srcSerial = src, ww, b.pressSerial
 	// start_drag needs the press serial: Mutter ignores any other without
 	// cancelling the source, and DragEndEvent would never come (#215).
 	b.clip.dev.StartDrag(src, ww.surface, nil, b.pressSerial)
+	// The drag takes the pointer, and the button's release is the drag's.
+	// The app hears of that here: wlroots and Mutter also send a leave for
+	// it, but KWin doesn't, and the button stayed held for the app, and
+	// everything after it part of that press.
+	ww.pointerLeft()
 	return true
 }

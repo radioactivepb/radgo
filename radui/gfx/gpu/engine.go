@@ -8,6 +8,8 @@ import (
 	"image"
 	"os"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -197,6 +199,38 @@ type surface struct {
 	border  []device.Texture // the strips around the content, nil without a border
 	whole   bool             // the canvas has the last frame shown
 	kept    bool             // whole when the frame began
+
+	// The look for what became of the last frame. If the card failed on it,
+	// and the app draws no other one, nobody else would find out.
+	frames, seen uint64      // shown, and those when the look began
+	looking      bool        // one is due
+	due          atomic.Bool // now
+}
+
+// restPause is how long after a frame that is.
+const restPause = time.Second
+
+func (s *surface) lookLater() {
+	s.looking, s.seen = true, s.frames
+	time.AfterFunc(restPause, func() {
+		s.due.Store(true)
+		s.display.wake()
+	})
+}
+
+// look finds out what became of the last frame.
+func (s *surface) look() {
+	s.looking = false
+	c, ok := s.card.Device.(interface{ Idle() (bool, error) })
+	if !ok {
+		return
+	}
+	if s.frames == s.seen {
+		if idle, err := c.Idle(); idle || err != nil {
+			return
+		}
+	}
+	s.lookLater()
 }
 
 // frame is the canvas during a frame.
@@ -303,6 +337,10 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 		return err
 	}
 	s.whole, s.worked = true, true
+	s.frames++
+	if !s.looking {
+		s.lookLater()
+	}
 	return nil
 }
 
@@ -350,7 +388,12 @@ func around(all, in image.Rectangle) []image.Rectangle {
 	}
 }
 
-func (s *surface) Err() error { return s.card.Err() }
+func (s *surface) Err() error {
+	if s.due.Swap(false) {
+		s.look()
+	}
+	return s.card.Err()
+}
 
 func (s *surface) Drop() {
 	s.picture = nil

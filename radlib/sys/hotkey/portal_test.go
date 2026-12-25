@@ -4,6 +4,7 @@ package hotkey
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,13 @@ type fakeGS struct {
 	session string
 	closed  chan string
 	bound   []any
+	parent  any
+}
+
+func (f *fakeGS) getParent() any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.parent
 }
 
 func (f *fakeGS) getSession() string {
@@ -83,7 +91,7 @@ func newFakeGS(t *testing.T) *fakeGS {
 			"BindShortcuts": {In: "oa(sa{sv})sa{sv}", Out: "o", Call: func(m *dbus.Message, a []any) ([]any, error) {
 				bound := a[1].([]any)
 				f.mu.Lock()
-				f.bound = bound
+				f.bound, f.parent = bound, a[2]
 				f.mu.Unlock()
 				req := requestPath(m.Sender, a[3].(map[string]any)["handle_token"].(string))
 				var out []any
@@ -106,7 +114,7 @@ func TestPortal(t *testing.T) {
 	f := newFakeGS(t)
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
 	defer cancel()
-	m, err := Register(ctx, Options{AppID: "org.example.Test"},
+	m, err := Register(ctx, &Options{AppID: "org.example.Test", Parent: "x11:2a"},
 		Hotkey{ID: "talk", Description: "Push to talk", Keys: "Ctrl+Alt+T"},
 		Hotkey{ID: "show", Description: "Show"})
 	if err != nil {
@@ -114,6 +122,9 @@ func TestPortal(t *testing.T) {
 	}
 	if len(f.getBound()) != 2 {
 		t.Fatalf("bound %v", f.getBound())
+	}
+	if f.getParent() != "x11:2a" {
+		t.Errorf("parent %q", f.getParent())
 	}
 	o := f.getBound()[0].([]any)[1].(map[string]any)
 	if o["preferred_trigger"] != "CTRL+ALT+t" || o["description"] != "Push to talk" {
@@ -152,9 +163,37 @@ func TestPortal(t *testing.T) {
 	}
 }
 
+// TestPortalNilOptions: nil Options binds, with no parent window.
+func TestPortalNilOptions(t *testing.T) {
+	startBus(t)
+	f := newFakeGS(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(10*time.Second, 40*time.Second))
+	defer cancel()
+	m, err := Register(ctx, nil, Hotkey{ID: "talk", Keys: "Ctrl+Alt+T"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if f.getParent() != "" || len(m.Bindings()) != 1 {
+		t.Errorf("parent %q, bindings %v", f.getParent(), m.Bindings())
+	}
+}
+
 func TestNoPortal(t *testing.T) {
 	startBus(t)
-	if _, err := Register(context.Background(), Options{}, Hotkey{ID: "x", Keys: "Ctrl+X"}); err != ErrUnavailable {
+	if _, err := Register(context.Background(), nil, Hotkey{ID: "x", Keys: "Ctrl+X"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A context that has ended is reported as such, not as a desktop without
+// global shortcuts.
+func TestRegisterCancelled(t *testing.T) {
+	startBus(t)
+	newFakeGS(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Register(ctx, nil, Hotkey{ID: "x", Keys: "Ctrl+Alt+T"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("Register on an ended context: %v", err)
 	}
 }

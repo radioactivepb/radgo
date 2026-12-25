@@ -27,13 +27,11 @@
 //
 // Both write the parts ReadText and ReadSpreadsheet read. A written file
 // reads back to the same model, except for what WriteText says it leaves
-// out and the Style of cells without content, which ReadSpreadsheet does
-// not give. Text documents have their comments,
+// out and for looks that fill a sheet to its edge (see Sheet.Rows). Text
+// documents have their comments,
 // headers and footers, and spreadsheet cells their looks (CellStyle),
 // read and written. WriteFlatText and
 // Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
-// (Experimental: comments, headers, footers, cell styles and flat writing
-// are new in 0.6.)
 //
 // Not supported: presentations and drawings, encrypted files, and
 // recalculating formulas.
@@ -41,6 +39,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what this documentation or a
-// symbol's documentation marks experimental.
+// experimental packages"), except for what a symbol's documentation marks
+// experimental.
 package odf

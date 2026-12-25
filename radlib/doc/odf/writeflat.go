@@ -16,8 +16,6 @@ import (
 // Options.MaxPartSize (256 MiB by default, which about 190 MiB of pictures
 // reach, as base64 makes them a third larger) unless given a larger one.
 // WriteText holds each picture once and apart from the text.
-//
-// Experimental: new in 0.6.
 func WriteFlatText(w io.Writer, d *docx.Document) error {
 	tw, body, err := writeTextParts(d, true)
 	if err != nil {

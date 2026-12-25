@@ -129,9 +129,11 @@
 // can take it (a Tabs whose page was hidden), or clears it.
 //
 // Input methods: a TextField or TextArea that is composing (an
-// underlined preedit from an input method) when it loses the focus or
-// leaves the tree keeps the composed text, as a native control does: it
-// is committed into that field and the input method is reset. Inside an
+// underlined preedit from an input method) when it or the window loses the
+// focus, or it leaves the tree, keeps the composed text, as a native
+// control does: it is committed into that field and the input method is
+// reset. The same goes for a click in the field, Undo, and a key the input
+// method leaves to it that moves the caret or edits. Inside an
 // event handler (an OnClick, OnChange or OnEvent called from
 // Root.Handle) the commit and its OnChange arrive when the handler
 // returns, not inside it, so right after b.Focus() the old field's Text
@@ -170,7 +172,9 @@
 // ScrollView that scrolls sideways starts at the content's right edge.
 // TextField and TextArea put their start, caret and placeholder at the
 // right; text with no letters (numbers, an empty field) is laid out
-// right to left there. List rows, Table columns, Tree indents and
+// right to left there. Their Left and Right keys go by the paragraph, in
+// any layout: where it runs right to left, Left goes on in the text and
+// Right goes back. List rows, Table columns, Tree indents and
 // GridView rows start at the right (Left expands a Tree node), a
 // Slider's Min is at the right (pin a media position to DirLTR; SeekBar
 // and TransportControls pin themselves), and Calendar, DatePicker and

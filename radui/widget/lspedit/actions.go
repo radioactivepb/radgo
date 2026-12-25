@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -64,6 +65,7 @@ func (b *Binding) goTo(loc lsp.Location, v int32) {
 
 // definition goes to the definition of the symbol at off.
 func (b *Binding) definition(off int) {
+	stayed := b.stayed()
 	p := b.doc.Definition(off)
 	wait(b, p, func(locs []lsp.Location, err error) {
 		switch {
@@ -71,7 +73,7 @@ func (b *Binding) definition(off int) {
 			b.toast("Go to Definition: " + errText(err))
 		case len(locs) == 0:
 			b.toast("No definition found.")
-		default:
+		case stayed():
 			b.goTo(locs[0], p.Version())
 		}
 	})
@@ -79,6 +81,7 @@ func (b *Binding) definition(off int) {
 
 // references finds the references to the symbol at off.
 func (b *Binding) references(off int) {
+	stayed := b.stayed()
 	p := b.doc.References(off, true)
 	wait(b, p, func(locs []lsp.Location, err error) {
 		switch {
@@ -86,6 +89,7 @@ func (b *Binding) references(off int) {
 			b.toast("Find References: " + errText(err))
 		case len(locs) == 0:
 			b.toast("No references found.")
+		case !stayed():
 		case b.opt.OnReferences != nil:
 			b.opt.OnReferences(locs)
 		default:
@@ -98,7 +102,7 @@ func (b *Binding) references(off int) {
 func (b *Binding) rename(off int) {
 	// off is in this version's text; the answer's version may be newer
 	// (Pending.Version), so off is mapped from this one.
-	asked := b.doc.Version()
+	asked, stayed := b.doc.Version(), b.stayed()
 	p := b.doc.PrepareRename(off)
 	wait(b, p, func(pr *lsp.PrepareRename, err error) {
 		if err != nil {
@@ -108,6 +112,9 @@ func (b *Binding) rename(off int) {
 		if pr == nil {
 			b.toast("This cannot be renamed.")
 			return
+		}
+		if !stayed() {
+			return // the prompt would take what the user is typing
 		}
 		snap := b.ed.Buffer().Snapshot()
 		at, ok := b.doc.MapOffset(asked, off, buffer.Before)
@@ -125,7 +132,7 @@ func (b *Binding) rename(off int) {
 			name = string(snap.Slice(s, e))
 		}
 		doc, v := b.doc, b.doc.Version()
-		b.r.Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
+		b.ui().Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
 			if !ok || text == "" || text == name || b.closed || b.doc != doc {
 				return
 			}
@@ -178,12 +185,16 @@ func (b *Binding) quickFix() {
 	s, e = min(s, e), max(s, e)
 	_, caret := b.ed.Selection()
 	doc := b.doc
+	stayed := b.stayed()
 	asked := versions(b.c)
 	p := doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
 	wait(b, p, func(as []lsp.CodeAction, err error) {
 		if err != nil {
 			b.toast("Quick Fix: " + errText(err))
 			return
+		}
+		if !stayed() {
+			return // the menu would take the keys
 		}
 		settle(asked) // the actions' edits are made
 		var items []*widget.MenuItem
@@ -203,7 +214,7 @@ func (b *Binding) quickFix() {
 			b.toast("No quick fixes here.")
 			return
 		}
-		b.r.PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
+		b.ui().PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
 	})
 }
 
@@ -265,18 +276,19 @@ func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, asked map[*
 }
 
 // fileKey names the file a URI refers to, so that two spellings of one
-// file compare equal: the cleaned path with symbolic links followed, or
-// the normalized URI when it is not a file.
+// file compare equal: the path with symbolic links followed as allowed
+// follows them (so ".." after a link leaves the folder that the link names),
+// the cleaned path when there is no such file, or the normalized URI when
+// it is not a file on this computer.
 func fileKey(u lsp.URI) string {
 	p, err := localPath(u)
 	if err != nil {
 		return string(u.Normalize())
 	}
-	p = filepath.Clean(p)
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		p = r
 	}
-	return "file:" + p
+	return "file:" + filepath.Clean(p)
 }
 
 // errRemote is a URI that names another host or a network path.
@@ -295,10 +307,22 @@ func localPath(u lsp.URI) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//") || strings.HasPrefix(p, `/\`) || strings.HasPrefix(p, `\/`) {
+	if !onThisComputer(p, runtime.GOOS == "windows") {
 		return "", errRemote
 	}
 	return p, nil
+}
+
+// onThisComputer reports whether the absolute path p, as URI.Path gives it,
+// has the form of a local one. On Windows only a path from the root of a
+// drive (C:\x) has: all others are, or can name, network shares and devices
+// (\\host\share, \\?\UNC\host\share, \??\UNC\host\share, \\.\pipe\x), or
+// depend on the current drive or folder (\x, C:x).
+func onThisComputer(p string, windows bool) bool {
+	if windows {
+		return len(p) >= 3 && ('A' <= p[0]&^0x20 && p[0]&^0x20 <= 'Z') && p[1] == ':' && p[2] == '\\'
+	}
+	return !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, `/\`) && !strings.HasPrefix(p, `\`)
 }
 
 // applyEdit applies a workspace edit: to the documents open with c
@@ -306,7 +330,8 @@ func localPath(u lsp.URI) (string, error) {
 // to asked's, nil for what the server has now), and to files inside
 // folders. Every edit is checked before any is made: a file outside
 // folders, a file that an editor holds while its server is not running,
-// a file named twice, a document closed since the server was asked, or
+// a file named twice, a file in a version control folder, open or not
+// (vcsfiles.go), a document closed since the server was asked, or
 // opened since unless the edit names its version, one whose text for the
 // edit is unknown, or edits that no longer fit an open document refuse
 // the whole edit. Files are written before documents change; a failure
@@ -350,6 +375,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, aske
 	for u, es := range we.Changes {
 		if len(es) == 0 {
 			continue
+		}
+		if underVersionControl(u) {
+			return fmt.Errorf("not applied, because it changes %s: %w", u, errVersionControl)
 		}
 		key := fileKey(u)
 		if seen[key] {

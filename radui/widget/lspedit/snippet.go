@@ -26,16 +26,17 @@ const maxSnippetText = 4 << 20
 const maxSnippetVar = 4096
 
 // maxSnippetTime bounds the time spent on that, on the UI goroutine: a
-// snippet can also take many steps to make little text, or none.
-const maxSnippetTime = 200 * time.Millisecond
+// snippet can also take many steps to make little text, or none. A var
+// so that the test does not depend on how fast the machine is.
+var maxSnippetTime = 200 * time.Millisecond
 
 // widgetSnippet is s as CodeEditor takes it.
 func widgetSnippet(s lsp.Snippet) *widget.Snippet {
 	out := &widget.Snippet{Text: s.Text, Stops: make([]widget.SnippetStop, len(s.Stops))}
 	for i, t := range s.Stops {
-		st := widget.SnippetStop{Choices: t.Choices, Ranges: make([][2]int, len(t.Ranges))}
+		st := widget.SnippetStop{Choices: t.Choices, Ranges: make([]widget.SnippetRange, len(t.Ranges))}
 		for k, r := range t.Ranges {
-			st.Ranges[k] = [2]int{r.Start, r.End}
+			st.Ranges[k] = widget.SnippetRange{Start: r.Start, End: r.End}
 		}
 		out.Stops[i] = st
 	}
@@ -50,7 +51,8 @@ func (b *Binding) snippetVars(off int) func(name string) (string, bool) {
 	snap := b.ed.Buffer().Snapshot()
 	line := snap.LineOf(off)
 	ls, le := snap.LineStart(line), snap.LineEnd(line)
-	path, err := localPath(b.uri)
+	// Only text here, so the app's own file may be on a share too.
+	path, err := b.uri.Path()
 	if err != nil {
 		path = ""
 	}

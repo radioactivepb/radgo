@@ -467,7 +467,7 @@ func stuck(t *testing.T, d *Device, n int) (list []*ticket) {
 			t.Fatal(err)
 		}
 		k := &ticket{d: d, event: e}
-		d.flying = append(d.flying, flying{k, time.Now()})
+		d.flying = append(d.flying, flying{k, 0})
 		list = append(list, k)
 	}
 	return list
@@ -548,6 +548,21 @@ func TestSlow(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	if _, err := d.Drawn(k, nil, nil); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
 		t.Errorf("Drawn = %v, Err = %v", err, d.Err())
+	}
+}
+
+// The time in which the computer slept doesn't make a frame slow.
+func TestSlept(t *testing.T) {
+	d := open(t)
+	k := stuck(t, d, 1)[0]
+	d.mu.Lock()
+	d.looked = time.Now().Add(-8 * time.Hour)
+	d.mu.Unlock()
+	if done, err := d.Drawn(k, nil, nil); done || err != nil {
+		t.Errorf("Drawn = %v, %v", done, err)
+	}
+	if idle, err := d.Idle(); idle || err != nil {
+		t.Errorf("Idle = %v, %v", idle, err)
 	}
 }
 

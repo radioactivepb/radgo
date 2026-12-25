@@ -49,6 +49,23 @@ var need = os.Getenv("RADUI_GPU_TEST")
 type testCard struct {
 	device.Device
 	once sync.Once
+	fate atomic.Pointer[error] // of the last frame, which Idle finds out
+	lost atomic.Pointer[error]
+}
+
+func (c *testCard) Idle() (bool, error) {
+	if e := c.fate.Load(); e != nil {
+		c.lost.Store(e)
+		return true, *e
+	}
+	return c.Device.(interface{ Idle() (bool, error) }).Idle()
+}
+
+func (c *testCard) Err() error {
+	if e := c.lost.Load(); e != nil {
+		return *e
+	}
+	return c.Device.Err()
 }
 
 var testCards atomic.Int32

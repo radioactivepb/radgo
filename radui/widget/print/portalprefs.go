@@ -6,24 +6,64 @@ package print
 // system.
 
 import (
+	"fmt"
 	"maps"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// gtkOrient, gtkSides and gtkCollate pair GTK's strings with Setup's
-// constants. GTK's duplex "horizontal" is CUPS DuplexNoTumble, binding
-// on the long edge.
+// The portal's two common backends don't agree on the strings. GTK's
+// (also GNOME's) writes "true" and "false", and its duplex "horizontal"
+// is CUPS DuplexNoTumble, turned over the long edge. KDE's writes "yes"
+// and "no" and means the short edge by "horizontal". Their orientations
+// differ too: GTK's page setup has "reverse-landscape" where its print
+// settings, and KDE in both, have "reverse_landscape".
 var (
 	gtkOrient = map[string]Orientation{
 		"portrait": Portrait, "landscape": Landscape,
 		"reverse_portrait": ReversePortrait, "reverse_landscape": ReverseLandscape,
 	}
 	gtkSides   = map[string]Duplex{"simplex": OneSided, "horizontal": LongEdge, "vertical": ShortEdge}
+	kdeSides   = map[string]Duplex{"simplex": OneSided, "horizontal": ShortEdge, "vertical": LongEdge}
 	gtkCollate = map[string]Collation{"true": Collated, "false": Uncollated}
+	kdeCollate = map[string]Collation{"yes": Collated, "no": Uncollated}
 )
 
-// gtkName is the GTK string for v in m, or "".
+// dialect is the strings one backend takes.
+func dialect(kde bool) (map[string]Duplex, map[string]Collation) {
+	if kde {
+		return kdeSides, kdeCollate
+	}
+	return gtkSides, gtkCollate
+}
+
+// kdeAnswered reports whether settings came from KDE's backend, going by
+// how they write yes; hint says it when they don't tell.
+func kdeAnswered(settings map[string]any, hint bool) bool {
+	for _, k := range []string{"use-color", "collate", "reverse"} {
+		switch settings[k] {
+		case "yes", "no":
+			return true
+		case "true", "false":
+			return false
+		}
+	}
+	return hint
+}
+
+// kdeAsked reports whether KDE's backend will get s: the desktop says,
+// in the form of XDG_CURRENT_DESKTOP, and without one the keys kept from
+// the last dialog do.
+func kdeAsked(desktop string, s *Setup) bool {
+	if desktop != "" {
+		return slices.Contains(strings.Split(desktop, ":"), "KDE")
+	}
+	return s != nil && s.Portal != nil && kdeAnswered(s.Portal.Settings, false)
+}
+
+// gtkName is the portal's string for v in m, or "".
 func gtkName[T comparable](m map[string]T, v T) string {
 	for name, got := range m {
 		if got == v {
@@ -35,9 +75,16 @@ func gtkName[T comparable](m map[string]T, v T) string {
 
 // setupFromPortal makes a Setup of the dialog's dictionaries. A key
 // moves into a field only when the field can say what it said; all
-// others, and values of an unexpected type, stay in Portal.
-func setupFromPortal(settings, pageSetup map[string]any) *Setup {
+// others, and values of an unexpected type, stay in Portal. kde is what
+// to take the strings for when they don't tell (kdeAnswered).
+func setupFromPortal(settings, pageSetup map[string]any, kde bool) *Setup {
 	st, ps := maps.Clone(settings), maps.Clone(pageSetup)
+	// JSON has no infinity or NaN, so a Setup must not hold one.
+	maps.DeleteFunc(ps, func(_ string, v any) bool {
+		f, ok := v.(float64)
+		return ok && (math.IsNaN(f) || math.IsInf(f, 0))
+	})
+	sides, collations := dialect(kdeAnswered(settings, kde))
 	s := &Setup{}
 	str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
 	// take moves m[k] into *dst if it is a non-empty string.
@@ -53,11 +100,11 @@ func setupFromPortal(settings, pageSetup map[string]any) *Setup {
 		s.Copies = n
 		delete(st, "n-copies")
 	}
-	if c, ok := gtkCollate[str(st, "collate")]; ok {
+	if c, ok := collations[str(st, "collate")]; ok {
 		s.Collate = c
 		delete(st, "collate")
 	}
-	if d, ok := gtkSides[str(st, "duplex")]; ok {
+	if d, ok := sides[str(st, "duplex")]; ok {
 		s.Duplex = d
 		delete(st, "duplex")
 	}
@@ -90,8 +137,8 @@ func setupFromPortal(settings, pageSetup map[string]any) *Setup {
 	bottom, bok := ps["MarginBottom"].(float64)
 	left, lok := ps["MarginLeft"].(float64)
 	right, rok := ps["MarginRight"].(float64)
-	if tok && bok && lok && rok {
-		s.Margins = &Margins{Top: top, Bottom: bottom, Left: left, Right: right}
+	if m := (Margins{Top: top, Bottom: bottom, Left: left, Right: right}); tok && bok && lok && rok && marginsOK(m) {
+		s.Margins = &m
 		for _, k := range []string{"MarginTop", "MarginBottom", "MarginLeft", "MarginRight"} {
 			delete(ps, k)
 		}
@@ -121,9 +168,9 @@ func setupFromPortal(settings, pageSetup map[string]any) *Setup {
 	return s
 }
 
-// portal is s as the dialog's two dictionaries: new maps, nil when
-// empty. s is not changed.
-func (s *Setup) portal() (settings, pageSetup map[string]any) {
+// portal is s as the dialog's two dictionaries, in the strings of KDE's
+// backend or of GTK's: new maps, nil when empty. s is not changed.
+func (s *Setup) portal(kde bool) (settings, pageSetup map[string]any) {
 	if s == nil {
 		return nil, nil
 	}
@@ -141,12 +188,18 @@ func (s *Setup) portal() (settings, pageSetup map[string]any) {
 	if n := s.copies(); n > 0 {
 		st["n-copies"] = strconv.Itoa(n)
 	}
-	put(st, "collate", gtkName(gtkCollate, s.Collate))
-	put(st, "duplex", gtkName(gtkSides, s.Duplex))
+	sides, collations := dialect(kde)
+	put(st, "collate", gtkName(collations, s.Collate))
+	put(st, "duplex", gtkName(sides, s.Duplex))
 	if o := gtkName(gtkOrient, s.Orientation); o != "" {
-		st["orientation"], ps["Orientation"] = o, o
+		st["orientation"] = o
+		if !kde {
+			o = strings.ReplaceAll(o, "_", "-")
+		}
+		ps["Orientation"] = o
 	}
-	if s.Paper.Name != "" || s.Paper.sized() {
+	w, h, sized := s.Paper.size()
+	if s.Paper.Name != "" || sized {
 		// Older paper keys would speak against the page setup, and a
 		// left-over name of another paper against the one chosen.
 		for _, k := range []string{"paper-format", "paper-width", "paper-height"} {
@@ -159,8 +212,12 @@ func (s *Setup) portal() (settings, pageSetup map[string]any) {
 	put(ps, "Name", s.Paper.Name)
 	put(ps, "DisplayName", s.Paper.DisplayName)
 	put(ps, "PPDName", s.Paper.PPDName)
-	if s.Paper.sized() {
-		ps["Width"], ps["Height"] = s.Paper.Width, s.Paper.Height
+	if sized {
+		ps["Width"], ps["Height"] = w, h
+		// Both backends pass over a size that has no name.
+		if s.Paper.Name == "" && s.Paper.PPDName == "" {
+			ps["Name"] = fmt.Sprintf("custom_%gx%gmm", w, h)
+		}
 	}
 	if m := s.Margins; m != nil && marginsOK(*m) {
 		ps["MarginTop"], ps["MarginBottom"] = m.Top, m.Bottom
@@ -189,7 +246,8 @@ func marginsOK(m Margins) bool {
 }
 
 // parseRanges reads GTK's page-ranges, such as "0-2,4" (from 0). It is
-// nil if any range is bad.
+// nil if any range is bad. (KDE's backend writes them from 0 too, but
+// as of 6.7 reads them from 1, so its dialog starts one page early.)
 func parseRanges(ranges string) []PageRange {
 	// Below MaxInt32, so that counting from 1 cannot overflow.
 	page := func(s string) (int, bool) {

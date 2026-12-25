@@ -125,7 +125,7 @@ var papers = []struct {
 	code int
 }{
 	{"na_letter", 1}, {"na_legal", 5}, {"iso_a3", 8}, {"iso_a4", 9},
-	{"iso_a5", 11}, {"iso_b5", 13}, {"na_executive", 7},
+	{"iso_a5", 11}, {"jis_b5", 13}, {"na_executive", 7},
 }
 
 // duplexModes pairs Setup's duplex modes with DMDUP_*: DMDUP_VERTICAL
@@ -182,10 +182,8 @@ func prefsFromSetup(s *Setup) devPrefs {
 			p.paper = pp.code
 		}
 	}
-	if p.paper == 0 && s.Paper.sized() {
-		if w, h := s.Paper.Width, s.Paper.Height; w*10 <= math.MaxInt16 && h*10 <= math.MaxInt16 {
-			p.paperW, p.paperL = int(math.Round(w*10)), int(math.Round(h*10))
-		}
+	if w, h, ok := s.Paper.size(); ok && p.paper == 0 && w*10 <= math.MaxInt16 && h*10 <= math.MaxInt16 {
+		p.paperW, p.paperL = int(math.Round(w*10)), int(math.Round(h*10))
 	}
 	return p
 }

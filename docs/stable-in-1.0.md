@@ -157,6 +157,7 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`sys/memfd`](../radlib/sys/memfd)
 - [`sys/mimeinfo`](../radlib/sys/mimeinfo)
 - [`sys/mpris`](../radlib/sys/mpris)
+- [`sys/notify`](../radlib/sys/notify)
 - [`sys/power`](../radlib/sys/power)
 - [`sys/proc`](../radlib/sys/proc)
 - [`sys/pty`](../radlib/sys/pty)

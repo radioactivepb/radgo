@@ -10,7 +10,8 @@ import (
 // TestCocoaEisuKanaE2E: with Japanese (Romaji) selected, Eisu commits the
 // word being composed and switches to Latin letters, and Kana switches
 // back (#494). It selects input sources system-wide and puts the user's
-// one back when it ends. The keys are posted NSEvents.
+// one back when it ends. The keys are made by CoreGraphics (pressCG): an
+// input method may not compose with NSEvents that a test makes itself.
 func TestCocoaEisuKanaE2E(t *testing.T) {
 	needE2E(t)
 	skip := ""
@@ -75,30 +76,43 @@ func eisuKana(t *testing.T) (skip string) {
 		return ""
 	}
 
-	num := int(cw.win.SendUint("windowNumber"))
-	tap := func(code uint16, chars string) []Event {
-		postKey(num, true, code, 0, chars)
-		postKey(num, false, code, 0, chars)
+	tap := func(code uint16) []Event {
+		pressCG(t, code, 0)
 		return pump(a, 300*time.Millisecond)
 	}
-	// modeKey taps Eisu or Kana with what the layout says it types.
-	modeKey := func(code uint16) []Event {
-		chars, ok := cw.b.keys.Translate(code, 0)
-		t.Logf("key code %d types %q (%v)", code, chars, ok)
-		return tap(code, chars)
-	}
 	// compose types keys and returns the preedit they leave.
-	compose := func(codes []uint16, chars string) (preedit string) {
-		for i, code := range codes {
-			for _, e := range findAll[IMEEvent](tap(code, chars[i:i+1])) {
+	compose := func(codes ...uint16) (preedit string) {
+		text := ""
+		for _, code := range codes {
+			evs := tap(code)
+			for _, e := range findAll[IMEEvent](evs) {
 				preedit = e.Preedit
 			}
+			for _, e := range findAll[TextEvent](evs) {
+				text += e.Text
+			}
+		}
+		if text != "" {
+			t.Logf("key codes %v typed %q past the input method", codes, text)
 		}
 		return preedit
 	}
+	// An input method that was not running yet takes a moment.
+	ready := false
+	for range 10 {
+		if ready = compose(0) != ""; ready {
+			tap(53) // Escape drops it
+			break
+		}
+		pump(a, 500*time.Millisecond)
+	}
+	if !ready {
+		t.Errorf("%s composes nothing", ja)
+		return ""
+	}
 	// commits checks that Eisu committed preedit and left Japanese.
 	commits := func(preedit string) {
-		evs := modeKey(eisu)
+		evs := tap(eisu)
 		commit, left := "", preedit
 		for _, e := range findAll[IMEEvent](evs) {
 			commit, left = commit+e.Commit, e.Preedit
@@ -131,15 +145,15 @@ func eisuKana(t *testing.T) (skip string) {
 		}
 	}
 
-	word := compose([]uint16{45, 34, 4, 31, 45, 5, 31}, "nihongo")
+	word := compose(45, 34, 4, 31, 45, 5, 31)
 	if word == "" || word == "nihongo" {
 		t.Errorf("typing nihongo composed %q", word)
 		return ""
 	}
 	commits(word)
 	typed := ""
-	for i, code := range []uint16{0, 11, 8} {
-		evs := tap(code, "abc"[i:i+1])
+	for _, code := range []uint16{0, 11, 8} {
+		evs := tap(code)
 		if e, ok := find[IMEEvent](evs); ok {
 			t.Errorf("after Eisu, typing still composes: %+v", e)
 		}
@@ -151,15 +165,15 @@ func eisuKana(t *testing.T) (skip string) {
 		t.Errorf("after Eisu typed %q, want abc", typed)
 	}
 
-	plainKey(kana, modeKey(kana))
+	plainKey(kana, tap(kana))
 	if got := tisCurrentID(); got != ja {
 		t.Errorf("after Kana the input source is %s, want %s", got, ja)
 	}
-	if again := compose([]uint16{0}, "a"); again != "あ" {
+	if again := compose(0); again != "あ" {
 		t.Errorf("after Kana, a composed %q, want あ", again)
 	} else {
 		commits(again)
-		plainKey(eisu, modeKey(eisu))
+		plainKey(eisu, tap(eisu))
 	}
 	return ""
 }

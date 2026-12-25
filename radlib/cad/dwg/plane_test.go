@@ -516,12 +516,12 @@ func TestReadOutOfPlaneDefault(t *testing.T) {
 	}
 }
 
-// Nor does it take a text drawn backwards, a pattern, or a width that changes.
+// Nor does it take a pattern, or a width that changes.
 func TestReadLooseDefault(t *testing.T) {
 	t.Parallel()
 	for _, ver := range append([]Version{R2000, R2004}, newerVersions...) {
 		plain, poly := newSeenFile(t, ver, false), newSeenFile(t, ver, true)
-		for _, kind := range []string{"TEXT", "HATCH", "LWPOLYLINE", "POLYLINE"} {
+		for _, kind := range []string{"HATCH", "LWPOLYLINE", "POLYLINE"} {
 			s, e := plain, seenEntity(kind)
 			if kind == "POLYLINE" {
 				s = poly

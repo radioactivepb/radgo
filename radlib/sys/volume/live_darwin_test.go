@@ -387,7 +387,7 @@ func TestLiveVolumeWatch(t *testing.T) {
 		part := ""
 		if livePlist(t, plist, &got) {
 			for _, e := range got.Entities {
-				if attached == point || len(e.Dev) < len(attached) {
+				if e.Dev != "" && (attached == point || len(e.Dev) < len(attached)) {
 					attached = e.Dev // the whole disk has the shortest name
 				}
 				if e.Mount == point {

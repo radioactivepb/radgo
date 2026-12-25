@@ -5,8 +5,10 @@ package recent
 // The live test of Add on Windows: the shortcut SHAddToRecentDocs puts in
 // the user's Recent folder, and what the shell reads in it (through
 // PowerShell), for a file in a uniquely named folder. The test removes
-// its shortcuts, its Jump List entry and its folders again. Run it with
-// RADLIB_RECENT_LIVE=1.
+// its shortcuts, its Jump List entry and its folders again. It never
+// deletes a Jump List file: those are shared with the shell. Windows may
+// keep the test files' names in its RecentDocs registry history, and a
+// full list may drop its oldest entries. Run it with RADLIB_RECENT_LIVE=1.
 
 import (
 	"bytes"
@@ -36,7 +38,7 @@ import (
 // its standard output, which it writes as UTF-8.
 func livePowerShell(script string, env ...string) ([]byte, error) {
 	script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';\n" +
-		"[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false;\n" + script
+		"try{[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false}catch{};\n" + script
 	var b []byte
 	for _, u := range utf16.Encode([]rune(script)) {
 		b = binary.LittleEndian.AppendUint16(b, u)
@@ -209,11 +211,9 @@ func TestLiveRecentWindows(t *testing.T) {
 			if !holds(path) {
 				continue
 			}
-			if before[path] {
-				t.Logf("Jump List file %s (there before) still names a test file", filepath.Base(path))
-			} else if err := os.Remove(path); err != nil {
-				t.Logf("remove: %v", err)
-			}
+			// The file may be the shell's own, with the user's pinned
+			// folders in it, so it is only reported.
+			t.Logf("Jump List file %s (there before: %v) still names a test file", filepath.Base(path), before[path])
 		}
 	})
 

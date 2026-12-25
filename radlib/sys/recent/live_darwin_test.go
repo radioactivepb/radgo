@@ -149,7 +149,7 @@ func livePump(d time.Duration) {
 }
 
 // liveSystemList returns the entries of the system-wide recent documents
-// list (the Apple menu's) whose path holds token, and removes them if
+// list (the Apple menu's) whose name holds token, and removes them if
 // remove is set. It uses the old LSSharedFileList functions.
 func liveSystemList(token string, remove bool) (found []string, note string) {
 	if token == "" || objc.Framework("CoreServices") != nil {
@@ -172,13 +172,14 @@ func liveSystemList(token string, remove bool) (found []string, note string) {
 	defer objc.CallFunc("CFRelease", snap)
 	items := objc.ID(snap).Items()
 	for _, item := range items {
-		// kLSSharedFileListNoUserInteraction | kLSSharedFileListDoNotMountVolumes
-		u, err := objc.CallFunc("LSSharedFileListItemCopyResolvedURL", item, uint32(3), objc.ID(0))
-		if err != nil || u == 0 {
+		// Only the names are read: resolving an entry would touch the
+		// user's own files and disks.
+		n, err := objc.CallFunc("LSSharedFileListItemCopyDisplayName", item)
+		if err != nil || n == 0 {
 			continue
 		}
-		p := objc.ID(u).Send("path").GoString()
-		objc.CallFunc("CFRelease", u)
+		p := objc.ID(n).GoString()
+		objc.CallFunc("CFRelease", n)
 		if !strings.Contains(p, token) {
 			continue
 		}
@@ -291,6 +292,8 @@ func TestLiveRecentDarwin(t *testing.T) {
 			t.Errorf("clearing the list: %v", err)
 		case r.Skip == "" && len(r.After) != 0:
 			t.Errorf("the list still holds %q after clearRecentDocuments:", r.After)
+		case r.Skip == "" && r.SystemNote != "read":
+			t.Errorf("the system's list may still name the test files (%s): look in the Apple menu", r.SystemNote)
 		}
 		// Only this test uses the identifier, so the files are all its own.
 		left, err := listFiles()

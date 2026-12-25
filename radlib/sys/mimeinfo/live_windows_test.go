@@ -27,7 +27,7 @@ import (
 // writes as UTF-8.
 func livePowerShell(script string, env ...string) ([]byte, error) {
 	script = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';\n" +
-		"[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false;\n" + script
+		"try{[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false}catch{};\n" + script
 	var b []byte
 	for _, u := range utf16.Encode([]rune(script)) {
 		b = binary.LittleEndian.AppendUint16(b, u)

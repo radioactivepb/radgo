@@ -5,7 +5,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -243,6 +245,13 @@ func front(hwnd uintptr) bool {
 // start starts the window in a mode; stop closes it.
 func start(exe, mode string) (hwnd uintptr, stop func(), err error) {
 	cmd := exec.Command(exe, "-mode", mode)
+	if mode == "edge" {
+		dir, _ := os.MkdirTemp("", "edge")
+		page, _ := filepath.Abs("pictures.html")
+		cmd = exec.Command(`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+			"--user-data-dir="+dir, "--no-first-run", "--no-default-browser-check",
+			"--app=file:///"+filepath.ToSlash(page))
+	}
 	if mode == "control" {
 		cmd = exec.Command("pwsh", "-NoProfile", "-STA", "-File", exe)
 	}

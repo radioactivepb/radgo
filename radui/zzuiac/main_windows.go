@@ -201,6 +201,11 @@ func run(appFirst, narrator bool) error {
 	var hwnd uintptr
 	startApp := func() error {
 		exe, mode := `.\zzsr.exe`, "terminal"
+		if pictures == "edge" {
+			exe, mode = "msedge", "edge"
+		} else if pictures != "" {
+			exe, mode = `.\zz436.exe`, "pictures"
+		}
 		if control {
 			exe, mode = `control.ps1`, "control"
 		}
@@ -246,6 +251,10 @@ func run(appFirst, narrator bool) error {
 	if narrator {
 		where("first")
 	}
+	if pictures != "" {
+		walk(hwnd)
+		return nil
+	}
 	if control {
 		listen("control", hwnd)
 		return nil
@@ -275,6 +284,36 @@ func run(appFirst, narrator bool) error {
 var cleanups []func()
 
 var control bool
+
+var pictures string
+
+// walk moves through the two pictures' text with the arrows and prints
+// what Narrator says of each step.
+func walk(hwnd uintptr) {
+	if !isFront(hwnd) {
+		say("walk: the window is NOT in front")
+		return
+	}
+	const up, down, right, home = 0x26, 0x28, 0x27, 0x24
+	step := func(name string, vk uint16) {
+		if !isFront(hwnd) {
+			say("walk: the window is NOT in front")
+			return
+		}
+		send(vk, keyExtended)
+		send(vk, keyExtended|keyUp)
+		time.Sleep(2500 * time.Millisecond)
+		say("RESULT walk %s: %q", name, said())
+	}
+	step("Down", down)
+	step("Down", down)
+	step("Up", up)
+	step("Up", up)
+	step("Home", home)
+	for range 10 {
+		step("Right", right)
+	}
+}
 
 // where says what Narrator said last, and what it says for Narrator+Tab,
 // its "read the current item".
@@ -316,6 +355,7 @@ func main() {
 	appFirst := flag.Bool("appfirst", false, "start the program before the client")
 	narrator := flag.Bool("narrator", false, "turn Narrator on as well")
 	flag.BoolVar(&control, "control", false, "watch control.ps1, a WPF window, instead")
+	flag.StringVar(&pictures, "pictures", "", "walk two pictures in edge or radgo instead")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

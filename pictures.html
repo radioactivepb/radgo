@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Check 436</title></head>
+<body>
+<div id="e" contenteditable="true" role="textbox" aria-multiline="true" aria-label="edit">
+<p>Before <img alt="A red kite" width="32" height="32" src="data:image/gif;base64,R0lGODlhAQABAIAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="> after</p>
+<p><img alt="A blue boat" width="32" height="32" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAA/wAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=="></p>
+<p>The last line</p>
+</div>
+<script>
+const e = document.getElementById('e');
+addEventListener('load', () => {
+  e.focus();
+  getSelection().collapse(e.querySelector('p').firstChild, 0);
+});
+</script>
+</body></html>

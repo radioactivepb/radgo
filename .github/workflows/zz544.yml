@@ -21,6 +21,7 @@ jobs:
         run: |
           go build -ldflags -H=windowsgui -o zzsr.exe ./radui/zzsr
           go build -o zzuiac.exe ./radui/zzuiac
+          go build -ldflags -H=windowsgui -o zz436.exe ./radui/zz436
       - name: what is here
         shell: pwsh
         run: |
@@ -30,12 +31,10 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
-          foreach ($a in @(@('-control', '-appfirst'), @('-control'), @('-appfirst'), @())) {
-            $n++
-            "=================== run $n narrator $a"
-            $env:RADUI_UIA_LOG = "$PWD\uia-$n.log"
-            ./zzuiac.exe -narrator @a | Select-String 'RESULT|scenario|front|Narrator last|Narrator\+Tab|Narrator running|client: notification "(control|The answer)' | ForEach-Object { "$_" }
-            Get-Process zzsr, Narrator, pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+          foreach ($p in @('edge', 'radgo')) {
+            "=================== pictures $p"
+            ./zzuiac.exe -narrator -pictures $p | Select-String 'RESULT|scenario|front|Narrator' | ForEach-Object { "$_" }
+            Get-Process zz436, Narrator, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep 3
           }
           exit 0

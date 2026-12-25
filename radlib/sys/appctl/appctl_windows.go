@@ -16,6 +16,7 @@ var (
 	user32 = win32.NewDLL("user32.dll")
 
 	procEnumWindows              = user32.Proc("EnumWindows")
+	procGetClassNameW            = user32.Proc("GetClassNameW")
 	procGetWindowThreadProcessId = user32.Proc("GetWindowThreadProcessId")
 	procIsWindow                 = user32.Proc("IsWindow")
 	procIsWindowVisible          = user32.Proc("IsWindowVisible")
@@ -48,14 +49,28 @@ var enumCallback = sync.OnceValue(func() uintptr {
 	return syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 		var pid uint32
 		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid == enum.pid {
+		if pid == enum.pid && !isConsole(hwnd) {
 			enum.found = append(enum.found, hwnd)
 		}
 		return 1
 	})
 })
 
-// windowsOf returns the top-level windows of pid, hidden ones too.
+// isConsole reports a console's window. Windows names the console program
+// as its owner, though it is not the program's own: closing it would end
+// the program, and everything else in the console, without asking.
+func isConsole(hwnd uintptr) bool {
+	var class [32]uint16
+	n, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	switch syscall.UTF16ToString(class[:n]) {
+	case "ConsoleWindowClass", "PseudoConsoleWindow":
+		return true
+	}
+	return false
+}
+
+// windowsOf returns the top-level windows of pid, hidden ones too, but not
+// a console's.
 func windowsOf(pid int) []uintptr {
 	cb := enumCallback()
 	enum.Lock()
@@ -70,15 +85,9 @@ func windowsOf(pid int) []uintptr {
 // errGone is the answer of a window that closed while it was asked.
 var errGone = errors.New("appctl: the window is gone")
 
-// send sends msg to a window and waits for the result until ctx's
-// deadline.
-func send(ctx context.Context, window uintptr, msg uint32, wParam, lParam uintptr) (uintptr, error) {
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	deadline, _ := ctx.Deadline()
-	ms := max(time.Until(deadline).Milliseconds(), 1)
-	ms = min(ms, 0x7fffffff)
+// send sends msg to a window and waits for the result until deadline.
+func send(deadline time.Time, window uintptr, msg uint32, wParam, lParam uintptr) (uintptr, error) {
+	ms := min(max(time.Until(deadline).Milliseconds(), 1), 0x7fffffff)
 	var result uintptr
 	r, _, err := procSendMessageTimeoutW.Call(window, uintptr(msg), wParam, lParam,
 		0 /* SMTO_NORMAL */, uintptr(ms), uintptr(unsafe.Pointer(&result)))
@@ -100,13 +109,17 @@ type answer struct {
 }
 
 // sendAll sends msg to every window at once, so that windows that do not
-// answer cost one wait and not one each. The channel gets one answer a
-// window.
-func sendAll(ctx context.Context, windows []uintptr, msg uint32, wParam uintptr) <-chan answer {
+// answer cost one wait and not one each. A send that has not started when
+// stop returns an error is left out. The channel gets one answer a window.
+func sendAll(deadline time.Time, stop func() error, windows []uintptr, msg uint32, wParam uintptr) <-chan answer {
 	answers := make(chan answer, len(windows))
 	for _, w := range windows {
 		go func() {
-			r, err := send(ctx, w, msg, wParam, endSessionClose)
+			if err := stop(); err != nil {
+				answers <- answer{err: err}
+				return
+			}
+			r, err := send(deadline, w, msg, wParam, endSessionClose)
 			answers <- answer{r, err}
 		}()
 	}
@@ -129,7 +142,8 @@ func askQuit(ctx context.Context, pid int) error {
 	// Every answer is waited for, so that no window is asked after it was
 	// told to stay.
 	var failed error
-	answers := sendAll(ctx, windows, wmQueryEndSession, 0)
+	deadline, _ := ctx.Deadline() // run gave it one
+	answers := sendAll(deadline, ctx.Err, windows, wmQueryEndSession, 0)
 	for range windows {
 		select {
 		case a := <-answers:
@@ -147,14 +161,17 @@ func askQuit(ctx context.Context, pid int) error {
 			return fmt.Errorf("appctl: quit process %d: %w", pid, ctx.Err())
 		}
 	}
+	if failed == nil {
+		failed = ctx.Err() // it may have ended with the last answer
+	}
 	if failed != nil {
 		stay()
 		return fmt.Errorf("appctl: quit process %d: %w", pid, failed)
 	}
 
 	// All agreed. From here the request has gone out, so failures and the
-	// end of ctx are not errors.
-	answers = sendAll(ctx, windows, wmEndSession, 1)
+	// end of ctx are not errors, and every window is told even if ctx ends.
+	answers = sendAll(deadline, func() error { return nil }, windows, wmEndSession, 1)
 ending:
 	for range windows {
 		select {

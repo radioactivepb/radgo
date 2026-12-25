@@ -579,6 +579,20 @@ func dispatch(i ifaceIndex, slot int, this uintptr, words []uintptr) (r uintptr)
 	if o.dead.Load() && !m.identity {
 		return uintptr(uiaEElementNotAvailable)
 	}
+	if zzV == "text" && (i == uiText || i == uiTextRange) && m.name != "QueryInterface" && m.name != "AddRef" && m.name != "Release" {
+		span := func() string {
+			if q, ok := o.impl.(*uiaRange); ok {
+				q.mu.Lock()
+				defer q.mu.Unlock()
+				return fmt.Sprintf("[%d,%d]", q.start, q.end)
+			}
+			return ""
+		}
+		before := span()
+		ret := m.fn(o, &a)
+		zzLog("text %p %s %s %v -> %s %#x", o, m.name, before, words, span(), ret)
+		return ret
+	}
 	return m.fn(o, &a)
 }
 

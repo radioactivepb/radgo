@@ -372,6 +372,7 @@ func rangeEnclosing(o *comObject, a *callArgs) uintptr {
 	if in := partsIn(rc.tx, rc.bs, rc.be); len(in) == 1 && in[0].start <= rc.bs && rc.be <= in[0].end && rc.c.s.node(in[0].id) != nil {
 		id = in[0].id
 	}
+	zzLog("text %p enclosing is node %d (text node %d)", o, id, r.id)
 	give(a, 0, r.w.objFor(rc.c.s, id), uiSimple)
 	return uintptr(sOK)
 }
@@ -399,6 +400,7 @@ func rangeChildren(o *comObject, a *callArgs) uintptr {
 			objs = append(objs, q)
 		}
 	}
+	zzLog("text %p children %d", o, len(objs))
 	return giveRanges(a, 0, objs...)
 }
 

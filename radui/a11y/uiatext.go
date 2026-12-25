@@ -770,6 +770,7 @@ func rangeGetText(o *comObject, a *callArgs) uintptr {
 	if limit >= 0 && en-st > int(limit) {
 		en = st + int(limit)
 	}
+	zzLog("text %p is %q", o, rc.s[u16ToByte(rc.s, st):u16ToByte(rc.s, en)])
 	b := newBSTR(rc.s[u16ToByte(rc.s, st):u16ToByte(rc.s, en)])
 	if b == 0 {
 		return uintptr(eOutOfMemory)

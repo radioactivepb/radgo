@@ -70,6 +70,9 @@ type RunOptions struct {
 // their toplevel's Root, events for no window to every Root; a close
 // request for a window no Root owns closes it), then OnTick, then
 // Step(nil) for every Root, sleeping until the earliest Root.Deadline.
+// On Windows, while a screen reader listens, a new window's Root also has
+// a Step(nil) before the next sleep, so its first frame can come before
+// the first OnTick (#317).
 func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error {
 	return runLoop(ctx, app, opt, roots)
 }
@@ -125,6 +128,17 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		}
 	}()
 	for app.Running() && !s.quit {
+		if accessOpensAtOnce && acc != nil && acc.listening() {
+			// A window not drawn yet gets its first frame and tree before
+			// the Poll in which Windows asks for them (#317).
+			for _, r := range s.roots {
+				if !r.stepped {
+					if err := r.Step(nil); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		timeout := time.Duration(-1)
 		for _, r := range s.roots {
 			if d := r.Deadline(); d >= 0 && (timeout < 0 || d < timeout) {
@@ -222,6 +236,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 //	return app.Err()
 func (r *Root) Step(ev window.Event) error {
 	if ev == nil {
+		r.stepped = true
 		if r.hostClosed() {
 			if !r.tasksOff {
 				r.cancelTasks() // closed some other way than closeHost

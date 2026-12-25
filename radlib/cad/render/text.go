@@ -88,7 +88,10 @@ func (p *plotter) text(e *drawing.Text) {
 	if !ok {
 		return
 	}
-	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle))
+	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle), p.check)
+	if p.err != nil {
+		return
+	}
 	pl, ok := placeText(e, width)
 	if !ok {
 		return

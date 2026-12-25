@@ -1006,7 +1006,7 @@ t, _ := tray.New(ctx, &tray.Options{ID: "org.example.App", Icon: "mail-unread", 
 	Menu: []*tray.MenuItem{{Label: "Quit", OnClick: quit}}})
 
 // A global shortcut, deep links, start at login.
-hk, _ := hotkey.Register(ctx, hotkey.Options{}, hotkey.Hotkey{ID: "show", Description: "Show", Keys: "Super+Shift+E"})
+hk, _ := hotkey.Register(ctx, nil, hotkey.Hotkey{ID: "show", Description: "Show", Keys: "Super+Shift+E"})
 assoc.Register(ctx, assoc.App{ID: "org.example.App", Name: "Example"}, assoc.Types{Schemes: []string{"example"}})
 autostart.Enable(ctx, autostart.App{ID: "org.example.App", Args: []string{"--minimized"}})
 

@@ -65,6 +65,7 @@ type SpinBox struct {
 	press   int // +1 or -1 while an arrow is held
 	hot     int // arrow under the pointer
 	repeat  func()
+	wheel   scrollSteps
 	invalid bool
 	nf      *spinFmt
 	vmsg    fieldMsg          // the validation message (SetError)
@@ -367,10 +368,8 @@ func (s *SpinBox) Event(e Event) bool {
 		}
 	case PointerScroll:
 		if s.field.Focused() && pe.Scroll.Y != 0 {
-			if pe.Scroll.Y < 0 {
-				s.stepBy(1)
-			} else {
-				s.stepBy(-1)
+			if n := s.wheel.take(pe); n != 0 {
+				s.stepBy(float64(-n))
 			}
 			return true
 		}

@@ -76,7 +76,8 @@ type Calendar struct {
 	year   int
 	month  time.Month
 	loc    *time.Location
-	hover  int                 // cell index, calPrev, calNext, or -1
+	hover  int // cell index, calPrev, calNext, or -1
+	wheel  scrollSteps
 	bound  bindSlot[time.Time] // BindSelected
 
 	names *calNames
@@ -689,10 +690,8 @@ func (c *Calendar) Event(e Event) bool {
 			}
 			return true
 		case PointerScroll:
-			if e.Scroll.Y > 0 {
-				c.step(1)
-			} else if e.Scroll.Y < 0 {
-				c.step(-1)
+			for n := c.wheel.take(e); n != 0; n -= sign(n) {
+				c.step(sign(n))
 			}
 			return true
 		}

@@ -35,6 +35,7 @@ func TestScanRegistered(t *testing.T) {
 	dir := filepath.Join(tmp, "dir")
 	inDir := fontCopy(t, "dejavu-subset.ttf", filepath.Join(dir, "in.ttf"))
 	again := fontCopy(t, "dejavu-subset.ttf", filepath.Join(tmp, "a-package", "in.ttf"))
+	far := fontCopy(t, "inter-subset.otf", filepath.Join(tmp, "far", "far.ttf"))
 	text := filepath.Join(tmp, "package", "font.fon")
 	fontCopy(t, "inter-subset.otf", text)
 
@@ -45,7 +46,8 @@ func TestScanRegistered(t *testing.T) {
 			pkg, pkg, inDir, again,
 			filepath.Join(tmp, "gone", "old.ttf"), // left by an update
 			"arial.ttf", "", text, tmp,
-			`\\server\share\far.ttf`,
+			// A network path, written with forward slashes.
+			`\\server\share\far.ttf`, "/" + filepath.ToSlash(far),
 		}
 	}
 

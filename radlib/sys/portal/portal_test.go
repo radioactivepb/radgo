@@ -31,6 +31,7 @@ type fakePortal struct {
 	bus     *dbus.Conn
 	v1      atomic.Bool // Settings version 1: no ReadOne
 	empty   atomic.Bool // answer every call with an empty reply
+	bare    atomic.Bool // no appearance settings, as some desktops
 	mu      sync.Mutex
 	calls   []fakeCall
 	closed  []string // request paths closed by the client
@@ -96,6 +97,13 @@ func (f *fakePortal) serve(owned chan bool) {
 				continue
 			}
 			var v any
+			if f.bare.Load() {
+				// The answer of xdg-desktop-portal 1.18 for a key the
+				// desktop's backends don't have (contrast on KDE 5.27 and
+				// GNOME 46, accent-color on GNOME 46).
+				f.bus.ReplyError(m, "org.freedesktop.portal.Error.NotFound")
+				continue
+			}
 			switch vs[0].(string) + " " + vs[1].(string) {
 			case "org.freedesktop.appearance color-scheme":
 				v = dbus.Variant{Sig: "u", Value: f.scheme}
@@ -411,6 +419,159 @@ func TestInhibitClose(t *testing.T) {
 	}
 }
 
+// A desktop without an appearance key has no preference; it is not an
+// error.
+func TestSettingsMissing(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	f.bare.Store(true)
+	p, err := Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	if cs, err := p.ColorScheme(ctx); err != nil || cs != NoPreference {
+		t.Errorf("color scheme %v %v", cs, err)
+	}
+	if _, _, _, ok, err := p.AccentColor(ctx); err != nil || ok {
+		t.Errorf("accent %v %v", ok, err)
+	}
+	if hc, err := p.HighContrast(ctx); err != nil || hc {
+		t.Errorf("contrast %v %v", hc, err)
+	}
+	var e *Error
+	if _, err := p.Setting(ctx, "org.freedesktop.appearance", "contrast"); !errors.As(err, &e) {
+		t.Errorf("Setting: %v", err)
+	}
+}
+
+// KDE's dialog, given current_file alone, suggests the name without its
+// extension, so the name goes along. A Filter with nothing in it, which
+// xdg-desktop-portal refuses ("invalid filter: no filters"), asks for
+// every file.
+func TestSaveNameAndEmptyFilter(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name, file string
+		want       any
+	}{
+		{"", "/tmp/b ü %20#.txt", "b ü %20#.txt"},
+		{"new.txt", "/tmp/old.txt", "new.txt"},
+		{"", "/tmp/\xff.txt", nil},
+		{"", "", nil},
+	} {
+		if _, err := p.SaveFile(ctx, nil, tc.name, tc.file); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.lastCall().opts["current_name"]; got != tc.want {
+			t.Errorf("SaveFile(%q, %q): current_name %#v, want %#v", tc.name, tc.file, got, tc.want)
+		}
+	}
+	if _, err := p.OpenFile(ctx, &FileOptions{Filters: []Filter{{Name: "All files"}}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{[]any{"All files", []any{[]any{uint32(0), "*"}}}}
+	if got := f.lastCall().opts["filters"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("filters %#v", got)
+	}
+}
+
+// A portal that exits or restarts while a dialog is open never sends
+// that request's Response: the call must end rather than wait for ever.
+func TestPortalGone(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.OpenFile(ctx, &FileOptions{Title: "hang"})
+		done <- err
+	}()
+	for deadline := time.Now().Add(testutil.Scale(5 * time.Second)); ; time.Sleep(10 * time.Millisecond) {
+		f.mu.Lock()
+		n := len(f.pending)
+		f.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the request never arrived")
+		}
+	}
+	f.bus.Close()
+	if err := <-done; !errors.Is(err, ErrUnavailable) {
+		t.Errorf("portal gone: %v", err)
+	}
+}
+
+// The same when the portal is replaced as soon as it has taken the
+// request, before the caller can ask the bus anything: the new one knows
+// nothing of it.
+func TestPortalReplacedAtOnce(t *testing.T) {
+	startBus(t)
+	own := func(flags uint32) *dbus.Conn {
+		c, err := dbus.Dial()
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		t.Cleanup(func() { c.Close() })
+		if _, err := c.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+			"RequestName", "su", false, busName, flags); err != nil {
+			t.Error(err)
+		}
+		return c
+	}
+	old := own(1 | 4) // allows its replacement
+	p, err := Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	replaced := make(chan struct{})
+	go func() {
+		defer close(replaced)
+		for {
+			m, err := old.Read()
+			if err != nil {
+				return
+			}
+			if m.Type != dbus.MethodCall {
+				continue
+			}
+			vs, err := m.Values()
+			if err != nil || len(vs) != 3 {
+				t.Error("bad call:", vs, err)
+				return
+			}
+			token, _ := vs[2].(map[string]any)["handle_token"].(string)
+			own(2 | 4) // replaces the old one
+			old.ReplyValues(m, "o", p.prefix+token)
+			return
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(5*time.Second))
+	defer cancel()
+	if _, err := p.OpenFile(ctx, &FileOptions{}); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("portal replaced: %v", err)
+	}
+	<-replaced
+}
+
 // A Response whose body is not (ua{sv}) is not a success.
 func TestBadResponse(t *testing.T) {
 	startBus(t)
@@ -561,5 +722,44 @@ func TestOptionsPointers(t *testing.T) {
 	if got := opts("RequestBackground", err); got["autostart"] != true || got["reason"] != "sync" ||
 		f.lastCall().parent != "x11:2" || !bg || !auto {
 		t.Errorf("RequestBackground: sent %v, got %v %v", got, bg, auto)
+	}
+}
+
+// A watch function may make a request: the answer must not wait for the
+// function to return.
+func TestRequestInsideWatch(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(10*time.Second))
+	defer cancel()
+	p, err := Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	got := make(chan error, 2)
+	ask := func() {
+		ctx, cancel := context.WithTimeout(ctx, testutil.Scale(3*time.Second))
+		defer cancel()
+		got <- p.OpenURI(ctx, "", "https://example.org/", false)
+	}
+	defer p.Watch(func(string, string, any) { ask() })()
+	stop, err := p.WatchNetwork(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	f.bus.EmitValues(objPath, ifSettings, "SettingChanged", "ssv", "org.freedesktop.appearance", "color-scheme", dbus.Variant{Sig: "u", Value: uint32(2)})
+	f.bus.EmitValues(objPath, ifNetworkMonitor, "changed", "")
+	for range 2 {
+		select {
+		case err := <-got:
+			if err != nil {
+				t.Fatalf("a request inside a watch function: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("no answer")
+		}
 	}
 }

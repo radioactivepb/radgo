@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/frozen"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
@@ -40,7 +41,7 @@ type place struct {
 // placed is a picture that was at a place.
 type placed struct {
 	*picture
-	frozen uint64 // Surface.Frozen when all of it was read
+	frozen uint64 // frozen.Of when all of it was read
 }
 
 func placeOf(s *gfx.Surface) place {
@@ -141,10 +142,10 @@ func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *pictu
 		return x
 	}
 	p.mu.Lock()
-	x, frozen := usable()
-	if now := s.Frozen(); x == nil || now != 0 {
+	x, promise := usable()
+	if now := frozen.Of(s); x == nil || now != 0 {
 		defer p.mu.Unlock()
-		if x == nil || now != frozen {
+		if x == nil || now != promise {
 			return nil // to be read as a whole, for the next time
 		}
 		return use(x)

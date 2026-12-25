@@ -38,7 +38,8 @@ type Options struct {
 	// image has beyond 32 times its compressed size counts.
 	// A negative value or math.MaxInt64 means no limit, for trusted files
 	// only: a zip entry of a few KiB can then decompress to more bytes
-	// than memory holds. With any other value, a file whose XML has more
+	// than memory holds, and the totals on what repeated table cells and
+	// link targets may add up to are lifted too. With any other value, a file whose XML has more
 	// nodes (elements and runs of text) than 524,288 plus 32 for each of
 	// its bytes fails with ErrTooLarge; documents are far below that.
 	MaxPartSize int64
@@ -93,7 +94,7 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	p.opt.MaxPartSize = maxPartSize(&p.opt)
 	p.imageLeft = p.opt.MaxPartSize
 	p.nodesLeft = opc.NodeBudget(size)
-	if p.opt.MaxPartSize == math.MaxInt64-1 {
+	if p.unlimited() {
 		p.nodesLeft = math.MaxInt // no limit
 	}
 	var head [4]byte
@@ -323,6 +324,10 @@ func length(s string) float64 {
 	}
 	return 0
 }
+
+// unlimited reports whether Options asked for no limit, which lifts the
+// fixed totals too.
+func (p *pkg) unlimited() bool { return p.opt.MaxPartSize == math.MaxInt64-1 }
 
 // maxPartSize returns the part limit in effect: math.MaxInt64-1 for no
 // limit, so that a part can be read with one byte more.

@@ -34,6 +34,14 @@ func TestParsePathData(t *testing.T) {
 		{"M1.5.5.5.5", "M 1.5,0.5;L 0.5,0.5;"},
 		{"M0 0 1e1 0", "M 0,0;L 10,0;"},
 		{"M0 0Q10 0 10 10T20 20", "M 0,0;Q 10,0 10,10;Q 10,20 20,20;"},
+		// A comma may stand between the numbers of a command and those of
+		// the same command again.
+		{"m1,2c1,0,2,0,3,1,1,0,2,0,3,1", "M 1,2;C 2,2 3,2 4,3;C 5,3 6,3 7,4;"},
+		{"M0,0,1,1,2,2 , 3,3", "M 0,0;L 1,1;L 2,2;L 3,3;"},
+		{"M0 0A0 1 0 0 1 2,0,0,1,0,0,1,4,0z", "M 0,0;L 2,0;L 4,0;Z;"},
+		{"M0 0H1,2V3,4,L5 6,z", "M 0,0;L 1,0;L 2,0;L 2,3;L 2,4;L 5,6;Z;"},
+		{"M0 0L1 1,,2 2", "M 0,0;L 1,1;!"},
+		{"M,0 0", "!"},
 		// An error keeps what came before it.
 		{"M0 0L10 0L", "M 0,0;L 10,0;!"},
 		{"L10 0", "!"},
@@ -299,5 +307,30 @@ func TestNestedReferenceBombs(t *testing.T) {
 	doc, _ := ParseString(masks30, nil)
 	if r, g, b, a := doc.Rasterize(200, 200).At(50, 50).RGBA(); r>>8 != 0 || g>>8 != 128 || b>>8 != 0 || a>>8 != 255 {
 		t.Errorf("masked pixel: %d %d %d %d", r>>8, g>>8, b>>8, a>>8)
+	}
+}
+
+// SVG allows bare numbers for the stroke's lengths in style sheets and style
+// attributes, where CSS otherwise wants a unit.
+func TestStrokeNumbersInCSS(t *testing.T) {
+	const want = "{3 [4 5 1.5 4 5 1.5] 2}"
+	for _, src := range []string{
+		`<path style="stroke-width:3;stroke-dasharray:4 5,1.5;stroke-dashoffset:2"`,
+		`<path style="stroke-width:3px;stroke-dasharray:4px 5,1.5px;stroke-dashoffset:2px"`,
+		`<style>.st0{stroke-width:3;stroke-dasharray:4,5 1.5;stroke-dashoffset:2}</style><path class="st0"`,
+		`<path stroke-width="3" stroke-dasharray="4 5 1.5" stroke-dashoffset="2"`,
+	} {
+		d, err := ParseString(`<svg xmlns="http://www.w3.org/2000/svg">`+src+` stroke="red" d="M0 0H9"/></svg>`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := d.Root.Children[0].(*Group).Children[0].(*Path).Stroke.StrokeStyle
+		if got := fmt.Sprint(struct {
+			w    float64
+			dash []float64
+			off  float64
+		}{s.Width, s.Dash, s.DashOffset}); got != want {
+			t.Errorf("%s: %s, want %s", src, got, want)
+		}
 	}
 }

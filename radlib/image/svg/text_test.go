@@ -120,6 +120,12 @@ func TestTextWhiteSpace(t *testing.T) {
 		{`<text xml:space="preserve">  a  b </text>`, "  a  b "},
 		{`<text>a<tspan xml:space="preserve">  b  </tspan>c</text>`, "a  b  c"},
 		{`<text><tspan>a </tspan><tspan> b</tspan></text>`, "a b"},
+		{`<text>a<tspan> b</tspan></text>`, "a b"},
+		{`<text>a<tspan> </tspan><tspan> </tspan>b<tspan> </tspan></text>`, "a b"},
+		{`<text xml:space="preserve">a <tspan xml:space="default"> </tspan>b</text>`, "a  b"},
+		{`<text>a <tspan xml:space="preserve"> b</tspan></text>`, "a  b"},
+		{`<text> <tspan xml:space="preserve"> a </tspan> </text>`, " a "},
+		{`<text>a <tspan display="none">x</tspan> b</text>`, "a xb"},
 	}
 	for _, tc := range tests {
 		gs := textGroups(buildText(t, tc.body, nil))
@@ -456,11 +462,11 @@ func TestTextSyntheticOblique(t *testing.T) {
 }
 
 func TestTextS5ReviewFixes(t *testing.T) {
-	// As in resvg, textLength applies to the element's own characters:
-	// the tspan keeps its width.
+	// textLength is that of all the text of an element, less than a pixel of
+	// which is beside the letters here.
 	plain := textBounds(t, buildText(t, `<text x="10" y="50">ab<tspan>cd</tspan></text>`, nil))
 	b := textBounds(t, buildText(t, `<text x="10" y="50" textLength="150">ab<tspan>cd</tspan></text>`, nil))
-	if b.W < 150 || plain.W > 50 {
+	if b.W < 146 || b.W > 150 || plain.W > 50 {
 		t.Errorf("textLength: width %v (plain %v)", b.W, plain.W)
 	}
 	// Two runs: the leading and the trailing space both go.
@@ -628,4 +634,23 @@ func mustPath(t *testing.T, d string) *gfx.Path {
 		t.Fatalf("path %q", d)
 	}
 	return p
+}
+
+// TestTextAfterPath: text after a <textPath> goes on at the path's end,
+// however far along it the characters got.
+func TestTextAfterPath(t *testing.T) {
+	for _, tc := range []struct {
+		name, attrs string
+		x           float64
+	}{{"start", "", 200}, {"offset", `startOffset="50"`, 200}, {"other side", `side="right"`, 20}} {
+		d := buildText(t, `<defs><path id="p" d="M20 60H200"/></defs><text><textPath href="#p" `+tc.attrs+`>H</textPath><tspan fill="red">H</tspan></text>`, nil)
+		gs := textGroups(d)
+		if len(gs) != 1 || len(gs[0].Children) != 2 {
+			t.Fatalf("%s: %d groups", tc.name, len(gs))
+		}
+		b := gs[0].Children[1].(*Path).Data.Bounds()
+		if b.X < tc.x || b.X > tc.x+4 || math.Abs(b.Y+b.H-60) > 0.5 {
+			t.Errorf("%s: the text after the path is at %+v, want it at %v, 60", tc.name, b, tc.x)
+		}
+	}
 }

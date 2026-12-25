@@ -239,36 +239,23 @@ func swapWords(b []byte, w int) []byte {
 	return out
 }
 
-// matchMagic returns the type and priority of the highest-priority
-// section that matches data. Among matches of that priority it prefers
-// one that a glob type is a kind of.
-func (db *DB) matchMagic(data []byte, globs []string) (string, int, bool) {
+// matchMagic returns the type and priority of the first section that
+// matches data, highest priority first and then in load order, as GIO's
+// lookup does (the file name plays no part here).
+func (db *DB) matchMagic(data []byte) (string, int, bool) {
 	if len(data) == 0 {
 		return "", 0, false
 	}
 	budget := magicBudget
-	found, pri := "", -1
 	for i := range db.magic {
-		s := &db.magic[i]
-		if s.priority < pri || budget <= 0 {
+		if budget <= 0 {
 			break
 		}
-		if !s.match(data, &budget) {
-			continue
-		}
-		if found == "" {
-			found, pri = s.mime, s.priority
-			if len(globs) == 0 {
-				break
-			}
-		}
-		for _, g := range globs {
-			if db.IsA(g, s.mime) {
-				return s.mime, s.priority, true
-			}
+		if s := &db.magic[i]; s.match(data, &budget) {
+			return s.mime, s.priority, true
 		}
 	}
-	return found, pri, found != ""
+	return "", 0, false
 }
 
 func (s *section) match(data []byte, budget *int) bool {

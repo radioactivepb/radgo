@@ -341,6 +341,13 @@
 // drop until macOS clears the temporary folder. PLAN.md phase 4 lists
 // what the macOS backend does and doesn't do yet.
 //
+// Command-` and Command-Shift-` go to the app's next and previous window
+// there, as in every Mac app, and the app does not get those presses. It
+// gets them while it has one window only, while a shortcut is being
+// recorded, and when an item of its menu bar (SetMenu) has that shortcut.
+// The keys are the ones macOS has by default, not ones the user put in
+// their place in System Settings.
+//
 // The Windows backend is experimental: it is newer than the others, and
 // some of it has no test on real Windows, as said above and below. That is
 // about how it behaves; its API is the one that all systems share. Each

@@ -45,7 +45,7 @@ func faceNames(t *testing.T, fonts FontSource, css, family, attrs, text string) 
 		t.Fatal(err)
 	}
 	n := 0
-	c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, nil), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
+	c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
 	s := c.st.style(root.Children[1], c.st.style(root, nil))
 	n = 1000
 	d := c.collectText(root.Children[1], s)
@@ -132,7 +132,7 @@ func TestFontFaceManyRanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), img: &imageBudget{bytes: maxImageBytes}}
+		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, &Options{}, &imageBudget{}), img: &imageBudget{bytes: maxImageBytes}}
 		fr := c.fontRules()
 		start := time.Now()
 		for r := range rune(30_000) {
@@ -447,7 +447,7 @@ func TestFontWork(t *testing.T) {
 	tc := c.textCache()
 	tc.shapeWork = 10
 	for range 20 {
-		if gs := c.shapeRange(ch, []rune("Hi"), shapeItem{end: 2, face: f}, 0, 2); len(gs) != 2 {
+		if gs := c.shapeItem(ch, []rune("Hi"), shapeItem{end: 2, face: f}); len(gs) != 2 {
 			t.Fatalf("%d glyphs", len(gs))
 		}
 	}
@@ -464,4 +464,61 @@ func TestFontWork(t *testing.T) {
 	if c.glyphOutline(f, id) != nil || len(tc.outlines) != 0 || tc.glyphSegsLeft != 0 {
 		t.Error("outline over the budget kept")
 	}
+}
+
+// TestSpacesOfSmallFonts: a font made for one document often has only the
+// space, which stands for the other kinds.
+func TestSpacesOfSmallFonts(t *testing.T) {
+	data, err := os.ReadFile(monoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := sfnt.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range "\u00a0\u2003\u2009\u202f\u3000" {
+		if f.GlyphIndex(r) != 0 {
+			t.Errorf("the font has %U", r)
+		}
+		if !shows(f, r) {
+			t.Errorf("%U is not shown", r)
+		}
+	}
+	for _, r := range "\u200b\u2011" {
+		if shows(f, r) {
+			t.Errorf("%U is shown", r)
+		}
+	}
+	// Another font is there, and its space is narrower.
+	fonts := oneFont{dejavuPath}
+	width := func(text string) float64 {
+		d, err := ParseString(textHead+`<style>`+face("Small", dataFont(t, monoPath, "font/ttf"))+`</style><text font-family="Small" font-size="100" y="100">`+text+`</text></svg>`, &Options{Fonts: fonts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gs := textGroups(d)
+		if len(gs) != 1 {
+			t.Fatalf("%q: %d groups", text, len(gs))
+		}
+		return groupBounds(gs[0]).W
+	}
+	if got, want := width("a\u00a0a"), width("a a"); got != want {
+		t.Errorf("with a non-breaking space the text is %v wide, want %v as with a space", got, want)
+	}
+}
+
+// oneFont is a font source that has the font of one file.
+type oneFont struct{ path string }
+
+func (o oneFont) Face(_ FontRequest, r rune) *sfnt.Font {
+	data, err := os.ReadFile(o.path)
+	if err != nil {
+		return nil
+	}
+	f, err := sfnt.Parse(data)
+	if err != nil || r != 0 && f.GlyphIndex(r) == 0 {
+		return nil
+	}
+	return f
 }

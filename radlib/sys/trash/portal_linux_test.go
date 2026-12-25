@@ -5,12 +5,14 @@ package trash
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
@@ -235,7 +237,8 @@ func TestPortalMissing(t *testing.T) {
 }
 
 // TestPortalCtxEndsDuringCall: when ctx ends while the portal call is in
-// flight, the error satisfies both ErrNoTrash and ctx.Err().
+// flight, the error is ctx's and not ErrNoTrash, after which an app offers
+// to delete the item for good.
 func TestPortalCtxEndsDuringCall(t *testing.T) {
 	work, _ := portalWork(t)
 	called := make(chan struct{})
@@ -259,8 +262,33 @@ func TestPortalCtxEndsDuringCall(t *testing.T) {
 		cancel()
 	}()
 	err := Move(ctx, file)
-	if !errors.Is(err, ErrNoTrash) || !errors.Is(err, context.Canceled) {
-		t.Fatalf("Move = %v, want ErrNoTrash and context.Canceled", err)
+	if errors.Is(err, ErrNoTrash) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Move = %v, want context.Canceled and not ErrNoTrash", err)
+	}
+}
+
+// TestPortalCtxEndsDialing: the same when the session bus never answers.
+func TestPortalCtxEndsDialing(t *testing.T) {
+	work, _ := portalWork(t)
+	file := filepath.Join(work, "f.txt")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(t.TempDir(), "bus")
+	ln, err := net.Listen("unix", sock) // accepts, and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
+	asSnap(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := Move(ctx, file); errors.Is(err, ErrNoTrash) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Move = %v, want context.DeadlineExceeded and not ErrNoTrash", err)
+	}
+	if _, err := os.Lstat(file); err != nil {
+		t.Error("file gone:", err)
 	}
 }
 

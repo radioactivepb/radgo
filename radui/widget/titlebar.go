@@ -33,7 +33,9 @@ import (
 //
 // On macOS the window keeps its own close, minimize and zoom buttons at
 // the top left: the bar leaves room for them
-// (window.Window.SystemButtons) and draws none of its own. Elsewhere it
+// (window.Window.SystemButtons) and draws none of its own. The room is on
+// the side of the window where the system has its buttons, also in a
+// right-to-left bar, whose items are otherwise mirrored. Elsewhere it
 // draws minimize, maximize (restore while maximized) and close at the
 // right end, as Windows, KDE and GNOME's default layout with all three
 // buttons do; GNOME's own button-layout setting is not read. In a window
@@ -51,7 +53,7 @@ type TitleBar struct {
 	// on.
 	Divider bool
 
-	lead                 *Spacer // room for macOS's buttons
+	lead, trail          *Spacer // room for macOS's buttons at the start or end
 	minimize, max, close *Button
 	buttons              *Flex // the three, side by side; hidden unless the bar draws them
 	items                []Widget
@@ -65,7 +67,8 @@ const titleBarHeight = 38
 
 // NewTitleBar returns a title bar holding items.
 func NewTitleBar(items ...Widget) *TitleBar {
-	t := &TitleBar{Divider: true, lead: &Spacer{}}
+	t := &TitleBar{Divider: true, lead: &Spacer{}, trail: &Spacer{}}
+	t.trail.hidden = true // no gap for it
 	t.Axis, t.Gap, t.Align = Horizontal, 4, AlignCenter
 	t.Padding = Insets{Left: 8}
 	t.MinH = titleBarHeight
@@ -125,11 +128,11 @@ func (t *TitleBar) Add(items ...Widget) {
 // Items returns the bar's items, without the window buttons.
 func (t *TitleBar) Items() []Widget { return append([]Widget(nil), t.items...) }
 
-// rebuild sets the Flex's children: the macOS gap, the items and the
-// window buttons.
+// rebuild sets the Flex's children: the macOS gap, the items, the gap
+// for the other end and the window buttons.
 func (t *TitleBar) rebuild() {
 	kids := append([]Widget{t.lead}, t.items...)
-	t.Flex.SetChildren(append(kids, t.buttons)...)
+	t.Flex.SetChildren(append(kids, t.trail, t.buttons)...)
 }
 
 // syncWindow shows or hides the window buttons and sizes the macOS gap
@@ -142,8 +145,32 @@ func (t *TitleBar) syncWindow() {
 		sys = w.SystemButtons()
 	}
 	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin"
-	t.lead.MinW = sys.X + sys.W
+	t.setRoom(sys)
 	t.syncMaximize()
+}
+
+// setRoom leaves empty the part sys of the window that the system's
+// window buttons cover, in window units. sys is on a physical side of the
+// window: lead takes it if the bar starts there, else trail.
+func (t *TitleBar) setRoom(sys gfx.Rect) {
+	lead, trail := 0.0, 0.0
+	if sys.W > 0 {
+		r := t.Root()
+		z, width := r.zoom(), r.windowRect().W
+		room := (sys.X + sys.W) / z
+		right := (sys.X+sys.W/2)/z > width/2
+		if right {
+			room = width - sys.X/z
+		}
+		if right == t.rtl() {
+			lead = room
+		} else {
+			trail = room
+		}
+	}
+	t.lead.MinW, t.trail.MinW = lead, trail
+	t.lead.mcOK, t.trail.mcOK = false, false // measured again this layout
+	t.trail.hidden = trail == 0
 }
 
 // syncMaximize names the maximize button Restore while the window is

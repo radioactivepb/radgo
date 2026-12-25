@@ -2,6 +2,7 @@ package fswatch
 
 import (
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,17 +48,23 @@ var transientReportAfter = 2 * time.Second
 // variable so tests on other systems can exercise it.
 var reuseIDs = idCostly
 
+// entryID is readID as scans call it, a variable so that tests can rename
+// a file between its listing and the reading of its identity.
+var entryID = readID
+
 // statEntry describes the file at path. prev is what the last scan saw under
-// the same name, if anything.
-func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) entry {
-	e := entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(), dir: info.IsDir()}
+// the same name, if anything. gone reports that the name no longer named
+// anything when its identity was to be read: the file was renamed or
+// removed since it was listed, and e has no identity.
+func statEntry(path string, info fs.FileInfo, prev entry, hadPrev bool) (e entry, gone bool) {
+	e = entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(), dir: info.IsDir()}
 	if reuseIDs && hadPrev && prev.id.valid() && prev.size == e.size && prev.mtime == e.mtime &&
 		prev.mode == e.mode && prev.dir == e.dir {
 		e.id = prev.id
 	} else {
-		e.id = idOf(path, info)
+		e.id, gone = entryID(path, info)
 	}
-	return e
+	return e, gone
 }
 
 // scanRoot reads the current contents of a root. old is the previous scan,
@@ -78,12 +85,16 @@ func scanRoot(path string, wantDir bool, old map[string]entry, once bool) (map[s
 			return nil, err
 		}
 		prev, ok := old[""]
-		return map[string]entry{"": statEntry(path, info, prev, ok)}, nil
+		e, gone := statEntry(path, info, prev, ok)
+		if gone && ok {
+			e.id = prev.id // the next look sees what became of it
+		}
+		return map[string]entry{"": e}, nil
 	}
 	return wholeScan(old, func() (map[string]entry, bool, error) {
 		var des []os.DirEntry
 		err := try(func() (err error) {
-			des, err = listDir(path)
+			des, err = scanDir(path)
 			return err
 		})
 		if err != nil {
@@ -98,11 +109,34 @@ func scanRoot(path string, wantDir bool, old map[string]entry, once bool) (map[s
 				continue
 			}
 			prev, ok := old[d.Name()]
-			m[d.Name()] = statEntry(filepath.Join(path, d.Name()), info, prev, ok)
+			e, gone := statEntry(filepath.Join(path, d.Name()), info, prev, ok)
+			if gone {
+				// Kept without its identity, the entry could not be
+				// paired with its new name, and the rename would be
+				// reported as a removal (#612).
+				vanished = true
+				if ok {
+					e.id = prev.id
+				}
+			}
+			m[d.Name()] = e
+		}
+		// A listing is read through a handle, which goes with its
+		// directory when that is renamed: entries that had left it for
+		// somewhere else by then are not listed. If the path is gone,
+		// what was read says nothing about it (#612).
+		if old != nil && !maps.Equal(old, m) {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				return nil, false, err
+			}
 		}
 		return m, vanished, nil
 	})
 }
+
+// scanDir is listDir as scanRoot calls it, a variable so that tests can
+// rename a directory while it is being listed.
+var scanDir = listDir
 
 // rescanRoot is scanRoot as rescan calls it, a variable so that tests can
 // make it fail.
@@ -119,11 +153,11 @@ const maxRescans = 2
 // after it was listed (vanished) or when two names have become the same
 // file. The latter is also what a new hard link looks like, which costs
 // extra scans only when it is made. old is the previous scan, nil for the
-// first one, which nothing is compared with.
+// first one, which has no hard link to notice.
 func wholeScan(old map[string]entry, scan func() (m map[string]entry, vanished bool, err error)) (map[string]entry, error) {
 	for try := 0; ; try++ {
 		m, vanished, err := scan()
-		if err != nil || old == nil || try == maxRescans || !vanished && !newlyShared(old, m) {
+		if err != nil || try == maxRescans || !vanished && (old == nil || !newlyShared(old, m)) {
 			return m, err
 		}
 	}

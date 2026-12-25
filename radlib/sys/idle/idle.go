@@ -10,25 +10,51 @@
 //		setPresence(ev.Idle || ev.Locked)
 //	}
 //
-// On Linux idle time comes from GNOME's Mutter IdleMonitor,
-// org.freedesktop.ScreenSaver (KDE and others) or systemd-logind's idle
-// hint, and the lock state from the screen saver service or logind. On
-// macOS both come from IOKit and the window server. On Windows idle time
-// comes from GetLastInputInfo, the lock state from the session's flags
-// (WTSQuerySessionInformationW), and lock changes from session
+// On macOS both come from IOKit and the window server. On Windows idle
+// time comes from GetLastInputInfo, the lock state from the session's
+// flags (WTSQuerySessionInformationW), and lock changes from session
 // notifications to a hidden window, so Watch hears of them at once.
-// Wayland programs that have a window can also use the compositor's idle
-// protocol, which radui exposes.
+//
+// # Linux and the BSDs
+//
+// Idle time comes from the first of these that answers:
+//
+//   - GNOME's Mutter IdleMonitor;
+//   - for Watch under Wayland, the compositor's ext-idle-notify-v1
+//     notification (KDE Plasma, Sway, Hyprland and others), on a
+//     connection of its own: the program needs no window;
+//   - org.freedesktop.ScreenSaver's GetSessionIdleTime (KDE on X11 and
+//     others);
+//   - systemd-logind's idle hint, where a desktop sets it, or a
+//     terminal session's last input.
+//
+// Under Wayland only GNOME tells how long the user has already been
+// idle. On KDE Plasma and the other compositors Time returns
+// ErrUnsupported, and Watch is the way to learn it: the compositor
+// reports when the threshold has passed without input, counted from the
+// call to Watch at the earliest, so a user who was already away is
+// reported idle one threshold later. Watch's Event.For is then the
+// threshold plus the time since. An inhibitor (a video playing) holds the
+// report back on compositors with version 1 of the protocol, such as
+// KDE's KWin 5.27.
+//
+// A compositor that refuses the notification, or hangs up on being asked,
+// is taken not to have it. One that drops the connection later, as on a
+// restart, is dialed again, at most once in 5 seconds.
+//
+// The lock state comes from the screen saver service (KDE) or logind's
+// LockedHint (GNOME, KDE). A locker that sets neither is not seen.
 //
 // # Status
 //
-// Experimental: the Linux backend (built on every Unix except macOS,
-// so on the BSDs too) has been tested against fake Mutter,
-// screen saver and logind services on a private bus, not against the real
-// ones. The macOS backend compiles but has never run on a Mac; there locks
-// are noticed by polling. The Windows backend is new in 0.3; its
-// idle-time and watch tests run on GitHub's Windows machines, and lock,
-// unlock, idle and active again were tried by hand on Windows 11.
+// Experimental: the macOS backend has never run on a Mac; there locks are
+// noticed by polling. The Linux backend was tried against KWin 5.27
+// (headless Wayland: idle, input, lock and unlock), KDE's screen locker on
+// X11 (idle time), GNOME Shell 46 headless (idle, input, lock and unlock)
+// and systemd-logind 255; not on a real desktop, nor on Sway, Hyprland,
+// Xfce or a BSD. The Windows backend's idle-time and watch tests run on
+// GitHub's Windows machines, and lock, unlock, idle and active again were
+// tried by hand on Windows 11.
 package idle
 
 import (
@@ -58,7 +84,7 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	if threshold <= 0 {
 		return nil, errors.New("idle: threshold must be positive")
 	}
-	src := newSource()
+	src := newSource(threshold)
 	if _, err := src.idleTime(ctx); err != nil {
 		if _, lerr := src.locked(ctx); lerr != nil {
 			src.close()
@@ -67,10 +93,12 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	}
 	ch := make(chan Event, 8)
 	lockCh, stop := lockEvents(ctx)
+	changed, stopChanged := src.changes(ctx)
 	go func() {
 		defer close(ch)
 		defer stop()
 		defer src.close()
+		defer stopChanged()
 		poll := min(max(threshold/4, time.Second), 5*time.Second)
 		tick := time.NewTicker(poll)
 		defer tick.Stop()
@@ -104,6 +132,8 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 					continue
 				}
 				check(&l)
+			case <-changed:
+				check(nil)
 			case <-tick.C:
 				check(nil)
 			}
@@ -113,10 +143,12 @@ func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 }
 
 // source gives Watch the idle time and lock state. The Linux one keeps its
-// bus connections between polls.
+// connections between polls. changes returns a channel that receives when
+// either may have changed, nil where only polling tells.
 type source interface {
 	idleTime(context.Context) (time.Duration, error)
 	locked(context.Context) (bool, error)
+	changes(context.Context) (changed <-chan struct{}, stop func())
 	close()
 }
 
@@ -125,4 +157,5 @@ type plainSource struct{}
 
 func (plainSource) idleTime(ctx context.Context) (time.Duration, error) { return Time(ctx) }
 func (plainSource) locked(ctx context.Context) (bool, error)            { return Locked(ctx) }
+func (plainSource) changes(context.Context) (<-chan struct{}, func())   { return nil, func() {} }
 func (plainSource) close()                                              {}

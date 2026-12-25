@@ -45,10 +45,11 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // that is repeated, or sits in a repeated row, is read once and the
 // copies share its content (do not modify it); a document whose tables
 // expand to more than MaxCells cells, rows, spanned columns and nested
-// tables included, or whose copies would hold more than 128 MiB of text
-// and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets
-// over 256 bytes add up to more than 64 MiB, or whose images
-// decompress past the total of Options.MaxPartSize. An image file that several draw:image
+// tables included, fails with ErrTooLarge, as does one whose images
+// decompress past the total of Options.MaxPartSize. Unless MaxPartSize
+// is negative, so does one whose copies would hold more than 128 MiB of
+// text and formatting (not counting 128 bytes for each), or whose link
+// targets over 256 bytes add up to more than 64 MiB. An image file that several draw:image
 // elements refer to is likewise read once and shared. Text boxes are
 // read at most 8 deep.
 func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
@@ -76,7 +77,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 		return nil, ErrTooLarge
 	case p.imagesTooLarge:
 		return nil, fmt.Errorf("%w: images decompress past %d bytes", ErrTooLarge, p.opt.MaxPartSize)
-	case t.linkBytes > maxLinkBytes:
+	case t.linkBytes > maxLinkBytes && !p.unlimited():
 		return nil, fmt.Errorf("%w: link targets repeat past %d bytes", ErrTooLarge, maxLinkBytes)
 	}
 	pagehook.MarkRead(t.doc)
@@ -568,7 +569,7 @@ func (t *textReader) cellBlocks(c *node) []docx.Block {
 	if ok {
 		t.charge(cc.cost)
 		t.weight += cc.weight
-		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied {
+		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied && !t.p.unlimited() {
 			t.tooLarge = true
 		}
 	} else {

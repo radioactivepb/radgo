@@ -100,7 +100,8 @@ func TypeOf(name string, head []byte) string {
 // TypeOfFile returns the type of the file at path, from the system's
 // database. It follows symbolic links, returns an inode/ type
 // ("inode/directory", "inode/chardevice", "inode/blockdevice",
-// "inode/fifo", "inode/socket") for what is not a regular file, and
+// "inode/fifo", "inode/socket", and "inode/symlink" for a link whose
+// target is missing or loops) for what is not a regular file, and
 // otherwise reads up to MagicSize bytes and calls TypeOf. An empty file
 // is "application/x-zerosize", whatever its name, as in GIO. The error is from
 // os.Stat, os.Open or the read.
@@ -138,6 +139,11 @@ func MagicSize() int { return system().MagicSize() }
 func typeOfFile(b backend, path string) (string, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
+		// A link that leads nowhere (or in a circle) is still there to
+		// be listed; GIO calls it inode/symlink.
+		if li, lerr := os.Lstat(path); lerr == nil && li.Mode()&fs.ModeSymlink != 0 {
+			return "inode/symlink", nil
+		}
 		return "", fmt.Errorf("mimeinfo: %w", err)
 	}
 	switch m := fi.Mode(); {
@@ -178,15 +184,36 @@ func typeOfFile(b backend, path string) (string, error) {
 	return b.TypeOf(path, head), nil
 }
 
+// textSniffLead is how many leading bytes xdgmime's own text check looks
+// at.
+const textSniffLead = 128
+
+// textual reports whether content no magic rule matched is text/plain, as
+// GIO decides it: xdgmime calls it text when its first 128 bytes have no
+// control characters other than tab, newline and carriage return,
+// whatever comes later (a script with terminal escape sequences further
+// on is text), and otherwise GIO's looks_like_text looks at all of it.
+func textual(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	for _, c := range b[:min(len(b), textSniffLead)] {
+		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' {
+			return looksText(b)
+		}
+	}
+	return true
+}
+
 // fallback is the type for content no rule matched.
 func fallback(head []byte) string {
-	if looksText(head) {
+	if textual(head) {
 		return textPlain
 	}
 	return octetStream
 }
 
-// looksText reports whether b reads as text the way GIO's
+// looksText reports whether all of b reads as text the way GIO's
 // looks_like_text does: not empty, and no ASCII control characters (below
 // 0x20) other than backspace and GLib's white space (tab, newline, form
 // feed, carriage return; not vertical tab). DEL (0x7f) and bytes of 0x80

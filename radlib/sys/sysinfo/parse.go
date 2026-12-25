@@ -239,6 +239,43 @@ func parseCPUInfo(b []byte) CPU {
 	return c
 }
 
+// linuxCPU completes what cpuinfo says. Its form differs by
+// architecture: s390x numbers its processors in a way not counted above,
+// and ARM, POWER and others give no core numbers, so the threads come
+// from /proc/stat where needed and the cores from sysfs's topology, as
+// lscpu's do.
+func linuxCPU(fsys fs.FS, c CPU, stat []byte) CPU {
+	_, perCore, _ := parseStat(stat)
+	if c.Threads == 0 {
+		c.Threads = len(perCore)
+		c.Cores = c.Threads
+	}
+	const dir = "sys/devices/system/cpu"
+	ents, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return c
+	}
+	cores := map[string]bool{}
+	seen := 0
+	for _, e := range ents {
+		n, ok := strings.CutPrefix(e.Name(), "cpu")
+		if !ok || n == "" || strings.Trim(n, "0123456789") != "" || seen >= maxEntries {
+			continue
+		}
+		// The threads of one core have the same list. A processor that
+		// is offline has no topology.
+		if siblings := readLine(fsys, path.Join(dir, e.Name(), "topology/thread_siblings_list")); siblings != "" {
+			cores[siblings] = true
+			seen++
+		}
+	}
+	// Only when every processor counted was described.
+	if seen == c.Threads && len(cores) > 0 {
+		c.Cores = len(cores)
+	}
+	return c
+}
+
 // parseStat parses the cpu lines of /proc/stat.
 func parseStat(b []byte) (total CPUTimes, perCore []CPUTimes, err error) {
 	found := false
@@ -438,7 +475,13 @@ func hwmonSensors(fsys fs.FS) ([]Sensor, error) {
 const (
 	rtmIfInfo2      = 0x12
 	ifmData64Offset = 32 // if_msghdr2.ifm_data
-	sizeofIfMsghdr2 = 32 + 128
+	sizeofIfData64  = 128
+	sizeofIfMsghdr2 = ifmData64Offset + sizeofIfData64
+
+	// struct ifmibdata (<net/if_mib.h>): a name of 16 bytes, nine
+	// 32-bit fields, then an if_data64, which is packed to 4 bytes.
+	ifmibDataOffset = 16 + 9*4
+	sizeofIfmibdata = ifmibDataOffset + sizeofIfData64
 
 	sizeofMibIfRow2        = 1352
 	ifTypeSoftwareLoopback = 24
@@ -447,7 +490,12 @@ const (
 
 // parseIfList2 reads the RTM_IFINFO2 messages of a NET_RT_IFLIST2 dump:
 // struct if_msghdr2 followed by addresses, each message ifm_msglen long.
-func parseIfList2(b []byte, names map[int]string) []NetIO {
+//
+// The byte counts of that dump are cut to 32 bits and rounded down to
+// whole KiB for every program that is not Apple's own. mib returns the
+// struct ifmibdata of the interface with that index, whose counts are
+// whole; where it returns nothing usable, the dump's are kept.
+func parseIfList2(b []byte, names map[int]string, mib func(index int) []byte) []NetIO {
 	var out []NetIO
 	for len(b) >= 4 && len(out) < maxEntries {
 		l := int(binary.LittleEndian.Uint16(b))
@@ -461,21 +509,32 @@ func parseIfList2(b []byte, names map[int]string) []NetIO {
 		}
 		idx := int(binary.LittleEndian.Uint16(msg[12:]))
 		d := msg[ifmData64Offset:]
-		// if_data64: 8 bytes of u_char fields, mtu, metric, baudrate,
-		// then ipackets at 24, ierrors, opackets, oerrors, collisions,
-		// ibytes at 64, obytes, imcasts, omcasts, iqdrops at 96.
-		u := func(o int) uint64 { return binary.LittleEndian.Uint64(d[o:]) }
+		if mib != nil {
+			if m := mib(idx); len(m) >= sizeofIfmibdata {
+				d = m[ifmibDataOffset:]
+			}
+		}
 		name := names[idx]
 		if name == "" {
 			name = fmt.Sprintf("if%d", idx)
 		}
-		out = append(out, NetIO{
-			Name:        name,
-			RecvPackets: u(24), RecvErrors: u(32), SentPackets: u(40), SentErrors: u(48),
-			RecvBytes: u(64), SentBytes: u(72), RecvDrops: u(96),
-		})
+		n := ifData64(d)
+		n.Name = name
+		out = append(out, n)
 	}
 	return out
+}
+
+// ifData64 reads the counters of a struct if_data64 (<net/if_var.h>):
+// 8 bytes of u_char fields, mtu, metric, baudrate, then ipackets at 24,
+// ierrors, opackets, oerrors, collisions, ibytes at 64, obytes, imcasts,
+// omcasts, iqdrops at 96. d holds at least sizeofIfData64 bytes.
+func ifData64(d []byte) NetIO {
+	u := func(o int) uint64 { return binary.LittleEndian.Uint64(d[o:]) }
+	return NetIO{
+		RecvPackets: u(24), RecvErrors: u(32), SentPackets: u(40), SentErrors: u(48),
+		RecvBytes: u(64), SentBytes: u(72), RecvDrops: u(96),
+	}
 }
 
 // parseIfRows reads MIB_IF_ROW2 records (offsets from netioapi.h).
@@ -511,4 +570,41 @@ func utf16Field(b []byte) string {
 		u = append(u, c)
 	}
 	return string(utf16.Decode(u))
+}
+
+// parsePageFiles sums the sizes of Windows' page files and how much of
+// them is in use, in pages, from the SYSTEM_PAGEFILE_INFORMATION records
+// in b: NextEntryOffset, TotalSize, TotalInUse, PeakUsage (32 bits
+// each), then the file's name.
+func parsePageFiles(b []byte) (total, used uint64) {
+	for range maxEntries {
+		if len(b) < 16 {
+			break
+		}
+		next := binary.LittleEndian.Uint32(b)
+		t := uint64(binary.LittleEndian.Uint32(b[4:]))
+		total += t
+		used += min(t, uint64(binary.LittleEndian.Uint32(b[8:])))
+		if next < 16 || uint64(next) > uint64(len(b)) {
+			break
+		}
+		b = b[next:]
+	}
+	return total, used
+}
+
+// machineArch maps a Windows IMAGE_FILE_MACHINE_* value to GOARCH, or ""
+// for one it does not know.
+func machineArch(m uint16) string {
+	switch m {
+	case 0x8664:
+		return "amd64"
+	case 0xaa64:
+		return "arm64"
+	case 0x014c:
+		return "386"
+	case 0x01c0, 0x01c4:
+		return "arm"
+	}
+	return ""
 }

@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/internal/restart"
 )
 
 func TestMain(m *testing.M) {
@@ -252,6 +254,28 @@ func TestCloseCutsOff(t *testing.T) {
 	if _, err := p.Alloc(1); err == nil {
 		t.Error("Alloc after Close worked")
 	}
+}
+
+// An app that starts itself anew in the same process leaves no helper to the
+// new program, which wouldn't know of it.
+func TestRestartEndsHelper(t *testing.T) {
+	p := startTest(t, Options{})
+	no := errors.New("no")
+	err := restart.Run(func() error {
+		select {
+		case <-p.Done():
+		default:
+			t.Error("the helper is still there")
+		}
+		return no
+	})
+	if err != no {
+		t.Error(err)
+	}
+	if err := p.Err(); !errors.Is(err, ErrEnded) {
+		t.Errorf("Err = %v", err)
+	}
+	libc(t, startTest(t, Options{}), "sleep")
 }
 
 // Closing while others use the process gives them errors, no more.

@@ -402,6 +402,12 @@ func TestCloseUnblocksReadAfterMethods(t *testing.T) {
 	if err := ptm.SetSize(Winsize{Col: 1, Row: 1}); !errors.Is(err, os.ErrClosed) {
 		t.Errorf("SetSize after Close = %v, want os.ErrClosed", err)
 	}
+	if err := ptm.SetReadDeadline(time.Now()); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("SetReadDeadline after Close = %v, want os.ErrClosed", err)
+	}
+	if n, err := ptm.Write(nil); n != 0 || err != nil {
+		t.Errorf("Write of nothing after Close = %d, %v", n, err)
+	}
 }
 
 // The zero Pty gives errors, not panics.

@@ -24,8 +24,7 @@ func (c *conv) markers(e *Element, s *cascade.Style, p *Path) {
 	}
 	var segs []segment
 	if e.Name == "path" {
-		d, _ := e.attr("d")
-		_, segs, _ = parsePath(d, true)
+		_, segs, _ = parsePath(c.pathData(e, s), true)
 	} else {
 		segs = lineSegments(p.Data)
 	}
@@ -35,23 +34,27 @@ func (c *conv) markers(e *Element, s *cascade.Style, p *Path) {
 	}
 	sw := c.propLength(s, "stroke-width", axisOther, 1)
 	g := &Group{Transform: gfx.Identity, Opacity: 1}
-	save := c.ctxPath
-	c.ctxPath = p
-	for i, v := range vs {
-		m, which := mid, "mid"
-		switch {
-		case i == 0:
-			m, which = start, "start"
-		case i == len(vs)-1:
-			m, which = end, "end"
+	c.inContext(&paintContext{path: p, s: s}, func() *Group {
+		for i, v := range vs {
+			m, which := mid, "mid"
+			switch {
+			case i == 0:
+				m, which = start, "start"
+			case i == len(vs)-1:
+				m, which = end, "end"
+			}
+			if m != nil {
+				c.marker(m, v, which == "start", sw, g)
+			}
 		}
-		if m != nil {
-			c.marker(m, v, which == "start", sw, g)
-		}
-	}
-	c.ctxPath = save
+		return g
+	}, nil)
 	if len(g.Children) > 0 {
 		p.Markers = g
+		if ident(s, "vector-effect") == "non-scaling-stroke" {
+			// Also without a stroke, since its width is the markers' size.
+			p.fixedStroke, c.fixedStrokes = true, true
+		}
 	}
 }
 
@@ -176,14 +179,16 @@ func fillDirections(vs []vertex) {
 	}
 }
 
-// bisect is the direction halfway between two directions.
+// bisect is the direction halfway between coming in along a and going out
+// along b. For a path that turns back it is to the right of b, as in
+// browsers.
 func bisect(a, b float64) float64 {
-	if math.Abs(b-a) > math.Pi {
-		if a < b {
-			a += 2 * math.Pi
-		} else {
-			b += 2 * math.Pi
-		}
+	const eps = 1e-9
+	switch d := b - a; {
+	case d > math.Pi-eps:
+		a += 2 * math.Pi
+	case d < -math.Pi-eps:
+		b += 2 * math.Pi
 	}
 	return (a + b) / 2
 }
@@ -201,7 +206,7 @@ func (c *conv) marker(m *Element, v vertex, isStart bool, strokeWidth float64, o
 	}
 	c.spendRepeat(m)
 	vb, hasVB := parseViewBox(m)
-	if hasVB && (vb.W <= 0 || vb.H <= 0) {
+	if viewBoxDisables(m) {
 		return
 	}
 	// The angle.
@@ -219,8 +224,9 @@ func (c *conv) marker(m *Element, v vertex, isStart bool, strokeWidth float64, o
 		angle = parseAngle(orient)
 	}
 	scale := 1.0
+	var at *gfx.Point
 	if u, _ := m.attr("markerUnits"); strings.TrimSpace(u) != "userSpaceOnUse" {
-		scale = strokeWidth
+		scale, at = strokeWidth, &v.pt
 	}
 	content := gfx.Identity
 	if hasVB {
@@ -235,6 +241,7 @@ func (c *conv) marker(m *Element, v vertex, isStart bool, strokeWidth float64, o
 	g := &Group{
 		Transform: gfx.Translate(-ref.X, -ref.Y).Then(gfx.Scale(scale, scale)).Then(gfx.Rotate(angle)).Then(gfx.Translate(v.pt.X, v.pt.Y)),
 		Opacity:   1,
+		markerAt:  at,
 	}
 	if ov := ident(ms, "overflow-x"); ov != "visible" && ov != "auto" {
 		clip := gfx.Rect{W: mw, H: mh} // the marker's viewport

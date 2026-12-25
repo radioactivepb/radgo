@@ -21,6 +21,7 @@ var (
 	procGetSystemTimes           = kernel32.Proc("GetSystemTimes")
 	procGetTickCount64           = kernel32.Proc("GetTickCount64")
 	procGetNativeSystemInfo      = kernel32.Proc("GetNativeSystemInfo")
+	procIsWow64Process2          = kernel32.Proc("IsWow64Process2")
 	procGetActiveProcessorCount  = kernel32.Proc("GetActiveProcessorCount")
 	procGetLogicalProcessorInfoX = kernel32.Proc("GetLogicalProcessorInformationEx")
 	ntdll                        = win32.NewDLL("ntdll.dll")
@@ -39,6 +40,8 @@ const (
 	allProcessorGroups                     = 0xffff
 	relationProcessorCore                  = 0
 	systemProcessorPerformanceInformation  = 8
+	systemPageFileInformation              = 18
+	statusInfoLengthMismatch               = 0xC0000004
 	sizeofProcessorPerformanceInformation  = 48
 	ioctlDiskPerformance                   = 0x70020
 	sizeofDiskPerformance                  = 88
@@ -85,21 +88,66 @@ func readHost(ctx context.Context) (Host, error) {
 		h.OSVersion = regString(keyCurrentVersion, "ReleaseId")
 	}
 	h.PrettyName = strings.TrimSpace(h.OSName + " " + h.OSVersion)
-	var si [64]byte // SYSTEM_INFO is 36 or 48 bytes
-	procGetNativeSystemInfo.Call(uintptr(unsafe.Pointer(&si[0])))
-	switch binary.LittleEndian.Uint16(si[0:]) {
-	case processorArchAMD64:
-		h.Arch = "amd64"
-	case processorArchARM64:
-		h.Arch = "arm64"
-	case processorArchIntel:
-		h.Arch = "386"
-	case processorArchARM:
-		h.Arch = "arm"
-	}
+	h.Arch = nativeArch()
 	h.Vendor = cleanDMI(regString(keyBIOS, "SystemManufacturer"))
 	h.Model = cleanDMI(regString(keyBIOS, "SystemProductName"))
 	return h, nil
+}
+
+// systemInfo returns SYSTEM_INFO as GetNativeSystemInfo fills it: the
+// architecture at 0, the page size at 4.
+func systemInfo() (si [64]byte) { // SYSTEM_INFO is 36 or 48 bytes
+	procGetNativeSystemInfo.Call(uintptr(unsafe.Pointer(&si[0])))
+	return si
+}
+
+// nativeArch returns the machine's architecture. GetNativeSystemInfo
+// tells an x86 or x64 program emulated on ARM64 that it is on an x86 or
+// x64 machine; IsWow64Process2 (Windows 10 1511) does not.
+func nativeArch() string {
+	if procIsWow64Process2.Find() == nil {
+		var process, native uint16
+		const currentProcess = ^uintptr(0)
+		if r, _, _ := procIsWow64Process2.Call(currentProcess, uintptr(unsafe.Pointer(&process)), uintptr(unsafe.Pointer(&native))); r != 0 {
+			if a := machineArch(native); a != "" {
+				return a
+			}
+		}
+	}
+	si := systemInfo()
+	switch binary.LittleEndian.Uint16(si[0:]) {
+	case processorArchAMD64:
+		return "amd64"
+	case processorArchARM64:
+		return "arm64"
+	case processorArchIntel:
+		return "386"
+	case processorArchARM:
+		return "arm"
+	}
+	return ""
+}
+
+// pageFiles returns the size of the page files and the part of them not
+// in use, in bytes.
+func pageFiles() (total, free uint64, ok bool) {
+	for size := 4 << 10; size <= 1<<20; size *= 2 {
+		buf := make([]byte, size)
+		var n uint32
+		st, _, _ := procNtQuerySystemInformation.Call(systemPageFileInformation,
+			uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
+		if uint32(st) == statusInfoLengthMismatch {
+			continue
+		}
+		if int32(st) < 0 {
+			break
+		}
+		t, used := parsePageFiles(buf[:min(int(n), len(buf))])
+		si := systemInfo()
+		page := uint64(binary.LittleEndian.Uint32(si[4:]))
+		return t * page, (t - used) * page, true
+	}
+	return 0, 0, false
 }
 
 func readMemory(ctx context.Context) (Memory, error) {
@@ -109,15 +157,13 @@ func readMemory(ctx context.Context) (Memory, error) {
 		return Memory{}, fmt.Errorf("sysinfo: GlobalMemoryStatusEx: %w", err)
 	}
 	u := func(off int) uint64 { return binary.LittleEndian.Uint64(ms[off:]) }
-	totalPhys, availPhys, totalPage, availPage := u(8), u(16), u(24), u(32)
+	totalPhys, availPhys := u(8), u(16)
 	m := Memory{Total: totalPhys, Available: min(availPhys, totalPhys), Free: min(availPhys, totalPhys)}
 	m.Used = m.Total - m.Available
-	// The commit limit is physical memory plus the page files.
-	if totalPage > totalPhys {
-		m.SwapTotal = totalPage - totalPhys
-		used := (totalPage - availPage) - min(totalPage-availPage, m.Used)
-		m.SwapFree = m.SwapTotal - min(used, m.SwapTotal)
-	}
+	// Not from ullTotalPageFile and ullAvailPageFile: those are the
+	// commit limit and what is left of it, which say nothing about how
+	// much of the page files holds data.
+	m.SwapTotal, m.SwapFree, _ = pageFiles()
 	return m, nil
 }
 

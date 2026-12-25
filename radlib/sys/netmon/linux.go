@@ -5,6 +5,7 @@ package netmon
 import (
 	"bufio"
 	"context"
+	"net"
 	"os"
 	"strings"
 	"syscall"
@@ -90,11 +91,18 @@ func (s *nmSource) status(ctx context.Context) (Status, error) {
 	case 4:
 		st.Connectivity = Full
 	}
+	// State (40 connecting, 50 local, 60 site, 70 global) and
+	// Connectivity are NetworkManager's separate answers: with only local
+	// connections it calls the connectivity "limited", and for a few
+	// seconds after a cable comes out it keeps the state while the
+	// connectivity is already "none".
 	switch {
 	case state < 50:
 		st.Connectivity = None
-	case state == 50 && st.Connectivity == Unknown:
+	case state == 50:
 		st.Connectivity = Local
+	case st.Connectivity == None:
+		st.Connectivity = Limited
 	}
 	return st, nil
 }
@@ -119,8 +127,16 @@ func (routeSource) status(context.Context) (Status, error) {
 	return Status{Connectivity: None}, nil
 }
 
-// hasDefaultRoute looks for an IPv4 or IPv6 default route that is up
-// and not on the loopback interface.
+// linkRunning reports whether the interface has a link: the kernel keeps
+// the routes of one whose cable is out or whose peer is gone (marked
+// "linkdown", which /proc/net/route does not show). Changed by tests.
+var linkRunning = func(name string) bool {
+	ifc, err := net.InterfaceByName(name)
+	return err != nil || ifc.Flags&net.FlagRunning != 0
+}
+
+// hasDefaultRoute looks for an IPv4 or IPv6 default route that is up,
+// not on the loopback interface and on one that has a link.
 func hasDefaultRoute(proc string) bool {
 	if f, err := os.Open(proc + "/net/route"); err == nil {
 		defer f.Close()
@@ -133,7 +149,7 @@ func hasDefaultRoute(proc string) bool {
 				for _, c := range fs[3] {
 					flags = flags<<4 | uint64(hexVal(c))
 				}
-				if flags&1 != 0 { // RTF_UP
+				if flags&1 != 0 && linkRunning(fs[0]) { // RTF_UP
 					return true
 				}
 			}
@@ -151,7 +167,7 @@ func hasDefaultRoute(proc string) bool {
 					flags = flags<<4 | uint64(hexVal(c))
 				}
 				const rtfUp, rtfReject = 0x1, 0x200
-				if flags&rtfUp != 0 && flags&rtfReject == 0 {
+				if flags&rtfUp != 0 && flags&rtfReject == 0 && linkRunning(fs[9]) {
 					return true
 				}
 			}

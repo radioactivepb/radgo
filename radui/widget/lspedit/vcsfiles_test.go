@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -71,7 +72,7 @@ func TestEditRefusesVersionControlFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{".git/config", ".GIT/config", "sub/.git/hooks/pre-commit", ".hg/hgrc", ".svn/wc.db", ".git"} {
+	for _, name := range []string{".git/config", ".GIT/config", "sub/.git/hooks/pre-commit", ".hg/hgrc", ".svn/wc.db", ".jj/repo/config", ".git"} {
 		p := filepath.Join(root, filepath.FromSlash(name))
 		if err := os.RemoveAll(filepath.Join(root, ".git")); err != nil {
 			t.Fatal(err)
@@ -192,5 +193,63 @@ func TestEditRefusesOpenVersionControlFile(t *testing.T) {
 	}
 	if s := string(buf.Bytes()); s != "old\n" {
 		t.Errorf("the document is now %q", s)
+	}
+}
+
+// A git repository need not be called .git: a bare one, or the folder a
+// .git file points at.
+func TestInGitDirectory(t *testing.T) {
+	root := t.TempDir()
+	bare := filepath.Join(root, "proj", ".bare")
+	for _, dir := range []string{filepath.Join(bare, "objects"), filepath.Join(bare, "refs"), filepath.Join(bare, "hooks"), filepath.Join(root, "proj", "src", "refs")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook := filepath.Join(bare, "hooks", "pre-commit")
+	src := filepath.Join(root, "proj", "src", "HEAD")
+	for _, name := range []string{filepath.Join(bare, "HEAD"), hook, src} {
+		if err := os.WriteFile(name, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]bool{
+		hook: true, filepath.Join(bare, "config"): true, bare: true,
+		src: false, filepath.Join(root, "proj"): false,
+	} {
+		if got := inGitDirectory(path); got != want {
+			t.Errorf("inGitDirectory(%s) = %v", path, got)
+		}
+	}
+	if !underVersionControl(lsp.FileURI(hook)) || underVersionControl(lsp.FileURI(src)) {
+		t.Error("underVersionControl does not follow")
+	}
+
+	// A worktree inside its bare repository is not part of it.
+	tree := filepath.Join(bare, "main")
+	if err := os.MkdirAll(tree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".git", "m.go"} {
+		if err := os.WriteFile(filepath.Join(tree, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if inGitDirectory(filepath.Join(tree, "m.go")) {
+		t.Error("a worktree's file counts as the repository's")
+	}
+
+	// HEAD may be a link to a ref that is not there.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Remove(filepath.Join(bare, "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("refs/heads/main", filepath.Join(bare, "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	if !inGitDirectory(hook) {
+		t.Error("a repository whose HEAD is a link is not seen")
 	}
 }

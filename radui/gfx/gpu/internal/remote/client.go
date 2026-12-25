@@ -333,7 +333,7 @@ func (d *Device) write() {
 func (d *Device) read() {
 	in := bufio.NewReaderSize(d.proc.out, 4<<10)
 	for {
-		op, body, err := readMessage(in)
+		op, body, err := readMessage(in, maxSaid)
 		if err != nil {
 			d.proc.kill()
 			d.lose(d.proc.why(err))
@@ -435,7 +435,7 @@ func (d *Device) lose(err error) {
 		return
 	}
 	d.err = err
-	if errors.Is(err, ErrEnded) {
+	if errors.Is(err, ErrEnded) && !d.proc.dismissed.Load() {
 		failed.Store(true)
 	}
 	close(d.lost)

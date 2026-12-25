@@ -274,3 +274,53 @@ func TestUnknownSizeRange(t *testing.T) {
 		})
 	}
 }
+
+// /get?id=1 and /get?id=2 may be two files with the same date and size: only
+// a strong ETag continues one query's bytes with another's.
+func TestDownloadOtherQuery(t *testing.T) {
+	for _, tc := range []struct {
+		name, etag, query2 string
+		resumed            int64
+	}{
+		{"date, same query", "", "id=1", 1000},
+		{"date, other query", "", "id=2", 0},
+		{"date, no query", "", "", 0},
+		{"weak ETag, other query", `W/"v"`, "id=2", 0},
+		{"strong ETag, other query", `"v"`, "id=2", 1000},
+	} {
+		for _, toDir := range []bool{false, true} {
+			// The second file's bytes differ where it is another file.
+			second := oldData
+			if tc.resumed == 0 {
+				second = newData
+			}
+			u, _ := play(t, func(n int) reply {
+				r := reply{data: oldData, etag: tc.etag, modified: anHour, ranges: true, ifRange: true}
+				if n == 0 {
+					r.cut = 1000
+				} else {
+					r.data = second
+				}
+				return r
+			})
+			dir := t.TempDir()
+			get := func(query string) (*Result, error) {
+				if toDir {
+					return ToDir(context.Background(), u+"?"+query, dir, once())
+				}
+				return File(context.Background(), u+"?"+query, filepath.Join(dir, "v.bin"), once())
+			}
+			if _, err := get("id=1"); err == nil {
+				t.Fatal("the first download did not fail")
+			}
+			res, err := get(tc.query2)
+			if err != nil {
+				t.Fatalf("%s, toDir %v: %v", tc.name, toDir, err)
+			}
+			if res.Resumed != tc.resumed {
+				t.Errorf("%s, toDir %v: resumed %d bytes, want %d", tc.name, toDir, res.Resumed, tc.resumed)
+			}
+			wantFile(t, res.Name, second)
+		}
+	}
+}

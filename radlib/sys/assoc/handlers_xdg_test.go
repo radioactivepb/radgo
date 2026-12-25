@@ -383,3 +383,109 @@ func TestExpandExec(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultAsGIO records what gio mime (GLib 2.80) and xdg-mime 1.1.3
+// answered for this layout.
+func TestDefaultAsGIO(t *testing.T) {
+	home := handlersSandbox(t)
+	isA := mimeIsA
+	mimeIsA = func(m, p string) bool {
+		// application/x-pdf is an alias of application/pdf.
+		canon := func(s string) string { return strings.Replace(strings.ToLower(s), "/x-pdf", "/pdf", 1) }
+		return isA(canon(m), canon(p))
+	}
+	t.Setenv("XDG_CURRENT_DESKTOP", "GNOME")
+	user := filepath.Join(home, ".local/share/applications")
+	sys := filepath.Join(home, "sys/share/applications")
+	for path, extra := range map[string]string{
+		filepath.Join(sys, "b.desktop"):          "",
+		filepath.Join(sys, "c.desktop"):          "",
+		filepath.Join(sys, "e.desktop"):          "",
+		filepath.Join(sys, "vendor/sub.desktop"): "",
+		filepath.Join(sys, "hid.desktop"):        "",
+		filepath.Join(sys, "try.desktop"):        "TryExec=radlib-no-such-program\n",
+		filepath.Join(user, "mine.desktop"):      "",
+	} {
+		handlersWrite(t, path, handlersDesktop("App", "true %F", "image/png;", extra))
+	}
+	handlersWrite(t, filepath.Join(user, "hid.desktop"), handlersDesktop("App", "true", "", "Hidden=true\n"))
+	handlersWrite(t, filepath.Join(home, ".config/mimeapps.list"), "[Default Applications]\n"+
+		"application/x-pdf=e.desktop\n"+
+		"text/x-a=vendor-sub.desktop\n"+
+		"text/x-b=hid.desktop;c.desktop\n"+
+		"text/x-c=try.desktop;c.desktop\n")
+	// Only mimeapps.list adds associations.
+	handlersWrite(t, filepath.Join(home, ".config/gnome-mimeapps.list"), "[Added Associations]\nimage/png=c.desktop;\n")
+	handlersWrite(t, filepath.Join(sys, "mimeapps.list"), "[Default Applications]\napplication/pdf=b.desktop\n")
+
+	for mime, want := range map[string]string{
+		// The user's choice under an alias beats the system's.
+		"application/pdf":   "e.desktop",
+		"application/x-pdf": "e.desktop",
+		"text/x-a":          "vendor-sub.desktop",
+		"text/x-b":          "c.desktop", // hidden by the user's file
+		"text/x-c":          "c.desktop", // TryExec is missing
+	} {
+		if got, err := Default(mime); err != nil || got != want {
+			t.Errorf("Default(%s) = %q, %v; want %q", mime, got, err, want)
+		}
+	}
+	// The user's programs first, then by name and ID.
+	hs, err := Handlers("image/png")
+	want := []string{"mine.desktop", "b.desktop", "c.desktop", "e.desktop", "vendor-sub.desktop"}
+	if got := handlerIDs(hs); err != nil || !slices.Equal(got, want) {
+		t.Errorf("Handlers(image/png) = %v, %v; want %v", got, err, want)
+	}
+}
+
+// Default takes the first default under any name of the type, so
+// registering has to get ahead of a choice listed under an alias, and
+// past a removal listed under one.
+func TestRegisterOverAlias(t *testing.T) {
+	home := handlersSandbox(t)
+	isA := mimeIsA
+	mimeIsA = func(m, p string) bool {
+		pdf := func(s string) bool { return s == "application/pdf" || s == "application/x-pdf" }
+		return pdf(m) && pdf(p) || isA(m, p)
+	}
+	handlersWrite(t, filepath.Join(home, "sys/share/applications/b.desktop"), handlersDesktop("B", "true %F", "application/pdf;", ""))
+	list := filepath.Join(home, ".config/mimeapps.list")
+	before := "[Default Applications]\napplication/pdf=b.desktop\n" +
+		"[Removed Associations]\napplication/pdf=org.example.Pad.desktop;other.desktop;\n"
+	handlersWrite(t, list, before)
+	types := Types{Files: []FileType{{MIME: "application/x-pdf"}}}
+	if err := Register(context.Background(), mimeappsApp, types); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := IsDefault(mimeappsApp, types); !ok || err != nil {
+		t.Errorf("IsDefault = %v, %v after registering", ok, err)
+	}
+	hs, err := Handlers("application/pdf")
+	if got := handlerIDs(hs); err != nil || !reflect.DeepEqual(got, []string{"org.example.Pad.desktop", "b.desktop"}) {
+		t.Errorf("Handlers = %v, %v", got, err)
+	}
+	b, _ := os.ReadFile(list)
+	if !strings.Contains(string(b), "[Removed Associations]\napplication/pdf=other.desktop;\n") {
+		t.Errorf("the removal under the alias stays:\n%s", b)
+	}
+	if err := Unregister(context.Background(), mimeappsApp); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(before, "org.example.Pad.desktop;", "", 1)
+	if b, _ := os.ReadFile(list); string(b) != want {
+		t.Errorf("after unregistering:\n%q\nwant\n%q", b, want)
+	}
+}
+
+// A link to nothing has a type of its own, which nothing handles: that is
+// still an error, not an empty menu.
+func TestHandlersForFileDanglingLink(t *testing.T) {
+	sandbox(t)
+	link := filepath.Join(t.TempDir(), "gone")
+	if err := os.Symlink(link+"-missing", link); err != nil {
+		t.Fatal(err)
+	}
+	if hs, err := HandlersForFile(link); !errors.Is(err, fs.ErrNotExist) || hs != nil {
+		t.Errorf("HandlersForFile(dangling link) = %v, %v", hs, err)
+	}
+}

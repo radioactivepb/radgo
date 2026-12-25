@@ -28,7 +28,8 @@ type Options struct {
 	// same limit, for which only what a part has beyond 32 times its
 	// compressed size counts. A negative value means no limit, for
 	// trusted files only: a zip entry of a few KiB can then decompress to
-	// more bytes than memory holds.
+	// more bytes than memory holds. It also lifts the total on long link
+	// targets.
 	MaxPartSize int64
 	// NoImages skips loading image data (Image.Data stays nil).
 	NoImages bool
@@ -56,12 +57,12 @@ func ReadFile(name string, opt *Options) (*Document, error) {
 //
 // A file made to cost far more than its size is refused with an error
 // wrapping ErrFormat: images that decompress past the total of
-// Options.MaxPartSize, or link targets over 256 bytes that add up to more
-// than 64 MiB. Unless MaxPartSize is negative, so is one with more XML
-// nodes in all than 524,288 plus 32 for each byte of the file, or whose XML
-// parts together decompress to more than MaxPartSize beyond 256 times
-// their compressed sizes, or with relationships of over 2,097,152 tags.
-// Documents are far below all three.
+// Options.MaxPartSize. Unless MaxPartSize is negative, so is one with
+// link targets over 256 bytes that add up to more than 64 MiB, or with
+// more XML nodes in all than 524,288 plus 32 for each byte of the file,
+// or whose XML parts together decompress to more than MaxPartSize beyond
+// 256 times their compressed sizes, or with relationships of over
+// 2,097,152 tags. Documents are far below all of these.
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	var o Options
 	if opt != nil {
@@ -862,7 +863,7 @@ func (rd *reader) countLinks(runs []Run) {
 		if len(r.Link) <= maxPropValue || i > 0 && runs[i-1].Link == r.Link && runs[i-1].Image == nil && r.Image == nil {
 			continue
 		}
-		if rd.linkBytes += len(r.Link); rd.linkBytes > maxLinkBytes {
+		if rd.linkBytes += len(r.Link); rd.linkBytes > maxLinkBytes && rd.maxPart != math.MaxInt64 {
 			rd.tooLarge = fmt.Sprintf("link targets repeat past %d bytes", maxLinkBytes)
 			rd.linkBytes = maxLinkBytes
 		}

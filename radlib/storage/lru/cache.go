@@ -83,26 +83,24 @@ func New[K comparable, V any](capacity int, opt *Options[K, V]) *Cache[K, V] {
 // package doc.
 func (c *Cache[K, V]) Get(key K) (value V, ok bool) {
 	c.mu.Lock()
-	value, ok = c.c.get(key, true)
-	c.unlock()
-	return value, ok
+	defer c.unlock()
+	return c.c.get(key, true)
 }
 
 // Peek is like Get but does not count as a use: the entry's position and
 // counters are unchanged.
 func (c *Cache[K, V]) Peek(key K) (value V, ok bool) {
 	c.mu.Lock()
-	value, ok = c.c.get(key, false)
-	c.unlock()
-	return value, ok
+	defer c.unlock()
+	return c.c.get(key, false)
 }
 
 // Contains reports whether key is present and not expired, without
 // counting as a use.
 func (c *Cache[K, V]) Contains(key K) bool {
 	c.mu.Lock()
+	defer c.unlock()
 	_, ok := c.c.get(key, false)
-	c.unlock()
 	return ok
 }
 
@@ -125,10 +123,9 @@ func (c *Cache[K, V]) Contains(key K) bool {
 // leaves; do not modify what value points to while it is cached.
 func (c *Cache[K, V]) Add(key K, value V) bool {
 	c.mu.Lock()
+	defer c.unlock()
 	c.hook()
-	ok := c.c.add(key, value, c.c.opt.TTL)
-	c.unlock()
-	return ok
+	return c.c.add(key, value, c.c.opt.TTL)
 }
 
 // AddTTL is like Add but the entry expires ttl after now instead of after
@@ -138,10 +135,9 @@ func (c *Cache[K, V]) Add(key K, value V) bool {
 // entry that has already expired is not kept for ever.
 func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 	c.mu.Lock()
+	defer c.unlock()
 	c.hook()
-	ok := c.c.add(key, value, max(ttl, 0))
-	c.unlock()
-	return ok
+	return c.c.add(key, value, max(ttl, 0))
 }
 
 // Remove removes key and reports whether it was present (and not
@@ -151,19 +147,17 @@ func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 // workload.
 func (c *Cache[K, V]) Remove(key K) bool {
 	c.mu.Lock()
+	defer c.unlock()
 	c.hook()
-	ok := c.c.removeKey(key)
-	c.unlock()
-	return ok
+	return c.c.removeKey(key)
 }
 
 // Len returns the number of entries in the cache, not counting expired
 // ones or ARC and S3-FIFO ghost keys.
 func (c *Cache[K, V]) Len() int {
 	c.mu.Lock()
-	n := c.c.length()
-	c.unlock()
-	return n
+	defer c.unlock()
+	return c.c.length()
 }
 
 // Cap returns the cache's capacity in entries.
@@ -177,9 +171,8 @@ func (c *Cache[K, V]) Cap() int {
 // bound (MaxCost zero) it equals Len.
 func (c *Cache[K, V]) Cost() int64 {
 	c.mu.Lock()
-	n := c.c.totalCost()
-	c.unlock()
-	return n
+	defer c.unlock()
+	return c.c.totalCost()
 }
 
 // Keys returns the keys in the cache, in a new slice the caller owns. It
@@ -198,9 +191,8 @@ func (c *Cache[K, V]) Cost() int64 {
 // Ghost keys are never included.
 func (c *Cache[K, V]) Keys() []K {
 	c.mu.Lock()
-	keys := c.c.keys()
-	c.unlock()
-	return keys
+	defer c.unlock()
+	return c.c.keys()
 }
 
 // Purge removes every entry, reporting each with ReasonRemoved in Keys
@@ -208,9 +200,9 @@ func (c *Cache[K, V]) Keys() []K {
 // Loads in progress in GetOrLoad finish but their results are not stored.
 func (c *Cache[K, V]) Purge() {
 	c.mu.Lock()
+	defer c.unlock()
 	c.hook()
 	c.c.purge()
-	c.unlock()
 }
 
 // Resize sets the capacity in entries and returns how many entries it
@@ -263,36 +255,17 @@ func (c *Cache[K, V]) ResizeCost(maxCost int64) (evicted int) {
 //
 // OnEvict calls caused by storing the loaded value (evictions, or
 // ReasonRejected when the cache cannot hold it) run on the load's
-// goroutine after the waiting callers are released; a panic there ends
-// the program.
+// goroutine after the waiting callers are released; a panic there, or in
+// Options.Cost or Options.Now while the value is stored, ends the program.
 //
 // Load runs without the cache locked and may call the cache, except
 // GetOrLoad for the same key, which would wait for itself until ctx is
 // done.
 func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx context.Context, key K) (V, error)) (V, error) {
-	c.mu.Lock()
-	if v, ok := c.c.get(key, true); ok {
-		c.unlock()
-		return v, nil
+	v, f, started, err := c.join(ctx, key, load)
+	if f == nil {
+		return v, err
 	}
-	var zero V
-	if err := ctx.Err(); err != nil {
-		c.unlock()
-		return zero, fmt.Errorf("lru: %w", err)
-	}
-	f := c.flights[key]
-	started := f == nil
-	if started {
-		lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		f = &flight[V]{done: make(chan struct{}), cancel: cancel}
-		if c.flights == nil {
-			c.flights = make(map[K]*flight[V])
-		}
-		c.flights[key] = f
-		go c.load(lctx, key, f, load)
-	}
-	f.waiters++
-	c.unlock()
 
 	select {
 	case <-f.done:
@@ -317,7 +290,34 @@ func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx contex
 		}
 	}
 	c.mu.Unlock()
-	return zero, fmt.Errorf("lru: %w", ctx.Err())
+	return v, fmt.Errorf("lru: %w", ctx.Err())
+}
+
+// join is the first part of GetOrLoad: it returns the value for key, or an
+// error if ctx has ended, or else the flight to wait for, which it started
+// if there was none.
+func (c *Cache[K, V]) join(ctx context.Context, key K, load func(context.Context, K) (V, error)) (v V, f *flight[V], started bool, err error) {
+	c.mu.Lock()
+	defer c.unlock()
+	if v, ok := c.c.get(key, true); ok {
+		return v, nil, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return v, nil, false, fmt.Errorf("lru: %w", err)
+	}
+	f = c.flights[key]
+	started = f == nil
+	if started {
+		lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		f = &flight[V]{done: make(chan struct{}), cancel: cancel}
+		if c.flights == nil {
+			c.flights = make(map[K]*flight[V])
+		}
+		c.flights[key] = f
+		go c.load(lctx, key, f, load)
+	}
+	f.waiters++
+	return v, f, started, nil
 }
 
 // result is a finished flight's result for one caller: the starting
@@ -348,6 +348,13 @@ func (c *Cache[K, V]) load(ctx context.Context, key K, f *flight[V], load func(c
 // finish stores a load's result and releases its waiters.
 func (c *Cache[K, V]) finish(key K, f *flight[V], v V, err error) {
 	c.mu.Lock()
+	defer func() { // also after a runtime.Goexit in the caller's Cost or Now
+		ev := c.c.takePending()
+		close(f.done)
+		c.mu.Unlock()
+		f.cancel()
+		runEvents(c.c.opt.OnEvict, ev)
+	}()
 	if c.flights[key] == f {
 		delete(c.flights, key)
 	}
@@ -356,15 +363,13 @@ func (c *Cache[K, V]) finish(key K, f *flight[V], v V, err error) {
 		c.hook()
 		c.c.add(key, v, c.c.opt.TTL)
 	}
-	ev := c.c.takePending()
-	close(f.done)
-	c.mu.Unlock()
-	f.cancel()
-	runEvents(c.c.opt.OnEvict, ev)
 }
 
 // unlock releases the lock and then makes the OnEvict calls the locked
-// operation queued.
+// operation queued. It is deferred, since that operation may panic: in the
+// caller's Cost or Now, or for a key that cannot be hashed (a slice in an
+// interface). Whoever recovers finds the cache usable, without
+// the entry.
 func (c *Cache[K, V]) unlock() {
 	ev := c.c.takePending()
 	c.mu.Unlock()

@@ -28,10 +28,15 @@
 //
 // # Status
 //
-// Experimental: the Linux backend is tested against fixture trees and
-// the live /proc and /sys of a Linux machine. The Windows and macOS
-// backends build and vet but have never run on those systems; their
-// struct layouts are taken from the SDK headers and are unverified.
+// Experimental: on Linux the figures were compared with free, lscpu,
+// uname, ip -s link, /proc/diskstats and /proc/loadavg on one x86-64
+// virtual machine (kernel 6.18, Ubuntu 24.04), and per-processor usage
+// with one processor kept busy; that machine has no temperature or fan
+// sensors and no DMI, so those, and other architectures, are only tested
+// against fixture trees. The Windows and macOS backends build and vet but
+// have never run on those systems; their struct layouts are taken from
+// the SDK headers and are unverified, which is what keeps the package
+// Experimental.
 package sysinfo
 
 import (
@@ -91,8 +96,8 @@ type Memory struct {
 	Free uint64
 	// Used is Total - Available.
 	Used uint64
-	// SwapTotal and SwapFree are the swap space (the page file beyond
-	// physical memory on Windows).
+	// SwapTotal and SwapFree are the swap space (the page files on
+	// Windows).
 	SwapTotal uint64
 	SwapFree  uint64
 }

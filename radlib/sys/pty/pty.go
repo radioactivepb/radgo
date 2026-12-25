@@ -174,7 +174,8 @@ func (p *Pty) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// Write writes b to the terminal as typed input.
+// Write writes b to the terminal as typed input. Writing nothing does
+// nothing and returns nil, also after Close.
 func (p *Pty) Write(b []byte) (int, error) {
 	if len(b) == 0 && p.f != nil {
 		return 0, nil // on Windows an empty write would read as the end of the input
@@ -184,8 +185,22 @@ func (p *Pty) Write(b []byte) (int, error) {
 
 // SetReadDeadline sets the time after which Read returns an error
 // matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero
-// time means never.
-func (p *Pty) SetReadDeadline(t time.Time) error { return p.f.SetReadDeadline(t) }
+// time means never. After Close it returns an error matching
+// os.ErrClosed.
+func (p *Pty) SetReadDeadline(t time.Time) error {
+	err := p.f.SetReadDeadline(t)
+	if err != nil && p.f != nil && closed(p.f) {
+		// Package os gives an error of its own here, which matches nothing.
+		return os.ErrClosed
+	}
+	return err
+}
+
+// closed reports whether f has been closed.
+func closed(f *os.File) bool {
+	rc, err := f.SyscallConn()
+	return err != nil || rc.Control(func(uintptr) {}) != nil
+}
 
 // Close closes the controller. A Read that is waiting returns, with an
 // error matching os.ErrClosed (but see File). Programs still on the

@@ -1,6 +1,8 @@
 package darwin
 
 import (
+	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"syscall"
@@ -58,49 +60,43 @@ func TestLockedPushPinsThread(t *testing.T) {
 	}
 }
 
+// threadLeft runs f on a new goroutine that then ends, and reports whether
+// its thread ended with it, which Go does only for a goroutine that ends
+// locked to its thread. An unlocked one leaves the thread to others for
+// good, so this never takes an unlocked goroutine for a locked one, however
+// busy the machine.
+func threadLeft(f func()) bool {
+	for {
+		res := make(chan int)
+		go func() {
+			f()
+			res <- syscall.Gettid()
+		}()
+		tid := <-res
+		if tid == os.Getpid() {
+			continue // the main thread is parked, not ended: try another
+		}
+		task := fmt.Sprintf("/proc/self/task/%d", tid)
+		for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if _, err := os.Stat(task); err != nil {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // TestLockedPushPopUnlock checks that the lock is undone after a pop and
-// after a push or pop that panics: the goroutine can move to another
-// thread again.
+// after a push or pop that panics.
 func TestLockedPushPopUnlock(t *testing.T) {
-	if runtime.GOMAXPROCS(0) < 2 {
-		t.Skip("needs GOMAXPROCS >= 2")
-	}
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	for range 2 * runtime.GOMAXPROCS(0) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					runtime.Gosched()
-				}
-			}
-		}()
-	}
-	defer func() { close(stop); wg.Wait() }()
-	canMove := func(setup func()) bool {
-		res := make(chan bool)
-		go func() {
-			setup()
-			tid := syscall.Gettid()
-			m := false
-			for i := 0; i < 200 && !m; i++ {
-				block()
-				m = syscall.Gettid() != tid
-			}
-			res <- m
-		}()
-		return <-res
-	}
 	try := func(f func()) {
 		defer func() { _ = recover() }()
 		f()
 	}
-	for name, setup := range map[string]func(){
+	if !threadLeft(func() { runtime.LockOSThread() }) {
+		t.Fatal("a goroutine that ends locked keeps its thread: this test can tell nothing")
+	}
+	for name, f := range map[string]func(){
 		"push, pop": func() { lockedPop(func(uintptr) {}, lockedPush(func() uintptr { return 1 })) },
 		"push panics": func() {
 			try(func() { lockedPush(func() uintptr { panic("push") }) })
@@ -110,7 +106,7 @@ func TestLockedPushPopUnlock(t *testing.T) {
 			try(func() { lockedPop(func(uintptr) { panic("pop") }, p) })
 		},
 	} {
-		if !canMove(setup) {
+		if threadLeft(f) {
 			t.Errorf("%s: goroutine still locked to its thread", name)
 		}
 	}

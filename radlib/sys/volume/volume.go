@@ -47,12 +47,20 @@
 //
 // # Status
 //
-// Experimental: the Linux list, free space and change notifications are
-// tested against the running kernel, including a tmpfs mounted in a
-// private user and mount namespace where the kernel allows that; Mount,
-// Unmount and Eject are tested only against a fake UDisks2 on a private
-// bus, not the real service. The macOS and Windows code compiles but has
-// never run on those systems. Other systems return ErrUnsupported.
+// Experimental: on Linux (kernel 6.18, in a virtual machine) the list,
+// free space and Containing were compared with findmnt and df, and Watch
+// was run over mounts, remounts and unmounts of tmpfs, ramfs, ext4 and
+// bind mounts in a private namespace. Mount, Unmount and Eject were run
+// against UDisks2 2.10.1 and polkit 124 on a private bus, on ext4 loop
+// devices: mounted and not mounted, busy and forced, several partitions
+// on one drive, a user who is not allowed. Without udevd there, UDisks2
+// was told about the devices by hand and took about 20 seconds for each
+// change. No physical drive was used, so ejecting a medium and powering
+// a drive off have only met a fake, as have encrypted volumes. Labels
+// were checked with links named as udev names them, the removable flag by
+// setting it on a loop device. The macOS and Windows code compiles but
+// has never run on those systems, which is what keeps the package
+// Experimental. Other systems return ErrUnsupported.
 package volume
 
 import (
@@ -60,7 +68,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -87,7 +94,8 @@ type Volume struct {
 	// ReadOnly is true when the file system is mounted read-only.
 	ReadOnly bool
 	// Removable is true for media and drives the user can take away:
-	// USB drives, memory cards in a removable reader, optical discs.
+	// USB drives, memory cards in a removable reader, optical discs, and
+	// what is built on them (an unlocked encrypted partition).
 	Removable bool
 	// Network is true for file systems on another machine (NFS, SMB,
 	// SSHFS and the like).
@@ -202,6 +210,11 @@ func SpaceOf(path string) (Space, error) { return spaceOf(path) }
 // the longest mount point that path, made absolute with its symbolic
 // links resolved, lies under. It returns an error wrapping ErrNotFound
 // when none does, and an *os.PathError when path does not exist.
+//
+// On macOS it is the volume the system says path is on, which its name
+// does not always show: the home folder, temporary folders and
+// applications are on the Data volume, mounted at /System/Volumes/Data
+// and marked System, while their paths start at "/".
 func Containing(path string) (Volume, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -215,7 +228,7 @@ func Containing(path string) (Volume, error) {
 	if err != nil {
 		return Volume{}, err
 	}
-	if v, ok := containing(vols, real, runtime.GOOS == "windows"); ok {
+	if v, ok := holding(vols, real); ok {
 		return v, nil
 	}
 	return Volume{}, &os.PathError{Op: "volume", Path: path, Err: ErrNotFound}
@@ -239,6 +252,48 @@ func containing(vols []Volume, p string, fold bool) (Volume, bool) {
 	return v, found
 }
 
+// mountedAt returns the volume mounted at mp: the last one, which hides
+// any before it.
+func mountedAt(vols []Volume, mp string) (Volume, bool) {
+	for _, v := range slices.Backward(vols) {
+		if v.MountPoint == mp {
+			return v, true
+		}
+	}
+	return Volume{}, false
+}
+
+// unhidden returns vols, which are in mount order, without those hidden
+// by a later mount on the same mount point.
+func unhidden(vols []Volume) []Volume {
+	last := make(map[string]int, len(vols))
+	for i, v := range vols {
+		last[v.MountPoint] = i
+	}
+	out := make([]Volume, 0, len(last))
+	for i, v := range vols {
+		if last[v.MountPoint] == i {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// folderOf returns the folder that holds the file path, or reports false
+// for a folder and for a path that does not exist. A symbolic link's
+// folder is that of the file it leads to.
+func folderOf(path string) (string, bool) {
+	if fi, err := os.Stat(path); err != nil || fi.IsDir() {
+		return "", false
+	}
+	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return "", false
+		}
+	}
+	return filepath.Dir(path), true
+}
+
 // under reports whether p is mp or lies inside it; fold is as for
 // containing.
 func under(p, mp string, fold bool) bool {
@@ -260,9 +315,9 @@ func under(p, mp string, fold bool) bool {
 }
 
 // Mount mounts the file system on device (a block device such as
-// "/dev/sdb1", as Volume.Device or the system's device list names it)
-// the way the desktop mounts removable media, and returns its mount
-// point (on most systems under /run/media/<user>). A file system that is
+// "/dev/sdb1", as Volume.Device or the system's device list names it,
+// or a link to one) the way the desktop mounts removable media, and returns its mount
+// point (under /run/media/<user> or /media/<user>). A file system that is
 // already mounted is not mounted again: its mount point is returned.
 // opt may be nil. Mount returns ErrNotFound, ErrNotAuthorized, or
 // ErrUnsupported on systems other than Linux or without UDisks2.

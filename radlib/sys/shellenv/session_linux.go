@@ -62,6 +62,11 @@ func sessionEnviron(ctx context.Context) ([]string, error) {
 			values[name] = value
 		}
 	}
+	// logind has the session before the desktop has told the manager where
+	// its display is. Half of the variables are worse than none.
+	if values["DISPLAY"] == "" && (s.kind == "x11" || values["WAYLAND_DISPLAY"] == "") {
+		return nil, fmt.Errorf("shellenv: session environment: the desktop has not told systemd its display: %w", ErrNoSession)
+	}
 	// What is certain, should the manager not have been told.
 	for name, value := range map[string]string{
 		"XDG_RUNTIME_DIR":          s.runtimeDir,
@@ -160,8 +165,7 @@ func findSession(ctx context.Context, uid int) (graphicalSession, error) {
 
 // managerEnvironment reads the systemd user manager's environment. It asks
 // on the user's own bus first, as the caller's DBUS_SESSION_BUS_ADDRESS may
-// name a private one, and returns that bus's address when it answered
-// there.
+// name a private one, and returns the address of the bus that answered.
 func managerEnvironment(ctx context.Context, runtimeDir string) (env []string, busAddress string, err error) {
 	socket := runtimeDir + "/bus"
 	env, err = askManager(ctx, "unix", socket)
@@ -171,7 +175,7 @@ func managerEnvironment(ctx context.Context, runtimeDir string) (env []string, b
 	if ctx.Err() == nil {
 		if network, addr, e := dbus.SessionBusAddress(); e == nil {
 			if env, e = askManager(ctx, network, addr); e == nil {
-				return env, "", nil
+				return env, os.Getenv("DBUS_SESSION_BUS_ADDRESS"), nil
 			}
 		}
 	}

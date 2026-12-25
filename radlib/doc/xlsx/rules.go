@@ -658,8 +658,8 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 	v = Validation{
 		Type: ValidationType(attr(se, "type")), Operator: Operator(attr(se, "operator")),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
-		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
-		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
+		PromptTitle: unescapeX(attr(se, "promptTitle")), Prompt: unescapeX(attr(se, "prompt")),
+		ErrorTitle: unescapeX(attr(se, "errorTitle")), Error: unescapeX(attr(se, "error")),
 		ErrorStyle: ErrorStyle(attr(se, "errorStyle")),
 	}
 	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
@@ -1339,7 +1339,7 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	b.WriteString(` showInputMessage="1" showErrorMessage="1"`)
 	for _, a := range [][2]string{{"errorTitle", v.ErrorTitle}, {"error", v.Error}, {"promptTitle", v.PromptTitle}, {"prompt", v.Prompt}} {
 		if a[1] != "" {
-			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(a[1]))
+			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(escapeXString(a[1])))
 		}
 	}
 	fmt.Fprintf(&b, ` sqref="%s"><formula1>%s</formula1>`, sqref(v.Ranges), opc.Escape(f1))

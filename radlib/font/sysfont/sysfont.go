@@ -9,7 +9,9 @@
 // arguments leaves out the files it rejects, and Preferred, SansSerif
 // and Monospace put the fonts chosen in the desktop's settings and in
 // fontconfig's configuration first. On macOS and Windows it looks in the
-// platform's font directories and uses built-in preference lists.
+// platform's font directories and uses built-in preference lists. On
+// Windows, Scan with no arguments also reads the font files that the
+// registry lists elsewhere, such as those app packages share.
 //
 // # Status
 //
@@ -41,6 +43,8 @@ type Font struct {
 	// ones, and the longer one of a style such as "Inter Display Black"),
 	// each followed by a NUL; a string so that Fonts stay comparable.
 	others string
+	// registered marks a file found only in the system's list of fonts.
+	registered bool
 }
 
 // Dirs returns the font directories for the running platform, most
@@ -110,7 +114,12 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // Scan walks dirs (Dirs() when none are given) and returns every font it
 // can read, sorted by family and then by weight. With no dirs given it
 // also leaves out the files the user's fontconfig configuration rejects
-// (<selectfont><rejectfont><glob>) on Linux and the BSDs. Like fontconfig, it
+// (<selectfont><rejectfont><glob>) on Linux and the BSDs. On Windows, with
+// no dirs given, it also reads the font files that the registry names by
+// full path, outside the font directories: fonts installed from elsewhere,
+// and those app packages share with other programs (Windows Terminal's
+// Cascadia Code, say). Where such a file and one in a font directory hold
+// the same face, the one in the directory comes first. Like fontconfig, it
 // follows symbolic links to files and directories (a directory reached
 // twice, as through a link loop, is read once, and a file reached through
 // several links is listed once). It reads files with a font extension
@@ -135,12 +144,18 @@ func Scan(dirs ...string) []Font {
 		s.left = maxEntries
 		s.walk(root, 0)
 	}
+	if all {
+		for _, path := range registeredFiles() {
+			s.registered(path)
+		}
+	}
 	out := s.out
 	slices.SortStableFunc(out, func(a, b Font) int {
 		return cmp.Or(
 			strings.Compare(strings.ToLower(a.Family), strings.ToLower(b.Family)),
 			cmp.Compare(a.Style.Weight, b.Style.Weight),
 			cmpBool(a.Style.Italic, b.Style.Italic),
+			cmpBool(a.registered, b.registered),
 			strings.Compare(a.Path, b.Path),
 			cmp.Compare(a.Index, b.Index),
 		)
@@ -220,6 +235,33 @@ func (s *scanner) walk(dir string, depth int) {
 			s.files[real] = true
 			s.out = append(s.out, readFile(path)...)
 		}
+	}
+}
+
+// registered reads a font file that the system lists by its path, unless
+// it was read already. A path that isn't a full one names a file in a font
+// directory. A network share is left alone: its server may be gone.
+func (s *scanner) registered(path string) {
+	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || !isFontFile(path) {
+		return
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		// Windows doesn't let the folders above an app package's files be
+		// listed, which this needs, though it lets the files be read.
+		real = filepath.Clean(path)
+	}
+	if s.files[real] {
+		return
+	}
+	// Not there any more: the list outlives an app's update.
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() && fi.Mode()&fs.ModeIrregular == 0 {
+		return
+	}
+	s.files[real] = true
+	for _, f := range readFile(path) {
+		f.registered = true
+		s.out = append(s.out, f)
 	}
 }
 

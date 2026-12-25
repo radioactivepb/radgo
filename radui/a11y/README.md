@@ -61,7 +61,7 @@ The adapter works out what a terminal (RoleTerminal) printed from one tree to th
 - what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
 - what is at the caret again after the size or the scroll position changed.
 
-On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. What is said is tested, on Windows against the package's fake UI Automation; neither has been heard yet with Narrator, NVDA or VoiceOver.
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
 
 ### Announcements, invalid and busy states, and checking names
 

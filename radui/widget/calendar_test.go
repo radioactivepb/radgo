@@ -288,3 +288,43 @@ func TestDatePickerAccessFocus(t *testing.T) {
 		}
 	}
 }
+
+// From a month with no day inside Min and Max, a step toward them goes
+// there: a date of birth picker (Max years back) opens on today's month.
+func TestCalendarStepsIntoRange(t *testing.T) {
+	month := func(c *Calendar) string { y, m := c.Month(); return date(y, m, 1).Format("2006-01") }
+	for _, tc := range []struct {
+		name     string
+		min, max time.Time
+		act      func(r *Root, c *Calendar)
+		want     string
+	}{
+		{"previous button after Max", time.Time{}, date(2008, 12, 25), func(r *Root, c *Calendar) {
+			wr, a := c.WindowRect(), c.arrowRect(false)
+			click(r, wr.X+a.X+a.W/2, wr.Y+a.Y+a.H/2)
+		}, "2008-12"},
+		{"PageUp after Max", time.Time{}, date(2008, 12, 25), func(r *Root, c *Calendar) { press(r, window.KeyPageUp, 0) }, "2008-12"},
+		{"wheel after Max", time.Time{}, date(2008, 12, 25), func(r *Root, c *Calendar) {
+			wr := c.WindowRect()
+			r.Handle(window.ScrollEvent{X: wr.X + 50, Y: wr.Y + 100, DY: -1})
+		}, "2008-12"},
+		{"next button before Min", date(2027, 6, 1), time.Time{}, func(r *Root, c *Calendar) {
+			wr, a := c.WindowRect(), c.arrowRect(true)
+			click(r, wr.X+a.X+a.W/2, wr.Y+a.Y+a.H/2)
+		}, "2027-06"},
+		{"a year on, past the whole range", date(2027, 6, 1), date(2027, 8, 1), func(r *Root, c *Calendar) { press(r, window.KeyPageDown, window.ModShift) }, "2027-08"},
+		{"a year back, past the whole range", date(2026, 3, 1), date(2026, 5, 1), func(r *Root, c *Calendar) { press(r, window.KeyPageUp, window.ModShift) }, "2026-03"},
+		{"away from the range", time.Time{}, date(2008, 12, 25), func(r *Root, c *Calendar) { press(r, window.KeyPageDown, 0) }, "2026-12"},
+	} {
+		c := NewCalendar(time.Time{}, nil)
+		c.Today = date(2026, 12, 25)
+		c.SetSelected(time.Time{})
+		c.Min, c.Max = tc.min, tc.max
+		r := calRoot(t, "en-US", c)
+		c.Focus()
+		tc.act(r, c)
+		if got := month(c); got != tc.want {
+			t.Errorf("%s: shows %s, want %s", tc.name, got, tc.want)
+		}
+	}
+}

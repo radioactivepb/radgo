@@ -5515,7 +5515,7 @@ Calendar shows a month as a grid of days to pick one from. Month and weekday nam
 
 In a right\-to\-left layout (Base.Direction) the grid is mirrored, the first day of the week on the right, and the previous month's arrow at the right. It follows the layout direction, not the locale: an app opts in with Root.SetDirection(LocaleDirection(locale)), and a calendar given an Arabic or Hebrew Locale inside a left\-to\-right layout keeps a left\-to\-right grid.
 
-Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start and end of the week, Page Up and Page Down move a month (with Shift, a year), and Enter or Space picks the day. The scroll wheel changes the month.
+Keys: the arrows move a day or a week (left and right as they look), Home and End go to the start and end of the week, Page Up and Page Down move a month (with Shift, a year), and Enter or Space picks the day. The scroll wheel changes the month. From a month with no day inside Min and Max (today's, when Max is years back), a step toward them goes straight there.
 
 Days are time.Time values at midnight in the location of the day given to NewCalendar or SetSelected (time.Local if none); only their year, month and day matter. A day whose clocks go forward over midnight has no midnight and starts when they have (01:00).
 

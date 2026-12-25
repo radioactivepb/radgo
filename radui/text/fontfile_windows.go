@@ -8,8 +8,9 @@ import (
 	"unsafe"
 )
 
-// systemFile reports whether the file at path is one of Windows' own fonts.
-// A file that is mapped can't be deleted, so the user's own ones aren't.
+// systemFile reports whether the file at path is in the Fonts folder of
+// Windows. A file that is mapped can't be cut short, but not deleted either,
+// so the fonts that are installed for one user only are left alone.
 func systemFile(path string) bool {
 	root := os.Getenv("SystemRoot")
 	return root != "" && strings.EqualFold(filepath.Dir(path), filepath.Join(root, "Fonts"))

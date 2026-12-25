@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -85,4 +86,34 @@ func TestCatalogsShareFiles(t *testing.T) {
 	}
 	runtime.KeepAlive(one)
 	runtime.KeepAlive(two)
+}
+
+// TestSystemFile: a font that somebody may change in place is not mapped,
+// also when this program can't write to it. A mapped file that is cut short
+// ends the program where it is read next.
+func TestSystemFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.ttf")
+	if err := os.WriteFile(path, []byte("font"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if systemFile(path) {
+		t.Errorf("%s counts as the system's", path)
+	}
+	for _, p := range map[string][]string{
+		"linux":   {"/usr/local/share/fonts/a.ttf", "/run/host/user-fonts/a.ttf", "/usr/share/fonts/none.ttf"},
+		"darwin":  {"/Library/Fonts/a.ttf", "/System/none.ttf"},
+		"windows": {`C:\Users\a\AppData\Local\Microsoft\Windows\Fonts\a.ttf`},
+	}[runtime.GOOS] {
+		if systemFile(p) {
+			t.Errorf("%s counts as the system's", p)
+		}
+	}
+	for _, f := range ScanFonts().all {
+		if dir := map[string]string{"linux": "/usr/share/fonts/", "darwin": "/System/Library/Fonts/"}[runtime.GOOS]; dir != "" && strings.HasPrefix(f.Path, dir) {
+			if real, _ := filepath.EvalSymlinks(f.Path); strings.HasPrefix(real, dir) && !systemFile(f.Path) {
+				t.Errorf("%s doesn't count as the system's", f.Path)
+			}
+			break
+		}
+	}
 }

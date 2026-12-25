@@ -28,7 +28,7 @@ func (a *Adapter) actionNames(t target) []string {
 			out = append(out, ac.String())
 		}
 	}
-	if out == nil {
+	if out == nil && t.n.Role == RoleLink {
 		if _, _, ok := a.linkOf(t); ok {
 			out = []string{"jump"}
 		}

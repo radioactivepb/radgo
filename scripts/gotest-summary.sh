@@ -24,6 +24,18 @@ printf '### %s\n\n%s passed, %s failed, %s skipped\n\n' "$label" "$pass" "$fail"
 if [ -n "$build_errs" ]; then
 	printf '<details><summary>Output outside the test stream (build errors)</summary>\n\n```\n%s\n```\n</details>\n\n' "$build_errs"
 fi
+# Where the time goes. The package lines have the form of
+# scripts/ci-weights.txt, which is refreshed from them.
+slow_pkgs=$(jq -r 'select((.Action=="pass" or .Action=="fail") and .Test==null and (.Elapsed // 0) >= 15) |
+	"\(.Elapsed | round) \(.Package | sub("^git\\.radon\\.win/radon/radgo/"; ""))"' <<<"$json" | sort -k1,1nr -k2)
+slow_tests=$(jq -r 'select((.Action=="pass" or .Action=="fail") and .Test!=null and (.Test | contains("/") | not) and (.Elapsed // 0) >= 5) |
+	"\(.Elapsed | round)s \(.Package | sub("^git\\.radon\\.win/radon/radgo/"; "")) \(.Test)"' <<<"$json" | sort -k1,1nr -k2 | awk 'NR <= 10')
+if [ -n "$slow_tests" ]; then
+	printf '<details><summary>Ten slowest tests</summary>\n\n```\n%s\n```\n</details>\n\n' "$slow_tests"
+fi
+if [ -n "$slow_pkgs" ]; then
+	printf '<details><summary>Packages of 15 s and more</summary>\n\n```\n%s\n```\n</details>\n\n' "$slow_pkgs"
+fi
 if [ -n "$pkgfail" ]; then
 	printf 'Failed packages:\n\n'
 	while read -r p; do printf -- '- `%s`\n' "$p"; done <<<"$pkgfail"

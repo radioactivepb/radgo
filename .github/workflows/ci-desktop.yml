@@ -39,6 +39,15 @@
 # tested, and radlib/doc's office interop tests run with it in their own
 # step (radgo #9).
 #
+# Shards. The slow jobs run as two or three jobs each, every one with a part
+# of the packages (scripts/ci-shard.sh splits them by the times in
+# scripts/ci-weights.txt, so together they test what one job did). Steps
+# that run once per platform (the build, the end-to-end tests, the office
+# interop step) run in shard 1, which gets fewer packages for it ("first":
+# the percent of the whole that those steps take). "Re-run failed jobs"
+# runs one shard again. No more than two macOS shards: there are five Macs
+# for every run together.
+#
 # Which jobs. The GitHub account is on the Free plan: 20 jobs at once, 5 of
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
@@ -176,16 +185,17 @@ jobs:
           RADLIB: ${{ steps.trees.outputs.radlib }}
           RADUI: ${{ steps.trees.outputs.radui }}
         run: |
-          # race: -race (needs cgo). short: -short. A radlib change always
-          # sets radui too (scripts/ci-changes.sh).
+          # race: -race (needs cgo). short: -short. shards, first: see the
+          # header. A radlib change always sets radui too
+          # (scripts/ci-changes.sh).
           all='[
-            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false},
-            {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false},
-            {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false},
-            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true},
-            {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false},
-            {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false},
-            {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false}
+            {"name":"linux-amd64","os":"ubuntu-24.04","goarch":"amd64","race":true,"short":false,"mac":false,"shards":2,"first":8},
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm","goarch":"arm64","race":true,"short":false,"mac":false,"shards":2,"first":0},
+            {"name":"linux-386","os":"ubuntu-24.04","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
+            {"name":"mac-arm64","os":"macos-15","goarch":"arm64","race":true,"short":false,"mac":true,"shards":2,"first":15},
+            {"name":"win-amd64","os":"windows-2025","goarch":"amd64","race":true,"short":false,"mac":false,"shards":3,"first":8},
+            {"name":"win-386","os":"windows-2025","goarch":"386","race":false,"short":true,"mac":false,"shards":1,"first":0},
+            {"name":"win-arm64","os":"windows-11-arm","goarch":"arm64","race":false,"short":false,"mac":false,"shards":1,"first":0}
           ]'
           if [ "$GITHUB_EVENT_NAME" = push ] && [ "$MAC_ON_PUSH" != true ]; then
             all=$(jq -c 'map(select(.mac | not))' <<<"$all")
@@ -197,6 +207,8 @@ jobs:
             *) all=$(jq -c 'map(select(.name != "linux-arm64" and .name != "linux-386"))' <<<"$all") ;;
             esac
           fi
+          # One job per shard.
+          all=$(jq -c '[.[] | . as $j | range(1; .shards + 1) | $j + {shard: .}]' <<<"$all")
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
           pkgs=
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
@@ -324,7 +336,7 @@ jobs:
         run: tail -n 100 "$RUNNER_TEMP/sway.log"
 
   test:
-    name: ${{ matrix.name }}
+    name: ${{ matrix.name }}${{ matrix.shards > 1 && format(' ({0} of {1})', matrix.shard, matrix.shards) || '' }}
     needs: plan
     if: needs.plan.outputs.run == 'true'
     strategy:
@@ -366,7 +378,7 @@ jobs:
         env:
           # LibreOffice for the office interop step below: Linux amd64
           # only, when the radlib tree is tested (radgo #9).
-          RADGO_LIBREOFFICE: ${{ (matrix.name == 'linux-amd64' && contains(needs.plan.outputs.pkgs, 'radlib')) && '1' || '' }}
+          RADGO_LIBREOFFICE: ${{ (matrix.name == 'linux-amd64' && matrix.shard == 1 && contains(needs.plan.outputs.pkgs, 'radlib')) && '1' || '' }}
         run: scripts/ci-install-tools.sh "${{ steps.msys2.outputs.msys2-location }}"
       - name: environment
         env:
@@ -399,6 +411,7 @@ jobs:
             Start-Sleep -Seconds 2
           }
       - name: build (CGO_ENABLED=0)
+        if: matrix.shard == 1
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
@@ -430,8 +443,11 @@ jobs:
               export CGO_ENABLED=1
             fi
           fi
-          echo "go test ${args[*]} $PKGS  (CGO_ENABLED=$CGO_ENABLED)"
-          go test "${args[@]}" $PKGS > "$RUNNER_TEMP/test.json"
+          # This shard's part of the packages ($PKGS names the trees).
+          list=$(go list $PKGS | scripts/ci-shard.sh ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.first }})
+          echo "go test ${args[*]} (CGO_ENABLED=$CGO_ENABLED) $(wc -w <<<"$list") packages of $PKGS:"
+          echo "$list"
+          go test "${args[@]}" $list > "$RUNNER_TEMP/test.json"
       - name: summary
         if: always() && steps.test.outcome != 'skipped'
         run: |
@@ -449,7 +465,7 @@ jobs:
         # Real windows, popups, OLE and UI Automation on the runner's
         # desktop (radgo #36). The tests skip with a reason when the
         # session has no interactive desktop.
-        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        if: always() && matrix.shard == 1 && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
@@ -481,7 +497,7 @@ jobs:
         # Real Cocoa windows, popups, menus, file panels, text input and
         # NSAccessibility in the runner's logged-in session (radgo #36). A
         # test that cannot work there skips with a reason.
-        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
+        if: always() && matrix.shard == 1 && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radui')
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
@@ -509,7 +525,7 @@ jobs:
         # systemd system units and socket activation on Linux, launchd
         # daemons on macOS (both with sudo), the SCM on Windows (the
         # runner is an administrator). Each test removes what it installed.
-        if: always() && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        if: always() && matrix.shard == 1 && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         shell: bash
         env:
           GOARCH: ${{ matrix.goarch }}
@@ -545,7 +561,7 @@ jobs:
         # Launch Services (radgo #106), through the smoke kit's helper: the
         # app moves itself, the moved copy says where it is and that macOS
         # opens its file type with it, and then uninstalls itself.
-        if: always() && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        if: always() && matrix.shard == 1 && runner.os == 'macOS' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
@@ -582,7 +598,7 @@ jobs:
         # runner is told to give everyone system.privilege.admin; the rule
         # is put back after. The test binary goes where only root can
         # write, as Start demands. GitHub's own machines only.
-        if: always() && runner.os == 'macOS' && runner.environment == 'github-hosted' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        if: always() && matrix.shard == 1 && runner.os == 'macOS' && runner.environment == 'github-hosted' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         env:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
@@ -613,7 +629,7 @@ jobs:
         # tests copy their binary under Program Files and remove it. One
         # runs the caller as a new local standard user and deletes the
         # account; the loop below deletes one that a killed run left.
-        if: always() && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        if: always() && matrix.shard == 1 && runner.os == 'Windows' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         shell: bash
         env:
           GOARCH: ${{ matrix.goarch }}
@@ -642,7 +658,7 @@ jobs:
         # when the install step could not install soffice.
         # The tests are named ...LibreOffice; the main step skips them
         # (SOFFICE is not set there).
-        if: always() && matrix.name == 'linux-amd64' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
+        if: always() && matrix.shard == 1 && matrix.name == 'linux-amd64' && steps.test.outcome != 'skipped' && contains(env.PKGS, 'radlib')
         timeout-minutes: 12
         env:
           CGO_ENABLED: "0"
@@ -662,7 +678,7 @@ jobs:
         if: always() && steps.test.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
-          name: test-${{ matrix.name }}
+          name: test-${{ matrix.name }}-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/test.json
             ${{ runner.temp }}/e2e.json

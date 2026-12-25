@@ -16,6 +16,11 @@ const (
 // descent is how far letters reach below the baseline, for capitals 1 high.
 const descent = 0.3
 
+// maxLetters is how much text of one drawing is set, in bytes, so that the
+// time doesn't grow with entities times their length. The rest is grey bars.
+// A variable for the tests.
+var maxLetters = 1 << 23
+
 // place says where a line of text is, in drawing units: a point (x, y) of the
 // layout, whose capitals are 1 high, is at start + x·along + y·up.
 type place struct{ start, along, up drawing.Point }
@@ -80,17 +85,60 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	return p, !badPoint(p.start) && !badPoint(p.along) && !badPoint(p.up)
 }
 
+// spend counts s against maxLetters. A drawing with more different
+// characters than the caches of Fonts hold has many of its letters loaded
+// each time, which takes a hundred times as long.
+func (p *plotter) spend(s string) {
+	p.letters += len(s)
+	others, n := 0, 0
+	for _, r := range s {
+		if n++; n > maxRunes {
+			break
+		}
+		if r >= 0x80 {
+			others++
+			if p.runes == nil {
+				p.runes = map[rune]bool{}
+			}
+			p.runes[r] = true
+		}
+	}
+	if len(p.runes) > maxGlyphs {
+		p.letters += others * rareCost
+	}
+}
+
 func (p *plotter) text(e *drawing.Text) {
-	if strings.TrimSpace(e.Value) == "" || p.check() {
+	if p.check() {
 		return
 	}
 	k, ok := p.st.look(&e.Style)
 	if !ok {
 		return
 	}
-	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle), p.check)
-	if p.err != nil {
+	// Past maxLetters nothing more goes through all of a long text.
+	rough, head := p.letters >= maxLetters, e.Value
+	if rough {
+		head = head[:min(len(head), 256)]
+	} else {
+		p.spend(e.Value)
+	}
+	if strings.TrimSpace(head) == "" {
 		return
+	}
+	var letters []letter
+	var width float64
+	if rough {
+		width = 0.8 * float64(min(len(e.Value), maxRunes)) // about
+	} else {
+		ts := p.st.textStyle(e.TextStyle)
+		if _, ok := p.faces[ts]; !ok {
+			p.letters += styleCost
+		}
+		letters, width = p.o.Fonts.layout(e.Value, ts, p.faces, p.check)
+		if p.err != nil {
+			return
+		}
 	}
 	pl, ok := placeText(e, width)
 	if !ok {
@@ -122,8 +170,8 @@ func (p *plotter) text(e *drawing.Text) {
 	if !around(-0.5, width+0.5, -1, 2).meets(p.reach) {
 		return
 	}
-	if high := math.Abs(along.Cross(up)) / along.Len(); !(high*p.dev >= 1.5) {
-		// Too small to read: a grey bar.
+	if high := math.Abs(along.Cross(up)) / along.Len(); rough || !(high*p.dev >= 1.5) {
+		// Too small to read, or too much of it: a grey bar.
 		if along.Len()*width*p.dev < 0.5 {
 			return
 		}

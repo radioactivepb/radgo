@@ -19,7 +19,7 @@ import (
 
 const (
 	maxRunes  = 1 << 14 // of a text that is drawn
-	maxGlyphs = 1 << 12 // kept for each font
+	maxGlyphs = 1 << 13 // kept for each font
 	maxFaces  = 32      // kept open
 	maxMarks  = 64      // that are shaped with their letter
 	turnRunes = 256     // set before another text gets its turn
@@ -182,8 +182,10 @@ type letter struct {
 }
 
 // layout sets s in one line that starts at 0, and returns how wide it is. It
-// gives up when stop returns true.
-func (f *Fonts) layout(s string, ts *drawing.TextStyle, stop func() bool) ([]letter, float64) {
+// gives up when stop returns true. faces, if not nil, keeps the font of each
+// style for the next call: finding it can take long, and f only remembers so
+// many.
+func (f *Fonts) layout(s string, ts *drawing.TextStyle, faces map[*drawing.TextStyle]*face, stop func() bool) ([]letter, float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.ready {
@@ -207,15 +209,20 @@ func (f *Fonts) layout(s string, ts *drawing.TextStyle, stop func() bool) ([]let
 		return r
 	}, s)
 
-	style := *ts
-	style.Name = ""
-	main, ok := f.styles[style]
+	main, ok := faces[ts]
 	if !ok {
-		main = f.find(&style)
-		if len(f.styles) > 1<<10 {
-			clear(f.styles)
+		style := *ts
+		style.Name = ""
+		if main, ok = f.styles[style]; !ok {
+			main = f.find(&style)
+			if len(f.styles) > 1<<10 {
+				clear(f.styles)
+			}
+			f.styles[style] = main
 		}
-		f.styles[style] = main
+		if faces != nil {
+			faces[ts] = main
+		}
 	}
 	var out []letter
 	x := 0.0
@@ -383,7 +390,7 @@ func (f *Fonts) faceFor(r rune, main *face, bold bool) *face {
 			}
 		}
 	}
-	if len(f.instead) >= maxGlyphs {
+	if len(f.instead) >= 2*maxGlyphs { // a character may be wanted bold too
 		clear(f.instead)
 	}
 	f.instead[k] = g

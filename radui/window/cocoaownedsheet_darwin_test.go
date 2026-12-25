@@ -69,6 +69,9 @@ func TestCocoaSheetE2E(t *testing.T) {
 		if ns(first).Send("parentWindow") != 0 {
 			t.Error("the sheet is a child window too")
 		}
+		if first.Decorated() || first.SetDecorated(true) || first.SetDecorated(false) {
+			t.Error("a sheet has decorations or takes SetDecorated")
+		}
 		if ns(first).SendUint("styleMask")&(4|8) != 0 {
 			t.Error("the sheet has a miniaturize button or a resize border")
 		}

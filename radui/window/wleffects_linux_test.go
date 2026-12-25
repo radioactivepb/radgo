@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/x11/x11test"
 	"git.radon.win/radon/radgo/radui/gfx"
 )
 
@@ -158,8 +159,7 @@ func TestSetTranslucent(t *testing.T) {
 		t.Error("Translucent() is false")
 	}
 	x.want("Options.Translucent", x.frame(opaqueRed).opaque)
-	x.w.SetTranslucent(false)
-	if x.w.Translucent() || !x.w.NeedsFrame() {
+	if !x.w.SetTranslucent(false) || x.w.Translucent() || !x.w.NeedsFrame() {
 		t.Error("SetTranslucent(false) not taken")
 	}
 	x.want("before the next frame", x.regions().opaque)
@@ -167,9 +167,31 @@ func TestSetTranslucent(t *testing.T) {
 	x.w.SetTranslucent(true)
 	x.want("before the next frame", x.regions().opaque, all)
 	x.want("translucent", x.frame(seeRed).opaque)
-	x.w.SetTranslucent(true)
-	if x.w.NeedsFrame() {
-		t.Error("a frame for nothing")
+	if !x.w.SetTranslucent(true) || x.w.NeedsFrame() {
+		t.Error("refused, or a frame for nothing")
+	}
+	x.w.Close()
+	if x.w.SetTranslucent(false) {
+		t.Error("a closed window took SetTranslucent")
+	}
+}
+
+// Nothing shows through a window on X11, and the app is told so.
+func TestSetTranslucentX11(t *testing.T) {
+	_, a, _ := x11Fake(t, x11test.Options{})
+	w, err := a.NewWindow(Options{Width: 100, Height: 80, Translucent: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Translucent() || w.SetTranslucent(true) || w.SetTranslucent(false) || w.Translucent() {
+		t.Error("the window claims to be translucent")
+	}
+	p, err := w.NewPopup(PopupOptions{Width: 50, Height: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Translucent() {
+		t.Error("the popup claims to be translucent")
 	}
 }
 
@@ -334,8 +356,7 @@ func TestEffectsPopup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.SetTranslucent(false)
-	if !p.Translucent() || p.SetBlur(true) {
+	if p.SetTranslucent(false) || !p.Translucent() || p.SetBlur(true) {
 		t.Error("a popup took SetTranslucent or SetBlur")
 	}
 	p.Framebuffer().Clear(opaqueRed)

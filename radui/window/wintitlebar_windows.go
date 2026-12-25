@@ -36,7 +36,7 @@ const (
 	smCXPaddedBorder  = 92
 )
 
-// Without decorations (Options.Undecorated, SetDecorations) the window keeps
+// Without decorations (Options.Undecorated, SetDecorated) the window keeps
 // its style too, for the maximize and minimize animations, Snap and the
 // system menu, and the client area is the whole window. Maximized, it is what
 // a custom title bar's is.

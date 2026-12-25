@@ -3,7 +3,8 @@ package window
 // Windows that show what is behind them (#279): whether they do, which can
 // change while they are open, and the desktop's blur.
 
-// effectsBackend is a windowBackend that tells the desktop about them.
+// effectsBackend is a windowBackend that tells the desktop about them. A
+// backend without it, X11's, shows nothing through any window.
 type effectsBackend interface {
 	// blurChanged is called when Window.blur has changed, and at each
 	// SetBlur. It reports whether the desktop can blur now.
@@ -27,26 +28,36 @@ type effectsBackend interface {
 // SetTranslucent saves.
 //
 // On macOS a translucent window has no shadow unless it is blurred, as
-// macOS would keep showing the shadow of what was drawn before. It changes
-// nothing on X11. It does nothing for a popup, which is always translucent,
-// and for a closed window.
+// macOS would keep showing the shadow of what was drawn before.
+//
+// It reports whether the platform can show what is behind a window, so that
+// an app can draw a solid background where it can't. On X11 it does nothing
+// and returns false. So it does for a popup, which is always translucent
+// where the platform can, and for a closed window.
 //
 // Experimental: new in 0.6.
-func (w *Window) SetTranslucent(on bool) {
-	if w.closed || w.parent != nil || on == w.translucent && on != w.opaque {
-		return
+func (w *Window) SetTranslucent(on bool) bool {
+	b, ok := w.be.(effectsBackend)
+	if !ok || w.closed || w.parent != nil {
+		return false
 	}
-	w.translucent, w.opaque = on, !on
-	if b, ok := w.be.(effectsBackend); ok {
+	if on != w.translucent || on == w.opaque {
+		w.translucent, w.opaque = on, !on
 		b.translucentChanged()
 	}
+	return true
 }
 
-// Translucent reports what Options.Translucent or the last SetTranslucent
-// said. It is true for a popup.
+// Translucent reports whether what is behind the window shows through where
+// the app leaves the background partly transparent: what Options.Translucent
+// or the last SetTranslucent said, and true for a popup. It is always false
+// on X11, where nothing shows through.
 //
 // Experimental: new in 0.6.
-func (w *Window) Translucent() bool { return w.translucent }
+func (w *Window) Translucent() bool {
+	_, ok := w.be.(effectsBackend)
+	return ok && w.translucent
+}
 
 // SetBlur asks the desktop to blur what is behind the window, from the next
 // frame on, or to stop. It shows where the app leaves the content partly

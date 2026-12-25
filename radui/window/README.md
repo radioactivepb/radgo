@@ -83,7 +83,7 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, on GitHub's runners.
 
-With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorations take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is new in 0.6 and experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
+With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorated take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is new in 0.6 and experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
 
 ### Translucent windows
 
@@ -321,7 +321,7 @@ func main() {
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
   - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
-  - [func (w \*Window) Decorations() bool](<#Window.Decorations>)
+  - [func (w \*Window) Decorated() bool](<#Window.Decorated>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
   - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
   - [func (w \*Window) Focused() bool](<#Window.Focused>)
@@ -357,7 +357,7 @@ func main() {
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
-  - [func (w \*Window) SetDecorations(on bool) bool](<#Window.SetDecorations>)
+  - [func (w \*Window) SetDecorated(on bool) bool](<#Window.SetDecorated>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
   - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
   - [func (w \*Window) SetKeepAbove(on bool) bool](<#Window.SetKeepAbove>)
@@ -371,7 +371,7 @@ func main() {
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) SetTitleBarAreas(areas ...TitleBarArea)](<#Window.SetTitleBarAreas>)
-  - [func (w \*Window) SetTranslucent(on bool)](<#Window.SetTranslucent>)
+  - [func (w \*Window) SetTranslucent(on bool) bool](<#Window.SetTranslucent>)
   - [func (w \*Window) Show()](<#Window.Show>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
@@ -2203,7 +2203,7 @@ type Options struct {
     // Experimental: new in 0.6.
     PreferSystemTitleBar bool
     // Undecorated opens the window without a title bar and border; see
-    // Window.SetDecorations, which changes it later.
+    // Window.SetDecorated, which changes it later.
     //
     // Experimental: new in 0.6.
     Undecorated bool
@@ -2242,15 +2242,15 @@ type Options struct {
     // is closed or hidden. The sheet appears with the first Poll after
     // NewWindow or Show; it also waits while the owner is minimized or
     // has a panel of macOS's own. Positioned, CustomTitleBar and
-    // Undecorated are ignored for it, SetScreenPosition and SetKeepAbove
-    // return false, and SetDecorations, SetMaximized, SetFullscreen and
+    // Undecorated are ignored for it, SetScreenPosition, SetKeepAbove
+    // and SetDecorated return false, and SetMaximized, SetFullscreen and
     // Minimize do nothing.
     //
     // Ignored on other platforms, where the window is an ordinary modal
     // one, and without Owner and Modal.
     //
-    // Experimental: new in 0.6, and not yet tried by hand on a Mac; see
-    // "Owned and modal windows" in the package doc.
+    // Experimental: new in 0.6, and tried on macOS 27; see "Owned and
+    // modal windows" in the package doc.
     Sheet bool
     // ToolWindow makes an owned window (Owner set) a tool window, such
     // as a floating panel or a palette, instead of a dialog: it is never
@@ -2312,11 +2312,13 @@ type Options struct {
     Renderer Renderer
     // Translucent says that the app wants what is behind the window to
     // show through, where it leaves the background partly transparent. On
-    // a window without it, such pixels come out dark when a Renderer draws
-    // them. The CPU renderer on Wayland goes by the pixels alone; macOS
-    // and Windows go by this option alone. It changes nothing on X11.
-    // SetTranslucent changes it later, and SetBlur blurs what shows
-    // through.
+    // a window without it, such pixels come out dark, or on macOS mixed
+    // with the window's own background colour. Only the CPU renderer on
+    // Wayland goes by the pixels then and shows what is behind them. So
+    // false promises nothing, whereas SetTranslucent(false) promises that
+    // every pixel is opaque. It changes nothing on X11, where
+    // Window.Translucent stays false. SetTranslucent changes it later, and
+    // SetBlur blurs what shows through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -2976,7 +2978,7 @@ type TitleBarArea struct {
 <a name="TitleBarEvent"></a>
 ## type TitleBarEvent
 
-TitleBarEvent reports that the app has to draw the title bar from now on, or no longer: Window.CustomTitleBar has changed. That happens with SetDecorations and, in a window with Options.PreferSystemTitleBar, when the desktop takes the title bar over or gives it up. Package widget's TitleBar follows it.
+TitleBarEvent reports that the app has to draw the title bar from now on, or no longer: Window.CustomTitleBar has changed. That happens with SetDecorated and, in a window with Options.PreferSystemTitleBar, when the desktop takes the title bar over or gives it up. Package widget's TitleBar follows it.
 
 Experimental: new in 0.6.
 
@@ -3266,16 +3268,16 @@ Closed reports whether the window has been closed and destroyed.
 func (w *Window) CustomTitleBar() bool
 ```
 
-CustomTitleBar reports whether the app draws the window's title bar: it was opened with Options.CustomTitleBar, and neither has the desktop a title bar for it that Options.PreferSystemTitleBar prefers, nor is it without decorations (SetDecorations). A TitleBarEvent reports a change.
+CustomTitleBar reports whether the app draws the window's title bar: it was opened with Options.CustomTitleBar, and neither has the desktop a title bar for it that Options.PreferSystemTitleBar prefers, nor is it without decorations (SetDecorated). A TitleBarEvent reports a change.
 
-<a name="Window.Decorations"></a>
-### func (\*Window) Decorations
+<a name="Window.Decorated"></a>
+### func (\*Window) Decorated
 
 ```go
-func (w *Window) Decorations() bool
+func (w *Window) Decorated() bool
 ```
 
-Decorations reports whether the window is to have a title bar and border: what Options.Undecorated or the last SetDecorations said. It is false for a popup.
+Decorated reports whether the window is to have a title bar and border: what Options.Undecorated or the last SetDecorated said. It is false for a popup and a macOS sheet.
 
 Experimental: new in 0.6.
 
@@ -3849,18 +3851,18 @@ func (w *Window) SetCursor(c Cursor)
 
 SetCursor changes the pointer image while it is over the window: a standard Cursor, or one made with App.NewCursor (a cursor released with App.ReleaseCursor shows as CursorDefault).
 
-<a name="Window.SetDecorations"></a>
-### func (\*Window) SetDecorations
+<a name="Window.SetDecorated"></a>
+### func (\*Window) SetDecorated
 
 ```go
-func (w *Window) SetDecorations(on bool) bool
+func (w *Window) SetDecorated(on bool) bool
 ```
 
-SetDecorations takes the window's title bar and border away, or puts them back, while it is open; Options.Undecorated opens it without. Without decorations nobody draws a title bar, so CustomTitleBar is false, and the window has no edges to resize it by; what the desktop itself has for moving and resizing, such as dragging with the Super key held, still works.
+SetDecorated takes the window's title bar and border away, or puts them back, while it is open; Options.Undecorated opens it without. Without decorations nobody draws a title bar, so CustomTitleBar is false, and the window has no edges to resize it by; what the desktop itself has for moving and resizing, such as dragging with the Super key held, still works.
 
 The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
 
-It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A macOS sheet (Options.Sheet) never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+It reports whether the platform can do it, which all of them can. False is for a popup, a closed window and a macOS sheet (Options.Sheet), which never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
 
 Experimental: new in 0.6.
 
@@ -4031,14 +4033,16 @@ SetTitleBarAreas says which parts of the content of a window opened with Options
 ### func (\*Window) SetTranslucent
 
 ```go
-func (w *Window) SetTranslucent(on bool)
+func (w *Window) SetTranslucent(on bool) bool
 ```
 
 SetTranslucent says from the next frame on whether what is behind the window is to show through where the app leaves the background partly transparent. It is Options.Translucent for a window that is open, for an app whose opacity is a setting or changes with the focus.
 
 After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
 
-On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before. It changes nothing on X11. It does nothing for a popup, which is always translucent, and for a closed window.
+On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before.
+
+It reports whether the platform can show what is behind a window, so that an app can draw a solid background where it can't. On X11 it does nothing and returns false. So it does for a popup, which is always translucent where the platform can, and for a closed window.
 
 Experimental: new in 0.6.
 
@@ -4169,7 +4173,7 @@ Toplevel returns the top\-level window above a popup, or w itself.
 func (w *Window) Translucent() bool
 ```
 
-Translucent reports what Options.Translucent or the last SetTranslucent said. It is true for a popup.
+Translucent reports whether what is behind the window shows through where the app leaves the background partly transparent: what Options.Translucent or the last SetTranslucent said, and true for a popup. It is always false on X11, where nothing shows through.
 
 Experimental: new in 0.6.
 

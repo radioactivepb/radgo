@@ -1,13 +1,13 @@
-# Upgrading from radgo 0.2.1 to 0.6
+# Upgrading radgo, from 0.2.1 up to 0.7
 
-For an app that requires `git.radon.win/radon/radgo v0.2.1`. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06). Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
 ## Steps
 
 Import paths do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v0.6.0 && go mod tidy
+go get git.radon.win/radon/radgo@v0.7.0 && go mod tidy
 go vet ./...
 ```
 

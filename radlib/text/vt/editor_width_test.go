@@ -32,7 +32,7 @@ func widths(s *Screen, y int) (out []uint8) {
 	return out
 }
 
-func TestLineEditorWidth(t *testing.T) {
+func TestSetLineEditorWidth(t *testing.T) {
 	const (
 		legacy = "\x1b[?2027l"
 		flag   = "\U0001F1FA\U0001F1F8"
@@ -58,7 +58,8 @@ func TestLineEditorWidth(t *testing.T) {
 		{"a common letter", legacy + markA + "\u00e9\u6f22", func(r rune) int { return 3 - uw.Rune(r) }, 3, []uint8{2, 1}},
 		{"after a reset", legacy + markA + "\x1bc" + legacy + flag, appleZsh, 2, []uint8{1, 1}},
 	} {
-		s := NewScreen(20, 4, &Options{LineEditorWidth: c.fn})
+		s := NewScreen(20, 4, nil)
+		s.SetLineEditorWidth(c.fn)
 		s.Write([]byte(c.in))
 		x, y := s.Cursor()
 		if got := widths(s, y); x != c.col || !slices.Equal(got, c.want) {
@@ -69,8 +70,9 @@ func TestLineEditorWidth(t *testing.T) {
 
 // What zsh does on Enter after a pasted flag: it goes back to the start of its
 // line by its own count and draws it again. The text comes out once.
-func TestLineEditorWidthRedraw(t *testing.T) {
-	s := NewScreen(40, 4, &Options{LineEditorWidth: appleZsh})
+func TestSetLineEditorWidthRedraw(t *testing.T) {
+	s := NewScreen(40, 4, nil)
+	s.SetLineEditorWidth(appleZsh)
 	line := `echo "[` + "\U0001F1FA\U0001F1F8" + `]"`
 	s.Write([]byte("\x1b[?2027l" + markA + "> \x1b]133;B\a\x1b[7m" + line + "\x1b[m\x1b[13D" + line))
 	if got, want := s.Text(Pos{}, Pos{Col: 40}), "> "+line; got != want {

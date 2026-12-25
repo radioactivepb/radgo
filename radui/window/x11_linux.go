@@ -1700,6 +1700,11 @@ func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat 
 		b.dnd.escKey = kc
 		return
 	}
+	if d := b.dnd.out; d != nil && !d.released {
+		if sym := b.keys.base(kc, state); sym >= 0xffe1 && sym <= 0xffee || sym == 0xfe03 {
+			d.moved = true // a modifier: the target asks what is held again
+		}
+	}
 	if kc == b.dnd.escKey && kc != 0 {
 		// That Escape's auto-repeat presses and its release are not
 		// reported either (the press never got into keysDown, so a

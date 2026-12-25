@@ -25,9 +25,7 @@ import (
 // budget cut off.
 func timed(t *testing.T, what string, limit time.Duration, f func()) {
 	t.Helper()
-	start := time.Now()
-	f()
-	if d := time.Since(start); d > testutil.Scale(limit) {
+	if d := testutil.Cost(f); d > testutil.Scale(limit) {
 		t.Errorf("%s took %v, want under %v", what, d, testutil.Scale(limit))
 	}
 }

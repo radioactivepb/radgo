@@ -8,13 +8,19 @@ import "unicode/utf8"
 // exactly which key and modifiers, and optionally repeats, releases, the
 // alternate keys and the text. encodeKitty follows what kitty itself sends.
 
+// KittyFlags are the enhancements of the kitty keyboard protocol that a
+// program has turned on, or'ed together.
+//
+// Experimental: new in 0.7.
+type KittyFlags uint32
+
 // The protocol's enhancement flags.
 const (
-	KittyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
-	KittyEventTypes                     // repeats and releases
-	KittyAlternates                     // shifted and base-layout key
-	KittyAllKeys                        // text keys and modifier keys as CSI u too
-	KittyText                           // the text a key types, in the sequence
+	KittyDisambiguate KittyFlags = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
+	KittyEventTypes                          // repeats and releases
+	KittyAlternates                          // shifted and base-layout key
+	KittyAllKeys                             // text keys and modifier keys as CSI u too
+	KittyText                                // the text a key types, in the sequence
 )
 
 // Event says what happened to a key.
@@ -194,7 +200,7 @@ func kittyMods(m Mods) int {
 //
 // Cursor key mode (DECCKM) and application keypad mode play no part: under
 // the protocol the arrows are always CSI A-D.
-func encodeKitty(k kittyKey, flags uint8) (out []byte, ok bool) {
+func encodeKitty(k kittyKey, flags KittyFlags) (out []byte, ok bool) {
 	all := flags&KittyAllKeys != 0
 	disambiguate := flags&KittyDisambiguate != 0 || all
 	events := flags&KittyEventTypes != 0
@@ -296,7 +302,7 @@ func kittyEvent(e Event, events bool) Event {
 	return e
 }
 
-func embedText(text string, flags uint8) string {
+func embedText(text string, flags KittyFlags) string {
 	if flags&KittyText == 0 {
 		return ""
 	}

@@ -68,7 +68,11 @@ A Decoder does not know what is missing; the program calls Conceal for it. The c
 
 ### Untrusted input
 
-The size of a packet limits what it can claim: it has 120 ms at most, and a Decoder keeps about 100 KB for each stream. A Reader keeps one packet and its sound, and what the reader of the container keeps. A file cannot have more than 255 channels. One byte can give 120 ms of silence, though, and a jump in the times of up to 2^20 samples, about 22 seconds, is filled in for each packet however small. So a program that stores what it decodes needs its own limit. An Ogg file with more than 32 MiB of headers is refused with ErrTooLarge. Random bytes decode to noise, in rare cases far over full scale, but never to NaN or infinity. These limits cannot be changed.
+The size of a packet limits what it can claim: it has 120 ms at most, and a Decoder keeps about 100 KB for each stream. A Reader keeps one packet and its sound, and what the reader of the container keeps. A file cannot have more than 255 channels. One byte can give 120 ms of silence, though, and a jump in the times of up to 2^20 samples, about 22 seconds, is filled in. So a program that stores what it decodes needs its own limit.
+
+What a Reader fills in for jumps in all, counted over all channels, is limited to 2^28 samples (47 minutes of stereo) and 8,192 more for each byte of the input read so far, more than the pauses and lost pages of a real recording take, even of a microphone that is muted for hours. A jump past that is left out: a read gives an error that matches audio.ErrDamaged and ErrTooLarge, and the reads after it go on with the packet behind the jump. SeekFrame starts the count again.
+
+An Ogg file with more than 32 MiB of headers is refused with ErrTooLarge. Random bytes decode to noise, in rare cases far over full scale, but never to NaN or infinity. These limits cannot be changed.
 
 ### Status
 
@@ -196,7 +200,10 @@ var (
     // stream. It matches media.ErrUnsupported and errors.ErrUnsupported.
     ErrUnsupported = errs.Kind("opus: unsupported feature", media.ErrUnsupported)
     // ErrTooLarge means that an Ogg file has more than 32 MiB without
-    // sound, such as headers without end. It matches media.ErrTooLarge.
+    // sound, such as headers without end. A read also gives it, together
+    // with audio.ErrDamaged, for a gap that is not filled in since the file
+    // is too small for so many (see "Untrusted input"). It matches
+    // media.ErrTooLarge.
     ErrTooLarge = errs.Kind("opus: too large", media.ErrTooLarge)
 )
 ```

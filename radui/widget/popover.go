@@ -97,7 +97,10 @@ func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()
 	if b.root == nil || b.self == nil {
 		return func() {}
 	}
-	return b.root.showPopover(b.self, content, b.WindowRect(), side, onClose)
+	r := b.root
+	p := r.pushPopover(b.self, content, b.WindowRect(), side, onClose)
+	r.reanchor(p.layer, b.self, b.WindowRect)
+	return p.close
 }
 
 // ShowPopoverNear is ShowPopover for a popover next to anchor, a
@@ -118,9 +121,14 @@ func (r *Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupS
 }
 
 func (r *Root) showPopover(owner, content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) func() {
+	return r.pushPopover(owner, content, anchor, side, onClose).close
+}
+
+// pushPopover is showPopover returning the popover it shows.
+func (r *Root) pushPopover(owner, content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) *popover {
 	p := &popover{content: content, onClose: onClose}
 	p.Add(content)
 	p.layer = &Layer{Widget: p, Anchor: anchor, Side: side, Dismiss: p.close, Owner: owner}
 	r.Push(p.layer)
-	return p.close
+	return p
 }

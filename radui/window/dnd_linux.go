@@ -44,13 +44,16 @@ type dndState struct {
 // goes on whatever the source does (#392). The rest is as it was when the
 // user let go, and belongs to the app's goroutine.
 type wlDrop struct {
-	offer  *wayland.DataOffer
-	win    *wlWindow
-	mime   string
-	move   bool
-	x, y   float64
-	since  time.Time
-	cancel context.CancelFunc
+	offer *wayland.DataOffer
+	win   *wlWindow
+	mime  string
+	move  bool
+	x, y  float64
+	// mods were held at the release, when modsKnown.
+	mods      Mods
+	modsKnown bool
+	since     time.Time
+	cancel    context.CancelFunc
 	// settled is set once the compositor has seen all we sent before the
 	// drop, so that offer.Action is its last word.
 	settled bool
@@ -97,7 +100,7 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 			b.dropEnter()
 			return
 		}
-		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: d.x, Y: d.y})
+		b.pushDropMove()
 	}
 	dev.OnLeave = func() {
 		if d.win != nil && d.entered {
@@ -127,8 +130,27 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 			o.Destroy()
 			return
 		}
-		b.readDrop(&wlDrop{offer: o, win: ww, mime: mime, move: move, x: d.x, y: d.y})
+		l := &wlDrop{offer: o, win: ww, mime: mime, move: move, x: d.x, y: d.y}
+		l.mods, l.modsKnown = b.dropMods()
+		b.readDrop(l)
 	}
+}
+
+// dropMods returns the modifiers held, known only while the keyboard is on
+// one of the app's windows: the compositor tells nobody else.
+func (b *wlBackend) dropMods() (Mods, bool) {
+	if b.kbFocus == nil {
+		return 0, false
+	}
+	return b.mods, true
+}
+
+// pushDropMove tells the window under the drag where it is and what is held.
+func (b *wlBackend) pushDropMove() {
+	d := &b.clip.dnd
+	ev := DropEvent{Window: d.win.w, Kind: DropMove, X: d.x, Y: d.y}
+	ev.Mods, ev.ModsKnown = b.dropMods()
+	b.app.push(ev)
 }
 
 // dropEnter tells the app of the drag over d.win, unless a drop on that
@@ -149,7 +171,9 @@ func (b *wlBackend) dropEnter() {
 		b.dropFailed(l)
 	}
 	d.entered = true
-	b.app.push(DropEvent{Window: d.win.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: slices.Clone(d.offer.Mimes)})
+	ev := DropEvent{Window: d.win.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: slices.Clone(d.offer.Mimes)}
+	ev.Mods, ev.ModsKnown = b.dropMods()
+	b.app.push(ev)
 }
 
 // readDrop asks for l's data and has a goroutine read it. dropsDone takes
@@ -170,7 +194,7 @@ func (b *wlBackend) readDrop(l *wlDrop) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel, l.since = cancel, time.Now()
 	b.clip.dnd.drops = append(b.clip.dnd.drops, l)
-	b.app.push(DropEvent{Window: l.win.w, Kind: DropMove, X: l.x, Y: l.y, Released: true})
+	b.app.push(DropEvent{Window: l.win.w, Kind: DropMove, X: l.x, Y: l.y, Released: true, Mods: l.mods, ModsKnown: l.modsKnown})
 	stall := dropStall // read here, not in the goroutine: tests set it
 	go func() {
 		l.data, l.err = readStalling(ctx, f, maxReceive, stall)
@@ -224,7 +248,7 @@ func (b *wlBackend) dropDone(l *wlDrop) {
 		return
 	}
 	l.cancel()
-	ev := DropEvent{Window: l.win.w, Kind: DropDrop, X: l.x, Y: l.y, Mime: l.mime, Data: l.data, Action: DragCopy}
+	ev := DropEvent{Window: l.win.w, Kind: DropDrop, X: l.x, Y: l.y, Mime: l.mime, Data: l.data, Action: DragCopy, Mods: l.mods, ModsKnown: l.modsKnown}
 	if o.Action == wayland.DndMove {
 		ev.Action = DragMove
 		b.app.finishMove(ev, func(ok bool) {

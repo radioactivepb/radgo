@@ -421,3 +421,18 @@ func TestDropDecodedCap(t *testing.T) {
 		t.Errorf("dropText: %q %v", b, ok)
 	}
 }
+
+// The key state of an OLE drag gives the modifiers the drop carries.
+func TestKeyStateMods(t *testing.T) {
+	if got := keyStateMods(mkLButton | mkControl); got != ModCtrl {
+		t.Errorf("Ctrl drag: %v", got)
+	}
+	if got := keyStateMods(mkLButton | mkMButton | mkRButton); got != 0 {
+		t.Errorf("buttons alone: %v", got)
+	}
+	for _, m := range []Mods{0, ModShift, ModCtrl, ModAlt, ModShift | ModCtrl | ModAlt} {
+		if got := keyStateMods(modsKeyState(m)); got != m {
+			t.Errorf("%v: back %v", m, got)
+		}
+	}
+}

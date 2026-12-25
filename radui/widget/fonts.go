@@ -67,6 +67,10 @@ func (f *TextField) releaseFonts() { f.ed.releaseFonts() }
 func (a *TextArea) releaseFonts()  { a.ed.releaseFonts() }
 func (s *SeekBar) releaseFonts()   { s.face = nil }
 
+// releaseFonts is where a ScrollView hears of new fonts before they move
+// its content: it notes where a document's reader is.
+func (sv *ScrollView) releaseFonts() { sv.holdPlace() }
+
 // releaseFonts drops the editor's layouts, unless the editor still has
 // the face they were made with: reshaping a long text for a theme that
 // only changed colours is work for nothing. current lays the text out
@@ -74,6 +78,9 @@ func (s *SeekBar) releaseFonts()   { s.face = nil }
 func (ed *editor) releaseFonts() {
 	if ed.owner.Theme() != nil && ed.pcache.face == ed.face() {
 		return
+	}
+	if ed.releasing != nil {
+		ed.releasing()
 	}
 	if ed.lay != nil {
 		ed.dropped = true

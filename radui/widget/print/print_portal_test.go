@@ -198,7 +198,7 @@ func TestPrintWidget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if setup.Settings["printer"] != "fake" || setup.PageSetup["Orientation"] != "landscape" {
+	if setup.Printer != "fake" || setup.Orientation != Landscape {
 		t.Errorf("setup %+v", setup)
 	}
 	calls := f.printCalls()
@@ -239,7 +239,7 @@ func TestPrintWidgetSizeAndStrings(t *testing.T) {
 	_, err := Widget(printCtx(t), widget.NewLabel("x"), &Options{
 		PDF:     &pdfexport.Options{Theme: printTheme(t), Size: pdfLetter},
 		Strings: Strings{Title: "Drucken", Print: "_Drucken", Document: "Dokument"},
-		Setup:   &Setup{Settings: map[string]any{"n-copies": "3"}, PageSetup: map[string]any{"Name": "na_letter"}},
+		Setup:   &Setup{Copies: 3, Paper: Paper{Name: "na_letter"}},
 	})
 	if err != nil {
 		t.Fatal(err)

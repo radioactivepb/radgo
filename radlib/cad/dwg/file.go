@@ -75,6 +75,7 @@ type builder struct {
 	ltypes  map[string]uint64
 	ltypeL  []ltypeRec
 	styles  map[string]uint64
+	keys    map[string]string    // see builder.key
 	styleOf map[uint64]*styleRec // the entries of styleL by handle
 	styleL  []*styleRec
 	stdText uint64
@@ -167,17 +168,35 @@ func (b *builder) strLimit(s string) ([]byte, error) {
 // that would be stored alike share one table record.
 func key(name string) string { return strings.ToUpper(string(escape(name))) }
 
+// key is key for the name that an entity has. It keeps those of long names,
+// which many entities of a drawing from a file can share: each costs as long
+// as the name is.
+func (b *builder) key(name string) string {
+	if len(name) <= 256 {
+		return key(name)
+	}
+	k, ok := b.keys[name]
+	if !ok {
+		if b.keys == nil {
+			b.keys = map[string]string{}
+		}
+		k = key(name)
+		b.keys[name] = k
+	}
+	return k
+}
+
 // layerFor returns the layer handle for name, adding the layer (white,
 // ACI 7) if the drawing does not list it.
 func (b *builder) layerFor(name string) uint64 {
 	if name == "" {
 		name = "0"
 	}
-	if h, ok := b.layers[key(name)]; ok {
+	if h, ok := b.layers[b.key(name)]; ok {
 		return h
 	}
 	l := &layerRec{handle: b.alloc(), name: b.str(name), aci: 7}
-	b.layers[key(name)] = l.handle
+	b.layers[b.key(name)] = l.handle
 	b.layerL = append(b.layerL, l)
 	return l.handle
 }
@@ -206,7 +225,7 @@ func layerRGB(l *drawing.Layer) *drawing.Color {
 // ltypeFor returns the linetype flags (§20.4.1 p. 107) and handle for
 // a Style.Linetype. A name that the drawing does not list means ByLayer.
 func (b *builder) ltypeFor(name string) (int, uint64) {
-	switch key(name) {
+	switch b.key(name) {
 	case "", "BYLAYER":
 		return 0, 0
 	case "BYBLOCK":
@@ -214,7 +233,7 @@ func (b *builder) ltypeFor(name string) (int, uint64) {
 	case "CONTINUOUS":
 		return 2, 0
 	}
-	if h, ok := b.ltypes[key(name)]; ok {
+	if h, ok := b.ltypes[b.key(name)]; ok {
 		return 3, h
 	}
 	return 0, 0
@@ -223,7 +242,7 @@ func (b *builder) ltypeFor(name string) (int, uint64) {
 // styleFor returns the text style handle for name: Standard if the drawing
 // does not list it.
 func (b *builder) styleFor(name string) uint64 {
-	if h, ok := b.styles[key(name)]; ok {
+	if h, ok := b.styles[b.key(name)]; ok {
 		return h
 	}
 	return b.stdText

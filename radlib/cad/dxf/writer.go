@@ -309,9 +309,10 @@ type writer struct {
 	ltypeIdx map[string]string // upper-case name to name
 	styles   []drawing.TextStyle
 	styleIdx map[string]bool
-	extra    uint64        // handles the file needs besides the fixed ones
-	seed     uint64        // above every handle the file uses
-	lo, hi   drawing.Point // the extents, lo the smaller
+	names    map[string]string // see name
+	extra    uint64            // handles the file needs besides the fixed ones
+	seed     uint64            // above every handle the file uses
+	lo, hi   drawing.Point     // the extents, lo the smaller
 
 	sheets []sheet // paper space, at least one
 
@@ -422,9 +423,21 @@ func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueL
 // name encodes a layer, linetype or style name: characters that DXF and
 // AutoCAD do not allow in a name (< > / \ " : ; ? * | = and `) become
 // underscores and surrounding spaces are dropped. It returns "" for a name
-// with nothing left.
+// with nothing left. It keeps those of long names, which many entities of a
+// drawing from a file can share: each costs as long as the name is.
 func (w *writer) name(s string) string {
-	return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	if len(s) <= maxNameLen {
+		return trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+	}
+	n, ok := w.names[s]
+	if !ok {
+		if w.names == nil {
+			w.names = map[string]string{}
+		}
+		n = trimName(w.enc(isheet.CleanName(s), maxNameLen, maxNameLen))
+		w.names[s] = n
+	}
+	return n
 }
 
 // trimName drops the spaces around an encoded name, but not the one that belongs

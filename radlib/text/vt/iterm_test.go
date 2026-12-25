@@ -19,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/exif"
 	"git.radon.win/radon/radgo/radlib/image/tiff"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 func itermPNG(w, h int) []byte {
@@ -411,6 +412,9 @@ func progressiveJPEG(w, h, n, comps int) []byte {
 // A JPEG can go over its picture any number of times. These took 23 and
 // over 3 seconds, and the ones that are just allowed must not take long either.
 func TestItermJPEGTime(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("one goroutine, and its time says nothing under the race detector")
+	}
 	for _, tt := range []struct {
 		name string
 		data []byte
@@ -579,6 +583,9 @@ func overlappingTIFF() []byte {
 // A few bytes of TIFF can ask for a lot of work: tiles much larger than the
 // picture, samples that are not shown, many directories in the same bytes.
 func TestItermTIFFTime(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("one goroutine, and its time says nothing under the race detector")
+	}
 	huge := rawTIFF{w: 8, h: 1, samples: 16, bits: 8, photometric: 1, predictor: 2, planar: 1, tileW: 1, tileH: 8388608}
 	four := huge
 	four.samples = 4

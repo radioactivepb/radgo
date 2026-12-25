@@ -422,7 +422,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		release = append(release, b.own(s))
 		pkgs = append(pkgs, s)
 	}
-	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the released files")
+	st.Checksums = b.Checksums("checksums", nil, release...).Describe("SHA256SUMS of the released files")
 	release = append(release, st.Checksums)
 	pkgs = append(pkgs, st.Checksums)
 	st.Package = b.Group("package", pkgs...).Describe("every package for every target")

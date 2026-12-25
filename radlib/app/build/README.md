@@ -73,7 +73,9 @@ b.Main()
 
 ### Steps
 
-A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go. Of two of them that would write one file, the one made later fails when it is to run.
+A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go (except [ChecksumsOptions](<#ChecksumsOptions>).File and [FlatpakOptions](<#FlatpakOptions>).Dir). Of two of them that would write one file, the one made later fails when it is to run.
+
+In the names of the files the packaging steps write, Name stands for the program's name made safe for release servers: ASCII letters, digits, '.', '\_', '\+' and '\-' stay, accented Latin letters lose the accent, and every run of anything else is one '\-'. "Café Pad (Beta)" is released as Cafe\-Pad\-Beta\-1.0.0\-x86\_64.AppImage; the .app inside its zip keeps its name. GitHub changes other characters, and SHA256SUMS and .zsync files would then name files that are not on the release. A name with no ASCII letter or digit is an error.
 
 [Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
 
@@ -199,7 +201,7 @@ radlib
   - [func (b \*Builder) Archive(name string, exe \*Step, opt \*ArchiveOptions) \*Step](<#Builder.Archive>)
   - [func (b \*Builder) Bool(name string, def bool, usage string) bool](<#Builder.Bool>)
   - [func (b \*Builder) CacheDir() string](<#Builder.CacheDir>)
-  - [func (b \*Builder) Checksums(name string, from ...\*Step) \*Step](<#Builder.Checksums>)
+  - [func (b \*Builder) Checksums(name string, opt \*ChecksumsOptions, from ...\*Step) \*Step](<#Builder.Checksums>)
   - [func (b \*Builder) Cmd(name string, argv ...string) \*Step](<#Builder.Cmd>)
   - [func (b \*Builder) Default(steps ...\*Step)](<#Builder.Default>)
   - [func (b \*Builder) Dir() string](<#Builder.Dir>)
@@ -227,6 +229,7 @@ radlib
   - [func (b \*Builder) Version() string](<#Builder.Version>)
   - [func (b \*Builder) Vet(name string, opt \*VetOptions) \*Step](<#Builder.Vet>)
   - [func (b \*Builder) WindowsInstaller(name string, exe \*Step, app \*pack.App, opt \*WindowsInstallerOptions) \*Step](<#Builder.WindowsInstaller>)
+- [type ChecksumsOptions](<#ChecksumsOptions>)
 - [type CodeSignOptions](<#CodeSignOptions>)
 - [type ExeOptions](<#ExeOptions>)
 - [type FlatpakBundleOptions](<#FlatpakBundleOptions>)
@@ -657,10 +660,10 @@ CacheDir returns the absolute cache directory.
 ### func (\*Builder) Checksums
 
 ```go
-func (b *Builder) Checksums(name string, from ...*Step) *Step
+func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *Step
 ```
 
-Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. There can be one: as a second would overwrite the file, [Builder.Run](<#Builder.Run>) fails when it is to run. It panics like [Builder.Step](<#Builder.Step>).
+Checksums adds a step that writes a file of SHA\-256 sums, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to the folder of the sums file, so that sha256sum \-c works there. [Builder.Publish](<#Builder.Publish>) takes only a sums file whose files are all in its own folder, as a release lists files by name alone. It depends on from and is cacheable. A build can have several, each with its own ChecksumsOptions.File: of two that write one file, [Builder.Run](<#Builder.Run>) fails when the one made later is to run. It panics if File is not a path below OutDir, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
 ### func (\*Builder) Cmd
@@ -823,7 +826,7 @@ OutDir returns the absolute output directory.
 func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
 ```
 
-Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. A release lists files by name alone, so the step fails before any request if two of its files have the same name; SHA256SUMS, signatures and .zsync files are uploaded last. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
+Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. A release lists files by name alone, so the step fails before any request if two of its files have the same name, or a sums file of [Builder.Checksums](<#Builder.Checksums>) lists a name with a "/" (on GitHub, or a space). It fails after an upload that the server stored under another name. The files of Checksums steps, signatures and .zsync files are uploaded last. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
 
 <details><summary>Example</summary>
 <p>
@@ -853,7 +856,7 @@ func main() {
 	appimage := b.AppImage("appimage", notes, app, nil)
 	mac := b.MacApp("macapp", notes, app, nil)
 	archives := b.Archive("archives", notes, &build.ArchiveOptions{Version: version, Files: []string{"README.md", "LICENSE"}})
-	sums := b.Checksums("checksums", appimage, archives)
+	sums := b.Checksums("checksums", nil, appimage, archives)
 	sig := b.Sign("sign", &build.SignOptions{KeyFile: "~/.minisign/release.key"}, appimage, archives, sums)
 	b.Publish("release", &build.Release{
 		Server: "https://codeberg.org",
@@ -1009,6 +1012,23 @@ The setup program is a small Go program that the step writes into CacheDir/setup
 The step depends on exe and is cacheable like [Builder.Archive](<#Builder.Archive>): it reruns when the program, the icons, the Files, go.mod, go.sum, the app description or the options change, but not when only Sign does something else. It panics if exe is not an Exe step or has no Windows target, and like [Builder.Step](<#Builder.Step>). An App.ID, App.Name or version that app/install would refuse makes [Builder.Run](<#Builder.Run>) fail when the step is to run.
 
 Experimental: new in 0.4.
+
+<a name="ChecksumsOptions"></a>
+## type ChecksumsOptions
+
+ChecksumsOptions configure [Builder.Checksums](<#Builder.Checksums>). The zero value writes OutDir/SHA256SUMS.
+
+```go
+type ChecksumsOptions struct {
+    // File is the file to write, as a slash-separated path below OutDir
+    // (not the project root), such as "SHA256SUMS-windows.txt". Empty
+    // means "SHA256SUMS". A folder, as in "windows/SHA256SUMS.txt", suits
+    // files that are all in that folder. A release holds its files by
+    // name alone, so sums files that are published together need
+    // different names.
+    File string
+}
+```
 
 <a name="CodeSignOptions"></a>
 ## type CodeSignOptions

@@ -38,9 +38,15 @@ type Step struct {
 	dynOutputs func() []string
 	// exe is set on steps made by Builder.Exe.
 	exe *exeInfo
+	// mac and flatpak are set on steps made by Builder.MacApp and
+	// Builder.Flatpak, for the steps that package their output.
+	mac     *macInfo
+	flatpak *flatpakInfo
 	// invalid, when not nil, makes Run fail before running anything if
-	// the step is to run (a version that cannot go into a file name).
+	// the step is to run (a version that cannot go into a file name, a
+	// file that another step writes too).
 	invalid error
+	sums    bool // made by Checksums
 }
 
 // Name returns the step's name, the one used on the command line.
@@ -114,6 +120,22 @@ func (s *Step) Key(values ...string) *Step {
 	s.key = append(s.key, values...)
 	s.keyed = true
 	return s
+}
+
+// claim notes that s alone writes the file at path. Of two steps that
+// write one file the later run would win, and neither would notice, so
+// the second step made is invalid; hint says how to change build.go.
+func (s *Step) claim(path, hint string) {
+	if other := s.b.writers[path]; other != "" && other != s.name {
+		if s.invalid == nil {
+			s.invalid = fmt.Errorf("step %q writes %s too; %s", other, path, hint)
+		}
+		return
+	}
+	if s.b.writers == nil {
+		s.b.writers = map[string]string{}
+	}
+	s.b.writers[path] = s.name
 }
 
 func (s *Step) cacheable() bool { return len(s.inputs) > 0 || s.keyed }

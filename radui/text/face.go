@@ -80,7 +80,8 @@ type Glyph struct {
 	Advance float64
 	Cluster int // byte offset in the source string of the character it shows
 	r       rune
-	dx      float64 // X minus the pen position: the shaper's offset (marks)
+	dx      float64 // X minus the pen position: the shaper's offset (marks), and lean
+	lean    float64 // part of dx that keeps a raised glyph in place in a slanted font
 }
 
 // Run is a shaped stretch of text in one direction. Glyphs are in visual
@@ -232,8 +233,17 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 		}
 		font := it.font.atSize(f.Size)
 		k, track := f.Size/font.upem, font.tracking(f.Size)
+		slant := font.SyntheticSlant()
 		for _, g := range shape.Shape(font.shapeFont(), runes, &opt) {
 			dx := float64(g.XOffset) * k
+			// The Renderer slants a glyph about its own origin, so one
+			// that the shaper raised (a mark over its letter) is moved
+			// along the slant to stay where the letter is.
+			lean := 0.0
+			if slant != 0 && g.YOffset != 0 {
+				lean = slant * float64(g.YOffset) * k
+				dx += lean
+			}
 			adv := float64(g.XAdvance) * k
 			if g.XAdvance != 0 { // not a mark
 				adv += track * k
@@ -243,7 +253,7 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 			}
 			run.Glyphs = append(run.Glyphs, Glyph{
 				Font: font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
-				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
+				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx, lean: lean,
 			})
 			x += adv
 		}
@@ -295,18 +305,27 @@ func (f *Face) pick(g string) *Font {
 		return f.Fonts[0]
 	}
 	base, _ := utf8.DecodeRuneInString(g)
-	var baseFont *Font
+	var baseFont, last *Font // last has base, but is not for such text
 	// Emoji-style clusters prefer colour fonts and text-style ones
 	// (U+FE0E) the others, among the fonts that have them; then any
 	// font that does.
 	if pres := presentation(g, base); pres != 0 {
-		for _, fo := range f.Fonts {
+		for i, fo := range f.Fonts {
+			if i > 0 && fo.pingFang && !cjkText(base) {
+				continue
+			}
 			if fo.IsColor() == (pres > 0) && fo.hasAll(g) {
 				return fo
 			}
 		}
 	}
-	for _, fo := range f.Fonts {
+	for i, fo := range f.Fonts {
+		if i > 0 && fo.pingFang && !cjkText(base) {
+			if last == nil && fo.Has(base) {
+				last = fo
+			}
+			continue
+		}
 		all := true
 		for i, r := range g {
 			if fo.Has(r) {
@@ -333,6 +352,9 @@ func (f *Face) pick(g string) *Font {
 	}
 	if baseFont != nil {
 		return baseFont
+	}
+	if last != nil {
+		return last
 	}
 	return f.Fonts[0]
 }

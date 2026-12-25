@@ -352,6 +352,12 @@ func FuzzDecode(f *testing.F) {
 	for name := range readManifest(f) {
 		f.Add(mustRead(f, name))
 	}
+	for _, name := range []string{"prog420_restart", "seq420_restart"} {
+		data := recodeFile(f, name)
+		f.Add(jpegTiles(data, nil, 37, 29, 1))
+		stream, tables := splitTables(data)
+		f.Add(jpegTiles(stream, tables, 37, 29, 2))
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		d := Decoder{MaxPixels: 1 << 16, MaxPages: 8}
 		file, err := d.Open(bytes.NewReader(data), int64(len(data)))

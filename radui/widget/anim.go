@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/window"
 )
 
 // Easing shapes an animation's progress: it maps the share of the
@@ -173,8 +172,8 @@ func (r *Root) ReducedMotion() bool {
 	if r.hasLook {
 		return r.look.ReduceMotion
 	}
-	if w, ok := r.host.(*window.Window); ok && w.App() != nil {
-		return w.App().Appearance().ReduceMotion
+	if app := r.windowApp(); app != nil {
+		return app.Appearance().ReduceMotion
 	}
 	return false
 }

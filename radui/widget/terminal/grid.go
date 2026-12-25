@@ -110,6 +110,7 @@ func (c *core) paint(p *widget.Painter) {
 	if len(c.runs) > max(4096, 2*c.rows*c.cols) {
 		clear(c.runs)
 	}
+	c.trimSized()
 	sz := c.base.Size()
 	p.Fill(gfx.Rect{W: sz.W, H: sz.H}, ps.bg)
 	if !ps.clip.Empty() {
@@ -152,8 +153,9 @@ type cellLook struct {
 }
 
 // look works out a cell's colours: its style, then the selection and
-// find marks over it.
-func (c *core) look(ps *paintState, cell vt.Cell, ln int64, col int, mark int) cellLook {
+// find marks over it. at is the cell's position, or that of the cell that
+// stands for it (see blockAt).
+func (c *core) look(ps *paintState, cell vt.Cell, at vt.Pos, mark int) cellLook {
 	st := cell.Style
 	bold := st.Attr&vt.AttrBold != 0
 	l := cellLook{
@@ -171,7 +173,7 @@ func (c *core) look(ps *paintState, cell vt.Cell, ln int64, col int, mark int) c
 		l.fg = l.bg
 	}
 	switch {
-	case c.sel.contains(ln, col):
+	case c.sel.contains(at.Line, at.Col):
 		l.fg, l.bg = ps.selFG, ps.selBG
 	case mark == 2:
 		l.fg, l.bg = ps.bg, c.colors[3]
@@ -201,18 +203,6 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 		return
 	}
 	spans := c.findMark.line(ln)
-	markAt := func(col int) int {
-		m := 0
-		for _, s := range spans {
-			if s.covers(ln, col) {
-				if s.cur {
-					return 2
-				}
-				m = 1
-			}
-		}
-		return m
-	}
 	// Backgrounds, in runs of one colour.
 	runStart, runBG := from, ps.bg
 	flush := func(end int) {
@@ -229,7 +219,18 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 		if col < len(line) {
 			cell = line[col]
 		}
-		l := c.look(ps, cell, ln, col, markAt(col))
+		at, mark := vt.Pos{Line: ln, Col: col}, 0
+		if vt.IsCluster(cell.Rune) {
+			if t, ok := c.scr.SizedText(cell); ok {
+				at, _ = c.blockAt(at, t)
+			}
+		}
+		if at.Line == ln {
+			mark = markOf(spans, at)
+		} else {
+			mark = c.findMark.markAt(at)
+		}
+		l := c.look(ps, cell, at, mark)
 		looks[col] = l
 		if l.bg != runBG {
 			flush(col)
@@ -240,23 +241,46 @@ func (c *core) paintRow(p *widget.Painter, ps *paintState, ln int64, y int) {
 	// Text, then the lines on it.
 	to = min(to, len(line))
 	p.Canvas.SetTransform(ps.lg)
-	lines := false
+	lines, sized := false, false
 	for col := from; col < to; col++ {
 		cell := &line[col]
 		if cell.Width == 0 || cell.Spacer() {
 			continue
 		}
+		if vt.IsCluster(cell.Rune) {
+			if _, ok := c.scr.SizedText(*cell); ok {
+				sized = true
+				continue
+			}
+		}
 		c.drawCell(p, ps, *cell, col, y, looks[col].bold, looks[col].fg)
 		lines = lines || c.decorated(cell)
 	}
 	p.Canvas.SetTransform(ps.px)
+	deco := decoLook{thick: ps.thick, ascent: int(math.Round(c.ascent * c.mScale)), h: ps.h, scale: c.mScale}
 	for col := from; lines && col < to; col++ {
 		if cell := &line[col]; cell.Width != 0 && !cell.Spacer() && c.decorated(cell) {
-			c.decorate(p, ps, *cell, col*ps.w, y, int(cell.Width)*ps.w, looks[col].fg)
+			if _, ok := c.scr.SizedText(*cell); !ok {
+				c.decorate(p, &deco, *cell, col*ps.w, y, int(cell.Width)*ps.w, looks[col].fg)
+			}
 		}
 	}
+	for col := from; sized && col < to; col++ {
+		t, ok := c.scr.SizedText(line[col])
+		if !ok {
+			continue
+		}
+		end := c.sizedEnd(line, t, col, to)
+		for i := col + 1; i < end; i++ {
+			if looks[i] != looks[col] {
+				end = i
+			}
+		}
+		c.drawSized(p, ps, t, line[col], col, end, y, looks[col].bold, looks[col].fg)
+		col = end - 1
+	}
+	c.paintCursor(p, ps, ln, line, y)
 	if ln == c.cursorLine() {
-		c.paintCursor(p, ps, line, y)
 		c.paintPreedit(p, ps, y)
 	}
 }
@@ -279,7 +303,11 @@ func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y 
 		p.Canvas.DrawMask(c.boxMask(cell.Rune, w, ps.h), ps.ox+x, ps.oy+y, fg)
 		return
 	}
-	c.drawText(p, ps, c.scr.CellText(cell), bold, x, y, w, fg)
+	// (A cell can have no text: one left at the end of a row where a block
+	// of sized text did not fit.)
+	if s := c.scr.CellText(cell); s != "" {
+		c.drawText(p, ps, s, bold, x, y, w, fg)
+	}
 }
 
 // drawText draws s in the row at y, starting at x in a cell w wide. What
@@ -322,17 +350,25 @@ func (c *core) decorated(cell *vt.Cell) bool {
 		cell.Link != 0 && cell.Link == c.hoverLink
 }
 
+// decoLook is what the lines on text of one size look like, in device
+// pixels.
+type decoLook struct {
+	thick  int     // of a line
+	ascent int     // from the top of the text to its baseline
+	h      int     // the text's height
+	scale  float64 // device pixels in a logical one, at the normal size
+}
+
 // decorate draws a cell's underline, strikethrough and overline, and
 // the underline of a hovered link. The cell is at (x, y) and w wide, and
 // the canvas has the px transform.
-func (c *core) decorate(p *widget.Painter, ps *paintState, cell vt.Cell, x, y, w int, fg gfx.Color) {
+func (c *core) decorate(p *widget.Painter, d *decoLook, cell vt.Cell, x, y, w int, fg gfx.Color) {
 	st := cell.Style
 	u := st.Attr.Underline()
 	if cell.Link != 0 && cell.Link == c.hoverLink && u == vt.UnderlineNone {
 		u = vt.UnderlineSingle
 	}
-	t, bottom := ps.thick, y+ps.h
-	asc := int(math.Round(c.ascent * c.mScale))
+	t, asc, bottom := d.thick, d.ascent, y+d.h
 	if u != vt.UnderlineNone {
 		col := fg
 		if v, ok := c.scr.UnderlineColor(st); ok {
@@ -345,7 +381,7 @@ func (c *core) decorate(p *widget.Painter, ps *paintState, cell vt.Cell, x, y, w
 			fillPx(p, x, min(uy+t, bottom-t), w, t, col)
 		case vt.UnderlineCurly:
 			// Two waves a cell, zero at its edges, so cells join.
-			amp := math.Max(float64(t), 2*c.mScale) / 2
+			amp := math.Max(float64(t), 2*d.scale) / 2
 			var pts []gfx.Point
 			for i := 0; i <= 16; i++ {
 				pts = append(pts, gfx.Point{
@@ -409,40 +445,50 @@ func (c *core) cursorLine() int64 {
 	return c.scr.LastLine() - int64(c.rows) + 1 + int64(cy)
 }
 
-// paintCursor draws the text cursor on its row, line, which is at y.
-// The canvas has the px transform.
-func (c *core) paintCursor(p *widget.Painter, ps *paintState, line []vt.Cell, y int) {
+// paintCursor draws what line ln, which is line and is at y, shows of the
+// text cursor. The canvas has the px transform.
+func (c *core) paintCursor(p *widget.Painter, ps *paintState, ln int64, line []vt.Cell, y int) {
 	look := c.cursorLook()
-	if look == cursorHidden {
+	if look == cursorHidden || ln != c.cursorLine() && !c.opt.TextSizing {
 		return
 	}
-	cx, _ := c.scr.Cursor()
-	var cell vt.Cell
-	if cx < len(line) {
-		cell = line[cx]
+	a, b, top, bottom := c.cursorCells(ln)
+	if a >= b {
+		return
 	}
-	x, w, h := cx*ps.w, ps.w, ps.h
-	if cell.Width == 2 {
-		w *= 2
-	}
+	x, w, h := a*ps.w, (b-a)*ps.w, ps.h
 	t := max(ps.thick, int(math.Round(c.mScale*1.5)))
 	switch look {
 	case cursorHollow:
-		fillPx(p, x, y, w, t, ps.cur)
-		fillPx(p, x, y+h-t, w, t, ps.cur)
+		if top {
+			fillPx(p, x, y, w, t, ps.cur)
+		}
+		if bottom {
+			fillPx(p, x, y+h-t, w, t, ps.cur)
+		}
 		fillPx(p, x, y, t, h, ps.cur)
 		fillPx(p, x+w-t, y, t, h, ps.cur)
 	case cursorBar:
 		fillPx(p, x, y, t, h, ps.cur)
 	case cursorUnder:
-		fillPx(p, x, y+h-t, w, t, ps.cur)
+		if bottom {
+			fillPx(p, x, y+h-t, w, t, ps.cur)
+		}
 	default:
 		fillPx(p, x, y, w, h, ps.cur)
-		if cell.Width != 0 && !cell.Spacer() {
-			p.Canvas.SetTransform(ps.lg)
-			c.drawCell(p, ps, cell, cx, y, cell.Style.Attr&vt.AttrBold != 0, c.pal.CursorText)
-			p.Canvas.SetTransform(ps.px)
+		if a >= len(line) || line[a].Width == 0 || line[a].Spacer() {
+			return
 		}
+		cell := line[a]
+		bold := cell.Style.Attr&vt.AttrBold != 0
+		if s, ok := c.scr.SizedText(cell); ok {
+			cell.Style, cell.Link = vt.Style{Attr: cell.Style.Attr & vt.AttrInvisible}, 0
+			c.drawSized(p, ps, s, cell, a, b, y, bold, c.pal.CursorText)
+			return
+		}
+		p.Canvas.SetTransform(ps.lg)
+		c.drawCell(p, ps, cell, a, y, bold, c.pal.CursorText)
+		p.Canvas.SetTransform(ps.px)
 	}
 }
 

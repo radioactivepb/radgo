@@ -85,7 +85,9 @@ image/jpeg gives.
 - Tiles at the right and bottom edges are cropped.
 - JPEG: JPEGTables (347), without its EOI, is put before each chunk's
   data (without its SOI), and the result decoded by image/jpeg; the
-  decoded tile or strip must have the expected size.
+  decoded tile or strip must have the expected size. A valid stream that
+  image/jpeg fails on (#144) is then rewritten by internal/jpegrecode and
+  decoded again. image/jpeg goes first, so what it reads stays the same.
 - CCITT: white is 0 before Photometric applies, as in libtiff. T4Options
   bit 0 allows 2D rows; its other bits and T6Options change nothing (fill
   before an EOL is skipped wherever it is, and uncompressed mode is
@@ -114,7 +116,8 @@ image/jpeg gives.
   bombs stop at the expected size), and the total work is bounded by
   `MaxPixels` times the bytes per pixel. JPEG pages must have 8-bit
   samples (1, 3 or 4), and each strip or tile is charged its decoded
-  samples as well as its stored bytes (#558).
+  samples as well as its stored bytes (#558), both again if it is
+  rewritten, and its pixels for each scan after the 16th (#144).
 - `Decode` from a plain `io.Reader` reads at most 8*MaxPixels + 16 MiB
   bytes (`ErrTooLarge` past it): enough for any uncompressed page
   within the pixel limit plus metadata.

@@ -178,22 +178,33 @@ func TestWaylandFakeCustomTitleBar(t *testing.T) {
 func TestWaylandFakeTitleBarAreasUnderStillPointer(t *testing.T) {
 	t.Setenv("RADUI_BACKEND", "wayland")
 	f := &titleBarWlFake{}
-	s := newWlFake(t, wlFakeOptions{Globals: []wlFakeGlobal{{"wl_seat", 9}}, Hook: f.hook})
+	s := newWlFake(t, wlFakeOptions{
+		Globals: []wlFakeGlobal{{"wl_seat", 9}, {"zxdg_decoration_manager_v1", 1}},
+		Hook:    f.hook,
+	})
 	a := NewApp()
 	if a.Err() != nil {
 		t.Fatal(a.Err())
 	}
 	defer a.Close()
-	w, err := a.NewWindow(Options{Title: "custom", Width: 300, Height: 200, CustomTitleBar: true})
+	// PreferSystemTitleBar, so that the compositor can take the title bar
+	// over further down.
+	w, err := a.NewWindow(Options{Title: "custom", Width: 300, Height: 200, CustomTitleBar: true, PreferSystemTitleBar: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ww := w.be.(*wlWindow)
-	wlPump(t, a, "pointer", func() bool { return f.ptr() != 0 })
+	wlPump(t, a, "pointer", func() bool { return f.ptr() != 0 && len(s.requests("zxdg_toplevel_decoration_v1")) > 0 })
 	w.SetCursor(CursorCrosshair)
 	drag := TitleBarArea{gfx.Rect{W: 300, H: 30}, TitleBarDrag}
+	deco := s.requests("zxdg_toplevel_decoration_v1")[0].id
+	s.send(deco, 0, uint32(wayland.DecorationClientSide))
+	wlPump(t, a, "client-side", func() bool { return ww.csd })
 	w.SetTitleBarAreas(drag)
 	m := float64(ww.marginW())
+	if m == 0 {
+		t.Fatal("no resize margin, want the app's own frame")
+	}
 	surf, ptr := ww.surface.ID(), f.ptr()
 
 	// words are the input events among evs, one word each.
@@ -282,6 +293,15 @@ func TestWaylandFakeTitleBarAreasUnderStillPointer(t *testing.T) {
 	want("area put back under a held button", "")
 	button(16, 0)
 	want("button up", "up leave(10,10)")
+
+	// The compositor takes the title bar over: the areas stop applying,
+	// then apply again when it hands it back.
+	s.send(deco, 0, uint32(wayland.DecorationServerSide))
+	want("title bar the compositor's", fmt.Sprintf("enter(%g,%g)", 10+m, 10+m)) // no margin now
+	press(19)
+	want("press with the compositor's title bar", fmt.Sprintf("down up move(%g,%g)", 10+m, 10+m))
+	s.send(deco, 0, uint32(wayland.DecorationClientSide))
+	want("title bar the app's again", "leave(10,10)")
 
 	// No pointer on the window, nothing to report.
 	s.send(ptr, 1, uint32(17), surf) // leave

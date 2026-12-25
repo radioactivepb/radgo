@@ -223,6 +223,8 @@ const (
 	QS_SENDMESSAGE      = 0x0040
 	QS_HOTKEY           = 0x0080
 	QS_RAWINPUT         = 0x0400
+	QS_TOUCH            = 0x0800
+	QS_POINTER          = 0x1000
 	QS_ALLINPUT         = 0x04FF
 	MWMO_WAITALL        = 0x0001
 	MWMO_ALERTABLE      = 0x0002
@@ -249,6 +251,7 @@ const (
 	IDC_NO          = 32648
 	IDC_HAND        = 32649
 	IDC_APPSTARTING = 32650
+	IDC_HELP        = 32651
 
 	IDI_APPLICATION = 32512
 )
@@ -327,6 +330,11 @@ const (
 	VK_PROCESSKEY = 0xE5
 	VK_PACKET     = 0xE7
 )
+
+// TOUNICODE_KEEP_STATE is ToUnicodeEx's flag that leaves the keyboard
+// state unchanged (Windows 10, version 1607, and later). The Windows
+// headers give it no name.
+const TOUNICODE_KEEP_STATE = 0x4
 
 // MapVirtualKey map types.
 const (
@@ -437,6 +445,16 @@ const (
 	DWMWA_WINDOW_CORNER_PREFERENCE = 33
 	DWMWA_BORDER_COLOR             = 34
 	DWMWA_CAPTION_COLOR            = 35
+	DWMWA_SYSTEMBACKDROP_TYPE      = 38 // Windows 11 22H2 (build 22621)
+)
+
+// Values of DWMWA_SYSTEMBACKDROP_TYPE.
+const (
+	DWMSBT_AUTO            = 0
+	DWMSBT_NONE            = 1
+	DWMSBT_MAINWINDOW      = 2 // Mica
+	DWMSBT_TRANSIENTWINDOW = 3 // acrylic: what is behind the window, blurred
+	DWMSBT_TABBEDWINDOW    = 4
 )
 
 // OPENFILENAME flags (OFN_*).

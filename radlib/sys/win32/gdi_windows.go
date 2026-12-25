@@ -14,6 +14,7 @@ var (
 	procSelectObject       = gdi32.Proc("SelectObject")
 	procDeleteObject       = gdi32.Proc("DeleteObject")
 	procBitBlt             = gdi32.Proc("BitBlt")
+	procGetPixel           = gdi32.Proc("GetPixel")
 	procGetDeviceCaps      = gdi32.Proc("GetDeviceCaps")
 	procGdiFlush           = gdi32.Proc("GdiFlush")
 	procCreateSolidBrush   = gdi32.Proc("CreateSolidBrush")
@@ -60,6 +61,13 @@ func SelectObject(dc HDC, obj HGDIOBJ) HGDIOBJ {
 
 // DeleteObject deletes a GDI object (bitmap, brush, ...).
 func DeleteObject(obj HGDIOBJ) error { return boolErr(procDeleteObject.Call(uintptr(obj))) }
+
+// GetPixel returns the colour (a COLORREF) of a pixel. It reports false for
+// a pixel outside of the clipping region.
+func GetPixel(dc HDC, x, y int32) (uint32, bool) {
+	r, _, _ := procGetPixel.Call(uintptr(dc), uintptr(x), uintptr(y))
+	return uint32(r), uint32(r) != 0xffffffff
+}
 
 // BitBlt copies pixels between device contexts (rop SRCCOPY).
 func BitBlt(dst HDC, x, y, w, h int32, src HDC, sx, sy int32, rop uint32) error {

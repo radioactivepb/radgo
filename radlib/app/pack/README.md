@@ -102,6 +102,7 @@ func main() {
   - [func (a \*App) InfoPlist() map[string]any](<#App.InfoPlist>)
   - [func (a \*App) Metainfo(exe string) []byte](<#App.Metainfo>)
 - [type AppImageOptions](<#AppImageOptions>)
+- [type DesktopAction](<#DesktopAction>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 
 
@@ -140,7 +141,7 @@ Universal merges thin Mach\-O executables for different architectures (typically
 <a name="App"></a>
 ## type App
 
-App describes a macOS application bundle.
+App describes a program for every package this library makes.
 
 ```go
 type App struct {
@@ -170,8 +171,47 @@ type App struct {
     // knows it even if no other app defines it.
     Types assoc.Types
     // Resources are extra files copied into Contents/Resources, keyed by
-    // their path there.
+    // their path there. A value may be a folder: every file in it is
+    // copied under the key, at the same path below it (not .git, nor
+    // links to folders).
     Resources map[string]string
+    // LinuxFiles are extra files for the AppImage and the Flatpak, keyed
+    // by their slash path under /usr in an AppImage and /app in a
+    // Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
+    // be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
+    // itself (share/applications/ID.desktop) replaces it.
+    //
+    // Experimental: new in 0.6.
+    LinuxFiles map[string]string
+    // Programs are further programs shipped beside the main one, such as
+    // a command-line tool: paths of built files, copied under their own
+    // names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
+    // an AppImage and a Flatpak. Each must be a build for the same
+    // platform as the program.
+    //
+    // Experimental: new in 0.6.
+    Programs []string
+    // SVGIcon is an SVG drawing of the icon, installed beside the PNG
+    // Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
+    //
+    // Experimental: new in 0.6.
+    SVGIcon string
+    // GenericName says what kind of program it is ("Terminal"), for the
+    // desktop entry.
+    //
+    // Experimental: new in 0.6.
+    GenericName string
+    // DesktopKeys are more keys for the desktop entry, such as "TryExec"
+    // or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
+    // too.
+    //
+    // Experimental: new in 0.6.
+    DesktopKeys map[string]string
+    // Actions are what a menu or task bar offers besides starting the
+    // program ("New Window"), on Linux.
+    //
+    // Experimental: new in 0.6.
+    Actions []DesktopAction
     // Linux and AppStream details (Freedesktop desktop entry and
     // metainfo, used by AppImage and Flatpak).
     Summary     string   // one line: desktop Comment and AppStream summary
@@ -330,6 +370,21 @@ type AppImageOptions struct {
 }
 ```
 
+<a name="DesktopAction"></a>
+## type DesktopAction
+
+DesktopAction is one entry of App.Actions. Each needs a Name and an ID of its own.
+
+Experimental: new in 0.6.
+
+```go
+type DesktopAction struct {
+    ID   string   // letters, digits and "-" ("new-window")
+    Name string   // shown to people ("New Window")
+    Args []string // arguments the program is started with
+}
+```
+
 <a name="FlatpakOptions"></a>
 ## type FlatpakOptions
 
@@ -340,7 +395,9 @@ type FlatpakOptions struct {
     // Executable is the Linux build; empty means App.Executable.
     Executable string
     // Runtime and RuntimeVersion name the Flatpak runtime; empty means
-    // "org.freedesktop.Platform" "24.08" (with the matching Sdk).
+    // "org.freedesktop.Platform" "26.08" (with the matching Sdk). A later
+    // version of this package may name a newer one; set RuntimeVersion to
+    // stay on one, and always with another Runtime.
     Runtime, RuntimeVersion string
     // Permissions are the finish-args; nil means FlatpakPermissions.
     // Add "--share=network" for network access, "--socket=pulseaudio"

@@ -41,6 +41,10 @@ func TestMain(m *testing.M) {
 // ("ready", or the PIDs of the helpers it started):
 //
 //	sleep          sleep
+//	launch         start a sleeper with StartDetached, print its PID, exit
+//	launchwait     the same, once a line has come on stdin
+//	succeed        exit with status 0
+//	complain       say why on stderr and exit with status 1
 //	ignoreterm     ignore SIGTERM, then sleep
 //	tree:N:MODE    start N helpers in MODE, print their PIDs, wait
 //	escape:MODE    start one helper in MODE in a new session (Unix),
@@ -55,6 +59,22 @@ func procHelper(mode string) {
 	switch {
 	case mode == "sleep":
 		fmt.Println("ready")
+	case mode == "launch", mode == "launchwait":
+		if mode == "launchwait" {
+			bufio.NewReader(os.Stdin).ReadString('\n')
+		}
+		c := procHelperCmd("sleep")
+		if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 100 * time.Millisecond}); err != nil {
+			fmt.Println("error", err)
+			os.Exit(2)
+		}
+		fmt.Println(c.Process.Pid)
+		os.Exit(0)
+	case mode == "succeed":
+		os.Exit(0)
+	case mode == "complain":
+		fmt.Fprintln(os.Stderr, "cannot do that")
+		os.Exit(1)
 	case mode == "ignoreterm":
 		signal.Ignore(syscall.SIGTERM)
 		fmt.Println("ready")

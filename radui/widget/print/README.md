@@ -12,7 +12,9 @@ On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal),
 
 On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
 
-On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile, but stands still when there is no window to hang a sheet on: Parent is not set, or names a window that is minimized, hidden or closed. Closing the window while the document is on its way to the printer waits for that. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. The panel has no preview, since the document is only made once the user has chosen. "Save as PDF" in it works, and is not kept in Setup.
+On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile, but stands still when there is no window to hang a sheet on: Parent is not set, or names a window that is minimized, hidden or closed. Closing the window while the document is on its way to the printer waits for that. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. "Save as PDF" in it works, and is not kept in Setup.
+
+The panel has a preview of the pages. For that the document is made before the panel opens, also when the user then cancels: PDF reads its document first, and Widget lays the content out for the paper the panel starts with, and again, on the calling goroutine, for each paper or orientation the user tries (each once, as long as it is among the last four). Options.PDF.Decorate is called for each of them. The preview keeps pages inside the printer's margins, so they can look a little smaller than they print. There is no preview without a window to hang the panel on, nor while another print panel with one is open.
 
 ### Quick start
 
@@ -47,7 +49,7 @@ Widget and PDF block until the job has been handed to the desktop, the user canc
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
+Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The preview in the panel is new; it has run on a Mac, checked by tests and pictures. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
 
 ## Index
 
@@ -181,7 +183,7 @@ type Setup struct {
 func PDF(ctx context.Context, doc io.Reader, opt *Options) (*Setup, error)
 ```
 
-PDF shows the print dialog and prints the PDF read from doc as it is: the dialog's paper choice does not change its pages. It reads doc only after the user has chosen to print. It returns as Widget does, or an error from reading doc.
+PDF shows the print dialog and prints the PDF read from doc as it is: the dialog's paper choice does not change its pages. It reads doc only after the user has chosen to print, except on macOS, where it reads all of doc before the dialog opens, for the preview. It returns as Widget does, or an error from reading doc.
 
 <details><summary>Example</summary>
 <p>

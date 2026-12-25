@@ -119,7 +119,7 @@ func TestDragFloatTabToMainWindow(t *testing.T) {
 			}
 
 			// Press the tab, move down inside the float, then out at its left.
-			g := floatOf(t, d, "b").g
+			g := d.groups[d.m.group("b")]
 			p := winCenter(g.tabs)
 			tr := g.tabs.TabRect(0)
 			p.X = g.tabs.WindowRect().X + tr.X + tr.W/2

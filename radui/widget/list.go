@@ -24,7 +24,9 @@ type RowState struct {
 // List is a virtualized, scrolling list of equal-height rows: only the
 // rows on screen are painted or built, so it handles millions of rows.
 // Rows show Text(i) by default; set PaintRow to draw them yourself, or
-// Row to use widgets (built only for visible rows and recycled).
+// Row to use widgets (built only for visible rows and recycled). Set Text
+// also with Row: type-ahead goes by it, and on macOS VoiceOver names a row
+// by it that is out of view, which it otherwise calls by its number.
 //
 // SetVariableHeight gives each row its own height, measured as it comes
 // on screen (chat messages, mail previews, wrapped log lines), with the
@@ -171,7 +173,7 @@ type List struct {
 	// row's number.
 	accKeys        func() func(i int) int
 	accRow         func(key int) int
-	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select)
+	leftPickOnly   bool                             // only a left press picks (the wrapper runs a row on select, as a menu does)
 	labelHook      func(i int) string               // row i's label for type-ahead and rename, in place of Text (Tree)
 	editBoxHook    func(i int, r gfx.Rect) gfx.Rect // where row i's rename field goes, from the row r
 	dropIndentHook func(gap int) float64            // the drop line's indent before row gap (Tree)

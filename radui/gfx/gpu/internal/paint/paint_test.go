@@ -1,5 +1,3 @@
-//go:build linux && (amd64 || arm64)
-
 package paint
 
 import (
@@ -10,49 +8,41 @@ import (
 	"math"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 
-// RADUI_GPU_TEST is as in the tests of package vulkan.
+// need is what RADUI_GPU_TEST says. With "need" a test fails instead of being
+// skipped when it finds nothing to draw with, neither a card nor a program that
+// stands for one. Any other value is a part of the name of the card to use.
 var need = os.Getenv("RADUI_GPU_TEST")
 
-// validate turns on the validation layers, if they are installed, for this
-// and all later devices: once, so that tests can run in parallel.
-var validate = sync.OnceFunc(func() {
-	b, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
-	if err != nil {
-		return
-	}
-	os.Setenv("VK_INSTANCE_LAYERS", "VK_LAYER_KHRONOS_validation")
-	if bytes.Contains(b, []byte(`"api_version": "1.3`)) {
-		os.Setenv("VK_LAYER_ENABLES", "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT")
-	} else {
-		os.Setenv("VK_LAYER_VALIDATE_SYNC", "1") // newer ones complain about the other name
-	}
-})
+// openDevice is in a file for each system. It opens the first device whose
+// name has the text in it, also one that is a program. A test fails if log is
+// called with a mistake that the system's validation layer found; it can be
+// called from any goroutine. checked turns that layer on.
+var _ func(name string, checked bool, log func(mistake string)) (device.Device, error) = openDevice
+
+// errNoDevice says that this system cannot have a device, whatever
+// RADUI_GPU_TEST asks for.
+var errNoDevice = errors.New("there is no device for this system")
 
 func open(t testing.TB) device.Device {
 	t.Helper()
-	if _, ok := t.(*testing.T); ok {
-		validate()
-	}
-	o := vulkan.Options{Software: true}
-	if need != "need" {
-		o.Name = need
+	_, checked := t.(*testing.T) // not in benchmarks
+	name := need
+	if need == "need" {
+		name = ""
 	}
 	var mu sync.Mutex
-	var log []string
-	o.Log = func(s string) { mu.Lock(); log = append(log, s); mu.Unlock() }
-	d, err := vulkan.Open(o)
+	var mistakes []string
+	d, err := openDevice(name, checked, func(s string) { mu.Lock(); mistakes = append(mistakes, s); mu.Unlock() })
 	if err != nil {
-		if need != "" {
+		if need != "" && !errors.Is(err, errNoDevice) {
 			t.Fatal(err)
 		}
 		t.Skip(err)
@@ -61,10 +51,8 @@ func open(t testing.TB) device.Device {
 		d.Close()
 		mu.Lock()
 		defer mu.Unlock()
-		for _, s := range log {
-			if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
-				t.Error(s)
-			}
+		for _, s := range mistakes {
+			t.Error(s)
 		}
 	})
 	return &noRead{d, t}
@@ -243,6 +231,47 @@ func TestRandomEffects(t *testing.T) {
 	t.Logf("%d of %d pixels are off by more than %d", bad, total, limit)
 	if bad > total/20000 {
 		t.Error("too many")
+	}
+}
+
+// A canvas that was larger before keeps its texture, and what is in that
+// outside of the canvas doesn't show anywhere.
+func TestSmallerCanvas(t *testing.T) {
+	p := New(open(t), 1<<26)
+	defer p.Close()
+	c := newCanvas(t, p, 100, 100)
+	defer c.Close()
+	if err := c.Resize(300, 260); err != nil {
+		t.Fatal(err)
+	}
+	begin(t, c)
+	c.Clear(gfx.RGB(255, 0, 255))
+	end(t, c)
+	large := c.Texture()
+	if z := large.Size(); z.X <= 300 || z.Y <= 260 {
+		t.Errorf("no room to grow in %v", z)
+	}
+	if err := c.Resize(200, 150); err != nil {
+		t.Fatal(err)
+	}
+	for seed := range uint64(60) {
+		got, want, _ := draw(t, c, seed, 1000, seed%2 > 0)
+		// As in the tests of the same scenes on a canvas of the right size.
+		if n, worst := difference(got, want, 8); n > 30 {
+			t.Errorf("seed %d: %d pixels, %s", seed, n, worst)
+		}
+	}
+	if c.Texture() != large {
+		t.Error("a smaller canvas has got a new texture")
+	}
+	if err := c.Resize(3000, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Resize(200, 150); err != nil {
+		t.Fatal(err)
+	}
+	if z := c.Texture().Size(); z.X*z.Y > 1<<20 {
+		t.Errorf("a small canvas keeps a texture of %v", z)
 	}
 }
 

@@ -30,15 +30,25 @@ type clusterTable struct {
 	wait int    // misses to let pass before collecting again (see refill)
 }
 
-// IsCluster reports whether r stands for a cluster rather than a rune.
+// IsCluster reports whether r stands for a cluster rather than a rune, or
+// for sized text (see Screen.SizedText).
 func IsCluster(r rune) bool { return r >= clusterBase }
 
 // ClusterText returns the text a cell's Rune stands for: the rune itself,
 // or, for a cluster (see IsCluster), its text in s's cluster table. A
 // cluster id means something only in the Screen whose cell holds it.
+//
+// For sized text (see Screen.SizedText) that is the text in the first cell
+// of its block, and nothing in the others.
 func (s *Screen) ClusterText(r rune) string {
 	if !IsCluster(r) {
 		return string(r)
+	}
+	if isSized(r) {
+		if r%sizedIndex != 0 || r == sizedPad {
+			return ""
+		}
+		return s.sizedKey(r).text
 	}
 	if i := int(r - clusterBase); i < len(s.clusters.text) && s.clusters.text[i] != "" {
 		return s.clusters.text[i]
@@ -52,6 +62,13 @@ func (s *Screen) Base(r rune) rune {
 	if !IsCluster(r) {
 		return r
 	}
+	if r == sizedPad {
+		return ' '
+	}
+	if isSized(r) {
+		b, _ := utf8.DecodeRuneInString(s.sizedKey(r).text)
+		return b
+	}
 	b, _ := utf8.DecodeRuneInString(s.ClusterText(r))
 	return b
 }
@@ -59,16 +76,17 @@ func (s *Screen) Base(r rune) rune {
 // CellText returns the text of c, a cell of s: its rune or its whole
 // cluster. A spacer (see Cell.Spacer) reads as a blank.
 func (s *Screen) CellText(c Cell) string {
-	if c.Rune == 0 && c.Width == 1 {
+	if c.Rune == 0 && c.Width == 1 || c.Rune == sizedPad {
 		return " "
 	}
 	return s.ClusterText(c.Rune)
 }
 
 // Spacer reports whether c is the blank left at the end of a row when a
-// wide character didn't fit there and wrapped to the next: it is not part
-// of the text.
-func (c Cell) Spacer() bool { return isSpacer(c) }
+// wide character didn't fit there and wrapped to the next, or one of those
+// left by a block of sized text (see Options.TextSizing): it is not part of
+// the text.
+func (c Cell) Spacer() bool { return isSpacer(c) || c.Rune == sizedPad }
 
 // combine returns what a cell holding r becomes with mark appended. A pair
 // that has a precomposed form (e + U+0301 = é, Hangul jamo and the syllable
@@ -134,6 +152,9 @@ func (s *Screen) combine(r, mark rune) rune {
 // so a screen whose table is all in use scans its cells once per many
 // entries asked for, not once for each.
 func (s *Screen) refill(wait *int) {
+	if s.keepRefs {
+		return
+	}
 	if *wait > 0 {
 		*wait--
 		return

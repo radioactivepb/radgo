@@ -34,6 +34,7 @@ type Label struct {
 	layoutW  float64
 	layoutOK bool
 	bound    bindSlot[string] // BindText
+	painted  float64          // slantReach of the face painted last
 }
 
 // NewLabel returns a one-line label.
@@ -121,6 +122,7 @@ func (l *Label) Measure(c Constraints) Size {
 // Paint draws the text, vertically centered in the label's height.
 func (l *Label) Paint(p *Painter) {
 	t := p.Theme
+	l.painted = slantReach(l.face())
 	w := l.rect.W
 	lay := l.layoutFor(Inf)
 	a := l.align()

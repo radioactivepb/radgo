@@ -31,11 +31,11 @@ func fakeTools(t *testing.T) (map[widget.Widget]*widgettest.Harness, map[widget.
 // floatOf returns the view of the float that holds panel id.
 func floatOf(t *testing.T, d *Dock, id string) *floatView {
 	t.Helper()
-	g := d.m.group(id)
-	if g == nil || g.float == nil {
+	f := d.m.floatOf(d.m.group(id))
+	if f == nil {
 		t.Fatalf("%s does not float", id)
 	}
-	fv := d.floats[g.float]
+	fv := d.floats[f]
 	if fv == nil || fv.root == nil {
 		t.Fatalf("%s: no window", id)
 	}
@@ -115,10 +115,10 @@ func TestFloatRefused(t *testing.T) {
 		t.Fatal("NoFloat panel floats")
 	}
 	ps := []*Panel{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}
-	d2 := New(ps, Layout{Root: lay(t, "H([a b] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{NoFloat: true})
+	d2 := New(ps, Layout{Root: lay(t, "H([a b] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{Floating: FloatNone})
 	widgettest.New(t, d2, nil)
 	if d2.Floating("b") || d2.Float("a") || d2.floatItem("a") != nil {
-		t.Fatal("Options.NoFloat: panels float")
+		t.Fatal("FloatNone: panels float")
 	}
 	// Not in a Root.
 	d3 := New(ps, Layout{Root: lay(t, "H([a b] C)")}, nil)
@@ -174,11 +174,11 @@ func TestFloatCloseButton(t *testing.T) {
 		t.Fatal("float refused c")
 	}
 	fv.box.DragDrop(dr, gfx.Point{X: 150, Y: 150}, 0)
-	if g := d.m.group("c"); g == nil || g.float != fv.f {
+	if d.m.floatOf(d.m.group("c")) != fv.f {
 		t.Fatalf("c not in b's float: %s", layStr(d))
 	}
 	ask = false
-	fv.box.fv.f.group.sel = "b"
+	d.m.group("b").sel = "b"
 	d.closeFloat(fv)
 	if !d.Floating("b") || d.Floating("c") || !d.Shown("c") {
 		t.Fatalf("refused close: %s", layStr(d))
@@ -212,7 +212,7 @@ func TestFloatDropTarget(t *testing.T) {
 		t.Fatal("took a NoFloat panel")
 	}
 	// A drop on the tab strip, before b.
-	fv.box.g.Arrange()
+	fv.box.tree.WidgetBase().Arrange()
 	dr := d.newDrag([]string{"a"}, "a")
 	if fv.box.DragOver(dr, gfx.Point{X: 15, Y: 5}) == 0 {
 		t.Fatal("refused a on the strip")
@@ -281,9 +281,9 @@ func TestFloatFocusSurvivesRebuild(t *testing.T) {
 	d.Float("b")
 	fv := floatOf(t, d, "b")
 	fr := fv.root
-	fr.SetFocus(fv.g.tabs)
+	fr.SetFocus(d.groups[d.m.group("b")].tabs)
 	d.Move("d", "", Top) // rebuilds everything
-	if fv := floatOf(t, d, "b"); fr.Focus() != fv.g.tabs {
+	if fr.Focus() != d.groups[d.m.group("b")].tabs {
 		t.Fatal("the float's tab bar lost the focus")
 	}
 	if len(hs) != 1 {

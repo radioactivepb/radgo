@@ -129,6 +129,7 @@ func (cw *cocoaWindow) checkScreen() {
 	if fr != cw.screenFrame {
 		first := !cw.screenSeen
 		cw.screenFrame, cw.screenSeen = fr, true
+		cw.readInterval()
 		if !first {
 			cw.b.app.push(MonitorEvent{cw.w})
 		}
@@ -136,11 +137,14 @@ func (cw *cocoaWindow) checkScreen() {
 }
 
 func (cw *cocoaWindow) fullOrZoomed() bool {
-	const styleFullScreen = 1 << 14
 	return cw.win.SendUint("styleMask")&styleFullScreen != 0 || cw.win.SendBool("isZoomed")
 }
 
 func (cw *cocoaWindow) setSize(width, height int) error {
+	if cw.asSheet { // never full screen; AppKit may call it zoomed, having no resize border
+		cw.resizeSheet(width, height) // cocoaownedsheet_darwin.go
+		return nil
+	}
 	if cw.parent != nil || cw.fullOrZoomed() {
 		return nil
 	}

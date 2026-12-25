@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -77,7 +78,8 @@ func (e *RichEditor) Cut() {
 // Paste inserts the clipboard's content at the caret, as Primary+V
 // does: Markdown (text/markdown), else HTML, else a picture
 // (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside
-// a code block it pastes plain text.
+// a code block it pastes plain text. On Linux, what another program
+// copied goes in after Paste returned, when that program has sent it.
 func (e *RichEditor) Paste() {
 	r := e.Root()
 	if r == nil || e.ReadOnly() {
@@ -85,42 +87,57 @@ func (e *RichEditor) Paste() {
 	}
 	a, _ := e.Selection()
 	if e.inCode(a) {
-		e.pasteText(r.Clipboard())
+		e.PasteText()
 		return
 	}
-	types := r.ClipboardTypes()
-	if slices.Contains(types, mimeMarkdown) {
-		if data, ok := r.ClipboardData(mimeMarkdown); ok && e.pasteMarkdown(string(data)) {
-			return
-		}
-	}
-	if slices.Contains(types, "text/html") {
-		if data, ok := r.ClipboardData("text/html"); ok && e.pasteHTML(data) {
-			return
-		}
-	}
+	types := []string{mimeMarkdown, window.MimeHTML}
 	if e.OnPasteImage != nil {
-		for _, m := range types {
-			if strings.HasPrefix(m, "image/") {
-				if data, ok := r.ClipboardData(m); ok {
-					e.pasteImage(m, data)
-					return
-				}
+		types = append(types, r.pasteImageTypes()...)
+	}
+	types = append(types, window.MimeText)
+	e.area.ed.await(false, func(ev window.ClipboardEvent) (again []string) {
+		if ev.Err != nil {
+			return nil
+		}
+		ok := true
+		switch s := string(ev.Data); ev.Type {
+		case mimeMarkdown:
+			ok = e.pasteMarkdown(s)
+		case window.MimeHTML:
+			ok = e.pasteHTML(ev.Data)
+		case window.MimeText:
+			if !e.PasteMarkdown || !e.pasteMarkdown(s) {
+				e.pasteText(s)
 			}
+		default:
+			e.pasteImage(ev.Type, ev.Data)
+		}
+		if !ok { // nothing in it to paste: the next best
+			return types[slices.Index(types, ev.Type)+1:]
+		}
+		return nil
+	}, types...)
+}
+
+// pasteImageTypes returns the picture types to ask the clipboard for. On
+// Linux listing what is there would wait for the other program.
+func (r *Root) pasteImageTypes() []string {
+	if _, ok := r.host.(ClipboardRequester); ok && runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		return []string{
+			window.MimePNG, "image/jpeg", "image/webp", "image/gif", "image/avif", "image/heic", "image/heif",
+			"image/jxl", "image/tiff", "image/bmp", "image/x-bmp", "image/svg+xml", "image/x-icon",
 		}
 	}
-	s := r.Clipboard()
-	if !e.PasteMarkdown || !e.pasteMarkdown(s) {
-		e.pasteText(s)
-	}
+	return slices.DeleteFunc(r.ClipboardTypes(), func(m string) bool { return !strings.HasPrefix(m, "image/") })
 }
 
 // PasteText inserts the clipboard's text without formats, as
-// Primary+Shift+V does.
+// Primary+Shift+V does. It goes in when Paste's would.
 func (e *RichEditor) PasteText() {
-	if r := e.Root(); r != nil && !e.ReadOnly() {
-		e.pasteText(r.Clipboard())
-	}
+	e.area.ed.await(false, func(ev window.ClipboardEvent) []string {
+		e.pasteText(string(ev.Data))
+		return nil
+	})
 }
 
 func (e *RichEditor) pasteText(s string) {

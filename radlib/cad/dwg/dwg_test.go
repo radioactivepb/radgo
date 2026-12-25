@@ -44,7 +44,10 @@ func sample() *drawing.Drawing {
 }
 
 // normalize maps what Write stores to what the test reader reports.
-func normalize(d *drawing.Drawing) {
+func normalize(d *drawing.Drawing) { normalizeAs(d, R2000) }
+
+// normalizeAs is normalize for a version.
+func normalizeAs(d *drawing.Drawing, v Version) {
 	for i, e := range d.Entities {
 		st := e.EntityStyle()
 		if st.Layer == "0" {
@@ -55,11 +58,17 @@ func normalize(d *drawing.Drawing) {
 		}
 		// Read gives the palette colour of an index from 1 to 255, as
 		// cad/dxf's Read does.
-		st.Color = drawing.Color{}
-		if st.ACI > 0 && st.ACI < 256 {
+		trueColor := st.TrueColor && v >= R2004 && st.ACI != 7
+		if trueColor && st.ACI == drawing.ACIByBlock {
+			st.ACI = drawing.NearestACI(st.Color) // ENC index 0 says nothing
+		}
+		if !trueColor {
+			st.Color = drawing.Color{}
+		}
+		if !trueColor && st.ACI > 0 && st.ACI < 256 {
 			st.Color = drawing.ACIColor(st.ACI)
 		}
-		st.TrueColor = false
+		st.TrueColor = trueColor
 		if st.Lineweight > 0 {
 			st.Lineweight = drawing.NearestLineweight(float64(st.Lineweight) / 100)
 		} else if st.Lineweight < -2 {
@@ -118,7 +127,7 @@ func normalize(d *drawing.Drawing) {
 		}
 	}
 	for i := range d.Layers {
-		d.Layers[i] = storedLayer(d.Layers[i])
+		d.Layers[i] = storedLayerAs(d.Layers[i], v)
 	}
 }
 
@@ -136,11 +145,14 @@ func textStyleOf(d *drawing.Drawing, name string) drawing.TextStyle {
 // every object and returns the decoded drawing.
 func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 	t.Helper()
-	var buf bytes.Buffer
-	if err := Write(&buf, d, nil); err != nil {
-		t.Fatal(err)
-	}
-	f, err := readDWG(buf.Bytes())
+	return roundTripAs(t, d, "")
+}
+
+// roundTripAs is roundTrip for a version.
+func roundTripAs(t testing.TB, d *drawing.Drawing, v Version) (*drawing.Drawing, []byte) {
+	t.Helper()
+	b := mustWriteAs(t, d, v)
+	f, err := readDWG(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +163,7 @@ func roundTrip(t testing.TB, d *drawing.Drawing) (*drawing.Drawing, []byte) {
 	if err := f.verifyAll(); err != nil {
 		t.Fatal(err)
 	}
-	return got, buf.Bytes()
+	return got, b
 }
 
 func TestRoundTrip(t *testing.T) {
@@ -272,7 +284,7 @@ func TestWriteErrors(t *testing.T) {
 			t.Errorf("%s: wrote %d bytes", name, buf.Len())
 		}
 	}
-	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1018"}); !errors.Is(err, ErrUnsupported) {
+	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1014"}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("version: %v", err)
 	}
 	if err := Write(&bytes.Buffer{}, nil, nil); !errors.Is(err, ErrInvalid) {
@@ -285,12 +297,21 @@ func TestWriteErrors(t *testing.T) {
 }
 
 func TestParseVersion(t *testing.T) {
-	for _, s := range []string{"R2000", "r2000", " 2000 ", "AC1015", "ac1015"} {
-		if v, err := ParseVersion(s); v != R2000 || err != nil {
-			t.Errorf("%q: %v %v", s, v, err)
+	for v, names := range map[Version][]string{
+		R2000: {"R2000", "r2000", " 2000 ", "AC1015", "ac1015"},
+		R2004: {"R2004", "r2004", " 2004 ", "AC1018", "ac1018"},
+		R2007: {"R2007", "r2007", " 2007 ", "AC1021", "ac1021"},
+		R2010: {"R2010", "r2010", " 2010 ", "AC1024", "ac1024"},
+		R2013: {"R2013", "r2013", " 2013 ", "AC1027", "ac1027"},
+		R2018: {"R2018", "r2018", " 2018 ", "AC1032", "ac1032"},
+	} {
+		for _, s := range names {
+			if got, err := ParseVersion(s); got != v || err != nil {
+				t.Errorf("%q: %v %v", s, got, err)
+			}
 		}
 	}
-	for _, s := range []string{"", "R2004", "AC1018", "R14"} {
+	for _, s := range []string{"", "R2005", "AC1014", "R14"} {
 		if _, err := ParseVersion(s); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%q: %v", s, err)
 		}
@@ -352,8 +373,9 @@ func TestConcurrentWrites(t *testing.T) {
 // Many entities: the object map is split into sections and handles
 // need more bytes.
 func TestLargeDrawing(t *testing.T) {
+	t.Parallel()
 	n := 300000
-	if testing.Short() {
+	if quick() {
 		n = 20000
 	}
 	d := &drawing.Drawing{Max: drawing.Point{X: 1000, Y: 1000}}
@@ -386,3 +408,8 @@ func TestLongStrings(t *testing.T) {
 		t.Fatalf("value %q", v)
 	}
 }
+
+// quick reports whether the long tests take fewer cases: with -short, and with
+// the race detector, which makes them ten times as slow and has nothing to
+// find in them, as they use one goroutine.
+func quick() bool { return testing.Short() || raceEnabled }

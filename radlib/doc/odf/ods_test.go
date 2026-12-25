@@ -107,6 +107,11 @@ func FuzzReadSpreadsheet(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add(flatODS(`<table:table-row><table:table-cell office:value-type="float" office:value="2"><text:p>2</text:p></table:table-cell></table:table-row>`))
+	var styled bytes.Buffer
+	if err := styledSheet().WriteFlat(&styled); err != nil {
+		f.Fatal(err)
+	}
+	f.Add(styled.Bytes())
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ss, err := ReadSpreadsheet(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 1 << 20})
 		if err != nil {
@@ -114,6 +119,12 @@ func FuzzReadSpreadsheet(f *testing.F) {
 		}
 		for _, s := range ss.Sheets {
 			s.Strings()
+		}
+		// What was read can be written, as well-formed XML, with its
+		// looks.
+		var b bytes.Buffer
+		if err := ss.WriteFlat(&b); err == nil {
+			wellFormed(t, b.Bytes())
 		}
 	})
 }

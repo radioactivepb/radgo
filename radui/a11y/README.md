@@ -18,15 +18,34 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo, a
 
 Experimental, new in 0.4: Text.Runs says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. None of this has been heard with Orca, Narrator or VoiceOver yet. Package widget's RichEditor gives its text this way.
 
+### Lists
+
+A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
+
 ### Scrolling and tables
 
 Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
 
-Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree or table also has its first and last row, where that cursor can jump to. A List whose rows are widgets has only those in view.
+Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems its rows are the widgets alone.
+
+The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
 
 ### Opening and the context
 
 Open(ctx, opt) bounds only the opening with ctx, not the Adapter's life. On Linux, opening dials the session bus, asks it for the accessibility bus (which the desktop may take seconds to start), dials that and registers the application; on macOS it only loads the Objective\-C runtime. If ctx is done before Open finishes, Open stops waiting, undoes what it did (unregisters and closes the connections it made) and returns an error wrapping ctx.Err(), so errors.Is(err, context.Canceled) or errors.Is(err, context.DeadlineExceeded) holds; that error never wraps ErrUnsupported, which keeps meaning "no service here". A ctx already done makes every platform's Open return that error at once, before doing anything. Once Open has returned an Adapter, ctx no longer matters: cancelling it later does not close the Adapter, which lives until Close.
+
+### When the service goes away
+
+Experimental, new in 0.6: Adapter.Done returns a channel that is closed when the adapter no longer serves. Close closes it on every platform. On Linux it is also closed when the accessibility bus goes away (at\-spi's bus daemon crashes or is restarted). The adapter does not reconnect: a program that wants screen readers to find it again calls Close, waits for the service to be back and calls Open:
+
+```
+go func() {
+	<-ad.Done()
+	app.Post(accessibilityGone{ad}) // on the UI goroutine: Close, later Open
+}()
+```
+
+Such a goroutine also ends when the program itself calls Close, so it must tell the two apart (the event above is ignored for an adapter already closed). Package widget stops building trees for a lost bus and does not reconnect either.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -112,6 +131,7 @@ func main() {
   - [func (a \*Adapter) Active() bool](<#Adapter.Active>)
   - [func (a \*Adapter) Announce(win uint32, text string, p Politeness)](<#Adapter.Announce>)
   - [func (a \*Adapter) Close()](<#Adapter.Close>)
+  - [func (a \*Adapter) Done() \<\-chan struct\{\}](<#Adapter.Done>)
   - [func (a \*Adapter) Remove(win uint32)](<#Adapter.Remove>)
   - [func (a \*Adapter) Update(win uint32, t \*Tree)](<#Adapter.Update>)
 - [type Cell](<#Cell>)
@@ -160,7 +180,7 @@ It fails with an error wrapping ErrUnsupported (test with errors.Is) when there 
 
 ctx bounds the opening only (see "Opening and the context" in the package doc). When ctx is done before Open finishes, Open stops waiting on the bus, unregisters the application if the registry had already taken it, closes the connections it opened (their reader goroutines end before Open returns, and a bus dial under way is interrupted) and returns an error wrapping ctx.Err() and not ErrUnsupported; nothing Open started outlives it, except that radlib's watch on ctx during a dial may finish a moment later. Cancelling ctx after Open returned has no effect.
 
-The adapter runs its own goroutines until Close, one reading each bus. Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on (see the package doc).
+The adapter runs its own goroutines until Close, one reading each bus (see Done for what happens when the accessibility bus goes away). Callbacks in opt run on them: OnRequest on the accessibility bus's reader, OnActive on that one or on the session bus's reader, so OnActive may run at the same time as OnRequest. A nil opt means the zero Options; \*opt is copied, and its zero fields mean the defaults listed in Options. The environment variable RADUI\_A11Y forces Active on (see the package doc).
 
 <a name="Action"></a>
 ## type Action
@@ -212,7 +232,7 @@ type Adapter struct {
 func (a *Adapter) Active() bool
 ```
 
-Active reports whether assistive technologies are listening, so that building trees is worth it.
+Active reports whether assistive technologies are listening, so that building trees is worth it. It is false once the accessibility bus has gone away (Done).
 
 <a name="Adapter.Announce"></a>
 ### func (\*Adapter) Announce
@@ -234,6 +254,21 @@ func (a *Adapter) Close()
 
 Close unregisters the application and closes its bus connections. Only the first call does anything; later and concurrent calls return once it is done. Do not call it from OnRequest or OnActive, which run on the bus goroutine that Close waits for, and do not block those callbacks waiting for the goroutine that calls Close (see Options.OnRequest). Do not use the adapter afterwards.
 
+<a name="Adapter.Done"></a>
+### func (\*Adapter) Done
+
+```go
+func (a *Adapter) Done() <-chan struct{}
+```
+
+Done returns a channel that is closed when the adapter no longer serves: the accessibility bus went away (its daemon crashed or was restarted, or the connection to it broke), or Close was called. Each call returns the same channel. Any goroutine may call it.
+
+When the bus goes away the adapter stays safe to use: Active is false from then on, Update, Remove and Announce do nothing, and OnActive is called with false if Active was true. The adapter does not reconnect. Call Close, and Open a new one when the service is back.
+
+Only the accessibility bus counts. Losing the session bus leaves the adapter serving, but it no longer hears when the desktop turns assistive technologies on or off (org.a11y.Status). A registry (at\-spi2\-registryd) that restarts on a bus that stays up is not noticed.
+
+Experimental: new in 0.6.
+
 <a name="Adapter.Remove"></a>
 ### func (\*Adapter) Remove
 
@@ -250,7 +285,7 @@ Remove forgets window win and, while assistive technologies listen, tells them t
 func (a *Adapter) Update(win uint32, t *Tree)
 ```
 
-Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen; for the first tree, that the window is there and, if it is active, that it and its focused node have the keyboard.
+Update replaces window win's tree. The adapter keeps t, so the caller must not change it afterwards. Events for the differences from the previous tree are sent when assistive technologies listen; for the first tree, that the window is there and, if it is active, that it and its focused node have the keyboard. Once the accessibility bus has gone away (Done) it does nothing.
 
 <a name="Cell"></a>
 ## type Cell
@@ -300,8 +335,10 @@ type Node struct {
     Level    int    // heading level, or tree item depth from 1
     // Row is which row of a list, tree or table the node is, from 1, and
     // Rows how many there are, also counting those with no node because
-    // they are out of view; 0 when not known. Only the macOS adapter
-    // uses them. Experimental: new in 0.5.
+    // they are out of view; 0 when not known. The macOS adapter uses them
+    // for trees, tables and lists (see "Scrolling and tables"), and the
+    // Windows and Linux adapters give a list item's as its position in the
+    // list. Experimental: new in 0.5.
     Row, Rows int
 
     // Refuses are the requests this node can't carry out although its

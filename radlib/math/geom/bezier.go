@@ -14,8 +14,9 @@ type QuadBez struct{ P0, P1, P2 Point }
 type CubicBez struct{ P0, P1, P2, P3 Point }
 
 // CurveHit is one intersection found on a curve. T is the parameter on
-// the receiver, U the parameter on the other segment or line (the point
-// is A + U·(B−A)), and P the point, computed on the receiver.
+// the receiver, U the parameter on the other curve, segment or line (on a
+// segment or line the point is A + U·(B−A)), and P the point, computed on
+// the receiver.
 type CurveHit struct {
 	T, U float64
 	P    Point

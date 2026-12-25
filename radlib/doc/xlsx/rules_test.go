@@ -273,7 +273,7 @@ func TestWriteRulesErrors(t *testing.T) {
 	for _, cf := range []ConditionalFormat{
 		{Ranges: r},
 		{Rules: []Rule{{Type: RuleExpression, Formulas: []string{"1"}}}},
-		{Ranges: r, Rules: []Rule{{Type: "top10"}}},
+		{Ranges: r, Rules: []Rule{{Type: "bogus"}}},
 		{Ranges: r, Rules: []Rule{{Type: RuleCellIs, Operator: "like", Formulas: []string{"1"}}}},
 		{Ranges: r, Rules: []Rule{{Type: RuleCellIs, Operator: "between", Formulas: []string{"1"}}}},
 		{Ranges: r, Rules: []Rule{{Type: RuleColorScale, Scale: []ColorStop{{Threshold{"min", ""}, rgb(1, 2, 3)}}}}},

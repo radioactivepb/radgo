@@ -716,8 +716,8 @@ func lineRects(tx *Text, bs, be int) []gfx.Rect {
 		if bs != be && (be <= ln.Start && ln.Start != ln.End || bs >= ln.End && ln.Start != ln.End) {
 			continue
 		}
-		l, r := ln.caretX(max(bs, ln.Start)), ln.caretX(min(be, ln.End))
-		out = append(out, gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H})
+		l, r := ln.caretSpan(max(bs, ln.Start), min(be, ln.End))
+		out = append(out, gfx.Rect{X: l, Y: ln.Bounds.Y, W: r - l, H: ln.Bounds.H})
 		if bs == be {
 			break
 		}

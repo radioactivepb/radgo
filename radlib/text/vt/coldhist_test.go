@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // blankOutput prints lines that end in blanks of all kinds, wrap in them,
@@ -77,7 +79,7 @@ func bashDrawing(rnd *rand.Rand, cols int) string {
 func TestReflowColdIsFullReflow(t *testing.T) {
 	defer func() { reflowLater = true }()
 	seeds := 800
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		seeds = 200
 	}
 	cold := 0
@@ -203,7 +205,7 @@ func TestReflowColdIsFullReflow(t *testing.T) {
 func TestRepaintColdIsFullReflow(t *testing.T) {
 	defer func() { reflowLater = true }()
 	seeds := 300
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		seeds = 60
 	}
 	cold := 0

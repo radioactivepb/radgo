@@ -111,6 +111,30 @@ var auto uintptr
 
 // subscribe makes this process a UI Automation client for notifications
 // and focus changes anywhere on the desktop.
+// dump prints every property an element reports that is not a default.
+func dump(what string, el uintptr) {
+	for id := 30000; id <= 30180; id++ {
+		var v struct {
+			vt, a, b, c uint16
+			val, more uint64
+		}
+		if hr := call(el, 11, uintptr(id), 1, uintptr(unsafe.Pointer(&v))); hr != 0 {
+			continue
+		}
+		switch v.vt {
+		case 3:
+			say("%s %d = %d", what, id, int32(v.val))
+		case 11:
+			say("%s %d = %v", what, id, int16(v.val) != 0)
+		case 8:
+			say("%s %d = %q", what, id, bstr(uintptr(v.val)))
+		case 0, 13:
+		default:
+			say("%s %d: type %#x", what, id, v.vt)
+		}
+	}
+}
+
 func subscribe() error {
 	ready := make(chan error, 1)
 	go func() {
@@ -250,6 +274,15 @@ func run(appFirst, narrator bool) error {
 		say("back to the app, front %v", front(hwnd))
 		time.Sleep(3 * time.Second)
 	}
+	if dumping {
+		var el, f uintptr
+		call(auto, 6, hwnd, uintptr(unsafe.Pointer(&el)))
+		dump("window", el)
+		call(auto, 8, uintptr(unsafe.Pointer(&f)))
+		say("focused is %s", describe(f))
+		dump("focused", f)
+		return nil
+	}
 	if narrator {
 		where("first")
 	}
@@ -339,7 +372,7 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
-var control, reshow, scoped, newwin, viaWPF bool
+var control, reshow, scoped, newwin, viaWPF, dumping bool
 
 var findWindow = user32.NewProc("FindWindowW")
 
@@ -436,6 +469,7 @@ func main() {
 	flag.BoolVar(&scoped, "scoped", false, "listen under the window's element only, once it is there")
 	flag.BoolVar(&newwin, "newwin", false, "have the program open a second window once the client is there")
 	flag.BoolVar(&viaWPF, "viawpf", false, "switch to another toolkit's window and back")
+	flag.BoolVar(&dumping, "dump", false, "print what the window and the focused element report")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

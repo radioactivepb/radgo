@@ -13,6 +13,8 @@ package a11y
 // (section 6.2), then queue a Request and return at once.
 
 import (
+	"os"
+	"fmt"
 	"math"
 )
 
@@ -275,6 +277,16 @@ func getPropertyValue(o *comObject, a *callArgs) uintptr {
 	} else {
 		focused := c.s.tree.Focus == c.id && c.s.focusActive()
 		pv = property(c.n, id, focused, c.w.ad.o.Toolkit)
+	}
+	switch {
+	case zzV == "class" && id == 30012 && c.id == c.s.tree.Root:
+		pv = pStr(fmt.Sprintf("RaduiWindow%d", os.Getpid()))
+	case zzV == "fw" && id == 30024:
+		pv = pStr("radui")
+	case zzV == "fwwpf" && id == 30024:
+		pv = pStr("WPF")
+	case zzV == "pid" && id == 30002:
+		pv = pI4(int32(os.Getpid()))
 	}
 	if !setVariant((*variant)(ptrAt(a.out(1))), pv) {
 		return uintptr(eOutOfMemory)

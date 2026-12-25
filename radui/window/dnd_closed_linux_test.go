@@ -62,11 +62,14 @@ func TestWaylandDnDClosedWindow(t *testing.T) {
 		t.Fatal("closing another window cleared the drag state")
 	}
 	b.dndClosed(ww)
-	if d.win != nil || d.offer != nil || d.src != nil || d.srcWin != nil {
-		t.Fatalf("drag state kept: win=%v offer=%v src=%v srcWin=%v", d.win, d.offer, d.src, d.srcWin)
+	if d.win != nil || d.src != nil || d.srcWin != nil {
+		t.Fatalf("drag state kept: win=%v src=%v srcWin=%v", d.win, d.src, d.srcWin)
 	}
 	dev.OnMotion(0, wayland.FixedFrom(10), wayland.FixedFrom(10))
 	dev.OnDrop()
+	if d.offer != nil { // kept until then, or KWin tells the source nothing
+		t.Error("the offer outlived the drop")
+	}
 	dev.OnLeave()
 	if len(app.queue) != 0 {
 		t.Errorf("events for the closed window: %v", app.queue)

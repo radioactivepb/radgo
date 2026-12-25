@@ -31,8 +31,9 @@ import (
 type axShown struct {
 	text   *Text
 	bounds gfx.Rect // the element's, in the window's content area
-	// links are the elements of the text's links, by node ID.
-	links map[uint64]darwin.ID
+	// parts are the elements of the text's links and pictures, by node
+	// ID.
+	parts map[uint64]darwin.ID
 }
 
 var (
@@ -220,8 +221,12 @@ func (r *returnedStrings) attributed(s *axShown, str string, lo, hi int) darwin.
 		if st.Attrs&TextMisspelled != 0 {
 			add("NSAccessibilityMarkedMisspelledTextAttribute", yes())
 		}
-		if e := s.links[st.Link]; st.Link != 0 && e != 0 {
-			add("NSAccessibilityLinkTextAttribute", e)
+		if e := s.parts[st.part()]; e != 0 {
+			key := "NSAccessibilityAttachmentTextAttribute" // a picture
+			if st.Link != 0 {
+				key = "NSAccessibilityLinkTextAttribute"
+			}
+			add(key, e)
 		}
 	}
 	return r.keep(id)
@@ -237,6 +242,7 @@ var axKeyNames = map[string]string{
 	"NSAccessibilityStrikethroughTextAttribute":    "AXStrikethrough",
 	"NSAccessibilityMarkedMisspelledTextAttribute": "AXMarkedMisspelled",
 	"NSAccessibilityLinkTextAttribute":             "AXLink",
+	"NSAccessibilityAttachmentTextAttribute":       "AXAttachment",
 }
 
 // axKey is the NSString constant of AppKit named name.

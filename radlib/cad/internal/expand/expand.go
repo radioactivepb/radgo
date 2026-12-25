@@ -22,6 +22,11 @@
 // depth, is left out where it does, and so is one nested deeper than
 // [MaxDepth].
 //
+// Copies share their strings, so a small file can make a long name or text
+// stand in a great many entities, each of which a program that draws or
+// saves the drawing goes through. The bytes beyond 256 of a copy's layer,
+// linetype, text style and text count against MaxVertices, one each.
+//
 // Values are not safe for concurrent use.
 package expand
 
@@ -35,6 +40,11 @@ import (
 
 // MaxDepth is how deep blocks may be nested.
 const MaxDepth = 128
+
+// longString is more than CAD programs write in a name or a TEXT. What a
+// copy holds beyond it counts against MaxVertices: copies share the string,
+// but whoever draws or writes the drawing goes through each one's.
+const longString = 256
 
 // Errors of [Expander.Run].
 var (
@@ -96,7 +106,7 @@ type Expander struct {
 	// MText, each on its own. The steps may be four times as many.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points and knots of the
-	// copies made.
+	// copies made, with the bytes of their strings beyond 256 a string.
 	MaxVertices int
 	LeftOut     *Tally
 
@@ -217,11 +227,32 @@ func (x *Expander) items(items []Item, m Matrix, c *context, depth int) error {
 			}
 			st := e.EntityStyle()
 			*st = x.resolve(*st, c)
+			if err := x.takeStrings(e); err != nil {
+				return err
+			}
 		}
 		x.out = append(x.out, e)
 	}
 	return nil
 }
+
+// takeStrings counts the long strings of an entity that shares them with
+// others against MaxVertices.
+func (x *Expander) takeStrings(e drawing.Entity) error {
+	st := e.EntityStyle()
+	n := over(st.Layer) + over(st.Linetype)
+	if t, ok := e.(*drawing.Text); ok {
+		n += over(t.TextStyle) + over(t.Value)
+	}
+	if n > x.MaxVertices {
+		return ErrVertices
+	}
+	x.MaxVertices -= n
+	return nil
+}
+
+// over is how much of s is beyond longString.
+func over(s string) int { return max(len(s)-longString, 0) }
 
 func (x *Expander) insert(it *Item, m Matrix, c *context, depth int) error {
 	in := it.Insert
@@ -299,6 +330,13 @@ func (x *Expander) prepareItems(items []Item) ([]Item, error) {
 			return nil, ErrEntities
 		}
 		x.lines += len(ts)
+		// The lines share the names of the one MText.
+		if n := over(it.MText.Style.Layer) + over(it.MText.Style.Linetype) + over(it.MText.TextStyle); n > 0 && len(ts) > 1 {
+			if len(ts)-1 > x.MaxVertices/n {
+				return nil, ErrVertices
+			}
+			x.MaxVertices -= n * (len(ts) - 1)
+		}
 		for _, t := range ts {
 			if e := Transform(t, it.MText.M); e != nil {
 				out = append(out, Item{Kind: it.Kind, Entity: e})

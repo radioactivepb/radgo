@@ -308,6 +308,15 @@ func (d *Device) await(n int) (bool, error) {
 	}
 }
 
+// Idle reports whether the card has drawn all frames. The error says if it
+// failed.
+func (d *Device) Idle() (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	err := d.collect()
+	return len(d.flying) == 0, err
+}
+
 // Ready reports whether NewFrame would return without waiting for the
 // card. If it wouldn't and wake isn't nil, wake is called once from
 // another goroutine when it is time to ask again. A later call by the same

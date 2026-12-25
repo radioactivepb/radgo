@@ -71,18 +71,13 @@ type Portal struct {
 	nextW    int
 }
 
-// Open connects to the session bus. It is OpenContext with
-// context.Background(): connecting is bounded by dbus's 2 second default.
-func Open() (*Portal, error) {
-	return OpenContext(context.Background())
-}
-
-// OpenContext connects to the session bus and subscribes to the portal's
-// signals. ctx bounds only this setup, not the Portal's later use. If the
-// bus cannot be reached the error wraps both ErrUnavailable and the
-// D-Bus error (and ctx.Err() when ctx ended), so errors.Is and errors.As
-// work on either.
-func OpenContext(ctx context.Context) (*Portal, error) {
+// Open connects to the session bus and subscribes to the portal's
+// signals. ctx bounds only this setup, not the Portal's later use;
+// without a deadline, connecting is bounded by dbus's 2 second default.
+// If the bus cannot be reached the error wraps both ErrUnavailable and
+// the D-Bus error (and ctx.Err() when ctx ended), so errors.Is and
+// errors.As work on either.
+func Open(ctx context.Context) (*Portal, error) {
 	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)

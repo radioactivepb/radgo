@@ -41,6 +41,7 @@ type transport struct {
 	wmu             sync.Mutex
 	rseq            uint32
 	wseq            uint32
+	rpkts, wpkts    uint32 // packets under the current keys, see maxPackets
 	rc, wc          packetCipher
 	sid             []byte
 	vc, vs          []byte
@@ -76,9 +77,22 @@ func (t *transport) handshakeInfo() HandshakeInfo {
 	return t.info
 }
 
+// maxPackets is how many packets one set of keys may protect. The sequence
+// number is the nonce of chacha20-poly1305 and goes into every MAC, so it
+// must not come round again under the same keys (RFC 4344 section 3.1).
+// Servers re-key long before; like OpenSSH, end the connection with one that
+// does not.
+const maxPackets = 1<<32 - 1
+
+var errPacketLimit = errors.New("ssh: too many packets without a key exchange")
+
 func (t *transport) readRaw() ([]byte, error) {
+	if t.rpkts == maxPackets {
+		return nil, errPacketLimit
+	}
 	p, err := t.rc.readPacket(t.rseq, t.br)
 	t.rseq++
+	t.rpkts++
 	if err != nil {
 		return nil, err
 	}
@@ -96,8 +110,12 @@ func (t *transport) writeLocked(p []byte) error {
 	if err := t.writeErr(); err != nil {
 		return err
 	}
-	err := t.wc.writePacket(t.wseq, t.conn, p)
-	t.wseq++
+	err := errPacketLimit
+	if t.wpkts < maxPackets {
+		err = t.wc.writePacket(t.wseq, t.conn, p)
+		t.wseq++
+		t.wpkts++
+	}
 	if err != nil {
 		t.werrMu.Lock()
 		if t.werr == nil {
@@ -363,6 +381,7 @@ func (t *transport) kex(serverInit []byte) error {
 	if t.strict {
 		t.wseq = 0
 	}
+	t.wpkts = 0
 	cs, sc := ciphers[encCS], ciphers[encSC]
 	derive := func(x byte, n int) []byte { return deriveKey(res.h, res.K, res.H, x, t.sid, n) }
 	macLen := func(name string, c cipherSpec) int {
@@ -390,6 +409,7 @@ func (t *transport) kex(serverInit []byte) error {
 	if t.strict {
 		t.rseq = 0
 	}
+	t.rpkts = 0
 	t.rc, err = sc.make(derive('D', sc.keyLen), derive('B', sc.ivLen), derive('F', macLen(macSC, sc)), macs[macSC])
 	if err != nil {
 		return err

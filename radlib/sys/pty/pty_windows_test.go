@@ -5,7 +5,6 @@ package pty
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -21,7 +20,7 @@ const conptyDeadline = 30 * time.Second
 
 // conptyStart starts c on a pseudo console, skipping the test when the
 // system has none (Windows before 10 1809).
-func conptyStart(t *testing.T, c *exec.Cmd, opt *Options) *os.File {
+func conptyStart(t *testing.T, c *exec.Cmd, opt *Options) *Pty {
 	t.Helper()
 	ptm, err := Start(c, opt)
 	if errors.Is(err, ErrUnsupported) {
@@ -34,7 +33,7 @@ func conptyStart(t *testing.T, c *exec.Cmd, opt *Options) *os.File {
 }
 
 // conptyReadAll reads ptm until it ends, closing it at the deadline.
-func conptyReadAll(t *testing.T, ptm *os.File) string {
+func conptyReadAll(t *testing.T, ptm *Pty) string {
 	t.Helper()
 	timer := time.AfterFunc(conptyDeadline, func() { ptm.Close() })
 	defer timer.Stop()
@@ -45,6 +44,9 @@ func conptyReadAll(t *testing.T, ptm *os.File) string {
 	}
 	if !timer.Stop() {
 		t.Fatalf("output did not end within %v; got %q", conptyDeadline, buf.String())
+	}
+	if n, err := ptm.Read(make([]byte, 8)); n != 0 || err != io.EOF {
+		t.Errorf("Read at the end = %d, %v; want 0, io.EOF", n, err)
 	}
 	return buf.String()
 }
@@ -74,13 +76,13 @@ func TestConPTYSize(t *testing.T) {
 	c := exec.Command(conptyCmdExe(t), "/q", "/k")
 	ptm := conptyStart(t, c, &Options{Size: Winsize{Col: 100, Row: 30}})
 	defer ptm.Close()
-	if ws, err := Size(ptm); err != nil || ws.Col != 100 || ws.Row != 30 {
+	if ws, err := ptm.Size(); err != nil || ws.Col != 100 || ws.Row != 30 {
 		t.Fatalf("Size = %+v, %v; want 100x30", ws, err)
 	}
-	if err := SetSize(ptm, Winsize{Col: 120, Row: 40}); err != nil {
+	if err := ptm.SetSize(Winsize{Col: 120, Row: 40}); err != nil {
 		t.Fatal(err)
 	}
-	if ws, err := Size(ptm); err != nil || ws.Col != 120 || ws.Row != 40 {
+	if ws, err := ptm.Size(); err != nil || ws.Col != 120 || ws.Row != 40 {
 		t.Fatalf("Size = %+v, %v; want 120x40", ws, err)
 	}
 	if _, err := ptm.Write([]byte("mode con\r\nexit\r\n")); err != nil {
@@ -101,10 +103,9 @@ func TestConPTYSize(t *testing.T) {
 func TestConPTYCloseEndsProgram(t *testing.T) {
 	c := exec.Command(conptyCmdExe(t), "/q", "/k")
 	ptm := conptyStart(t, c, nil)
-	if ws, err := Size(ptm); err != nil || ws.Col != 80 || ws.Row != 24 {
+	if ws, err := ptm.Size(); err != nil || ws.Col != 80 || ws.Row != 24 {
 		t.Errorf("default Size = %+v, %v; want 80x24", ws, err)
 	}
-	v, _ := consoles.Load(ptm)
 	ptm.Close()
 	done := make(chan error, 1)
 	go func() { done <- c.Wait() }()
@@ -115,14 +116,41 @@ func TestConPTYCloseEndsProgram(t *testing.T) {
 		// Say whether the input relay saw the close and closed the
 		// pseudo console (then cmd.exe ignored CTRL_CLOSE_EVENT), or
 		// never got that far.
-		closed := "unknown"
-		if p, ok := v.(*conpty); ok {
-			p.mu.Lock()
-			closed = fmt.Sprint(p.hpc == 0)
-			p.mu.Unlock()
-		}
+		ptm.con.mu.Lock()
+		closed := ptm.con.hpc == 0
+		ptm.con.mu.Unlock()
 		c.Process.Kill()
-		t.Fatalf("program still running %v after the controller was closed (pseudo console closed: %s)", limit, closed)
+		t.Fatalf("program still running %v after the controller was closed (pseudo console closed: %v)", limit, closed)
+	}
+}
+
+// TestConPTYEnded: once the program has ended and the output is read, the
+// size calls say so, File is nil, and Close still works.
+func TestConPTYEnded(t *testing.T) {
+	c := exec.Command(conptyCmdExe(t), "/c", "echo bye")
+	ptm := conptyStart(t, c, nil)
+	if ptm.File() != nil {
+		t.Error("File is not nil")
+	}
+	conptyReadAll(t, ptm)
+	c.Wait()
+	// The relay closes the pseudo console a moment after the program ends.
+	for end := time.Now().Add(conptyDeadline); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if _, err := ptm.Size(); err != nil {
+			break
+		}
+	}
+	if err := ptm.SetSize(Winsize{Col: 90, Row: 20}); !errors.Is(err, os.ErrInvalid) {
+		t.Errorf("SetSize after the end: %v, want os.ErrInvalid", err)
+	}
+	if _, err := ptm.Size(); !errors.Is(err, os.ErrInvalid) {
+		t.Errorf("Size after the end: %v, want os.ErrInvalid", err)
+	}
+	if err := ptm.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	if _, err := ptm.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("Read after Close: %v, want os.ErrClosed", err)
 	}
 }
 
@@ -139,11 +167,11 @@ func TestConPTYRejects(t *testing.T) {
 	if _, _, err := Open(); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Open: %v, want ErrUnsupported", err)
 	}
-	if _, err := ForegroundPgrp(os.Stdin); !errors.Is(err, ErrUnsupported) {
+	if _, err := new(Pty).ForegroundPgrp(); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("ForegroundPgrp: %v, want ErrUnsupported", err)
 	}
-	if err := SetSize(os.Stdout, Winsize{Col: 80, Row: 24}); !errors.Is(err, os.ErrInvalid) {
-		t.Errorf("SetSize on a non-controller: %v, want os.ErrInvalid", err)
+	if err := new(Pty).SetSize(Winsize{Col: 80, Row: 24}); !errors.Is(err, os.ErrInvalid) {
+		t.Errorf("SetSize on the zero Pty: %v, want os.ErrInvalid", err)
 	}
 	for _, f := range []uint32{createNewConsole, detachedProcess, createNoWindow} {
 		c := exec.Command(cmd, "/c", "echo")

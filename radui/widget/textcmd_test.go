@@ -327,3 +327,34 @@ func TestScrollSync(t *testing.T) {
 		t.Error("preview followed with Enabled false")
 	}
 }
+
+// A single * or _ is Italic: the two of a bold text are not taken for it.
+func TestWrapSelectionItalicOnBold(t *testing.T) {
+	for _, c := range []struct {
+		text       string
+		a, b       int
+		mark, want string
+	}{
+		{"a **world**", 4, 9, "*", "a ***world***"},
+		{"a **world**", 2, 11, "*", "a ***world***"},
+		{"a __world__", 4, 9, "_", "a ___world___"},
+		{"a ***world***", 5, 10, "*", "a **world**"},
+		{"a ***world***", 2, 13, "*", "a **world**"},
+		{"a *world*", 3, 8, "*", "a world"},
+		{"a *world*", 2, 9, "*", "a world"},
+		{"a *world*", 3, 8, "**", "a ***world***"},
+		{"a ***world***", 5, 10, "**", "a *world*"},
+	} {
+		area := NewTextArea()
+		area.SetText(c.text)
+		area.Select(c.a, c.b)
+		area.WrapSelection(c.mark, c.mark, "x")
+		code := NewCodeEditor()
+		code.SetText(c.text)
+		code.Select(c.a, c.b)
+		code.WrapSelection(c.mark, c.mark, "x")
+		if area.Text() != c.want || code.Text() != c.want {
+			t.Errorf("%q [%d:%d] %q: %q and %q, want %q", c.text, c.a, c.b, c.mark, area.Text(), code.Text(), c.want)
+		}
+	}
+}

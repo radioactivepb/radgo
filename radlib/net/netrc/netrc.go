@@ -22,8 +22,13 @@
 //
 // Tokens may be double-quoted, as curl 7.84 and later read them: inside
 // quotes white space is kept, and a backslash escapes the next byte
-// (\n, \r and \t stand for newline, carriage return and tab). A "#" at the
-// start of an unquoted token comments out the rest of the line. A
+// (\n, \r and \t stand for newline, carriage return and tab). A quoted token
+// ends with its line at the latest. A "#" at the start of an unquoted token
+// comments out the rest of the line, except in a value (the token after
+// "login", say) on its keyword's line: there it is part of the value. A value
+// may be on a later line than its keyword, but a line that starts with an
+// unquoted "machine", "default" or "macdef" never holds one, so a keyword
+// without a value takes nothing from the next entry. A
 // "macdef name" token starts a macro definition, which runs to the next
 // blank line and is skipped. Unknown tokens are ignored.
 //
@@ -151,7 +156,7 @@ func Find(data []byte, host string) (e Entry, ok bool) {
 		}
 		switch tok {
 		case "machine":
-			name, _ := s.next()
+			name := s.value()
 			if found {
 				return e, true // the match is complete
 			}
@@ -169,7 +174,7 @@ func Find(data []byte, host string) (e Entry, ok bool) {
 			hasDef = true
 			cur = &def
 		case "login", "password", "account":
-			v, _ := s.next()
+			v := s.value()
 			if cur == nil {
 				continue
 			}
@@ -182,7 +187,7 @@ func Find(data []byte, host string) (e Entry, ok bool) {
 				cur.Account = v
 			}
 		case "macdef":
-			s.next() // the macro's name
+			s.value() // the macro's name
 			s.skipMacro()
 		}
 	}
@@ -205,9 +210,38 @@ func isSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
+// value returns the value of the keyword just read, or "" if it has none:
+// at the end of the input, or before a line that starts an entry or macro. A
+// "#" starts a comment only at the start of a line.
+func (s *scanner) value() string {
+	after := s.pos
+	for s.pos < len(s.src) && isSpace(s.src[s.pos]) {
+		if s.src[s.pos] == '\n' {
+			// On a later line: a token like any other.
+			quoted := s.skip() && s.src[s.pos] == '"'
+			tok, _ := s.next()
+			if !quoted && (tok == "machine" || tok == "default" || tok == "macdef") {
+				s.pos = after
+				return ""
+			}
+			return tok
+		}
+		s.pos++
+	}
+	return s.token()
+}
+
 // next returns the next token; more is false at the end of the input. A
 // quoted token may be empty.
 func (s *scanner) next() (tok string, more bool) {
+	if !s.skip() {
+		return "", false
+	}
+	return s.token(), true
+}
+
+// skip skips white space and comments; it is false at the end of the input.
+func (s *scanner) skip() bool {
 	for s.pos < len(s.src) {
 		c := s.src[s.pos]
 		if isSpace(c) {
@@ -222,25 +256,33 @@ func (s *scanner) next() (tok string, more bool) {
 		}
 		break
 	}
+	return s.pos < len(s.src)
+}
+
+// token returns the token at pos, "" at the end of the input.
+func (s *scanner) token() string {
 	if s.pos >= len(s.src) {
-		return "", false
+		return ""
 	}
 	if s.src[s.pos] != '"' {
 		start := s.pos
 		for s.pos < len(s.src) && !isSpace(s.src[s.pos]) {
 			s.pos++
 		}
-		return string(s.src[start:s.pos]), true
+		return string(s.src[start:s.pos])
 	}
 	s.pos++ // opening quote
 	var b strings.Builder
 	for s.pos < len(s.src) {
 		c := s.src[s.pos]
+		if c == '\n' {
+			break // unterminated: the rest of the line
+		}
 		s.pos++
 		switch {
 		case c == '"':
-			return b.String(), true
-		case c == '\\' && s.pos < len(s.src):
+			return b.String()
+		case c == '\\' && s.pos < len(s.src) && s.src[s.pos] != '\n':
 			c = s.src[s.pos]
 			s.pos++
 			switch c {
@@ -254,7 +296,7 @@ func (s *scanner) next() (tok string, more bool) {
 		}
 		b.WriteByte(c)
 	}
-	return b.String(), true // unterminated: the rest of the input
+	return strings.TrimSuffix(b.String(), "\r")
 }
 
 // skipMacro skips a macro body: the rest of the macdef line, then lines up

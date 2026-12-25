@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/pty"
@@ -21,6 +20,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -46,7 +46,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Every key goes to the program except these: Ctrl+Shift+C and
 // Ctrl+Shift+V copy and paste (Command+C and Command+V on macOS),
-// Shift+Page Up and Shift+Page Down scroll the history, Primary+Shift+F
+// Shift+Page Up and Shift+Page Down scroll the history, Ctrl+Shift+Page Up
+// and Ctrl+Shift+Page Down (Command+Up and Command+Down on macOS) go from
+// prompt to prompt if the shell has integration (OSC 133), Primary+Shift+F
 // is left for a widget.FindBar around the View, and on macOS other
 // Command shortcuts are left to the app. While the program takes the
 // mouse, Shift+drag still selects. The middle button pastes the primary
@@ -71,7 +73,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Make one with NewView; the zero View is not usable. The callbacks run
 // on the UI goroutine. Call Close when the View is removed for good: a
-// View out of a window takes no output, so its program would block.
+// View out of a window takes no output, so its program would block. In a
+// background or auto-hidden tab of a dock.Dock it is still in the window:
+// the program's output is taken and its queries are answered.
 type View struct {
 	widget.Base
 	// OnTitle is called when the program sets the window title (at
@@ -115,7 +119,7 @@ type View struct {
 	q *inbox
 
 	rw     io.ReadWriteCloser
-	ptyF   *os.File
+	ptyF   *pty.Pty
 	cmd    *exec.Cmd
 	waited chan error // the command's Wait result, after Start
 	out    *sender
@@ -129,26 +133,16 @@ type View struct {
 	wheelAcc float64 // touchpad scrolling not yet a whole line
 	clipData string  // the last OSC 52 text decided in this write
 	clipOK   bool    // and the decision
-	// altGr is what a Ctrl+Alt text key sends on Windows unless a
-	// TextEvent follows before its release: Windows reports AltGr as
-	// Ctrl+Alt, and then the character is what the user typed.
-	altGr []byte
 	// exitAt is set (UnixNano) once a started program has exited.
 	exitAt  atomic.Int64
 	blocked time.Duration // reader time spent waiting on the screen after exitAt
 	closed  bool          // the stream is closed (UI goroutine)
-	// kitty is a printable key press held under kitty's "all keys as
-	// escapes" until its TextEvent says what the layout typed.
-	kitty    *keys.Key
-	kittyFlg uint8
-	kittyLay bool // its code came from a KeyLayout
-	// kpKey is a keypad digit or decimal key whose press may still get a
-	// TextEvent, and kpCode the kitty codes the keypad keys were pressed
-	// as, for their releases. presses counts key presses.
-	kpKey    window.Key
-	kpMods   window.Mods // held at that press
-	kpCode   map[window.Key]rune
-	presses  uint64
+	// held is a key press that waits for its text, and presses counts them.
+	held    *heldKey
+	presses uint64
+	// keypad has the keys that the keypad's were pressed as, for their
+	// releases.
+	keypad   map[window.Key]keys.Code
 	lastCell [2]int // the last cell a motion report was sent for
 	sz       ptySizer
 }
@@ -171,6 +165,11 @@ func NewView(opt *Options) *View {
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
+	treehook.OnPark(v, func() {
+		if r := v.c.parked(); r != nil {
+			v.q.attached(r)
+		}
+	})
 	v.SetLabel("Terminal")
 	return v
 }
@@ -248,9 +247,7 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 			v.exitAt.Store(time.Now().UnixNano())
 			v.waited <- err
 			if runtime.GOOS != "windows" {
-				if f, ok := rw.(*os.File); ok {
-					f.SetReadDeadline(time.Now().Add(exitGrace))
-				}
+				v.ptyF.File().SetReadDeadline(time.Now().Add(exitGrace))
 			}
 		}()
 	}
@@ -266,9 +263,7 @@ func (v *View) graceDeadline() {
 	if runtime.GOOS == "windows" || at == 0 {
 		return
 	}
-	if f, ok := v.rw.(*os.File); ok {
-		f.SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
-	}
+	v.ptyF.File().SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
 }
 
 // read copies the program's output to the screen until the stream
@@ -368,6 +363,7 @@ func (v *View) Paste(s string) {
 		s = "\x1b[200~" + s + "\x1b[201~"
 	}
 	v.input()
+	v.c.typed.Key() // readers don't echo it
 	v.Send([]byte(s))
 }
 
@@ -478,7 +474,7 @@ func (v *View) clipboard(req vt.ClipboardRequest) {
 	if !v.clipOK {
 		return
 	}
-	r := v.Root()
+	r := v.c.root()
 	if r == nil {
 		return
 	}
@@ -542,7 +538,9 @@ func (v *View) Cursor() window.Cursor {
 }
 
 // Access describes the View as an editable terminal: its visible rows,
-// one line per row, with the caret at the cursor.
+// one line per row, with the caret at the cursor. While the View has the
+// keyboard, screen readers say what the program prints (package a11y,
+// "Terminals").
 func (v *View) Access(ac *widget.AccessContext) { v.c.access(ac, true) }
 
 // AccessRequest carries out an assistive technology request
@@ -564,6 +562,7 @@ func (v *View) TextInputSpec() window.TextInputSpec {
 func (v *View) IME(e window.IMEEvent) {
 	if e.Commit != "" {
 		v.input()
+		v.c.typed.Text(e.Commit)
 		v.Send([]byte(e.Commit))
 	}
 	if e.Preedit != v.c.preedit {
@@ -589,16 +588,15 @@ func (v *View) Event(e widget.Event) bool {
 			v.dropText = false
 			return true
 		}
-		v.altGr = nil // AltGr typed a character: send that
-		v.keypadText(e.Text)
-		if v.kitty != nil {
-			v.flushKitty(e.Text)
-			return true
-		}
 		if e.Text == "" {
 			return false
 		}
+		if v.held != nil {
+			v.sendHeld(e.Text)
+			return true
+		}
 		v.input()
+		v.c.typed.Text(e.Text)
 		v.Send([]byte(e.Text))
 		return true
 	case *widget.FocusEvent:
@@ -626,87 +624,37 @@ func isModKey(k window.Key) bool {
 	return false
 }
 
-// flushKitty sends a held kitty key press with the text the layout
-// typed (text, "" when no TextEvent came), and its code from that text
-// when it is one character. A keypad key keeps its own code, and so does
-// one whose KeyLayout gave it.
-func (v *View) flushKitty(text string) {
-	k := v.kitty
-	if k == nil {
+// sendHeld sends the key press that waited for its text, now that text has come
+// or, if it is empty, none does.
+func (v *View) sendHeld(text string) {
+	h := v.held
+	if h == nil {
 		return
 	}
-	v.kitty = nil
-	if text != "" {
-		k.Text = text
-		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && !v.kittyLay && keys.KittyKeypadText(k.Code) == "" {
-			k.Code = unicode.ToLower(r)
+	v.held = nil
+	b, code := h.encode(text)
+	if navigates(h.from) {
+		if v.keypad == nil {
+			v.keypad = map[window.Key]keys.Code{}
 		}
+		v.keypad[h.from] = code
 	}
-	if b, ok := keys.EncodeKitty(*k, v.kittyFlg); ok {
-		v.Send(b)
-	}
-}
-
-// keypadText notes that the keypad key just pressed types text: it is a
-// digit or the decimal key, not a navigation key, and a decimal key that
-// types "," is KP_Separator.
-func (v *View) keypadText(text string) {
-	if v.kpKey == window.KeyUnknown {
-		return
-	}
-	code := keys.KittyKey(codeOf(v.kpKey), keys.Mods{}).Code
-	if v.kpKey == window.KeyKPDecimal && text == "," {
-		code = keys.KittyKPSeparator
-	}
-	v.kpCode[v.kpKey] = code
-	v.kpKey = window.KeyUnknown
-	if m := v.c.scr.Modes(); v.kitty == nil && m.KeyFlags&vt.KeyAllAsEscapes != 0 {
-		v.kitty, v.kittyFlg, v.kittyLay = &keys.Key{Mods: keymap.Mods(v.kpMods)}, m.KeyFlags, false
-	}
-	if v.kitty != nil {
-		v.kitty.Code = code
-	}
-}
-
-// navKey handles the press of a keypad key that navigates: Num Lock is
-// off, or Shift turns it off. Some layouts type a character even so (Shift
-// alone in the French ones, always with the option numpad:mac). Its
-// TextEvent is then next in the queue, so the key is sent after that.
-func (v *View) navKey(e *widget.KeyEvent, m vt.Modes) {
-	v.kpCode[e.Key] = keys.KittyKey(keymap.Code(e.Key).Nav(), keys.Mods{}).Code
-	v.input()
-	v.c.clearSel()
-	v.altGr = encodeNav(e, m)
-	r := v.Root()
-	if r == nil {
-		v.flushAltGr()
-		return
-	}
-	n := v.presses
-	r.Post(func() {
-		if v.presses == n {
-			v.flushAltGr()
+	if len(b) > 0 {
+		v.input()
+		if text != "" {
+			v.c.typed.Text(text)
+		} else {
+			v.c.typed.Key()
 		}
-	})
-}
-
-// flushAltGr sends a held key that typed no character after all: Ctrl+Alt
-// or the keypad's navigation.
-func (v *View) flushAltGr() {
-	if v.altGr != nil {
-		b := v.altGr
-		v.altGr = nil
 		v.Send(b)
 	}
 }
 
 // key handles a key press.
 func (v *View) key(e *widget.KeyEvent) bool {
-	v.flushAltGr()
-	v.flushKitty("")
+	v.sendHeld("")
 	v.dropText = false
 	v.presses++
-	v.kpKey = window.KeyUnknown
 	if isModKey(e.Key) {
 		v.c.hoverFromRoot()
 	}
@@ -732,100 +680,94 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	case nav.Shortcut(window.ModShift, window.KeyPageDown):
 		v.c.scrollLines(page)
 		return true
+	case v.c.promptKey(&nav) != 0:
+		v.c.scrollToPrompt(v.c.promptKey(&nav))
+		return true
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):
 		return false // the FindBar's
 	case isMac && e.Mods.Has(window.ModSuper):
 		return false // the app's shortcuts
 	}
-	m := v.c.scr.Modes()
-	if navigates(e.Key) {
-		if v.kpCode == nil {
-			v.kpCode = map[window.Key]rune{}
+	if !sends(e) {
+		return false
+	}
+	delete(v.keypad, e.Key)
+	m, k := v.keyModes(), typedKey(e)
+	if h := hold(e, k, m); h != nil {
+		v.held = h
+		if h.nav.Code != 0 || m.KittyFlags&keys.KittyAllKeys != 0 || h.altGr {
+			v.input()
+			v.c.clearSel()
 		}
-		delete(v.kpCode, e.Key)
-		v.kpKey, v.kpMods = e.Key, e.Mods
-		// A Mac's keypad has no Num Lock and always types.
-		if !isMac && (!e.Mods.Has(window.ModNumLock) || e.Mods.Has(window.ModShift)) {
-			v.navKey(e, m)
+		if h.nav.Code == 0 {
 			return true
 		}
-	}
-	char, macOption := isChar(e), isMac && e.Mods.Has(window.ModAlt)
-	mods := keymap.Mods(e.Mods)
-	if char {
-		mods = charMods(e, macOption)
-	} else if isMac {
-		mods.Alt = false
-	}
-	if code := codeOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && (char || typesText(code)) &&
-		!mods.Ctrl && !mods.Alt && !mods.Super {
-		// The layout's character comes with the TextEvent: hold the
-		// press until then (or until the key's release).
-		var k keys.Key
-		if char {
-			k = charKitty(e, mods)
-		} else {
-			k = keys.KittyKey(code, mods)
-			k.Shifted, k.Base = 0, 0
-			if e.Repeat {
-				k.Event = keys.Repeat
-			}
+		// It is not to wait for its release, as it repeats. If a TextEvent
+		// comes it is next in the queue.
+		r, n := v.Root(), v.presses
+		if r == nil {
+			v.sendHeld("")
+			return true
 		}
-		v.kitty, v.kittyFlg, v.kittyLay = &k, m.KeyFlags, char
-		v.input()
-		v.c.clearSel()
+		r.Post(func() {
+			if v.presses == n {
+				v.sendHeld("")
+			}
+		})
 		return true
 	}
-	out, drop := encodeKey(e, m, macOption)
-	if out == nil && !drop {
-		// Plain typing comes as a TextEvent; anything else sends
-		// nothing but is still the program's key.
-		return (char || codeOf(e.Key) != 0) && !isModKey(e.Key)
+	b := keys.Encode(k, m)
+	if len(b) == 0 {
+		return !isModKey(e.Key) // nothing to send, but still the program's key
 	}
-	v.dropText = drop
+	v.dropText = isChar(e) || typesText(k.Code) // b stands for it
 	v.input()
 	v.c.clearSel()
-	if runtime.GOOS == "windows" && !char && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
-		v.altGr, v.dropText = out, false
-		return true
+	switch {
+	case isModKey(e.Key): // sent in a kitty mode, and types nothing
+	case e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0:
+		v.c.typed.Key()
+	case e.Key == window.KeyEnter, e.Key == window.KeyKPEnter:
+		v.c.typed.Enter()
+	case e.Key == window.KeyTab:
+		v.c.typed.Tab()
+	default:
+		v.c.typed.Key()
 	}
-	v.Send(out)
+	v.Send(b)
 	return true
+}
+
+// keyModes returns the modes that change what keys send.
+func (v *View) keyModes() keys.Modes {
+	m := v.c.scr.Modes().Keys()
+	if isMac {
+		m.AppKeypad = false
+	}
+	return m
 }
 
 // keyRelease sends releases when the kitty protocol asked for them.
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
-	v.flushAltGr()
-	v.flushKitty("")
+	v.sendHeld("")
 	v.dropText = false // its text would have come before the release
-	v.kpKey = window.KeyUnknown
-	kp := v.kpCode[e.Key]
-	delete(v.kpCode, e.Key)
-	m := v.c.scr.Modes()
-	if m.KeyFlags&vt.KeyEventTypes == 0 {
-		return false
-	}
-	code := codeOf(e.Key)
-	if code == 0 && !isChar(e) {
-		return false
-	}
-	k := keys.KittyKey(code, keymap.Mods(e.Mods))
-	k.Shifted, k.Base = 0, 0 // not known without a KeyLayout
-	if isChar(e) {
-		k = charKitty(e, keymap.Mods(e.Mods))
-	}
-	if kp != 0 {
-		k.Code = kp
-		if nav, mods := keymap.Nav(e.Key, e.Mods); navigates(e.Key) && kp == keys.KittyKey(nav, mods).Code {
-			k.Mods = mods
+	k := typedKey(e)
+	if code, ok := v.keypad[e.Key]; ok {
+		delete(v.keypad, e.Key)
+		if code == k.Code.Nav() {
+			k = keymap.Nav(windowEvent(e))
 		}
+		k.Code = code
 	}
-	k.Event = keys.Release
-	if b, ok := keys.EncodeKitty(k, m.KeyFlags); ok && len(b) > 0 {
-		v.Send(b)
-		return true
+	if !sends(e) {
+		return false
 	}
-	return false
+	b := keys.Encode(k, v.keyModes())
+	if len(b) == 0 {
+		return false
+	}
+	v.Send(b)
+	return true
 }
 
 // sender writes input to the program on a goroutine of its own, so a

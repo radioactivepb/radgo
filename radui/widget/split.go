@@ -40,7 +40,8 @@ type SplitView struct {
 // panes do not focus the split view.
 type splitHandle struct {
 	Base
-	s *SplitView
+	s     *SplitView
+	ratio float64 // Ratio at the last layout
 }
 
 // splitBar is the divider's thickness, including its grab margin.
@@ -116,6 +117,12 @@ func (s *SplitView) Arrange() {
 		s.second.WidgetBase().SetRect(gfx.Rect{Y: p + splitBar, W: s.rect.W, H: max(0, s.rect.H-p-splitBar)})
 	}
 	s.handle.SetRect(s.barRect())
+	// The divider's value can change while it stays where it is, against
+	// MinFirst or MinSecond.
+	if s.Ratio != s.handle.ratio {
+		s.handle.ratio = s.Ratio
+		s.handle.accessChanged()
+	}
 }
 
 // mirror places a rectangle of a Horizontal split laid out left to

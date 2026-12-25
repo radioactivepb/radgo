@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 // openPty opens a pty pair that is closed when the test ends. Tests use
 // the terminal side tty as a program would use its terminal, and ptm as
 // the terminal emulator.
-func openPty(t *testing.T) (ptm, tty *os.File) {
+func openPty(t *testing.T) (ptm *pty.Pty, tty *os.File) {
 	t.Helper()
 	ptm, tty, err := pty.Open()
 	if err != nil {
@@ -109,7 +109,7 @@ func attrs(t *testing.T, f *os.File) State {
 
 func TestIsTerminal(t *testing.T) {
 	ptm, tty := openPty(t)
-	if !IsTerminal(tty) || !IsTerminal(ptm) {
+	if !IsTerminal(tty) || !IsTerminal(ptm.File()) {
 		t.Error("a pty is not a terminal")
 	}
 	r, w, err := os.Pipe()
@@ -128,7 +128,7 @@ func TestIsTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed.Close()
-	for name, f := range map[string]*os.File{"pipe": r, "file": file, "nil": nil, "closed": closed} {
+	for name, f := range map[string]*os.File{"pipe": r, "file": file, "nil": nil, "closed": closed.File()} {
 		if IsTerminal(f) {
 			t.Errorf("%s is a terminal", name)
 		}
@@ -179,14 +179,14 @@ func TestMakeRaw(t *testing.T) {
 	}
 	// Keys arrive at once and unchanged: no line, no CR to NL, Ctrl-C
 	// and Ctrl-S as bytes, and no echo.
-	write(t, ptm, "a\x03\x13\r")
+	write(t, ptm.File(), "a\x03\x13\r")
 	if got := readFor(t, tty, "\r"); got != "a\x03\x13\r" {
 		t.Errorf("raw input %q", got)
 	}
-	quiet(t, ptm, "echo in raw mode")
+	quiet(t, ptm.File(), "echo in raw mode")
 	// Output is not processed: "\n" stays "\n".
 	write(t, tty, "x\n")
-	if got := readFor(t, ptm, "\n"); got != "x\n" {
+	if got := readFor(t, ptm.File(), "\n"); got != "x\n" {
 		t.Errorf("raw output %q", got)
 	}
 
@@ -196,8 +196,8 @@ func TestMakeRaw(t *testing.T) {
 	if attrs(t, tty) != before {
 		t.Error("Restore did not put the mode back")
 	}
-	write(t, ptm, "hi\r")
-	if got := readFor(t, ptm, "hi\r\n"); got != "hi\r\n" {
+	write(t, ptm.File(), "hi\r")
+	if got := readFor(t, ptm.File(), "hi\r\n"); got != "hi\r\n" {
 		t.Errorf("echo after Restore: %q", got)
 	}
 	if got := readFor(t, tty, "\n"); got != "hi\n" {
@@ -216,24 +216,24 @@ func TestMakeCbreak(t *testing.T) {
 	if cb.Lflag&(tECHO|tICANON) != 0 || cb.Lflag&tISIG == 0 || cb.Oflag&tOPOST == 0 || cb.Iflag&tICRNL == 0 {
 		t.Errorf("not cbreak: %+v", cb)
 	}
-	write(t, ptm, "a")
+	write(t, ptm.File(), "a")
 	if got := readFor(t, tty, "a"); got != "a" {
 		t.Errorf("cbreak input %q", got)
 	}
-	write(t, ptm, "\r")
+	write(t, ptm.File(), "\r")
 	if got := readFor(t, tty, "\n"); got != "\n" {
 		t.Errorf("Enter in cbreak mode: %q", got)
 	}
-	quiet(t, ptm, "echo in cbreak mode")
+	quiet(t, ptm.File(), "echo in cbreak mode")
 	write(t, tty, "x\n")
-	if got := readFor(t, ptm, "\r\n"); got != "x\r\n" {
+	if got := readFor(t, ptm.File(), "\r\n"); got != "x\r\n" {
 		t.Errorf("cbreak output %q", got)
 	}
 }
 
 // readPassword runs ReadPassword on tty and types input on ptm once echo
 // is off and line input on, as a person would after the prompt.
-func readPassword(t *testing.T, ptm, tty *os.File, input string) ([]byte, error) {
+func readPassword(t *testing.T, ptm *pty.Pty, tty *os.File, input string) ([]byte, error) {
 	t.Helper()
 	type result struct {
 		b   []byte
@@ -251,7 +251,7 @@ func readPassword(t *testing.T, ptm, tty *os.File, input string) ([]byte, error)
 		}
 		time.Sleep(time.Millisecond)
 	}
-	write(t, ptm, input)
+	write(t, ptm.File(), input)
 	select {
 	case r := <-done:
 		return r.b, r.err
@@ -274,7 +274,7 @@ func TestReadPassword(t *testing.T) {
 		if err != nil || string(b) != c.want {
 			t.Errorf("typing %q: got %q, %v; want %q", c.in, b, err, c.want)
 		}
-		quiet(t, ptm, "echo of a password")
+		quiet(t, ptm.File(), "echo of a password")
 		if attrs(t, tty) != before {
 			t.Errorf("typing %q: mode not restored", c.in)
 		}
@@ -312,7 +312,7 @@ func TestReadPasswordFromRaw(t *testing.T) {
 		if err != nil || string(b) != c.want {
 			t.Errorf("typing %q: got %q, %v; want %q", c.in, b, err, c.want)
 		}
-		quiet(t, ptm, "echo of a password")
+		quiet(t, ptm.File(), "echo of a password")
 		if attrs(t, tty) != raw {
 			t.Errorf("typing %q: raw mode not restored", c.in)
 		}
@@ -322,10 +322,10 @@ func TestReadPasswordFromRaw(t *testing.T) {
 func TestSize(t *testing.T) {
 	ptm, tty := openPty(t)
 	want := Winsize{Row: 30, Col: 100, Xpixel: 800, Ypixel: 600}
-	if err := pty.SetSize(ptm, want); err != nil {
+	if err := ptm.SetSize(want); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []*os.File{tty, ptm} {
+	for _, f := range []*os.File{tty, ptm.File()} {
 		got, err := Size(f)
 		if err != nil || got != want {
 			t.Errorf("Size = %+v, %v; want %+v", got, err, want)
@@ -355,7 +355,7 @@ func TestWatchSizeSignal(t *testing.T) {
 		c.Wait()
 	}()
 	r := bufio.NewReader(ptm)
-	ptm.SetReadDeadline(time.Now().Add(wait))
+	ptm.File().SetReadDeadline(time.Now().Add(wait))
 	expect := func(want string) {
 		t.Helper()
 		for {
@@ -374,7 +374,7 @@ func TestWatchSizeSignal(t *testing.T) {
 	}
 	expect("size 80x24")
 	for _, ws := range []Winsize{{Col: 120, Row: 40}, {Col: 60, Row: 20}} {
-		if err := pty.SetSize(ptm, ws); err != nil {
+		if err := ptm.SetSize(ws); err != nil {
 			t.Fatal(err)
 		}
 		expect(fmt.Sprintf("size %dx%d", ws.Col, ws.Row))
@@ -405,9 +405,9 @@ func TestWatchSizeCancel(t *testing.T) {
 // resize sets tty's size from ptm and sends this process SIGWINCH, as the
 // kernel would if tty were its controlling terminal, then gives
 // WatchSize's goroutine time to take it.
-func resize(t *testing.T, ptm *os.File, ws Winsize) {
+func resize(t *testing.T, ptm *pty.Pty, ws Winsize) {
 	t.Helper()
-	if err := pty.SetSize(ptm, ws); err != nil {
+	if err := ptm.SetSize(ws); err != nil {
 		t.Fatal(err)
 	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGWINCH); err != nil {
@@ -421,7 +421,7 @@ func resize(t *testing.T, ptm *os.File, ws Winsize) {
 func TestWatchSizeLatestWins(t *testing.T) {
 	ptm, tty := openPty(t)
 	first := Winsize{Col: 80, Row: 24}
-	if err := pty.SetSize(ptm, first); err != nil {
+	if err := ptm.SetSize(first); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -452,7 +452,7 @@ func TestWatchSizeLatestWins(t *testing.T) {
 // after a resize the receiver never took.
 func TestWatchSizeCancelNoReader(t *testing.T) {
 	ptm, tty := openPty(t)
-	if err := pty.SetSize(ptm, Winsize{Col: 80, Row: 24}); err != nil {
+	if err := ptm.SetSize(Winsize{Col: 80, Row: 24}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

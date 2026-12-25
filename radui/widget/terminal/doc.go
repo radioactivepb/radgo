@@ -17,8 +17,8 @@
 // font list has an italic), the underline styles and colours,
 // strikethrough, overline, inverse and hidden text, wide characters and
 // grapheme clusters. Both have a scroll bar over the history, selection
-// with the mouse (double-click for a word, triple-click for a line, Alt
-// and drag for a block), copy, OSC 8 links opened by Primary+click
+// with the mouse (double-click for a word, triple-click for a line, with
+// Primary for all output of a command, Alt and drag for a block), copy, OSC 8 links opened by Primary+click
 // through Options.OnLink, and search with a widget.FindBar.
 //
 // Box drawing characters, block elements, Braille patterns (U+2500 to
@@ -33,9 +33,21 @@
 // like any other, a block of it always whole, and the cursor covers the
 // block it is on. Text too wide for its block is made smaller.
 //
-// Images (kitty graphics, sixel, iTerm2) are not drawn; their cells show as
-// blanks. A large one is decoded on another goroutine, and what the program
-// prints after it shows once that is done; the window goes on meanwhile.
+// With Options.Pictures set to PicturesShown the widgets draw the pictures
+// that programs show with kitty's graphics protocol, sixel or iTerm2's inline
+// images, with kitty's layers (z), animations and Unicode placeholders, and
+// they scroll with the text. Otherwise their cells are blank. After a change of the
+// font or the scale they still cover the same cells. A large one is decoded
+// and brought to its size on other goroutines, and what the program prints
+// after it shows once it is decoded; the window goes on meanwhile. An
+// animation stands still while it is scrolled off the screen.
+//
+// # Shell integration
+//
+// A shell that marks its prompts (OSC 133) lets the user go from prompt to
+// prompt (View.ScrollToPrompt), select the output of one command
+// (View.SelectOutput) and, with Options.PromptMarks, see in the scroll bar
+// where the prompts are and which commands failed.
 //
 // # Repainting
 //
@@ -50,7 +62,10 @@
 // another machine. Package vt bounds what parsing can cost. On top of
 // that the widgets never open a link themselves (OnLink decides), keep
 // vt's FileMedia off, and feed output to the screen in chunks of a
-// bounded size each frame, so a flood cannot freeze the window. A View
+// bounded size each frame, so a flood cannot freeze the window. Nor can
+// many pictures upon each other: those that are hidden, and any below 16
+// screenfuls, are not drawn. The copies made of pictures in view take up to
+// 128 MiB, besides what vt keeps (64 MiB). A View
 // lets a program set the clipboard only through View.OnClipboard and
 // never lets it read the clipboard, passes the title on cut to 256
 // bytes, removes ESC [201~ from pastes so a paste cannot end bracketed

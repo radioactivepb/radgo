@@ -4,6 +4,7 @@ import (
 	"image"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"weak"
 
@@ -50,6 +51,51 @@ func TestRichEditorPictureNames(t *testing.T) {
 	_, _, after := nodes()
 	if !slices.Equal(ids, after) {
 		t.Errorf("node IDs changed with typing: %v, then %v", ids, after)
+	}
+}
+
+// The runs say where in the text each picture with a node is (#436), as
+// they do for a link. A linked picture is its link's.
+func TestRichEditorPicturePlace(t *testing.T) {
+	e := NewRichEditor(nil)
+	e.SetMarkdown("see ![a kite](k.png) and ![](d.png)\n\n# ![a cat](c.png)\n\n[![a dog](f.png)](http://dog)")
+	r, _ := newTestRoot(t, 400, 300, e)
+	places := func() (pictures []string, linked int) {
+		t.Helper()
+		tree := r.AccessTree("x")
+		for _, n := range tree.Nodes {
+			if n.Text == nil {
+				continue
+			}
+			for _, run := range n.Text.Runs {
+				if run.Link != 0 {
+					linked++
+				}
+				if run.Image == 0 {
+					continue
+				}
+				pic := tree.Nodes[run.Image]
+				if run.Link != 0 || pic == nil || pic.Role != a11y.RoleImage || !slices.Contains(n.Children, run.Image) {
+					t.Fatalf("run %+v: node %+v", run, pic)
+				}
+				if got := n.Text.Value[run.Start:run.End]; got != "\ufffc" {
+					t.Errorf("%s is at %q", pic.Name, got)
+				}
+				before := n.Text.Value[:run.Start]
+				pictures = append(pictures, before[strings.LastIndexByte(before, '\n')+1:]+pic.Name)
+			}
+		}
+		return pictures, linked
+	}
+	pictures, linked := places()
+	if want := []string{"see a kite", "a cat"}; !slices.Equal(pictures, want) || linked != 1 {
+		t.Errorf("pictures %q and %d linked runs, want %q and 1", pictures, linked, want)
+	}
+	// Typing before a picture moves its place with it.
+	e.Select(0, 0)
+	e.area.ed.insert("so ", 0)
+	if pictures, _ = places(); !slices.Equal(pictures, []string{"so see a kite", "a cat"}) {
+		t.Errorf("after typing %q", pictures)
 	}
 }
 
@@ -117,8 +163,8 @@ func TestRichEditorDeletedPictureFreed(t *testing.T) {
 	accessParts(r)
 	e.Replace(0, len(e.Text()), "")
 	accessParts(r)
-	if len(e.ax.gone) != 1 {
-		t.Fatalf("%d nodes remembered, want 1", len(e.ax.gone))
+	if e.ax.gone.n != 1 {
+		t.Fatalf("%d nodes remembered, want 1", e.ax.gone.n)
 	}
 	// Later edits push it out of the history and of the model's buffers.
 	for range maxUndo + 10 {

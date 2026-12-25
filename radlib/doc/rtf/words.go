@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
@@ -830,6 +831,7 @@ func (p *parser) finish() *docx.Document {
 	if p.margL > 0 {
 		p.doc.Margins = float64(p.margL) / 20
 	}
+	pagehook.MarkRead(p.doc)
 	return p.doc
 }
 

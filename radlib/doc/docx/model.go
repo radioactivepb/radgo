@@ -26,11 +26,12 @@ type Document struct {
 	// Section is the last section's page setup, headers and footers (all
 	// of a one-section document); earlier sections end at paragraphs with
 	// a SectionEnd. Read always fills it, with PageSize and Margins (the
-	// left margin) equal to its page. When writing, nil writes PageSize
-	// and Margins as before, with no headers or footers; when PageSize or
-	// Margins is set and differs from Section's page, it wins over it.
-	//
-	// Experimental: new in 0.3.
+	// left margin) equal to its page; odf.ReadText fills it only for some
+	// files. When writing, nil writes PageSize and Margins, with no headers
+	// or footers; otherwise the page is Section's, except that a PageSize
+	// or Margins which was set by hand, or changed since the document was
+	// read, wins. So change the page in Section.Page, and in a new
+	// Document that takes over a Section leave PageSize and Margins zero.
 	Section *Section
 
 	// Comments are the reviewer comments by ID. Runs with CommentStart
@@ -38,11 +39,15 @@ type Document struct {
 	// in the order the document first refers to them (comments it never
 	// refers to follow) and keeps the first 65,536; the markers and
 	// comments past them are left out. Write writes them with the IDs
-	// given; comment markers and note references inside a comment, which
+	// given (use IDs from 1, as 0 in a Run or in Comment.Parent means
+	// none); comment markers and note references inside a comment, which
 	// Word does not have, are left out.
-	//
-	// Experimental: new in 0.3.
 	Comments map[int]*Comment
+
+	// readSize and readMargins are PageSize and Margins as a reader set
+	// them: only once changed do they win over Section's page.
+	readSize    PageSize
+	readMargins float64
 }
 
 // PageSize is a page size in points.
@@ -81,8 +86,6 @@ type Paragraph struct {
 	// the section's page setup, headers and footers (Word keeps them in
 	// the paragraph's properties). Only paragraphs directly in the body
 	// can end a section.
-	//
-	// Experimental: new in 0.3.
 	SectionEnd *Section
 }
 
@@ -138,31 +141,25 @@ type Run struct {
 	// fields whose keyword is in FieldNames, joining the runs of a result
 	// that share their formatting, so a footer's "Page 3 of 9" reads as
 	// text with two field runs; other fields (TOC, REF, ...) show their
-	// results as plain text, as before. Write writes Field as the
+	// results as plain text. Write writes Field as the
 	// instruction with Text as the cached result; neighbouring runs with
 	// the same Field are one field's result. A field run is never merged
 	// with runs outside its field; Text and Markdown show its Text as
 	// plain text.
-	//
-	// Experimental: new in 0.3.
 	Field string
 
 	// CommentStart and CommentEnd are the ID of a comment (see
 	// Document.Comments) whose range starts or ends at this run, 0 for
 	// none; such a marker run has no text. A comment anchored at a point
 	// has a start and an end next to each other.
-	//
-	// Experimental: new in 0.3.
 	CommentStart, CommentEnd int
 
 	// TextBox is the content of a text box or shape anchored at this run
 	// (Text is empty). Read keeps text boxes in DrawingML and VML (one of
 	// the two Word writes for each box) and nests them at most 8 deep;
-	// Write writes a text box (since 0.6; see TextBox). Text and Markdown
+	// Write writes a text box (see TextBox). Text and Markdown
 	// leave text boxes out, except that Markdown keeps their pictures;
 	// TextWith and MarkdownWith include them.
-	//
-	// Experimental: new in 0.3.
 	TextBox *TextBox
 }
 
@@ -173,10 +170,8 @@ type Run struct {
 // comments: there the content is written as ordinary paragraphs after the
 // run's paragraph. Comment markers and note references inside a box, which
 // Word does not have either, are left out. A picture inside a box is a
-// run in the box's Blocks; before 0.6, Read returned it as a run of the
-// paragraph the box is anchored in. Markdown without
-// TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline
-// are new in 0.6 and Experimental.
+// run in the box's Blocks. Markdown without TextOptions.TextBoxes shows it
+// in the paragraph the box is anchored in.
 //
 // Not kept: the outline's width and dashes (Write draws 0.5 points), the
 // text's vertical alignment, and wrapping on one side only (it becomes
@@ -188,30 +183,20 @@ type Run struct {
 // also keeps the file's margins around the text, which Write writes back; a
 // box made by hand has Word's default ones (7.2 points left and right, 3.6
 // top and bottom).
-//
-// Experimental: new in 0.3.
 type TextBox struct {
 	Blocks []Block
 	// Width and Height are the box's size in points. A zero Width means
 	// the width of the text (the column, table or page); a zero Height
 	// makes a floating box grow to fit its text, and gives a box in the
 	// line a height estimated from its text.
-	//
-	// Experimental: new in 0.6.
 	Width, Height float64
 	// Float places the box at a position on the page, with the text
 	// wrapping around it; nil puts it in the line, as a large character.
-	//
-	// Experimental: new in 0.6.
 	Float *FloatPosition
 	// Fill is the background colour as RRGGBB hex, "" for none.
-	//
-	// Experimental: new in 0.6.
 	Fill string
 	// Outline is the border's colour as RRGGBB hex, "" for black, or
 	// "none" for no border.
-	//
-	// Experimental: new in 0.6.
 	Outline string
 	// insets are the file's left, top, right and bottom text margins in
 	// EMU; nil means Word's defaults.
@@ -219,8 +204,6 @@ type TextBox struct {
 }
 
 // FloatPosition places a floating object, today a text box, on the page.
-//
-// Experimental: new in 0.6.
 type FloatPosition struct {
 	// X and Y are the box's top-left corner, in points from the origin
 	// that HFrom and VFrom name.
@@ -243,12 +226,13 @@ type FloatPosition struct {
 // Origin is what a floating object's position is measured from: "" (the
 // column or the anchoring paragraph), "margin" or "page".
 //
-// Experimental: new in 0.6.
+// Word has more origins (a side margin, the character, the line). Read
+// gives OriginDefault for them, and keeps X or Y as it is in the file,
+// except that a position in the left or top margin is one from the page.
+// More constants may be added, and Read may then return them.
 type Origin string
 
 // Origins of a position.
-//
-// Experimental: new in 0.6.
 const (
 	OriginDefault Origin = ""       // the column for X, the anchoring paragraph for Y
 	OriginMargin  Origin = "margin" // the page's margin
@@ -258,12 +242,11 @@ const (
 // HAlign is the horizontal alignment of a floating object: "" (placed by
 // X), "left", "center" or "right". The text of a paragraph has Align.
 //
-// Experimental: new in 0.6.
+// Word's "inside" and "outside" (for facing pages) read as "", placed by
+// X. More constants may be added, and Read may then return them.
 type HAlign string
 
 // Horizontal alignments.
-//
-// Experimental: new in 0.6.
 const (
 	HAlignNone   HAlign = ""       // placed by X
 	HAlignLeft   HAlign = "left"   // at the left
@@ -274,12 +257,11 @@ const (
 // VAlign is the vertical alignment of a floating object: "" (placed by
 // Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
 //
-// Experimental: new in 0.6.
+// Word's "inside" and "outside" (for facing pages) read as "", placed by
+// Y. More constants may be added, and Read may then return them.
 type VAlign string
 
 // Vertical alignments.
-//
-// Experimental: new in 0.6.
 const (
 	VAlignNone   VAlign = ""       // placed by Y
 	VAlignTop    VAlign = "top"    // at the top
@@ -290,12 +272,11 @@ const (
 // Wrap is how text goes around a floating object: "" on both sides,
 // "topAndBottom" or "none".
 //
-// Experimental: new in 0.6.
+// Read gives "" for Word's tight, through and one-sided wrapping. More
+// constants may be added, and Read may then return them.
 type Wrap string
 
 // Ways text goes around an object.
-//
-// Experimental: new in 0.6.
 const (
 	WrapBothSides    Wrap = ""             // on both sides of the box
 	WrapTopAndBottom Wrap = "topAndBottom" // above and below only
@@ -303,11 +284,11 @@ const (
 )
 
 // Comment is a reviewer comment.
-//
-// Experimental: new in 0.3.
 type Comment struct {
 	Author, Initials string
-	// Date is when the comment was made; zero when not recorded.
+	// Date is when the comment was made; zero when not recorded. Write
+	// stores it in UTC to the second. Read takes a time without a zone as
+	// UTC.
 	Date time.Time
 	// Blocks is the comment's text.
 	Blocks []Block
@@ -317,12 +298,8 @@ type Comment struct {
 	// reply whose ID no run marks is anchored over the same text as the
 	// comment it answers, so adding a reply needs no new markers. A Parent
 	// that names no comment is ignored.
-	//
-	// Experimental: new in 0.6.
 	Parent int
 	// Done marks a comment (and its thread) as resolved.
-	//
-	// Experimental: new in 0.6.
 	Done bool
 }
 

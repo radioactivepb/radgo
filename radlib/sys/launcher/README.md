@@ -27,7 +27,7 @@ The setters may be called from any goroutine on Linux, the BSDs and Windows. On 
 
 ### Per platform
 
-On Linux and the BSDs, the Entry sends the com.canonical.Unity.LauncherEntry Update signal on the session bus for application://DesktopID.desktop, with the whole state each time. KDE Plasma's task manager, Ubuntu's dock, Dash to Dock, Plank and others honour it; a desktop with no such launcher ignores it, and so does one that finds no .desktop file of that name (the app's desktop file must be installed, and its name match DesktopID). Launchers forget an entry whose bus connection closes, so the state lasts until Close or the program's exit.
+On Linux and the BSDs, the Entry sends the com.canonical.Unity.LauncherEntry Update signal on the session bus for application://DesktopID.desktop, with the whole state each time. KDE Plasma's task manager, Ubuntu's dock, Dash to Dock, Plank and others honour it; a desktop with no such launcher ignores it, and so does one that finds no .desktop file of that name (the app's desktop file must be installed, and its name match DesktopID). Call Close before the program exits: Ubuntu's dock and Dash to Dock forget an entry whose bus connection closes, but Plasma 5.27 keeps showing the last state. After a crash, a setter sends the whole state again, so SetCount(0) at start clears a badge left behind.
 
 On Windows, the Entry uses the task bar button of Options.Window (ITaskbarList3): SetProgress sets the button's progress bar, SetCount an overlay icon (a red disc with the count, "99\+" above 99) and SetUrgent flashes the button until the window comes to the foreground (FlashWindowEx). FlashWindowEx runs on the goroutine that called SetUrgent or Close, after the Entry's lock is released, because it may send a message to the window and wait for the window's thread; the COM calls run on a thread of the Entry's own, and the setter waits for them. The button exists only once the window has been shown; calls made before then fail, and Explorer forgets the overlay and progress when it restarts, so set them again after a change rather than once at start.
 
@@ -35,7 +35,7 @@ On macOS, the Entry uses the application's dock tile: SetCount sets its badge la
 
 ### Status
 
-Experimental: new in 0.3. The D\-Bus signal is tested on a private bus against the signal's documented form (the Unity LauncherEntry API as libunity sends it), not yet against a real launcher. The Windows and macOS backends compile for amd64 and arm64 (Windows also 386) but have not yet run on Windows or a Mac; in particular the Windows urgent (task bar flash) path, like the rest of the Windows backend, has not been run on Windows.
+Experimental: new in 0.3. On Linux the signal was received by the real code of two launchers on a private bus, and each showed the count, the bar, the urgent flag and Close's clearing as sent: KDE Plasma 5.27.12's task manager (its SmartLauncherItem) and the LauncherEntry code of Ubuntu's dock 90ubuntu3, run under gjs 1.80 without GNOME Shell. Neither was looked at on screen, and other launchers were not tried. The Windows and macOS backends compile for amd64 and arm64 (Windows also 386) but have not yet run on Windows or a Mac, which is what keeps the package Experimental; in particular the Windows urgent (task bar flash) path, like the rest of the Windows backend, has not been run on Windows.
 
 ## Index
 

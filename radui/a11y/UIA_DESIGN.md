@@ -1189,10 +1189,11 @@ enum's page says of it: "STA-based provider implementations will be
 called back on their own STA thread"
 (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-provideroptions).
 The UI thread is an STA for the window's lifetime (`comInit` in
-`window/com_windows.go`). Which thread each call arrives on has not
-been measured. The adapter thread, an MTA, also hands elements to UIA
-when it raises events and disconnects, and UIA may call those
-elsewhere.
+`window/com_windows.go`). Measured on Windows 11: with the flag, a
+client's calls on an element made while the UI thread is outside
+`Poll` wait until it polls again; without it they are answered at
+once. The adapter thread, an MTA, also hands elements to UIA when it
+raises events and disconnects; where UIA calls those was not measured.
 
 The first design left the flag out. With Narrator that failed (#317):
 after a text field changed, Narrator often made no call on the field's
@@ -1203,8 +1204,7 @@ the flag matters to Narrator is not known.
 
 What it costs:
 
-- A call that goes to the UI thread is answered only while that thread
-  pumps messages: during `Wait` or `Poll` (`window/uithread.go` parks
+- A call is answered only while the UI thread pumps messages: during `Wait` or `Poll` (`window/uithread.go` parks
   it on a Go channel between them). `PollTimeout` with a frame due or
   events queued makes one pass and returns, and a client makes its
   calls one after another, so a program that draws all the time may

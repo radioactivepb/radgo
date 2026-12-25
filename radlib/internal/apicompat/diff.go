@@ -27,19 +27,23 @@ const (
 	KindTypeParams     = "type-params"     // number of type parameters changed
 	KindConstraint     = "constraint"      // type parameter constraint tightened or changed
 	KindSealed         = "sealed"          // interface gained an unexported method
+	KindDemoted        = "demoted"         // released without a mark, "Experimental:" now
 
 	// Compatible.
 	KindPackageAdded      = "package-added"
 	KindAdded             = "added"               // identifier, method or field added
 	KindSealedMethodAdded = "sealed-method-added" // method added to an interface with unexported methods
 	KindLoosened          = "constraint-loosened"
+	KindGraduated         = "graduated" // lost its "Experimental:" mark
 )
 
 // Change statuses.
 const (
 	StatusBreak        = "break"        // fails the check
 	StatusAllowed      = "allowed"      // break listed in the allowlist
-	StatusExperimental = "experimental" // break in an experimental package
+	StatusExperimental = "experimental" // break of an experimental package or name
+	StatusNew          = "new"          // new unmarked name not yet accepted; fails the check
+	StatusAccepted     = "accepted"     // new unmarked name listed in api-new.txt
 	StatusCompatible   = "compatible"   // compatible addition
 )
 

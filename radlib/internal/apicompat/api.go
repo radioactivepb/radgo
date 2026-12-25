@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"sort"
 	"strconv"
@@ -42,6 +43,16 @@ type apiObj struct {
 	// Sealed reports, for an interface type, that its method set has an
 	// unexported method, so no type outside its package implements it.
 	Sealed bool
+	// Marked reports that the name carries its own "Experimental:" mark,
+	// or has it from its type or group (see collectMarks).
+	Marked bool
+	// Direct reports that the name is declared on the package or on the
+	// type itself: not promoted from an embedded field, not seen through
+	// an alias.
+	Direct bool
+	// Elsewhere reports that the declaration behind a promoted or aliased
+	// name is itself listed in a Stable package.
+	Elsewhere bool
 }
 
 // extractAPI lists the exported API of pkg: package-level funcs, types,
@@ -49,7 +60,7 @@ type apiObj struct {
 // set of *T, promoted methods included) or, for an interface, its exported
 // interface methods; and the exported fields of struct types, promoted
 // fields included.
-func extractAPI(pkg *types.Package, experimental bool) *pkgAPI {
+func extractAPI(pkg *types.Package, experimental bool, marks map[token.Pos]bool) *pkgAPI {
 	api := &pkgAPI{Path: pkg.Path(), Pkg: pkg, Experimental: experimental, Objs: map[string]*apiObj{}}
 	add := func(o *apiObj) { api.Objs[o.Key] = o }
 	scope := pkg.Scope()
@@ -58,24 +69,58 @@ func extractAPI(pkg *types.Package, experimental bool) *pkgAPI {
 		if !obj.Exported() {
 			continue
 		}
+		marked := marks[obj.Pos()]
 		switch obj := obj.(type) {
 		case *types.Func:
-			add(&apiObj{Key: name, Kind: kFunc, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kFunc, Obj: obj, Type: obj.Type(), Marked: marked, Direct: true})
 		case *types.Var:
-			add(&apiObj{Key: name, Kind: kVar, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kVar, Obj: obj, Type: obj.Type(), Marked: marked || ofMarkedType(obj, pkg, marks), Direct: true})
 		case *types.Const:
-			add(&apiObj{Key: name, Kind: kConst, Obj: obj, Type: obj.Type()})
+			add(&apiObj{Key: name, Kind: kConst, Obj: obj, Type: obj.Type(), Marked: marked || ofMarkedType(obj, pkg, marks), Direct: true})
 		case *types.TypeName:
-			t := &apiObj{Key: name, Kind: kType, Obj: obj, Type: obj.Type()}
+			t := &apiObj{Key: name, Kind: kType, Obj: obj, Type: obj.Type(), Marked: marked, Direct: true}
 			add(t)
-			addMembers(api, t, obj, pkg)
+			addMembers(api, t, obj, pkg, marks)
 		}
 	}
 	return api
 }
 
+// ofMarkedType reports whether a constant or variable is of a marked type
+// of its own package (or a pointer to one), and so shares its status.
+func ofMarkedType(o types.Object, pkg *types.Package, marks map[token.Pos]bool) bool {
+	t := types.Unalias(o.Type())
+	if p, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(p.Elem())
+	}
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Pkg() == pkg && marks[n.Obj().Pos()]
+}
+
+// embeddedMark follows the embedded fields that index selects from t (all
+// but its last element, which selects the member) and reports whether one
+// of them is marked.
+func embeddedMark(t types.Type, index []int, marks map[token.Pos]bool) bool {
+	for _, i := range index[:len(index)-1] {
+		t = types.Unalias(t)
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			t = p.Elem()
+		}
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return false
+		}
+		f := st.Field(i)
+		if marks[f.Pos()] {
+			return true
+		}
+		t = f.Type()
+	}
+	return false
+}
+
 // addMembers adds the methods and fields reachable through type name tn.
-func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) {
+func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package, marks map[token.Pos]bool) {
 	typ := types.Unalias(tn.Type())
 	if iface, ok := typ.Underlying().(*types.Interface); ok {
 		for i := 0; i < iface.NumMethods(); i++ {
@@ -85,7 +130,14 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 				continue
 			}
 			key := tn.Name() + "." + m.Name()
-			api.Objs[key] = &apiObj{Key: key, Kind: kIMethod, Obj: m, Type: m.Type(), Parent: tn.Name()}
+			explicit := false
+			for j := 0; j < iface.NumExplicitMethods(); j++ {
+				explicit = explicit || iface.ExplicitMethod(j) == m
+			}
+			api.Objs[key] = &apiObj{
+				Key: key, Kind: kIMethod, Obj: m, Type: m.Type(), Parent: tn.Name(),
+				Marked: t.Marked || marks[m.Pos()], Direct: explicit && !tn.IsAlias(),
+			}
 		}
 		return
 	}
@@ -102,6 +154,8 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 			api.Objs[key] = &apiObj{
 				Key: key, Kind: kMethod, Obj: m, Type: sel.Type(), Parent: tn.Name(),
 				ValueRecv: vset.Lookup(m.Pkg(), m.Name()) != nil,
+				Marked:    t.Marked || marks[m.Pos()] || embeddedMark(typ, sel.Index(), marks),
+				Direct:    len(sel.Index()) == 1 && !tn.IsAlias(),
 			}
 		}
 	}
@@ -111,10 +165,36 @@ func addMembers(api *pkgAPI, t *apiObj, tn *types.TypeName, pkg *types.Package) 
 			if _, dup := api.Objs[key]; dup {
 				continue
 			}
-			obj, _, _ := types.LookupFieldOrMethod(typ, true, pkg, name)
+			obj, index, _ := types.LookupFieldOrMethod(typ, true, pkg, name)
 			if f, ok := obj.(*types.Var); ok && f.IsField() {
-				api.Objs[key] = &apiObj{Key: key, Kind: kField, Obj: f, Type: f.Type(), Parent: tn.Name()}
+				api.Objs[key] = &apiObj{
+					Key: key, Kind: kField, Obj: f, Type: f.Type(), Parent: tn.Name(),
+					Marked: t.Marked || marks[f.Pos()] || embeddedMark(typ, index, marks),
+					Direct: len(index) == 1 && !tn.IsAlias(),
+				}
 			}
+		}
+	}
+}
+
+// markElsewhere sets Elsewhere on the promoted and aliased names whose
+// declaration a Stable package lists under its own name, so that a new one
+// is listed once.
+func markElsewhere(apis map[string]*pkgAPI) {
+	listed := map[token.Pos]bool{}
+	for _, a := range apis {
+		if !a.Stable {
+			continue
+		}
+		for _, o := range a.Objs {
+			if o.Direct {
+				listed[o.Obj.Pos()] = true
+			}
+		}
+	}
+	for _, a := range apis {
+		for _, o := range a.Objs {
+			o.Elsewhere = !o.Direct && listed[o.Obj.Pos()]
 		}
 	}
 }

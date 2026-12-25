@@ -7118,6 +7118,8 @@ ShowCompletions shows items, the completions at offset, in a list under the word
 
 The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, what was typed since is not a word, or the caret is past text that the program has since inserted at it. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. It closes too when the program selects text or moves the caret out of the word (Select, SelectAll, GoToLine), or changes the word or other text that an item would replace (Replace, Undo, an edit on the Buffer and so on); edits elsewhere leave it open. Once any of that has happened no item is inserted: the key that would have taken one goes to the editor. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. While a snippet's stops are being filled in, Tab goes to the next stop instead of taking from a list that opened by itself; after Ctrl\+Space, or once the arrows have moved the highlight, Tab takes the item. Items past the 5000th are dropped.
 
+To screen readers the list's items are named by their labels and described by their details. The arrow keys, and Ctrl\+Space, take a screen reader to the highlighted item while the keyboard stays in the editor, and typing brings it back to the text; a list that opens by itself has its highlighted item announced.
+
 <details><summary>Example</summary>
 <p>
 
@@ -7825,7 +7827,7 @@ CommandPalette is a searchable list of commands in a popup near the top of the w
 
 Keys, with focus staying in the field: Up and Down move through the results (wrapping at the ends, skipping disabled commands), Page Up and Page Down move by a page, Home and End jump to the first and last result (so they do not move the caret in the search text; Left and Right still do), Enter runs the chosen command and Escape closes the palette. A click on a result runs it; a click outside closes the palette. With no text, every command shows in the order given.
 
-In a right\-to\-left layout (Base.Direction) the title is at the right and the shortcut at the left. To screen readers the palette is a dialog holding a text field and a list whose items are the results.
+In a right\-to\-left layout (Base.Direction) the title is at the right and the shortcut at the left. To screen readers the palette is a dialog holding a text field and a list whose items are the results; the arrow keys take a screen reader to the highlighted result, and typing brings it back to the field.
 
 ```go
 type CommandPalette struct {

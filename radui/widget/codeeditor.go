@@ -295,6 +295,7 @@ type CodeEditor struct {
 	goClose   func()
 	comp      *codeComp
 	compByKey bool    // Ctrl+Space opened the list, not typing
+	compPoint bool    // Ctrl+Space waits for its list: a screen reader goes to it
 	compAsk   codeAsk // where Complete last asked (ShowCompletions)
 	ownEdit   bool    // replace is changing the buffer for the user
 

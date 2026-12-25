@@ -88,5 +88,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what this documentation or a
+// symbol's documentation marks experimental.
 package docx

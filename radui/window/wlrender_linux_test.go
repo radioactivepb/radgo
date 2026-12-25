@@ -665,6 +665,9 @@ func TestRenderPendingKeepsFrame(t *testing.T) {
 	if n := len(r.ends); n != 2 {
 		t.Errorf("%d Ends, want 2", n)
 	}
+	if !f.w.NeedsFrame() {
+		t.Error("no further frame is asked for, so the window stays opaque")
+	}
 	if f.frame(); r.closes != 1 || f.r.window() == r || !f.r.window().options.Translucent {
 		t.Error("the next frame isn't translucent")
 	}

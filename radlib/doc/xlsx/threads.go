@@ -32,11 +32,14 @@ type Thread struct {
 //
 // Experimental: new in 0.6.
 type Post struct {
-	// Author is the name shown with the message.
+	// Author is the name shown with the message. Threads gives "" when the
+	// file does not name the person; AddThread needs a name, of at most
+	// 255 characters.
 	Author string
 	// Date is when it was written; zero when not recorded.
 	Date time.Time
 	// Text is the message, plain text; mentions read as their names.
+	// AddThread needs one, of at most 32,767 characters.
 	Text string
 }
 
@@ -58,7 +61,8 @@ const (
 // AddThread adds a threaded comment to a cell. A cell has one thread or
 // one comment (AddComment), not both. Programs without threaded comments,
 // older Excel and LibreOffice among them, show the plain note that is
-// written with each thread, holding all its messages.
+// written with each thread, holding its messages, cut at the 32,767
+// characters a note can have.
 //
 // Experimental: new in 0.6.
 func (s *SheetWriter) AddThread(t Thread) error {
@@ -72,7 +76,7 @@ func (s *SheetWriter) AddThread(t Thread) error {
 		return errors.New("xlsx: thread without posts")
 	}
 	if s.nPosts+len(t.Posts) > maxImages {
-		return errors.New("xlsx: too many comments")
+		return fmt.Errorf("%w: too many comments", ErrTooLarge)
 	}
 	var note strings.Builder
 	note.WriteString(threadNotice)
@@ -178,6 +182,9 @@ func writePersons(p *opc.Writer, persons []string) error {
 // messages, 1 MiB of text in one, or Options.MaxPartSize bytes of text in
 // all, Threads returns an error wrapping ErrTooLarge and the threads read
 // before it.
+//
+// To copy a sheet's comments, leave out those of Comments whose Author
+// starts with "tc=": AddThread writes them itself.
 //
 // Experimental: new in 0.6.
 func (s *Sheet) Threads() ([]Thread, error) {

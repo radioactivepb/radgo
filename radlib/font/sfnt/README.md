@@ -16,7 +16,7 @@ Axes reads a variable font's fvar axes, NamedInstances its named styles (such as
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>

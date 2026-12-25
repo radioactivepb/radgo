@@ -2,10 +2,11 @@
 // from .opus files, from tracks of WebM, Matroska and MP4 files, and from
 // single packets of a network.
 //
-// It decodes the whole format: speech (SILK), music (CELT) and both together,
-// every bandwidth and frame size, mono, stereo and surround sound of up to 8
-// channels (RFC 7845). Lost packets are filled in with a continuation of the
-// sound. There is no encoder.
+// It decodes speech (SILK), music (CELT) and both together, every bandwidth
+// and frame size, mono, stereo and surround sound of up to 8 channels
+// (RFC 7845). Lost packets are filled in with a continuation of the sound.
+// In-band FEC is not used and ambisonics with a matrix are refused. There is
+// no encoder.
 //
 // Reader is an audio.Decoder (package media/audio), so everything that
 // takes an audio.Source can play or convert it: sys/sound plays it, and the
@@ -98,7 +99,7 @@
 // each packet however small. So a program that stores what it decodes needs
 // its own limit. An Ogg file with more than 32 MiB of headers is refused with
 // ErrTooLarge. Random bytes decode to noise, in rare cases far over full
-// scale, but never to NaN or infinity.
+// scale, but never to NaN or infinity. These limits cannot be changed.
 //
 // # Status
 //
@@ -174,6 +175,9 @@ var _ audio.Decoder = (*Reader)(nil)
 // NewReader reads the headers of an Ogg Opus file (.opus) and returns a
 // Reader for its first Opus stream. If r is an io.ReadSeeker, which must be
 // at the start of the file, SeekFrame and Length work.
+//
+// The Reader does not close r. NewReader returns an error that matches
+// ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
 func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	d, err := oggin.NewReader(r)
 	switch {
@@ -195,6 +199,9 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 // have no other reader. If Ogg or Matroska gives a duration, the first packet
 // is read here, since Length depends on it. SeekFrame works if d is a
 // media.Seeker whose input can seek.
+//
+// It returns an error that matches ErrFormat when there is no such track or
+// its header is broken, or one that matches ErrUnsupported.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	var t *media.Track
 	tracks := d.Tracks()
@@ -347,7 +354,9 @@ func (r *Reader) give(pcm []float32, n int64) {
 
 // SeekFrame implements audio.Decoder. The decoder begins 80 ms before the
 // frame, as the format wants it, so that the samples from there on are nearly
-// the same as without the seek.
+// the same as without the seek. A position past the end is the end. It
+// returns an error that matches audio.ErrNotSeekable, and changes nothing,
+// when the input cannot seek.
 func (r *Reader) SeekFrame(frame int64) error {
 	frame = min(max(frame, 0), maxSeek)
 	err := r.t.seek(frame)

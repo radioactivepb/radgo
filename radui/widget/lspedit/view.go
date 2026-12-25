@@ -28,7 +28,9 @@ const (
 func (b *Binding) askFolds() {
 	pull(b, &b.ext.fold, b.doc.FoldingRanges(), func(rs []lsp.FoldingRange) {
 		out := foldRanges(b.ed.Buffer().Snapshot(), rs)
-		if len(out) == 0 && !b.foldsSet {
+		if len(out) == 0 && (!b.foldsSet || b.ed.Buffer().Len() > 0) {
+			// gopls answers with none while the file does not parse: the
+			// ranges there are stay, closed ones too, and follow the edits.
 			return
 		}
 		b.foldsSet = true

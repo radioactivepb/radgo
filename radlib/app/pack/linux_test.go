@@ -302,3 +302,41 @@ func TestCheckNames(t *testing.T) {
 		}
 	}
 }
+
+func TestActionCheck(t *testing.T) {
+	app := func(actions ...DesktopAction) *App {
+		return &App{ID: "org.example.Pad", Name: "Pad", Executable: "pad", Actions: actions}
+	}
+	if err := app(DesktopAction{ID: "new-window", Name: "New Window"}).check(); err != nil {
+		t.Error(err)
+	}
+	for _, a := range [][]DesktopAction{
+		{{Name: "x"}}, {{ID: "bad id", Name: "x"}}, {{ID: "x;y", Name: "x"}}, {{ID: "x"}},
+		{{ID: "x", Name: "x"}, {ID: "x", Name: "y"}},
+	} {
+		if app(a...).check() == nil {
+			t.Errorf("%+v: no error", a)
+		}
+	}
+}
+
+func TestFlatpakDefaultRuntime(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "pad")
+	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := (&App{ID: "org.example.Pad", Name: "Pad", Executable: exe}).Flatpak(filepath.Join(dir, "out"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"runtime": "org.freedesktop.Platform"`, `"runtime-version": "26.08"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("no %s in\n%s", want, data)
+		}
+	}
+}

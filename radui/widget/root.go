@@ -266,7 +266,7 @@ type Root struct {
 	// inside the window. Dialogs shown from a sheet are sheets on it.
 	// Off by default.
 	//
-	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	// Experimental: new in 0.6.
 	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
 	// where the host cannot), whether they can be sheets there, the Roots
@@ -601,9 +601,9 @@ func (r *Root) Close() {
 	r.closeHost()
 }
 
-// closeRefused notes that OnClose kept the window open: a Quit from the
-// macOS app menu (window.QuitEvent) still waiting for the windows to
-// close is called off, as AppKit does when a window refuses.
+// closeRefused notes that OnClose kept the window open: a quit on macOS
+// (window.QuitEvent) still waiting for the windows to close is called
+// off, as AppKit does when a window refuses.
 func (r *Root) closeRefused() {
 	if r.app != nil {
 		r.app.set.quitAsked = false

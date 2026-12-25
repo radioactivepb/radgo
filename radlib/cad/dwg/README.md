@@ -35,7 +35,7 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
+Experimental: no AutoCAD after 2004 has been tried. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
 
 All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD 2004 opens what Write makes of the same kinds of drawing: every entity, true colours, 3,300 entities, 12 sheets. No other version has been tried. Text that is not left\-aligned started at its alignment point in files of radgo 0.5.1 and before, until it was edited; [Write](<#Write>) tells how its place is found now. Read is not tested on R2000 files that AutoCAD wrote.
 
@@ -181,7 +181,7 @@ The result follows what cad/dxf's Read returns for the same drawing written as D
 
 A layer reads with its colour index, lineweight, linetype and states (see [drawing.Layer]). A layer's weight code that is not one of the standard lineweights reads as the default weight, and a linetype handle that names no linetype as Continuous (an empty Linetype). DEFPOINTS (in any case) reads as NoPlot, whatever the file says.
 
-AutoCAD stores its polylines as LWPOLYLINE, and Write does in R2004. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; by default its elevation, thickness and normal must be the plain ones.
+AutoCAD stores its polylines as LWPOLYLINE, and Write does from R2004 on. One reads as a [drawing.Polyline] with its bulges, its closed flag and, where all its widths are the same, that width; by default its elevation, thickness and normal must be the plain ones.
 
 The true colours of files from R2004 on set TrueColor and Color, as those of a DXF file do. So does a colour from a colour book from R2007 on; the names of the colour and its book are not kept.
 

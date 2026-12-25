@@ -73,8 +73,8 @@
 // compositors without xdg-session-management-v1), the names do nothing; an
 // app that wants its size back there saves Size and State itself. These are
 // experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11
-// with Openbox and, for Windows, under Wine; sessions against a fake compositor
-// only.
+// with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and
+// against a fake compositor.
 //
 // # Debugging input on macOS
 //
@@ -113,8 +113,8 @@
 // be seen (minimized, covered, on another workspace, screen locked), so
 // that an app can stop its animations and blinking. It is a hint that
 // covers less on some platforms; SuspendEvent has the list. Experimental:
-// checked on Wayland against a fake compositor and on X11 against a fake
-// server, and untested on Windows and macOS.
+// tried on KDE Plasma and macOS 27; checked on X11 against a fake server,
+// and on Windows by reading only.
 //
 // # Owned and modal windows
 //
@@ -156,7 +156,8 @@
 // desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
 // return on macOS are fixed since (#111). Sheets (Options.Sheet) are
 // newer: the macOS code is cross-compiled and vetted, and its tests are
-// written for GitHub's Mac runners; nobody has tried it by hand.
+// written for GitHub's Mac runners; they were also tried on macOS 27,
+// driven by a script.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -269,8 +270,8 @@
 // Window.RequestClipboard reads in the background: the window goes on
 // while the other program sends, and the answer comes as a
 // ClipboardEvent. Its limit is on the time in which nothing comes, not
-// on the whole. Experimental: checked against a fake Wayland compositor
-// and an X server without a desktop.
+// on the whole. Experimental: tried on KDE Plasma, macOS 27 and Windows
+// 11, and checked on X11 against a server without a desktop.
 //
 // # Kinetic scrolling
 //
@@ -278,8 +279,9 @@
 // touchpad, so that an app can scroll on: it starts at an End without
 // Momentum (macOS scrolls on itself, and sets it). Windows never says
 // that the fingers left. Experimental: the Wayland and X11 parts are
-// checked against a fake compositor and made-up XInput events only, and
-// the macOS and Windows parts are built and vetted only.
+// checked against a fake compositor and made-up XInput events only, the
+// macOS part was tried with a Mac's touchpad, and the Windows part is built
+// and vetted only.
 //
 // # Touch, pens and gestures
 //

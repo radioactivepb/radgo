@@ -86,8 +86,17 @@
 // linked into the programs, for the packages to ship.
 // [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
-// build.go. Of two of them that would write one file, the one made later
+// build.go (except [ChecksumsOptions].File and [FlatpakOptions].Dir). Of two of them that would write one file, the one made later
 // fails when it is to run.
+//
+// In the names of the files the packaging steps write, Name stands for the
+// program's name made safe for release servers: ASCII letters, digits,
+// '.', '_', '+' and '-' stay, accented Latin letters lose the accent, and
+// every run of anything else is one '-'. "Café Pad (Beta)" is released as
+// Cafe-Pad-Beta-1.0.0-x86_64.AppImage; the .app inside its zip keeps its
+// name. GitHub changes other characters, and SHA256SUMS and .zsync files
+// would then name files that are not on the release. A name with no ASCII
+// letter or digit is an error.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of
@@ -141,9 +150,8 @@
 // signed, and Windows SmartScreen warns about unsigned downloads;
 // WindowsInstallerOptions.Sign is the hook for Authenticode signing. The
 // checksum inside the setup program finds a damaged download, not a
-// changed one. Experimental: new in 0.4. On GitHub's Windows machines,
-// which run as administrator, the setup program is built and its refusal
-// is tested; installing with it has not been run on Windows.
+// changed one. Installing, starting and uninstalling with it has been
+// tried on Windows 11 (amd64); the arm64 one has not been run.
 //
 // # Caching
 //
@@ -194,18 +202,27 @@
 // [Builder.Main] or [Builder.Run]. Step functions run on their own
 // goroutines, in parallel with other steps; each gets its own [Run].
 //
+// # Limits
+//
+// There is no watch mode and no CI workflow generator.
+// [Builder.Publish] has been run against a Gitea server, whose API
+// Forgejo shares, but against GitHub only as written from its
+// documentation. Windows resources are checked by reading them back from
+// the object and from programs linked for 386, amd64 and arm64, and
+// against llvm-rc's output (byte for byte for the version information,
+// icon and manifest), but Explorer's icon and Properties have not been
+// looked at.
+//
 // # Status
 //
-// Experimental: new in December 2026, used by radui/build.go (the Notes
-// app). Not yet tried on the systems they are for: the AppImage and
-// Flatpak on a Linux desktop, CodeSign with a Developer ID, and the
-// setup program.
-// [Builder.Publish] is tested against a fake server written from the
-// Gitea and Forgejo API documentation, not against a live server.
-// Watch mode and a CI workflow generator are not implemented.
-// Windows resources (0.3, #495) are checked by reading them back from
-// the object and from programs linked by the go command for 386,
-// amd64 and arm64, and against llvm-rc's output (byte for byte for the
-// version information, icon and manifest), but not yet on Windows
-// itself: Explorer's icon and Properties, the manifest's effect.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except what is marked Experimental:
+// ExeOptions.SignWindows and publishing to GitHub, which nobody has run
+// for real.
+//
+// Run by hand, December 2026: the AppImage and the Flatpak of radui's
+// Notes app (the .flatpak made with and without flatpak-builder) on
+// Fedora KDE; CodeSign with a Developer ID, and notarizing, on macOS; the
+// setup program on Windows 11 (amd64; the arm64 one has not been run);
+// and [Builder.Publish] to a Gitea server.
 package build

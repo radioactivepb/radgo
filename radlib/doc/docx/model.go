@@ -178,6 +178,11 @@ type Run struct {
 // TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline
 // are new in 0.6 and Experimental.
 //
+// Not kept: the outline's width and dashes (Write draws 0.5 points), the
+// text's vertical alignment, and wrapping on one side only (it becomes
+// both sides). Write takes a Fill that is not a colour as none, an Outline
+// that is not one as black, and an unknown value in Float as its default.
+//
 // Read takes a box's size, place and look from its DrawingML drawing, and
 // from the VML copy only the colours the drawing leaves to the theme. It
 // also keeps the file's margins around the text, which Write writes back; a
@@ -191,14 +196,22 @@ type TextBox struct {
 	// the width of the text (the column, table or page); a zero Height
 	// makes a floating box grow to fit its text, and gives a box in the
 	// line a height estimated from its text.
+	//
+	// Experimental: new in 0.6.
 	Width, Height float64
 	// Float places the box at a position on the page, with the text
 	// wrapping around it; nil puts it in the line, as a large character.
+	//
+	// Experimental: new in 0.6.
 	Float *BoxPosition
 	// Fill is the background colour as RRGGBB hex, "" for none.
+	//
+	// Experimental: new in 0.6.
 	Fill string
 	// Outline is the border's colour as RRGGBB hex, "" for black, or
 	// "none" for no border.
+	//
+	// Experimental: new in 0.6.
 	Outline string
 	// insets are the file's left, top, right and bottom text margins in
 	// EMU; nil means Word's defaults.

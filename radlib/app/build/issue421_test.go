@@ -18,8 +18,8 @@ func TestSameFileTwice(t *testing.T) {
 		file string // "" if the build is fine
 	}{
 		{"checksums", func(b *Builder) {
-			b.Checksums("one")
-			b.Checksums("two")
+			b.Checksums("one", nil)
+			b.Checksums("two", nil)
 		}, "SHA256SUMS"},
 		{"archives", func(b *Builder) {
 			b.Archive("one", b.Exe("a/tool", "./cmd/hello", linux), &ArchiveOptions{Version: "1.0"})
@@ -75,8 +75,8 @@ func TestSameFileTwice(t *testing.T) {
 	// The first of the two still runs alone.
 	dir := t.TempDir()
 	b, _ = newTest(t, dir, "one")
-	b.Checksums("one")
-	b.Checksums("two")
+	b.Checksums("one", nil)
+	b.Checksums("two", nil)
 	if err := b.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}

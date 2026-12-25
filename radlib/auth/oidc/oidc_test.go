@@ -110,10 +110,10 @@ func TestVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := idt.CheckNonce("n1"); err != nil {
+	if err := idt.VerifyNonce("n1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := idt.CheckNonce("n2"); err == nil {
+	if err := idt.VerifyNonce("n2"); err == nil {
 		t.Fatal("wrong nonce accepted")
 	}
 	if err := idt.VerifyAccessToken(at); err != nil {
@@ -220,7 +220,7 @@ func TestUserInfoLogout(t *testing.T) {
 	if _, err := p.UserInfo(ctx, oauth2.StaticSource(&oauth2.Token{AccessToken: "at"}), idt); err == nil {
 		t.Fatal("sub mismatch accepted")
 	}
-	lu, err := p.EndSessionURL("tok", "", "https://app/bye", "s")
+	lu, err := p.EndSessionURL(&EndSessionOptions{IDTokenHint: "tok", PostLogoutRedirectURL: "https://app/bye", State: "s"})
 	if err != nil || !strings.HasPrefix(lu, f.URL+"/logout?") || !strings.Contains(lu, "id_token_hint=tok") {
 		t.Fatal(lu, err)
 	}
@@ -273,7 +273,7 @@ func TestJWKSBackoffWhenDown(t *testing.T) {
 	})}
 	rk.mu.Lock()
 	rk.expires = time.Now().Add(-time.Second) // cache has gone stale
-	rk.fetched = time.Now().Add(-time.Hour)
+	rk.limited = time.Now().Add(-time.Hour)
 	rk.mu.Unlock()
 	other := f.token(t, newKey("unknown"), nil)
 	for i := 0; i < 20; i++ {
@@ -674,7 +674,7 @@ func TestForgedKidDisconnectingCallersBackoff(t *testing.T) {
 	}
 	<-srv.entered
 	rk.mu.Lock()
-	rk.fetched = time.Now().Add(-2 * time.Minute) // past MinRefresh; cache still fresh
+	rk.limited = time.Now().Add(-2 * time.Minute) // past MinRefresh; cache still fresh
 	rk.mu.Unlock()
 	srv.block.Store(true)
 	forged := f.token(t, newKey("attacker"), nil)
@@ -742,7 +742,7 @@ func TestHungProviderServesStaleKeys(t *testing.T) {
 	<-srv.entered
 	rk.mu.Lock()
 	rk.expires = time.Now().Add(-time.Second)
-	rk.fetched = time.Now().Add(-2 * time.Hour)
+	rk.limited = time.Now().Add(-2 * time.Hour)
 	// Bound the hanging fetch so the test sees it end.
 	rk.Client = &http.Client{Transport: client.Transport, Timeout: 3 * time.Second}
 	rk.mu.Unlock()

@@ -11,13 +11,20 @@
 //	cfg := p.OAuth2Config(clientID, secret, redirectURL, "openid", "email")
 //	// ... authorization code flow with a nonce, then:
 //	idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
-//	err = idt.CheckNonce(nonce)
+//	err = idt.VerifyNonce(nonce)
 //
 // # Status
 //
-// Experimental: checked with the OIDC Core at_hash/c_hash examples and an
-// in-repo fake provider only, not yet against real providers or the
-// OpenID conformance suite. The API may still change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked with the OIDC Core at_hash/c_hash
+// examples and tried against Keycloak 26.8.4 and Dex (the module of
+// December 2026), each run locally: discovery, ID tokens signed with
+// RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 and EdDSA
+// (Ed25519) from Keycloak and RS256 from Dex, tampered, unsigned, expired
+// and misdirected tokens, Dex's key rotation, UserInfo and Keycloak's
+// logout. Not run against Google, Microsoft or another hosted provider,
+// nor the OpenID conformance suite; back-channel logout and signed or
+// encrypted ID tokens and UserInfo (JWE) are not supported.
 package oidc
 
 import (
@@ -131,13 +138,15 @@ const DefaultFetchTimeout = 30 * time.Second
 // RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It
 // refetches when a token names a "kid" it does not have (key rotation),
 // at most once per MinRefresh, and when the cache's max-age runs out.
+// Only refetches for an unknown kid, and failed fetches, count against
+// MinRefresh: a key that rotates in just after the cache was filled is
+// found at once.
 //
 // A fetch runs in its own goroutine, detached from the ctx of the caller
 // that started it: callers only wait for it (see KeySet), so one caller
 // giving up neither stops the fetch nor decides its outcome. At most one
 // fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout,
-// or by DefaultFetchTimeout when the client has none, and every fetch,
-// successful or not, counts as an attempt for MinRefresh.
+// or by DefaultFetchTimeout when the client has none.
 type RemoteKeySet struct {
 	URL string
 	// Client makes the JWKS requests (default http.DefaultClient). Its
@@ -152,7 +161,7 @@ type RemoteKeySet struct {
 
 	mu       sync.Mutex
 	set      *jose.KeySet
-	fetched  time.Time // end of the last fetch
+	limited  time.Time // end of the last fetch that counts for MinRefresh
 	expires  time.Time
 	fetching *keyFetch // the fetch in flight, or nil
 }
@@ -163,7 +172,8 @@ type keyFetch struct {
 	done   chan struct{} // closed when set and err are final
 	set    *jose.KeySet
 	err    error
-	joined int // callers that waited on done, including any that gave up; guarded by RemoteKeySet.mu, read by tests
+	joined int  // callers that waited on done, including any that gave up; guarded by RemoteKeySet.mu, read by tests
+	forKid bool // started for an unknown kid
 }
 
 // NewRemoteKeySet returns a key set backed by a JWKS URL.
@@ -173,7 +183,7 @@ func NewRemoteKeySet(jwksURL string, client *http.Client) *RemoteKeySet {
 
 // StaticKeySet returns a RemoteKeySet that never fetches.
 func StaticKeySet(set *jose.KeySet) *RemoteKeySet {
-	return &RemoteKeySet{set: set, fetched: time.Now(), expires: time.Now().Add(100 * 365 * 24 * time.Hour), MinRefresh: 1 << 62}
+	return &RemoteKeySet{set: set, expires: time.Now().Add(100 * 365 * 24 * time.Hour)}
 }
 
 // KeySet returns the cached keys, fetching them if the cache is empty or
@@ -220,7 +230,7 @@ func (r *RemoteKeySet) keyFunc() jose.KeyFuncContext {
 			if min == 0 {
 				min = time.Minute
 			}
-			return r.set != nil && time.Since(r.fetched) < min
+			return r.set != nil && time.Since(r.limited) < min
 		})
 	}
 }
@@ -246,7 +256,9 @@ func (r *RemoteKeySet) load(ctx context.Context, staleOK bool, cached func() boo
 	}
 	f := r.fetching
 	if f == nil {
-		f = &keyFetch{done: make(chan struct{})}
+		// Only keyFunc, looking for an unknown kid, asks for keys
+		// newer than the cached ones (!staleOK).
+		f = &keyFetch{done: make(chan struct{}), forKid: !staleOK && r.set != nil}
 		r.fetching = f
 		// Detached: the fetch keeps ctx's values but not its
 		// cancellation, so whether it counts never depends on one
@@ -289,11 +301,14 @@ func (r *RemoteKeySet) fetch(ctx context.Context, f *keyFetch) {
 	now := time.Now()
 	r.mu.Lock()
 	r.fetching = nil
-	// Every fetch counts for MinRefresh, and a failed refresh keeps the
-	// old keys for another MinRefresh. Otherwise, while the provider is
-	// unreachable or hangs, every token (or every forged token with an
-	// unknown kid) would start a new request.
-	r.fetched = now
+	// A fetch for an unknown kid and a failed fetch count for
+	// MinRefresh, and a failed refresh keeps the old keys for another
+	// MinRefresh. Otherwise, while the provider is unreachable or hangs,
+	// every token (or every forged token with an unknown kid) would
+	// start a new request.
+	if f.forKid || err != nil {
+		r.limited = now
+	}
 	switch {
 	case err == nil:
 		r.set, r.expires = set, now.Add(age)
@@ -378,7 +393,8 @@ type Verifier struct {
 	Keys *RemoteKeySet
 	// Algorithms lists accepted signing algorithms.
 	Algorithms []string
-	// Leeway is the allowed clock skew (default one minute).
+	// Leeway is the allowed clock skew. Zero means one minute; negative
+	// means none.
 	Leeway time.Duration
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
@@ -449,7 +465,7 @@ func unix(name string, f float64) (time.Time, error) {
 // exp, iat and auth_time are NumericDates in seconds since the Unix
 // epoch, and values outside years 1 to 9999 are refused. Expiry,
 // issued-in-the-future and MaxAge checks allow Leeway (one minute when
-// zero). The nonce is not checked here: call IDToken.CheckNonce.
+// zero). The nonce is not checked here: call IDToken.VerifyNonce.
 //
 // ctx bounds how long Verify waits for a JWKS fetch (see
 // RemoteKeySet.KeySet); once it is done, Verify stops and returns an
@@ -545,8 +561,11 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 		now = v.Now()
 	}
 	leeway := v.Leeway
-	if leeway == 0 {
+	switch {
+	case leeway == 0:
 		leeway = time.Minute
+	case leeway < 0:
+		leeway = 0
 	}
 	if !now.Before(t.Expiry.Add(leeway)) {
 		return nil, fmt.Errorf("oidc: ID token expired at %s", t.Expiry.Format(time.RFC3339))
@@ -570,9 +589,10 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	return t, nil
 }
 
-// CheckNonce compares the nonce claim with the one sent in the
-// authorization request. Always call it when you sent a nonce.
-func (t *IDToken) CheckNonce(nonce string) error {
+// VerifyNonce compares the nonce claim with the one sent in the
+// authorization request. Always call it when you sent a nonce. An ID
+// token from a refresh has none (OpenID Connect Core section 12.2).
+func (t *IDToken) VerifyNonce(nonce string) error {
 	if nonce == "" || t.Nonce != nonce {
 		return errors.New("oidc: nonce mismatch")
 	}
@@ -632,8 +652,10 @@ func checkHalfHash(alg, value, want, name string) error {
 // UserInfo is a UserInfo response. Common claims are fields; Claims
 // decodes the rest.
 type UserInfo struct {
-	Subject       string `json:"sub"`
-	Email         string `json:"email,omitempty"`
+	Subject string `json:"sub"`
+	Email   string `json:"email,omitempty"`
+	// EmailVerified is the email_verified claim; the strings "true" and
+	// "false", which some providers send, count as the booleans.
 	EmailVerified bool   `json:"email_verified,omitempty"`
 	Name          string `json:"name,omitempty"`
 	Picture       string `json:"picture,omitempty"`
@@ -645,7 +667,9 @@ func (u *UserInfo) Claims(v any) error { return json.Unmarshal(u.raw, v) }
 
 // UserInfo calls the UserInfo endpoint with the token. When idt is not
 // nil, the response's sub must match the ID token's (Core 5.3.2).
-// Signed or encrypted UserInfo responses are not supported.
+// Signed or encrypted UserInfo responses are not supported. A refusal
+// wraps an *oauth2.Error with the status and, when the provider says it,
+// the code, such as "invalid_token".
 func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error) {
 	if p.UserInfoEndpoint == "" {
 		return nil, errors.New("oidc: provider has no userinfo_endpoint")
@@ -674,13 +698,27 @@ func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *ID
 		return nil, err
 	}
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("oidc: userinfo: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("oidc: userinfo: %w", refusal(resp, body))
 	}
 	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/jwt") {
 		return nil, errors.New("oidc: signed UserInfo responses are not supported")
 	}
 	u := &UserInfo{raw: body}
-	if err := json.Unmarshal(body, u); err != nil {
+	// The outer EmailVerified takes the member from the embedded one.
+	type plain UserInfo
+	aux := struct {
+		*plain
+		EmailVerified any `json:"email_verified"`
+	}{plain: (*plain)(u)}
+	err = json.Unmarshal(body, &aux)
+	switch v := aux.EmailVerified.(type) {
+	case nil:
+	case bool:
+		u.EmailVerified = v
+	case string:
+		u.EmailVerified = v == "true"
+	}
+	if err != nil {
 		return nil, fmt.Errorf("oidc: userinfo: %v", err)
 	}
 	if u.Subject == "" {
@@ -692,18 +730,91 @@ func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *ID
 	return u, nil
 }
 
+// refusal reads an error response of a protected resource: the Bearer
+// challenge (RFC 6750 section 3) or an OAuth error body.
+func refusal(resp *http.Response, body []byte) *oauth2.Error {
+	e := &oauth2.Error{StatusCode: resp.StatusCode, Body: body}
+	var m struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	if json.Unmarshal(body, &m) == nil {
+		e.Code, e.Description = m.Error, m.Description
+	}
+	for _, h := range resp.Header.Values("WWW-Authenticate") {
+		if code := authParam(h, "error"); code != "" {
+			e.Code, e.Description = code, authParam(h, "error_description")
+		}
+	}
+	return e
+}
+
+// authParam returns the value of the parameter name in an authentication
+// challenge, or "".
+func authParam(challenge, name string) string {
+	_, rest, _ := strings.Cut(challenge, " ") // the scheme
+	for rest != "" {
+		key, val, ok := strings.Cut(rest, "=")
+		if !ok {
+			return ""
+		}
+		key = strings.Trim(key, " \t,")
+		val = strings.TrimLeft(val, " \t")
+		var v strings.Builder
+		if quoted, ok := strings.CutPrefix(val, `"`); ok {
+			i := 0
+			for ; i < len(quoted) && quoted[i] != '"'; i++ {
+				if quoted[i] == '\\' && i+1 < len(quoted) {
+					i++
+				}
+				v.WriteByte(quoted[i])
+			}
+			rest = quoted[min(i+1, len(quoted)):]
+		} else {
+			token, after, _ := strings.Cut(val, ",")
+			v.WriteString(strings.TrimSpace(token))
+			rest = after
+		}
+		if strings.EqualFold(key, name) {
+			return v.String()
+		}
+	}
+	return ""
+}
+
+// EndSessionOptions are the parameters of a logout request, all optional.
+type EndSessionOptions struct {
+	// IDTokenHint is the ID token of the session to end. Providers ask
+	// the user to confirm without it.
+	IDTokenHint string
+	// ClientID names the client, for a request without IDTokenHint.
+	ClientID string
+	// PostLogoutRedirectURL is where the provider sends the browser
+	// afterwards; it must be registered with the provider.
+	PostLogoutRedirectURL string
+	// State comes back with that redirect.
+	State string
+}
+
 // EndSessionURL builds an RP-initiated logout URL (OpenID Connect
-// RP-Initiated Logout 1.0). Empty arguments are left out.
-func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error) {
+// RP-Initiated Logout 1.0). A nil opt sends no parameters.
+func (p *Provider) EndSessionURL(opt *EndSessionOptions) (string, error) {
 	if p.EndSessionEndpoint == "" {
 		return "", errors.New("oidc: provider has no end_session_endpoint")
 	}
+	var o EndSessionOptions
+	if opt != nil {
+		o = *opt
+	}
 	v := url.Values{}
-	for k, val := range map[string]string{"id_token_hint": idTokenHint, "client_id": clientID,
-		"post_logout_redirect_uri": postLogoutRedirect, "state": state} {
+	for k, val := range map[string]string{"id_token_hint": o.IDTokenHint, "client_id": o.ClientID,
+		"post_logout_redirect_uri": o.PostLogoutRedirectURL, "state": o.State} {
 		if val != "" {
 			v.Set(k, val)
 		}
+	}
+	if len(v) == 0 {
+		return p.EndSessionEndpoint, nil
 	}
 	sep := "?"
 	if strings.Contains(p.EndSessionEndpoint, "?") {
@@ -714,7 +825,7 @@ func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, stat
 
 // NonceOption returns an oauth2 option that adds a nonce to the
 // authorization request. Generate the nonce with oauth2.GenerateState and
-// keep it in the session for CheckNonce.
+// keep it in the session for VerifyNonce.
 func NonceOption(nonce string) oauth2.AuthCodeOption { return oauth2.SetParam("nonce", nonce) }
 
 // MaxAgeOption adds max_age to the authorization request.

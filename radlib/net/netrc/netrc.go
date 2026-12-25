@@ -167,6 +167,9 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 // host matches no machine entry. ok is false when no entry applies, and
 // when a quoted token that does not end comes first ([Lookup] reports
 // that as [ErrSyntax]). Text Find does not understand is skipped.
+//
+// Experimental: it may return an error, as a broken file now reads as one
+// with no entry.
 func Find(data []byte, host string) (e Entry, ok bool) {
 	e, ok, _ = find(data, host)
 	return e, ok

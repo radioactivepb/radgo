@@ -518,6 +518,9 @@ type Loopback struct {
     // redirect. Defaults say the window can be closed. A "%s" in
     // FailureHTML is replaced with the error, escaped for HTML. Change
     // them before the browser is opened.
+    //
+    // Experimental: they may move to LoopbackOptions, as setting them on a
+    // running server races with its requests.
     SuccessHTML, FailureHTML string
     // contains filtered or unexported fields
 }
@@ -576,6 +579,9 @@ type RefreshingSource struct {
     // used. It is called one token at a time, on the refresh's own
     // goroutine, before any caller gets the token; it must not call back
     // into the source.
+    //
+    // Experimental: it may take a context and return an error, so that a
+    // failed save of the token can be reported.
     OnRefresh func(*Token)
     // contains filtered or unexported fields
 }
@@ -637,6 +643,8 @@ func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown s
 FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "oauth\-authorization\-server" (RFC 8414) or "openid\-configuration" (OpenID Connect Discovery). The document's issuer must equal issuer. A nil client means the context's HTTPClientKey client, else http.DefaultClient.
 
 RFC 8414 inserts the well\-known path before the issuer's path; OpenID Connect appends it. For an issuer with a path, both are tried.
+
+Experimental: its arguments may move into an options struct, as a parameter cannot be added later.
 
 <a name="ServerMetadata.Config"></a>
 ### func (\*ServerMetadata) Config

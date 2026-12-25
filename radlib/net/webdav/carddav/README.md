@@ -292,6 +292,8 @@ func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, err
 
 Sync returns the changes to address book book since token ("" for all cards): sync\-collection for the changed hrefs, repeated while the server truncates, then addressbook\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed card that the multiget answers 404 Not Found for is in Removed; one it does not return, or returns with another error status or without card data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
 
+Experimental: it may take options, such as to read only hrefs and ETags.
+
 <a name="Client.WebDAV"></a>
 ### func (\*Client) WebDAV
 

@@ -245,6 +245,8 @@ On Windows only visible windows are asked, so a program that has none showing, s
 
 EndTree takes the process that has pid when it is called. A PID that was noted earlier may be another program's by then: where that matters, keep the Process from Find, and End it, which checks that it is still the same one (End ends that process only, not its descendants). From then on EndTree checks each process's start time before it signals, so a PID recycled during the call is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
+Experimental: it may take a Process, as End does, instead of a PID that may be reused.
+
 <a name="StartDetached"></a>
 ## func StartDetached
 
@@ -270,6 +272,8 @@ func WaitExit(ctx context.Context, pid int) error
 ```
 
 WaitExit waits until the process with the given PID has ended (a zombie counts as ended), checking every 50 ms or so, and returns nil; or an error wrapping ctx.Err() if ctx ends first. A process that has already ended returns nil at once, and so does a PID of zero or less. A PID recycled by a new process while WaitExit polls is told apart by its start time. To wait for a child the caller started, prefer exec.Cmd.Wait or Group.Wait, which also collect its exit status.
+
+Experimental: it may take a Process, as End does, instead of a PID that may be reused.
 
 <a name="DetachOptions"></a>
 ## type DetachOptions

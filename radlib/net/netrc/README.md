@@ -98,6 +98,8 @@ func Find(data []byte, host string) (e Entry, ok bool)
 
 Find returns the entry for host in the contents of a .netrc file: the first "machine" entry whose name equals host, ASCII letters in either case, or "default" entry, that gives a login or a password. An empty host matches no machine entry. ok is false when no entry applies, and when a quoted token that does not end comes first ([Lookup](<#Lookup>) reports that as [ErrSyntax](<#ErrTooLarge>)). Text Find does not understand is skipped.
 
+Experimental: it may return an error, as a broken file now reads as one with no entry.
+
 <details><summary>Example</summary>
 <p>
 

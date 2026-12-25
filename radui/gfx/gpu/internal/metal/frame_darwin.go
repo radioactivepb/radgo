@@ -48,6 +48,15 @@ func (f *frame) streams() [3]*device.Stream {
 	return [...]*device.Stream{instances: &f.f.Instances, paints: &f.f.Paints, texels: &f.f.Texels}
 }
 
+// held returns the bytes of memory that the frame keeps for its next use.
+func (f *frame) held() int {
+	n := 0
+	for _, s := range f.streams() {
+		n += s.Cap()
+	}
+	return n
+}
+
 // NewFrame returns an empty frame. If the card is behind it waits for a
 // frame to finish, and returns [device.ErrBusy] when that takes too long.
 func (d *Device) NewFrame() (*device.Frame, error) {
@@ -119,10 +128,9 @@ func (f *frame) recycle() {
 		return
 	}
 	const large, often = 4 << 20, 100
-	need, have := 0, 0
+	need, have := 0, f.held()
 	for _, s := range f.streams() {
 		need += s.Len()
-		have += s.Cap()
 	}
 	if need > have/16 {
 		f.small = 0
@@ -134,6 +142,13 @@ func (f *frame) recycle() {
 		pooled(f.release)
 	} else if len(f.old) > 0 {
 		pooled(f.releaseOld)
+	}
+	// The frame that came back last is used first, so those below it may
+	// rest for good. This use counts for them too.
+	for _, r := range f.d.free {
+		if r.small++; r.small > often && r.held() > large {
+			pooled(r.release)
+		}
 	}
 	f.d.free = append(f.d.free, f)
 }

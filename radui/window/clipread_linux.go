@@ -171,6 +171,18 @@ func x11ReadClipboard(ctx context.Context, q ClipboardRequest) (typ string, data
 	if q.Stall < 0 {
 		sel.Timeout = forever
 	}
+	// Some owners (xclip) answer any target with the text they have, so
+	// other types are read only if they are offered.
+	var offered []uint32
+	if !q.Primary && slices.ContainsFunc(q.Types, func(m string) bool { return m != MimeText }) {
+		offered, err = sel.Targets(false)
+		switch {
+		case errors.Is(err, x11.ErrTimeout):
+			return "", nil, ErrClipboardStalled
+		case err != nil && !errors.Is(err, x11.ErrNoSelection):
+			return "", nil, err
+		}
+	}
 	for _, m := range q.Types {
 		if m == MimeText {
 			var s string
@@ -180,8 +192,8 @@ func x11ReadClipboard(ctx context.Context, q ClipboardRequest) (typ string, data
 			continue
 		} else {
 			var a uint32
-			if a, err = c.InternAtom(m, true); err == nil && a == 0 {
-				continue // no client ever named the type
+			if a, err = c.InternAtom(m, true); err == nil && !slices.Contains(offered, a) {
+				continue // a is 0 if no client ever named the type
 			}
 			if err == nil {
 				data, err = sel.Read(false, a)

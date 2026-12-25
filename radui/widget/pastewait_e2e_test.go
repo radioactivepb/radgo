@@ -4,6 +4,7 @@ package widget
 
 import (
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -82,5 +83,63 @@ func TestPasteX11E2E(t *testing.T) {
 	key(window.KeyV)
 	if a.Text() != "own" {
 		t.Errorf("own clipboard: %q", a.Text())
+	}
+}
+
+// TestPasteXclipX11E2E pastes plain text of xclip, which answers any type
+// it is asked for with it, into a RichEditor: it must not come in as HTML,
+// Markdown or a picture.
+func TestPasteXclipX11E2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
+		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	}
+	if _, err := exec.LookPath("xclip"); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("RADUI_BACKEND", "x11")
+	xclip := func(data string, args ...string) {
+		c := exec.Command("xclip", append([]string{"-selection", "clipboard"}, args...)...)
+		c.Stdin = strings.NewReader(data)
+		if err := c.Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := window.NewApp()
+	defer app.Close()
+	w, err := app.NewWindow(window.Options{Width: 300, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewRichEditor(nil)
+	e.OnPasteImage = func(m string, _ []byte) (InlineImage, bool) {
+		t.Errorf("pasted as %s", m)
+		return InlineImage{}, false
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	r.SetContent(e)
+	r.SetFocus(e)
+	turns := func(n int) {
+		for range n {
+			for ev := range app.PollTimeout(5 * time.Millisecond) {
+				r.Step(ev)
+			}
+			if err := r.Step(nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	turns(10)
+	for _, m := range []string{"text/html", "image/png", "text/markdown"} {
+		xclip("x", "-t", m) // the X server knows the type from now on
+	}
+	const text = "if a <b and c> d: 2*3*4"
+	xclip(text)
+	turns(20)
+	e.Paste()
+	for end := time.Now().Add(5 * time.Second); e.PlainText() == "" && time.Now().Before(end); {
+		turns(1)
+	}
+	if got := strings.TrimSpace(e.PlainText()); got != text {
+		t.Errorf("pasted %q", got)
 	}
 }

@@ -24,6 +24,8 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
+- sys/notify (macOS, #563): clicks on a notification and on its buttons now arrive in `Events`, for a program in an .app bundle. A program that has set its own notification delegate keeps it, and gets no buttons or clicks here.
+- sys/notify (macOS): `Send` no longer says that macOS does not allow notifications while macOS's question to the user is still open, and its error names the cause when the app lies in a temporary folder, such as /tmp, where macOS allows no notifications.
 - sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
 - sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
 - text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.

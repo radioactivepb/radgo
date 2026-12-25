@@ -649,17 +649,16 @@ func (dw *docWriter) hfRef(blocks []Block, ftr bool) string {
 	return id
 }
 
-// lastSection returns the section to write at the end of the body. When
-// PageSize or Margins is set and differs from the section's page (Read
-// makes them equal), it wins, so code written for 0.2 that changes them
-// on a document it read still changes the page.
+// lastSection returns the section to write at the end of the body. A
+// PageSize or Margins that was set by hand, or changed since Read, wins
+// over the section's page, so code written for 0.2 that changes them on a
+// document it read still changes the page.
 func (d *Document) lastSection() *Section {
 	s := d.Section
 	if s == nil {
 		return nil
 	}
-	size := d.PageSize.Width > 0 && d.PageSize.Height > 0 && d.PageSize != s.Page.Size
-	margin := d.Margins > 0 && d.Margins != s.Page.Margins.Left
+	size, margin := d.overrides(s)
 	if !size && !margin {
 		return s
 	}

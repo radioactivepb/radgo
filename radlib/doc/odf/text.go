@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/doc/internal/pagehook"
 )
 
 // ReadTextFile reads an OpenDocument text file (.odt, .ott or flat
@@ -78,6 +79,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	case t.linkBytes > maxLinkBytes:
 		return nil, fmt.Errorf("%w: link targets repeat past %d bytes", ErrTooLarge, maxLinkBytes)
 	}
+	pagehook.MarkRead(t.doc)
 	return t.doc, nil
 }
 

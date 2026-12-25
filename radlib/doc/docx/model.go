@@ -26,11 +26,11 @@ type Document struct {
 	// Section is the last section's page setup, headers and footers (all
 	// of a one-section document); earlier sections end at paragraphs with
 	// a SectionEnd. Read always fills it, with PageSize and Margins (the
-	// left margin) equal to its page. When writing, nil writes PageSize
-	// and Margins as before, with no headers or footers; when PageSize or
-	// Margins is set and differs from Section's page, it wins over it.
-	//
-	// Experimental: new in 0.3.
+	// left margin) equal to its page; odf.ReadText fills it only for some
+	// files. When writing, nil writes PageSize and Margins, with no headers
+	// or footers; otherwise the page is Section's, except that a PageSize
+	// or Margins which was set by hand, or changed since the document was
+	// read, wins.
 	Section *Section
 
 	// Comments are the reviewer comments by ID. Runs with CommentStart
@@ -43,6 +43,11 @@ type Document struct {
 	//
 	// Experimental: new in 0.3.
 	Comments map[int]*Comment
+
+	// readSize and readMargins are PageSize and Margins as a reader set
+	// them: only once changed do they win over Section's page.
+	readSize    PageSize
+	readMargins float64
 }
 
 // PageSize is a page size in points.

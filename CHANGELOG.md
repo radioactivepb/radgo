@@ -67,6 +67,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: Left and Right go along an open menu bar also while the pointer rests on a title. (#460)
 - widget (#480): a Spinner spins again when it is shown after being hidden, and a Spinner or indeterminate ProgressBar keeps animating when moved to another window. A list or scroll view moved in the middle of a wheel scroll still takes the wheel there.
 - widget (#461): a focused List, Table or Tree with nothing selected outlines the row the keyboard is on, and the first Down selects the first row instead of the second.
+- widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours.
 
 ## 0.5.1 (2026-12-24)
 

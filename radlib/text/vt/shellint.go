@@ -115,7 +115,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
-		s.outputState, s.innerShell = 1, false
+		s.outputState, s.innerShell, s.atEditor = 1, false, false
 		s.inputSet = false
 		if in := last(); in != nil && in.out.Line < 0 {
 			in.out = here
@@ -142,6 +142,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.commandEvent(e)
 		return
 	case 'A':
+		s.atEditor = true
 		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.

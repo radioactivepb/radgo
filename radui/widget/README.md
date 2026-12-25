@@ -8885,6 +8885,8 @@ String returns "inherit", "ltr" or "rtl".
 
 DocView shows a document of Blocks, styled from the theme: headings, paragraphs with rich text and links, quotes, bulleted, numbered and task lists, code blocks, tables, rules and images. It is the rendering half of a Markdown preview, and fits any markup that converts to Blocks. Put it in a ScrollView for long documents.
 
+Screen readers know a task's checkbox by the task: its name is the text of the item's first paragraph, or Strings.Done for a task with no text.
+
 Set the hooks before SetBlocks (or call Rebuild after changing LoadImage, Highlight or Custom); OnLink and OnTask may change at any time.
 
 Screen readers get a list as a list of items. An item and its first paragraph are one node, read with the marker ("bullet, first item") and saying its place in the list; links, a nested list and further blocks are under it, and a task's checkbox keeps a node of its own.
@@ -12864,8 +12866,15 @@ type Layer struct {
     Modal bool
     // Dismiss, if set, is called when a pointer press lands outside the
     // layer (and outside any layer above it) or Escape is pressed while
-    // it is the topmost layer with a Dismiss. A press outside a Modal
-    // layer dismisses nothing. Dismiss usually pops the layer.
+    // it is the topmost layer with a Dismiss that takes the keyboard
+    // (Escape never calls an Overlay's). A press outside a Modal layer
+    // dismisses nothing. Dismiss usually pops the layer.
+    //
+    // A press that calls Dismiss is used up, also by an Overlay layer and
+    // whether or not Dismiss pops the layer: there is no click-through.
+    // What is under the pointer, such as another button or the text
+    // field the layer belongs to, does not get the press or the focus,
+    // so it takes a second click.
     Dismiss func()
     // Owner, if set, is the widget the layer belongs to, such as the
     // button that opened it: the layer inherits its theme (Base.Theme).
@@ -12879,7 +12888,8 @@ type Layer struct {
     // Overlay layers take pointer input but leave the keyboard where it
     // is: Tab and Escape keep working on the layers below. Toasts and
     // floating tool panels use it. They are drawn inside the window.
-    // Pushing one leaves an open tooltip open.
+    // Pushing one leaves an open tooltip open. A press outside one with
+    // a Dismiss is used up, as for any layer (see Dismiss).
     Overlay bool
     // contains filtered or unexported fields
 }
@@ -20208,7 +20218,8 @@ type Strings struct {
     // Swatches is the accessible name of ColorPicker's swatch grid.
     Swatches string // "Swatches"
 
-    // Done is the accessible name of a DocView task list checkbox.
+    // Done is the accessible name of a DocView task list checkbox
+    // whose task has no text; others are named after their task.
     Done string // "Done"
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
@@ -22019,7 +22030,7 @@ CanUndo reports whether there is an edit to undo.
 func (a *TextArea) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates. It is empty while the text area is not in a Root.
+CaretRect returns the caret in window coordinates. It is empty while the area is not in a Root.
 
 <a name="TextArea.Copy"></a>
 ### func (\*TextArea) Copy

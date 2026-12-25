@@ -295,8 +295,9 @@ Options configure Lock.
 ```go
 type Options struct {
     // Dir holds the lock and socket. Empty means the user's runtime
-    // directory (XDG_RUNTIME_DIR, or a private directory in the
-    // temporary directory), and on Windows a folder in the user's
+    // directory (XDG_RUNTIME_DIR when it belongs to this user and nobody
+    // else can write to it, or a private directory in the temporary
+    // directory), and on Windows a folder in the user's
     // LocalAppData folder, or under Program Files for a copy that runs as
     // administrator. Whoever can write to Dir can talk to the
     // instance and read what later launches send it, so a directory you

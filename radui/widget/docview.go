@@ -99,7 +99,9 @@ type Block struct {
 // Make one with NewDocView; the zero DocView is not usable.
 type DocView struct {
 	Flex
-	// OnLink is called with a link span's target when it is clicked.
+	// OnLink is called with a link span's target when it is clicked. When
+	// the document comes from elsewhere, treat the target as untrusted:
+	// check its scheme (http, https, mailto) before opening it.
 	OnLink func(target any)
 	// OnTask is called when the user ticks or unticks a task item's box.
 	OnTask func(item *Block, checked bool)

@@ -311,7 +311,7 @@ func TestDownloadAlreadyComplete(t *testing.T) {
 	// A .part file that holds everything, as after a crash before the
 	// rename: the server answers 416 and the file is published.
 	os.WriteFile(name+PartSuffix, data, 0o644)
-	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: int64(len(data))}.marshal(), 0o644)
+	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: int64(len(data)), source: sourceOf(u)}.marshal(), 0o644)
 	res, err := File(context.Background(), u, name, &Options{Integrity: sri.Sum(sri.SHA256, data)})
 	if err != nil {
 		t.Fatal(err)
@@ -329,7 +329,7 @@ func TestDownloadPartLargerThanFile(t *testing.T) {
 	u := downloadStart(t, srv)
 	name := filepath.Join(t.TempDir(), "out.bin")
 	os.WriteFile(name+PartSuffix, downloadData(5_000), 0o644)
-	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: -1}.marshal(), 0o644)
+	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: -1, source: sourceOf(u)}.marshal(), 0o644)
 	if _, err := File(context.Background(), u, name, &Options{Retry: downloadFastRetry}); err != nil {
 		t.Fatal(err)
 	}
@@ -640,22 +640,28 @@ func TestDownloadParseContentRange(t *testing.T) {
 
 func TestDownloadMeta(t *testing.T) {
 	for _, v := range []validator{
-		{etag: `"a-b"`, length: 5},
-		{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: -1},
-		{etag: `"x"`, lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: 0},
+		{etag: `"a-b"`, length: 5, source: sourceOf("https://example.org/f")},
+		{lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: -1, source: sourceOf("https://example.org/f")},
+		{etag: `"x"`, lastModified: "Fri, 02 Jan 2026 03:04:05 GMT", length: 0, source: sourceOf("https://example.org/f")},
 	} {
 		got, ok := parseMeta(v.marshal())
 		if !ok || got != v {
 			t.Errorf("round trip of %+v: %+v %v", v, got, ok)
 		}
 	}
+	source := "source " + sourceOf("https://example.org/f") + "\n"
+	if _, ok := parseMeta([]byte("radlib-download 1\netag \"x\"\n" + source + "length 5\n")); !ok {
+		t.Error("parseMeta refused a good file")
+	}
 	for _, bad := range []string{
-		"", "radlib-download 1\n", "radlib-download 1\nlength 5\n",
-		"radlib-download 1\netag W/\"x\"\nlength 5\n",
-		"radlib-download 1\netag \"x\"\nlength -2\n",
-		"radlib-download 1\netag \"x\"\nlength 5",
-		"radlib-download 2\netag \"x\"\nlength 5\n",
-		"radlib-download 1\netag \"x\"\nlength 5\nextra 1\n",
+		"radlib-download 1\netag \"x\"\nlength 5\n", // no source
+		"radlib-download 1\netag \"x\"\nsource 12\nlength 5\n",
+		"", "radlib-download 1\n", "radlib-download 1\n" + source + "length 5\n",
+		"radlib-download 1\netag W/\"x\"\n" + source + "length 5\n",
+		"radlib-download 1\netag \"x\"\n" + source + "length -2\n",
+		"radlib-download 1\netag \"x\"\n" + source + "length 5",
+		"radlib-download 2\netag \"x\"\n" + source + "length 5\n",
+		"radlib-download 1\netag \"x\"\n" + source + "length 5\nextra 1\n",
 	} {
 		if _, ok := parseMeta([]byte(bad)); ok {
 			t.Errorf("parseMeta(%q) accepted", bad)
@@ -684,7 +690,7 @@ func TestDownloadWrongRange(t *testing.T) {
 	defer ts.Close()
 	name := filepath.Join(t.TempDir(), "out.bin")
 	os.WriteFile(name+PartSuffix, data[:500], 0o644)
-	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: int64(len(data))}.marshal(), 0o644)
+	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: int64(len(data)), source: sourceOf(ts.URL)}.marshal(), 0o644)
 	if _, err := File(context.Background(), ts.URL, name, &Options{Retry: downloadFastRetry}); err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +708,7 @@ func TestDownloadRangeRefused(t *testing.T) {
 	// The stored length is wrong, so the part looks too short; the server
 	// says 416 with a smaller size and the download starts over.
 	os.WriteFile(name+PartSuffix, downloadData(2_000), 0o644)
-	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: -1}.marshal(), 0o644)
+	os.WriteFile(name+MetaSuffix, validator{etag: `"x"`, length: -1, source: sourceOf(u)}.marshal(), 0o644)
 	if _, err := File(context.Background(), u, name, &Options{Retry: downloadFastRetry}); err != nil {
 		t.Fatal(err)
 	}
@@ -715,7 +721,7 @@ func TestDownloadToDirChangedAndStatus(t *testing.T) {
 	u := downloadStart(t, srv)
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "f.bin"+PartSuffix), downloadData(3_000), 0o644)
-	os.WriteFile(filepath.Join(dir, "f.bin"+MetaSuffix), validator{etag: `"old"`, length: 8_000}.marshal(), 0o644)
+	os.WriteFile(filepath.Join(dir, "f.bin"+MetaSuffix), validator{etag: `"old"`, length: 8_000, source: sourceOf(u)}.marshal(), 0o644)
 	res, err := ToDir(context.Background(), u, dir, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -778,7 +784,7 @@ func TestDownloadMetaSymlink(t *testing.T) {
 	// A valid validator behind a link is not trusted for a resume, and
 	// the new validator is not written through the link.
 	victim := filepath.Join(dir, "victim")
-	meta := validator{etag: `"x"`, length: int64(len(data))}.marshal()
+	meta := validator{etag: `"x"`, length: int64(len(data)), source: sourceOf(u)}.marshal()
 	os.WriteFile(victim, meta, 0o644)
 	os.WriteFile(name+PartSuffix, []byte("junk"), 0o644)
 	downloadSymlink(t, victim, name+MetaSuffix)

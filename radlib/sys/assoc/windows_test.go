@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -19,10 +21,34 @@ func TestOpenWindowsArgs(t *testing.T) {
 	if err := Open(context.Background(), "a\x00b"); err == nil {
 		t.Error("NUL in target accepted")
 	}
+	if err := Open(context.Background(), `C:\none\a" b`); err == nil {
+		t.Error("quote in path accepted")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := Open(ctx, "https://example.com"); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled context: %v", err)
+	}
+}
+
+// A file without an extension does not start the program beside it.
+func TestOpenWindowsSibling(t *testing.T) {
+	dir := t.TempDir()
+	file, ran := filepath.Join(dir, "report"), filepath.Join(dir, "ran")
+	if err := os.WriteFile(file, []byte("text"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{file, file + " "} {
+		if err := os.WriteFile(target+".cmd", []byte("@echo x>\"%~dp0ran\"\r\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := Open(context.Background(), target); err == nil {
+			t.Errorf("Open(%q) accepted", target)
+			time.Sleep(3 * time.Second) // the shell does not wait for it
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("Open(%q) ran the program beside it", target)
+		}
 	}
 }
 

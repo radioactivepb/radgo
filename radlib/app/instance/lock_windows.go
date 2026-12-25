@@ -13,6 +13,8 @@ import (
 
 var errLocked = flock.ErrLocked
 
+const lockFlags = 0
+
 func tryLock(f *os.File) error { return flock.TryLock(f, flock.Exclusive) }
 
 // connectionLost reports whether err says that the other end closed the

@@ -183,26 +183,45 @@ var entityDecl = regexp.MustCompile(`<!ENTITY\s+([A-Za-z_:][-A-Za-z0-9._:]*)\s+(
 // internal DTD entities.
 const maxEntityExpansion = 16 << 20
 
+// doctype returns the document's DOCTYPE declaration and the offset in data
+// of what follows it, or nil if there is none before the root element. It
+// reads data with the decoder that parseXML uses, so that both agree on
+// where the declaration starts and ends.
+func doctype(data []byte) (decl []byte, end int) {
+	d := newDecoder(data)
+	for {
+		tok, err := d.RawToken()
+		if err != nil {
+			return nil, 0
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			return nil, 0
+		case xml.Directive:
+			if bytes.HasPrefix(t, []byte("DOCTYPE")) {
+				return t, int(d.InputOffset())
+			}
+		}
+	}
+}
+
+func newDecoder(data []byte) *xml.Decoder {
+	d := xml.NewDecoder(bytes.NewReader(data))
+	d.Strict = false
+	d.AutoClose = xml.HTMLAutoClose
+	d.Entity = xml.HTMLEntity
+	return d
+}
+
 // expandEntities replaces references to entities declared in the
 // document's internal DTD subset with their text, which may contain
-// markup (encoding/xml would only insert it as character data).
+// markup (encoding/xml would only insert it as character data). It is the
+// only place that expands them, so its limit holds for every document; a
+// reference it leaves (one nested too deep) stays as written.
 func expandEntities(data []byte) ([]byte, error) {
-	i := bytes.Index(data, []byte("<!DOCTYPE"))
-	if i < 0 {
-		return data, nil
-	}
-	open := bytes.IndexByte(data[i:], '[')
-	end := bytes.IndexByte(data[i:], '>')
-	if open < 0 || (end >= 0 && end < open) {
-		return data, nil
-	}
-	close := bytes.Index(data[i+open:], []byte("]>"))
-	if close < 0 {
-		return data, nil
-	}
-	subset := data[i+open : i+open+close]
+	decl, end := doctype(data)
 	ents := map[string]string{}
-	for _, m := range entityDecl.FindAllSubmatch(subset, -1) {
+	for _, m := range entityDecl.FindAllSubmatch(decl, -1) {
 		v := string(m[2])
 		if len(m[3]) > 0 {
 			v = string(m[3])
@@ -212,8 +231,8 @@ func expandEntities(data []byte) ([]byte, error) {
 	if len(ents) == 0 {
 		return data, nil
 	}
-	head := data[:i+open+close+2]
-	body := string(data[i+open+close+2:])
+	head := data[:end]
+	body := string(data[end:])
 	for round := 0; round < 8 && strings.Contains(body, "&"); round++ {
 		changed := false
 		var b strings.Builder
@@ -258,13 +277,7 @@ func parseXML(r io.Reader) (*Element, error) {
 	if data, err = expandEntities(data); err != nil {
 		return nil, err
 	}
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
-	d.AutoClose = xml.HTMLAutoClose
-	d.Entity = map[string]string{}
-	for k, v := range xml.HTMLEntity {
-		d.Entity[k] = v
-	}
+	d := newDecoder(data)
 	var root *Element
 	var stack []*Element
 	count := 0
@@ -290,14 +303,6 @@ func parseXML(r io.Reader) (*Element, error) {
 			return nil, err
 		}
 		switch t := tok.(type) {
-		case xml.Directive:
-			for _, m := range entityDecl.FindAllSubmatch(t, -1) {
-				v := string(m[2])
-				if len(m[3]) > 0 {
-					v = string(m[3])
-				}
-				d.Entity[string(m[1])] = v
-			}
 		case xml.StartElement:
 			flush()
 			count++

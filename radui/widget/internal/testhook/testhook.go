@@ -16,4 +16,7 @@ var (
 	// DropMime returns the type root (a *widget.Root) accepts of the
 	// drag over its window, "" for none.
 	DropMime func(root any) string
+	// Animating reports whether animations run in root (a *widget.Root)
+	// or a window of its.
+	Animating func(root any) bool
 )

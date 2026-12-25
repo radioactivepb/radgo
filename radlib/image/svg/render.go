@@ -112,6 +112,10 @@ type renderer struct {
 	// free holds released pixel buffers by size, pooled pixels of them.
 	free   map[[2]int][][]byte
 	pooled int64
+	// used holds the clip paths and masks used once, by device transform,
+	// and boxes where groups draw.
+	used  map[effectKey]bool
+	boxes conv
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
@@ -168,7 +172,7 @@ func newRenderer(w, h int) *renderer {
 		live = minLive
 	}
 	area := (float64(w) + 2*workMargin) * (float64(h) + 2*workMargin)
-	return &renderer{budget: b, liveMax: live, maxWork: int64(area * workPerPixel), filterPixels: math.Min(maxFilterPixels, area*filterPasses), masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
+	return &renderer{budget: b, liveMax: live, maxWork: int64(area * workPerPixel), filterPixels: math.Min(maxFilterPixels, area*filterPasses), masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[any]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}, used: map[effectKey]bool{}}
 }
 
 // spend charges work to the rendering's budget, or reports false, with
@@ -442,7 +446,8 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		return
 	}
 	// Render offscreen, then clip and mask the pixels. The layer covers
-	// only the device area the clip path and mask let through.
+	// only the device area the clip path and mask let through, and of that
+	// what the content draws on.
 	w, h := cv.Size()
 	if w <= 0 || h <= 0 {
 		return
@@ -451,7 +456,7 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	area := image.Rect(0, 0, w, h)
 	limit := func(rc gfx.Rect, t gfx.Affine) {
 		d := transformRect(rc, t.Then(m))
-		area = area.Intersect(image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H))))
+		area = area.Intersect(pixelsOf(d))
 	}
 	if g.Mask != nil {
 		limit(g.Mask.Rect, gfx.Identity)
@@ -459,6 +464,13 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	if g.ClipPath != nil {
 		limit(groupBounds(g.ClipPath.Root), g.ClipPath.Transform)
 	}
+	full := area
+	box, ok := r.boxes.visualBounds(g)
+	if !ok {
+		return
+	}
+	limit(box, gfx.Identity)
+	area = area.Inset(-1).Intersect(full) // for what rounds outward
 	if area.Empty() {
 		return
 	}
@@ -473,11 +485,12 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			r.renderNode(layer, ch)
 		}
 	})
+	win := window{m, area, full}
 	if g.ClipPath != nil {
-		r.applyClip(layer, g.ClipPath, lm)
+		r.applyClip(layer, g.ClipPath, win)
 	}
 	if g.Mask != nil {
-		r.applyMask(layer, g.Mask, lm)
+		r.applyMask(layer, g.Mask, win)
 	}
 	cv.SetTransform(gfx.Identity)
 	r.drawLayer(cv, g, layer, area)
@@ -502,7 +515,7 @@ func (r *renderer) drawLayer(cv gfx.Canvas, g *Group, layer *gfx.Surface, area i
 	if d.Empty() {
 		return
 	}
-	box := image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H)))
+	box := pixelsOf(d)
 	done, ok := r.open(int64(box.Dx()) * int64(box.Dy()))
 	if !ok {
 		return
@@ -562,15 +575,26 @@ func (r *renderer) coverage(g *Group, m gfx.Affine, w, h int) *gfx.Surface {
 	return s
 }
 
+// A window is the part of a drawing that a layer shows.
+type window struct {
+	m    gfx.Affine      // of the drawing
+	area image.Rectangle // the layer's place in it
+	full image.Rectangle // what the clip path and mask let through, around area
+}
+
+// over is the window of a surface that is drawn on under m.
+func over(s *gfx.Surface, m gfx.Affine) window { return window{m, s.Bounds(), s.Bounds()} }
+
 // applyClip multiplies a layer by a clip path's coverage.
-func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
-	key := effectKey{cp, m, layer.W, layer.H}
+func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, win window) {
+	key, at := r.share(cp, win)
+	w, h, m := key.w, key.h, key.m
 	cov, ok := r.clips[key]
 	if !ok {
 		crowded := r.crowded
-		cov = r.coverage(cp.Root, cp.Transform.Then(m), layer.W, layer.H)
+		cov = r.coverage(cp.Root, cp.Transform.Then(m), w, h)
 		if cov != nil && cp.ClipPath != nil {
-			r.applyClip(cov, cp.ClipPath, m)
+			r.applyClip(cov, cp.ClipPath, over(cov, m))
 		}
 		if cov != nil || r.crowded == crowded {
 			r.clips[key] = cov
@@ -581,16 +605,34 @@ func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
 		clear(layer.Pix) // over budget: clip everything
 		return
 	}
-	multiplyAlpha(layer, cov)
+	multiplyAlpha(layer, cov, at)
+}
+
+// share says how much of a clip path or mask to draw for a layer, and where
+// the layer lies in it. What is used for the second time is drawn in full
+// and kept, so that every layer after that has it for nothing, unless that
+// takes much of what is left of the budget.
+func (r *renderer) share(node any, win window) (effectKey, image.Point) {
+	key := func(a image.Rectangle) effectKey {
+		return effectKey{node, win.m.Then(gfx.Translate(-float64(a.Min.X), -float64(a.Min.Y))), a.Dx(), a.Dy()}
+	}
+	k := key(win.full)
+	large := int64(k.w)*int64(k.h) > r.budget/8 && r.masks[k] == nil && r.clips[k] == nil
+	if win.area != win.full && (large || !r.used[k]) {
+		r.used[k] = true
+		return key(win.area), image.Point{}
+	}
+	return k, win.area.Min.Sub(win.full.Min)
 }
 
 // applyMask multiplies a layer by a mask's luminance or alpha.
-func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
-	key := effectKey{mk, m, layer.W, layer.H}
+func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, win window) {
+	key, at := r.share(mk, win)
+	w, h, m := key.w, key.h, key.m
 	s, ok := r.masks[key]
 	if !ok {
 		crowded := r.crowded
-		s = r.maskSurface(mk, m, layer.W, layer.H)
+		s = r.maskSurface(mk, m, w, h)
 		if s != nil || r.crowded == crowded {
 			r.masks[key] = s
 		}
@@ -600,7 +642,7 @@ func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 		clear(layer.Pix) // over budget: mask everything
 		return
 	}
-	multiplyAlpha(layer, s)
+	multiplyAlpha(layer, s, at)
 }
 
 // maskSurface renders a mask into a surface whose alpha is the mask
@@ -618,7 +660,7 @@ func (r *renderer) maskSurface(mk *Mask, m gfx.Affine, w, h int) *gfx.Surface {
 		return nil // incomplete
 	}
 	if mk.Mask != nil {
-		r.applyMask(s, mk.Mask, m)
+		r.applyMask(s, mk.Mask, over(s, m))
 	}
 	if !mk.Alpha && mk.LinearRGB {
 		for i := 0; i+3 < len(s.Pix); i += 4 {
@@ -642,11 +684,13 @@ func (r *renderer) maskSurface(mk *Mask, m gfx.Affine, w, h int) *gfx.Surface {
 	return s
 }
 
-// multiplyAlpha scales every pixel of dst by the alpha of mask.
-func multiplyAlpha(dst, mask *gfx.Surface) {
+// multiplyAlpha scales every pixel of dst by the alpha of mask, in which
+// dst begins at a point.
+func multiplyAlpha(dst, mask *gfx.Surface, at image.Point) {
 	for y := 0; y < dst.H; y++ {
 		d := dst.Pix[y*dst.Stride : y*dst.Stride+dst.W*4]
-		mrow := mask.Pix[y*mask.Stride : y*mask.Stride+mask.W*4]
+		from := (y+at.Y)*mask.Stride + at.X*4
+		mrow := mask.Pix[from : from+dst.W*4]
 		for x := 0; x < dst.W; x++ {
 			a := uint32(mrow[x*4+3])
 			if a == 255 {
@@ -701,7 +745,22 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 		data = data.Clone()
 		data.Rule = p.Fill.Rule
 	}
-	r.draw(cv, p.Fill.Paint, p.Fill.Opacity, func(paint gfx.Paint) { cv.Fill(data, paint) })
+	if g, ok := p.Fill.Paint.(*RadialGradient); ok {
+		if _, round := similarity(g.Transform); !round {
+			// An elliptical gradient is a round one in its own space: fill
+			// the path from there.
+			inv, ok := g.Transform.Invert()
+			if !ok {
+				return
+			}
+			cv.Save()
+			cv.Concat(g.Transform)
+			cv.Fill(data.Clone().Transform(inv), roundGradient(g, p.Fill.Opacity))
+			cv.Restore()
+			return
+		}
+	}
+	r.draw(cv, p.Fill.Paint, p.Fill.Opacity, p.Data.Bounds(), func(paint gfx.Paint) { cv.Fill(data, paint) })
 }
 
 func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
@@ -711,10 +770,11 @@ func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
 	if r.offscreen > 0 && !r.spend(r.strokeWork(p.Data, p.Stroke, scaleOf(cv.Transform()))) {
 		return
 	}
-	if !r.spendDraw(cv, growRect(p.Data.Bounds(), strokeReach(p.Stroke)), paintWork(p.Stroke.Paint, p.Stroke.Opacity)) {
+	box := growRect(p.Data.Bounds(), strokeReach(p.Stroke))
+	if !r.spendDraw(cv, box, paintWork(p.Stroke.Paint, p.Stroke.Opacity)) {
 		return
 	}
-	r.draw(cv, p.Stroke.Paint, p.Stroke.Opacity, func(paint gfx.Paint) { cv.Stroke(p.Data, p.Stroke.StrokeStyle, paint) })
+	r.draw(cv, p.Stroke.Paint, p.Stroke.Opacity, box, func(paint gfx.Paint) { cv.Stroke(p.Data, p.Stroke.StrokeStyle, paint) })
 }
 
 // paintWork is the work a paint takes per pixel.
@@ -732,8 +792,8 @@ func paintWork(p Paint, opacity float64) float64 {
 }
 
 // draw turns a Paint into a gfx paint for the current transform and
-// calls fn with it.
-func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
+// calls fn with it, which paints inside box.
+func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, box gfx.Rect, fn func(gfx.Paint)) {
 	switch pt := paint.(type) {
 	case Color:
 		fn(withOpacity(pt.Color, opacity))
@@ -764,26 +824,31 @@ func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx
 			fn(gfx.RadialGradient{C0: c0, R0: pt.FR * sc, C1: c1, R1: pt.R * sc, Stops: gfxStops(pt.Stops, opacity, pt.LinearRGB), Spread: pt.Spread, Unpremultiplied: true})
 			return
 		}
-		// Elliptical: render the gradient into an image in device space
-		// and paint with it.
+		// Elliptical: render the gradient into an image of the box in
+		// device space and paint with it.
 		w, h := cv.Size()
-		img := r.alloc(w, h)
-		if img == nil {
-			return
-		}
 		dev := cv.Transform()
-		img.SetTransform(t.Then(dev))
-		inv, ok := t.Then(dev).Invert()
-		if !ok {
-			return
-		}
-		full := transformRect(gfx.Rect{W: float64(w), H: float64(h)}, inv)
-		img.FillRect(full, gfx.RadialGradient{C0: gfx.Point{X: pt.FX, Y: pt.FY}, R0: pt.FR, C1: gfx.Point{X: pt.CX, Y: pt.CY}, R1: pt.R, Stops: gfxStops(pt.Stops, opacity, pt.LinearRGB), Spread: pt.Spread, Unpremultiplied: true})
 		devInv, ok := dev.Invert()
 		if !ok {
 			return
 		}
-		fn(gfx.Pattern{Image: img, Transform: devInv})
+		area := pixelsOf(transformRect(box, dev)).Inset(-2).Intersect(image.Rect(-2, -2, w+2, h+2))
+		if area.Empty() {
+			return
+		}
+		m := t.Then(dev).Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
+		inv, ok := m.Invert()
+		if !ok {
+			return
+		}
+		img := r.alloc(area.Dx(), area.Dy())
+		if img == nil {
+			return
+		}
+		img.SetTransform(m)
+		img.FillRect(transformRect(gfx.RectFrom(img.Bounds()), inv), roundGradient(pt, opacity))
+		fn(gfx.Pattern{Image: img, Transform: gfx.Translate(float64(area.Min.X), float64(area.Min.Y)).Then(devInv)})
+		r.release(img)
 	case *Pattern:
 		tile, tm, ok := r.renderTile(cv, pt)
 		if !ok {
@@ -798,6 +863,19 @@ func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx
 		fn(gfx.Pattern{Image: tile, Transform: tm, RepeatX: true, RepeatY: true, Nearest: exact})
 		cv.Restore()
 	}
+}
+
+// roundGradient is a radial gradient in its own space, before its
+// transform.
+func roundGradient(g *RadialGradient, opacity float64) gfx.RadialGradient {
+	return gfx.RadialGradient{C0: gfx.Point{X: g.FX, Y: g.FY}, R0: g.FR, C1: gfx.Point{X: g.CX, Y: g.CY}, R1: g.R, Stops: gfxStops(g.Stops, opacity, g.LinearRGB), Spread: g.Spread, Unpremultiplied: true}
+}
+
+// pixelsOf is the smallest box of whole pixels around a rectangle, as far
+// out as any canvas reaches.
+func pixelsOf(r gfx.Rect) image.Rectangle {
+	px := func(v float64) int { return int(min(max(v, -1<<30), 1<<30)) }
+	return image.Rect(px(math.Floor(r.X)), px(math.Floor(r.Y)), px(math.Ceil(r.X+r.W)), px(math.Ceil(r.Y+r.H)))
 }
 
 // similarity reports whether m is a similarity (uniform scale, rotation,
@@ -906,6 +984,9 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	defer cv.Restore()
 	if !im.Clip.Empty() {
 		cv.ClipRect(im.Clip)
+	}
+	if im.SVG != nil {
+		cv.ClipRect(im.View) // nothing outside the picture shows
 	}
 	switch {
 	case im.SVG != nil:
@@ -1044,10 +1125,10 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		}
 	}
 	if g.ClipPath != nil {
-		r.applyClip(layer, g.ClipPath, lm)
+		r.applyClip(layer, g.ClipPath, over(layer, lm))
 	}
 	if g.Mask != nil {
-		r.applyMask(layer, g.Mask, lm)
+		r.applyMask(layer, g.Mask, over(layer, lm))
 	}
 	cv.SetTransform(post)
 	r.drawLayer(cv, g, layer, area)
@@ -1101,7 +1182,7 @@ func filterArea(fl []*Filter, fs, post gfx.Affine, w, h int) (image.Rectangle, g
 	if reg.Empty() || !(math.Abs(reg.X)+reg.W < 1<<29 && math.Abs(reg.Y)+reg.H < 1<<29) {
 		return image.Rectangle{}, vis, false
 	}
-	area := image.Rect(int(math.Floor(reg.X)), int(math.Floor(reg.Y)), int(math.Ceil(reg.X+reg.W)), int(math.Ceil(reg.Y+reg.H)))
+	area := pixelsOf(reg)
 	return area, vis, !area.Empty()
 }
 

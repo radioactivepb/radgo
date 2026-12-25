@@ -30,10 +30,11 @@ const (
 	portalTimeout = 2 * time.Minute
 )
 
-// sandboxed reports whether the program runs inside Flatpak or Snap. The
+// sandboxed reports whether the program runs inside Flatpak or belongs to
+// a Snap, classic ones too, whose launchers may move $XDG_DATA_HOME. The
 // sandbox's $XDG_DATA_HOME is private to the app, so its Trash is one no
 // file manager shows; the Trash portal is used instead.
-func sandboxed() bool { return sandbox.Any() }
+func sandboxed() bool { return sandbox.Flatpak() || sandbox.Snap() }
 
 // movePortal trashes abs through the org.freedesktop.portal.Trash
 // portal on the session bus.
@@ -45,6 +46,16 @@ func movePortal(ctx context.Context, abs string) error {
 	}
 	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
+		cerr := ctx.Err()
+		if d, ok := ctx.Deadline(); cerr == nil && ok && !time.Now().Before(d) {
+			// The connection's own timer, set from ctx's deadline, can
+			// go off a moment before ctx says that it has ended.
+			cerr = context.DeadlineExceeded
+		}
+		if cerr != nil {
+			// Not ErrNoTrash, which has apps offer to delete for good.
+			return fmt.Errorf("trash: %s: %w (portal: %v)", abs, cerr, err)
+		}
 		return fmt.Errorf("trash: %s: %w (portal: %v)", abs, ErrNoTrash, err)
 	}
 	defer bus.Close()
@@ -115,7 +126,7 @@ func trashPortal(ctx context.Context, bus *dbus.Client, abs string) error {
 	if cerr := ctx.Err(); cerr != nil {
 		// The call may have been in flight when ctx ended, so the item may
 		// or may not have been trashed.
-		return fmt.Errorf("trash: %s: %w, %w (portal: %v; the item may or may not have been moved)", abs, ErrNoTrash, cerr, last)
+		return fmt.Errorf("trash: %s: %w (portal: %v; the item may or may not have been moved)", abs, cerr, last)
 	}
 	return fmt.Errorf("trash: %s: %w (portal: %v)", abs, ErrNoTrash, last)
 }

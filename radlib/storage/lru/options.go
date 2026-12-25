@@ -116,8 +116,9 @@ type Options[K comparable, V any] struct {
 	// added (the cost is not recomputed later, so values must not grow in
 	// place). Nil means every entry costs 1. An entry whose cost is
 	// negative or larger than MaxCost is rejected (ReasonRejected). Cost
-	// runs with the cache locked and must not call the cache. Ignored when
-	// MaxCost is zero.
+	// runs with the cache locked and must not call the cache. If it panics,
+	// the entry is not added and the panic goes on in the caller of Add. Ignored
+	// when MaxCost is zero.
 	Cost func(key K, value V) int64
 
 	// TTL is how long an entry added with Add lives, measured from the

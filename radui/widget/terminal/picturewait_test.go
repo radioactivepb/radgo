@@ -25,7 +25,7 @@ func TestPictureWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	pic := "\x1b_Ga=T,C=1,f=100,q=2;" + base64.StdEncoding.EncodeToString(b.Bytes()) + "\x1b\\"
-	o, h := newOutputH(t, nil, 600, 300)
+	o, h := newOutputH(t, &Options{Pictures: PicturesShown}, 600, 300)
 	var want []string
 	for i := range 3 {
 		fmt.Fprintf(o, "%sline %d", pic, i)
@@ -53,4 +53,34 @@ func TestPictureWait(t *testing.T) {
 		t.Error("no frame while the pictures were decoded")
 	}
 	t.Logf("%d frames meanwhile, the longest %v", waited, longest)
+}
+
+// Clear does not wait for a picture that is being decoded.
+func TestClearWhilePictureWaits(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 3000, 2000))
+	for i := range img.Pix {
+		img.Pix[i] = byte(rand.Intn(8)) | 0xf8*byte(i%4/3)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	pic := "\x1b_Ga=T,C=1,f=100,q=2;" + base64.StdEncoding.EncodeToString(b.Bytes()) + "\x1b\\"
+	o, h := newOutputH(t, &Options{Pictures: PicturesShown}, 600, 300)
+	o.WriteString("before\n")
+	o.c.write([]byte(pic + "meanwhile"))
+	if !o.c.scr.Waiting() {
+		t.Skip("the picture was decoded at once")
+	}
+	o.Clear()
+	if got := strings.TrimSpace(o.Text()); got != "" {
+		t.Errorf("text %q right after Clear", got)
+	}
+	o.WriteString("after\n")
+	for range 5 {
+		h.Frame()
+	}
+	if got := strings.TrimSpace(o.Text()); got != "after" || o.c.scr.Waiting() {
+		t.Errorf("text %q later", got)
+	}
 }

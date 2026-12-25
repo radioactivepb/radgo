@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -84,11 +85,23 @@ func udError(err error) error {
 	return err
 }
 
-// resolve returns the object path of the block device at device.
+// resolve returns the object path of the block device at device. UDisks2
+// knows the names udev gives a device; for another link to it, the file
+// the link leads to is asked about.
 func (u *udisks) resolve(ctx context.Context, device string) (string, error) {
 	if device == "" {
 		return "", ErrNotFound
 	}
+	obj, err := u.resolveName(ctx, device)
+	if errors.Is(err, ErrNotFound) {
+		if real, e := filepath.EvalSymlinks(device); e == nil && real != device {
+			return u.resolveName(ctx, real)
+		}
+	}
+	return obj, err
+}
+
+func (u *udisks) resolveName(ctx context.Context, device string) (string, error) {
 	vs, err := u.c.Call(ctx, udName, udPath+"/Manager", udManager, "ResolveDevice", "a{sv}a{sv}",
 		map[string]any{"path": device}, map[string]any{})
 	if err != nil {

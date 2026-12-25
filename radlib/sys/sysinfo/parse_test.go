@@ -101,6 +101,39 @@ func TestSysinfoCPUInfo(t *testing.T) {
 	}
 }
 
+// TestSysinfoCPUTopology: POWER's cpuinfo has no core numbers and
+// s390x's no lines this parser counts.
+func TestSysinfoCPUTopology(t *testing.T) {
+	// Two cores of four threads each.
+	fsys := fstest.MapFS{"sys/devices/system/cpu/cpufreq/x": sysinfoFile(""), "sys/devices/system/cpu/cpuidle/x": sysinfoFile("")}
+	stat := "cpu  1 1 1 1\n"
+	ppc := ""
+	for i := range 8 {
+		n := string(rune('0' + i))
+		fsys["sys/devices/system/cpu/cpu"+n+"/topology/thread_siblings_list"] = sysinfoFile([]string{"0-3\n", "4-7\n"}[i/4])
+		ppc += "processor\t: " + n + "\ncpu\t\t: POWER9\n\n"
+		stat += "cpu" + n + " 1 1 1 1\n"
+	}
+	want := CPU{Cores: 2, Threads: 8}
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("ppc64le: %+v", c)
+	}
+	s390 := "vendor_id       : IBM/S390\n# processors    : 8\nprocessor 0: version = FF\nprocessor 1: version = FF\n"
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(s390)), []byte(stat)); c != want {
+		t.Errorf("s390x: %+v", c)
+	}
+	// No sysfs, or one that does not describe every processor: cpuinfo's
+	// answer stands.
+	want = CPU{Cores: 8, Threads: 8}
+	if c := linuxCPU(fstest.MapFS{}, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("no sysfs: %+v", c)
+	}
+	delete(fsys, "sys/devices/system/cpu/cpu7/topology/thread_siblings_list")
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("partial sysfs: %+v", c)
+	}
+}
+
 func TestSysinfoStat(t *testing.T) {
 	total, per, err := parseStat([]byte(`cpu  100 10 50 800 20 5 5 10 0 0
 cpu0 50 5 25 400 10 3 2 5 0 0
@@ -276,9 +309,67 @@ func TestSysinfoIfList2(t *testing.T) {
 	rib = append(rib, sysinfoIfMsg(0x0c, 1, 0, 0, 0)...) // RTM_NEWADDR
 	rib = append(rib, sysinfoIfMsg(rtmIfInfo2, 7, 1, 2, 3)...)
 	rib = append(rib, 0xff, 0x00, 0, 0) // truncated message
-	out := parseIfList2(rib, map[int]string{1: "lo0"})
+	out := parseIfList2(rib, map[int]string{1: "lo0"}, nil)
 	if len(out) != 2 || out[0] != (NetIO{Name: "lo0", RecvPackets: 5, RecvBytes: 100, SentBytes: 200}) || out[1].Name != "if7" {
 		t.Fatalf("%+v", out)
+	}
+}
+
+// The dump's byte counts are cut to 32 bits and rounded to KiB; the
+// struct ifmibdata of the interface has them whole.
+func TestSysinfoIfList2FullCounts(t *testing.T) {
+	const in, out = 5<<32 + 1234, 7<<32 + 99
+	msg := sysinfoIfMsg(rtmIfInfo2, 4, 1, 1024, 2048)
+	mib := make([]byte, sizeofIfmibdata)
+	copy(mib, "en0")
+	d := mib[ifmibDataOffset:]
+	binary.LittleEndian.PutUint64(d[24:], 11)
+	binary.LittleEndian.PutUint64(d[64:], in)
+	binary.LittleEndian.PutUint64(d[72:], out)
+	got := parseIfList2(msg, map[int]string{4: "en0"}, func(i int) []byte {
+		if i != 4 {
+			t.Errorf("index %d", i)
+		}
+		return mib
+	})
+	if len(got) != 1 || got[0] != (NetIO{Name: "en0", RecvPackets: 11, RecvBytes: in, SentBytes: out}) {
+		t.Fatalf("%+v", got)
+	}
+	// An answer too short to be the struct leaves the dump's counts.
+	got = parseIfList2(msg, nil, func(int) []byte { return mib[:sizeofIfmibdata-1] })
+	if len(got) != 1 || got[0].RecvBytes != 1024 || got[0].SentBytes != 2048 {
+		t.Fatalf("%+v", got)
+	}
+	if sizeofIfmibdata != 180 || sizeofIfMsghdr2 != 160 {
+		t.Errorf("sizes %d %d", sizeofIfmibdata, sizeofIfMsghdr2)
+	}
+}
+
+func TestSysinfoPageFiles(t *testing.T) {
+	record := func(next, total, used uint32, name int) []byte {
+		b := make([]byte, 16+name)
+		binary.LittleEndian.PutUint32(b[0:], next)
+		binary.LittleEndian.PutUint32(b[4:], total)
+		binary.LittleEndian.PutUint32(b[8:], used)
+		binary.LittleEndian.PutUint32(b[12:], used) // peak
+		return b
+	}
+	b := append(record(16+40, 1000, 30, 40), record(0, 500, 900, 40)...)
+	if total, used := parsePageFiles(b); total != 1500 || used != 530 {
+		t.Errorf("total %d, used %d", total, used)
+	}
+	for _, bad := range [][]byte{nil, b[:15], record(8, 10, 1, 0), record(1<<31, 10, 1, 0)} {
+		if total, used := parsePageFiles(bad); total > 10 || used > total {
+			t.Errorf("parsePageFiles(%v) = %d, %d", bad, total, used)
+		}
+	}
+}
+
+func TestSysinfoMachineArch(t *testing.T) {
+	for m, want := range map[uint16]string{0x8664: "amd64", 0xaa64: "arm64", 0x14c: "386", 0x1c4: "arm", 0: ""} {
+		if got := machineArch(m); got != want {
+			t.Errorf("machineArch(%#x) = %q, want %q", m, got, want)
+		}
 	}
 }
 
@@ -332,7 +423,8 @@ func FuzzSysinfoParsers(f *testing.F) {
 		parseUptime(b)
 		parseDiskstats(b, func(string) bool { return true })
 		parseNetDev(b)
-		parseIfList2(b, nil)
+		parseIfList2(b, nil, func(int) []byte { return b })
+		parsePageFiles(b)
 		parseIfRows(b)
 	})
 }

@@ -183,23 +183,30 @@ func (cw *cocoaWindow) titleBarPress(ev darwin.ID, typ uint64, x, y float64) boo
 }
 
 // systemButtons is the area of the traffic lights, content coordinates:
-// from the window's left edge to past the zoom button, and the title
-// bar's height.
+// from the window's edge to past the buttons (close and zoom are the
+// outer two), and the title bar's height.
 func (cw *cocoaWindow) systemButtons() gfx.Rect {
 	if !cw.w.customTitle || cw.parent != nil {
 		return gfx.Rect{}
 	}
+	closeBtn := cw.win.Send("standardWindowButton:", uint64(0))
 	zoom := cw.win.Send("standardWindowButton:", uint64(2))
-	if zoom == 0 {
+	if closeBtn == 0 || zoom == 0 {
 		return gfx.Rect{}
 	}
-	// The button's frame in window coordinates (origin bottom left).
-	f := zoom.SendRect("convertRect:toView:", zoom.SendRect("bounds"), darwin.ID(0))
-	h := cw.win.SendRect("frame").Size.H - cw.win.SendRect("contentLayoutRect").Size.H
+	// A button's frame in window coordinates (origin bottom left).
+	span := func(b darwin.ID) (float64, float64) {
+		f := b.SendRect("convertRect:toView:", b.SendRect("bounds"), darwin.ID(0))
+		return f.Origin.X, f.Origin.X + f.Size.W
+	}
+	cl, cr := span(closeBtn)
+	zl, zr := span(zoom)
+	frame := cw.win.SendRect("frame")
+	h := frame.Size.H - cw.win.SendRect("contentLayoutRect").Size.H
 	if h <= 0 {
 		h = 28
 	}
-	return gfx.Rect{W: f.Origin.X + f.Size.W + 8, H: h}
+	return systemButtonsRect(min(cl, zl), max(cr, zr), frame.Size.W, h)
 }
 
 var _ systemButtonser = (*cocoaWindow)(nil)

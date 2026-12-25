@@ -345,3 +345,20 @@ func TestKittyChunksWithoutPadding(t *testing.T) {
 		}
 	}
 }
+
+// What the kitty protocol forbids or a Screen can't do is refused with a reason,
+// and nothing is shown.
+func TestKittyRefused(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"an id and a number", rawImage("i=1,I=2,C=1", 1, 1), "\x1b_Gi=1,I=2;EINVAL:"},
+		{"relative to another", "\x1b_Ga=p,i=9,P=1,Q=1,H=2\x1b\\", "\x1b_Gi=9;ENOTSUP:"},
+	} {
+		s, rep := newGfxScreen(10, 5)
+		s.Write([]byte("\x1b_Gi=9,f=24,s=1,v=1;AAAA\x1b\\"))
+		*rep = nil
+		s.Write([]byte(c.in))
+		if !strings.HasPrefix(string(*rep), c.want) || len(s.Images(0)) != 0 {
+			t.Errorf("%s: %d images, reply %q, want %q", c.name, len(s.Images(0)), *rep, c.want)
+		}
+	}
+}

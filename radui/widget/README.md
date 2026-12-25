@@ -6128,7 +6128,7 @@ Colouring comes from a TextStyler (SetStyler), usually widget/syntax's Highlight
 
 What a language\-server client, a debugger or version control shows goes through hooks; the editor speaks no protocol itself. Gutter marks (SetGutterMarks, with MarkerColumn and OnGutterClick) show breakpoints, diagnostics and change bars; decorations (SetDecorations) underline or colour ranges and fill whole lines; both follow edits and show their tips when the pointer rests on them. SetTokens colours names by their meaning, over the styler's colours. OnComplete and ShowCompletions show a completion list, which can be filled later by an asynchronous server. A completion can be a snippet with tab stops to fill in (InsertSnippet). The bracket next to the caret and its match are boxed (MatchingBracket), and GoToLine and ShowGoToLine move to a line. Offsets convert to a language server's UTF\-16 positions with Buffer().Snapshot().PosUnits and OffsetUnits. OnRest, OnTyped and OnTextClick report where the pointer rests, what was typed and modified clicks, ShowInfo shows hover text or a signature next to the text, and OffsetAt and OffsetRect map between points and offsets: widget/lspedit binds a language server through them.
 
-Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line. The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are; a whole value it sets back keeps the lines of every "…" it still has.
+Lines can be folded away over ranges the program gives (SetFoldRanges): the gutter then has a column of chevrons, and a closed fold shows "…" after its first line, with the errors, warnings and notes of the folded lines (SetGutterMarks). The caret is never hidden; going into a fold opens it. Assistive technology is given the text without the folded lines, with "…" where they are; a whole value it sets back keeps the lines of every "…" it still has.
 
 Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
 
@@ -6944,7 +6944,7 @@ func main() {
 func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
 ```
 
-SetFoldRanges replaces the ranges that can be folded. With any set, the gutter has a column of chevrons at the first line of each: a click on one folds or unfolds it, as do Ctrl\+Shift\+[ and Ctrl\+Shift\+] at the caret (Command\+Shift\+[ and ], or Command\+Option\+[ and ], on macOS). A closed fold shows "…" after its first line, and a click on that opens it. Nil or none removes them all, and the column.
+SetFoldRanges replaces the ranges that can be folded. With any set, the gutter has a column of chevrons at the first line of each: a click on one folds or unfolds it, as do Ctrl\+Shift\+[ and Ctrl\+Shift\+] at the caret (Command\+Shift\+[ and ], or Command\+Option\+[ and ], on macOS). A closed fold shows "…" after its first line, and a click on that opens it; its first line also shows the diagnostics of the lines it hides (SetGutterMarks). Nil or none removes them all, and the column.
 
 A range that starts on the line where a closed one did stays closed, so a language server can send the ranges again after each edit. Ranges outside the text are dropped or cut to it, as are ranges of less than two lines, all but the longest of those that start on one line, and those past the 100 000th. Ranges follow edits until replaced, and SetText removes them.
 
@@ -6971,6 +6971,8 @@ func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
 SetGutterMarks replaces the gutter marks of the set called set with marks; nil or none removes the set. Sets keep apart marks that come from different places, such as "breakpoints", "diagnostics" and "changes", so each can be replaced on its own.
 
 A mark stays with its line's text as lines are inserted or removed above it; when its line is removed it moves to the line where the removal was. Marks on lines past the end are dropped, as are marks past the 100 000th in one set; a Tip is cut to 4 KiB. SetText removes every set. A breakpoint or diagnostic shows in the marker column (MarkerColumn) or, without it, colours the line number; where several are on a line the first kind of GutterBreakpoint, GutterError, GutterWarning and GutterInfo shows.
+
+The errors, warnings and notes of lines that a closed fold hides show on the fold's first line. The gutter there shows the most severe of them and the line's own mark (a breakpoint of its own still goes first), the "…" takes the colour of the most severe hidden one, and resting the pointer on either shows their Tips after their line numbers: up to five, the most severe first, then "\+" and how many more are hidden. Hidden breakpoints and change bars do not show. Marks are not given to assistive technology, on these lines or others.
 
 <a name="CodeEditor.SetInlayHints"></a>
 ### func (\*CodeEditor) SetInlayHints
@@ -11583,7 +11585,8 @@ type GutterMark struct {
     // Color, if not transparent, replaces the kind's theme colour.
     Color gfx.Color
     // Tip, if set, shows when the pointer rests on the line's gutter,
-    // below the tips of other marks on the line.
+    // below the tips of other marks on the line. While a closed fold
+    // hides the line, see SetGutterMarks.
     Tip string
 }
 ```
@@ -15200,6 +15203,8 @@ type ParagraphFormat struct {
 
 PointerEvent is pointer input. Pos is in the receiving widget's coordinates: (0, 0) is its top left corner.
 
+A finger is the pointer too. In a view that scrolls, its PointerDown comes once it is clear that it does not scroll: when it has rested for a moment, drags, or lifts, with the PointerUp right after. A swipe that then scrolls after all ends the press with a PointerCancel.
+
 ```go
 type PointerEvent struct {
     // Kind says what happened and Pos where. Button is the button that
@@ -15241,7 +15246,7 @@ const (
     PointerDown                      // a button went down
     PointerUp                        // a button went up
     PointerScroll                    // wheel or touchpad scroll; see Scroll
-    PointerCancel                    // a capture ended without a release (the widget was removed)
+    PointerCancel                    // a capture ended without a release (the widget was removed, or the press became a scroll or a drag)
     // PointerScrollEnd says that fingers left the touchpad: a widget that
     // scrolls on by itself (kinetic scrolling) starts then, unless
     // Momentum is set. It has no Scroll, and widgets that do not scroll
@@ -23780,7 +23785,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

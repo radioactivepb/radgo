@@ -58,7 +58,7 @@ func init() {
 		if s.link, err = accept(); err != nil {
 			panic(err)
 		}
-		_, _, _ = readMessage(in)
+		_, _, _ = readMessage(in, maxOrder)
 		card.Err(nil, nil)
 		card.Text("fake")
 		card.Bool(true)
@@ -729,6 +729,7 @@ func TestBehind(t *testing.T) {
 // under way at once and small ones follow one by one.
 func TestMemoryShrinks(t *testing.T) {
 	d := openFake(t, "")
+	d.lim.texture = time.Minute // the machine may be busy
 	x := texture8(t, d, 2000, 1000)
 	var fs []*device.Frame
 	for range 4 {

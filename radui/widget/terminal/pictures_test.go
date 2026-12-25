@@ -7,11 +7,13 @@ import (
 	"image/color"
 	"io"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/pdfcanvas"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -320,7 +322,7 @@ func TestPictureAnimationPace(t *testing.T) {
 		kitty(filled(40, 40, color.NRGBA{0, 255, 0, 255}), "a=f,i=1,z=20")+
 		"\x1b_Gq=2,a=a,i=1,r=1,z=20\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\")
 	h.Frame()
-	if c.pics.paint <= 0 {
+	if c.pics.paint <= 0 && runtime.GOOS != "windows" { // its clock can stand still for 15 ms
 		t.Fatal("the time a paint takes is not measured")
 	}
 	if c.pics.stop == nil {
@@ -337,6 +339,65 @@ func TestPictureAnimationPace(t *testing.T) {
 	h.Advance(200 * time.Millisecond)
 	if c.pics.gen == gen {
 		t.Error("the next frame does not come")
+	}
+}
+
+// TestPicturesHalfARow checks the order of pictures with the same z, also as
+// the view is scrolled by less than a row: the one sent first is below.
+func TestPicturesHalfARow(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
+	last := c.rows
+	send(t, h.Frame, c, kitty(filled(40, 40, red), "a=t,i=5")+kitty(filled(20, 40, green), "a=t,i=1")+
+		strings.Repeat("\n", last+4)+fmt.Sprintf("\x1b[%d;1H\x1b_Gq=2,a=p,i=1,C=1\x1b\\\x1b[%d;1H\x1b_Gq=2,a=p,i=5,C=1\x1b\\", last-3, last-2))
+	for _, frac := range []float64{0, 5} {
+		if frac > 0 {
+			c.setFollow(false)
+			c.top, c.frac = vt.Pos{Line: c.scr.LastLine() - int64(c.rows) - 2}, frac // red starts at the last row
+		}
+		c.syncPictures(false)
+		v := c.pics.views
+		if len(v) != 2 || v[0].pic.key.pix.Value().Pix[0] != 255 {
+			t.Errorf("scrolled by %v: %d pictures, want 2 with the red one below", frac, len(v))
+		}
+	}
+}
+
+// TestAddBottomRow checks that all pictures in view are there once, and that
+// those which can lie upon each other keep their order.
+func TestAddBottomRow(t *testing.T) {
+	const rows = 6
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 5000 {
+		all := make([]vt.ImageView, rng.IntN(8)) // from the lowest to the topmost
+		order := map[*vt.Placement]int{}
+		var images, next []vt.ImageView
+		want := 0
+		for i := range all {
+			v := vt.ImageView{Placement: &vt.Placement{Rows: 1 + rng.IntN(3)}, Row: rng.IntN(rows+4) - 2}
+			order[v.Placement] = i
+			if v.Row < rows && v.Row+v.Rows > 0 {
+				images = append(images, v)
+			}
+			if v.Row <= rows && v.Row+v.Rows > 0 {
+				want++
+			}
+			if v.Row--; v.Row < rows && v.Row+v.Rows > 0 {
+				next = append(next, v)
+			}
+		}
+		got := addBottomRow(images, next, rows)
+		if len(got) != want {
+			t.Fatalf("%d pictures, want %d", len(got), want)
+		}
+		for i, a := range got {
+			for _, b := range got[i+1:] {
+				if a.Row < b.Row+b.Rows && b.Row < a.Row+a.Rows && order[a.Placement] > order[b.Placement] {
+					t.Fatalf("a picture at row %d is below one at row %d", a.Row, b.Row)
+				}
+			}
+		}
 	}
 }
 

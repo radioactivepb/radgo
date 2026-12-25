@@ -31,7 +31,10 @@ func (c ColorScheme) String() string {
 }
 
 // Setting reads one setting, such as ("org.freedesktop.appearance",
-// "color-scheme"), as the Go types of dbus.Decoder.Value.
+// "color-scheme"), as the Go types of dbus.Decoder.Value. A setting the
+// desktop does not have is an *Error named
+// "org.freedesktop.portal.Error.NotFound"; which keys exist differs
+// between desktops.
 func (p *Portal) Setting(ctx context.Context, namespace, key string) (any, error) {
 	vs, err := p.call(ctx, busName, objPath, ifSettings, "ReadOne", "ss", namespace, key)
 	var e *Error
@@ -49,9 +52,22 @@ func (p *Portal) Setting(ctx context.Context, namespace, key string) (any, error
 	return vs[0], nil
 }
 
-// ColorScheme returns the user's color scheme preference.
+// appearance reads a key of org.freedesktop.appearance. A key the
+// desktop does not have is a preference nobody expressed: nil and no
+// error.
+func (p *Portal) appearance(ctx context.Context, key string) (any, error) {
+	v, err := p.Setting(ctx, "org.freedesktop.appearance", key)
+	var e *Error
+	if errors.As(err, &e) && e.Name == "org.freedesktop.portal.Error.NotFound" {
+		return nil, nil
+	}
+	return v, err
+}
+
+// ColorScheme returns the user's color scheme preference, NoPreference
+// on a desktop that has none to report.
 func (p *Portal) ColorScheme(ctx context.Context) (ColorScheme, error) {
-	v, err := p.Setting(ctx, "org.freedesktop.appearance", "color-scheme")
+	v, err := p.appearance(ctx, "color-scheme")
 	if err != nil {
 		return NoPreference, err
 	}
@@ -66,9 +82,10 @@ func colorScheme(v any) ColorScheme {
 }
 
 // AccentColor returns the user's accent colour, with components from 0
-// to 1; ok is false when the user hasn't chosen one.
+// to 1; ok is false when the user hasn't chosen one, and on a desktop
+// that does not report one (GNOME 46, for example).
 func (p *Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error) {
-	v, err := p.Setting(ctx, "org.freedesktop.appearance", "accent-color")
+	v, err := p.appearance(ctx, "accent-color")
 	if err != nil {
 		return 0, 0, 0, false, err
 	}
@@ -92,9 +109,11 @@ func accent(v any) (r, g, b float64, ok bool) {
 	return c[0], c[1], c[2], true
 }
 
-// HighContrast reports whether the user asked for higher contrast.
+// HighContrast reports whether the user asked for higher contrast. It
+// is false on a desktop that does not report it (KDE Plasma 5.27 and
+// GNOME 46, for example).
 func (p *Portal) HighContrast(ctx context.Context) (bool, error) {
-	v, err := p.Setting(ctx, "org.freedesktop.appearance", "contrast")
+	v, err := p.appearance(ctx, "contrast")
 	if err != nil {
 		return false, err
 	}
@@ -102,9 +121,12 @@ func (p *Portal) HighContrast(ctx context.Context) (bool, error) {
 	return u == 1, nil
 }
 
-// Watch calls f whenever a setting changes. Calls come one at a time on
-// a goroutine of the portal's own; f may call the portal but should not
-// block for long. The returned function stops watching.
+// Watch calls f whenever a setting changes. The Portal's watch
+// functions (this, WatchColorScheme, WatchNetwork, WatchPowerSaver) are
+// called one at a time, in order, on a goroutine of its own: f may call
+// the portal, but the others wait while it runs, and of more than 1024
+// changes waiting the oldest are dropped. The returned function stops
+// watching.
 func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func()) {
 	p.mu.Lock()
 	id := p.nextW

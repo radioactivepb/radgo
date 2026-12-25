@@ -17,13 +17,32 @@ func (c *conv) clipMaskFilter(g *Group, e *Element, s *cascade.Style) {
 	if c.inClip {
 		g.Opacity, g.BlendMode, g.Isolate = 1, gfx.SrcOver, false
 	}
-	c.pending[g] = pendingFX{e: e, s: s}
+	c.pending[g] = pendingFX{e: e, s: s, before: gfx.Identity}
 }
 
 // pendingFX is a group's unresolved effects.
 type pendingFX struct {
 	e *Element
 	s *cascade.Style
+	// before is what the group's transform has in front of the element's
+	// own: the translation of a use.
+	before gfx.Affine
+}
+
+func (p pendingFX) after(m gfx.Affine) pendingFX {
+	p.before = m
+	return p
+}
+
+// boxTransform transforms a group whose transform-box is one of its own
+// boxes, which are only known now that its content is built.
+func (c *conv) boxTransform(g *Group, p pendingFX) {
+	name := ident(p.s, "transform-box")
+	if name == "view-box" || name == "" || !p.e.is("g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text") || p.e.parent == nil {
+		return
+	}
+	box := c.boxFor(name, c.groupBounds(g), func() gfx.Rect { return c.groupStrokeBounds(g) })
+	g.Transform = p.before.Then(c.transformIn(p.e, p.s, transformRect(box, p.before)))
 }
 
 // refURL extracts the IRI of a url() value, or "" for none; ok is
@@ -60,13 +79,19 @@ func (c *conv) finish(g *Group) bool {
 		return true
 	}
 	delete(c.pending, g)
+	c.boxTransform(g, p)
 	var bbox gfx.Rect
-	clipRef, _ := refURL(p.s.Value("clip-path"))
+	clip := p.s.Value("clip-path")
+	clipRef, clipOK := refURL(clip)
 	maskRef, _ := refURL(p.s.Value("mask-image"))
-	if clipRef != "" || maskRef != "" {
+	if clipRef != "" || !clipOK || maskRef != "" {
 		bbox = c.groupBounds(g)
 	}
-	if href, ok := refURL(p.s.Value("clip-path")); ok && href != "" {
+	if !clipOK {
+		if cp, ok := c.shapeClip(clip, p.s, g, bbox); ok {
+			g.ClipPath = cp
+		}
+	} else if href := clipRef; href != "" {
 		if ref := c.lookup(href); ref != nil && ref.is("clipPath") && !c.active[ref] {
 			cp, ok := c.clipPath(ref, bbox)
 			if !ok {
@@ -84,7 +109,7 @@ func (c *conv) finish(g *Group) bool {
 			if !ok {
 				return false
 			}
-			g.Mask = m
+			g.Mask = maskMode(m, p.s)
 		}
 	}
 	return c.filters(p.e, g, p.s, func() (gfx.Rect, bool) {
@@ -111,25 +136,23 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	// the same bounding box and viewport, so that nested references do
 	// not multiply the tree.
 	key := fxKey{e, bbox, c.viewport()}
-	if c.ctxPath == nil {
-		if r, ok := c.clipMemo[key]; ok {
-			// The clip path is shared, but its segments are clipped to
-			// again for every group.
-			c.spendN(r.cost)
-			return r.cp, r.ok
-		}
+	if r, ok := c.clipMemo[key]; ok {
+		// The clip path is shared, but its segments are clipped to
+		// again for every group.
+		c.spendN(r.cost)
+		return r.cp, r.ok
 	}
-	cp, ok := c.resolveClipPath(e, bbox)
-	if c.ctxPath == nil {
-		if c.clipMemo == nil {
-			c.clipMemo = map[fxKey]clipResult{}
-		}
-		cost := 0
-		if ok && simpleClip(cp) {
-			cost = segments(cp.Root.Children[0].(*Path).Data) / 64
-		}
-		c.clipMemo[key] = clipResult{cp, ok, cost}
+	var cp *ClipPath
+	var ok bool
+	c.withoutContext(func() { cp, ok = c.resolveClipPath(e, bbox) })
+	if c.clipMemo == nil {
+		c.clipMemo = map[fxKey]clipResult{}
 	}
+	cost := 0
+	if ok && simpleClip(cp) {
+		cost = segments(cp.Root.Children[0].(*Path).Data) / 64
+	}
+	c.clipMemo[key] = clipResult{cp, ok, cost}
 	return cp, ok
 }
 
@@ -161,14 +184,11 @@ func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	s := c.docStyle(e)
 	cp := &ClipPath{ID: e.ID(), Transform: gfx.Identity, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
 	units, uok := e.attr("clipPathUnits")
-	if t, ok := c.rawTransform(e, s); ok {
-		vp := c.viewport()
-		ref := gfx.Rect{W: vp.W, H: vp.H}
-		if unitsBBox(units, uok, false) {
-			ref = bbox
-		}
-		cp.Transform = c.aroundOrigin(t, s, ref, false)
+	ref := gfx.Rect{W: c.viewport().W, H: c.viewport().H}
+	if unitsBBox(units, uok, false) {
+		ref = bbox
 	}
+	cp.Transform = c.transformIn(e, s, ref)
 	if unitsBBox(units, uok, false) {
 		if bbox.W == 0 || bbox.H == 0 {
 			return nil, false
@@ -204,22 +224,38 @@ func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	return cp, true
 }
 
+// maskMode applies mask-mode, which can overrule what the mask itself says.
+func maskMode(m *Mask, s *cascade.Style) *Mask {
+	modes := css.SplitCommas(s.Value("mask-mode"))
+	if len(modes) == 0 {
+		return m
+	}
+	v := css.TrimWhitespace(modes[0])
+	if len(v) != 1 || strings.EqualFold(v[0].Value, "match-source") {
+		return m
+	}
+	if alpha := strings.EqualFold(v[0].Value, "alpha"); alpha != m.Alpha {
+		q := *m
+		q.Alpha = alpha
+		return &q
+	}
+	return m
+}
+
 // mask resolves a mask element for content with the given bounding
 // box.
 func (c *conv) mask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 	key := fxKey{e, bbox, c.viewport()}
-	if c.ctxPath == nil {
-		if r, ok := c.maskMemo[key]; ok {
-			return r.m, r.ok
-		}
+	if r, ok := c.maskMemo[key]; ok {
+		return r.m, r.ok
 	}
-	m, ok := c.resolveMask(e, bbox)
-	if c.ctxPath == nil {
-		if c.maskMemo == nil {
-			c.maskMemo = map[fxKey]maskResult{}
-		}
-		c.maskMemo[key] = maskResult{m, ok}
+	var m *Mask
+	var ok bool
+	c.withoutContext(func() { m, ok = c.resolveMask(e, bbox) })
+	if c.maskMemo == nil {
+		c.maskMemo = map[fxKey]maskResult{}
 	}
+	c.maskMemo[key] = maskResult{m, ok}
 	return m, ok
 }
 
@@ -287,7 +323,7 @@ func (c *conv) resolveMask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 	if href, ok := refURL(s.Value("mask-image")); ok && href != "" {
 		if ref := c.lookup(href); ref != nil && ref.is("mask") && !c.active[ref] {
 			if inner, ok := c.mask(ref, bbox); ok {
-				m.Mask = inner
+				m.Mask = maskMode(inner, s)
 			}
 		}
 	}

@@ -369,7 +369,7 @@ A panic in load is recovered on the load's goroutine, so it neither ends the pro
 
 The value returned is the one load produced (and, if stored, the one the cache keeps), shared by every caller of that load, not copied.
 
-OnEvict calls caused by storing the loaded value (evictions, or ReasonRejected when the cache cannot hold it) run on the load's goroutine after the waiting callers are released; a panic there ends the program.
+OnEvict calls caused by storing the loaded value (evictions, or ReasonRejected when the cache cannot hold it) run on the load's goroutine after the waiting callers are released; a panic there, or in Options.Cost or Options.Now while the value is stored, ends the program.
 
 Load runs without the cache locked and may call the cache, except GetOrLoad for the same key, which would wait for itself until ctx is done.
 
@@ -513,8 +513,9 @@ type Options[K comparable, V any] struct {
     // added (the cost is not recomputed later, so values must not grow in
     // place). Nil means every entry costs 1. An entry whose cost is
     // negative or larger than MaxCost is rejected (ReasonRejected). Cost
-    // runs with the cache locked and must not call the cache. Ignored when
-    // MaxCost is zero.
+    // runs with the cache locked and must not call the cache. If it panics,
+    // the entry is not added and the panic goes on in the caller of Add. Ignored
+    // when MaxCost is zero.
     Cost func(key K, value V) int64
 
     // TTL is how long an entry added with Add lives, measured from the

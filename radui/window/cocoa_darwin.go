@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/nsevent"
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/mainloop"
@@ -177,23 +178,24 @@ func (b *cocoaBackend) close() {
 // --- the loop ---
 
 const (
-	evLeftDown     = 1
-	evLeftUp       = 2
-	evRightDown    = 3
-	evRightUp      = 4
-	evMouseMoved   = 5
-	evLeftDragged  = 6
-	evRightDragged = 7
-	evMouseEntered = 8
-	evMouseExited  = 9
-	evKeyDown      = 10
-	evKeyUp        = 11
-	evFlagsChanged = 12
-	evScrollWheel  = 22
-	evOtherDown    = 25
-	evOtherUp      = 26
-	evOtherDragged = 27
-	evAppDefined   = 15 // posted by wake
+	evLeftDown      = 1
+	evLeftUp        = 2
+	evRightDown     = 3
+	evRightUp       = 4
+	evMouseMoved    = 5
+	evLeftDragged   = 6
+	evRightDragged  = 7
+	evMouseEntered  = 8
+	evMouseExited   = 9
+	evKeyDown       = 10
+	evKeyUp         = 11
+	evFlagsChanged  = 12
+	evScrollWheel   = 22
+	evOtherDown     = 25
+	evOtherUp       = 26
+	evOtherDragged  = 27
+	evSystemDefined = 14 // among them global shortcuts
+	evAppDefined    = 15 // posted by wake
 )
 
 // drain handles the events in the queue, waiting until date for the
@@ -428,6 +430,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	if typ == evAppDefined {
 		return // only there to end the wait
 	}
+	if typ == evSystemDefined {
+		nsevent.Pass(uintptr(ev)) // a global shortcut's, maybe (#596)
+	}
 	cw := b.windowFor(ev.Send("window"))
 	if cw == nil && b.nativeKeys(ev, typ) {
 		return
@@ -504,6 +509,12 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 				}
 			}
 			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
+				return
+			}
+			// AppKit goes to the next window itself, in -sendEvent:,
+			// where key events otherwise don't go (#600).
+			if !appKey && isCycleKey(uint16(ev.SendUint("keyCode")), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) && b.canCycle() {
+				b.nsapp.Send("sendEvent:", ev)
 				return
 			}
 		}

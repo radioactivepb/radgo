@@ -96,8 +96,9 @@ type LazyStyler interface {
 //
 // Lines can be folded away over ranges the program gives
 // (SetFoldRanges): the gutter then has a column of chevrons, and a
-// closed fold shows "…" after its first line. The caret is never hidden;
-// going into a fold opens it. Assistive technology is given the text
+// closed fold shows "…" after its first line, with the errors, warnings
+// and notes of the folded lines (SetGutterMarks). The caret is never
+// hidden; going into a fold opens it. Assistive technology is given the text
 // without the folded lines, with "…" where they are; a whole value it
 // sets back keeps the lines of every "…" it still has.
 //

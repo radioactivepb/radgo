@@ -188,6 +188,9 @@ func (b *wlBackend) setupTouch(t *wayland.Touch) {
 		}
 		x, y := ww.toContent(sx, sy)
 		ti.points[id] = &wlTouchPoint{ww: ww, x: x, y: y}
+		// A touch down is a press too (xdg_popup.grab): a menu or list
+		// opened by touch grabs with its serial.
+		b.grabSerial = serial
 		b.app.pushTouch(TouchEvent{ww.w, TouchDown, int(id), x, y, b.mods})
 	}
 	t.OnMotion = func(_ uint32, id int32, fx, fy wayland.Fixed) {

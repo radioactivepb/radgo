@@ -232,7 +232,7 @@ func TestLateFailure(t *testing.T) {
 	if n, err := s.look(failsLate{d}); n != 0 || err == nil {
 		t.Errorf("%d frames are drawn, error %v", n, err)
 	}
-	if op, _, err := readMessage(r); op != sayLost || err != nil {
+	if op, _, err := readMessage(r, maxSaid); op != sayLost || err != nil {
 		t.Errorf("the helper says %d, %v", op, err)
 	}
 }

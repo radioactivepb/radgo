@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
@@ -15,7 +17,14 @@ const ifFileChooser = "org.freedesktop.portal.FileChooser"
 
 // Filter is a named file type for a file dialog; a file matches when it
 // matches any of the glob patterns (such as "*.png", case-sensitive) or
-// MIME types (such as "image/png" or "image/*").
+// MIME types (such as "image/png" or "image/*"). A Filter with neither
+// matches every file (the portal itself refuses an empty one).
+//
+// KDE's dialog (Plasma 5.27) takes either patterns or MIME types: when
+// any of the filters names a MIME type, it shows one list of all the
+// MIME types and drops the patterns of every filter, and it does not
+// know wildcards such as "image/*". To be shown right there, give all
+// filters patterns only, or all of them exact MIME types.
 type Filter struct {
 	Name     string
 	Patterns []string
@@ -29,6 +38,9 @@ func (f Filter) value() []any {
 	}
 	for _, m := range f.MIMEs {
 		rules = append(rules, []any{uint32(1), m})
+	}
+	if rules == nil {
+		rules = []any{[]any{uint32(0), "*"}}
 	}
 	return []any{f.Name, rules}
 }
@@ -71,7 +83,8 @@ type FileOptions struct {
 	// (-1 or out of range for the portal's choice). Zero picks the
 	// first filter.
 	Filter int
-	// Folder is the folder to start in.
+	// Folder is the folder to start in. KDE's dialog (Plasma 5.27)
+	// ignores it for OpenFolder.
 	Folder string
 	// Multiple lets the user choose more than one file (OpenFile) or
 	// folder (OpenFolder). SaveFile ignores it.
@@ -174,7 +187,9 @@ func (p *Portal) OpenFolder(ctx context.Context, o *FileOptions) (*FileResult, e
 
 // SaveFile asks the user where to save a file. name is the suggested
 // file name; file, if set, is an existing file being saved again
-// ("Save As"), which also sets the starting folder.
+// ("Save As"), which also sets the starting folder. With file and no
+// name the file's own name is suggested. With file, GNOME and GTK show
+// the file's name whatever name says.
 func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string) (*FileResult, error) {
 	if o == nil {
 		o = &FileOptions{}
@@ -185,6 +200,12 @@ func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string
 	}
 	if file != "" {
 		opts["current_file"] = cstring(file)
+		// KDE's dialog (5.27), given only the file, suggests its name
+		// without the extension. A name that is not UTF-8 cannot go in a
+		// D-Bus string; the dialog then works from the file alone.
+		if base := filepath.Base(file); name == "" && utf8.ValidString(base) {
+			opts["current_name"] = base
+		}
 	}
 	res, err := p.request(ctx, ifFileChooser, "SaveFile", "ssa{sv}", opts, o.Parent, o.Title)
 	if err != nil {

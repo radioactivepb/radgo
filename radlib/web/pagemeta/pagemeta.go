@@ -111,8 +111,9 @@ var ErrNotHTML = errors.New("pagemeta: not an HTML document")
 // Page is the metadata of one page. Fields the page does not provide
 // are empty. URL fields are absolute when the page URL was known.
 type Page struct {
-	// URL is the page URL the relative URLs were resolved against
-	// (after redirects, for Fetch), before any <base href>.
+	// URL is the page URL the relative URLs were resolved against (after
+	// redirects, for Fetch), before any <base href>, without a user name
+	// and password.
 	URL string
 
 	Title       string
@@ -189,12 +190,15 @@ func (p *Page) Image() *Media {
 // FromDocument reads the metadata from a parsed document. pageURL is the
 // page's URL, used to resolve relative URLs and for the /favicon.ico
 // fallback; with nil, relative URLs are kept as written and no fallback
-// is added. Use it when the document is already parsed; it does not
-// stop at <body>.
+// is added. A user name and password in pageURL are left out of Page.URL and
+// of the links resolved against it. Use it when the document is already
+// parsed; it does not stop at <body>.
 func FromDocument(doc *html.Node, pageURL *url.URL) *Page {
 	c := collector{page: &Page{}, base: standardURL(pageURL), pageURL: standardURL(pageURL)}
 	if pageURL != nil {
-		c.page.URL = pageURL.String()
+		u := *pageURL
+		u.User = nil
+		c.page.URL = u.String()
 	}
 	c.run(doc)
 	return c.page
@@ -230,7 +234,9 @@ type secureURL struct {
 }
 
 // standardURL converts u to the URL Standard's form, which is what
-// browsers resolve against; nil when there is none.
+// browsers resolve against; nil when there is none. It leaves out a user
+// name and password: they are for fetching the page or manifest, and would
+// end up in every link of it.
 func standardURL(u *url.URL) *weburl.URL {
 	if u == nil {
 		return nil
@@ -239,6 +245,7 @@ func standardURL(u *url.URL) *weburl.URL {
 	if err != nil {
 		return nil
 	}
+	w.Username, w.Password = "", ""
 	return w
 }
 
@@ -298,7 +305,7 @@ func (c *collector) run(doc *html.Node) {
 	}
 	if pu := c.pageURL; !c.hasIconLink && pu != nil && (pu.Scheme == "http" || pu.Scheme == "https") && len(p.Icons) < MaxItems {
 		u := pu.Clone()
-		u.Username, u.Password, u.Path, u.Query, u.Fragment = "", "", []string{"favicon.ico"}, nil, nil
+		u.Path, u.Query, u.Fragment = []string{"favicon.ico"}, nil, nil
 		p.Icons = append(p.Icons, Icon{URL: u.String(), Rel: "fallback", Type: "image/x-icon"})
 	}
 }

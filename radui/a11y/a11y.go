@@ -782,10 +782,12 @@ type Options struct {
 	// stop listening. On Linux it runs on one of the adapter's
 	// goroutines, which may not be the one OnRequest runs on, and may
 	// run at the same time as OnRequest; on macOS it runs on the main
-	// thread, from inside Active; on Windows on the goroutine OnRequest
-	// runs on, once, when a client first asks for a window. The rule for OnRequest applies: do
-	// not call Close or Remove from it, and do not block waiting for
-	// the goroutine that calls them.
+	// thread, from inside Active or while the window package polls, also
+	// when the app waits for events: Poll returns only for an event, so
+	// post one (window.App.Post) to be woken. On Windows it runs on the
+	// goroutine OnRequest runs on, once, when a client first asks for a
+	// window. The rule for OnRequest applies: do not call Close or Remove
+	// from it, and do not block waiting for the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
 	// window.Window.Native does, or 0 if there is none. macOS and

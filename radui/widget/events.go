@@ -22,7 +22,7 @@ const (
 	PointerDown                      // a button went down
 	PointerUp                        // a button went up
 	PointerScroll                    // wheel or touchpad scroll; see Scroll
-	PointerCancel                    // a capture ended without a release (the widget was removed)
+	PointerCancel                    // a capture ended without a release (the widget was removed, or the press became a scroll or a drag)
 	// PointerScrollEnd says that fingers left the touchpad: a widget that
 	// scrolls on by itself (kinetic scrolling) starts then, unless
 	// Momentum is set. It has no Scroll, and widgets that do not scroll
@@ -34,6 +34,11 @@ const (
 
 // PointerEvent is pointer input. Pos is in the receiving widget's
 // coordinates: (0, 0) is its top left corner.
+//
+// A finger is the pointer too. In a view that scrolls, its PointerDown
+// comes once it is clear that it does not scroll: when it has rested for
+// a moment, drags, or lifts, with the PointerUp right after. A swipe
+// that then scrolls after all ends the press with a PointerCancel.
 type PointerEvent struct {
 	// Kind says what happened and Pos where. Button is the button that
 	// went down or up (PointerDown and PointerUp), zero otherwise; Mods

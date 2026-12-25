@@ -123,6 +123,12 @@ func (c *conv) paintBox(p *Path, e *Element, s *cascade.Style, bbox gfx.Rect) {
 		}
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
+			if ident(s, "vector-effect") == "non-scaling-stroke" {
+				p.fixedStroke, c.fixedStrokes = true, true
+				if e != nil {
+					_, p.fixedDash = e.attr("pathLength")
+				}
+			}
 			if len(st.Dash) > 0 && p.Data != nil {
 				// A few bytes can ask for very many dashes.
 				c.spendN(int(measure(p.Data).dashes(p.Stroke)) / 64)
@@ -187,10 +193,13 @@ func scalePathLength(st *gfx.StrokeStyle, e *Element, data *gfx.Path) {
 	}
 	if pl == 0 {
 		// An infinite scale: the first dash (or gap) covers the path.
-		if st.Dash[0] > 0 {
+		switch {
+		case st.Dash[0] > 0:
 			st.Dash = nil
-		} else {
+		case st.Cap == gfx.ButtCap:
 			st.Width = 0
+		default: // the caps of the first dash
+			st.Dash, st.DashOffset = []float64{0, 2 * (pathLength(data) + 1)}, 0
 		}
 		return
 	}
@@ -264,7 +273,11 @@ func (c *conv) strokeStyle(s *cascade.Style) gfx.StrokeStyle {
 	var dash []float64
 	sum := 0.0
 	valid := true
-	for _, v := range s.Value("stroke-dasharray") {
+	dashes := s.Value("stroke-dasharray")
+	if !c.spendN(len(dashes) / repeatValues) {
+		dashes = nil
+	}
+	for _, v := range dashes {
 		switch v.Type {
 		case css.Whitespace, css.Comma:
 			continue
@@ -300,7 +313,8 @@ func (c *conv) paintValue(vs []css.Value, s *cascade.Style, bbox gfx.Rect) (Pain
 	case v.Type == css.Ident && strings.EqualFold(v.Value, "none"):
 		return nil, true
 	case v.Type == css.Ident && (strings.EqualFold(v.Value, "context-fill") || strings.EqualFold(v.Value, "context-stroke")):
-		return c.contextPaint(strings.EqualFold(v.Value, "context-stroke")), true
+		p := c.contextPaint(strings.EqualFold(v.Value, "context-stroke"), s)
+		return p, true
 	case v.Type == css.URL || v.IsFunction("url"):
 		href := v.Value
 		if v.Type == css.Function {
@@ -332,25 +346,6 @@ func (c *conv) paintValue(vs []css.Value, s *cascade.Style, bbox gfx.Rect) (Pain
 		return Color{col}, true
 	}
 	return nil, false
-}
-
-// contextPaint is the paint of the element a marker or use is drawn
-// for (context-fill, context-stroke).
-func (c *conv) contextPaint(stroke bool) Paint {
-	c.ctxUsed = true
-	if c.ctxPath == nil {
-		return nil
-	}
-	if stroke {
-		if c.ctxPath.Stroke != nil {
-			return c.ctxPath.Stroke.Paint
-		}
-		return nil
-	}
-	if c.ctxPath.Fill != nil {
-		return c.ctxPath.Fill.Paint
-	}
-	return nil
 }
 
 // maxHrefChain is the most elements of a paint server's href chain that
@@ -391,18 +386,28 @@ func chainAttr(chain []*Element, name string) (string, *Element, bool) {
 	return "", nil, false
 }
 
-// chainTransform finds a transform attribute along an href chain. An
-// invalid value counts as not set, so the next element's applies (as
-// in browsers).
-func chainTransform(chain []*Element, name string) (gfx.Affine, bool) {
+// chainTransform finds the transform of a paint server along its href
+// chain: the CSS property, or the attribute of the given name. An empty or
+// invalid attribute counts as not set, so the next element's applies (as in
+// browsers). ok is false when the paint server cannot paint because the
+// transform flattens it.
+func (c *conv) chainTransform(chain []*Element, attr string, box gfx.Rect) (m gfx.Affine, ok bool) {
 	for _, e := range chain {
-		if v, ok := e.attr(name); ok {
-			if t, ok := ParseTransform(v); ok {
-				return t, true
-			}
+		if v, _ := e.attr(attr); strings.TrimSpace(v) == "" && !hasDeclared(c.docStyle(e), "transform") {
+			continue
+		}
+		if t, ok := c.namedTransform(e, c.docStyle(e), attr, box); ok {
+			return t, t.A*t.D-t.B*t.C != 0
 		}
 	}
-	return gfx.Identity, false
+	return gfx.Identity, true
+}
+
+// hasDeclared reports whether a style rule or the style attribute, not a
+// presentation attribute, sets a property.
+func hasDeclared(s *cascade.Style, name string) bool {
+	d := s.Declared(name)
+	return d != nil && d.Source != cascade.FromHint
 }
 
 // server resolves a paint server for a shape with the given bounding
@@ -414,18 +419,16 @@ func (c *conv) server(e *Element, bbox gfx.Rect) (Paint, bool) {
 	case e.is("pattern"):
 		// Patterns are shared like clip paths and masks.
 		key := fxKey{e, bbox, c.viewport()}
-		if c.ctxPath == nil {
-			if r, ok := c.patternMemo[key]; ok {
-				return r.p, r.ok
-			}
+		if r, ok := c.patternMemo[key]; ok {
+			return r.p, r.ok
 		}
-		p, ok := c.pattern(e, bbox)
-		if c.ctxPath == nil {
-			if c.patternMemo == nil {
-				c.patternMemo = map[fxKey]paintResult{}
-			}
-			c.patternMemo[key] = paintResult{p, ok}
+		var p Paint
+		var ok bool
+		c.withoutContext(func() { p, ok = c.pattern(e, bbox) })
+		if c.patternMemo == nil {
+			c.patternMemo = map[fxKey]paintResult{}
 		}
+		c.patternMemo[key] = paintResult{p, ok}
 		return p, ok
 	}
 	return nil, false
@@ -511,15 +514,16 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 	if bboxUnits && (bbox.W == 0 || bbox.H == 0) {
 		return nil, false
 	}
-	m := gfx.Identity
-	if t, ok := chainTransform(chain, "gradientTransform"); ok {
-		ref := gfx.Rect{W: 1, H: 1}
-		if !bboxUnits {
-			vp := c.viewport()
-			ref = gfx.Rect{W: vp.W, H: vp.H}
-		}
-		m = c.aroundOrigin(t, c.docStyle(e), ref, false)
+	ref := gfx.Rect{W: 1, H: 1}
+	if !bboxUnits {
+		vp := c.viewport()
+		ref = gfx.Rect{W: vp.W, H: vp.H}
 	}
+	m, ok := c.chainTransform(chain, "gradientTransform", ref)
+	if !ok {
+		return nil, false
+	}
+	m = c.aroundOrigin(m, c.docStyle(e), ref, false)
 	if bboxUnits {
 		m = m.Then(gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y})
 	}
@@ -691,15 +695,16 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	if r.W <= 0 || r.H <= 0 {
 		return nil, false
 	}
-	m := gfx.Identity
-	if t, ok := chainTransform(chain, "patternTransform"); ok {
-		vp := c.viewport()
-		ref := gfx.Rect{W: vp.W, H: vp.H}
-		if bboxUnits {
-			ref = bbox
-		}
-		m = c.aroundOrigin(t, s, ref, false)
+	vp := c.viewport()
+	ref := gfx.Rect{W: vp.W, H: vp.H}
+	if bboxUnits {
+		ref = bbox
 	}
+	m, ok := c.chainTransform(chain, "patternTransform", ref)
+	if !ok {
+		return nil, false
+	}
+	m = c.aroundOrigin(m, s, ref, false)
 	var content *Element
 	for _, p := range chain {
 		if len(p.Children) > 0 {
@@ -710,6 +715,9 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	root := &Group{Transform: gfx.Translate(r.X, r.Y), Opacity: 1}
 	var vbOwner *Element
 	for _, p := range chain {
+		if viewBoxDisables(p) {
+			return nil, true
+		}
 		if _, ok := parseViewBox(p); ok {
 			vbOwner = p
 			break

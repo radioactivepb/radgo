@@ -24,14 +24,15 @@
 // same second (section 8.8.2.2). Without a validator there is no resume:
 // the download starts over, and a failed one leaves no ".part" file. It
 // also starts over when the ".part" file came from another URL, since two
-// servers can use the same validator for different files; the query does
-// not count, so a signed link that is new each time still resumes.
+// servers can use the same validator for different files. A URL that differs
+// only in the query is continued by a strong ETag, so a signed link that is
+// new each time still resumes, but not by a date.
 //
 // A validator is only as good as the server's: two versions of a file that
 // it gives the same ETag, date and size are joined. nginx makes its ETag
 // from the size and the modification time in whole seconds. The same goes for
 // two files of one path that differ only in the query, such as /get?id=1 and
-// /get?id=2, if the server gives them the same validator and size. Give
+// /get?id=2, if the server gives them the same strong ETag. Give
 // Options.Integrity or Sum where that matters.
 //
 // Network errors and transient statuses (408, 429, 5xx) are retried with

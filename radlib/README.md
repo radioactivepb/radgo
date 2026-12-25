@@ -182,7 +182,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 | `net/netrc` | Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) read as curl reads them: the first machine or default entry that applies and gives a login or password; quoted tokens; macro definitions skipped. Contributed from gurl. |
 | `net/jsonrpc` | JSON-RPC 2.0 over a byte stream with `Content-Length` framing, as language servers speak it: calls, notifications, requests from the other side, cancellation and message size limits. |
-| `net/retry` | **Experimental.** Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
+| `net/retry` | Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
 | `net/download` | **Experimental.** Downloads a URL into a file over `net/http`: resumes an interrupted download, verifies it (Subresource Integrity or any hash), publishes only the whole file, retries, limits bandwidth and reports progress. |
 | `net/sysproxy` | **Experimental.** Picks the HTTP proxy from the desktop's own settings (the XDG portal, KDE, GNOME, Windows, macOS), for `http.Transport.Proxy`. |
 
@@ -1376,6 +1376,7 @@ How each area was verified beyond its unit tests:
 | `media` | The package example only; formats are in the `media/matroska`, `media/mp4` and `media/ogg` rows. |
 | `net/netrc` | curl 8.23.0's netrc test cases (`curl_test.go`), except those that pick an entry by user name, which the package has no call for. 6,000 random files gave the same login and password as curl 8.23.0, apart from the documented comment after other tokens and one comment line inside a quoted value. Fuzzed. |
 | `auth/sasl` | The exchanges printed in RFC 2195, 4616, 4954, 5034, 7628 and 9051; Dovecot 2.3.21 accepts every mechanism, with and without an initial response, and refuses a wrong secret (`dovecot_test.go`, run by setting `RADLIB_SASL_DOVECOT`), its OAuth tokens checked by a local stand-in for a token server. Not run against Google or Microsoft. Fuzzed. |
+| `net/retry` | The limiter lets through and waits exactly as `golang.org/x/time/rate` v0.16.0 does on 800,000 random calls without cancelled waits; with them it gives back less (only the last waiter's tokens), and no window of 20,000 random schedules passes rate and burst, where x/time's refund passes them in some. RFC 9110's Retry-After examples and HTTP date forms; backoff ceilings and full jitter against the formula with a fake clock. Fuzzed. |
 
 The SSH and HTTP/3 interop tests need a reference server and skip unless
 `SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.

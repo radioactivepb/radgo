@@ -38,7 +38,7 @@ Time and randomness can be replaced through [Clock](<#Clock>) and [Options.Rand]
 
 ### Status
 
-Experimental: new in 0.3 (radlib \#466). Checked by its own tests with a fake clock; not yet compared with another implementation or used by an app.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -552,7 +552,7 @@ Wait is WaitN(ctx, 1).
 func (l *Limiter) WaitN(ctx context.Context, n int) error
 ```
 
-WaitN waits until n tokens are available and takes them. It returns [ErrExceedsBurst](<#ErrExceedsBurst>) if n is larger than the burst, or ctx.Err() if ctx is done before the tokens are, in which case the tokens are given back. n \<= 0 returns at once (with ctx.Err() if ctx is done).
+WaitN waits until n tokens are available and takes them. It returns [ErrExceedsBurst](<#ErrExceedsBurst>) if n is larger than the burst, or ctx.Err() if ctx is done before the tokens are. The tokens of a wait that ctx ended are given back when nobody has queued behind it. Otherwise those behind keep their times and the tokens are lost: handing them to a later caller could let more through than rate and burst allow. n \<= 0 returns at once (with ctx.Err() if ctx is done).
 
 <a name="LimiterOptions"></a>
 ## type LimiterOptions

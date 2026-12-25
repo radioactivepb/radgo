@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"testing"
@@ -206,5 +207,86 @@ func TestListOfMoveSetItems(t *testing.T) {
 		if got := l.SelectedItems(); !slices.Equal(got, []string{c.want}) || l.Item(l.cursor) != c.want {
 			t.Errorf("set %v: selected %v, cursor %q, want %s", c.set, got, l.Item(l.cursor), c.want)
 		}
+	}
+}
+
+// folderTree is a Reorderable tree of an open folder A, holding a1 and
+// the open folder a2, and a leaf B.
+func folderTree(t *testing.T) (*Tree[string], *Root) {
+	t.Helper()
+	kids := map[string][]string{"A": {"a1", "a2"}, "a2": {"x"}}
+	tr := NewTree([]string{"A", "B"}, func(s string) []string { return kids[s] }, func(s string) string { return s })
+	tr.Reorderable = true
+	r, _ := newTestRoot(t, 300, 300, tr)
+	tr.SetExpanded("A", true)
+	tr.SetExpanded("a2", true) // A a1 a2 x B
+	r.Layout()
+	return tr, r
+}
+
+func TestTreeMoveNotIntoItself(t *testing.T) {
+	drag := func(tr *Tree[string], r *Root, from, to int, f float64) {
+		y0, h := tr.rowSpan(from)
+		y, _ := tr.rowSpan(to)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 100, Y: y0 + h/2})
+		move(r, 100, y+f*h-1)
+		move(r, 100, y+f*h)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 100, Y: y + f*h})
+	}
+	moves := func(tr *Tree[string], into *[]string) {
+		tr.OnMove = func(rows []int, to int) {
+			p, top, i := tr.DropPlace(DropAt{Index: to})
+			*into = append(*into, fmt.Sprintf("%s %q %v %d", tr.Node(rows[0]), p, top, i))
+		}
+	}
+
+	// Alt+Down goes past all of an open folder.
+	tr, r := folderTree(t)
+	var got []string
+	moves(tr, &got)
+	tr.Focus()
+	tr.Select(0)
+	press(r, window.KeyDown, window.ModAlt)
+	tr.Select(2) // a2, over x: on to after B
+	press(r, window.KeyDown, window.ModAlt)
+	if want := []string{`A "" true 2`, `a2 "" true 2`}; !slices.Equal(got, want) {
+		t.Fatalf("Alt+Down moved %q, want %q", got, want)
+	}
+
+	// A drag offers no gap among what is in the folder, to the list's own
+	// reorder or to drag and drop.
+	for _, dnd := range []bool{false, true} {
+		for _, f := range []float64{0.02, 0.5, 0.98} {
+			for to := 1; to <= 3; to++ {
+				if to == 3 && f > 0.25 {
+					continue // past x: after all of A
+				}
+				tr, r = folderTree(t)
+				got = nil
+				moves(tr, &got)
+				if dnd {
+					tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+					tr.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragMove }
+					tr.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) {
+						t.Errorf("row %d at %v: dropped %+v into the moved folder", to, f, at)
+					}
+				}
+				drag(tr, r, 0, to, f)
+				if got != nil {
+					t.Errorf("drag and drop %v, row %d at %v: moved %q", dnd, to, f, got)
+				}
+			}
+		}
+	}
+
+	// A copy of a folder into itself is the app's to take or not.
+	tr, r = folderTree(t)
+	var copied []DropAt
+	tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+	tr.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	tr.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) { copied = append(copied, at) }
+	drag(tr, r, 0, 1, 0.5)
+	if len(copied) != 1 || copied[0] != (DropAt{Index: 1, On: true}) {
+		t.Errorf("copy drop: %v", copied)
 	}
 }

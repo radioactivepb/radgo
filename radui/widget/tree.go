@@ -32,6 +32,11 @@ import (
 // indented to the depth the drop goes in, and DropPlace says which
 // node's children a drop between rows goes among.
 //
+// In a Reorderable tree a node cannot be moved into itself: neither a
+// drag nor Alt+Up and Alt+Down offers a place among what is in a moved
+// node, and Alt+Down on an open node goes past all of it. (OnDragOver may
+// still take such a place for a copy, window.DragCopy.)
+//
 // With Checkable set each row has a check box after its arrow, for
 // choosing parts of the hierarchy (components to install, folders to
 // back up). Checking a node checks everything inside it, loaded or not;
@@ -113,6 +118,12 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 		return out
 	}
 	t.byNode = true
+	t.parentHook = func(i int) int {
+		if i < 0 || i >= len(t.flat) {
+			return -1
+		}
+		return t.flat[i].parent
+	}
 	t.followHook = func(rows []int, to, _ int) func() (int, bool) { return t.followMove(rows, to) }
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {

@@ -24545,6 +24545,8 @@ Keyboard: as List, plus Right expands (or moves to the first child) and Left col
 
 In a right\-to\-left layout (Base.Direction) rows are indented from the right, the expander arrow of a closed node points left, and Left expands while Right collapses.
 
+In a Reorderable tree a node cannot be moved into itself: neither a drag nor Alt\+Up and Alt\+Down offers a place among what is in a moved node, and Alt\+Down on an open node goes past all of it. (OnDragOver may still take such a place for a copy, window.DragCopy.)
+
 Rows drag and take drops as a List's do (OnDragStart, OnDragOver, OnDrop, with row indices; Node names a row's node). A drag of its rows carries the dragged nodes, a []N, as Drag.Items when OnDragStart leaves Items nil: rows move during a drag, so the row indices given to OnDragStart are good only there. A closed node opens when a drag rests on it, the drop line between rows is indented to the depth the drop goes in, and DropPlace says which node's children a drop between rows goes among.
 
 With Checkable set each row has a check box after its arrow, for choosing parts of the hierarchy (components to install, folders to back up). Checking a node checks everything inside it, loaded or not; a node shows mixed (CheckMixed) while only some of what is inside it is checked, and checked or unchecked once all its children agree. A click on the box or Space toggles it (a mixed node becomes checked); CheckedNodes reads the result. Checks are kept by node, so each node should appear once in the hierarchy. A check remembers the node's ancestors as they were when it was made: after nodes with checks below them move or go away, call ClearChecks (and check again) so that no row shows mixed for a node that is no longer there.

@@ -67,7 +67,15 @@ func TestWindowsKeyText(t *testing.T) {
 		}
 	}()
 	evs := poll(300 * time.Millisecond)
-	<-done
+	// The size messages are answered only while the app polls.
+	for open := true; open; {
+		select {
+		case <-done:
+			open = false
+		default:
+			evs = append(evs, poll(10*time.Millisecond)...)
+		}
+	}
 	want := ""
 	for range 10 {
 		want += "1123"

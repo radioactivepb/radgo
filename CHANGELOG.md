@@ -14,9 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.5.3)
+## 0.5.3 (2026-12-25)
 
-Branch `main`: fixes only.
+Release notes: [release/v0.5.3-notes.md](release/v0.5.3-notes.md).
 
 NOTICE had left out the notices of X.Org's keysym headers, whose names and values every RadUI program on Linux includes. Ship the new NOTICE with your program.
 

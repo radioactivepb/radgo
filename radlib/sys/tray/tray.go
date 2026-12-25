@@ -83,7 +83,7 @@
 // a menu. GNOME also asks for the menu once as it loads it, with nothing
 // opened, so OnMenu(true) runs then and OnMenu(false) a second later.
 // Such an OnMenu(false) runs on another goroutine and can run beside
-// other callbacks.
+// other callbacks. All that can happen before New has returned.
 //
 // On macOS, OnMenu runs on a goroutine of the tray's own, not from Poll,
 // after the menu began to show. Of the Tray's methods it may call only

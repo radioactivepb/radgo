@@ -467,6 +467,9 @@ func (f *Flex) Paint(p *Painter) {
 		if w <= 0 {
 			w = p.Theme.BorderWidth
 		}
+		// No thicker than half the box, so that it stays inside a
+		// container squeezed thinner than its line.
+		w = min(w, f.rect.W/2, f.rect.H/2)
 		p.StrokeRound(f.Bounds(), f.Radius, w, f.BorderColor)
 	}
 }

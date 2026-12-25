@@ -96,3 +96,23 @@ func TestOnSuggestionChangesField(t *testing.T) {
 		}
 	}
 }
+
+// A list OnSuggestion opens again closes when the field then takes the
+// suggestion, whose ranges would be of the old text; it stays when the
+// field takes nothing, such as to look into a folder.
+func TestOnSuggestionReopens(t *testing.T) {
+	for _, insert := range []bool{false, true} {
+		f := NewTextField("")
+		f.Suggest = func(string, int) []Suggestion { return []Suggestion{{Text: "width"}} }
+		r, _ := newTestRoot(t, 400, 600, Column(f))
+		f.Focus()
+		typeText(r, "wi")
+		r.Frame()
+		f.OnSuggestion = func(Suggestion) bool { f.querySuggest(); return insert }
+		press(r, window.KeyDown, 0)
+		press(r, window.KeyEnter, 0)
+		if f.suggestOpen() == insert {
+			t.Errorf("insert %v: list open %v", insert, f.suggestOpen())
+		}
+	}
+}

@@ -48,6 +48,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Added
 
+- doc/pdf: `Reader.ReadStreamInfo` returns what `ReadStream` does, the stored length, what each filter read and wrote, and whether its data was cut short, damaged or failed its checksum (#617, #618); its `ReadOptions.MaxStreamSize` and `ImageOptions.MaxStreamSize` set a stream limit for one call (#619).
+- image/tiff: `Page` has `Orientation`, `Reduced`, `Mask`, `HasSubIFDs`, `DNG` and, Experimental, `Camera` (#624).
+- image/exif: `Orient` keeps an `*image.Gray` and `*image.Gray16` as they are (#623).
 - sys/serial (#631): `Options.RS485` (Experimental) makes RTS the transmit enable of an RS-485 adapter.
 - image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
 - text/vt/keys (Experimental, #594): `Code.Main` gives the main block's key for one of the keypad that navigates; widget/terminal/keymap: `WindowKey` gives the `window.Key` for a `keys.Code`.
@@ -93,6 +96,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- window (macOS): `SystemButtons` is empty in full screen, so `TitleBar` no longer leaves room for buttons that are not there.
 - window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
 - widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).
 - widget (right to left): `SettingsView`'s sidebar no longer draws Hebrew or Arabic page titles at the far edge, and on macOS a `TitleBar` no longer puts its end items under the close, minimize and zoom buttons.

@@ -132,7 +132,7 @@ SearchPath returns the directories that hold icon themes, in lookup order: \$XDG
 func UserTheme(ctx context.Context) string
 ```
 
-UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal for GNOME's setting and then KDE's, then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME and then \$XDG\_CONFIG\_DIRS. When \$XDG\_CURRENT\_DESKTOP names KDE, it asks for KDE's setting first and reads kdeglobals, in all those folders, before any GTK file. When none names a theme it returns "breeze" on KDE Plasma and "Adwaita" on GNOME (their defaults, which they do not store) and "hicolor" elsewhere. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
+UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal for GNOME's setting and then KDE's, then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME and then \$XDG\_CONFIG\_DIRS. When \$XDG\_CURRENT\_DESKTOP names KDE, the order is instead: the portal's KDE setting, kdeglobals in all those folders, the portal's GNOME setting, the GTK files. When none names a theme it returns "breeze" on KDE Plasma and "Adwaita" on GNOME (their defaults, which they do not store) and "hicolor" elsewhere. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
 
 <a name="Theme"></a>
 ## type Theme

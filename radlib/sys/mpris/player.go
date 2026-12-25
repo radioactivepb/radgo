@@ -747,7 +747,7 @@ func (p *Player) openURI(uri string) error {
 		}
 	}
 	if err := o.OnOpenURI(uri); err != nil {
-		return &dbus.CallError{Name: dbus.ErrNameFailed, Message: err.Error()}
+		return refused(err)
 	}
 	return nil
 }

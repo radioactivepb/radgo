@@ -99,6 +99,9 @@ func fullOptions(r *recorder) *Options {
 			if strings.Contains(uri, "bad") {
 				return errors.New("cannot open")
 			}
+			if strings.Contains(uri, "denied") {
+				return &dbus.CallError{Name: "org.freedesktop.DBus.Error.AccessDenied", Message: "no"}
+			}
 			r.add("open " + uri)
 			return nil
 		},
@@ -257,6 +260,10 @@ func TestMethods(t *testing.T) {
 	}
 	if err := call(playerIface, "OpenUri", "s", "https://bad"); err == nil || !strings.Contains(err.Error(), "cannot open") {
 		t.Fatalf("OnOpenURI error not passed back: %v", err)
+	}
+	var ce *dbus.CallError
+	if err := call(playerIface, "OpenUri", "s", "https://denied"); !errors.As(err, &ce) || ce.Name != "org.freedesktop.DBus.Error.AccessDenied" {
+		t.Fatalf("OnOpenURI CallError not sent as it is: %v", err)
 	}
 
 	// Writable properties call back and take the value.

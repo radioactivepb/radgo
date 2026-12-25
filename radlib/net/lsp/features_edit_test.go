@@ -356,3 +356,40 @@ func TestApplyLongLine(t *testing.T) {
 		t.Error("a range that ends before it starts was taken")
 	}
 }
+
+// splitEdit's edits give the new text whatever it changes: white space,
+// line ends, lines that come and go, a missing last line end.
+func TestSplitEditRandom(t *testing.T) {
+	words := []string{"a", "bb", "é", "👍", "=", " ", "  ", "\t", "\r", "\n", "\r\n", "\n\n", "x\xff"}
+	for seed := range uint64(3000) {
+		r := rand.New(rand.NewPCG(seed, 3))
+		text := func(n int) string {
+			var sb strings.Builder
+			for range n {
+				sb.WriteString(words[r.IntN(len(words))])
+			}
+			return sb.String()
+		}
+		head, old, tail := text(r.IntN(3)), text(1+r.IntN(30)), text(r.IntN(3))
+		new := old
+		for range r.IntN(8) {
+			i := r.IntN(len(new) + 1)
+			j := min(len(new), i+r.IntN(5))
+			new = strings.ToValidUTF8(new[:i], "") + text(r.IntN(4)) + strings.ToValidUTF8(new[j:], "")
+		}
+		if new == "" {
+			continue
+		}
+		b := buffer.NewString(head + old + tail)
+		es := splitEdit(b.Snapshot(), buffer.Edit{Off: len(head), Len: len(old), Text: []byte(new)})
+		if err := checkOverlap(es); err != nil {
+			t.Fatalf("seed %d: %v: %q to %q: %+v", seed, err, old, new, es)
+		}
+		if err := b.Apply(es); err != nil {
+			t.Fatalf("seed %d: %v: %q to %q: %+v", seed, err, old, new, es)
+		}
+		if got := b.String(); got != head+new+tail {
+			t.Fatalf("seed %d: %q to %q gives %q", seed, old, new, got)
+		}
+	}
+}

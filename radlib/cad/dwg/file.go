@@ -191,8 +191,12 @@ func (b *builder) key(name string) string {
 // layerFor returns the layer handle for name, adding the layer (white,
 // ACI 7) if the drawing does not list it.
 func (b *builder) layerFor(name string) uint64 {
-	name = isheet.CleanName(name)
-	if name == "" {
+	// By the name as it is first: many entities can share a long one, and
+	// cleaning it costs as long as it is.
+	if h, ok := b.layers[b.key(name)]; ok {
+		return h
+	}
+	if name = isheet.CleanName(name); name == "" {
 		name = "0"
 	}
 	if h, ok := b.layers[b.key(name)]; ok {

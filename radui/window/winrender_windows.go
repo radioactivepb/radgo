@@ -131,11 +131,16 @@ func (ww *winWindow) renderPending() bool {
 	return startRender(ww) && !renderReady(ww)
 }
 
-// pollRender makes the window ready for a frame that waited for the card.
+// pollRender makes the window ready for a frame that waited for the card, and
+// has it drawn again if that was lost.
 func (ww *winWindow) pollRender() {
-	if ww.gpu.waiting && !ww.destroyed && renderReady(ww) && !ww.pace.waiting {
+	if ww.destroyed {
+		return
+	}
+	if renderPoll(ww) && !ww.pace.waiting {
 		ww.w.frameReady = true
 	}
+	ww.checkMissed() // the Renderer may only have learnt now what became of the last frame
 }
 
 // presentRender is present for a frame of the Renderer.

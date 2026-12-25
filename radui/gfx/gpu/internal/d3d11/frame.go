@@ -114,6 +114,16 @@ func (f *frame) recycle() {
 	}
 }
 
+// Import has a stream of a frame hold the first n bytes of mem. Submit copies
+// them, so nothing of mem is used after it.
+func (d *Device) Import(df *device.Frame, stream int, mem []byte, n int) error {
+	[...]*device.Stream{&df.Instances, &df.Paints, &df.Texels}[stream].Set(mem, n)
+	return nil
+}
+
+// Forget is for the memory of Import.
+func (d *Device) Forget([]byte) {}
+
 // Submit sends a frame off.
 func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 	d.mu.Lock()

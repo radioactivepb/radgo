@@ -35,7 +35,9 @@ func openTest(name string, _ func(string)) (device.Device, error) {
 
 func left(*testing.T) int { return 0 }
 
-func lose(_ *testing.T, d device.Device) { d.(*metal.Device).Lose(errors.New("a test took it away")) }
+func lose(_ *testing.T, d device.Device) {
+	d.(interface{ Lose(error) }).Lose(errors.New("a test took it away"))
+}
 
 func TestDisplayOff(t *testing.T) {
 	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
@@ -69,7 +71,7 @@ func newCocoaWindow(t *testing.T) *cocoaWindow {
 	w := &cocoaWindow{fixture: f}
 	s, err := f.d.newWindow(render.WindowOptions{}, func(card device.Device) (chain, error) {
 		w.chain = &cocoaChain{
-			card: card.(*testCard).Device.(*metal.Device), wake: f.d.wake,
+			card: card.(*testCard).Device.(cocoaCard), wake: f.d.wake,
 			show: func(s uintptr) { w.shown = append(w.shown, s) },
 		}
 		return w.chain, nil

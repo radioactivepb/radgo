@@ -57,15 +57,17 @@
 // # Untrusted drawings
 //
 // A drawing can hold any numbers. Memory is bounded: by the size of the
-// picture, and by the longest entity. Time grows with the number of entities
-// and vertices, and not with their size: what is out of the view is cut off,
-// after some four million dashes the rest of the lines are solid, and after
-// some eight million bytes of long texts the rest of them are grey bars. Still,
-// a drawing of millions of large entities takes a while, so set a deadline on
-// ctx, which ends the drawing between two entities, and within long ones,
-// though not while the canvas paints one large shape. An SVG grows with the drawing; bound
-// it in the writer. One far point is enough to make the rest tiny in a
-// picture that shows all.
+// picture, and by the longest entity. Time is bounded too. What is out of the
+// view is cut off, and after some four million dashes the rest of the lines
+// are solid. Painting has an allowance of a few seconds, which grows with the
+// picture and the number of entities: a small file can stand for so many
+// lines on top of each other that they would take many minutes. What goes
+// beyond it is left out, and so is, after some eight million bytes of long
+// texts, the lettering of the rest, which are grey bars. In both cases the
+// error wraps [ErrTooLarge]. A deadline on ctx ends a drawing sooner, between
+// two entities, and within long ones, though not while the canvas paints one
+// large shape. An SVG grows with the drawing; bound it in the writer. One far
+// point is enough to make the rest tiny in a picture that shows all.
 //
 // # Concurrency
 //

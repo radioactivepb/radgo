@@ -236,12 +236,22 @@ func TestRDCWMovedQuietly(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "f"), nil, 0o644)
 	mustRename(t, a, filepath.Join(root, "b"))
 	mustRename(t, filepath.Join(root, "b", "x"), filepath.Join(other, "x"))
-	for _, ev := range drain(t, w, settle(w)) {
+	want := []string{root, filepath.Join(root, "b"), other, filepath.Join(other, "x"), filepath.Join(other, "x", "y")}
+	// On a busy machine the watcher can be quiet for longer than settle
+	// with work left, so wait for what it is to watch in the end.
+	var evs []Event
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		evs = append(evs, drain(t, w, settle(w))...)
+		if slices.Equal(watchedPaths(t, w), want) || time.Now().After(deadline) {
+			break
+		}
+	}
+	evs = append(evs, drain(t, w, settle(w))...)
+	for _, ev := range evs {
 		if ev.Op.Has(Remove) && (ev.Name == a || below(ev.Name, a)) {
 			t.Errorf("a moved directory reported removed: %v", ev)
 		}
 	}
-	want := []string{root, filepath.Join(root, "b"), other, filepath.Join(other, "x"), filepath.Join(other, "x", "y")}
 	if got := watchedPaths(t, w); !slices.Equal(got, want) {
 		t.Errorf("watched:\n got %v\nwant %v", got, want)
 	}

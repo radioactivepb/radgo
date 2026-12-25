@@ -312,7 +312,7 @@ func TestLayoutTabOrder(t *testing.T) {
 	if err := Write(&b, sheetDrawing(drawing.Inches), nil); err != nil {
 		t.Fatal(err)
 	}
-	old := "AcDbLayout\n  1\nPage 3\n 70\n1\n 71\n1\n"
+	old := "AcDbLayout\n  1\nPage 3\n 70\n0\n 71\n1\n"
 	s := strings.Replace(b.String(), old, strings.TrimSuffix(old, "1\n")+"9\n", 1)
 	g, err := Read(strings.NewReader(s), nil)
 	if err != nil {

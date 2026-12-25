@@ -3407,7 +3407,11 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 // when that menu was opened by the press and the pointer has moved.
 func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 	lc := r.lastClick
-	if absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+	near := 5.0
+	if r.touch.upPos == p {
+		near = touchSlop // a finger's tap jitters more
+	}
+	if absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 		return false // a click: the menu stays open
 	}
 	target := r.hitTest(p)

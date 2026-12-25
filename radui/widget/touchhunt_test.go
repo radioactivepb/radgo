@@ -954,3 +954,22 @@ func TestTouchOutsideClosesMenuOverGlide(t *testing.T) {
 		t.Error("the menu stayed open")
 	}
 }
+
+// A tap that jitters down from a menu bar's title opens the menu and
+// picks nothing in it.
+func TestTouchJitterTapOpensMenu(t *testing.T) {
+	picked := 0
+	it := func(s string) *MenuItem { return &MenuItem{Label: s, Action: func() { picked++ }} }
+	mb := NewMenuBar().AddMenu("File", it("New"), it("Open"))
+	r, _ := newTestRoot(t, 300, 300, Column(mb))
+	f := &fingers{r: r}
+	b := mb.WindowRect()
+	x, y := b.X+15, b.Y+b.H-1
+	f.down_(1, x, y)
+	r.Layout()
+	f.move(1, x, y+9)
+	f.up(1, x, y+9)
+	if picked != 0 || len(r.layers) != 1 {
+		t.Errorf("picked %d, %d menus", picked, len(r.layers))
+	}
+}

@@ -97,8 +97,7 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: the file layout has no version yet, so it may still change.
 //
 // Checked with random operations against a Go map, and with a writer process
 // that is killed again and again, also while it builds indexes and migrates
@@ -107,6 +106,6 @@
 // them.
 //
 // The bucket layout is: 'r'+key for records, 'i'+id+value for index
-// entries and 'm'... for the schema's own records. Later versions read what this
-// one writes; tools should not build on more than that.
+// entries and 'm'... for the schema's own records; it is documented here
+// for tools, not as a promise.
 package table

@@ -47,6 +47,32 @@ func winNoExt(path string) bool {
 	return base != "" && (i < 0 || i == len(base)-1 || strings.Contains(base[i:], " "))
 }
 
+// winLooseFileURL is the path the shell reads from forms of a file: URL
+// that net/url refuses or splits in another way: file://C:\dir\x,
+// file:C:\dir\x, file:///C|/x, and a "%" that starts no escape. rest is what
+// follows "file:". A URL that names a server gives a UNC path.
+func winLooseFileURL(rest string) string {
+	rest, _, _ = strings.Cut(strings.ReplaceAll(rest, "/", `\`), "#")
+	p := strings.TrimLeft(rest, `\`)
+	if len(p) >= 2 && isLetter(p[0]) && (p[1] == ':' || p[1] == '|') {
+		p = p[:1] + ":" + p[2:]
+	} else if len(rest)-len(p) == 2 {
+		p = rest
+	}
+	var b strings.Builder
+	for i := 0; i < len(p); i++ {
+		if p[i] == '%' && i+2 < len(p) {
+			if s, err := url.PathUnescape(p[i : i+3]); err == nil {
+				b.WriteString(s)
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(p[i])
+	}
+	return b.String()
+}
+
 // winCheckSibling refuses a file for which the shell would start a program
 // beside it: "report" with a "report.exe" in the same folder. A folder
 // gets a "\" at its end, which leaves the shell nothing to add. A target
@@ -56,8 +82,11 @@ func winNoExt(path string) bool {
 func winCheckSibling(target string, stat func(string) (exists, dir bool)) (string, error) {
 	path := target
 	if len(target) > 5 && strings.EqualFold(target[:5], "file:") {
-		if u, err := url.Parse(target); err == nil {
-			path, _ = fileURLPath(u, "windows")
+		path = winLooseFileURL(target[5:])
+		if u, err := url.Parse(target); err == nil && u.Opaque == "" {
+			if p, _ := fileURLPath(u, "windows"); !strings.HasPrefix(p, `\\`) && !strings.Contains(p, "|") {
+				path = p
+			}
 		}
 	}
 	if !winNoExt(path) {

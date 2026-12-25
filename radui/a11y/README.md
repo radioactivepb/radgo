@@ -18,11 +18,13 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo. I
 
 Text.Runs, which is Experimental, says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. With a screen reader only part of this has been checked: on Windows 11 Narrator reported a document's heading with its level and a link in a paragraph (saying "link" once too often); Orca 51 said "link" for a link in a Markdown list item in object navigation only, and VoiceOver did not say that one. The text attributes have not been checked with a screen reader. Package widget's RichEditor gives its text this way.
 
+VoiceOver does not look into static text, so the macOS adapter shows a label (RoleLabel) that has links as its stretches of plain text and its links, one after another. Those stretches take no SetSelection request. A label that also has the keyboard focus, or takes it, or has a Description, is a group named by the whole text around them.
+
 Experimental, new in 0.7: a run also says where a picture is in the text (TextRun.Image), and each such picture is a child node (RoleImage) of the text's node, tied to its place as a link is. Linux gives the place as the picture's Hyperlink, Windows gives it as a child of the ranges that hold it and as their enclosing element when they hold nothing else, and macOS puts it in attributed strings as the attachment of its characters. No screen reader check of this has run yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1 and 51.0, from its source) says "link" after every entry there; Orca says a picture's name when its node is reached, not when it reads the line.
 
 ### Lists
 
-A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
+A RoleListItem's Pos and SetSize are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
 
 On Linux a link's words stay in the text they are in, as in GTK. So that Orca reads them once in flat review, the link node is related to that text as its label (AT\-SPI's label\-for), unless the text is a RoleLabel with a name, which Orca does not look inside, or has the link as a picture (U\+FFFC). A link's click action is named "jump" and every link in a text has it, also one that can't be followed, as Orca says a link without it as static text. A check box followed by a RoleLabel with the same name, or in a RoleListItem whose text is that name, is labelled by it, so that the name is not read twice; a link in such a list item is the label for the box. Orca releases before these rules (46, for one) still repeat the words in flat review.
 
@@ -32,7 +34,7 @@ Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a 
 
 Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems it has them for the rows in view, named by that text, else by what the row's widgets say.
 
-The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
+The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.SetSize, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
 
 ### Opening and the context
 
@@ -61,7 +63,7 @@ The adapter works out what a terminal (RoleTerminal) printed from one tree to th
 - what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
 - what is at the caret again after the size or the scroll position changed.
 
-On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. What is said is tested, on Windows against the package's fake UI Automation; neither has been heard yet with Narrator, NVDA or VoiceOver.
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -348,13 +350,13 @@ type Node struct {
     Value    *Value // sliders and progress bars
     Text     *Text  // text to go through (never set for RolePassword's content)
     Level    int    // heading level, or tree item depth from 1
-    // Row is which row of a list, tree or table the node is, from 1, and
-    // Rows how many there are, also counting those with no node because
-    // they are out of view; 0 when not known. The macOS adapter uses them
-    // for trees, tables and lists (see "Scrolling and tables"), and the
-    // Windows and Linux adapters give a list item's as its position in the
-    // list.
-    Row, Rows int
+    // Pos is the node's place in its list, tree or table, from 1, and
+    // SetSize how many there are, also counting those with no node
+    // because they are out of view; 0 when not known. The macOS adapter
+    // uses them for trees, tables and lists (see "Scrolling and tables"),
+    // and the Windows and Linux adapters give a list item's as its
+    // position in the list.
+    Pos, SetSize int
 
     // Refuses are the requests this node can't carry out although its
     // role, states and content suggest them. A client that asks is told
@@ -591,7 +593,7 @@ const (
 RequestKinds is a set of RequestKind values. The zero value is the empty set.
 
 ```go
-type RequestKinds uint16
+type RequestKinds uint64
 ```
 
 <a name="KindsOf"></a>
@@ -710,7 +712,7 @@ type Scroll struct {
 State is a set of state flags.
 
 ```go
-type State uint32
+type State uint64
 ```
 
 <a name="Focusable"></a>State values.

@@ -99,6 +99,9 @@ func (v validator) ifRange() string {
 }
 
 // matches reports whether a full response is for the same remote file as v.
+// A date is compared also when the response has an entity tag: v has none
+// when the server's tag was weak then, as Apache's is for a file written in
+// the last second.
 func (v validator) matches(resp *http.Response) bool {
 	w := validatorOf(resp)
 	if !v.ok() || (v.length >= 0 && w.length >= 0 && v.length != w.length) {
@@ -107,7 +110,29 @@ func (v validator) matches(resp *http.Response) bool {
 	if v.etag != "" {
 		return v.etag == w.etag
 	}
-	return w.etag == "" && v.lastModified == w.lastModified
+	return v.lastModified == w.lastModified
+}
+
+// conflicts reports whether a partial response shows that it is of another
+// version of the file than v: not every server honours If-Range.
+func (v validator) conflicts(resp *http.Response) bool {
+	w := validatorOf(resp)
+	if v.etag != "" {
+		return w.etag != "" && w.etag != v.etag
+	}
+	return v.lastModified != "" && w.lastModified != "" && w.lastModified != v.lastModified
+}
+
+// strongDate reports whether a response's Last-Modified can validate a
+// resume (RFC 9110, section 8.8.2.2): it lies before the response's Date.
+// Otherwise the file may change again within the second the date names.
+func strongDate(h http.Header) bool {
+	modified, err := http.ParseTime(h.Get("Last-Modified"))
+	if err != nil {
+		return false
+	}
+	sent, err := http.ParseTime(h.Get("Date"))
+	return err == nil && modified.Before(sent)
 }
 
 func (v validator) marshal() []byte {

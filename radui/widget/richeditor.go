@@ -953,7 +953,7 @@ func (e *RichEditor) Format() TextFormat {
 		return e.insFormat(a, a).f
 	}
 	// Pictures and raw HTML take no formats, so they do not count.
-	all, any := TextFormat(0xff), false
+	all, any := ^TextFormat(0), false
 	t := e.Text()
 	e.formatRanges(a, b, func(x, y int) {
 		pos := x

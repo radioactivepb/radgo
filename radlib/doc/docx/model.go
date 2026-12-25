@@ -177,6 +177,7 @@ type Run struct {
 // text's vertical alignment, and wrapping on one side only (it becomes
 // both sides). Write takes a Fill that is not a colour as none, an Outline
 // that is not one as black, and an unknown value in Float as its default.
+// Read sets NoOutline for a box with no border, and then leaves Outline "".
 //
 // Read takes a box's size, place and look from its DrawingML drawing, and
 // from the VML copy only the colours the drawing leaves to the theme. It
@@ -195,9 +196,10 @@ type TextBox struct {
 	Float *FloatPosition
 	// Fill is the background colour as RRGGBB hex, "" for none.
 	Fill string
-	// Outline is the border's colour as RRGGBB hex, "" for black, or
-	// "none" for no border.
+	// Outline is the border's colour as RRGGBB hex, "" for black.
 	Outline string
+	// NoOutline draws no border; Outline is then not used.
+	NoOutline bool
 	// insets are the file's left, top, right and bottom text margins in
 	// EMU; nil means Word's defaults.
 	insets *[4]int64

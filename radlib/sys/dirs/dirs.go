@@ -40,8 +40,9 @@
 // by the disk, and also for paths that do not exist yet.
 //
 //	r, err := dirs.Compare(chosen, app.DataDir())
-//	if err == nil && r != dirs.Apart {
-//		// The user picked the data folder, a folder in it or one holding it.
+//	if r != dirs.Apart {
+//		// The data folder, one in it or one holding it; or, with err set,
+//		// it cannot be told.
 //	}
 //
 // # Status

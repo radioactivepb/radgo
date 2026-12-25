@@ -10,11 +10,11 @@ Package assoc makes a program the handler of URL schemes ("deep links" such as e
 
 It also gives file managers, downloaders and other programs that show files the two commands around them: an "Open with" menu (Handlers and HandlersForFile list the programs for a type, default first; OpenWith starts the chosen one) and "Show in folder" (Reveal opens the file manager with the files selected: FileManager1.ShowItems over D\-Bus on Linux, NSWorkspace on macOS, SHOpenFolderAndSelectItems on Windows).
 
-On Linux and the BSDs it follows the freedesktop.org specifications: a desktop entry in \~/.local/share/applications lists the types, a shared\-mime\-info package defines new file types by extension, and mimeapps.list records the user's defaults. That file has no lock: it is read, edited and renamed into place, so a change another program makes to it in between is lost (the file stays whole). On macOS the types are declared in the app bundle's Info.plist (see app/pack), and RegisterContext makes the bundle the default through Launch Services.
+On Linux and the BSDs it follows the freedesktop.org specifications: a desktop entry in \~/.local/share/applications lists the types, a shared\-mime\-info package defines new file types by extension, and mimeapps.list records the user's defaults. That file has no lock: it is read, edited and renamed into place, so a change another program makes to it in between is lost (the file stays whole). On macOS the types are declared in the app bundle's Info.plist (see app/pack), and Register makes the bundle the default through Launch Services.
 
 ```
 app := assoc.App{ID: "org.example.App", Name: "Example"}
-err := assoc.RegisterContext(ctx, app, assoc.Types{
+err := assoc.Register(ctx, app, assoc.Types{
 	Schemes: []string{"example"},
 	Files: []assoc.FileType{{
 		MIME: "application/x-example", Patterns: []string{"*.ex"},
@@ -25,13 +25,13 @@ err := assoc.RegisterContext(ctx, app, assoc.Types{
 
 When the user follows an example:// link or opens an .ex file, the program starts with the URL or path as an argument on Linux (Targets sorts them out, and app/instance hands them to a running instance). On macOS they arrive as Apple events instead: see Receiver.
 
-On Windows RegisterContext writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives on the command line, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after RegisterContext, ShowDefaultAppsSettings opens the page where the user makes it.
+On Windows Register writes per\-user classes under HKEY\_CURRENT\_USER\\Software\\Classes: a key with "URL Protocol" for each scheme and a ProgID for each file type, listed under its extensions' OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path arrives on the command line, as on Linux, and Default returns a ProgID ("org.example.App.ex", or the scheme for a URL protocol); Microsoft advises ProgIDs of at most 39 characters, so keep App.ID short. A scheme that names a shell class ("file", "http", "mailto", any name ending in "file", ...) is refused on Windows. Windows keeps the choice of default handler for the user: when IsDefault is false after Register, ShowDefaultAppsSettings opens the page where the user makes it.
 
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
-The Windows registration (RegisterContext, UnregisterContext, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default and IsDefault have run on a Windows 11 PC; ShowDefaultAppsSettings has not been run there.
+The Windows registration (Register, Unregister, Default, IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is partly checked: the list of registry changes is tested on every system, and registering and unregistering run in a test on GitHub's Windows machines. Registering a file type was also tried by hand on Windows 11 (0.3). Default and IsDefault have run on a Windows 11 PC; ShowDefaultAppsSettings has not been run there.
 
 Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not yet checked on real desktops. On Linux they are tested against desktop files and mimeapps.list in temporary folders, stand\-in programs, and a fake file manager on a private D\-Bus; Reveal's portal step is tested only when no portal answers, and no real file manager has been driven. The macOS (Launch Services, open \-b, NSWorkspace) and Windows (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems) code has only been compiled and vetted, not run.
 
@@ -67,7 +67,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if ok, _ := assoc.IsDefault(app, types); !ok {
-		if err := assoc.RegisterContext(ctx, app, types); err != nil {
+		if err := assoc.Register(ctx, app, types); err != nil {
 			log.Print(err)
 		}
 	}
@@ -94,11 +94,11 @@ func main() {
 - [func MIMEPackage(types []FileType) []byte](<#MIMEPackage>)
 - [func Open(ctx context.Context, target string) error](<#Open>)
 - [func OpenWith(ctx context.Context, h Handler, targets ...string) error](<#OpenWith>)
-- [func RegisterContext(ctx context.Context, app App, t Types) error](<#RegisterContext>)
+- [func Register(ctx context.Context, app App, t Types) error](<#Register>)
 - [func Reveal(ctx context.Context, paths ...string) error](<#Reveal>)
 - [func ShowDefaultAppsSettings(ctx context.Context) error](<#ShowDefaultAppsSettings>)
 - [func Targets(args []string, dir string) (urls []\*url.URL, files []string)](<#Targets>)
-- [func UnregisterContext(ctx context.Context, app App) error](<#UnregisterContext>)
+- [func Unregister(ctx context.Context, app App) error](<#Unregister>)
 - [type App](<#App>)
 - [type FileType](<#FileType>)
 - [type Handler](<#Handler>)
@@ -122,7 +122,7 @@ var (
     // ErrDefaults (Linux, BSD) means that everything was done except the
     // change to the user's mimeapps.list, which could not be written: it
     // may be a link into a read-only place, as on NixOS. After
-    // RegisterContext the program is in the "Open with" lists but is not
+    // Register the program is in the "Open with" lists but is not
     // the default of every type; the user has to choose it.
     ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
@@ -135,7 +135,7 @@ var (
 func CheckWindows(t Types) error
 ```
 
-CheckWindows reports what RegisterContext would refuse in t on Windows, on any system: for a build that makes a Windows package. Whether Windows knows an extension for a file type without Patterns cannot be told elsewhere, so that is not reported.
+CheckWindows reports what Register would refuse in t on Windows, on any system: for a build that makes a Windows package. Whether Windows knows an extension for a file type without Patterns cannot be told elsewhere, so that is not reported.
 
 <a name="Default"></a>
 ## func Default
@@ -190,7 +190,7 @@ IsDefault reports whether app is the default handler of every type.
 func MIMEPackage(types []FileType) []byte
 ```
 
-MIMEPackage returns a shared\-mime\-info package defining the file types, as RegisterContext installs it; packagers can ship it in /usr/share/mime/packages instead.
+MIMEPackage returns a shared\-mime\-info package defining the file types, as Register installs it; packagers can ship it in /usr/share/mime/packages instead.
 
 <a name="Open"></a>
 ## func Open
@@ -242,14 +242,14 @@ OpenWith opens the files or URLs with the handler, as choosing it in an "Open wi
 
 On Linux h.ID names the desktop file (any installed one, not only one from Handlers). The program is started from its Exec line, once for all targets when the line takes a list (%F, %U) or none, and once per target when it takes one (%f, %u). An Exec line with a target field code inside a longer argument (sh \-c "viewer %f") is refused, so a file name never reaches a shell as text. A program that takes paths (%f, %F) gets file: URLs as paths, and a URL on another host is refused. A Terminal=true program is refused, as there is no standard way to find the user's terminal; D\-Bus activation is not used. The program does not inherit DESKTOP\_STARTUP\_ID or XDG\_ACTIVATION\_TOKEN. When no installed desktop file has the ID, the error wraps fs.ErrNotExist.
 
-<a name="RegisterContext"></a>
-## func RegisterContext
+<a name="Register"></a>
+## func Register
 
 ```go
-func RegisterContext(ctx context.Context, app App, t Types) error
+func Register(ctx context.Context, app App, t Types) error
 ```
 
-RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, and nothing else changes; a group added for it carries a comment, so that UnregisterContext can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
+Register makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, and nothing else changes; a group added for it carries a comment, so that Unregister can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
@@ -301,7 +301,7 @@ func main() {
 func ShowDefaultAppsSettings(ctx context.Context) error
 ```
 
-ShowDefaultAppsSettings opens the system's default\-apps settings on Windows; elsewhere it returns ErrUnsupported (RegisterContext sets the defaults itself there).
+ShowDefaultAppsSettings opens the system's default\-apps settings on Windows; elsewhere it returns ErrUnsupported (Register sets the defaults itself there).
 
 <details><summary>Example</summary>
 <p>
@@ -323,7 +323,7 @@ func main() {
 	app := assoc.App{ID: "org.example.App", Name: "Example"}
 	types := assoc.Types{Schemes: []string{"example"}}
 	ctx := context.Background()
-	if err := assoc.RegisterContext(ctx, app, types); err != nil {
+	if err := assoc.Register(ctx, app, types); err != nil {
 		log.Print(err)
 		return
 	}
@@ -347,19 +347,19 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string)
 
 Targets sorts command\-line arguments into URLs (with a scheme other than file) and file paths (made absolute against dir; file: URLs are converted to paths: file:///C:/a.txt to C:\\a.txt and file://server/share/a.txt to \\\\server\\share\\a.txt on Windows). A file: URL naming another host is returned with the URLs on systems without UNC paths. Arguments starting with "\-" are skipped.
 
-<a name="UnregisterContext"></a>
-## func UnregisterContext
+<a name="Unregister"></a>
+## func Unregister
 
 ```go
-func UnregisterContext(ctx context.Context, app App) error
+func Unregister(ctx context.Context, app App) error
 ```
 
-UnregisterContext removes what RegisterContext wrote: the defaults pointing at the program, its MIME package, and the desktop file if RegisterContext created it. The other entries of mimeapps.list stay as they are, byte for byte; an entry that named the program before it registered is removed too. A symbolic link there is never removed or replaced. If mimeapps.list names the program but cannot be written, the rest is still removed and the error matches ErrDefaults. ctx bounds the cache refresh, as for RegisterContext.
+Unregister removes what Register wrote: the defaults pointing at the program, its MIME package, and the desktop file if Register created it. The other entries of mimeapps.list stay as they are, byte for byte; an entry that named the program before it registered is removed too. A symbolic link there is never removed or replaced. If mimeapps.list names the program but cannot be written, the rest is still removed and the error matches ErrDefaults. ctx bounds the cache refresh, as for Register.
 
 <details><summary>Example</summary>
 <p>
 
-Undo RegisterContext when the program is uninstalled.
+Undo Register when the program is uninstalled.
 
 ```go
 package main
@@ -373,7 +373,7 @@ import (
 
 func main() {
 	app := assoc.App{ID: "org.example.App", Name: "Example"}
-	if err := assoc.UnregisterContext(context.Background(), app); err != nil {
+	if err := assoc.Unregister(context.Background(), app); err != nil {
 		log.Print(err)
 	}
 }
@@ -392,7 +392,7 @@ type App struct {
     // ID is the app ID ("org.example.App"): the desktop file's name on
     // Linux, the bundle identifier on macOS.
     ID  string
-    // Name is shown in "Open with" lists (Linux, when RegisterContext writes the
+    // Name is shown in "Open with" lists (Linux, when Register writes the
     // desktop file) and names the URL schemes on Windows.
     Name string
     // Exec is the command to run (Linux, Windows). Empty means this

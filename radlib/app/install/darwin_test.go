@@ -218,8 +218,8 @@ func TestMacDefaultsNeedNoBundle(t *testing.T) {
 	if err := setDefaults(context.Background(), assoc.App{ID: testID}, assoc.Types{}); err != nil {
 		t.Errorf("setDefaults outside a bundle: %v", err)
 	}
-	if err := assoc.RegisterContext(context.Background(), assoc.App{ID: testID}, assoc.Types{}); !errors.Is(err, assoc.ErrNotBundled) {
-		t.Errorf("assoc.RegisterContext outside a bundle = %v, want ErrNotBundled", err)
+	if err := assoc.Register(context.Background(), assoc.App{ID: testID}, assoc.Types{}); !errors.Is(err, assoc.ErrNotBundled) {
+		t.Errorf("assoc.Register outside a bundle = %v, want ErrNotBundled", err)
 	}
 }
 

@@ -494,3 +494,21 @@ func TestPicturesTotal(t *testing.T) {
 		}
 	}
 }
+
+// Text that a number format shows as it is takes no memory of its own, so a
+// large sheet of texts in cells with such a format is no hostile one.
+func TestFormattedTextIsFree(t *testing.T) {
+	text := strings.Repeat("x", 100_000)
+	for _, format := range []string{"0.00", "mm/dd/yyyy", "General", "@", ""} {
+		left := maxReadAllText
+		Row{Cells: []Cell{{Type: String, Value: text, Format: format}}}.strings(&left)
+		if left != maxReadAllText {
+			t.Errorf("%q: %d bytes counted", format, maxReadAllText-left)
+		}
+	}
+	left := maxReadAllText
+	Row{Cells: []Cell{{Type: String, Value: text, Format: `0;0;0;"y"@`}}}.strings(&left)
+	if left == maxReadAllText {
+		t.Error("a format that adds to the text isn't counted")
+	}
+}

@@ -240,9 +240,15 @@ func (s *scanner) walk(dir string, depth int) {
 
 // registered reads a font file that the system lists by its path, unless
 // it was read already. A path that isn't a full one names a file in a font
-// directory. A network share is left alone: its server may be gone.
+// directory. A network share is left alone, with either slash: its server
+// may be gone.
 func (s *scanner) registered(path string) {
-	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) || !isFontFile(path) {
+	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") || !isFontFile(path) {
+		return
+	}
+	// The fonts a user installed are listed too and were read with their
+	// folder: they need no second walk up the path.
+	if s.files[filepath.Clean(path)] {
 		return
 	}
 	real, err := filepath.EvalSymlinks(path)

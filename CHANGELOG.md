@@ -27,7 +27,6 @@ NOTICE had left out the notices of X.Org's keysym headers, whose names and value
 
 ### RadLib
 - text/vt (#499): `Resize` no longer lets a shell that was started from one with shell integration erase output above its prompt, when the front end has called `ShellChanged`.
-- font/sysfont (#525, Windows): `Scan` finds the fonts that app packages share, such as the Cascadia Code that comes with Windows Terminal, and others that the registry lists outside the font folders.
 - sys/tray (#505, Linux): `SetMenu` no longer replaces the items of an open menu, which could crash the KDE Plasma panel when a submenu was open. A menu with the same number and kind of items changes in place; any other shows once the menu has closed.
 
 ## 0.5.2 (2026-12-24)

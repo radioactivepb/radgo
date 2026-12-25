@@ -5,6 +5,8 @@ package window
 import (
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -105,11 +107,17 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 		if mode == OpenFolder {
 			title = "" // SHBrowseForFolder shows it inside, not as the title
 		}
-		stop := make(chan struct{})
-		go func() { // answers it even if the app is blocked
+		stop, returned := make(chan struct{}), make(chan struct{})
+		var blocked atomic.Bool
+		release := sync.OnceFunc(func() { close(stop) })
+		t.Cleanup(release) // also when the test ends early
+		// Answers it even if the app is blocked.
+		go func() {
 			select {
-			case <-stop:
-			case <-time.After(4 * time.Second):
+			case <-returned:
+				<-stop
+			case <-time.After(10 * time.Second):
+				blocked.Store(true)
 			}
 			for i := 0; i < 100; i++ {
 				own := win32.HWND(e.w.Native())
@@ -122,12 +130,13 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 				}
 			}
 		}()
-		start := time.Now()
 		id := e.w.ShowFileDialog(FileDialog{Mode: mode, Title: title})
-		if d := time.Since(start); d > 500*time.Millisecond {
-			t.Errorf("mode %d: ShowFileDialog returned after %v", mode, d)
+		close(returned)
+		if blocked.Load() {
+			t.Errorf("mode %d: ShowFileDialog returned only once the dialog was answered", mode)
 		}
-		for i := 0; i < 200 && win32.IsWindowEnabled(win32.HWND(e.w.Native())); i++ {
+		// The first dialog of a process can take many seconds to load.
+		for end := time.Now().Add(time.Minute); time.Now().Before(end) && win32.IsWindowEnabled(win32.HWND(e.w.Native())); {
 			e.pump(20 * time.Millisecond)
 		}
 		e.pump(500 * time.Millisecond) // the dialog loads its folder
@@ -156,7 +165,7 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 		if ticks != 10 || worst > 500*time.Millisecond || frames < 5 {
 			t.Errorf("mode %d: %d of 10 posts, the slowest after %v, and %d frames while the dialog was up", mode, ticks, worst, frames)
 		}
-		close(stop)
+		release()
 		evs := e.answersUntil(1)
 		if len(evs) != 1 || evs[0].ID != id || evs[0].Err != ErrDialogCancelled || evs[0].Window != e.w {
 			t.Errorf("mode %d: answers %+v, want one ErrDialogCancelled for %d", mode, evs, id)

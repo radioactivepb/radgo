@@ -513,6 +513,10 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if o.Maximized {
 		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
 	}
+	// Before the window shows: until then Windows shows it opaque, and
+	// with its first frame only if that is when it is told (#507).
+	w.translucent = o.Translucent
+	ww.applyEffects()
 	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()

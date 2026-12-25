@@ -18,6 +18,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Fixes only: no name of the API is new, changed or gone.
 
+### RadLib
+
+#### Fixed
+
+- web/css/cascade: a `Compute` function that asks for the font size for a registered custom property gets the element's own; it got the parent's, and the element kept it.
+
 ### RadUI
 
 #### Fixed

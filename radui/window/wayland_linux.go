@@ -567,7 +567,7 @@ func (ww *wlWindow) applyConfigure() {
 	ww.keepFloatSize()
 	nw, nh := w.width, w.height
 	ww.applyFrame()
-	if first && ww.ownSessionSize() || ww.frameLeftOther() {
+	if ww.firstFloat(first) || first && ww.ownSessionSize() || ww.frameLeftOther() {
 		nw, nh = ww.ownSize(first)
 	} else if ww.holdSize() {
 		// The title bar has just come or gone.

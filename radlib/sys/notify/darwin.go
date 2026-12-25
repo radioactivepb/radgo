@@ -26,13 +26,14 @@ func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, err
 	}
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
-	bundled := objc.Class("NSBundle").Send("mainBundle").Send("bundleIdentifier") != 0
+	bundle := objc.Class("NSBundle").Send("mainBundle")
+	bundled := bundle.Send("bundleIdentifier") != 0
 	if bundled && objc.Framework("UserNotifications") == nil {
 		center := objc.Class("UNUserNotificationCenter").Send("currentNotificationCenter")
 		if center != 0 {
 			// alert | sound | badge. New does not wait for the reply:
 			// macOS may be asking the user, and Send looks at it.
-			perm := newPermission()
+			perm := newPermission(bundle.Send("bundlePath").GoString())
 			block, err := newBlock(func(a *ffi.CallbackArgs) {
 				perm.answer(uint8(a.Int(1)) != 0, readNSError(objc.ID(a.Int(2))))
 			})

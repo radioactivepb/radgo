@@ -53,14 +53,15 @@
 // click on a button and one on the body arrived, and so did the close when
 // the user dismissed a notification. It has not been tried with GNOME
 // Shell, dunst or mako, and the portal backend has not run against
-// xdg-desktop-portal itself. On macOS only the AppleScript route, for a
-// program outside an app bundle, has been tried by hand: a banner showed
-// on a real Mac (0.2). Clicks and buttons on macOS are new in 0.7 and
-// tested without the notification center only: nobody has clicked on a
-// notification of a real app bundle yet. The Windows balloon backend's message handling is
-// tested with a fake shell. The Windows backends compile for 386, amd64
-// and arm64. A WinRT toast with a picture and a button was tried by hand
-// on Windows 11 (0.3); the balloon backend has not been tried by hand.
+// xdg-desktop-portal itself. On macOS the AppleScript route, for a
+// program outside an app bundle, was tried by hand (0.2): a banner
+// showed. Clicks on macOS are new in 0.7.1 and were tried by hand on
+// macOS 27 with an ad hoc signed app: clicks on the notification and on
+// its buttons arrived, with the app in front and behind another one. The
+// Windows balloon backend's message handling is tested with a fake shell.
+// The Windows backends compile for 386, amd64 and arm64. A WinRT toast
+// with a picture and a button was tried by hand on Windows 11 (0.3); the
+// balloon backend has not been tried by hand.
 //
 // # macOS
 //
@@ -68,14 +69,20 @@
 // matching ErrUnavailable when macOS does not let the program notify, and
 // that error also matches fs.ErrPermission when macOS has said no: the
 // user turned the program's notifications off, or macOS refused it
-// without asking, as it can do for an ad hoc signed program. New succeeds
-// all the same, so that a later Send works once notifications are turned
-// on in System Settings. New asks for permission and does not wait for
-// the reply. While the user has not answered, Send returns an error
-// matching ErrUnavailable and shows nothing; send again later. In the
-// first 2 seconds after New, Send may wait that long for macOS's reply.
+// without asking. New succeeds all the same, so that a later Send works
+// once notifications are turned on in System Settings. New asks for
+// permission and does not wait for the reply. While the user has not
+// answered, Send returns an error matching only ErrUnavailable and shows
+// nothing; send again later. In the first 2 seconds after New, Send may
+// wait that long for macOS's reply.
 // A bundled program that macOS refuses does not fall back to
 // AppleScript.
+//
+// macOS refuses an app that is started from a temporary folder, such as
+// /tmp or the one that os.TempDir gives. It asks no question and doesn't
+// list the app in System Settings, and Send's error names the folder. The
+// same app works from the Applications folder, or the one in the home
+// folder. An ad hoc signature is enough.
 //
 // In an .app bundle a click on the notification arrives as DefaultAction
 // and one on a button as its action, each followed by a close with

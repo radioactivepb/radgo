@@ -118,7 +118,10 @@ func TestIdleStylingGoesOnInAnotherWindow(t *testing.T) {
 		a.SetContent(nil) // the window closes: its timers are dropped
 		a.frameClosed()
 		b, _ := newTestRoot(t, 400, 300, x.w)
-		runFrames(b, 500)
+		// Up to 500 frames; no more once the end is styled.
+		for i := 0; i < 50 && x.st.done+lazyLookahead <= 4900; i++ {
+			runFrames(b, 10)
+		}
 		if x.st.done+lazyLookahead <= 4900 {
 			t.Errorf("%s: styled %d lines", name, x.st.done)
 		}

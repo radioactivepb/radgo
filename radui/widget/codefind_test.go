@@ -57,6 +57,9 @@ func TestCodeEditorFind(t *testing.T) {
 			re := regexp.MustCompile(pat)
 			ms := refMatches(re, text)
 			step := 1 + len(text)/80
+			if smallRuns() {
+				step = 1 + len(text)/20
+			}
 			for from := 0; from <= len(text); from += step {
 				want, wok := [2]int{}, false
 				for _, m := range ms {

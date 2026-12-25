@@ -307,3 +307,24 @@ func TestSysproxyResolver(t *testing.T) {
 		t.Error("env error lost")
 	}
 }
+
+// An address in a bypass list matches the address, not one spelling of
+// it, as in Go's NO_PROXY.
+func TestSysproxyBypassAddressForms(t *testing.T) {
+	b := parseBypass("2001:0db8:0:0:0:0:0:1; [2001:DB8::2]:8080; ::ffff:10.1.2.3")
+	for u, want := range map[string]bool{
+		"http://[2001:db8::1]/":      true,
+		"http://[2001:DB8:0::1]/":    true,
+		"http://[2001:db8::2]:8080/": true,
+		"http://[2001:db8::2]/":      false,
+		"http://[2001:db8::3]/":      false,
+		"http://10.1.2.3/":           true,
+		"http://x.10.1.2.3/":         false,
+	} {
+		for name, got := range map[string]bool{"match": b.match(sysproxyURL(t, u)), "matchExact": b.matchExact(sysproxyURL(t, u))} {
+			if got != want {
+				t.Errorf("%s(%s) = %v, want %v", name, u, got, want)
+			}
+		}
+	}
+}

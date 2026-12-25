@@ -15,7 +15,9 @@ var (
 	// can't be used, such as a sheet that the drawing doesn't have.
 	ErrOption = errors.New("render: invalid option")
 	// ErrTooLarge is returned, wrapped, by [Image] for a picture of more
-	// than Options.MaxPixels pixels, or of more than 1<<24 on a side.
+	// than Options.MaxPixels pixels, or of more than 1<<24 on a side, and
+	// then without a picture. [Draw], [Image] and [WriteSVG] also return it
+	// for a drawing that takes too much work, along with what they drew.
 	ErrTooLarge = errors.New("render: picture too large")
 )
 
@@ -40,9 +42,42 @@ const (
 )
 
 // baseWork is how much work one drawing may take to paint, beside 16 for
-// each pixel of the picture and 64 for each entity: a few seconds. See
+// each pixel of the picture and what entityWork gives: a few seconds. See
 // pen.work for what counts. A variable for the tests.
 var baseWork int64 = 1 << 27
+
+// What a curve of an arc counts as work, and measuring a curve for its dashes,
+// as each takes the time of so many pixels of a line.
+const (
+	arcWork    = 4
+	lengthWork = 12
+)
+
+// entityWork is the work that the entities may take for being there, as a
+// program that has them in memory can expect time for each: 64 for one and 16
+// more for each of its points.
+func entityWork(es []drawing.Entity) float64 {
+	n := 0
+	for _, e := range es {
+		switch e := e.(type) {
+		case *drawing.Polyline:
+			if e != nil {
+				n += len(e.Vertices)
+			}
+		case *drawing.Spline:
+			if e != nil {
+				n += len(e.ControlPoints)
+			}
+		case *drawing.Hatch:
+			if e != nil {
+				for _, l := range e.Loops {
+					n += len(l)
+				}
+			}
+		}
+	}
+	return 64*float64(len(es)) + 16*float64(n)
+}
 
 // Options say what is drawn and how. Nil and the zero Options draw the whole
 // model in its own colours on white, fitted to the canvas, with lineweights
@@ -542,7 +577,7 @@ func draw(ctx context.Context, c target, d *drawing.Drawing, o *Options, v View,
 	if p.pen.dev > 0 {
 		px *= dev * dev
 	}
-	work := float64(baseWork) + 16*px + 64*float64(len(d.Entities))
+	work := float64(baseWork) + 16*px + entityWork(d.Entities)
 	p.maxWork = int64(min(work, 1<<62))
 	return p.all()
 }

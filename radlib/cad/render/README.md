@@ -42,7 +42,7 @@ To let a user move around in a drawing, get a [View](<#View>) from [Fit](<#Fit>)
 
 ### Untrusted drawings
 
-A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time is bounded too. What is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Painting has an allowance of a few seconds, which grows with the picture and the number of entities: a small file can stand for so many lines on top of each other that they would take many minutes. What goes beyond it is left out, and so is, after some eight million bytes of long texts, the lettering of the rest, which are grey bars. In both cases the error wraps [ErrTooLarge](<#ErrOption>). A deadline on ctx ends a drawing sooner, between two entities, and within long ones, though not while the canvas paints one large shape. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
+A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time is bounded too. What is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Painting has an allowance of a few seconds, which grows with the picture and the number of entities and their points: a small file can stand for so many lines on top of each other that they would take many minutes. What goes beyond it is left out, and so is, after some eight million bytes of long texts, the lettering of the rest, which are grey bars. In both cases the error wraps [ErrTooLarge](<#ErrOption>). A deadline on ctx ends a drawing sooner, between two entities, and within long ones, though not while the canvas paints one large shape. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
 
 ### Concurrency
 
@@ -150,7 +150,9 @@ var (
     // can't be used, such as a sheet that the drawing doesn't have.
     ErrOption = errors.New("render: invalid option")
     // ErrTooLarge is returned, wrapped, by [Image] for a picture of more
-    // than Options.MaxPixels pixels, or of more than 1<<24 on a side.
+    // than Options.MaxPixels pixels, or of more than 1<<24 on a side, and
+    // then without a picture. [Draw], [Image] and [WriteSVG] also return it
+    // for a drawing that takes too much work, along with what they drew.
     ErrTooLarge = errors.New("render: picture too large")
 )
 ```

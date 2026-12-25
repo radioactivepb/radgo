@@ -324,6 +324,7 @@ func (p *plotter) arc(c, m, n drawing.Point, t0, sweep float64, first, last *dra
 		a = *first
 	}
 	for i := 1; i <= k; i++ {
+		p.pen.work += arcWork
 		b, db := point(t0 + float64(i)*dt)
 		if i == k && last != nil {
 			b = *last
@@ -432,6 +433,9 @@ func (p *plotter) unit(gen func(func(*seg) bool), closed bool) {
 	if p.measure == nil && p.look.lt != nil && p.dashed < maxDashes {
 		length := 0.0
 		gen(func(s *seg) bool {
+			if s.curve {
+				p.pen.work += lengthWork
+			}
 			length += s.length(nil)
 			return !p.stop()
 		})
@@ -507,12 +511,14 @@ func (p *plotter) dash(s *seg, from float64) float64 {
 	if !(long > 0) {
 		return from
 	}
+	p.pen.work++
 	if !s.curve {
 		if t0, t1, ok := s.clip(p.reach); ok {
 			p.dashPart(s, &tab, from, t0, t1)
 		}
 		return from + long
 	}
+	p.pen.work += lengthWork
 	// Smaller parts than for a solid line, not to go through dashes that
 	// can't be seen.
 	w, h := p.reach.size()
@@ -626,6 +632,9 @@ func (p *plotter) hatch(e *drawing.Hatch) {
 			}
 		})
 	}
+	if p.full() {
+		p.pen.drop() // it can lack a part of its outline, and would be another shape
+	}
 	p.pen.flush()
 }
 
@@ -730,8 +739,9 @@ type pen struct {
 
 	// work is what was done so far: one for a piece, and one for each pixel
 	// that it goes through the view. A filled shape counts a 32nd of the
-	// pixels of its box, too. An SVG is not painted, so there a piece counts
-	// eight and its pixels nothing.
+	// pixels of its box, too, and a wide line those that it covers, and for
+	// each piece its ends, which can be much longer than the piece. An SVG is
+	// not painted, so there a piece counts eight and its pixels nothing.
 	work int64
 	view rect
 	dev  float64 // pixels per canvas unit; 0 where nothing is painted
@@ -793,11 +803,14 @@ func (p *pen) seg(s *seg) {
 	p.add(s)
 }
 
-// seen returns the size of the part of r that is in the view.
-func (p *pen) seen(r rect) (w, h float64) {
-	w = max(min(r.max.X, p.view.max.X)-max(r.min.X, p.view.min.X), 0)
-	h = max(min(r.max.Y, p.view.max.Y)-max(r.min.Y, p.view.min.Y), 0)
-	return w * p.dev, h * p.dev
+// seen returns the size of the part of r that is in the view, or no further
+// from it than pad, but no more than the size of the view.
+func (p *pen) seen(r rect, pad float64) (w, h float64) {
+	v := p.view.grow(pad)
+	w = max(min(r.max.X, v.max.X)-max(r.min.X, v.min.X), 0)
+	h = max(min(r.max.Y, v.max.Y)-max(r.min.Y, v.min.Y), 0)
+	vw, vh := p.view.size()
+	return min(w, vw) * p.dev, min(h, vh) * p.dev
 }
 
 // count adds n to the work.
@@ -809,19 +822,29 @@ func (p *pen) count(n float64) {
 
 // fill counts the inside of a shape in the box r.
 func (p *pen) fill(r rect) {
-	w, h := p.seen(r)
+	w, h := p.seen(r, 0)
 	p.count(w * h / 32)
 }
 
 // add appends s to the path, which is where s starts.
 func (p *pen) add(s *seg) {
-	w, h := p.seen(s.box())
+	pad, ends := 0.0, 0.0
+	if !p.brush.fill {
+		pad = p.brush.width / 2
+	}
+	w, h := p.seen(s.box(), pad)
 	long := w + h
 	if !p.brush.fill { // a wide line is filled, but no wider than the view
-		vw, vh := p.seen(p.view)
-		long *= 1 + min(p.brush.width*p.dev, vw+vh)/32
+		vw, vh := p.seen(p.view, 0)
+		wide := min(p.brush.width*p.dev, vw+vh)
+		long *= 1 + wide/32
+		// The ends of a piece and the corner to the next one, or the
+		// circles around them. For a thin line they are a part of the piece.
+		if ends = 3 * max(wide-2, 0); p.brush.round {
+			ends *= 2
+		}
 	}
-	p.count(p.each + long)
+	p.count(p.each + long + ends)
 	if s.curve {
 		p.path.CubicTo(s.b.X, s.b.Y, s.c.X, s.c.Y, s.d.X, s.d.Y)
 	} else {
@@ -854,6 +877,12 @@ func (p *pen) lift() {
 	p.down, p.loop = false, false
 }
 
+// drop forgets what was collected.
+func (p *pen) drop() {
+	p.path.Reset()
+	p.n = 0
+}
+
 // flush paints what was collected.
 func (p *pen) flush() {
 	if p.n == 0 {
@@ -871,6 +900,5 @@ func (p *pen) flush() {
 			p.c.Stroke(&p.path, st, p.brush.color)
 		}
 	}
-	p.path.Reset()
-	p.n = 0
+	p.drop()
 }

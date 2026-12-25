@@ -210,6 +210,7 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	fill := brush{fill: true, color: k.color}
+	var t seg // one for all pieces, as there can be a great many
 	for _, l := range letters {
 		if p.stop() {
 			return
@@ -234,7 +235,7 @@ func (p *plotter) text(e *drawing.Text) {
 					if s.d == part[0].a {
 						end = first
 					}
-					if t := (seg{prev, put(s.b), put(s.c), end, s.curve}); !f(&t) {
+					if t = (seg{prev, put(s.b), put(s.c), end, s.curve}); !f(&t) {
 						return
 					}
 					prev = end

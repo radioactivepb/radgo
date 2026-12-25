@@ -52,7 +52,6 @@
 //
 // # Status
 //
-// Experimental: new in 0.4 (radgo #62). Checked by unit and fuzz tests,
-// and against text/tabwriter on plain ASCII tables; not yet run on real
-// terminals.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package columns

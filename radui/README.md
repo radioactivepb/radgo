@@ -16,7 +16,7 @@ Versions: RadLib and RadUI have radgo's version. How the old repos' versions map
 
 **Design: primitives, not a framework**
 
-RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3 and still Experimental), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
+RadLib and RadUI aim to be the solid ground an app is built on, not the app's architecture. They cover what most applications reach for, plus plenty of nice-to-haves, but stop short of the kitchen sink: a feature gets in when it's broadly useful *and* composes with the rest. When something is a matter of taste, they give you the pieces and let you decide. RadUI's observable values and bindings (`widget.Value`, new in 0.3), for example, make MVVM straightforward without requiring it, so MVC, a single state store or plain callbacks work just as well ([docs/mvvm.md](docs/mvvm.md)). Interfaces stay small so you can supply your own parts, defaults are sensible, and where it costs nothing the APIs leave room for directions they don't take yet.
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
 rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
@@ -263,7 +263,7 @@ Wayland has no way to read back "minimized".
 A `SuspendEvent`, and `Window.Suspended`, say when nothing of a window
 can be seen (minimized, covered, on another workspace, screen locked),
 so that an app can stop blinking and animating; on X11 and Windows that
-is little more than minimized. It is experimental.
+is little more than minimized.
 
 `Window.Hide` takes a window off the screen without closing it and
 `Show` brings it back, so an app can close to the tray:
@@ -278,9 +278,8 @@ user's attention without taking the focus
 with no input serial on Wayland, `FlashWindowEx` on Windows,
 `requestUserAttention:` on macOS). `widget.AppOptions.SingleInstance` keeps an app to one copy:
 a second launch hands its arguments to `OnOpen` in the first and the
-window is raised with the launch's activation token. All of this is
-experimental; on Windows and macOS only parts of it are tested (see the
-package documentation).
+window is raised with the launch's activation token. On Windows and
+macOS only parts of this are tested (see the package documentation).
 
 ### Popups
 
@@ -998,9 +997,10 @@ that is untried may work, and nobody has seen it work.
   sets the row's AXDisclosing); an expander's header is pressed. With
   VoiceOver on macOS 27 a `Tree` row was expanded and collapsed this way
   (0.4); an expander has not been tried (issue #9). Scroll positions and
-  table row and column numbers are served on Windows only (Experimental,
-  new in 0.4, untried with Narrator and NVDA): AT-SPI and
-  NSAccessibility ignore them. On Windows a table cell scrolled out of
+  table row and column numbers are served on Windows (new in 0.4, untried
+  with Narrator and NVDA); the macOS adapter counts rows and columns by
+  them and says which column a cell of a row is in, and AT-SPI ignores
+  them. On Windows a table cell scrolled out of
   view is not offered until it is scrolled into view, rows drawn with
   their own widgets (`List.Row`) get no cells, and there are no row
   headers.

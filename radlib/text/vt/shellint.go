@@ -446,6 +446,8 @@ func (s *Screen) promptDrawn() {
 }
 
 // ShellKind is a shell whose way of drawing its prompt the screen knows.
+//
+// Experimental: how a shell's redraw is followed may still change.
 type ShellKind uint8
 
 const (
@@ -481,6 +483,8 @@ func (s *Screen) SetLineEditorWidth(width func(r rune) int) { s.editorWidth = wi
 // Call it when a shell comes to the foreground; while a command of its own
 // runs, the kind stays that of the shell. Saying the same kind again changes
 // nothing. When another shell takes over, ShellChanged is to be called too.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetShell(k ShellKind) { s.shell = k }
 
 // PtySized tells the screen that the pty has been given cols columns, the

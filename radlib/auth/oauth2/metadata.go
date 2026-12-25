@@ -52,6 +52,9 @@ func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scop
 //
 // RFC 8414 inserts the well-known path before the issuer's path;
 // OpenID Connect appends it. For an issuer with a path, both are tried.
+//
+// Experimental: its arguments may move into an options struct, as a
+// parameter cannot be added later.
 func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown string) (*ServerMetadata, error) {
 	if client == nil {
 		client, _ = ctx.Value(HTTPClientKey).(*http.Client)

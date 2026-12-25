@@ -484,6 +484,8 @@ type SyncResult struct {
 // return, or returns with another error status or without card data, is
 // in Changed with Err wrapping ErrNoData. See the package doc for the
 // other errors to expect.
+//
+// Experimental: it may take options, such as to read only hrefs and ETags.
 func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error) {
 	changed, removed, tok, err := davsync.Collect(ctx, c.dav, book, token)
 	if err != nil {

@@ -70,6 +70,9 @@ type Provider struct {
 // <issuer>/.well-known/openid-configuration and checks that its issuer
 // matches exactly. The context's oauth2.HTTPClientKey client is used if
 // set.
+//
+// Experimental: it may take options, such as for providers whose issuer is
+// a template.
 func Discover(ctx context.Context, issuer string) (*Provider, error) {
 	client := http.DefaultClient
 	if hc, ok := ctx.Value(oauth2.HTTPClientKey).(*http.Client); ok && hc != nil {
@@ -495,6 +498,9 @@ func unix(name string, f float64) (time.Time, error) {
 //
 // Every failure returns a non-nil error and a nil token. Verify is safe
 // for concurrent use as long as the Verifier's fields are not changed.
+//
+// Experimental: it may take options that check the nonce, which is now
+// left to the caller.
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error) {
 	if v.Keys == nil {
 		return nil, errors.New("oidc: Verifier has no keys")

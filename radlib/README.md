@@ -180,7 +180,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/mailmsg` | Builds mail messages (RFC 5322, MIME): text, HTML or both, inline images (`cid:`), attachments, RFC 2047 names and subjects, RFC 2231 file names, IDNA domains, folded 7-bit-safe output; `Envelope` gives the SMTP envelope with Bcc. Writes only (read with `net/mail`). |
 | `net/mailsubmit` | SMTP submission client (RFC 6409) on ports 587 (required STARTTLS) and 465 (implicit TLS): AUTH through `auth/sasl` (PLAIN, LOGIN, CRAM-MD5, XOAUTH2 and OAUTHBEARER with an `auth/oauth2` token source), PIPELINING, SIZE, 8BITMIME, SMTPUTF8, enhanced status codes; all-or-nothing sends, bounded replies, logging hooks with secrets masked, any dialer. |
 | `net/webdav` | WebDAV client (RFC 4918 class 1 and 2): `Stat`, `List`, `PropFind`, `PropPatch`, `Mkdir`, `Get` and range reads, `Put` with ETag preconditions, `Copy`, `Move`, `Delete`, `Report`, `Sync` (RFC 6578), locks, quota, `DiscoverService` (RFC 6764) and a read-only `fs.FS` view with Range reads, following redirects itself and sending Basic credentials only to the endpoint's origin and https hosts under its registrable domain. Responses are bounded by size, count and depth limits. |
-| `net/webdav/caldav` | CalDAV client (RFC 4791) on `net/webdav` and `encoding/ics`: home set and calendar discovery, `MKCALENDAR`, get, put (checked as one calendar object resource) and delete, `calendar-query` with the full filter grammar, `calendar-multiget` in batches, and `Sync` through sync-collection. |
+| `net/webdav/caldav` | **Experimental.** CalDAV client (RFC 4791) on `net/webdav` and `encoding/ics`: home set and calendar discovery, `MKCALENDAR`, get, put (checked as one calendar object resource) and delete, `calendar-query` with the full filter grammar, `calendar-multiget` in batches, and `Sync` through sync-collection. |
 | `net/webdav/carddav` | CardDAV client (RFC 6352) on `net/webdav` and `encoding/vcard`: home set and address book discovery, extended `MKCOL`, get, put (UID required) and delete, `addressbook-query` with any/all tests, match types and limits, `addressbook-multiget` in batches, and `Sync` through sync-collection. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 | `net/netrc` | Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) read as curl reads them: the first machine or default entry that applies and gives a login or password; quoted tokens; macro definitions skipped. Contributed from gurl. |
@@ -466,7 +466,7 @@ containers or into the codecs works the same for every format.
 | `sys/msix` | Windows | **Experimental.** Packaged (MSIX, Store) apps: the package this program runs in, whether its writes to AppData are redirected (found by writing a file, as a program started by a packaged app inherits it), and an installed package and its execution aliases by family name. New in 0.7. |
 | `sys/winname` | all | **Experimental.** Whether Windows would keep a file's name as written, and which names collide there. |
 | `sys/appctl` | Linux/BSD, macOS, Windows | **Experimental.** Ask another running program to quit, as its Quit command would (macOS; on Windows as the Restart Manager does, hidden windows too), or to come to the front (macOS; KDE Plasma through a KWin script). New in 0.7. |
-| `sys/proc` | Linux, macOS, Windows | Lists processes, starts, stops and ends whole process trees, and starts a program that outlives this one, reporting an early failure (`StartDetached`, **experimental**). New in 0.7 and **experimental**: `Ancestors`, `End` (ends a process only if it is still the one the caller saw), `CleanEnviron` (the environment without what an AppImage runtime set) and `Holders` (which of your processes use a folder; Linux and macOS). |
+| `sys/proc` | Linux, macOS, Windows | Lists processes, starts, stops and ends whole process trees, and starts a program that outlives this one, reporting an early failure (`StartDetached`). Experimental: `Ancestors`, `End` (only the process that the caller saw), `EndTree` and `WaitExit` (they take a bare PID), `CleanEnviron` (the environment without what the AppImage runtime set) and `Holders` (who has a file or folder in use; Linux, macOS). |
 | `sys/shellenv` | Linux/BSD, macOS, Windows | **Experimental.** The environment of the user's login shell, so a program started from the desktop finds the same commands as a terminal (on Windows, the process's own). On Linux, `SessionEnviron` gives a program started over ssh or by a service the graphical session's variables (new in 0.7). |
 | `sys/sysinfo` | Linux, macOS, Windows | **Experimental.** System-wide statistics (CPU, memory, load, disk and network traffic, temperatures) and the identity of the system and machine. |
 | `sys/term` | Linux, macOS, Windows | The terminal of a command-line program: detection, raw mode, size and its changes, colour support, password input. |
@@ -499,9 +499,9 @@ Building blocks for desktop applications.
 
 | Package | What it does |
 |---|---|
-| `storage/filesync` | Two-way sync of two local folders, made to lose nothing: three-way comparison with the last sync (a storage/kv state file), conflict copies, renames that change only case or accents, a dry run (`Plan`, `Apply`), a stop when many files would be deleted or replaced, or when a folder is suddenly empty or is another one (each has a marker, so an older copy of a drive is noticed), old versions kept for 30 days, and recovery after a crash or power cut. Files are moved aside and read again before they are replaced or deleted; links and special files are left alone. SFTP and WebDAV are planned. |
+| `storage/filesync` | **Experimental.** Two-way sync of two local folders, made to lose nothing: three-way comparison with the last sync (a storage/kv state file), conflict copies, renames that change only case or accents, a dry run (`Plan`, `Apply`), a stop when many files would be deleted or replaced, or when a folder is suddenly empty or is another one (each has a marker, so an older copy of a drive is noticed), old versions kept for 30 days, and recovery after a crash or power cut. Files are moved aside and read again before they are replaced or deleted; links and special files are left alone. SFTP and WebDAV are planned. |
 | `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
-| `storage/kv/table` | Typed records in a `storage/kv` bucket with secondary indexes, updated in the same transaction. |
+| `storage/kv/table` | **Experimental.** Typed records in a `storage/kv` bucket with secondary indexes, updated in the same transaction. |
 | `storage/lru` | In-memory caches: `Cache` (safe for concurrent use) and `Unlocked`, with LRU, ARC or S3-FIFO eviction, an optional cost bound (LRU), per-entry TTL, an `OnEvict` callback run outside the lock, and `GetOrLoad`, which loads each missing key once however many callers wait for it. |
 
 ### internal
@@ -1104,7 +1104,8 @@ package stops and returns an error instead.
   tags and 64 MiB of decoded values (as held in memory), and looks at no more than 65,536
   directory entries; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB, and `Decode` refuses frames of more than 2^26 pixels
-  (`DecodeMax` takes another limit) before `image/jpeg` allocates them.
+  (a `Decoder` with `MaxPixels` set takes another limit) before `image/jpeg`
+  allocates them.
 - **`image/icc`** reads at most 100 tags, bounds every curve, CLUT and
   text record by the tag's size before allocating, refuses CLUTs over 15
   inputs, and stops black point detection after 4 nested profile links.
@@ -1401,6 +1402,18 @@ How each area was verified beyond its unit tests:
 | `net/netrc` | curl 8.23.0's netrc test cases (`curl_test.go`), except those that pick an entry by user name, which the package has no call for. 6,000 random files gave the same login and password as curl 8.23.0, apart from the documented comment after other tokens and one comment line inside a quoted value. Fuzzed. |
 | `auth/sasl` | The exchanges printed in RFC 2195, 4616, 4954, 5034, 7628 and 9051; Dovecot 2.3.21 accepts every mechanism, with and without an initial response, and refuses a wrong secret (`dovecot_test.go`, run by setting `RADLIB_SASL_DOVECOT`), its OAuth tokens checked by a local stand-in for a token server. Not run against Google or Microsoft. Fuzzed. |
 | `net/retry` | The limiter lets through and waits exactly as `golang.org/x/time/rate` v0.16.0 does on 800,000 random calls without cancelled waits; with them it gives back less (only the last waiter's tokens), and no window of 20,000 random schedules passes rate and burst, where x/time's refund passes them in some. RFC 9110's Retry-After examples and HTTP date forms; backoff ceilings and full jitter against the formula with a fake clock. Fuzzed. |
+| `crypto/age` | The age vectors of the C2SP CCTV suite (the post-quantum ones are skipped), and files exchanged both ways with age 1.1.1 on Linux. |
+| `text/editorconfig` | The EditorConfig core tests (editorconfig-core-test), but for the command-line ones; past them, what editorconfig-core-py and editorconfig-vim do. |
+| `encoding/terminfo` | ncurses 6.4's `infocmp` on the entries a Debian system installs and on RadTerm's own. |
+| `encoding/uuid` | `NewV5` against the RFC 9562 example and Python 3.13's `uuid`; the layout of `NewV7` against the RFC's example. Run on Linux only (amd64 and 386). |
+| `sys/proc` | Tested on Linux, macOS and Windows, with structure offsets from the system headers. Stopping a console program gracefully is not tested on Windows. |
+| `sys/term` | Linux and macOS on ptys from `sys/pty`, never on a real terminal; the Windows console code was tried by hand only, through `lineedit` and `progress`. |
+| `sys/serial` | Linux against pseudo-terminals, which do not act on baud rate, parity or modem lines; Windows against a USB RS-232 adapter and a drive; macOS on a Mac against pseudo-terminals only. |
+| `sys/trash` | The freedesktop.org trash on Linux (home trash, `$topdir` rules, collisions, encoding), the sandbox route against a fake portal only; the Recycle Bin and the Finder's Trash by hand on real machines, not by a test. |
+| `app/settings` | Linux, two stores on one file and reloads through `sys/fswatch` included; the Windows and macOS paths on GitHub's machines only. |
+| `app/logging` | Rotation by a second File and concurrent writers on Linux; macOS and Windows on GitHub's machines only. |
+| `app/crash` | Crashes in a child process (panics in goroutines, a fatal error, `crash.Go`) on Linux and on GitHub's Windows and macOS machines, not on a real one. |
+| `auth/oauth2`, `auth/oidc` | Keycloak 26.8.4 and Dex, each run locally; no hosted provider, and not the OpenID conformance suite. |
 
 The SSH and HTTP/3 interop tests need a reference server and skip unless
 `SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.

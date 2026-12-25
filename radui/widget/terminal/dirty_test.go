@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/testhook"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -233,7 +234,7 @@ func randomSized(rng *rand.Rand) string {
 // other sizes too, and half of them pictures and marks in the scroll bar.
 func TestDamageEqualsFullRepaint(t *testing.T) {
 	steps := 700
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		steps = 150
 	}
 	for i, cfg := range []struct {

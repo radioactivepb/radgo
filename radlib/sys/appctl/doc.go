@@ -52,8 +52,10 @@
 // # Time
 //
 // A context without a deadline is given 10 seconds, so a program that
-// hangs cannot block a call for ever. All functions are safe for
-// concurrent use.
+// hangs cannot block a call for ever. A context that is cancelled before its
+// deadline ends the call all the same; on Windows each window that has not
+// answered keeps a goroutine waiting until the deadline. All functions are
+// safe for concurrent use.
 //
 // # Status
 //

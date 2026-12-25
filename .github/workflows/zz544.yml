@@ -1,0 +1,45 @@
+# Not for merging: what a UI Automation client, and Narrator if it runs
+# here, get from a radui terminal (radgo #544).
+name: zz544
+on:
+  push:
+    branches: ['ci/544-*']
+  workflow_dispatch:
+jobs:
+  trace:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build
+        shell: pwsh
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -ldflags -H=windowsgui -o zzsr.exe ./radui/zzsr
+          go build -o zzuiac.exe ./radui/zzuiac
+      - name: what is here
+        shell: pwsh
+        run: |
+          [System.Environment]::OSVersion.VersionString
+          Get-Item C:\Windows\System32\Narrator.exe -ErrorAction Continue
+      - name: scenarios
+        shell: pwsh
+        run: |
+          $n = 0
+          foreach ($a in @(@('-appfirst=false'), @('-appfirst'), @('-narrator'), @('-narrator', '-appfirst'))) {
+            $n++
+            "=================== scenario $n $a"
+            $env:RADUI_UIA_LOG = "$PWD\uia-$n.log"
+            ./zzuiac.exe @a
+            "--- what radgo did (without WM_GETOBJECT)"
+            if (Test-Path $env:RADUI_UIA_LOG) {
+              Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -notmatch 'WM_GETOBJECT' }
+              "WM_GETOBJECT lines: $((Get-Content $env:RADUI_UIA_LOG | Select-String 'WM_GETOBJECT').Count)"
+            }
+            Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          exit 0

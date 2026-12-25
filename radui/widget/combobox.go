@@ -127,11 +127,8 @@ func (c *ComboBox) IsOpen() bool { return c.field.suggestOpen() }
 
 // all returns every item as a suggestion.
 func (c *ComboBox) all() []Suggestion {
-	out := make([]Suggestion, 0, min(len(c.items), maxSuggestions))
+	out := make([]Suggestion, 0, len(c.items))
 	for _, it := range c.items {
-		if len(out) == maxSuggestions {
-			break
-		}
 		out = append(out, Suggestion{Text: it})
 	}
 	return out

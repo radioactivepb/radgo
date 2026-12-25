@@ -31,8 +31,9 @@ type Suggestion struct {
 }
 
 const (
-	// maxSuggestions bounds the suggestions a list keeps; more are
-	// dropped.
+	// maxSuggestions bounds the suggestions a list keeps from Suggest
+	// (more are dropped; a ComboBox's list of every item is whole) and
+	// the rows of a longer list that screen readers get at a time.
 	maxSuggestions = 500
 	// suggestRows is how many rows the list shows before it scrolls.
 	suggestRows = 8
@@ -82,7 +83,11 @@ func (f *TextField) querySuggest() {
 		f.closeSuggest()
 		return
 	}
-	f.showSuggest(f.Suggest(f.ed.text, f.ed.caret), -1)
+	items := f.Suggest(f.ed.text, f.ed.caret)
+	if f.combo == nil && len(items) > maxSuggestions {
+		items = items[:maxSuggestions]
+	}
+	f.showSuggest(items, -1)
 }
 
 // showSuggest shows items with row sel highlighted (-1 for none), or
@@ -92,9 +97,6 @@ func (f *TextField) showSuggest(items []Suggestion, sel int) {
 	if len(items) == 0 || r == nil || !f.focused || f.ed.readOnly {
 		f.closeSuggest()
 		return
-	}
-	if len(items) > maxSuggestions {
-		items = items[:maxSuggestions]
 	}
 	s := &f.sug
 	s.items = items
@@ -266,7 +268,11 @@ func (f *TextField) accessSuggest(c *AccessContext) {
 		pr = p.WindowRect()
 	}
 	fr := f.WindowRect()
-	for i, it := range s.items {
+	// A long list is described in a window around what shows: a node
+	// each for thousands of items, rebuilt at every move, is too slow.
+	lo := max(0, min(max(s.top, s.sel)-maxSuggestions/2, len(s.items)-maxSuggestions))
+	for i := lo; i < min(len(s.items), lo+maxSuggestions); i++ {
+		it := s.items[i]
 		var b gfx.Rect
 		if k := i - s.top; k >= 0 && k < suggestRows && !pr.Empty() {
 			rh := s.pop.rowH()

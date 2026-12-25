@@ -23,14 +23,24 @@ func TestRegistryFonts(t *testing.T) {
 	}
 	set("", "One (TrueType)", `C:\fonts\one.ttf`)
 	set("", "Two (TrueType)", `two.ttf`)
-	set(`\Some.Package_1.0_x64__abc`, "Shared (TrueType)", `C:\Program Files\WindowsApps\Some.Package\Shared Font.ttf`)
+	// As Windows Terminal's package has them on a real machine: named
+	// after the files, not the fonts.
+	const terminal = `Microsoft.WindowsTerminal_1.25.3551.0_x64__8wekyb3d8bbwe`
+	shared := []string{"CascadiaCode.ttf", "CascadiaCodeItalic.ttf", "CascadiaMono.ttf", "CascadiaMonoItalic.ttf"}
+	var want []string
+	for _, file := range shared {
+		path := `C:\Program Files\WindowsApps\` + terminal + `\` + file
+		set(`\`+terminal, file, path)
+		want = append(want, path)
+	}
 	if err := win32.RegSetDWORD(win32.HKEY_CURRENT_USER, key, "Number", 1); err != nil {
 		t.Fatal(err)
 	}
 
 	got := registryFonts(syscall.HKEY_CURRENT_USER, key, true)
 	slices.Sort(got)
-	want := []string{`C:\Program Files\WindowsApps\Some.Package\Shared Font.ttf`, `C:\fonts\one.ttf`, `two.ttf`}
+	want = append(want, `C:\fonts\one.ttf`, `two.ttf`)
+	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

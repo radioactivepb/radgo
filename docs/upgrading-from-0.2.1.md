@@ -201,7 +201,7 @@ What compiles and behaves differently:
 - **radui/widget/lspedit**: a language server's rename, quick fix or edit that names a file in a `.git`, `.hg` or `.svn` folder is refused as a whole.
 - **radui/window, experimental names**: `App.NewCursor`, `App.ReleaseCursor`, `Window.LockPointer`, `Window.UnlockPointer`, `Window.PointerLocked`, `PointerLockEvent` and `RelativeMotionEvent` are marked Experimental now. There is nothing to write instead: they work as before, but may change before 1.0.
 - **Screen reader tests:** headings of level 4 to 6 in `RichEditor` are read with their level, its checklist items have check boxes, and the check box of a task in a `DocView` is named after the task.
-- **radui/window**: a hidden window stays hidden when it is minimized (Windows, macOS), maximized or made fullscreen (Windows), as on Linux. Call `Show` to show it.
+- **radui/window**: on Windows and macOS too, a hidden window stays hidden when it is minimized, maximized or made fullscreen. Call `Show` to show it.
 - **doc/pdf**: a fax image whose `Rows` is less than its `Height` is read to `Height` rows, unless `EndOfBlock` is false. A memory budget worked out from `Rows` is too low now.
 - **storage/kv/table**: times are stored to the nanosecond with their offset, and a record with a year outside 0 to 9999 is refused.
 - **text/fuzzy**: scores follow fzf 0.76.0, so hits can come in a slightly different order.

@@ -58,3 +58,6 @@ radlib/sys/hotkey: Register: takes *Options instead of Options; nil means all de
 # radgo 0.7
 radlib/sys/elevate: ErrCanceled: removed; it became ErrCancelled — v0.7.0 — one spelling across radgo, as sys/portal, sys/screenshot, net/lsp and widget/print have it
 radui/widget/tray: Status and Active and Passive and NeedsAttention: became sys/tray's Status, a string, instead of a uint8; the zero value is "" (shows as Active, is not equal to Active) — v0.7.0 — one type for one thing in both packages
+
+# radgo 0.7: the breaks of the API list.
+radlib/encoding/uuid: Nil and Max: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program; the standard library's uuid has functions, and the package becomes Stable

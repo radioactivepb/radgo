@@ -237,7 +237,7 @@ func TestParseInvalid(t *testing.T) {
 		strings.Repeat("a", 1<<20),
 	} {
 		u, err := Parse(s)
-		if err == nil || !errors.Is(err, ErrInvalid) || u != Nil {
+		if err == nil || !errors.Is(err, ErrInvalid) || u != Nil() {
 			t.Errorf("Parse(%.50q) = %v, %v; want ErrInvalid", s, u, err)
 			continue
 		}
@@ -258,17 +258,22 @@ func TestMustParsePanics(t *testing.T) {
 	MustParse("nope")
 }
 
+// Nil and Max are functions, as in the standard library's uuid package,
+// so that no program can change them for another. This does not compile
+// while they are variables.
+var _, _ func() UUID = Nil, Max
+
 func TestNilMaxVersion(t *testing.T) {
-	if Nil.String() != "00000000-0000-0000-0000-000000000000" || Nil.Version() != 0 {
-		t.Errorf("Nil = %v, version %d", Nil, Nil.Version())
+	if Nil().String() != "00000000-0000-0000-0000-000000000000" || Nil().Version() != 0 {
+		t.Errorf("Nil = %v, version %d", Nil(), Nil().Version())
 	}
-	if Max.String() != "ffffffff-ffff-ffff-ffff-ffffffffffff" || Max.Version() != 15 {
-		t.Errorf("Max = %v, version %d", Max, Max.Version())
+	if Max().String() != "ffffffff-ffff-ffff-ffff-ffffffffffff" || Max().Version() != 15 {
+		t.Errorf("Max = %v, version %d", Max(), Max().Version())
 	}
-	if _, ok := Nil.Time(); ok {
+	if _, ok := Nil().Time(); ok {
 		t.Error("Nil.Time ok")
 	}
-	if _, ok := Max.Time(); ok {
+	if _, ok := Max().Time(); ok {
 		t.Error("Max.Time ok")
 	}
 	// Version 7 bits without the RFC variant: no time.
@@ -276,7 +281,7 @@ func TestNilMaxVersion(t *testing.T) {
 	if _, ok := u.Time(); ok {
 		t.Error("Time ok for a non-RFC variant")
 	}
-	if Nil.Compare(Max) != -1 || Max.Compare(Nil) != 1 || Max.Compare(Max) != 0 {
+	if Nil().Compare(Max()) != -1 || Max().Compare(Nil()) != 1 || Max().Compare(Max()) != 0 {
 		t.Error("Compare")
 	}
 	for _, ns := range []UUID{NamespaceDNS, NamespaceURL, NamespaceOID, NamespaceX500} {
@@ -307,7 +312,7 @@ func TestMarshal(t *testing.T) {
 	if app, _ := u.AppendBinary([]byte{1}); len(app) != 17 || UUID(app[1:]) != u {
 		t.Errorf("AppendBinary = %x", app)
 	}
-	back = Nil
+	back = Nil()
 	if err := back.UnmarshalBinary(bin); err != nil || back != u {
 		t.Errorf("UnmarshalBinary = %v, %v", back, err)
 	}
@@ -378,7 +383,7 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		u, err := Parse(s)
 		if err != nil {
-			if !errors.Is(err, ErrInvalid) || u != Nil {
+			if !errors.Is(err, ErrInvalid) || u != Nil() {
 				t.Fatalf("Parse(%q) = %v, %v", s, u, err)
 			}
 			return

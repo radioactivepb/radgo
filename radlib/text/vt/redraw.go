@@ -159,6 +159,23 @@ func (s *Screen) redrawClears() bool {
 	return true
 }
 
+// promptErases reports whether an erase of the whole screen is by a shell at
+// its prompt, that draws it again from the top, and if so, whether a line
+// break has come that is not the drawing's: see promptClears.
+func (s *Screen) promptErases() (ok, other bool) {
+	d := &s.prompt
+	if !d.set || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
+		return false, false
+	}
+	// bash's prompt can have rows of its own above the last, and a job
+	// may have printed lines since it was drawn.
+	other = d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own)
+	if other && (s.eraseStartsPrompt || !s.modes.BracketedPaste) {
+		return false, false
+	}
+	return s.modes.BracketedPaste || !s.pasteSeen, other
+}
+
 // promptClears is an erase of the whole screen from its top-left
 // corner by a shell at its prompt, with no size waiting: Ctrl+L, or
 // bash from 5.3 on before each drawing of a line taller than the
@@ -183,16 +200,8 @@ func (s *Screen) redrawClears() bool {
 // about a Resize, and says nothing of a clear.
 func (s *Screen) promptClears() bool {
 	d := &s.prompt
-	if !d.set || s.repaints || s.cur.x != 0 || s.cur.y != 0 {
-		return false
-	}
-	// bash's prompt can have rows of its own above the last, and a job
-	// may have printed lines since it was drawn.
-	other := d.moved && (s.eraseStartsPrompt || d.lfs-d.breaks > d.own)
-	if other && (s.eraseStartsPrompt || !s.modes.BracketedPaste) {
-		return false
-	}
-	if !s.modes.BracketedPaste && s.pasteSeen {
+	ok, other := s.promptErases()
+	if !ok {
 		return false
 	}
 	s.settleHeld(true)
@@ -238,10 +247,10 @@ func (s *Screen) promptClears() bool {
 		s.cleared.was = was
 	}
 	s.cleared.sure = s.edit.due && s.edit.answers
-	own, guessed := d.own, d.guessed
+	own, guessed, marked := d.own, d.guessed, d.marked
 	s.promptStarts(d.partial)
 	d = &s.prompt
-	d.own, d.first, d.guessed = own, s.eraseStartsPrompt, guessed
+	d.own, d.first, d.guessed, d.marked = own, s.eraseStartsPrompt, guessed, marked
 	d.copyFrom, d.copyTo, d.copyLen, d.copyBurst = from, to, length, to > from
 	return true
 }
@@ -619,9 +628,9 @@ func (s *Screen) redrawResize() {
 	s.shellEditing = editing
 	if editing && !s.repaints {
 		// This is where the shell's drawing starts now.
-		partial, guessed := s.prompt.set && s.prompt.partial, s.prompt.set && s.prompt.guessed
+		partial, guessed, marked := s.prompt.set && s.prompt.partial, s.prompt.set && s.prompt.guessed, s.prompt.set && s.prompt.marked
 		s.promptStarts(partial)
-		s.prompt.guessed, s.prompt.sized = guessed, true
+		s.prompt.guessed, s.prompt.marked, s.prompt.sized = guessed, marked, true
 		if s.redrawSign == RedrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
@@ -703,8 +712,9 @@ func (s *Screen) drawnAgain() {
 		bound++ // the row is shared with the end of a command's output
 	}
 	s.dropHistoryFrom(max(bound, s.FirstLine()), nil)
+	marked := d.marked
 	s.promptStarts(false)
-	s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, true
+	s.prompt.own, s.prompt.first, s.prompt.sized, s.prompt.marked = s.promptOwn, true, true, marked
 }
 
 // settleHeld decides about the rows redrawResize took out of the

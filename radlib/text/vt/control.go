@@ -1012,7 +1012,11 @@ func (s *Screen) eraseDisplay(mode int) {
 		if !shell && s.buf == s.primary {
 			s.settleCleared(0)
 		}
+		again := false // a prompt that is kept is drawn again, and marked: see markAgain
 		if !shell && s.clearKeeps && s.buf == s.primary {
+			if s.prompt.marked && s.outputState != 1 {
+				again, _ = s.promptErases()
+			}
 			s.keepCleared()
 		}
 		for y := 0; y < s.rows; y++ {
@@ -1026,6 +1030,9 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.clearOutput()
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
+			} else if again {
+				s.promptStarts(d.partial)
+				s.prompt.marked = true
 			}
 		}
 	case 3:

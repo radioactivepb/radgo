@@ -15,7 +15,8 @@ import (
 // define, a paper size outside 10 mm to 10 m) are ignored.
 //
 // Not every system takes or reports every field; each field says where
-// it does not.
+// it does not. More fields may be added to Setup and to the types in
+// it, so build them with named fields.
 type Setup struct {
 	// Printer is the printer's name; "" is the default printer.
 	Printer string `json:"printer,omitempty"`
@@ -36,9 +37,11 @@ type Setup struct {
 	// Options.PDF.Margin, not with these. Windows and macOS neither
 	// report nor take them.
 	Margins *Margins `json:"margins,omitempty"`
-	// Pages are the pages to print; none means all. macOS takes and
+	// Pages are the pages to print; none means all, unless Portal says
+	// "current" or "selection" under "print-pages". macOS takes and
 	// reports only one range, so several become the one from the first
-	// page to the last.
+	// page to the last. The Windows dialog starts with all pages when
+	// given more than 16 ranges or a page past 9999.
 	Pages []PageRange `json:"pages,omitempty"`
 	// Portal is what only the XDG portal has (Linux and other Unix
 	// systems); nil elsewhere, and ignored there.
@@ -80,13 +83,14 @@ const (
 )
 
 // Paper is a paper size. Width and Height are those of the sheet held
-// upright, in millimetres, whatever the Orientation. To choose another
-// paper, replace the whole struct, so that no name of the old one stays.
+// upright, in millimetres, whatever the Orientation. Both may be left 0
+// when Name is one of iso_a3, iso_a4, iso_a5, iso_b5, jis_b5,
+// na_letter, na_legal or na_executive. To choose another paper, replace
+// the whole struct, so that no name of the old one stays.
 type Paper struct {
 	// Name is the paper's PWG name, such as "iso_a4" or "na_letter";
-	// "" when the system gave none. Windows knows the names of the A3,
-	// A4, A5, B5, Letter, Legal and Executive papers and goes by the
-	// size for others; macOS goes by the size.
+	// "" when the system gave none, which is common on Linux: go by
+	// Width and Height there.
 	Name   string  `json:"name,omitempty"`
 	Width  float64 `json:"width,omitempty"`
 	Height float64 `json:"height,omitempty"`
@@ -114,7 +118,8 @@ type PageRange struct {
 // that Setup has no field for, under GTK's keys and as the portal sent
 // them, such as "resolution", "use-color" or "output-bin". Its strings
 // and float64s survive a round trip through JSON. A field of Setup that
-// is set wins over a key here that says the same.
+// is set wins over a key here that says the same. A later version may
+// move a key from here into a new field of Setup.
 type PortalSetup struct {
 	Settings  map[string]any `json:"settings,omitempty"`
 	PageSetup map[string]any `json:"page_setup,omitempty"`
@@ -131,10 +136,14 @@ const (
 // orientation. ok is false when the setup holds no usable paper size
 // (missing, or outside 10 mm to 10 m).
 func (s *Setup) PageSize() (size pdf.Size, ok bool) {
-	if s == nil || !s.Paper.sized() {
+	if s == nil {
 		return pdf.Size{}, false
 	}
-	size = pdf.Size{Width: s.Paper.Width * 72 / 25.4, Height: s.Paper.Height * 72 / 25.4}
+	w, h, ok := s.Paper.size()
+	if !ok {
+		return pdf.Size{}, false
+	}
+	size = pdf.Size{Width: w * 72 / 25.4, Height: h * 72 / 25.4}
 	switch s.Orientation {
 	case Landscape, ReverseLandscape:
 		if size.Width < size.Height {
@@ -144,8 +153,26 @@ func (s *Setup) PageSize() (size pdf.Size, ok bool) {
 	return size, true
 }
 
-// sized reports whether p has a usable width and height.
-func (p Paper) sized() bool { return paperMM(p.Width) && paperMM(p.Height) }
+// paperSizes are the millimetres of the papers a Name is enough for.
+var paperSizes = map[string][2]float64{
+	"iso_a3": {297, 420}, "iso_a4": {210, 297}, "iso_a5": {148, 210},
+	"iso_b5": {176, 250}, "jis_b5": {182, 257},
+	"na_letter": {215.9, 279.4}, "na_legal": {215.9, 355.6}, "na_executive": {184.15, 266.7},
+}
+
+// size is p's width and height in millimetres: Width and Height, or
+// when both are 0 those of its Name.
+func (p Paper) size() (w, h float64, ok bool) {
+	w, h = p.Width, p.Height
+	if w == 0 && h == 0 {
+		known := paperSizes[p.Name]
+		w, h = known[0], known[1]
+	}
+	if !paperMM(w) || !paperMM(h) {
+		return 0, 0, false
+	}
+	return w, h, true
+}
 
 func paperMM(v float64) bool {
 	return !math.IsNaN(v) && v >= minPaperMM && v <= maxPaperMM

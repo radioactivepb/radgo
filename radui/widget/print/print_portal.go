@@ -31,14 +31,15 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	defer p.Close()
 
 	po := &portal.PrintOptions{AcceptLabel: str.Print}
+	desktop := os.Getenv("XDG_CURRENT_DESKTOP")
 	if o.Setup != nil {
-		po.Settings, po.PageSetup = o.Setup.portal()
+		po.Settings, po.PageSetup = o.Setup.portal(kdeAsked(desktop, o.Setup))
 	}
 	ps, err := p.PreparePrint(ctx, o.Parent, str.Title, po)
 	if err != nil {
 		return nil, portalErr(ctx, err)
 	}
-	setup := setupFromPortal(ps.Settings, ps.PageSetup)
+	setup := setupFromPortal(ps.Settings, ps.PageSetup, kdeAsked(desktop, o.Setup))
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

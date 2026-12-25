@@ -99,7 +99,7 @@ func TestMacPrefsRoundTrip(t *testing.T) {
 			paperW: a4W, paperH: a4H, paper: "iso-a4"},
 		{copies: maxCopies, collate: 2, orient: 2, duplex: 3, first: 3, last: math.MaxInt32 - 1,
 			paperW: letterW, paperH: letterH, paper: "na-letter"},
-		{duplex: 2, paper: "jis-b5"},
+		{duplex: 2, paper: "jis-b4"},
 		{paper: "om-folio"},
 		{paper: "roc-16k"},
 		{paper: "prc-32k"},

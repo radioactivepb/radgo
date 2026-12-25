@@ -51,8 +51,7 @@ func macPrefsFromSetup(s *Setup) macPrefs {
 	// Windows table serves.
 	p.duplex = duplexCode(s.Duplex)
 	p.first, p.last = pageSpan(s.pages())
-	if s.Paper.sized() {
-		w, h := s.Paper.Width, s.Paper.Height
+	if w, h, ok := s.Paper.size(); ok {
 		p.paperW, p.paperH = min(w, h)*72/25.4, max(w, h)*72/25.4
 	}
 	p.paper = swapPaperSep(s.Paper.Name, "_", "-")

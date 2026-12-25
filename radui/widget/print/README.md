@@ -253,14 +253,13 @@ type PageRange struct {
 <a name="Paper"></a>
 ## type Paper
 
-Paper is a paper size. Width and Height are those of the sheet held upright, in millimetres, whatever the Orientation. To choose another paper, replace the whole struct, so that no name of the old one stays.
+Paper is a paper size. Width and Height are those of the sheet held upright, in millimetres, whatever the Orientation. Both may be left 0 when Name is one of iso\_a3, iso\_a4, iso\_a5, iso\_b5, jis\_b5, na\_letter, na\_legal or na\_executive. To choose another paper, replace the whole struct, so that no name of the old one stays.
 
 ```go
 type Paper struct {
     // Name is the paper's PWG name, such as "iso_a4" or "na_letter";
-    // "" when the system gave none. Windows knows the names of the A3,
-    // A4, A5, B5, Letter, Legal and Executive papers and goes by the
-    // size for others; macOS goes by the size.
+    // "" when the system gave none, which is common on Linux: go by
+    // Width and Height there.
     Name   string  `json:"name,omitempty"`
     Width  float64 `json:"width,omitempty"`
     Height float64 `json:"height,omitempty"`
@@ -274,7 +273,7 @@ type Paper struct {
 <a name="PortalSetup"></a>
 ## type PortalSetup
 
-PortalSetup holds the print settings and page setup of the XDG portal that Setup has no field for, under GTK's keys and as the portal sent them, such as "resolution", "use\-color" or "output\-bin". Its strings and float64s survive a round trip through JSON. A field of Setup that is set wins over a key here that says the same.
+PortalSetup holds the print settings and page setup of the XDG portal that Setup has no field for, under GTK's keys and as the portal sent them, such as "resolution", "use\-color" or "output\-bin". Its strings and float64s survive a round trip through JSON. A field of Setup that is set wins over a key here that says the same. A later version may move a key from here into a new field of Setup.
 
 ```go
 type PortalSetup struct {
@@ -288,7 +287,7 @@ type PortalSetup struct {
 
 Setup is what the user chose in the print dialog: printer, copies, pages and paper. Pass it back in Options.Setup to start the next dialog with the same choices; it survives a round trip through JSON, so an app may keep it between runs. A zero field means that nothing is said, and the dialog keeps the system's default for it. Values the dialog can't use (a negative count, a constant this package doesn't define, a paper size outside 10 mm to 10 m) are ignored.
 
-Not every system takes or reports every field; each field says where it does not.
+Not every system takes or reports every field; each field says where it does not. More fields may be added to Setup and to the types in it, so build them with named fields.
 
 ```go
 type Setup struct {
@@ -311,9 +310,11 @@ type Setup struct {
     // Options.PDF.Margin, not with these. Windows and macOS neither
     // report nor take them.
     Margins *Margins `json:"margins,omitempty"`
-    // Pages are the pages to print; none means all. macOS takes and
+    // Pages are the pages to print; none means all, unless Portal says
+    // "current" or "selection" under "print-pages". macOS takes and
     // reports only one range, so several become the one from the first
-    // page to the last.
+    // page to the last. The Windows dialog starts with all pages when
+    // given more than 16 ranges or a page past 9999.
     Pages []PageRange `json:"pages,omitempty"`
     // Portal is what only the XDG portal has (Linux and other Unix
     // systems); nil elsewhere, and ignored there.

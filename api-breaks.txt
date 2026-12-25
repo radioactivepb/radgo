@@ -46,3 +46,4 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
+radlib/sys/dirs: Apart, Same, Inside and Holds: constant value changed, each is one higher, as Unknown is the new zero value, which Compare returns with an error instead of Apart — v0.7.0 — the zero value read as apart, which looks safe, when nothing could be told

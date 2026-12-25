@@ -108,3 +108,4 @@ What breaks:
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
+- **sys/dirs** (`Compare` and `Relation` were Experimental): `Relation` has a new zero value, `Unknown`, which `Compare` returns with an error instead of `Apart`. `Apart`, `Same`, `Inside` and `Holds` each moved up by one, so a number kept or sent anywhere means something else. Check the error, and where two folders must be apart test `r == dirs.Apart`, not `r != dirs.Same`. `Compare` and `Relation` are now Stable.

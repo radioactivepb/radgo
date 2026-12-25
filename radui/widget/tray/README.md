@@ -60,7 +60,9 @@ Call New, the Tray's methods and Close on the UI goroutine: on macOS AppKit need
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray; the macOS and Windows paths are radlib's tray backends, which have not run on a real Mac or Windows machine with this package. Badge is tested on Linux against a listener on a private bus; its Windows and macOS paths are radlib's sys/launcher backends, which are built and vetted but have not run on either.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it.
+
+Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, and on macOS with the stand\-in. It is a thin layer over radlib's sys/tray, which was tried on real desktops; this package itself was not tried against a real tray on macOS or Windows. Badge is tested on Linux against a listener on a private bus; its Windows and macOS paths have not run on either.
 
 ## Index
 
@@ -129,6 +131,8 @@ func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))
 
 NotifyEvents calls fn on r's UI goroutine with each click and close that n reports (notify.Notifier.Events), in order, until n is closed. Like the Tray's callbacks, fn runs after r's window has closed as long as the app's loop runs. Call it once per Notifier: it takes the Notifier's events for itself.
 
+Experimental: it passes on the types of sys/notify, which is not Stable.
+
 <details><summary>Example</summary>
 <p>
 
@@ -174,6 +178,8 @@ func main() {
 
 Badge shows a count, a progress bar and an urgent flag on the app's own icon in the dock, task bar or launcher, through radlib's sys/launcher: an unread count, the progress of a download. Use it on the UI goroutine only, which on macOS is the main thread AppKit needs.
 
+Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
+
 ```go
 type Badge struct {
     // contains filtered or unexported fields
@@ -188,6 +194,8 @@ func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, err
 ```
 
 NewBadge starts showing state on the icon of the app whose window r shows; on Windows that window's task bar button carries it, so r must be shown in a window by then. ctx bounds the connection to the session bus on Linux and the BSDs. It returns an error matching launcher.ErrUnavailable when there is nothing to show the state on, and another error for a nil r, an empty DesktopID on Linux and the BSDs, or a Root with no window on Windows.
+
+Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
 
 <details><summary>Example</summary>
 <p>
@@ -274,6 +282,8 @@ SetUrgent asks for the user's attention on the app's icon (on true) or withdraws
 ## type BadgeOptions
 
 BadgeOptions say which app a Badge is for.
+
+Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
 
 ```go
 type BadgeOptions struct {

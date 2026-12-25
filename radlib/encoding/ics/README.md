@@ -60,7 +60,11 @@ Every limit on untrusted input has a DefaultMax constant and an Options or Expan
 
 ### Status
 
-Experimental: parsing is checked against the examples of RFC 5545 and hand\-written files in the shape of common calendar exports, not yet against a corpus of real files. Recurrence expansion passes every example of RFC 5545 3.8.5.3 and agrees with python\-dateutil 2.9.0 on 400 random rules (testdata/rrule\-dateutil.txt) and on all but 2 of a further 2500, both dateutil errors (BYWEEKNO near the turn of a year); it differs from dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the whole first week. VTIMEZONE interpretation is checked against the IANA zones for the RFC's US Eastern and an Outlook\-style Berlin definition, 1997 to 2200. Not yet checked against libical.
+Experimental: the API may still change. Rule's zero WeekStart is Sunday where RFC 5545's default is Monday; Time embeds time.Time, whose JSON and text encodings drop Date and Floating; and the only package using this one, net/webdav/caldav, is experimental too.
+
+Behaviour is checked against libical 3.0.17. Of the 164 .ics files in the tests of the Python icalendar library 7.3.3, Parse reads 149 and refuses 15 that are malformed (libical skips their bad lines). VTIMEZONEs libical makes for 312 IANA zones give the same offsets, 1971 to 2037. Of 12000 random rules of the shapes calendar apps write, 99 expand differently, all WEEKLY ones where libical leaves out the first week.
+
+Recurrence expansion also passes every example of RFC 5545 3.8.5.3 and agrees with python\-dateutil 2.9.0 on 400 random rules (testdata/rrule\-dateutil.txt) and on all but 2 of a further 2500, both dateutil errors (BYWEEKNO near the turn of a year); it differs from dateutil on purpose where dateutil departs from RFC 5545: BYDAY mixing plain and numbered weekdays is a union, and WEEKLY BYSETPOS counts the whole first week.
 
 ## Index
 
@@ -300,7 +304,7 @@ ParseDate parses a DATE value such as 20261214 and returns midnight UTC of that 
 func ParseDateTime(s string, loc *time.Location) (time.Time, error)
 ```
 
-ParseDateTime parses a DATE\-TIME value such as 20261214T120000 (floating) or 20261214T120000Z (UTC). A floating value is read in loc; a nil loc means UTC. The result is in loc for a floating value and in UTC for one with Z.
+ParseDateTime parses a DATE\-TIME value such as 20261214T120000 (floating) or 20261214T120000Z (UTC). A floating value is read in loc; a nil loc means UTC. The result is in loc for a floating value and in UTC for one with Z. A wall time that loc's clocks skip (a daylight saving gap) is read with the offset from before the gap, so it moves forward, and one that occurs twice is the first (RFC 5545 3.3.5).
 
 <a name="ParseDuration"></a>
 ## func ParseDuration
@@ -327,7 +331,7 @@ TimeZone interprets a VTIMEZONE component: its STANDARD and DAYLIGHT observances
 func ZoneResolver(cal *Component) func(tzid string) (*time.Location, error)
 ```
 
-ZoneResolver returns a TZID resolver for Property.Time and ExpandOptions.Resolve that reads the VTIMEZONE components of cal (with TimeZone) and falls back to time.LoadLocation for a TZID that has none, or whose VTIMEZONE cannot be read. Results are cached; the resolver is safe for concurrent use.
+ZoneResolver returns a TZID resolver for Property.Time and ExpandOptions.Resolve that reads the VTIMEZONE components of cal (with TimeZone) and falls back to time.LoadLocation for a TZID that has none, or whose VTIMEZONE cannot be read. The VTIMEZONEs are those cal holds at the first call. Results are cached; the resolver is safe for concurrent use.
 
 <a name="Component"></a>
 ## type Component
@@ -684,7 +688,7 @@ type Options struct {
 <a name="Params"></a>
 ## type Params
 
-Params holds a property's parameters. Keys are upper case; each key may have several values (a comma\-separated list), in the order they appeared. Values are unquoted and RFC 6868 escapes are undone.
+Params holds a property's parameters. Keys are upper case; each key may have several values (a comma\-separated list), in the order they appeared. Spaces around a value outside quotes are dropped, then quotes are removed and RFC 6868 escapes undone.
 
 ```go
 type Params map[string][]string
@@ -741,7 +745,7 @@ RuleProperty returns a property called name (normally RRULE) holding r as String
 func TimeProperty(name string, t Time) *Property
 ```
 
-TimeProperty returns a property called name holding t. A Date is written with VALUE=DATE; a Floating time as its wall clock reading; a time in UTC with a Z; any other with a TZID parameter set to the location's name and the wall clock reading in it. A time in time.Local (such as one from time.Now) or in a zone without a name is written in UTC with a Z, since "Local" and "" name no zone a reader can find. The TZID is only meaningful to readers that know the zone: add a matching VTIMEZONE to the calendar, or write UTC.
+TimeProperty returns a property called name holding t. A Date is written with VALUE=DATE; a Floating time as its wall clock reading; a time in UTC with a Z; any other with a TZID parameter set to the location's name and the wall clock reading in it. A time in time.Local (such as one from time.Now) or in a zone without a name is written in UTC with a Z, since "Local" and "" name no zone a reader can find; so is the second of a wall time that occurs twice, which a TZID cannot say. The TZID is only meaningful to readers that know the zone: add a matching VTIMEZONE to the calendar, or write UTC.
 
 <a name="Property.Duration"></a>
 ### func (\*Property) Duration
@@ -777,7 +781,7 @@ Text returns Value as a TEXT value: \\n and \\N become a newline, and \\\\, \\; 
 func (p *Property) Time(resolve func(tzid string) (*time.Location, error)) (Time, error)
 ```
 
-Time reads the property as a DATE or DATE\-TIME value. It is a DATE if VALUE=DATE is set (or, with no VALUE, if the value has eight digits). A DATE\-TIME with Z is UTC; one with a TZID parameter is read in the zone resolve returns for that name; any other is floating. A nil resolve uses time.LoadLocation, which needs the system's zone database; pass ZoneResolver(cal) to use the calendar's VTIMEZONE components too, or a function of your own (for Windows zone names). For a list value (EXDATE) use Times.
+Time reads the property as a DATE or DATE\-TIME value. It is a DATE if VALUE=DATE is set (or, with no VALUE, if the value has eight digits). A DATE\-TIME with Z is UTC; one with a TZID parameter is read in the zone resolve returns for that name, as ParseDateTime reads it; any other is floating. A nil resolve uses time.LoadLocation, which needs the system's zone database; pass ZoneResolver(cal) to use the calendar's VTIMEZONE components too, or a function of your own (for Windows zone names). For a list value (EXDATE) use Times.
 
 <a name="Property.Times"></a>
 ### func (\*Property) Times
@@ -983,7 +987,7 @@ String formats r as an RRULE value (without the "RRULE:" name), with the parts i
 func (r Rule) Validate() error
 ```
 
-Validate reports whether r is a rule RFC 5545 allows: a Freq, values in range, not both Count and Until, ordinals in ByDay only with MONTHLY or YEARLY (and not with ByWeekNo), ByMonthDay not with WEEKLY, ByYearDay not with DAILY, WEEKLY or MONTHLY, and ByWeekNo only with YEARLY.
+Validate reports whether r is a rule RFC 5545 allows: a Freq, values in range, an Interval of at most 2147483647, not both Count and Until, ordinals in ByDay only with MONTHLY or YEARLY (and not with ByWeekNo), ByMonthDay not with WEEKLY, ByYearDay not with DAILY, WEEKLY or MONTHLY, and ByWeekNo only with YEARLY.
 
 <a name="SyntaxError"></a>
 ## type SyntaxError

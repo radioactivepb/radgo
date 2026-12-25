@@ -31,19 +31,19 @@ func TestFind(t *testing.T) {
 		{`machine a login x password "" machine b login y password z`, "b", Entry{"y", "z", ""}, true},
 		{`machine a login x password ""`, "a", Entry{"x", "", ""}, true},
 		{"machine a login x", "b", Entry{}, false},
-		// a default before the machine does not win over it
-		{"default login d\nmachine a login x", "a", Entry{"x", "", ""}, true},
+		// a default before the machine applies to it, as in curl
+		{"default login d\nmachine a login x", "a", Entry{"d", "", ""}, true},
 		// the entry ends at the next machine: its tokens do not leak in
 		{"machine a login x\nmachine b password p", "a", Entry{"x", "", ""}, true},
 		// tokens before any machine are ignored
 		{"login stray password s\nmachine a login x", "a", Entry{"x", "", ""}, true},
 		// a comment only starts a token
 		{"machine a login x#y password p # note\n", "a", Entry{"x#y", "p", ""}, true},
-		// unterminated quote runs to the end of its line
-		{`machine a login "x y`, "a", Entry{"x y", "", ""}, true},
+		// an unterminated quote is a broken file
+		{`machine a login "x y`, "a", Entry{}, false},
 		{"machine a\tlogin\r\nx", "a", Entry{"x", "", ""}, true},
 		// keyword at the end of the input
-		{"machine a login", "a", Entry{}, true},
+		{"machine a login", "a", Entry{}, false},
 		{"", "a", Entry{}, false},
 	}
 	for _, c := range cases {
@@ -174,14 +174,9 @@ func TestFindKeepsEntriesApart(t *testing.T) {
 		// a keyword without its value
 		{"machine a login alice password\n" + b, Entry{"alice", "", ""}},
 		{"machine a login alice password\r\n# note\r\n\r\n  " + b, Entry{"alice", "", ""}},
-		{"machine a login\ndefault login guest password guest\n" + b, Entry{}},
+		{"machine a login\ndefault login guest password guest\n", Entry{}},
 		{"machine a login alice password", Entry{"alice", "", ""}},
 		{"machine a login alice password\nmacdef init\nlogin carol\n\n" + b, Entry{"alice", "", ""}},
-		// a missing end quote
-		{"machine a login alice password \"s3cret\n" + b, Entry{"alice", "s3cret", ""}},
-		{"machine a login alice password \"s3 cret\r\n" + b, Entry{"alice", "s3 cret", ""}},
-		{"machine a login alice password \"s3cret\\\n" + b, Entry{"alice", "s3cret\\", ""}},
-		{"machine a login \"alice\npassword s3cret\n" + b, Entry{"alice", "s3cret", ""}},
 		{"machine\n" + b + "machine a login alice\n", Entry{"alice", "", ""}},
 	} {
 		if got, ok := Find([]byte(c.data), "a"); !ok || got != c.want {
@@ -189,6 +184,33 @@ func TestFindKeepsEntriesApart(t *testing.T) {
 		}
 		if got, ok := Find([]byte(c.data), "b"); strings.Contains(c.data, b) && (!ok || got != Entry{"bob", "hunter2", "dept"}) {
 			t.Errorf("Find(%q, b) = %+v %v", c.data, got, ok)
+		}
+	}
+}
+
+// A quoted token that does not end on its line could have taken in the next
+// entry: nothing is given for any host, as curl refuses the file.
+func TestFindRefusesMissingEndQuote(t *testing.T) {
+	const b = "machine b login bob password hunter2 account dept\n"
+	for _, data := range []string{
+		"machine a login alice password \"s3cret\n" + b,
+		"machine a login alice password \"s3 cret\r\n" + b,
+		"machine a login alice password \"s3cret\\\n" + b,
+		"machine a login \"alice\npassword s3cret\n" + b,
+		"machine a login alice password\n\"s3cret\n" + b,
+		"machine \"a\n" + b,
+	} {
+		for _, host := range []string{"a", "b"} {
+			if got, ok := Find([]byte(data), host); ok || got != (Entry{}) {
+				t.Errorf("Find(%q, %s) = %+v %v, want nothing", data, host, got, ok)
+			}
+		}
+		path := filepath.Join(t.TempDir(), "netrc")
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := Lookup("b", &Options{Path: path}); !errors.Is(err, ErrSyntax) {
+			t.Errorf("Lookup of %q: %v, want ErrSyntax", data, err)
 		}
 	}
 }

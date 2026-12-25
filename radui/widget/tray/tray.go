@@ -82,14 +82,15 @@
 //
 // # Status
 //
-// Experimental: new in 0.3, the API may change before it is marked
-// stable. Tested on Linux against a fake StatusNotifierWatcher and
-// menu host on a private D-Bus bus and with a stand-in tray; the
-// macOS and Windows paths are radlib's tray backends, which have not
-// run on a real Mac or Windows machine with this package. Badge is
-// tested on Linux against a listener on a private bus; its Windows and
-// macOS paths are radlib's sys/launcher backends, which are built and
-// vetted but have not run on either.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// Tested on Linux against a fake StatusNotifierWatcher and menu host on a
+// private D-Bus bus and with a stand-in tray, and on macOS with the
+// stand-in. It is a thin layer over radlib's sys/tray, which was tried on
+// real desktops; this package itself was not tried against a real tray on
+// macOS or Windows. Badge is tested on Linux against a listener on a
+// private bus; its Windows and macOS paths have not run on either.
 package tray
 
 import (
@@ -505,6 +506,8 @@ func (t *Tray) Close() error {
 // Like the Tray's callbacks, fn runs after r's window has closed as
 // long as the app's loop runs. Call it once per Notifier: it takes the
 // Notifier's events for itself.
+//
+// Experimental: it passes on the types of sys/notify, which is not Stable.
 func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event)) {
 	if r == nil || n == nil || fn == nil {
 		return

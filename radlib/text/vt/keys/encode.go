@@ -7,8 +7,6 @@ import (
 
 // Key is a key event, with what the key means on the keyboard layout in use.
 // What is not known can be left out; USKey makes one without a keyboard.
-//
-// Experimental: new in 0.7.
 type Key struct {
 	// Code is the key by what is printed on it, as shortcuts take it: KeyQ is
 	// the key that types "q", and on a Russian keyboard the one that does on
@@ -49,8 +47,6 @@ type Key struct {
 // USKey returns the press of a key with m held on a US keyboard, with the
 // text it types there: for a key that comes from no keyboard, such as one that
 // the user has bound to another.
-//
-// Experimental: new in 0.7.
 func USKey(code Code, m Mods) Key {
 	k := Key{Code: code, Position: code, Mods: m}
 	if p, ok := printable[code]; ok {

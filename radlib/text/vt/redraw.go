@@ -77,11 +77,13 @@ func (s *Screen) redrawSign() redrawSign {
 
 // ResizeAtRedraw resizes the screen to cols by rows when the shell next
 // starts to draw its prompt again, as it does once it has been told of
-// that size: see pendingSize. Call it while the shell is editing its
+// that size. Call it while the shell is editing its
 // command line (SetShellEditing) and the primary screen is shown; track
 // is as for Resize, and the positions must stay valid until the resize
 // is done or cancelled. TakeResized reports when it has been done. A
 // second call replaces the first.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
@@ -94,6 +96,8 @@ func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 
 // CancelResize forgets the size given to ResizeAtRedraw, if it has not
 // been taken yet.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) CancelResize() {
 	s.pend = pendingSize{}
 	s.repaintDrop()
@@ -101,6 +105,8 @@ func (s *Screen) CancelResize() {
 
 // ResizePending reports whether a size given to ResizeAtRedraw has not
 // been taken yet.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) ResizePending() bool { return s.pend.set || s.rep.live }
 
 // redrawStarts notes that the shell has started to draw its prompt
@@ -707,6 +713,8 @@ func (s *Screen) heldDrawn() bool {
 // bracketed paste says nothing about this one. One that was started from a
 // shell with integration runs as a command there (OSC 133 C), and its prompt
 // is no output all the same.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) ShellChanged() {
 	s.pasteSeen = s.modes.BracketedPaste
 	s.innerShell = s.outputState == 1
@@ -831,6 +839,8 @@ func (s *Screen) heldStill() []heldPos {
 // new drawing shows their text, and go back into the history now if it
 // has not. Call it a moment after TakeResized has reported the size,
 // when the shell has had time to draw.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) SettleRedraw() { s.settleHeld(true) }
 
 // putBack inserts rows above line at, in the history. Rows of the
@@ -1030,10 +1040,14 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 // taller screen is not filled from the history: the console has no
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }
 
 // TakeResized reports whether the screen has taken a size given to
 // ResizeAtRedraw since the last call.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) TakeResized() bool {
 	r := s.resized
 	s.resized = false
@@ -1079,6 +1093,8 @@ func (s *Screen) dropHistory(from, to int64, track []*Pos) {
 // of the redraw has come and only its first character has not: a shell
 // with no room to draw its prompt in, one column wide for one, erases
 // and prints nothing. It reports whether the size was taken.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) FinishResize() bool {
 	if !s.pend.set || !s.pend.armed {
 		return false

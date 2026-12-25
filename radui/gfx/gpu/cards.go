@@ -68,6 +68,15 @@ type openedCard struct {
 	engines map[*engine]struct{} // of the users who are told when the card is lost
 }
 
+// Idle reports whether the card has drawn all frames, as far as it can say,
+// and has it give back the memory of what was freed.
+func (o *openedCard) Idle() (bool, error) {
+	if c, ok := o.Device.(interface{ Idle() (bool, error) }); ok {
+		return c.Idle()
+	}
+	return true, nil
+}
+
 // losable is a card that can say when it is lost: the channel is closed then,
 // or when the card is closed.
 type losable interface{ Lost() <-chan struct{} }

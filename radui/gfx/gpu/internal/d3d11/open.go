@@ -59,6 +59,7 @@ type Device struct {
 	flying   []flying  // in the order they were submitted
 	looked   time.Time // at them, the last time
 	wakers   map[waker]func()
+	flush    bool // textures were freed since the last one
 	released bool
 
 	errMu sync.Mutex

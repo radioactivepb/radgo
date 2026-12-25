@@ -6,6 +6,7 @@ import (
 	"image"
 	"maps"
 	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -49,6 +50,7 @@ type page struct {
 	slot    int    // of a coverage page: which of the shaders' textures it is
 	born    uint64 // clock when it was last empty
 	used    uint64 // clock, as picture.used
+	seen    time.Time
 	shelves []shelf
 	height  int // that the shelves take
 }

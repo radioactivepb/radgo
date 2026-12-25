@@ -36,7 +36,9 @@ type RichEditorOptions struct {
 // into it. Markdown the editor cannot show as formats (a table, raw
 // HTML, a footnote, a list deeper than MaxRichIndent) is kept as source:
 // it shows in monospace on a tinted band, is edited as plain Markdown
-// and is written back as it was while unchanged. Emphasis Markdown has no
+// and is written back as it was while unchanged. It and code blocks are
+// laid out left to right, in a right-to-left layout too, as in
+// CodeEditor. Emphasis Markdown has no
 // delimiters for, such as bold "(b)" in "a(b)", is written as <strong>,
 // <em> or <del> tags, which the editor reads as the formats.
 //
@@ -445,7 +447,7 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	f := e.doc.paras[i]
 	a, b := e.bounds(i)
 	indent, _, _ := e.indentOf(f)
-	rp := &richPara{indent: indent}
+	rp := &richPara{indent: indent, ltr: banded(f)}
 	if i > 0 {
 		prev := e.doc.paras[i-1]
 		switch {

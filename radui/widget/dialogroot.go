@@ -140,8 +140,6 @@ func (r *Root) cancelUnshown(d *Dialog) {
 // SetContent, menus, toasts and tool windows, is never seen.
 //
 // app and theme must not be nil. Call it on the goroutine that made app.
-//
-// Experimental: new in 0.6.
 func NewDialogRoot(app *window.App, theme *Theme) *Root {
 	r := NewRoot(&noWindowHost{app: app}, theme)
 	r.DialogWindows = true // also for a dialog shown from one of these

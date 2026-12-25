@@ -78,8 +78,6 @@ func (p *ColorPicker) SetColor(c gfx.Color) { p.setColor(c, false) }
 // equal to the one shown leaves the hue of a grey alone), and the
 // user's changes set v before OnChange is called. Binding again (or
 // BindColor(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func()) {
 	return p.bound.bind(v, func(c gfx.Color) {
 		if p.Color() != c {
@@ -753,8 +751,6 @@ func (b *ColorButton) SetColor(c gfx.Color) {
 // whenever it changes, and the user's changes in its picker set v
 // before OnChange is called. Binding again (or BindColor(nil)) ends the
 // previous binding. See Bind.
-//
-// Experimental: see Value.
 func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func()) {
 	return b.bound.bind(v, func(c gfx.Color) {
 		if b.Color() != c {

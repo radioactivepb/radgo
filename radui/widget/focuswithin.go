@@ -17,9 +17,8 @@ package widget
 // until the focus moves again, and a widget that is itself removed is
 // told nothing. A window that loses the desktop's focus keeps its focused
 // widget, so nothing is called.
-//
-// Experimental: new in 0.6.
 type FocusWithinWatcher interface {
+	// FocusWithinChanged tells whether the focus is within the widget now.
 	FocusWithinChanged(within bool)
 }
 

@@ -24,13 +24,9 @@ const codeEllipsis = "…"
 
 // FoldKind says what a FoldRange holds. The editor keeps it for the
 // program; it does not change how the range looks or folds.
-//
-// Experimental: new in 0.6.
 type FoldKind uint8
 
 // FoldKind values.
-//
-// Experimental: new in 0.6.
 const (
 	FoldCode    FoldKind = iota // a block of code, or anything else
 	FoldComment                 // a comment
@@ -41,8 +37,6 @@ const (
 // FoldRange is a range of lines that can be folded away
 // (CodeEditor.SetFoldRanges): folded, its first line stays and the
 // lines after it, through the last, are hidden.
-//
-// Experimental: new in 0.6.
 type FoldRange struct {
 	// Start and End are zero-based lines, the first and last of the
 	// range.
@@ -75,8 +69,6 @@ type codeFold struct {
 // The caret is never hidden: moving it into a closed fold (Select, a
 // search, GoToLine, undo, typing) opens the fold, and the arrow keys step
 // over one.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) SetFoldRanges(ranges []FoldRange) {
 	c.flush()
 	n := c.buf.LineCount()
@@ -130,8 +122,6 @@ func (c *CodeEditor) foldLines(i int) (first, last int, ok bool) {
 
 // FoldRanges returns the ranges set with SetFoldRanges where they are
 // now, moved by the edits since, in order of their first line.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) FoldRanges() []FoldRange {
 	c.flush()
 	var out []FoldRange
@@ -146,8 +136,6 @@ func (c *CodeEditor) FoldRanges() []FoldRange {
 // Folded returns the first lines of the closed folds, in order. Keep
 // them to open a file again as it was left (SetFolded). With no ranges
 // set, it returns the lines SetFolded holds for them.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) Folded() []int {
 	c.flush()
 	var out []int
@@ -176,8 +164,6 @@ func (c *CodeEditor) Folded() []int {
 // set the text, before a language server has sent the ranges. The lines
 // follow edits; SetText, another SetFolded and Fold, Unfold,
 // ToggleFold, FoldAll and UnfoldAll, the user's included, forget them.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) SetFolded(lines []int) {
 	c.flush()
 	want := make(map[int]bool, min(len(lines), codeFoldLimit))
@@ -243,8 +229,6 @@ func (c *CodeEditor) foldStarting(line int) int {
 // Fold closes the innermost open range that holds line (zero-based): the
 // one that starts there, if one does. A caret in the hidden lines moves
 // to the end of the fold's first line. It reports whether it closed one.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) Fold(line int) bool {
 	c.flush()
 	c.foldWant = nil
@@ -261,8 +245,6 @@ func (c *CodeEditor) Fold(line int) bool {
 
 // Unfold opens the closed folds that start on line or hide it. It
 // reports whether it opened any.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) Unfold(line int) bool {
 	c.flush()
 	c.foldWant = nil
@@ -289,8 +271,6 @@ func (c *CodeEditor) Unfold(line int) bool {
 // ToggleFold opens the closed fold that starts on line, or else closes
 // the innermost open range holding it (Fold). It reports whether it did
 // either.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) ToggleFold(line int) bool {
 	c.flush()
 	if i := c.foldStarting(line); i >= 0 && c.folds[i].closed {
@@ -300,8 +280,6 @@ func (c *CodeEditor) ToggleFold(line int) bool {
 }
 
 // FoldAll closes every range.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) FoldAll() {
 	c.flush()
 	c.foldWant = nil
@@ -314,8 +292,6 @@ func (c *CodeEditor) FoldAll() {
 }
 
 // UnfoldAll opens every range.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) UnfoldAll() {
 	c.flush()
 	c.foldWant = nil

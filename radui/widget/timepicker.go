@@ -180,8 +180,6 @@ func (p *TimePicker) SetTime(t time.Time) {
 // before OnChange is called. Make v with NewValueFunc(t,
 // time.Time.Equal). Binding again (or BindTime(nil)) ends the previous
 // binding. See Bind.
-//
-// Experimental: see Value.
 func (p *TimePicker) BindTime(v *Value[time.Time]) (unbind func()) {
 	return p.bound.bind(v, func(t time.Time) {
 		if !t.Equal(p.t) {

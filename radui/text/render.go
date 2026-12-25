@@ -42,7 +42,7 @@ type Renderer struct {
 	// draws outlines as they are. Layout does not depend on it, and it
 	// may change between draws: both kinds of mask stay cached. With
 	// HintingSlight, stem darkening widens hinted glyphs' vertical stems
-	// only. Experimental: new in 0.4.
+	// only.
 	Hinting Hinting
 	// Subpixel is the order of the screen's subpixels, for text drawn
 	// with subpixel antialiasing: three times the horizontal resolution,
@@ -53,10 +53,10 @@ type Renderer struct {
 	// device pixels, or on a canvas other than a *gfx.Surface is grey all
 	// the same. Package widget sets it on Painter.Text for a window's
 	// frame: to draw into a surface that is then scaled or saved, use a
-	// Renderer of your own. Experimental: new in 0.4.
+	// Renderer of your own.
 	Subpixel Subpixel
 	// LCDFilter is how Subpixel text spreads colour over neighbouring
-	// subpixels. Experimental: new in 0.4.
+	// subpixels.
 	LCDFilter LCDFilter
 
 	cache map[glyphKey]*list.Element

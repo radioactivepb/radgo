@@ -6792,7 +6792,7 @@ Paint draws the CodeEditor (Widget).
 func (c *CodeEditor) Paste()
 ```
 
-Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="CodeEditor.ReadOnly"></a>
 ### func (\*CodeEditor) ReadOnly
@@ -13943,6 +13943,8 @@ TextChanged does nothing: matches are found per line when styled.
 
 MenuBar is a row of menu titles, each opening a menu. In a right\-to\-left layout (Base.Direction) the titles run from the right edge, each menu hangs from the right edge of its title, submenus open to the left, and Left and Right move along the titles in that order.
 
+F10 opens the first menu when no widget, Root.OnKey or shortcut used the key, and closes the menu again; Left and Right then go along the titles.
+
 On macOS the menus go into the system menu bar instead (the native menu bar), after the application menu, while the bar's window is the key window, and the bar takes no room in the window and draws nothing. The Root keeps the native menus in step with the items: a change to Label, Disabled, Checked, Shortcut, Role or the menus' items shows at the next frame. Chosen items run their Action on the UI goroutine, as in the window; items with a window.MenuRole move to the application menu (put Settings… there with window.MenuRoleSettings), and the standard items whose keys the app's items use give them up (see window.Window.SetMenu). Shortcuts are shown the Mac way (Command\-S for "Primary\+S") and work from the keyboard as in the window: the focused widget and Root.OnKey see the keys first, so Command\-C in a text field copies even when an Edit menu item has "Primary\+C". Mark a translated Edit, Window or Help menu with AddRoleMenu. Icons are not shown. While a modal layer (a dialog) is open the app's native items are disabled, as menu bar shortcuts are. Only the first such bar of a Root that is shown and is not InWindow goes native; the others stay in the window. Elsewhere, and with InWindow, the bar is drawn in the window.
 
 Make one with NewMenuBar; the zero MenuBar is not usable.
@@ -15823,7 +15825,7 @@ ParagraphFormat returns the format of the caret's paragraph.
 func (e *RichEditor) Paste()
 ```
 
-Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text.
+Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text. On Linux, what another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="RichEditor.PasteText"></a>
 ### func (\*RichEditor) PasteText
@@ -15832,7 +15834,7 @@ Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown
 func (e *RichEditor) PasteText()
 ```
 
-PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does.
+PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does. It goes in when Paste's would.
 
 <a name="RichEditor.PlainText"></a>
 ### func (\*RichEditor) PlainText
@@ -16798,6 +16800,8 @@ func (r *Root) Handle(ev window.Event)
 Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event.
 
 If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, or a Focus or SetFocus call from a handler), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
+
+While a text widget's paste is on its way from another program (Linux), input waits for it, at most 2 seconds: Handle returns at once and the widgets get it after the paste.
 
 <a name="Root.HandleAccess"></a>
 ### func (\*Root) HandleAccess
@@ -22165,7 +22169,7 @@ Paint draws the TextArea (Widget).
 func (a *TextArea) Paste()
 ```
 
-Paste inserts the clipboard's text at the caret, as Ctrl\+V does.
+Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="TextArea.ReadOnly"></a>
 ### func (\*TextArea) ReadOnly

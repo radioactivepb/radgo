@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/dxf"
 )
 
 // TestAlignedText: aligned text starts, and fitted text is as wide, as
@@ -46,8 +47,7 @@ func TestAlignedText(t *testing.T) {
 
 // ends returns where a text drawn as p begins and ends on its baseline.
 func ends(p placed, value string, ts drawing.TextStyle) (a, b drawing.Point) {
-	w, _ := textWidth(value, ts)
-	w *= p.height * p.width
+	w := textWidth(value, ts).guess * p.height * p.width
 	sin, cos := math.Sincos(p.rotation * math.Pi / 180)
 	return p.start, drawing.Point{X: p.start.X + w*cos, Y: p.start.Y + w*sin}
 }
@@ -137,6 +137,78 @@ func TestPlaceText(t *testing.T) {
 	}
 }
 
+// TestTrueStartKept: the start that a DXF file gives a centred or
+// right-aligned text comes back from the DWG file, in fonts of fixed pitch
+// and with narrow characters too (#481).
+func TestTrueStartKept(t *testing.T) {
+	// Of a character of Courier New and of another font of fixed pitch, and
+	// of those of romans.shx, all for capitals 1 high.
+	const cour, mono = 1229.0 / 1170, 0.86
+	for _, c := range []struct {
+		file, family, value string
+		width               float64
+	}{
+		{"cour.ttf", "Courier New", "iiiii", 5 * cour},
+		{"cour.ttf", "Courier New", "10.5", 4 * cour},
+		{"courbd.ttf", "", "1/4", 3 * cour},
+		{"cour.ttf", "Courier New", "TB1-14", 6 * cour},
+		{"consola.ttf", "Consolas", "ill.", 4 * mono},
+		{"monotxt.shx", "", "ill.", 4},
+		{"romans.shx", "", "I.I", 26.0 / 21},
+		{"romans.shx", "", "ill", 24.0 / 21},
+		{"romans.shx", "", "title", 58.0 / 21},
+		{"txt.shx", "", "TITLE", 5},
+	} {
+		for h, along := range map[drawing.HAlign]float64{drawing.AlignCenter: c.width / 2, drawing.AlignRight: c.width} {
+			in := &drawing.Drawing{
+				TextStyles: []drawing.TextStyle{{Name: "S", FontFile: c.file, Family: c.family}},
+				Entities: []drawing.Entity{&drawing.Text{TextStyle: "S", Value: c.value, Height: 1, HAlign: h,
+					Insert: drawing.Point{X: 10 - along}, Align: drawing.Point{X: 10}}},
+			}
+			var x bytes.Buffer
+			if err := dxf.Write(&x, in, nil); err != nil {
+				t.Fatal(err)
+			}
+			d, err := dxf.Read(&x, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, err = Read(bytes.NewReader(mustWrite(t, d)), nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Entities[0].(*drawing.Text).Insert.X; math.Abs(got-(10-along)) > 1e-6 {
+				t.Errorf("%s %q, alignment %d: starts at %.3f, want %.3f", c.file, c.value, h, got, 10-along)
+			}
+		}
+	}
+}
+
+// TestLineweightsLikeDXF: weights that are not standard ones come out as
+// cad/dxf writes them (#482).
+func TestLineweightsLikeDXF(t *testing.T) {
+	d := &drawing.Drawing{}
+	for w := 1; w <= 215; w++ {
+		d.Entities = append(d.Entities, &drawing.Line{Style: drawing.Style{Lineweight: w}, P2: drawing.Point{X: 1}})
+	}
+	var x bytes.Buffer
+	if err := dxf.Write(&x, d, nil); err != nil {
+		t.Fatal(err)
+	}
+	want, err := dxf.Read(&x, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range got.Entities {
+		if g, w := *e.EntityStyle(), *want.Entities[i].EntityStyle(); g.Lineweight != w.Lineweight || g.Hairline != w.Hairline {
+			t.Errorf("weight %d: %d (hairline %v), in DXF %d (%v)", i+1, g.Lineweight, g.Hairline, w.Lineweight, w.Hairline)
+		}
+	}
+}
+
 func TestTextWidth(t *testing.T) {
 	const a, bold = 1366.0 / arialCapital, 1479.0 / arialCapital // the A of Arial
 	for _, c := range []struct {
@@ -153,13 +225,17 @@ func TestTextWidth(t *testing.T) {
 		{"A", drawing.TextStyle{FontFile: "times.ttf"}, a, false},
 		{"A", drawing.TextStyle{FontFile: "arial.ttf", Family: "Times New Roman"}, a, false},
 		{"Aé", drawing.TextStyle{FontFile: "romans.shx", Family: "Arial"}, 2, false},
+		{"Title", drawing.TextStyle{FontFile: "romans.shx"}, 3.5, false},
+		{"Title", drawing.TextStyle{FontFile: "monotxt.shx"}, 5, false},
+		{"iii", drawing.TextStyle{FontFile: "cour.ttf"}, 3 * 1229.0 / 1170, false},
+		{"iii", drawing.TextStyle{FontFile: "x.ttf", Family: "Courier New"}, 3 * 1229.0 / 1170, false},
 		{"%%uA%%u", drawing.TextStyle{FontFile: "arial.ttf"}, a, true},
 		{"%%d", drawing.TextStyle{FontFile: "arial.ttf"}, 819.0 / arialCapital, true},
 		{"%%065", drawing.TextStyle{FontFile: "arial.ttf"}, 1139.0 / arialCapital, false},
 		{"Ω", drawing.TextStyle{FontFile: "arial.ttf"}, float64(arialOther) / arialCapital, false},
 	} {
-		if w, known := textWidth(c.value, c.ts); math.Abs(w-c.width) > 1e-12 || known != c.known {
-			t.Errorf("%q in %+v: %v, %v, want %v, %v", c.value, c.ts, w, known, c.width, c.known)
+		if w := textWidth(c.value, c.ts); math.Abs(w.guess-c.width) > 1e-12 || w.known != c.known {
+			t.Errorf("%q in %+v: %+v, want %v, %v", c.value, c.ts, w, c.width, c.known)
 		}
 	}
 }

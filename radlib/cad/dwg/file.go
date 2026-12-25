@@ -204,7 +204,7 @@ func layerRGB(l *drawing.Layer) *drawing.Color {
 }
 
 // ltypeFor returns the linetype flags (§20.4.1 p. 107) and handle for
-// a Style.Linetype, adding an unknown linetype as a continuous one.
+// a Style.Linetype. A name that the drawing does not list means ByLayer.
 func (b *builder) ltypeFor(name string) (int, uint64) {
 	switch key(name) {
 	case "", "BYLAYER":
@@ -217,10 +217,7 @@ func (b *builder) ltypeFor(name string) (int, uint64) {
 	if h, ok := b.ltypes[key(name)]; ok {
 		return 3, h
 	}
-	h := b.alloc()
-	b.ltypes[key(name)] = h
-	b.ltypeL = append(b.ltypeL, ltypeRec{handle: h, name: name})
-	return 3, h
+	return 0, 0
 }
 
 // styleFor returns the text style handle for name, adding a style with
@@ -340,8 +337,8 @@ func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 		b.ltypes[key(lt.Name)] = hl
 		b.ltypeL = append(b.ltypeL, ltypeRec{hl, lt.Name, lt.Description, lt.Pattern})
 	}
-	// Before the entities add linetypes: a layer uses only listed ones, as
-	// in cad/dxf. ByLayer, ByBlock and Continuous are never in the map.
+	// A layer uses only listed linetypes, as in cad/dxf. ByLayer, ByBlock
+	// and Continuous are never in the map.
 	// Spaces around a name do not count, as in cad/dxf.
 	trimmed := map[string]uint64{}
 	for _, lt := range b.ltypeL {

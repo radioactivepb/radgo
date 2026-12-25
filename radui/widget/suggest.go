@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"math"
+
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
@@ -44,9 +46,12 @@ type suggestState struct {
 	items []Suggestion
 	sel   int // the highlighted row, or -1
 	top   int // the first row shown
-	pop   *suggestPopup
-	layer *Layer
-	root  *Root // the Root the layer is pushed on
+	// scroll is the touchpad movement in pixels that is not yet a
+	// whole row.
+	scroll float64
+	pop    *suggestPopup
+	layer  *Layer
+	root   *Root // the Root the layer is pushed on
 	// rest is where the pointer was when the list was last shown: a
 	// row is highlighted only once the pointer moves away from it, so
 	// a list that opens under a resting pointer highlights nothing.
@@ -93,7 +98,7 @@ func (f *TextField) showSuggest(items []Suggestion, sel int) {
 	}
 	s := &f.sug
 	s.items = items
-	s.top = 0
+	s.top, s.scroll = 0, 0
 	s.setSel(max(-1, min(sel, len(items)-1)))
 	s.rest, s.resting = r.Pointer(), true
 	if s.layer == nil {
@@ -420,14 +425,37 @@ func (p *suggestPopup) Event(e Event) bool {
 			p.f.pickSuggest(i)
 		}
 	case PointerScroll:
-		if n := len(s.items); n > suggestRows {
-			d := 1
-			if pe.Scroll.Y < 0 {
-				d = -1
-			}
-			s.top = max(0, min(s.top+d, n-suggestRows))
-			p.Invalidate()
-		}
+		p.scroll(pe)
 	}
 	return true
+}
+
+// scroll moves the list by the vertical part of a scroll, as in a List:
+// a row for each step of a wheel, while the small steps of a touchpad
+// add up until they make a row.
+func (p *suggestPopup) scroll(pe *PointerEvent) {
+	s := &p.f.sug
+	last := len(s.items) - suggestRows // the highest first row
+	if last <= 0 || pe.Scroll.Y == 0 {
+		return
+	}
+	d := 1
+	if pe.Scroll.Y < 0 {
+		d = -1
+	}
+	if pe.Precise {
+		rh := p.rowH()
+		s.scroll += pe.Scroll.Y * 10 // the window reports touchpad pixels / 10
+		rows := math.Trunc(s.scroll / rh)
+		s.scroll -= rows * rh
+		d = int(max(-float64(last), min(rows, float64(last))))
+	}
+	top := max(0, min(s.top+d, last))
+	if top == 0 && s.scroll < 0 || top == last && s.scroll > 0 {
+		s.scroll = 0 // at an end: a turn back counts at once
+	}
+	if top != s.top {
+		s.top = top
+		p.Invalidate()
+	}
 }

@@ -3,6 +3,8 @@ package window
 import (
 	"errors"
 	"testing"
+
+	"git.radon.win/radon/radgo/radui/internal/clipwait"
 )
 
 func clipEvents(a *App) (evs []ClipboardEvent) {
@@ -50,5 +52,39 @@ func TestRequestClipboardAtOnce(t *testing.T) {
 	a.Post(ClipboardEvent{Window: w, ID: 99}) // the app's own
 	if evs := clipEvents(a); len(evs) != 1 {
 		t.Errorf("a posted event did not arrive: %+v", evs)
+	}
+}
+
+// Package widget takes an answer that is there at once, so that a paste
+// is done before the key press returns.
+func TestClipboardAtHand(t *testing.T) {
+	a := &App{be: &textClipBackend{text: "hi", has: true}}
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.push(FocusEvent{Window: w})
+	first := w.RequestClipboard(ClipboardRequest{})
+	id := w.RequestClipboard(ClipboardRequest{})
+	got, ok := clipwait.AtHand(w)
+	if e, _ := got.(ClipboardEvent); !ok || e.ID != id || string(e.Data) != "hi" {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	if got, ok := clipwait.AtHand(w); ok {
+		t.Errorf("a second answer: %+v", got)
+	}
+	if evs := clipEvents(a); len(evs) != 1 || evs[0].ID != first {
+		t.Errorf("events %+v", evs)
+	}
+	if len(a.clipReads) != 0 || a.pushed != 2 {
+		t.Errorf("%d reads left, %d events counted", len(a.clipReads), a.pushed)
+	}
+	w.RequestClipboard(ClipboardRequest{})
+	a.push(FocusEvent{Window: w})
+	if got, ok := clipwait.AtHand(w); ok {
+		t.Errorf("not the newest event: %+v", got)
+	}
+	if _, ok := clipwait.AtHand("no window"); ok {
+		t.Error("an answer for something else")
 	}
 }

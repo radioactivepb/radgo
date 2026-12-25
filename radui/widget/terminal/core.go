@@ -670,7 +670,7 @@ func (c *core) hoverFromRoot() {
 func (c *core) cursor() window.Cursor {
 	if r := c.base.Root(); r != nil {
 		p := c.base.ToLocal(r.Pointer())
-		if c.bar.Over(p.X, p.Y) {
+		if c.bar.Dragging() || c.bar.Over(p.X, p.Y) {
 			return window.CursorDefault
 		}
 	}
@@ -678,6 +678,24 @@ func (c *core) cursor() window.Cursor {
 		return window.CursorPointer
 	}
 	return window.CursorText
+}
+
+// programCursor is the pointer shape the program asked for with OSC 22.
+// ok is false when the widget's own shape applies: no shape or an
+// unknown name, the pointer on the scroll bar or on a link with Primary
+// held, or the mouse selecting.
+func (c *core) programCursor() (shape window.Cursor, ok bool) {
+	r := c.base.Root()
+	if r == nil || c.drag || c.bar.Dragging() {
+		return window.CursorDefault, false
+	}
+	// Look for the link now: hoverLink is not kept up while the program
+	// takes the mouse.
+	p := c.base.ToLocal(r.Pointer())
+	if c.bar.Over(p.X, p.Y) || r.Mods().Has(window.ModPrimary) && c.linkAt(p) != 0 {
+		return window.CursorDefault, false
+	}
+	return window.CursorByName(c.scr.PointerShape())
 }
 
 // pointer handles the mouse for scrolling, selection and links. The
@@ -725,6 +743,9 @@ func (c *core) pointer(e *widget.PointerEvent) bool {
 		}
 		c.startSel(e.Pos, e.Clicks, e.Mods)
 		c.drag = true
+		if r := c.base.Root(); r != nil {
+			r.CursorChanged() // selecting has a shape of its own
+		}
 		return true
 	}
 	return false

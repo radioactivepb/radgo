@@ -3,7 +3,9 @@
 package window
 
 import (
+	"image"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -45,6 +47,13 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
 	}
 	ww.updateScale()
+	if pw.dismissed && pw.popup == nil && pw.early == nil {
+		// dismissPopup took the parent off the screen, and its CloseEvent is
+		// still to come: this popup goes the same way.
+		ww.dismissed = true
+		b.app.push(CloseEvent{w})
+		return ww, nil
+	}
 	if !pw.mapped {
 		ww.early = &earlyPopup{o: o, serial: b.grabSerial}
 		ww.guessPlace(o)
@@ -67,6 +76,7 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 	b, w := ww.b, ww.w
 	var err error
+	grab := o.Grab && b.seat != nil && serial != 0 && ww.grabFree()
 	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
 		return err
 	}
@@ -95,10 +105,102 @@ func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 			r.Destroy()
 		}
 	}
-	if o.Grab && b.seat != nil && serial != 0 {
+	if grab {
+		ww.grabbed = true
 		ww.popup.Grab(b.seat, serial)
 	}
 	return ww.surface.Commit()
+}
+
+// grabFree makes way for a grab by ww, which is about to open. xdg-shell
+// wants the parent of a grabbing popup to be the newest grabbing one, or a
+// toplevel when there is none, and Mutter counts those of all the client's
+// windows: it ends the connection over a menu in one window while another
+// has one open. So the grabbing popups that ww doesn't belong to are
+// dismissed, as a press outside them would have done. It reports false for a
+// popup over one without a grab, which can't have one.
+func (ww *wlWindow) grabFree() bool {
+	if ww.parent.parent != nil && !ww.parent.grabbed {
+		return false
+	}
+	for {
+		var old *wlWindow
+		for _, x := range ww.b.windows {
+			if x.grabbed && !x.dismissed && !ww.under(x) && (old == nil || old.under(x)) {
+				old = x // the lowest of a chain; the others go with it
+			}
+		}
+		if old == nil {
+			return true
+		}
+		old.dismissPopup()
+	}
+}
+
+// under reports whether ww belongs, through any number of popups, to p.
+func (ww *wlWindow) under(p *wlWindow) bool {
+	for x := ww.parent; x != nil; x = x.parent {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// dismissPopup takes a popup and those over it off the screen, topmost first,
+// and tells the app to close them, as when the compositor dismisses them.
+func (ww *wlWindow) dismissPopup() {
+	cs := ww.w.children
+	for i := len(cs) - 1; i >= 0; i-- {
+		if c, ok := cs[i].be.(*wlWindow); ok {
+			c.dismissPopup()
+		}
+	}
+	if ww.popup != nil {
+		ww.popup.Destroy()
+		ww.xsurf.Destroy()
+		ww.popup, ww.xsurf = nil, nil
+		ww.surface.Attach(nil, 0, 0)
+		ww.surface.Commit()
+	}
+	if !ww.dismissed {
+		ww.dismissed = true
+		ww.b.app.push(CloseEvent{ww.w})
+	}
+}
+
+// leaveOutside dismisses a popup that is about to be drawn and no longer
+// touches its parent, which has become smaller. Mutter dismisses such a popup
+// itself, and ends the connection if another one is open over it.
+func (ww *wlWindow) leaveOutside() {
+	if ww.popup == nil || !slices.ContainsFunc(ww.w.children, func(c *Window) bool {
+		cw, ok := c.be.(*wlWindow)
+		return ok && cw.popup != nil
+	}) {
+		return
+	}
+	// Both whole surfaces, from the parent's window geometry.
+	r := image.Rect(0, 0, ww.w.width, ww.w.height).Add(image.Pt(ww.pendX-ww.popupMargin, ww.pendY-ww.popupMargin))
+	p := ww.parent
+	in := image.Rect(0, 0, p.popupW, p.popupH).Inset(-p.popupMargin)
+	if p.parent == nil {
+		in = image.Rect(0, 0, p.geoms.shown[0], p.geoms.shown[1]).Inset(-p.geoms.margin)
+	}
+	if r.Min.X > in.Max.X || r.Max.X < in.Min.X || r.Min.Y > in.Max.Y || r.Max.Y < in.Min.Y {
+		ww.dismissPopup()
+	}
+}
+
+// popupsMoved corrects the positions of ww's popups after its title bar has
+// come or gone: they stay where they are, and its content has moved.
+func (ww *wlWindow) popupsMoved() {
+	for _, c := range ww.w.children {
+		if cw, ok := c.be.(*wlWindow); ok && cw.configured {
+			ox, oy := ww.geomOrigin()
+			c.setPosition(ox+cw.pendX-cw.popupMargin, oy+cw.pendY-cw.popupMargin)
+			cw.popupsMoved()
+		}
+	}
 }
 
 // earlyPopup is a popup that came before its parent was on the screen.
@@ -109,15 +211,18 @@ type earlyPopup struct {
 }
 
 // roleless reports whether ww can take no frame because it is hidden, or a
-// popup that still waits for its parent or for its first configure.
-func (ww *wlWindow) roleless() bool { return ww.hidden || ww.early != nil }
+// popup that still waits for its parent or for its first configure, or that
+// was dismissed (dismissPopup).
+func (ww *wlWindow) roleless() bool {
+	return ww.hidden || ww.early != nil || ww.parent != nil && ww.popup == nil
+}
 
 // openEarly opens the popups that waited for ww to be on the screen, oldest
 // first. Their configures come with the events that follow.
 func (ww *wlWindow) openEarly() {
 	for _, c := range ww.w.children {
 		cw, ok := c.be.(*wlWindow)
-		if !ok || cw.early == nil || cw.popup != nil {
+		if !ok || cw.early == nil || cw.popup != nil || cw.dismissed {
 			continue
 		}
 		if err := cw.openPopup(cw.early.o, cw.early.serial); err != nil {

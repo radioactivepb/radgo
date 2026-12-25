@@ -80,6 +80,7 @@ const (
 	ctxUpdateSubresource     = 48
 	ctxClearRenderTargetView = 50
 	ctxClearState            = 110
+	ctxFlush                 = 111
 	ctxDiscardView           = 118
 )
 

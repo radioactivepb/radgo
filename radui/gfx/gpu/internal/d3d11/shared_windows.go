@@ -25,7 +25,6 @@ var (
 
 const (
 	dev5OpenSharedFence         = 67
-	ctxFlush                    = 111
 	ctx4Signal                  = 147
 	ctx4Wait                    = 148
 	resource1CreateSharedHandle = 13

@@ -45,7 +45,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Every key goes to the program except these: Ctrl+Shift+C and
 // Ctrl+Shift+V copy and paste (Command+C and Command+V on macOS),
-// Shift+Page Up and Shift+Page Down scroll the history, Primary+Shift+F
+// Shift+Page Up and Shift+Page Down scroll the history, Ctrl+Shift+Page Up
+// and Ctrl+Shift+Page Down (Command+Up and Command+Down on macOS) go from
+// prompt to prompt if the shell has integration (OSC 133), Primary+Shift+F
 // is left for a widget.FindBar around the View, and on macOS other
 // Command shortcuts are left to the app. While the program takes the
 // mouse, Shift+drag still selects. The middle button pastes the primary
@@ -659,6 +661,9 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		return true
 	case nav.Shortcut(window.ModShift, window.KeyPageDown):
 		v.c.scrollLines(page)
+		return true
+	case v.c.promptKey(&nav) != 0:
+		v.c.scrollToPrompt(v.c.promptKey(&nav))
 		return true
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):
 		return false // the FindBar's

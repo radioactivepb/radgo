@@ -1043,7 +1043,7 @@ func (cw *cocoaWindow) sync() {
 	}
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
 	w.setState(WindowState{
-		Maximized:  !full && !cw.asSheet && cw.win.SendBool("isZoomed"),
+		Maximized:  !full && !cw.asSheet && cw.zoomed(),
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
@@ -1060,7 +1060,9 @@ func (cw *cocoaWindow) setMaximized(on bool) {
 		cw.later.max = laterState(on)
 		return
 	}
-	if !cw.asSheet && cw.win.SendBool("isZoomed") != on {
+	// Both have to differ: zooming a window that AppKit already calls
+	// zoomed would send it back to an older size.
+	if !cw.asSheet && cw.zoomed() != on && cw.win.SendBool("isZoomed") != on {
 		cw.zoom()
 	}
 	cw.sync()

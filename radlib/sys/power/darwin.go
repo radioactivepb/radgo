@@ -87,7 +87,8 @@ func Read(ctx context.Context) (Status, error) {
 }
 
 // Inhibit takes an IOKit power assertion until release is called.
-// reason is shown in Activity Monitor and pmset -g assertions.
+// reason is shown in Activity Monitor and pmset -g assertions. ctx
+// bounds only the call; the inhibition lasts until release.
 func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error) {
 	if err := loadIOKit(); err != nil {
 		return nil, err

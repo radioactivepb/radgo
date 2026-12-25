@@ -23,7 +23,7 @@ func system() backend {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	if s.db != nil && now.Sub(s.checked) >= 0 && now.Sub(s.checked) < CheckInterval {
+	if s.db != nil && now.Sub(s.checked) >= 0 && now.Sub(s.checked) < checkInterval {
 		return s.db
 	}
 	s.checked = now

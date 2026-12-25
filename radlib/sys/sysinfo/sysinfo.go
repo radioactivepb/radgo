@@ -28,16 +28,13 @@
 //
 // # Status
 //
-// Experimental: on Linux the figures were compared with free, lscpu,
-// uname, ip -s link, /proc/diskstats and /proc/loadavg on one x86-64
-// virtual machine (kernel 6.18, Ubuntu 24.04), and per-processor usage
-// with one processor kept busy; that machine has no temperature or fan
-// sensors and no DMI, so those, and other architectures, are only tested
-// against fixture trees. The Windows backend has run on a Windows 11 PC,
-// where its values were not compared with another tool (load and sensors
-// are unsupported there). The macOS backend's host, memory, CPU, load and
-// network readings were checked once on an Apple silicon Mac (macOS 27),
-// before 0.7.0.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). The figures were compared with the system's own
+// tools on Linux (one x86-64 virtual machine, kernel 6.18, Ubuntu 24.04),
+// on a Windows 11 x64 PC and on a Mac (Apple silicon, macOS 27). That
+// virtual machine has no DMI, so Host's Vendor and Model on Linux, and
+// other architectures, are only tested against made-up trees. ReadSensors
+// and its types are Experimental: no real sensor has been read.
 package sysinfo
 
 import (
@@ -202,9 +199,13 @@ type NetIO struct {
 }
 
 // SensorKind is what a Sensor measures.
+//
+// Experimental: read only from made-up hwmon trees, never from a real sensor.
 type SensorKind int
 
 // Sensor kinds.
+//
+// Experimental: read only from made-up hwmon trees, never from a real sensor.
 const (
 	Temperature SensorKind = iota // degrees Celsius
 	Fan                           // revolutions per minute
@@ -222,6 +223,8 @@ func (k SensorKind) String() string {
 }
 
 // Sensor is one temperature or fan reading.
+//
+// Experimental: read only from made-up hwmon trees, never from a real sensor.
 type Sensor struct {
 	Kind SensorKind
 	// Chip is the driver or chip reporting it ("coretemp", "k10temp",
@@ -264,7 +267,8 @@ const DefaultInterval = time.Second
 // when zero or negative) or until ctx is done, reads them again and
 // returns the usage in between. A monitor that refreshes on a timer
 // should keep the last ReadCPUTimes result and use CPUTimes.UsageSince
-// instead of blocking here.
+// instead of blocking here. PerCore is nil when the number of processors
+// changed meanwhile or is not known.
 func MeasureCPU(ctx context.Context, interval time.Duration) (CPUUsage, error) {
 	if interval <= 0 {
 		interval = DefaultInterval
@@ -328,6 +332,8 @@ func ReadNetIO(ctx context.Context) ([]NetIO, error) { return readNetIO(ctx) }
 // exposes, on a best-effort basis: many machines expose few or none, and
 // a nil slice with a nil error means none were found. Only Linux (hwmon)
 // is read; other systems return ErrUnsupported.
+//
+// Experimental: read only from made-up hwmon trees, never from a real sensor.
 func ReadSensors(ctx context.Context) ([]Sensor, error) { return readSensors(ctx) }
 
 // archName maps the names systems give their architecture to GOARCH.

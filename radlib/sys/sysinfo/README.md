@@ -25,7 +25,7 @@ What each system lacks: Windows has no load average (ReadLoad returns ErrUnsuppo
 
 ### Status
 
-Experimental: on Linux the figures were compared with free, lscpu, uname, ip \-s link, /proc/diskstats and /proc/loadavg on one x86\-64 virtual machine (kernel 6.18, Ubuntu 24.04), and per\-processor usage with one processor kept busy; that machine has no temperature or fan sensors and no DMI, so those, and other architectures, are only tested against fixture trees. The Windows backend has run on a Windows 11 PC, where its values were not compared with another tool (load and sensors are unsupported there). The macOS backend's host, memory, CPU, load and network readings were checked once on an Apple silicon Mac (macOS 27), before 0.7.0.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The figures were compared with the system's own tools on Linux (one x86\-64 virtual machine, kernel 6.18, Ubuntu 24.04), on a Windows 11 x64 PC and on a Mac (Apple silicon, macOS 27). That virtual machine has no DMI, so Host's Vendor and Model on Linux, and other architectures, are only tested against made\-up trees. ReadSensors and its types are Experimental: no real sensor has been read.
 
 ## Index
 
@@ -254,7 +254,7 @@ type CPUUsage struct {
 func MeasureCPU(ctx context.Context, interval time.Duration) (CPUUsage, error)
 ```
 
-MeasureCPU reads the processor times, waits interval (DefaultInterval when zero or negative) or until ctx is done, reads them again and returns the usage in between. A monitor that refreshes on a timer should keep the last ReadCPUTimes result and use CPUTimes.UsageSince instead of blocking here.
+MeasureCPU reads the processor times, waits interval (DefaultInterval when zero or negative) or until ctx is done, reads them again and returns the usage in between. A monitor that refreshes on a timer should keep the last ReadCPUTimes result and use CPUTimes.UsageSince instead of blocking here. PerCore is nil when the number of processors changed meanwhile or is not known.
 
 <a name="DiskIO"></a>
 ## type DiskIO
@@ -495,6 +495,8 @@ func main() {
 
 Sensor is one temperature or fan reading.
 
+Experimental: read only from made\-up hwmon trees, never from a real sensor.
+
 ```go
 type Sensor struct {
     Kind SensorKind
@@ -522,16 +524,22 @@ func ReadSensors(ctx context.Context) ([]Sensor, error)
 
 ReadSensors returns the temperatures and fan speeds the system exposes, on a best\-effort basis: many machines expose few or none, and a nil slice with a nil error means none were found. Only Linux (hwmon) is read; other systems return ErrUnsupported.
 
+Experimental: read only from made\-up hwmon trees, never from a real sensor.
+
 <a name="SensorKind"></a>
 ## type SensorKind
 
 SensorKind is what a Sensor measures.
+
+Experimental: read only from made\-up hwmon trees, never from a real sensor.
 
 ```go
 type SensorKind int
 ```
 
 <a name="Temperature"></a>Sensor kinds.
+
+Experimental: read only from made\-up hwmon trees, never from a real sensor.
 
 ```go
 const (

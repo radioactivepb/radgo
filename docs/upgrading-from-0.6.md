@@ -19,9 +19,10 @@ Then run your tests and use the app.
 
 The [0.7 part of upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#07) lists what breaks from 0.6, under "What breaks", and what to write instead. From 0.7.0 to 1.0, nothing that was Stable breaks.
 
-One Experimental package changed on the way to becoming Stable:
+Two Experimental packages changed on the way to becoming Stable:
 
 - **sys/mpris** (from 0.7.0 or older): `Options.OnVolume`, `OnShuffle` and `OnLoop` return an error, which refuses the change; end an old callback with `return nil`. `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone: give their functions to `OnVolume`, `OnShuffle` and `OnLoop`. `Metadata.TrackNumber` and `DiscNumber` are `int`. `New` refuses an `Options.Bus` that already has a player.
+- **sys/mimeinfo**: `CheckInterval` is gone. An app that used it writes `5 * time.Second`.
 
 ## What behaves differently
 
@@ -50,11 +51,11 @@ These packages were Experimental in 0.6 and are Stable now, so from 1.0 they cha
 - `radlib/media/audio`, `flac`, `mp3`, `opus`, `vorbis`, `wav`
 - `radlib/net/download`, `ftp`, `netrc`, `retry`, `socks`, `webdav`
 - `radlib/storage/lru`
-- `radlib/sys/proc`, `serial`, `sound`, `term`, `trash`, `tray`
+- `radlib/sys/mimeinfo`, `power`, `proc`, `serial`, `sound`, `sysinfo`, `term`, `trash`, `tray`, `volume`
 - `radlib/text/ansi`, `columns`, `editorconfig`, `fuzzy`
 - `radlib/web/html/sanitize`, `web/pagemeta`
 
-Some names in them are still marked Experimental, among them: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `Cache.AddTTL` and `Unlocked.AddTTL` of `storage/lru`; `Config.PasswordCredentials` and `ParseRedirect` of `auth/oauth2`; `Decoder` of `media/opus`; `Port.Drain` of `sys/serial`; `Options.Path` of `net/netrc`; `Options.ListHidden` of `net/ftp`; `DiscoverService` of `net/webdav`; and in `sys/tray` `OnMenu`, `CloseMenu`, `WaitForHost`, `OnScroll`, the status and the attention icon. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
+Some names in them are still marked Experimental, among them: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `Cache.AddTTL` and `Unlocked.AddTTL` of `storage/lru`; `Config.PasswordCredentials` and `ParseRedirect` of `auth/oauth2`; `Decoder` of `media/opus`; `Port.Drain` of `sys/serial`; `Options.Path` of `net/netrc`; `Options.ListHidden` of `net/ftp`; `DiscoverService` of `net/webdav`; `Eject` of `sys/volume`; `ReadSensors` of `sys/sysinfo`, with its types; `Sleeping`, `Resumed` and `Event.Slept` of `sys/power`; and in `sys/tray` `OnMenu`, `CloseMenu`, `WaitForHost`, `OnScroll`, the status and the attention icon. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
 
 The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marked Experimental, a package or a name, can change in any minor release. A package says so under "Status" in its documentation, and a name in its own comment.
 
@@ -65,6 +66,8 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/serial`: write `errors.Is(err, serial.ErrPortLost)` in place of `err == io.EOF`.
 - `radlib/storage/kv/table`: to drop a unique index, rename it or make it one that is not unique, append a migration that returns each record as it is.
 - `radlib/sys/trash`, only for apps that tested both errors: look at `ctx.Err()` first; the item may have been moved.
+- `radlib/sys/power`, only on systems other than Linux, macOS and Windows: `Read` returns `ErrUnsupported` with a status without a battery (`Percent` -1), where the error was nil.
+- `radlib/sys/volume`: `Eject` returns `ErrBusy` for a drive with swap, LVM or RAID in use on it, and for one that says it is busy, where it returned nil.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 

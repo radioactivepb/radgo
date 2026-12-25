@@ -74,15 +74,12 @@
 //
 // # Status
 //
-// Experimental: on Linux, the list was written and read side by side with
-// GTK 4.14's GtkRecentManager and KDE Frameworks 5.115's KRecentDocument
-// (names with spaces, % # ? quotes, brackets, emoji, a newline and bytes
-// that are not UTF-8, groups, titles, the private flag, both writing at
-// once), but not on a running GNOME or Plasma desktop. The Windows and
-// macOS Add are written to their documentation and compile-checked, but
-// have not been run on a real Windows or macOS machine (the tests skip
-// them there). On other systems Add and List return an error matching
-// ErrUnsupported.
+// Experimental: the live test has not run on Windows or macOS, so Add has
+// not been seen to work there. On Linux the list was written and read side
+// by side with GTK 4.14's GtkRecentManager and KDE Frameworks 5.115's
+// KRecentDocument (odd names, groups, titles, the private flag, both writing
+// at once), but not on a running GNOME or Plasma desktop. On other systems
+// Add and List return an error matching ErrUnsupported.
 package recent
 
 import (

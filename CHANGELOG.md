@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.2 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu (macOS, #632): the graphics helper process costs much less: scrolling took 9 to 58% less energy on an M5, because the helper no longer waits for the card at every frame. Windows has the same change, not measured there.
+
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).

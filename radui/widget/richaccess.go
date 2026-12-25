@@ -3,8 +3,10 @@ package widget
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 	"weak"
 
+	"git.radon.win/radon/radgo/radlib/text/diff"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
@@ -19,7 +21,7 @@ type richAccess struct {
 	// gone are the links whose start an edit replaced: a link to the
 	// same target that turns up again takes its node back, so that
 	// Replace All, autoformat and Undo keep the links they only moved.
-	gone []axLink
+	gone axGone
 	next int // the next key
 
 	// runs and spans are built once for each revision of the text.
@@ -51,6 +53,52 @@ type axImage = weak.Pointer[InlineImage]
 // maxGone bounds the links remembered after an edit took them away.
 const maxGone = 1 << 16
 
+// axGone is the keys of links taken away, by target. A target that
+// cannot be compared cannot be found again and is not kept.
+type axGone struct {
+	keys map[any][]int // the last one goes back first
+	n    int
+}
+
+// add keeps links, in order; past maxGone the older ones are forgotten.
+func (g *axGone) add(links []axLink) {
+	links = links[:min(len(links), maxGone)]
+	if g.keys == nil || g.n+len(links) > maxGone {
+		g.keys, g.n = map[any][]int{}, 0
+	}
+	// Backwards, so that links to one target go back in order.
+	for i := len(links) - 1; i >= 0; i-- {
+		g.put(links[i])
+	}
+}
+
+func (g *axGone) put(l axLink) {
+	defer func() { _ = recover() }() // an uncomparable target
+	g.keys[l.target] = append(g.keys[l.target], l.key)
+	g.n++
+}
+
+// take returns the key of a link to target that was taken away.
+func (g *axGone) take(target any) (key int, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	s := g.keys[target]
+	if len(s) == 0 {
+		return 0, false
+	}
+	key = s[len(s)-1]
+	if len(s) == 1 {
+		delete(g.keys, target)
+	} else {
+		g.keys[target] = s[:len(s)-1]
+	}
+	g.n--
+	return key, true
+}
+
 // axSpan is one link: its text, its node's key and its target.
 type axSpan struct {
 	start, end, key int
@@ -74,7 +122,7 @@ func (ax *richAccess) shift(a, b, n int) {
 	}
 	ax.links = out
 	if len(gone) > 0 {
-		ax.gone = append(gone, ax.gone[:min(len(ax.gone), max(0, maxGone-len(gone)))]...)
+		ax.gone.add(gone)
 	}
 }
 
@@ -89,13 +137,12 @@ func (ax *richAccess) key(at int, target any) int {
 			ax.links[i].target = target
 			return ax.links[i].key
 		}
-		ax.gone = slices.Insert(ax.gone[:min(len(ax.gone), maxGone-1)], 0, ax.links[i])
+		ax.gone.add(ax.links[i : i+1])
 		ax.links = slices.Delete(ax.links, i, i+1)
 	}
 	l := axLink{at, ax.next, target}
-	if k := slices.IndexFunc(ax.gone, func(g axLink) bool { return linkEq(g.target, target) }); k >= 0 {
-		l.key = ax.gone[k].key
-		ax.gone = slices.Delete(ax.gone, k, k+1)
+	if key, ok := ax.gone.take(target); ok {
+		l.key = key
 	} else {
 		ax.next++
 	}
@@ -236,11 +283,29 @@ func (e *RichEditor) access(c *AccessContext) {
 	ids := make([]uint64, len(ax.spans))
 	t := e.area.ed.text
 	wr := e.area.WindowRect()
+	// The box of text[a:b]: from the lines described, or, for a link or
+	// picture out of view, from its own.
+	var own []a11y.TextLine
+	boxOf := func(a, b int) gfx.Rect {
+		lines := n.Text.Lines
+		ed := &e.area.ed
+		if k := len(lines); k > 0 && a >= lines[0].Start && b <= lines[k-1].End {
+			return linkBox(lines, a, b)
+		}
+		if l := ed.lay; e.Theme() != nil && !e.area.rect.Empty() && ed.layOK && l != nil && ed.layText == ed.text {
+			x, y := e.area.textOrigin()
+			_, top, _ := l.Caret(a)
+			_, _, bottom := l.Caret(b)
+			own = accLines(own[:0], l, l.paraAt(a), l.paraAt(b), top, bottom, wr.X+x, wr.Y+y)
+			return linkBox(own, a, b)
+		}
+		return gfx.Rect{}
+	}
 	pic := 0 // the next picture: they are added in the order of the text
 	pictures := func(before int) {
 		for ; pic < len(ax.pics) && ax.pics[pic].start < before; pic++ {
 			p := ax.pics[pic]
-			box := linkBox(n.Text.Lines, p.start, p.end)
+			box := boxOf(p.start, p.end)
 			if !box.Empty() {
 				box.X, box.Y = box.X-wr.X, box.Y-wr.Y
 			}
@@ -250,7 +315,7 @@ func (e *RichEditor) access(c *AccessContext) {
 	}
 	for k, s := range ax.spans {
 		pictures(s.start)
-		box := linkBox(n.Text.Lines, s.start, s.end)
+		box := boxOf(s.start, s.end)
 		if !box.Empty() {
 			box.X, box.Y = box.X-wr.X, box.Y-wr.Y
 		}
@@ -276,6 +341,125 @@ func (e *RichEditor) access(c *AccessContext) {
 		}
 	}
 	n.Text.Runs = runs
+}
+
+// accSetText makes the text s as an assistive technology or automation
+// tool asks, most of which write the whole value to change a word of it:
+// only what s changes of the text is replaced, as one undo step, so that
+// the rest keeps its paragraph formats, styles, links and pictures. New
+// text is cleaned as typed text is and takes the format of the text it
+// replaces or follows. It reports whether the text changed.
+func (e *RichEditor) accSetText(s string) bool {
+	ed := &e.area.ed
+	old := ed.text
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	if n := utf8.RuneCountInString(s); ed.maxLen > 0 && n > ed.maxLen && n > utf8.RuneCountInString(old) {
+		s = cutGraphemes(s, ed.maxLen)
+	}
+	edits := richAccEdits(old, s, nil)
+	if len(edits) == 0 {
+		return false
+	}
+	// The model is edited piece by piece, from the last so that the
+	// offsets before stay, then put back: one edit of the editor, over all
+	// the pieces, brings it in.
+	before := e.doc.state()
+	own := e.doc.ownAddresses(old, edits)
+	t := old
+	for i := len(edits) - 1; i >= 0; i-- {
+		ch := edits[i]
+		ch.lo, ch.added = strings.LastIndexByte(t[:ch.a], '\n')+1, ch.a == ch.b
+		ch, r := e.doc.insertAs(t, ch)
+		if p := richParaOf(t, ch.a); p < len(e.doc.paras) && banded(e.doc.paras[p]) {
+			r = richRun{}
+		}
+		next := t[:ch.a] + ch.s + t[ch.b:]
+		if strings.Contains(t[ch.a:ch.b], "\n") || strings.Contains(ch.s, "\n") {
+			e.doc.changed(next, ch.a, ch.b, t[ch.a:ch.b], ch.s, r)
+		} else {
+			e.doc.runs = e.doc.replacedRuns(t, []richEdit{ch}, []richRun{r})
+			e.doc.normalize(next)
+		}
+		t = next
+	}
+	e.doc.retarget(t, own)
+	e.doc.dropEmptySource(t)
+	first, tail := edits[0].a, len(old)-edits[len(edits)-1].b
+	caret := len(t) - tail // after the last change
+	if more := e.doc.unfitAll(t); len(more) > 0 {
+		// A paragraph joined to one of a format that can't hold it.
+		wide := spliced(t, 0, len(t), more)
+		if !ed.fits(0, len(old), wide) {
+			for i := range more {
+				more[i].s = ""
+			}
+			wide = spliced(t, 0, len(t), more)
+		}
+		e.doc.runs = e.doc.refit(t, more)
+		e.doc.normalize(wide)
+		first, tail = min(first, more[0].a), min(tail, len(t)-more[len(more)-1].b)
+		caret = movedBy(more, caret)
+		t = wide
+	}
+	after := e.doc.state()
+	e.doc.restore(before)
+	first, last := ed.snap(first), ed.snapUp(len(old)-tail)
+	e.ins, e.post = &richRun{}, func(string, int, string) { e.doc.restore(after) }
+	e.exact = true
+	ok := ed.replaceKeep(first, last, t[first:len(t)-(len(old)-last)])
+	e.ins, e.post, e.exact = nil, nil, false
+	if ok && ed.text == t { // OnChange may have changed it
+		ed.setCaret(caret, caret)
+	}
+	return ok
+}
+
+// richAccEdits returns the edits that make old into s, in order and apart:
+// the words that differ, in the lines that differ. A picture of old that
+// s still has stays out of them. opt is for tests.
+func richAccEdits(old, s string, opt *diff.Options) []richEdit {
+	var out []richEdit
+	var add func(a, b int, ins string)
+	add = func(a, b int, ins string) {
+		if i, j := strings.Index(old[a:b], text.ObjectReplacement), strings.Index(ins, text.ObjectReplacement); i >= 0 && j >= 0 {
+			const n = len(text.ObjectReplacement)
+			add(a, a+i, ins[:j])
+			add(a+i+n, b, ins[j+n:])
+			return
+		}
+		ins = strings.ReplaceAll(ins, text.ObjectReplacement, "") // no picture comes with it
+		p, q := codeCommon(old[a:b], ins)
+		a, b, ins = a+p, b-q, ins[p:len(ins)-q]
+		if a < b || ins != "" {
+			out = append(out, richEdit{a: a, b: b, s: ins})
+		}
+	}
+	// differ calls fn for the runs of tokens in which a and b differ, or
+	// for the whole when they are too large to compare.
+	differ := func(a, b string, unit diff.Unit, fn func(a0, a1, b0, b1 int)) {
+		sc, err := diff.Text([]byte(a), []byte(b), unit, opt)
+		if err != nil {
+			fn(0, len(a), 0, len(b))
+			return
+		}
+		for i := 0; i < len(sc.Edits); i++ {
+			e := sc.Edits[i]
+			if e.Op == diff.Equal {
+				continue
+			}
+			for ; i+1 < len(sc.Edits) && sc.Edits[i+1].Op != diff.Equal; i++ {
+				e.AEnd, e.BEnd = sc.Edits[i+1].AEnd, sc.Edits[i+1].BEnd
+			}
+			fn(e.AStart, e.AEnd, e.BStart, e.BEnd)
+		}
+	}
+	differ(old, s, diff.Lines, func(a0, a1, b0, b1 int) {
+		differ(old[a0:a1], s[b0:b1], diff.Words, func(x0, x1, y0, y1 int) {
+			add(a0+x0, a0+x1, s[b0+y0:b0+y1])
+		})
+	})
+	return out
 }
 
 // accessFollow carries out a request on the link node key.

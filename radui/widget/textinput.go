@@ -45,6 +45,9 @@ type TextField struct {
 	// accDesc, if set, is the field's accessible description (CommandPalette
 	// uses it to announce the selected result).
 	accDesc string
+	// keyList is the list whose highlight the field's arrow keys move (a
+	// CommandPalette's results).
+	keyList *List
 	// OnChange, if set, is called after every change to the text: the
 	// user's edits, and SetText and Replace too; OnSubmit, if set, when
 	// Enter is pressed. If the field was composing with an input method when it
@@ -287,12 +290,14 @@ func (f *TextField) setRevealed(on bool) {
 	f.Invalidate()
 }
 
+func (f *TextField) accKeyList() *List { return f.keyList }
+
 // Selection returns the selected byte range.
 func (f *TextField) Selection() (start, end int) { return f.ed.selection() }
 
 // Select sets the selection (anchor, caret), as byte offsets.
 func (f *TextField) Select(anchor, caret int) {
-	f.ed.anchor, f.ed.caret = f.ed.snap(anchor), f.ed.snap(caret)
+	f.ed.anchor, f.ed.caret, f.ed.after = f.ed.snap(anchor), f.ed.snap(caret), 0
 	f.Invalidate()
 	f.reveal()
 }
@@ -551,7 +556,7 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 func (f *TextField) pressButton(b fieldButton) {
 	switch b {
 	case clearButton:
-		f.ed.preedit, f.ed.held = "", ""
+		f.ed.finishPreedit()
 		f.ed.replace(0, len(f.ed.text), "", kindNone)
 		f.reveal()
 	case revealButton:
@@ -592,17 +597,14 @@ func (f *TextField) reveal() {
 	}
 	in := f.inner()
 	l := f.ed.layout(Inf)
-	cx := f.ed.caretRect().X
-	if f.ed.preedit != "" {
-		cx, _, _ = l.Caret(f.ed.toDisplay(f.ed.caret) + len(f.ed.preedit))
-	}
+	cx, _, _ := f.ed.cursorIn(l)
 	switch {
 	case cx-f.scrollX > in.W-2:
 		f.scrollX = cx - in.W + 2
 	case cx-f.scrollX < 0:
 		f.scrollX = max(0, cx-in.W/3)
 	}
-	f.scrollX = clamp(f.scrollX, 0, max(0, l.Width-in.W+2))
+	f.scrollX = clamp(f.scrollX, 0, max(0, f.extent(l)-in.W+2))
 	f.Invalidate()
 }
 
@@ -656,6 +658,12 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if f.ed.preedit != "" && endsPreedit(e) {
+			if f.ed.finishPreedit() {
+				return true
+			}
+			f.reveal()
+		}
 		if f.OnKey != nil && f.OnKey(e) {
 			return true
 		}
@@ -762,7 +770,10 @@ type TextArea struct {
 
 	noWrap  bool
 	lastSel [2]int
-	bound   bindSlot[string] // BindText
+	// revealDue is a scroll to the caret asked for before there was a
+	// layout to do it in.
+	revealDue bool
+	bound     bindSlot[string] // BindText
 	// growText and growW are the displayed text and wrap width the
 	// last Measure sized a growing area (MaxLines) for, growN the lines
 	// it gave; sync asks for a new layout when either differs and the
@@ -959,6 +970,7 @@ func (a *TextArea) Paste() {
 // SelectAll selects the whole text.
 func (a *TextArea) SelectAll() {
 	a.ed.anchor, a.ed.caret = 0, len(a.ed.text)
+	a.ed.hasPrefer = false
 	a.ed.publishPrimary()
 	a.Invalidate()
 	a.selMoved()
@@ -988,7 +1000,8 @@ func (a *TextArea) MaxLength() int { return a.ed.maxLen }
 
 // Select sets the selection (anchor, caret), as byte offsets.
 func (a *TextArea) Select(anchor, caret int) {
-	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
+	a.ed.anchor, a.ed.caret, a.ed.after = a.ed.snap(anchor), a.ed.snap(caret), 0
+	a.ed.hasPrefer = false // Up and Down go from here
 	a.sync(true)
 	a.selMoved()
 }
@@ -1006,7 +1019,7 @@ func (a *TextArea) SetPreedit(s string, cursor int) {
 func (a *TextArea) editState() editState { return a.ed.state() }
 
 // CaretRect returns the caret in window coordinates. It is empty while
-// the text area is not in a Root.
+// the area is not in a Root.
 func (a *TextArea) CaretRect() gfx.Rect {
 	if a.Theme() == nil {
 		return gfx.Rect{}
@@ -1027,6 +1040,7 @@ func (a *TextArea) Offset() gfx.Point { return a.s.off }
 // (clamped to the text and rounded to the nearest device pixel).
 func (a *TextArea) ScrollTo(p gfx.Point) {
 	a.sync(false)
+	a.revealDue = false // the later scroll wins
 	a.s.target = p
 	a.s.setOffset(p)
 }
@@ -1140,8 +1154,10 @@ func (a *TextArea) textOrigin() (float64, float64) {
 // and, if reveal is set, scrolls the caret into view.
 func (a *TextArea) sync(reveal bool) {
 	if a.Theme() == nil || a.rect.Empty() {
+		a.revealDue = a.revealDue || reveal // at the first layout
 		return
 	}
+	reveal, a.revealDue = reveal || a.revealDue, false
 	if a.growing() && (a.ed.displayText() != a.growText || a.textWidth() != a.growW) &&
 		a.growLines(a.textWidth()) != a.growN {
 		a.Relayout() // the text needs another height: measure again
@@ -1149,17 +1165,19 @@ func (a *TextArea) sync(reveal bool) {
 	l := a.ed.layout(a.textWidth())
 	a.s.view = Size{a.rect.W, a.rect.H}
 	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
+	cx, top, bot := a.ed.cursorIn(l)
 	if a.noWrap {
-		a.s.content = Size{max(a.rect.W, l.Width+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
+		// Width leaves out the spaces that end a line; the caret may be
+		// past them.
+		a.s.content = Size{max(a.rect.W, max(l.Width, cx)+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
 	}
 	a.s.clampNow()
 	if reveal && a.root != nil { // OnScroll may have removed it
-		cr := a.ed.caretRect()
 		x, w := 0.0, 1.0
 		if a.noWrap {
-			x, w = cr.X, cr.W+2*a.pad()+barWide
+			x, w = cx, 1+2*a.pad()+barWide
 		}
-		a.s.reveal(gfx.Rect{X: x, Y: cr.Y, W: w, H: cr.H + 2*a.pad()})
+		a.s.reveal(gfx.Rect{X: x, Y: top, W: w, H: bot - top + 2*a.pad()})
 	}
 	a.Invalidate()
 	a.selMoved()
@@ -1204,6 +1222,12 @@ func (a *TextArea) Event(e Event) bool {
 }
 
 func (a *TextArea) event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && a.ed.preedit != "" && endsPreedit(k) {
+		if a.ed.finishPreedit() {
+			return true
+		}
+		a.sync(true)
+	}
 	if a.hooks != nil && a.hooks.event(e) {
 		a.sync(true)
 		return true

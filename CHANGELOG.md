@@ -63,10 +63,56 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
 - widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
+- widget/terminal (#99, Experimental): in a shell with integration, from prompt to prompt, select all output of a command, and marks in the scroll bar (`Options.PromptMarks`, off by default).
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
-- widget: `CaretRect` of a widget outside a `Root` no longer panics.
 - pdfcanvas: text masks made for LCD screens are drawn.
+
+#### Editors, docking and screen readers
+From a bug hunt.
+- Find Next no longer sticks on a match inside a character cluster (a decomposed é, a skin-tone emoji) in CodeEditor, and Replace replaces it.
+- Replace All and a formatter's many edits in a very long line no longer freeze the app when a language server is attached.
+- One undo takes back a completion together with the import it added.
+- Completion lists follow the language server's order and preselection, so Enter takes the item it meant.
+- A slow Go to Definition, Find References, Rename or Quick Fix no longer acts on what you type or go to meanwhile.
+- A late completion list or signature help no longer pops up after the keyboard has left the editor.
+- Format Document with a formatter that reindents or changes line ends no longer throws the caret to the end of the block or opens closed folds.
+- FromHTML keeps <br> and block boundaries inside <pre> and <code> as line breaks, so code lines are no longer joined.
+- RichEditor keeps line breaks and indentation when pasting HTML with white-space: pre or pre-wrap (code copied from VS Code arrives as a code block).
+- RichEditor replaces a picture with its alternative text where its paragraph becomes or joins a code block, instead of showing a stray character and not saving it; Tab over code lines no longer leaves one.
+- RichEditor keeps headings of level 3 to 6 on one line (Shift+Enter splits them), as they are saved.
+- WrapSelection with "*" or "_" (Italic) on bold text in TextArea and CodeEditor adds italic instead of removing the bold.
+- RichEditor no longer stalls a screen reader's next tree for seconds after thousands of links are replaced.
+- middle-click paste from a RichEditor gives other programs line breaks and pictures' alternative text, as Copy does.
+- Screen readers no longer hear a stale position on a Panes or SplitView divider after another divider moved or the ratio changed.
+- A floating dock panel's resize control takes the panel's new title for screen readers.
+- Screen readers can now use code completion and hear which command palette result the arrow keys reach.
+- A click or drag past the end of a line that mixes Hebrew or Arabic with Latin text goes to the end of the line, no longer to before its last word (TextField, TextArea, RichEditor, CodeEditor, RichText).
+- A caret move by a screen reader scrolls it into view, calls OnSelect, updates the RichEditor toolbar, and Up and Down go from the new place.
+- A screen reader or automation tool that sets a RichEditor's text no longer flattens the document, and stray picture characters and carriage returns are dropped from text it sends.
+- Large text areas and rich text editors no longer lag while a screen reader is on.
+- A selection in Hebrew or Arabic text shows in CodeEditor, and one that starts or ends inside such a word covers the right letters there and in RichText and the document views; so do a DiffView's changed words, find marks and wavy underlines.
+- Left and Right follow the screen in Hebrew and Arabic paragraphs in TextField, TextArea and RichEditor.
+- The caret stays next to what was just typed where text changes direction (numbers after Hebrew), and a click puts it at the edge of the letter clicked.
+- Spaces typed at the end of Hebrew text, or of a line longer than the field, no longer take the caret out of view.
+- The mark of a selected line break is at the end of a right-to-left line, no longer at its start.
+- TextArea and CodeEditor scroll to where text is being composed with an input method.
+- Text being composed with an input method is kept, committed, when the window loses the focus; it vanished at the next key.
+- A click, Undo or an arrow key while composing leaves the composed text where it was written, no longer moving it to the caret's new place or over the selected word.
+- One Undo takes back an input method's correction of a word.
+- CodeEditor offers completions for text an input method commits.
+- Select on a CodeEditor, TextArea or RichEditor that is not laid out yet (a new or background tab) scrolls to the caret once it is shown.
+- CaretRect on a TextField, TextArea or RichEditor out of a window returns an empty rectangle instead of panicking.
+- CodeEditor and DiffView highlighting, and the FindBar and terminal match counts, no longer stop for good when the window they were working in closes (a floating dock panel docked again).
+- A terminal in a background or auto-hidden dock tab keeps taking its program's output and answering its queries, instead of stalling it until shown.
+- Opening, closing or moving a dock panel no longer commits half typed IME text, closes completion lists or scrolls views in the panels that did not move.
+- lspedit's Quick Fix menu, Rename prompt, symbol list and messages open in the window the editor is in (a floating dock panel), not in the one Attach was given.
+- in a TextArea or RichEditor, Up and Down after Left, Right, Home or End go on from the caret's new column.
+- Tab and IndentList in RichEditor no longer indent a list item deeper than Markdown can save, nor add an undo step when nothing changes.
+- Enter while composing goes on with a list and leaves a heading, and takes no code completion.
+- lspedit's refresh timers and the server restart after a crash no longer stop when the window the editor was first in closes.
+- a TabBar narrower than one tab no longer jumps at every layout.
+- RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
 
 ## 0.6.3 (2026-12-25)
 

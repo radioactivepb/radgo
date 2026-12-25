@@ -461,3 +461,43 @@ func TestPanesMovesBeforeLayout(t *testing.T) {
 		t.Errorf("two increments: %v, want %v", got, want)
 	}
 }
+
+// A divider's value changes when its neighbour moves, though it stays
+// where it is.
+func TestAccessDividerValueFollows(t *testing.T) {
+	values := func(r *Root) (out []float64) {
+		tr := r.AccessTree("x")
+		var walk func(id uint64)
+		walk = func(id uint64) {
+			n := tr.Nodes[id]
+			if n.Role == a11y.RoleSplitPane {
+				out = append(out, n.Value.Now)
+			}
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+		walk(tr.Root)
+		return
+	}
+	p := NewPanes(Horizontal, Pane{Widget: NewLabel("a")}, Pane{Widget: NewLabel("b")}, Pane{Widget: NewLabel("c")})
+	r, _ := newTestRoot(t, 900, 300, p)
+	r.Frame()
+	before := values(r)
+	p.SetSizes([]float64{p.Sizes()[0], p.Sizes()[1] + 200, p.Sizes()[2] - 200})
+	r.Frame()
+	if got := values(r); got[0] == before[0] {
+		t.Errorf("first divider still reads %.3f", got[0])
+	}
+
+	s := NewSplitView(Horizontal, NewLabel("a"), NewLabel("b"))
+	s.SetRatio(0)
+	r, _ = newTestRoot(t, 900, 300, s)
+	r.Frame()
+	values(r)
+	s.SetRatio(0.01) // MinFirst holds the divider where it was
+	r.Frame()
+	if got := values(r); got[0] != 0.01 {
+		t.Errorf("split divider reads %v, want 0.01", got[0])
+	}
+}

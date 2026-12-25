@@ -161,11 +161,15 @@ func inlayHint(h *lsp.InlayHint) widget.InlayHint {
 // lenses. It does nothing at once, as the editor can call it while it lays
 // itself out.
 func (b *Binding) viewScrolled() {
-	x := &b.ext
-	if x.scrollTimer != nil || x.hint.ask == nil && x.lens.ask == nil {
+	x, r := &b.ext, b.ui()
+	if x.scrollTimer != nil && x.scrollOn == r || x.hint.ask == nil && x.lens.ask == nil {
 		return
 	}
-	x.scrollTimer = b.r.After(semScrollDelay, func() {
+	if x.scrollTimer != nil {
+		x.scrollTimer()
+	}
+	x.scrollOn = r
+	x.scrollTimer = r.After(semScrollDelay, func() {
 		x.scrollTimer = nil
 		b.hintsInView()
 		b.resolveLenses()

@@ -148,6 +148,7 @@ func (d *Dock) syncFloats() {
 // whose window cannot open is docked, unless the dock's window is
 // hidden or the Dock in no Root: then it waits for the next layout.
 func (d *Dock) openFloats() {
+	defer d.park() // a panel's window may have changed
 	d.pending = false
 	r := d.Root()
 	if d.insideHost(r) {
@@ -286,6 +287,7 @@ func (d *Dock) Attached() {
 		d.pending = true
 		d.retryFloats(0)
 	}
+	d.park()
 }
 
 // Detached closes the floating windows once the Dock has left its Root
@@ -293,6 +295,7 @@ func (d *Dock) Attached() {
 // next frame (widget.Detacher). Layout still has them; they open again
 // when the Dock is shown again.
 func (d *Dock) Detached() {
+	d.unparkAll() // Attached parks again if the Dock only moved
 	old := d.home
 	if old == nil {
 		return

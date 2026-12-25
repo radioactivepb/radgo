@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
@@ -435,8 +436,22 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 	}
 	for _, row := range c.rowOf {
-		if row.Name == "" && len(row.Children) == 0 {
-			row.Name = strconv.Itoa(row.Row) // its widget has nothing to say
+		if row.Name != "" {
+			continue
+		}
+		// VoiceOver reads what is in a row. NVDA and Narrator go by the
+		// focused item's own name.
+		if !r.accMore {
+			row.Name = strings.Join(accNames(t, row, nil), ", ")
+		}
+		if row.Name == "" && (!r.accMore || len(row.Children) == 0) {
+			// Its widget has nothing to say: the row's number, which is
+			// its key in a GridView, whose items have no Row on macOS.
+			n := row.Row
+			if n == 0 {
+				n = int(uint32(row.ID))
+			}
+			row.Name = strconv.Itoa(n)
 		}
 	}
 	if n.Role != a11y.RoleNone {
@@ -474,6 +489,21 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	return nc.focus
 }
 
+// accNames appends the names of what is in n, the outermost named nodes,
+// to names.
+func accNames(t *a11y.Tree, n *a11y.Node, names []string) []string {
+	for _, id := range n.Children {
+		switch c := t.Nodes[id]; {
+		case c == nil:
+		case c.Name != "":
+			names = append(names, c.Name)
+		default:
+			names = accNames(t, c, names)
+		}
+	}
+	return names
+}
+
 // accessPut adds a node a widget made.
 func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 	t.Nodes[n.ID] = n
@@ -484,7 +514,8 @@ func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 // formName names node n by the label Form put beside its widget. A
 // field's own name is only its placeholder, a hint, so the label takes
 // its place and the hint becomes the description. Other widgets keep a
-// name of their own (a checkbox's text, a combo box's choice).
+// name of their own (a checkbox's text); a button that shows a choice
+// sees to its label itself (accessChoice).
 func formName(n *a11y.Node, label string) {
 	switch n.Role {
 	case a11y.RoleTextField, a11y.RoleTextArea, a11y.RolePassword, a11y.RoleSpinButton:
@@ -531,6 +562,7 @@ func (r *Root) HandleAccess(req a11y.Request) {
 		req.X, req.Y = req.X/z, req.Y/z
 	}
 	below := len(r.layers)
+	defer r.actOn(w)()
 	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
 		r.accessOpened(w, below)
 		return
@@ -632,12 +664,24 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// accessChoice names the node of a button that shows a choice, such as
+// a Dropdown: by the choice, or, when b has a Label or a form label, by
+// that with the choice as the node's text, so that both are read.
+func accessChoice(c *AccessContext, b *Base, choice string) {
+	c.Node.Name = choice
+	if label := cmp.Or(b.Label, b.formLabel); label != "" {
+		c.Node.Name = label
+		c.Node.Text = &a11y.Text{Value: choice}
+	}
+}
+
 // Access describes the Dropdown to assistive technology (Accessible):
-// a combo box named by its chosen option, expandable, and expanded while
+// a combo box named by its chosen option (with a Label or form label,
+// named by that, its value the option), expandable, and expanded while
 // its menu shows.
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
-	c.Node.Name = d.label()
+	accessChoice(c, &d.Base, d.label())
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.menuOpen {
 		c.Node.States |= a11y.Expanded
@@ -704,9 +748,9 @@ func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	case r.Kind == a11y.SetValue:
 		s.change(r.Number)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
-		s.change(s.value + s.keyStep())
+		s.nudge(1)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
-		s.change(s.value - s.keyStep())
+		s.nudge(-1)
 	default:
 		return false
 	}
@@ -1021,9 +1065,11 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	return ok
 }
 
-// Access describes the List to assistive technology (Accessible). Rows drawn
-// by the list itself become virtual list items; rows that are widgets
-// are exposed as those widgets, on macOS each in a virtual list item.
+// Access describes the List to assistive technology (Accessible). Its rows
+// are virtual list items, which say which are selected, where the cursor
+// is and how many there are; rows that are widgets have those widgets
+// under their items. A row of widgets is named by Text, else (but on
+// macOS, which reads what is in it) by the names of what is in it.
 func (l *List) Access(c *AccessContext) {
 	if t := l.table; t != nil {
 		// The rows of a table: the table node holds the header.
@@ -1039,9 +1085,6 @@ func (l *List) Access(c *AccessContext) {
 		c.Node.States |= a11y.MultiSelect
 	}
 	c.Node.Scroll = l.s.access(l.accStep())
-	if l.Row != nil && !c.root.accMore {
-		return
-	}
 	l.accessRows(c, a11y.RoleListItem, func(i int) string {
 		if l.Text != nil {
 			return l.Text(i)
@@ -1100,7 +1143,9 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n.Role = role
 		n.Name = name(i)
 		n.Row, n.Rows = i+1, total
-		if w := l.rows[i]; w != nil && c.root.accMore {
+		// A row's widgets go under its item. (Those of a table with Row
+		// widgets stay beside its rows, which hold their cells.)
+		if w := l.rows[i]; w != nil && (c.root.accMore || l.table == nil) {
 			if c.rowOf == nil {
 				c.rowOf = map[Widget]*a11y.Node{}
 			}
@@ -1129,7 +1174,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			cells(i, k, n, b)
 		}
 	}
-	if sticky >= 0 && l.rows[sticky] != nil && c.root.accMore {
+	if sticky >= 0 && l.rows[sticky] != nil && (c.root.accMore || l.table == nil) {
 		ends = append(ends, sticky) // its widget needs the row
 		slices.Sort(ends)
 	}

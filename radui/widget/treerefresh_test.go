@@ -1,8 +1,10 @@
 package widget
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -206,5 +208,184 @@ func TestListOfMoveSetItems(t *testing.T) {
 		if got := l.SelectedItems(); !slices.Equal(got, []string{c.want}) || l.Item(l.cursor) != c.want {
 			t.Errorf("set %v: selected %v, cursor %q, want %s", c.set, got, l.Item(l.cursor), c.want)
 		}
+	}
+}
+
+// Tab goes on from the edited node when OnEdit sorts the tree.
+func TestTreeTableTabAfterResort(t *testing.T) {
+	type node struct{ name, note string }
+	for _, key := range []window.Mods{0, window.ModShift} {
+		a, b, c := &node{"b", "nb"}, &node{"c", "nc"}, &node{"d", "nd"}
+		roots := []*node{a, b, c}
+		tt := NewTreeTable([]TableColumn{{Title: "Name"}, {Title: "Note"}}, roots,
+			func(*node) []*node { return nil },
+			func(n *node, col int) string {
+				if col == 0 {
+					return n.name
+				}
+				return n.note
+			})
+		edited := b
+		tt.OnEdit = func(row, col int, s string) bool {
+			*[]*string{&edited.name, &edited.note}[col] = s
+			slices.SortFunc(roots, func(x, y *node) int { return strings.Compare(x.name, y.name) })
+			tt.Tree().SetRoots(roots)
+			return true
+		}
+		r, _ := newTestRoot(t, 400, 300, tt)
+		tt.List().Focus()
+		col := 0
+		if key != 0 {
+			col = 1 // Shift+Tab from the note goes back to the name
+			tt.OnEdit = func(row, col int, s string) bool {
+				edited.name = "z" // the note's edit moves the row too
+				slices.SortFunc(roots, func(x, y *node) int { return strings.Compare(x.name, y.name) })
+				tt.Tree().SetRoots(roots)
+				return true
+			}
+		}
+		tt.EditCell(1, col)
+		typeText(r, "z")
+		press(r, window.KeyTab, key)
+		row, at := tt.EditingCell()
+		if at != 1-col || tt.Tree().Node(row) != edited {
+			t.Fatalf("mods %v: editing row %d column %d, want the edited node's column %d", key, row, at, 1-col)
+		}
+	}
+}
+
+// folderTree is a Reorderable tree of an open folder A, holding a1 and
+// the open folder a2, and a leaf B.
+func folderTree(t *testing.T) (*Tree[string], *Root) {
+	t.Helper()
+	kids := map[string][]string{"A": {"a1", "a2"}, "a2": {"x"}}
+	tr := NewTree([]string{"A", "B"}, func(s string) []string { return kids[s] }, func(s string) string { return s })
+	tr.Reorderable = true
+	r, _ := newTestRoot(t, 300, 300, tr)
+	tr.SetExpandedNodes([]string{"A", "a2"}, true) // A a1 a2 x B
+	r.Layout()
+	return tr, r
+}
+
+func TestTreeMoveNotIntoItself(t *testing.T) {
+	drag := func(tr *Tree[string], r *Root, from, to int, f float64) {
+		y0, h := tr.rowSpan(from)
+		y, _ := tr.rowSpan(to)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 100, Y: y0 + h/2})
+		move(r, 100, y+f*h-1)
+		move(r, 100, y+f*h)
+		r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: 100, Y: y + f*h})
+	}
+	moves := func(tr *Tree[string], into *[]string) {
+		tr.OnMove = func(rows []int, to int) {
+			p, top, i := tr.DropPlace(DropAt{Index: to})
+			*into = append(*into, fmt.Sprintf("%s %q %v %d", tr.Node(rows[0]), p, top, i))
+		}
+	}
+
+	// Alt+Down goes past all of an open folder.
+	tr, r := folderTree(t)
+	var got []string
+	moves(tr, &got)
+	tr.Focus()
+	tr.Select(0)
+	press(r, window.KeyDown, window.ModAlt)
+	tr.Select(2) // a2, over x: on to after B
+	press(r, window.KeyDown, window.ModAlt)
+	if want := []string{`A "" true 2`, `a2 "" true 2`}; !slices.Equal(got, want) {
+		t.Fatalf("Alt+Down moved %q, want %q", got, want)
+	}
+
+	// A drag offers no gap among what is in the folder, to the list's own
+	// reorder or to drag and drop.
+	for _, dnd := range []bool{false, true} {
+		for _, f := range []float64{0.02, 0.5, 0.98} {
+			for to := 1; to <= 3; to++ {
+				if to == 3 && f > 0.25 {
+					continue // past x: after all of A
+				}
+				tr, r = folderTree(t)
+				got = nil
+				moves(tr, &got)
+				if dnd {
+					tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+					tr.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragMove }
+					tr.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) {
+						t.Errorf("row %d at %v: dropped %+v into the moved folder", to, f, at)
+					}
+				}
+				drag(tr, r, 0, to, f)
+				if got != nil {
+					t.Errorf("drag and drop %v, row %d at %v: moved %q", dnd, to, f, got)
+				}
+			}
+		}
+	}
+
+	// A copy of a folder into itself is the app's to take or not.
+	tr, r = folderTree(t)
+	var copied []DropAt
+	tr.OnDragStart = func([]int) *Drag { return &Drag{} }
+	tr.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	tr.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) { copied = append(copied, at) }
+	drag(tr, r, 0, 1, 0.5)
+	if len(copied) != 1 || copied[0] != (DropAt{Index: 1, On: true}) {
+		t.Errorf("copy drop: %v", copied)
+	}
+}
+
+// Right on an open folder with nothing in it stays there.
+func TestTreeRightOnEmptyOpenFolder(t *testing.T) {
+	tr := NewTree([]string{"empty", "next"}, func(string) []string { return nil }, func(s string) string { return s })
+	tr.HasChildren = func(s string) bool { return s == "empty" }
+	r, _ := newTestRoot(t, 300, 300, tr)
+	tr.Focus()
+	tr.Select(0)
+	press(r, window.KeyRight, 0) // opens
+	press(r, window.KeyRight, 0)
+	if n := tr.SelectedNodes(); !slices.Equal(n, []string{"empty"}) {
+		t.Fatalf("selected %v", n)
+	}
+}
+
+func TestTreeSetExpandedNodes(t *testing.T) {
+	var folders []int
+	for i := range 200 {
+		folders = append(folders, i*10)
+	}
+	asked := 0
+	tr := NewTree(folders, func(n int) []int {
+		asked++
+		if n%10 != 0 {
+			return nil
+		}
+		return []int{n + 1, n + 2}
+	}, func(n int) string { return fmt.Sprint(n) })
+	r, _ := newTestRoot(t, 300, 300, tr)
+	var opened []int
+	tr.OnExpand = func(n int, open bool) {
+		if want := 600; open && tr.Count() != want {
+			t.Fatalf("OnExpand with %d rows, want %d", tr.Count(), want)
+		}
+		opened = append(opened, n)
+	}
+	tr.Focus()
+	tr.Select(5)
+	r.Layout()
+	asked = 0
+	tr.SetExpandedNodes(folders, true)
+	// One build of the rows asks for the children of 600 nodes; one
+	// build a folder asked 100 times as often.
+	if asked > 3*600 {
+		t.Errorf("Children was called %d times", asked)
+	}
+	if tr.Count() != 600 || !slices.Equal(opened, folders) || !slices.Equal(tr.SelectedNodes(), []int{50}) {
+		t.Fatalf("%d rows, %d calls of OnExpand, selected %v", tr.Count(), len(opened), tr.SelectedNodes())
+	}
+	opened = nil
+	tr.SetExpandedNodes(folders, true)
+	tr.SetExpandedNodes(folders[:2], false)
+	if tr.Count() != 596 || !slices.Equal(opened, folders[:2]) {
+		t.Fatalf("%d rows after closing two, OnExpand for %v", tr.Count(), opened)
 	}
 }

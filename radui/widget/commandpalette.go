@@ -237,7 +237,15 @@ func (p *CommandPalette) refilter() {
 		}
 	}
 	p.list.SetCount(len(p.hits))
-	p.list.Select(0)
+	// The best match that can run: Enter does nothing on a disabled one.
+	first := 0
+	for i := range p.hits {
+		if c, ok := p.cmd(i); ok && !c.Disabled {
+			first = i
+			break
+		}
+	}
+	p.list.Select(first)
 	p.list.accPointed = false // back in the field, where the query is typed
 	p.list.SetHidden(len(p.hits) == 0)
 	p.empty.SetHidden(len(p.hits) != 0)
@@ -471,6 +479,10 @@ func (p *CommandPalette) titleSpans(face *text.Face, title string, hit []fuzzy.S
 	}
 	return out
 }
+
+// keepsFocus leaves the keyboard in the search field on a click on a
+// disabled row, the scroll bar or the panel (focusKeeper).
+func (p *CommandPalette) keepsFocus() bool { return p.field.Focused() }
 
 // Measure returns the size the palette wants within c (Widget).
 func (p *CommandPalette) Measure(c Constraints) Size {

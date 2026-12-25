@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,7 +36,9 @@ type RichEditorOptions struct {
 // into it. Markdown the editor cannot show as formats (a table, raw
 // HTML, a footnote, a list deeper than MaxRichIndent) is kept as source:
 // it shows in monospace on a tinted band, is edited as plain Markdown
-// and is written back as it was while unchanged. Emphasis Markdown has no
+// and is written back as it was while unchanged. It and code blocks are
+// laid out left to right, in a right-to-left layout too, as in
+// CodeEditor. Emphasis Markdown has no
 // delimiters for, such as bold "(b)" in "a(b)", is written as <strong>,
 // <em> or <del> tags, which the editor reads as the formats.
 //
@@ -44,14 +48,18 @@ type RichEditorOptions struct {
 //
 // Keys: Enter splits the paragraph; on an empty list item it outdents,
 // and at the top level ends the list; on an empty last code line it
-// leaves the code block. Shift+Enter inserts a line break (in a heading
+// leaves the code block, and so does a second empty last line of kept
+// source. Shift+Enter inserts a line break (in a heading
 // of level 3 to 6 it splits the paragraph, as Enter does). Backspace at
 // a paragraph's start first takes its format off (list marker, quote,
 // heading), then joins it to the paragraph before. Tab and Shift+Tab
 // indent and outdent list items and insert a tab in code; elsewhere
 // they move the focus, as they always do after Escape. The format
 // actions' shortcuts (FormatActions) work while the editor has the
-// focus. Primary+click follows a link; clicking a task box ticks it.
+// focus. Primary+click follows a link; clicking a task box ticks it, as
+// Primary+Enter does with the caret in the item (Primary+Shift+Enter
+// too, for an editor whose Primary+Enter submits). Screen readers get a
+// check box for each item, named after it, which they can tick.
 //
 // Copy puts Markdown (text/markdown), HTML and plain text on the
 // clipboard. Paste takes Markdown first, then HTML (converted with
@@ -445,7 +453,7 @@ func (e *RichEditor) para(i int, para string) *richPara {
 	f := e.doc.paras[i]
 	a, b := e.bounds(i)
 	indent, _, _ := e.indentOf(f)
-	rp := &richPara{indent: indent}
+	rp := &richPara{indent: indent, ltr: banded(f)}
 	if i > 0 {
 		prev := e.doc.paras[i-1]
 		switch {
@@ -977,6 +985,7 @@ func (e *RichEditor) Format() TextFormat {
 func (e *RichEditor) ToggleFormat(f TextFormat) {
 	a, b := e.Selection()
 	if e.ReadOnly() || a == b && e.inCode(a) {
+		e.syncActions() // Action.Run has ticked the action already
 		return
 	}
 	on := e.Format()&f != f
@@ -993,19 +1002,18 @@ func (e *RichEditor) ToggleFormat(f TextFormat) {
 		}
 		e.typing, e.typingAt = &r, a
 		e.autoLast = nil
-	} else {
-		before := e.doc.state()
-		e.applyText(a, b, func(r *richRun) {
-			if r.img != nil || r.raw {
-				return
-			}
-			if on {
-				r.f |= f
-			} else {
-				r.f &^= f
-			}
-		})
-		e.area.ed.stateStep(before)
+	} else if !e.formatStep(a, b, func(r *richRun) {
+		if r.img != nil || r.raw {
+			return
+		}
+		if on {
+			r.f |= f
+		} else {
+			r.f &^= f
+		}
+	}) {
+		e.syncActions()
+		return
 	}
 	e.syncActions()
 	e.announceFormat(f, on)
@@ -1040,6 +1048,29 @@ func (e *RichEditor) announce(s string) {
 	}
 }
 
+// formatStep changes the runs of [a, b) with fn (applyText) as one undo
+// step, and reports whether it changed anything: when nothing did, the
+// history, the redo steps included, stays as it was.
+func (e *RichEditor) formatStep(a, b int, fn func(r *richRun)) bool {
+	before := e.doc.state()
+	e.applyText(a, b, fn)
+	if slices.EqualFunc(before.(*richState).runs, e.doc.runs, sameRun) {
+		return false
+	}
+	e.area.ed.stateStep(before)
+	return true
+}
+
+// sameRun reports whether r and o are the same run. An app's link target
+// that == cannot compare is compared deeply.
+func sameRun(r, o richRun) bool {
+	if !linkEq(r.link, o.link) && !reflect.DeepEqual(r.link, o.link) {
+		return false
+	}
+	r.link, o.link = nil, nil
+	return r == o
+}
+
 // LinkAt returns the link around byte offset i and its range.
 func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool) {
 	return e.doc.linkAt(i)
@@ -1048,8 +1079,9 @@ func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool) {
 // SetLink links the selection (or, at a bare caret inside a link, the
 // whole link) to target; nil removes the link. Markdown writes a string
 // target as the link's destination and any other target as plain text.
-// Code blocks and kept source take no links. One undo step; nothing in
-// a read-only editor.
+// Code blocks and kept source take no links. A link title read from
+// Markdown stays while the destination does. One undo step, none when
+// nothing changes; nothing in a read-only editor.
 func (e *RichEditor) SetLink(target any) {
 	a, b := e.Selection()
 	if e.ReadOnly() {
@@ -1062,9 +1094,18 @@ func (e *RichEditor) SetLink(target any) {
 		}
 		a, b = la, lb
 	}
-	before := e.doc.state()
-	e.applyText(a, b, func(r *richRun) { r.link, r.title = target, "" })
-	e.area.ed.stateStep(before)
+	title := e.linkTitle(a, b, target)
+	e.formatStep(a, b, func(r *richRun) { r.link, r.title = target, title })
+}
+
+// linkTitle is the title a link in [a, b) to target has, or "".
+func (e *RichEditor) linkTitle(a, b int, target any) string {
+	for _, r := range e.doc.runsIn(a, b) {
+		if r.title != "" && linkEq(r.link, target) {
+			return r.title
+		}
+	}
+	return ""
 }
 
 // InsertLink inserts label, linked to target, at the caret. An empty
@@ -1122,9 +1163,12 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	same := true
 	for p := ka; p <= kb && p < len(e.doc.paras); p++ {
 		f := e.doc.paras[p]
-		wasSrc := f.Source
 		fn(&f)
-		f.Source = f.Source && !wasSrc
+		// A format turns kept source into plain text; one that fn
+		// leaves as it was keeps it.
+		if f != e.doc.paras[p] && e.doc.paras[p].Source {
+			f.Source = false
+		}
 		next = append(next, f)
 		same = same && f.normal() == e.doc.paras[p]
 		x, y := e.bounds(p)
@@ -1150,7 +1194,7 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 
 // IndentList moves the selection's list items a level deeper, at most one
 // below the item before: Markdown has no deeper form, so the first item of
-// a list stays where it is.
+// a list stays where it is. Kept source in the selection stays as it is.
 func (e *RichEditor) IndentList() {
 	a, _ := e.Selection()
 	var prev ParagraphFormat // the paragraph before, as it will be
@@ -1158,7 +1202,7 @@ func (e *RichEditor) IndentList() {
 		prev = e.doc.paras[k-1]
 	}
 	e.setParas(func(f *ParagraphFormat) {
-		if f.Kind == BlockItem || f.Continue {
+		if !f.Source && (f.Kind == BlockItem || f.Continue) {
 			deepest := 0
 			if (prev.Kind == BlockItem || prev.Continue) && prev.Quote == f.Quote {
 				deepest = prev.Indent
@@ -1173,11 +1217,11 @@ func (e *RichEditor) IndentList() {
 }
 
 // OutdentList moves the selection's list items a level out; a top-level
-// item becomes a paragraph.
+// item becomes a paragraph. Kept source in the selection stays as it is.
 func (e *RichEditor) OutdentList() {
 	e.setParas(func(f *ParagraphFormat) {
 		switch {
-		case f.Kind != BlockItem && !f.Continue:
+		case f.Source, f.Kind != BlockItem && !f.Continue:
 		case f.Indent > 0:
 			f.Indent--
 		case f.Kind == BlockItem:
@@ -1202,8 +1246,12 @@ func (e *RichEditor) kindName(f ParagraphFormat) string {
 			return str.RichHeading2
 		case 3:
 			return str.RichHeading3
+		case 4:
+			return str.RichHeading4
+		case 5:
+			return str.RichHeading5
 		}
-		return str.RichHeading3
+		return str.RichHeading6
 	case f.Kind == BlockCode:
 		return str.RichCodeBlock
 	case f.Kind == BlockItem && f.Task:

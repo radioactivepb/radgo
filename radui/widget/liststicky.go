@@ -94,6 +94,18 @@ func (l *List) ScrollToSection(s int) {
 	l.syncRows()
 }
 
+// pinnedAbove returns the height of the header that is pinned over row i
+// when the row is at the top of the view: its section's, or 0 for a
+// header and for a row before the first one.
+func (l *List) pinnedAbove(i int) float64 {
+	k := sort.SearchInts(l.secRows, i) - 1
+	if k < 0 || l.IsSectionHeader(i) {
+		return 0
+	}
+	_, h := l.rowSpan(l.secRows[k])
+	return h
+}
+
 // stickyRow returns the header pinned to the top of the view, or -1,
 // and its rectangle in view coordinates: at the top, or above it when
 // the next header pushes it up. No header is pinned while the top row

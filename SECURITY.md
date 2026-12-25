@@ -43,7 +43,7 @@ This is a small project run by one owner, so these are goals, not guarantees.
 | Version | Security fixes |
 | --- | --- |
 | radgo 1.x (latest minor) | yes |
-| radgo 0.x | no: move to 1.0 ([upgrade guide](docs/upgrading-from-0.6.md)) |
+| radgo 0.x | after 1.0: not decided yet, no promise either way ([upgrade guide](docs/upgrading-from-0.6.md) to 1.0) |
 | radlib-go and radui-go (the old repos) | no: they are archived. Move to radgo ([MIGRATING.md](MIGRATING.md)). |
 
 See [SUPPORT.md](SUPPORT.md) for Go versions and platforms.

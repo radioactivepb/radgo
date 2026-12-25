@@ -49,6 +49,7 @@ type SyntaxError struct {
 	Msg  string
 }
 
+// Error returns "po: line N: " and Msg.
 func (e *SyntaxError) Error() string { return fmt.Sprintf("po: line %d: %s", e.Line, e.Msg) }
 
 // Options bound what ReadPO and ReadMO accept. A nil *Options means all

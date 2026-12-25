@@ -227,7 +227,8 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 }
 
 // Access describes the Output as a read-only terminal: its visible
-// rows, one line per row.
+// rows, one line per row. It has no cursor, so screen readers read it when
+// asked, not as it grows.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
 
 // AccessRequest carries out an assistive technology request

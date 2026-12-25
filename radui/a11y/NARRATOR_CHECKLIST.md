@@ -142,3 +142,17 @@ with a blank line before the `1.`.
 34. The second item says its link, and the link is found with scan
     mode's link key (K) and followed with Enter. The nested item and
     "1. one" are read once each. y/n
+
+## I. Terminal (radgo #544, Narrator and NVDA)
+
+Use the check program (`terminal-speech`, a shell in a
+`widget/terminal` View). Wait for the prompt after each step.
+
+35. Type `echo hello`. Each letter is said once, by the reader's own
+    typing echo. y/n
+36. Enter. "hello" and then the prompt are read once, without a key. y/n
+37. Run `ping -n 4 127.0.0.1`. Each reply is read, and none is cut off by
+    the next. y/n
+38. Run a command that lists 300 lines. The first 100 rows are read and
+    then the last 20. Any key stops it, and the terminal is not slow. y/n
+39. Left arrow through a typed command: each letter is said. y/n

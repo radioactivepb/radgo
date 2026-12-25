@@ -27,14 +27,19 @@ func onlyTextLinks(n *Node) bool {
 	})
 }
 
-// canSelectText reports whether an assistive technology may move n's
-// caret and selection. A terminal takes no such request.
+// canSelectText reports whether n's element says that its caret and
+// selection can be set. A terminal that is typed in says so even when it
+// refuses SetSelection: VoiceOver takes a field that can't for text that is
+// only shown, and reads no letter as the caret moves (radgo #545).
 func canSelectText(n *Node) bool {
-	return hasAXText(n) && n.Role != RoleTerminal && accepts(n, SetSelection)
+	return hasAXText(n) && (accepts(n, SetSelection) ||
+		n.Role == RoleTerminal && n.States&Editable != 0 && n.States&Disabled == 0)
 }
 
 // canSetText reports whether it may replace n's text. The value of a
-// spin button is its number, not its text.
+// spin button is its number, not its text. A terminal's never is, as in
+// Terminal.app: with a value that can be set, VoiceOver's quick navigation
+// doesn't work in iTerm2.
 func canSetText(n *Node) bool {
 	return hasAXText(n) && n.Role != RoleTerminal && n.Value == nil && accepts(n, SetText)
 }
@@ -44,7 +49,7 @@ func canSetText(n *Node) bool {
 // not nil, is the text that n was asked to take since its last update:
 // r is a range of that.
 func selectRequest(n *Node, asked *string, r axRange) (Request, bool) {
-	if n == nil || !canSelectText(n) {
+	if n == nil || !hasAXText(n) || !accepts(n, SetSelection) {
 		return Request{}, false
 	}
 	s := n.Text.Value

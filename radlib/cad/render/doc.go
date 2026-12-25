@@ -59,7 +59,8 @@
 // A drawing can hold any numbers. Memory is bounded: by the size of the
 // picture, and by the longest entity. Time grows with the number of entities
 // and vertices, and not with their size: what is out of the view is cut off,
-// and after some four million dashes the rest of the lines are solid. Still,
+// after some four million dashes the rest of the lines are solid, and after
+// some eight million bytes of text the rest of it is grey bars. Still,
 // a drawing of millions of large entities takes a while, so set a deadline on
 // ctx, which ends the drawing between two entities, and within long ones,
 // though not while the canvas paints one large shape. An SVG grows with the drawing; bound

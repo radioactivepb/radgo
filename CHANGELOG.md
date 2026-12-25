@@ -43,6 +43,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Fixed
 
 - image/svg (#607): line widths, dashes and dash offsets without a unit in style sheets and style attributes work, as Illustrator, matplotlib and others write them.
+- image/svg (#609): a path with a comma between the sets of numbers of a command is no longer cut off there; about half of the OpenMoji drawings lost parts of their outlines.
 - doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
 - sys/pty (#606): `SetReadDeadline` after `Close` gives an error that matches `os.ErrClosed`.
 - sys/volume (macOS, #598): `Containing` returns the volume a file is really on; it said that files in the home folder were on the read-only system volume.

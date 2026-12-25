@@ -16,12 +16,33 @@ const wmShowWindow = 0x0018
 func (ww *winWindow) hide() {
 	ww.releaseOwner() // before the window goes (win32owned_windows.go)
 	win32.ShowWindow(ww.hwnd, win32.SW_HIDE)
+	ww.offScreen()
+}
+
+// offScreen is for a window that was hidden or minimized: Windows leaves it
+// the capture of a button held in it, and sends no WM_MOUSELEAVE.
+func (ww *winWindow) offScreen() {
+	in := ww.inContent
+	ww.inContent = false
+	if len(ww.held) > 0 && win32.GetCapture() == ww.hwnd {
+		win32.ReleaseCapture() // WM_CAPTURECHANGED gives the releases and the leave
+	} else if in {
+		ww.b.app.push(PointerEvent{ww.w, PointerLeave, ww.lastX, ww.lastY, ww.b.mods()})
+	}
 }
 
 func (ww *winWindow) show() {
 	// SW_SHOWNA: shown in its old place and state, without taking
 	// activation; Activate does that.
-	win32.ShowWindow(ww.hwnd, win32.SW_SHOWNA)
+	cmd := int32(win32.SW_SHOWNA)
+	switch ww.showMax {
+	case 1:
+		cmd = win32.SW_SHOWMAXIMIZED
+	case -1:
+		cmd = win32.SW_SHOWNOACTIVATE // as restored, unlike SW_SHOWNA
+	}
+	ww.showMax = 0
+	win32.ShowWindow(ww.hwnd, cmd)
 	ww.ownerDown = false
 	ww.holdOwner()
 	ww.sync()

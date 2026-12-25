@@ -99,7 +99,9 @@ func (s *ScrollSync) EditorScrolled() {
 	// The source at the top of the editor; blank lines between blocks
 	// belong to no block, so take the next one.
 	src := ed.Text()
-	i := ed.TextAt(gfx.Point{X: ed.pad() + 1, Y: 0})
+	// Where the top line starts: the lesser of its two ends, as a
+	// right-to-left line starts at the right.
+	i := min(ed.TextAt(gfx.Point{X: ed.pad() + 1}), ed.TextAt(gfx.Point{X: ed.Bounds().W - ed.pad() - 1}))
 	for i < len(src) && (src[i] == '\n' || src[i] == '\r' || src[i] == ' ' || src[i] == '\t') {
 		i++
 	}

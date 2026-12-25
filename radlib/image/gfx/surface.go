@@ -37,6 +37,13 @@ type Surface struct {
 
 var freezes atomic.Uint64
 
+// Frozen returns a number for the pixels that Freeze was called for last, or
+// 0 if it never was or the promise has ended. No other call of Freeze in this
+// process gives the same number.
+//
+// Experimental: new in 0.7, and gone in 1.0: only renderers need it.
+func (s *Surface) Frozen() uint64 { return s.frozen }
+
 func init() { frozen.Of = func(s any) uint64 { return s.(*Surface).frozen } }
 
 // Freeze promises that nothing writes to Pix from now on. A renderer that

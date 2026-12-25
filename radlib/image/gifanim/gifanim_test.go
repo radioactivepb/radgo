@@ -170,7 +170,7 @@ func TestNoPalette(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	d := Decoder{MaxPixels: 24*20 + 100}
-	if _, _, err := d.DecodeAll(read(t, "loop.gif")); err != ErrTooBig {
+	if _, _, err := d.DecodeAll(read(t, "loop.gif")); err != ErrTooLarge {
 		t.Errorf("got %v", err)
 	}
 	for _, in := range [][]byte{nil, []byte("GIF89a"), []byte("GIF90a\x01\x00\x01\x00\x00\x00\x00;"), []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;")} {

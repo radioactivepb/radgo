@@ -104,14 +104,6 @@ const DefaultMaxTotalBytes = 1 << 29
 var ErrFormat = errors.New("gifanim: invalid GIF")
 ```
 
-<a name="ErrTooBig"></a>ErrTooBig is the old name of ErrTooLarge; both hold the same value, so errors.Is matches either.
-
-Deprecated: use ErrTooLarge, the name the other image packages use.
-
-```go
-var ErrTooBig = ErrTooLarge
-```
-
 <a name="ErrTooLarge"></a>ErrTooLarge reports a canvas or frame over Decoder.MaxPixels, or frames over the total budget of DecodeAll.
 
 ```go

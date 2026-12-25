@@ -215,18 +215,6 @@ func Decode(r io.Reader) (image.Image, *Info, error) {
 	return new(Decoder).Decode(r)
 }
 
-// DecodeMax is Decode with a limit of maxPixels (width times height of the
-// frame header) in place of DefaultMaxPixels. maxPixels of zero or less
-// means DefaultMaxPixels.
-//
-// Deprecated: use Decoder.Decode, as for the other image decoders.
-func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
-	if maxPixels <= 0 {
-		maxPixels = DefaultMaxPixels
-	}
-	return (&Decoder{MaxPixels: maxPixels}).Decode(r)
-}
-
 // Decoder holds decoding options. The zero value is ready to use, and a
 // Decoder may be used by several goroutines at once.
 type Decoder struct {

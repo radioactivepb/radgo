@@ -75,10 +75,14 @@ type work struct {
 	ctxs   []context.Context
 	errs   []outResponse // responses already decided (invalid elements)
 	batch  bool
-	size   int
+	size   int // counted against MaxQueuedBytes
 	cancel []context.CancelFunc
 	owns   []bool // whether reqs[i] holds its ID's inflight entry
 }
+
+// queuedOverhead is about what a queued request, or an answer to an
+// invalid element of a batch, takes in memory beside its JSON text.
+const queuedOverhead = 512
 
 var jsonNull = json.RawMessage("null")
 
@@ -582,6 +586,7 @@ func (c *Conn) cancelInflight(params json.RawMessage) {
 // enqueue queues w for a handler, waiting for queue space. It returns
 // false once the connection has ended.
 func (c *Conn) enqueue(w *work) bool {
+	w.size += queuedOverhead * (len(w.reqs) + len(w.errs))
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for !c.closed && c.queuedBytes > 0 && w.size > c.opt.MaxQueuedBytes-c.queuedBytes {

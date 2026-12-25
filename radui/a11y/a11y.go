@@ -73,17 +73,21 @@
 //
 // # Formatted text
 //
-// Text.Runs, which is Experimental, says how a text is formatted and
-// where its links are, and each link is also a child node (RoleLink) of
-// the text's node. Linux serves bold, italic, strikethrough, code and
-// spelling errors as AT-SPI text attributes, and the links through
-// Hypertext; it says nothing about headings, lists or quotes, for which
-// AT-SPI has no attribute. Windows serves the same attributes, headings,
-// lists and quotes as styles, and the links. macOS serves bold, italic,
-// code, strikethrough, spelling errors and links in attributed strings,
-// and nothing about headings, lists or quotes. None of this has been
-// heard with Orca, Narrator or VoiceOver yet. Package widget's
-// RichEditor gives its text this way.
+// Text.Runs, which is Experimental, says how a text is formatted and where
+// its links are, and each link is also a child node (RoleLink) of the
+// text's node. Linux serves bold, italic, strikethrough, code and spelling
+// errors as AT-SPI text attributes, and the links through Hypertext; it
+// says nothing about headings, lists or quotes, for which AT-SPI has no
+// attribute. Windows serves the same attributes, headings, lists and
+// quotes as styles, and the links. macOS serves bold, italic, code,
+// strikethrough, spelling errors and links in attributed strings, and
+// nothing about headings, lists or quotes. With a screen reader only part
+// of this has been checked: on Windows 11 Narrator reported a document's heading
+// with its level and a link in a paragraph (saying "link" once too often);
+// Orca 51 said "link" for a link in a Markdown list item in object
+// navigation only, and VoiceOver did not say that one. The text attributes
+// have not been checked with a screen reader. Package widget's RichEditor
+// gives its text this way.
 //
 // # Lists
 //

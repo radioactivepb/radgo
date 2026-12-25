@@ -19,6 +19,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis and media/opus. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes.
+- text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `keys.EncodeMouse` takes the format (it was `EncodeMouseAs`), the kitty flags are only `keys.Kitty…`, `vt.Modes.MouseSGR` is gone, and `ColorOverrides.HasCur` is `HasCursor`.
+- text/vt (#548, breaking): `Screen.SetShell(ShellBash | ShellZsh | ShellOther)` says which shell is at the prompt, in place of `SetEraseStartsPrompt` and `SetRedrawSign`.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
@@ -28,9 +30,15 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
 - text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
+- text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
+- text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- sys/elevate (Windows): the helper serves only pipes that belong to the user who called `Start`, also when that program has ended while the prompt was open. The app and its helper must both be built with 0.7 or later: with only one of them, `Start` fails after the prompt. Restart an app after updating it in place.
+- sys/atomicfile: `Create`, `WriteFile` and `Rename` no longer follow a symbolic link that another user put in a shared folder such as /tmp; the error matches `fs.ErrPermission`. Your own links are followed as before.
+- sys/service (macOS, documentation): a program or log folder that the admin group can write can be changed without a password; the package now says so and names the stricter places.
 - app/pack: two `Programs` with one file name are an error; one overwrote the other.
 - app/settings: an empty map entry is kept.
 - media/opus: a seek to before the start is an error.
@@ -43,7 +51,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
+- widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
+- widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - widget: `CaretRect` of a widget outside a `Root` no longer panics.
 - pdfcanvas: text masks made for LCD screens are drawn.
 
@@ -51,8 +61,32 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 
+### Security
+From an audit of the whole module. Nearly all of these are in earlier versions too, so please update.
+- image/svg: the 16 MB limit on entity expansion holds for every way to write the DOCTYPE; a small file could take about 1 GB of memory. Entities with markup in them work in all of them.
+- text/vt: replies no longer repeat names the terminal doesn't know, which could put text on the shell's command line. OSC 21 answers an unknown key with `unknown=` and the key in base64, as kitty does. `OSC 22 ; ?__current__` names only shapes that `Options.PointerShapeKnown` knows. XTGETTCAP and OSC 52 leave out what isn't valid.
+- text/vt: `WorkingDir` no longer gives a network share as a directory of this machine. OSC 8 links whose URI has control, bidirectional or line-separating characters or invalid UTF-8 are not made into links.
+- sys/assoc (Windows): `Open` percent-encodes quotes, spaces and a trailing backslash in URLs, and refuses control characters and quotes in paths, and a file without an extension when a program of the same name is beside it.
+- sys/elevate (Windows): a `Start` that gives up keeps its pipe names until the helper has ended. On Linux the helper leaves the terminal of the program that started it, so Ctrl-C there no longer ends it in the middle of a command.
+- net/download: a partial download is resumed only from the URL it came from (the query does not count), so partial files of earlier versions start over. `ToDir` never replaces a file or follows a link that appears while it downloads. Files of other users in shared folders such as /tmp are not used.
+- net/ssh: `KnownHosts.Check` returns a `KeyMismatchError`, not a `KeyUnknownError`, when a host with recorded keys presents a key of a type not recorded for it. A connection whose server never re-keys ends before a packet number would repeat under the same keys.
+- net/dtls: a server with `RequestClientCert` or `VerifyClientCertIfGiven` calls `VerifyPeerCertificate` with an empty list when the client sends no certificate, as crypto/tls does. The callback must check the length.
+- net/netrc: a value may start with "#", a keyword without a value no longer takes the next entry's words, and a quoted value ends with its line at the latest, so no entry returns another one's credentials.
+- archive/extract: a path of more than 255 names fails with `ErrTooMany`, folders that no entry names have a limit of their own, and the time for an entry no longer grows with the square of its depth. On Windows, symlinks with names that Windows does not keep as written are refused.
+- app/update: a `Checker` no longer offers or installs a release older than the update that is installed and waits for a restart.
+- app/update, app/build, net/download, net/doh, net/sse, net/websocket, web/pagemeta: a password in a URL no longer appears in error messages or the build log.
+- app/instance: `XDG_RUNTIME_DIR` is used only when it belongs to the user and nobody else can write to it. A lock file that is a link is refused.
+- net/lsp: `FindRoot` passes over a marker that another user put in a folder open to everyone, and `ServerConfig.Start` leaves relative folders out of the server's PATH. `Options.MaxItems` applies before a list is decoded, and many edits on one long line no longer take a minute.
+- net/jsonrpc: `MaxQueuedBytes` also counts what each waiting request takes beside its text.
+- widget/lspedit: on Windows a file URI from a server counts as local only when it names a path on a drive. A server's edit of an open file is also refused when it names the file through a link and "..".
+- sys/thumbnail, widget (`ImageCache`): pictures are opened only when they are regular files; a named pipe no longer blocks the load.
+- sys/notify (macOS): the text of a notification is no longer in the arguments of osascript, which other users can read.
+
 ### RadUI
 - window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#559, Wayland): on GNOME, opening a menu while another window's menu was open, or over one that had just closed, no longer ends the app.
+- window (#560, Linux): a mouse button held when a drag starts, or when its window is minimized, hidden or loses a menu, is released for the app, and another program can use the pointer again. A drag always ends with a `DragEndEvent` on sway, also when a menu opens during it.
+- window (#561, Wayland): `SetSize` is no longer undone by an older size from the compositor.
 - window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
 - window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
 - platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.
@@ -61,6 +95,9 @@ Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 - gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
 
 ### RadLib
+- text/vt (#528): a drag no longer costs a line of output when the prompt and the typed line exactly fill their last row in zsh or bash.
+- text/vt (#568): a wrapped line of output is no longer cut in two in the history when bash 5.3 clears the screen for a new size and `OSC 133 ; A` comes before its prompt. Found and fixed by RadTerm.
+- text/vt (#576): pictures that a program sends over the kitty protocol with each chunk padded, as chafa does, are shown.
 - sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
 - sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
 

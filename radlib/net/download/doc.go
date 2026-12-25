@@ -13,13 +13,16 @@
 // place with sys/atomicfile's Rename once it is complete and verified, so
 // the target is either missing (or its old contents) or the whole verified
 // file. A failed or cancelled download keeps its ".part" file; the next
-// call for the same target picks it up and asks the server for the rest
+// call for the same target and URL picks it up and asks the server for the rest
 // with a Range request (RFC 9110, section 14). The response's validator,
 // a strong ETag or else Last-Modified, is kept next to it in a small
 // ".part.meta" file and sent as If-Range, so a file that changed on the
 // server is downloaded again from the start instead of being spliced onto
 // old bytes. A server without a validator gets no resume: the download
-// starts over.
+// starts over. It also starts over when the ".part" file came from another
+// URL, since two servers can use the same validator for different files;
+// the query does not count, so a signed link that is new each time still
+// resumes.
 //
 // Network errors and transient statuses (408, 429, 5xx) are retried with
 // net/retry, honouring Retry-After; each retry resumes from the bytes
@@ -48,6 +51,21 @@
 // Only one download may write a target at a time: the ".part" file is
 // locked with sys/flock, and a second download of the same target fails
 // with ErrBusy instead of mixing data.
+//
+// # Shared folders
+//
+// In a folder with the sticky bit that others may write to, such as /tmp,
+// File refuses a file or symbolic link at the target's name or its ".part"
+// name that belongs to another user (neither the process's own, the
+// folder's owner nor root) with an error matching fs.ErrPermission, and
+// ToDir takes another name. Elsewhere File follows a link at the target,
+// as sys/atomicfile does, and ToDir never does. To hold the target's name
+// against other users, ToDir (and File in such a folder) puts an empty file
+// there just before the finished one replaces it. In a folder that others
+// may write to without the sticky bit, they can replace the finished file
+// at any time, so download to a folder of the user's own first. There are
+// no such checks of the owner on Windows, where the folder's access rules
+// decide.
 //
 // # Reading at any offset
 //

@@ -123,6 +123,9 @@ func (ww *wlWindow) contentPos() (float64, float64) {
 
 func (ww *wlWindow) pointerMoved() {
 	b := ww.b
+	if ww.hidden {
+		return // sent before the compositor knew
+	}
 	part, _ := ww.hit(b.ptrX, b.ptrY)
 	x, y := ww.contentPos()
 	if ww.grab > 0 {
@@ -200,8 +203,8 @@ func (ww *wlWindow) effectiveCursor() Cursor {
 func (ww *wlWindow) decoButton(serial, button uint32, pressed bool) {
 	b := ww.b
 	part, edges := ww.hit(b.ptrX, b.ptrY)
-	if b.seat == nil {
-		return
+	if b.seat == nil || ww.top == nil {
+		return // hidden: the compositor sent this before it knew
 	}
 	if !pressed {
 		if button == wayland.BtnLeft && ww.press == part && isButton(part) {

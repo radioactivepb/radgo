@@ -92,7 +92,7 @@ func TestEncodeMouseFormats(t *testing.T) {
 		{FormatX10, MouseWheelLeft, 0, 0, true, "\x1b[Mb!!"},
 	}
 	for _, tt := range tests {
-		if got := string(EncodeMouseAs(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
+		if got := string(EncodeMouse(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
 			t.Errorf("%d %d at %d,%d press %v: %q, want %q", tt.f, tt.code, tt.x, tt.y, tt.press, got, tt.want)
 		}
 	}

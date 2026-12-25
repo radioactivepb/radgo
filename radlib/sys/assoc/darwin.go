@@ -120,6 +120,11 @@ func IsDefault(app App, t Types) (bool, error) {
 }
 
 // Open opens a URL or file with its default handler, using open(1).
+//
+// Open does not judge the target: any URL scheme reaches its handler, and
+// a handler may run a program. Check a target that comes from a document,
+// a message or another program first, and open only the schemes you expect
+// (http, https and mailto for a link).
 func Open(ctx context.Context, target string) error {
 	// open(1) would take a file named "-a..." for its -a option, which
 	// names an application to launch.

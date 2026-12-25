@@ -18,6 +18,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 - image/vectorize: a short stroke between two others, such as the top of a small loop in lettering, no longer shrinks to a point and is lost, and no line turns up at the image's edge in its place.
+- image/vectorize: a nick or bump in a stroke, or a flat crossing with another, no longer leaves it in several bent pieces.
 
 ## 0.6.2 (2026-12-25)
 

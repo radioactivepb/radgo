@@ -79,3 +79,33 @@ func TestCleanupShortLines(t *testing.T) {
 		t.Errorf("the top is not drawn: %s", describe(got))
 	}
 }
+
+// A nick in a stroke bends its centre line there. The stroke is one line still.
+func TestTraceNick(t *testing.T) {
+	for _, turned := range []bool{false, true} {
+		g := blank(400, 400)
+		set := func(x, y int, v uint8) {
+			if turned {
+				x, y = y, x
+			}
+			g.Pix[y*g.Stride+x] = v
+		}
+		for x := 20; x < 380; x++ {
+			for y := 100; y < 106; y++ {
+				set(x, y, 0)
+			}
+		}
+		for i, nick := range [][2]int{{204, 209}, {203, 206}, {202, 205}} {
+			for x := nick[0]; x <= nick[1]; x++ {
+				set(x, 100+i, 255)
+			}
+		}
+		res, err := Trace(g, &Options{StrokeWidth: 4.9, SnapAngle: 0.25})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Shapes) != 1 || res.Shapes[0].Kind != Line || res.Shapes[0].Length() < 350 {
+			t.Errorf("turned %v: want one line: %s", turned, describe(res.Shapes))
+		}
+	}
+}

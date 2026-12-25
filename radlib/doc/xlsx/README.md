@@ -1585,6 +1585,12 @@ type Validation struct {
     PromptTitle, Prompt, ErrorTitle, Error string
     // ErrorStyle is how a refused value is treated; "" means "stop".
     ErrorStyle ErrorStyle
+    // NoErrorMessage turns the refusal off: any value can be typed, and
+    // no error is shown. NoInputMessage keeps PromptTitle and Prompt
+    // from being shown. The texts are kept either way.
+    //
+    // Experimental: new in 0.7.
+    NoErrorMessage, NoInputMessage bool
 }
 ```
 

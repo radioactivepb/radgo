@@ -113,11 +113,11 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	if n == o {
 		return
 	}
-	if blank(n.Text.Value) {
-		s.keepScreen(o.Text) // for a program that is about to draw its own
-	}
 	typed := typedLetter(o.Text, n.Text)
 	out := !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
+	if blank(n.Text.Value) || !typed && !out && screenChanged(o.Text.Value, n.Text.Value) {
+		s.keepScreen(o.Text) // a program draws its own, the caret in the first row
+	}
 	switch {
 	case s.told == nil:
 		if !out {

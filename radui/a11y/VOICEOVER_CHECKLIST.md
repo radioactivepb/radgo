@@ -346,7 +346,7 @@ Accessibility Inspector)
 
 ## N. Terminal (radgo #544, #545)
 
-Use the check program (`terminal-speech`, a shell in a
+Use the check program (`check544`, a shell in a
 `widget/terminal` View). Wait for the prompt after each step.
 
 - N1. On focus VoiceOver calls the terminal "edit text", not "text". y/n

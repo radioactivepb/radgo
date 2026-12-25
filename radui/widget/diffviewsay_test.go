@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/text/diff"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -71,4 +73,26 @@ func TestDiffCurrentChangeBeforeLayout(t *testing.T) {
 	d.SetCurrentChange(5)
 	r, h = newTestRoot(t, 600, 200, d)
 	check("before the first layout", r, h, d)
+}
+
+// A font change keeps the same row at the top.
+func TestDiffKeepsTopRowOnFontChange(t *testing.T) {
+	var a strings.Builder
+	for i := range 2000 {
+		fmt.Fprintf(&a, "line %d\n", i)
+	}
+	d := NewDiffView()
+	d.SetTexts(a.String(), strings.Replace(a.String(), "line 1\n", "one\n", 1), &diff.UnifiedOptions{Context: 3000})
+	r, h := newTestRoot(t, 600, 200, d)
+	r.Paint(h.Framebuffer())
+	d.s.setOffset(gfx.Point{Y: d.pad() + 500*d.lineH()}) // row 500 at the top
+	was := d.rowAtY(1)
+	th := *r.Theme()
+	th.FontSize = 22
+	r.SetTheme(&th)
+	r.Frame()
+	r.Paint(h.Framebuffer())
+	if got := d.rowAtY(1); got != was {
+		t.Errorf("row %d at the top after a font change, was %d", got, was)
+	}
 }

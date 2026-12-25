@@ -141,6 +141,9 @@ type DiffView struct {
 	// revealDue is one more than a change to scroll to once there is a
 	// layout to do it in, or 0.
 	revealDue int
+	// rowH and rowPad are the line height and padding the offset was
+	// last laid out with: a font change keeps the same row at the top.
+	rowH, rowPad float64
 
 	sel    map[diffKey]bool
 	anchor diffKey
@@ -967,6 +970,11 @@ func (d *DiffView) scrollRange() {
 		W: float64(d.maxCols+2)*cw + barWide,
 		H: float64(len(d.rows))*d.lineH() + 2*d.pad() + barWide,
 	}
+	lh, pad := d.lineH(), d.pad()
+	if y := d.s.off.Y; y > 0 && d.rowH > 0 && d.rowH != lh {
+		d.s.jump(gfx.Point{X: d.s.off.X, Y: pad + (y-d.rowPad)*lh/d.rowH})
+	}
+	d.rowH, d.rowPad = lh, pad
 	d.s.clampNow()
 }
 

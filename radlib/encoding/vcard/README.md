@@ -37,13 +37,15 @@ _, err := c.WriteTo(w)
 
 Decoding undoes line folding, vCard 2.1 quoted\-printable and CHARSET (any label the WHATWG Encoding Standard knows, through text/textenc), so Property.Value is always UTF\-8. Backslash escapes are left in Value; Text, Components and Values remove them. BASE64 and ENCODING=b values stay encoded in Value; Data decodes them.
 
-Not supported: vCard 2.1 nested cards (AGENT with an embedded BEGIN:VCARD), whose lines are skipped; data: URIs are returned as text, not decoded by Data; xCard and jCard. Lines outside BEGIN:VCARD and END:VCARD are ignored.
+Not supported: vCard 2.1 nested cards (AGENT with an embedded BEGIN:VCARD), whose lines are skipped; xCard and jCard. Lines outside BEGIN:VCARD and END:VCARD are ignored.
 
 Every limit on untrusted input has a DefaultMax constant and an Options field; going over one returns an error wrapping ErrTooLarge.
 
 ### Status
 
-Experimental: checked only against the RFC 6350 example and hand\-written cards in the shape of iPhone exports, not yet against a reference implementation or a corpus of real files.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Reading is compared, property by property, with Evolution's libebook\-contacts 3.52, Python's vobject 0.9.13 and ical.js, on the exports of Android, iPhone, Outlook, Gmail, Lotus Notes, Thunderbird and others that ez\-vcard keeps as samples, on the property examples of RFC 6350, and on hard cases. The values differ where those keep a backslash that is an escape, a carriage return before a 2.1 line break, or split N and ORG their own way. What WriteTo writes from those files, and in each version, is read back by libebook\-contacts and vobject. Not tried by importing into a phone.
 
 ## Index
 
@@ -118,7 +120,8 @@ var (
     // ErrTooLarge means the input went over one of the Options limits.
     ErrTooLarge = errors.New("vcard: input too large")
     // ErrNotBase64 means Data was called on a property whose value is
-    // not marked as base64 (ENCODING=b or ENCODING=BASE64).
+    // neither marked as base64 (ENCODING=b or ENCODING=BASE64) nor a
+    // base64 data: URI.
     ErrNotBase64 = errors.New("vcard: value is not base64 encoded")
 )
 ```
@@ -314,7 +317,7 @@ func (c *Card) WriteTo(w io.Writer) (int64, error)
 
 WriteTo writes the card to w as BEGIN:VCARD, its properties in order, and END:VCARD, with CRLF line endings. It implements io.WriterTo.
 
-The card's VERSION property decides the dialect. For "2.1", values containing line breaks are written quoted\-printable and non\-ASCII values get CHARSET=UTF\-8, and lines are not folded. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed (with RFC 6868 escapes for "4.0"), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values (ENCODING=B or BASE64) are written without their CR and LF characters, which base64 decoders skip, in every version.
+The card's VERSION property decides the dialect. For "2.1", which has no \\n escape, a value with line breaks (real ones or \\n) is written quoted\-printable with =0D=0A, non\-ASCII values get CHARSET=UTF\-8, and only binary values are folded, each followed by the blank line 2.1 ends them with. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed (with RFC 6868 escapes for "4.0"), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values (ENCODING=B or BASE64) are written without their CR and LF characters, which base64 decoders skip, in every version.
 
 WriteTo returns an error, and writes nothing, if a property name or group is not made of letters, digits, '\-' and '\_', or a parameter value contains a double quote or line break in a version that cannot express it.
 
@@ -474,7 +477,8 @@ type Options struct {
     MaxProperties int
     // MaxParams is the most parameters per card, counting those of all
     // its properties: each non-empty ';'-separated field after the
-    // property name counts once. Zero means DefaultMaxParams, negative no
+    // property name counts once, and so does each further value of a
+    // quoted list (TYPE="a","b"). Zero means DefaultMaxParams, negative no
     // limit.
     MaxParams int
     // MaxCards is the most cards Parse accepts; the Decoder does not use
@@ -490,6 +494,8 @@ type Options struct {
 ## type Params
 
 Params holds a property's parameters. Keys are upper case; each key may have several values, in the order they appeared. vCard 2.1 bare parameters are stored under the key they imply: QUOTED\-PRINTABLE, BASE64, 7BIT and 8BIT under ENCODING, everything else under TYPE.
+
+A list of quoted values (TYPE="home","voice") gives one entry each; a list without quotes (TYPE=home,voice) stays one value, which Property.Types splits.
 
 ```go
 type Params map[string][]string
@@ -540,7 +546,7 @@ Components splits a structured value such as N or ADR on unescaped semicolons an
 func (p *Property) Data() ([]byte, error)
 ```
 
-Data decodes a base64 value (ENCODING=b in vCard 3.0, ENCODING=BASE64 in vCard 2.1), such as an embedded PHOTO. It returns ErrNotBase64 for any other value, including vCard 4.0 data: URIs.
+Data decodes an embedded binary value, such as a PHOTO: a base64 value (ENCODING=b in vCard 3.0, ENCODING=BASE64 in vCard 2.1) or a base64 data: URI, the vCard 4.0 form. It returns ErrNotBase64 for any other value, such as the URL of a picture or a data: URI that is not base64.
 
 <a name="Property.HasType"></a>
 ### func (\*Property) HasType
@@ -558,7 +564,7 @@ HasType reports whether t (any case) is one of the property's types.
 func (p *Property) Text() string
 ```
 
-Text returns Value with backslash escapes removed (\\n and \\N become a newline; \\, \\; \\: and \\\\ become the character).
+Text returns Value with backslash escapes removed: \\n and \\N become a newline, and \\, \\; \\: and \\\\ become the character. A backslash before anything else is not an escape and stays, so C:\\dir written without escaping, as vCard 2.1 allows, is read as it stands. Line breaks a 2.1 card sends as =0D=0A are "\\n" too: the decoder drops the CR.
 
 <a name="Property.Types"></a>
 ### func (\*Property) Types

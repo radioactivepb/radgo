@@ -14,10 +14,12 @@ const maxLineOctets = 75
 // WriteTo writes the card to w as BEGIN:VCARD, its properties in order,
 // and END:VCARD, with CRLF line endings. It implements io.WriterTo.
 //
-// The card's VERSION property decides the dialect. For "2.1", values
-// containing line breaks are written quoted-printable and non-ASCII
-// values get CHARSET=UTF-8, and lines are not folded. For other
-// versions, line breaks in Value are written as \n, parameter values
+// The card's VERSION property decides the dialect. For "2.1", which has
+// no \n escape, a value with line breaks (real ones or \n) is written
+// quoted-printable with =0D=0A, non-ASCII values get CHARSET=UTF-8, and
+// only binary values are folded, each followed by the blank line 2.1
+// ends them with. For other versions, line breaks in Value are written
+// as \n, parameter values
 // are quoted where needed (with RFC 6868 escapes for "4.0"), and lines
 // are folded at 75 octets without splitting a UTF-8 sequence. Binary
 // values (ENCODING=B or BASE64) are written without their CR and LF
@@ -67,6 +69,7 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 	}
 	if v21 && !binary {
 		extra := Params{}
+		val = v21Breaks(val)
 		if strings.ContainsAny(val, "\r\n") || enc == "QUOTED-PRINTABLE" {
 			extra["ENCODING"] = []string{"QUOTED-PRINTABLE"}
 			val = encodeQP(val)
@@ -98,12 +101,14 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 		if !validName(k) {
 			return errors.New("vcard: bad parameter name " + quoteForErr(k))
 		}
+		// TYPE and PID are lists: their commas are not quoted, or a
+		// reader takes "home,voice" for one type.
+		list := k == "TYPE" || k == "PID"
 		for _, pv := range params[k] {
-			if v21 && k == "TYPE" && pv != "" && validName(pv) && !isEncodingWord(pv) {
-				line.WriteString(";" + pv) // bare types are what 2.1 readers expect
+			if v21 && k == "TYPE" && bareTypes(&line, pv) {
 				continue
 			}
-			s, err := paramValue(pv, v4)
+			s, err := paramValue(pv, v4, list)
 			if err != nil {
 				return err
 			}
@@ -113,7 +118,11 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 	line.WriteByte(':')
 	line.WriteString(val)
 	if v21 {
-		b.WriteString(line.String())
+		if binary {
+			fold(b, line.String())
+		} else {
+			b.WriteString(line.String())
+		}
 		b.WriteString("\r\n")
 		return nil
 	}
@@ -121,13 +130,58 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 	return nil
 }
 
-func paramValue(v string, v4 bool) (string, error) {
+// bareTypes writes the types in v as vCard 2.1 bare parameters
+// (;CELL;PREF), which is what 2.1 readers expect. It writes nothing and
+// returns false if one of them cannot be written that way.
+func bareTypes(b *strings.Builder, v string) bool {
+	types := strings.Split(v, ",")
+	for _, t := range types {
+		if !validName(t) || isEncodingWord(t) {
+			return false
+		}
+	}
+	for _, t := range types {
+		b.WriteString(";" + t)
+	}
+	return true
+}
+
+// v21Breaks turns every line break of a value, real or written as \n,
+// into CRLF, which vCard 2.1 carries in quoted-printable.
+func v21Breaks(s string) string {
+	if !strings.ContainsAny(s, "\\\r\n") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && i+1 < len(s):
+			i++
+			if s[i] == 'n' || s[i] == 'N' {
+				b.WriteString("\r\n")
+			} else {
+				b.WriteByte('\\')
+				b.WriteByte(s[i])
+			}
+		case c == '\r' || c == '\n':
+			if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+				i++
+			}
+			b.WriteString("\r\n")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func paramValue(v string, v4, list bool) (string, error) {
 	if v4 {
 		v = strings.NewReplacer("^", "^^", "\r\n", "^n", "\n", "^n", "\r", "^n", `"`, "^'").Replace(v)
 	} else if strings.ContainsAny(v, "\"\r\n") {
 		return "", errors.New("vcard: parameter value " + quoteForErr(v) + " cannot be written in this version")
 	}
-	if strings.ContainsAny(v, ":;,") || strings.TrimSpace(v) != v {
+	if strings.ContainsAny(v, ":;") || !list && strings.Contains(v, ",") || strings.TrimSpace(v) != v {
 		return `"` + v + `"`, nil
 	}
 	return v, nil

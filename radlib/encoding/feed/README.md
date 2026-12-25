@@ -21,9 +21,11 @@ for _, it := range f.Items {
 }
 ```
 
-Parse detects the format from the document itself. It also reads the iTunes podcast tags and the Podcasting 2.0 namespace (Feed.Podcast and Item.Podcast: owner, categories, explicit, season and episode numbers, podcast:guid, podcast:locked, podcast:funding, chapters and transcripts), itunes:duration (Item.Duration), Media RSS thumbnails, content and descriptions (YouTube's Atom feeds), content:encoded and Dublin Core creator and date. Elements it does not know are skipped.
+Parse detects the format from the document itself. It also reads the iTunes podcast tags and the Podcasting 2.0 namespace (Feed.Podcast and Item.Podcast: owner, categories, explicit, season and episode numbers, podcast:guid, podcast:locked, podcast:funding, chapters and transcripts), itunes:duration (Item.Duration), Media RSS thumbnails, content and descriptions (YouTube's Atom feeds), content:encoded, xhtml:body, and Dublin Core: creator, date, subject, the issued, created and modified dates, and title and description where RSS has none. Elements it does not know are skipped.
 
 The parser is lenient, because real feeds are often not well formed: HTML entities such as &nbsp; are accepted, unknown entities and bare ampersands stay as text, control characters that XML forbids are dropped, unclosed HTML void elements are closed, and namespaces are recognised by their usual prefix when a feed forgets to declare them. Dates are read with ParseDate, which knows RFC 822, RFC 1123, RFC 3339 and their common misspellings.
+
+Some things other readers do are left out. An Atom or JSON Feed id is never taken as a link. A lone Atom entry document, the base64 text of Atom 0.3 and chapters written inside a feed (Podlove Simple Chapters) are not read. A document that ends before its root element closes is an error, not a shorter feed.
 
 ### Text and HTML
 
@@ -39,7 +41,9 @@ Every limit has a DefaultMax constant and an Options field; going over one retur
 
 ### Status
 
-Experimental: checked against hand\-written feeds in the shape of common RSS, Atom, YouTube, podcast and JSON Feed documents and the examples of the specifications, not yet against a corpus of real feeds or a reference implementation. Pure Go; nothing here is platform specific.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The promise is about the API: which feeds and dates are read may grow, and a field that was empty may be filled.
+
+Compared with Python's feedparser 6.0.14 over its own test documents (about 1,100) and about 90 feeds saved by the gofeed and feed\-rs projects, many of them from live sites; the differences left are conventions, listed above or in the fields' docs. OPML is compared with listparser over its test files, and what WriteTo writes is read the same by it. ParseDate is run against the date tables of feedparser and gofeed; dates with month names in other languages, slashed dates such as 02/01/2006 and an hour of 24 are not read. JSON Feed is checked against gofeed's expected results for two feeds only. Not tried on feeds fetched live. Pure Go; nothing here is platform specific.
 
 ## Index
 
@@ -113,7 +117,7 @@ var (
 func ParseDate(s string) (t time.Time, ok bool)
 ```
 
-ParseDate reads a date as feeds write it: RFC 822 and RFC 1123 (two\- or four\-digit years, with or without the weekday or seconds, numeric offsets or zone names such as GMT, EST or CEST), RFC 3339 and ISO 8601 forms (with "T" or a space, with or without seconds, fraction or offset), and a few other common forms ("January 2, 2006"). A date without a zone, or with a zone name it does not know, is taken as UTC. ok is false when s matches none of them.
+ParseDate reads a date as feeds write it: RFC 822 and RFC 1123 (with or without the weekday or seconds, numeric offsets or zone names such as GMT, EST or CEST; two\-digit years 00 to 49 are in this century and 50 to 99 in the last, as RFC 5322 says), RFC 3339 and ISO 8601 forms (with "T" or a space, with or without seconds, fraction or offset), the output of the Unix date command, dates with the day first and dots (2.1.2006), and English forms such as "January 2, 2006 3:04 p.m.". A date without a zone, or with a zone name it does not know, is taken as UTC. ok is false when s matches none of them. Which strings it accepts may grow.
 
 <details><summary>Example</summary>
 <p>
@@ -381,11 +385,13 @@ type Item struct {
     ID    string
     Title string // plain text
     Link  string // the item's web page
-    // Summary is a short HTML description: RSS description, Atom
-    // summary, JSON summary (escaped), or a Media RSS description.
+    // Summary is a short HTML description: RSS description (else
+    // dc:description), Atom summary, JSON summary (escaped), or a Media
+    // RSS or iTunes description.
     Summary string
-    // Content is the full HTML content: content:encoded, Atom content,
-    // JSON content_html or content_text (escaped). Many RSS feeds put
+    // Content is the full HTML content: content:encoded (else
+    // xhtml:body), Atom content, JSON content_html or content_text
+    // (escaped). Many RSS feeds put
     // the full text in Summary and leave Content empty.
     Content string
     // Base is the absolute URL that relative references in Summary and
@@ -413,7 +419,7 @@ type Item struct {
 func (it *Item) Key() string
 ```
 
-Key returns a string that identifies the item within its feed: ID if set, else Link, else the title and publication date. Feeds without IDs may give two items the same Key.
+Key returns a string that identifies the item within its feed, to tell new items from ones already seen: ID if set; else Link; else the URL of the first enclosure; else Title, a zero byte and Published in UTC as RFC 3339. Feeds without IDs may give two items the same Key. Programs may store keys: this rule does not change, though a release that reads more of a feed can fill a field that the rule uses.
 
 <a name="OPML"></a>
 ## type OPML

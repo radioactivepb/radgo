@@ -329,7 +329,7 @@ func (b *cocoaBackend) eventMask() uint64 {
 	switch cw := b.sizing.win; {
 	case cw == nil:
 		return ^uint64(0)
-	case cw.frameWait:
+	case cw.waitsForFrame():
 		return ^uint64(crossings | left)
 	}
 	return ^uint64(crossings)

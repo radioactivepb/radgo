@@ -201,6 +201,11 @@ func validate(c *Config, goos string) error {
 			return err
 		}
 	}
+	if goos == "darwin" && len(c.Listen) > 0 {
+		if err := checkLaunchdListen(c); err != nil {
+			return err
+		}
+	}
 	for k := range c.Launchd {
 		if err := checkText("Launchd["+strconv.Quote(k)+"]", k, maxName); err != nil {
 			return err
@@ -208,6 +213,31 @@ func validate(c *Config, goos string) error {
 		if k == "" || launchdReserved[k] {
 			return cfgErr("Launchd["+strconv.Quote(k)+"]", "key is set by the package")
 		}
+	}
+	return nil
+}
+
+// checkLaunchdListen checks what launchd adds to the rules for Listen.
+func checkLaunchdListen(c *Config) error {
+	for i, l := range c.Listen {
+		if l.Network != "unix" && l.Network != "unixgram" {
+			continue
+		}
+		f := "Listen[" + strconv.Itoa(i) + "].Address"
+		if strings.HasPrefix(l.Address, "@") {
+			return cfgErr(f, "macOS has no abstract sockets")
+		}
+		if len(l.Address) > maxDarwinSocketPath {
+			return cfgErr(f, "longer than 103 bytes, the macOS limit for a socket path")
+		}
+	}
+	for i, e := range c.Env {
+		if k, _, _ := strings.Cut(e, "="); k == launchdSocketsEnv {
+			return cfgErr("Env["+strconv.Itoa(i)+"]", "key is set by the package for Listen")
+		}
+	}
+	if _, ok := c.Launchd["Sockets"]; ok {
+		return cfgErr(`Launchd["Sockets"]`, "key is set by the package for Listen")
 	}
 	return nil
 }

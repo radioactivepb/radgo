@@ -44,6 +44,7 @@ type renderWlOptions struct {
 	fractional bool // offer wp_fractional_scale_manager_v1
 	serverDeco bool // offer server-side decorations; else the window draws its own
 	noRelease  bool // keep the buffers that were shown
+	globals    []wlFakeGlobal
 }
 
 func newRenderWl(t *testing.T, o renderWlOptions) (*wlFake, *renderWl) {
@@ -59,7 +60,7 @@ func newRenderWl(t *testing.T, o renderWlOptions) (*wlFake, *renderWl) {
 	if o.serverDeco {
 		gs = append(gs, wlFakeGlobal{"zxdg_decoration_manager_v1", 1})
 	}
-	return newWlFake(t, wlFakeOptions{Globals: gs, Hook: f.hook}), f
+	return newWlFake(t, wlFakeOptions{Globals: append(gs, o.globals...), Hook: f.hook}), f
 }
 
 func (f *renderWl) hook(s *wlFake, iface string, id uint32, op uint16, a []byte) bool {
@@ -646,6 +647,32 @@ func TestRenderSameCanvas(t *testing.T) {
 	}
 }
 
+// FramePending leaves a frame alone that was begun, also when the window has
+// become translucent since, which its next frame needs another surface for.
+func TestRenderPendingKeepsFrame(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	r := f.r.window()
+	f.w.BeginFrame()
+	f.w.SetTranslucent(true)
+	f.w.FramePending()
+	if r.closes != 0 {
+		t.Fatal("FramePending gave up the frame")
+	}
+	if err := f.w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.ends); n != 2 {
+		t.Errorf("%d Ends, want 2", n)
+	}
+	if !f.w.NeedsFrame() {
+		t.Error("no further frame is asked for, so the window stays opaque")
+	}
+	if f.frame(); r.closes != 1 || f.r.window() == r || !f.r.window().options.Translucent {
+		t.Error("the next frame isn't translucent")
+	}
+}
+
 // Kept is true only for frames after one that was presented, with the
 // same size.
 func TestRenderKept(t *testing.T) {
@@ -774,7 +801,7 @@ func TestRenderBeginGivesUp(t *testing.T) {
 	if rw.closes != 1 {
 		t.Errorf("the render window was closed %d times", rw.closes)
 	}
-	f.info(false, "window: the compositor gives no buffer back")
+	f.info(false, "window: the screen gives no picture back")
 	if !resized(f.events(), f.w) {
 		t.Error("no ResizeEvent asks for a new frame")
 	}

@@ -157,7 +157,7 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 				continue
 			}
 			if r := s.rootOf(w); r != nil { // popups and dialog windows belong to their window's root
-				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w {
+				if e, ok := ev.(window.FocusEvent); ok && e.Focused && e.Window == w && !r.windowless() {
 					s.active = r
 				}
 				r.Step(ev)
@@ -192,8 +192,10 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 // dropped, and everything else goes to Handle. When r's host is a
 // *window.Window, events for other windows are ignored; any other host
 // cannot tell windows apart, so Step hands every event with a window to
-// Handle (a close request then asks no OnClose and closes nothing). It
-// draws nothing and returns nil.
+// Handle (a close request then asks no OnClose and closes nothing). A
+// Root without a window (NewDialogRoot) takes the events of its dialog
+// windows and ignores those of every other window. It draws nothing and
+// returns nil.
 //
 // With a nil event, Step runs the frame: Frame (due timers and
 // animations, layout, paint), and then, when r was added to an Access
@@ -278,16 +280,23 @@ func (r *Root) Step(ev window.Event) error {
 			return nil // another window's
 		}
 		if _, isClose := ev.(window.CloseEvent); isClose && ok && t == w {
-			if r.OnClose == nil || r.OnClose() {
-				r.closeHost()
-			} else {
-				r.closeRefused()
+			if !r.holdsInput(ev) {
+				r.closeAsked()
 			}
 			return nil
 		}
 	}
 	r.Handle(ev)
 	return nil
+}
+
+// closeAsked carries out the user's wish to close r's window.
+func (r *Root) closeAsked() {
+	if r.OnClose == nil || r.OnClose() {
+		r.closeHost()
+	} else {
+		r.closeRefused()
+	}
 }
 
 // A window is a full host.

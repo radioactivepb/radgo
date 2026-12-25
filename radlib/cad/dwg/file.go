@@ -3,6 +3,7 @@ package dwg
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -32,7 +33,10 @@ const (
 	classDictWdflt = iota
 	classPlaceholder
 	classLayout
-	numClasses
+	numClasses // of R2000 and R2004
+
+	classMaterial    = numClasses
+	classVisualStyle = numClasses + 1
 )
 
 // classDef is a class section record (§10.1 p. 84). The spec does not
@@ -40,21 +44,31 @@ const (
 // "Observed").
 type classDef struct {
 	dxf, cpp string
+	flags    int16 // what a proxy may do
+	// The version of the application's DWG code, which AutoCAD writes with
+	// each class.
+	version, maintenance int16
 }
 
-var classDefs = [numClasses]classDef{
-	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"},
-	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder"},
-	classLayout:      {"LAYOUT", "AcDbLayout"},
+var classDefs = [...]classDef{
+	classDictWdflt:   {"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault", 0, classDwgVersion, classMaintenance},
+	classPlaceholder: {"ACDBPLACEHOLDER", "AcDbPlaceHolder", 0, classDwgVersion, classMaintenance},
+	classLayout:      {"LAYOUT", "AcDbLayout", 0, classDwgVersion, classMaintenance},
+	classMaterial:    {"MATERIAL", "AcDbMaterial", 0x481, 23, 14},
+	classVisualStyle: {"VISUALSTYLE", "AcDbVisualStyle", 0xFFF, 26, 0},
 }
 
 // builder collects the objects of one file.
 type builder struct {
-	d    *drawing.Drawing
-	h    fixedHandles
-	next uint64
-	objs []objRec
-	err  error
+	d   *drawing.Drawing
+	ver Version
+	// vertices makes a polyline a 2D POLYLINE with a VERTEX for each vertex,
+	// not an LWPOLYLINE. Only R2000 files have it so, and tests.
+	vertices bool
+	h        fixedHandles
+	next     uint64
+	objs     []objRec
+	err      error
 
 	layers  map[string]uint64
 	layerL  []*layerRec
@@ -88,7 +102,20 @@ func (b *builder) add(o *object) {
 	b.objs = append(b.objs, objRec{o.handle, o.finish()})
 }
 
-func (b *builder) classType(c int) int { return 500 + c }
+// classType is the type number of the objects of a class. The placeholder and
+// the layout have fixed numbers too (§20.3 p. 105): AutoCAD 2004 writes those
+// in R2004 files, and the numbers of the classes in R2000 ones.
+func (b *builder) classType(c int) int {
+	if b.ver >= R2004 {
+		switch c {
+		case classPlaceholder:
+			return typePlaceholder
+		case classLayout:
+			return typeLayout
+		}
+	}
+	return 500 + c
+}
 
 // str encodes s for an R2000 string: printable ASCII as is, other
 // characters as \U+XXXX (a surrogate pair of escapes beyond U+FFFF),
@@ -96,9 +123,9 @@ func (b *builder) classType(c int) int { return 500 + c }
 // and each byte of s that is not UTF-8, is stored as \U+FFFD, as
 // cad/dxf stores it.
 func (b *builder) str(s string) []byte {
-	out := escape(s)
-	if len(out) > maxString && b.err == nil {
-		b.err = fmt.Errorf("%w: string of %d bytes, more than %d", ErrInvalid, len(out), maxString)
+	out, err := b.strLimit(s)
+	if err != nil && b.err == nil {
+		b.err = err
 	}
 	return out
 }
@@ -121,10 +148,16 @@ func escape(s string) []byte {
 	return out
 }
 
+// strLimit is str with an error for a string that is too long: over
+// maxString bytes, or from R2007 on UTF-16 units.
 func (b *builder) strLimit(s string) ([]byte, error) {
-	out := b.str(s)
-	if len(out) > maxString {
-		return nil, fmt.Errorf("%w: string of %d bytes, more than %d", ErrInvalid, len(out), maxString)
+	out := escape(s)
+	n, unit := len(out), "bytes"
+	if n > maxString && b.ver >= r2007 {
+		n, unit = len(utf16Of(out)), "UTF-16 units"
+	}
+	if n > maxString {
+		return out, fmt.Errorf("%w: string of %d %s, more than %d", ErrInvalid, n, unit, maxString)
 	}
 	return out, nil
 }
@@ -161,6 +194,15 @@ func layerACI(l *drawing.Layer) int16 {
 	return int16(drawing.NearestACI(l.Color))
 }
 
+// layerRGB returns the true colour of a layer, or nil.
+func layerRGB(l *drawing.Layer) *drawing.Color {
+	if !l.TrueColor {
+		return nil
+	}
+	c := l.Color
+	return &c
+}
+
 // ltypeFor returns the linetype flags (§20.4.1 p. 107) and handle for
 // a Style.Linetype. A name that the drawing does not list means ByLayer.
 func (b *builder) ltypeFor(name string) (int, uint64) {
@@ -192,10 +234,15 @@ func (b *builder) addStyle(s *styleRec) {
 	b.styleOf[s.handle] = s
 }
 
-// build encodes d as a complete R2000 file.
-func build(d *drawing.Drawing) ([]byte, error) {
+// build encodes d as a complete file.
+func build(d *drawing.Drawing, ver Version) ([]byte, error) {
+	return buildWith(d, ver, ver < R2004)
+}
+
+// buildWith is build with the form of the polylines, see builder.vertices.
+func buildWith(d *drawing.Drawing, ver Version, vertices bool) ([]byte, error) {
 	b := &builder{
-		d:      d,
+		d: d, ver: ver, vertices: vertices,
 		layers: map[string]uint64{}, ltypes: map[string]uint64{}, styles: map[string]uint64{}, styleOf: map[uint64]*styleRec{},
 	}
 	h := &b.h
@@ -209,6 +256,12 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		&h.layoutModel, &h.layoutPaper,
 	} {
 		*p = b.alloc()
+	}
+	if ver >= r2007 {
+		h.dictMaterials, h.dictVisuals, h.visual = b.alloc(), b.alloc(), b.alloc()
+		for i := range h.materials {
+			h.materials[i] = b.alloc()
+		}
 	}
 
 	// Tables listed in the drawing.
@@ -233,7 +286,7 @@ func build(d *drawing.Drawing) ([]byte, error) {
 			if !validACI(zero.set.ACI) && !zero.set.TrueColor {
 				zero.set.Color = l.Color
 			}
-			zero.aci = layerACI(&zero.set)
+			zero.aci, zero.rgb = layerACI(&zero.set), layerRGB(&zero.set)
 			continue
 		}
 		if _, ok := b.layers[key(l.Name)]; ok {
@@ -241,7 +294,7 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		}
 		b.layerFor(l.Name)
 		rec := b.layerL[len(b.layerL)-1]
-		rec.set, rec.aci = l, layerACI(&l)
+		rec.set, rec.aci, rec.rgb = l, layerACI(&l), layerRGB(&l)
 	}
 	std := drawing.TextStyle{Name: "Standard", FontFile: "arial.ttf"}
 	for _, s := range d.TextStyles {
@@ -301,7 +354,7 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	starts := make([]uint64, len(d.Entities))
 	for i, e := range d.Entities {
 		starts[i] = b.next + 1
-		b.next += uint64(objectsFor(e))
+		b.next += uint64(b.objectsFor(e))
 	}
 	for i, e := range d.Entities {
 		var prev, next uint64
@@ -317,10 +370,6 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		if b.err != nil {
 			return nil, fmt.Errorf("entity %d: %w", i, b.err)
 		}
-	}
-	var first, last uint64
-	if n := len(starts); n > 0 {
-		first, last = starts[0], starts[n-1]
 	}
 
 	// Table entries (after the entities, which may have added layers,
@@ -368,18 +417,32 @@ func build(d *drawing.Drawing) ([]byte, error) {
 	b.writeAppid()
 	b.writeDimstyle()
 	b.writeBlockRecord(h.msRecord, h.msBlock, h.msEndblk, h.layoutModel, "*Model_Space", "*Model_Space",
-		entityCommon{mode: entMspace, color: 256, layer: h.layer0, lweight: lwCodeByLayer}, first, last)
+		entityCommon{mode: entMspace, color: 256, layer: h.layer0, lweight: lwCodeByLayer}, starts)
 	b.writeSheets()
 
 	// Dictionaries, as cad/dxf writes them, plus an empty
 	// ACAD_PLOTSETTINGS for the header's PLOTSETTINGS handle.
-	b.writeDict(typeDictionary, h.dictNamed, 0, []dictEntry{
+	named := []dictEntry{
 		{"ACAD_GROUP", h.dictGroup},
 		{"ACAD_LAYOUT", h.dictLayouts},
 		{"ACAD_MLINESTYLE", h.dictMline},
 		{"ACAD_PLOTSETTINGS", h.dictPlotSettings},
 		{"ACAD_PLOTSTYLENAME", h.dictPlotStyles},
-	}, 0)
+	}
+	if ver >= R2004 { // empty, as AutoCAD writes them for the header
+		h.dictColors = b.alloc()
+		if ver < r2007 {
+			h.dictMaterials = b.alloc()
+			b.writeDict(typeDictionary, h.dictMaterials, h.dictNamed, nil, 0)
+		} else {
+			named = append(named, dictEntry{"ACAD_VISUALSTYLE", h.dictVisuals})
+			b.writeStyles()
+		}
+		named = slices.Insert(named, 2, dictEntry{"ACAD_MATERIAL", h.dictMaterials})
+		named = slices.Insert(named, 0, dictEntry{"ACAD_COLOR", h.dictColors})
+		b.writeDict(typeDictionary, h.dictColors, h.dictNamed, nil, 0)
+	}
+	b.writeDict(typeDictionary, h.dictNamed, 0, named, 0)
 	b.writeDict(typeDictionary, h.dictGroup, h.dictNamed, nil, 0)
 	b.writeDict(typeDictionary, h.dictMline, h.dictNamed, []dictEntry{{"Standard", h.mlineStd}}, 0)
 	b.writeDict(typeDictionary, h.dictLayouts, h.dictNamed, b.tabEntries(), 0)
@@ -400,9 +463,8 @@ func guid(p []byte) string {
 	return fmt.Sprintf("{%X-%X-%X-%X-%X}", p[0:4], p[4:6], p[6:8], p[8:10], p[10:16])
 }
 
-// assemble lays the sections out in the R13C3-R15 order (§3.1 p. 19):
-// file header, header variables, classes, objects, object map, second
-// file header, template (MEASUREMENT) data and preview area.
+// assemble encodes the sections that are not objects and lays the file out
+// as its version has it.
 func (b *builder) assemble() ([]byte, error) {
 	d := b.d
 	sort.Slice(b.objs, func(i, j int) bool { return b.objs[i].handle < b.objs[j].handle })
@@ -425,8 +487,11 @@ func (b *builder) assemble() ([]byte, error) {
 	}
 
 	// Header variables section (§9 pp. 70, 80).
-	var hv bitWriter
-	writeHeaderVars(&hv, &headerVars{
+	hv := bitWriter{ver: b.ver}
+	if b.ver >= r2007 {
+		hv.rl(0) // the count of bits, see section
+	}
+	hvHandles := writeHeaderVars(&hv, &headerVars{
 		handseed: b.next + 1,
 		h:        &b.h,
 		textStd:  b.stdText,
@@ -437,21 +502,96 @@ func (b *builder) assemble() ([]byte, error) {
 		guidFP:   guid(sum[:16]),
 		guidVer:  guid(sum[16:]),
 	})
-	header := sizedSection(sentHeaderStart, sentHeaderEnd, hv.bytes())
+	header := b.section(sentHeaderStart, sentHeaderEnd, &hv, hvHandles)
 
-	// Classes section (§10.1 p. 84).
-	var cw bitWriter
-	for i, c := range classDefs {
+	// Classes section (§10.1 p. 84, §10.2 pp. 84-85).
+	r2004 := b.ver >= R2004
+	cw := bitWriter{ver: b.ver}
+	if b.ver >= r2007 {
+		cw.rl(0)
+	}
+	used := []int{classDictWdflt: 1, classPlaceholder: 1, classLayout: 1 + len(b.sheets)}
+	if b.ver >= r2007 {
+		used = append(used, len(materialNames), 1)
+	}
+	if r2004 {
+		cw.bs(int16(500 + len(used) - 1)) // the highest number
+		cw.rc(0)
+		cw.rc(0)
+		cw.bit(true)
+	}
+	for i, n := range used {
+		c := &classDefs[i]
 		cw.bs(int16(500 + i))
-		cw.bs(0) // version / proxy flags
+		cw.bs(c.flags) // version / proxy flags
 		cw.text([]byte("ObjectDBX Classes"))
 		cw.text([]byte(c.cpp))
 		cw.text([]byte(c.dxf))
 		cw.bit(false) // was a zombie
 		cw.bs(0x1F3)  // not an entity class
+		if r2004 {
+			cw.bl(int32(n))
+			if b.ver >= r2007 {
+				cw.bl(int32(c.version))
+				cw.bl(int32(c.maintenance))
+			} else {
+				cw.bs(c.version)
+				cw.bs(c.maintenance)
+			}
+			cw.bl(0) // unknown
+			cw.bl(0) // unknown
+		}
 	}
-	classes := sizedSection(sentClassesStart, sentClassesEnd, cw.bytes())
+	classes := b.section(sentClassesStart, sentClassesEnd, &cw, nil)
 
+	// Template data (§22 p. 242): a zero-length description and
+	// MEASUREMENT.
+	tmpl := []byte{0, 0}
+	if b.ver >= r2007 {
+		tmpl = b.noString() // its length counts a zero
+	}
+	tmpl = append(tmpl, byte(measurement), byte(measurement>>8))
+	if r2004 {
+		return b.assembleR2004(header, classes, tmpl)
+	}
+	return b.assembleR2000(header, classes, tmpl)
+}
+
+// previewArea is the preview area (§14.2 pp. 90-91) holding no images. The
+// size counts the bytes from the end of the size to the end sentinel.
+func previewArea() []byte {
+	p := append([]byte{}, sentImageStart[:]...)
+	p = binaryLE32(p, 1)
+	p = append(p, 0) // images present
+	return append(p, sentImageEnd[:]...)
+}
+
+// objectLoc is where an object starts, in the file or the objects section.
+type objectLoc struct {
+	handle uint64
+	at     int
+}
+
+// placeObjects returns the locations of the objects when the first is at
+// pos, and the end of the last.
+func (b *builder) placeObjects(pos int) ([]objectLoc, int, error) {
+	locs := make([]objectLoc, len(b.objs))
+	for i, o := range b.objs {
+		locs[i] = objectLoc{o.handle, pos}
+		pos += len(o.data)
+	}
+	if int64(pos) > 1<<31-1 {
+		return nil, 0, errFileSize
+	}
+	return locs, pos, nil
+}
+
+var errFileSize = fmt.Errorf("%w: file larger than 2 GB", ErrInvalid)
+
+// assembleR2000 lays the sections out in the R13C3-R15 order (§3.1 p. 19):
+// file header, header variables, classes, objects, object map, second
+// file header, template (MEASUREMENT) data and preview area.
+func (b *builder) assembleR2000(header, classes, tmpl []byte) ([]byte, error) {
 	const fileHeaderSize = 0x15 + 4 + 5*9 + 2 + 16
 	pos := fileHeaderSize
 	headerAt := pos
@@ -460,54 +600,11 @@ func (b *builder) assemble() ([]byte, error) {
 	pos += len(classes)
 	pos += 4 // the long 0x0DCA, see below
 
-	type loc struct {
-		handle uint64
-		at     int
+	locs, pos, err := b.placeObjects(pos)
+	if err != nil {
+		return nil, err
 	}
-	locs := make([]loc, len(b.objs))
-	for i, o := range b.objs {
-		locs[i] = loc{o.handle, pos}
-		pos += len(o.data)
-	}
-	if int64(pos) > 1<<31-1 {
-		return nil, fmt.Errorf("%w: file larger than 2 GB", ErrInvalid)
-	}
-
-	// Object map (§23.1 p. 243): sections of handle and location
-	// offsets as modular chars, each led by a big-endian size and
-	// closed by a big-endian CRC, then an empty section. The offsets
-	// start again from 0 in each section: AutoCAD 2004 does not open a
-	// file whose offsets go on from the section before.
-	var omap []byte
-	var lastH uint64
-	lastLoc := 0
-	sec := make([]byte, 0, 2032)
-	flush := func() {
-		size := len(sec) + 2
-		s := []byte{byte(size >> 8), byte(size)}
-		s = append(s, sec...)
-		crc := crc8(crcSeedSection, s)
-		omap = append(omap, s...)
-		omap = append(omap, byte(crc>>8), byte(crc))
-		sec = sec[:0]
-		lastH, lastLoc = 0, 0
-	}
-	for _, l := range locs {
-		entry := func() []byte { return appendMC(appendUMC(nil, l.handle-lastH), int64(l.at-lastLoc)) }
-		e := entry()
-		// The size field counts the data and two bytes and may not
-		// exceed 2032 (§23.1 p. 243).
-		if len(sec)+len(e)+2 > 2032 {
-			flush()
-			e = entry()
-		}
-		sec = append(sec, e...)
-		lastH, lastLoc = l.handle, l.at
-	}
-	if len(sec) > 0 {
-		flush()
-	}
-	flush() // the empty last section
+	omap := encodeObjectMap(locs)
 	omapAt := pos
 	pos += len(omap)
 
@@ -525,19 +622,11 @@ func (b *builder) assemble() ([]byte, error) {
 		h.vportCtl, h.appidCtl, h.dimstyleCtl, h.vpentCtl, h.dictNamed, h.dictMline, h.dictGroup})
 	pos += len(second)
 
-	// Template data (§22 p. 242): a zero-length description and
-	// MEASUREMENT.
-	tmpl := []byte{0, 0, byte(measurement), byte(measurement >> 8)}
 	tmplAt := pos
 	pos += len(tmpl)
 
-	// Preview area (§14.2 pp. 90-91) holding no images. The size counts
-	// the bytes from the end of the size to the end sentinel.
 	imageAt := pos
-	image := append([]byte{}, sentImageStart[:]...)
-	image = binaryLE32(image, 1)
-	image = append(image, 0) // images present
-	image = append(image, sentImageEnd[:]...)
+	image := previewArea()
 	pos += len(image)
 
 	// File header (§3.2 pp. 19-21).
@@ -571,14 +660,56 @@ func (b *builder) assemble() ([]byte, error) {
 	return out, nil
 }
 
+// encodeObjectMap encodes the object map (§23.1 p. 243): sections of
+// handle and location offsets as modular chars, each led by a big-endian
+// size and closed by a big-endian CRC, then an empty section. The offsets
+// start again from 0 in each section: AutoCAD 2004 does not open a file
+// whose offsets go on from the section before.
+func encodeObjectMap(locs []objectLoc) []byte {
+	var omap []byte
+	var lastH uint64
+	lastLoc := 0
+	sec := make([]byte, 0, 2032)
+	flush := func() {
+		size := len(sec) + 2
+		s := []byte{byte(size >> 8), byte(size)}
+		s = append(s, sec...)
+		crc := crc8(crcSeedSection, s)
+		omap = append(omap, s...)
+		omap = append(omap, byte(crc>>8), byte(crc))
+		sec = sec[:0]
+		lastH, lastLoc = 0, 0
+	}
+	for _, l := range locs {
+		entry := func() []byte { return appendMC(appendUMC(nil, l.handle-lastH), int64(l.at-lastLoc)) }
+		e := entry()
+		// The size field counts the data and two bytes and may not
+		// exceed 2032 (§23.1 p. 243).
+		if len(sec)+len(e)+2 > 2032 {
+			flush()
+			e = entry()
+		}
+		sec = append(sec, e...)
+		lastH, lastLoc = l.handle, l.at
+	}
+	if len(sec) > 0 {
+		flush()
+	}
+	flush() // the empty last section
+	return omap
+}
+
 // sizedSection frames data as the header and classes sections are
 // framed: start sentinel, RL size of the data, the data, a CRC seeded
 // with 0xC0C1 over the size and data (§9 p. 80; the spec does not say
 // that the classes section works the same way, but AutoCAD's does, see
 // PROVENANCE.md), end sentinel.
-func sizedSection(start, end [16]byte, data []byte) []byte {
+func sizedSection(start, end [16]byte, data []byte, long bool) []byte {
 	out := append([]byte{}, start[:]...)
 	body := binaryLE32(nil, uint32(len(data)))
+	if long { // the high half of the size
+		body = binaryLE32(body, 0)
+	}
 	body = append(body, data...)
 	crc := crc8(crcSeedSection, body)
 	out = append(out, body...)

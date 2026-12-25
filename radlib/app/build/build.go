@@ -83,7 +83,7 @@ type Builder struct {
 	active                       atomic.Int32 // steps running now
 	ui                           *ui          // set while running
 
-	setups   map[string]string // the step that writes each setup program
+	writers  map[string]string // the step that writes each file, see Step.claim
 	steps    map[string]*Step
 	order    []*Step // in creation order, for listing
 	defaults []*Step

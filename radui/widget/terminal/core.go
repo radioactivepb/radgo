@@ -43,6 +43,8 @@ type core struct {
 	mScale         float64
 	runs           map[runKey]textRun
 	boxes          map[boxKey]*gfx.Mask
+	blocks         map[sizedID]*sizedRun
+	blockBytes     int // about what blocks holds
 
 	cols, rows int
 
@@ -151,6 +153,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 		o.Scrollback = 0
 	}
 	o.FileMedia = false
+	o.TextSizing = c.opt.TextSizing
 	c.scr = vt.NewScreen(c.cols, c.rows, &o)
 	c.scr.SetWordSeparators(c.opt.WordSeparators)
 	c.bar = termhook.NewScrollBar(base)
@@ -211,6 +214,7 @@ func (c *core) metrics() {
 	c.ascent = math.Round((m.Ascent+(c.ch-m.Ascent-m.Descent)/2)*scale) / scale
 	c.runs = map[runKey]textRun{}
 	c.boxes = map[boxKey]*gfx.Mask{}
+	c.blocks, c.blockBytes = map[sizedID]*sizedRun{}, 0
 	c.palette()
 	px := [2]int{int(math.Round(c.cw * scale)), int(math.Round(c.ch * scale))}
 	if px != c.cellPx {
@@ -585,7 +589,9 @@ func (c *core) attached() {
 }
 
 // cellAt returns the cell position (its stable line and column) under
-// the widget point p, and the column boundary nearest to it.
+// the widget point p, and the column boundary nearest to it. For sized text
+// that is the first cell of its block and the nearer side of the block, as
+// its text can only be selected whole.
 func (c *core) cellAt(p gfx.Point) (cell vt.Pos, edge int) {
 	y := p.Y - pad + c.frac
 	row := int(math.Floor(y / c.ch))
@@ -594,7 +600,17 @@ func (c *core) cellAt(p gfx.Point) (cell vt.Pos, edge int) {
 	x := (p.X - pad) / c.cw
 	col := max(0, min(int(math.Floor(x)), c.cols-1))
 	edge = max(0, min(int(math.Round(x)), c.cols))
-	return vt.Pos{Line: ln, Col: col}, edge
+	cell = vt.Pos{Line: ln, Col: col}
+	if t, ok := c.scr.SizedText(c.cellAtPos(cell)); ok {
+		if at, ok := c.blockAt(cell, t); ok {
+			w := t.Scale * t.Width
+			if edge = at.Col; x-float64(at.Col) >= float64(w)/2 {
+				edge = min(at.Col+w, c.cols)
+			}
+			cell = at
+		}
+	}
+	return cell, edge
 }
 
 // cellRect is the widget rectangle of the cell at stable line ln and
@@ -654,7 +670,7 @@ func (c *core) hoverFromRoot() {
 func (c *core) cursor() window.Cursor {
 	if r := c.base.Root(); r != nil {
 		p := c.base.ToLocal(r.Pointer())
-		if c.bar.Over(p.X, p.Y) {
+		if c.bar.Dragging() || c.bar.Over(p.X, p.Y) {
 			return window.CursorDefault
 		}
 	}
@@ -662,6 +678,24 @@ func (c *core) cursor() window.Cursor {
 		return window.CursorPointer
 	}
 	return window.CursorText
+}
+
+// programCursor is the pointer shape the program asked for with OSC 22.
+// ok is false when the widget's own shape applies: no shape or an
+// unknown name, the pointer on the scroll bar or on a link with Primary
+// held, or the mouse selecting.
+func (c *core) programCursor() (shape window.Cursor, ok bool) {
+	r := c.base.Root()
+	if r == nil || c.drag || c.bar.Dragging() {
+		return window.CursorDefault, false
+	}
+	// Look for the link now: hoverLink is not kept up while the program
+	// takes the mouse.
+	p := c.base.ToLocal(r.Pointer())
+	if c.bar.Over(p.X, p.Y) || r.Mods().Has(window.ModPrimary) && c.linkAt(p) != 0 {
+		return window.CursorDefault, false
+	}
+	return window.CursorByName(c.scr.PointerShape())
 }
 
 // pointer handles the mouse for scrolling, selection and links. The
@@ -709,6 +743,9 @@ func (c *core) pointer(e *widget.PointerEvent) bool {
 		}
 		c.startSel(e.Pos, e.Clicks, e.Mods)
 		c.drag = true
+		if r := c.base.Root(); r != nil {
+			r.CursorChanged() // selecting has a shape of its own
+		}
 		return true
 	}
 	return false

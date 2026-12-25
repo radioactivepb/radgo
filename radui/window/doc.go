@@ -57,6 +57,25 @@
 // and Mac; the rest of that code has no test of its own and has not been
 // tried by hand, nor have real compositors and window managers.
 //
+// # Opening as it was
+//
+// Options.Maximized opens a window maximized, with Width and Height as the
+// size it goes back to. App.OpenSession has the desktop itself remember the
+// windows that have an Options.SessionName:
+//
+//	id, err := app.OpenSession(saved) // saved is "" the first time
+//	if err == nil && id != saved {
+//		save(id)
+//	}
+//	w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
+//
+// Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland
+// compositors without xdg-session-management-v1), the names do nothing; an
+// app that wants its size back there saves Size and State itself. These are
+// experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11
+// with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and
+// against a fake compositor.
+//
 // # Debugging input on macOS
 //
 // With RADUI_COCOA_DEBUG=1 in the environment, a program prints each
@@ -90,6 +109,13 @@
 // compositor only; the Windows (FlashWindowEx) and macOS
 // (requestUserAttention:) code is built and vetted but untested.
 //
+// A SuspendEvent, and Window.Suspended, say when nothing of a window can
+// be seen (minimized, covered, on another workspace, screen locked), so
+// that an app can stop its animations and blinking. It is a hint that
+// covers less on some platforms; SuspendEvent has the list. Experimental:
+// tried on KDE Plasma, macOS 27 and Windows 11; checked on X11 against a
+// fake server only.
+//
 // # Owned and modal windows
 //
 // Options.Owner opens a window that belongs to another top-level
@@ -99,10 +125,11 @@
 // owned window is open and shown: Poll holds the owner's pointer, key,
 // text, scroll, touch, pen, gesture, drop and menu events back, lets
 // through the ends of presses it delivered before (so a widget pressed
-// when the dialog opened is let go), the end of a composition whose
-// preedit it delivered before (its commit, so the text is not lost)
-// and the drop of a drag that came over the owner before, and a press
-// on the owner raises the modal window. Window events (close, resize, focus) still come. Package
+// when the dialog opened is let go), the End of a touchpad scroll it
+// delivered, the end of a composition whose preedit it delivered before
+// (its commit, so the text is not lost) and the drop of a drag that came
+// over the owner before, and a press on the owner raises the modal
+// window. Window events (close, resize, focus) still come. Package
 // widget's Root.ShowDialogWindow is built on this.
 //
 // Per platform: Wayland sets the owner as the xdg_toplevel's parent and,
@@ -115,16 +142,22 @@
 // macOS makes it a child window of the owner (addChildWindow:ordered:),
 // with no miniaturize button and centered over the owner, and holds
 // the owner's input back with the shared filter only (no
-// runModalForWindow:, which would block the loop, and no sheet). The
-// same filter holds back a window that has a sheet of macOS's own, such
-// as widget/print's. Owned windows are experimental: checked on Wayland
+// runModalForWindow:, which would block the loop). With Options.Sheet a
+// modal window is a sheet on its owner there instead
+// (beginSheet:completionHandler: with no handler, and endSheet:; one at
+// a time per window, the rest wait their turn), which the other
+// platforms ignore. The same filter holds back a window that has a
+// sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland
 // against a fake compositor, on X11 against a fake server and Xvfb
 // without a window manager, and on Windows and macOS by tests that run on
 // GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog
 // windows were tried by hand on Windows 11 and macOS, dock panels there
 // and on KDE Plasma (0.3); dialog windows are untested on real Linux
 // desktops. Those tries found faults with dialogs; Cmd+Q and keyboard
-// return on macOS are fixed since (#111).
+// return on macOS are fixed since (#111). Sheets (Options.Sheet) are
+// newer: the macOS code is cross-compiled and vetted, and its tests are
+// written for GitHub's Mac runners; they were also tried on macOS 27,
+// driven by a script.
 //
 // Options.ToolWindow makes an owned window a tool window, such as a
 // floating panel or a palette: never modal, typed as a utility window
@@ -141,6 +174,33 @@
 // Wayland tells only a drop the compositor reports (dnd_drop_performed).
 // Tool windows, positions and drag results are experimental too, checked
 // like owned windows.
+//
+// # Pointer shapes
+//
+// Window.SetCursor takes a Cursor for each of the CSS cursor shapes,
+// and CursorByName finds one by its CSS name (experimental, new in 0.6,
+// except for the shapes up to CursorHidden). Where the platform has no
+// such shape it shows a near one: an edge's two-sided arrow for a
+// one-sided one, the hand for CursorGrab, the plain arrow for zooming.
+//
+// Wayland compositors with cursor-shape-v1 draw every shape. On the
+// others it comes from the user's XCursor theme (XCURSOR_THEME,
+// XCURSOR_SIZE, XCURSOR_PATH; package radlib/image/xcursor), an
+// animated cursor standing still on its first picture, and where the
+// theme has nothing radui draws an arrow; tablet pens get no theme
+// cursor. X11 uses the core cursor font, not the theme, which has no
+// context menu, vertical text, alias, copy or zoom cursors. Windows has
+// no system cursor for CursorGrab (the pointing hand stands in),
+// CursorGrabbing (the four-way arrow), cells (the crosshair), vertical text (the upright
+// I-beam), one-sided resizing, columns and rows (the two-sided arrows),
+// nor for context menus, alias, copy and zooming (the plain arrow). macOS has its own column, row and zoom cursors
+// from macOS 15, and one-sided diagonal resizing shows the two-sided
+// arrow. Its cursors for help, waiting (one for CursorWait and
+// CursorProgress), moving and scrolling, and cells are not documented by
+// Apple: where a macOS lacks them the plain arrow, the open hand and the
+// crosshair stand in. The shapes were looked at on KDE Plasma, macOS
+// and Windows 11; the theme cursors are checked against a fake compositor
+// only.
 //
 // # Pointer lock and custom cursors
 //
@@ -168,6 +228,25 @@
 // fake compositor and on X11 against Xvfb; on macOS only a press on a
 // title bar button is tested, on GitHub's runners.
 //
+// With Options.PreferSystemTitleBar the app draws its bar only where the
+// desktop has none for the window, as under GNOME on Wayland.
+// Options.Undecorated and SetDecorated take the title bar and border away
+// altogether, also while the window is open. Window.CustomTitleBar says
+// whether the app has to draw a bar now, and a TitleBarEvent when that
+// changes. All of this is new in 0.6 and experimental: checked with KDE Plasma
+// 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13
+// and, on X11, Openbox.
+//
+// # Translucent windows
+//
+// A window shows what is behind it where the app leaves the background
+// partly transparent, if Options.Translucent or SetTranslucent says that it
+// may; SetTranslucent(false) tells the desktop that it needn't draw what is
+// behind. SetBlur blurs what shows through, on desktops that can: Wayland
+// compositors with a protocol for it, macOS, and Windows 11 from 22H2 on.
+// None of it is there on X11. Experimental: checked with KDE Plasma 6.8,
+// macOS 27 and Windows 11.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts
@@ -187,6 +266,22 @@
 // CF_HDROP, CF_DIBV5) are unit-tested. Copying rich text, and pasting it
 // and pictures, were tried by hand on Windows 11 and macOS (0.3); other
 // types, files among them, were not.
+//
+// Window.RequestClipboard reads in the background: the window goes on
+// while the other program sends, and the answer comes as a
+// ClipboardEvent. Its limit is on the time in which nothing comes, not
+// on the whole. Experimental: tried on KDE Plasma, macOS 27 and Windows
+// 11, and checked on X11 against a server without a desktop.
+//
+// # Kinetic scrolling
+//
+// A ScrollEvent has a Time, and End says when the fingers left a
+// touchpad, so that an app can scroll on: it starts at an End without
+// Momentum (macOS scrolls on itself, and sets it). Windows never says
+// that the fingers left. Experimental: the Wayland and X11 parts are
+// checked against a fake compositor and made-up XInput events only, the
+// macOS part was tried with a Mac's touchpad, and the Windows part is built
+// and vetted only.
 //
 // # Touch, pens and gestures
 //

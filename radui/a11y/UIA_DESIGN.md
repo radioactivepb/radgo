@@ -574,7 +574,7 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleSlider` | Slider (50015) | RangeValue, `Orientation` |
 | `RoleProgressBar` | ProgressBar (50012) | RangeValue read-only; none when `Busy` (indeterminate) |
 | `RoleList` | List (50008) | Selection |
-| `RoleListItem` | ListItem (50007) | SelectionItem when `Selectable`, else Invoke |
+| `RoleListItem` | ListItem (50007) | SelectionItem when `Selectable`, else Invoke when it offers `Click`; Text when it has `Text` (a document's item, marker included); `PositionInSet` and `SizeOfSet` from `Row` and `Rows` |
 | `RoleTree` | Tree (50023) | Selection |
 | `RoleTreeItem` | TreeItem (50024) | ExpandCollapse (LeafNode when neither `Expandable` nor `Expanded`), SelectionItem, `Level` |
 | `RoleTabList` | Tab (50018) | Selection |

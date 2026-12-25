@@ -35,6 +35,20 @@ for app.Running() {
 
 SetSize asks for a new content size and SetMinSize and SetMaxSize change the limits from Options; the window manager has the last word, and a ResizeEvent reports the size the window got. SetIcon sets the window's icon from images of several sizes (the Dock icon on macOS, which has no per\-window icon; ErrIconUnsupported on Wayland compositors without xdg\-toplevel\-icon\-v1). App.Monitors lists the displays with their bounds, work area, scale and refresh rate, Window.Monitor says which one a window is on, and a MonitorEvent reports changes. ScreenPosition and SetScreenPosition read and move a top\-level window's frame in the same desktop coordinates on X11, Windows and macOS (Position is a popup's place in its parent). Wayland apps can neither learn nor choose where their windows are, so there both report false and the compositor places the window. These are experimental: SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager). On Windows and macOS the owned\-window tests read positions, on GitHub's runners and on a real Windows 11 PC and Mac; the rest of that code has no test of its own and has not been tried by hand, nor have real compositors and window managers.
 
+### Opening as it was
+
+Options.Maximized opens a window maximized, with Width and Height as the size it goes back to. App.OpenSession has the desktop itself remember the windows that have an Options.SessionName:
+
+```
+id, err := app.OpenSession(saved) // saved is "" the first time
+if err == nil && id != saved {
+	save(id)
+}
+w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
+```
+
+Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and against a fake compositor.
+
 ### Debugging input on macOS
 
 With RADUI\_COCOA\_DEBUG=1 in the environment, a program prints each input method and keyboard call it gets from macOS to standard error. Text typed into a password field is not printed, only how long it is. Text typed anywhere else is, and so are window titles: read the log before sending it to someone.
@@ -45,13 +59,21 @@ Hide takes a window off the screen without closing it (an app that closes to the
 
 RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
 
+A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: tried on KDE Plasma, macOS 27 and Windows 11; checked on X11 against a fake server only.
+
 ### Owned and modal windows
 
-Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
+Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the End of a touchpad scroll it delivered, the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop, and no sheet). The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111).
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; they were also tried on macOS 27, driven by a script.
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
+
+### Pointer shapes
+
+Window.SetCursor takes a Cursor for each of the CSS cursor shapes, and CursorByName finds one by its CSS name (experimental, new in 0.6, except for the shapes up to CursorHidden). Where the platform has no such shape it shows a near one: an edge's two\-sided arrow for a one\-sided one, the hand for CursorGrab, the plain arrow for zooming.
+
+Wayland compositors with cursor\-shape\-v1 draw every shape. On the others it comes from the user's XCursor theme (XCURSOR\_THEME, XCURSOR\_SIZE, XCURSOR\_PATH; package radlib/image/xcursor), an animated cursor standing still on its first picture, and where the theme has nothing radui draws an arrow; tablet pens get no theme cursor. X11 uses the core cursor font, not the theme, which has no context menu, vertical text, alias, copy or zoom cursors. Windows has no system cursor for CursorGrab (the pointing hand stands in), CursorGrabbing (the four\-way arrow), cells (the crosshair), vertical text (the upright I\-beam), one\-sided resizing, columns and rows (the two\-sided arrows), nor for context menus, alias, copy and zooming (the plain arrow). macOS has its own column, row and zoom cursors from macOS 15, and one\-sided diagonal resizing shows the two\-sided arrow. Its cursors for help, waiting (one for CursorWait and CursorProgress), moving and scrolling, and cells are not documented by Apple: where a macOS lacks them the plain arrow, the open hand and the crosshair stand in. The shapes were looked at on KDE Plasma, macOS and Windows 11; the theme cursors are checked against a fake compositor only.
 
 ### Pointer lock and custom cursors
 
@@ -61,9 +83,21 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. Experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, on GitHub's runners.
 
+With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorated take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is new in 0.6 and experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
+
+### Translucent windows
+
+A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. Experimental: checked with KDE Plasma 6.8, macOS 27 and Windows 11.
+
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
+
+Window.RequestClipboard reads in the background: the window goes on while the other program sends, and the answer comes as a ClipboardEvent. Its limit is on the time in which nothing comes, not on the whole. Experimental: tried on KDE Plasma, macOS 27 and Windows 11, and checked on X11 against a server without a desktop.
+
+### Kinetic scrolling
+
+A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, the macOS part was tried with a Mac's touchpad, and the Windows part is built and vetted only.
 
 ### Touch, pens and gestures
 
@@ -162,6 +196,7 @@ func main() {
   - [func (a \*App) Monitors() ([]Monitor, error)](<#App.Monitors>)
   - [func (a \*App) NewCursor(img image.Image, hot image.Point) (Cursor, error)](<#App.NewCursor>)
   - [func (a \*App) NewWindow(o Options) (\*Window, error)](<#App.NewWindow>)
+  - [func (a \*App) OpenSession(id string) (string, error)](<#App.OpenSession>)
   - [func (a \*App) Poll() iter.Seq[Event]](<#App.Poll>)
   - [func (a \*App) PollTimeout(timeout time.Duration) iter.Seq[Event]](<#App.PollTimeout>)
   - [func (a \*App) Post(e Event)](<#App.Post>)
@@ -178,10 +213,14 @@ func main() {
 - [type Button](<#Button>)
 - [type ButtonEvent](<#ButtonEvent>)
   - [func (e ButtonEvent) Target() \*Window](<#ButtonEvent.Target>)
+- [type ClipboardEvent](<#ClipboardEvent>)
+  - [func (e ClipboardEvent) Target() \*Window](<#ClipboardEvent.Target>)
+- [type ClipboardRequest](<#ClipboardRequest>)
 - [type CloseEvent](<#CloseEvent>)
   - [func (e CloseEvent) Target() \*Window](<#CloseEvent.Target>)
 - [type ColorScheme](<#ColorScheme>)
 - [type Cursor](<#Cursor>)
+  - [func CursorByName(css string) (c Cursor, ok bool)](<#CursorByName>)
 - [type DragAction](<#DragAction>)
 - [type DragEndEvent](<#DragEndEvent>)
   - [func (e DragEndEvent) Target() \*Window](<#DragEndEvent.Target>)
@@ -209,7 +248,9 @@ func main() {
   - [func ParseKey(name string) (Key, bool)](<#ParseKey>)
   - [func (k Key) String() string](<#Key.String>)
 - [type KeyEvent](<#KeyEvent>)
+  - [func (e KeyEvent) NavKey() Key](<#KeyEvent.NavKey>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
+- [type KeyLayout](<#KeyLayout>)
 - [type MenuEvent](<#MenuEvent>)
   - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
@@ -255,10 +296,14 @@ func main() {
 - [type StateEvent](<#StateEvent>)
   - [func (e StateEvent) Target() \*Window](<#StateEvent.Target>)
 - [type Subpixel](<#Subpixel>)
+- [type SuspendEvent](<#SuspendEvent>)
+  - [func (e SuspendEvent) Target() \*Window](<#SuspendEvent.Target>)
 - [type TextEvent](<#TextEvent>)
   - [func (e TextEvent) Target() \*Window](<#TextEvent.Target>)
 - [type TextInputSpec](<#TextInputSpec>)
 - [type TitleBarArea](<#TitleBarArea>)
+- [type TitleBarEvent](<#TitleBarEvent>)
+  - [func (e TitleBarEvent) Target() \*Window](<#TitleBarEvent.Target>)
 - [type TitleBarPart](<#TitleBarPart>)
 - [type TouchEvent](<#TouchEvent>)
   - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
@@ -269,12 +314,14 @@ func main() {
   - [func (w \*Window) Activate(token string) bool](<#Window.Activate>)
   - [func (w \*Window) App() \*App](<#Window.App>)
   - [func (w \*Window) BeginFrame() FrameCanvas](<#Window.BeginFrame>)
+  - [func (w \*Window) CancelClipboard(id int)](<#Window.CancelClipboard>)
   - [func (w \*Window) Clipboard() (string, bool)](<#Window.Clipboard>)
   - [func (w \*Window) ClipboardData(mime string) ([]byte, bool)](<#Window.ClipboardData>)
   - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
   - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
+  - [func (w \*Window) Decorated() bool](<#Window.Decorated>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
   - [func (w \*Window) EnableTextInput(spec TextInputSpec)](<#Window.EnableTextInput>)
   - [func (w \*Window) Focused() bool](<#Window.Focused>)
@@ -303,11 +350,14 @@ func main() {
   - [func (w \*Window) RendererInfo() RendererInfo](<#Window.RendererInfo>)
   - [func (w \*Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool](<#Window.Reposition>)
   - [func (w \*Window) RequestAttention() bool](<#Window.RequestAttention>)
+  - [func (w \*Window) RequestClipboard(q ClipboardRequest) int](<#Window.RequestClipboard>)
   - [func (w \*Window) Scale() float64](<#Window.Scale>)
   - [func (w \*Window) ScreenPosition() (x, y int, ok bool)](<#Window.ScreenPosition>)
+  - [func (w \*Window) SetBlur(on bool) bool](<#Window.SetBlur>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
+  - [func (w \*Window) SetDecorated(on bool) bool](<#Window.SetDecorated>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
   - [func (w \*Window) SetIcon(images ...image.Image) error](<#Window.SetIcon>)
   - [func (w \*Window) SetKeepAbove(on bool) bool](<#Window.SetKeepAbove>)
@@ -321,17 +371,20 @@ func main() {
   - [func (w \*Window) SetSize(width, height int) error](<#Window.SetSize>)
   - [func (w \*Window) SetTitle(t string)](<#Window.SetTitle>)
   - [func (w \*Window) SetTitleBarAreas(areas ...TitleBarArea)](<#Window.SetTitleBarAreas>)
+  - [func (w \*Window) SetTranslucent(on bool) bool](<#Window.SetTranslucent>)
   - [func (w \*Window) Show()](<#Window.Show>)
   - [func (w \*Window) ShowFileDialog(d FileDialog) int](<#Window.ShowFileDialog>)
   - [func (w \*Window) Size() (width, height int)](<#Window.Size>)
   - [func (w \*Window) StartDrag(data map[string][]byte) bool](<#Window.StartDrag>)
   - [func (w \*Window) State() WindowState](<#Window.State>)
   - [func (w \*Window) Subpixel() Subpixel](<#Window.Subpixel>)
+  - [func (w \*Window) Suspended() bool](<#Window.Suspended>)
   - [func (w \*Window) SystemButtons() gfx.Rect](<#Window.SystemButtons>)
   - [func (w \*Window) Title() string](<#Window.Title>)
   - [func (w \*Window) TitleBarAreas() []TitleBarArea](<#Window.TitleBarAreas>)
   - [func (w \*Window) ToolWindow() bool](<#Window.ToolWindow>)
   - [func (w \*Window) Toplevel() \*Window](<#Window.Toplevel>)
+  - [func (w \*Window) Translucent() bool](<#Window.Translucent>)
   - [func (w \*Window) UnlockPointer()](<#Window.UnlockPointer>)
   - [func (w \*Window) Visible() bool](<#Window.Visible>)
 - [type WindowState](<#WindowState>)
@@ -360,6 +413,14 @@ const (
 )
 ```
 
+<a name="DefaultClipboardStall"></a>DefaultClipboardStall is ClipboardRequest.Stall's default.
+
+Experimental: new in 0.6.
+
+```go
+const DefaultClipboardStall = 10 * time.Second
+```
+
 <a name="ModPrimary"></a>ModPrimary is the platform's main shortcut modifier: Command (ModSuper) on macOS, Control (ModCtrl) on Linux and Windows. "Primary" in a shortcut string (ParseShortcut) means this modifier.
 
 Some Mac shortcuts stay on Control and are written with "Ctrl", not "Primary": tab switching (Ctrl\+Tab, Ctrl\+Page Up/Down), and Ctrl\+Space, which macOS takes for the input source switch. "Primary\+Tab" is Command\+Tab on a Mac, which the system takes for app switching.
@@ -369,6 +430,18 @@ const ModPrimary = ModCtrl
 ```
 
 ## Variables
+
+<a name="ErrNoClipboardData"></a>Errors a ClipboardEvent carries.
+
+Experimental: new in 0.6.
+
+```go
+var (
+    ErrNoClipboardData   = errors.New("window: the clipboard has nothing of the types asked for")
+    ErrClipboardStalled  = errors.New("window: the clipboard's owner stopped sending")
+    ErrClipboardTooLarge = errors.New("window: the clipboard's data is over 64 MiB")
+)
+```
 
 <a name="ErrDialogCancelled"></a>Errors a FileDialogEvent carries.
 
@@ -409,6 +482,14 @@ var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so th
 
 ```go
 var ErrNoPopups = errors.New("window: popups not supported")
+```
+
+<a name="ErrNoSessions"></a>ErrNoSessions is returned by App.OpenSession where the desktop does not remember windows. It matches errors.ErrUnsupported.
+
+Experimental: new in 0.6.
+
+```go
+var ErrNoSessions error = unsupportedError("window: the desktop has no window sessions")
 ```
 
 <a name="ErrUnsupported"></a>ErrUnsupported is returned on platforms without a backend.
@@ -515,7 +596,7 @@ func (a *App) Clipboard() (text string, ok bool)
 
 Clipboard returns the clipboard's text, waiting briefly for the application that owns it to send it. ok is false when the clipboard holds no text, or the owner did not send it in time.
 
-The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way.
+The wait blocks the caller. On Wayland it lasts at most 2 seconds. On X11 it ends 2 seconds after the owner's last answer and lasts at most 10 seconds in all (only an owner that keeps sending reaches that; the total leaves out waits for the X server's own replies); meanwhile the backend keeps repainting exposed parts of the windows from their last frames and answering the window manager's pings, and input waits for the next Poll. PrimarySelection waits the same way. Window.RequestClipboard reads without a wait.
 
 <a name="App.ClipboardData"></a>
 ### func (\*App) ClipboardData
@@ -694,6 +775,23 @@ NewWindow opens a window of o's size (Width and Height in logical units, 640 by 
 
 It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, with an error after App.Close, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
 
+<a name="App.OpenSession"></a>
+### func (\*App) OpenSession
+
+```go
+func (a *App) OpenSession(id string) (string, error)
+```
+
+OpenSession has the desktop remember the app's windows, those opened with Options.SessionName, from one run to the next: which of place, size, workspace, maximized and the like, and for how long, is the desktop's choice. Call it after NewApp and before the first NewWindow.
+
+id is what an earlier run got from OpenSession, or "" for a new session. The result is the id to save for the next run. It differs from id when the desktop has forgotten that session (or id is no valid one): the windows then open as new ones. Desktops don't know each other's sessions, so an app used under several saves an id for each value of XDG\_CURRENT\_DESKTOP.
+
+An app has one session. A second copy of the app that opens the session of the first takes it over: the first one's windows stay as they are, and are no longer remembered. So give each copy a session of its own, or let only one copy run (package app/instance).
+
+It waits for the desktop's answer, for at most 2 seconds. On Wayland it needs xdg\-session\-management\-v1; without that, on X11, macOS and Windows, the error is ErrNoSessions, which matches errors.ErrUnsupported, and SessionName does nothing.
+
+Experimental: new in 0.6. Checked against a fake compositor only.
+
 <a name="App.Poll"></a>
 ### func (\*App) Poll
 
@@ -819,7 +917,7 @@ It fails for an empty map, an empty type name or one over 255 bytes, and after C
 func (a *App) SetKeepRunning(on bool)
 ```
 
-SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition.
+SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (from 0.6, see QuitEvent).
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -936,6 +1034,68 @@ func (e ButtonEvent) Target() *Window
 
 Target returns the window the event is for (Event).
 
+<a name="ClipboardEvent"></a>
+## type ClipboardEvent
+
+ClipboardEvent is the answer to Window.RequestClipboard.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardEvent struct {
+    // Window is the window that asked, ID what RequestClipboard returned
+    // and Primary the request's.
+    Window  *Window
+    ID      int
+    Primary bool
+    // Type is the one of the request's types that was read, and Data its
+    // contents, which can be empty and are the app's to keep.
+    Type string
+    Data []byte
+    // Err is nil when the read worked, ErrNoClipboardData when the
+    // clipboard has none of the types, ErrClipboardStalled when its owner
+    // stopped sending, ErrClipboardTooLarge when it sent more than 64
+    // MiB, or another error. ErrClipboardStalled comes on Linux only. Data
+    // is nil then: a part is not reported.
+    Err error
+    // contains filtered or unexported fields
+}
+```
+
+<a name="ClipboardEvent.Target"></a>
+### func (ClipboardEvent) Target
+
+```go
+func (e ClipboardEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
+<a name="ClipboardRequest"></a>
+## type ClipboardRequest
+
+ClipboardRequest says what Window.RequestClipboard reads. The zero value reads the clipboard's text.
+
+Experimental: new in 0.6.
+
+```go
+type ClipboardRequest struct {
+    // Types are the MIME types wanted, best first; the first one that
+    // the clipboard has is read. Empty means MimeText, which gives the
+    // text as UTF-8 whatever form the owner offers it in.
+    Types []string
+    // Primary reads the primary selection instead of the clipboard. It
+    // holds text only.
+    Primary bool
+    // Stall is how long the clipboard's owner may send nothing before
+    // the read fails with ErrClipboardStalled; an owner that keeps
+    // sending has all the time it needs. Zero means
+    // DefaultClipboardStall, and a negative value no limit, which leaves
+    // the end to CancelClipboard. Linux only: see RequestClipboard.
+    Stall time.Duration
+}
+```
+
 <a name="CloseEvent"></a>
 ## type CloseEvent
 
@@ -998,8 +1158,48 @@ const (
     CursorResizeNESW
     CursorResizeNWSE
     CursorHidden
+
+    // The rest of the CSS cursor shapes. Where the platform has no such
+    // shape, a near one is shown: see "Pointer shapes" in the package
+    // documentation.
+    //
+    // Experimental: new in 0.6.
+    CursorHelp         // help on what is under the pointer: a question mark
+    CursorContextMenu  // a context menu can be opened here
+    CursorProgress     // busy, but the app still takes input (CursorWait: it does not)
+    CursorCell         // selects cells of a table
+    CursorVerticalText // selects vertical text
+    CursorAlias        // a drop would make a link or shortcut
+    CursorCopy         // a drop would copy
+    CursorNoDrop       // nothing can be dropped here
+    CursorGrab         // an open hand: this can be dragged
+    CursorGrabbing     // a closed hand: this is being dragged
+    CursorAllScroll    // scrolls in every direction
+    CursorResizeCol    // drags a column's edge
+    CursorResizeRow    // drags a row's edge
+    CursorResizeN      // drags the top edge
+    CursorResizeE      // drags the right edge
+    CursorResizeS      // drags the bottom edge
+    CursorResizeW      // drags the left edge
+    CursorResizeNE     // drags the top right corner
+    CursorResizeNW     // drags the top left corner
+    CursorResizeSE     // drags the bottom right corner
+    CursorResizeSW     // drags the bottom left corner
+    CursorZoomIn
+    CursorZoomOut
 )
 ```
+
+<a name="CursorByName"></a>
+### func CursorByName
+
+```go
+func CursorByName(css string) (c Cursor, ok bool)
+```
+
+CursorByName returns the standard Cursor with the CSS cursor name css, as programs in a terminal give it with OSC 22: every keyword of CSS Basic User Interface 4, in lower case. "auto" is CursorDefault and "none" CursorHidden. For any other string, the X11 names such as "left\_ptr" included, ok is false and c is CursorDefault.
+
+Experimental: new in 0.6.
 
 <a name="DragAction"></a>
 ## type DragAction
@@ -1099,6 +1299,8 @@ On Windows, files that exist only inside the source (a mail attachment, a file i
 
 Also on Windows, some sources fetch a text/uri\-list's files only when it is dropped: a mail from the new Outlook, a download link in a web page. The window goes on working meanwhile, and DropDrop, or DropLeave if the files don't come, follows once they are there, at the point of the release. A DropMove with Released set says that this wait began. For its first 30 seconds the window takes no other drag; after that a new drag ends the wait with DropLeave. The new Outlook gives nothing on the first drag of a mail that was not selected before, nor to Explorer then: the user can select the mail first, or drag it again. An attachment tried with it was not offered to other programs at all.
 
+On Wayland every drop is waited for in that way: the source sends the data once the drag is let go, and the drop fails with DropLeave when it sends nothing for 10 seconds, or more than 64 MiB.
+
 ```go
 type DropEvent struct {
     // Window is the window the event concerns, Kind what happened, and
@@ -1119,8 +1321,8 @@ type DropEvent struct {
 
     // Released is set on the DropMove that says the drag was let go and
     // its DropDrop or DropLeave will follow. AcceptDrop does nothing
-    // after it. Only on Windows, and only when the source has yet to
-    // fetch what was dropped.
+    // after it. On Wayland every drop that the app accepted has it; on
+    // Windows only one that the source has yet to fetch; elsewhere none.
     //
     // Experimental: new in 0.4.1.
     Released bool
@@ -1423,7 +1625,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter.
 
 ```go
 type Key uint16
@@ -1619,7 +1821,8 @@ type KeyEvent struct {
     // Window is the window the event concerns, as Target returns it.
     Window *Window
     // Key is the logical key for the current layout (what is printed on
-    // the key), or KeyUnknown.
+    // the key), or KeyUnknown. A keypad key is KeyKP0 and so on with Num
+    // Lock on and off alike; NavKey says when it navigates.
     Key Key
     // Code is the platform's physical key code (evdev code on Linux,
     // virtual key code on macOS, scan code on Windows with 0x100 added
@@ -1628,9 +1831,27 @@ type KeyEvent struct {
     Pressed bool // false for a release
     Repeat  bool // a press repeated while the key is held
     Mods    Mods // the modifiers held, Caps Lock and Num Lock included
+    // Layout is what the key means on the active layout beyond Key, for
+    // programs such as terminals. A made-up event may leave it zero.
+    //
+    // Experimental: new in 0.6.
+    Layout KeyLayout
     // contains filtered or unexported fields
 }
 ```
+
+<a name="KeyEvent.NavKey"></a>
+### func (KeyEvent) NavKey
+
+```go
+func (e KeyEvent) NavKey() Key
+```
+
+NavKey returns the navigation key that a press of a keypad key stands for: KeyHome for KeyKP7, Up for 8, Page Up for 9, Left for 4, Right for 6, End for 1, Down for 2, Page Down for 3, Insert for 0 and Delete for the decimal key. For any other key, KeyKP5 included, and for a keypad key that types instead, it returns e.Key.
+
+A keypad key navigates with Num Lock off, and with Shift while Num Lock is on; that Shift only chose the key, so leave it out of e.Mods then. A press whose Layout is known navigates exactly when it types nothing (Layout.Typed is 0), as some layouts type a character even with Num Lock off or with Shift. A release has no Typed, so Mods alone decide for it, whatever its press did. The keypad of macOS has no Num Lock and always types: there NavKey returns e.Key.
+
+Experimental: new in 0.6.
 
 <a name="KeyEvent.Target"></a>
 ### func (KeyEvent) Target
@@ -1640,6 +1861,41 @@ func (e KeyEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="KeyLayout"></a>
+## type KeyLayout
+
+KeyLayout says what a key means on the active keyboard layout, beyond KeyEvent.Key, which has names for the keys of a US keyboard only. Most programs need none of it: text comes as TextEvents, and shortcuts are matched with Shortcut. It is for programs that tell another one about keys, such as terminals.
+
+A character is 0 where the key types none: a navigation or modifier key, a dead key, or a key that types more than one character.
+
+Experimental: new in 0.6.
+
+```go
+type KeyLayout struct {
+    // Position is the key that is in this place on a US keyboard, whatever
+    // the layout: the key right of P is KeyLeftBracket, also where it
+    // types "ü".
+    Position Key
+    // Plain is the character the key types with no modifier held, and
+    // Shifted the one it types with Shift alone. Of the lock keys, Num
+    // Lock counts and Caps Lock does not.
+    Plain, Shifted rune
+    // Typed is, for a press, the character the key types with the
+    // modifiers held now, leaving out those that make it a shortcut (Ctrl,
+    // Alt and Super, unless the layout chooses characters with them, as
+    // AltGr and the Mac's Option do). It is also set when no TextEvent
+    // follows: Alt with the French layout's 0 key gives "à". Dead keys
+    // pressed before play no part. It is 0 for a release.
+    Typed rune
+    // Consumed is, for a press, the modifiers in Mods that the layout used
+    // up for Typed: without one of them the key would type something else.
+    // Shift is consumed with a letter, but not with Home. AltGr, which
+    // Mods has only on Windows (as Ctrl and Alt), is consumed there when
+    // it types a character. It is 0 for a release.
+    Consumed Mods
+}
+```
 
 <a name="MenuEvent"></a>
 ## type MenuEvent
@@ -1883,7 +2139,7 @@ Options configure a new window. Sizes are in logical units, which the window's S
 
 The zero Options make a 640 by 480 window with no title and no size limits.
 
-Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical.
+Width, Height and the size limits are capped at 16384 logical units. On Wayland the window is also kept to at most 16384 device pixels on a side, title bar and margins included, so its framebuffer fits the compositor's shared memory size; at scale 2 that is about 8192 logical. Where the compositor suggests a largest size, usually the screen without its panels, a window opens no larger than that, unless its smallest size is; SetSize can still ask for more.
 
 On Windows a window without an Owner or Positioned opens no larger than the work area of its monitor, frame included, and no MinWidth or MinHeight keeps a window larger than that.
 
@@ -1936,6 +2192,20 @@ type Options struct {
     // traffic-light buttons and moves the window only from the drag
     // areas. It is ignored for popups.
     CustomTitleBar bool
+    // PreferSystemTitleBar, with CustomTitleBar, has the app draw the title
+    // bar only where the desktop draws none for it: under GNOME on Wayland,
+    // for example. On X11, Windows and macOS, and on Wayland under KDE and
+    // others with xdg-decoration, the window then has the system's title
+    // bar. Window.CustomTitleBar says which it is, right from the start, and
+    // a TitleBarEvent when it changes. Ignored without CustomTitleBar.
+    //
+    // Experimental: new in 0.6.
+    PreferSystemTitleBar bool
+    // Undecorated opens the window without a title bar and border; see
+    // Window.SetDecorated, which changes it later.
+    //
+    // Experimental: new in 0.6.
+    Undecorated bool
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
     // PenEvent), for apps that handle TouchEvent and PenEvent
@@ -1961,6 +2231,26 @@ type Options struct {
     // touch lifted). A press on Owner raises the modal window. It is
     // ignored without Owner. Experimental.
     Modal bool
+    // Sheet shows a modal owned window (Owner and Modal set, not
+    // ToolWindow) on macOS as a sheet: attached under its owner's title
+    // bar and moving with it, with no title bar or close button of its
+    // own, and not movable or resizable by the user. Give it a way out
+    // in its content, such as a Cancel button, or on Escape. The owner
+    // may be full screen, or itself a sheet. A window shows one sheet at
+    // a time: a second one waits, not yet on the screen, until the first
+    // is closed or hidden. The sheet appears with the first Poll after
+    // NewWindow or Show; it also waits while the owner is minimized or
+    // has a panel of macOS's own. Positioned, CustomTitleBar and
+    // Undecorated are ignored for it, SetScreenPosition, SetKeepAbove
+    // and SetDecorated return false, and SetMaximized, SetFullscreen and
+    // Minimize do nothing.
+    //
+    // Ignored on other platforms, where the window is an ordinary modal
+    // one, and without Owner and Modal.
+    //
+    // Experimental: new in 0.6, and tried on macOS 27; see "Owned and
+    // modal windows" in the package doc.
+    Sheet bool
     // ToolWindow makes an owned window (Owner set) a tool window, such
     // as a floating panel or a palette, instead of a dialog: it is never
     // modal (Modal is ignored), the desktop types it as a utility
@@ -1984,22 +2274,50 @@ type Options struct {
     //
     // Experimental: new in 0.3.
     Positioned bool
+    // Maximized opens the window maximized, without showing it at its normal
+    // size first. Width and Height are the size it goes back to. As after
+    // SetMaximized, the window manager may refuse; State says what it did,
+    // on X11 only once events have come in.
+    //
+    // Experimental: new in 0.6.
+    Maximized bool
+    // SessionName names the window in the app's session (App.OpenSession),
+    // such as "main": the desktop then opens it with the size and state it
+    // had when a window of that name was closed last, and in its old place
+    // where the desktop thinks that right. What it remembers goes before
+    // Width, Height and Maximized, which are for the first time. Names are
+    // UTF-8 text of at most 1024 bytes, and NewWindow fails for the name
+    // of another open window, a hidden one included. Empty, or without a
+    // session, the window is not remembered.
+    //
+    // Experimental: new in 0.6.
+    SessionName string
+    // SessionOwnSize opens a remembered window at Width x Height all the
+    // same, for an app that saves its windows' sizes itself: the desktop's
+    // may be older. The place and a maximized, fullscreen or tiled state are
+    // still the desktop's. Ignored without SessionName.
+    //
+    // Experimental: new in 0.6.
+    SessionOwnSize bool
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on
-    // Wayland, for apps that use package widget or draw their frames with
-    // Window.BeginFrame, and is ignored elsewhere. All windows should share
-    // one. A window with an Owner uses the owner's unless it is given
-    // another one or CPURenderer.
+    // Wayland, on macOS and, except for popups, on Windows, for apps that
+    // use package widget or draw their frames with Window.BeginFrame, and
+    // is ignored elsewhere. All windows should share one. A window with an
+    // Owner uses the owner's unless it is given another one or CPURenderer.
     //
     // Experimental: new in 0.5.
     Renderer Renderer
     // Translucent says that the app wants what is behind the window to
-    // show through, where it leaves the background partly transparent. A
-    // Renderer needs to know that when the window opens; on a window
-    // without it, such pixels come out dark. The CPU renderer on Wayland
-    // goes by the pixels alone. It changes nothing on X11, macOS and
-    // Windows.
+    // show through, where it leaves the background partly transparent. On
+    // a window without it, such pixels come out dark, or on macOS mixed
+    // with the window's own background colour. Only the CPU renderer on
+    // Wayland goes by the pixels then and shows what is behind them. So
+    // false promises nothing, whereas SetTranslucent(false) promises that
+    // every pixel is opaque. It changes nothing on X11, where
+    // Window.Translucent stays false. SetTranslucent changes it later, and
+    // SetBlur blurs what shows through.
     //
     // Experimental: new in 0.5.
     Translucent bool
@@ -2210,9 +2528,11 @@ Mirror returns the side a popup takes in a right\-to\-left layout: Right and Lef
 <a name="QuitEvent"></a>
 ## type QuitEvent
 
-QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just after it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
+QuitEvent means the user or the system asked the app to quit. Only macOS sends it: for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
 
-Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
+The event does not end the process. The app does, so it can save first. A log out, restart or shut down waits for the process to end. macOS gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed.
+
+In one case the process is still ended for the app. An app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
 
 ```go
 type QuitEvent struct{}
@@ -2368,6 +2688,8 @@ Target returns the window the event is for (Event).
 
 ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch is 1); positive DY scrolls down, positive DX right. Precise is true for touchpads and other smooth sources, whose deltas can be fractional.
 
+An app that scrolls on after the fingers left a touchpad (kinetic scrolling) takes their speed from the DX, DY and Time of the latest events and starts at one with End && \!Momentum. Not every scroll has an End, and an End can come long after the last movement: the fingers rested, so there is no speed left.
+
 ```go
 type ScrollEvent struct {
     // Window is the window the event concerns. X and Y are the
@@ -2377,6 +2699,40 @@ type ScrollEvent struct {
     Precise bool
     X, Y    float64
     Mods    Mods
+    // Time is when it happened, on the window system's own event clock,
+    // whose start is unspecified: only the difference of two
+    // ScrollEvents' times means something. Zero where unknown.
+    //
+    // Experimental: new in 0.6.
+    Time time.Duration
+    // End says that the fingers left the touchpad. DX and DY are usually
+    // 0 then. A wheel has no End.
+    //
+    // On Wayland it comes when the compositor says that the fingers
+    // lifted, and also when the pointer leaves the window during the
+    // scroll, as the lift would then not be heard of (Time is then an
+    // estimate). On X11 only the libinput driver reports the lift, and
+    // it is not heard of when the pointer is over another program by
+    // then. On macOS it is the end of the gesture. Windows does not say
+    // when the fingers leave: End never comes there.
+    //
+    // Experimental: new in 0.6.
+    End bool
+    // Momentum says that the system itself scrolls on after the fingers
+    // left, as macOS does: it is set on the events the system makes then,
+    // and on the End event before them, so that an app with kinetic
+    // scrolling of its own starts it at End && !Momentum only. macOS sets
+    // it on every End, also when no events follow (the fingers rested
+    // before they left, or the user turned that scrolling off). Always
+    // false elsewhere.
+    //
+    // Nothing marks the end of these events: they fade out, or stop short
+    // when the user puts fingers back on the touchpad. An app that must
+    // know, to settle on a row say, waits until none has come for a
+    // moment.
+    //
+    // Experimental: new in 0.6.
+    Momentum bool
 }
 ```
 
@@ -2521,6 +2877,43 @@ const (
 )
 ```
 
+<a name="SuspendEvent"></a>
+## type SuspendEvent
+
+SuspendEvent reports that nothing of a top\-level window can be seen any more (Suspended true), or that it can be again: it is minimized, wholly covered, on another workspace, or the screen is locked or off, as far as the window system tells. An app can stop animations, blinking and polling that only serve to be seen, and must start them again at the event with Suspended false. It may still draw.
+
+It is a hint. A window can be out of sight without an event, where the platform does not say:
+
+- Wayland: what the compositor marks suspended (xdg\_toplevel, version 6); which of the cases that covers, and how soon, is the compositor's choice, and older compositors report nothing.
+- X11: \_NET\_WM\_STATE\_HIDDEN only, which the window manager sets for a minimized window and, some of them, for a shaded one. Covered windows, other workspaces and a locked screen are not reported.
+- Windows: minimized windows, and owned windows while their owner is minimized. Covered windows, other virtual desktops and a locked screen are not reported.
+- macOS: the window's occlusion state, which covers all of the cases, once the window has been on screen; minimized also before that.
+
+There is one event per change, and none for a change that is over before the app gets its event. A window that can be seen when it opens gets none, and neither does Close. Popups get none: they go with their top\-level window. Hide is the app's own doing and is not reported (see Visible), but a suspended window stops being suspended when it is hidden, with an event, so that nothing stays stopped after Show; if it is shown where it still cannot be seen, another event may follow.
+
+A SuspendEvent also reaches a window that a modal window holds back.
+
+Experimental: new in 0.6.
+
+```go
+type SuspendEvent struct {
+    // Window is the window the event concerns; Suspended says whether
+    // nothing of it can be seen now.
+    Window    *Window
+    Suspended bool
+    // contains filtered or unexported fields
+}
+```
+
+<a name="SuspendEvent.Target"></a>
+### func (SuspendEvent) Target
+
+```go
+func (e SuspendEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
+
 <a name="TextEvent"></a>
 ## type TextEvent
 
@@ -2581,6 +2974,32 @@ type TitleBarArea struct {
     Part TitleBarPart
 }
 ```
+
+<a name="TitleBarEvent"></a>
+## type TitleBarEvent
+
+TitleBarEvent reports that the app has to draw the title bar from now on, or no longer: Window.CustomTitleBar has changed. That happens with SetDecorated and, in a window with Options.PreferSystemTitleBar, when the desktop takes the title bar over or gives it up. Package widget's TitleBar follows it.
+
+Experimental: new in 0.6.
+
+```go
+type TitleBarEvent struct {
+    // Window is the window the event concerns; Custom is what its
+    // CustomTitleBar has changed to. After several changes in one go only
+    // the last event tells how it is now.
+    Window *Window
+    Custom bool
+}
+```
+
+<a name="TitleBarEvent.Target"></a>
+### func (TitleBarEvent) Target
+
+```go
+func (e TitleBarEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
 
 <a name="TitleBarPart"></a>
 ## type TitleBarPart
@@ -2786,6 +3205,17 @@ Only an app that calls BeginFrame has its frames drawn by the Renderer.
 
 Experimental: new in 0.5.
 
+<a name="Window.CancelClipboard"></a>
+### func (\*Window) CancelClipboard
+
+```go
+func (w *Window) CancelClipboard(id int)
+```
+
+CancelClipboard ends a read that RequestClipboard began; no ClipboardEvent comes for it any more. It does nothing for an ID that was answered, or that is another window's.
+
+Experimental: new in 0.6.
+
 <a name="Window.Clipboard"></a>
 ### func (\*Window) Clipboard
 
@@ -2838,7 +3268,18 @@ Closed reports whether the window has been closed and destroyed.
 func (w *Window) CustomTitleBar() bool
 ```
 
-CustomTitleBar reports whether the window was opened with Options.CustomTitleBar.
+CustomTitleBar reports whether the app draws the window's title bar: it was opened with Options.CustomTitleBar, and neither has the desktop a title bar for it that Options.PreferSystemTitleBar prefers, nor is it without decorations (SetDecorated). A TitleBarEvent reports a change.
+
+<a name="Window.Decorated"></a>
+### func (\*Window) Decorated
+
+```go
+func (w *Window) Decorated() bool
+```
+
+Decorated reports whether the window is to have a title bar and border: what Options.Undecorated or the last SetDecorated said. It is false for a popup and a macOS sheet.
+
+Experimental: new in 0.6.
 
 <a name="Window.DisableTextInput"></a>
 ### func (\*Window) DisableTextInput
@@ -3327,6 +3768,25 @@ func main() {
 </p>
 </details>
 
+<a name="Window.RequestClipboard"></a>
+### func (\*Window) RequestClipboard
+
+```go
+func (w *Window) RequestClipboard(q ClipboardRequest) int
+```
+
+RequestClipboard asks for the clipboard's contents and returns at once. The answer comes as a ClipboardEvent with the returned ID, also when there is nothing to read; meanwhile the window goes on drawing and taking input, whatever the program that owns the clipboard does. Clipboard and ClipboardData wait for that program instead, and give up after a few seconds in all.
+
+What the user types after asking for a paste can so arrive before the data: note where the paste goes when asking for it.
+
+Several requests can run at once, and are answered in any order. CancelClipboard ends one, and closing the window all of its own.
+
+Only Wayland and X11 read in the background. On Windows and macOS the contents are read during the call, as ClipboardData does, and the event is queued then: there the data is as a rule with the system already.
+
+On a closed window nothing is read and no answer comes. IDs start at 1, so an app can use 0 for none.
+
+Experimental: new in 0.6.
+
 <a name="Window.Scale"></a>
 ### func (\*Window) Scale
 
@@ -3348,6 +3808,21 @@ ScreenPosition returns the top left of a top\-level window's frame (its title ba
 ok is false for a popup (see Position), a closed or hidden window, and on Wayland, where a client cannot learn where its window is.
 
 A window manager that adds an invisible border to frames (Windows 10 and later, for the resize border) includes it, so a window at the left edge of a monitor may report a slightly negative x. Pass the value back to SetScreenPosition unchanged to put the window back.
+
+<a name="Window.SetBlur"></a>
+### func (\*Window) SetBlur
+
+```go
+func (w *Window) SetBlur(on bool) bool
+```
+
+SetBlur asks the desktop to blur what is behind the window, from the next frame on, or to stop. It shows where the app leaves the content partly transparent, so the window should be translucent (Options.Translucent, SetTranslucent).
+
+It reports whether the desktop can blur now. A desktop may turn its blur off and on, such as with KDE's Blur effect or to save power: the window remembers what was asked for and is blurred whenever the desktop does it. How strong the blur is, and whether it tints, is the desktop's choice.
+
+On Wayland it needs ext\-background\-effect\-v1 or KDE's own protocol. macOS uses its material for the area under a window (NSVisualEffectView), also while the window is inactive; the user can turn it off with Reduce transparency. Windows uses acrylic, from Windows 11 22H2 on: it reaches under the system's title bar too, Windows shows a plain colour instead while the window is inactive or battery saver is on, and the user can turn it off with Transparency effects. On macOS and Windows it needs a translucent window. On X11 and older systems, for a popup and for a closed window, it does nothing and returns false.
+
+Experimental: new in 0.6.
 
 <a name="Window.SetClipboard"></a>
 ### func (\*Window) SetClipboard
@@ -3375,6 +3850,21 @@ func (w *Window) SetCursor(c Cursor)
 ```
 
 SetCursor changes the pointer image while it is over the window: a standard Cursor, or one made with App.NewCursor (a cursor released with App.ReleaseCursor shows as CursorDefault).
+
+<a name="Window.SetDecorated"></a>
+### func (\*Window) SetDecorated
+
+```go
+func (w *Window) SetDecorated(on bool) bool
+```
+
+SetDecorated takes the window's title bar and border away, or puts them back, while it is open; Options.Undecorated opens it without. Without decorations nobody draws a title bar, so CustomTitleBar is false, and the window has no edges to resize it by; what the desktop itself has for moving and resizing, such as dragging with the Super key held, still works.
+
+The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
+
+It reports whether the platform can do it, which all of them can. False is for a popup, a closed window and a macOS sheet (Options.Sheet), which never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+
+Experimental: new in 0.6.
 
 <a name="Window.SetFullscreen"></a>
 ### func (\*Window) SetFullscreen
@@ -3537,9 +4027,26 @@ SetTitle changes the window title.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
 ```
 
-SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). It does nothing for other windows; areas past the 256th are ignored.
+SetTitleBarAreas says which parts of the content of a window opened with Options.CustomTitleBar act as its title bar. A point takes the part of the last area that holds it, so list the drag area first and the controls on it after; points in no area are TitleBarClient. Call it again when the layout changes (package widget's TitleBar does). While CustomTitleBar is false, because the desktop draws the title bar (Options.PreferSystemTitleBar) or the window has no decorations, the areas are kept and have no effect. It does nothing for other windows; areas past the 256th are ignored.
 
 The new areas hold from the next press, also when the pointer has not moved since. On Wayland, where the pointer over a TitleBarDrag area is not over the content, new areas that change which of the two a still pointer is on send the PointerEnter or PointerLeave at once.
+
+<a name="Window.SetTranslucent"></a>
+### func (\*Window) SetTranslucent
+
+```go
+func (w *Window) SetTranslucent(on bool) bool
+```
+
+SetTranslucent says from the next frame on whether what is behind the window is to show through where the app leaves the background partly transparent. It is Options.Translucent for a window that is open, for an app whose opacity is a setting or changes with the focus.
+
+After SetTranslucent(false) the desktop is told that the window is opaque: it needn't draw what is behind it. Pixels that are partly transparent all the same then come out wrong, so draw the next frame without any. An app that never calls SetTranslucent and leaves Options.Translucent off has its pixels looked at instead, where the CPU draws them: the desktop is told so while all of them are opaque. That costs a little for each frame, which SetTranslucent saves.
+
+On macOS a translucent window has no shadow unless it is blurred, as macOS would keep showing the shadow of what was drawn before.
+
+It reports whether the platform can show what is behind a window, so that an app can draw a solid background where it can't. On X11 it does nothing and returns false. So it does for a popup, which is always translucent where the platform can, and for a closed window.
+
+Experimental: new in 0.6.
 
 <a name="Window.Show"></a>
 ### func (\*Window) Show
@@ -3603,6 +4110,17 @@ On X11 it is always SubpixelUnknown. On Windows it is the order set for ClearTyp
 
 Experimental: new in 0.4.
 
+<a name="Window.Suspended"></a>
+### func (\*Window) Suspended
+
+```go
+func (w *Window) Suspended() bool
+```
+
+Suspended reports whether nothing of the window can be seen now, as far as the window system tells; SuspendEvent says what that covers on each platform. It is false where the platform does not say, for a hidden or closed window, and for a new one until the window system says otherwise. For a popup it is that of its Toplevel.
+
+Experimental: new in 0.6.
+
 <a name="Window.SystemButtons"></a>
 ### func (\*Window) SystemButtons
 
@@ -3649,6 +4167,17 @@ func (w *Window) Toplevel() *Window
 ```
 
 Toplevel returns the top\-level window above a popup, or w itself.
+
+<a name="Window.Translucent"></a>
+### func (\*Window) Translucent
+
+```go
+func (w *Window) Translucent() bool
+```
+
+Translucent reports whether what is behind the window shows through where the app leaves the background partly transparent: what Options.Translucent or the last SetTranslucent said, and true for a popup. It is always false on X11, where nothing shows through.
+
+Experimental: new in 0.6.
 
 <a name="Window.UnlockPointer"></a>
 ### func (\*Window) UnlockPointer

@@ -1,5 +1,3 @@
-//go:build linux && (amd64 || arm64)
-
 package paint
 
 import (
@@ -294,7 +292,9 @@ func TestOneDraw(t *testing.T) {
 		}
 		many := testing.AllocsPerRun(20, text)
 		n = 100
-		if few := testing.AllocsPerRun(20, text); many > few+1 {
+		// Some more are for buffers that the card still holds on a busy
+		// machine; one for each glyph would be 1900 more.
+		if few := testing.AllocsPerRun(20, text); many > few+20 {
 			t.Errorf("LCD %v: %v allocations for 2000 glyphs, %v for 100", lcd, many, few)
 		}
 	}

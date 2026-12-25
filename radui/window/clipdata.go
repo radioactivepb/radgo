@@ -33,7 +33,8 @@ const maxClipboardMime = 255
 
 // maxClipboardData bounds a type read from the clipboard: 64 MiB, as
 // x11.MaxSelection and Wayland's maxReceive.
-const maxClipboardData = 64 << 20
+// Tests lower it.
+var maxClipboardData = 64 << 20
 
 // clipboardBackend is the rich clipboard of a backend. A backend without
 // it offers and reads text only.
@@ -48,6 +49,12 @@ type clipboardBackend interface {
 	clipboardTypes() []string
 	// clipboardData reads one type, at most maxClipboardData bytes.
 	clipboardData(mime string) ([]byte, bool)
+}
+
+// clipboardReader is a clipboardBackend that says why it has no data:
+// ErrClipboardTooLarge, or ErrNoClipboardData for anything else.
+type clipboardReader interface {
+	readClipboardData(mime string) ([]byte, error)
 }
 
 var errNoClipboardData = errors.New("window: no clipboard data")

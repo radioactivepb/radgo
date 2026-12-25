@@ -3,6 +3,7 @@ package dwg
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
@@ -55,13 +56,16 @@ func arcStore(start, end float64) (typ int, a, b float64) {
 func (b *builder) common(st *drawing.Style) *entityCommon {
 	c := &entityCommon{mode: entMspace, color: aci(st), layer: b.layerFor(st.Layer), lweight: lineweightCode(st)}
 	c.ltypeCode, c.ltype = b.ltypeFor(st.Linetype)
+	if st.TrueColor && c.color != 7 { // as cad/dxf writes it
+		rgb := st.Color
+		c.rgb = &rgb
+	}
 	return c
 }
 
 // aci returns the colour index to store, as cad/dxf does: ByBlock is 0,
 // ByLayer 256, and an index out of 1..256 means the index nearest to
-// Color. R2000 colours are indexes only (CMC, §2.11 p. 13), so
-// TrueColor is not stored.
+// Color. R2000 colours are indexes only (CMC, §2.11 p. 13).
 func aci(st *drawing.Style) int16 {
 	a := st.ACI
 	switch {
@@ -82,7 +86,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	switch e := e.(type) {
 	case *drawing.Line:
 		// LINE, §20.4.21 p. 120 (R2000+ form).
-		o := newEntity(typeLine, handle, c)
+		o := b.newEntity(typeLine, handle, c)
 		m := &o.main
 		m.bit(true) // Z's are zero
 		m.rd(e.P1.X)
@@ -97,7 +101,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		if !(e.Radius > 0) {
 			return fmt.Errorf("%w: entity %d: circle radius %v", ErrInvalid, i, e.Radius)
 		}
-		o := newEntity(typeCircle, handle, c)
+		o := b.newEntity(typeCircle, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)
 		o.main.bd(e.Radius)
 		o.main.bt(0)
@@ -109,7 +113,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 			return fmt.Errorf("%w: entity %d: arc radius %v", ErrInvalid, i, e.Radius)
 		}
 		typ, a0, a1 := arcStore(e.StartAngle, e.EndAngle)
-		o := newEntity(typ, handle, c)
+		o := b.newEntity(typ, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)
 		o.main.bd(e.Radius)
 		o.main.bt(0)
@@ -124,7 +128,7 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		if !(e.Ratio > 0 && e.Ratio <= 1) || e.MajorAxis.Len() == 0 {
 			return fmt.Errorf("%w: entity %d: ellipse ratio %v or zero major axis", ErrInvalid, i, e.Ratio)
 		}
-		o := newEntity(typeEllipse, handle, c)
+		o := b.newEntity(typeEllipse, handle, c)
 		m := &o.main
 		m.bd3(e.Center.X, e.Center.Y, 0)
 		m.bd3(e.MajorAxis.X, e.MajorAxis.Y, 0)
@@ -136,9 +140,13 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	case *drawing.Spline:
 		// SPLINE, §20.4.40 pp. 136-138, scenario 1 (control points and
 		// knots); the layout was checked by decoding both R14 examples.
-		o := newEntity(typeSpline, handle, c)
+		o := b.newEntity(typeSpline, handle, c)
 		m := &o.main
 		m.bl(1) // scenario
+		if b.ver >= r2013 {
+			m.bl(0)  // flags
+			m.bl(15) // knot parameter: custom, for one without fit points
+		}
 		m.bl(int32(e.Degree))
 		m.bit(false)    // rational
 		m.bit(e.Closed) // closed
@@ -167,10 +175,10 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 	return nil
 }
 
-// objectsFor returns how many handles entity e uses: a polyline has its
+// objectsFor returns how many handles entity e uses: a 2D POLYLINE has its
 // vertices and a SEQEND after it.
-func objectsFor(e drawing.Entity) int {
-	if p, ok := e.(*drawing.Polyline); ok {
+func (b *builder) objectsFor(e drawing.Entity) int {
+	if p, ok := e.(*drawing.Polyline); ok && b.vertices {
 		return 1 + len(p.Vertices) + 1
 	}
 	return 1
@@ -219,7 +227,7 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	if e.VAlign == 0 {
 		flags |= 0x80
 	}
-	o := newEntity(typeText, handle, c)
+	o := b.newEntity(typeText, handle, c)
 	m := &o.main
 	m.rc(flags)
 	m.rd2(at.start.X, at.start.Y)
@@ -251,8 +259,9 @@ func (b *builder) text(i int, e *drawing.Text, c *entityCommon, handle uint64) e
 	return nil
 }
 
-// polyline writes a 2D POLYLINE (§20.4.16 pp. 116-117), its VERTEX (2D)
-// entities (§20.4.11 p. 114) and a SEQEND (§20.4.8 p. 112). The
+// polyline writes an LWPOLYLINE, or for R2000 a 2D POLYLINE (§20.4.16
+// pp. 116-117), its VERTEX (2D) entities (§20.4.11 p. 114) and a SEQEND
+// (§20.4.8 p. 112). The
 // vertices and the SEQEND are owned by the polyline (entity mode 0);
 // vertices are linked to each other by previous and next handles, as
 // in the R14 examples of pp. 115 and 117.
@@ -264,8 +273,16 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	if e.LineWidth < 0 {
 		return fmt.Errorf("%w: entity %d: negative line width", ErrInvalid, i)
 	}
-	first, last, seqend := handle+1, handle+uint64(n), handle+uint64(n)+1
-	o := newEntity(typePolyline2D, handle, c)
+	if !b.vertices {
+		b.lwpolyline(e, c, handle)
+		return nil
+	}
+	first, seqend := handle+1, handle+uint64(n)+1
+	vertices := make([]uint64, n)
+	for k := range vertices {
+		vertices[k] = first + uint64(k)
+	}
+	o := b.newEntity(typePolyline2D, handle, c)
 	m := &o.main
 	// Flags (DXF group 70): 1 closed, 128 linetype generated
 	// continuously, as cad/dxf sets for LWPOLYLINE.
@@ -280,8 +297,10 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 	m.bt(0)
 	m.bd(0) // elevation
 	m.beDefault()
-	o.hs.handle(softPointer, first)
-	o.hs.handle(softPointer, last)
+	if b.ver >= R2004 {
+		m.bl(int32(n)) // owned objects: the vertices
+	}
+	b.owned(o, vertices)
 	o.hs.handle(hardOwner, seqend)
 	b.add(o)
 
@@ -296,7 +315,7 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 		if k < n-1 {
 			vc.next = h + 1
 		}
-		vo := newEntity(typeVertex2D, h, &vc)
+		vo := b.newEntity(typeVertex2D, h, &vc)
 		vm := &vo.main
 		vm.rc(0) // flags, a raw char
 		vm.bd3(v.P.X, v.P.Y, 0)
@@ -308,13 +327,56 @@ func (b *builder) polyline(i int, e *drawing.Polyline, c *entityCommon, handle u
 			vm.bd(0)
 		}
 		vm.bd(v.Bulge)
+		if b.ver >= r2010 {
+			vm.bl(0) // vertex ID
+		}
 		vm.bd(0) // tangent direction
 		b.add(vo)
 	}
 	sc := *c
 	sc.mode, sc.owner, sc.prev, sc.next = entOwned, handle, 0, 0
-	b.add(newEntity(typeSeqend, seqend, &sc))
+	b.add(b.newEntity(typeSeqend, seqend, &sc))
 	return nil
+}
+
+// lwpolyline writes an LWPOLYLINE (§20.4.85 pp. 204-205, R2000+ form) with
+// the flags AutoCAD gives one made from cad/dxf's DXF.
+func (b *builder) lwpolyline(e *drawing.Polyline, c *entityCommon, handle uint64) {
+	o := b.newEntity(typeLwpolyline, handle, c)
+	m := &o.main
+	flags := int16(lwPlinegen)
+	if e.Closed {
+		flags |= lwClosed
+	}
+	if e.LineWidth != 0 {
+		flags |= lwWidth
+	}
+	if slices.ContainsFunc(e.Vertices, func(v drawing.Vertex) bool { return v.Bulge != 0 }) {
+		flags |= lwBulges
+	}
+	m.bs(flags)
+	if flags&lwWidth != 0 {
+		m.bd(e.LineWidth)
+	}
+	m.bl(int32(len(e.Vertices)))
+	if flags&lwBulges != 0 {
+		m.bl(int32(len(e.Vertices)))
+	}
+	for i, v := range e.Vertices {
+		if i == 0 {
+			m.rd2(v.P.X, v.P.Y)
+			continue
+		}
+		last := e.Vertices[i-1].P
+		m.dd(v.P.X, last.X)
+		m.dd(v.P.Y, last.Y)
+	}
+	if flags&lwBulges != 0 {
+		for _, v := range e.Vertices {
+			m.bd(v.Bulge)
+		}
+	}
+	b.add(o)
 }
 
 // hatch writes a solid HATCH (§20.4.75 pp. 188-191) with polyline
@@ -328,8 +390,18 @@ func (b *builder) hatch(i int, e *drawing.Hatch, c *entityCommon, handle uint64)
 			return fmt.Errorf("%w: entity %d: hatch loop with %d vertices", ErrInvalid, i, len(l))
 		}
 	}
-	o := newEntity(typeHatch, handle, c)
+	o := b.newEntity(typeHatch, handle, c)
 	m := &o.main
+	if b.ver >= R2004 { // no gradient
+		m.bl(0)     // is gradient fill
+		m.bl(0)     // reserved
+		m.bd(0)     // angle
+		m.bd(0)     // shift
+		m.bl(0)     // single colour
+		m.bd(0)     // tint
+		m.bl(0)     // colours
+		m.text(nil) // name
+	}
 	m.bd(0)        // Z
 	m.bd3(0, 0, 1) // extrusion
 	m.text([]byte("SOLID"))

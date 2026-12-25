@@ -72,8 +72,11 @@ type Node struct {
 	// Selected is the ID of the group's shown panel; empty, or an ID
 	// not in Panels, means the first.
 	Selected string `toml:"selected,omitempty" json:"selected,omitempty"`
-	// Center marks the area where Options.Center goes: a tab group with
-	// no Panels. A Layout has one at most.
+	// Center marks the center area, where Options.Center goes. A Layout
+	// has one at most. Without Options.Documents it has no Panels and no
+	// Children. With Documents it may have either: Panels as a tab
+	// group, or Children as a split of the area into several groups;
+	// Options.Center shows while it has neither.
 	Center bool `toml:"center,omitempty" json:"center,omitempty"`
 	// Size is the area's size along its parent split's Axis, in logical
 	// pixels; zero, a negative size, NaN and infinity mean DefaultSize,
@@ -85,13 +88,27 @@ type Node struct {
 	// Fill makes the area share the room the others leave, as
 	// widget.Pane.Fill does.
 	Fill bool `toml:"fill,omitempty" json:"fill,omitempty"`
+	// Unpinned are the IDs of a tab group's Panels that are
+	// auto-hidden: each is a tab on a strip along one side of the dock
+	// instead of in the group, and goes back into it when pinned. A
+	// group with every panel unpinned takes no room. IDs not in Panels
+	// are dropped, and so are documents and the panels in the center
+	// (Options.Documents), which are never auto-hidden. Without
+	// Options.AutoHide the list is ignored.
+	Unpinned []string `toml:"unpinned,omitempty" json:"unpinned,omitempty"`
+	// Edge is the side of the strip that shows Unpinned: Start, End or
+	// Bottom; another side is ErrBadLayout. Zero lets the Dock choose
+	// by where the group is. It has no effect when Unpinned is empty.
+	Edge Side `toml:"edge,omitempty" json:"edge,omitempty"`
 }
 
-// Float is one floating window of a Layout: one tab group and its
-// window.
+// Float is one floating window of a Layout: its areas and its window.
 type Float struct {
-	// Group is the window's tab group: a Node with Panels and no
-	// Children.
+	// Group is what the window holds: a tab group (a Node with Panels
+	// and no Children), or a split with Children, as Layout.Root is,
+	// but without a Center. Splits in a floating window are
+	// Experimental and new in 0.6: a Dock of radgo 0.5 or earlier
+	// refuses a Layout that has one with ErrBadLayout.
 	Group Node `toml:"group" json:"group"`
 	// Window is the window's size, and its position where the platform
 	// tells (widget.SavedWindow); Maximized and Fullscreen are ignored.
@@ -99,12 +116,18 @@ type Float struct {
 	// widget.MaxSavedWindowSide, MaxSavedWindowPos and
 	// MaxSavedMonitorName), and the position where its monitor is gone.
 	Window widget.SavedWindow `toml:"window" json:"window"`
+	// Inside is where the panel is when it floats inside the window
+	// (FloatWindowsOrInside); zero where it never did. SetLayout drops
+	// a negative, huge or NaN value. A Dock that opens windows keeps it
+	// as it is. Experimental.
+	Inside FloatRect `toml:"inside,omitzero" json:"inside,omitzero"`
 }
 
-// Layout is where every panel of a Dock is: docked in Root, floating,
-// or closed. Get it with Dock.Layout, keep it with the app's settings
-// and give it back to Dock.SetLayout at the next start. It is plain
-// data with toml (and json) tags, as widget.SavedState is.
+// Layout is where every panel of a Dock is: docked in Root (pinned, or
+// auto-hidden: Node.Unpinned), floating, or closed. Get it with
+// Dock.Layout, keep it with the app's settings and give it back to
+// Dock.SetLayout at the next start. It is plain data with toml (and
+// json) tags, as widget.SavedState is.
 //
 // The zero Layout has no panels docked.
 type Layout struct {
@@ -121,7 +144,9 @@ type Layout struct {
 }
 
 // LayoutVersion is the Layout format a Dock writes. SetLayout refuses a
-// later one.
+// later one. Splits in a floating window (Float.Group) did not change
+// it: a layout without them is read by radgo 0.5 as before, and one
+// with them is refused there with ErrBadLayout.
 const LayoutVersion = 1
 
 // Limits on a Layout given to SetLayout, which may come from a settings
@@ -137,10 +162,13 @@ const (
 	// depth 1.
 	DefaultMaxDepth = 16
 	// DefaultMaxNodes is how many Nodes Layout.Root and every Float's
-	// Group may hold together.
+	// Group may hold together, the Nodes under each included.
 	DefaultMaxNodes = 256
 	// DefaultMaxFloats is how many floating windows a Layout may have.
 	DefaultMaxFloats = 32
+	// DefaultMaxPanels is how many panels unknown to the Dock a Layout
+	// may name when Options.NewPanel is set to make them.
+	DefaultMaxPanels = 1024
 )
 
 // Errors SetLayout returns. ErrTooLarge wraps ErrBadLayout, so
@@ -148,22 +176,41 @@ const (
 var (
 	// ErrBadLayout: the layout is not one a Dock can show, such as a
 	// Version above LayoutVersion, two Center nodes, a Center with
-	// panels, a split with panels, an Axis other than Horizontal or
-	// Vertical, or a floating group with Children.
+	// panels or Children without Options.Documents, a split with
+	// panels, an Axis other than Horizontal or Vertical, a split with
+	// unpinned panels, an Edge other than Start, End, Bottom or zero, or
+	// a floating window with a Center or unpinned panels.
 	ErrBadLayout = errors.New("dock: bad layout")
-	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes
-	// or MaxFloats.
+	// ErrTooLarge: the layout is over the Options' MaxDepth, MaxNodes,
+	// MaxFloats or MaxPanels.
 	ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
 )
 
-// limits are the bounds a Layout is checked against.
+// limits are the bounds a Layout is checked against, and whether its
+// center may hold panels.
 type limits struct {
-	depth, nodes, floats int
+	depth, nodes, floats, panels int
+	documents                    bool
+}
+
+// over reports whether l is over lim in any way.
+func (l limits) over(lim limits) bool {
+	return l.depth > lim.depth || l.nodes > lim.nodes || l.floats > lim.floats
+}
+
+// outgrown reports whether l is over lim in a way that was was not, or
+// was less.
+func (l limits) outgrown(lim, was limits) bool {
+	return l.depth > max(lim.depth, was.depth) || l.nodes > max(lim.nodes, was.nodes) || l.floats > max(lim.floats, was.floats)
 }
 
 func (o *Options) limits() limits {
-	l := limits{DefaultMaxDepth, DefaultMaxNodes, DefaultMaxFloats}
+	l := limits{depth: DefaultMaxDepth, nodes: DefaultMaxNodes, floats: DefaultMaxFloats, panels: DefaultMaxPanels}
 	if o != nil {
+		l.documents = o.Documents
+		if o.MaxPanels > 0 {
+			l.panels = o.MaxPanels
+		}
 		if o.MaxDepth > 0 {
 			l.depth = o.MaxDepth
 		}
@@ -192,15 +239,9 @@ func check(l *Layout, lim limits) error {
 	if err := c.node(&l.Root, 1); err != nil {
 		return err
 	}
+	c.floating = true
 	for i := range l.Floating {
-		g := &l.Floating[i].Group
-		if len(g.Children) > 0 {
-			return fmt.Errorf("%w: floating window %d is split", ErrBadLayout, i)
-		}
-		if g.Center {
-			return fmt.Errorf("%w: floating window %d holds the center", ErrBadLayout, i)
-		}
-		if err := c.node(g, 1); err != nil {
+		if err := c.node(&l.Floating[i].Group, 1); err != nil {
 			return err
 		}
 	}
@@ -208,9 +249,10 @@ func check(l *Layout, lim limits) error {
 }
 
 type checker struct {
-	lim     limits
-	nodes   int
-	centers int
+	lim      limits
+	nodes    int
+	centers  int
+	floating bool // in a floating window's tree
 }
 
 func (c *checker) node(n *Node, depth int) error {
@@ -225,16 +267,28 @@ func (c *checker) node(n *Node, depth int) error {
 		return fmt.Errorf("%w: axis %d", ErrBadLayout, n.Axis)
 	}
 	if n.Center {
+		if c.floating {
+			return fmt.Errorf("%w: a floating window holds the center", ErrBadLayout)
+		}
 		c.centers++
 		if c.centers > 1 {
 			return fmt.Errorf("%w: two centers", ErrBadLayout)
 		}
-		if len(n.Panels) > 0 || len(n.Children) > 0 {
+		if !c.lim.documents && (len(n.Panels) > 0 || len(n.Children) > 0) {
 			return fmt.Errorf("%w: the center holds panels", ErrBadLayout)
 		}
 	}
 	if len(n.Children) > 0 && len(n.Panels) > 0 {
 		return fmt.Errorf("%w: a split holds panels", ErrBadLayout)
+	}
+	if c.floating && len(n.Unpinned) > 0 {
+		return fmt.Errorf("%w: a floating window is auto-hidden", ErrBadLayout)
+	}
+	if len(n.Children) > 0 && len(n.Unpinned) > 0 {
+		return fmt.Errorf("%w: a split is auto-hidden", ErrBadLayout)
+	}
+	if n.Edge != Tab && n.Edge != Start && n.Edge != End && n.Edge != Bottom {
+		return fmt.Errorf("%w: auto-hide edge %d", ErrBadLayout, n.Edge)
 	}
 	for i := range n.Children {
 		if err := c.node(&n.Children[i], depth+1); err != nil {

@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -57,6 +58,12 @@ var isMac = runtime.GOOS == "darwin"
 //
 // The cursor has the shape the program asks for (DECSCUSR), and blinks
 // when it asks for that and the View has the focus.
+//
+// A program may also give the pointer a shape over the View (OSC 22), by
+// its CSS name (window.CursorByName); an empty or unknown name means the
+// View's own shape. The View's own shape also stays on the scroll bar,
+// on a link with Primary held, while the mouse selects and once the
+// program has ended.
 //
 // Copied text includes concealed text (SGR 8) that is not drawn, as in
 // other terminals.
@@ -115,6 +122,7 @@ type View struct {
 	exitd  bool // OnExit has run
 
 	title    string
+	pointed  string  // the last OSC 22 pointer shape seen
 	dropText bool    // drop the next TextEvent: its key was encoded
 	mouseBtn int     // the button held for mouse reports, -1 none
 	wheelAcc float64 // touchpad scrolling not yet a whole line
@@ -132,6 +140,7 @@ type View struct {
 	// escapes" until its TextEvent says what the layout typed.
 	kitty    *keys.Key
 	kittyFlg uint8
+	kittyLay bool // its code came from a KeyLayout
 	// kpKey is a keypad digit or decimal key whose press may still get a
 	// TextEvent, and kpCode the kitty codes the keypad keys were pressed
 	// as, for their releases. presses counts key presses.
@@ -146,7 +155,13 @@ type View struct {
 // NewView returns a View with no program. opt may be nil.
 func NewView(opt *Options) *View {
 	v := &View{mouseBtn: -1}
-	v.c = newCore(v, &v.Base, opt, &vt.Options{OnReply: func(b []byte) { v.Send(b) }})
+	v.c = newCore(v, &v.Base, opt, &vt.Options{
+		OnReply: func(b []byte) { v.Send(b) },
+		PointerShapeKnown: func(name string) bool {
+			_, ok := window.CursorByName(name)
+			return ok
+		},
+	})
 	v.c.sendsKeys, v.c.showCursor = true, true
 	v.q = newInbox(v.c, maxPending(opt), nil)
 	v.c.onResize = v.resized
@@ -296,6 +311,7 @@ func (v *View) exited(err error) {
 		return
 	}
 	v.exitd = true
+	v.cursorChanged() // the program's pointer shape and mouse end with it
 	v.out.close()
 	if !v.closed {
 		v.closed = true
@@ -434,6 +450,10 @@ func (v *View) afterWrite() {
 			v.OnTitle(t)
 		}
 	}
+	if p := s.PointerShape(); p != v.pointed {
+		v.pointed = p
+		v.cursorChanged()
+	}
 	if s.TakeBell() && v.OnBell != nil {
 		v.OnBell()
 	}
@@ -497,9 +517,23 @@ func (v *View) Arrange() { v.c.arrange() }
 // Paint draws the screen, the cursor and the input method's preedit.
 func (v *View) Paint(p *widget.Painter) { v.c.paint(p) }
 
-// Cursor is an I-beam over text, a hand over a link with Primary held,
-// and the arrow while the program takes the mouse.
+// cursorChanged has the Root read Cursor again if the pointer is over
+// the View, as the answer may differ with the pointer at rest.
+func (v *View) cursorChanged() {
+	if r := v.Root(); r != nil && v.Hovered() {
+		r.CursorChanged()
+	}
+}
+
+// Cursor is the pointer shape the program asked for (see View). Without
+// one it is an I-beam over text, a hand over a link with Primary held,
+// and the arrow on the scroll bar and while the program takes the mouse.
 func (v *View) Cursor() window.Cursor {
+	if !v.exitd {
+		if c, ok := v.c.programCursor(); ok {
+			return c
+		}
+	}
 	if v.reportsMouse(0) {
 		return window.CursorDefault
 	}
@@ -593,7 +627,8 @@ func isModKey(k window.Key) bool {
 
 // flushKitty sends a held kitty key press with the text the layout
 // typed (text, "" when no TextEvent came), and its code from that text
-// when it is one character. A keypad key keeps its own code.
+// when it is one character. A keypad key keeps its own code, and so does
+// one whose KeyLayout gave it.
 func (v *View) flushKitty(text string) {
 	k := v.kitty
 	if k == nil {
@@ -602,7 +637,7 @@ func (v *View) flushKitty(text string) {
 	v.kitty = nil
 	if text != "" {
 		k.Text = text
-		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && keys.KittyKeypadText(k.Code) == "" {
+		if r, n := utf8.DecodeRuneInString(text); n == len(text) && r != utf8.RuneError && !v.kittyLay && keys.KittyKeypadText(k.Code) == "" {
 			k.Code = unicode.ToLower(r)
 		}
 	}
@@ -625,7 +660,7 @@ func (v *View) keypadText(text string) {
 	v.kpCode[v.kpKey] = code
 	v.kpKey = window.KeyUnknown
 	if m := v.c.scr.Modes(); v.kitty == nil && m.KeyFlags&vt.KeyAllAsEscapes != 0 {
-		v.kitty, v.kittyFlg = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags
+		v.kitty, v.kittyFlg, v.kittyLay = &keys.Key{Mods: keyMods(v.kpMods)}, m.KeyFlags, false
 	}
 	if v.kitty != nil {
 		v.kitty.Code = code
@@ -679,19 +714,21 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		copyMods, pasteMods = window.ModSuper, window.ModSuper
 	}
 	page := max(1, v.c.rows-1)
+	nav := *e // Shift+Page Up on the keypad too, with Num Lock off
+	if !e.Mods.Has(window.ModNumLock) {
+		nav.Key = e.NavKey()
+	}
 	switch {
 	case e.Shortcut(copyMods, window.KeyC):
 		v.Copy()
 		return true
 	case e.Shortcut(pasteMods, window.KeyV):
-		if r := v.Root(); r != nil {
-			v.Paste(r.Clipboard())
-		}
+		clipwait.PasteText(v, false, v.Paste)
 		return true
-	case e.Shortcut(window.ModShift, window.KeyPageUp):
+	case nav.Shortcut(window.ModShift, window.KeyPageUp):
 		v.c.scrollLines(-page)
 		return true
-	case e.Shortcut(window.ModShift, window.KeyPageDown):
+	case nav.Shortcut(window.ModShift, window.KeyPageDown):
 		v.c.scrollLines(page)
 		return true
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):
@@ -712,34 +749,42 @@ func (v *View) key(e *widget.KeyEvent) bool {
 			return true
 		}
 	}
-	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && typesText(code) &&
-		!e.Mods.Has(window.ModCtrl) && !(e.Mods.Has(window.ModAlt) && !isMac) && !e.Mods.Has(window.ModSuper) {
+	char, macOption := isChar(e), isMac && e.Mods.Has(window.ModAlt)
+	mods := keyMods(e.Mods)
+	if char {
+		mods = charMods(e, macOption)
+	} else if isMac {
+		mods.Alt = false
+	}
+	if code := evdevOf(e.Key); m.KeyFlags&vt.KeyAllAsEscapes != 0 && (char || typesText(code)) &&
+		!mods.Ctrl && !mods.Alt && !mods.Super {
 		// The layout's character comes with the TextEvent: hold the
 		// press until then (or until the key's release).
-		mods := keyMods(e.Mods)
-		if isMac {
-			mods.Alt = false
+		var k keys.Key
+		if char {
+			k = charKitty(e, mods)
+		} else {
+			k = keys.KittyKey(code, mods)
+			k.Shifted, k.Base = 0, 0
+			if e.Repeat {
+				k.Event = keys.Repeat
+			}
 		}
-		k := keys.KittyKey(code, mods)
-		k.Shifted, k.Base = 0, 0
-		if e.Repeat {
-			k.Event = keys.Repeat
-		}
-		v.kitty, v.kittyFlg = &k, m.KeyFlags
+		v.kitty, v.kittyFlg, v.kittyLay = &k, m.KeyFlags, char
 		v.input()
 		v.c.clearSel()
 		return true
 	}
-	out, drop := encodeKey(e, m, isMac && e.Mods.Has(window.ModAlt))
+	out, drop := encodeKey(e, m, macOption)
 	if out == nil && !drop {
 		// Plain typing comes as a TextEvent; anything else sends
 		// nothing but is still the program's key.
-		return evdevOf(e.Key) != 0 && !isModKey(e.Key)
+		return (char || evdevOf(e.Key) != 0) && !isModKey(e.Key)
 	}
 	v.dropText = drop
 	v.input()
 	v.c.clearSel()
-	if runtime.GOOS == "windows" && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
+	if runtime.GOOS == "windows" && !char && drop && e.Mods.Has(window.ModCtrl) && e.Mods.Has(window.ModAlt) {
 		v.altGr, v.dropText = out, false
 		return true
 	}
@@ -751,6 +796,7 @@ func (v *View) key(e *widget.KeyEvent) bool {
 func (v *View) keyRelease(e *widget.KeyEvent) bool {
 	v.flushAltGr()
 	v.flushKitty("")
+	v.dropText = false // its text would have come before the release
 	v.kpKey = window.KeyUnknown
 	kp := v.kpCode[e.Key]
 	delete(v.kpCode, e.Key)
@@ -759,11 +805,14 @@ func (v *View) keyRelease(e *widget.KeyEvent) bool {
 		return false
 	}
 	code := evdevOf(e.Key)
-	if code == 0 {
+	if code == 0 && !isChar(e) {
 		return false
 	}
 	k := keys.KittyKey(code, keyMods(e.Mods))
-	k.Shifted, k.Base = 0, 0 // alternate keys are not reported (US layout only)
+	k.Shifted, k.Base = 0, 0 // not known without a KeyLayout
+	if isChar(e) {
+		k = charKitty(e, keyMods(e.Mods))
+	}
 	if kp != 0 {
 		k.Code = kp
 		if kp == keypadNav[e.Key].kitty {

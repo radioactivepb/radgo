@@ -105,7 +105,7 @@ func TestKittyFileMediaDeletesOnlyDecodedImages(t *testing.T) {
 	// ...but not when it isn't an image, or isn't named for the protocol.
 	junk := filepath.Join(dir, "tty-graphics-protocol-junk")
 	os.WriteFile(junk, []byte("not a png"), 0o600)
-	if got := sendFile(t, s, rep, "t", junk); !strings.Contains(got, "EBADPNG") {
+	if got := sendFile(t, s, rep, "t", junk); !strings.Contains(got, "EBADF") {
 		t.Errorf("junk: reply %q", got)
 	}
 	other := filepath.Join(dir, "holiday.png")
@@ -131,7 +131,7 @@ func TestKittySharedMemoryDeletedOnlyWhenValid(t *testing.T) {
 	f.Close()
 	name := filepath.Base(f.Name())
 
-	if got := sendFile(t, s, rep, "s", name); !strings.Contains(got, "EBADPNG") {
+	if got := sendFile(t, s, rep, "s", name); !strings.Contains(got, "EBADF") {
 		t.Errorf("bogus shm: reply %q", got)
 	}
 	if _, err := os.Stat(f.Name()); err != nil {

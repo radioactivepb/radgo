@@ -42,8 +42,14 @@ type CompletionItem struct {
 	// signature.
 	Detail string
 	// Text, if set, is inserted in place of Label. It is inserted as it
-	// is: snippet placeholders are not expanded.
+	// is: snippet placeholders are not expanded (see Snippet).
 	Text string
+	// Snippet, if set, is inserted in place of Text and Label, with its
+	// tab stops, as InsertSnippet does: a language server's snippet,
+	// parsed.
+	//
+	// Experimental: new in 0.6.
+	Snippet *Snippet
 	// Filter, if set, is matched against the typed word in place of
 	// Label.
 	Filter string
@@ -71,6 +77,9 @@ type codeComp struct {
 	list         *List
 	layer        *Layer
 	m            *fuzzy.Matcher
+	choice       bool      // the items are a snippet stop's choices
+	stop         string    // choices: the stop's text when the list opened
+	moved        bool      // the user has moved the highlight
 	guard        codeGuard // the word and the ranges the items replace
 	recheck      bool      // checkCompletions is posted
 }
@@ -182,7 +191,10 @@ func (c *CodeEditor) Complete() {
 // open. Once any of that has happened no item is inserted: the key that
 // would have taken one goes to the editor. Up, Down, Page Up and Page
 // Down choose an item; Enter, Tab or a click inserts it; Escape closes
-// the list. Items past the 5000th are dropped.
+// the list. While a snippet's stops are being filled in, Tab goes to the
+// next stop instead of taking from a list that opened by itself; after
+// Ctrl+Space, or once the arrows have moved the highlight, Tab takes the
+// item. Items past the 5000th are dropped.
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	c.flush()
 	if len(items) == 0 {
@@ -224,6 +236,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 		cp = c.newCompletions()
 	}
 	cp.items, cp.word, cp.query, cp.hits = items, c.wordStart(offset), "", nil
+	cp.choice = false
 	cp.starts, cp.ends = make([]int, len(items)), make([]int, len(items))
 	for i, it := range items {
 		cp.starts[i] = -1
@@ -416,6 +429,17 @@ func (c *CodeEditor) checkCompletions() {
 		return
 	}
 	c.flush()
+	if cp.choice {
+		// A choice replaces the stop's whole text, which must not have
+		// taken in a program's since (#469).
+		if !c.choiceStands() || c.SelectedText() != cp.stop {
+			c.CloseCompletions()
+			return
+		}
+		cp.word = c.snip.spans[c.snip.prim].start
+		c.placeCompletions()
+		return
+	}
 	p := c.caret.Offset()
 	if c.hasSelection() || c.readOnly || cp.guard.lost(p) || p < cp.word || p-cp.word > codeWordReach ||
 		c.buf.LineOf(p) != c.buf.LineOf(cp.word) || !codeAllWord(c.slice(cp.word, p)) {
@@ -440,6 +464,7 @@ func (c *CodeEditor) typedForCompletion(s string) {
 		}
 		c.CloseCompletions()
 	}
+	c.compByKey = false // a list from here on opens by itself
 	last, _ := utf8.DecodeLastRuneInString(s)
 	if last != utf8.RuneError && strings.ContainsRune(c.CompleteOn, last) {
 		c.Complete()
@@ -459,7 +484,10 @@ func (c *CodeEditor) typedForCompletion(s string) {
 // match.
 func (c *CodeEditor) refilterCompletions(force bool) bool {
 	cp := c.comp
-	q := c.slice(cp.word, c.caret.Offset())
+	q := ""
+	if !cp.choice { // choices are all offered
+		q = c.slice(cp.word, c.caret.Offset())
+	}
 	if !force && q == cp.query && cp.hits != nil {
 		return true
 	}
@@ -496,6 +524,7 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 	l.RowHeight = c.lineH() + 6
 	l.SetCount(len(cp.hits))
 	l.Select(0)
+	cp.moved = false
 	h := float64(min(len(cp.hits), codeCompRows)) * l.RowHeight
 	cols := 16
 	for _, i := range cp.hits[:min(len(cp.hits), codeCompWidthN)] {
@@ -522,9 +551,14 @@ func (c *CodeEditor) placeCompletions() {
 		return
 	}
 	ln := c.buf.LineOf(cp.word)
+	if c.lineHidden(ln) {
+		return // folding closes the list
+	}
 	ox, oy := c.origin()
 	wr := c.WindowRect()
-	a := gfx.Rect{X: wr.X + ox + c.caretX(ln, cp.word) - c.Theme().Padding, Y: wr.Y + oy + float64(ln)*c.lineH(), W: 1, H: c.lineH()}
+	r := c.row(ln)
+	x := r.caretAt(r.leftEdge(c.lineByte(r, ln, cp.word))) // under the word, past a hint before it
+	a := gfx.Rect{X: wr.X + ox + x - c.Theme().Padding, Y: wr.Y + oy + c.lineTop(ln), W: 1, H: c.lineH()}
 	l := cp.layer
 	if l.Anchor == a {
 		return
@@ -547,6 +581,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	if e.Key == window.KeySpace && m == window.ModCtrl && c.OnComplete != nil {
+		c.compByKey = true
 		c.Complete()
 		return true
 	}
@@ -557,6 +592,16 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	l := cp.list
 	cur, n := max(0, l.SelectedIndex()), len(cp.hits)
+	// Tab means "next stop" in a snippet: a list that opened on its own
+	// must not take it and insert something not asked for, such as an
+	// item that adds an import.
+	if e.Key == window.KeyTab && c.snip != nil && !cp.choice && !cp.moved && !c.compByKey {
+		return false // for snippetKey, which closes the list
+	}
+	switch e.Key {
+	case window.KeyUp, window.KeyDown, window.KeyPageUp, window.KeyPageDown:
+		cp.moved = true
+	}
 	switch e.Key {
 	case window.KeyUp:
 		l.Select((cur - 1 + n) % n)
@@ -590,6 +635,10 @@ func (c *CodeEditor) acceptCompletion(i int) {
 		return
 	}
 	it := cp.items[k]
+	if cp.choice {
+		c.acceptChoice(it.Label)
+		return
+	}
 	p := c.caret.Offset()
 	a, b := cp.word, p
 	if s := cp.starts[k]; s >= 0 {
@@ -603,13 +652,22 @@ func (c *CodeEditor) acceptCompletion(i int) {
 	if c.readOnly {
 		return
 	}
-	c.buf.Seal()
-	if a == b && s == "" {
-		return
+	if it.Snippet != nil {
+		c.InsertSnippet(a, b, *it.Snippet)
+	} else {
+		c.buf.Seal()
+		if a == b && s == "" {
+			return
+		}
+		a, s = c.snippetTrim(a, b, c.lineBreaks(s))
+		if a == b && s == "" {
+			c.anchor.Set(b) // all of it stood there
+			c.caret.Set(b)
+		}
+		c.replace(a, b, s)
+		c.buf.Seal()
+		c.sync(true)
 	}
-	c.replace(a, b, c.lineBreaks(s))
-	c.buf.Seal()
-	c.sync(true)
 	if c.OnCompleted != nil {
 		c.OnCompleted(it)
 	}

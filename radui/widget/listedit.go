@@ -37,12 +37,19 @@ type listEdit struct {
 	// it without asking OnEdit again, and OnEdit's answer stands.
 	committing *TextField
 
-	ahead   string    // the letters typed so far, folded to lower case
-	aheadAt time.Time // when the last one came
+	typeSearch // the type-ahead search
 
 	slowRow    int    // the row a press may start a slow-click rename on, or -1
 	slowCancel func() // cancels the pending slow-click rename
 	freshFocus bool   // the list took the focus and no press or key came since
+}
+
+// typeSearch is a type-ahead search under way. List (and the widgets
+// built on it), GridView and Dropdown search with it, so they share its
+// pause and its matching.
+type typeSearch struct {
+	ahead   string    // the letters typed so far, folded to lower case
+	aheadAt time.Time // when the last one came
 }
 
 // editHost is the widget inline rename and type-ahead serve: a List
@@ -288,8 +295,14 @@ func (le *listEdit) event(h editHost, e Event) bool {
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 		if le.field != nil {
 			// Keys the editor left alone (Up, Down, Page Up) must not
-			// move the items under it. Tab and shortcuts go on.
-			return e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+			// move the items under it. Tab and shortcuts go on. A keypad
+			// key that navigates goes to the editor as that key, as it is
+			// used up here.
+			used := e.Key != window.KeyTab && m&(window.ModCtrl|window.ModAlt|window.ModSuper) == 0
+			if n := e.navEvent(); used && n != nil {
+				le.field.Event(n)
+			}
+			return used
 		}
 		if c := h.editCursor(); e.Key == window.KeyF2 && m == 0 && h.editRename() != nil && c < h.editCount() {
 			return le.begin(h, c)
@@ -309,62 +322,82 @@ func (le *listEdit) event(h editHost, e Event) bool {
 }
 
 // typingAhead reports whether a type-ahead search is under way, in
-// which a space is part of the search, not a toggle.
-func (le *listEdit) typingAhead(r *Root) bool {
-	if le.ahead == "" {
+// which a space is part of the search, not a toggle or a click.
+func (ts *typeSearch) typingAhead(r *Root) bool {
+	if ts.ahead == "" {
 		return false
 	}
-	now := le.aheadAt
+	now := ts.aheadAt
 	if r != nil {
 		now = r.now()
 	}
-	return now.Sub(le.aheadAt) <= typeAheadPause
+	return now.Sub(ts.aheadAt) <= typeAheadPause
 }
 
-// typeAhead moves the selection to the next item whose label starts
-// with the letters typed so far, and reports whether it used s. Typing
-// the same letter again steps through the items that start with it.
-// When no item matches, s is not used (it goes on to the host's
-// parents, as before type-ahead) and the search is left as it was.
-func (le *listEdit) typeAhead(h editHost, s string) bool {
-	n := h.editCount()
-	if h.editNoTypeAhead() || n == 0 || !h.editHasLabels() || s == "" {
-		return false
+// next adds s to the search and returns the item of n to go to from
+// item cur (-1 for none): the next one whose label starts with the
+// letters typed so far. Typing the same letter again steps through the
+// items that start with it. When no item matches, it returns -1 and the
+// search is left as it was. Items skip (which may be nil) reports are
+// passed over.
+func (ts *typeSearch) next(r *Root, s string, n, cur int, label func(int) string, skip func(int) bool) int {
+	if n == 0 || s == "" {
+		return -1
 	}
 	now := time.Now()
-	if r := h.WidgetBase().root; r != nil {
+	if r != nil {
 		now = r.now()
 	}
-	if now.Sub(le.aheadAt) > typeAheadPause {
-		le.ahead = ""
+	if now.Sub(ts.aheadAt) > typeAheadPause {
+		ts.ahead = ""
 	}
-	if le.ahead == "" && s == " " {
-		return false // a space starts no search
+	if ts.ahead == "" && s == " " {
+		return -1 // a space starts no search
 	}
-	prevAhead, prevAt := le.ahead, le.aheadAt
-	le.aheadAt = now
-	le.ahead += s
-	cur := h.editCursor()
-	prefix, from := le.ahead, cur
+	if cur < 0 || cur >= n {
+		cur = -1
+	}
+	prevAhead, prevAt := ts.ahead, ts.aheadAt
+	ts.aheadAt = now
+	ts.ahead += s
+	prefix, from := ts.ahead, max(cur, 0)
 	if first, w := utf8.DecodeRuneInString(prefix); len(prefix) == w || sameRunes(prefix, first) {
 		// A new search, or one letter typed again: the next match
 		// after the cursor.
 		prefix, from = prefix[:w], cur+1
-		le.ahead = prefix // "bbe" after stepping through the b's is "be"
+		ts.ahead = prefix // "bbe" after stepping through the b's is "be"
 	}
-	skip, _ := h.(editSkipper)
 	for k := range n {
 		i := (from + k) % n
-		if skip != nil && skip.editSkip(i) {
+		if skip != nil && skip(i) {
 			continue
 		}
-		if hasFoldPrefix(h.editLabel(i), prefix) {
-			h.editSelect(i)
-			return true
+		if hasFoldPrefix(label(i), prefix) {
+			return i
 		}
 	}
-	le.ahead, le.aheadAt = prevAhead, prevAt
-	return false
+	ts.ahead, ts.aheadAt = prevAhead, prevAt
+	return -1
+}
+
+// typeAhead moves the selection to the next item whose label starts
+// with the letters typed so far, and reports whether it used s. When no
+// item matches, s is not used: it goes on to the host's parents, as
+// before type-ahead.
+func (le *listEdit) typeAhead(h editHost, s string) bool {
+	if h.editNoTypeAhead() || h.editCount() == 0 || !h.editHasLabels() {
+		return false
+	}
+	var skip func(int) bool
+	if k, ok := h.(editSkipper); ok {
+		skip = k.editSkip
+	}
+	i := le.next(h.WidgetBase().root, s, h.editCount(), h.editCursor(), h.editLabel, skip)
+	if i < 0 {
+		return false
+	}
+	h.editSelect(i)
+	return true
 }
 
 // List's editHost.

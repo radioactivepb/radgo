@@ -185,3 +185,40 @@ func TestResolvedDisabledAction(t *testing.T) {
 		})
 	}
 }
+
+// A snippet item's import that came with the list is made once, where it
+// belongs, though resolving the item gives it again or fails, and the
+// signature still shows in the call the snippet leaves the caret in.
+func TestSnippetCompletionImport(t *testing.T) {
+	for name, resolve := range map[string]func(json.RawMessage) (any, error){
+		"echoed": func(p json.RawMessage) (any, error) { return p, nil },
+		"failed": func(json.RawMessage) (any, error) {
+			return nil, &jsonrpc.Error{Code: -32801, Message: "content modified"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := snippetItem("g(${1:a}) {\n\t$0\n}")
+			item[0].(map[string]any)["additionalTextEdits"] = []any{
+				map[string]any{"range": rng(0, 0, 0, 0), "newText": "import \"x\"\n"},
+				// Below the snippet, so that edits placed in the text with
+				// it in go wrong.
+				map[string]any{"range": rng(3, 0, 3, 0), "newText": "// added\n"},
+			}
+			h, ed, b, _ := viewSetup(t, "func f() {\n\t\n}\n// end\n", nil, &Options{NoFolding: true}, func(f *fake) {
+				f.answer("textDocument/completion", item)
+				f.handle("completionItem/resolve", resolve)
+				f.answer("textDocument/signatureHelp", map[string]any{"signatures": []any{map[string]any{"label": "g(sig)"}}})
+			})
+			ed.UseTabs = true
+			complete(t, h, ed, b, "fo")
+			until(t, h, "signature help", func() bool { return ed.InfoShown(SigInfo) && treeHas(h, "sig") })
+			settleFrames(h)
+			if want := "import \"x\"\nfunc f() {\n\tg(a) {\n\t\t\n\t}\n}\n// added\n// end\n"; ed.Text() != want {
+				t.Errorf("text %q, want %q", ed.Text(), want)
+			}
+			if !ed.SnippetActive() || ed.SelectedText() != "a" {
+				t.Errorf("snippet %v, selected %q", ed.SnippetActive(), ed.SelectedText())
+			}
+		})
+	}
+}

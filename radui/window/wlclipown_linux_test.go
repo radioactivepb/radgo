@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
@@ -270,5 +271,36 @@ func TestWaylandTextEncodings(t *testing.T) {
 		wantClip(t, "clipboard "+tc.mime, f.a.Clipboard, tc.want)
 		f.other(true, tc.mime, tc.sent)
 		wantClip(t, "primary "+tc.mime, f.a.PrimarySelection, tc.want)
+	}
+}
+
+// RequestClipboard gives UTF-8 too, and reads the selection after a
+// refused copy (#439).
+func TestWaylandRequestAfterRefusal(t *testing.T) {
+	f := newWlSelFake(t)
+	w := f.a.be.(*wlBackend).kbFocus.w
+	for _, primary := range []bool{false, true} {
+		f.setRefuse(true)
+		f.a.SetClipboard("mine")
+		f.a.SetPrimarySelection("mine")
+		f.settle()
+		for _, tc := range []struct{ mime, sent, want string }{
+			{"STRING", "caf\xe9", "café"},
+			{MimeText, "caf\xe9 ok", "caf\uFFFD ok"},
+		} {
+			f.other(primary, tc.mime, tc.sent)
+			w.RequestClipboard(ClipboardRequest{Primary: primary})
+			var got *ClipboardEvent
+			for end := time.Now().Add(5 * time.Second); got == nil && time.Now().Before(end); {
+				for e := range f.a.PollTimeout(10 * time.Millisecond) {
+					if ce, ok := e.(ClipboardEvent); ok {
+						got = &ce
+					}
+				}
+			}
+			if got == nil || got.Err != nil || string(got.Data) != tc.want {
+				t.Errorf("primary %v, %s: %+v, want %q", primary, tc.mime, got, tc.want)
+			}
+		}
 	}
 }

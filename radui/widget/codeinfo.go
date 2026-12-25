@@ -81,7 +81,8 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int {
 // OffsetRect returns the rectangle of the character at off, in window
 // coordinates (not the editor's, which OffsetAt takes), one line high; at
 // the end of a line it is one cell wide.
-// It is empty while the editor has no theme (is not in a Root).
+// It is empty while the editor has no theme (is not in a Root). For an
+// offset in folded lines it is the fold's "…".
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	if c.Theme() == nil {
 		return gfx.Rect{}
@@ -89,18 +90,24 @@ func (c *CodeEditor) OffsetRect(off int) gfx.Rect {
 	c.flush()
 	off = c.runeOff(c.clampOff(off))
 	ln := c.buf.LineOf(off)
+	if c.lineHidden(ln) {
+		m := c.foldMark(c.shownLine(ln))
+		wr := c.WindowRect()
+		return gfx.Rect{X: wr.X + m.X, Y: wr.Y + m.Y - 2, W: m.W, H: c.lineH()}
+	}
 	ox, oy := c.origin()
 	x := c.caretX(ln, off)
 	w := c.cellW()
 	if end := c.buf.LineEnd(ln); off < end {
 		_, n := c.buf.RuneAt(off)
-		if x2 := c.caretX(ln, off+n); x2 != x {
-			w = math.Abs(x2 - x)
-			x = min(x, x2)
+		r := c.row(ln)
+		x1, x2 := c.spanX(r, ln, off, off+n) // the character, without hints
+		if x2 != x1 {
+			w, x = math.Abs(x2-x1), min(x1, x2)
 		}
 	}
 	wr := c.WindowRect()
-	return gfx.Rect{X: wr.X + ox + x, Y: wr.Y + oy + float64(ln)*c.lineH(), W: w, H: c.lineH()}
+	return gfx.Rect{X: wr.X + ox + x, Y: wr.Y + oy + c.lineTop(ln), W: w, H: c.lineH()}
 }
 
 // textAt returns the offset of the character under p, in the editor's
@@ -111,8 +118,11 @@ func (c *CodeEditor) textAt(p gfx.Point) (off int, ok bool) {
 		return 0, false
 	}
 	_, oy := c.origin()
-	ln := int(math.Floor((p.Y - oy) / c.lineH()))
-	if ln < 0 || ln >= c.buf.LineCount() {
+	ln, ok := c.rowAt(p.Y - oy)
+	if !ok {
+		return 0, false
+	}
+	if _, ok := c.hintUnder(p); ok {
 		return 0, false
 	}
 	off = c.offsetAt(p)

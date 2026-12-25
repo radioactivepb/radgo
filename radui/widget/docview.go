@@ -3,7 +3,9 @@ package widget
 import (
 	"context"
 	"image"
+	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,6 +90,11 @@ type Block struct {
 // Set the hooks before SetBlocks (or call Rebuild after changing
 // LoadImage, Highlight or Custom); OnLink and OnTask may change at any
 // time.
+//
+// Screen readers get a list as a list of items. An item and its first
+// paragraph are one node, read with the marker ("bullet, first item") and
+// saying its place in the list; links, a nested list and further blocks
+// are under it, and a task's checkbox keeps a node of its own.
 //
 // Make one with NewDocView; the zero DocView is not usable.
 type DocView struct {
@@ -888,7 +895,7 @@ func (d *DocView) list(b *Block) Widget {
 	if b.Tight {
 		gap = 0.3
 	}
-	items := &docColumn{gapEm: gap}
+	items := &docColumn{gapEm: gap, list: true}
 	items.Axis = Vertical
 	digits := len(strconv.Itoa(max(b.Start, 0) + len(b.Children)))
 	depth := d.listLevel
@@ -933,8 +940,13 @@ func (d *DocView) list(b *Block) Widget {
 		}
 		e.w = body
 		d.addBuilt(e)
-		row := &docItem{marker: marker, body: body, digits: digits, ordered: b.Ordered, task: it.Task}
+		row := &docItem{marker: marker, body: body, digits: digits, ordered: b.Ordered, task: it.Task,
+			pos: i + 1, count: len(b.Children)}
 		row.SetChildren(marker, body)
+		marker.WidgetBase().accItem = row
+		if col, ok := body.(*docColumn); ok && len(col.children) > 0 {
+			col.children[0].WidgetBase().accItem = row
+		}
 		rows = append(rows, row)
 	}
 	items.SetChildren(rows...)
@@ -1125,11 +1137,21 @@ func (d *DocView) WidgetFor(b *Block) Widget {
 	return nil
 }
 
-// docColumn is a vertical run of blocks inside a quote or list.
+// docColumn is a vertical run of blocks inside a quote or list, or, with
+// list set, the items of a list.
 type docColumn struct {
 	Flex
 	gapEm float64
 	kinds []BlockKind
+	list  bool
+}
+
+// Access describes a list's column to assistive technology (Accessible):
+// a list. Other columns have no node.
+func (c *docColumn) Access(ac *AccessContext) {
+	if c.list {
+		ac.Node.Role = a11y.RoleList
+	}
 }
 
 // ThemeChanged recomputes the spacing between the column's blocks from the
@@ -1253,6 +1275,7 @@ type docItem struct {
 	marker, body  Widget
 	digits        int
 	ordered, task bool
+	pos, count    int // the item is pos of count in its list, from 1
 }
 
 // stringsChanged names a task's checkbox from the Root's Strings.
@@ -1295,4 +1318,146 @@ func (it *docItem) Arrange() {
 	}
 	it.marker.WidgetBase().SetRect(gfx.Rect{X: x, Y: y, W: ms.W, H: ms.H})
 	it.body.WidgetBase().SetRect(gfx.Rect{X: mw + gap, W: max(0, it.rect.W-mw-gap), H: it.rect.H})
+}
+
+// The accessibility of a list item: one node, a11y.RoleListItem, for the
+// marker and the first paragraph together, so that a screen reader reads
+// "bullet, first item" in one stop (#300). The paragraph's links and
+// pictures are that node's children, as are the item's other blocks, a
+// nested list among them. A task's checkbox is a control and keeps its
+// own node. An item that does not begin with a paragraph has only its
+// marker as its text.
+
+// lead is the paragraph the item's node reads, or nil.
+func (it *docItem) lead() *RichText {
+	col, ok := it.body.(*docColumn)
+	if !ok || len(col.children) == 0 || len(col.kinds) == 0 || col.kinds[0] != BlockParagraph || !accPlain(col) {
+		return nil
+	}
+	t, ok := col.children[0].(*RichText)
+	if !ok || t.HeadingLevel > 0 || !accPlain(t) {
+		return nil
+	}
+	return t
+}
+
+// accPlain reports whether nothing was set on w that needs a node of its
+// own to say: a name, a tooltip, focus or a state.
+func accPlain(w Widget) bool {
+	b := w.WidgetBase()
+	return !b.hidden && !b.disabled && !b.focusable && b.Label == "" && b.Tooltip == "" && !b.accBusy && !b.accInvalid
+}
+
+// merged reports whether the item's node says what w would, so that w
+// gets none of its own.
+func (it *docItem) merged(w Widget) bool {
+	if w == it.marker {
+		return !it.task
+	}
+	t := it.lead()
+	return t != nil && w == Widget(t)
+}
+
+// prefix is what the item's node reads before the paragraph: the marker
+// and a space. A task has its checkbox instead.
+func (it *docItem) prefix() string {
+	if l, ok := it.marker.(*Label); ok && !it.task {
+		return l.text + " "
+	}
+	return ""
+}
+
+// Access describes the list item to assistive technology (Accessible):
+// its marker and first paragraph, and where in its list it is.
+func (it *docItem) Access(c *AccessContext) {
+	n := c.Node
+	prefix := it.prefix()
+	if t := it.lead(); t != nil {
+		// The paragraph describes itself into the item's node, where it
+		// is, and its links get IDs under the item's.
+		sub := *c
+		body, r := it.body.WidgetBase().rect, t.rect
+		sub.origin = gfx.Point{X: c.origin.X + body.X + r.X, Y: c.origin.Y + body.Y + r.Y}
+		t.Access(&sub)
+		c.virtual = sub.virtual
+		if prefix != "" && n.Text != nil {
+			marker := moved(it.marker.WidgetBase().rect, c.origin.X, c.origin.Y)
+			n.Text = prefixText(n.Text, prefix, marker)
+			n.Name = n.Text.Value
+		}
+	} else {
+		// A Text here too, as it tells a document's list from one to pick
+		// from, which macOS shows as a table.
+		n.Name = strings.TrimSpace(prefix)
+		tx := &a11y.Text{Runs: []a11y.TextRun{}}
+		if n.Name != "" {
+			if r := moved(it.marker.WidgetBase().rect, c.origin.X, c.origin.Y); !r.Intersect(c.clip).Empty() {
+				end := gfx.Rect{X: r.X + r.W, Y: r.Y, H: r.H}
+				tx.Lines = []a11y.TextLine{{Bounds: end, X: []float64{end.X}}}
+				tx = prefixText(tx, n.Name, r)
+			} else {
+				tx.Value = n.Name
+			}
+		}
+		n.Text, n.Refuses = tx, a11y.KindsOf(a11y.SetSelection)
+	}
+	n.Role, n.Level = a11y.RoleListItem, 0
+	n.Row, n.Rows = it.pos, it.count
+}
+
+// AccessRequest follows a link in the item's first paragraph, or selects
+// its text (AccessActor).
+func (it *docItem) AccessRequest(key int, r a11y.Request) bool {
+	t := it.lead()
+	if t == nil {
+		return false
+	}
+	if key == -1 && r.Kind == a11y.SetSelection {
+		// The marker cannot be selected.
+		n := len(it.prefix())
+		r.Start, r.End = max(0, r.Start-n), max(0, r.End-n)
+	}
+	return t.AccessRequest(key, r)
+}
+
+// prefixText is tx with prefix, a marker drawn at marker (window
+// coordinates) and mostly a space, before it. tx is not changed: its
+// slices are kept by the paragraph.
+func prefixText(tx *a11y.Text, prefix string, marker gfx.Rect) *a11y.Text {
+	p := len(prefix)
+	out := *tx
+	out.Value = prefix + tx.Value
+	out.Caret, out.SelStart, out.SelEnd = tx.Caret+p, tx.SelStart+p, tx.SelEnd+p
+	out.Runs = slices.Clone(tx.Runs)
+	for i := range out.Runs {
+		out.Runs[i].Start += p
+		out.Runs[i].End += p
+	}
+	out.Lines = slices.Clone(tx.Lines)
+	for i := range out.Lines {
+		l := &out.Lines[i]
+		first := l.Start == 0
+		l.Start += p
+		l.End += p
+		if !first || l.XStart != 0 {
+			if l.XStart > 0 {
+				l.XStart += p
+			}
+			continue
+		}
+		// The first line begins with the marker.
+		l.Start = 0
+		xs := make([]float64, p, p+len(l.X))
+		for k := range xs {
+			xs[k] = math.NaN() // inside a character
+		}
+		runes, k := float64(utf8.RuneCountInString(prefix)-1), 0
+		for at := range prefix {
+			xs[at] = marker.X + marker.W*float64(k)/max(runes, 1)
+			k++
+		}
+		l.X = append(xs, l.X...)
+		l.Bounds = union(marker, l.Bounds)
+	}
+	return &out
 }

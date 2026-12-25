@@ -20,7 +20,9 @@ import (
 //
 // Make one with OpenAccess or StartAccess, add roots with Add, and call
 // Close when done; whoever made the Access closes it (RunWith does not
-// close an Access it was given). Use it on the UI goroutine, the one
+// close an Access it was given). When the accessibility bus goes away
+// (a11y.Adapter.Done, Linux), no more trees are built or sent; Access
+// does not reconnect, and Err stays nil. Use it on the UI goroutine, the one
 // that polls the app; only Err may be called from any goroutine. The
 // adapter's own callbacks never call into Access: they only post events.
 //
@@ -178,7 +180,9 @@ func (a *Access) Err() error {
 // Access by itself when its window closes: at once when Root.Step
 // closes it on a close request, else (the app closed the window
 // itself) at the root's next Step(nil), which Run calls every turn.
-// After Close, and on a nil *Access, Add does nothing.
+// After Close, and on a nil *Access, Add does nothing. A Root without a
+// window (NewDialogRoot) is not shown to assistive technologies itself;
+// its dialog windows are.
 func (a *Access) Add(r *Root) {
 	if a == nil || a.isClosed() || r.acc == a {
 		return
@@ -270,8 +274,10 @@ func (a *Access) sync(r *Root) {
 	said := r.announced
 	r.announced = nil
 	ad := a.adapter()
-	if ad == nil || !ad.Active() {
-		return // nobody listens: announcements are dropped
+	if ad == nil || !ad.Active() || r.windowless() {
+		// Nobody listens, or r has no window to show: announcements are
+		// dropped. Its dialog windows' Roots join a on their own.
+		return
 	}
 	var cells, more bool
 	if a11ycells.Want != nil {

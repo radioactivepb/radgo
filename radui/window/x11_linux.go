@@ -81,6 +81,10 @@ type x11Backend struct {
 	xiPress uint16 // the master of the latest XI2 button press, or 0
 	xiGrab  uint16 // the master grabbed for a popup
 	scroll  x11.Scroller
+	clock   msClock // of scroll events
+	// xiScrolls is the latest smooth scroll reported of each device, by
+	// its source id, until its end.
+	xiScrolls map[uint16]xiScroll
 	// xiQuery is xi.QueryDevice; tests replace it, since Xvfb's devices
 	// have no scroll valuators.
 	xiQuery func(id uint16) ([]x11.DeviceInfo, error)
@@ -272,6 +276,9 @@ func (b *x11Backend) init() error {
 	}
 	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11], as[12], as[13], as[14]}
 	b.detectable = c.EnableDetectableAutoRepeat()
+	if err := c.SelectXKBMapEvents(); err != nil {
+		return err
+	}
 	if err := b.loadKeymap(); err != nil {
 		return err
 	}
@@ -333,6 +340,9 @@ func (b *x11Backend) loadKeymap() error {
 		return err
 	}
 	b.keys = newX11Keymap(km.MinKeycode, km.PerCode, km.Syms, mm)
+	// Without XKB, or with a reply that cannot be read, the core mapping
+	// is all there is.
+	b.keys.xmap, _ = b.c.GetXKBMap()
 	return nil
 }
 
@@ -517,25 +527,30 @@ func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 // serving other clients' selection requests (pumpWaiting); input and
 // other events wait for the next Poll.
 func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
+	if text, ok := c.kept(sel, primary); ok || sel == nil {
+		return text, ok
+	}
+	text, err := sel.Get(primary)
+	return text, err == nil
+}
+
+// kept returns the text kept in the app, forgetting it once another
+// client has taken the selection.
+func (c *x11Clip) kept(sel x11Selection, primary bool) (string, bool) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	if sel == nil {
-		return c.text[i], c.has[i]
-	}
-	if c.has[i] {
+	if sel != nil && c.has[i] {
 		// The text kept in the app holds until another client takes
 		// the selection. Our own selection window counts as no other
 		// client: when the owner query failed in set, c.owner is 0 even
 		// though we may still own the selection with older text.
-		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] || owner == sel.Window() {
-			return c.text[i], true
+		if owner, err := sel.Owner(primary); err == nil && owner != c.owner[i] && owner != sel.Window() {
+			c.text[i], c.has[i] = "", false
 		}
-		c.text[i], c.has[i] = "", false
 	}
-	text, err := sel.Get(primary)
-	return text, err == nil
+	return c.text[i], c.has[i]
 }
 
 // --- windows ---
@@ -596,11 +611,14 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
 	}
 	ww.sendSizeHints()
-	if o.CustomTitleBar {
-		ww.setNoDecorations()
+	if w.customTitle || w.undecorated {
+		ww.setDecorations(false)
 	}
 	if o.Owner != nil {
 		ww.setOwned(o.Owner, w.modal, w.tool)
+	}
+	if o.Maximized {
+		ww.startMaximized()
 	}
 	if err := c.MapWindow(id); err != nil {
 		return nil, err
@@ -683,6 +701,13 @@ func (ww *x11Window) setMaximized(on bool) {
 	ww.sendState(on, ww.b.atoms.netWMStateMaxH, ww.b.atoms.netWMStateMaxV)
 }
 
+// startMaximized puts the maximized states into _NET_WM_STATE before the
+// window is first mapped (EWMH), beside those that setOwned set.
+func (ww *x11Window) startMaximized() {
+	at := ww.b.atoms
+	ww.b.c.ChangeProperty32(ww.id, at.netWMState, x11.AtomAtom, ww.keepModal([]uint32{at.netWMStateMaxH, at.netWMStateMaxV})...)
+}
+
 func (ww *x11Window) setFullscreen(on bool) {
 	ww.sendState(on, ww.b.atoms.netWMStateFullscreen, 0)
 }
@@ -715,6 +740,7 @@ func (ww *x11Window) readState() {
 	}
 	ww.maximized = mh && mv
 	ww.w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscr})
+	ww.w.setSuspended(ww.hidden)
 }
 
 func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
@@ -1016,12 +1042,22 @@ func (ww *x11Window) setCursor(c Cursor) {
 
 // The glyphs of the core "cursor" font for each Cursor: the XC_ names
 // of X11/cursorfont.h are in x11cursor_linux_test.go. CursorNotAllowed is
-// XC_circle, the font having no crossed circle. Cursor themes (Xcursor)
-// are issue #35.
+// XC_circle, the font having no crossed circle. A shape with no glyph (0)
+// shows its fallback's. Cursor themes (Xcursor) are issue #35.
 var x11CursorGlyphs = [...]uint16{
 	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
 	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
 	CursorResizeNS: 116, CursorResizeNESW: 12, CursorResizeNWSE: 14,
+	CursorHelp: 92, CursorCell: 90, CursorGrab: 58,
+	CursorResizeN: 138, CursorResizeE: 96, CursorResizeS: 16, CursorResizeW: 70,
+	CursorResizeNE: 136, CursorResizeNW: 134, CursorResizeSE: 14, CursorResizeSW: 12,
+}
+
+// x11Glyph is the cursor font glyph that shows c.
+func x11Glyph(c Cursor) uint16 {
+	return x11CursorGlyphs[resolveCursor(c, func(c Cursor) bool {
+		return int(c) < len(x11CursorGlyphs) && x11CursorGlyphs[c] != 0
+	})]
 }
 
 func (b *x11Backend) applyCursor(ww *x11Window) {
@@ -1069,7 +1105,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		b.c.FreePixmap(pix)
 		return id
 	}
-	if int(c) >= len(x11CursorGlyphs) || b.noCursorFont {
+	if b.noCursorFont {
 		return 0
 	}
 	if b.cursorFont == 0 {
@@ -1090,7 +1126,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 	if err != nil {
 		return 0
 	}
-	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
+	b.c.CreateGlyphCursor(id, b.cursorFont, x11Glyph(c))
 	return id
 }
 
@@ -1147,6 +1183,13 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		}
 		if code == x11.EvMappingNotify {
 			if ev[4] != 2 { // keyboard or modifier mapping, not the pointer's
+				b.loadKeymap()
+			}
+			continue
+		}
+		if b.c.IsXKBMapEvent(ev) {
+			// A new layout sends several: read the map once for a run.
+			if i+1 == len(evs) || !b.c.IsXKBMapEvent(evs[i+1]) {
 				b.loadKeymap()
 			}
 			continue
@@ -1490,7 +1533,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 			case 7:
 				dx = 1
 			}
-			b.app.push(ScrollEvent{ww.w, dx, dy, false, x, y, mods})
+			b.app.push(ScrollEvent{Window: ww.w, DX: dx, DY: dy, X: x, Y: y, Mods: mods, Time: b.clock.at(ie.Time)})
 		}
 		return
 	case 8:
@@ -1628,14 +1671,17 @@ func (b *x11Backend) keyLocal(ww *x11Window, kc uint8, state uint16, pressed, re
 	if kc >= 8 {
 		code = uint32(kc) - 8
 	}
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
+	b.app.push(KeyEvent{Window: ww.w, Key: b.keys.key(kc, state), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods,
+		Layout: b.keys.layout(kc, state, pressed)})
 	if !pressed || xkb.IsModifier(base) {
 		return
 	}
-	if mods&(ModCtrl|ModAlt|ModSuper) != 0 {
-		return // a shortcut, not text
-	}
 	sym := b.keys.lookup(kc, state)
+	// Ctrl, Alt and Super make a shortcut, not text, unless the key types
+	// something else without them: the layout then chooses with them.
+	if mods&(ModCtrl|ModAlt|ModSuper) != 0 && sym == b.keys.lookup(kc, state&^(x11Control|b.keys.alt|b.keys.super)) {
+		return
+	}
 	text := ""
 	if !repeat || !b.compose.Active() {
 		switch res, s := b.compose.Feed(sym); res {

@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"debug/pe"
 	"errors"
@@ -25,8 +26,6 @@ import (
 // WindowsInstallerOptions configure [Builder.WindowsInstaller]. The zero
 // value installs the program alone, with the app's icons, and is not
 // signed.
-//
-// Experimental: new in 0.4.
 type WindowsInstallerOptions struct {
 	// Icons are the setup program's icon, as PNG or ICO files (see
 	// WinResources.Icons), relative to the project root. Nil means
@@ -58,6 +57,10 @@ type WindowsInstallerOptions struct {
 	// holds after a change to a radgo that a replace line or go.work
 	// points to.
 	Sign func(ctx context.Context, r *Run, file string) error
+	// Programs are further Exe steps whose programs are installed beside
+	// the main one, signed like it. Each must be built for the same
+	// Windows targets. They get no Start menu entry.
+	Programs []*Step
 }
 
 // The name of the uninstaller in the install folder.
@@ -95,8 +98,6 @@ func main() { setup.Main() }
 // target, and like [Builder.Step]. An App.ID, App.Name or version that
 // app/install would refuse makes [Builder.Run] fail when the step is to
 // run.
-//
-// Experimental: new in 0.4.
 func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step {
 	o := WindowsInstallerOptions{}
 	if opt != nil {
@@ -115,6 +116,15 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 				icons = append(icons, f)
 			}
 		}
+	}
+	o.Programs = programSteps(o.Programs)
+	var taken []string
+	for k := range o.Files {
+		taken = append(taken, strings.TrimSuffix(k, ".exe"))
+	}
+	checkPrograms("WindowsInstaller", nil, o.Programs, append(taken, a.Name, "uninstall")...)
+	for _, t := range targets {
+		binaries("WindowsInstaller", o.Programs, t)
 	}
 	out := map[Target]string{}
 	for _, t := range targets {
@@ -155,24 +165,18 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 				return err
 			}
 			defer os.RemoveAll(work)
-			return b.packSetup(ctx, r, &o, &a, t, exe.Binary(t), dir, work, out[t], extra)
+			return b.packSetup(ctx, r, &o, &a, t, exe, dir, work, out[t], extra)
 		})
 	})
-	s.DependOn(exe).Key(appKey(a, o.Files, o.AppUninstalls, o.Sign != nil, icons, iconsNamed)).Inputs(icons...)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o.Files, o.AppUninstalls, o.Sign != nil, icons, iconsNamed)).Inputs(icons...)
 	for _, k := range slices.Sorted(maps.Keys(o.Files)) {
 		s.Inputs(o.Files[k])
 	}
 	// The radgo that the setup program is built from.
 	s.Inputs("go.mod", "go.sum")
-	s.invalid = checkSetupApp(&a)
+	s.invalid = cmp.Or(checkSetupApp(&a), checkFileName(a.Name))
 	for _, t := range targets {
-		if other := b.setups[out[t]]; other != "" {
-			s.invalid = fmt.Errorf("step %q writes %s too; give the App another name", other, out[t])
-		}
-		if b.setups == nil {
-			b.setups = map[string]string{}
-		}
-		b.setups[out[t]] = name
+		s.claim(out[t], "give the App another name")
 	}
 	for _, t := range targets {
 		s.Outputs(out[t])
@@ -342,7 +346,7 @@ func (b *Builder) setupFiles(program string, o *WindowsInstallerOptions) ([]setu
 // packSetup builds the setup program in srcDir for t and appends the
 // program and files to it, signing as it goes. It works in the folder
 // work and renames the result to out.
-func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOptions, a *pack.App, t Target, program, srcDir, work, out string, extra []setuppack.File) error {
+func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOptions, a *pack.App, t Target, exe *Step, srcDir, work, out string, extra []setuppack.File) error {
 	stub := filepath.Join(work, "stub.exe")
 	rel, err := filepath.Rel(b.dir, srcDir)
 	if err != nil {
@@ -368,13 +372,17 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 	}
 	// signedCopy copies src into a folder of its own, so that the two
 	// copies and the setup program cannot have one name, and signs it.
-	signedCopy := func(folder, name, src string) (setuppack.File, error) {
+	// A program that its Exe step signed is not signed again.
+	signedCopy := func(folder, name, src string, signed bool) (setuppack.File, error) {
 		p := filepath.Join(work, folder, name)
 		if err := os.Mkdir(filepath.Dir(p), 0o755); err != nil {
 			return setuppack.File{}, err
 		}
 		if err := copyFile(p, src, 0o755); err != nil {
 			return setuppack.File{}, err
+		}
+		if signed {
+			return setuppack.File{Name: name, Path: p}, nil
 		}
 		return setuppack.File{Name: name, Path: p}, sign(p)
 	}
@@ -389,7 +397,7 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 		Types:     a.Types,
 		Program:   a.Name + ".exe",
 	}
-	f, err := signedCopy("program", m.Program, program)
+	f, err := signedCopy("program", m.Program, exe.Binary(t), exe.exe.signed)
 	if err != nil {
 		return err
 	}
@@ -397,9 +405,16 @@ func (b *Builder) packSetup(ctx context.Context, r *Run, o *WindowsInstallerOpti
 		return err
 	}
 	files := append(slices.Clone(extra), f)
+	for i, p := range o.Programs {
+		f, err := signedCopy(fmt.Sprintf("program%d", i), filepath.Base(p.Binary(t)), p.Binary(t), p.exe.signed)
+		if err != nil {
+			return err
+		}
+		files = append(files, f)
+	}
 	if !o.AppUninstalls {
 		// The setup program without a payload uninstalls.
-		f, err := signedCopy("uninstall", winUninstaller, stub)
+		f, err := signedCopy("uninstall", winUninstaller, stub, false)
 		if err != nil {
 			return err
 		}

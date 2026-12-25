@@ -95,6 +95,11 @@ type toolRoot struct {
 // leaves and comes back after). Work
 // started with its Go runs on r, as for a dialog window.
 //
+// The window opens opaque, also when r's window is translucent
+// (window.Options.Translucent), and so do dialog windows and the floats of
+// package dock. If the theme's Window colour is see-through, call
+// Window().SetTranslucent(true) on the new Root.
+//
 // Close it with Window().Close(); it also closes with r's window. Once
 // closed, its content is taken out of it (SetContent(nil)), so the
 // widget can be shown again elsewhere; content that OnClose already
@@ -128,6 +133,7 @@ func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, erro
 	c.tool = &toolRoot{owner: r}
 	c.NativePopups, c.DialogWindows = r.NativePopups, r.DialogWindows
 	c.newDialogHost, c.newToolHost = r.newDialogHost, r.newToolHost
+	c.DialogSheets, c.canSheet = r.DialogSheets, r.canSheet
 	c.syncToolRoot()
 	c.SetContent(content)
 	w, h := r.toolWindowSize(content, opt.Width, opt.Height)
@@ -337,7 +343,9 @@ func (c *Root) toolBlocked() bool {
 				return true
 			}
 			r = r.tool.owner
-		case r.dlg != nil && r.dlg.owner != nil:
+		// The dialogs of a Root without a window are not modal to each
+		// other.
+		case r.dlg != nil && r.dlg.owner != nil && !r.dlg.owner.windowless():
 			ds := r.dlg.owner.dialogRoots
 			if len(ds) > 0 && ds[len(ds)-1] != r {
 				return true

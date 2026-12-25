@@ -42,10 +42,11 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
-| none | 0.5.x | `v0.5.3` | `main` |
+| none | 0.5.x | `v0.5.3` | none any more |
+| none | 0.6.x | `v0.6.0` | `main` |
 
-- **`main` = the 0.5.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
-- **`v0.6` = the 0.6.0 integration line, cut from `main` right after v0.5.0 (Dec 24, 2026).** Work branches are `v0.6-<issue>-<slug>`, cut from `v0.6`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3`, `v0.4` and `v0.5` ended with their releases.
+- **`main` = the 0.6.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
+- **`v0.7` = the integration line of 0.7.0, cut from `main` right after v0.6.0.** Work branches are `v0.7-<issue>-<slug>`, cut from `v0.7`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3` to `v0.6` ended with their releases.
 - No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
@@ -81,7 +82,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - Moved to 0.5: #37, #160, #185, #209, #212, #214, #216, #217, #218, #222 to #224, #227 (San Francisco as the UI font on macOS), #230 to #233.
 - Not merged on purpose: `v0.4-160-prompt-lt`, `v0.4-7-win-diag` (diagnosis only), `v0.4-105-cli-live-redraw` (a probe, #118).
 
-### 0.5.x (`main`)
+### 0.5.x (ended with 0.6.0)
 
 - **v0.5.1 released Dec 24, 2026** with Josh's yes (9:41 AM CT: "Yes, release it when it's green"). Notes: [release/v0.5.1-notes.md](release/v0.5.1-notes.md).
 - **v0.5.2 released Dec 24, 2026** with Josh's yes (7:44 PM CT: "go ahead with release when green"). Notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).
@@ -90,9 +91,10 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - The GPU renderer is on Linux only and an app turns it on. Josh saw the samples with it on his desktop: no difference. How it works: `radui/gfx/gpu/DESIGN.md`.
 - The release review found nothing that blocks; its small leftovers are #344.
 
-### 0.6 (`v0.6`)
+### 0.6.x (`main`)
 
-- Started Dec 24, 2026 on Josh's word. The work is milestone v0.6.0, the GPU renderer on macOS and Windows (#263) first, then the window features RadTerm needs; the split is in PLAN.md. RadTerm sends changes to the terminal core as pull requests.
+- **v0.6.0 released Dec 25, 2026** with Josh's yes (Dec 24, 10:34 PM CT: "same with 0.6.0", after "release 0.5.3 when green"). Notes: [release/v0.6.0-notes.md](release/v0.6.0-notes.md); they list what was tried on real machines and the known limits.
+- The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 
 ### Other open items
@@ -105,7 +107,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Process**
 - Tags and releases only on Josh's explicit yes.
-- Reviewed, gate-passing merges to `main` (fixes) and `v0.6` (0.6 work) are the lead's call.
+- Reviewed, gate-passing merges to `main` (fixes) and `v0.7` (0.7 work) are the lead's call.
 - DECISIONS.md changes that set policy need Josh's yes.
 - Forgejo issues and milestones are THE tracker; keep them current. Feature ideas go under the `idea` label. Other app teams file issues there too.
 - Keep HANDOFF.md pushed as you go, so work can stop at any time.
@@ -133,7 +135,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Communication.** All times in US Central. Lead with what needs Josh, keep it short, skip the praise.
 
-## 6. Gates (before any push to `main` or `v0.6`)
+## 6. Gates (before any push to `main` or `v0.7`)
 
 Run from the repo root; everything is one module.
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.

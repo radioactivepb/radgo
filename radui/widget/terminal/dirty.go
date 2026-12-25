@@ -63,6 +63,7 @@ type shownKey struct {
 type barKey struct {
 	thumb   gfx.Rect
 	hot, ok bool
+	marks   promptMarksKey
 }
 
 // shown is what the widget shows, as of the last refresh.
@@ -95,7 +96,7 @@ func (c *core) refresh() {
 	a.fg, a.bg, a.cur, a.selFG, a.selBG = c.shownColors()
 	a.colors = c.ovVer
 	strip, thumb, hot, ok := c.bar.Look()
-	now.bar = barKey{thumb, hot, ok}
+	now.bar = barKey{thumb, hot, ok, c.marksKey(trackPx(strip, c.mScale))}
 	now.rows = c.rowKeys(now.rows, now.frac)
 	defer func() { c.shownNext, c.shown = old.rows, now }()
 

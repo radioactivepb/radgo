@@ -119,7 +119,8 @@ type core struct {
 	oldRow    map[uint64]int // storage for movedRows
 	votes     []int
 
-	pics pictures
+	pics        pictures
+	promptMarks promptMarks
 
 	ps    paintState // of the paint under way
 	looks []cellLook // storage for paintRow

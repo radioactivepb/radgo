@@ -128,6 +128,7 @@ func (c *core) paint(p *widget.Painter) {
 		p.Restore()
 	}
 	c.bar.Paint(p)
+	c.paintMarks(p)
 }
 
 // fracPx is c.frac in device pixels.

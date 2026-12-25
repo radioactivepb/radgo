@@ -552,8 +552,8 @@ func TestDocumentsFloat(t *testing.T) {
 	if d.Panel("b") != nil || len(d.floats) != 0 {
 		t.Error("closing the float did not remove b")
 	}
-	// NoFloat layouts put documents in the center, tools at the End.
-	d2, _ := docDock(t, Options{NoFloat: true}, "a")
+	// FloatNone layouts put documents in the center, tools at the End.
+	d2, _ := docDock(t, Options{Floating: FloatNone}, "a")
 	l := Layout{Root: lay(t, "H(C [f])"), Floating: []Float{{Group: Node{Panels: []string{"a", "t"}}}}}
 	if err := d2.SetLayout(l); err != nil {
 		t.Fatal(err)
@@ -736,8 +736,8 @@ func TestDocumentsLeftOutAtLimit(t *testing.T) {
 			t.Errorf("own layout refused: %v", err)
 		}
 	}
-	// The same for floats that Options.NoFloat docks.
-	d, _ := docDock(t, Options{MaxDepth: 3, NoFloat: true}, "b")
+	// The same for floats that FloatNone docks.
+	d, _ := docDock(t, Options{MaxDepth: 3, Floating: FloatNone}, "b")
 	l := Layout{Root: Node{Axis: widget.Vertical, Children: []Node{lay(t, "H([f] C)"), {Panels: []string{"b"}}}}}
 	l.Floating = []Float{{Group: Node{Panels: []string{"t"}}}}
 	if err := d.SetLayout(l); err != nil {

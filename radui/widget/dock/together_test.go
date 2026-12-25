@@ -94,7 +94,7 @@ func TestDocumentsInSplitFloat(t *testing.T) {
 	d.Move("b", "a", End)
 	d.Move("t", "b", Bottom)
 	l := d.Layout()
-	n, _ := docDock(t, Options{NoFloat: true, NewPanel: docPanel})
+	n, _ := docDock(t, Options{Floating: FloatNone, NewPanel: docPanel})
 	if err := n.SetLayout(l); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestDocumentsInSplitFloat(t *testing.T) {
 
 // The same inside the window, with frames.
 func TestDocumentsInsideFloat(t *testing.T) {
-	d, h := docDock(t, Options{InWindowFloat: true, AutoHide: true}, "a", "b", "c")
+	d, h := docDock(t, Options{Floating: FloatWindowsOrInside, AutoHide: true}, "a", "b", "c")
 	if !pickMenu(t, d, h, "a", "Float") {
 		t.Fatal("no Float")
 	}
@@ -206,7 +206,7 @@ func TestAutoHideDocuments(t *testing.T) {
 
 // Only docked groups hide, whatever floats beside them.
 func TestAutoHideAndFloats(t *testing.T) {
-	d, h := docDock(t, Options{AutoHide: true, InWindowFloat: true}, "a")
+	d, h := docDock(t, Options{AutoHide: true, Floating: FloatWindowsOrInside}, "a")
 	d.Move("t", "f", Tab)
 	d.AutoHideGroup("f")
 	checkLay(t, d, "H([~f ~t]@Start C[a])")
@@ -246,7 +246,7 @@ func TestAutoHideAndFloats(t *testing.T) {
 // Tab positions count the auto-hidden panels between the tabs.
 func TestAutoHideTabIndexes(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a b c] C)", allOn, []string{"a", "b", "c"})
 	two := newLinked(t, g, "H(C [x y z])", "x", "y", "z").show(t, "Two")
 	one.d.AutoHide("b")
@@ -325,10 +325,10 @@ func TestAutoHideModifiedMark(t *testing.T) {
 }
 
 // docWin is a linked window with every option on and docs open.
-func docWin(t *testing.T, g *Group, title, root string, opt Options, tools []string, docs ...string) *linkedWin {
+func docWin(t *testing.T, g *Link, title, root string, opt Options, tools []string, docs ...string) *linkedWin {
 	t.Helper()
 	ps, fields := linkedPanels(tools...)
-	opt.Group = g
+	opt.Link = g
 	if opt.Center == nil {
 		opt.Center = widget.NewTextField("")
 	}
@@ -342,13 +342,13 @@ func docWin(t *testing.T, g *Group, title, root string, opt Options, tools []str
 	return w.show(t, title)
 }
 
-var allOn = Options{Documents: true, AutoHide: true, InWindowFloat: true}
+var allOn = Options{Documents: true, AutoHide: true, Floating: FloatWindowsOrInside}
 
 // A document moves between windows with its mark, and its home's methods
 // follow it.
 func TestLinkedDocuments(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a] C)", allOn, []string{"a"}, "d1", "d2")
 	two := docWin(t, g, "Two", "H(C [x])", allOn, []string{"x"}, "e1")
 	one.d.SetModified("d1", true)
@@ -434,7 +434,7 @@ func TestLinkedDocuments(t *testing.T) {
 // A Dock without documents takes none, in any way, but takes the tools.
 func TestLinkedDocumentsRefused(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a b] C)", allOn, []string{"a", "b"}, "d1")
 	two := newLinked(t, g, "H(C [x])", "x").show(t, "Two")
 	if two.d.Move("d1", "", End) || two.d.Move("d1", "x", Tab) || two.d.MoveToCenter("d1") || two.d.MoveToCenter("a") {
@@ -487,8 +487,12 @@ func TestLinkedFromFloats(t *testing.T) {
 		fakeTools(t)
 		fakeWindows(t)
 		opt := allOn
-		opt.InWindowFloat = inside
-		g := &Group{}
+		if inside {
+			opt.Floating = FloatWindowsOrInside
+		} else {
+			opt.Floating = FloatWindows
+		}
+		g := &Link{}
 		one := docWin(t, g, "One", "H([a b c] C)", opt, []string{"a", "b", "c"}, "d1")
 		two := docWin(t, g, "Two", "H(C [x])", opt, []string{"x"})
 		one.d.Float("a")
@@ -547,7 +551,7 @@ func TestLinkedFromFloats(t *testing.T) {
 // their strip.
 func TestLinkedAutoHidden(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a b c] C)", allOn, []string{"a", "b", "c"})
 	two := docWin(t, g, "Two", "H(C [x y])", allOn, []string{"x", "y"})
 	one.d.AutoHide("a")
@@ -597,7 +601,7 @@ func TestLinkedAutoHidden(t *testing.T) {
 // A move into a Dock at its limits is refused, and nothing is lost.
 func TestLinkedLimits(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a b] C)", allOn, []string{"a", "b"}, "d1")
 	small := allOn
 	small.MaxDepth, small.MaxNodes, small.MaxFloats = 2, 3, 1
@@ -625,7 +629,7 @@ func TestLinkedLimits(t *testing.T) {
 // it: loans go home, its own stay with it, and it opens again whole.
 func TestLinkedCloseWithAll(t *testing.T) {
 	fakeWindows(t)
-	g := &Group{}
+	g := &Link{}
 	one := docWin(t, g, "One", "H([a b] C)", allOn, []string{"a", "b"}, "d1", "d2")
 	two := docWin(t, g, "Two", "H(C [x y])", allOn, []string{"x", "y"}, "e1")
 	two.d.Move("a", "x", Tab)
@@ -660,7 +664,7 @@ func TestLinkedRestoreAll(t *testing.T) {
 	fakeWindows(t)
 	open := func(id string) *Panel { return docPanel(id) }
 	windows := func() (one, two *linkedWin) {
-		g := &Group{}
+		g := &Link{}
 		opt := allOn
 		opt.NewPanel = open
 		one = docWin(t, g, "One", "V(H([a b] C) [c])", opt, []string{"a", "b", "c"})

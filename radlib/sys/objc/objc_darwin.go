@@ -348,6 +348,13 @@ func (id ID) GoString() string {
 	return ffi.GoString(uintptr(id.Send("UTF8String")))
 }
 
+// Format prints the address, as for a uintptr, whatever the verb. Without
+// it package fmt would call GoString for %#v, and so end the process for
+// every object that is not an NSString.
+func (id ID) Format(s fmt.State, verb rune) {
+	fmt.Fprintf(s, fmt.FormatString(s, verb), uintptr(id))
+}
+
 // URL returns an autoreleased NSURL for a URL string, or 0 if it is not
 // a valid URL.
 func URL(s string) ID { return Class("NSURL").Send("URLWithString:", String(s)) }

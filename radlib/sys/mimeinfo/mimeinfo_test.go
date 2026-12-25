@@ -126,7 +126,11 @@ func mimeinfoSystemDir(t *testing.T) string {
 			"50:text/x-makefile:makefile\n" +
 			"50:text/x-makefile:GNUmakefile:cs\n" +
 			"10:text/x-readme:readme*\n" +
+			// As update-mime-database writes them: a case-sensitive
+			// glob and a copy without the flag for old readers.
 			"50:text/x-c++src:*.C:cs\n" +
+			"50:text/x-c++src:*.C\n" +
+			"50:text/x-csrc:*.c:cs\n" +
 			"50:text/x-csrc:*.c\n" +
 			"60:image/png:*.png\n" +
 			"50:text/x-log:*.[!x]og\n" + // fnmatch class

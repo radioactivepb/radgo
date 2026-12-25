@@ -23,6 +23,8 @@ type PrintOptions struct {
 	// back unchanged; nil for the desktop's defaults. They are sent as
 	// they are, so values must be types D-Bus can carry (see
 	// dbus.SignatureOf): the strings and float64s the portal sends are.
+	// KDE's backend writes "page-ranges" counted from 0 but reads them
+	// counted from 1: add one to pass them back to it.
 	Settings  map[string]any
 	PageSetup map[string]any
 	// Token is PrintSetup.Token from PreparePrint (Print only): the
@@ -64,6 +66,10 @@ func (o *PrintOptions) options() map[string]any {
 // title is the dialog's title; parent identifies the window, as
 // FileOptions.Parent does. It returns ErrCancelled when the user closes
 // the dialog. Pass the result's Token to Print to print with it.
+//
+// Backends don't all take every option: KDE's (Plasma 5.27) ignores
+// AcceptLabel, and its dialog may start from the printer's own paper
+// rather than PageSetup's.
 func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *PrintOptions) (*PrintSetup, error) {
 	if opt == nil {
 		opt = &PrintOptions{}
@@ -112,6 +118,18 @@ func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *Pr
 // before printing a file just written, or one printed before. Print
 // does not close doc. It needs a bus that can pass file descriptors,
 // as a Unix-socket session bus can.
+//
+// Neither KDE's nor GTK's (GNOME's) backend applies the dialog's page
+// ranges: write only the chosen pages into doc.
+//
+// KDE's backend (as of Plasma 5.27, and in its source to 6.7) returns
+// lp's exit status where the portal expects a response code, and counts
+// status 0 as a failure. Up to Plasma 6.3 a job CUPS took, like any
+// failure of the backend's, is then ErrCancelled. From 6.4 it is
+// ErrFailed, as are some real failures (no lp, no printer), and
+// ErrCancelled means lp failed. No error here says for sure that nothing
+// was printed. widget/print in radui sorts these out by the Plasma
+// version.
 func (p *Portal) Print(ctx context.Context, parent, title string, doc *os.File, opt *PrintOptions) error {
 	if doc == nil {
 		return errors.New("portal: Print needs a document")

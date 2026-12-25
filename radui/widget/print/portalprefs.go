@@ -224,7 +224,11 @@ func (s *Setup) portal(kde bool) (settings, pageSetup map[string]any) {
 		ps["MarginLeft"], ps["MarginRight"] = m.Left, m.Right
 	}
 	if r := s.pages(); len(r) > 0 {
-		st["print-pages"], st["page-ranges"] = "ranges", formatRanges(r)
+		first := 0
+		if kde {
+			first = 1
+		}
+		st["print-pages"], st["page-ranges"] = "ranges", formatRanges(r, first)
 	}
 	if len(st) == 0 {
 		st = nil
@@ -245,9 +249,8 @@ func marginsOK(m Margins) bool {
 	return true
 }
 
-// parseRanges reads GTK's page-ranges, such as "0-2,4" (from 0). It is
-// nil if any range is bad. (KDE's backend writes them from 0 too, but
-// as of 6.7 reads them from 1, so its dialog starts one page early.)
+// parseRanges reads the dialog's page-ranges, such as "0-2,4" (from 0).
+// It is nil if any range is bad.
 func parseRanges(ranges string) []PageRange {
 	// Below MaxInt32, so that counting from 1 cannot overflow.
 	page := func(s string) (int, bool) {
@@ -270,17 +273,20 @@ func parseRanges(ranges string) []PageRange {
 	return out
 }
 
-// formatRanges writes GTK's page-ranges.
-func formatRanges(ranges []PageRange) string {
+// formatRanges writes page-ranges for the dialog, counting the first
+// page as first: 0 for GTK's backend, and 1 for KDE's, which writes
+// them from 0 but reads them from 1 (5.27 to 6.7). Its dialog holds one
+// range, so it shows several as one from the first page to the last.
+func formatRanges(ranges []PageRange, first int) string {
 	var b strings.Builder
 	for i, r := range ranges {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(strconv.Itoa(r.From - 1))
+		b.WriteString(strconv.Itoa(r.From - 1 + first))
 		if r.To > r.From {
 			b.WriteByte('-')
-			b.WriteString(strconv.Itoa(r.To - 1))
+			b.WriteString(strconv.Itoa(r.To - 1 + first))
 		}
 	}
 	return b.String()

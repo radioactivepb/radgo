@@ -5,6 +5,8 @@ package volume
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ type volumeFakeUDisks struct {
 	mu    sync.Mutex
 	calls []string
 	objs  map[string]map[string]map[string]any
+	devs  map[string]string // device path → block object name
 }
 
 func (f *volumeFakeUDisks) record(s string) {
@@ -77,13 +80,16 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 		blk("sdc1"): {udBlock: {"Drive": o("/"), "CryptoBackingDevice": o("/")},
 			udFS: {"MountPoints": mps()}},
 	}}
-	devs := map[string]string{"/dev/sdb": "sdb", "/dev/sdb1": "sdb1", "/dev/sdb2": "sdb2", "/dev/sdb3": "sdb3",
+	f.devs = map[string]string{"/dev/sdb": "sdb", "/dev/sdb1": "sdb1", "/dev/sdb2": "sdb2", "/dev/sdb3": "sdb3",
 		"/dev/mapper/luks-1": "dm_2d0", "/dev/sda1": "sda1", "/dev/loop0": "loop0", "/dev/sdc1": "sdc1"}
 	c.Export(base+"Manager", udManager, &dbus.Interface{Methods: map[string]dbus.Method{
 		"ResolveDevice": {In: "a{sv}a{sv}", Out: "ao", Call: func(_ *dbus.Message, a []any) ([]any, error) {
 			spec, _ := a[0].(map[string]any)
 			p, _ := spec["path"].(string)
-			if n, ok := devs[p]; ok {
+			f.mu.Lock()
+			n, ok := f.devs[p]
+			f.mu.Unlock()
+			if ok {
 				return []any{[]string{blk(n)}}, nil
 			}
 			return []any{[]string{}}, nil
@@ -297,5 +303,32 @@ func TestVolumeUDisksErrors(t *testing.T) {
 				t.Errorf("%s: errors.Is(%v, %v) = %v", name, err, s, !(s == want))
 			}
 		}
+	}
+}
+
+// TestVolumeUDisksOwnLink: UDisks2 2.10 does not know a link to a device
+// that udev did not make (seen: ResolveDevice answers nothing), so the
+// link is followed.
+func TestVolumeUDisksOwnLink(t *testing.T) {
+	f := volumeStartUDisks(t, false)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(dir, "sdb1"), filepath.Join(dir, "link")
+	if err := os.WriteFile(real, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.devs[real] = "sdb3"
+	f.mu.Unlock()
+	if mp, err := Mount(volumeCtx(t), link, nil); err != nil || mp != "/run/media/ann/sdb3" {
+		t.Errorf("Mount(link) = %q, %v", mp, err)
+	}
+	if _, err := Mount(volumeCtx(t), filepath.Join(dir, "none"), nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Mount(missing) = %v", err)
 	}
 }

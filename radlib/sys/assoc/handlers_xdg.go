@@ -41,13 +41,15 @@ const (
 // Handlers returns the programs that can open the MIME type ("image/png")
 // or URL scheme ("x-scheme-handler/https"), best first, for an "Open
 // with" menu: the default handler, then the user's added associations,
-// then the programs whose desktop files list the type, then those added
-// or listed for a type it is a kind of (a text editor for "text/plain"
+// then the programs whose desktop files list the type (the user's before
+// the system's, then by name), then those added or listed for a type it is a kind of (a text editor for "text/plain"
 // also opens "text/x-go"; "application/octet-stream" counts only when
 // asked for). A program the user removed from the type's list in
 // mimeapps.list is left out; as in GIO, a file's Removed Associations
 // apply to files of lower precedence and to desktop files, not to the
-// same file's Added Associations. On Linux it reads the desktop files and mimeapps.list files
+// same file's Added Associations. Aliases of the type count as the type.
+// A desktop's own mimeapps.list file (gnome-mimeapps.list) only chooses
+// defaults. On Linux it reads the desktop files and mimeapps.list files
 // as GIO does, skipping hidden entries and those whose TryExec program
 // is missing. The list is empty when nothing handles the type.
 //
@@ -83,6 +85,11 @@ func Handlers(mime string) ([]Handler, error) {
 	// own Added Associations: GIO reads them in that order too.
 	var lists []*desktopentry.File
 	for _, path := range mimeappsFiles(d) {
+		// Only mimeapps.list itself adds and removes associations; a
+		// desktop's own file (gnome-mimeapps.list) only sets defaults.
+		if filepath.Base(path) != "mimeapps.list" {
+			continue
+		}
 		if g := readMimeapps(path); g != nil {
 			lists = append(lists, g)
 		}
@@ -90,7 +97,7 @@ func Handlers(mime string) ([]Handler, error) {
 	octet := strings.EqualFold(mime, "application/octet-stream")
 	// isParent reports a type the asked one is a kind of.
 	isParent := func(t string) bool {
-		return !strings.EqualFold(t, mime) && (octet || !strings.EqualFold(t, "application/octet-stream")) && mimeIsA(mime, t)
+		return !sameType(t, mime) && (octet || !strings.EqualFold(t, "application/octet-stream")) && mimeIsA(mime, t)
 	}
 	removed := map[string]bool{}
 	for _, g := range lists {
@@ -143,7 +150,7 @@ func Handlers(mime string) ([]Handler, error) {
 		}
 		match := 0
 		for _, t := range a.mimes {
-			if strings.EqualFold(t, mime) {
+			if sameType(t, mime) {
 				match = 2
 				break
 			}
@@ -158,8 +165,10 @@ func Handlers(mime string) ([]Handler, error) {
 			parent = append(parent, a)
 		}
 	}
+	// The user's programs come before the system's, as the folders are
+	// searched; then by name.
 	byName := func(a, b *appInfo) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)), cmp.Compare(a.id, b.id))
+		return cmp.Or(cmp.Compare(a.dir, b.dir), cmp.Compare(strings.ToLower(a.name), strings.ToLower(b.name)), cmp.Compare(a.id, b.id))
 	}
 	slices.SortFunc(exact, byName)
 	slices.SortFunc(parent, byName)
@@ -171,27 +180,37 @@ func Handlers(mime string) ([]Handler, error) {
 
 // HandlersForFile returns Handlers for the type of the file at path, as
 // sys/mimeinfo's TypeOfFile tells it (from its name and first bytes;
-// "inode/directory" for a folder).
+// "inode/directory" for a folder). A symbolic link that leads to no file
+// is an error.
 func HandlersForFile(path string) ([]Handler, error) {
 	t, err := mimeTypeOfFile(path)
+	if err == nil && t == "inode/symlink" {
+		// What TypeOfFile calls a link it cannot follow.
+		_, err = os.Stat(path)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("assoc: %w", err)
 	}
 	return Handlers(t)
 }
 
-// lookupMIME returns a mimeapps.list group's list for the type, matching
-// the key without regard to case.
+// lookupMIME returns what a mimeapps.list group lists for the type, under
+// whatever name of it: every key that is the type, an alias of it or a
+// differently cased spelling, in file order, as GIO reads them.
 func lookupMIME(g *desktopentry.Group, mime string) []string {
-	if l := g.Strings(mime); l != nil {
-		return l
-	}
+	var out []string
 	for _, k := range g.Keys() {
-		if strings.EqualFold(k, mime) {
-			return g.Strings(k)
+		if sameType(k, mime) {
+			out = append(out, g.Strings(k)...)
 		}
 	}
-	return nil
+	return out
+}
+
+// sameType reports whether two names are one type: equal but for case, or
+// aliases.
+func sameType(a, b string) bool {
+	return strings.EqualFold(a, b) || mimeIsA(a, b) && mimeIsA(b, a)
 }
 
 func readMimeapps(path string) *desktopentry.File {
@@ -227,6 +246,7 @@ type appInfo struct {
 	id, path   string
 	name, icon string
 	mimes      []string
+	dir        int // which applications folder, the user's being 0
 }
 
 func (a *appInfo) handler(def bool) Handler {
@@ -240,7 +260,7 @@ func scanApps(d *dirs.Dirs) []appInfo {
 	lang := messagesLocale()
 	var out []appInfo
 	taken := map[string]bool{}
-	for _, dir := range append([]string{d.DataHome()}, d.DataDirs()...) {
+	for rank, dir := range append([]string{d.DataHome()}, d.DataDirs()...) {
 		if dir == "" {
 			continue
 		}
@@ -269,6 +289,7 @@ func scanApps(d *dirs.Dirs) []appInfo {
 			}
 			taken[id] = true
 			if a, ok := loadApp(path, id, lang); ok {
+				a.dir = rank
 				out = append(out, a)
 			}
 			return nil

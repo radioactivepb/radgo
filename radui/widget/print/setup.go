@@ -40,8 +40,9 @@ type Setup struct {
 	// Pages are the pages to print; none means all, unless Portal says
 	// "current" or "selection" under "print-pages". macOS takes and
 	// reports only one range, so several become the one from the first
-	// page to the last. The Windows dialog starts with all pages when
-	// given more than 16 ranges or a page past 9999.
+	// page to the last, and so does KDE's dialog when it starts from
+	// them. The Windows dialog starts with all pages when given more
+	// than 16 ranges or a page past 9999.
 	Pages []PageRange `json:"pages,omitempty"`
 	// Portal is what only the XDG portal has (Linux and other Unix
 	// systems); nil elsewhere, and ignored there.

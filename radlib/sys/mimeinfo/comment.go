@@ -43,8 +43,14 @@ func (db *DB) commentSet(m string) map[string]string {
 		return set
 	}
 	media, sub, _ := strings.Cut(m, "/")
+	// update-mime-database names some of these files in lower case
+	// (".../vnd.ms-excel.sheet.macroenabled.12.xml") while globs and
+	// aliases keep the type's own spelling.
 	for _, dir := range db.dirs {
 		b, err := readFile(filepath.Join(dir, media, sub+".xml"), maxXMLSize)
+		if err != nil {
+			b, err = readFile(filepath.Join(dir, strings.ToLower(media), strings.ToLower(sub)+".xml"), maxXMLSize)
+		}
 		if err != nil {
 			continue
 		}

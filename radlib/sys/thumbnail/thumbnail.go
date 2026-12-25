@@ -27,7 +27,9 @@
 // file and which version of it the thumbnail shows; a thumbnail whose
 // URI or time does not match the file is out of date and is not used.
 // When the thumbnail has Thumb::Size (written by Save when the size is
-// known) the file's size in bytes must match too, as GIO checks it.
+// known) the file's size in bytes must match too, as GIO checks it. The
+// values may be in tEXt, zTXt or iTXt chunks (KDE compresses long ones),
+// and a time with a fraction of a second (Tumbler) is read to the second.
 //
 // Save writes the thumbnail atomically (a temporary file renamed over the
 // old one, through sys/atomicfile) with permissions 0600 in folders made
@@ -39,7 +41,9 @@
 //
 // On macOS and Windows there is no shared cache, so the same layout is
 // kept in a folder of the program's own: <cache>/<App>/thumbnails, where
-// <cache> is ~/Library/Caches or %LocalAppData% (sys/dirs).
+// <cache> is ~/Library/Caches or %LocalAppData% (sys/dirs). App usually
+// holds the program's version, so set Options.Dir there to keep one cache
+// across versions.
 //
 // # URIs
 //
@@ -51,6 +55,11 @@
 // find the same files. This differs from net/url and encoding/urilist,
 // which escape ! ' ( ) * and keep ;. Paths are made absolute and cleaned
 // but symbolic links are not resolved, as GLib does.
+//
+// KDE leaves ; [ and ] unescaped in the URI, so it names the thumbnails of
+// a file with one of them differently. Load, Find and Thumbnail look under
+// KDE's name too and Delete removes it; Save writes GLib's name only, so
+// KDE then makes a thumbnail of its own.
 //
 // # Making thumbnails
 //
@@ -73,12 +82,21 @@
 //
 // # Status
 //
-// Experimental: the layout, names, URI escaping and chunks follow the
-// standard (version 0.9.0) and GLib's code, and are tested in a temporary
-// cache only; sharing with Nautilus, Dolphin and Thunar has not yet been
-// checked on a real desktop. The macOS and Windows private cache is
-// tested on GitHub's machines, the macOS one on a real Mac (Apple
-// silicon, macOS 27) and the Windows one on a PC too.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// On Ubuntu 24.04 the cache was shared with Tumbler 4.18.1 (Xfce), KDE
+// Frameworks 5.115 (KIO::PreviewJob) and GIO 2.80 (the check that GNOME's
+// file manager and GTK make), over names with spaces, # % ? brackets and
+// non-ASCII, a symbolic link, EXIF rotation and a file that cannot be
+// decoded: the thumbnails Tumbler and KIO made were found by this package,
+// and KIO and GIO took the ones it saved. Tumbler makes anew every
+// thumbnail whose Thumb::MTime has no fraction of a second, whoever saved
+// it, and GIO does not accept Tumbler's; this package reads both. Not
+// tried: the file managers themselves on a running desktop, and shared
+// repositories. The macOS and Windows private cache is tested on GitHub's
+// machines, the macOS one on a real Mac (Apple silicon, macOS 27) and the
+// Windows one on a PC too.
 package thumbnail
 
 import (
@@ -169,7 +187,9 @@ type Options struct {
 	// the thumbnails it saves, and its folder on macOS and Windows. It
 	// must be a single path element. Empty means none: SaveFailure then
 	// returns ErrNoApp, Failed reports false, and on macOS and Windows
-	// New returns ErrNoApp unless Dir is set.
+	// New returns ErrNoApp unless Dir is set. As App names the folder
+	// there, a new version in it starts an empty cache: set Dir on macOS
+	// and Windows to keep one cache across versions.
 	App string
 
 	// Make bounds what Thumbnail decodes; see MakeOptions.
@@ -290,6 +310,22 @@ func printable(s string) bool {
 	}
 	return true
 }
+
+// kdeURI returns the URI KDE names a local file's thumbnails by, when it
+// is not uri: Qt leaves ; [ and ] as they are, where GLib and this
+// package escape them. It returns "" when the two agree.
+func kdeURI(uri string) string {
+	if !strings.HasPrefix(uri, "file://") {
+		return ""
+	}
+	k := kdeEscapes.Replace(uri)
+	if k == uri {
+		return ""
+	}
+	return k
+}
+
+var kdeEscapes = strings.NewReplacer("%3B", ";", "%5B", "[", "%5D", "]")
 
 // Name returns the file name of the thumbnails of uri: the MD5 of uri in
 // lower-case hex plus ".png".

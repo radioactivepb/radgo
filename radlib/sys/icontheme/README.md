@@ -17,21 +17,23 @@ if errors.Is(err, icontheme.ErrNotFound) {
 data, path, err := t.Load("folder", 32, 2) // the file's bytes
 ```
 
-Find follows the specification's lookup algorithm: in each theme, from the theme asked for along its Inherits lines (depth first, in the order listed) and then hicolor, it first looks for an icon in a directory whose Size, Type and Scale match the wanted size and scale, and otherwise takes the icon in the directory closest in size. Extensions are tried in the order png, svg, xpm. When no theme has the icon, it looks for \<name\>.png, .svg or .xpm directly in the search path directories (such as /usr/share/pixmaps). Sizes are in pixels at scale 1; a 32\-pixel icon at scale 2 is drawn with 64 device pixels. The returned file may be of another size: SVGs are scaled and bitmaps may need scaling by the caller.
+Find follows the specification's lookup algorithm: in each theme, from the theme asked for along its Inherits lines (depth first, in the order listed) and then hicolor, it first looks for an icon in a directory whose Size, Type and Scale match the wanted size and scale, and otherwise takes the icon in the directory closest in size. In that second step it departs from the specification as GTK and KDE do: a directory whose icons need no enlarging (and are not drawn for a higher scale) comes before a nearer one whose icons do. Extensions are tried in the order png, svg, xpm; a folder or a link to nothing with such a name is passed over. When no theme has the icon, it looks for \<name\>.png, .svg or .xpm directly in the search path directories (such as /usr/share/pixmaps). Sizes are in pixels at scale 1; a 32\-pixel icon at scale 2 is drawn with 64 device pixels. The returned file may be of another size: SVGs are scaled and bitmaps may need scaling by the caller.
 
 FindAny takes a list of names, best first, and returns the first name found in the nearest theme, so a theme's own generic icon beats an inherited theme's specific one, as the specification asks. Shortening names at dashes ("text\-x\-go" to "text\-x" to "text") is left to the caller: list the names it wants tried.
 
 ### Caching
 
-A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories it used and starts over if one changed, so icons installed while the program runs (and whose installer touched a directory) are found. Refresh forgets everything at once.
+A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
 
 ### Limits
 
-Theme files come from the user's disk and are treated as untrusted: index.theme is read up to 1 MiB, at most 4096 subdirectories of a theme and 1\<\<17 files of one directory are used, sizes and scales above 16384 and 64 are ignored, Inherits is followed MaxInheritDepth levels deep and cycles are skipped, and Load reads at most DefaultMaxFileSize bytes (ErrTooLarge beyond).
+Theme files come from the user's disk and are treated as untrusted: index.theme is read up to 1 MiB, at most 4096 subdirectories of a theme and 1\<\<17 files of one directory are used, sizes and scales above 16384 and 64 are ignored, Inherits is followed MaxInheritDepth levels deep and cycles are skipped, and Load reads at most Theme.MaxFileSize bytes (by default DefaultMaxFileSize; ErrTooLarge beyond).
 
 ### Status
 
-Experimental: new in 0.3. The lookup was written from the specification (version 0.13) and tested against made\-up themes in temporary directories only; it has not been compared with GTK or Qt over real installed themes. UserTheme's portal keys (GNOME's org.gnome.desktop.interface icon\-theme, KDE's org.kde.kdeglobals.Icons Theme) and its configuration\-file fallbacks have not been run on a real desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+On Ubuntu 24.04 the lookup was compared with GTK 4.14's GtkIconTheme, for every icon name of the Adwaita 46 and Breeze 5.115 themes at ten sizes and three scales, and with KDE Frameworks 5.115's KIconTheme for Breeze. With Adwaita 94 of 142,140 lookups differ from GTK's, all of them application and file type icons from hicolor. With Breeze the file found has other contents than GTK's in about 3 lookups in 100 and than KDE's in about 4, where GTK's and KDE's own differ in about 7. UserTheme read the setting through the portals of GNOME (gtk and gnome backends) and KDE, on private session buses, not on a running desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds (the tests run there on GitHub's machines).
 
 <details><summary>Example</summary>
 <p>
@@ -89,7 +91,7 @@ func main() {
 const CheckInterval = 5 * time.Second
 ```
 
-<a name="DefaultMaxFileSize"></a>DefaultMaxFileSize is the largest icon file Load reads, in bytes.
+<a name="DefaultMaxFileSize"></a>DefaultMaxFileSize is the largest icon file Load reads, in bytes, unless Theme.MaxFileSize says otherwise.
 
 ```go
 const DefaultMaxFileSize = 8 << 20
@@ -109,7 +111,7 @@ const MaxInheritDepth = 16
 var (
     // ErrNotFound reports an icon that no theme on the path has.
     ErrNotFound = errors.New("icontheme: icon not found")
-    // ErrTooLarge reports an icon file over DefaultMaxFileSize.
+    // ErrTooLarge reports an icon file over Theme.MaxFileSize.
     ErrTooLarge = errors.New("icontheme: file too large")
 )
 ```
@@ -130,7 +132,7 @@ SearchPath returns the directories that hold icon themes, in lookup order: \$XDG
 func UserTheme(ctx context.Context) string
 ```
 
-UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal (GNOME's and KDE's settings), then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME, and returns "hicolor" when none names a theme. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
+UserTheme returns the name of the icon theme the user chose in the desktop's settings. It asks the XDG desktop portal for GNOME's setting and then KDE's, then reads the GTK 4, GTK 3 and KDE configuration files under \$XDG\_CONFIG\_HOME and then \$XDG\_CONFIG\_DIRS. When \$XDG\_CURRENT\_DESKTOP names KDE, the order is instead: the portal's KDE setting, kdeglobals in all those folders, the portal's GNOME setting, the GTK files. When none names a theme it returns "breeze" on KDE Plasma and "Adwaita" on GNOME (their defaults, which they do not store) and "hicolor" elsewhere. ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
 
 <a name="Theme"></a>
 ## type Theme
@@ -145,6 +147,9 @@ type Theme struct {
     // Path lists the directories that hold themes; nil means
     // SearchPath() at the first lookup.
     Path []string
+    // MaxFileSize is the largest icon file Load reads, in bytes. Zero
+    // or negative means DefaultMaxFileSize.
+    MaxFileSize int64
     // contains filtered or unexported fields
 }
 ```
@@ -220,7 +225,7 @@ hicolor/48x48/mimetypes/text-x-generic.png
 func (t *Theme) Load(name string, size, scale int) (data []byte, path string, err error)
 ```
 
-Load finds the icon called name (see Find) and returns its contents and path; the path's extension (.png, .svg or .xpm) tells the format. A file over DefaultMaxFileSize gives an error wrapping ErrTooLarge.
+Load finds the icon called name (see Find) and returns its contents and path; the path's extension (.png, .svg or .xpm) tells the format. A file over MaxFileSize gives an error wrapping ErrTooLarge.
 
 <details><summary>Example</summary>
 <p>

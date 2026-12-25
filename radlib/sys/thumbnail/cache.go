@@ -20,10 +20,11 @@ import (
 
 // readThumb reads and checks the thumbnail at p against src and the
 // size's bound. It returns ErrNotFound (wrapped) for anything but a
-// valid thumbnail, other than read errors.
+// valid thumbnail, other than read errors. Anything but a regular file
+// there is not opened: a named pipe would block for ever.
 func readThumb(p string, src Source, size Size) ([]byte, error) {
-	f, err := os.Open(p)
-	if errors.Is(err, fs.ErrNotExist) {
+	f, err := regfile.Open(p)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, regfile.ErrNotRegular) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, src.URI)
 	}
 	if err != nil {
@@ -51,6 +52,29 @@ func readThumb(p string, src Source, size Size) ([]byte, error) {
 	return b, nil
 }
 
+// find returns the valid thumbnail of src at size and its path: the one
+// under src.URI's name, else the one KDE keeps under its own spelling of
+// the URI (see kdeURI).
+func (c *Cache) find(src Source, size Size) (string, []byte, error) {
+	p, err := c.lookup(src, size)
+	if err != nil {
+		return "", nil, err
+	}
+	b, err := readThumb(p, src, size)
+	if k := kdeURI(src.URI); k != "" && errors.Is(err, ErrNotFound) {
+		ks := src
+		ks.URI = k
+		kp := c.Path(k, size)
+		if kb, kerr := readThumb(kp, ks, size); kerr == nil {
+			return kp, kb, nil
+		}
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return p, b, nil
+}
+
 // Find returns the path of a valid thumbnail of src at size, for a
 // program that hands paths to an image loader. It checks the
 // thumbnail's chunks and size but does not decode its pixels.
@@ -58,14 +82,8 @@ func readThumb(p string, src Source, size Size) ([]byte, error) {
 // Errors: ErrNotFound when there is no valid thumbnail, ErrSize, and
 // errors from reading the file.
 func (c *Cache) Find(src Source, size Size) (string, error) {
-	p, err := c.lookup(src, size)
-	if err != nil {
-		return "", err
-	}
-	if _, err := readThumb(p, src, size); err != nil {
-		return "", err
-	}
-	return p, nil
+	p, _, err := c.find(src, size)
+	return p, err
 }
 
 func (c *Cache) lookup(src Source, size Size) (string, error) {
@@ -85,11 +103,7 @@ func (c *Cache) lookup(src Source, size Size) (string, error) {
 // Errors: ErrNotFound when there is no valid thumbnail (none, out of
 // date or damaged), ErrSize, and errors from reading the file.
 func (c *Cache) Load(src Source, size Size) (image.Image, error) {
-	p, err := c.lookup(src, size)
-	if err != nil {
-		return nil, err
-	}
-	b, err := readThumb(p, src, size)
+	p, b, err := c.find(src, size)
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +197,12 @@ func (c *Cache) SaveFailure(src Source) error {
 // that do not exist are not an error.
 func (c *Cache) Delete(uri string) error {
 	paths := []string{c.failPath(uri)}
+	k := kdeURI(uri)
 	for _, s := range sizes {
 		paths = append(paths, c.Path(uri, s))
+		if k != "" {
+			paths = append(paths, c.Path(k, s))
+		}
 	}
 	var errs []error
 	for _, p := range paths {
@@ -201,7 +219,7 @@ func (c *Cache) Delete(uri string) error {
 // Thumbnail returns a thumbnail of the image file at path, at most size
 // pixels on each side. It returns the cached one when it is valid;
 // otherwise it makes one with Make, saves it in the cache and returns
-// it. When the file cannot be made into a thumbnail (not an image, an
+// it. A cached thumbnail that cannot be read is made anew too. When the file cannot be made into a thumbnail (not an image, an
 // unsupported format, damaged, over a limit) the failure is recorded
 // (with Options.App, and unless the file is empty or changed meanwhile)
 // and later calls return ErrFailed at once, until the file changes.
@@ -210,8 +228,11 @@ func (c *Cache) Delete(uri string) error {
 //
 // Errors: ErrInCache for a file inside the cache folder, ErrFailed
 // (wrapping the cause when it happened just now), ErrSize, ctx.Err()
-// when ctx ends, and errors from reading the file or saving the
-// thumbnail. When only the save fails, the thumbnail is returned too.
+// when ctx ends, errors from finding or opening the file, and errors
+// from saving the thumbnail. When only the save fails, the thumbnail is
+// returned too. An I/O error while the open file is being read and
+// decoded comes back as ErrFailed, wrapping it, and is not recorded, so
+// a later call tries again.
 func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error) {
 	if size.folder() == "" {
 		return nil, fmt.Errorf("%w: %d", ErrSize, size)
@@ -227,10 +248,9 @@ func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Im
 	if err != nil {
 		return nil, fmt.Errorf("thumbnail: %w", err)
 	}
+	// Whatever is wrong with the cached one, the image can be made anew.
 	if img, err := c.Load(src, size); err == nil {
 		return img, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return nil, err
 	}
 	if c.Failed(src) {
 		return nil, fmt.Errorf("%w: %s (recorded)", ErrFailed, path)

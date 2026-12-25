@@ -5,6 +5,15 @@ import (
 	"time"
 )
 
+// refreshes counts the refreshes of a screen.
+type refreshes interface {
+	// ask has the backend woken after the next refresh.
+	ask()
+	// now returns how many refreshes there were, and whether they are
+	// being counted.
+	now() (ticks uint64, running bool)
+}
+
 // frameClock counts the refreshes of the screen, for a backend that isn't
 // told when to draw. It runs only while windows wait for their next frame.
 type frameClock struct {
@@ -98,7 +107,7 @@ type framePace struct {
 
 // wait has the next frame wait for its time. It is called when one was
 // presented.
-func (p *framePace) wait(c *frameClock) {
+func (p *framePace) wait(c refreshes) {
 	if !p.waiting {
 		now := refreshTime()
 		p.waiting, p.shown = true, now
@@ -112,22 +121,27 @@ func (p *framePace) wait(c *frameClock) {
 
 // due reports whether the next frame may be drawn, and ends the wait then.
 // Otherwise left is how long it takes at most.
-func (p *framePace) due(c *frameClock, now time.Duration) (left time.Duration, due bool) {
+func (p *framePace) due(c refreshes, now time.Duration) (left time.Duration, due bool) {
+	if left = p.left(c, now); left > 0 {
+		c.ask() // the refresh that the last wait asked for may be over
+		return left, false
+	}
+	p.waiting, p.begun = false, now
+	p.tick, _ = c.now()
+	return 0, true
+}
+
+// left is how long it takes at most until the next frame may be drawn.
+func (p *framePace) left(c refreshes, now time.Duration) time.Duration {
 	ticks, running := c.now()
 	// The clock can be that of a faster screen than the window's.
-	due = ticks != p.tick && now-p.begun >= p.interval*6/10
-	if !due {
-		// Without a clock, and if it stops, the time has to do.
-		left = p.shown + p.interval - now
-		if running {
-			left += p.interval
-		}
-		due = left <= 0
+	if ticks != p.tick && now-p.begun >= p.interval*6/10 {
+		return 0
 	}
-	if due {
-		p.waiting, p.tick, p.begun = false, ticks, now
-		return 0, true
+	// Without a clock, and if it stops, the time has to do.
+	left := p.shown + p.interval - now
+	if running {
+		left += p.interval
 	}
-	c.ask() // the refresh that the last wait asked for may be over
-	return left, false
+	return max(left, 0)
 }

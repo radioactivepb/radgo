@@ -9,7 +9,7 @@ import (
 
 // onScreen can't be done on Wayland, where a program doesn't see the screen.
 func onScreen(*window.Window) (*gfx.Surface, error) {
-	return nil, errors.New("only possible on Windows")
+	return nil, errors.New("not possible on Wayland")
 }
 
 func keepInFront(*window.Window) error { return nil }

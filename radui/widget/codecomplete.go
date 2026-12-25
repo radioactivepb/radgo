@@ -9,6 +9,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radlib/text/fuzzy"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
@@ -198,6 +199,12 @@ func (c *CodeEditor) Complete() {
 // next stop instead of taking from a list that opened by itself; after
 // Ctrl+Space, or once the arrows have moved the highlight, Tab takes the
 // item. Items past the 5000th are dropped.
+//
+// To screen readers the list's items are named by their labels and
+// described by their details. The arrow keys, and Ctrl+Space, take a
+// screen reader to the highlighted item while the keyboard stays in the
+// editor, and typing brings it back to the text; a list that opens by
+// itself has its highlighted item announced.
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	c.flush()
 	if len(items) == 0 {
@@ -265,12 +272,54 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	if !c.refilterCompletions(true) {
 		return
 	}
+	// The list Ctrl+Space asked for puts a screen reader on its first
+	// row; one that opens while typing leaves it in the text, and says
+	// what Enter would take.
+	cp.list.accPointed, c.compPoint = c.compPoint, false
 	if cp.layer == nil {
 		cp.layer = &Layer{Widget: cp.list, Side: window.PopupBelow, Owner: c}
 		c.placeCompletions()
 		r.Push(cp.layer)
+		if !cp.list.accPointed {
+			c.announceCompletion()
+		}
 	}
 	c.placeCompletions()
+}
+
+// announceCompletion has a screen reader say the highlighted item of a
+// list that just opened.
+func (c *CodeEditor) announceCompletion() {
+	cp, r := c.comp, c.root
+	if cp == nil || r == nil {
+		return
+	}
+	it, ok := cp.shown(cp.list.SelectedIndex())
+	if !ok {
+		return
+	}
+	s := it.Label
+	if it.Detail != "" {
+		s += ", " + it.Detail
+	}
+	r.Announce(oneLine(s), a11y.Polite)
+}
+
+// shown returns item i of the list as it shows.
+func (cp *codeComp) shown(i int) (CompletionItem, bool) {
+	if i < 0 || i >= len(cp.hits) {
+		return CompletionItem{}, false
+	}
+	return cp.items[cp.hits[i]], true
+}
+
+// accKeyList is the completion list: the arrow keys move its highlight
+// while the keyboard stays in the editor.
+func (c *CodeEditor) accKeyList() *List {
+	if cp := c.comp; cp != nil {
+		return cp.list
+	}
+	return nil
 }
 
 // newCompletions makes the list.
@@ -281,6 +330,15 @@ func (c *CodeEditor) newCompletions() *codeComp {
 	l.leftPickOnly = true
 	l.NoTypeAhead = true
 	l.PaintRow = c.paintCompletion
+	// What screen readers call a row; PaintRow draws it.
+	l.Text = func(i int) string {
+		it, _ := cp.shown(i)
+		return oneLine(it.Label)
+	}
+	l.accessHook = func(i int, n *a11y.Node) {
+		it, _ := cp.shown(i)
+		n.Description = oneLine(it.Detail)
+	}
 	l.Label = stringsOf(c).Suggestions
 	l.OnSelect = func() {
 		if i := l.SelectedIndex(); i >= 0 && c.comp == cp {
@@ -464,6 +522,7 @@ func (c *CodeEditor) typedForCompletion(s string) {
 	if c.OnComplete == nil || c.readOnly || s == "" {
 		return
 	}
+	c.compPoint = false // typing goes on: a screen reader stays in the text
 	if c.comp != nil {
 		if codeAllWord(s) {
 			return // checkCompletions narrows the list
@@ -542,7 +601,7 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 		}))
 	}
 	l.Select(sel)
-	cp.moved = false
+	cp.moved, l.accPointed = false, false // typing goes on in the text
 	h := float64(min(len(cp.hits), codeCompRows)) * l.RowHeight
 	cols := 16
 	for _, i := range cp.hits[:min(len(cp.hits), codeCompWidthN)] {
@@ -599,7 +658,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 	if e.Key == window.KeySpace && m == window.ModCtrl && c.OnComplete != nil {
-		c.compByKey = true
+		c.compByKey, c.compPoint = true, true
 		c.Complete()
 		return true
 	}
@@ -618,7 +677,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	switch e.Key {
 	case window.KeyUp, window.KeyDown, window.KeyPageUp, window.KeyPageDown:
-		cp.moved = true
+		cp.moved, l.accPointed = true, true
 	}
 	switch e.Key {
 	case window.KeyUp:

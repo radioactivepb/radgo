@@ -431,6 +431,7 @@ type Root struct {
 	accBuild    uint64
 	accWinFocus bool
 	accZoom     float64 // the UI scale the last tree was built at
+	accList     *List   // whose highlighted row had the focus in it
 	accChanged  []uint64
 	accRemoved  []uint64
 	accVanished []Widget

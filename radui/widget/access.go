@@ -704,9 +704,9 @@ func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	case r.Kind == a11y.SetValue:
 		s.change(r.Number)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
-		s.change(s.value + s.keyStep())
+		s.nudge(1)
 	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
-		s.change(s.value - s.keyStep())
+		s.nudge(-1)
 	default:
 		return false
 	}

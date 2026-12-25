@@ -125,7 +125,7 @@ func (b *Binding) rename(off int) {
 			name = string(snap.Slice(s, e))
 		}
 		doc, v := b.doc, b.doc.Version()
-		b.r.Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
+		b.ui().Prompt("Rename Symbol", "New name:", name, "Rename", func(text string, ok bool) {
 			if !ok || text == "" || text == name || b.closed || b.doc != doc {
 				return
 			}
@@ -203,7 +203,7 @@ func (b *Binding) quickFix() {
 			b.toast("No quick fixes here.")
 			return
 		}
-		b.r.PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
+		b.ui().PopupMenuAt(items, b.ed.OffsetRect(caret), window.PopupBelow, nil)
 	})
 }
 

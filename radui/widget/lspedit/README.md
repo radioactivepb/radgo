@@ -170,7 +170,7 @@ Attach opens uri, whose text is ed's buffer, with the server c, and binds them: 
 
 For snippet completions and pulled diagnostics, set lsp.Options.Snippets and lsp.Options.PullDiagnostics when making c (a Workspace and Servers do). Without the latter only the diagnostics the server sends on its own show.
 
-Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it.
+Attach must be called on r's UI goroutine; answers from the server come back to it through Root.Post. Detach undoes it. Menus, dialogs and messages open in the window the editor is in (a dock's floating panel has its own), and in r's while it is in none.
 
 <a name="Binding.Actions"></a>
 ### func (\*Binding) Actions

@@ -274,8 +274,8 @@ type elemKey struct {
 }
 
 // providerOpts is what get_ProviderOptions answers, frozen into each
-// object at creation: ServerSideProvider and UseComThreading, so UIA
-// calls a window's providers on the window's UI thread (section 9.2).
+// object at creation: ServerSideProvider and UseComThreading, which asks
+// UIA to call a window's providers on its UI thread (section 9.2).
 // Without UseComThreading, Narrator often read nothing back after a text
 // field changed, and said no finished word and no deleted letter (#317).
 var providerOpts int32 = providerOptionsServerSide | providerOptionsUseComThreading

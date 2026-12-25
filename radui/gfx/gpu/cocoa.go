@@ -4,6 +4,7 @@ package gpu
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"slices"
 	"time"
@@ -50,16 +51,33 @@ type cocoaDisplay struct{ display }
 
 func (d *cocoaDisplay) NewWindow(show func(surface uintptr), o render.WindowOptions) (render.Window, error) {
 	return d.newWindow(o, func(card device.Device) (chain, error) {
-		return &cocoaChain{card: card.(*metal.Device), show: show, wake: d.wake}, nil
+		return &cocoaChain{card: card.(cocoaCard), show: show, wake: d.wake}, nil
 	})
 }
+
+// cocoaCard is a card that can draw on IOSurfaces.
+type cocoaCard interface {
+	device.Device
+	// NewShared returns a texture with the memory of an IOSurface.
+	NewShared(surface uintptr, w, h int) (device.Texture, error)
+	// Scheduled waits until the driver has taken the frame over: from then
+	// on the screen waits for it before it shows an IOSurface that the frame
+	// draws on. After an error nobody may ever draw it, or, if that is
+	// [device.ErrBusy], only later.
+	Scheduled(t device.Ticket) error
+	// Drawn reports whether the card has drawn the frame. If it hasn't,
+	// wake is called as by Ready.
+	Drawn(t device.Ticket, caller any, wake func()) (bool, error)
+}
+
+var _ cocoaCard = (*metal.Device)(nil)
 
 // cocoaChain is the pictures that a window is shown from: IOSurfaces, which
 // become the contents of the window's layer in turn, as those of the CPU
 // renderer do. A CAMetalLayer would hand out pictures of its own, but only
 // from another layer, and it blocks when it has none.
 type cocoaChain struct {
-	card     *metal.Device
+	card     cocoaCard
 	show     func(surface uintptr)
 	wake     func()
 	pictures []*cocoaPicture
@@ -178,7 +196,11 @@ func (c *cocoaChain) Copy(f *device.Frame, p picture, damage []image.Rectangle, 
 }
 
 func (c *cocoaChain) Show(p picture, t device.Ticket) error {
-	c.card.Scheduled(t)
+	if err := c.card.Scheduled(t); errors.Is(err, device.ErrBusy) {
+		return fmt.Errorf("%w: %w", render.ErrBusy, err)
+	} else if err != nil {
+		return err // the window keeps what it shows
+	}
 	x := p.(*cocoaPicture)
 	c.show(x.Ref)
 	c.shows++

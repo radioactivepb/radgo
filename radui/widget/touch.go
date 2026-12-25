@@ -630,10 +630,12 @@ func (t *Table) touchDrags(p gfx.Point) (x, y bool) {
 	return p.Y < t.headerH() && (t.edgeAt(p.X) >= 0 || t.ReorderColumns && t.colAt(p.X) >= 0), false
 }
 
-// A tab is dragged to another place, in a bar that does not scroll.
+// A tab is dragged to another place, in a bar that does not scroll, and
+// out of any bar that lets it go.
 func (t *TabBar) touchDrags(p gfx.Point) (x, y bool) {
 	i, onClose := t.tabAt(p)
-	return t.Reorderable && i >= 0 && !onClose && !t.overflows(), false
+	drags := t.Reorderable && i >= 0 && !onClose
+	return drags && !t.overflows(), drags && t.OnDragOut != nil
 }
 
 // touchDrags reports the ways a finger that went down at p (window

@@ -266,6 +266,9 @@ func New(_ context.Context, o *Options) (*Tray, error) {
 	}
 	t.refreshIcon()
 	t.SetTooltip(o.Tooltip)
+	if o.Status == Passive {
+		t.item.Send("setVisible:", false)
+	}
 	t.mu.Lock()
 	t.show(copyMenu(o.Menu), true)
 	t.mu.Unlock()
@@ -275,6 +278,9 @@ func New(_ context.Context, o *Options) (*Tray, error) {
 func (t *Tray) button() objc.ID { return t.item.Send("button") }
 
 func (t *Tray) refreshIcon() {
+	if t.closed {
+		return // the status item is released
+	}
 	b := t.button()
 	img := t.o.Image
 	if t.o.Status == NeedsAttention && t.o.AttentionImage != nil {
@@ -372,6 +378,9 @@ func (t *Tray) SetAttention(name string, img image.Image) {
 
 // SetTooltip changes the tooltip text.
 func (t *Tray) SetTooltip(text string) {
+	if t.closed {
+		return
+	}
 	t.o.Tooltip = text
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
@@ -381,6 +390,9 @@ func (t *Tray) SetTooltip(text string) {
 // SetStatus changes the item's state: Passive hides it, NeedsAttention
 // shows the attention image.
 func (t *Tray) SetStatus(s Status) {
+	if t.closed {
+		return
+	}
 	t.o.Status = s
 	t.item.Send("setVisible:", s != Passive)
 	t.refreshIcon()

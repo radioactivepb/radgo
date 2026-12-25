@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/intl/message"
 	"git.radon.win/radon/radgo/radlib/text/diff"
 	"git.radon.win/radon/radgo/radlib/unicode/bidi"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -81,7 +82,8 @@ type DiffAction struct {
 //
 // NextChange and PrevChange (Alt+Down and Alt+Up, or F7 and Shift+F7)
 // step through the changes, a change being a run of removed and added
-// lines, and scroll each into view.
+// lines, and scroll each into view. A screen reader is told the step's
+// number and the lines of the change.
 //
 // Apps act on the diff through HunkActions, shown as buttons on each
 // hunk's header row and in the context menu, and LineActions, in the
@@ -617,6 +619,7 @@ func (d *DiffView) NextChange() bool {
 		return false
 	}
 	d.SetCurrentChange(i)
+	d.announceChange()
 	return true
 }
 
@@ -629,7 +632,49 @@ func (d *DiffView) PrevChange() bool {
 		return false
 	}
 	d.SetCurrentChange(i)
+	d.announceChange()
 	return true
+}
+
+// diffSpoken is how many lines of a change a screen reader is told.
+const diffSpoken = 4
+
+// announceChange has a screen reader say which change a step went to:
+// its number and the lines it removes and adds. The accessibility tree
+// has only the lines, none of them marked as current.
+func (d *DiffView) announceChange() {
+	r := d.root
+	if r == nil || d.cur < 0 {
+		return
+	}
+	str := stringsOf(d)
+	ch := d.changes[d.cur]
+	var removed, added []string
+	for i := ch.first; i <= ch.last; i++ {
+		row := d.rows[i]
+		for _, k := range [2]int{row.a, row.b} {
+			if k < 0 {
+				continue
+			}
+			switch l := d.hunks[row.hunk].lines[k]; l.op {
+			case diff.Delete:
+				removed = append(removed, str.LineRemoved+": "+l.shown)
+			case diff.Insert:
+				added = append(added, str.LineAdded+": "+l.shown)
+			}
+			if row.a == row.b {
+				break
+			}
+		}
+	}
+	said := []string{formatString(d, func(s *Strings) string { return s.FindPosition },
+		message.Args{"current": d.cur + 1, "total": len(d.changes), "more": ""})}
+	lines := append(removed, added...)
+	said = append(said, lines[:min(len(lines), diffSpoken)]...)
+	if len(lines) > diffSpoken {
+		said = append(said, "…")
+	}
+	r.Announce(oneLine(strings.Join(said, ". ")), a11y.Polite)
 }
 
 func (d *DiffView) stepChange(dir int) int {

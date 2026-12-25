@@ -18,16 +18,24 @@
 // a strong ETag or else Last-Modified, is kept next to it in a small
 // ".part.meta" file and sent as If-Range, so a file that changed on the
 // server is downloaded again from the start instead of being spliced onto
-// old bytes. A server without a validator gets no resume: the download
-// starts over. It also starts over when the ".part" file came from another
-// URL, since two servers can use the same validator for different files;
-// the query does not count, so a signed link that is new each time still
-// resumes.
+// old bytes. A server that ignores If-Range is caught by the size, ETag
+// or date of its answer. A Last-Modified date counts only when it lies
+// before the response's Date, since a file may be written again within the
+// same second (section 8.8.2.2). Without a validator there is no resume:
+// the download starts over, and a failed one leaves no ".part" file. It
+// also starts over when the ".part" file came from another URL, since two
+// servers can use the same validator for different files; the query does
+// not count, so a signed link that is new each time still resumes.
+//
+// A validator is only as good as the server's: two versions of a file that
+// it gives the same ETag, date and size are joined. nginx makes its ETag
+// from the size and the modification time in whole seconds. Give
+// Options.Integrity or Sum where that matters.
 //
 // Network errors and transient statuses (408, 429, 5xx) are retried with
 // net/retry, honouring Retry-After; each retry resumes from the bytes
-// already written, and the backoff starts over whenever an attempt made
-// progress. Options.Limiter caps the bandwidth (a net/retry Limiter, so
+// already written, and the backoff starts over whenever an attempt got
+// further than any before it. Options.Limiter caps the bandwidth (a net/retry Limiter, so
 // one limiter can be shared by several downloads), and Options.OnProgress
 // reports bytes, rate and estimated time left.
 //
@@ -86,7 +94,7 @@
 // A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused,
 // from its Content-Length when the server sends one and otherwise when
 // the data passes the limit. The ".part.meta" file is read only up to
-// 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength
+// 4 KiB. ParseDisposition works on at most MaxDispositionLength
 // bytes. A Reader holds at most CacheBlocks blocks plus the ones being
 // fetched; BlockSize is at most MaxBlockSize (64 MiB) and the cache at
 // most MaxCacheBytes (1 GiB). SafeName keeps names to 255 bytes; ToDir keeps them to 245, so
@@ -94,11 +102,13 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radlib #478). Tested on Linux against
-// in-process net/http servers (httptest on loopback), including dropped
-// connections, changed files, servers that ignore Range and Retry-After;
-// not yet run against real servers, CDNs or proxies. The same tests, file
-// locking and rename among them, run on GitHub's Windows and macOS
-// machines. The Reader (radlib #541) is tested the same way, on loopback
-// only. Segmented (parallel) downloads are a later slice.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried on Linux against nginx 1.24.0 (HTTP/1.1,
+// and HTTP/2 over TLS) and Apache 2.4.58 (HTTP/1.1) on loopback: cut and
+// resumed downloads, files changed between attempts, redirects, Basic
+// authentication, compression, chunked answers and a Reader over a ZIP
+// archive. The unit tests, file locking and rename among them, also run on
+// GitHub's Windows and macOS machines. Not tried: CDNs, object stores,
+// HTTP proxies, HTTP/3 and real networks. There is no download in parallel
+// segments.
 package download

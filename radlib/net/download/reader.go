@@ -480,8 +480,7 @@ func (r *Reader) fetchOnce(ctx context.Context, first, last int64) ([]byte, erro
 	if !ok || f != first || l != last {
 		return nil, retry.Permanent(fmt.Errorf("%w: got %q for bytes %d-%d", ErrNoRange, resp.Header.Get("Content-Range"), first, last))
 	}
-	if v := validatorOf(resp); (r.val.etag != "" && v.etag != "" && v.etag != r.val.etag) ||
-		(r.val.etag == "" && r.val.lastModified != "" && v.lastModified != "" && v.lastModified != r.val.lastModified) {
+	if r.val.conflicts(resp) {
 		return nil, retry.Permanent(ErrChanged)
 	}
 	return r.readBody(ctx, resp.Body, last-first+1)

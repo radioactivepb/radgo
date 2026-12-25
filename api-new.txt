@@ -15,3 +15,4 @@ radui/widget: SnippetRange
 radlib/doc/docx: SectionBreak, BreakNextPage, BreakContinuous, BreakEvenPage, BreakOddPage, BreakNextColumn
 radlib/net/netrc: -
 radlib/net/ftp: -
+radlib/net/download: -

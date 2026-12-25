@@ -25,7 +25,32 @@ func prepare() (Caller, error) {
 		return c, err
 	}
 	syscall.Umask(0o022)
+	leaveTerminal()
 	return c, resetLimits()
+}
+
+// leaveTerminal gives the helper a session of its own, as on macOS:
+// pkexec keeps the caller's, whose terminal could otherwise stop the
+// helper (Ctrl-Z), and with it all its timeouts, or kill it in the middle
+// of a handler, and could type into a program a handler starts that asks
+// on /dev/tty.
+//
+// The leader of a process group, as a shell's job is, cannot start a
+// session. It gives up the terminal instead, and catches the signals the
+// terminal can still send to its group (and the hangup that giving it up
+// sends, when it leads the session too).
+func leaveTerminal() {
+	if _, err := syscall.Setsid(); err == nil {
+		return
+	}
+	// Notify, not Ignore: see channel.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT,
+		syscall.SIGTSTP, syscall.SIGTTIN, syscall.SIGTTOU)
+	// This open fails when there is no terminal to leave.
+	if fd, err := syscall.Open("/dev/tty", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0); err == nil {
+		syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), syscall.TIOCNOTTY, 0)
+		syscall.Close(fd)
+	}
 }
 
 // resetLimits undoes the resource limits the caller had: exec keeps

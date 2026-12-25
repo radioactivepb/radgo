@@ -50,7 +50,7 @@ The rules for commands:
 - Package init functions and package\-level variables run before main, so before Serve resets the environment. Nothing they do in the helper program, or in a package it imports, may depend on the environment, start a program or open a file.
 - Bound every count, size and loop, and respect ctx: when the caller goes away, Serve cancels it and exits 5 s later regardless.
 
-Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / (System32 on Windows) and the umask to 022. On Linux and macOS it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off (and refuses to start where root may not do that); the limit on open files stays the caller's, so an open can fail. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
+Serve refuses to start with GODEBUG set, clears the environment and sets a fixed one, sets the working folder to / (System32 on Windows) and the umask to 022. On Linux and macOS it also lifts the caller's limits on file size, CPU time and memory, sets the default stack limit and turns core dumps off (and refuses to start where root may not do that); the limit on open files stays the caller's, so an open can fail. It leaves the caller's terminal, which then cannot stop or kill it. Its stdout there goes to stderr: print diagnostics to it, never to files. On Windows the helper runs hidden with a console of its own, so diagnostics are not seen; return errors over the channel instead.
 
 ### Windows
 

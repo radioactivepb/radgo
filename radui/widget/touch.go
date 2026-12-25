@@ -27,9 +27,10 @@ import (
 //     (a context menu).
 //   - holds the press back over what scrolls: a list, a slider or a tab
 //     acts as the pointer goes down, so there the press waits until the
-//     finger is known not to scroll: until it lifts (a tap), rests for
-//     touchPressDelay, or drags. Widgets that act only on the release
-//     (releaseActs) get it at once and show it.
+//     finger is known not to scroll: until it lifts (a tap) or drags.
+//     Widgets that act only on the release (releaseActs) get it at once
+//     and show it; those radui does not know to act on the press
+//     (pressActs) get it once the finger rests for touchPressDelay.
 
 const (
 	touchSlop     = 10                     // logical pixels a finger moves before it pans
@@ -37,7 +38,7 @@ const (
 	touchFriction = 3.0                    // glide decay, per second
 	touchMinGlide = 30.0                   // logical pixels per second below which a glide stops
 
-	touchPressDelay = 150 * time.Millisecond // a finger resting this long presses what scrolls
+	touchPressDelay = 150 * time.Millisecond // a finger resting this long presses (holdsPress)
 	touchClickSlop  = 16                     // how far apart the two taps of a double tap may land
 )
 
@@ -108,7 +109,7 @@ type heldPress struct {
 	win    *window.Window
 	mods   window.Mods
 	target Widget // what was under it when the finger went down
-	cancel func() // the touchPressDelay timer
+	cancel func() // the touchPressDelay timer, nil for none
 }
 
 type touchPt struct {
@@ -203,7 +204,9 @@ func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
 		}
 		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
 		t.press = h
-		h.cancel = r.After(touchPressDelay, r.flushPress)
+		if !actsAtOnce(t.target) {
+			h.cancel = r.After(touchPressDelay, r.flushPress)
+		}
 		return true
 	}
 	if t.emu || t.upPos != p {
@@ -243,6 +246,42 @@ func holdsPress(w Widget) bool {
 	return false
 }
 
+// pressActs is implemented by radui's widgets that select or change
+// something as the press arrives: a finger resting on one before it
+// swipes must not.
+type pressActs interface{ actsOnPress() }
+
+func (*List) actsOnPress()             {}
+func (*GridView) actsOnPress()         {}
+func (*Table) actsOnPress()            {}
+func (*TabBar) actsOnPress()           {}
+func (*Tabs) actsOnPress()             {}
+func (*SegmentedControl) actsOnPress() {}
+func (*Slider) actsOnPress()           {}
+func (*SeekBar) actsOnPress()          {}
+func (*colorSlider) actsOnPress()      {}
+func (*DiffView) actsOnPress()         {}
+func (*TextArea) actsOnPress()         {}
+func (*CodeEditor) actsOnPress()       {}
+func (*TextField) actsOnPress()        {}
+func (*RichText) actsOnPress()         {}
+func (*ComboBox) actsOnPress()         {}
+func (*menu) actsOnPress()             {}
+func (*suggestPopup) actsOnPress()     {}
+
+// actsAtOnce reports whether w, or what scrolls around it, is pressActs.
+func actsAtOnce(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(pressActs); ok {
+			return true
+		}
+		if x, y := panAxes(w); x || y {
+			break
+		}
+	}
+	return false
+}
+
 // flushPress delivers the held press, unless what was under the finger
 // is no longer there (a dialog or menu opened, the widget was removed):
 // then the press and its release are dropped.
@@ -272,7 +311,9 @@ func (r *Root) flushPress() {
 // dropPress forgets a held press.
 func (r *Root) dropPress() {
 	if t := &r.touch; t.press != nil {
-		t.press.cancel()
+		if t.press.cancel != nil {
+			t.press.cancel()
+		}
 		t.press = nil
 	}
 }

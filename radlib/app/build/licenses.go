@@ -22,9 +22,10 @@ import (
 const goLicenseName = "LICENSE-Go"
 
 // distroGoLicenses are where Linux distributions put Go's license when
-// their GOROOT has none (Fedora: golang, Arch: go).
+// their GOROOT has none (golang: Fedora and Red Hat's, go: Arch).
 var distroGoLicenses = []string{
 	"/usr/share/licenses/golang/LICENSE",
+	"/usr/share/doc/golang/LICENSE",
 	"/usr/share/licenses/go/LICENSE",
 }
 
@@ -60,7 +61,9 @@ type LicensesOptions struct {
 // LICENSES folder. The same files are taken, under the same relative
 // path, from every folder of the module that a linked package or one of
 // its embedded files is in, and from the folders in between. Go's
-// license is the file LICENSE-Go.
+// license is the file LICENSE-Go, taken from the GOROOT that builds the
+// first exe or from where Homebrew, MacPorts or a Linux distribution puts
+// it.
 //
 // The program's own module, the one its main package is in, is treated
 // the same, except that nothing is taken from its root: the program's own
@@ -394,13 +397,32 @@ func (b *Builder) goLicense(ctx context.Context, r *Run, e *exeInfo) (string, er
 	return findGoLicense(goroot, distroGoLicenses)
 }
 
+// findGoLicense looks for Go's license: in GOROOT, where the archives
+// and installers of go.dev put it; then where the packagers that leave it
+// out of GOROOT put it for that GOROOT; then in others.
 func findGoLicense(goroot string, others []string) (string, error) {
-	for _, p := range append([]string{filepath.Join(goroot, "LICENSE")}, others...) {
+	// ".." below means the folder the files are in, not the link's.
+	root := goroot
+	if r, err := filepath.EvalSymlinks(goroot); err == nil {
+		root = r
+	}
+	paths := []string{filepath.Join(root, "LICENSE")}
+	base := filepath.Base(root)
+	share := filepath.Join(root, "..", "..", "share", "doc")
+	if base == "libexec" { // Homebrew: Cellar/go/VERSION
+		paths = append(paths, filepath.Join(root, "..", "LICENSE"))
+	}
+	if v, ok := strings.CutPrefix(base, "go-"); ok {
+		paths = append(paths,
+			filepath.Join(share, base, "LICENSE"),                // MacPorts
+			filepath.Join(share, "golang-"+v+"-go", "copyright")) // Debian, Ubuntu
+	}
+	for _, p := range append(paths, others...) {
 		if regularFile(p) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("no Go LICENSE in GOROOT %s or in %s", goroot, strings.Join(others, ", "))
+	return "", fmt.Errorf("no Go LICENSE in GOROOT %s or where packagers put it: %s; a Go from go.dev has one", goroot, strings.Join(append(paths[1:], others...), ", "))
 }
 
 // writeLicenses replaces the folder dir with files.

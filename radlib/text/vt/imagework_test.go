@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/text/vt"
 )
 
@@ -111,9 +112,8 @@ func TestImageStreamsWithManyImages(t *testing.T) {
 			for i := range 4096 {
 				s.Write([]byte(image(i+1, c.ctl)))
 			}
-			start := time.Now()
-			s.Write([]byte(c.in))
-			if d := time.Since(start); d > vt.Slowly(5*time.Second) {
+			d := testutil.Cost(func() { s.Write([]byte(c.in)) })
+			if d > vt.Slowly(5*time.Second) {
 				t.Errorf("%d bytes took %v", len(c.in), d)
 			}
 		})

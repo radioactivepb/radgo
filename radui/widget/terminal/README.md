@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-With Options.Pictures set to PicturesShown the widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. Otherwise programs are told that there are no pictures, so that they can show text instead, and pictures that come all the same are ignored. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. With Options.Pictures set to PicturesHidden programs are told that there are no pictures, so that they can show text instead, and pictures that come all the same are ignored. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Shell integration
 
@@ -179,9 +179,10 @@ type Options struct {
     // Experimental: new in 0.6.
     TextSizing bool
     // Pictures says whether to draw the pictures that programs show with
-    // kitty's graphics protocol, sixel or iTerm2's inline images. Without
-    // them programs that ask are told that there are none, and those that
-    // come all the same are ignored: see vt.Options.NoPictures.
+    // kitty's graphics protocol, sixel or iTerm2's inline images. They are
+    // drawn unless it is PicturesHidden. Programs that ask are told then
+    // that there are none, and pictures that come all the same are ignored:
+    // see vt.Options.NoPictures.
     //
     // Experimental: new in 0.7.
     Pictures PictureMode
@@ -479,7 +480,7 @@ type PictureMode uint8
 
 ```go
 const (
-    PicturesDefault PictureMode = iota // as the package has it: hidden for now
+    PicturesDefault PictureMode = iota // as the package has it: shown
     PicturesShown
     PicturesHidden
 )

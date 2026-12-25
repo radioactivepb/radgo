@@ -155,8 +155,8 @@ func TestPicturesShown(t *testing.T) {
 	}
 }
 
-// TestPicturesHidden checks that without the option no picture is drawn and
-// programs are told so.
+// TestPicturesHidden checks that pictures are drawn unless the option says
+// otherwise, and that programs are told so then.
 func TestPicturesHidden(t *testing.T) {
 	for _, m := range []PictureMode{PicturesDefault, PicturesHidden, PicturesShown} {
 		g := newGridW(&Options{Pictures: m})
@@ -164,7 +164,7 @@ func TestPicturesHidden(t *testing.T) {
 		send(t, h.Frame, g.c, "\x1b[2;3H"+kitty(gradient(40, 40, 90, 255), "a=T,i=1"))
 		h.Frame()
 		s := h.Image()
-		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); m.shows() != (got != bg) {
+		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); (m != PicturesHidden) != (got != bg) {
 			t.Errorf("mode %d: shows %v, the background is %v", m, got, bg)
 		}
 		var reply strings.Builder

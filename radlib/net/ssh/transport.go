@@ -217,7 +217,7 @@ var defaultKex = []string{"curve25519-sha256", "curve25519-sha256@libssh.org",
 	"diffie-hellman-group16-sha512", "diffie-hellman-group14-sha256", "diffie-hellman-group14-sha1"}
 
 // DefaultHostKeyAlgorithms returns the default host key preference, the
-// most preferred first: what an empty Config.HostKeyAlgorithms means. The
+// most preferred first: what an empty ClientConfig.HostKeyAlgorithms means. The
 // slice is the caller's own.
 func DefaultHostKeyAlgorithms() []string {
 	return []string{"ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384",

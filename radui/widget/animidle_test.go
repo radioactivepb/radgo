@@ -1,12 +1,15 @@
 package widget
 
 import (
+	"context"
 	"fmt"
 	"math/rand/v2"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // An animation that changes nothing on the screen must not keep the loop
@@ -136,5 +139,76 @@ func TestOffscreenChangeUnderEdge(t *testing.T) {
 	r.Frame()
 	if r.paints > n+1 || r.dirty {
 		t.Errorf("%d paints for a widget nobody sees", r.paints-n)
+	}
+}
+
+// A change out of view reaches a screen reader (#595).
+func TestAccessOffscreenChange(t *testing.T) {
+	ad := &lastTreeAdapter{fakeAdapter: fakeAdapter{active: true}}
+	useAdapter(t, func(context.Context, *a11y.Options) (accessAdapter, error) { return ad, nil })
+	a, err := openAccess(t.Context(), func(window.Event) {}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	var ws []Widget
+	for range 40 {
+		ws = append(ws, NewLabel("old"))
+	}
+	r, _ := newTestRoot(t, 200, 100, NewScrollView(Column(ws...)))
+	a.Add(r)
+	r.Step(nil)
+	ws[39].(*Label).SetText("new")
+	ws[38].WidgetBase().Label = "named"
+	ws[38].WidgetBase().Invalidate()
+	for range 5 {
+		r.Step(nil)
+	}
+	found := map[string]bool{}
+	for _, n := range ad.last.Nodes {
+		found[n.Name] = true
+	}
+	if !found["new"] || !found["named"] {
+		t.Errorf("tree sent to the screen reader is stale: new %v, named %v", found["new"], found["named"])
+	}
+}
+
+// fixedBox puts its children where rects says.
+type fixedBox struct {
+	Base
+	rects []gfx.Rect
+}
+
+func (b *fixedBox) Measure(c Constraints) Size { return c.Clamp(Size{c.MaxW, c.MaxH}) }
+func (b *fixedBox) Arrange() {
+	for i, c := range b.children {
+		c.WidgetBase().SetRect(b.rects[i])
+	}
+}
+
+// A box begins or ends to clip in the frame of a change in it (#595).
+func TestSetClipSameFrame(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		t.Run(fmt.Sprint(on), func(t *testing.T) {
+			h := newAgedHost(200, 200, 1)
+			r := NewRoot(h, testTheme(t, Light))
+			box, c := &fixedBox{}, &swatch{c: gfx.RGB(255, 0, 0)}
+			box.rects = []gfx.Rect{{X: 10, Y: 10, W: 20, H: 90}}
+			box.Add(c)
+			box.SetClip(!on)
+			root := &fixedBox{rects: []gfx.Rect{{X: 20, Y: 20, W: 50, H: 50}}}
+			root.Add(box)
+			r.SetContent(root)
+			r.Frame()
+			if on {
+				box.SetClip(true)
+				c.Invalidate()
+			} else {
+				c.Invalidate()
+				box.SetClip(false)
+			}
+			r.Frame()
+			checkShown(t, r, h, "clip")
+		})
 	}
 }

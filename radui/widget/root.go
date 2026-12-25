@@ -402,6 +402,7 @@ type Root struct {
 	timers  []*timer
 	timerID int
 	anims   []*animator
+	unseen  uint64    // changes that needed no paint, for accessStamp
 	animAt  time.Time // when Deadline asks for them; zero: once the host is ready
 	// clock gives the time for timers, animations and Deadline; nil
 	// means time.Now. Tests set it to step frames at a fixed rate, so
@@ -800,7 +801,11 @@ func (r *Root) damage(rect gfx.Rect) {
 // outside now may have been in view in that frame, whose pixels are copied:
 // shiftDamage must hear of it.
 func (r *Root) shows(rect gfx.Rect) bool {
-	return len(r.shifts) > 0 || !rect.Intersect(r.fullRect()).Empty()
+	if len(r.shifts) > 0 || !rect.Intersect(r.fullRect()).Empty() {
+		return true
+	}
+	r.unseen++
+	return false
 }
 
 // damageAll repaints the whole window.
@@ -1953,6 +1958,14 @@ func (r *Root) Deadline() time.Duration {
 		}
 	}
 	return d
+}
+
+// animating reports whether animations run in the Root or a window of its.
+func (r *Root) animating() bool {
+	if len(r.anims) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(r.dialogRoots, (*Root).animating) || slices.ContainsFunc(r.toolRoots, (*Root).animating)
 }
 
 // ownDeadline is Deadline for r's own window, without its dialog
@@ -3781,7 +3794,7 @@ type scroller interface {
 
 // accessStamp changes whenever the accessibility tree may have.
 func (r *Root) accessStamp() uint64 {
-	s := r.paints << 1
+	s := (r.paints + r.unseen) << 1
 	if r.winFocus {
 		s |= 1
 	}

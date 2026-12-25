@@ -1085,7 +1085,6 @@ shapes/polyline/not-enough-points
 shapes/polyline/simple-case
 shapes/polyline/stop-processing-on-invalid-data
 shapes/rect/cap-values
-shapes/rect/ch-values
 shapes/rect/em-values
 shapes/rect/ex-values
 shapes/rect/ic-values
@@ -1408,11 +1407,7 @@ text/baseline-shift/2mm
 text/baseline-shift/50percent
 text/baseline-shift/baseline
 text/baseline-shift/deeply-nested-super
-text/baseline-shift/inheritance-1
 text/baseline-shift/inheritance-2
-text/baseline-shift/inheritance-3
-text/baseline-shift/inheritance-4
-text/baseline-shift/inheritance-5
 text/baseline-shift/invalid-value
 text/baseline-shift/mixed-nested
 text/baseline-shift/nested-length
@@ -1663,13 +1658,10 @@ text/textPath/arabic-with-dy
 text/textPath/closed-path
 text/textPath/dy-with-tiny-coordinates
 text/textPath/invalid-link
-text/textPath/invalid-textPath-in-the-middle
 text/textPath/link-to-rect
 text/textPath/m-A-path
 text/textPath/m-L-Z-path
 text/textPath/method=stretch
-text/textPath/mixed-children-1
-text/textPath/mixed-children-2
 text/textPath/nested
 text/textPath/no-link
 text/textPath/path-with-ClosePath
@@ -1689,7 +1681,6 @@ text/textPath/startOffset=9999
 text/textPath/tspan-with-absolute-position
 text/textPath/tspan-with-relative-position
 text/textPath/two-paths
-text/textPath/very-long-text
 text/textPath/with-baseline-shift
 text/textPath/with-baseline-shift-and-rotate
 text/textPath/with-big-letter-spacing
@@ -1713,9 +1704,6 @@ text/tspan/arabic-with-dy
 text/tspan/bidi-reordering
 text/tspan/mixed
 text/tspan/mixed-font-size
-text/tspan/mixed-xml-space-1
-text/tspan/mixed-xml-space-2
-text/tspan/mixed-xml-space-3
 text/tspan/multiple-coordinates
 text/tspan/nested
 text/tspan/nested-rotate

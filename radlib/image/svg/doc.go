@@ -23,18 +23,28 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,760 of the 1,845 resvg tests,
-// and most of the others match Chrome instead or need features listed
-// under Conformance as not supported. Structure, shapes, paths,
+// Experimental: the API may still change. Structure, shapes, paths,
 // gradients, patterns, clipping, masks, markers, images, filters and
-// text are in, and the API may still change.
+// text are in; what is missing is listed under "Not supported".
 //
 // # Conformance
 //
-// Behaviour follows SVG 2 and CSS where browsers agree, and is checked
-// against the resvg test suite (testdata/resvg-pass.txt lists the tests
-// that match its reference images), with Chrome deciding where the two
-// disagree. SMIL animation is not planned.
+// Behaviour follows SVG 2 and CSS as browsers have them, with Chrome
+// deciding where they or the test suites disagree. It is checked
+// against three suites and against drawings from public repositories,
+// with internal/svgsuite, whose README.md has the results and the
+// differences that are left:
+//
+//   - resvg: 1,755 of 1,854 tests match its reference images
+//     (testdata/resvg-pass.txt), and most of the others match Chrome
+//     instead or need what is listed as not supported.
+//   - The W3C's tests (web-platform-tests) that need no script: 708 of
+//     764 are drawn as Chrome draws them, and 33 of the others are
+//     about text in several lines.
+//   - 1,772 icons, emoji, flags, charts and diagrams of 22 public
+//     repositories: 1,487 differ from Chrome in less than a pixel of
+//     1,000, and most of the others only in how text falls between
+//     pixels.
 //
 // Text: <text>, <tspan> and <a> inside text, with fonts from
 // [Options].Fonts ([SystemFonts] for the installed fonts, or a
@@ -56,16 +66,14 @@
 // in a face that has none, synthetic bold (below), @font-face
 // (below), text-anchor, dominant-baseline,
 // alignment-baseline, baseline-shift, letter-spacing, word-spacing,
-// text-decoration, textLength and lengthAdjust (applied, as resvg does,
-// to the element's own character data and not its children's), and
+// text-decoration, text-transform, textLength and lengthAdjust (for an
+// element's text with that of its children, whose own lengths are
+// applied first), white-space-collapse, and
 // <textPath> (href to a shape, or the SVG 2 path attribute;
 // startOffset, with the shape's pathLength). Characters past either end
-// of a text path are hidden; side is ignored, as in Chrome and resvg. A
+// of a text path are hidden. A
 // text element's objectBoundingBox is its box from the font metrics, as
-// in browsers. Not supported: SVG-in-OpenType colour glyphs
-// (such an emoji draws its plain outline in the fill colour),
-// <tref>, <altGlyph> and SVG fonts. The
-// font shorthand, font-kerning and font-feature-settings work in style
+// in browsers. The font shorthand, font-kerning and font-feature-settings work in style
 // sheets and style attributes but, as in SVG 2, not as attributes.
 //
 // Synthetic bold: text of weight 600 or more in a face that is not bold,
@@ -138,6 +146,33 @@
 // other format the program registers) and SVG, from data: URLs or
 // through [Options].Load. Like a browser's SVG-in-<img>, an SVG used as
 // an image gets no outside style sheets and loads only data: URLs.
+//
+// # Not supported
+//
+// What a document has of these is left out, or drawn as said here:
+//
+//   - <foreignObject>. In a <switch> the next child gets its turn, so
+//     the labels that draw.io writes come out as its plain text.
+//   - Scripts, and SMIL and CSS animations and transitions: the document
+//     is drawn as it stands without them.
+//   - References into other files from <use>, gradients, patterns,
+//     markers, clip-path, mask and filter. <image>, <feImage>, style
+//     sheets and fonts load through [Options].Load.
+//   - SVG fonts, <tref>, <altGlyph> and SVG-in-OpenType colour glyphs
+//     (such an emoji draws its plain outline in the fill colour).
+//   - Text in several lines: inline-size, shape-inside, and line breaks
+//     kept by white-space.
+//   - text-shadow, text-emphasis, the styles of decoration lines other
+//     than a solid one, their thickness, offset and own colour, and
+//     small capitals for fonts without any.
+//   - CSS images: mask-image and its companions other than one url() of
+//     a <mask>, gradients of CSS as fill, and backgrounds.
+//   - offset-path, zoom, perspective, and the CSS shape() function.
+//   - The units ch and ex outside letter-spacing, word-spacing and other
+//     text properties are half the font size, and not measured.
+//   - max-width, min-width and the like on the outermost <svg>.
+//   - A stroke with vector-effect: non-scaling-stroke and a pathLength
+//     has its dashes in the length of the path on the screen.
 //
 // # Limits
 //

@@ -760,7 +760,7 @@ Experimental: new in 0.4.
 func (l *Layout) Index(x, y float64) int
 ```
 
-Index returns the byte offset of the caret position nearest to the point (x, y), relative to the layout's top left.
+Index returns the byte offset of the caret position nearest to the point (x, y), relative to the layout's top left: the start or the end of the character drawn there, whichever edge of it is nearer, in text of both directions. Past the ends of the line it is where the line starts or ends in reading order: to the right of a left\-to\-right line, or to the left of a right\-to\-left one, the end, whatever the direction of the word there.
 
 <a name="Layout.LineCarets"></a>
 ### func (\*Layout) LineCarets

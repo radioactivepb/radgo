@@ -326,6 +326,8 @@ type Screen struct {
 	// lastAtEdge: that character ended at the right edge, so the cursor
 	// could not move past it and is still on it.
 	lastAtEdge  bool
+	wraps       uint   // line breaks of text at the edge (see repeat)
+	repRow      []Cell // scratch for repeat
 	title       string
 	titles      []string // CSI 22 t pushes, CSI 23 t pops
 	bell        bool     // BEL since TakeBell

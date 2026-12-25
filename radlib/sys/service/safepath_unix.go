@@ -12,8 +12,12 @@ import (
 	"syscall"
 )
 
-// adminGID is the macOS admin group. Its members can become root anyway,
-// and /Applications is writable by it.
+// adminGID is the macOS admin group. What it may write, a program running
+// as one of its members can change without a password, which becoming root
+// does need, so sys/elevate refuses such folders. The checks here accept
+// them all the same: /Applications is one, and refusing it would refuse
+// apps installed the normal way. The package documentation says what that
+// means.
 const adminGID = 80
 
 // maxSymlinks bounds symbolic links followed while checking a path, as

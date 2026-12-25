@@ -467,3 +467,56 @@ func validPipeName(s string) bool {
 	}
 	return true
 }
+
+// channelArg is the helper's channel argument, "<pipe name>,<SID>": the
+// name and the owner of both pipes, the caller's user. The name is no
+// secret, and once the caller has gone anyone may make a pipe of that
+// name, so the helper serves nobody but that owner. An ordinary account
+// cannot make a pipe that another account owns. It is one argument so
+// that a helper from before the check refuses the name, and a new one
+// refuses an argument without an owner.
+func channelArg(pipe, owner string) string { return pipe + "," + owner }
+
+// parseChannelArg takes channelArg apart and accepts no other form.
+func parseChannelArg(s string) (pipe, owner string, err error) {
+	pipe, owner, ok := strings.Cut(s, ",")
+	switch {
+	case !validPipeName(pipe):
+		return "", "", errors.New("elevate: the helper's channel argument is not a radlib-elevate pipe name")
+	case !ok:
+		return "", "", errors.New("elevate: the helper's channel argument names no pipe owner (the app that started it uses an older radgo)")
+	case !validSID(owner):
+		return "", "", errors.New("elevate: the pipe owner in the helper's channel argument is not a SID")
+	}
+	return pipe, owner, nil
+}
+
+// validSID reports whether s is a SID in the one spelling that Windows
+// and parseSID give it. An authority of 2^32 or more, which they write in
+// hex, is refused: no account has one.
+func validSID(s string) bool {
+	s, ok := strings.CutPrefix(s, "S-1-")
+	parts := strings.Split(s, "-")
+	if !ok || len(parts) < 2 || len(parts) > 16 { // the authority and up to 15 more
+		return false
+	}
+	for _, p := range parts {
+		if n, err := strconv.ParseUint(p, 10, 32); err != nil || strconv.FormatUint(n, 10) != p {
+			return false
+		}
+	}
+	return true
+}
+
+// checkPipeOwner refuses a pipe whose security descriptor sd names
+// another owner than the SID owner, or none, or cannot be read.
+func checkPipeOwner(sd []byte, owner string) error {
+	o, err := parseSD(sd)
+	if err != nil {
+		return fmt.Errorf("elevate: the channel's owner: %w", err)
+	}
+	if o.Owner == "" || o.Owner != owner {
+		return fmt.Errorf("elevate: the channel belongs to %s, not to the caller %s", sidName(o.Owner), sidName(owner))
+	}
+	return nil
+}

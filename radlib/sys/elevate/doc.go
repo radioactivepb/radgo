@@ -102,7 +102,8 @@
 // and the umask to 022. On Linux and macOS it also lifts the caller's limits on
 // file size, CPU time and memory, sets the default stack limit and turns
 // core dumps off (and refuses to start where root may not do that); the
-// limit on open files stays the caller's, so an open can fail. Its stdout
+// limit on open files stays the caller's, so an open can fail. It leaves
+// the caller's terminal, which then cannot stop or kill it. Its stdout
 // there goes to stderr: print diagnostics to it, never to files. On
 // Windows the helper runs hidden with a console of its own, so
 // diagnostics are not seen; return errors over the channel instead.
@@ -110,19 +111,31 @@
 // # Windows
 //
 // Start creates two one-way pipes, \\.\pipe\radlib-elevate-<32 random
-// hex digits> to the helper and the same name with "-r" back, each open
-// only to the user and Administrators, local clients only, one
-// instance. It then runs ShellExecuteEx with the "runas" verb on the
-// checked path, with HelperArg and the pipe name as arguments, and
-// checks that the started process runs that path
+// hex digits> to the helper and the same name with "-r" back, each
+// owned by the user who runs the app and open only to that user and
+// Administrators, local clients only, one instance. It then runs
+// ShellExecuteEx with the "runas" verb on the checked path, with HelperArg and the pipe name with that user's SID as
+// arguments, and checks that the started process runs that path
 // (QueryFullProcessImageNameW), that it is the client of both pipes,
 // and that its first frame names its own process ID. The helper accepts
-// only a pipe name of exactly that form, opens both pipes so the caller
-// can identify it but not act as it (SECURITY_IDENTIFICATION), and
-// exits when the caller's process ends. When an administrator approves
-// the prompt with their own account, the helper runs as that account; if
-// Windows does not let it open the user's process, the closed pipes end
-// it.
+// only an argument of exactly that form, opens both pipes so the caller
+// can identify it but not act as it (SECURITY_IDENTIFICATION), refuses
+// them unless that user owns both, and exits when the caller's process
+// ends. So another account that makes pipes of the same name, once the
+// app has gone while the prompt was open, is not served. When an
+// administrator approves the prompt with their own account, the helper
+// runs as that account; if Windows does not let it open the user's
+// process, the closed pipes end it. The owner is still checked: it is the app's user, not the
+// administrator.
+//
+// The app and its helper must agree on this argument. Both have the owner
+// check, or neither: if only one of them is built with radgo 0.7 or later,
+// the helper refuses to start, and after the prompt Start returns an error
+// that says that the helper exited before it answered. This happens when a
+// separate helper program is not updated with the app, and when an update
+// replaces the program file while the old app still runs: restart the app
+// first.
+//
 // A 32-bit program on 64-bit Windows sees System32 redirected, so a
 // helper there is refused: use Program Files. The Windows backend needs
 // Go 1.25 or later; built with Go 1.24, Start returns ErrUnsupported.
@@ -177,7 +190,11 @@
 // # Status
 //
 // Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved
-// and cancelled the real dialog; on Windows a person has approved the
-// real prompt but not cancelled it; the prompts of Linux have not been
-// tried that way.
+// and cancelled the real dialog. On Windows 11 a person has approved the
+// real prompt, and in 0.4 answered No to it, which was reported as
+// canceled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with
+// 0.5: with the right password the helper ran as root, and Cancel arrived
+// as ErrDenied, not ErrCanceled, because KDE's agent does not tell polkit
+// that the user canceled. Wrong passwords, a session without a polkit
+// agent and GNOME's prompt have not been tried.
 package elevate

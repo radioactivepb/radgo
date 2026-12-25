@@ -52,6 +52,14 @@ func TestMain(m *testing.M) {
 	case "sleep":
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "unstoppable":
+		// Slow to start; Start's handle on it cannot stop it (fakeRunas).
+		// It says what became of the channel through its exit code.
+		time.Sleep(2 * time.Second)
+		if _, _, err := openPipe(os.Args[2]); err != nil && strings.Contains(err.Error(), "opening the channel") {
+			os.Exit(3) // the names were given up
+		}
+		os.Exit(0)
 	case "exit":
 		os.Exit(7)
 	case "connect":
@@ -196,12 +204,13 @@ func TestHelperParamsRoundTrip(t *testing.T) {
 			t.Fatalf("%q is not a valid argument", a)
 		}
 	}
-	line := `C:\x\pad.exe ` + helperParams(name, args)
+	channel := channelArg(name, "S-1-5-21-1-2-3-1001")
+	line := `C:\x\pad.exe ` + helperParams(channel, args)
 	got, err := commandLineToArgv(line)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := append([]string{`C:\x\pad.exe`, HelperArg, name}, args...)
+	want := append([]string{`C:\x\pad.exe`, HelperArg, channel}, args...)
 	if !slices.Equal(got, want) {
 		t.Errorf("CommandLineToArgvW:\n got %q\nwant %q", got, want)
 	}
@@ -226,23 +235,27 @@ func commandLineToArgv(line string) ([]string, error) {
 }
 
 func TestSplitArgsWindows(t *testing.T) {
+	const sid = "S-1-5-21-1-2-3-1001"
 	name, _ := newPipeName()
-	if n, extra, err := splitArgs([]string{"pad", HelperArg, name, "--x"}); err != nil || n != name || !slices.Equal(extra, []string{"--x"}) {
+	ch := channelArg(name, sid)
+	if n, extra, err := splitArgs([]string{"pad", HelperArg, ch, "--x"}); err != nil || n != ch || !slices.Equal(extra, []string{"--x"}) {
 		t.Errorf("splitArgs = %q %q %v", n, extra, err)
 	}
 	for _, a := range [][]string{
 		{"pad", HelperArg},
-		{"pad", HelperArg, `\\host\pipe\radlib-elevate-0123456789abcdef0123456789abcdef`},
-		{"pad", HelperArg, `C:\Windows\win.ini`},
-		{"pad", HelperArg, "--x", name},
+		{"pad", HelperArg, `\\host\pipe\radlib-elevate-0123456789abcdef0123456789abcdef,` + sid},
+		{"pad", HelperArg, `C:\Windows\win.ini,` + sid},
+		{"pad", HelperArg, "--x", ch},
+		{"pad", HelperArg, name}, // a caller from before the owner check
+		{"pad", HelperArg, name, sid},
 	} {
 		if _, _, err := splitArgs(a); err == nil {
 			t.Errorf("splitArgs(%q) accepted", a)
 		}
 	}
 	// A valid name with no pipe behind it: refused at open, nothing else.
-	if _, _, err := openPipe(pipePrefix + "00000000000000000000000000000000"); err == nil {
-		t.Error("openPipe of a missing pipe succeeded")
+	if _, _, err := openPipe(channelArg(pipePrefix+"00000000000000000000000000000000", sid)); !errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
+		t.Errorf("openPipe of a missing pipe: %v", err)
 	}
 }
 
@@ -256,13 +269,13 @@ func TestPipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createPipe(name, win32.PIPE_ACCESS_OUTBOUND); err == nil {
+	if _, err := createPipe(name, ps.owner, win32.PIPE_ACCESS_OUTBOUND); err == nil {
 		t.Error("a second instance of the pipe was created")
 	}
-	if _, err := createPipe(replyName(name), win32.PIPE_ACCESS_INBOUND); err == nil {
+	if _, err := createPipe(replyName(name), ps.owner, win32.PIPE_ACCESS_INBOUND); err == nil {
 		t.Error("a second instance of the reply pipe was created")
 	}
-	cf, cproc, err := openPipe(name)
+	cf, cproc, err := openPipe(channelArg(name, ps.owner))
 	if err != nil {
 		ps.close()
 		t.Fatal(err)
@@ -282,7 +295,7 @@ func TestPipe(t *testing.T) {
 			t.Errorf("server pid %d %v", pid, err)
 		}
 	}
-	if _, _, err := openPipe(name); err == nil {
+	if _, _, err := openPipe(channelArg(name, ps.owner)); err == nil {
 		t.Error("a second client connected")
 	}
 	reply := ps.l[1].h
@@ -320,6 +333,65 @@ func TestPipe(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("serve did not end after Close")
+	}
+}
+
+// TestPipeOwner: the pipes belong to this user, also where the token's
+// default owner is Administrators, and the helper's side refuses them
+// when it was told of another owner. Pipes that belong
+// to another account need one: TestE2EWindowsOtherOwner.
+func TestPipeOwner(t *testing.T) {
+	me, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _ := newPipeName()
+	ps, err := listenPipes(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ps.close()
+	for i, l := range ps.l {
+		sd, err := win32.GetKernelObjectSecurity(win32.Handle(l.h), win32.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkPipeOwner(sd, me); err != nil {
+			t.Errorf("pipe %d: %v", i, err)
+		}
+	}
+	c := Caller{UID: -1}
+	if _, _, err := channel(channelArg(name, sidEveryone), &c); err == nil || !strings.Contains(err.Error(), "belongs to "+me) {
+		t.Errorf("pipes of another owner than named: %v", err)
+	}
+}
+
+// TestPipeOwnerEach: each of the two pipes is checked. An elevated
+// process may also make pipes that Administrators own, and only one of
+// the two does here.
+func TestPipeOwnerEach(t *testing.T) {
+	me, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, owners := range [][2]string{{sidAdmins, me}, {me, sidAdmins}} {
+		name, _ := newPipeName()
+		for j, p := range []struct {
+			name string
+			mode uint32
+		}{{name, win32.PIPE_ACCESS_OUTBOUND}, {replyName(name), win32.PIPE_ACCESS_INBOUND}} {
+			h, err := createPipe(p.name, owners[j], p.mode)
+			if err != nil && !IsElevated() {
+				t.Skipf("not elevated: %v", err)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer syscall.CloseHandle(h)
+		}
+		if _, _, err := openPipe(channelArg(name, me)); err == nil || !strings.Contains(err.Error(), "belongs to "+sidAdmins) {
+			t.Errorf("pipe %d of Administrators: %v", i, err)
+		}
 	}
 }
 
@@ -379,7 +451,11 @@ func fakeRunas(t *testing.T, mode string, seen *string) func(path, params string
 			res <- runasResult{err: err}
 			return res
 		}
-		h, err := syscall.OpenProcess(syscall.PROCESS_QUERY_INFORMATION|syscall.SYNCHRONIZE|syscall.PROCESS_TERMINATE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+		access := uint32(syscall.PROCESS_QUERY_INFORMATION | syscall.SYNCHRONIZE | syscall.PROCESS_TERMINATE | win32.PROCESS_QUERY_LIMITED_INFORMATION)
+		if mode == "unstoppable" {
+			access = syscall.SYNCHRONIZE | win32.PROCESS_QUERY_LIMITED_INFORMATION
+		}
+		h, err := syscall.OpenProcess(access, false, uint32(cmd.Process.Pid))
 		go cmd.Wait()
 		res <- runasResult{proc: h, err: err}
 		return res
@@ -433,8 +509,10 @@ func TestStartServe(t *testing.T) {
 	if st.SID != me {
 		t.Errorf("Caller.SID = %q, want %q", st.SID, me)
 	}
-	if len(st.Args) != 3 || st.Args[0] != HelperArg || !validPipeName(st.Args[1]) || st.Args[2] != "--mode=x" {
+	if len(st.Args) != 3 || st.Args[0] != HelperArg || st.Args[2] != "--mode=x" {
 		t.Errorf("helper args = %q (params %q)", st.Args, params)
+	} else if _, owner, err := parseChannelArg(st.Args[1]); err != nil || owner != me {
+		t.Errorf("helper's channel argument %q: owner %q, %v", st.Args[1], owner, err)
 	}
 	if err := h.Close(); err != nil {
 		t.Errorf("Close: %v", err)
@@ -512,6 +590,103 @@ func TestStartRefusalsWindows(t *testing.T) {
 	if _, err := Start(cctx, &Options{Path: who}); !errors.Is(err, context.Canceled) {
 		t.Errorf("ctx during prompt: %v", err)
 	}
+}
+
+// TestStartGivenUpKeepsNames: once Start has given up, the pipe names stay
+// taken until the helper, which it may not be able to stop, has opened
+// them or exited; then all is released.
+func TestStartGivenUpKeepsNames(t *testing.T) {
+	giveUp := func(t *testing.T, ctx context.Context, answered <-chan struct{}, want string, params *string, proc *syscall.Handle, helper string) {
+		_, err := Start(ctx, &Options{Path: helper})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Start: %v, want %q", err, want)
+		}
+		<-answered
+		defer syscall.CloseHandle(*proc)
+		args, _ := commandLineToArgv("x " + *params)
+		name, _, err := parseChannelArg(args[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if _, ok := exited(*proc); ok {
+				break
+			}
+			if ps, err := listenPipes(name); err == nil {
+				ps.close()
+				if _, ok := exited(*proc); !ok {
+					t.Error("the pipe name is free while the helper is starting")
+				}
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		syscall.WaitForSingleObject(*proc, 20000)
+		if code, ok := exited(*proc); !ok || code == 3 {
+			t.Errorf("helper: exited %v, status %d", ok, code)
+		}
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			ps, err := listenPipes(name)
+			if err == nil {
+				ps.close()
+				err = os.Rename(helper, helper+".old")
+			}
+			if err == nil {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("not released after the helper exited: %v", err)
+			}
+		}
+	}
+	setup := func(t *testing.T) (params *string, proc *syscall.Handle, answered chan struct{}, helper string) {
+		withStartHooks(t)
+		startHooks.check = func(winFS, string) error { return nil } // a temp folder fails B1
+		helper = filepath.Join(t.TempDir(), "pad.exe")
+		exe, _ := os.Executable()
+		copyFile(t, exe, helper)
+		return new(string), new(syscall.Handle), make(chan struct{}), helper
+	}
+	// run starts the helper and keeps a handle on it for the test.
+	run := func(t *testing.T, path, params string, proc *syscall.Handle) runasResult {
+		startHooks.image = func(syscall.Handle) (string, error) { return path, nil }
+		r := <-fakeRunas(t, "unstoppable", nil)(path, params, 0)
+		self, _ := syscall.GetCurrentProcess()
+		if err := syscall.DuplicateHandle(self, r.proc, self, proc, 0, false, syscall.DUPLICATE_SAME_ACCESS); err != nil {
+			t.Error(err)
+		}
+		return r
+	}
+	t.Run("during the prompt", func(t *testing.T) {
+		params, proc, answered, helper := setup(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		startHooks.runas = func(path, p string, _ uintptr) <-chan runasResult {
+			*params = p
+			res := make(chan runasResult)
+			cancel()
+			go func() {
+				time.Sleep(200 * time.Millisecond) // Start has returned
+				res <- run(t, path, p, proc)
+				close(answered)
+			}()
+			return res
+		}
+		giveUp(t, ctx, answered, context.Canceled.Error(), params, proc, helper)
+	})
+	t.Run("after the prompt", func(t *testing.T) {
+		params, proc, answered, helper := setup(t)
+		old := helloTimeout
+		helloTimeout = 200 * time.Millisecond
+		defer func() { helloTimeout = old }()
+		startHooks.runas = func(path, p string, _ uintptr) <-chan runasResult {
+			*params = p
+			res := make(chan runasResult, 1)
+			res <- run(t, path, p, proc)
+			close(answered)
+			return res
+		}
+		giveUp(t, context.Background(), answered, "in time", params, proc, helper)
+	})
 }
 
 // e2eHelper is the real helper of TestE2EWindowsRunas: nothing stubbed.
@@ -689,21 +864,7 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 	name, _ := newPipeName()
 	proc, pid := startAs(t, user, password, exe, "ELEVATE_FAKE_HELPER=caller", "ELEVATE_PIPE="+name)
 
-	// Wait for the reply pipe, the second one made, without opening it:
-	// each pipe takes one client only.
-	reply, _ := syscall.UTF16PtrFromString(replyName(name))
-	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		r, _, err := kernel32T.Proc("WaitNamedPipeW").Call(uintptr(unsafe.Pointer(reply)), 100)
-		if r != 0 {
-			break
-		}
-		if code, ok := exited(proc); ok {
-			t.Fatalf("the caller exited with status %d before its pipes were up", code)
-		}
-		if time.Now().After(end) {
-			t.Fatalf("no pipe from the standard user's process: %v", err)
-		}
-	}
+	waitPipes(t, name, proc)
 	// CI's runner enables SeDebugPrivilege, which opens every process; a
 	// program started through UAC has it disabled.
 	disableDebugPrivilege(t)
@@ -717,7 +878,7 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 	}
 
 	c := Caller{UID: -1}
-	r, w, err := channel(name, &c)
+	r, w, err := channel(channelArg(name, userSID(t, user)), &c)
 	if err != nil {
 		t.Fatalf("channel: %v", err)
 	}
@@ -745,6 +906,61 @@ func TestE2EWindowsStandardUser(t *testing.T) {
 		t.Error("the caller did not exit")
 	} else if code, _ := exited(proc); code != 0 {
 		t.Errorf("caller exit status %d (3 pipes, 4 connect, 5 hello, 6 call, 7 access list)", code)
+	}
+}
+
+// waitPipes waits until the caller process proc has made the pipes of
+// name. It looks for the reply pipe, the second one made, without opening
+// it: each pipe takes one client only.
+func waitPipes(t *testing.T, name string, proc syscall.Handle) {
+	t.Helper()
+	reply, _ := syscall.UTF16PtrFromString(replyName(name))
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		r, _, err := kernel32T.Proc("WaitNamedPipeW").Call(uintptr(unsafe.Pointer(reply)), 100)
+		if r != 0 {
+			break
+		}
+		if code, ok := exited(proc); ok {
+			t.Fatalf("the caller exited with status %d before its pipes were up", code)
+		}
+		if time.Now().After(end) {
+			t.Fatalf("no pipe from the standard user's process: %v", err)
+		}
+	}
+}
+
+// userSID is the SID of a local account.
+func userSID(t *testing.T, user string) string {
+	t.Helper()
+	sid, _, _, err := syscall.LookupSID("", user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := sid.String()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestE2EWindowsOtherOwner: pipes of the right name that another account
+// made, here a new local standard user, are refused by a helper that was
+// told of this user's pipes.
+func TestE2EWindowsOtherOwner(t *testing.T) {
+	needE2E(t)
+	exe := e2eInstall(t)
+	user, password := e2eUser(t)
+	other := userSID(t, user)
+	me, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _ := newPipeName()
+	proc, _ := startAs(t, user, password, exe, "ELEVATE_FAKE_HELPER=caller", "ELEVATE_PIPE="+name)
+	waitPipes(t, name, proc)
+	c := Caller{UID: -1}
+	if _, _, err := channel(channelArg(name, me), &c); err == nil || !strings.Contains(err.Error(), "belongs to "+other) {
+		t.Errorf("another account's pipes: %v, want them refused as those of %s", err, other)
 	}
 }
 
@@ -908,11 +1124,11 @@ func testCallerExit(t *testing.T, denied bool) {
 	}
 	go io.Copy(io.Discard, out)
 	var c Caller
-	r, _, err := channel(name, &c)
+	me, _ := currentUser()
+	r, _, err := channel(channelArg(name, me), &c)
 	if err != nil {
 		t.Fatalf("channel: %v", err)
 	}
-	me, _ := currentUser()
 	if denied {
 		me = ""
 	}

@@ -34,6 +34,14 @@ func TestParsePathData(t *testing.T) {
 		{"M1.5.5.5.5", "M 1.5,0.5;L 0.5,0.5;"},
 		{"M0 0 1e1 0", "M 0,0;L 10,0;"},
 		{"M0 0Q10 0 10 10T20 20", "M 0,0;Q 10,0 10,10;Q 10,20 20,20;"},
+		// A comma may stand between the numbers of a command and those of
+		// the same command again.
+		{"m1,2c1,0,2,0,3,1,1,0,2,0,3,1", "M 1,2;C 2,2 3,2 4,3;C 5,3 6,3 7,4;"},
+		{"M0,0,1,1,2,2 , 3,3", "M 0,0;L 1,1;L 2,2;L 3,3;"},
+		{"M0 0A0 1 0 0 1 2,0,0,1,0,0,1,4,0z", "M 0,0;L 2,0;L 4,0;Z;"},
+		{"M0 0H1,2V3,4,L5 6,z", "M 0,0;L 1,0;L 2,0;L 2,3;L 2,4;L 5,6;Z;"},
+		{"M0 0L1 1,,2 2", "M 0,0;L 1,1;!"},
+		{"M,0 0", "!"},
 		// An error keeps what came before it.
 		{"M0 0L10 0L", "M 0,0;L 10,0;!"},
 		{"L10 0", "!"},

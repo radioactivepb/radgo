@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -118,11 +119,30 @@ var (
 	mapViewOfFile         = kernel32.Proc("MapViewOfFile")
 	unmapViewOfFile       = kernel32.Proc("UnmapViewOfFile")
 	setProcessInformation = kernel32.Proc("SetProcessInformation")
+
+	user32            = win32.NewDLL("user32.dll")
+	postThreadMessage = user32.Proc("PostThreadMessageW")
 )
 
-// leaveAlone keeps Windows 11 from slowing the helper down, as it does with
-// processes that have no window on the screen.
+// showArrow tells Windows that the helper has started. For a program of the
+// desktop it shows the busy pointer, all over the screen, until the program
+// asks for a message or some seconds have passed, and the helper has no
+// windows to ask for. So it sends itself one message and gets it.
+func showArrow() {
+	runtime.LockOSThread() // each thread has messages of its own
+	defer runtime.UnlockOSThread()
+	var m win32.Msg
+	win32.PeekMessage(&m, 0, 0, 0, 0) // makes the queue
+	if ok, _, _ := postThreadMessage.Call(uintptr(win32.GetCurrentThreadId()), 0, 0, 0); ok != 0 {
+		_, _ = win32.GetMessage(&m, 0, 0, 0)
+	}
+}
+
+// leaveAlone takes the busy pointer away, and keeps Windows 11 from slowing
+// the helper down, as it does with processes that have no window on the
+// screen.
 func leaveAlone() {
+	showArrow()
 	if setProcessInformation.Find() != nil {
 		return
 	}

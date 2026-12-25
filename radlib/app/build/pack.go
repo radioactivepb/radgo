@@ -76,7 +76,11 @@ func appKey(v ...any) string {
 	return string(b)
 }
 
+// versioned names a file of name at version. It has no spaces: GitHub
+// stores them as dots, and SHA256SUMS and .zsync files would then name
+// files that are not there.
 func versioned(name, version string) string {
+	name = strings.Join(strings.Fields(name), "-")
 	if version == "" {
 		return name
 	}

@@ -96,7 +96,7 @@ func TestWindowsInstaller(t *testing.T) {
 	}
 	run("package")
 
-	const name = "Hello World-1.0-windows-amd64-setup.exe"
+	const name = "Hello-World-1.0-windows-amd64-setup.exe"
 	setup := filepath.Join(dir, "dist", name)
 	payload, first := openSetup(t, setup)
 	m := payload.Manifest

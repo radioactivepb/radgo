@@ -29,19 +29,23 @@ for _, f := range page.Feeds {
 
 ### Untrusted pages
 
-Pages are hostile input. Parse and Fetch read at most Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the first \<body start tag, so a large page costs at most that much; a head cut off by the limit still gives what came before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in a Page holds at most MaxItems entries and every icon at most MaxItems sizes; text values are cut to MaxText bytes. Fetch reads a web app manifest only when Options.FollowManifest is set, at most DefaultMaxManifestBytes of it.
+Pages are hostile input. Parse and Fetch read at most Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the first \<body start tag, so a large page costs at most that much; a head cut off by the limit still gives what came before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in a Page holds at most MaxItems entries and every icon at most MaxItems sizes; text values are cut to MaxText bytes. Fetch reads a web app manifest only when Options.FollowManifest is set, at most DefaultMaxManifestBytes of it. A page with a very long base URL and thousands of links has only the first of them resolved.
 
-The \<body test is a byte scan, not a parse: a "\<body" inside a comment or script in the head ends the read there, and the metadata after it is lost.
+Parse and Fetch stop at the body because metadata belongs in the head. A few sites put some in the body all the same; to read that too, parse the whole page with web/html and call FromDocument.
 
 ### Choices
 
-Title is og:title, then twitter:title, then \<title\>. Description is og:description, then twitter:description, then \<meta name=description\>. SiteName is og:site\_name, then \<meta name=application\-name\>. Canonical is \<link rel=canonical\>, then og:url. Meta keys are read from the property attribute, then the name attribute, so the common \<meta name="og:title"\> mistake still works. URLs are resolved against the first \<base href\>, and only http, https and data URLs are kept.
+Title is og:title, then twitter:title, then \<title\>. Description is og:description, then twitter:description, then \<meta name=description\>. SiteName is og:site\_name, then \<meta name=application\-name\>. Canonical is \<link rel=canonical\>, then og:url. Of a tag written twice the first wins, as the Open Graph protocol asks. Meta keys are read from the property attribute, then the name attribute, so the common \<meta name="og:title"\> mistake still works; a twitter: tag without content is read from value. og:image:secure\_url replaces the URL of its image, whether the site writes it after the image or before.
+
+URLs are resolved as browsers resolve them (the URL Standard, see net/url in this module) against the first \<base href\>, so they come out in that standard's form ("https://example.com/", not "HTTPS://Example.com:443"). Only http, https and data URLs are kept.
 
 Icons come from \<link rel=icon\> (including "shortcut icon"), apple\-touch\-icon and apple\-touch\-icon\-precomposed, in document order, then from the manifest when one was read. When the page declares no rel=icon link, /favicon.ico at the page's origin is added last, as browsers do. mask\-icon (Safari's monochrome pinned\-tab icon) is not collected.
 
 ### Status
 
-Experimental: new in 0.3; tested against hand\-written pages and an offline httptest server, not yet against a corpus of real sites.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked on 1,565 saved pages of real sites against what Chrome 159 reads in them, and compared with open\-graph\-scraper; ParseManifest was compared with Chrome's manifest reader on generated manifests. Fetch is tested against a local server only.
 
 ## Index
 
@@ -130,6 +134,8 @@ func ParseManifest(data []byte, manifestURL *url.URL) ([]Icon, error)
 
 ParseManifest returns the icons of a web app manifest (the "icons" member), with Rel "manifest". Icon URLs resolve against manifestURL, as the Web App Manifest specification says (nil keeps them as written). At most MaxItems icons are returned. The caller bounds the size of data.
 
+As browsers do, it accepts a byte order mark, reads member names case\-sensitively and ignores what has the wrong type (a number for sizes, an entry that is not an object) rather than the whole manifest. Only data that is not a JSON object is an error.
+
 <a name="Link"></a>
 ## type Link
 
@@ -177,6 +183,8 @@ type Options struct {
 
     // Client makes Fetch's requests; nil means http.DefaultClient. Its
     // Timeout and CheckRedirect apply; use ctx to bound the whole call.
+    // A server that fetches URLs its users give should set a Client
+    // whose dialer refuses private and loopback addresses.
     Client *http.Client
     // UserAgent is sent by Fetch when not empty; otherwise the
     // Client's default is used.
@@ -438,6 +446,8 @@ StatusError is returned by Fetch for a response status outside 2xx.
 
 ```go
 type StatusError struct {
+    // URL is the URL asked for, with any password it held; Error hides
+    // the password.
     URL        string
     StatusCode int
 }

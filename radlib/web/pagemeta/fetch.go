@@ -40,6 +40,8 @@ type Options struct {
 
 	// Client makes Fetch's requests; nil means http.DefaultClient. Its
 	// Timeout and CheckRedirect apply; use ctx to bound the whole call.
+	// A server that fetches URLs its users give should set a Client
+	// whose dialer refuses private and loopback addresses.
 	Client *http.Client
 	// UserAgent is sent by Fetch when not empty; otherwise the
 	// Client's default is used.
@@ -72,7 +74,7 @@ func (o *Options) maxBytes() int64 {
 func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error) {
 	b, err := readHead(r, opts.maxBytes())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("pagemeta: %w", err)
 	}
 	var hp html.Parser
 	if opts != nil {
@@ -82,12 +84,12 @@ func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error) {
 	return FromDocument(doc, pageURL), nil
 }
 
-// readHead reads r until max bytes, EOF or a "<body" start tag (which
+// readHead reads r until max bytes, EOF or the <body start tag (which
 // is cut off with what follows).
 func readHead(r io.Reader, max int64) ([]byte, error) {
 	var buf []byte
+	var scan headScanner
 	chunk := make([]byte, 32<<10)
-	scanned := 0
 	for int64(len(buf)) < max {
 		n := len(chunk)
 		if rest := max - int64(len(buf)); rest < int64(n) {
@@ -95,11 +97,9 @@ func readHead(r io.Reader, max int64) ([]byte, error) {
 		}
 		m, err := r.Read(chunk[:n])
 		buf = append(buf, chunk[:m]...)
-		if i := bodyStart(buf, scanned); i >= 0 {
+		if i := scan.bodyStart(buf); i >= 0 {
 			return buf[:i], nil
 		}
-		// "<body" plus the byte after it may straddle two reads.
-		scanned = max0(len(buf) - 5)
 		if err == io.EOF {
 			return buf, nil
 		}
@@ -108,38 +108,6 @@ func readHead(r io.Reader, max int64) ([]byte, error) {
 		}
 	}
 	return buf, nil
-}
-
-func max0(n int) int {
-	if n < 0 {
-		return 0
-	}
-	return n
-}
-
-// bodyStart returns the offset of the first "<body" followed by white
-// space, "/" or ">" (ASCII case-insensitive) at or after from, or -1.
-func bodyStart(b []byte, from int) int {
-	for i := from; i+5 < len(b); i++ {
-		if b[i] != '<' {
-			j := bytes.IndexByte(b[i:], '<')
-			if j < 0 {
-				return -1
-			}
-			i += j
-			if i+5 >= len(b) {
-				return -1
-			}
-		}
-		if !bytes.EqualFold(b[i+1:i+5], []byte("body")) {
-			continue
-		}
-		switch b[i+5] {
-		case ' ', '\t', '\n', '\f', '\r', '/', '>':
-			return i
-		}
-	}
-	return -1
 }
 
 // Fetch gets rawURL with an HTTP GET and returns its metadata, as Parse
@@ -168,7 +136,7 @@ func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error) {
 	}
 	page, err := Parse(resp.Body, resp.Request.URL, &o)
 	if err != nil {
-		return nil, fmt.Errorf("pagemeta: %w", err)
+		return nil, err
 	}
 	if o.FollowManifest && page.Manifest != "" {
 		icons, err := fetchManifest(ctx, page.Manifest, &o)
@@ -187,6 +155,8 @@ func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error) {
 
 // StatusError is returned by Fetch for a response status outside 2xx.
 type StatusError struct {
+	// URL is the URL asked for, with any password it held; Error hides
+	// the password.
 	URL        string
 	StatusCode int
 }
@@ -247,30 +217,43 @@ func fetchManifest(ctx context.Context, manifestURL string, o *Options) ([]Icon,
 // as the Web App Manifest specification says (nil keeps them as
 // written). At most MaxItems icons are returned. The caller bounds the
 // size of data.
+//
+// As browsers do, it accepts a byte order mark, reads member names
+// case-sensitively and ignores what has the wrong type (a number for
+// sizes, an entry that is not an object) rather than the whole manifest.
+// Only data that is not a JSON object is an error.
 func ParseManifest(data []byte, manifestURL *url.URL) ([]Icon, error) {
-	var m struct {
-		Icons []struct {
-			Src     string `json:"src"`
-			Sizes   string `json:"sizes"`
-			Type    string `json:"type"`
-			Purpose string `json:"purpose"`
-		} `json:"icons"`
-	}
+	data = bytes.TrimPrefix(data, []byte("\ufeff"))
+	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("pagemeta: manifest: %w", err)
 	}
-	c := collector{base: manifestURL}
+	var list []json.RawMessage
+	if json.Unmarshal(m["icons"], &list) != nil {
+		return nil, nil // no icons, or not a list of them
+	}
+	c := collector{base: standardURL(manifestURL)}
 	var icons []Icon
-	for _, mi := range m.Icons {
+	for _, raw := range list {
 		if len(icons) >= MaxItems {
 			break
 		}
-		u := c.resolve(mi.Src)
+		var mi map[string]json.RawMessage
+		if json.Unmarshal(raw, &mi) != nil {
+			continue
+		}
+		member := func(name string) (s string) {
+			if json.Unmarshal(mi[name], &s) != nil {
+				return ""
+			}
+			return s
+		}
+		u := c.resolve(member("src"))
 		if u == "" {
 			continue
 		}
-		ic := Icon{URL: u, Rel: "manifest", Type: clean(strings.ToLower(mi.Type)), Purpose: clean(strings.ToLower(mi.Purpose))}
-		ic.Sizes, ic.Scalable = ParseSizes(mi.Sizes)
+		ic := Icon{URL: u, Rel: "manifest", Type: clean(strings.ToLower(member("type"))), Purpose: clean(strings.ToLower(member("purpose")))}
+		ic.Sizes, ic.Scalable = ParseSizes(member("sizes"))
 		icons = append(icons, ic)
 	}
 	return icons, nil

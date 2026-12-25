@@ -11,6 +11,7 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/threadexit"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -135,7 +136,8 @@ func (d *taskDialog) plainBox(raw *rawPage) {
 }
 
 func (d *taskDialog) loop(raw *rawPage) {
-	runtime.LockOSThread() // the thread ends with the dialog
+	runtime.LockOSThread() // the thread ends with the dialog, where it may
+	defer threadexit.Unlock()
 	defer close(d.done)
 	// Windows greys the check box out when nothing takes its last state,
 	// although the callback hears of every change.

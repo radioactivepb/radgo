@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 const (

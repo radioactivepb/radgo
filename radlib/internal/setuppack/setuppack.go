@@ -34,8 +34,8 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/appid"
-	"git.radon.win/radon/radgo/radlib/sys/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
+	"git.radon.win/radon/radgo/radlib/sys/winname"
 )
 
 // Manifest says what a setup program installs. It is the zip's first

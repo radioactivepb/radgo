@@ -82,7 +82,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), XML with more nodes than a file of its size may have (see Options.MaxPartSize), a flat XML file over that limit (both match ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -357,7 +357,9 @@ type Options struct {
     // image has beyond 32 times its compressed size counts.
     // A negative value or math.MaxInt64 means no limit, for trusted files
     // only: a zip entry of a few KiB can then decompress to more bytes
-    // than memory holds.
+    // than memory holds. With any other value, a file whose XML has more
+    // nodes (elements and runs of text) than 524,288 plus 32 for each of
+    // its bytes fails with ErrTooLarge; documents are far below that.
     MaxPartSize int64
     // NoImages skips loading image data.
     NoImages bool

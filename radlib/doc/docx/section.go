@@ -439,11 +439,7 @@ func (rd *reader) hdrFtrPart(part string) []Block {
 	if top == nil {
 		return nil
 	}
-	rels, _ := rd.pkg.Rels(part)
-	relMap := map[string]opc.Rel{}
-	for _, r := range rels {
-		relMap[r.ID] = r
-	}
+	relMap := rd.partRels(part)
 	blocks := rd.blocks(top, relMap)
 	if blocks == nil {
 		blocks = []Block{}

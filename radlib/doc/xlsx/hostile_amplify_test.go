@@ -352,3 +352,68 @@ func TestWorkbookPartsReadOnce(t *testing.T) {
 		})
 	})
 }
+
+func TestWholePartsBoundedByFileSize(t *testing.T) {
+	for name, b := range map[string][]byte{
+		"styles":   ampBook(t, ampSheet, "", "", `0"/>`+strings.Repeat(`<a/>`, 3<<19)+`<numFmt formatCode="0`),
+		"workbook": ampBook(t, ampSheet+strings.Repeat(`<a/>`, 3<<19), "", "", "0"),
+	} {
+		ampCost(t, 200, 5*time.Second, func() {
+			_, err := Open(bytes.NewReader(b), int64(len(b)), nil)
+			if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) {
+				t.Errorf("%s of 1.5M elements in %d bytes: %v", name, len(b), err)
+			}
+		})
+	}
+}
+
+// All the sheets have one limit on what they decompress to far past their
+// compressed sizes.
+func TestSheetsTotal(t *testing.T) {
+	space := strings.Repeat(" ", 900<<10)
+	sheet := `<worksheet><sheetData><row><c><v>1</v></c></row></sheetData>` + space + `</worksheet>`
+	parts := map[string]string{
+		"_rels/.rels":                `<Relationships><Relationship Id="r" Type="` + ampT + `officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+		"xl/workbook.xml":            `<workbook xmlns:r="x"><sheets><sheet name="a" r:id="a"/><sheet name="b" r:id="b"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="a" Type="` + ampT + `worksheet" Target="a.xml"/><Relationship Id="b" Type="` + ampT + `worksheet" Target="b.xml"/></Relationships>`,
+		"xl/a.xml":                   sheet,
+		"xl/b.xml":                   sheet,
+	}
+	b := ampZipParts(t, parts)
+	wb, err := Open(bytes.NewReader(b), int64(len(b)), &Options{MaxPartSize: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // a sheet counts once
+		if rows, err := wb.Sheets[0].ReadAll(); err != nil || len(rows) != 1 {
+			t.Fatalf("first sheet: %d rows, %v", len(rows), err)
+		}
+	}
+	if _, err := wb.Sheets[1].ReadAll(); !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) {
+		t.Errorf("second sheet: %v", err)
+	}
+	for _, s := range ampOpen(t, b).Sheets {
+		if _, err := s.ReadAll(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func ampZipParts(t *testing.T, parts map[string]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	for name, s := range parts {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}

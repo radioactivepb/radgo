@@ -62,6 +62,14 @@ func openTest(name string, log func(string)) (device.Device, error) {
 
 func left(t *testing.T) int { return len(helpers(t)) }
 
+func held(t *testing.T) int {
+	l, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(l)
+}
+
 // lose kills the helper.
 func lose(t *testing.T, _ device.Device) {
 	t.Helper()

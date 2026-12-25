@@ -551,3 +551,14 @@ func TestFindBarWholeWordAnyScript(t *testing.T) {
 		t.Errorf("CodeEditor.ReplaceAll: %d, %q", n, c.Text())
 	}
 }
+
+// Whole word does not make an invalid query a valid one.
+func TestFindWholeWordInvalid(t *testing.T) {
+	for _, q := range []string{"a)|(b", "a(", "[z"} {
+		for _, whole := range []bool{false, true} {
+			if re, err := findPattern(q, FindOptions{Regexp: true, WholeWord: whole}); err == nil {
+				t.Errorf("%q, whole word %v: pattern %v", q, whole, re)
+			}
+		}
+	}
+}

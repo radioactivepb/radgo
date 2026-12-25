@@ -24,6 +24,7 @@ func TestDroppedImageBytes(t *testing.T) {
 		{"never shown", send("a=t", 2) + "\x1b_Ga=d,d=I,i=2,q=2\x1b\\", 1},
 		{"sent again", send("a=t", 3) + send("a=t", 3), 1},
 		{"frames", send("a=f", 3) + send("a=f", 3) + "\x1b_Ga=d,d=f,i=3,q=2\x1b\\", 2},
+		{"a frame edited", send("a=f,r=1", 3) + "\x1b_Ga=c,i=3,r=1,c=1,q=2\x1b\\", 2},
 		{"past the limit", send("a=t", 4) + send("a=t", 5) + send("a=t", 6) + send("a=t", 7) + send("a=t", 8), 1},
 		{"reset", "\x1bc", 5},
 		{"nothing left", "\x1bc", 0},

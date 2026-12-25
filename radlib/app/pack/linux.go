@@ -558,7 +558,7 @@ func (a *App) replaceTree(files, exe string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp) // no-op after the rename
+	defer os.RemoveAll(tmp)                      // no-op after the rename
 	if err := os.Chmod(tmp, 0o755); err != nil { // MkdirTemp makes it 0700
 		return err
 	}

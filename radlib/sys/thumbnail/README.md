@@ -26,7 +26,7 @@ On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (defaul
 
 Save writes the thumbnail atomically (a temporary file renamed over the old one, through sys/atomicfile) with permissions 0600 in folders made with 0700, as the standard asks, and writes Thumb::URI, Thumb::MTime, Thumb::Size, Thumb::Mimetype (when known) and Software (Options.App). Failures are recorded in fail/\<App\>/ with the same name, as a 1×1 PNG with the same chunks, so the program does not try that version of the file again.
 
-On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs).
+On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs). App usually holds the program's version, so set Options.Dir there to keep one cache across versions.
 
 ### URIs
 
@@ -358,9 +358,9 @@ Errors: ErrNoApp without Options.App, an error for an invalid Source, and errors
 func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error)
 ```
 
-Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes. Anything but a regular file (a folder, a named pipe, a device) is not opened: it returns ErrFailed, without a record.
+Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. A cached thumbnail that cannot be read is made anew too. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes. Anything but a regular file (a folder, a named pipe, a device) is not opened: it returns ErrFailed, without a record.
 
-Errors: ErrInCache for a file inside the cache folder, ErrFailed (wrapping the cause when it happened just now), ErrSize, ctx.Err() when ctx ends, and errors from reading the file or saving the thumbnail. When only the save fails, the thumbnail is returned too.
+Errors: ErrInCache for a file inside the cache folder, ErrFailed (wrapping the cause when it happened just now), ErrSize, ctx.Err() when ctx ends, errors from finding or opening the file, and errors from saving the thumbnail. When only the save fails, the thumbnail is returned too. An I/O error while the open file is being read and decoded comes back as ErrFailed, wrapping it, and is not recorded, so a later call tries again.
 
 <details><summary>Example</summary>
 <p>
@@ -433,7 +433,9 @@ type Options struct {
     // the thumbnails it saves, and its folder on macOS and Windows. It
     // must be a single path element. Empty means none: SaveFailure then
     // returns ErrNoApp, Failed reports false, and on macOS and Windows
-    // New returns ErrNoApp unless Dir is set.
+    // New returns ErrNoApp unless Dir is set. As App names the folder
+    // there, a new version in it starts an empty cache: set Dir on macOS
+    // and Windows to keep one cache across versions.
     App string
 
     // Make bounds what Thumbnail decodes; see MakeOptions.

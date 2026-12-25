@@ -20,10 +20,11 @@ import (
 
 // readThumb reads and checks the thumbnail at p against src and the
 // size's bound. It returns ErrNotFound (wrapped) for anything but a
-// valid thumbnail, other than read errors.
+// valid thumbnail, other than read errors. Anything but a regular file
+// there is not opened: a named pipe would block for ever.
 func readThumb(p string, src Source, size Size) ([]byte, error) {
-	f, err := os.Open(p)
-	if errors.Is(err, fs.ErrNotExist) {
+	f, err := regfile.Open(p)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, regfile.ErrNotRegular) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, src.URI)
 	}
 	if err != nil {
@@ -218,7 +219,7 @@ func (c *Cache) Delete(uri string) error {
 // Thumbnail returns a thumbnail of the image file at path, at most size
 // pixels on each side. It returns the cached one when it is valid;
 // otherwise it makes one with Make, saves it in the cache and returns
-// it. When the file cannot be made into a thumbnail (not an image, an
+// it. A cached thumbnail that cannot be read is made anew too. When the file cannot be made into a thumbnail (not an image, an
 // unsupported format, damaged, over a limit) the failure is recorded
 // (with Options.App, and unless the file is empty or changed meanwhile)
 // and later calls return ErrFailed at once, until the file changes.
@@ -227,8 +228,11 @@ func (c *Cache) Delete(uri string) error {
 //
 // Errors: ErrInCache for a file inside the cache folder, ErrFailed
 // (wrapping the cause when it happened just now), ErrSize, ctx.Err()
-// when ctx ends, and errors from reading the file or saving the
-// thumbnail. When only the save fails, the thumbnail is returned too.
+// when ctx ends, errors from finding or opening the file, and errors
+// from saving the thumbnail. When only the save fails, the thumbnail is
+// returned too. An I/O error while the open file is being read and
+// decoded comes back as ErrFailed, wrapping it, and is not recorded, so
+// a later call tries again.
 func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error) {
 	if size.folder() == "" {
 		return nil, fmt.Errorf("%w: %d", ErrSize, size)
@@ -244,10 +248,9 @@ func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Im
 	if err != nil {
 		return nil, fmt.Errorf("thumbnail: %w", err)
 	}
+	// Whatever is wrong with the cached one, the image can be made anew.
 	if img, err := c.Load(src, size); err == nil {
 		return img, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return nil, err
 	}
 	if c.Failed(src) {
 		return nil, fmt.Errorf("%w: %s (recorded)", ErrFailed, path)

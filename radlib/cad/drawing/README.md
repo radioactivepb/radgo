@@ -1261,13 +1261,12 @@ type TextStyle struct {
     // FontFile is the font file name, such as "arial.ttf" or "txt.shx".
     FontFile string
     // Family is the TrueType family name, such as "Arial". It is used
-    // only when FontFile ends in ".ttf" (in any case, so "ARIAL.TTF" counts);
-    // empty means FontFile without ".ttf", but the cad/dxf writer strips
-    // that suffix case-sensitively, so with an empty Family "ARIAL.TTF"
-    // gives the family "ARIAL.TTF", not "ARIAL". Set Family for such names.
+    // only when FontFile ends in ".ttf", ".ttc" or ".otf" (in any case);
+    // empty means FontFile without that ending. Set it for a ".ttc", which
+    // holds more than one face.
     Family string
     // Bold and Italic choose the TrueType face. They are used only when
-    // FontFile ends in ".ttf".
+    // FontFile ends in ".ttf", ".ttc" or ".otf".
     Bold   bool
     Italic bool
 }

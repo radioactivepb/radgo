@@ -14,6 +14,23 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.6.3 (2026-12-25)
+
+Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
+
+### RadUI
+- window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
+- window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
+- platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.
+- gfx/gpu (macOS): two or more windows that move at the same time no longer keep a processor core busy while they wait for the screen.
+- gfx/gpu (Windows): opening a window while another App's window with the same `Renderer` draws no longer uses the graphics card from two threads at once, which Direct3D doesn't allow.
+- gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
+
+### RadLib
+- sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
+- sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
+
 ## 0.6.2 (2026-12-25)
 
 Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).

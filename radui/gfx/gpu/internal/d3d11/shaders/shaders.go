@@ -21,7 +21,7 @@ var files embed.FS
 // Names are the shaders. The source of one is in <name>.hlsl and the
 // compiled shader in <name>.dxbc. The entry point of all is "main"; those
 // ending in .vert are vs_5_0, the others ps_5_0.
-var Names = []string{"paint.vert", "paint.frag", "composite.frag", "paint_lcd.frag", "effects.frag"}
+var Names = []string{"paint.vert", "paint.frag", "composite.frag", "paint_lcd.frag", "effects.frag", "copy.vert", "copy.frag"}
 
 // Source returns the whole source of a shader, as it was when the program
 // was built.

@@ -10,8 +10,12 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-var pixelShaders = [device.NumShaders]string{
+// copying is a shader of the device's own, for large copies.
+const copying = device.NumShaders
+
+var pixelShaders = [copying + 1]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
+	copying: "copy.frag",
 }
 
 type pipelineKey struct {
@@ -37,12 +41,13 @@ func usualPipelines() []pipelineKey {
 	}
 	return append(ks,
 		pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
-		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
+		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8},
+		pipelineKey{copying, device.Replace, device.BGRA8})
 }
 
 // The parameters of all pipelines, in the order of the root signature.
 const (
-	rootSize  = iota // the target's size, for the vertex shader
+	rootSize  = iota // the target's size, for the vertex shader; or for copy.vert the way to the source
 	rootTable        // the resources
 )
 
@@ -104,7 +109,11 @@ func (d *Device) pipeline(k pipelineKey) (object, error) {
 	if x, ok := d.pipelines[k]; ok {
 		return x, nil
 	}
-	vs, err := shaders.Compiled("paint.vert")
+	vertex := "paint.vert"
+	if k.shader == copying {
+		vertex = "copy.vert"
+	}
+	vs, err := shaders.Compiled(vertex)
 	if err != nil {
 		return 0, err
 	}

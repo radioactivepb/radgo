@@ -5,6 +5,7 @@ package d3d12
 import (
 	"errors"
 	"image"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"sync"
@@ -13,6 +14,8 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/d3d11"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device/devicetest"
 )
@@ -471,4 +474,145 @@ func TestShared(t *testing.T) {
 	if got := devicetest.Read(t, d, x).Pixel(5, 5); got != shade(n-1) {
 		t.Errorf("%v, want %v", got, shade(n-1))
 	}
+}
+
+// testWindow makes a window that doesn't show.
+func testWindow(t testing.TB) uintptr {
+	t.Helper()
+	user := win32.NewDLL("user32.dll")
+	h, _, err := user.Proc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(win32.UTF16Ptr("STATIC"))), 0,
+		0x80000000, 0, 0, 200, 100, 0, 0, 0, 0) // WS_POPUP
+	if h == 0 {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { user.Proc("DestroyWindow").Call(h) })
+	return h
+}
+
+// A window that gets another size shows its frames all the same, also after a
+// step so small that the picture is large enough. As the helper process does,
+// the test frees the picture of the size before.
+func TestChainResize(t *testing.T) {
+	d := openFor(t, true)
+	c, err := d.NewChain(testWindow(t), image.Pt(200, 100), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	canvas := devicetest.Texture(t, d, device.BGRA8, 700, 500, true)
+	for _, size := range []image.Point{{200, 100}, {210, 104}, {211, 105}, {600, 400}, {601, 401}, {90, 50}} {
+		old := c.Texture()
+		if err := c.Resize(size); err != nil {
+			t.Fatal(err)
+		}
+		if size.X != 200 {
+			old.Free()
+		}
+		f := devicetest.Frame(t, d)
+		f.Pass(canvas, device.Clear, [4]float32{0, 1, 0, 1})
+		f.Copy(c.Texture(), image.Point{}, canvas, image.Rectangle{Max: size})
+		k := devicetest.Submit(t, d, f)
+		if err := c.Show(k, nil); err != nil {
+			t.Fatalf("%v: %v", size, err)
+		}
+	}
+	if err := c.Finish(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Copies that are drawn give the same pixels as others.
+func TestDrawnCopy(t *testing.T) {
+	d := open(t)
+	const w, h = 90, 70
+	rnd := rand.New(rand.NewPCG(3, 4))
+	var results [2]*gfx.Surface
+	pix := make([]byte, w*h*4)
+	for i := range pix {
+		pix[i] = uint8(rnd.Uint32())
+	}
+	for i, least := range []int{1, 1 << 30} {
+		d.lim.drawn = least
+		x, y := devicetest.Texture(t, d, device.BGRA8, w, h, true), devicetest.Texture(t, d, device.BGRA8, w, h, true)
+		f := devicetest.Frame(t, d)
+		copy(f.Upload(x, devicetest.Whole(x), false), pix)
+		f.Copy(y, image.Point{}, x, devicetest.Whole(x))
+		f.Copy(y, image.Pt(3, 20), x, image.Rect(50, 1, 81, 40))
+		f.Copy(y, image.Pt(0, 0), y, image.Rect(50, 40, 85, 65)) // inside itself
+		p := f.Pass(y, device.Keep, [4]float32{})
+		devicetest.Fill(f, p, image.Rect(2, 2, 40, 9), devicetest.Whole(y), gfx.RGBA(10, 20, 30, 99), device.Over)
+		f.Copy(x, image.Pt(10, 10), y, image.Rect(0, 0, 60, 60))
+		f.Copy(y, image.Pt(30, 0), x, image.Rect(0, 0, 60, 60))
+		devicetest.Submit(t, d, f)
+		results[i] = devicetest.Read(t, d, y)
+	}
+	devicetest.Same(t, results[0], results[1], 0)
+}
+
+// BenchmarkCopies scrolls a picture as large as a 4K screen, by copying it to
+// another one and back, and has a row of passes read what the one before drew.
+func BenchmarkCopies(b *testing.B) {
+	run := func(b *testing.B, d device.Device) {
+		x, y := devicetest.Texture(b, d, device.BGRA8, 3840, 2160, true), devicetest.Texture(b, d, device.BGRA8, 3840, 2160, true)
+		var list []device.Instance
+		for i := range 4000 { // as much detail as text has
+			at := image.Pt(i%80*48, i/80*43)
+			list = append(list, device.Instance{X0: int16(at.X), Y0: int16(at.Y), X1: int16(at.X + 9), Y1: int16(at.Y + 17), Paint: 0xff000000 | uint32(i*7919)})
+		}
+		first := func(f *device.Frame, t device.Texture) {
+			p := f.Pass(t, device.Clear, [4]float32{1, 1, 1, 1})
+			p.Draws = append(p.Draws, device.Draw{Blend: device.Over, Clip: devicetest.Whole(t), First: device.Add(&f.Instances, list...), Count: len(list)})
+		}
+		f := devicetest.Frame(b, d)
+		first(f, x)
+		devicetest.Submit(b, d, f).Wait(time.Minute)
+		r := image.Rect(0, 2, 3840, 2160)
+		b.Run("scroll", func(b *testing.B) {
+			for b.Loop() {
+				f := devicetest.Frame(b, d)
+				f.Copy(y, image.Point{}, x, r)
+				f.Copy(x, image.Point{}, y, image.Rectangle{Max: r.Size()})
+				devicetest.Submit(b, d, f).Wait(time.Minute)
+			}
+		})
+		b.Run("scroll by way of no target", func(b *testing.B) {
+			y := devicetest.Texture(b, d, device.BGRA8, 3840, 2160, false)
+			for b.Loop() {
+				f := devicetest.Frame(b, d)
+				f.Copy(y, image.Point{}, x, r)
+				f.Copy(x, image.Point{}, y, image.Rectangle{Max: r.Size()})
+				devicetest.Submit(b, d, f).Wait(time.Minute)
+			}
+		})
+		b.Run("draw", func(b *testing.B) {
+			for b.Loop() {
+				f := devicetest.Frame(b, d)
+				first(f, x)
+				devicetest.Submit(b, d, f).Wait(time.Minute)
+			}
+		})
+		b.Run("nothing", func(b *testing.B) {
+			for b.Loop() {
+				devicetest.Submit(b, d, devicetest.Frame(b, d)).Wait(time.Minute)
+			}
+		})
+	}
+	name := need
+	if name == "need" {
+		name = ""
+	}
+	e, err := d3d11.Open(d3d11.Options{Software: true, Name: name})
+	if err != nil {
+		b.Skip(err)
+	}
+	defer e.Close()
+	d, err := Open(Options{Software: true, Name: name})
+	if err != nil {
+		b.Skip(err)
+	}
+	defer d.Close()
+	b.Run("d3d11", func(b *testing.B) { run(b, e) })
+	b.Run("drawn", func(b *testing.B) { run(b, d) })
+	d.lim.drawn = 1 << 30
+	b.Run("copied", func(b *testing.B) { run(b, d) })
 }

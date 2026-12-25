@@ -142,7 +142,7 @@ can't be opened (`internal/helper/helper_windows.go`).
   the window's picture there, and Direct3D 11 copies what has changed to its
   chain. Two fences that they share keep the order, on the card: the program
   waits for neither.
-- **The shaders are Direct3D 11's**, byte for byte.
+- **The shaders are Direct3D 11's**, byte for byte, but for those that copy.
 - **The words of `Paints` are bound through a descriptor table**, not as a
   root descriptor. The compiled shader reads some of them before it knows
   that it needs them, at any index. Only a view in a table has its size
@@ -151,6 +151,8 @@ can't be opened (`internal/helper/helper_windows.go`).
   needs a system call and at least 64 KB. Larger ones have their own memory.
   What a frame uses is let go once the card has drawn it, since Direct3D 12
   keeps nothing alive.
+- **Large copies to a target are drawn** (`drawsCopy`), with two small shaders
+  of its own: cards keep a target compressed only while it is drawn on.
 - **The app writes a frame's instances and words where the card reads them**,
   in memory that stays mapped. Texels are copied once more, because each row
   has to begin at a multiple of 256 bytes.

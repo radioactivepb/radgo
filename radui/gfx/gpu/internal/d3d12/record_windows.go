@@ -45,6 +45,12 @@ func (d *Device) prepare(f *frame) error {
 				}
 			}
 		case o.Copy.Dst != nil:
+			if d.drawsCopy(o.Copy.Dst.(*texture), o.Copy.Rect.Size()) {
+				changes++
+				if _, err := d.pipeline(pipelineKey{copying, device.Replace, o.Copy.Dst.Format()}); err != nil {
+					return err
+				}
+			}
 			if o.Copy.Dst == o.Copy.Src {
 				p := &inner[o.Copy.Dst.Format()]
 				p.X, p.Y = max(p.X, o.Copy.Rect.Dx()), max(p.Y, o.Copy.Rect.Dy())
@@ -287,12 +293,63 @@ func (r *recorder) copy(c device.Copy) {
 
 func (r *recorder) move(dst *texture, at image.Point, src *texture, from image.Rectangle) {
 	d := r.d
+	if d.drawsCopy(dst, from.Size()) {
+		r.draw(dst, at, src, from)
+		return
+	}
 	d.use(r.l, src, r.n)
 	d.to(r.l, src, stateCopyFrom)
 	d.write(r.l, dst, image.Rectangle{Min: at, Max: at.Add(from.Size())}, r.n)
 	d.flush(r.l)
 	d.args.to, d.args.at = copyLocation{Resource: dst.image}, copyLocation{Resource: src.image}
 	d.copyBox(r.l, at, from)
+}
+
+// drawsCopy reports whether a copy of that size to dst is drawn. Cards keep a
+// target compressed while it is drawn on, but not when it is copied to, and
+// for as much as a window that takes them longer.
+func (d *Device) drawsCopy(dst *texture, size image.Point) bool {
+	return dst.target != 0 && size.X*size.Y >= d.lim.drawn
+}
+
+// draw is move for such a copy.
+func (r *recorder) draw(dst *texture, at image.Point, src *texture, from image.Rectangle) {
+	d, l, a := r.d, r.l, &r.d.args
+	d.use(l, src, r.n)
+	d.to(l, src, stateShader)
+	d.use(l, dst, r.n)
+	d.to(l, dst, stateTarget)
+	d.flush(l)
+	a.output = dst.target
+	l.call(listSetRenderTargets, 1, uintptr(unsafe.Pointer(&a.output)), 0, 0)
+	to := image.Rectangle{Min: at, Max: at.Add(from.Size())}
+	a.view = viewport{X: float32(to.Min.X), Y: float32(to.Min.Y), W: float32(to.Dx()), H: float32(to.Dy()), MaxDepth: 1}
+	l.call(listSetViewports, 1, uintptr(unsafe.Pointer(&a.view)))
+	a.clip = rect{int32(to.Min.X), int32(to.Min.Y), int32(to.Max.X), int32(to.Max.Y)}
+	l.call(listSetScissorRects, 1, uintptr(unsafe.Pointer(&a.clip)))
+	shift := from.Min.Sub(at)
+	a.size = [4]float32{float32(shift.X), float32(shift.Y)}
+	l.call(listSetConstants, rootSize, uintptr(len(a.size)), uintptr(unsafe.Pointer(&a.size)), 0)
+	l.call(listSetPipeline, uintptr(d.pipelines[pipelineKey{copying, device.Replace, dst.format}]))
+	r.bind([device.Slots]device.Texture{src})
+	l.call(listDrawInstanced, 3, 1, 0, 0)
+}
+
+// bind has the shaders see the textures.
+func (r *recorder) bind(textures [device.Slots]device.Texture) {
+	d, l, a := r.d, r.l, &r.d.args
+	for i, t := range textures {
+		a.views[i] = d.empty
+		if t != nil {
+			a.views[i] = t.(*texture).view
+		}
+	}
+	at := uintptr(r.tables) * resources * d.step
+	r.tables++
+	a.table = r.f.tables.cpu + at
+	d.dev.call(devCopyDescriptors, 1, uintptr(unsafe.Pointer(&a.table)), uintptr(unsafe.Pointer(&a.seven)),
+		resources, uintptr(unsafe.Pointer(&a.views)), uintptr(unsafe.Pointer(&a.ones)), descriptorsShader)
+	l.call(listSetTable, rootTable, uintptr(r.f.tables.gpu)+at)
 }
 
 // keep remembers a texture that Direct3D 11 uses too.
@@ -365,18 +422,7 @@ func (r *recorder) draws(p *device.Pass, target *texture) {
 			l.call(listSetPipeline, uintptr(d.pipelines[key]))
 		}
 		if bound == nil || w.Textures != bound.Textures {
-			for i, t := range w.Textures {
-				a.views[i] = d.empty
-				if t != nil {
-					a.views[i] = t.(*texture).view
-				}
-			}
-			at := uintptr(r.tables) * resources * d.step
-			r.tables++
-			a.table = r.f.tables.cpu + at
-			d.dev.call(devCopyDescriptors, 1, uintptr(unsafe.Pointer(&a.table)), uintptr(unsafe.Pointer(&a.seven)),
-				resources, uintptr(unsafe.Pointer(&a.views)), uintptr(unsafe.Pointer(&a.ones)), descriptorsShader)
-			l.call(listSetTable, rootTable, uintptr(r.f.tables.gpu)+at)
+			r.bind(w.Textures)
 		}
 		if bound == nil || c != clip {
 			clip = c

@@ -1104,6 +1104,9 @@ func TestParsers(t *testing.T) {
 	}
 	for in, want := range map[string]string{`"/"`: "/", `"/a ""b"""`: `/a "b"`, `"/x" is cwd`: "/x",
 		`"/data/d"q" is your current location`: `/data/d"q`, // Pure-FTPd
+		`"/home".`:                             "/home",
+		`"/"is cwd`:                            "/",
+		"\"/srv\"\tis the current directory":   "/srv",
 	} {
 		if got, err := parsePWD(in); err != nil || got != want {
 			t.Errorf("parsePWD(%q) = %q %v", in, got, err)

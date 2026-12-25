@@ -424,11 +424,15 @@ func (c *Conn) abort(data net.Conn) error {
 
 // endAbandoned reads the server's answers to a transfer that was given up,
 // once its data connection is closed, and returns the first. Servers
-// differ: 226, 426 or 451, one more for the ABOR (225 or 226), or from
-// Pure-FTPd a 1xx with the transfer's statistics. So one reply is taken,
-// then PWD is sent and everything before its answer is skipped, which
-// leaves replies and commands in step whatever the server did. PWD, since
-// nothing else is answered 257 (or 550, a folder that is gone).
+// differ: 226, 426 or 451, one more for the ABOR (225 or 226, or a 5xx where
+// ABOR is not allowed), or from Pure-FTPd a 1xx with the transfer's
+// statistics. So one reply is taken, then PWD is sent and everything before
+// its 257 is skipped, which leaves replies and commands in step, since
+// nothing else is answered 257. A 5xx may be that of the ABOR with PWD's
+// still to come, or PWD's own (refused, or the directory is gone) with no
+// 257 coming: then TYPE, which the server has accepted before, is sent with
+// the current type, and everything up to its 200 is skipped instead. A PWD
+// after the ABOR's answer cannot be mistaken for it.
 func (c *Conn) endAbandoned() (first Reply, err error) {
 	if first, err = c.readReply(); err != nil {
 		return first, err
@@ -438,15 +442,22 @@ func (c *Conn) endAbandoned() (first Reply, err error) {
 		if err := c.send("PWD"); err != nil {
 			return first, err
 		}
+		want := 257
 		for i := 0; i <= maxPrelim; i++ {
 			if r, err = c.readReply(); err != nil {
 				return first, err
 			}
-			if r.Code == 257 || r.Code == 550 {
+			if r.Code == want {
 				return first, nil
 			}
 			if r.Code == 421 {
 				break
+			}
+			if r.Code/100 == 5 && want == 257 {
+				if err := c.send("TYPE " + string(c.typ)); err != nil {
+					return first, err
+				}
+				want = 200
 			}
 		}
 	}
@@ -640,14 +651,16 @@ func (r *reader) doFinish(complete bool) error {
 }
 
 // Store uploads r to a file (STOR, in binary mode), replacing it if it
-// exists. ctx bounds the whole transfer.
+// exists. ctx bounds the whole transfer. If r fails, the part already sent
+// may stay on the server.
 func (c *Conn) Store(ctx context.Context, path string, r io.Reader) error {
 	return c.store(ctx, "STOR", path, r)
 }
 
 // Append uploads r to the end of a file (APPE, in binary mode), creating
 // it if needed. Resume an upload by reading the remote size with Size
-// and appending the rest. ctx bounds the whole transfer.
+// and appending the rest. ctx bounds the whole transfer. If r fails, the
+// part already sent may stay on the server.
 func (c *Conn) Append(ctx context.Context, path string, r io.Reader) error {
 	return c.store(ctx, "APPE", path, r)
 }

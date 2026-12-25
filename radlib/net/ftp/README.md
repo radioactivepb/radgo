@@ -163,10 +163,13 @@ const (
 var (
     // ErrTooLarge is returned when a reply or a listing is over its limit.
     ErrTooLarge = errors.New("ftp: reply or listing too large")
-    // ErrProtocol is returned for a reply that is not FTP: no three-digit
-    // code, a malformed PASV, EPSV, SIZE, MDTM or PWD answer. The
-    // connection is unusable afterwards when the reply itself was
-    // malformed.
+    // ErrProtocol is returned for a reply that breaks the protocol. Size,
+    // ModTime and CurrentDir return it for an answer whose text they cannot
+    // use (a SIZE that is not a number, say), and the Conn stays usable.
+    // Every other case makes the Conn unusable: a reply line without a
+    // three-digit code, a PASV or EPSV answer without a usable port, too
+    // many 1xx replies, no answer in step after an abandoned transfer, and
+    // an active data connection from an address that is not the server's.
     ErrProtocol = errors.New("ftp: malformed server reply")
     // ErrBusy is returned by a call made while a reader from Retrieve is
     // still open.
@@ -182,7 +185,7 @@ var (
 <a name="Conn"></a>
 ## type Conn
 
-Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a malformed reply or a cancelled ctx in the middle of a command, the Conn is unusable and every call returns that error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
+Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the middle of a command, the Conn is unusable and every call returns that error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
 
 ```go
 type Conn struct {
@@ -206,7 +209,7 @@ Dial connects to the FTP server at addr ("host:port", or "host" for the default 
 func (c *Conn) Append(ctx context.Context, path string, r io.Reader) error
 ```
 
-Append uploads r to the end of a file (APPE, in binary mode), creating it if needed. Resume an upload by reading the remote size with Size and appending the rest. ctx bounds the whole transfer.
+Append uploads r to the end of a file (APPE, in binary mode), creating it if needed. Resume an upload by reading the remote size with Size and appending the rest. ctx bounds the whole transfer. If r fails, the part already sent may stay on the server.
 
 <a name="Conn.ChangeDir"></a>
 ### func (\*Conn) ChangeDir
@@ -345,7 +348,7 @@ Size returns the size of a file in bytes (SIZE, in binary mode).
 func (c *Conn) Store(ctx context.Context, path string, r io.Reader) error
 ```
 
-Store uploads r to a file (STOR, in binary mode), replacing it if it exists. ctx bounds the whole transfer.
+Store uploads r to a file (STOR, in binary mode), replacing it if it exists. ctx bounds the whole transfer. If r fails, the part already sent may stay on the server.
 
 <details><summary>Example</summary>
 <p>

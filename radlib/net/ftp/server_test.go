@@ -231,17 +231,27 @@ func TestAbandonedDownload(t *testing.T) {
 	for _, srv := range []struct {
 		name    string
 		replies []string
+		pwd     string // the answer to PWD, if not the usual one
 	}{
-		{"vsftpd", []string{"426 Failure writing network stream.", "225 No transfer to ABOR."}},
-		{"ProFTPD", []string{"226 Abort successful", "426 Transfer aborted. Data connection closed"}},
-		{"ProFTPD without a reply to ABOR", []string{"426 Transfer aborted. Data connection closed"}},
-		{"Pure-FTPd", []string{
+		{name: "vsftpd", replies: []string{"426 Failure writing network stream.", "225 No transfer to ABOR."}},
+		{name: "ProFTPD", replies: []string{"226 Abort successful", "426 Transfer aborted. Data connection closed"}},
+		{name: "ProFTPD without a reply to ABOR", replies: []string{"426 Transfer aborted. Data connection closed"}},
+		{name: "Pure-FTPd", replies: []string{
 			"150 0.000 seconds (measured here), 2649.83 Mbytes per second",
 			"226 Since you see this ABOR must've succeeded",
 		}},
 		// Pure-FTPd when no ABOR reaches it: no final reply at all
-		{"Pure-FTPd, statistics only", []string{"150 0.000 seconds (measured here), 676.50 Mbytes per second"}},
-		{"200 to ABOR", []string{"426 aborted", "200 ABOR ok"}},
+		{name: "Pure-FTPd, statistics only", replies: []string{"150 0.000 seconds (measured here), 676.50 Mbytes per second"}},
+		{name: "200 to ABOR", replies: []string{"426 aborted", "200 ABOR ok"}},
+		// vsftpd with cmds_allowed lacking ABOR, then lacking PWD
+		{name: "ABOR refused", replies: []string{"426 Failure writing network stream.", "550 Permission denied."}},
+		{name: "PWD refused", replies: []string{"426 Failure writing network stream.", "226 Abort successful"},
+			pwd: "502 Command not implemented."},
+		{name: "200 to ABOR, PWD refused", replies: []string{"426 aborted", "200 ABOR ok"}, pwd: "500 Unknown command."},
+		{name: "ABOR and PWD refused", replies: []string{"226 Transfer complete.", "550 Permission denied."},
+			pwd: "550 Permission denied."},
+		{name: "directory gone", replies: []string{"426 aborted", "225 No transfer to ABOR."},
+			pwd: "550 Failed to get current directory."},
 	} {
 		t.Run(srv.name, func(t *testing.T) {
 			addr, commands := playback(t, nil, func(s *session, verb, arg string) {
@@ -260,6 +270,10 @@ func TestAbandonedDownload(t *testing.T) {
 					conn.Close()
 					s.say(srv.replies...)
 				case "PWD":
+					if srv.pwd != "" {
+						s.say(srv.pwd)
+						return
+					}
 					s.say(`257 "/home" is the current directory`)
 				case "SIZE":
 					s.say("213 6")
@@ -282,12 +296,50 @@ func TestAbandonedDownload(t *testing.T) {
 				if n, err := c.Size(ctx, "f"); err != nil || n != 6 {
 					t.Fatalf("Size = %d %v", n, err)
 				}
-				if d, err := c.CurrentDir(ctx); err != nil || d != "/home" {
+				d, err := c.CurrentDir(ctx)
+				if srv.pwd != "" {
+					var re *ReplyError
+					if !errors.As(err, &re) || re.Command != "PWD" || fmt.Sprint(re.Code) != srv.pwd[:3] {
+						t.Fatalf("CurrentDir = %q %v", d, err)
+					}
+				} else if err != nil || d != "/home" {
 					t.Fatalf("CurrentDir = %q %v", d, err)
 				}
 			}
 			commands()
 		})
+	}
+}
+
+// A whole reply with text that cannot be used leaves replies and commands in
+// step, so the Conn goes on.
+func TestUnusableAnswerKeepsConn(t *testing.T) {
+	addr, _ := playback(t, nil, func(s *session, verb, arg string) {
+		switch verb {
+		case "SIZE":
+			s.say("213 many")
+		case "MDTM":
+			s.say("213 yesterday")
+		case "PWD":
+			s.say("257 /home is the current directory")
+		case "NOOP":
+			s.say("200 ok")
+		}
+	})
+	c := dial(t, addr, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for what, call := range map[string]func() error{
+		"Size":       func() error { _, err := c.Size(ctx, "f"); return err },
+		"ModTime":    func() error { _, err := c.ModTime(ctx, "f"); return err },
+		"CurrentDir": func() error { _, err := c.CurrentDir(ctx); return err },
+	} {
+		if err := call(); !errors.Is(err, ErrProtocol) {
+			t.Errorf("%s = %v, want ErrProtocol", what, err)
+		}
+		if r, err := c.Cmd(ctx, "NOOP"); err != nil || r.Code != 200 {
+			t.Fatalf("after %s: %v %v", what, r, err)
+		}
 	}
 }
 

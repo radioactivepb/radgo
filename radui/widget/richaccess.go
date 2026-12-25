@@ -385,15 +385,18 @@ func (e *RichEditor) accSetText(s string) bool {
 	}
 	e.doc.retarget(t, own)
 	e.doc.dropEmptySource(t)
+	at := len(t) - (len(old) - edits[len(edits)-1].b) // the caret goes after the last change
+	t, at = e.doc.fitAll(t, at, func(n string) bool { return ed.fits(0, len(old), n) })
 	after := e.doc.state()
 	e.doc.restore(before)
-	first, last := ed.snap(edits[0].a), ed.snapUp(edits[len(edits)-1].b)
-	tail := len(old) - edits[len(edits)-1].b // the caret goes after the last change
+	head, tail := codeCommon(old, t)
+	first, last := ed.snap(head), ed.snapUp(len(old)-tail)
 	e.ins, e.post = &richRun{}, func(string, int, string) { e.doc.restore(after) }
+	e.exact = true // t fits its paragraphs, and after is for it
 	ok := ed.replaceKeep(first, last, t[first:len(t)-(len(old)-last)])
-	e.ins, e.post = nil, nil
+	e.ins, e.post, e.exact = nil, nil, false
 	if ok && ed.text == t { // OnChange may have changed it
-		ed.setCaret(len(t)-tail, len(t)-tail)
+		ed.setCaret(at, at)
 	}
 	return ok
 }

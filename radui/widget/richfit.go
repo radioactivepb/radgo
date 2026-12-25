@@ -41,6 +41,45 @@ func (d *richDoc) unfit(t string, a, b int, f ParagraphFormat) []richEdit {
 	return out
 }
 
+// fitAll changes what the paragraphs of t cannot hold, in the model too,
+// and returns the new text and where offset at is in it. The pictures'
+// text is left out when room, given the new text, says that it is too
+// long.
+func (d *richDoc) fitAll(t string, at int, room func(string) bool) (string, int) {
+	var edits []richEdit
+	var ins []richRun
+	a := 0
+	for _, f := range d.paras {
+		b := len(t)
+		if k := strings.IndexByte(t[a:], '\n'); k >= 0 {
+			b = a + k
+		}
+		for _, ch := range d.unfit(t, a, b, f) {
+			ch, r := d.insertAs(t, ch)
+			if banded(f) {
+				r = richRun{}
+			}
+			edits, ins = append(edits, ch), append(ins, r)
+		}
+		if a = b + 1; a > len(t) {
+			break
+		}
+	}
+	if len(edits) == 0 {
+		return t, at
+	}
+	n := spliced(t, 0, len(t), edits)
+	if !room(n) {
+		for i := range edits {
+			edits[i].s = ""
+		}
+		n = spliced(t, 0, len(t), edits)
+	}
+	d.runs = d.replacedRuns(t, edits, ins)
+	d.normalize(n)
+	return n, movedBy(edits, at)
+}
+
 // fit is richHook.fit: an edit that joins the rest of a paragraph to one
 // of another format takes that rest along, changed to fit.
 func (e *RichEditor) fit(a, b int, s string) (int, string) {

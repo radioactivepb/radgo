@@ -9,17 +9,17 @@ import (
 	"git.radon.win/radon/radgo/radui/widget"
 )
 
-// Linked docks. The Docks of a Group hand panels to one another: the
+// Linked docks. The Docks of a Link hand panels to one another: the
 // *Panel leaves one Dock's model and panel list and joins the other's,
 // so a panel is in one Dock at a time. Each Dock remembers the panels
 // that were given to it (own), so it knows which of the ones it holds are
 // on loan, and where the ones it lent were (lent).
 
-// Group links the Docks of an app's windows, so that the user can move
+// Link links the Docks of an app's windows, so that the user can move
 // panels between them: by dragging a tab or a group's grip from one Dock
 // onto another, or with "Move to <window title>" in a group's menu. Give
-// the same *Group to New (Options.Group) for each Dock to link; docks of
-// different groups, or of none, refuse each other's panels. The zero
+// the same *Link to New (Options.Link) for each Dock to link; docks of
+// different Links, or of none, refuse each other's panels. The zero
 // value is ready to use. Like a Dock it is for the UI goroutine only.
 //
 // A panel's home is the Dock it was given to with New, AddPanel or
@@ -42,7 +42,7 @@ import (
 // refuses a panel that it has no room for.
 //
 // Experimental: new in 0.6.
-type Group struct {
+type Link struct {
 	docks []*Dock // the members, in the order they joined
 	moves int     // counts takeOut's, for handOver.seq
 }
@@ -81,10 +81,10 @@ type handOver struct {
 	lastInside *FloatRect
 }
 
-func (g *Group) member(d *Dock) bool { return slices.Contains(g.docks, d) }
+func (g *Link) member(d *Dock) bool { return slices.Contains(g.docks, d) }
 
 // holder returns the member that holds p, or nil.
-func (g *Group) holder(p *Panel) *Dock {
+func (g *Link) holder(p *Panel) *Dock {
 	if o := g.lastHolder(p); o != nil && g.member(o) {
 		return o
 	}
@@ -93,15 +93,15 @@ func (g *Group) holder(p *Panel) *Dock {
 
 // lastHolder returns the Dock given g that holds p, a member or one whose
 // window closed, or nil.
-func (g *Group) lastHolder(p *Panel) *Dock {
-	if o := p.in; o != nil && o.group == g && o.panels[p.ID] == p {
+func (g *Link) lastHolder(p *Panel) *Dock {
+	if o := p.in; o != nil && o.link == g && o.panels[p.ID] == p {
 		return o
 	}
 	return nil
 }
 
 // homeOf returns the member p was given to last, or nil.
-func (g *Group) homeOf(p *Panel) *Dock {
+func (g *Link) homeOf(p *Panel) *Dock {
 	if h := p.home; h != nil && h.own[p.ID] == p && g.member(h) {
 		return h
 	}
@@ -109,7 +109,7 @@ func (g *Group) homeOf(p *Panel) *Dock {
 }
 
 // onLoan reports whether a member that is not p's home holds p.
-func (g *Group) onLoan(p *Panel) bool {
+func (g *Link) onLoan(p *Panel) bool {
 	o := g.holder(p)
 	return o != nil && o.own[p.ID] != p
 }
@@ -122,7 +122,7 @@ func (d *Dock) claim(ps []*Panel) {
 	var had []*Dock
 	for _, p := range ps {
 		if d.panels[p.ID] != nil {
-			if o := d.group.lastHolder(p); o != nil {
+			if o := d.link.lastHolder(p); o != nil {
 				if from[o] == nil {
 					had = append(had, o)
 				}
@@ -136,7 +136,7 @@ func (d *Dock) claim(ps []*Panel) {
 		o.takeOut(from[o])
 	}
 	for _, p := range ps {
-		if h := p.home; h != nil && h.group == d.group && h.own[p.ID] == p {
+		if h := p.home; h != nil && h.link == d.link && h.own[p.ID] == p {
 			delete(h.own, p.ID)
 			delete(h.lent, p.ID)
 		}
@@ -150,7 +150,7 @@ func (d *Dock) claim(ps []*Panel) {
 // join adds d, takes back its own panels left in a Dock whose window has
 // closed, and gives the docks whose last SetLayout named panels that were
 // nowhere yet the chance to take them now.
-func (g *Group) join(d *Dock) {
+func (g *Link) join(d *Dock) {
 	if g.member(d) {
 		return
 	}
@@ -181,7 +181,7 @@ func (g *Group) join(d *Dock) {
 	}
 }
 
-func (g *Group) leave(d *Dock) {
+func (g *Link) leave(d *Dock) {
 	g.docks = slices.DeleteFunc(g.docks, func(x *Dock) bool { return x == d })
 }
 
@@ -198,21 +198,21 @@ func (d *Dock) accepts(p *Panel) bool {
 // d holds it or has none.
 func (d *Dock) lentTo(id string) *Dock {
 	p := d.own[id]
-	if d.group == nil || p == nil || d.panels[id] == p {
+	if d.link == nil || p == nil || d.panels[id] == p {
 		return nil
 	}
-	return d.group.holder(p)
+	return d.link.holder(p)
 }
 
 // takeOut removes panels ids, which d holds, from d's model and panel
 // list and returns them with where each was. The caller rebuilds d.
 func (d *Dock) takeOut(ids []string) []handOver {
 	d.syncSizes()
-	d.group.moves++
+	d.link.moves++
 	out := make([]handOver, len(ids))
 	var open []string
 	for i, id := range ids {
-		out[i] = handOver{p: d.panels[id], closed: d.m.closed[id], seq: d.group.moves}
+		out[i] = handOver{p: d.panels[id], closed: d.m.closed[id], seq: d.link.moves}
 		if g := d.m.group(id); g != nil {
 			open = append(open, id)
 			d.noteFloat(id)
@@ -285,7 +285,7 @@ func (d *Dock) putBack(hs []handOver) {
 func (d *Dock) foreign(skip map[string]bool) (homes []*Dock, ids map[*Dock][]string) {
 	ids = map[*Dock][]string{}
 	for _, p := range d.order {
-		h := d.group.homeOf(p)
+		h := d.link.homeOf(p)
 		if h == nil || h == d || skip[p.ID] || h.shut() {
 			continue
 		}
@@ -299,8 +299,8 @@ func (d *Dock) foreign(skip map[string]bool) (homes []*Dock, ids map[*Dock][]str
 
 // canTake reports whether panels ids of src may move into d.
 func (d *Dock) canTake(src *Dock, ids []string) bool {
-	g := d.group
-	if g == nil || src == d || src.group != g || !g.member(d) || !g.member(src) || len(ids) == 0 {
+	g := d.link
+	if g == nil || src == d || src.link != g || !g.member(d) || !g.member(src) || len(ids) == 0 {
 		return false
 	}
 	for _, id := range ids {
@@ -437,12 +437,12 @@ func (d *Dock) title() (string, bool) {
 // linkItems returns the group menu's "Move to <window title>" items
 // for panel id: one for each linked Dock in a window that can take it.
 func (d *Dock) linkItems(id string) []*widget.MenuItem {
-	if d.group == nil {
+	if d.link == nil {
 		return nil
 	}
 	var items []*widget.MenuItem
 	seen := map[string]int{}
-	for _, o := range d.group.docks {
+	for _, o := range d.link.docks {
 		title, ok := o.title()
 		if !ok || !o.canTake(d, []string{id}) || !o.hasRoom(d.panels[id]) {
 			continue
@@ -462,7 +462,7 @@ func (d *Dock) linkItems(id string) []*widget.MenuItem {
 // linkAttached joins d to its group, again if it had left, and watches
 // for the close of the window of its new Root r.
 func (d *Dock) linkAttached(r *widget.Root) {
-	if d.group == nil || r == d.watched {
+	if d.link == nil || r == d.watched {
 		return
 	}
 	if d.unwatch != nil {
@@ -478,13 +478,13 @@ func (d *Dock) linkAttached(r *widget.Root) {
 			d.windowClosed()
 		}
 	})
-	d.group.join(d)
+	d.link.join(d)
 }
 
 // windowClosed leaves the group as d's window closes, giving back the
 // panels on loan to it.
 func (d *Dock) windowClosed() {
-	g := d.group
+	g := d.link
 	d.gone = true
 	d.touched()
 	if !g.member(d) {
@@ -532,7 +532,7 @@ func layoutIDs(l *Layout) []string {
 	return append(ids, l.Closed...)
 }
 
-// setLinkedLayout is SetLayout for a Dock in a Group. Panels of linked
+// setLinkedLayout is SetLayout for a Dock in a Link. Panels of linked
 // docks that l names move here, and panels on loan that it does not name
 // go back. A panel of d's own that is lent and not named stays there, so
 // that the windows of an app can be restored in any order. With create,
@@ -542,7 +542,7 @@ func (d *Dock) setLinkedLayout(l Layout, create bool) error {
 	if err := check(&l, d.lim); err != nil {
 		return err
 	}
-	g := d.group
+	g := d.link
 	d.syncSizes()
 	named := map[string]bool{}
 	var sources, homes []*Dock
@@ -639,7 +639,7 @@ func (d *Dock) claimWanted() {
 	if d.wanted == nil {
 		return
 	}
-	g := d.group
+	g := d.link
 	there := slices.ContainsFunc(d.absent, func(id string) bool {
 		return slices.ContainsFunc(g.docks, func(o *Dock) bool {
 			p := o.panels[id]
@@ -651,10 +651,10 @@ func (d *Dock) claimWanted() {
 	}
 }
 
-// resetLinked is ResetLayout for a Dock in a Group: d's own panels come
+// resetLinked is ResetLayout for a Dock in a Link: d's own panels come
 // back from linked docks and the ones on loan to it go back.
 func (d *Dock) resetLinked() {
-	g := d.group
+	g := d.link
 	d.touched()
 	d.syncSizes()
 	var others []*Dock
@@ -716,19 +716,19 @@ func (d *Dock) moveAcross(id, next string, side Side) bool {
 // bringHere moves panel id, which d does not hold, to t: one of its own
 // that is lent, or else a linked Dock's. It tells that Dock's app.
 func (d *Dock) bringHere(id string, t target) bool {
-	if d.group == nil {
+	if d.link == nil {
 		return false
 	}
 	src := d.lentTo(id)
 	if src == nil {
-		i := slices.IndexFunc(d.group.docks, func(o *Dock) bool {
+		i := slices.IndexFunc(d.link.docks, func(o *Dock) bool {
 			p := o.panels[id]
 			return p != nil && d.accepts(p)
 		})
 		if i < 0 {
 			return false
 		}
-		src = d.group.docks[i]
+		src = d.link.docks[i]
 	}
 	if !d.bring(src, []string{id}, id, t) {
 		return false

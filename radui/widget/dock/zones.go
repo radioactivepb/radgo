@@ -123,7 +123,7 @@ func (s surface) zoneAt(pos gfx.Point, ids []string) (z zone, ok bool) {
 		return true
 	})
 	// A linked dock left with nothing to show takes panels anywhere.
-	if d.tree == nil && d.group != nil {
+	if d.tree == nil && d.link != nil {
 		return zone{target{side: End}, gfx.Rect{W: b.W, H: b.H}}, true
 	}
 	// A tab strip, even along the dock's edge.

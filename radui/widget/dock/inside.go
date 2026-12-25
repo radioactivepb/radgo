@@ -11,7 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// Floating inside the window (Options.InWindowFloat). Where the dock's
+// Floating inside the window (FloatWindowsOrInside). Where the dock's
 // host cannot open windows, a floating window of the model is shown as a
 // floatFrame: a child of the Dock above the docked areas, with a title
 // bar to move it, a close button, its floatBox (the groups and splits)
@@ -20,7 +20,7 @@ import (
 // inside the Dock.
 
 // FloatRect is the place of a panel floating inside the window (see
-// Options.InWindowFloat), in logical pixels: X from the Dock's start
+// FloatWindowsOrInside), in logical pixels: X from the Dock's start
 // side (its left, or its right in a right-to-left layout) and Y from its
 // top. A Width or Height of zero means not placed yet. A Dock smaller
 // than the place needs shows the panel inside itself, keeping the place
@@ -93,7 +93,7 @@ func (d *Dock) clampFrame(r FloatRect) FloatRect {
 // insideHost reports whether floating panels are shown inside the window
 // of the Dock's Root r.
 func (d *Dock) insideHost(r *widget.Root) bool {
-	return d.opt.InWindowFloat && r != nil && r.Window() == nil
+	return d.opt.Floating == FloatWindowsOrInside && r != nil && r.Window() == nil
 }
 
 // openInside shows each floating window of the model as a frame in the

@@ -33,10 +33,11 @@
 //		log.Print(err) // the default layout stays
 //	}
 //
-// Panels float in windows of their own unless Options.NoFloat is set. The
-// rest is off until its option is set: floating inside the window
-// (InWindowFloat), a center area for documents (Documents), panels that
-// hide at the sides (AutoHide), and docks that share their panels (Group).
+// Panels float in windows of their own (Options.Floating can change
+// that). The rest is off until its option is set: floating inside the
+// window (FloatWindowsOrInside), a center area for documents (Documents),
+// panels that hide at the sides (AutoHide), and docks that share their
+// panels (Link).
 // They work together; "All together" below says how.
 //
 // # Floating panels
@@ -59,20 +60,24 @@
 // floating windows, and opens them again when it is shown again; while
 // the dock's window shows a modal dialog they take no input.
 // A floating window is drawn by the same window.Options.Renderer as the
-// dock's window.
+// dock's window. It opens opaque, also when the dock's window is
+// see-through (window.Options.Translucent); an app that wants it
+// see-through calls SetTranslucent on the window of the panel's content,
+// again each time the panel floats.
 //
 // A floating window needs a window.Window host: elsewhere, unless
-// Options.InWindowFloat is set, Float reports false and a Layout's
-// floating panels are docked. Dragging a tab out floats it only where the
+// Options.Floating is FloatWindowsOrInside, Float reports false and a
+// Layout's floating panels are docked. Dragging a tab out floats it only where the
 // platform tells a drop from a cancel (see widget.Drag.DroppedOutside);
 // Wayland compositors that do not report a drop on nothing leave the menu
-// as the way to float. Options.NoFloat and Panel.NoFloat keep panels
-// docked.
+// as the way to float. FloatNone keeps every panel docked, and
+// Panel.NoFloat a single one.
 //
 // # Floating inside the window
 //
 // An app without a window system to ask for windows (a framebuffer app,
-// a test host) can set Options.InWindowFloat. A floating panel is then
+// a test host) can set Options.Floating to FloatWindowsOrInside. A
+// floating panel is then
 // drawn over the dock, inside it: it has a title bar, a close button and
 // a corner to resize it, holds tab groups and splits as a floating
 // window does, and stacks above the panels that floated before it. A
@@ -149,14 +154,14 @@
 // # Linked windows
 //
 // An app with several windows (widget.App.OpenWindow) links their Docks
-// by giving them one Group, and the user moves panels between them: by
+// by giving them one Link, and the user moves panels between them: by
 // dragging a tab or a grip from one window onto the other's Dock, or with
 // "Move to <window title>" in a group's menu. The Panel moves, its
 // Content with its state:
 //
-//	shared := &dock.Group{}
-//	main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: shared})
-//	tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
+//	shared := &dock.Link{}
+//	main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Link: shared})
+//	tools := dock.New(toolPanels, toolLayout, &dock.Options{Link: shared})
 //
 // Give the windows' Options the same Renderer, if they have one.
 //
@@ -167,7 +172,7 @@
 // New, AddPanel or Options.NewPanel; when a window closes, the panels it
 // has on loan go back home, and those it lent stay where they are. The
 // same happens to a Dock taken out of a window that stays open (the app
-// showed another widget in its place): it leaves the Group, so that no
+// showed another widget in its place): it leaves the Link, so that no
 // panel is held by a Dock nobody sees, and joins again when it is shown
 // again, without the panels it gave back. A Dock on a hidden page of
 // widget.Tabs is still in its window and keeps them.
@@ -178,7 +183,7 @@
 //
 //	r.OnClose = func() bool { r.App().Quit(); return true }
 //
-// Docks of different Groups, or of none, take nothing from each other. A
+// Docks of different Links, or of none, take nothing from each other. A
 // Dock refuses a panel whose ID it already has, so two windows of the
 // same kind can each keep a panel "outline".
 //
@@ -210,7 +215,7 @@
 // # Status
 //
 // Experimental: new in 0.3 (radgo #42). New in 0.6 (radgo #96) are split
-// floating windows (Float.Group), Options.InWindowFloat, the center area
-// with Options.Documents, Options.AutoHide and Options.Group, with what
+// floating windows (Float.Group), Options.Floating, the center area
+// with Options.Documents, Options.AutoHide and Options.Link, with what
 // belongs to each. The API may change before it is marked stable.
 package dock

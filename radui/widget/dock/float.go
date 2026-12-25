@@ -13,7 +13,7 @@ import (
 )
 
 // Floating panels. Each floating window of the model (floatWin) has a
-// floatView. Where the host cannot open windows and Options.InWindowFloat
+// floatView. Where the host cannot open windows and FloatWindowsOrInside
 // is set, the view is a frame inside the Dock (inside.go); else it is a
 // tool window (widget.Root.OpenToolWindow) owned by the dock's window.
 // Both show a floatBox holding the window's tree of groupViews and
@@ -260,7 +260,7 @@ func (d *Dock) retryFloats(wait time.Duration) {
 }
 
 // dockNoFloat docks the floating panels that may not float: a Layout
-// may name them (Options.NoFloat already docks every float).
+// may name them (FloatNone already docks every float).
 func (d *Dock) dockNoFloat() {
 	for _, f := range slices.Clone(d.m.floats) {
 		for _, id := range panelsIn(f.root) {
@@ -308,7 +308,7 @@ func (d *Dock) Detached() {
 				d.pending = true
 			}
 		}
-		if d.group != nil && d.Root() == nil && !windowShut(old) { // a closed window: AfterClose
+		if d.link != nil && d.Root() == nil && !windowShut(old) { // a closed window: AfterClose
 			if d.unwatch != nil {
 				d.unwatch()
 			}
@@ -382,7 +382,7 @@ func (d *Dock) canFloat(ids []string) bool { return d.floatable(d, ids) }
 // floatable reports whether panels ids of src, d or a Dock linked with
 // it, may join a float of d.
 func (d *Dock) floatable(src *Dock, ids []string) bool {
-	if d.opt.NoFloat || len(ids) == 0 {
+	if d.opt.Floating == FloatNone || len(ids) == 0 {
 		return false
 	}
 	for _, id := range ids {
@@ -396,13 +396,13 @@ func (d *Dock) floatable(src *Dock, ids []string) bool {
 // Float moves panel id into a floating window of its own, beside the
 // place it had, and reports whether it floats. A panel that shares a
 // floating window with others moves out of it into its own. Where the
-// host cannot open windows, Options.InWindowFloat floats it inside the
+// host cannot open windows, FloatWindowsOrInside floats it inside the
 // dock's window instead. It returns false for an unknown or closed
-// panel, with Options.NoFloat or Panel.NoFloat, when the Dock is in no
-// Root, when there are Options.MaxFloats windows already, and when the
-// window cannot open: the dock's host is not a window.Window (without
-// InWindowFloat), or its window is hidden. A
-// panel that already floats alone stays as it is (true).
+// panel, with FloatNone or Panel.NoFloat, when the Dock is in no Root,
+// when there are Options.MaxFloats windows already, and when the window
+// cannot open: the dock's host is not a window.Window (without
+// FloatWindowsOrInside), or its window is hidden. A panel that already
+// floats alone stays as it is (true).
 func (d *Dock) Float(id string) bool {
 	if done, ok := d.follow(id, func(o *Dock) bool { return o.Float(id) }); ok {
 		return done

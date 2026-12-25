@@ -43,9 +43,9 @@ type Panel struct {
 	// Experimental: new in 0.6.
 	Modified bool
 
-	// Of a panel given to a Dock with Options.Group (linked.go): the Dock
+	// Of a panel given to a Dock with Options.Link (linked.go): the Dock
 	// it was given to last, and the one that holds it, which may have left
-	// the Group since.
+	// the Link since.
 	home, in *Dock
 }
 
@@ -55,7 +55,7 @@ type Panel struct {
 // Make one with New; use it from the UI goroutine.
 //
 // Panels float in windows of their own, or inside the dock's window
-// with Options.InWindowFloat where there are no windows to open.
+// with FloatWindowsOrInside where there are no windows to open.
 //
 // A panel moves by dragging its tab, or a whole group by its grip (the
 // handle at the start of the group's header), onto a group's tab strip
@@ -74,7 +74,7 @@ type Dock struct {
 	widget.Base
 	// OnChange is called after the user changed the layout (a move, a
 	// resize, a close), so the app can save it. The methods below do
-	// not call it on the Dock they are called on; with Options.Group it
+	// not call it on the Dock they are called on; with Options.Link it
 	// is called on a linked Dock that a method (but not SetLayout) took
 	// a panel from, gave one to or changed, and on both Docks when the
 	// close of a window sends panels back.
@@ -127,7 +127,7 @@ type Dock struct {
 	// last SetLayout while nothing has changed since, when it named
 	// panels (absent) that were nowhere. placed are the documents the
 	// last SetLayout named that have been here since.
-	group   *Group
+	link    *Link
 	own     map[string]*Panel
 	lent    map[string]handOver
 	wanted  *Layout
@@ -150,7 +150,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 		d.opt = *opt
 	}
 	d.lim = d.opt.limits()
-	d.group = d.opt.Group
+	d.link = d.opt.Link
 	for _, p := range panels {
 		switch {
 		case p == nil:
@@ -161,7 +161,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 			panic(fmt.Sprintf("dock: Panel ID %q repeated", p.ID))
 		}
 		d.own[p.ID] = p
-		if d.group != nil && d.group.onLoan(p) {
+		if d.link != nil && d.link.onLoan(p) {
 			continue // it stays in the linked Dock that borrowed it
 		}
 		d.panels[p.ID] = p
@@ -181,12 +181,12 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d.m.set(&def, d.lim)
 	d.m.def = &d.def
 	d.ind = &indicator{}
-	if d.group != nil {
+	if d.link != nil {
 		d.claim(panels)
 	}
 	d.rebuild()
-	if d.group != nil {
-		d.group.join(d)
+	if d.link != nil {
+		d.link.join(d)
 	}
 	return d
 }
@@ -199,9 +199,9 @@ func (d *Dock) newModel(ps []*Panel) *model {
 		ids[i] = p.ID
 	}
 	m := newModel(ids, d.opt.Center != nil || d.opt.Documents)
-	m.noFloat = d.opt.NoFloat
+	m.noFloat = d.opt.Floating == FloatNone
 	m.autoHide = d.opt.AutoHide
-	m.keepSel = d.group != nil
+	m.keepSel = d.link != nil
 	m.tabbed = d.opt.Documents
 	for _, p := range ps {
 		if p.Document && d.opt.Documents {
@@ -253,7 +253,7 @@ func (d *Dock) Layout() Layout {
 // sizes reset, and panels l does not name go where the default layout
 // puts them (open documents to the center).
 //
-// With Options.Group, a panel that l names and a linked Dock holds moves
+// With Options.Link, a panel that l names and a linked Dock holds moves
 // here, and a panel on loan here that l does not name goes back to its
 // home. A panel of this Dock's own that is on loan and that l does not
 // name stays where it is. So the windows of an app, each restoring its
@@ -263,7 +263,7 @@ func (d *Dock) Layout() Layout {
 // is in no linked Dock yet, and that NewPanel does not make, is taken
 // when one that has it joins, unless this Dock has changed by then.
 func (d *Dock) SetLayout(l Layout) error {
-	if d.group != nil {
+	if d.link != nil {
 		return d.setLinkedLayout(l, d.opt.NewPanel != nil)
 	}
 	if d.opt.NewPanel != nil {
@@ -284,10 +284,10 @@ func (d *Dock) SetLayout(l Layout) error {
 }
 
 // ResetLayout goes back to the default layout New was given. With
-// Options.Group, the Dock's own panels come back from linked docks and
+// Options.Link, the Dock's own panels come back from linked docks and
 // those on loan to it go back.
 func (d *Dock) ResetLayout() {
-	if d.group != nil {
+	if d.link != nil {
 		d.resetLinked()
 		return
 	}
@@ -302,7 +302,7 @@ func (d *Dock) ResetLayout() {
 //
 // Every method that names one panel works on one of this Dock's own (from
 // New, AddPanel or Options.NewPanel) also while a linked Dock holds it
-// (Options.Group).
+// (Options.Link).
 func (d *Dock) Panel(id string) *Panel {
 	if p := d.panels[id]; p != nil {
 		return p
@@ -394,8 +394,8 @@ func (d *Dock) Close(id string) bool {
 // (Options.Documents) splits the area. next may be in a floating window:
 // the panel then moves into that window. It reports whether the panel
 // moved: not when the layout would go over the Options' limits. With
-// Options.Group it also brings here a panel that a linked Dock holds: one
-// of this Dock's own, or one of theirs this Dock can take (see Group).
+// Options.Link it also brings here a panel that a linked Dock holds: one
+// of this Dock's own, or one of theirs this Dock can take (see Link).
 func (d *Dock) Move(id, next string, side Side) bool {
 	if d.panels[id] == nil {
 		return d.moveAcross(id, next, side)

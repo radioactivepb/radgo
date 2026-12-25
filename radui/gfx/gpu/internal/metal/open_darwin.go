@@ -38,8 +38,9 @@ type Device struct {
 	mu        sync.Mutex // held during calls that use what is below
 	call      caller
 	pipelines map[pipelineKey]objc.ID
-	dummy     *texture // where a draw has no texture
-	nothing   objc.ID  // a buffer where a frame has no paints
+	imports   map[*byte]imported // by the address
+	dummy     *texture           // where a draw has no texture
+	nothing   objc.ID            // a buffer where a frame has no paints
 	free      []*frame
 	flying    []*frame // submitted, oldest first
 	serial    uint64   // of the last submitted frame
@@ -78,7 +79,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("metal: %w", err)
 	}
-	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, wakers: map[waker]func(){}, lim: cardLimits}
+	d := &Device{card: card, pipelines: map[pipelineKey]objc.ID{}, imports: map[*byte]imported{}, wakers: map[waker]func(){}, lim: cardLimits}
 	pooled(func() { err = d.open(o) })
 	if err != nil {
 		d.Close()
@@ -191,6 +192,10 @@ func (d *Device) Close() {
 			p.Release()
 		}
 		clear(d.pipelines)
+		for _, m := range d.imports {
+			m.buffer.Release()
+		}
+		clear(d.imports)
 		for i := range d.functions {
 			d.functions[i].release()
 		}

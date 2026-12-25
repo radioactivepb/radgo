@@ -58,6 +58,15 @@ func (c *testCard) Close() {
 	c.gone()
 }
 
+// Lost is for cards that say when they are lost. The channel of others stays
+// open.
+func (c *testCard) Lost() <-chan struct{} {
+	if l, ok := c.Device.(losable); ok {
+		return l.Lost()
+	}
+	return nil
+}
+
 func (c *testCard) gone() { c.once.Do(func() { testCards.Add(-1) }) }
 
 // software makes displays open what openTest does, and fails the test when
@@ -337,12 +346,22 @@ func (f *fixture) window(o render.WindowOptions) *surface {
 	}
 }
 
+// wait waits until the display is woken because the card is open or can't be.
+// It is also woken when a card is lost.
 func (f *fixture) wait() {
 	f.t.Helper()
-	select {
-	case <-f.woken:
-	case <-time.After(30 * time.Second):
-		f.t.Fatal("the card wasn't opened")
+	for late := time.After(30 * time.Second); ; {
+		select {
+		case <-f.woken:
+		case <-late:
+			f.t.Fatal("the card wasn't opened")
+		}
+		if f.d.opening == nil {
+			return
+		}
+		if c, err := f.d.cards.opened(f.d.opening); c != nil || err != nil {
+			return
+		}
 	}
 }
 

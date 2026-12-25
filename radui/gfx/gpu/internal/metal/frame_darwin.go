@@ -20,6 +20,7 @@ type frame struct {
 	buffers [3]objc.ID // MTLBuffers, the memory of the streams; 0 for none yet
 	old     []objc.ID  // what the streams have outgrown
 	err     error      // no memory for a stream
+	lent    bool       // a stream has memory from Import
 	small   int        // uses in a row that needed little of the memory
 	ticket  *ticket    // once it is submitted
 	sent    time.Time
@@ -129,7 +130,7 @@ func (f *frame) recycle() {
 		f.small++
 	}
 	f.f.Reset()
-	if f.err != nil || have > large && f.small > often {
+	if f.err != nil || f.lent || have > large && f.small > often {
 		pooled(f.release)
 	} else if len(f.old) > 0 {
 		pooled(f.releaseOld)
@@ -146,7 +147,7 @@ func (f *frame) release() {
 		f.buffers[i] = 0
 	}
 	f.releaseOld()
-	f.err, f.small = nil, 0
+	f.err, f.lent, f.small = nil, false, 0
 }
 
 func (f *frame) releaseOld() {

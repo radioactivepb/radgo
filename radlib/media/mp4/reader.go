@@ -32,8 +32,9 @@ const (
 // whatever the options. The samples that a table does list are also
 // capped over all tracks together, at MaxSamples or DefaultMaxSamples,
 // whichever is more. Samples can share bytes of the file, but all of them
-// together may not be larger than 256 MiB plus 16 times the file,
-// whatever the options: a small file could otherwise be read for hours.
+// together may not be larger than 256 MiB plus 16 times the file, as a
+// small file could otherwise be read for hours; a negative MaxPacket lifts
+// that too, for a file that is known to repeat its media.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
@@ -948,7 +949,7 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 // them would take far longer than the file says (see overlapTimes). Samples
 // that ReadPacket does not read, past the end or over MaxPacket, do not count.
 func (rd *Reader) checkOverlap() error {
-	if rd.size < 0 {
+	if rd.size < 0 || rd.maxSample == math.MaxInt {
 		return nil
 	}
 	var total int64

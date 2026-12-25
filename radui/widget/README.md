@@ -40,7 +40,7 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
-The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. Opening more than one window is experimental: Root.App and App are new in 0.3, tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS. RunApp with its one window is not experimental.
+The App that RunApp runs (Root.App) opens more windows in the same loop, with the same theme, locale and accessibility connection (App.OpenWindow), lists them (App.Roots, App.Active) and quits (App.Quit); RunApp returns when the last window has closed. More than one window was tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or macOS.
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
@@ -60,7 +60,7 @@ tools := widget.NewToolbar(save.ToolButton())
 
 Actions are new in 0.3 and tested headless; in the macOS menu bar and with real screen readers they are not yet tried on a machine.
 
-A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new shortcuts, marks shortcuts two actions share and resets them to the defaults, and Keymap.State and Restore keep the user's changes as a SavedKeymap, plain data for the app's settings (see ExampleKeymap). Recorded shortcuts use Primary for Command on macOS and Control elsewhere. Status: experimental, new in 0.3, tested headless; recording has not been tried on a real desktop (an input method or the macOS menu bar may take some key presses first).
+A Keymap makes actions' shortcuts user\-editable: a ShortcutEditor records new shortcuts, marks shortcuts two actions share and resets them to the defaults, and Keymap.State and Restore keep the user's changes as a SavedKeymap, plain data for the app's settings (see ExampleKeymap). Recorded shortcuts use Primary for Command on macOS and Control elsewhere. Status: tested headless; recording has not been tried on a real desktop (an input method or the macOS menu bar may take some key presses first).
 
 ### Writing widgets
 
@@ -82,7 +82,7 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 ### Drag and drop
 
-List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Another program using this package is such an app: Items stay in their process, and a drag from it that carries nothing else is refused. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Another program using this package is such an app: Items stay in their process, and a drag from it that carries nothing else is refused. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. Tabs dragged between windows (package widget/dock) were tried by hand on Windows 11, macOS and Fedora KDE Plasma; other drags were tested mostly offscreen.
 
 ### Zoom
 
@@ -94,15 +94,15 @@ Root.ShowDialogWindow shows a Dialog in a window of its own, owned by the Root's
 
 On macOS, set Root.DialogSheets as well to show those windows as sheets, attached under the title bar of the window they belong to (window.Options.Sheet). It is off by default, and ignored on other platforms. A sheet has no title bar, so the dialog needs a Cancel button or OnCancel (Escape, Command\-W); it cannot be moved or resized by the user. ShowDialog then uses a sheet in a fullscreen window too. A window shows one sheet at a time: a second dialog of the same Root waits, unseen, until the first closes (the input still goes to the one on the screen), and a dialog shown from a sheet is a sheet on it.
 
-The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. Experimental: checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Real Linux desktops are untested (see window's "Owned and modal windows").
+The dialog gets a Root of its own, driven by the owner Root's Step, so Run, RunApp and hand\-written loops need no change. It takes the owner's theme, Strings, locale, UI scale and direction each frame. Escape and the window's close button run the dialog's OnCancel; closing the owner closes its dialog windows without it. Screen readers are told it is a dialog. This was checked with fake hosts and window tests, and tried by hand on Windows 11 and macOS (0.3), which found faults; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Real Linux desktops are untested (see window's "Owned and modal windows").
 
 Known gaps: GNOME by default attaches a modal dialog to its owner, so there it cannot be moved off the window. On Wayland the desktop decides which window gets the focus when the dialog closes. On macOS the View menu's full\-screen command still acts on the owner while a dialog window is open.
 
-A program with no window of its own, such as a tray program, makes a Root with NewDialogRoot, and one run by RunApp asks App.DialogRoot. Such a Root has no window: its Alert, Confirm, Prompt and ShowDialog each open a dialog window with no owner, not modal, and bring it to the front. Experimental: new in 0.6.
+A program with no window of its own, such as a tray program, makes a Root with NewDialogRoot, and one run by RunApp asks App.DialogRoot. Such a Root has no window: its Alert, Confirm, Prompt and ShowDialog each open a dialog window with no owner, not modal, and bring it to the front. That was tried on Windows 11 and macOS.
 
 ### Tool windows
 
-Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these. Experimental: new in 0.3; dock's floating panels were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested.
+Root.OpenToolWindow shows a widget in a tool window owned by the Root's window (window.Options.ToolWindow): a floating panel or a palette. It stays above its owner, is left out of the task bar, and hides and closes with it, but is not modal: the owner keeps its input. Its Root is driven by the owner's as a dialog window's is, and key presses its widgets leave unused go to the owner's menu shortcuts and Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd, whether it ended outside every window of the app and where. Package widget/dock builds its floating panels on these; they were tried by hand on Windows 11, macOS and Fedora KDE Plasma (Wayland). Other Linux desktops are untested.
 
 ### Remembering window and layout state
 
@@ -110,11 +110,11 @@ A StateKeeper restores a SavedState (window size, maximized and fullscreen, Spli
 
 ### Table cells and columns
 
-A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: Experimental, tested in this package only, not yet in a real app or on a real desktop.
+A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: tested in this package only, not yet in a real app or on a real desktop.
 
 ### Rich text editing
 
-RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
 
 ### Built\\\-in text
 
@@ -134,7 +134,7 @@ From any other goroutine (a file watcher, a network reply, a tray callback), han
 
 ### Data binding
 
-Experimental, new in 0.3: a Value is an observable value (Get, Set, Subscribe), and binding keeps widgets and Values in step both ways, so one settings struct of Values can drive a form and the rest of the app:
+A Value is an observable value (Get, Set, Subscribe), and binding keeps widgets and Values in step both ways, so one settings struct of Values can drive a form and the rest of the app:
 
 ```
 dark := widget.NewValue(false)
@@ -152,7 +152,7 @@ docs/mvvm.md in the radui\-go repository shows a simple MVVM built on these piec
 
 ### Animation
 
-Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Experimental (0.3): tested offscreen only, not yet on a real desktop.
+Root.Animate calls a function every displayed frame; Root.Tween is the timed form on top of it: it calls a function with the eased progress, from 0 to exactly 1, over a duration. Easing curves are Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's cubic\-bezier); Lerp, LerpRect and Mix move a number, a rectangle and a colour part of the way. Setting Root.Transitions (off by default) plays the built\-in transitions: Tabs fade the new page in, an Expander slides open and closed, and toasts slide in. They change only what is drawn: Tabs.Selected, Expander.Expanded and what is hidden for focus and accessibility change at once (except that a closing Expander's content stays until the slide ends). When the desktop asks for reduced motion (window.AppearanceEvent.ReduceMotion), or the app sets Root.ReduceMotion, Root.ReducedMotion reports it: Tween and the transitions jump to their end, scroll views jump instead of gliding, and animated Images hold their frame; apps check it for their own Animate calls. Status: tested offscreen only, not yet on a real desktop.
 
 ### Zero values
 
@@ -1931,8 +1931,6 @@ const MaxInlineImageSide = 8192
 
 <a name="MaxRichIndent"></a>MaxRichIndent is how deep RichEditor nests lists. A Markdown list nested deeper is kept as source.
 
-Experimental: new in 0.3, with RichEditor.
-
 ```go
 const MaxRichIndent = 8
 ```
@@ -2012,8 +2010,6 @@ var ErrNoDialogWindow = errors.New("widget: dialog windows need a window.Window 
 
 <a name="ErrNoToolWindow"></a>ErrNoToolWindow is OpenToolWindow's error when the Root's host cannot open tool windows: it is not a \*window.Window.
 
-Experimental: new in 0.3.
-
 ```go
 var ErrNoToolWindow = errors.New("widget: tool windows need a window.Window host")
 ```
@@ -2053,8 +2049,6 @@ widget.Bind(count, func(n int) { label.SetText(strconv.Itoa(n)) })
 ```
 
 The binding holds the view through v until unbind: it does not end when the widget leaves the tree. Use it on the UI goroutine, like v.
-
-Experimental: see Value.
 
 <details><summary>Example</summary>
 <p>
@@ -2538,7 +2532,7 @@ func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Ro
 
 RunWith is Run with a context and options. It returns when the app has no windows left (nil, or the app's error), when a Root's Frame fails (that error), or when ctx is done (ctx.Err(); the windows stay open for the caller to close). ctx is checked once per loop turn, after the events are handled, so when ctx is done in the turn that closes the last window, RunWith returns ctx.Err(). It watches ctx with context.AfterFunc, which posts a wake\-up to the app, and stops that watch before it returns; a wake\-up already posted may still be in the app's queue then, and Root.Step ignores it. An Access RunWith started itself is closed, and its opening stopped, before it returns. Calling RunWith again on the same roots (after a cancelled run) is allowed: roots are added to the Access idempotently, and tasks started after the first run ended run normally.
 
-Call it on the goroutine that made the app. The loop is Root.Step for every event, routed to the Root of the event's window (popups to their toplevel's Root, events for no window to every Root; a close request for a window no Root owns closes it), then OnTick, then Step(nil) for every Root, sleeping until the earliest Root.Deadline.
+Call it on the goroutine that made the app. The loop is Root.Step for every event, routed to the Root of the event's window (popups to their toplevel's Root, events for no window to every Root; a close request for a window no Root owns closes it), then OnTick, then Step(nil) for every Root, sleeping until the earliest Root.Deadline. On Windows, while a screen reader listens, a new window's Root also has a Step(nil) before the next sleep, so its first frame can come before the first OnTick (\#317).
 
 <details><summary>Example</summary>
 <p>
@@ -2852,6 +2846,8 @@ func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Acce
 
 StartAccess is OpenAccess in the background: it returns at once, and the adapter is attached when it is ready, at the next Root.Step(nil) (Run uses this, so the first frame never waits for the bus). ctx bounds the opening only, and Close cancels an opening still under way. A failed opening leaves the Access without an adapter (no accessibility; Add and Close still work) and is reported by Err. Call it on the UI goroutine.
 
+On Windows, where opening does not wait, the adapter is open when StartAccess returns. A loop of the app's own should then call Step(nil) for each new window's Root before the next Poll, as Run does while a screen reader listens: Windows asks a window for its accessibility tree as soon as it takes messages, and Narrator does not read a focused text field whose tree came later.
+
 <details><summary>Example</summary>
 <p>
 
@@ -2927,6 +2923,8 @@ AccessActor widgets carry out assistive technologies' requests: key is \-1 for t
 
 ```go
 type AccessActor interface {
+    // AccessRequest carries out r and reports whether it did. It runs on
+    // the UI goroutine.
     AccessRequest(key int, r a11y.Request) bool
 }
 ```
@@ -2987,6 +2985,9 @@ Accessible widgets describe themselves to assistive technologies. Widgets that d
 
 ```go
 type Accessible interface {
+    // Access fills in c.Node, and adds the widget's parts that are not
+    // widgets with c.Virtual. It runs on the UI goroutine while the tree
+    // for assistive technologies is built.
     Access(c *AccessContext)
 }
 ```
@@ -3069,8 +3070,6 @@ func (a *Action) BindChecked(v *Value[bool]) (unbind func())
 ```
 
 BindChecked keeps a checkable action's Checked and v in step until unbind: the action (and every item and button that shows it) takes v's state now and whenever it changes (as SetChecked), and Run, which a click on one of its items or its shortcut calls, sets v before OnRun is called. Binding again (or BindChecked(nil)) ends the previous binding. See Bind. Use it from the goroutine of the Roots that show the action.
-
-Experimental: see Value.
 
 <a name="Action.Button"></a>
 ### func (\*Action) Button
@@ -3294,6 +3293,9 @@ AgedHost hosts report how old their framebuffer's contents are (window.Window.Fr
 
 ```go
 type AgedHost interface {
+    // FramebufferAge says what the surface that Framebuffer just returned
+    // holds: 1 is the frame presented last, 2 the one before it, and so
+    // on; 0 means nothing that can be used.
     FramebufferAge() int
 }
 ```
@@ -3352,8 +3354,6 @@ Every window opened through the App gets the App's theme and locale (SetTheme an
 
 An App is not safe for concurrent use: call its methods on the UI goroutine (in build, a callback, or a function given to Root.Post).
 
-Experimental: new in 0.3.
-
 ```go
 type App struct {
     // contains filtered or unexported fields
@@ -3369,8 +3369,6 @@ func (a *App) Active() *Root
 
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
 
-Experimental: new in 0.3.
-
 <a name="App.DialogRoot"></a>
 ### func (\*App) DialogRoot
 
@@ -3384,8 +3382,6 @@ It is made on the first call and then kept. It has the App's theme, locale, Foll
 
 Call it on the UI goroutine.
 
-Experimental: new in 0.6.
-
 <a name="App.OpenWindow"></a>
 ### func (\*App) OpenWindow
 
@@ -3398,8 +3394,6 @@ OpenWindow opens another window with options o (as window.App.NewWindow takes th
 build is called once, before OpenWindow returns, with the new Root: as with RunApp's build it may set OnClose and the other Root fields and return the content (nil leaves the window empty). OpenWindow returns an error, and calls nothing, when build is nil or the window cannot be opened (window.App.NewWindow's error), which includes once RunApp has returned.
 
 Call it on the UI goroutine.
-
-Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3456,8 +3450,6 @@ func (a *App) Quit()
 
 Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
-Experimental: new in 0.3.
-
 <a name="App.Roots"></a>
 ### func (\*App) Roots
 
@@ -3466,8 +3458,6 @@ func (a *App) Roots() []*Root
 ```
 
 Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
-
-Experimental: new in 0.3.
 
 <a name="App.SetFollowSystem"></a>
 ### func (\*App) SetFollowSystem
@@ -3478,8 +3468,6 @@ func (a *App) SetFollowSystem(on bool)
 
 SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
 
-Experimental: new in 0.3.
-
 <a name="App.SetLocale"></a>
 ### func (\*App) SetLocale
 
@@ -3489,8 +3477,6 @@ func (a *App) SetLocale(t locale.Tag)
 
 SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
 
-Experimental: new in 0.3.
-
 <a name="App.SetTheme"></a>
 ### func (\*App) SetTheme
 
@@ -3499,8 +3485,6 @@ func (a *App) SetTheme(t *Theme)
 ```
 
 SetTheme makes t the App's theme and calls SetTheme(t) on the Root of every open window. A nil t does nothing.
-
-Experimental: new in 0.3.
 
 <details><summary>Example</summary>
 <p>
@@ -3553,8 +3537,6 @@ func (a *App) Theme() *Theme
 ```
 
 Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
-
-Experimental: new in 0.3.
 
 <a name="AppOptions"></a>
 ## type AppOptions
@@ -3623,7 +3605,7 @@ type AppOptions struct {
     // UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
     // command. r is the Root of the app's active window (App.Active),
     // so OnOpen can also open a window of its own with
-    // r.App().OpenWindow (experimental). It returns whether to show and
+    // r.App().OpenWindow. It returns whether to show and
     // raise r's window; a nil OnOpen raises it for every message. After
     // it returns the sender gets an empty reply, unless OnOpen answered
     // with m.Reply.
@@ -3634,8 +3616,8 @@ type AppOptions struct {
     // running with no window: on macOS only, as Mac apps do
     // (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
     // with a tray icon does. To end an app that keeps running, cancel
-    // the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
-    // which is experimental, makes it return nil instead. Quit in the
+    // the ctx given to RunApp, which then returns ctx.Err(); App.Quit
+    // makes it return nil instead. Quit in the
     // macOS app menu ends it too, once every window has closed, and
     // from 0.6 so do Quit in the Dock menu and a log out (see
     // window.QuitEvent).
@@ -3648,9 +3630,6 @@ type AppOptions struct {
     // and raise the active one (App.Active), or, when no window is
     // open, open a new one as RunApp opened the first, with Window and
     // build. Other platforms do not report reopens.
-    //
-    // Experimental: it takes the App, which is experimental. What a nil
-    // OnReopen does is stable.
     OnReopen func(a *App, visible bool)
 }
 ```
@@ -3864,6 +3843,7 @@ Attacher is implemented by widgets that act when they join a Root's tree: start 
 
 ```go
 type Attacher interface {
+    // Attached is called each time the widget has joined a Root's tree.
     Attached()
 }
 ```
@@ -4875,8 +4855,6 @@ func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.Popu
 
 ShowPopoverNear is ShowPopover for a popover next to anchor, a rectangle in window coordinates, such as a text caret, instead of next to the widget. The panel still belongs to the widget: it takes the widget's theme and layout direction.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="Base.ShowToast"></a>
 ### func (\*Base) ShowToast
 
@@ -5625,8 +5603,6 @@ func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func())
 
 BindSelected keeps the chosen day and v in step until unbind: the calendar chooses v's day now and whenever it changes (as SetSelected, so it shows that month; the zero time clears), and the user's picks set v, to midnight of the day, before OnChange is called. Make v with NewValueFunc(day, time.Time.Equal), since == on time.Time also compares the location. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Calendar.Event"></a>
 ### func (\*Calendar) Event
 
@@ -5738,12 +5714,12 @@ ThemeChanged drops the cached locale data, since the locale may have changed too
 <a name="CanvasHost"></a>
 ## type CanvasHost
 
-CanvasHost hosts can have a frame drawn on a canvas of their own, such as the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or nil if this frame is for the Framebuffer. A host that has a \*window.Window embedded is one by that; if its Framebuffer isn't the window's, its BeginFrame must return nil.
-
-Experimental: new in 0.5.
+CanvasHost hosts can have a frame drawn on a canvas that isn't their Framebuffer, such as the graphics card's: BeginFrame returns the one it got from window.Window.BeginFrame, which only package window makes, or nil if this frame is for the Framebuffer. A host that has a \*window.Window embedded is one by that; if its Framebuffer isn't the window's, its BeginFrame must return nil.
 
 ```go
 type CanvasHost interface {
+    // BeginFrame returns the canvas to draw the next frame on, or nil to
+    // have it drawn into the Framebuffer.
     BeginFrame() window.FrameCanvas
 }
 ```
@@ -5833,8 +5809,6 @@ func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
 
 BindChecked keeps the box's state and v in step until unbind: the box shows v's value now and whenever it changes, and the user's toggles set v before OnChange is called. Binding again (or BindChecked(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Checkbox.Checked"></a>
 ### func (\*Checkbox) Checked
 
@@ -5874,7 +5848,10 @@ type Checker interface {
 ChildOffsetter is implemented by containers that move their children's content, such as scroll views: ChildOffset is how far, in logical pixels. Hit testing and painting apply it.
 
 ```go
-type ChildOffsetter interface{ ChildOffset() gfx.Point }
+type ChildOffsetter interface {
+    // ChildOffset returns how far the children's content is moved.
+    ChildOffset() gfx.Point
+}
 ```
 
 <a name="Chip"></a>
@@ -6010,8 +5987,6 @@ func (c *Chip) BindSelected(v *Value[bool]) (unbind func())
 
 BindSelected keeps a Selectable chip's state and v in step until unbind: the chip shows v's state now and whenever it changes (as SetSelected), and the user's toggles set v before OnSelect is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Chip.Event"></a>
 ### func (\*Chip) Event
 
@@ -6128,8 +6103,6 @@ type Choice[T comparable] struct {
 
 ClipboardRequester is implemented by hosts that read the clipboard in the background, as window.Window does: the answer to RequestClipboard comes as a window.ClipboardEvent with the returned id, through Root.Handle.
 
-Experimental: new in 0.6.
-
 ```go
 type ClipboardRequester interface {
     // RequestClipboard starts a read and returns its id.
@@ -6146,9 +6119,9 @@ Clipboarder is implemented by hosts with a system clipboard.
 
 ```go
 type Clipboarder interface {
-    // SetClipboard puts text on the clipboard; Clipboard returns its
-    // text and whether it holds any.
+    // SetClipboard puts text on the clipboard.
     SetClipboard(s string)
+    // Clipboard returns the clipboard's text and whether it holds any.
     Clipboard() (string, bool)
 }
 ```
@@ -6433,8 +6406,6 @@ func (c *CodeEditor) CodeLenses() []CodeLens
 
 CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.Complete"></a>
 ### func (\*CodeEditor) Complete
 
@@ -6516,7 +6487,7 @@ func (c *CodeEditor) EndSnippet()
 
 EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
 
-Experimental: new in 0.6.
+Experimental: see Snippet.
 
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
@@ -6598,8 +6569,6 @@ func (c *CodeEditor) Fold(line int) bool
 
 Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.FoldAll"></a>
 ### func (\*CodeEditor) FoldAll
 
@@ -6608,8 +6577,6 @@ func (c *CodeEditor) FoldAll()
 ```
 
 FoldAll closes every range.
-
-Experimental: new in 0.6.
 
 <a name="CodeEditor.FoldRanges"></a>
 ### func (\*CodeEditor) FoldRanges
@@ -6620,8 +6587,6 @@ func (c *CodeEditor) FoldRanges() []FoldRange
 
 FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.Folded"></a>
 ### func (\*CodeEditor) Folded
 
@@ -6630,8 +6595,6 @@ func (c *CodeEditor) Folded() []int
 ```
 
 Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded). With no ranges set, it returns the lines SetFolded holds for them.
-
-Experimental: new in 0.6.
 
 <a name="CodeEditor.GoToLine"></a>
 ### func (\*CodeEditor) GoToLine
@@ -6687,8 +6650,6 @@ func (c *CodeEditor) InlayHints() []InlayHint
 
 InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.InsertLink"></a>
 ### func (\*CodeEditor) InsertLink
 
@@ -6713,7 +6674,7 @@ Inside snippet mode, a snippet with two or more stops starts the mode afresh wit
 
 start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
 
-Experimental: new in 0.6.
+Experimental: see Snippet.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -6917,8 +6878,6 @@ SetCodeLenses replaces the code lenses; nil or none removes them. A line with le
 
 Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.SetDecorations"></a>
 ### func (\*CodeEditor) SetDecorations
 
@@ -7024,8 +6983,6 @@ A range that starts on the line where a closed one did stays closed, so a langua
 
 The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.SetFolded"></a>
 ### func (\*CodeEditor) SetFolded
 
@@ -7036,8 +6993,6 @@ func (c *CodeEditor) SetFolded(lines []int)
 SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. A caret in a fold that closes moves to the end of its first line.
 
 A line that no range starts on yet is remembered until the next SetFoldRanges, which closes a range that starts there, unless the caret is in it by then. So an app can call SetFolded as soon as it has set the text, before a language server has sent the ranges. The lines follow edits; SetText, another SetFolded and Fold, Unfold, ToggleFold, FoldAll and UnfoldAll, the user's included, forget them.
-
-Experimental: new in 0.6.
 
 <a name="CodeEditor.SetGutterMarks"></a>
 ### func (\*CodeEditor) SetGutterMarks
@@ -7060,8 +7015,6 @@ func (c *CodeEditor) SetInlayHints(hints []InlayHint)
 SetInlayHints replaces the inlay hints; nil or none removes them. They move with the text as it is edited, until replaced, and SetText removes them. A hint whose surroundings are deleted goes with them.
 
 Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
-
-Experimental: new in 0.6.
 
 <a name="CodeEditor.SetReadOnly"></a>
 ### func (\*CodeEditor) SetReadOnly
@@ -7104,8 +7057,6 @@ style gives a kind's look; a zero field keeps what the styler gave. It is called
 tokens must be in order of their Start and not overlap: what overlaps the token before is left out. Tokens past the 100 000th are dropped, and none show in a line of more than 20 000 bytes. The slice is not kept. Only the lines that look different are laid out again, so tokens can be replaced often.
 
 Until the next SetTokens the tokens follow edits, so that colours do not flicker while the user types: a word typed on at either end stays one token, and other text inserted next to a token stays out of it. A line break ends a token it is inserted into. SetText removes the tokens.
-
-Experimental: new in 0.4.
 
 <a name="CodeEditor.ShowCompletions"></a>
 ### func (\*CodeEditor) ShowCompletions
@@ -7191,7 +7142,7 @@ func (c *CodeEditor) SnippetActive() bool
 
 SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
 
-Experimental: new in 0.6.
+Experimental: see Snippet.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7238,8 +7189,6 @@ func (c *CodeEditor) ToggleFold(line int) bool
 
 ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.ToggleLinePrefix"></a>
 ### func (\*CodeEditor) ToggleLinePrefix
 
@@ -7257,8 +7206,6 @@ func (c *CodeEditor) Tokens() []CodeToken
 ```
 
 Tokens returns the tokens of SetTokens where they are now, moved by the edits since, in order. Tokens whose text was deleted are left out.
-
-Experimental: new in 0.4.
 
 <a name="CodeEditor.Undo"></a>
 ### func (\*CodeEditor) Undo
@@ -7278,8 +7225,6 @@ func (c *CodeEditor) Unfold(line int) bool
 
 Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
 
-Experimental: new in 0.6.
-
 <a name="CodeEditor.UnfoldAll"></a>
 ### func (\*CodeEditor) UnfoldAll
 
@@ -7288,8 +7233,6 @@ func (c *CodeEditor) UnfoldAll()
 ```
 
 UnfoldAll opens every range.
-
-Experimental: new in 0.6.
 
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
@@ -7304,8 +7247,6 @@ WrapSelection is TextArea.WrapSelection for a code editor.
 ## type CodeLens
 
 CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
-
-Experimental: new in 0.6.
 
 ```go
 type CodeLens struct {
@@ -7324,8 +7265,6 @@ type CodeLens struct {
 ## type CodeToken
 
 CodeToken is a piece of a CodeEditor's text that another program, such as a language server, knows the meaning of (SetTokens).
-
-Experimental: new in 0.4.
 
 ```go
 type CodeToken struct {
@@ -7389,8 +7328,6 @@ func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func())
 ```
 
 BindColor keeps the colour and v in step until unbind, as ColorPicker.BindColor does: the button shows v's colour now and whenever it changes, and the user's changes in its picker set v before OnChange is called. Binding again (or BindColor(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="ColorButton.Color"></a>
 ### func (\*ColorButton) Color
@@ -7509,8 +7446,6 @@ func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func())
 ```
 
 BindColor keeps the colour and v in step until unbind: the picker shows v's colour now and whenever it changes (as SetColor; a colour equal to the one shown leaves the hue of a grey alone), and the user's changes set v before OnChange is called. Binding again (or BindColor(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="ColorPicker.Color"></a>
 ### func (\*ColorPicker) Color
@@ -7674,8 +7609,6 @@ func (c *ComboBox) BindText(v *Value[string]) (unbind func())
 ```
 
 BindText keeps the text and v in step until unbind: the combo box shows v's text now and whenever it changes, and the user's edits set v before OnChange is called. Binding again (or BindText(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="ComboBox.Event"></a>
 ### func (\*ComboBox) Event
@@ -7849,8 +7782,6 @@ type CommandPalette struct {
     // Placeholder is what the empty search field shows, for a list that
     // is not of commands, such as "Go to symbol". Empty means the Root's
     // Strings.CommandPlaceholder. Set it before the palette is shown.
-    //
-    // Experimental: new in 0.6.
     Placeholder string
     // contains filtered or unexported fields
 }
@@ -7975,7 +7906,7 @@ type CompletionItem struct {
     // tab stops, as InsertSnippet does: a language server's snippet,
     // parsed.
     //
-    // Experimental: new in 0.6.
+    // Experimental: see Snippet.
     Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
@@ -8059,7 +7990,10 @@ Loosen returns c with both minimums set to 0 and the maximums kept.
 Cursorer is implemented by widgets that show their own pointer shape (a text cursor over text, a resize arrow over a divider).
 
 ```go
-type Cursorer interface{ Cursor() window.Cursor }
+type Cursorer interface {
+    // Cursor returns the pointer's shape over the widget now.
+    Cursor() window.Cursor
+}
 ```
 
 <a name="DamagePresenter"></a>
@@ -8069,6 +8003,8 @@ DamagePresenter hosts present a frame with the parts that changed (window.Window
 
 ```go
 type DamagePresenter interface {
+    // PresentDamage is Present for a frame in which only rs changed; with no
+    // rs nothing did.
     PresentDamage(rs ...gfx.Rect) error
 }
 ```
@@ -8081,10 +8017,12 @@ DataClipboarder is implemented by hosts whose clipboard carries more than text (
 ```go
 type DataClipboarder interface {
     // SetClipboardData puts one item, offered in several types, on the
-    // clipboard; ClipboardTypes lists the types there, and ClipboardData
-    // reads one.
+    // clipboard: data is keyed by type.
     SetClipboardData(data map[string][]byte) error
+    // ClipboardTypes lists the types on the clipboard.
     ClipboardTypes() []string
+    // ClipboardData returns the clipboard's contents in one type, and
+    // false when it does not have them.
     ClipboardData(mime string) ([]byte, bool)
 }
 ```
@@ -8152,8 +8090,6 @@ func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func())
 ```
 
 BindSelected keeps the chosen day and v in step until unbind, as Calendar.BindSelected does: the picker shows v's day now and whenever it changes (the zero time shows the placeholder), and the user's picks set v before OnChange is called. Make v with NewValueFunc(day, time.Time.Equal). Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="DatePicker.Calendar"></a>
 ### func (\*DatePicker) Calendar
@@ -8269,6 +8205,7 @@ Detacher is implemented by widgets that act when they leave a Root's tree: close
 
 ```go
 type Detacher interface {
+    // Detached is called each time the widget has left a Root's tree.
     Detached()
 }
 ```
@@ -9547,8 +9484,6 @@ func (d *Drag) DropPoint() (x, y int, ok bool)
 
 DropPoint returns, from OnEnd, where on the desktop a drag that left its window ended, in the coordinates of window.Window.ScreenPosition; ok is false for a drag that ended inside its window and where the platform does not say (Wayland).
 
-Experimental: new in 0.3.
-
 <a name="Drag.DroppedOutside"></a>
 ### func (\*Drag) DroppedOutside
 
@@ -9557,8 +9492,6 @@ func (d *Drag) DroppedOutside() bool
 ```
 
 DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process (taken by a target or not, where the platform tells the end point), for a cancelled one, and where the platform cannot tell a drop from a cancel (window.DragEndUnknown, as on Wayland when the compositor does not report the drop). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it. Where the platform gives no end point (Wayland), a drop counts as on one of them when the drag was over one at the end, or left one within a moment of it.
-
-Experimental: new in 0.3.
 
 <a name="Drag.Mimes"></a>
 ### func (\*Drag) Mimes
@@ -9599,12 +9532,12 @@ Dragger is implemented by hosts that take part in drag and drop.
 ```go
 type Dragger interface {
     // AcceptDrop tells the desktop which type a drop over the window
-    // would take ("" for none). StartDrag starts dragging data (MIME
-    // type to contents) out of the window and reports whether the drag
-    // began. Each drag that began ends with one window.DragEndEvent, and
-    // in the order they began: one still open when the next begins ends
-    // first.
+    // would take ("" for none).
     AcceptDrop(mime string)
+    // StartDrag starts dragging data (MIME type to contents) out of the
+    // window and reports whether the drag began. Each drag that began
+    // ends with one window.DragEndEvent, and in the order they began:
+    // one still open when the next begins ends first.
     StartDrag(data map[string][]byte) bool
 }
 ```
@@ -9698,8 +9631,6 @@ func (d *Dropdown) BindSelected(v *Value[int]) (unbind func())
 ```
 
 BindSelected keeps the chosen index and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as Select), and the user's picks set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="Dropdown.Check"></a>
 ### func (\*Dropdown) Check
@@ -9913,8 +9844,6 @@ func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
 ```
 
 BindSelectedItem keeps the chosen option's value and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as SelectItem: a value no option has shows no text; v keeps it), and the user's picks set v before OnChange is called. The embedded Dropdown's BindSelected binds the index instead. Binding again (or BindSelectedItem(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="DropdownOf[T].Options"></a>
 ### func (\*DropdownOf[T]) Options
@@ -10282,6 +10211,8 @@ FileDialoger is implemented by hosts that show native file dialogs: ShowFileDial
 
 ```go
 type FileDialoger interface {
+    // ShowFileDialog shows the dialog, without waiting for the answer,
+    // and returns its id.
     ShowFileDialog(window.FileDialog) int
 }
 ```
@@ -10327,7 +10258,7 @@ type FindBar struct {
 func NewFindBar(target, content Widget) *FindBar
 ```
 
-NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*DocView or \*MarkdownView, or an Experimental \*RichEditor, \*terminal.Output or \*terminal.View (package widget/terminal), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
+NewFindBar returns a closed find bar over target, shown above content; nil content means target itself. content's Grow is raised to at least 1, so it fills the FindBar. target must be a \*CodeEditor, \*TextArea, \*RichEditor, \*DocView or \*MarkdownView, or a \*terminal.Output or \*terminal.View (package widget/terminal, which is itself experimental), else NewFindBar panics. Over a terminal.View the bar also opens on Primary\+Shift\+F, since the view sends Primary\+F to its program.
 
 <details><summary>Example</summary>
 <p>
@@ -10842,10 +10773,9 @@ FocusWithinWatcher is implemented by widgets that act when the keyboard focus co
 
 FocusWithinChanged(true) is called when the focus came to the widget or one inside it, and FocusWithinChanged(false) when it then left, for another widget or for none (a click on something that cannot take the focus). Both are called at the Root's next Frame, not during the move, so a handler may change the tree; a widget that got and lost the focus between two frames is told false only. A menu, popover or dialog that takes the focus above the widget does not count as leaving it: the widget hears of it only if the focus is elsewhere once that layer is gone. Removing the focused widget from the tree does not count either, until the focus moves again, and a widget that is itself removed is told nothing. A window that loses the desktop's focus keeps its focused widget, so nothing is called.
 
-Experimental: new in 0.6.
-
 ```go
 type FocusWithinWatcher interface {
+    // FocusWithinChanged tells whether the focus is within the widget now.
     FocusWithinChanged(within bool)
 }
 ```
@@ -10855,15 +10785,11 @@ type FocusWithinWatcher interface {
 
 FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
 
-Experimental: new in 0.6.
-
 ```go
 type FoldKind uint8
 ```
 
 <a name="FoldCode"></a>FoldKind values.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -10878,8 +10804,6 @@ const (
 ## type FoldRange
 
 FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
-
-Experimental: new in 0.6.
 
 ```go
 type FoldRange struct {
@@ -10922,6 +10846,9 @@ FrameCopier hosts keep the pixels of the last frame they presented (window.Windo
 
 ```go
 type FrameCopier interface {
+    // PreviousFrame returns the pixels of the frame presented last, or nil
+    // when they are not kept. The Root only reads them, before the next
+    // Present.
     PreviousFrame() *gfx.Surface
 }
 ```
@@ -11113,26 +11040,18 @@ type GridView struct {
     // rubber band. Each click activates once, so a double click
     // activates twice. An assistive technology's click on a tile
     // activates it the same way. Keys work as without it.
-    //
-    // Experimental: new in 0.3; it may change in 0.4.
     ClickActivates bool
     // OnHover, if set, is called when the tile under the pointer
     // changes, with the new tile, or -1 when the pointer leaves the
     // tiles.
-    //
-    // Experimental: new in 0.3; it may change in 0.4.
     OnHover func(i int)
     // OnCursor, if set, is called after the user moves the keyboard
     // cursor to tile i: with the keys, a click or a rubber band.
     // Select, SetCount and other calls from the program do not call it.
-    //
-    // Experimental: new in 0.3; it may change in 0.4.
     OnCursor func(i int)
     // OnScroll, if set, is called with the new offset whenever the view
     // scrolls, by the user or by the program (ScrollToTile,
     // ScrollToSection), as ScrollView.OnScroll is.
-    //
-    // Experimental: new in 0.3; it may change in 0.4.
     OnScroll func(offset gfx.Point)
 
     // SectionTitle returns section s's header text for the default
@@ -11383,8 +11302,6 @@ func (g *GridView) CursorTile() int
 ```
 
 CursorTile returns the tile the keyboard cursor is on, or \-1 when there are no tiles. The cursor is where Enter activates and the arrows move from; it is drawn while the grid has the focus.
-
-Experimental: new in 0.3; it may change in 0.4.
 
 <a name="GridView.DragDrop"></a>
 ### func (\*GridView) DragDrop
@@ -11677,8 +11594,6 @@ func (g *GridView) TopSection() int
 
 TopSection returns the section shown at the top of the view: the one whose header is pinned there, or whose header or tiles are at the top edge. It returns \-1 without sections, and while the top of the view is above the first section (over tiles that have no header). A short last section may never reach the top: after ScrollToSection to it, TopSection can report an earlier one.
 
-Experimental: new in 0.3; it may change in 0.4.
-
 <a name="GutterMark"></a>
 ## type GutterMark
 
@@ -11761,7 +11676,10 @@ type HTMLOptions struct {
 HitTester is implemented by widgets that are not solid rectangles: HitTest reports whether p, relative to the widget's top left, is on it; presses elsewhere go to what is behind.
 
 ```go
-type HitTester interface{ HitTest(p gfx.Point) bool }
+type HitTester interface {
+    // HitTest reports whether p is on the widget.
+    HitTest(p gfx.Point) bool
+}
 ```
 
 <a name="Host"></a>
@@ -11771,17 +11689,20 @@ Host is what a Root draws into and reads its size from. \*window.Window implemen
 
 ```go
 type Host interface {
-    // Size is the content size in logical pixels and Scale the device
-    // pixels per logical pixel. Framebuffer returns the surface to draw
-    // the next frame into, Size times Scale in device pixels, and
-    // Present shows it. FramePending reports that a presented frame is
-    // not yet on screen, so the Root waits before drawing another.
-    // SetCursor sets the pointer shape.
+    // Size returns the content size in logical pixels.
     Size() (w, h int)
+    // Scale returns the device pixels per logical pixel.
     Scale() float64
+    // Framebuffer returns the surface to draw the next frame into, Size
+    // times Scale in device pixels.
     Framebuffer() *gfx.Surface
+    // Present shows what was drawn into the Framebuffer. Root.Frame
+    // returns its error.
     Present() error
+    // FramePending reports whether a presented frame is not yet on the
+    // screen; the Root waits for it before it draws another.
     FramePending() bool
+    // SetCursor sets the pointer's shape over the content.
     SetCursor(window.Cursor)
 }
 ```
@@ -11792,7 +11713,10 @@ type Host interface {
 HoverPainter is implemented by widgets whose appearance depends on Hovered. The root repaints them when the pointer enters or leaves them; other widgets keep their pixels, so a container under the pointer does not cost a full repaint.
 
 ```go
-type HoverPainter interface{ PaintsHover() bool }
+type HoverPainter interface {
+    // PaintsHover reports whether hovering changes the widget's look now.
+    PaintsHover() bool
+}
 ```
 
 <a name="Icon"></a>
@@ -12391,8 +12315,6 @@ type InfoOptions struct {
 
 InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
 
-Experimental: new in 0.6.
-
 ```go
 type InlayHint struct {
     // Offset is the byte offset in the text where the hint shows.
@@ -12507,7 +12429,10 @@ V returns the total vertical inset, Top plus Bottom.
 Interceptor is implemented by containers that take some presses themselves instead of passing them to the child under the pointer (a split view's divider, a list's drag handle); p is relative to the container's top left.
 
 ```go
-type Interceptor interface{ Intercepts(p gfx.Point) bool }
+type Interceptor interface {
+    // Intercepts reports whether the container takes a press at p.
+    Intercepts(p gfx.Point) bool
+}
 ```
 
 <a name="Justify"></a>
@@ -12551,8 +12476,6 @@ type KeyEvent struct {
     Mods    window.Mods
     // Layout is what the key means on the active layout beyond Key, as in
     // window.KeyEvent.
-    //
-    // Experimental: new in 0.6.
     Layout window.KeyLayout
 }
 ```
@@ -12565,8 +12488,6 @@ func (e *KeyEvent) NavKey() window.Key
 ```
 
 NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
-
-Experimental: new in 0.6.
 
 <a name="KeyEvent.Shortcut"></a>
 ### func (\*KeyEvent) Shortcut
@@ -12839,8 +12760,6 @@ func (l *Label) BindText(v *Value[string]) (unbind func())
 ```
 
 BindText shows v's value as the label's text, now and whenever it changes, until unbind. A label is not edited, so the binding goes one way; for a value of another type, use Bind with a function that formats it. Binding again (or BindText(nil)) ends the previous binding.
-
-Experimental: see Value.
 
 <a name="Label.Measure"></a>
 ### func (\*Label) Measure
@@ -13712,8 +13631,6 @@ func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
 
 BindItems keeps the list's items and v in step until unbind: the list shows v's items now and whenever they change (as SetItems, so the selection stays on its items), and when the user moves rows of a Reorderable list, v is set to a copy of the items in their new order before OnMove is called. Make v with NewValueFunc(items, slices.Equal[[]T]), and replace its slice rather than change it in place: SetItems copies what v holds, so a change in place is not seen. Binding again (or BindItems(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="ListOf[T].InsertItems"></a>
 ### func (\*ListOf[T]) InsertItems
 
@@ -14391,8 +14308,6 @@ func (n *NavView) BindSelected(v *Value[int]) (unbind func())
 
 BindSelected keeps the destination shown and v in step until unbind: the NavView shows destination v's value now and whenever it changes (as Select: values outside the destinations are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="NavView.Collapsed"></a>
 ### func (\*NavView) Collapsed
 
@@ -14525,7 +14440,11 @@ SetDrawerOpen opens or closes the drawer. Opening it moves the keyboard focus in
 OverPainter is implemented by containers that draw over their children after them (scroll bars, drop indicators). A view that scrolls inside such a container is repainted whole on every scroll instead of having its pixels copied, as only the container knows where it draws (a ScrollView's bars are known).
 
 ```go
-type OverPainter interface{ PaintOver(*Painter) }
+type OverPainter interface {
+    // PaintOver draws what goes over the children, once they are
+    // painted, in the coordinates of Paint.
+    PaintOver(*Painter)
+}
 ```
 
 <a name="Overflower"></a>
@@ -14534,7 +14453,11 @@ type OverPainter interface{ PaintOver(*Painter) }
 Overflower is implemented by widgets that draw outside their rectangle (focus rings, shadows), up to 32 logical pixels, so the root does not cut them off or miss their damage.
 
 ```go
-type Overflower interface{ Overflows() bool }
+type Overflower interface {
+    // Overflows reports whether the widget may draw outside its
+    // rectangle now.
+    Overflows() bool
+}
 ```
 
 <a name="Padding"></a>
@@ -15238,8 +15161,6 @@ false 300
 
 ParagraphFormat is the block\-level format of one paragraph of a RichEditor. The zero value is a plain paragraph.
 
-Experimental: new in 0.3; fields may be added before it is declared stable.
-
 ```go
 type ParagraphFormat struct {
     // Kind is BlockParagraph, BlockHeading, BlockItem or BlockCode;
@@ -15292,8 +15213,6 @@ type PointerEvent struct {
     // good for differences and zero where unknown, as for the pans of a
     // touchscreen; Momentum says that the system scrolls on by itself
     // after the fingers left. Zero for other kinds.
-    //
-    // Experimental: new in 0.6.
     Time     time.Duration
     Momentum bool
 }
@@ -15325,8 +15244,6 @@ const (
     // on ignore it. It goes to the widget that took the scroll and, if
     // that one does not use it, up through its parents. Where it comes is
     // as for window.ScrollEvent's End: never for a wheel, nor on Windows.
-    //
-    // Experimental: new in 0.6.
     PointerScrollEnd
 )
 ```
@@ -15336,10 +15253,10 @@ const (
 
 Poster runs functions on a UI goroutine. \*Root is one: its Post runs a function at the Root's next Frame. Value.PostSet takes one, so a view model that is updated from other goroutines can be given its Root, or in tests anything that runs the functions in order on one goroutine.
 
-Experimental: new in 0.3, with Value.
-
 ```go
 type Poster interface {
+    // Post arranges for fn to run on the UI goroutine and returns without
+    // waiting for it. It is safe to call from any goroutine.
     Post(fn func())
 }
 ```
@@ -15351,9 +15268,10 @@ PrimarySelector is implemented by hosts with a primary selection (the middle\-cl
 
 ```go
 type PrimarySelector interface {
-    // SetPrimarySelection sets the primary selection; PrimarySelection
-    // returns it and whether there is one.
+    // SetPrimarySelection sets the primary selection's text.
     SetPrimarySelection(s string)
+    // PrimarySelection returns the primary selection's text and whether
+    // there is any.
     PrimarySelection() (string, bool)
 }
 ```
@@ -15500,8 +15418,6 @@ func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func())
 
 BindSelected keeps the group's selected index and v in step until unbind: the group selects v's value now and whenever it changes (\-1 for none, as Select), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="RadioGroup.NewRadio"></a>
 ### func (\*RadioGroup) NewRadio
 
@@ -15541,8 +15457,6 @@ Keys: Enter splits the paragraph; on an empty list item it outdents, and at the 
 Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
 
 Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
-
-Experimental: new in 0.3; its API may grow or change before it is declared stable.
 
 ```go
 type RichEditor struct {
@@ -15597,8 +15511,6 @@ type RichEditor struct {
     // "snake_case"): a closing mark that turns out to be in one goes back
     // to text at the next key.
     // NewRichEditor turns it on; set false to turn it off.
-    //
-    // Experimental: new in 0.4.
     Autoformat bool
     // contains filtered or unexported fields
 }
@@ -15612,8 +15524,6 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor
 ```
 
 NewRichEditor returns an empty RichEditor.
-
-Experimental: new in 0.3.
 
 <a name="RichEditor.Arrange"></a>
 ### func (\*RichEditor) Arrange
@@ -15768,8 +15678,6 @@ func (e *RichEditor) IsCode(start, end int) bool
 
 IsCode reports whether any of bytes [start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
 
-Experimental: new in 0.4.
-
 <a name="RichEditor.IsEmpty"></a>
 ### func (\*RichEditor) IsEmpty
 
@@ -15896,8 +15804,6 @@ func (e *RichEditor) Replace(start, end int, s string)
 
 Replace replaces bytes [start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
 
-Experimental: new in 0.4.
-
 <a name="RichEditor.Restyle"></a>
 ### func (\*RichEditor) Restyle
 
@@ -15906,8 +15812,6 @@ func (e *RichEditor) Restyle()
 ```
 
 Restyle asks the styler for every paragraph's styles again, after they changed without an edit.
-
-Experimental: new in 0.4.
 
 <a name="RichEditor.Select"></a>
 ### func (\*RichEditor) Select
@@ -15999,8 +15903,6 @@ func (e *RichEditor) SetStyler(s TextStyler)
 
 SetStyler sets the styler that marks the text, such as a spellcheck.Checker, or nil for none. Its lines are the paragraphs of Text. Colours, backgrounds, lines and wavy underlines are drawn over the text's formats; Bold and Italic are ignored. Nothing is drawn in code, kept source and raw HTML (IsCode), and a wavy underline that reaches into them is left out whole. The styler is told the current text at once, as TextArea.SetStyler tells it.
 
-Experimental: new in 0.4.
-
 <a name="RichEditor.ShowLinkEditor"></a>
 ### func (\*RichEditor) ShowLinkEditor
 
@@ -16018,8 +15920,6 @@ func (e *RichEditor) Styler() TextStyler
 ```
 
 Styler returns the styler set with SetStyler.
-
-Experimental: new in 0.4.
 
 <a name="RichEditor.Text"></a>
 ### func (\*RichEditor) Text
@@ -16071,13 +15971,11 @@ Undo takes back the last change.
 
 RichEditorOptions configures NewRichEditor. Nil means the defaults.
 
-Experimental: new in 0.3.
-
 ```go
 type RichEditorOptions struct {
     // Markdown is the syntax SetMarkdown reads and Markdown writes. Nil
-    // means markdown.GFM. MaxMarkdownBytes zero means no limit here:
-    // Markdown returns "" for content over a limit.
+    // means markdown.GFM. A MaxMarkdownBytes of zero means no limit
+    // here; with one set, Markdown returns "" for content over it.
     Markdown *markdown.Options
 }
 ```
@@ -16324,7 +16222,7 @@ type Root struct {
     // windows of their own (ShowDialogWindow) where it can, and as a
     // layer in the window where it cannot: the host is not a window,
     // the window is fullscreen, or the dialog's window does not open.
-    // The zero value keeps in-window dialogs. Experimental.
+    // The zero value keeps in-window dialogs.
     DialogWindows bool
     // DialogSheets shows the Root's dialog windows (ShowDialogWindow,
     // and so every ShowDialog while DialogWindows is on) as macOS
@@ -16336,7 +16234,7 @@ type Root struct {
     // inside the window. Dialogs shown from a sheet are sheets on it.
     // Off by default.
     //
-    // Experimental: new in 0.6.
+    // Experimental: new in 0.6, as is window.Options.Sheet, which it sets.
     DialogSheets bool
 
     // Transitions plays the built-in transitions: Tabs fade between
@@ -16415,8 +16313,6 @@ When a dialog's window cannot open (no display, or NewWindow fails), there is no
 Window returns nil. What needs a window, such as content set with SetContent, menus, toasts and tool windows, is never seen.
 
 app and theme must not be nil. Call it on the goroutine that made app.
-
-Experimental: new in 0.6.
 
 <details><summary>Example</summary>
 <p>
@@ -16597,8 +16493,6 @@ func (r *Root) AfterClose(fn func()) (stop func())
 
 AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
 
-Experimental: new in 0.6.
-
 <a name="Root.Alert"></a>
 ### func (\*Root) Alert
 
@@ -16672,8 +16566,6 @@ func (r *Root) App() *App
 ```
 
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
-
-Experimental: new in 0.3.
 
 <a name="Root.BeginDrag"></a>
 ### func (\*Root) BeginDrag
@@ -17004,8 +16896,6 @@ The window opens opaque, also when r's window is translucent (window.Options.Tra
 
 Close it with Window().Close(); it also closes with r's window. Once closed, its content is taken out of it (SetContent(nil)), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error (such as window.ErrBadOwner for a hidden window) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree (a Root, or another widget's children): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 
-Experimental: new in 0.3.
-
 <a name="Root.Paint"></a>
 ### func (\*Root) Paint
 
@@ -17169,8 +17059,6 @@ func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.Clip
 RequestClipboard reads the clipboard without making the window wait for the program that owns it (window.Window.RequestClipboard), and calls done with the answer on the UI goroutine. cancel ends the read, after which done is not called; it does nothing once done was called.
 
 When the host is not a ClipboardRequester, the clipboard is read as ClipboardData and PrimarySelection do, and done is called before RequestClipboard returns.
-
-Experimental: new in 0.6.
 
 <a name="Root.ResetZoom"></a>
 ### func (\*Root) ResetZoom
@@ -17411,7 +17299,7 @@ It returns ErrNoDialogWindow when r's host is not a \*window.Window, and window.
 
 With DialogSheets on, the window is a sheet on macOS: it has no title bar, cannot be moved or resized by the user (it still grows with its content), and a second dialog of r waits until the first closes.
 
-Experimental: dialog windows are new in 0.3, tried by hand only on Windows 11 and macOS; see "Dialog windows" in the package doc.
+Dialog windows were tried by hand on Windows 11 and macOS only; see "Dialog windows" in the package doc.
 
 <details><summary>Example</summary>
 <p>
@@ -17536,6 +17424,9 @@ Step is for loops that serve one root per window; call it on the UI goroutine. S
 acc := widget.StartAccess(ctx, app, nil)
 defer acc.Close()
 acc.Add(root)
+if err := root.Step(nil); err != nil { // the first frame, before a screen reader asks
+	return err
+}
 for app.Running() {
 	for ev := range app.PollTimeout(root.Deadline()) {
 		root.Step(ev) // handle only
@@ -18279,8 +18170,6 @@ func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func())
 
 BindPosition keeps the position and v in step until unbind: the bar shows v's position now and whenever it changes (as SetPosition: clamped, and not while the user drags the knob), and the user's seeks set v before OnSeek is called. A player that reports its position from another goroutine sets v with Value.PostSet. Binding again (or BindPosition(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="SeekBar.Buffered"></a>
 ### func (\*SeekBar) Buffered
 
@@ -18488,8 +18377,6 @@ func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func())
 ```
 
 BindSelected keeps the selected segment and v in step until unbind: the control selects v's value now and whenever it changes (as Select: \-1 clears, other values outside the segments are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="SegmentedControl.Event"></a>
 ### func (\*SegmentedControl) Event
@@ -19080,8 +18967,6 @@ SetQuery puts s in the search field and filters the rows at once.
 
 ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns the capture on while it records.
 
-Experimental: this interface may change in a later release.
-
 ```go
 type ShortcutCapturer interface {
     // SetShortcutCapture, while on, has every key press reach the app;
@@ -19226,8 +19111,6 @@ func (s *Slider) BindValue(v *Value[float64]) (unbind func())
 
 BindValue keeps the slider's value and v in step until unbind: the slider shows v's value now and whenever it changes (clamped and rounded as SetValue does; v keeps what was set), and the user's changes set v before OnChange is called. Binding again (or BindValue(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Slider.Event"></a>
 ### func (\*Slider) Event
 
@@ -19296,7 +19179,7 @@ Value returns the value.
 
 Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
 
-Experimental: new in 0.6.
+Experimental: new in 0.6. SnippetStop.Ranges may become a slice of structs before snippets are declared stable.
 
 ```go
 type Snippet struct {
@@ -19315,7 +19198,7 @@ type Snippet struct {
 
 SnippetStop is one tab stop of a Snippet.
 
-Experimental: new in 0.6.
+Experimental: see Snippet.
 
 ```go
 type SnippetStop struct {
@@ -19547,8 +19430,6 @@ func (s *SpinBox) BindValue(v *Value[float64]) (unbind func())
 ```
 
 BindValue keeps the spin box's value and v in step until unbind: the box shows v's value now and whenever it changes (clamped and rounded as SetValue does; v keeps what was set), and the user's changes set v before OnChange is called. Binding again (or BindValue(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="SpinBox.Check"></a>
 ### func (\*SpinBox) Check
@@ -20575,8 +20456,6 @@ func (s *Switch) BindOn(v *Value[bool]) (unbind func())
 
 BindOn keeps the switch's state and v in step until unbind: the switch shows v's value now and whenever it changes, and the user's toggles set v before OnChange is called. Binding again (or BindOn(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Switch.On"></a>
 ### func (\*Switch) On
 
@@ -20651,8 +20530,6 @@ type TabBar struct {
     // reorder (OnReorder is not called). Returning nil keeps reordering,
     // and OnDragOut is asked again when the pointer next moves out that
     // far.
-    //
-    // Experimental: new in 0.3.
     OnDragOut func(i int) *Drag
     // contains filtered or unexported fields
 }
@@ -20895,8 +20772,6 @@ func (t *TabBar) TabRect(i int) gfx.Rect
 ```
 
 TabRect returns tab i's bounds in the bar's own coordinates, as last laid out (scrolled, and mirrored in a right\-to\-left bar); an empty rectangle for i outside [0, Len) or before the bar was laid out.
-
-Experimental: new in 0.3.
 
 <a name="TabBar.ThemeChanged"></a>
 ### func (\*TabBar) ThemeChanged
@@ -21625,8 +21500,6 @@ func (t *Tabs) BindSelected(v *Value[int]) (unbind func())
 
 BindSelected keeps the shown page and v in step until unbind: the Tabs shows page v's value now and whenever it changes (as Select: values outside the pages are ignored), and the user's switches set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="Tabs.Event"></a>
 ### func (\*Tabs) Event
 
@@ -22105,8 +21978,6 @@ func (a *TextArea) BindText(v *Value[string]) (unbind func())
 
 BindText keeps the area's text and v in step until unbind: the area shows v's value now and whenever it changes (with SetText; a value equal to the text leaves the caret and undo history alone), and every edit sets v before OnChange is called. OnChange is then called once with the area's text after v's subscribers ran, and not when they put the old text back. An OnChange that normalizes with SetText or Replace makes an edit, also when it runs for a change of v. Binding again (or BindText(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="TextArea.CanRedo"></a>
 ### func (\*TextArea) CanRedo
 
@@ -22132,7 +22003,7 @@ CanUndo reports whether there is an edit to undo.
 func (a *TextArea) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates.
+CaretRect returns the caret in window coordinates. It is empty while the text area is not in a Root.
 
 <a name="TextArea.Copy"></a>
 ### func (\*TextArea) Copy
@@ -22846,8 +22717,6 @@ func (f *TextField) BindText(v *Value[string]) (unbind func())
 
 BindText keeps the field's text and v in step until unbind: the field shows v's value now and whenever it changes (with SetText, so line breaks become spaces; v keeps what was set; a value equal to the text leaves the caret and undo history alone), and every edit sets v before OnChange is called. OnChange is then called once with the field's text after v's subscribers ran, and not when they put the old text back. An OnChange that normalizes with SetText makes an edit, also when it runs for a change of v. Binding again (or BindText(nil)) ends the previous binding. A SearchField or password field binds the same way. See Bind.
 
-Experimental: see Value.
-
 <a name="TextField.CaretRect"></a>
 ### func (\*TextField) CaretRect
 
@@ -22855,7 +22724,7 @@ Experimental: see Value.
 func (f *TextField) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates, for placing an IME candidate window.
+CaretRect returns the caret in window coordinates, for placing an IME candidate window. It is empty while the field is not in a Root.
 
 <a name="TextField.Check"></a>
 ### func (\*TextField) Check
@@ -23242,15 +23111,11 @@ Valid reports whether the field shows no error (a FieldWarning counts as valid).
 
 TextFormat is a set of inline formats of a RichEditor's text.
 
-Experimental: new in 0.3; RichEditor's API may grow or change before it is declared stable.
-
 ```go
 type TextFormat uint8
 ```
 
 <a name="FormatBold"></a>Inline formats.
-
-Experimental: new in 0.3, with TextFormat.
 
 ```go
 const (
@@ -23284,8 +23149,9 @@ TextInputHost is implemented by hosts that talk to input methods.
 ```go
 type TextInputHost interface {
     // EnableTextInput turns the input method on for a field, or updates
-    // where it is; DisableTextInput turns it off.
+    // where the field is.
     EnableTextInput(window.TextInputSpec)
+    // DisableTextInput turns the input method off.
     DisableTextInput()
 }
 ```
@@ -23324,10 +23190,9 @@ TextRenderingHost is implemented by hosts that say how text should be fitted to 
 
 A \*window.Window needs no such method: for one the Root follows the desktop's text settings on Linux and the BSDs (sysfont.Rendering), hints always on Windows and never on macOS, and asks which subpixels the screen has (window.Window.Subpixel). Without either, as in tests with an offscreen host, text is drawn unhinted in grey.
 
-Experimental: new in 0.4.
-
 ```go
 type TextRenderingHost interface {
+    // TextRendering returns how to draw text now.
     TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter)
 }
 ```
@@ -23340,6 +23205,8 @@ A TextResetter is a TextStyler that keeps its own copy of the text. SetStyler ca
 ```go
 type TextResetter interface {
     TextStyler
+    // ResetText makes text the whole text, in place of any the styler
+    // held.
     ResetText(text string)
 }
 ```
@@ -23448,7 +23315,7 @@ type Theme struct {
     // stripes of the screen's pixels, on Windows where ClearType is on. Set NoSubpixelText in an app that
     // draws text into surfaces of its own while painting and then scales
     // or saves them. Screenshots, printing and export never have subpixel
-    // text. Experimental: new in 0.4.
+    // text.
     NoTextHinting, NoSubpixelText bool
     // contains filtered or unexported fields
 }
@@ -23612,6 +23479,8 @@ ThemeChanger is implemented by widgets that cache things derived from their them
 
 ```go
 type ThemeChanger interface {
+    // ThemeChanged drops what the widget cached. It must not assume that
+    // anything did change.
     ThemeChanged()
 }
 ```
@@ -23731,8 +23600,6 @@ func (p *TimePicker) BindTime(v *Value[time.Time]) (unbind func())
 ```
 
 BindTime keeps the time and v in step until unbind: the picker shows v's time now and whenever it changes, and the user's changes set v before OnChange is called. Make v with NewValueFunc(t, time.Time.Equal). Binding again (or BindTime(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <details><summary>Example</summary>
 <p>
@@ -24167,8 +24034,6 @@ Palette returns the colours for scheme s.
 
 ToolWindowOptions are the settings of Root.OpenToolWindow. The zero value opens an untitled window at its content's natural size, placed by the desktop.
 
-Experimental: new in 0.3.
-
 ```go
 type ToolWindowOptions struct {
     // Title is the window's title.
@@ -24479,8 +24344,6 @@ func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func())
 ```
 
 BindPlaying keeps the playing state and v in step until unbind: the controls show v's state now and whenever it changes (as SetPlaying), and the user's presses of Play or Pause set v before OnPlayPause is called. Binding again (or BindPlaying(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="TransportControls.Measure"></a>
 ### func (\*TransportControls) Measure
@@ -25061,8 +24924,6 @@ type UndoState interface {
 
 Value is an observable value: it holds a T and tells its subscribers when it changes. Widgets bind to it with their Bind... methods (such as Switch.BindOn and TextField.BindText), and any widget with an On... callback and a setter binds with Bind, so one Value can drive several widgets and the application's own logic at once.
 
-Experimental: new in 0.3; the binding API may change before it is declared stable.
-
 A Value is used like a widget, from the UI goroutine only (see Threading in the package doc): Get, Set and Subscribe, and the subscribers, run there. PostSet is the one method that is safe from any goroutine; it hands the change to the UI goroutine through a Poster such as the Root. Nothing about a Value is global: it knows only its own subscribers.
 
 Set does nothing when the new value equals the old one, by the equality the Value was made with: == for NewValue, the function given to NewValueFunc. The zero Value holds T's zero value and has no equality, so each Set notifies. A Value must not be copied after first use.
@@ -25135,8 +24996,6 @@ func NewValue[T comparable](x T) *Value[T]
 
 NewValue returns a Value holding x, whose Set does nothing when the new value == the current one. For a T whose == is not the equality you want (time.Time, which compares the location and monotonic reading; a float that may be NaN, which never equals itself and so always notifies), use NewValueFunc.
 
-Experimental: see Value.
-
 <a name="NewValueFunc"></a>
 ### func NewValueFunc
 
@@ -25145,8 +25004,6 @@ func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
 ```
 
 NewValueFunc returns a Value holding x, whose Set does nothing when equal(old, new) reports true. A nil equal makes every Set notify, which suits slices and structs that are replaced, not changed in place (slices.Equal is a good equal for a []T of comparable T).
-
-Experimental: see Value.
 
 <a name="Value[T].Get"></a>
 ### func (\*Value[T]) Get
@@ -25240,7 +25097,7 @@ Subscribers that keep changing the value back and forth would never end: after 1
 func (v *Value[T]) Subscribe(fn func(T)) (cancel func())
 ```
 
-Subscribe calls fn with the new value each time the value changes, until cancel is called. fn is not called with the current value (Bind does that). Cancel may be called more than once, and from fn itself; a subscriber added or cancelled while subscribers are being called is first called, or no longer called, from the next change.
+Subscribe calls fn with the new value each time the value changes, until cancel is called. fn is not called with the current value (Bind does that). cancel may be called more than once, and from fn itself. A subscriber cancelled while subscribers are being called is not called any more; one added then is first called at the next change.
 
 <a name="VolumeControl"></a>
 ## type VolumeControl
@@ -25319,8 +25176,6 @@ func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func())
 
 BindMuted keeps the muted state and v in step until unbind: the control shows v's state now and whenever it changes (as SetMuted), and the user's mutes and unmutes set v before OnChange is called. Binding again (or BindMuted(nil)) ends the previous binding. See Bind.
 
-Experimental: see Value.
-
 <a name="VolumeControl.BindVolume"></a>
 ### func (\*VolumeControl) BindVolume
 
@@ -25329,8 +25184,6 @@ func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func())
 ```
 
 BindVolume keeps the volume (0 to 1) and v in step until unbind: the control shows v's volume now and whenever it changes (as SetVolume), and the user's changes set v before OnChange is called. Moving the slider also unmutes, which a BindMuted binding reports. Binding again (or BindVolume(nil)) ends the previous binding. See Bind.
-
-Experimental: see Value.
 
 <a name="VolumeControl.Measure"></a>
 ### func (\*VolumeControl) Measure

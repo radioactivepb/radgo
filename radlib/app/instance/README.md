@@ -239,8 +239,6 @@ func (in *Instance) RequireReply()
 
 RequireReply says that this program calls Reply for every message it has acted on, so that no answer is ever made up for it. A message without a Reply then gets none: not after 25 seconds and not when Close is called. Its sender waits until its own time is up, and its error does not match ErrRunning; when the instance ends or closes while it still waits, it gets an error matching ErrNotRunning, and Start takes over. So a program that hangs with a later launch's file in hand no longer passes for one that opened it. Call it before the first receive from Messages. The connection of a message that is never answered stays open until Close or StopListening.
 
-Experimental: new in 0.5.
-
 <a name="Instance.StopListening"></a>
 ### func (\*Instance) StopListening
 
@@ -249,8 +247,6 @@ func (in *Instance) StopListening()
 ```
 
 StopListening stops taking messages and keeps the lock until Close, for a program that is ending and still has to save. It closes the listener and the connections, and Messages is closed. A delivered message that has no Reply yet gets no answer: its sender's Call returns an error matching ErrNotRunning, and Start tries again until it can take the lock. A Reply made before is still sent; after StopListening, Reply does nothing. It returns when all connections are done. It may be called more than once, and Close may be called with or without it.
-
-Experimental: new in 0.4.
 
 <a name="Message"></a>
 ## type Message

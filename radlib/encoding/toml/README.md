@@ -668,6 +668,7 @@ Marshaler is implemented by types that encode themselves as a TOML value. Marsha
 
 ```go
 type Marshaler interface {
+    // MarshalTOML returns the value to encode in the receiver's place.
     MarshalTOML() (any, error)
 }
 ```
@@ -741,6 +742,7 @@ An error from UnmarshalTOML is reported as a \*DecodeError at the value's positi
 
 ```go
 type Unmarshaler interface {
+    // UnmarshalTOML sets the receiver from v.
     UnmarshalTOML(v any) error
 }
 ```

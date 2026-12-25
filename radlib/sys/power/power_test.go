@@ -54,6 +54,37 @@ func TestSysfs(t *testing.T) {
 	}
 }
 
+// OnBattery is as UPower 1.90.3 has it over the same supplies: no while
+// any supply is connected.
+func TestOnBattery(t *testing.T) {
+	const bat = "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_PRESENT=1\nPOWER_SUPPLY_CAPACITY=60\nPOWER_SUPPLY_STATUS="
+	const ac = "POWER_SUPPLY_TYPE=Mains\nPOWER_SUPPLY_ONLINE="
+	for _, c := range []struct {
+		name     string
+		supplies map[string]string
+		want     bool
+	}{
+		{"unplugged", map[string]string{"AC": ac + "0\n", "BAT0": bat + "Discharging\n"}, true},
+		// Too weak a charger: UPower says on-battery no.
+		{"draining on mains", map[string]string{"AC": ac + "1\n", "BAT0": bat + "Discharging\n"}, false},
+		// USB Power Delivery's programmable supply is online "2".
+		{"USB PD", map[string]string{"ucsi-source-psy-USBC000:001": "POWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=2\n",
+			"BAT0": bat + "Charging\n"}, false},
+		{"mains 2, held", map[string]string{"AC": ac + "2\n", "BAT0": bat + "Not charging\n"}, false},
+		{"unplugged, held", map[string]string{"AC": ac + "0\n", "BAT0": bat + "Not charging\n"}, true},
+		{"battery only", map[string]string{"BAT0": bat + "Discharging\n"}, true},
+		{"desktop with a USB port", map[string]string{"ucsi": "POWER_SUPPLY_TYPE=USB\nPOWER_SUPPLY_ONLINE=0\n"}, false},
+	} {
+		root := t.TempDir()
+		for name, uevent := range c.supplies {
+			writeSupply(t, root, name, uevent)
+		}
+		if st, _ := readSysfs(root); st.OnBattery != c.want {
+			t.Errorf("%s: OnBattery %v, want %v", c.name, st.OnBattery, c.want)
+		}
+	}
+}
+
 // startBus runs a private bus for the test, one that starts no services
 // (#187), and points env at it.
 func startBus(t *testing.T, env string) {

@@ -623,7 +623,8 @@ func (r *Root) closeHost() {
 			r.runAfterClose() // the Root cannot see that such a Host closed
 		}
 	}
-	if r.acc != nil {
+	// A Root without a window stays, for the dialogs it shows later.
+	if r.acc != nil && !r.windowless() {
 		r.acc.remove(r)
 	}
 }
@@ -1775,9 +1776,10 @@ func (r *Root) Post(fn func()) {
 	}
 }
 
-// loopHost is a Host, other than a *window.Window, that a loop serves
-// and that can close: the tests' stand-in for a window, so that the
-// paths for a closed window's Root run without a display.
+// loopHost is a Host, other than a *window.Window, that a loop serves:
+// the host of a Root without a window (dialogroot.go), and the tests'
+// stand-in for a window, so that the paths for a closed window's Root
+// run without a display.
 type loopHost interface {
 	Host
 	hostClosed() bool
@@ -2571,7 +2573,8 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // Handle feeds a window event to the tree. When the root's host is a
 // *window.Window, events for other windows (not its popups) are
 // ignored; any other host cannot tell windows apart, so it gets every
-// event.
+// event. A Root without a window (NewDialogRoot) ignores every event
+// that has a window: Step hands those of its dialogs to their Roots.
 //
 // If a field that was composing with an input method loses the focus
 // while the event is handled (a click, Tab, or a Focus or SetFocus call
@@ -2598,6 +2601,9 @@ func (r *Root) handle(ev window.Event) {
 	r.flushCommits()
 	r.hold()
 	defer r.release()
+	if ev.Target() != nil && r.windowless() {
+		return // another Root's window
+	}
 	// Events from the root's popups are handled like the window's own,
 	// with positions moved into window coordinates. Positions are in
 	// the host's logical pixels, turned into the Root's (fromHost).
@@ -2785,8 +2791,8 @@ func (r *Root) syncFollow() {
 	if r.FollowSystem {
 		look, ok := r.look, r.hasLook
 		if !ok {
-			if w, isWin := r.host.(*window.Window); isWin && w.App() != nil {
-				look, ok = w.App().Appearance(), true
+			if app := r.windowApp(); app != nil {
+				look, ok = app.Appearance(), true
 			}
 		}
 		if ok {

@@ -48,11 +48,40 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 		return nil, fmt.Errorf("print: %w", err)
 	}
 	defer doc.Close()
+	if ranges := setup.pages(); len(ranges) > 0 {
+		st, err := doc.Stat()
+		if err != nil {
+			return nil, fmt.Errorf("print: %w", err)
+		}
+		n, err := selectPages(doc, st.Size(), ranges)
+		if err != nil {
+			return nil, fmt.Errorf("print: cannot print only the chosen pages: %w", err)
+		}
+		if n == 0 {
+			return setup, nil // none of them is in the document
+		}
+	}
 	err = p.Print(ctx, o.Parent, jobTitle(&o, str), doc, &portal.PrintOptions{Token: ps.Token})
-	if err != nil {
+	if err != nil && !(kdeAnswered(ps.Settings, kdeAsked(desktop, o.Setup)) &&
+		kdePrinted(err, os.Getenv("KDE_SESSION_VERSION"))) {
 		return nil, portalErr(ctx, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return setup, nil
+}
+
+// kdePrinted reports whether err is what KDE's backend answers to a job
+// that lp took: it reads lp's exit status 0 as a failure, and answers
+// "cancelled" on Plasma 5 and "failed" on Plasma 6, where "cancelled"
+// is lp's exit status 1, a real failure. version is
+// $KDE_SESSION_VERSION. There is no dialog to cancel in this call.
+func kdePrinted(err error, version string) bool {
+	if errors.Is(err, portal.ErrFailed) {
+		return true
+	}
+	return version != "6" && errors.Is(err, portal.ErrCancelled)
 }
 
 // portalErr turns the portal's errors into this package's. Once ctx

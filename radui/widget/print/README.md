@@ -10,6 +10,10 @@ Package print prints through the desktop's own print dialog: a radui widget tree
 
 On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal), so it works the same inside and outside Flatpak: the portal shows the dialog (PreparePrint), then the document is handed over as an open file (Print). The PDF is written to a temporary file that is deleted before it is printed, so nothing is left behind.
 
+Neither KDE's nor GTK's print backend passes the dialog's page ranges to the printer (GTK and Qt leave that to the application), so this package takes the chosen pages out of the document itself: page numbers drawn on them stay as they were. It cannot do that to a damaged PDF, nor to some encrypted ones, and then returns an error rather than print every page. When none of the chosen pages is in the document, nothing is printed.
+
+KDE's backend (as of Plasma 5.27, and in its source to 6.7) answers a job that CUPS took as a failure. So on KDE a failure of that last step counts as success, and a job that lp could not take goes unnoticed on Plasma 5.
+
 On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
 
 On macOS it shows the system's print panel, as a sheet on the parent window, and PDFKit prints the document. The app goes on meanwhile, but stands still when there is no window to hang a sheet on: Parent is not set, or names a window that is minimized, hidden or closed. Closing the window while the document is on its way to the printer waits for that. This needs a running window.App, whose loop shows the panel: without one Widget and PDF return ErrUnavailable. "Save as PDF" in it works, and is not kept in Setup.
@@ -41,7 +45,7 @@ go func() {
 }()
 ```
 
-The paper size the user picks in the dialog is the page size Widget lays the content out on, unless Options.PDF sets Size. PDF prints a finished PDF as it is.
+The paper size the user picks in the dialog is the page size Widget lays the content out on, unless Options.PDF sets Size. PDF prints a finished PDF as it is, apart from leaving out the pages the user did not choose.
 
 ### Threading
 
@@ -49,7 +53,7 @@ Widget and PDF block until the job has been handed to the desktop, the user canc
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The preview in the panel is new; it has run on a Mac, checked by tests and pictures. The portal path is tested against a fake portal on a private bus, including the PDF reaching it through the passed file; it has not run against a real xdg\-desktop\-portal or printer, so which settings a backend returns and how it treats the PDF are untested. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
+Experimental: new in 0.3, the API may change before it is marked stable. Linux (and other Unix systems with the XDG portal), macOS (new in 0.4) and Windows (Widget only) are implemented. On macOS the panel and printing are tested with real windows, but only to a file: no page has come out of a printer yet. The preview in the panel is new; it has run on a Mac, checked by tests and pictures. The portal path has run against xdg\-desktop\-portal 1.18.4 with KDE's backend 5.27.11 and GNOME's 46.2, printing into a private CUPS 2.4.7 queue (PDF with chosen pages, copies, collation and both\-sided printing checked in the CUPS job), and against a fake portal in tests; no page has come out of a printer, and Plasma 6 and Flatpak have not been tried. The Windows path is untested: it builds and vets, and its page geometry, raster pages and the mapping between Setup and the printer's DEVMODE are tested on Linux, but the dialog, GDI printing and closing the dialog when ctx ends have not run on Windows. On Windows copies and collation are left to the printer driver, so a driver without multi\-copy support prints one copy (the dialog disables Copies).
 
 ## Index
 
@@ -313,8 +317,9 @@ type Setup struct {
     // Pages are the pages to print; none means all, unless Portal says
     // "current" or "selection" under "print-pages". macOS takes and
     // reports only one range, so several become the one from the first
-    // page to the last. The Windows dialog starts with all pages when
-    // given more than 16 ranges or a page past 9999.
+    // page to the last, and so does KDE's dialog when it starts from
+    // them. The Windows dialog starts with all pages when given more
+    // than 16 ranges or a page past 9999.
     Pages []PageRange `json:"pages,omitempty"`
     // Portal is what only the XDG portal has (Linux and other Unix
     // systems); nil elsewhere, and ignored there.
@@ -370,7 +375,7 @@ Office 1 long-edge
 func PDF(ctx context.Context, doc io.Reader, opt *Options) (*Setup, error)
 ```
 
-PDF shows the print dialog and prints the PDF read from doc as it is: the dialog's paper choice does not change its pages. It reads doc only after the user has chosen to print, except on macOS, where it reads all of doc before the dialog opens, for the preview. It returns as Widget does, or an error from reading doc.
+PDF shows the print dialog and prints the PDF read from doc as it is: the dialog's paper choice does not change its pages (but see the package doc on the pages left out on Linux). It reads doc only after the user has chosen to print, except on macOS, where it reads all of doc before the dialog opens, for the preview. It returns as Widget does, or an error from reading doc.
 
 <details><summary>Example</summary>
 <p>

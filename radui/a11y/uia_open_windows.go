@@ -36,8 +36,8 @@ func init() {
 // wrapping ctx.Err(). Open itself does not block.
 //
 // OnRequest and OnActive run on a goroutine of the adapter's, one at a
-// time. UI Automation calls the adapter on its own threads, which read
-// the latest tree; requests come back through OnRequest, to be handled
+// time. UI Automation calls the adapter mostly on the window's UI
+// thread, and reads the latest tree there; requests come back through OnRequest, to be handled
 // on the UI goroutine (window.App.Post). The environment variable
 // RADUI_A11Y set to a true value forces Active on.
 func Open(ctx context.Context, opt *Options) (*Adapter, error) {

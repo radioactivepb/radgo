@@ -131,7 +131,8 @@ func (o *Output) Attached() {
 func (o *Output) ThemeChanged() { o.c.metrics() }
 
 // Clear empties the screen and the history. Output still queued from
-// writers is shown after it.
+// writers is shown after it. While a large picture in the output is being
+// decoded, Clear takes effect only once the picture is ready.
 func (o *Output) Clear() {
 	o.c.clearSel()
 	o.Write([]byte("\x1b[0m\x1b[H\x1b[2J\x1b[3J"))

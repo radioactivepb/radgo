@@ -69,6 +69,8 @@ func (c *Client) SendMessage(ctx context.Context, m *mailmsg.Message) error {
 // one-call path for a "Send feedback" button. ctx bounds all of it. The
 // connection is closed whatever happens. Once the server has accepted the
 // message SendMail returns nil, whatever QUIT does.
+//
+// Experimental: opt and m may change places, so that options come last.
 func SendMail(ctx context.Context, addr string, opt *Options, m *mailmsg.Message) error {
 	c, err := Dial(ctx, addr, opt)
 	if err != nil {

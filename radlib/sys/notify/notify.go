@@ -388,6 +388,9 @@ func Unregister(appID string) error { return unregister(appID) }
 
 // Errors.
 var (
+	// ErrUnavailable: there is no notification service, or it cannot be
+	// used. On macOS it also matches when the program may not notify (see
+	// "macOS" in the package documentation). Windows does not report that.
 	ErrUnavailable = errors.New("notify: no notification service")
 	ErrClosed      = errors.New("notify: notifier closed")
 	ErrUnknownID   = errors.New("notify: no such notification")
@@ -484,7 +487,8 @@ func (n *Notifier) Events() <-chan Event { return n.events }
 
 // Send shows a notification and returns its ID. It returns an error when
 // the system does not take it; for what macOS refuses, see "macOS" in the
-// package doc.
+// package doc. With the WinRT backend of Windows it also succeeds when
+// notifications are turned off, and nothing shows.
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 	n.mu.Lock()
 	closed := n.closed

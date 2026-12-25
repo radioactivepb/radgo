@@ -802,6 +802,9 @@ func (s *sourceReader) Read(p []byte) (int, error) {
 // useful). Many servers expand wildcards in path, and Pure-FTPd also splits
 // it at spaces: for a directory with such a name, ChangeDir to it and list
 // "".
+//
+// Experimental: it may be renamed ListLines, which leaves List for a
+// parsed listing.
 func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "LIST", path)
 }
@@ -811,6 +814,8 @@ func (c *Conn) List(ctx context.Context, path string) ([]string, error) {
 // path, servers usually give each name with the path in front of it, as in
 // "path/name"; Pure-FTPd adds "path/." and "path/.." too. Some leave out
 // directories or broken links.
+//
+// Experimental: it may be renamed or changed together with List.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error) {
 	return c.list(ctx, "NLST", path)
 }

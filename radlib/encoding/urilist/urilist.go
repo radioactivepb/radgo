@@ -215,12 +215,18 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // trusted, so callers handling untrusted URIs should refuse paths that
 // start with \\ or use ParseClipboard, which skips non-local hosts, or
 // FilePathWith with LocalOnly.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 func FilePath(uri string) (string, error) {
 	return filePath(uri, windows, true)
 }
 
 // PathOptions configures FilePathWith. A nil *PathOptions means all
 // defaults, which is what FilePath does.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 type PathOptions struct {
 	// LocalOnly refuses a URI whose host is not empty or "localhost"
 	// with ErrNotFile on every system, so the URI cannot choose a
@@ -237,6 +243,9 @@ type PathOptions struct {
 // an untrusted source such as a drag, so the URI's host cannot name a
 // server (see PathOptions.LocalOnly for what that does and does not
 // cover). Errors are as for FilePath.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 func FilePathWith(uri string, opt *PathOptions) (string, error) {
 	return filePathWith(uri, windows, opt)
 }

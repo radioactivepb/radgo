@@ -903,10 +903,11 @@ type Renderer struct {
     // is grey antialiasing. Set it only for a surface shown pixel for
     // pixel on a screen with that order. Text on pixels that are not
     // opaque, in a gradient or pattern, rotated or skewed, over 1024
-    // device pixels, or on a canvas other than a *gfx.Surface is grey all
-    // the same. Package widget sets it on Painter.Text for a window's
-    // frame: to draw into a surface that is then scaled or saved, use a
-    // Renderer of your own.
+    // device pixels, or on a canvas that can't show it (a *gfx.Surface can,
+    // and a window.FrameCanvas whose LCDText is true) is grey all the same.
+    // Package widget sets it on Painter.Text for a window's frame: to draw
+    // into a surface that is then scaled or saved, use a Renderer of your
+    // own.
     Subpixel Subpixel
     // LCDFilter is how Subpixel text spreads colour over neighbouring
     // subpixels.

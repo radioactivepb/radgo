@@ -316,7 +316,7 @@ Attached starts showing output that writers queued before the Output was in a wi
 func (o *Output) Clear()
 ```
 
-Clear empties the screen and the history. Output still queued from writers is shown after it.
+Clear empties the screen and the history. Output still queued from writers is shown after it. While a large picture in the output is being decoded, Clear takes effect only once the picture is ready.
 
 <a name="Output.Copy"></a>
 ### func (\*Output) Copy
@@ -499,7 +499,7 @@ A program may also give the pointer a shape over the View (OSC 22), by its CSS n
 
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
-Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken and its queries are answered.
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken, its queries are answered and OnTitle, OnBell and OnNotify run, though Root returns nil there.
 
 ```go
 type View struct {
@@ -527,12 +527,12 @@ type View struct {
     // Experimental: new in 0.3.
     OnPixels func(width, height int)
     // OnExit is called once the stream has ended: the program closed
-    // it or exited (EOF, or EIO from a pty), or Close was called. err is
-    // the error that ended it, nil for a normal end; after Start it is
-    // the error from the command's Wait (an *exec.ExitError for a
-    // non-zero exit). The View has closed the stream by then. After
-    // Start, the program's exit ends the stream within a moment even
-    // when a process it left running keeps the terminal open.
+    // it or exited (EOF; also EIO from a Linux pty opened by other code),
+    // or Close was called. err is the error that ended it, nil for a
+    // normal end; after Start it is the error from the command's Wait (an
+    // *exec.ExitError for a non-zero exit). The View has closed the stream
+    // by then. After Start, the program's exit ends the stream within a
+    // moment even when a process it left running keeps the terminal open.
     OnExit func(err error)
     // OnClipboard is called when the program asks to set the clipboard
     // or the primary selection (OSC 52). Return true to allow it. Nil

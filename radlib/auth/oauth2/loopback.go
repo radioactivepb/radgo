@@ -23,6 +23,9 @@ type Loopback struct {
 	// redirect. Defaults say the window can be closed. A "%s" in
 	// FailureHTML is replaced with the error, escaped for HTML. Change
 	// them before the browser is opened.
+	//
+	// Experimental: they may move to LoopbackOptions, as setting them on a
+	// running server races with its requests.
 	SuccessHTML, FailureHTML string
 
 	ln     net.Listener

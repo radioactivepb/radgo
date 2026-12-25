@@ -17,7 +17,7 @@ import (
 type KeyLayout struct {
 	// Position is the key that is in this place on a US keyboard, whatever
 	// the layout: the key right of P is KeyLeftBracket, also where it
-	// types "ü".
+	// types "ü". It is KeyUnknown for a key that a US keyboard lacks.
 	Position Key
 	// Plain is the character the key types with no modifier held, and
 	// Shifted the one it types with Shift alone. Of the lock keys, Num
@@ -26,9 +26,10 @@ type KeyLayout struct {
 	// Typed is, for a press, the character the key types with the
 	// modifiers held now, leaving out those that make it a shortcut (Ctrl,
 	// Alt and Super, unless the layout chooses characters with them, as
-	// AltGr and the Mac's Option do). It is also set when no TextEvent
-	// follows: Alt with the French layout's 0 key gives "à". Dead keys
-	// pressed before play no part. It is 0 for a release.
+	// AltGr and the Mac's Option do; an Option that SetOptionAsAlt has made
+	// Alt chooses none). It is also set when no TextEvent follows: Alt with
+	// the French layout's 0 key gives "à". Dead keys pressed before play no
+	// part. It is 0 for a release.
 	Typed rune
 	// Consumed is, for a press, the modifiers in Mods that the layout used
 	// up for Typed: without one of them the key would type something else.

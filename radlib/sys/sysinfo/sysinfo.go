@@ -96,8 +96,8 @@ type Memory struct {
 	Free uint64
 	// Used is Total - Available.
 	Used uint64
-	// SwapTotal and SwapFree are the swap space (the page file beyond
-	// physical memory on Windows).
+	// SwapTotal and SwapFree are the swap space (the page files on
+	// Windows).
 	SwapTotal uint64
 	SwapFree  uint64
 }

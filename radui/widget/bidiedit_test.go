@@ -215,3 +215,179 @@ func TestTextRectsBidi(t *testing.T) {
 		t.Errorf("%d boxes from the Latin word into the Hebrew one, want 2", n)
 	}
 }
+
+// Left and Right go to the left and to the right in a right-to-left
+// paragraph, in every form: by characters and words, selecting, and
+// collapsing a selection.
+func TestArrowsRightToLeft(t *testing.T) {
+	text := shalom + " " + shalom
+	for _, area := range []bool{false, true} {
+		host := newTestHost(400, 200)
+		r := NewRoot(host, testTheme(t, Light))
+		var sel func() (int, int)
+		var set func(a, c int)
+		if area {
+			a := NewTextArea()
+			a.SetText("abc\n" + text)
+			r.SetContent(a)
+			r.Frame()
+			a.Focus()
+			sel = func() (int, int) { return a.ed.anchor - 4, a.ed.caret - 4 }
+			set = func(x, y int) { a.Select(x+4, y+4) }
+		} else {
+			f := NewTextField("")
+			f.SetText(text)
+			r.SetContent(f)
+			r.Frame()
+			f.Focus()
+			sel = func() (int, int) { return f.ed.anchor, f.ed.caret }
+			set = f.Select
+		}
+		n := len(text)
+		for _, c := range []struct {
+			what          string
+			anchor, caret int
+			key           window.Key
+			mods          window.Mods
+			wantA, wantC  int
+		}{
+			{"Left at the start", 0, 0, window.KeyLeft, 0, 2, 2},
+			{"Right", 4, 4, window.KeyRight, 0, 2, 2},
+			{"Shift+Left", 2, 2, window.KeyLeft, window.ModShift, 2, 4},
+			{"Shift+Right", 4, 4, window.KeyRight, window.ModShift, 4, 2},
+			{"Left with a selection", 2, 6, window.KeyLeft, 0, 6, 6},
+			{"Right with a selection", 2, 6, window.KeyRight, 0, 2, 2},
+			{"word Left", 0, 0, window.KeyLeft, ModWord, 8, 8},
+			{"word Right", n, n, window.KeyRight, ModWord, 9, 9},
+			{"Shift+word Left", 0, 0, window.KeyLeft, ModWord | window.ModShift, 0, 8},
+		} {
+			set(c.anchor, c.caret)
+			press(r, c.key, c.mods)
+			if a, x := sel(); a != c.wantA || x != c.wantC {
+				t.Errorf("area %v, %s: selection %d..%d, want %d..%d", area, c.what, a, x, c.wantA, c.wantC)
+			}
+		}
+		if area { // the line above runs left to right
+			set(-4, -4)
+			press(r, window.KeyRight, 0)
+			if _, x := sel(); x != -3 {
+				t.Errorf("Right in the Latin line: caret %d, want -3", x)
+			}
+		}
+	}
+}
+
+// The caret stays next to the character just typed or clicked where the
+// text changes direction.
+func TestCaretNextToTypedCharacter(t *testing.T) {
+	near := func(what string, f *TextField, i int) {
+		t.Helper()
+		l := f.ed.layout(Inf)
+		lo, hi := charBox(t, l, i)
+		if x, _, _ := f.ed.caretIn(l); absf(x-lo) > 1 && absf(x-hi) > 1 {
+			t.Errorf("%s: caret at x %.1f, the character is at %.1f..%.1f", what, x, lo, hi)
+		}
+	}
+	r, _, f := fieldWith(t, "")
+	for _, s := range strings.Split(shalom+" 123", "") {
+		typeText(r, s)
+	}
+	near("typed digits after Hebrew", f, len(f.Text())-1)
+	press(r, window.KeyBackspace, 0)
+	near("Backspace", f, len(f.Text())-1)
+	press(r, window.KeyRight, 0)
+	press(r, window.KeyLeft, 0)
+	near("Right, Left", f, len(f.Text())-1)
+	press(r, window.KeyEnd, 0)
+	l := f.ed.layout(Inf)
+	if x, _, _ := f.ed.caretIn(l); x != 0 {
+		t.Errorf("End: caret at x %.1f, want the left end of the line", x)
+	}
+
+	r, _, f = fieldWith(t, "name: ")
+	for _, s := range strings.Split(shalom, "") {
+		typeText(r, s)
+		near("typed Hebrew after Latin", f, len(f.Text())-len(s))
+	}
+
+	// A click on the left half of the last letter.
+	f.Select(0, 0)
+	last := len(f.Text()) - 2
+	lo, hi := charBox(t, f.ed.layout(Inf), last)
+	ox, _ := f.textOrigin()
+	click(r, f.WindowRect().X+ox+lo+1, caretPoint(f, 0).Y)
+	if _, e := f.Selection(); e != last+2 {
+		t.Errorf("click on the end of the last letter: caret %d, want %d", e, last+2)
+	}
+	near("click", f, last)
+	click(r, f.WindowRect().X+ox+hi-1, caretPoint(f, 0).Y)
+	if _, e := f.Selection(); e != last {
+		t.Errorf("click on the start of the last letter: caret %d, want %d", e, last)
+	}
+
+	r, _, c := codeWith(t, "// ")
+	c.Select(3, 3)
+	typeText(r, shalom)
+	lo, hi = Inf, -Inf
+	row := c.row(0)
+	for x := 0.0; x < 390; x += 0.25 {
+		if s, ok := row.clusterAt(x, c.lineH()/2); ok && s == 3+6 {
+			lo, hi = min(lo, x), max(hi, x)
+		}
+	}
+	if x := c.caretLineX(0); absf(x-lo) > 1 {
+		t.Errorf("CodeEditor: caret at x %.1f, the letter just typed is at %.1f..%.1f", x, lo, hi)
+	}
+}
+
+// Spaces typed after right-to-left text in a left-to-right layout keep the
+// caret in the view, and so do those after a text as wide as the field.
+func TestTrailingSpacesKeepCaretInView(t *testing.T) {
+	spaces := strings.Repeat(" ", 6)
+	for _, s := range []string{shalom, strings.Repeat(shalom+" ", 20) + shalom, strings.Repeat("name ", 30) + "x"} {
+		r, _, f := fieldWith(t, s)
+		typeText(r, spaces)
+		r.Frame()
+		in := f.inner()
+		if x := f.CaretRect().X - f.WindowRect().X; x < in.X-1 || x > in.X+in.W+1 {
+			t.Errorf("TextField %.12q: caret at x %.1f, text area %.1f..%.1f", s, x, in.X, in.X+in.W)
+		}
+		a := NewTextArea()
+		a.SetWrap(false)
+		a.SetText("abc\n" + s)
+		r.SetContent(a)
+		r.Frame()
+		a.Focus()
+		press(r, window.KeyEnd, ModCommand)
+		typeText(r, spaces)
+		r.Frame()
+		if x := a.CaretRect().X - a.WindowRect().X; x < 0 || x > a.rect.W {
+			t.Errorf("TextArea %.12q: caret at x %.1f, the area is %.1f wide", s, x, a.rect.W)
+		}
+	}
+}
+
+// The mark of a selected line break is at the end of the line: at the left
+// of a right-to-left one.
+func TestSelectedLineBreakRightToLeft(t *testing.T) {
+	host := newTestHost(400, 200)
+	r := NewRoot(host, testTheme(t, Light))
+	a := NewTextArea()
+	a.SetText(shalom + "\n" + shalom)
+	r.SetContent(a)
+	r.Frame()
+	a.Focus()
+	snap := func(s, e int) {
+		a.Select(s, e)
+		a.ed.blinkOn = false
+		a.Invalidate()
+		r.Frame()
+	}
+	snap(0, 0)
+	base := slices.Clone(host.Framebuffer().Pix)
+	snap(0, len(shalom)+1)
+	ln := a.ed.current().lineAt(0)
+	ox, oy := a.textOrigin()
+	x := ox + ln.X
+	checkColumns(t, "line", paintedColumns(host, base, int(oy+ln.Y-ln.Ascent)+2), host.w, [2]float64{x - 5, x + ln.Width})
+}

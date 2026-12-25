@@ -29,6 +29,9 @@ type editor struct {
 	anchor    int // other end of the selection; == caret when none
 	preferX   float64
 	hasPrefer bool
+	// after is the caret offset that belongs to the character before it
+	// (see afterEdge); it says nothing about any other offset, nor at 0.
+	after int
 
 	// IME composition shown at the caret, not yet part of the text.
 	preedit       string
@@ -405,6 +408,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 	ed.text = ed.text[:a] + s + ed.text[b:]
 	ed.textChanged(a, b, s)
 	ed.caret, ed.anchor = a+len(s), a+len(s)
+	ed.after = ed.caret
 	e.after = [2]int{ed.caret, ed.anchor}
 	if ed.rich != nil {
 		e.sAfter = ed.rich.state()
@@ -481,7 +485,7 @@ func (ed *editor) replaceKeep(a, b int, s string) bool {
 	if !ed.fits(a, b, s) {
 		return false
 	}
-	c, an := ed.caret, ed.anchor
+	c, an, after := ed.caret, ed.anchor, ed.after == ed.caret
 	before := len(ed.text)
 	var ins int // bytes that went in, measured, not asked
 	shift := func(i int) int {
@@ -504,7 +508,10 @@ func (ed *editor) replaceKeep(a, b int, s string) bool {
 		return false // nothing changed: caret, anchor and undo stay as they were
 	}
 	ins = len(ed.text) - before + (b - a)
-	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
+	ed.caret, ed.anchor, ed.after = ed.snap(shift(c)), ed.snap(shift(an)), 0
+	if after {
+		ed.after = ed.caret
+	}
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
 	}
@@ -555,6 +562,7 @@ func (ed *editor) doUndo(redo bool) {
 		ed.textChanged(e.pos, e.pos+len(e.del), e.ins)
 		ed.caret, ed.anchor = e.after[0], e.after[1]
 	}
+	ed.after = ed.caret
 	if ed.rich != nil {
 		if redo {
 			ed.rich.restore(e.sAfter)
@@ -598,7 +606,7 @@ func (ed *editor) setText(s string) {
 	ed.text = s
 	ed.sets++
 	ed.textChanged(0, old, s)
-	ed.caret, ed.anchor = len(s), len(s)
+	ed.caret, ed.anchor, ed.after = len(s), len(s), 0
 	ed.undo, ed.redo = nil, nil
 	ed.preedit, ed.held = "", ""
 	ed.changed()
@@ -674,6 +682,10 @@ func (ed *editor) lineEnd(i int) int {
 
 func (ed *editor) move(to int, extend bool) {
 	to = max(0, min(to, len(ed.text)))
+	if ed.after != 0 {
+		ed.after = 0
+		ed.owner.Invalidate()
+	}
 	if ed.caret == to && (extend || ed.anchor == to) {
 		return
 	}
@@ -685,13 +697,32 @@ func (ed *editor) move(to int, extend bool) {
 	ed.resetBlink()
 }
 
+// forward moves the caret on to offset to, past the character before it.
+func (ed *editor) forward(to int, extend bool) {
+	ed.move(to, extend)
+	ed.after = ed.caret
+}
+
+// moveNear moves the caret to the offset i that Index gave for the layout
+// x, on the side where it is nearer to x.
+func (ed *editor) moveNear(i int, x float64, extend bool) {
+	ed.move(i, extend)
+	if l := ed.current(); l != nil {
+		d := ed.toDisplay(ed.caret)
+		before, _, _ := l.Caret(d)
+		if after, _, _ := l.CaretAfter(d); absf(after-x) < absf(before-x) {
+			ed.after = ed.caret
+		}
+	}
+}
+
 // vertical moves the caret a line up (-1) or down (+1).
 func (ed *editor) vertical(dir int, extend bool) {
 	l := ed.current()
 	if l == nil {
 		return
 	}
-	x, top, bottom := l.Caret(ed.toDisplay(ed.caret))
+	x, top, bottom := ed.caretIn(l)
 	if !ed.hasPrefer {
 		ed.preferX, ed.hasPrefer = x, true
 	}
@@ -709,7 +740,7 @@ func (ed *editor) vertical(dir int, extend bool) {
 		case k >= len(lines):
 			ed.moveKeep(len(ed.text), extend)
 		default:
-			ed.moveKeep(ed.fromDisplay(l.Index(ed.preferX, lines[k].Y)), extend)
+			ed.moveNear(ed.fromDisplay(l.Index(ed.preferX, lines[k].Y)), ed.preferX, extend)
 		}
 		return
 	}
@@ -727,7 +758,7 @@ func (ed *editor) vertical(dir int, extend bool) {
 			return
 		}
 	}
-	ed.moveKeep(ed.fromDisplay(l.Index(ed.preferX, y)), extend)
+	ed.moveNear(ed.fromDisplay(l.Index(ed.preferX, y)), ed.preferX, extend)
 }
 
 // moveKeep moves without forgetting the preferred column.
@@ -776,13 +807,21 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	r := ed.owner.root
 	esc := ed.tabEsc
 	ed.tabEsc = e.Key == window.KeyEscape
+	// The rest is about the order of the text: Left and Right go back and
+	// on in it. In a right-to-left paragraph on is to the left. (Within a
+	// word of the other direction both go the way the paragraph does, as in
+	// Qt and Windows.)
+	key := e.Key
+	if l := ed.current(); l != nil && l.lineAt(ed.toDisplay(ed.caret)).RTL {
+		key = mirrorKey(key)
+	}
 	switch {
 	case e.Key == window.KeyTab && m == 0 && ed.multiline && ed.indent != "" && !esc:
 		if ed.readOnly {
 			return false
 		}
 		ed.tabKey(shift)
-	case e.Key == window.KeyLeft && (m == 0 || word || (macKeys && m == window.ModSuper)):
+	case key == window.KeyLeft && (m == 0 || word || (macKeys && m == window.ModSuper)):
 		switch {
 		case macKeys && m == window.ModSuper:
 			ed.move(ed.lineStart(ed.caret), shift)
@@ -794,17 +833,17 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 		default:
 			ed.move(ed.prevGrapheme(ed.caret), shift)
 		}
-	case e.Key == window.KeyRight && (m == 0 || word || (macKeys && m == window.ModSuper)):
+	case key == window.KeyRight && (m == 0 || word || (macKeys && m == window.ModSuper)):
 		switch {
 		case macKeys && m == window.ModSuper:
 			ed.move(ed.lineEnd(ed.caret), shift)
 		case word:
-			ed.move(ed.nextWord(ed.caret), shift)
+			ed.forward(ed.nextWord(ed.caret), shift)
 		case ed.hasSelection() && !shift:
 			_, b := ed.selection()
 			ed.move(b, false)
 		default:
-			ed.move(ed.nextGrapheme(ed.caret), shift)
+			ed.forward(ed.nextGrapheme(ed.caret), shift)
 		}
 	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && m == 0:
 		if !ed.multiline {
@@ -1017,7 +1056,7 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 			ed.anchor, ed.caret = a, b
 		default:
 			ed.dragUnit = 1
-			ed.move(i, e.Mods.Has(window.ModShift))
+			ed.moveNear(i, p.X, e.Mods.Has(window.ModShift))
 		}
 		ed.hasPrefer = false
 		ed.owner.Invalidate()
@@ -1041,12 +1080,12 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 			}
 			ed.owner.Invalidate()
 		default:
-			ed.move(i, true)
+			ed.moveNear(i, p.X, true)
 		}
 		return true
 	case PointerUp:
 		if e.Button == window.ButtonMiddle && ed.owner.root != nil && !ed.readOnly {
-			ed.move(at(), false)
+			ed.moveNear(at(), p.X, false)
 			ed.askPaste(true)
 		}
 		ed.dragUnit = 0
@@ -1112,18 +1151,38 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)
 		b := a + ed.preeditDisplay(len(ed.preedit))
-		x0, _, bot := l.Caret(a)
-		x1, _, _ := l.Caret(b)
-		p.Fill(gfx.Rect{X: x + min(x0, x1), Y: y + bot - 2, W: absf(x1 - x0), H: 1}, col)
+		l.visible(top, bottom, func(pi int) {
+			box := &l.paras[pi]
+			for k := range box.lay.Lines {
+				ln := &box.lay.Lines[k]
+				for _, s := range lineSpans(ln, a-box.start, b-box.start, func(i int) float64 { x, _, _ := box.lay.Caret(i); return x }) {
+					p.Fill(gfx.Rect{X: x + box.x + s.lo, Y: y + box.y + ln.Y + ln.Descent - 2, W: s.hi - s.lo, H: 1}, col)
+				}
+			}
+		})
 	}
 	if focused && ed.blinkOn && !ed.readOnly {
-		ci := ed.toDisplay(ed.caret)
-		if ed.preedit != "" {
-			ci += ed.preeditDisplay(ed.preeditCursor)
-		}
-		cx, top, bot := l.Caret(ci)
+		cx, top, bot := ed.cursorIn(l)
 		p.Fill(gfx.Rect{X: x + cx - 0.5, Y: y + top, W: 1.5, H: bot - top}, t.Text)
 	}
+}
+
+// caretIn returns where the caret is in l, the current layout; while an
+// input method is composing, where the composed text starts.
+func (ed *editor) caretIn(l *paraLayout) (x, top, bottom float64) {
+	d := ed.toDisplay(ed.caret)
+	if ed.after == ed.caret && ed.caret > 0 {
+		return l.CaretAfter(d)
+	}
+	return l.Caret(d)
+}
+
+// cursorIn is caretIn, but the input method's cursor while it is composing.
+func (ed *editor) cursorIn(l *paraLayout) (x, top, bottom float64) {
+	if n := ed.preeditDisplay(ed.preeditCursor); ed.preedit != "" && n > 0 {
+		return l.CaretAfter(ed.toDisplay(ed.caret) + n)
+	}
+	return ed.caretIn(l)
 }
 
 // caretRect returns the caret rectangle in layout coordinates.
@@ -1131,7 +1190,7 @@ func (ed *editor) caretRect() gfx.Rect {
 	if ed.current() == nil {
 		return gfx.Rect{}
 	}
-	cx, top, bot := ed.lay.Caret(ed.toDisplay(ed.caret))
+	cx, top, bot := ed.caretIn(ed.lay)
 	return gfx.Rect{X: cx, Y: top, W: 1, H: bot - top}
 }
 
@@ -1225,12 +1284,14 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 	flush()
 	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
 		// The newline itself: a sliver at the line end, past any
-		// trailing white space (issue #83).
-		end := ln.X + ln.Width
-		if !ln.RTL {
-			end, _, _ = ed.lay.Caret(ln.End - 1)
+		// trailing white space (issue #83): at the left of a
+		// right-to-left line.
+		const w = 5
+		end, _, _ := ed.lay.Caret(ln.End - 1)
+		if ln.RTL {
+			end -= w
 		}
-		p.Fill(gfx.Rect{X: x + end, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
+		p.Fill(gfx.Rect{X: x + end, Y: y + ln.Y - ln.Ascent, W: w, H: ln.Ascent + ln.Descent}, sel)
 	}
 }
 

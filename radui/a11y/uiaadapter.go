@@ -13,8 +13,8 @@ package a11y
 // never across a call out of Go (callOut) or a call to app code.
 //
 // Threads. Update, Remove, Close and Active run on the app's goroutine.
-// Provider methods run where UIA calls them: with UseComThreading that is
-// the window's UI thread, an STA, but they rely on no thread and read the
+// Provider methods run where UIA calls them: UseComThreading asks for the
+// window's UI thread, an STA, but they rely on no thread and read the
 // window's snapshot without a lock (section 9.2). The hook
 // runs on the window's UI thread. Every UiaRaise... and
 // UiaDisconnectProvider call, and the release of every reference a cache

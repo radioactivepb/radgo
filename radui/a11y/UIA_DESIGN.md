@@ -42,8 +42,8 @@ How sure each statement is:
    platform. Only doc comments change.
 3. **Threading:** providers answer from an immutable snapshot of the
    latest tree and rely on no thread. `ProviderOptions_UseComThreading`
-   is set (#317), so UIA calls them on the window's UI thread, an STA
-   (section 9.2).
+   is set (#317), which asks UIA to call them on the window's UI
+   thread, an STA; they may still be called elsewhere (section 9.2).
 4. **Events** are raised from one adapter thread, never from the app's
    goroutine.
    **Locks:** nothing calls out of Go, including `Release` of our own
@@ -74,7 +74,7 @@ immutable once given to `Update`.
 
 | | Linux (`atspi_linux.go`) | macOS (`nsax_darwin.go`) | Windows (this design) |
 |---|---|---|---|
-| Who asks | AT over D-Bus, any time | AppKit, without calling Go | UIA core, by COM calls on its own threads |
+| Who asks | AT over D-Bus, any time | AppKit, without calling Go | UIA core, by COM calls, mostly on the window's UI thread |
 | Answers come from | latest tree, under `a.mu`, on the adapter's reader goroutine | properties pushed onto AppKit objects in `Update` | latest tree, under `a.mu`, on UIA's calling thread |
 | Updates | `Update` swaps the tree, then `diff` emits signals | `Update` reapplies properties and posts notifications | `Update` swaps the tree and queues an event plan |
 | `Update`/`Close` goroutine | any | main thread | any one goroutine at a time (the UI goroutine in widget) |
@@ -1178,7 +1178,7 @@ values, so UIA never reads garbage next to the error.
 |---|---|
 | App goroutine | `Open`, `Update`, `Remove`, `Close`, `Active`. `Update` swaps the snapshot under the adapter mutex, computes event records, collects the objects that go away, unlocks, and sends both to the adapter thread. It makes no UIA call and releases nothing itself. `Close` hands off and returns without waiting for UIA (8.4). |
 | Window UI thread | the hook: `WM_GETOBJECT` (calls `UiaReturnRawElementProvider`, with no lock held) and `WM_DESTROY`. Short, no app code, no waiting on the app goroutine. Runs only while the app is in `Poll`. UIA calls provider methods on this thread too, from inside `UiaReturnRawElementProvider`. |
-| UIA's threads (not created by Go) | every provider method. Reads the snapshot under the adapter mutex, copies what it needs, unlocks, then allocates and writes results. |
+| Threads UIA calls on (the window UI thread, or UIA's own) | every provider method. Reads the snapshot under the adapter mutex, copies what it needs, unlocks, then allocates and writes results. |
 | Adapter thread (a goroutine locked to one OS thread) | every `UiaRaise...` and `UiaDisconnectProvider` call, and the release of every reference the cache or `roots` gives up. Holds no lock while it does any of them. |
 | Adapter callback goroutine | `OnRequest`, `OnActive`, re-raised panics. Separate from the adapter thread so a slow UIA call cannot delay a request. |
 
@@ -1189,24 +1189,29 @@ enum's page says of it: "STA-based provider implementations will be
 called back on their own STA thread"
 (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-provideroptions).
 The UI thread is an STA for the window's lifetime (`comInit` in
-`window/com_windows.go`), so UIA's calls arrive there.
+`window/com_windows.go`). Which thread each call arrives on has not
+been measured. The adapter thread, an MTA, also hands elements to UIA
+when it raises events and disconnects, and UIA may call those
+elsewhere.
 
-The first design left the flag out and let UIA call on its own threads.
-With Narrator that failed (#317): after a text field changed, Narrator
-often made no call on the field's text at all, so it said no finished
-word and no deleted letter. In 60 scripted runs on Windows 11 (build
-26300) it read back after a change in 12 of 12 with the flag and in 4 of
-12 without it. Why the flag matters to Narrator is not known.
+The first design left the flag out. With Narrator that failed (#317):
+after a text field changed, Narrator often made no call on the field's
+text at all, so it said no finished word and no deleted letter. In
+scripted runs on Windows 11 (build 26300), 12 of each, it read back
+after a change in 12 of 12 with the flag and in 4 of 12 without it. Why
+the flag matters to Narrator is not known.
 
 What it costs:
 
-- Every provider call is served by the UI thread, so it is answered at
-  once while the app waits in `Wait` or `Poll`, and otherwise at the
-  next one (`window/uithread.go` parks the UI thread on a Go channel
-  between them). An app that draws all the time answers a client more
-  slowly than a free-threaded provider would.
+- A call that goes to the UI thread is answered only while that thread
+  pumps messages: during `Wait` or `Poll` (`window/uithread.go` parks
+  it on a Go channel between them). `PollTimeout` with a frame due or
+  events queued makes one pass and returns, and a client makes its
+  calls one after another, so a program that draws all the time may
+  answer slowly. A program that stops polling leaves the client
+  waiting.
 - The providers keep their locking and use nothing that belongs to the
-  STA: a popup, a test or a later model may call them from elsewhere.
+  STA, since calls may come from other threads.
 
 `UiaRaise...` and `UiaDisconnectProvider` may now call back into the
 window's thread and wait for it. They run on the adapter thread, the UI
@@ -1659,7 +1664,7 @@ partial `uiautomationcore`; a Wine pass would be evidence, not proof.
 | # | Question | Fallback if the answer is no |
 |---|---|---|
 | 1 | ~~Does `UiaReturnRawElementProvider` work when the UI thread never initialized COM?~~ No longer applies: the window's UI thread is an STA for its lifetime (`comInit`, section 9.2). Gate A0 checks the STA case instead (13.1). | n/a |
-| 2 | Do free-threaded provider calls arrive and return correctly on UIA's threads, with Go callbacks? (radui is the outlier here, section 9.2. Answered at gate A0.) | `UseComThreading` and a single-threaded apartment on the UI thread (section 9.2); every provider call then waits for `Poll` |
+| 2 | Do provider calls on threads Go did not create arrive and return correctly, with Go callbacks? (radui is the outlier here, section 9.2. Answered at gate A0.) | n/a: gate A0 passed; `UseComThreading` was set later for Narrator (section 9.2) |
 | 3 | Do events raised from the adapter thread reach Narrator and NVDA? | raise from the UI thread: the hook also handles a private posted message and drains the queue there |
 | 4 | Does NVDA choose UIA for the window class `RaduiWindow`, and Narrator read it, with every `WM_GETOBJECT` forwarded unfiltered (section 3.3)? | answer only `UiaRootObjectId`, as Microsoft's sample does, and leave the rest to `DefWindowProc` |
 | 5 | Do the trampolines deliver the exact doubles on amd64? on 386 under WOW64 (no trampoline, word forms)? on arm64 if a machine exists? (Answered at gate A0.) | arm64 stays Experimental and says so |
@@ -1921,8 +1926,8 @@ Decided by the lead after the slice reviews (#51 comments 5919 and 5920,
 8. **A second Adapter in one process** shares the hook and the per-HWND
    roots; each window belongs to the adapter that last sent it a tree.
    Supported but untested by widget, which opens one.
-9. **Free-threaded is the road less travelled** (section 9.2). If gate
-   A0 fails on it, the fallback costs responsiveness, not a redesign.
+9. **`UseComThreading` ties answers to the event loop** (section 9.2).
+   A program that rarely polls answers a screen reader slowly.
 
 ## 15. Sources
 

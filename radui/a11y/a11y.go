@@ -46,8 +46,9 @@
 // windows made by package window: Options.Native must give each
 // window's HWND (window.Window.Native), and Open fails with an error
 // wrapping ErrUnsupported without it. UI Automation calls the adapter
-// on its own threads, which answer from the latest tree; requests come
-// back through OnRequest on a goroutine of the adapter's. Active is true
+// mostly on the window's UI thread, so a program that stops polling
+// leaves a screen reader waiting; answers come from the latest tree, and
+// requests come back through OnRequest on a goroutine of the adapter's. Active is true
 // once a UI Automation client asked for a window or listens for events,
 // or when RADUI_A11Y forces it. Served: names, control types, states,
 // bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue,

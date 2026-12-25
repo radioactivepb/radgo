@@ -249,7 +249,7 @@ On Linux h.ID names the desktop file (any installed one, not only one from Handl
 func RegisterContext(ctx context.Context, app App, t Types) error
 ```
 
-RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, and nothing else changes; a group added for it carries a comment, so that UnregisterContext can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
+RegisterContext makes the program the default handler of the types. On Linux it writes (or updates) the program's desktop file under \~/.local/share/applications, a shared\-mime\-info package for file types with Patterns, and the defaults in \~/.config/mimeapps.list, then refreshes the desktop's caches when the tools are installed. In mimeapps.list the program goes first in each type's list, ahead of the earlier choice, also in the defaults listed under an alias of the type, and it is taken out of what was removed from the type under any name. Nothing else changes; a group added for it carries a comment, so that UnregisterContext can take it away again. That is best effort: a program that rewrites the file may drop the comment, and the empty group then stays. If mimeapps.list is a symbolic link, the file it points to is edited, and the link stays. If that file cannot be written, is marked read\-only, or lies in a folder that does not exist, nothing is changed there: the rest is still registered, and the error matches ErrDefaults, unless the program is the default already.
 
 The ID must be usable as a file name, schemes must follow RFC 3986 and MIME types be type/subtype: anything else is refused before a file is written.
 
@@ -513,7 +513,7 @@ func main() {
 func HandlersForFile(path string) ([]Handler, error)
 ```
 
-HandlersForFile returns Handlers for the type of the file at path, as sys/mimeinfo's TypeOfFile tells it (from its name and first bytes; "inode/directory" for a folder).
+HandlersForFile returns Handlers for the type of the file at path, as sys/mimeinfo's TypeOfFile tells it (from its name and first bytes; "inode/directory" for a folder). A symbolic link that leads to no file is an error.
 
 <details><summary>Example</summary>
 <p>

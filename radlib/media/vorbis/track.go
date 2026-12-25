@@ -151,6 +151,9 @@ func sameModes(v *pktdur.Vorbis, id ident, s *setup) bool {
 func (d *Reader) fetch() {
 	for {
 		p, err := d.dm.ReadPacket()
+		if err == nil {
+			d.gaps.Read(p.Pos, len(p.Data))
+		}
 		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
 			if te.Track == d.id {
 				d.aheadErr = fmt.Errorf("%w: %w", errDamaged, err)
@@ -371,6 +374,7 @@ func (d *Reader) SeekFrame(frame int64) error {
 		d.zero = d.zero0
 		d.known, d.off, d.n, d.silence = 0, 0, 0, 0
 		d.lost, d.resumed, d.pending, d.err = false, false, nil, nil
+		d.gaps.Reset()
 		d.fetch()
 		d.prime()
 		if d.aheadErr != nil && at > floor {

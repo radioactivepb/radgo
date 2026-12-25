@@ -82,7 +82,8 @@ type Options struct {
 
 	// Retry is the retry policy for network errors and transient
 	// statuses; nil means net/retry's defaults (10 attempts). The attempt
-	// count and elapsed time start over whenever an attempt wrote data.
+	// count and elapsed time start over whenever an attempt got further
+	// than any before it.
 	// MaxAttempts 1 turns retrying off.
 	Retry *retry.Options
 
@@ -166,9 +167,9 @@ type Result struct {
 // an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error
 // wrapping retry.ErrExhausted and the last failure when the retries ran
 // out, or one wrapping ctx.Err() when ctx ended. On error the target is
-// unchanged; a ".part" file holding data is kept for the next call to
-// resume, except after ErrTooLarge and ErrMismatch, and an empty one is
-// removed.
+// unchanged. A ".part" file is kept for the next call to resume when it
+// holds data and the server gave a validator to resume it with, and
+// removed otherwise, also after ErrTooLarge and ErrMismatch.
 func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error) {
 	if err := checkTarget(name); err != nil {
 		return nil, prefix(err)
@@ -224,6 +225,8 @@ type job struct {
 	part   *os.File
 	val    validator // of the bytes in part
 	off    int64     // bytes in part
+	from   int64     // the first byte the last request asked for
+	best   int64     // the most bytes part has held
 	total  int64     // -1 when unknown
 	header http.Header
 
@@ -271,7 +274,8 @@ func (j *job) maxSize() int64 {
 }
 
 // errAgain asks run for another attempt at once, without counting a
-// failure: ToDir found a ".part" file to resume after its first request.
+// failure: ToDir found a ".part" file to resume after its first request,
+// or a ".part" file was emptied because it cannot be resumed.
 var errAgain = errors.New("download: resume")
 
 func (j *job) run(ctx context.Context) (*Result, error) {
@@ -282,8 +286,8 @@ func (j *job) run(ctx context.Context) (*Result, error) {
 		}
 	}
 	b := retry.NewBackoff(j.opt.Retry)
+	j.best = j.off
 	for {
-		before := j.off
 		err := j.attempt(ctx)
 		if err == nil {
 			break
@@ -294,11 +298,14 @@ func (j *job) run(ctx context.Context) (*Result, error) {
 		if ctx.Err() != nil && !errors.Is(err, ctx.Err()) {
 			err = fmt.Errorf("%w: %w", ctx.Err(), err)
 		}
-		if j.off > before {
+		// Progress is getting further than before: a server that starts
+		// over each time does not keep the retries going.
+		if j.off > j.best {
+			j.best = j.off
 			b.Reset()
 		}
 		if werr := b.Wait(ctx, err); werr != nil {
-			if j.part != nil && j.off == 0 {
+			if j.part != nil && (j.off == 0 || !j.val.ok()) {
 				j.discard() // nothing worth resuming
 			}
 			return nil, prefix(werr)
@@ -491,8 +498,15 @@ func (j *job) request(ctx context.Context) (*http.Response, error) {
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Del("Range")
 	req.Header.Del("If-Range")
+	j.from = j.off
 	if j.off > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", j.off))
+		// With every byte there, ask for the last one again: the answer
+		// shows that the file is unchanged, where not every server says
+		// its size in a 416.
+		if j.off == j.total {
+			j.from--
+		}
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", j.from))
 		req.Header.Set("If-Range", j.val.ifRange())
 	}
 	return j.client().Do(req)
@@ -548,28 +562,34 @@ func (j *job) attempt(ctx context.Context) error {
 			return err
 		}
 	case http.StatusPartialContent:
-		start, end, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if !ok || j.off == 0 || start != j.off || (size >= 0 && end != size-1) {
-			// Not the range asked for: start over on the next attempt.
-			if err := j.truncate(); err != nil {
-				return err
-			}
+		if j.off == 0 {
 			return errors.New("download: server sent a range that was not asked for")
+		}
+		start, end, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if !ok || start != j.from || (size >= 0 && end != size-1) ||
+			(size >= 0 && j.val.length >= 0 && size != j.val.length) || j.val.conflicts(resp) {
+			return j.startOver() // not the rest of the file we have part of
+		}
+		if j.from < j.off { // asked only whether the file is unchanged
+			if size != j.off {
+				return j.startOver()
+			}
+			return nil
 		}
 		j.total = size
 	case http.StatusRequestedRangeNotSatisfiable:
 		// If-Range matched, so the file is unchanged, but it holds no
 		// bytes past ours: the ".part" file is complete if its size is
 		// the file's.
+		if j.off == 0 {
+			return errors.New("download: server refused the range")
+		}
 		_, _, size, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if ok && j.off > 0 && size == j.off {
+		if ok && size == j.off {
 			j.total = size
 			return nil
 		}
-		if err := j.truncate(); err != nil {
-			return err
-		}
-		return errors.New("download: server refused the range")
+		return j.startOver()
 	default:
 		return retry.Permanent(&StatusError{StatusCode: resp.StatusCode, Status: resp.Status})
 	}
@@ -578,6 +598,14 @@ func (j *job) attempt(ctx context.Context) error {
 		return j.tooLarge()
 	}
 	return j.copy(ctx, resp.Body, max)
+}
+
+// startOver empties the ".part" file and asks for the whole file at once.
+func (j *job) startOver() error {
+	if err := j.truncate(); err != nil {
+		return err
+	}
+	return errAgain
 }
 
 func (j *job) tooLarge() error {
@@ -594,6 +622,9 @@ func (j *job) discard() {
 
 func (j *job) saveValidator(resp *http.Response) error {
 	j.val = validatorOf(resp)
+	if !strongDate(resp.Header) {
+		j.val.lastModified = ""
+	}
 	j.val.source = sourceOf(j.url)
 	if !j.val.ok() {
 		err := os.Remove(j.name + MetaSuffix)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
 // A lost card is opened again so many times, unless it worked for a good
@@ -23,6 +24,17 @@ const (
 // there can be many windows, and all of them would use up the reopenings at
 // once.
 const crashPause = 4 * time.Second
+
+// A card that isn't there is asked for again as long as anyone wants it, with
+// pauses that grow from crashPause to this one.
+const longestPause = time.Minute
+
+// awayError is why a card can't be had now, though nothing is wrong with it:
+// Windows updates its driver, for example. It is a [render.ErrBusy].
+type awayError struct{ error }
+
+func (e awayError) Unwrap() error      { return e.error }
+func (e awayError) Is(also error) bool { return also == render.ErrBusy }
 
 // cards are the graphics cards that a Renderer has open. Its displays share
 // them, one for each window.App, which can be on different goroutines. Each has a
@@ -39,8 +51,10 @@ type slot struct {
 	opening *opening    // or nil
 	opens   int         // since it was last closed without being lost
 	opened  time.Time
-	failure error     // of the last opening, if it was a passing one
-	failed  time.Time // when that was
+	failure error         // of the last opening, if it was a passing one
+	failed  time.Time     // when that was
+	pause   time.Duration // from then on
+	missed  int           // openings in a row that found the card away
 }
 
 // openedCard is a card that displays use.
@@ -53,6 +67,7 @@ type openedCard struct {
 
 // opening is a card that is being opened.
 type opening struct {
+	before  time.Time // the slot's opened
 	waiting map[*display]struct{}
 	card    *openedCard // when it is there; each display in waiting is a user
 	err     error
@@ -86,12 +101,12 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 			}
 			return nil, nil, unsupported(err)
 		}
-		if s.failure != nil && time.Since(s.failed) < crashPause {
+		if s.failure != nil && time.Since(s.failed) < s.pause {
 			return nil, nil, s.failure
 		}
+		s.opening = &opening{before: s.opened, waiting: map[*display]struct{}{}}
 		s.opened = time.Now()
 		s.opens++
-		s.opening = &opening{waiting: map[*display]struct{}{}}
 		go c.run(s, s.opening, number, openCard)
 	}
 	s.opening.waiting[d] = struct{}{}
@@ -101,14 +116,26 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 // run opens a card for those that wait for it.
 func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (device.Device, error)) {
 	d, err := open(number)
+	gone := err != nil && away(err)
+	if gone {
+		err = awayError{err}
+	}
 	c.mu.Lock()
 	s.opening, s.failure, o.err = nil, nil, err
+	s.pause = crashPause
+	if gone {
+		s.pause = min(crashPause<<min(s.missed, 10), longestPause)
+		s.missed++
+	} else {
+		s.missed = 0
+	}
 	alone := false
 	if err != nil {
 		if passing(err) {
 			s.failure, s.failed = err, time.Now()
-		} else {
-			s.opens-- // it wasn't lost
+		}
+		if gone || !passing(err) {
+			s.opens, s.opened = s.opens-1, o.before // it wasn't lost
 		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}

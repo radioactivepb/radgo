@@ -136,6 +136,9 @@ func TestDisplaysNoCard(t *testing.T) {
 // A driver that crashes while the card is opened is one more loss, no reason
 // to give the card up for good (#373).
 func TestDisplaysCrashWhileOpening(t *testing.T) {
+	if errCrash == nil {
+		t.Skip("a driver that fails ends the app here")
+	}
 	a := newFixture(t, 1)
 	b := a.another()
 	real := openCard
@@ -185,17 +188,82 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	b.d.Close()
 }
 
-// rested makes the last crash one that was some time ago.
+// A card that is away, as while Windows updates its driver, isn't given up
+// however long that takes, but asked for less often (#511).
+func TestDisplaysCardAway(t *testing.T) {
+	a := newFixture(t, 1)
+	b := a.another()
+	defer b.d.Close()
+	x := a.window(render.WindowOptions{})
+	kill(t, x.card.Device)
+	x.Close()
+	opened := a.slot().opened
+
+	real := openCard
+	defer func() { openCard = real }()
+	tries := make(chan struct{})
+	openCard = func(uint64) (device.Device, error) {
+		<-tries // NewWindow has returned
+		return nil, fmt.Errorf("gone: %w", errAway)
+	}
+	refused := func(f *fixture) {
+		t.Helper()
+		w, err := f.newWindow(render.WindowOptions{})
+		if w != nil || !errors.Is(err, errAway) || errors.Is(err, render.ErrUnsupported) {
+			t.Fatalf("NewWindow = %v, %v", w, err)
+		}
+		if !errors.Is(err, render.ErrBusy) { // or the window counts it as a failure
+			t.Fatalf("%v isn't an ErrBusy", err)
+		}
+	}
+	for i := range 20 {
+		if w, err := a.newWindow(render.WindowOptions{}); w != nil || err != nil {
+			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
+		}
+		tries <- struct{}{}
+		a.wait()
+		refused(a)
+		refused(b) // without another try, for which nobody would wait
+		s := a.slot()
+		if want := min(crashPause<<min(i, 6), longestPause); s.pause != want {
+			t.Errorf("%d: a pause of %v, want %v", i, s.pause, want)
+		}
+		rested(a)
+	}
+	if s := a.slot(); s.opens != 1 || s.opened != opened {
+		t.Errorf("counts as opened %d times, %v later", s.opens, s.opened.Sub(opened))
+	}
+	openCard = real
+	x = a.window(render.WindowOptions{}) // the card is back
+	y := b.window(render.WindowOptions{})
+	if x.card != y.card || a.slot().missed != 0 {
+		t.Errorf("two cards, or still away: %+v", a.slot())
+	}
+	x.Close()
+	y.Close()
+}
+
+// slot returns a copy of the only slot.
+func (f *fixture) slot() slot {
+	f.d.cards.mu.Lock()
+	defer f.d.cards.mu.Unlock()
+	return *f.d.cards.slots[f.d.number]
+}
+
+// rested makes the last failure one that was some time ago.
 func rested(f *fixture) {
 	f.d.cards.mu.Lock()
 	defer f.d.cards.mu.Unlock()
 	for _, s := range f.d.cards.slots {
-		s.failed = s.failed.Add(-crashPause)
+		s.failed = s.failed.Add(-s.pause)
 	}
 }
 
 // A driver that crashes each time is given up.
 func TestDisplaysCrashAlways(t *testing.T) {
+	if errCrash == nil {
+		t.Skip("a driver that fails ends the app here")
+	}
 	a := newFixture(t, 1)
 	real := openCard
 	defer func() { openCard = real }()

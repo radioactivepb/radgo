@@ -95,12 +95,18 @@ func Open(o Options) (*Device, error) {
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	err = d.open(o)
 	if err == nil {
-		err = d.setup()
+		if err = d.setup(); err != nil {
+			// If the card was lost meanwhile, that says why.
+			if gone := d.dev.try("the graphics card is gone", devGetRemovedReason); gone != nil {
+				err = gone
+			}
+		}
 	}
 	if err != nil {
 		d.Close()
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}
+	hadCard.Store(true)
 	return d, nil
 }
 
@@ -128,7 +134,6 @@ func (d *Device) open(o Options) error {
 			if err = d.create(a, driverUnknown, o.Log != nil); err == nil {
 				a.release()
 				d.info.Name = name
-				hadCard.Store(true)
 				return nil
 			}
 		}
@@ -142,9 +147,9 @@ func (d *Device) open(o Options) error {
 		return d.create(0, driverWARP, o.Log != nil)
 	}
 	if failed == nil {
-		failed = errNoCard
+		failed = ErrNoCard
 		if o.Name != "" {
-			failed = fmt.Errorf("%w with %q in its name", errNoCard, o.Name)
+			failed = fmt.Errorf("%w with %q in its name", ErrNoCard, o.Name)
 		}
 	}
 	return failed

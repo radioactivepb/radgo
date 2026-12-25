@@ -36,7 +36,7 @@
 // with internal/svgsuite, whose README.md has the results and the
 // differences that are left:
 //
-//   - resvg: 1,755 of 1,854 tests match its reference images
+//   - resvg: 1,754 of 1,854 tests match its reference images
 //     (testdata/resvg-pass.txt), and most of the others match Chrome
 //     instead or need what is listed as not supported.
 //   - The W3C's tests (web-platform-tests) that need no script: 704 of

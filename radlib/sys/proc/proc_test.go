@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// procHelperModes holds the helper modes of a single system.
+var procHelperModes = map[string]func(){}
+
 // procHelper runs a helper mode, and prints one line once it is set up
 // ("ready", or the PIDs of the helpers it started):
 //
@@ -51,6 +54,8 @@ func TestMain(m *testing.M) {
 //	               print its PID, wait
 //	orphan:MODE    start one helper in MODE, print its PID, exit at once
 //	               (the helper is reparented but stays in the group)
+//
+// and the modes in procHelperModes.
 func procHelper(mode string) {
 	go func() {
 		time.Sleep(procHelperLife)
@@ -125,6 +130,8 @@ func procHelper(mode string) {
 			go c.Wait()
 		}
 		fmt.Println(strings.Join(pids, " "))
+	case procHelperModes[mode] != nil:
+		procHelperModes[mode]()
 	default:
 		os.Exit(2)
 	}

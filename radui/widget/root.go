@@ -562,6 +562,8 @@ type Root struct {
 	// stringsHooks run after SetStrings (a DocumentController's title).
 	stringsHooks []stringsHook
 	dir          Direction // SetDirection; DirInherit means DirLTR
+
+	wizards []*Wizard // attached, for syncWizards
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be
@@ -2272,6 +2274,7 @@ func (r *Root) Frame() error {
 	if !pending {
 		r.runAnims(now)
 	}
+	r.syncWizards() // after what the app ran, before the layout
 	// Window.Hide closes the popups of a window. Without a layout, their
 	// layers would stay unseen after Show, and still take input.
 	for _, l := range r.layers {

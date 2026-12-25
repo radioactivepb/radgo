@@ -192,3 +192,44 @@ func countKinds(sh []Shape) map[Kind]int {
 	}
 	return n
 }
+
+// Strokes 1 px wide in a drawing of wider ones are traced too, dimension
+// lines and hatching among walls, where they were lost with no error. Short
+// hairs are still noise (noise_test.go).
+func TestTrace1pxAmongWider(t *testing.T) {
+	for _, sw := range []float64{3, 4, 5} {
+		g := blank(400, 300)
+		for x := 40.5; x < 380; x += 80 {
+			inkSeg(g, Point{x, 20.5}, Point{x, 280.5}, sw)
+		}
+		for y := 60; y < 260; y += 20 { // from the first wide stroke to the last
+			for x := 40; x < 360; x++ {
+				g.Pix[y*g.Stride+x] = 0
+			}
+		}
+		for y := 65; y < 240; y += 20 { // free, sloping
+			for x := range 28 {
+				g.Pix[(y+x/4)*g.Stride+48+x] = 0
+			}
+		}
+		res, err := Trace(g, &Options{StrokeWidth: sw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		level, sloping := 0.0, 0
+		for _, s := range res.Shapes {
+			dx, dy := math.Abs(s.P0.X-s.P1.X), math.Abs(s.P0.Y-s.P1.Y)
+			switch {
+			case s.Kind != Line:
+				t.Errorf("stroke width %g: %v", sw, s)
+			case dy < 0.5:
+				level += dx
+			case dx > 0.5:
+				sloping++
+			}
+		}
+		if level < 3150 || sloping != 9 {
+			t.Errorf("stroke width %g: %.0f px of the ten level lines of 320, and %d of 9 sloping ones: %s", sw, level, sloping, describe(res.Shapes))
+		}
+	}
+}

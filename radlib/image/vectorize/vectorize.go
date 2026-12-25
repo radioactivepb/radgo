@@ -211,7 +211,7 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		o.MinLength = 2 * sw
 	}
 	ink0 := append([]uint8(nil), bm...)
-	smooth(bm, W, H, sw < thinStroke)
+	smooth(bm, W, H, sw)
 	dt := distance(bm, W, H)
 	dots := findDots(bm, dt, W, H, sw)
 	rings := findRings(bm, W, H, sw)
@@ -478,30 +478,87 @@ const thinStroke = 1.5
 
 // smooth applies one pass of a 3x3 majority filter, which removes the
 // single-pixel bumps, hairs and salt that would become spurs after
-// thinning. When keepBridges is set (the drawing's stroke width is
-// under thinStroke) it also keeps an ink pixel whose ink neighbours
+// thinning. Where the drawing's stroke width sw is under thinStroke it
+// also keeps an ink pixel whose ink neighbours
 // fall into two or more separate runs around it: removing that pixel
 // could cut the ink in two. Every pixel of a stroke 1 px wide is such a
 // pixel (it has only two ink neighbours, so the plain filter erased
 // 1 px strokes entirely, issue #100). On wider strokes the exemption
 // stays off, because the middle pixels of a 1 px noise hair bridge too:
 // kept, the hair becomes a spur whose junction cuts the stroke, and
-// salt touching a stroke becomes short lines (review of #100). So a
-// drawing that mixes 1 px strokes with wider ones still loses its 1 px
-// strokes. A 1 px stroke's end pixels still go, one per end; extendEnds
+// salt touching a stroke becomes short lines (review of #100). There only
+// long ones are kept (see keepHairs): the 1 px strokes of a drawing that has
+// wider ones too. A 1 px stroke's end pixels still go, one per end; extendEnds
 // carries the traced ends back to the ink.
-func smooth(bm []uint8, w, h int, keepBridges bool) {
+func smooth(bm []uint8, w, h int, sw float64) {
 	out := make([]uint8, len(bm))
+	keepBridges := sw < thinStroke
+	var hairs []int
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			i := y*w + x
 			n := bm[i-w-1] + bm[i-w] + bm[i-w+1] + bm[i-1] + bm[i] + bm[i+1] + bm[i+w-1] + bm[i+w] + bm[i+w+1]
 			if n >= 5 || keepBridges && bm[i] != 0 && bridges(bm, w, i) {
 				out[i] = 1
+			} else if !keepBridges && bm[i] != 0 {
+				hairs = append(hairs, i)
 			}
 		}
 	}
+	keepHairs(bm, out, w, hairs, max(hairLeast, hairSW*sw))
 	copy(bm, out)
+}
+
+// Limits for keepHairs: a stroke 1 px wide is at least hairSW stroke widths
+// and hairLeast pixels long, and noise is shorter.
+const (
+	hairSW    = 2.5
+	hairLeast = 7.0
+)
+
+// keepHairs puts the strokes 1 px wide back into out, which smooth took out of
+// the drawing bm: of the pixels hairs, those that hang together over at least
+// least pixels each bridge two runs of ink.
+func keepHairs(bm, out []uint8, w int, hairs []int, least float64) {
+	if len(hairs) == 0 {
+		return
+	}
+	const hair = 2
+	for _, i := range hairs {
+		out[i] = hair
+	}
+	var piece []int
+	for _, i := range hairs {
+		if out[i] != hair {
+			continue
+		}
+		piece = append(piece[:0], i)
+		out[i] = 0
+		x0, x1, y0, y1 := i%w, i%w, i/w, i/w
+		for k := 0; k < len(piece); k++ {
+			p := piece[k]
+			x0, x1, y0, y1 = min(x0, p%w), max(x1, p%w), min(y0, p/w), max(y1, p/w)
+			for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
+				if out[q] == hair {
+					out[q] = 0
+					piece = append(piece, q)
+				}
+			}
+		}
+		if float64(max(x1-x0, y1-y0)) < least {
+			continue
+		}
+		for _, p := range piece {
+			if bridges(bm, w, p) {
+				bm[p] |= 2
+			}
+		}
+	}
+	for _, i := range hairs {
+		if bm[i]&2 != 0 {
+			out[i] = 1
+		}
+	}
 }
 
 // bridges reports whether the ink 8-neighbours of pixel i form two or

@@ -86,6 +86,10 @@ func normalize(d *drawing.Drawing) {
 		}
 		switch t := e.(type) {
 		case *drawing.Text:
+			// Write takes a style that is not listed for Standard.
+			if !slices.ContainsFunc(d.TextStyles, func(ts drawing.TextStyle) bool { return key(ts.Name) == key(t.TextStyle) }) {
+				t.TextStyle = ""
+			}
 			if t.WidthScale == 0 {
 				t.WidthScale = 1
 			}

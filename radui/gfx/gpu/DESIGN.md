@@ -64,9 +64,15 @@ nothing above it knows of the helper.
   pipes.** The app makes the memory, so it never waits for the helper to get
   more. The helper has the card read it directly if the driver can
   (`device.Importer`), or copies it.
-- **The app doesn't wait for a frame.** `Submit` sends it off, and two
-  answers come later: that the driver has taken it, and that it is drawn. An
-  error in between counts as the loss of the card. The app does wait where it
+- **The app doesn't wait for a frame.** `Submit` sends it off, and the answer
+  comes later: that the driver has taken it, and how many frames the card has
+  drawn by then. An error in between counts as the loss of the card.
+- **The helper waits for the card only when the app asks**, which it does when
+  it can't go on before a frame is drawn, and a moment after the last one.
+  A thread that waits in the system for each frame cost three times as much
+  processor time as the rest of the helper, because Go's runtime then looks
+  after it every 20 µs.
+- **Some orders are waited for.** The app does wait where it
   needs an answer: up to a second for a new texture or chain, up to 100 ms
   for the first picture of a new size, and for pixels that it reads. After
   one wait was in vain the next ones aren't tried until the helper says

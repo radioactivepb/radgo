@@ -139,7 +139,14 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
+		d := s.prompt
 		s.promptStarts(strings.Contains(string(data), ";redraw=0"))
+		if d.copyBurst && !d.moved && d.at == s.prompt.at && d.copyTo == d.at.Line && s.drawn(d.copyTo, 1) == 0 {
+			// Nothing has come since promptClears but this mark, which
+			// is in the prompt: the drawing it waits for starts here.
+			p := &s.prompt
+			p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = d.copyFrom, d.copyTo, d.copyLen, true
+		}
 		s.prompt.marked = true
 	default:
 		return

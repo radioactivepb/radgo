@@ -117,11 +117,7 @@ func TestPromptMarkTallLine(t *testing.T) {
 		s := NewScreen(20, 6, &Options{Scrollback: 100})
 		s.Write([]byte("before\r\n" + olderCmd + a[0] + pasteOn + a[1] + drawn))
 		line := strings.Repeat("0123456789", 14)
-		draws := 5
-		if a[1] != "" {
-			draws = 1 // with A in it each more leaves a copy of its top in the history
-		}
-		for i := range draws {
+		for i := range 5 {
 			s.Write([]byte(ctrlL + a[1] + drawn + line[:120+i]))
 		}
 		m := s.PromptMarks(s.FirstLine(), s.LastLine())

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,7 +23,8 @@ const MaxInheritDepth = 16
 // next lookup checks the directories' modification times again.
 const CheckInterval = 5 * time.Second
 
-// DefaultMaxFileSize is the largest icon file Load reads, in bytes.
+// DefaultMaxFileSize is the largest icon file Load reads, in bytes,
+// unless Theme.MaxFileSize says otherwise.
 const DefaultMaxFileSize = 8 << 20
 
 const (
@@ -36,7 +38,7 @@ const (
 var (
 	// ErrNotFound reports an icon that no theme on the path has.
 	ErrNotFound = errors.New("icontheme: icon not found")
-	// ErrTooLarge reports an icon file over DefaultMaxFileSize.
+	// ErrTooLarge reports an icon file over Theme.MaxFileSize.
 	ErrTooLarge = errors.New("icontheme: file too large")
 )
 
@@ -87,6 +89,9 @@ type Theme struct {
 	// Path lists the directories that hold themes; nil means
 	// SearchPath() at the first lookup.
 	Path []string
+	// MaxFileSize is the largest icon file Load reads, in bytes. Zero
+	// or negative means DefaultMaxFileSize.
+	MaxFileSize int64
 
 	mu sync.Mutex
 	c  *cache
@@ -145,7 +150,7 @@ func (t *Theme) FindAny(names []string, size, scale int) (string, error) {
 
 // Load finds the icon called name (see Find) and returns its contents and
 // path; the path's extension (.png, .svg or .xpm) tells the format. A
-// file over DefaultMaxFileSize gives an error wrapping ErrTooLarge.
+// file over MaxFileSize gives an error wrapping ErrTooLarge.
 func (t *Theme) Load(name string, size, scale int) (data []byte, path string, err error) {
 	path, err = t.Find(name, size, scale)
 	if err != nil {
@@ -156,11 +161,16 @@ func (t *Theme) Load(name string, size, scale int) (data []byte, path string, er
 		return nil, "", fmt.Errorf("icontheme: %w", err)
 	}
 	defer f.Close()
-	data, err = io.ReadAll(io.LimitReader(f, DefaultMaxFileSize+1))
+	max := t.MaxFileSize
+	if max <= 0 {
+		max = DefaultMaxFileSize
+	}
+	max = min(max, math.MaxInt64-1) // max+1 below
+	data, err = io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("icontheme: %w", err)
 	}
-	if len(data) > DefaultMaxFileSize {
+	if int64(len(data)) > max {
 		return nil, "", fmt.Errorf("%w: %s", ErrTooLarge, path)
 	}
 	return data, path, nil
@@ -502,8 +512,8 @@ func (c *cache) findHelper(names []string, size, scale int, theme string, seen m
 // lookup is the specification's LookupIcon: an exact match first, else
 // the closest size. Unlike the specification, and like GTK and KDE, the
 // closest size is first looked for among the directories whose icons need
-// no enlarging: a larger icon shrunk looks better than a smaller one
-// stretched, even when the smaller one is nearer.
+// no enlarging (see fits): a larger icon shrunk looks better than a
+// smaller one stretched, even when the smaller one is nearer.
 func (c *cache) lookup(ix *index, theme, name string, size, scale int) (string, bool) {
 	for i := range ix.subdirs {
 		s := &ix.subdirs[i]
@@ -529,28 +539,31 @@ func (c *cache) lookup(ix *index, theme, name string, size, scale int) (string, 
 }
 
 // beats reports whether s is taken over t, listed before it, when no
-// directory matches exactly: one whose icons need no enlarging, then one
-// made for the wanted number of pixels, then, among
-// larger ones, one that is not for a higher scale than wanted (its icons
-// are drawn for a smaller size), then the nearer one, then one of the wanted scale, then one whose Size is at
-// least the wanted size. Otherwise the one listed first stays.
+// directory matches exactly: one that fits (see fits), then the nearer
+// one, then one of the wanted scale, then one whose Size is at least the
+// wanted size. Otherwise the one listed first stays.
 func (s *subdir) beats(t *subdir, size, scale int) bool {
-	want := size * scale
-	up := s.largest() < want
-	if tup := t.largest() < want; up != tup {
-		return tup
-	}
-	if high, thigh := s.scale > scale, t.scale > scale; !up && high != thigh {
-		return thigh
+	if fit := s.fits(size, scale); fit != t.fits(size, scale) {
+		return fit
 	}
 	d, td := s.distance(size, scale), t.distance(size, scale)
 	if d != td {
 		return d < td
 	}
+	if d == 0 {
+		return false
+	}
 	if (s.scale == scale) != (t.scale == scale) {
 		return s.scale == scale
 	}
 	return s.size >= size && t.size < size
+}
+
+// fits reports whether the directory's icons serve the wanted size without
+// being enlarged: they have as many pixels, and are not for a higher scale
+// than wanted (a 16@2 icon has 32 pixels but the drawing of a 16 one).
+func (s *subdir) fits(size, scale int) bool {
+	return s.scale <= scale && s.largest() >= size*scale
 }
 
 // largest is the most device pixels the directory's icons are meant for.

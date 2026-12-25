@@ -27,7 +27,7 @@ func TestListMemory(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	l := list()
 	runtime.ReadMemStats(&after)
-	const once, each = 8 << 20, 128 << 10 // Windows wants 64 KiB for a path
+	const once, each = 8 << 20, 32 << 10
 	if got := after.TotalAlloc - before.TotalAlloc; got > once+each*uint64(len(l)) {
 		t.Errorf("a list of %d processes used %d KiB", len(l), got>>10)
 	}

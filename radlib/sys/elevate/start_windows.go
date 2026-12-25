@@ -95,16 +95,12 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 		// The prompt cannot be taken down. Until it ends, the path stays
 		// held and the pipes stay ours, so nobody else can take their
 		// names (the helper may still connect, but nothing reads or
-		// writes them); then the process, if any, is stopped.
+		// writes them); then letGo stops the process, if any.
 		heldOwned, pipesOwned = false, false
 		pipes.cancel()
 		go func() {
-			if r := <-res; r.proc != 0 {
-				syscall.TerminateProcess(r.proc, 1)
-				syscall.CloseHandle(r.proc)
-			}
-			pipes.close()
-			held.close()
+			r := <-res
+			letGo(r.proc, pipes, held)
 		}()
 		return nil, ctx.Err()
 	}
@@ -120,7 +116,12 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	proc := sr.proc
 	procOwned := true
 	defer func() {
-		if procOwned {
+		switch {
+		case procOwned && pipesOwned:
+			// The helper may not have opened the pipes yet.
+			heldOwned, pipesOwned = false, false
+			go letGo(proc, pipes, held)
+		case procOwned:
 			syscall.TerminateProcess(proc, 1)
 			syscall.CloseHandle(proc)
 		}
@@ -202,6 +203,27 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	}
 	procOwned = false
 	return r.h, nil
+}
+
+// letGo gives up on a helper that was started, proc (0 for none), and
+// then closes the pipes and the held path. Windows may refuse to let this
+// process stop an elevated one, and the helper serves whoever answers at
+// the pipe names it was given. So the names stay taken until it has
+// exited or has opened both pipes: then it finds them closed and ends.
+func letGo(proc syscall.Handle, pipes *pipeSet, held *heldPath) {
+	if proc != 0 {
+		syscall.TerminateProcess(proc, 1)
+		pid := win32.GetProcessId(win32.Handle(proc))
+		for !pipes.openedBy(pid) {
+			if _, ok := exited(proc); ok {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		syscall.CloseHandle(proc)
+	}
+	pipes.close()
+	held.close()
 }
 
 // exited reports a process's exit code once it has exited.
@@ -531,6 +553,16 @@ func (ps *pipeSet) connected() bool {
 		}
 	}
 	return all && ps.err == nil
+}
+
+// openedBy reports whether process pid is the client of both pipes.
+func (ps *pipeSet) openedBy(pid uint32) bool {
+	for _, l := range ps.l {
+		if c, err := win32.GetNamedPipeClientProcessId(win32.Handle(l.h)); err != nil || c != pid {
+			return false
+		}
+	}
+	return true
 }
 
 // cancel stops the pending connects; the pipes stay ours (and their

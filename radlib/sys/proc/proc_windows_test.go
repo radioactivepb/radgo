@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -102,31 +104,50 @@ func TestProcEndConsoleWindow(t *testing.T) {
 
 // What a program in a console of its own started goes on when End ends the
 // program, although Windows names the program as the owner of the console's
-// window.
+// window. The program is started by conhost.exe itself, which gives it a
+// classic console with a window whatever the default terminal is.
 func TestProcEndKeepsConsole(t *testing.T) {
-	const createNewConsole = 0x00000010
-	cmd := procHelperCmd("tree:1:sleep")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNewConsole}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := filepath.Join(t.TempDir(), "pids")
+	helper := procHelperCmd("tree:1:sleep")
+	host := filepath.Join(os.Getenv("SystemRoot"), "System32", "conhost.exe")
+	cmd := exec.Command(host, helper.Args...)
+	cmd.Env = append(helper.Env, procHelperOutEnv+"="+file)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	kid, err := Find(procReadPIDs(t, out)[0])
+	// The file's lines: the program's PID, then that of the one it started.
+	var pids []int
+	for until := time.Now().Add(20 * time.Second); len(pids) < 2; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatalf("the program in conhost.exe did not report: %v", pids)
+		}
+		data, _ := os.ReadFile(file)
+		pids = pids[:0]
+		if strings.Count(string(data), "\n") < 2 {
+			continue
+		}
+		for _, f := range strings.Fields(string(data)) {
+			n, err := strconv.Atoi(f)
+			if err != nil {
+				t.Fatalf("the program said %q", data)
+			}
+			pids = append(pids, n)
+		}
+	}
+	kid, err := Find(pids[1])
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { End(context.Background(), kid, 0) })
-	p, err := Find(cmd.Process.Pid)
+	p, err := Find(pids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	for until := time.Now().Add(3 * time.Second); !ownsConsoleWindow(p.PID); time.Sleep(50 * time.Millisecond) {
+	t.Cleanup(func() { End(context.Background(), p, 0) })
+	for until := time.Now().Add(10 * time.Second); !ownsConsoleWindow(p.PID); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(until) {
-			t.Skip("no visible console window here (Windows Terminal is the default, or no desktop)")
+			t.Fatal("conhost.exe gave the program no visible console window")
 		}
 	}
 	if err := End(procContext(t), p, time.Second); err != nil {

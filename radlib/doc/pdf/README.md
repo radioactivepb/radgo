@@ -195,6 +195,7 @@ Quarterly report
 - [type Dest](<#Dest>)
 - [type Dict](<#Dict>)
   - [func (d Dict) Type() Name](<#Dict.Type>)
+- [type FilterStage](<#FilterStage>)
 - [type Font](<#Font>)
   - [func (f \*Font) Ascent(size float64) float64](<#Font.Ascent>)
   - [func (f \*Font) Descent(size float64) float64](<#Font.Descent>)
@@ -229,6 +230,7 @@ Quarterly report
   - [func (p \*Page) Size() (w, h float64)](<#Page.Size>)
   - [func (p \*Page) Text() (string, error)](<#Page.Text>)
 - [type Perm](<#Perm>)
+- [type ReadOptions](<#ReadOptions>)
 - [type Reader](<#Reader>)
   - [func Open(ra io.ReaderAt, size int64, opt \*Options) (\*Reader, error)](<#Open>)
   - [func OpenFile(name string, opt \*Options) (\*Reader, error)](<#OpenFile>)
@@ -249,6 +251,7 @@ Quarterly report
   - [func (r \*Reader) Permissions() Perm](<#Reader.Permissions>)
   - [func (r \*Reader) RawStream(s \*Stream) ([]byte, error)](<#Reader.RawStream>)
   - [func (r \*Reader) ReadStream(s \*Stream) ([]byte, error)](<#Reader.ReadStream>)
+  - [func (r \*Reader) ReadStreamInfo(s \*Stream, opt \*ReadOptions) ([]byte, StreamInfo, error)](<#Reader.ReadStreamInfo>)
   - [func (r \*Reader) RectOf(o Object) (Rect, bool)](<#Reader.RectOf>)
   - [func (r \*Reader) Repaired() bool](<#Reader.Repaired>)
   - [func (r \*Reader) Resolve(o Object) Object](<#Reader.Resolve>)
@@ -266,6 +269,7 @@ Quarterly report
   - [func (s Size) Landscape() Size](<#Size.Landscape>)
 - [type StandardFont](<#StandardFont>)
 - [type Stream](<#Stream>)
+- [type StreamInfo](<#StreamInfo>)
 - [type String](<#String>)
 - [type UnsupportedFilterError](<#UnsupportedFilterError>)
   - [func (e \*UnsupportedFilterError) Error() string](<#UnsupportedFilterError.Error>)
@@ -351,7 +355,7 @@ var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 var ErrPassword = errors.New("pdf: wrong password")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize, when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize (or the MaxStreamSize of an ImageOptions or ReadOptions that sets one), when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
 
 ```go
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
@@ -863,6 +867,44 @@ func (d Dict) Type() Name
 
 Type returns the dictionary's /Type entry, or "".
 
+<a name="FilterStage"></a>
+## type FilterStage
+
+FilterStage is one filter's part of a read.
+
+```go
+type FilterStage struct {
+    // Filter is the filter's full name, also where the stream has the
+    // abbreviation of an inline image.
+    Filter Name
+    // In is the length of what the filter read: for the first one, the
+    // stored data after decryption.
+    In  int64
+    // Out is the length of the filter's output, after its predictor. It
+    // counts output that a failing filter threw away (rows of a fax, data
+    // whose predictor was refused). For a filter stopped by a limit it is
+    // one byte past that limit. A FlateDecode that finds nothing it can use
+    // counts as 0.
+    Out int64
+    // Cut is set when the filter's data ends early: before the end mark
+    // its format has or, for a fax, before its rows (fewer than Rows, or
+    // than the image's Height where that is less or there is no Rows). The
+    // output may lack the rest. FlateDecode data that lacks only its
+    // checksum, or only its last, empty block after a flush, is not cut.
+    Cut bool
+    // Damaged is set when the filter's data holds something that is wrong,
+    // or its parameters cannot be right, so that the output may hold a
+    // wrong part or stop before the end. Not all damage can be told from
+    // the data, and how much of it is found may change: Cut and Damaged
+    // both false is no proof that the data is whole.
+    Damaged bool
+    // BadChecksum is set when FlateDecode data was decoded to its end but
+    // does not match its checksum. Some bytes may be wrong; some writers
+    // also get the checksum wrong. It is not set when there is none.
+    BadChecksum bool
+}
+```
+
 <a name="Font"></a>
 ## type Font
 
@@ -1000,6 +1042,14 @@ type ImageOptions struct {
     // is still an *image.Alpha. To get a soft mask by itself, decode the
     // stream that the image's /SMask entry refers to.
     NoMask bool
+
+    // MaxStreamSize stands for Options.MaxStreamSize for the streams of
+    // this image (its data, unpacked samples, masks, colour table and
+    // profile), so that a scan may be larger than the reader's limit
+    // allows other streams. Zero keeps the reader's. A negative value
+    // means no limit, for trusted files only, as in Options.
+    // Options.MaxDecodeTotal still applies.
+    MaxStreamSize int64
 }
 ```
 
@@ -1164,6 +1214,8 @@ type Options struct {
     // (MaxDecodeTotal still applies), for trusted files only: a stream of
     // a few KiB can then decode to more bytes than memory holds, and a
     // page can invoke one form until the CPU has decoded gigabytes.
+    // ImageOptions.MaxStreamSize sets another limit for one image, and
+    // ReadOptions.MaxStreamSize for one ReadStreamInfo.
     MaxStreamSize int64
 
     // MaxDecodeTotal bounds the bytes one pass over the whole document
@@ -1410,6 +1462,21 @@ const (
 )
 ```
 
+<a name="ReadOptions"></a>
+## type ReadOptions
+
+ReadOptions configure Reader.ReadStreamInfo. A nil \*ReadOptions means all defaults. Later versions may add fields.
+
+```go
+type ReadOptions struct {
+    // MaxStreamSize stands for Options.MaxStreamSize for this read: it
+    // bounds the stored data and what each filter writes. Zero keeps the
+    // reader's. A negative value means no limit, for trusted files only,
+    // as in Options. Options.MaxDecodeTotal still applies.
+    MaxStreamSize int64
+}
+```
+
 <a name="Reader"></a>
 ## type Reader
 
@@ -1520,7 +1587,7 @@ JPXDecode is not supported (\*UnsupportedFilterError). Neither are the colour sp
 
 image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. DecodeImage first rewrites such a JPEG, without loss, as a single scan without restart markers. Its samples count twice against Options.MaxDecodeTotal. A JPEG whose sampling factors add up to more than 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 
-The size of the unpacked samples counts against Options.MaxStreamSize and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total, one of a JBIG2 image as a byte more. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
+The size of the unpacked samples counts against Options.MaxStreamSize (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total, one of a JBIG2 image as a byte more. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
 
 <details><summary>Example</summary>
 <p>
@@ -1588,7 +1655,7 @@ Encrypted reports whether the file is encrypted. Strings and streams returned by
 func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error)
 ```
 
-ImageICC returns the ICC profile of an image's colour space, or of the base space of an Indexed one. It returns nil when there is none, or when a JPEG has another number of components than the colour space, which DecodeImage then does not use. Pass the profile with the result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for a CMYK image with a mask, decode with NoMask, since the mask makes DecodeImage convert it. A profile inside the JPEG itself is not looked for. Of opt, only Resources is used, as in DecodeImage. The errors are those of ReadStream and, for the colour space, of DecodeImage.
+ImageICC returns the ICC profile of an image's colour space, or of the base space of an Indexed one. It returns nil when there is none, or when a JPEG has another number of components than the colour space, which DecodeImage then does not use. Pass the profile with the result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for a CMYK image with a mask, decode with NoMask, since the mask makes DecodeImage convert it. A profile inside the JPEG itself is not looked for. Of opt, only Resources and MaxStreamSize are used, as in DecodeImage. The errors are those of ReadStream and, for the colour space, of DecodeImage.
 
 <a name="Reader.Info"></a>
 ### func (\*Reader) Info
@@ -1698,7 +1765,7 @@ RawStream returns the stream data as stored in the file: decrypted, but with no 
 func (r *Reader) ReadStream(s *Stream) ([]byte, error)
 ```
 
-ReadStream returns the stream data with every filter applied.
+ReadStream returns the stream data with every filter applied. ReadStreamInfo also says whether the data was cut short or damaged.
 
 <details><summary>Example</summary>
 <p>
@@ -1752,6 +1819,15 @@ FlateDecode true
 
 </p>
 </details>
+
+<a name="Reader.ReadStreamInfo"></a>
+### func (\*Reader) ReadStreamInfo
+
+```go
+func (r *Reader) ReadStreamInfo(s *Stream, opt *ReadOptions) ([]byte, StreamInfo, error)
+```
+
+ReadStreamInfo is ReadStream, and also says what each filter read and wrote and whether its data was cut short or damaged. A nil opt means the defaults, with which the data and the error are those of ReadStream; the StreamInfo is filled when the read fails too, as far as the read got, and on every call. Cut or damaged data is often no error: what comes before the damage is returned, as viewers show it.
 
 <a name="Reader.RectOf"></a>
 ### func (\*Reader) RectOf
@@ -1933,6 +2009,25 @@ type Stream struct {
     Dict Dict
     Ref  Ref // the object the stream belongs to; zero for inline images
     // contains filtered or unexported fields
+}
+```
+
+<a name="StreamInfo"></a>
+## type StreamInfo
+
+StreamInfo says what one read of a stream did. Later versions may add fields.
+
+```go
+type StreamInfo struct {
+    // Stored is the length of the data as stored, after decryption: what
+    // the first filter reads. It is 0 when the data could not be read or
+    // was past the limit.
+    Stored int64
+    // Stages has an entry for each filter that was run, in the order of
+    // the stream's Filter. A filter that failed is the last one. A Crypt
+    // filter and a closing image filter are not run and have none; a
+    // stream without filters has none either, and its data is as stored.
+    Stages []FilterStage
 }
 ```
 

@@ -142,7 +142,7 @@ func TestFilters(t *testing.T) {
 		// LZW example from the PDF specification (7.4.4.2).
 		{"LZWDecode", "\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01", "-----A---B"},
 	} {
-		got, err := applyFilter(c.name, nil, []byte(c.in), 1<<20)
+		got, err := applyFilter(c.name, nil, []byte(c.in), 1<<20, nil)
 		if err != nil || string(got) != c.want {
 			t.Errorf("%s(%q) = %q, %v; want %q", c.name, c.in, got, err, c.want)
 		}

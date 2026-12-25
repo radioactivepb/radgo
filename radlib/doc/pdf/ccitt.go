@@ -17,7 +17,10 @@ import (
 // separator before an inline image's EI, padding) are not read as rows. It
 // is too when Rows is less and EndOfBlock is true, since the end-of-block
 // code and not Rows then ends the data (table 11).
-func ccittDecode(data []byte, parms Dict, limit int64) ([]byte, error) {
+//
+// With stage not nil, rows that are cut or missing, and damaged rows that
+// were replaced, are noted there.
+func ccittDecode(data []byte, parms Dict, limit int64, stage *FilterStage) ([]byte, error) {
 	p := ccitt.Params{
 		K:                      intParm(parms, "K", 0),
 		Columns:                intParm(parms, "Columns", 1728),
@@ -36,7 +39,26 @@ func ccittDecode(data []byte, parms Dict, limit int64) ([]byte, error) {
 	if p.DamagedRowsBeforeError < 0 {
 		p.DamagedRowsBeforeError = 0
 	}
-	out, err := ccitt.Decode(data, p, limit)
+	out, cut, replaced, err := ccitt.DecodeDamage(data, p, limit)
+	if stage != nil {
+		// The rows promised: Rows, or the image's Height where that is
+		// less or there is no Rows.
+		want := rows
+		if h := intParm(parms, "Height", 0); h > 0 && (want == 0 || h < want) {
+			want = h
+		}
+		// Where all those are whole, a cut row after them is none: it is
+		// padding, as when the end-of-block code is missing.
+		short := false
+		if err == nil {
+			whole := len(out) / ((p.Columns-1)/8 + 1)
+			if cut {
+				whole--
+			}
+			short = whole < want || cut && want == 0
+		}
+		stage.Cut, stage.Damaged = short, replaced
+	}
 	switch {
 	case err == nil:
 		return out, nil

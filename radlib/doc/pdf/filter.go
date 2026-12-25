@@ -12,9 +12,10 @@ import (
 )
 
 // ErrTooLarge is wrapped by the error returned when a decoded stream
-// would exceed Options.MaxStreamSize, when a page's content, forms and
-// glyph procedures together would, and when a page passes one of the
-// interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
+// would exceed Options.MaxStreamSize (or the MaxStreamSize of an
+// ImageOptions or ReadOptions that sets one), when a page's content, forms and glyph procedures
+// together would, and when a page passes one of the interpreter's own caps
+// (see Page.Chars). ErrDecodeBudget wraps it.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
 
 // ErrDecodeBudget is returned for any stream once a pass over the
@@ -148,7 +149,9 @@ func (r *Reader) plan(s *Stream) streamPlan {
 	return p
 }
 
-func (r *Reader) rawData(p *streamPlan) ([]byte, error) {
+// rawData returns the stored data of p, decrypted, refusing more than max
+// bytes of it.
+func (r *Reader) rawData(p *streamPlan, max int64) ([]byte, error) {
 	if p.raw != nil {
 		return p.raw, nil
 	}
@@ -159,7 +162,7 @@ func (r *Reader) rawData(p *streamPlan) ([]byte, error) {
 	if n < 0 {
 		return nil, fmt.Errorf("%w: stream out of range", ErrMalformed)
 	}
-	if n > r.opt.MaxStreamSize {
+	if n > max {
 		return nil, ErrTooLarge
 	}
 	buf := make([]byte, n)
@@ -180,12 +183,90 @@ func (r *Reader) RawStream(s *Stream) ([]byte, error) {
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	return r.rawData(&p)
+	return r.rawData(&p, r.opt.MaxStreamSize)
 }
 
 // ReadStream returns the stream data with every filter applied.
+// ReadStreamInfo also says whether the data was cut short or damaged.
 func (r *Reader) ReadStream(s *Stream) ([]byte, error) {
 	return r.readStream(s, nil)
+}
+
+// StreamInfo says what one read of a stream did. Later versions may add
+// fields.
+type StreamInfo struct {
+	// Stored is the length of the data as stored, after decryption: what
+	// the first filter reads. It is 0 when the data could not be read or
+	// was past the limit.
+	Stored int64
+	// Stages has an entry for each filter that was run, in the order of
+	// the stream's Filter. A filter that failed is the last one. A Crypt
+	// filter and a closing image filter are not run and have none; a
+	// stream without filters has none either, and its data is as stored.
+	Stages []FilterStage
+}
+
+// FilterStage is one filter's part of a read.
+type FilterStage struct {
+	// Filter is the filter's full name, also where the stream has the
+	// abbreviation of an inline image.
+	Filter Name
+	// In is the length of what the filter read: for the first one, the
+	// stored data after decryption.
+	In int64
+	// Out is the length of the filter's output, after its predictor. It
+	// counts output that a failing filter threw away (rows of a fax, data
+	// whose predictor was refused). For a filter stopped by a limit it is
+	// one byte past that limit. A FlateDecode that finds nothing it can use
+	// counts as 0.
+	Out int64
+	// Cut is set when the filter's data ends early: before the end mark
+	// its format has or, for a fax, before its rows (fewer than Rows, or
+	// than the image's Height where that is less or there is no Rows). The
+	// output may lack the rest. FlateDecode data that lacks only its
+	// checksum, or only its last, empty block after a flush, is not cut.
+	Cut bool
+	// Damaged is set when the filter's data holds something that is wrong,
+	// or its parameters cannot be right, so that the output may hold a
+	// wrong part or stop before the end. Not all damage can be told from
+	// the data, and how much of it is found may change: Cut and Damaged
+	// both false is no proof that the data is whole.
+	Damaged bool
+	// BadChecksum is set when FlateDecode data was decoded to its end but
+	// does not match its checksum. Some bytes may be wrong; some writers
+	// also get the checksum wrong. It is not set when there is none.
+	BadChecksum bool
+}
+
+// ReadOptions configure Reader.ReadStreamInfo. A nil *ReadOptions means all
+// defaults. Later versions may add fields.
+type ReadOptions struct {
+	// MaxStreamSize stands for Options.MaxStreamSize for this read: it
+	// bounds the stored data and what each filter writes. Zero keeps the
+	// reader's. A negative value means no limit, for trusted files only,
+	// as in Options. Options.MaxDecodeTotal still applies.
+	MaxStreamSize int64
+}
+
+// ReadStreamInfo is ReadStream, and also says what each filter read and
+// wrote and whether its data was cut short or damaged. A nil opt means the
+// defaults, with which the data and the error are those of ReadStream; the StreamInfo is filled when the read fails too,
+// as far as the read got, and on every call. Cut or damaged data is often
+// no error: what comes before the damage is returned, as viewers show it.
+func (r *Reader) ReadStreamInfo(s *Stream, opt *ReadOptions) ([]byte, StreamInfo, error) {
+	var info StreamInfo
+	r.mu.Lock()
+	p := r.plan(s)
+	r.mu.Unlock()
+	ps := r.passFor(s, nil)
+	if opt != nil {
+		ps.stream = streamLimit(opt.MaxStreamSize)
+	}
+	data, last, err := r.runPlan(&p, true, ps, &info)
+	if err == nil && last != nil {
+		return nil, info, ErrImageFilter
+	}
+	return data, info, err
 }
 
 // readStream is ReadStream charging the decode to ps, or to the stream
@@ -194,7 +275,7 @@ func (r *Reader) readStream(s *Stream, ps *pass) ([]byte, error) {
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	data, last, err := r.runPlan(&p, true, r.passFor(s, ps))
+	data, last, err := r.runPlan(&p, true, r.passFor(s, ps), nil)
 	if err == nil && last != nil {
 		return nil, ErrImageFilter
 	}
@@ -205,7 +286,7 @@ func (r *Reader) readStream(s *Stream, ps *pass) ([]byte, error) {
 // image filter at the end of the chain is returned undecoded.
 func (r *Reader) decode(s *Stream, stopAtImage bool) ([]byte, error) {
 	p := r.plan(s)
-	data, last, err := r.runPlan(&p, stopAtImage, r.passFor(s, nil))
+	data, last, err := r.runPlan(&p, stopAtImage, r.passFor(s, nil), nil)
 	if err == nil && last != nil && !stopAtImage {
 		return nil, ErrImageFilter
 	}
@@ -218,7 +299,7 @@ func (r *Reader) decodeImage(s *Stream) ([]byte, *filterStep, error) {
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	return r.runPlan(&p, true, r.passFor(s, nil))
+	return r.runPlan(&p, true, r.passFor(s, nil), nil)
 }
 
 // A pass is one read of a page, or of a stream outside a page, charged to
@@ -229,6 +310,9 @@ type pass struct {
 	key   passKey
 	used  int64
 	every bool // charged on every read: no object number to know a reread by
+	// stream stands for Options.MaxStreamSize in this read when not zero
+	// (ImageOptions.MaxStreamSize, ReadOptions.MaxStreamSize).
+	stream int64
 }
 
 type passKey struct {
@@ -256,15 +340,32 @@ func (r *Reader) passFor(s *Stream, ps *pass) *pass {
 	return &pass{key: passKey{page: -1, ref: s.Ref}}
 }
 
+// streamLimit returns pass.stream for the MaxStreamSize of one read's
+// options: zero stays zero, the reader's.
+func streamLimit(max int64) int64 {
+	if max < 0 || max > noLimitStream {
+		return noLimitStream
+	}
+	return max
+}
+
+// maxStream returns the most one stream of ps may decode to.
+func (r *Reader) maxStream(ps *pass) int64 {
+	if ps.stream != 0 {
+		return ps.stream
+	}
+	return r.opt.MaxStreamSize
+}
+
 // budget returns the most one decode step of ps may produce:
-// MaxStreamSize, or less once little of MaxDecodeTotal is left. ok is
+// maxStream, or less once little of MaxDecodeTotal is left. ok is
 // false when the total is spent.
 func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
 	left := r.budgetLeft(ps)
 	if left <= 0 {
 		return 0, false
 	}
-	return min(r.opt.MaxStreamSize, left), true
+	return min(r.maxStream(ps), left), true
 }
 
 // budgetLeft returns how many bytes of MaxDecodeTotal are left for ps.
@@ -307,19 +408,27 @@ func (r *Reader) spend(ps *pass, n int64) {
 	r.budgetMu.Unlock()
 }
 
-func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *filterStep, error) {
+// runPlan decodes p, charging ps. With info not nil it records each
+// filter's part there.
+func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass, info *StreamInfo) ([]byte, *filterStep, error) {
 	if _, ok := r.budget(ps); !ok {
 		return nil, nil, ErrDecodeBudget
 	}
-	data, err := r.rawData(p)
+	data, err := r.rawData(p, r.maxStream(ps))
 	if err != nil {
 		return nil, nil, err
 	}
 	r.spend(ps, int64(len(data)))
+	if info != nil {
+		info.Stored = int64(len(data))
+	}
 	for i, st := range p.steps {
 		if isImageFilter(st.name) {
 			if i == len(p.steps)-1 {
 				return data, &p.steps[i], nil
+			}
+			if info != nil {
+				info.Stages = append(info.Stages, FilterStage{Filter: st.name, In: int64(len(data))})
 			}
 			return nil, nil, &UnsupportedFilterError{st.name}
 		}
@@ -327,14 +436,29 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *fi
 		if !ok {
 			return nil, nil, ErrDecodeBudget
 		}
-		data, err = applyFilter(st.name, st.parms, data, limit)
+		var stage *FilterStage
+		if info != nil {
+			info.Stages = append(info.Stages, FilterStage{Filter: st.name, In: int64(len(data))})
+			stage = &info.Stages[len(info.Stages)-1]
+		}
+		data, err = applyFilter(st.name, st.parms, data, limit, stage)
 		n := int64(len(data)) // on error, what was decoded before it
 		if errors.Is(err, ErrTooLarge) {
 			n = limit + 1 // that much was decoded to find out
 		}
 		r.spend(ps, n)
+		if stage != nil {
+			stage.Out = n
+			switch {
+			case !errors.Is(err, ErrMalformed):
+			case errors.Is(err, io.ErrUnexpectedEOF):
+				stage.Cut = true
+			default:
+				stage.Damaged = true
+			}
+		}
 		if err != nil {
-			if errors.Is(err, ErrTooLarge) && limit < r.opt.MaxStreamSize {
+			if errors.Is(err, ErrTooLarge) && limit < r.maxStream(ps) {
 				err = ErrDecodeBudget
 			}
 			return nil, nil, err
@@ -345,17 +469,47 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *fi
 
 // limitedReadAll reads src, keeping the output read before an error: PDF
 // files often hold truncated or slightly corrupt compressed data that
-// other readers show anyway.
-func limitedReadAll(src io.Reader, max int64) ([]byte, error) {
+// other readers show anyway. cut is that error when output was kept.
+func limitedReadAll(src io.Reader, max int64) (out []byte, cut, err error) {
 	var buf bytes.Buffer
 	n, err := io.Copy(&buf, io.LimitReader(src, max+1))
 	if n > max {
-		return nil, ErrTooLarge
+		return nil, nil, ErrTooLarge
 	}
 	if err != nil && buf.Len() == 0 {
-		return nil, err
+		return nil, nil, err
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), err, nil
+}
+
+// syncFlush ends data whose writer flushed it and never closed it.
+var syncFlush = []byte{0, 0, 0xff, 0xff}
+
+// wholeDeflate reports whether a DEFLATE stream that the reader found cut
+// short holds all its data: only the checksum after it is missing, or only
+// the last, empty block, after a flush.
+func wholeDeflate(data []byte, max int64) bool {
+	readers := []io.Reader{bytes.NewReader(data)}
+	if bytes.HasSuffix(bytes.TrimRight(data, "\r\n"), syncFlush) {
+		readers = []io.Reader{bytes.NewReader(bytes.TrimRight(data, "\r\n")),
+			bytes.NewReader([]byte{1, 0, 0, 0xff, 0xff})}
+	}
+	_, err := io.Copy(io.Discard, io.LimitReader(flate.NewReader(io.MultiReader(readers...)), max+1))
+	return err == nil
+}
+
+// noteCut records in stage, if there is one, what cut says about the
+// DEFLATE data deflate.
+func noteCut(stage *FilterStage, cut error, deflate []byte, max int64) {
+	switch {
+	case stage == nil || cut == nil:
+	case errors.Is(cut, zlib.ErrChecksum):
+		stage.BadChecksum = true
+	case errors.Is(cut, io.ErrUnexpectedEOF):
+		stage.Cut = !wholeDeflate(deflate, max)
+	default:
+		stage.Damaged = true
+	}
 }
 
 func intParm(d Dict, k Name, def int) int {
@@ -365,27 +519,42 @@ func intParm(d Dict, k Name, def int) int {
 	return def
 }
 
+// flaws are the faults that a filter passes over (FilterStage.Cut and
+// Damaged).
+type flaws uint8
+
+const (
+	flawCut flaws = 1 << iota
+	flawDamaged
+)
+
 // applyFilter decodes data with one filter, producing at most max bytes.
 // When the filter fails after decoding, the decoded bytes may come back
-// with the error so the caller can charge them; they are not output.
-func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) {
+// with the error so the caller can charge them; they are not output. With
+// stage not nil, faults that the filter passed over are noted there.
+func applyFilter(name Name, parms Dict, data []byte, max int64, stage *FilterStage) ([]byte, error) {
 	var out []byte
 	var err error
+	var found flaws
 	switch name {
 	case "FlateDecode":
-		out, err = inflate(data, max)
+		out, err = inflateStage(data, max, stage)
 	case "LZWDecode":
-		out, err = lzwDecode(data, intParm(parms, "EarlyChange", 1) != 0, max)
+		out, found, err = lzwDecode(data, intParm(parms, "EarlyChange", 1) != 0, max)
 	case "ASCIIHexDecode":
-		out = asciiHexDecode(data)
+		out, found = asciiHexDecode(data)
 	case "ASCII85Decode":
-		out = ascii85Decode(data)
+		out, found = ascii85Decode(data)
 	case "RunLengthDecode":
-		out, err = runLengthDecode(data, max)
+		out, found, err = runLengthDecode(data, max)
 	case "CCITTFaxDecode":
-		return ccittDecode(data, parms, max)
+		return ccittDecode(data, parms, max, stage)
 	default:
 		return nil, &UnsupportedFilterError{name}
+	}
+	if stage != nil {
+		stage.Cut = stage.Cut || found&flawCut != 0
+		stage.Damaged = stage.Damaged || found&flawDamaged != 0
 	}
 	if err != nil {
 		return nil, err
@@ -407,6 +576,10 @@ func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) 
 var zlibReaders sync.Pool
 
 func inflate(data []byte, max int64) ([]byte, error) {
+	return inflateStage(data, max, nil)
+}
+
+func inflateStage(data []byte, max int64, stage *FilterStage) ([]byte, error) {
 	src := bytes.NewReader(data)
 	zr, ok := zlibReaders.Get().(io.ReadCloser)
 	var err error
@@ -420,7 +593,9 @@ func inflate(data []byte, max int64) ([]byte, error) {
 	}
 	if err == nil {
 		var out []byte
-		if out, err = limitedReadAll(zr, max); err == nil || err == ErrTooLarge {
+		var cut error
+		if out, cut, err = limitedReadAll(zr, max); err == nil || err == ErrTooLarge {
+			noteCut(stage, cut, data[min(2, len(data)):], max)
 			return out, err
 		}
 	}
@@ -430,11 +605,12 @@ func inflate(data []byte, max int64) ([]byte, error) {
 		if skip > len(data) {
 			break
 		}
-		out, rawErr := limitedReadAll(flate.NewReader(bytes.NewReader(data[skip:])), max)
+		out, cut, rawErr := limitedReadAll(flate.NewReader(bytes.NewReader(data[skip:])), max)
 		if rawErr == ErrTooLarge {
 			return nil, rawErr
 		}
 		if rawErr == nil && len(out) > 0 {
+			noteCut(stage, cut, data[skip:], max)
 			return out, nil
 		}
 	}
@@ -445,7 +621,9 @@ func inflate(data []byte, max int64) ([]byte, error) {
 	return nil, fmt.Errorf("%w: flate: %w", ErrMalformed, err)
 }
 
-func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {
+// lzwDecode finds the data cut when it ends without its end code, and
+// damaged when it has a code that cannot be.
+func lzwDecode(data []byte, early bool, max int64) (out []byte, found flaws, err error) {
 	type entry struct {
 		prefix int32
 		c      byte
@@ -455,7 +633,6 @@ func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {
 	for i := 0; i < 256; i++ {
 		table[i] = entry{-1, byte(i), 1}
 	}
-	var out []byte
 	next := 258
 	width := 9
 	prev := -1
@@ -498,10 +675,10 @@ func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {
 			next, width, prev = 258, 9, -1
 			continue
 		case code == 257:
-			return out, nil
+			return out, 0, nil
 		case prev < 0:
 			if code > 255 {
-				return out, nil
+				return out, flawDamaged, nil
 			}
 			emit(code)
 		case code < next:
@@ -518,28 +695,35 @@ func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {
 				next++
 			}
 		default:
-			return out, nil // corrupt: keep what we have
+			return out, flawDamaged, nil // corrupt: keep what we have
 		}
 		prev = code
 		if int64(len(out)) > max {
-			return nil, ErrTooLarge
+			return nil, 0, ErrTooLarge
 		}
 		if next+e >= 1<<width && width < 12 {
 			width++
 		}
 	}
-	return out, nil
+	return out, flawCut, nil
 }
 
-func asciiHexDecode(data []byte) []byte {
-	out := make([]byte, 0, len(data)/2)
+// asciiHexDecode finds the data cut when it lacks its '>', and damaged when
+// it has bytes that are neither digits nor space; those are skipped.
+func asciiHexDecode(data []byte) (out []byte, found flaws) {
+	out = make([]byte, 0, len(data)/2)
 	hi := -1
+	ended := false
 	for _, c := range data {
 		if c == '>' {
+			ended = true
 			break
 		}
 		v := unhex(c)
 		if v < 0 {
+			if !isSpace(c) {
+				found |= flawDamaged
+			}
 			continue
 		}
 		if hi < 0 {
@@ -552,19 +736,27 @@ func asciiHexDecode(data []byte) []byte {
 	if hi >= 0 {
 		out = append(out, byte(hi<<4))
 	}
-	return out
+	if !ended {
+		found |= flawCut
+	}
+	return out, found
 }
 
-func ascii85Decode(data []byte) []byte {
+// ascii85Decode finds the data cut when it lacks its '~', and damaged when it
+// has bytes that cannot be there (they are skipped), a group above 32 bits
+// or, before the '~', a last group of one character.
+func ascii85Decode(data []byte) (out []byte, found flaws) {
 	if i := bytes.Index(data, []byte("<~")); i >= 0 && bytes.TrimSpace(data[:i]) == nil {
 		data = data[i+2:]
 	}
-	out := make([]byte, 0, len(data)*4/5)
+	out = make([]byte, 0, len(data)*4/5)
 	var v uint32
 	n := 0
+	ended := false
 	for _, c := range data {
 		switch {
 		case c == '~':
+			ended = true
 			goto end
 		case isSpace(c):
 			continue
@@ -572,7 +764,11 @@ func ascii85Decode(data []byte) []byte {
 			out = append(out, 0, 0, 0, 0)
 			continue
 		case c < '!' || c > 'u':
+			found |= flawDamaged
 			continue
+		}
+		if n == 4 && v > (math.MaxUint32-uint32(c-'!'))/85 {
+			found |= flawDamaged
 		}
 		v = v*85 + uint32(c-'!')
 		n++
@@ -584,29 +780,38 @@ func ascii85Decode(data []byte) []byte {
 end:
 	if n > 1 {
 		for i := n; i < 5; i++ {
+			if ended && i == 4 && v > (math.MaxUint32-84)/85 {
+				found |= flawDamaged
+			}
 			v = v*85 + 84
 		}
 		b := []byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}
 		out = append(out, b[:n-1]...)
 	}
-	return out
+	switch {
+	case !ended:
+		found |= flawCut
+	case n == 1:
+		found |= flawDamaged
+	}
+	return out, found
 }
 
-func runLengthDecode(data []byte, max int64) ([]byte, error) {
-	var out []byte
+// runLengthDecode finds the data cut when it ends without its end mark.
+func runLengthDecode(data []byte, max int64) (out []byte, found flaws, err error) {
 	for i := 0; i < len(data); {
 		n := int(data[i])
 		i++
 		switch {
 		case n == 128:
-			return out, nil
+			return out, 0, nil
 		case n < 128:
 			end := min(i+n+1, len(data))
 			out = append(out, data[i:end]...)
 			i = end
 		default:
 			if i >= len(data) {
-				return out, nil
+				return out, flawCut, nil
 			}
 			for k := 0; k < 257-n; k++ {
 				out = append(out, data[i])
@@ -614,10 +819,10 @@ func runLengthDecode(data []byte, max int64) ([]byte, error) {
 			i++
 		}
 		if int64(len(out)) > max {
-			return nil, ErrTooLarge
+			return nil, 0, ErrTooLarge
 		}
 	}
-	return out, nil
+	return out, flawCut, nil
 }
 
 // predict undoes a PNG or TIFF predictor.

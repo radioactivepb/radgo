@@ -140,7 +140,7 @@ func TestCCITTBadColumns(t *testing.T) {
 	for _, columns := range []int{0, -20, math.MaxInt32} {
 		for _, rows := range []int{10, math.MaxInt32} {
 			parms := Dict{"K": int64(-1), "Columns": int64(columns), "Rows": int64(rows)}
-			if out, err := ccittDecode(data, parms, 1<<20); err == nil {
+			if out, err := ccittDecode(data, parms, 1<<20, nil); err == nil {
 				t.Errorf("Columns %d, Rows %d: no error, %d bytes", columns, rows, len(out))
 			}
 		}

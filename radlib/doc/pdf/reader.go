@@ -33,6 +33,8 @@ type Options struct {
 	// (MaxDecodeTotal still applies), for trusted files only: a stream of
 	// a few KiB can then decode to more bytes than memory holds, and a
 	// page can invoke one form until the CPU has decoded gigabytes.
+	// ImageOptions.MaxStreamSize sets another limit for one image, and
+	// ReadOptions.MaxStreamSize for one ReadStreamInfo.
 	MaxStreamSize int64
 
 	// MaxDecodeTotal bounds the bytes one pass over the whole document
@@ -1011,7 +1013,7 @@ func (r *Reader) loadObjStream(snum uint32, ps *pass) *objStream {
 		return &objStream{err: fmt.Errorf("%w: object stream %d missing", ErrMalformed, snum)}
 	}
 	p := r.plan(s)
-	data, last, err := r.runPlan(&p, false, r.passFor(s, ps))
+	data, last, err := r.runPlan(&p, false, r.passFor(s, ps), nil)
 	if err == nil && last != nil {
 		err = ErrImageFilter
 	}

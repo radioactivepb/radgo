@@ -157,7 +157,7 @@ can't be opened (`internal/helper/helper_windows.go`).
   keeps nothing alive.
 - **Copies to a target are drawn**, with two small shaders of its own: cards
   keep a target compressed only while it is drawn on. On a Radeon 780M that
-  takes a fifth off a frame that scrolls.
+  takes a sixth off a 4K frame that scrolls.
 - **The app writes a frame's instances and words where the card reads them**,
   in memory that stays mapped. Texels are copied once more, because each row
   has to begin at a multiple of 256 bytes.

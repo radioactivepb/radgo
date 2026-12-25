@@ -38,8 +38,8 @@
 //   - resvg: 1,755 of 1,854 tests match its reference images
 //     (testdata/resvg-pass.txt), and most of the others match Chrome
 //     instead or need what is listed as not supported.
-//   - The W3C's tests (web-platform-tests) that need no script: 708 of
-//     764 are drawn as Chrome draws them, and 33 of the others are
+//   - The W3C's tests (web-platform-tests) that need no script: 704 of
+//     760 are drawn as Chrome draws them, and 22 of the others are
 //     about text in several lines.
 //   - 1,772 icons, emoji, flags, charts and diagrams of 22 public
 //     repositories: 1,487 differ from Chrome in less than a pixel of

@@ -91,8 +91,10 @@
 //
 // # Status
 //
-// Experimental: tested on Linux, macOS and Windows, the last two on
-// GitHub's machines only. The structure offsets the package reads
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// Tested on Linux, macOS and Windows. The structure offsets the package reads
 // (proc_taskallinfo, kinfo_proc, PROCESS_MEMORY_COUNTERS, the process
 // environment block) are taken from the system headers. Stopping a console program
 // gracefully is not tested on Windows.
@@ -105,6 +107,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"sync"
 	"time"
@@ -270,8 +273,9 @@ func WaitExit(ctx context.Context, pid int) error {
 		return err
 	}
 	return pollUntil(ctx, func() bool {
-		p, err := find(pid)
-		return err != nil || p.Zombie || !sameStart(p, first)
+		// A failure to read says nothing about the process: ask again.
+		done, err := ended(first)
+		return err == nil && done
 	})
 }
 
@@ -337,7 +341,7 @@ func (t *tree) alive(list []Process) []Process {
 	var live []Process
 	seen := map[int]bool{}
 	add := func(p Process) {
-		if p.Zombie || seen[p.PID] {
+		if gone(p) || seen[p.PID] {
 			return
 		}
 		seen[p.PID] = true
@@ -664,4 +668,10 @@ func (g *Group) check() error {
 		return ErrClosed
 	}
 	return nil
+}
+
+// gone reports whether p has ended and only waits to be collected. macOS
+// says nothing but the PID about such a process.
+func gone(p Process) bool {
+	return p.Zombie || (runtime.GOOS == "darwin" && p.Start.IsZero())
 }

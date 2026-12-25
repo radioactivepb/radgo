@@ -292,3 +292,17 @@ func TestRDCWForgetsDeletedDirs(t *testing.T) {
 		t.Errorf("%d entries left of deleted folders: failed %v, dirID %v, index %v", n, b.failed, b.dirID, b.index)
 	}
 }
+
+// TestReadIDGone (#612): a name that is no longer there is told apart from
+// one that can be read.
+func TestReadIDGone(t *testing.T) {
+	dir := t.TempDir()
+	if id, gone := readID(dir, nil); gone || !id.valid() {
+		t.Errorf("a directory: identity %v, gone %v", id, gone)
+	}
+	for _, p := range []string{filepath.Join(dir, "none"), filepath.Join(dir, "none", "below")} {
+		if _, gone := readID(p, nil); !gone {
+			t.Errorf("%s: not reported gone", p)
+		}
+	}
+}

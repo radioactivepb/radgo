@@ -41,7 +41,8 @@ func (a *Adapter) actionNames(t target) []string {
 // Orca's flat review leaves out an object that is the label for another
 // one it shows. A link is marked as the label for the text it is in, so
 // that its words are read once, with the text, while object navigation
-// still finds the link (#468). A label is left alone, as Orca does not
+// still finds the link (#468); in a list item named by its check box,
+// for that box. A label is left alone, as Orca does not
 // look inside one, and so is a link whose words are not all in the
 // text, such as a picture there as U+FFFC.
 //
@@ -61,9 +62,16 @@ func (a *Adapter) relations(t target) []any {
 		if !ok || strings.ContainsRune(tx.Value[l.start:l.end], '\uFFFC') {
 			break
 		}
-		if id, p, _ := t.parent(); p.Role != RoleLabel || p.Name == "" {
-			add(relLabelFor, id)
+		id, p, _ := t.parent()
+		if p.Role == RoleLabel && p.Name != "" {
+			break
 		}
+		// Orca drops a list item that has a child of the same name, such
+		// as a task's check box, which then stands for the item's text.
+		if box, ok := captioned(target{win: t.win, w: t.w, n: p}); ok {
+			id = box
+		}
+		add(relLabelFor, id)
 	case RoleCheckBox:
 		if id, ok := captionOf(t); ok {
 			add(relLabelledBy, id)

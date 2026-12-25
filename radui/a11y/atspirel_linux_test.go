@@ -78,7 +78,7 @@ func TestLinkAndCheckBoxRelations(t *testing.T) {
 	const labelFor, labelledBy = uint32(1), uint32(2)
 	for id, want := range map[uint64][2]uint64{ // relation and its target; 0 is none
 		20: {}, 30: {1, 3}, 50: {1, 5}, 60: {1, 6}, 80: {}, 10: {},
-		12: {2, 13}, 13: {1, 12}, 14: {}, 15: {}, 16: {1, 17}, 17: {2, 16}, 18: {1, 16},
+		12: {2, 13}, 13: {1, 12}, 14: {}, 15: {}, 16: {1, 17}, 17: {2, 16}, 18: {1, 17},
 		2: {}, 3: {},
 	} {
 		got := cl.call(app, nodePath(7, id), ifAcc, "GetRelationSet", "")[0].([]any)

@@ -271,11 +271,12 @@ func (d *DatePicker) Event(e Event) bool {
 	return d.Button.Event(e)
 }
 
-// Access describes the picker as a combo box named by its date,
-// expandable, and expanded while the calendar shows.
+// Access describes the picker as a combo box named by its date (with a
+// Label or form label, named by that, its value the date), expandable,
+// and expanded while the calendar shows.
 func (d *DatePicker) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
-	c.Node.Name = d.Text()
+	accessChoice(c, &d.Base, d.Text())
 	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.close != nil {
 		c.Node.States |= a11y.Expanded

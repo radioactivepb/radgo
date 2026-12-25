@@ -113,6 +113,10 @@ func (c *core) startSel(p gfx.Point, clicks int, mods window.Mods) {
 		c.sel.unit = selWords
 		c.sel.wa, c.sel.wb = c.wordAround(cell)
 	case clicks >= 3:
+		if a, b, ok := c.outputAt(cell.Line); ok && mods.Has(window.ModPrimary) {
+			c.sel.unit, c.sel.wa, c.sel.wb = selLines, a, b
+			break
+		}
 		c.sel.unit = selLines
 		c.sel.wa, c.sel.wb = c.lineAround(cell.Line)
 	default:
@@ -144,6 +148,9 @@ func (c *core) extendSel(p gfx.Point) {
 	if a.Less(c.sel.wa) {
 		c.sel.a, c.sel.b = c.sel.wb, a
 	} else {
+		if b.Less(c.sel.wb) {
+			b = c.sel.wb
+		}
 		c.sel.a, c.sel.b = c.sel.wa, b
 	}
 	c.refresh()

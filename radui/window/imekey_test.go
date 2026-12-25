@@ -31,3 +31,23 @@ func TestIMEKeyEnds(t *testing.T) {
 		}
 	}
 }
+
+// TestIMEModeKey: only Eisu and Kana take the way through sendEvent: on
+// macOS (#494).
+func TestIMEModeKey(t *testing.T) {
+	for code := range uint16(128) {
+		if got, want := imeModeKey(code, 0), code == 102 || code == 104; got != want {
+			t.Errorf("key code %d: %v, want %v", code, got, want)
+		}
+	}
+	for _, code := range []uint16{102, 104} {
+		if !imeModeKey(code, ModShift|ModCapsLock|ModNumLock) {
+			t.Errorf("key code %d with Shift and the locks: false", code)
+		}
+		for _, m := range []Mods{ModCtrl, ModAlt, ModSuper} {
+			if imeModeKey(code, m) {
+				t.Errorf("key code %d with modifier %v: true", code, m)
+			}
+		}
+	}
+}

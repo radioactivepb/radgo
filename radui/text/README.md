@@ -754,7 +754,7 @@ ClusterAt returns the byte range of the character (grapheme cluster) drawn at x 
 func (l *Layout) Index(x, y float64) int
 ```
 
-Index returns the byte offset of the caret position nearest to the point (x, y), relative to the layout's top left.
+Index returns the byte offset of the caret position nearest to the point (x, y), relative to the layout's top left: the start or the end of the character drawn there, whichever edge of it is nearer, in text of both directions. Past the ends of the line it is where the line starts or ends in reading order: to the right of a left\-to\-right line, or to the left of a right\-to\-left one, the end, whatever the direction of the word there.
 
 <a name="Layout.LineCarets"></a>
 ### func (\*Layout) LineCarets
@@ -903,10 +903,11 @@ type Renderer struct {
     // is grey antialiasing. Set it only for a surface shown pixel for
     // pixel on a screen with that order. Text on pixels that are not
     // opaque, in a gradient or pattern, rotated or skewed, over 1024
-    // device pixels, or on a canvas other than a *gfx.Surface is grey all
-    // the same. Package widget sets it on Painter.Text for a window's
-    // frame: to draw into a surface that is then scaled or saved, use a
-    // Renderer of your own.
+    // device pixels, or on a canvas that can't show it (a *gfx.Surface can,
+    // and a window.FrameCanvas whose LCDText is true) is grey all the same.
+    // Package widget sets it on Painter.Text for a window's frame: to draw
+    // into a surface that is then scaled or saved, use a Renderer of your
+    // own.
     Subpixel Subpixel
     // LCDFilter is how Subpixel text spreads colour over neighbouring
     // subpixels.

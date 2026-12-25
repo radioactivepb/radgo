@@ -64,7 +64,7 @@ func TestFixedSizeSamplesAcrossTracks(t *testing.T) {
 	}
 	total := 0
 	for _, ts := range rd.ti {
-		total += len(ts.samples)
+		total += ts.count
 	}
 	if total > len(file) {
 		t.Errorf("%d tracks hold %d samples in all, more than the %d bytes of the file", tracks, total, len(file))

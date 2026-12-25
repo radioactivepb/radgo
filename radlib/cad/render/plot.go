@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"fmt"
 	"math"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -34,15 +35,22 @@ type plotter struct {
 	room  rect // what coordinates may be given to the canvas
 	fit   dashes
 
-	dashed int // dashes drawn so far
-	ticks  int
-	err    error // of ctx or the canvas
-	pts    []drawing.Point
-	pts2   []drawing.Point
+	dashed  int // dashes drawn so far
+	letters int // of the text so far, see maxLetters
+	faces   styleFaces
+	found   map[*drawing.TextStyle]bool // the styles that spendStyle counted
+	runes   map[rune]bool               // of the text so far, but ASCII
+	ticks   int
+	err     error // of ctx or the canvas
+	maxWork int64 // see baseWork; what is done is in pen.work
+	splines int64 // work of the splines measured so far
+	barred  int   // texts drawn as bars because of maxLetters
+	pts     []drawing.Point
+	pts2    []drawing.Point
 }
 
 func newPlotter(ctx context.Context, d *drawing.Drawing, o *Options) *plotter {
-	p := &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o)}
+	p := &plotter{ctx: ctx, d: d, o: o, st: newStyles(d, o), found: map[*drawing.TextStyle]bool{}, maxWork: math.MaxInt64}
 	p.pen.end = p.check
 	return p
 }
@@ -59,13 +67,17 @@ func (p *plotter) check() bool {
 	return p.err != nil
 }
 
-// stop is check for each small piece of work.
+// stop is check for each small piece of work. It also reports that the work
+// allowed for one drawing is used up.
 func (p *plotter) stop() bool {
 	if p.ticks++; p.ticks&1023 == 0 {
-		return p.check()
+		p.check()
 	}
-	return p.err != nil
+	return p.err != nil || p.full()
 }
+
+// full reports whether more was done than maxWork allows.
+func (p *plotter) full() bool { return p.pen.work > p.maxWork }
 
 // all goes through the entities.
 func (p *plotter) all() error {
@@ -77,7 +89,15 @@ func (p *plotter) all() error {
 	}
 	p.pen.flush()
 	p.check()
-	return p.err
+	switch {
+	case p.err != nil:
+		return p.err
+	case p.full():
+		return fmt.Errorf("%w: it takes too much work to paint, so it is drawn only in part", ErrTooLarge)
+	case p.barred > 0:
+		return fmt.Errorf("%w: it has too much long text, so %d texts are drawn as grey bars", ErrTooLarge, p.barred)
+	}
+	return nil
 }
 
 // at returns where q is on the canvas.
@@ -305,6 +325,7 @@ func (p *plotter) arc(c, m, n drawing.Point, t0, sweep float64, first, last *dra
 		a = *first
 	}
 	for i := 1; i <= k; i++ {
+		p.pen.work += arcWork
 		b, db := point(t0 + float64(i)*dt)
 		if i == k && last != nil {
 			b = *last
@@ -344,6 +365,22 @@ func (p *plotter) spline(e *drawing.Spline, f func(*seg) bool) {
 	if deg > 3 {
 		parts = deg
 	}
+	// Working out a point takes time with the square of the degree, which
+	// counts as work.
+	cost := int64((parts + 1) * deg * deg / 8)
+	if p.measure != nil {
+		p.splines += cost * int64(len(e.ControlPoints)-deg)
+		if p.splines > baseWork {
+			// The curve is inside its control points.
+			for _, c := range e.ControlPoints {
+				q := p.at(c)
+				if !badPoint(q) {
+					f(&seg{a: q, d: q})
+				}
+			}
+			return
+		}
+	}
 	var prev drawing.Point
 	drawn := false
 	for k := deg; k < len(e.ControlPoints); k++ {
@@ -354,6 +391,7 @@ func (p *plotter) spline(e *drawing.Spline, f func(*seg) bool) {
 		if !(long > 0) {
 			continue
 		}
+		p.pen.work += cost
 		// point returns the curve at u and how it moves in a third of a part.
 		third := long / float64(parts) / 3
 		point := func(u float64) (q, dir drawing.Point) {
@@ -396,6 +434,9 @@ func (p *plotter) unit(gen func(func(*seg) bool), closed bool) {
 	if p.measure == nil && p.look.lt != nil && p.dashed < maxDashes {
 		length := 0.0
 		gen(func(s *seg) bool {
+			if s.curve {
+				p.pen.work += lengthWork
+			}
 			length += s.length(nil)
 			return !p.stop()
 		})
@@ -428,6 +469,7 @@ func (p *plotter) solid(s *seg) {
 		p.note(s.tight().grow(p.pen.brush.width / 2))
 		return
 	}
+	p.pen.work++
 	box := s.box()
 	switch {
 	case !box.meets(p.reach):
@@ -445,6 +487,7 @@ func (p *plotter) solid(s *seg) {
 // halve calls f with the parts of a large curve that can be seen, each within
 // room, and the part of s that they are.
 func (p *plotter) halve(s *seg, room rect, t0, t1 float64, depth int, f func(t *seg, t0, t1 float64)) {
+	p.pen.work++
 	box := s.box()
 	if !box.meets(p.reach) {
 		return
@@ -469,12 +512,14 @@ func (p *plotter) dash(s *seg, from float64) float64 {
 	if !(long > 0) {
 		return from
 	}
+	p.pen.work++
 	if !s.curve {
 		if t0, t1, ok := s.clip(p.reach); ok {
 			p.dashPart(s, &tab, from, t0, t1)
 		}
 		return from + long
 	}
+	p.pen.work += lengthWork
 	// Smaller parts than for a solid line, not to go through dashes that
 	// can't be seen.
 	w, h := p.reach.size()
@@ -588,6 +633,9 @@ func (p *plotter) hatch(e *drawing.Hatch) {
 			}
 		})
 	}
+	if p.full() {
+		p.pen.drop() // it can lack a part of its outline, and would be another shape
+	}
 	p.pen.flush()
 }
 
@@ -613,6 +661,7 @@ func (p *plotter) loop(gen func(func(*seg) bool)) {
 	if p.err != nil || !box.meets(p.reach) {
 		return
 	}
+	p.pen.fill(box)
 	if box.within(p.room) {
 		p.outline(gen)
 		return
@@ -641,6 +690,7 @@ func (p *plotter) outline(gen func(func(*seg) bool)) {
 // flatten appends the ends of lines that follow s, coarse where s can't be
 // seen.
 func (p *plotter) flatten(s *seg, depth int) {
+	p.pen.work++
 	if s.curve && depth < 60 && s.box().meets(p.reach) {
 		bend := max(s.a.Sub(s.b).Add(s.c.Sub(s.b)).Len(), s.b.Sub(s.c).Add(s.d.Sub(s.c)).Len())
 		if bend*p.dev > 0.1 {
@@ -687,6 +737,16 @@ type pen struct {
 	loop bool // the next line, or this one, is closed
 	down bool // in the middle of a line
 	last drawing.Point
+
+	// work is what was done so far: one for a piece, and one for each pixel
+	// that it goes through the view. A filled shape counts a 32nd of the
+	// pixels of its box, too, and a wide line those that it covers, and for
+	// each piece its ends, which can be much longer than the piece. An SVG is
+	// not painted, so there a piece counts eight and its pixels nothing.
+	work int64
+	view rect
+	dev  float64 // pixels per canvas unit; 0 where nothing is painted
+	each float64 // what a piece counts by itself
 
 	broken bool // the line has a gap
 	// head has the pieces of a closed line up to its first gap. They are
@@ -744,8 +804,48 @@ func (p *pen) seg(s *seg) {
 	p.add(s)
 }
 
+// seen returns the size of the part of r that is in the view, or no further
+// from it than pad, but no more than the size of the view.
+func (p *pen) seen(r rect, pad float64) (w, h float64) {
+	v := p.view.grow(pad)
+	w = max(min(r.max.X, v.max.X)-max(r.min.X, v.min.X), 0)
+	h = max(min(r.max.Y, v.max.Y)-max(r.min.Y, v.min.Y), 0)
+	vw, vh := p.view.size()
+	return min(w, vw) * p.dev, min(h, vh) * p.dev
+}
+
+// count adds n to the work.
+func (p *pen) count(n float64) {
+	if n > 0 { // not NaN
+		p.work += int64(min(n, 1<<32))
+	}
+}
+
+// fill counts the inside of a shape in the box r.
+func (p *pen) fill(r rect) {
+	w, h := p.seen(r, 0)
+	p.count(w * h / 32)
+}
+
 // add appends s to the path, which is where s starts.
 func (p *pen) add(s *seg) {
+	pad, ends := 0.0, 0.0
+	if !p.brush.fill {
+		pad = p.brush.width / 2
+	}
+	w, h := p.seen(s.box(), pad)
+	long := w + h
+	if !p.brush.fill { // a wide line is filled, but no wider than the view
+		vw, vh := p.seen(p.view, 0)
+		wide := min(p.brush.width*p.dev, vw+vh)
+		long *= 1 + wide/32
+		// The ends of a piece and the corner to the next one, or the
+		// circles around them. For a thin line they are a part of the piece.
+		if ends = 3 * max(wide-2, 0); p.brush.round {
+			ends *= 2
+		}
+	}
+	p.count(p.each + long + ends)
 	if s.curve {
 		p.path.CubicTo(s.b.X, s.b.Y, s.c.X, s.c.Y, s.d.X, s.d.Y)
 	} else {
@@ -778,6 +878,12 @@ func (p *pen) lift() {
 	p.down, p.loop = false, false
 }
 
+// drop forgets what was collected.
+func (p *pen) drop() {
+	p.path.Reset()
+	p.n = 0
+}
+
 // flush paints what was collected.
 func (p *pen) flush() {
 	if p.n == 0 {
@@ -795,6 +901,5 @@ func (p *pen) flush() {
 			p.c.Stroke(&p.path, st, p.brush.color)
 		}
 	}
-	p.path.Reset()
-	p.n = 0
+	p.drop()
 }

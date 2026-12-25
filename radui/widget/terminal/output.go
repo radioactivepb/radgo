@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -46,6 +47,11 @@ func NewOutput(opt *Options) *Output {
 		}
 	}
 	o.q = newInbox(o.c, maxPending(opt), onlcr)
+	treehook.OnPark(o, func() {
+		if r := o.c.parked(); r != nil {
+			o.q.attached(r)
+		}
+	})
 	o.SetLabel("Output")
 	return o
 }
@@ -87,7 +93,9 @@ func (o *Output) WriteString(s string) (int, error) {
 // Write blocked on the queue returns at once. Output from writers is
 // taken only while the Output is in a window: while it is not (removed
 // from the tree, or its window closed), writes block once the queue is
-// full, until it is shown again or the writer is closed.
+// full, until it is shown again or the writer is closed. In a background
+// or auto-hidden tab of a dock.Dock it is still in the window, and takes
+// output.
 func (o *Output) Writer() io.WriteCloser { return &outWriter{o: o} }
 
 // outWriter is a writer of an Output.
@@ -123,7 +131,8 @@ func (o *Output) Attached() {
 func (o *Output) ThemeChanged() { o.c.metrics() }
 
 // Clear empties the screen and the history. Output still queued from
-// writers is shown after it.
+// writers is shown after it. While a large picture in the output is being
+// decoded, Clear takes effect only once the picture is ready.
 func (o *Output) Clear() {
 	o.c.clearSel()
 	o.Write([]byte("\x1b[0m\x1b[H\x1b[2J\x1b[3J"))
@@ -227,7 +236,8 @@ func (o *Output) key(e *widget.KeyEvent) bool {
 }
 
 // Access describes the Output as a read-only terminal: its visible
-// rows, one line per row.
+// rows, one line per row. It has no cursor, so screen readers read it when
+// asked, not as it grows.
 func (o *Output) Access(ac *widget.AccessContext) { o.c.access(ac, false) }
 
 // AccessRequest carries out an assistive technology request

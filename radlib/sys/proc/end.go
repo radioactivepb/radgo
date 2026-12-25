@@ -19,6 +19,10 @@ const endSettle = 2 * time.Second
 // gracefully (see the package doc), waits up to grace for it to end, then
 // forces it and waits until it is gone. A grace of zero forces at once.
 //
+// On Windows, End does not close the window of a console, which would end
+// everything that runs in that console: a console program is forced after
+// grace. Only visible windows are asked, as with EndTree.
+//
 // End does nothing and returns nil when p has ended (a zombie counts as
 // ended, and so on Linux does a process whose main thread has ended while
 // others run on), and when p.PID now belongs to a process with another start
@@ -26,8 +30,10 @@ const endSettle = 2 * time.Second
 // signal p but p is gone shortly afterwards; the refusal is returned (one
 // matching fs.ErrPermission for lack of rights) only if p stays. A p with
 // a zero Start cannot be told from another process under its PID: End
-// leaves it alone and returns an error matching fs.ErrInvalid. If ctx ends
-// first, the error wraps ctx.Err(), and p may still be running.
+// leaves it alone and returns an error matching fs.ErrInvalid. That is also
+// the answer, in place of fs.ErrPermission, for a process on Windows that the
+// caller may not even query, as its Start is zero. If ctx ends first, the
+// error wraps ctx.Err(), and p may still be running.
 //
 // Take p from this program's own List or Find. Linux counts start times
 // from the system's boot time, which shifts when the clock is set, so a

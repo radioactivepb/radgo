@@ -600,7 +600,7 @@ state; `QueryInterface` answers the fixed superset for the role (4.2).
 | `RoleSpinButton` | Spinner (50016) | RangeValue |
 | `RoleSplitPane` | Separator (50038) | RangeValue when it has `Value`; `LocalizedControlType` "splitter" |
 | `RoleToolBar` | ToolBar (50021) | |
-| `RoleTerminal` | Edit (50004) | Value read-only, Text; like `RoleTextArea` |
+| `RoleTerminal` | Edit (50004) | Value read-only, Text; like `RoleTextArea`. The focused one's output is a notification, as in Windows Terminal: ActionCompleted, All, `TerminalTextOutput` (termspeech.go, and termrow.go for the cursor's row) |
 | unknown future role | Custom (50025) | a test fails when a role has no row, so a new role cannot be forgotten |
 
 The table rows (Row, Cell, ColumnHeader), Alert and SplitPane are

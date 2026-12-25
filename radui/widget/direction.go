@@ -190,12 +190,18 @@ func mirrorX(r gfx.Rect, w float64) gfx.Rect {
 // visual order.
 func (b *Base) visualKey(k window.Key) window.Key {
 	if b.rtl() {
-		switch k {
-		case window.KeyLeft:
-			return window.KeyRight
-		case window.KeyRight:
-			return window.KeyLeft
-		}
+		return mirrorKey(k)
+	}
+	return k
+}
+
+// mirrorKey swaps Left and Right.
+func mirrorKey(k window.Key) window.Key {
+	switch k {
+	case window.KeyLeft:
+		return window.KeyRight
+	case window.KeyRight:
+		return window.KeyLeft
 	}
 	return k
 }

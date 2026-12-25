@@ -32,7 +32,8 @@ var (
 const MaxPassword = 4096
 
 // Winsize is a terminal's size in cells and, where the system knows it,
-// in pixels. It is the type sys/pty uses.
+// in pixels. It is the type sys/pty uses, and stays as it is although
+// that package is Experimental.
 type Winsize = pty.Winsize
 
 // State is a terminal's mode, saved by GetState, MakeRaw or MakeCbreak

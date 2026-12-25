@@ -445,7 +445,7 @@ func validAttrName(s string) bool {
 
 // codeBlock converts a <pre>.
 func (c *h2m) codeBlock(n *html.Node) *Node {
-	lit := cleanText(n.Text())
+	lit := cleanText(c.preText(n))
 	if lit != "" && !strings.HasSuffix(lit, "\n") {
 		lit += "\n"
 	}
@@ -467,6 +467,58 @@ func (c *h2m) codeBlock(n *html.Node) *Node {
 		}
 	}
 	return &Node{Kind: CodeBlock, Fenced: true, Literal: lit, Info: info}
+}
+
+// preText returns the text of code as it shows: its text, with a line
+// break for each <br> and where a block inside it starts or ends (table
+// cells stay on their row's line). Elements without document content are
+// left out.
+func (c *h2m) preText(n *html.Node) string {
+	var sb strings.Builder
+	ended := false // a block ended: what follows starts a new line
+	newLine := func() {
+		if sb.Len() > 0 && !strings.HasSuffix(sb.String(), "\n") {
+			sb.WriteByte('\n')
+		}
+		ended = false
+	}
+	block := func(d *html.Node) bool { return isElem(d, h2mBlock) && d.Data != "td" && d.Data != "th" }
+	for d := n.FirstChild; d != nil; { // not recursive: any tree depth
+		skip := c.skip(d)
+		switch {
+		case skip:
+		case d.Type == html.TextNode:
+			if d.Data != "" {
+				if ended {
+					newLine()
+				}
+				sb.WriteString(d.Data)
+			}
+		case d.IsHTML("br"):
+			if ended {
+				newLine()
+			}
+			sb.WriteByte('\n')
+		case block(d):
+			newLine()
+		}
+		if !skip && d.FirstChild != nil {
+			d = d.FirstChild
+			continue
+		}
+		for d != n {
+			ended = ended || block(d)
+			if d.NextSibling != nil {
+				d = d.NextSibling
+				break
+			}
+			d = d.Parent
+		}
+		if d == n {
+			break
+		}
+	}
+	return sb.String()
 }
 
 // codeLang returns the language a "language-x" or "lang-x" class names.
@@ -743,7 +795,7 @@ func (c *h2m) inlineNode(n *html.Node, ic *inlineCtx, depth int) {
 				return utf8.RuneError
 			}
 			return r
-		}, n.Text())
+		}, strings.Trim(c.preText(n), "\n"))
 		if lit != "" {
 			c.add(ic, &Node{Kind: Code, Literal: lit})
 		}

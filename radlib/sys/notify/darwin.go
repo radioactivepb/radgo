@@ -200,18 +200,32 @@ func (m *macUN) close() error {
 type macScript struct{}
 
 func (macScript) send(ctx context.Context, id string, n *Notification) error {
-	q := func(s string) string {
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
-	}
-	script := "display notification " + q(n.Body) + " with title " + q(n.Title)
+	return runAppleScript(ctx, macScriptSource(n)).Run()
+}
+
+// runAppleScript returns the command that runs script. The script goes in
+// on standard input: other users can see a process's arguments.
+func runAppleScript(ctx context.Context, script string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "osascript", "-")
+	cmd.Stdin = strings.NewReader(script)
+	return cmd
+}
+
+// appleString returns s as an AppleScript string literal.
+func appleString(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+func macScriptSource(n *Notification) string {
+	script := "display notification " + appleString(n.Body) + " with title " + appleString(n.Title)
 	if !n.Silent {
 		sound := n.Sound
 		if sound == "" {
 			sound = "default"
 		}
-		script += " sound name " + q(sound)
+		script += " sound name " + appleString(sound)
 	}
-	return exec.CommandContext(ctx, "osascript", "-e", script).Run()
+	return script
 }
 
 func (macScript) withdraw(context.Context, string) error { return errors.ErrUnsupported }

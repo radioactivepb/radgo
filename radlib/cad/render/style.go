@@ -224,8 +224,11 @@ func (s *styles) textStyle(name string) *drawing.TextStyle {
 	if ts := s.fonts["STANDARD"]; ts != nil {
 		return ts
 	}
-	return &drawing.TextStyle{FontFile: "arial.ttf"}
+	return arialStyle
 }
+
+// arialStyle is the style of text in a drawing without a Standard style.
+var arialStyle = &drawing.TextStyle{FontFile: "arial.ttf"}
 
 // dashes is a linetype fitted to a line of a given length, in canvas units.
 type dashes struct {

@@ -835,3 +835,77 @@ func TestNoTLSPrefersCRAMMD5(t *testing.T) {
 	must(t, err)
 	c.Close()
 }
+
+// TestLongInitialResponse: an initial response that would make the AUTH
+// line over 512 bytes is sent as the answer to the server's empty
+// challenge (RFC 4954 section 4). Dovecot 2.3.21's submission server
+// answers "500 5.5.2 Line too long" to a Keycloak access token on the
+// AUTH line; the replies here are the ones it sent.
+func TestLongInitialResponse(t *testing.T) {
+	ctx := ctxT(t)
+	ehlo := []string{"8BITMIME", "AUTH PLAIN LOGIN CRAM-MD5 DIGEST-MD5 SCRAM-SHA-1 SCRAM-SHA-256 XOAUTH2 OAUTHBEARER",
+		"BURL imap", "CHUNKING", "ENHANCEDSTATUSCODES", "SIZE", "PIPELINING"}
+	token := strings.Repeat("t", 1400)
+	ir := b64("user=me@example.com\x01auth=Bearer " + token + "\x01\x01")
+	opts := func(l *logger) *Options {
+		return &Options{TLS: NoTLS, TokenSource: tokenSource(token), Mechanism: "XOAUTH2",
+			Credentials: &sasl.Credentials{Username: "me@example.com"}, OnCommand: l.hook("")}
+	}
+	t.Run("accepted", func(t *testing.T) {
+		var l logger
+		addr := serve(t, func(s *sconn) {
+			s.greet(ehlo...)
+			s.expect("AUTH XOAUTH2")
+			s.send("334 ")
+			s.expect(ir)
+			s.send("235 2.7.0 Logged in.")
+			s.eof()
+		})
+		c, err := Dial(ctx, addr, opts(&l))
+		must(t, err)
+		c.Close()
+		if strings.Contains(l.String(), ir[:40]) {
+			t.Fatalf("the response is in the log:\n%s", l.String())
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		var l logger
+		addr := serve(t, func(s *sconn) {
+			s.greet(ehlo...)
+			s.expect("AUTH XOAUTH2")
+			s.send("334 ")
+			s.expect(ir)
+			s.send("334 " + b64(`{"status":"401","schemes":"bearer","scope":"mail"}`))
+			s.expect("")
+			s.send("535 5.7.8 Authentication failed.")
+			s.eof()
+		})
+		_, err := Dial(ctx, addr, opts(&l))
+		var re *ReplyError
+		if !errors.As(err, &re) || re.Code != 535 || !strings.Contains(re.Text, `"status":"401"`) {
+			t.Fatalf("Dial: %v", err)
+		}
+	})
+	// The longest line with the response is 512 bytes, CRLF included.
+	for _, tc := range []struct {
+		pass   int
+		inline bool
+	}{{368, true}, {369, false}} {
+		resp := b64("\x00me\x00" + strings.Repeat("p", tc.pass))
+		addr := serve(t, func(s *sconn) {
+			s.greet("AUTH PLAIN")
+			if tc.inline {
+				s.expect("AUTH PLAIN " + resp)
+			} else {
+				s.expect("AUTH PLAIN")
+				s.send("334 ")
+				s.expect(resp)
+			}
+			s.send("235 2.7.0 Authentication successful")
+			s.eof()
+		})
+		c, err := Dial(ctx, addr, &Options{TLS: NoTLS, Credentials: &sasl.Credentials{Username: "me", Password: strings.Repeat("p", tc.pass)}})
+		must(t, err)
+		c.Close()
+	}
+}

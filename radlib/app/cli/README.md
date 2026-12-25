@@ -14,7 +14,7 @@ A program describes its commands as a tree of [Command](<#Command>) values. Each
 
 Every flag is defined and parsed by the flag package: cli never sets a flag value itself except through FlagSet.Set for environment fallbacks. flag already reads \-name, \-\-name, \-name=value and \-name value. With the default [GNU](<#GNU>) syntax cli adds two things around FlagSet.Parse:
 
-- Grouped short flags. A token such as \-abc (one dash, more than one letter, no '=') that is not itself a flag name, and whose letters are one\-letter flags, is passed to Parse as \-a \-b \-c. The first letter that takes a value gets the rest of the token: \-ofile is \-o=file. A token cli cannot expand goes to Parse unchanged, which reports it.
+- Grouped short flags. A token such as \-abc (one dash, more than one letter) that is not itself a flag name, and whose letters are one\-letter flags, is passed to Parse as \-a \-b \-c. The first letter that takes a value gets the rest of the token, as in getopt: \-ofile is \-o=file and \-Dkey=value is \-D=key=value. A token cli cannot expand goes to Parse unchanged, which reads \-o=file itself and reports the rest.
 - Flags after positional arguments. flag stops at the first argument that is not a flag; cli takes that argument and calls Parse again on what follows, until "\-\-" or the end.
 
 To tell whether a flag takes the next argument as its value, cli asks the flag itself (the IsBoolFlag method flag uses), so it always agrees with flag. With [GoFlag](<#GNU>) syntax, Run is exactly FlagSet.Parse plus subcommand dispatch.
@@ -52,7 +52,7 @@ Exit codes from Main: 0 on success and for help, 1 for an error from Exec, 2 for
 
 ### Status
 
-Experimental: new in 0.3 (radgo \#16). The completion scripts were run on Linux with bash 5.2, zsh 5.9 (with stub completion functions), fish 3.7 and PowerShell 7.4. On macOS the bash 3.2 and zsh tests also pass, on GitHub's Macs and a real Mac. Windows PowerShell 5.1 and PowerShell on Windows are untested. Help output may change.
+Experimental: new in 0.3 (radgo \#16), and no app uses it yet. Flag parsing is checked against the flag package and getopt\_long, [Split](<#Split>) against dash and bash, and completion at real prompts of bash 5.2 and 3.2, zsh 5.9, fish 3.7 and PowerShell 7.4 on Linux. Not checked: completion in Windows PowerShell 5.1, and the scripts of 0.7 on Windows and macOS. Help output may change.
 
 <details><summary>Example</summary>
 <p>
@@ -244,7 +244,9 @@ func Script(w io.Writer, sh Shell, name string) error
 
 Script writes the completion script for the program called name to w. The script calls the program back as "name \_\_complete \<words\>" on each Tab ([Run](<#Run>) answers it) and reads the candidates into arrays: it never evaluates them, so a candidate or file name such as \$(rm \-rf \~) is only text. name must match [A\-Za\-z0\-9.\_\+\-]\+.
 
-What each shell honours: bash 3.2 and later (macOS /bin/bash) lists candidates and falls back to file names; NoSpace and NoFiles need bash 4 (compopt). zsh shows descriptions and honours every directive. fish shows descriptions; it decides spaces itself. PowerShell 5.1 and 7 register both name and name.exe; with no candidates PowerShell offers paths, whatever the directive. Words are passed to the program as the shell holds them: bash passes quotes as typed.
+What each shell honours: bash 3.2 and later (macOS /bin/bash) lists candidates and falls back to file names; NoSpace and NoFiles need bash 4 (compopt). zsh shows descriptions and honours every directive. fish shows descriptions; it decides spaces itself. PowerShell 5.1 and 7 register both name and name.exe; with no candidates PowerShell offers paths, whatever the directive (in \-\-flag=value, paths for the value if the directive allows them).
+
+The program gets the words without their quotes and backslashes, up to the cursor. Variables in them are not expanded. To run the program, a leading \~/ or \$VAR/ in its own name is.
 
 <a name="Split"></a>
 ## func Split
@@ -253,7 +255,7 @@ What each shell honours: bash 3.2 and later (macOS /bin/bash) lists candidates a
 func Split(line string) ([]string, error)
 ```
 
-Split cuts line into words as a POSIX shell does, without any expansion: words are separated by spaces, tabs and newlines; text in single quotes is taken as it is; in double quotes a backslash escapes only \$, \`, ", \\ and a newline; elsewhere a backslash escapes the next character, and a backslash before a newline joins the lines. A '\#' at the start of a word begins a comment to the end of the line. "" and ” give an empty word. $, \` and globs have no special meaning. Lines over [MaxLine](<#MaxLine>) bytes or with more than [MaxWords](<#MaxLine>) words are refused.
+Split cuts line into words as a POSIX shell does, without any expansion: words are separated by spaces, tabs, newlines and carriage returns; text in single quotes is taken as it is; in double quotes a backslash escapes only \$, \`, ", \\ and a newline; elsewhere a backslash escapes the next character, and a backslash before a newline joins the lines. A '\#' at the start of a word begins a comment to the end of the line. "" and ” give an empty word. $, \` and globs have no special meaning. Lines over [MaxLine](<#MaxLine>) bytes or with more than [MaxWords](<#MaxLine>) words are refused.
 
 <details><summary>Example</summary>
 <p>

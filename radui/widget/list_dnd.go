@@ -12,8 +12,8 @@ import (
 // as a drag source (OnDragStart) and as a DragTarget (OnDragOver,
 // OnDrop). See Drag.
 
-// dragSlop is how far, in logical pixels, the pointer moves with the
-// button held before a press becomes a drag.
+// dragSlop is how far, in logical pixels, a mouse or pen moves with the
+// button held before a press becomes a drag (Root.slop).
 const dragSlop = 5.0
 
 // springDelay is how long a drag hovers over a closed tree node before
@@ -23,6 +23,7 @@ const springDelay = 700 * time.Millisecond
 // listDnd is a List's drag and drop state.
 type listDnd struct {
 	pressX   float64 // where the press was, x
+	deferred bool    // the press picks on release
 	outRows  []int   // the rows of the drag this list started, while it runs
 	outDrag  *Drag   // the drag of outRows
 	show     bool    // a drop indicator is shown
@@ -30,6 +31,7 @@ type listDnd struct {
 	held     heldDrop
 	indent   float64 // the gap line's indent (a Tree's depth)
 	spring   int     // the row a closed node waits to open on, or -1
+	springID uint64  // the drag it waits for
 	unSpring func()  // cancels its timer
 	stopAuto func()  // stops scrolling at an edge
 }
@@ -41,7 +43,7 @@ func (l *List) usesDrag() bool { return l.Reorderable || l.OnDragStart != nil }
 // moved far enough; it reports whether the press is now a drag (the
 // List's or the Root's) or still waiting.
 func (l *List) beginDragOut(pos gfx.Point) bool {
-	if math.Hypot(pos.X-l.dnd.pressX, pos.Y+l.s.off.Y-l.pressY) < dragSlop {
+	if math.Hypot(pos.X-l.dnd.pressX, pos.Y+l.s.off.Y-l.pressY) < l.Root().slop() {
 		return true
 	}
 	if !l.selected[l.pressRow] {
@@ -128,12 +130,18 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 		if a.On && own && l.selected[a.Index] {
 			return window.DragNone, false // onto a row it drags
 		}
+		// A Tree's folder dragged onto or between what is in it can be
+		// copied there, as OnDragOver sees fit, but not moved.
+		into := own && l.intoItself(a.Index, movingRows(l.dnd.outRows))
 		if l.OnDragOver != nil {
 			if act := l.OnDragOver(d, a); act != window.DragNone {
+				if into && act != window.DragCopy {
+					return window.DragNone, false
+				}
 				return act, false
 			}
 		}
-		if own && !a.On {
+		if own && !a.On && !into {
 			return window.DragMove, true
 		}
 		return window.DragNone, false
@@ -185,7 +193,7 @@ func (l *List) dropAt(d *Drag, pos gfx.Point) (at DropAt, act window.DragAction,
 // (DragTarget). The list takes drags when OnDragOver is set, and its
 // own rows when Reorderable.
 func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction {
-	l.dragSpring(pos)
+	l.dragSpring(d, pos)
 	l.dragAutoScroll(pos)
 	at, act, _ := l.dropAt(d, pos)
 	if act == window.DragNone {
@@ -217,6 +225,7 @@ func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction) {
 	if reorder {
 		rows := l.dnd.outRows
 		l.dnd.outRows = nil
+		d.reordered = true                   // the rows stay: not a move for OnEnd
 		l.move(rows, min(at.Index, l.count)) // OnDragOver may remove rows
 		return
 	}
@@ -317,16 +326,16 @@ func (l *List) dragNearEdge(pos gfx.Point) bool {
 
 // dragSpring opens a closed tree node a drag hovers over for a moment
 // (springHook), so the items can be dropped inside it.
-func (l *List) dragSpring(pos gfx.Point) {
+func (l *List) dragSpring(d *Drag, pos gfx.Point) {
 	i := l.rowAt(pos)
-	if i == l.dnd.spring {
+	if i == l.dnd.spring && d.id == l.dnd.springID {
 		return
 	}
 	if l.dnd.unSpring != nil {
 		l.dnd.unSpring()
 		l.dnd.unSpring = nil
 	}
-	l.dnd.spring = i
+	l.dnd.spring, l.dnd.springID = i, d.id
 	r := l.Root()
 	if i < 0 || l.springHook == nil || r == nil {
 		return

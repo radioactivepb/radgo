@@ -11,6 +11,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // ErrFormat reports a file that is not a readable OpenDocument file of
@@ -32,9 +34,13 @@ func (e flatTooLarge) Unwrap() []error { return []error{ErrTooLarge, ErrFormat} 
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
 	// styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
+	// All the images together have the same limit, for which only what an
+	// image has beyond 32 times its compressed size counts.
 	// A negative value or math.MaxInt64 means no limit, for trusted files
 	// only: a zip entry of a few KiB can then decompress to more bytes
-	// than memory holds.
+	// than memory holds. With any other value, a file whose XML has more
+	// nodes (elements and runs of text) than 524,288 plus 32 for each of
+	// its bytes fails with ErrTooLarge; documents are far below that.
 	MaxPartSize int64
 	// NoImages skips loading image data.
 	NoImages bool
@@ -54,9 +60,16 @@ type pkg struct {
 	meta     *node // office:meta
 	files    map[string]*zip.File
 	opt      Options
-	// images caches package image files by name, so a file that many
-	// draw:image elements refer to is read and retained once.
-	images map[string][]byte
+	// images caches package image files by name, nil for one that cannot
+	// be read, so a file that many draw:image elements refer to is read
+	// and retained once. imageLeft is what they may still decompress to
+	// (see imageFile), and imagesTooLarge that there were more.
+	images         map[string][]byte
+	imageLeft      int64
+	imagesTooLarge bool
+	// nodesLeft is the XML nodes the parts may still hold together (see
+	// opc.NodeBudget).
+	nodesLeft int
 }
 
 func openFile(name string, opt *Options, f func(io.ReaderAt, int64, *Options) error) error {
@@ -78,6 +91,11 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 		p.opt = *opt
 	}
 	p.opt.MaxPartSize = maxPartSize(&p.opt)
+	p.imageLeft = p.opt.MaxPartSize
+	p.nodesLeft = opc.NodeBudget(size)
+	if p.opt.MaxPartSize == math.MaxInt64-1 {
+		p.nodesLeft = math.MaxInt // no limit
+	}
 	var head [4]byte
 	r.ReadAt(head[:], 0)
 	if string(head[:2]) != "PK" {
@@ -85,7 +103,10 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 		if size > p.opt.MaxPartSize {
 			return nil, flatTooLarge{size, p.opt.MaxPartSize}
 		}
-		root, err := parseTree(io.NewSectionReader(r, 0, size), maxNodes)
+		root, err := p.parse(io.NewSectionReader(r, 0, size))
+		if errors.Is(err, ErrTooLarge) {
+			return nil, err
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 		}
@@ -103,6 +124,9 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
+	if opc.Overlapping(zr.File) {
+		return nil, fmt.Errorf("%w: zip entries overlap", ErrFormat)
+	}
 	p.files = map[string]*zip.File{}
 	for _, f := range zr.File {
 		p.files[f.Name] = f
@@ -111,6 +135,9 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 		p.mimetype = strings.TrimSpace(string(mt))
 	}
 	content, err := p.tree("content.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: content.xml: %v", ErrFormat, err)
 	}
@@ -118,10 +145,20 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if p.content == nil {
 		return nil, fmt.Errorf("%w: no document content", ErrFormat)
 	}
-	if st, err := p.tree("styles.xml"); err == nil {
+	// These two may be missing or broken, but one refused for the file's
+	// size must not go missing without an error.
+	st, err := p.tree("styles.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		p.styles = st.child(nsOffice, "document-styles")
 	}
-	if m, err := p.tree("meta.xml"); err == nil {
+	m, err := p.tree("meta.xml")
+	if errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		p.meta = m.path(nsOffice, "document-meta", nsOffice, "meta")
 	}
 	return p, nil
@@ -152,7 +189,24 @@ func (p *pkg) tree(name string) (*node, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseTree(bytes.NewReader(b), maxNodes)
+	t, err := p.parse(bytes.NewReader(b))
+	if errors.Is(err, ErrTooLarge) {
+		err = fmt.Errorf("%s: %w", name, err)
+	}
+	return t, err
+}
+
+// parse reads XML into a tree of at most maxNodes nodes, which also come
+// out of what all the parts may hold; past that it returns an error
+// matching ErrTooLarge and ErrFormat.
+func (p *pkg) parse(r io.Reader) (*node, error) {
+	limit := min(maxNodes, p.nodesLeft)
+	t, n, err := parseTreeCount(r, limit)
+	p.nodesLeft -= min(n, limit)
+	if errors.Is(err, errTooMany) && limit < maxNodes {
+		return nil, fmt.Errorf("%w: %w: XML has more nodes than a file of its size may", ErrFormat, ErrTooLarge)
+	}
+	return t, err
 }
 
 // image returns the data of a draw:image: a package file or inline
@@ -169,20 +223,45 @@ func (p *pkg) image(img *node) ([]byte, string) {
 	if href == "" || strings.Contains(href, "://") || p.files == nil {
 		return nil, ""
 	}
-	name := strings.TrimPrefix(href, "./")
-	data, ok := p.images[name]
-	if !ok {
-		var err error
-		data, err = p.read(name)
-		if err != nil {
-			return nil, ""
-		}
-		if p.images == nil {
-			p.images = map[string][]byte{}
-		}
-		p.images[name] = data
+	data := p.imageFile(strings.TrimPrefix(path.Clean("/"+href), "/"))
+	if data == nil {
+		return nil, ""
 	}
 	return data, imageType(img, data)
+}
+
+// imageFile returns the bytes of a picture in the package, or nil for one
+// that cannot be read. All of a document's pictures together may
+// decompress to MaxPartSize bytes more than their compressed sizes explain:
+// past that the document is refused.
+func (p *pkg) imageFile(name string) []byte {
+	if data, ok := p.images[name]; ok {
+		return data
+	}
+	if p.images == nil {
+		p.images = map[string][]byte{}
+	}
+	p.images[name] = nil
+	f, ok := p.files[name]
+	if !ok {
+		return nil
+	}
+	// Reading gives no more than the size the ZIP directory states.
+	if f.UncompressedSize64 > uint64(p.opt.MaxPartSize) {
+		return nil // over the limit of a part
+	}
+	n := opc.Inflation(f)
+	if n > p.imageLeft {
+		p.imagesTooLarge, p.imageLeft = true, 0
+		return nil
+	}
+	p.imageLeft -= n
+	data, err := p.read(name)
+	if err != nil {
+		return nil
+	}
+	p.images[name] = data
+	return data
 }
 
 // imageType returns the type a draw:image states, else what the data
@@ -220,9 +299,16 @@ func sniffImage(b []byte) string {
 	return "application/octet-stream"
 }
 
+// maxLength is the longest ODF length read, in bytes: reading one costs
+// time by its size, and one attribute can serve many elements.
+const maxLength = 64
+
 // length converts an ODF length ("2.5cm", "12pt", "1in") to points.
 func length(s string) float64 {
 	s = strings.TrimSpace(s)
+	if len(s) > maxLength {
+		return 0
+	}
 	units := []struct {
 		u string
 		f float64

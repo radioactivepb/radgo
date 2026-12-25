@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 	"git.radon.win/radon/radgo/radui/widget/internal/icons"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -18,9 +19,11 @@ import (
 type FindOptions struct {
 	// MatchCase matches upper and lower case exactly.
 	MatchCase bool
-	// WholeWord matches only whole words. Word characters are ASCII
-	// letters, digits and the underscore, as for regexp's \b, so a
-	// query does not match inside "foo_bar" but does next to "é".
+	// WholeWord matches only whole words. Word characters are letters,
+	// digits, combining marks and the underscore, of any script, so a
+	// query does not match inside "foo_bar" or "cafés". Scripts written
+	// without spaces (Chinese, Japanese hiragana, Thai, Lao, Khmer,
+	// Burmese) end a word anywhere.
 	WholeWord bool
 	// Regexp reads the query as a regular expression (Go's regexp
 	// syntax), and the replacement's $1 or ${name} as its groups ($$
@@ -120,6 +123,7 @@ type FindBar struct {
 	back     Widget // had the keyboard when the bar opened
 	unwatch  func()
 	pending  func() // cancels a scheduled refresh
+	pendOn   *Root  // whose timer it is
 	total    int    // matches counted, up to FindCountLimit
 	current  int    // 1-based index of the selected match, 0 for none
 	overflow bool   // more than FindCountLimit
@@ -405,7 +409,9 @@ func (f *FindBar) setOption(i int, on bool) {
 func (f *FindBar) Matches() (current, total int) { return f.current, f.total }
 
 // Pattern returns the compiled query, or nil when it is empty or not a
-// valid regular expression.
+// valid regular expression. With WholeWord its own matching methods see
+// only ASCII word characters (\b); CodeEditor.Find, ReplaceAll and
+// MatchStyler take it as the bar does.
 func (f *FindBar) Pattern() *regexp.Regexp { return f.re }
 
 // Next selects the next match after the target's selection, wrapping
@@ -508,7 +514,7 @@ func (f *FindBar) expandMatch(s, e int) string {
 	tmpl := f.template()
 	var out []byte
 	f.target.lines(s, func(ls int, line []byte) bool {
-		for _, m := range f.re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(f.re, line) {
 			if ls+m[0] == s && ls+m[1] == e {
 				out = f.re.Expand(nil, []byte(tmpl), line, m)
 				break
@@ -540,13 +546,18 @@ func findPattern(query string, opts FindOptions) (*regexp.Regexp, error) {
 	if !opts.Regexp {
 		p = regexp.QuoteMeta(p)
 	}
-	if opts.WholeWord {
-		p = `\b(?:` + p + `)\b`
-	}
+	flags := ""
 	if !opts.MatchCase {
-		p = `(?i)` + p
+		flags = `(?i)`
 	}
-	return regexp.Compile(p)
+	if opts.WholeWord {
+		// By itself first: "a)|(b" is valid only inside the brackets.
+		if re, err := regexp.Compile(flags + p); err != nil {
+			return re, err
+		}
+		return regexp.Compile(findword.Pattern(flags, p))
+	}
+	return regexp.Compile(flags + p)
 }
 
 // queryChanged compiles the query and, while open, selects the first
@@ -566,13 +577,11 @@ func (f *FindBar) queryChanged() {
 
 // schedule refreshes the count and highlights a moment after an edit.
 func (f *FindBar) schedule() {
-	if f.pending != nil || !f.opened {
-		return
-	}
 	r := f.Root()
-	if r == nil {
-		return
+	if r == nil || !f.opened || f.pending != nil && f.pendOn == r {
+		return // a refresh on a window since closed never runs
 	}
+	f.pendOn = r
 	f.pending = r.After(findRefreshDelay, func() {
 		f.pending = nil
 		if f.opened {
@@ -874,7 +883,7 @@ type findTarget interface {
 func newFindTarget(w Widget) findTarget {
 	switch t := w.(type) {
 	case *CodeEditor:
-		return codeFind{t}
+		return &codeFind{c: t}
 	case *TextArea:
 		return &areaFind{a: t}
 	case *RichEditor:
@@ -940,30 +949,53 @@ func stringLines(s string, from int, f func(ls int, line []byte) bool) {
 }
 
 // codeFind is a CodeEditor's findTarget.
-type codeFind struct{ c *CodeEditor }
+type codeFind struct {
+	c *CodeEditor
+	// shown is the match show last selected in the text of version ver,
+	// and sel what it selected, which is more when a match starts or
+	// ends inside a grapheme cluster.
+	shown, sel [2]int
+	ver        uint64
+}
 
-func (t codeFind) lines(from int, f func(int, []byte) bool) {
+func (t *codeFind) lines(from int, f func(int, []byte) bool) {
 	t.c.flush()
 	snap := t.c.buf.Snapshot()
 	from = t.c.clampOff(from)
 	codeLines(snap, snap.LineStart(snap.LineOf(from)), snap.Len(), f)
 }
 
-func (t codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+func (t *codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
 	return t.c.Find(re, from, back)
 }
-func (t codeFind) length() int                     { return t.c.buf.Len() }
-func (t codeFind) text(a, b int) string            { return t.c.slice(a, b) }
-func (t codeFind) selection() (int, int)           { return t.c.Selection() }
-func (t codeFind) show(s, e int)                   { t.c.Select(s, e) }
-func (t codeFind) editable() bool                  { return !t.c.readOnly }
-func (t codeFind) replace(s, e int, r string) bool { t.c.Replace(s, e, r); return true }
-func (t codeFind) replaceAll(re *regexp.Regexp, repl string) int {
+func (t *codeFind) length() int          { return t.c.buf.Len() }
+func (t *codeFind) text(a, b int) string { return t.c.slice(a, b) }
+func (t *codeFind) selection() (int, int) {
+	a, b := t.c.Selection()
+	if a < b && t.sel == [2]int{a, b} && t.ver == t.c.buf.Version() {
+		return t.shown[0], t.shown[1]
+	}
+	return a, b
+}
+
+// show selects whole grapheme clusters, as areaFind.show does.
+func (t *codeFind) show(s, e int) {
+	end := t.c.snapOff(e)
+	if end < e {
+		end = t.c.nextGrapheme(end)
+	}
+	t.c.Select(s, end)
+	a, b := t.c.Selection()
+	t.shown, t.sel, t.ver = [2]int{s, e}, [2]int{a, b}, t.c.buf.Version()
+}
+func (t *codeFind) editable() bool                  { return !t.c.readOnly }
+func (t *codeFind) replace(s, e int, r string) bool { t.c.Replace(s, e, r); return true }
+func (t *codeFind) replaceAll(re *regexp.Regexp, repl string) int {
 	return t.c.ReplaceAll(re, repl)
 }
-func (t codeFind) widget() Widget { return t.c }
+func (t *codeFind) widget() Widget { return t.c }
 
-func (t codeFind) mark(re *regexp.Regexp, cur [2]int) {
+func (t *codeFind) mark(re *regexp.Regexp, cur [2]int) {
 	if re == nil {
 		if t.c.findMarks == nil {
 			return
@@ -981,7 +1013,7 @@ func (t codeFind) mark(re *regexp.Regexp, cur [2]int) {
 	t.c.Restyle()
 }
 
-func (t codeFind) watch(f func()) func() {
+func (t *codeFind) watch(f func()) func() {
 	return t.c.buf.Watch(func(buffer.Change) { f() })
 }
 
@@ -1042,7 +1074,7 @@ func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
 	tmpl := []byte(repl)
 	src := t.a.ed.text
 	t.lines(0, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if m[0] == m[1] {
 				continue
 			}
@@ -1127,7 +1159,7 @@ func (t *richFind) mark(re *regexp.Regexp, cur [2]int) { t.markAs(re, cur, true)
 func (t *richFind) replaceMatch(re *regexp.Regexp, repl string, s, e int) (end int, ok bool) {
 	var edits []richEdit
 	t.lines(s, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if ls+m[0] == s && ls+m[1] == e {
 				edits = t.e.doc.matchEdits(t.e.Text(), ls, m, templateParts(re, repl))
 				break
@@ -1149,7 +1181,7 @@ func (t *richFind) replaceAll(re *regexp.Regexp, repl string) int {
 	n := 0
 	parts := templateParts(re, repl)
 	t.lines(0, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if m[0] < m[1] {
 				edits = append(edits, t.e.doc.matchEdits(t.e.Text(), ls, m, parts)...)
 				n++

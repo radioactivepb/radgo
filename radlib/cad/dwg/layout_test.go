@@ -403,7 +403,7 @@ func TestLayoutNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	var x bytes.Buffer
-	if err := dxf.Write(&x, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+	if err := dxf.Write(&x, d, &dxf.WriteOptions{Version: dxf.R2000}); err != nil {
 		t.Fatal(err)
 	}
 	fromDXF, err := dxf.Read(&x, nil)

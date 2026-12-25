@@ -502,7 +502,11 @@ func TestUIScaleScrollCopy(t *testing.T) {
 					continue // half the combinations, each scale and zoom still covered
 				}
 				t.Run(fmt.Sprint(c.name, " at ", hs, "x", z), func(t *testing.T) {
-					painted := uiScaleScrollRun(t, hs, z, c.content)
+					buffers := []int{1, 2}
+					if smallRuns() {
+						buffers = buffers[(ci+zi)/2%2:][:1] // one of the two
+					}
+					painted := uiScaleScrollRun(t, hs, z, c.content, buffers)
 					t.Logf("the last scroll painted %.2f of the view", painted)
 					if painted <= c.most {
 						return
@@ -530,9 +534,9 @@ const uiScaleW, uiScaleH = 660, 495
 // way, and a clock that steps 0.6 s a frame, so a focused field's caret
 // blinks between scrolls (its damage alone then repaints a frame whose
 // buffer missed the last scroll).
-func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Widget, *scrollState, func())) (painted float64) {
+func uiScaleScrollRun(t *testing.T, hostScale, zoom float64, content func() (Widget, *scrollState, func()), counts []int) (painted float64) {
 	t.Helper()
-	for _, buffers := range []int{1, 2} {
+	for _, buffers := range counts {
 		ah := newAgedHost(uiScaleW, uiScaleH, buffers)
 		ah.scale = hostScale
 		r := NewRoot(copyHost{ah}, testTheme(t, Light))

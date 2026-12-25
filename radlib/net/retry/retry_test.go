@@ -202,6 +202,18 @@ func TestDoRetryAfter(t *testing.T) {
 		t.Errorf("sleeps %v", s)
 	}
 
+	// Negative: any delay.
+	first := true
+	err = Do(context.Background(), &Options{Clock: newFakeClock(), MaxRetryAfter: -1}, func(context.Context) error {
+		if first {
+			first = false
+			return After(errors.New("busy"), 24*time.Hour)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Errorf("no limit: %v", err)
+	}
 	// Longer than MaxRetryAfter: give up.
 	err = Do(context.Background(), &Options{Clock: newFakeClock(), MaxRetryAfter: time.Minute}, func(context.Context) error {
 		return After(errBoom, time.Hour)
@@ -277,6 +289,9 @@ func TestParseRetryAfter(t *testing.T) {
 		ok bool
 	}{
 		{"120", 120 * time.Second, true},
+		// The two examples of RFC 9110, section 10.2.3.
+		{"Fri, 31 Dec 1999 23:59:59 GMT", 0, true}, // past at now
+
 		{" 0 ", 0, true},
 		{"007", 7 * time.Second, true},
 		{"99999999999999999999999", math.MaxInt64, true},
@@ -339,5 +354,13 @@ func TestResponseError(t *testing.T) {
 	}
 	if s := (&StatusError{StatusCode: 429}).Error(); s != "retry: HTTP 429" {
 		t.Errorf("message %q", s)
+	}
+}
+
+// The date in RFC 9110's example, seen two minutes before it.
+func TestParseRetryAfterRFCDate(t *testing.T) {
+	now := time.Date(1999, 12, 31, 23, 57, 59, 0, time.UTC)
+	if d, ok := ParseRetryAfter("Fri, 31 Dec 1999 23:59:59 GMT", now); d != 2*time.Minute || !ok {
+		t.Errorf("got %v %v", d, ok)
 	}
 }

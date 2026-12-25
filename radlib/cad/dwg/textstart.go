@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 )
 
 // AutoCAD draws a TEXT where the DWG file says it starts, as wide and high
@@ -18,6 +19,7 @@ import (
 const (
 	arialCapital = 1466 // the height of the capitals, which is a TEXT's height
 	arialDescent = 434
+	em           = 2048
 	arialOther   = 1229 // the width taken for a character not in the tables
 
 	// Of Courier New, which stands for the fonts of fixed pitch.
@@ -160,7 +162,7 @@ func textWidth(s string, ts drawing.TextStyle) textSize {
 		return textSize{guess: guess, low: min(guess, other), high: max(guess, other)}
 	}
 	file := strings.ToLower(path.Base(strings.ReplaceAll(ts.FontFile, `\`, "/")))
-	if !strings.HasSuffix(file, ".ttf") { // Family counts for these only
+	if _, ok := fontfile.TrueType(file); !ok { // Family counts for these only
 		narrow := 0
 		for _, r := range s {
 			if strings.ContainsRune(shxNarrow, r) {
@@ -194,6 +196,9 @@ func textWidth(s string, ts drawing.TextStyle) textSize {
 			units += float64(table[r-0x20])
 		case r >= 0xA0 && r <= 0xFF:
 			units += float64(table[r-0xA0+0x5F])
+		case isWide(r):
+			units += em
+			known = false
 		default:
 			units += arialOther
 			known = false
@@ -207,6 +212,23 @@ func textWidth(s string, ts drawing.TextStyle) textSize {
 		return either(fixed, width)
 	}
 	return either(width, fixed)
+}
+
+// isWide reports whether r is a Chinese, Japanese or Korean character that
+// is as wide as the em in the fonts that have it.
+func isWide(r rune) bool {
+	switch {
+	case r >= 0x1100 && r <= 0x115F, // Hangul Jamo
+		r >= 0x2E80 && r <= 0xA4CF, // radicals, kana, ideographs, Yi
+		r >= 0xAC00 && r <= 0xD7A3, // Hangul syllables
+		r >= 0xF900 && r <= 0xFAFF, // compatibility ideographs
+		r >= 0xFE30 && r <= 0xFE6F, // vertical and small forms
+		r >= 0xFF01 && r <= 0xFF60, // fullwidth forms
+		r >= 0xFFE0 && r <= 0xFFE6,
+		r >= 0x20000 && r <= 0x3FFFD:
+		return true
+	}
+	return false
 }
 
 // isCourier reports whether a style is of Courier New.

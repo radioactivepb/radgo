@@ -11,7 +11,7 @@ import (
 )
 
 // TextFormat is a set of inline formats of a RichEditor's text.
-type TextFormat uint8
+type TextFormat uint32
 
 // Inline formats.
 const (
@@ -390,7 +390,7 @@ func (d *richDoc) formatAt(text string, a, b int) TextFormat {
 		r, _ := d.runAt(a)
 		return r.f
 	}
-	all := TextFormat(0xff)
+	all := ^TextFormat(0)
 	pos := a
 	for _, r := range d.runsIn(a, b) {
 		if r.start > pos && strings.Trim(text[pos:r.start], "\n") != "" {
@@ -507,9 +507,8 @@ func (d *richDoc) linkAt(i int) (target any, a, b int, ok bool) {
 func (d *richDoc) setParas(text string, pa, pb int, fn func(f *ParagraphFormat)) {
 	for p := pa; p <= pb && p < len(d.paras); p++ {
 		f := d.paras[p]
-		wasSrc := f.Source
 		fn(&f)
-		if wasSrc {
+		if f != d.paras[p] && d.paras[p].Source {
 			f.Source = false // a format turns kept source into plain text
 		}
 		d.paras[p] = f

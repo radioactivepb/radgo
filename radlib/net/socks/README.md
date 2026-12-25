@@ -28,7 +28,7 @@ if err != nil {
 client := &http.Client{Transport: &http.Transport{DialContext: d.DialContext}}
 ```
 
-Only CONNECT is supported: no BIND, no UDP ASSOCIATE and no GSSAPI authentication. [Server](<#Server>) serves SOCKS5 CONNECT requests and hands each target, unresolved, to its Dial function:
+Only CONNECT is supported: no BIND, no UDP ASSOCIATE and no GSSAPI authentication. Servers differ in what they take: Dante has SOCKS4 but not SOCKS4a (use socks4 or SOCKS5 with it), and OpenSSH's dynamic forward closes the connection rather than say why it cannot reach a target, so that error matches [ErrHandshake](<#ErrUnsupportedScheme>) without being a \*[ReplyError](<#ReplyError>). [Server](<#Server>) serves SOCKS5 CONNECT requests and hands each target, unresolved, to its Dial function:
 
 ```
 srv := &socks.Server{Dial: sshClient.Dial} // like "ssh -D"
@@ -43,7 +43,7 @@ SOCKS itself is not encrypted: RFC 1929 sends the user name and password to the 
 
 ### Status
 
-Experimental: contributed from gurl (radon/radlib\-go PR \#215); tested against an in\-process fake proxy only, not yet against a real SOCKS server such as Dante or OpenSSH's dynamic forwarding. Server (new in 0.3) is tested against this package's Dialer only, not yet against curl or a browser.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -193,9 +193,9 @@ true
 func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 ```
 
-DialContext connects to addr (host:port) through the proxy and returns the tunnelled connection. network must be "tcp", "tcp4" or "tcp6"; with local resolution "tcp4" and "tcp6" pick the target's address family. It has the signature of net/http.Transport's DialContext.
+DialContext connects to addr (host:port) through the proxy and returns the tunnelled connection. network must be "tcp", "tcp4" or "tcp6"; with local resolution "tcp4" and "tcp6" pick the target's address family. An address literal of the other family is refused with a \*[net.AddrError](<https://pkg.go.dev/net/#AddrError>), as net.Dialer does (an IPv4\-mapped IPv6 address counts as IPv4). It has the signature of net/http.Transport's DialContext.
 
-ctx bounds the whole setup (name lookup, proxy connection and handshake); once DialContext returns, ctx no longer affects the connection. Errors from the SOCKS exchange match [ErrHandshake](<#ErrUnsupportedScheme>); a refused request is a \*[ReplyError](<#ReplyError>) and a refused login matches [ErrAuth](<#ErrUnsupportedScheme>). When ctx ends first the error wraps ctx.Err().
+ctx bounds the whole setup (name lookup, proxy connection and handshake); once DialContext returns, ctx no longer affects the connection. Errors from the SOCKS exchange match [ErrHandshake](<#ErrUnsupportedScheme>); a request the proxy refuses with a reply is a \*[ReplyError](<#ReplyError>) and a refused login matches [ErrAuth](<#ErrUnsupportedScheme>). When ctx ends first the error wraps ctx.Err(). The end of ctx unblocks a handshake by setting a past deadline on the proxy connection, or by closing it if it cannot set deadlines.
 
 <details><summary>Example</summary>
 <p>
@@ -251,6 +251,9 @@ Options are the optional settings of a [Dialer](<#Dialer>). Nil or the zero valu
 type Options struct {
     // Dial connects to the proxy itself. Nil means a zero net.Dialer's
     // DialContext. Set it to chain proxies or to bind a local address.
+    // The connection needs no deadline support (see
+    // [Dialer.DialContext]), but its Close must unblock Read and Write,
+    // as net.Conn requires.
     Dial func(ctx context.Context, network, addr string) (net.Conn, error)
     // LookupIP resolves target host names for socks4 and socks5, which
     // resolve locally. It has the signature of (*net.Resolver).LookupIP;
@@ -351,16 +354,86 @@ go srv.Serve(ln)
 
 Target names are passed to Dial unresolved (as socks5h asks). Only SOCKS5 is served: no SOCKS4, no BIND, no UDP ASSOCIATE and no authentication, so listen on a loopback address unless every host that can reach the listener may use the server.
 
+Experimental: Serve and ServeConn may take a context, as there is now no way to stop the server.
+
 ```go
 type Server struct {
     // Dial connects to the target ("host:port", network "tcp"). Required.
     Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
     // HandshakeTimeout bounds the client's greeting and request and the
-    // Dial. Zero or negative means 30 seconds.
+    // Dial together: Dial's ctx ends when it is up, and the client then
+    // still gets the failure reply. Zero or negative means 30 seconds.
     HandshakeTimeout time.Duration
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Serve SOCKS5 on loopback and connect through it. Here the server dials targets itself; with an SSH client's Dial it is "ssh \-D".
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/url"
+
+	"git.radon.win/radon/radgo/radlib/net/socks"
+)
+
+func main() {
+	// Something to reach.
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer target.Close()
+	go func() {
+		c, err := target.Accept()
+		if err != nil {
+			return
+		}
+		io.WriteString(c, "hello")
+		c.Close()
+	}()
+
+	// The proxy. Loopback only: it asks no one for a password.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ln.Close()
+	srv := &socks.Server{Dial: (&net.Dialer{}).DialContext}
+	go srv.Serve(ln)
+
+	d, err := socks.NewDialer(&url.URL{Scheme: "socks5h", Host: ln.Addr().String()}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	c, err := d.DialContext(context.Background(), "tcp", target.Addr().String())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close()
+	b, err := io.ReadAll(c)
+	fmt.Println(string(b), err)
+}
+```
+
+#### Output
+
+```
+hello <nil>
+```
+
+</p>
+</details>
 
 <a name="Server.Serve"></a>
 ### func (\*Server) Serve
@@ -378,6 +451,6 @@ Serve accepts connections on ln and serves each in its own goroutine. It returns
 func (s *Server) ServeConn(c net.Conn) error
 ```
 
-ServeConn serves one client connection: it reads the greeting and the CONNECT request, dials the target, replies and then copies data both ways until both directions end. It closes c and returns the handshake or dial error, or nil once the copy ends.
+ServeConn serves one client connection: it reads the greeting and the CONNECT request, dials the target, replies and then copies data both ways until both directions end. It closes c and returns the handshake or dial error (the latter wrapped), or nil once the copy ends.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

@@ -42,7 +42,7 @@ To let a user move around in a drawing, get a [View](<#View>) from [Fit](<#Fit>)
 
 ### Untrusted drawings
 
-A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time grows with the number of entities and vertices, and not with their size: what is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Still, a drawing of millions of large entities takes a while, so set a deadline on ctx, which ends the drawing between two entities, and within long ones, though not while the canvas paints one large shape. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
+A drawing can hold any numbers. Memory is bounded: by the size of the picture, and by the longest entity. Time is bounded too. What is out of the view is cut off, and after some four million dashes the rest of the lines are solid. Painting has an allowance of a few seconds, which grows with the picture and the number of entities and their points: a small file can stand for so many lines on top of each other that they would take many minutes. What goes beyond it is left out, and so is, after some eight million bytes of long texts, the lettering of the rest, which are grey bars. In both cases the error wraps [ErrTooLarge](<#ErrOption>). A deadline on ctx ends a drawing sooner, between two entities, and within long ones, though not while the canvas paints one large shape. An SVG grows with the drawing; bound it in the writer. One far point is enough to make the rest tiny in a picture that shows all.
 
 ### Concurrency
 
@@ -150,7 +150,9 @@ var (
     // can't be used, such as a sheet that the drawing doesn't have.
     ErrOption = errors.New("render: invalid option")
     // ErrTooLarge is returned, wrapped, by [Image] for a picture of more
-    // than Options.MaxPixels pixels, or of more than 1<<24 on a side.
+    // than Options.MaxPixels pixels, or of more than 1<<24 on a side, and
+    // then without a picture. [Draw], [Image] and [WriteSVG] also return it
+    // for a drawing that takes too much work, along with what they drew.
     ErrTooLarge = errors.New("render: picture too large")
 )
 ```
@@ -177,7 +179,7 @@ Draw draws d on c, in the rectangle from (0, 0) to (Width, Height) in the coordi
 
 It paints with c's Fill, Stroke, FillRect and ClipRect, all in plain colours, so every [gfx.Canvas] will do. d is only read.
 
-Values that can't be drawn, such as NaN, are left out without an error, as are entities that are nil or of a type that cad/drawing doesn't have. The error is one of ctx, when it ended while drawing, which leaves the picture half done, or wraps [ErrOption](<#ErrOption>).
+Values that can't be drawn, such as NaN, are left out without an error, as are entities that are nil or of a type that cad/drawing doesn't have. The error is one of ctx, when it ended while drawing, which leaves the picture half done, or wraps [ErrOption](<#ErrOption>) or [ErrTooLarge](<#ErrOption>). ErrTooLarge says that a limit cut something off: the drawing takes too much work to paint and is drawn only in part, or some of its long texts are grey bars. Either takes a drawing far beyond what CAD programs make; see the package's section on untrusted drawings.
 
 <a name="Image"></a>
 ## func Image
@@ -186,7 +188,7 @@ Values that can't be drawn, such as NaN, are left out without an error, as are e
 func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface, error)
 ```
 
-Image draws d into a new surface, which is an image.Image: image/png's Encode writes it. The size is rounded up to whole pixels. The errors are those of [Draw](<#Draw>), and one that wraps [ErrTooLarge](<#ErrOption>).
+Image draws d into a new surface, which is an image.Image: image/png's Encode writes it. The size is rounded up to whole pixels. The errors are those of [Draw](<#Draw>), and one that wraps [ErrTooLarge](<#ErrOption>) for a picture of more than MaxPixels. Where [Draw](<#Draw>) would give ErrTooLarge for the drawing, Image returns the picture, as far as it goes, along with the error.
 
 <a name="WriteSVG"></a>
 ## func WriteSVG
@@ -195,7 +197,7 @@ Image draws d into a new surface, which is an image.Image: image/png's Encode wr
 func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options) error
 ```
 
-WriteSVG writes d to w as an SVG 1.1 document. Its size in inches is the size of the picture divided by Options.DPI, and its unit is a canvas unit. As it can be enlarged, it has finer dashes and smaller text than an [Image](<#Image>) of the size, which shows them as lines and bars. Text is written as shapes, so it looks the same without the font, but can't be searched. The errors are those of [Draw](<#Draw>), and those of w.
+WriteSVG writes d to w as an SVG 1.1 document. Its size in inches is the size of the picture divided by Options.DPI, and its unit is a canvas unit. As it can be enlarged, it has finer dashes and smaller text than an [Image](<#Image>) of the size, which shows them as lines and bars. Text is written as shapes, so it looks the same without the font, but can't be searched. The errors are those of [Draw](<#Draw>), and those of w. With ErrTooLarge the SVG is complete, but holds only what was drawn.
 
 <a name="Fonts"></a>
 ## type Fonts

@@ -25,9 +25,18 @@
 //
 // # Status
 //
-// Experimental: checked against the formats Dolphin and Nautilus write,
-// from their documentation and the icloud-mount app; the Windows path
-// mapping has not been checked on a real system.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Copy, cut and paste of files were checked both ways against Thunar
+// 4.18, Nautilus 46 and Dolphin 23.08 on X11. Parse was compared with
+// GLib 2.80's g_uri_list_extract_uris, FilePath with
+// g_filename_from_uri and what FileURI writes is read back by it. The
+// Windows mapping agrees with the cases of Wine's shlwapi tests, which
+// are run on Windows, where both accept a URI, except that a drive
+// letter after a server name stays a folder. It has not been run against
+// Windows itself, and drag and drop with other programs has not been
+// tried.
 package urilist
 
 import (
@@ -60,8 +69,8 @@ var (
 	// number of URIs.
 	ErrTooLarge = errors.New("urilist: too many URIs")
 	// ErrInvalid is returned when a URI cannot be written in a list
-	// (it is empty, starts with '#', has spaces or tabs at either end,
-	// or contains a line break or NUL).
+	// (it is empty, starts with '#', has a space, tab or form feed at either
+	// end, or contains a line break or NUL).
 	ErrInvalid = errors.New("urilist: invalid URI")
 	// ErrNotFile is returned by FilePath for a URI that is not a file
 	// URI naming a local absolute path, and by FileURI for a relative
@@ -88,18 +97,23 @@ func (o *Options) max() int {
 	return o.MaxURIs
 }
 
+// space is the white space trimmed from around a URI: what GLib trims.
+const space = " \t\n\f\r"
+
 // Parse returns the URIs in a text/uri-list, in order. Lines may end in
 // CRLF, LF or CR; lines starting with '#' are comments, and blank lines
-// and lines containing NUL are skipped; spaces and tabs around a URI are trimmed. URIs are returned
-// as written, without checking or unescaping them. It returns an error
-// wrapping ErrTooLarge when there are more than the allowed number of
-// URIs. The result does not alias b.
+// and lines containing NUL are skipped; spaces, tabs and form feeds around a
+// URI are trimmed, and so are NUL bytes at the end of b, with which some
+// programs end their data. URIs are returned as written, without checking
+// or unescaping them. It returns an error wrapping ErrTooLarge when there
+// are more than the allowed number of URIs. The result does not alias b.
 func Parse(b []byte, opt *Options) ([]string, error) {
 	return parseLines(b, 0, opt.max())
 }
 
 func parseLines(b []byte, skip, max int) ([]string, error) {
 	var out []string
+	b = bytes.TrimRight(b, "\x00")
 	for len(b) > 0 {
 		line := b
 		if i := bytes.IndexAny(b, "\r\n"); i >= 0 {
@@ -107,7 +121,7 @@ func parseLines(b []byte, skip, max int) ([]string, error) {
 		} else {
 			b = nil
 		}
-		line = bytes.Trim(line, " \t")
+		line = bytes.Trim(line, space)
 		if len(line) == 0 || line[0] == '#' || bytes.IndexByte(line, 0) >= 0 {
 			continue
 		}
@@ -139,7 +153,7 @@ func Format(uris []string) ([]byte, error) {
 }
 
 func checkLine(u string) error {
-	if strings.Trim(u, " \t") != u || u == "" || u[0] == '#' || strings.ContainsAny(u, "\r\n\x00") {
+	if strings.Trim(u, space) != u || u == "" || u[0] == '#' || strings.ContainsAny(u, "\r\n\x00") {
 		return fmt.Errorf("urilist: %q: %w", u, ErrInvalid)
 	}
 	return nil
@@ -184,10 +198,13 @@ func fileURI(path string, win bool) (string, error) {
 func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 
 // FilePath returns the local path a file URI names, unescaped. The
-// scheme is matched without regard to case. It returns an error wrapping
-// ErrNotFile for another scheme, a host other than empty or "localhost",
-// a URI with userinfo ("user@host"), or a path that is not absolute. On
-// Windows a host that can name an
+// scheme is matched without regard to case, and a query or fragment is
+// ignored: a '?' or '#' in a file name has to be escaped. It returns an
+// error wrapping ErrNotFile for another scheme, a host other than empty
+// or "localhost", a URI with userinfo ("user@host"), a path that is not
+// absolute, or an escaped "/" or NUL ("%2F", "%00"), which no file name
+// holds and which would change what the path means. On Windows a host
+// that can name an
 // SMB server gives a UNC path ("file://server/share/f" is
 // \\server\share\f); hosts that would make another kind of path, such
 // as "." and "?" (device paths), a port or an IPv6 literal, are refused.
@@ -198,12 +215,18 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // trusted, so callers handling untrusted URIs should refuse paths that
 // start with \\ or use ParseClipboard, which skips non-local hosts, or
 // FilePathWith with LocalOnly.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 func FilePath(uri string) (string, error) {
 	return filePath(uri, windows, true)
 }
 
 // PathOptions configures FilePathWith. A nil *PathOptions means all
 // defaults, which is what FilePath does.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 type PathOptions struct {
 	// LocalOnly refuses a URI whose host is not empty or "localhost"
 	// with ErrNotFile on every system, so the URI cannot choose a
@@ -220,6 +243,9 @@ type PathOptions struct {
 // an untrusted source such as a drag, so the URI's host cannot name a
 // server (see PathOptions.LocalOnly for what that does and does not
 // cover). Errors are as for FilePath.
+//
+// Experimental: remote hosts may come to be refused unless allowed, as
+// their UNC paths on Windows send the user's credentials.
 func FilePathWith(uri string, opt *PathOptions) (string, error) {
 	return filePathWith(uri, windows, opt)
 }
@@ -239,7 +265,15 @@ func filePathWith(uri string, win bool, opt *PathOptions) (string, error) {
 // local; without it such URIs are refused.
 func filePath(uri string, win, unc bool) (string, error) {
 	notFile := fmt.Errorf("%w: %q", ErrNotFile, uri)
-	u, err := url.Parse(uri)
+	// The query and fragment are no part of the path, whatever they hold.
+	s := uri
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	if strings.Contains(strings.ToLower(s), "%2f") {
+		return "", notFile
+	}
+	u, err := url.Parse(s)
 	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Opaque != "" || !strings.HasPrefix(u.Path, "/") {
 		return "", notFile
 	}
@@ -349,7 +383,8 @@ func (f Files) uris() ([]string, error) {
 // ParseClipboard reads files from whichever clipboard formats another
 // program offered; pass nil for a format that was not offered. Paths
 // come from uriList when it names any local file, and otherwise from
-// gnome. Cut is set when kdeCut is "1" or gnome starts with "cut".
+// gnome. Cut is set when kdeCut begins with "1", as KDE reads it, or
+// gnome starts with "cut".
 // URIs that are not local files (web links, and file URIs with a host
 // other than empty or "localhost") are skipped; on Windows this skips
 // UNC paths too, so a paste never reaches a network share on its own.
@@ -363,9 +398,9 @@ func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error) 
 		if i := bytes.IndexByte(g, '\n'); i >= 0 {
 			head = g[:i]
 		}
-		f.Cut = string(bytes.TrimSpace(head)) == "cut"
+		f.Cut = string(bytes.Trim(head, space+"\x00")) == "cut"
 	}
-	if string(bytes.TrimSpace(kdeCut)) == "1" {
+	if len(kdeCut) > 0 && kdeCut[0] == '1' {
 		f.Cut = true
 	}
 	uris, err := Parse(uriList, opt)

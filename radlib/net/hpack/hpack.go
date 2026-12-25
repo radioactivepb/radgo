@@ -83,7 +83,7 @@ func ReadInt(p []byte, n uint) (uint64, []byte, error) {
 func HuffmanEncodedLen(s string) int {
 	n := 0
 	for i := 0; i < len(s); i++ {
-		n += int(HuffmanCodeLen[s[i]])
+		n += int(huffmanCodeLen[s[i]])
 	}
 	return (n + 7) / 8
 }
@@ -94,8 +94,8 @@ func AppendHuffman(dst []byte, s string) []byte {
 	var bits uint
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		acc = acc<<HuffmanCodeLen[c] | uint64(HuffmanCodes[c])
-		bits += uint(HuffmanCodeLen[c])
+		acc = acc<<huffmanCodeLen[c] | uint64(huffmanCodes[c])
+		bits += uint(huffmanCodeLen[c])
 		for bits >= 8 {
 			bits -= 8
 			dst = append(dst, byte(acc>>bits))
@@ -128,7 +128,7 @@ func buildHuffTree() *hnode {
 		cur.sym = sym
 	}
 	for i := 0; i < 256; i++ {
-		add(HuffmanCodes[i], HuffmanCodeLen[i], i)
+		add(huffmanCodes[i], huffmanCodeLen[i], i)
 	}
 	add(0x3fffffff, 30, 256)
 	return root
@@ -228,7 +228,7 @@ func (e *Encoder) SetMaxDynamicTableSize(v int) { e.pendingSize = v }
 var staticExact, staticName = func() (map[HeaderField]int, map[string]int) {
 	ex := map[HeaderField]int{}
 	nm := map[string]int{}
-	for i, f := range StaticTable {
+	for i, f := range staticTable {
 		if _, ok := ex[f]; !ok {
 			ex[f] = i + 1
 		}
@@ -358,10 +358,10 @@ func (d *Decoder) at(i uint64) (HeaderField, error) {
 	if i == 0 {
 		return HeaderField{}, errors.New("hpack: index 0")
 	}
-	if i <= uint64(len(StaticTable)) {
-		return StaticTable[i-1], nil
+	if i <= uint64(len(staticTable)) {
+		return staticTable[i-1], nil
 	}
-	j := i - uint64(len(StaticTable)) - 1 // 0 is the newest entry
+	j := i - uint64(len(staticTable)) - 1 // 0 is the newest entry
 	if j >= uint64(d.n) {
 		return HeaderField{}, fmt.Errorf("hpack: index %d out of range", i)
 	}

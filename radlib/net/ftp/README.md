@@ -32,7 +32,9 @@ Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned 
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
-Not supported: ASCII\-mode file transfers (line end conversion), MLSD and MLST machine listings (use Cmd, or parse List's lines), REST with STOR, and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it is).
+List and NameList return the server's lines as they are. A download closed before its end is given up with ABOR, and the Conn goes on to the next command whatever the server answers; ProFTPD over TLS 1.2 now and then ends the session even so, and the Conn then reports it.
+
+Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine listings (they need a data connection, which Cmd does not open; MLST, the facts of one file, works with Cmd), REST with STOR, and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it is).
 
 ### Security
 
@@ -46,7 +48,7 @@ A server reply the client did not ask for, such as a 1xx reply to a command that
 
 ### Status
 
-Experimental: contributed from gurl (radon/radlib\-go PR \#218) and reworked to a client API; tested against an in\-process fake server only, not yet against vsftpd, ProFTPD or Pure\-FTPd. Data connections resume the control connection's TLS session, as servers that require session reuse need (tested against Go's TLS server; not yet against vsftpd, ProFTPD or Pure\-FTPd).
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried on Linux against vsftpd 3.0.5, ProFTPD 1.3.8b and Pure\-FTPd 1.0.50 on loopback: plain and explicit TLS (1.2 and 1.3) with each, implicit TLS with vsftpd and ProFTPD, vsftpd and ProFTPD requiring the data connections to resume the control connection's session, passive and active mode, odd file names, large files, resumed, abandoned and refused transfers, and compared with curl 8.5.0 and lftp 4.9.2. Not tried: other servers (IIS, FileZilla Server), Windows or macOS against a real server, IPv6 against a real server, and a real network with NAT or a firewall between.
 
 <details><summary>Example</summary>
 <p>
@@ -161,10 +163,13 @@ const (
 var (
     // ErrTooLarge is returned when a reply or a listing is over its limit.
     ErrTooLarge = errors.New("ftp: reply or listing too large")
-    // ErrProtocol is returned for a reply that is not FTP: no three-digit
-    // code, a malformed PASV, EPSV, SIZE, MDTM or PWD answer. The
-    // connection is unusable afterwards when the reply itself was
-    // malformed.
+    // ErrProtocol is returned for a reply that breaks the protocol. Size,
+    // ModTime and CurrentDir return it for an answer whose text they cannot
+    // use (a SIZE that is not a number, say), and the Conn stays usable.
+    // Every other case makes the Conn unusable: a reply line without a
+    // three-digit code, a PASV or EPSV answer without a usable port, too
+    // many 1xx replies, no answer in step after an abandoned transfer, and
+    // an active data connection from an address that is not the server's.
     ErrProtocol = errors.New("ftp: malformed server reply")
     // ErrBusy is returned by a call made while a reader from Retrieve is
     // still open.
@@ -180,7 +185,7 @@ var (
 <a name="Conn"></a>
 ## type Conn
 
-Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a malformed reply or a cancelled ctx in the middle of a command, the Conn is unusable and every call returns that error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
+Conn is a logged\-in FTP control connection. Its methods may be called from any goroutine, but run one at a time; while a reader returned by Retrieve is open, other calls return ErrBusy. After a network error, a reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the middle of a command, the Conn is unusable and every call returns that error. Close may be called at any time from any goroutine: it does not wait for a call in progress, which then returns ErrClosed.
 
 ```go
 type Conn struct {
@@ -204,7 +209,7 @@ Dial connects to the FTP server at addr ("host:port", or "host" for the default 
 func (c *Conn) Append(ctx context.Context, path string, r io.Reader) error
 ```
 
-Append uploads r to the end of a file (APPE, in binary mode), creating it if needed. Resume an upload by reading the remote size with Size and appending the rest. ctx bounds the whole transfer.
+Append uploads r to the end of a file (APPE, in binary mode), creating it if needed. Resume an upload by reading the remote size with Size and appending the rest. ctx bounds the whole transfer. If r fails, the part already sent may stay on the server.
 
 <a name="Conn.ChangeDir"></a>
 ### func (\*Conn) ChangeDir
@@ -231,7 +236,7 @@ Close closes the connection at once, without QUIT, and any data connection still
 func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error)
 ```
 
-Cmd sends one command line (without CRLF) and returns the server's reply, whatever its code: checking it is up to the caller. A reply that starts a data transfer (1xx) is the caller's to handle, so use the transfer methods instead of Cmd for LIST, RETR and similar commands.
+Cmd sends one command line (without CRLF) and returns the server's reply, whatever its code: checking it is up to the caller. It opens no data connection, so use the transfer methods for LIST, RETR and similar commands. A 1xx reply, after which the server has more to say, makes the Conn unusable.
 
 <a name="Conn.CurrentDir"></a>
 ### func (\*Conn) CurrentDir
@@ -258,7 +263,11 @@ Delete deletes a file (DELE).
 func (c *Conn) List(ctx context.Context, path string) ([]string, error)
 ```
 
-List returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"). A 450 reply, which some servers give for an empty directory, returns no lines and no error.
+List returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"), month names and time zone included. A 450 reply in place of the listing, which some servers give for an empty directory and ProFTPD to NameList for a missing one, returns no lines and no error; vsftpd gives an empty listing for a missing path.
+
+A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
+
+Experimental: it may be renamed ListLines, which leaves List for a parsed listing.
 
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
@@ -285,7 +294,9 @@ ModTime returns the modification time of a file (MDTM), in UTC.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
-NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty. A 450 reply returns no names and no error, as for List.
+NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
+
+Experimental: it may be renamed or changed together with List.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit
@@ -341,7 +352,7 @@ Size returns the size of a file in bytes (SIZE, in binary mode).
 func (c *Conn) Store(ctx context.Context, path string, r io.Reader) error
 ```
 
-Store uploads r to a file (STOR, in binary mode), replacing it if it exists. ctx bounds the whole transfer.
+Store uploads r to a file (STOR, in binary mode), replacing it if it exists. ctx bounds the whole transfer. If r fails, the part already sent may stay on the server.
 
 <details><summary>Example</summary>
 <p>
@@ -428,6 +439,10 @@ type Options struct {
     // "host:port" or "host". Empty means the control connection's local
     // address with any free port.
     ActiveAddr string
+    // ListHidden makes List and NameList ask for hidden files too, with
+    // the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
+    // leave out otherwise. The listing may then have "." and ".." entries.
+    ListHidden bool
     // DisableEPSV makes passive mode use only PASV.
     DisableEPSV bool
     // UsePASVAddress makes passive mode connect to the address in the

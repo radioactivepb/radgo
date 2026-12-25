@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/testhook"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -230,10 +231,10 @@ func randomSized(rng *rand.Rand) string {
 // selections, hovered links, find marks, the focus, blinking, an input
 // method, theme changes and resizes, and after each frame compares the
 // window, painted by damage, with a full repaint. Half of them have text of
-// other sizes too.
+// other sizes too, and half of them pictures and marks in the scroll bar.
 func TestDamageEqualsFullRepaint(t *testing.T) {
 	steps := 700
-	if testing.Short() {
+	if testing.Short() || testutil.RaceEnabled {
 		steps = 150
 	}
 	for i, cfg := range []struct {
@@ -243,8 +244,8 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 	}{{1, 1, false}, {1.25, 3, true}, {1.5, 2, false}, {2, 2, true}, {1.1, 1, false}, {1.6, 2, true}, {1.15, 3, false}, {1.75, 1, false}} {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
-			sizes := i%2 == 1
-			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes})
+			sizes, pictures := i%2 == 1, i >= 4
+			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, Pictures: PicturesShown, PromptMarks: pictures})
 			c := v.c
 			host := &bufHost{w: 330, h: 190, scale: cfg.scale, bufs: make([]*gfx.Surface, cfg.buffers), keep: cfg.keep}
 			// The widget lies at a fraction of a device pixel, beside
@@ -267,6 +268,9 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 					s := randomOutput(rng, c.cols, c.rows)
 					if sizes && rng.IntN(3) == 0 {
 						s = randomSized(rng)
+					}
+					if pictures && rng.IntN(3) == 0 {
+						s = randomPicture(rng, c.cols, c.rows)
 					}
 					c.write([]byte(s))
 					return fmt.Sprintf("output %q", s)
@@ -722,8 +726,7 @@ func TestDamageHistoryEdits(t *testing.T) {
 	r := newDirtyRig(t, v, c, host, widget.Dark)
 	s := c.scr
 	s.SetShellEditing(true)
-	s.SetEraseStartsPrompt(true)
-	s.SetRedrawSign(vt.RedrawErasesScreen)
+	s.SetShell(vt.ShellZsh)
 	prompt := "\r\ntop of the prompt\r\nmiddle\r\nlower\r\n> "
 	c.write([]byte("one\r\ntwo\r\nthree\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
 	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n" + prompt))

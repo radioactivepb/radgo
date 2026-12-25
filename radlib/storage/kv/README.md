@@ -158,7 +158,7 @@ carol
   - [func (db \*DB) Close() error](<#DB.Close>)
   - [func (db \*DB) CompactTo(path string) error](<#DB.CompactTo>)
   - [func (db \*DB) Stats() Stats](<#DB.Stats>)
-  - [func (db \*DB) Update(fn func(\*Tx) error) (err error)](<#DB.Update>)
+  - [func (db \*DB) Update(fn func(\*Tx) error) error](<#DB.Update>)
   - [func (db \*DB) View(fn func(\*Tx) error) error](<#DB.View>)
 - [type Options](<#Options>)
 - [type Stats](<#Stats>)
@@ -500,7 +500,7 @@ Check verifies the whole file: every page's checksum, key order, that each page 
 func (db *DB) Close() error
 ```
 
-Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions, only for a read of the file one of them has in progress \(a page, or a backup's chunk of 64 pages\). After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
+Close waits for an open write transaction to end, then closes the file. It does not wait for read transactions, only for a read of the file one of them has in progress (a page, or a backup's chunk of 64 pages). After Close, every call on the DB or on its transactions, buckets and cursors that reads or changes data returns ErrClosed (Rollback too, though it still ends the transaction), as does a second Close. A read running in another goroutine when Close is called either completes normally or returns ErrClosed.
 
 <a name="DB.CompactTo"></a>
 ### func (\*DB) CompactTo
@@ -616,10 +616,10 @@ Stats returns the database's page counts. It reads only memory and does not wait
 ### func (\*DB) Update
 
 ```go
-func (db *DB) Update(fn func(*Tx) error) (err error)
+func (db *DB) Update(fn func(*Tx) error) error
 ```
 
-Update runs fn in a write transaction and commits it if fn returns nil.
+Update runs fn in a write transaction and commits it if fn returns nil. It rolls back if fn returns an error, panics or ends its goroutine (as testing.T.Fatal does).
 
 <a name="DB.View"></a>
 ### func (\*DB) View

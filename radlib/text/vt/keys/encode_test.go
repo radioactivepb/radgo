@@ -17,9 +17,10 @@ func TestEncodeKey(t *testing.T) {
 	shift, ctrl, alt, super, num := Mods{Shift: true}, Mods{Ctrl: true}, Mods{Alt: true}, Mods{Super: true}, Mods{Num: true}
 	cs, ca := Mods{Ctrl: true, Shift: true}, Mods{Ctrl: true, Alt: true}
 	app := Modes{AppKeypad: true, AppCursor: true}
-	kitty := func(f uint8) Modes { return Modes{KittyFlags: f} }
+	kitty := func(f KittyFlags) Modes { return Modes{KittyFlags: f} }
 	const d, ev, alts, all, txt = KittyDisambiguate, KittyEventTypes, KittyAlternates, KittyAllKeys, KittyText
 	with := func(k Key, text string) Key { k.Text = text; return k }
+	dead := func(k Key) Key { k.Dead = true; return k }
 	used := func(k Key, u Mods) Key { k.Used = u; return k }
 	event := func(k Key, e Event) Key { k.Event = e; return k }
 	release := func(k Key) Key { k.Event, k.Text, k.Typed = Release, "", 0; return k }
@@ -50,7 +51,13 @@ func TestEncodeKey(t *testing.T) {
 		// Text decides.
 		{"a dead key", lay(0, KeyEqual, '´', '`', 0, none), Modes{}, ""},
 		{"a dead key, kitty", lay(0, KeyEqual, '´', '`', 0, none), kitty(d), ""},
-		{"a dead key with Ctrl", lay(0, KeyEqual, '´', '`', 0, ctrl), Modes{}, ""},
+		{"a dead key with Ctrl", dead(lay(0, KeyEqual, '´', '`', 0, ctrl)), Modes{}, ""},
+		{"Typed not given, Ctrl", Key{Code: KeyC, Plain: 'c', Mods: ctrl}, Modes{}, "\x03"},
+		{"Typed not given, Alt", Key{Plain: 'ü', Shifted: 'Ü', Mods: Mods{Alt: true}}, Modes{}, "\x1bü"},
+		{"Typed not given, Alt+Shift", Key{Plain: 'ü', Shifted: 'Ü', Mods: Mods{Alt: true, Shift: true}}, Modes{}, "\x1bÜ"},
+		{"Typed not given, Alt with Caps Lock", Key{Plain: 'ü', Shifted: 'Ü', Mods: Mods{Alt: true, Caps: true}}, Modes{}, "\x1bÜ"},
+		{"Typed not given, Alt with Caps Lock and a digit", Key{Plain: '1', Shifted: '!', Mods: Mods{Alt: true, Caps: true}}, Modes{}, "\x1b1"},
+		{"Typed and Shifted not given, Alt+Shift", Key{Plain: 'ü', Mods: Mods{Alt: true, Shift: true}}, Modes{}, "\x1bü"},
 		{"after a dead key", with(lay(KeyX, KeyX, 'x', 'X', 'x', none), "´x"), Modes{}, "´x"},
 		{"no text", Key{Code: KeyA}, Modes{}, ""},
 		{"no text, layout not known", with(Key{Code: KeyQ}, "é"), kitty(all), "\x1b[233u"},
@@ -102,8 +109,12 @@ func TestEncodeKey(t *testing.T) {
 		{"kitty a Shift key", Key{Code: KeyLeftShift, Mods: shift}, kitty(all), "\x1b[57441;2u"},
 		{"kitty composed text", Key{Text: "å"}, kitty(all | txt), "\x1b[0;;229u"},
 	} {
-		if got := string(Encode(c.k, c.modes)); got != c.want {
+		b := Encode(c.k, c.modes)
+		if got := string(b); got != c.want {
 			t.Errorf("%s: %q, want %q\n%+v in %+v", c.name, got, c.want, c.k, c.modes)
+		}
+		if len(b) == 0 && b != nil {
+			t.Errorf("%s: empty, want nil", c.name)
 		}
 	}
 }

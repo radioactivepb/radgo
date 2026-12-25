@@ -581,7 +581,7 @@ func TestTableCellsE2E(t *testing.T) {
 		for i, name := range []string{"src", "main.go", "util.go"} {
 			id := uint64(10 * (i + 1))
 			b := gfx.Rect{Y: float64(20 * (i + 1)), W: 200, H: 20}
-			row := &a11y.Node{ID: id, Role: a11y.RoleTableRow, Name: name + ", 1 KB", Level: min(i+1, 2), Row: 41 + i, Rows: 100, Bounds: b, Children: []uint64{id + 1, id + 2}}
+			row := &a11y.Node{ID: id, Role: a11y.RoleTableRow, Name: name + ", 1 KB", Level: min(i+1, 2), Pos: 41 + i, SetSize: 100, Bounds: b, Children: []uint64{id + 1, id + 2}}
 			if i == 0 {
 				row.States, row.Actions = a11y.Expandable|a11y.Expanded, []a11y.Action{a11y.Collapse}
 			}
@@ -664,7 +664,7 @@ func TestTableCellsE2E(t *testing.T) {
 		for i := range 50 {
 			for k := range 3 {
 				row := *nodes[uint64(10*(k+1))]
-				row.Row, row.Rows = 5000+i+k, 100_000
+				row.Pos, row.SetSize = 5000+i+k, 100_000
 				nodes[row.ID] = &row
 			}
 			ad.Update(1, &a11y.Tree{Root: 1, Nodes: nodes})
@@ -729,7 +729,7 @@ func TestListRowsE2E(t *testing.T) {
 			for i := 41; i <= 43 && i <= total; i++ {
 				id := uint64(i * 10)
 				b := gfx.Rect{Y: float64(20 * (i - 41)), W: 200, H: 20}
-				n := &a11y.Node{ID: id, Role: a11y.RoleListItem, Name: fmt.Sprint("Task ", i), Row: i, Rows: total, Bounds: b, Actions: []a11y.Action{a11y.Click}}
+				n := &a11y.Node{ID: id, Role: a11y.RoleListItem, Name: fmt.Sprint("Task ", i), Pos: i, SetSize: total, Bounds: b, Actions: []a11y.Action{a11y.Click}}
 				if i == 41 {
 					n.Role, n.Level, n.Actions = a11y.RoleHeading, 2, nil
 				} else if i >= first && i < last {
@@ -1061,5 +1061,89 @@ func TestDialogWindowSubrole(t *testing.T) {
 		if got := nsw.Send("accessibilitySubrole").GoString(); got != "AXStandardWindow" {
 			t.Errorf("plain window subrole %q, want AXStandardWindow", got)
 		}
+	})
+}
+
+// A label with a link is not static text holding it, which VoiceOver
+// does not look into, but the text and the link in turn (#467). With the
+// keyboard focus it is a group around them.
+func TestNSAccessibilityLinks(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "links", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		const s = "see the docs today"
+		tree := func(focus uint64, linked bool) *a11y.Tree {
+			tx := &a11y.Text{Value: s, Runs: []a11y.TextRun{}}
+			label := &a11y.Node{ID: 2, Role: a11y.RoleLabel, Name: s, Text: tx, Bounds: gfx.Rect{W: 200, H: 20}}
+			nodes := map[uint64]*a11y.Node{1: {ID: 1, Role: a11y.RoleWindow, Children: []uint64{2}}, 2: label}
+			if linked {
+				tx.Runs = []a11y.TextRun{{Start: 8, End: 12, Link: 3}}
+				label.Children = []uint64{3}
+				nodes[3] = &a11y.Node{ID: 3, Role: a11y.RoleLink, Name: "docs", Actions: []a11y.Action{a11y.Click}}
+			}
+			return &a11y.Tree{Root: 1, Nodes: nodes, Focus: focus}
+		}
+		view := darwin.ID(w.Native())
+		read := func(o darwin.ID) string {
+			var out []string
+			kids := o.Send("accessibilityChildren")
+			for i := range int(kids.SendUint("count")) {
+				k := kids.Send("objectAtIndex:", i)
+				name := k.Send("accessibilityLabel")
+				if k.Send("accessibilityRole").GoString() == "AXStaticText" {
+					name = k.Send("accessibilityValue")
+				}
+				out = append(out, k.Send("accessibilityRole").GoString()+" "+name.GoString())
+			}
+			return strings.Join(out, ", ")
+		}
+		const pieces = "AXStaticText see the, AXLink docs, AXStaticText today"
+		for _, c := range []struct {
+			what   string
+			focus  uint64
+			linked bool
+			want   string
+		}{
+			{"plain", 0, false, "AXStaticText " + s},
+			{"given a link", 0, true, pieces},
+			{"focused", 2, true, "AXGroup " + s},
+			{"left again", 0, true, pieces},
+			{"link taken away", 0, false, "AXStaticText " + s},
+		} {
+			ad.Update(1, tree(c.focus, c.linked))
+			if got := read(view); got != c.want {
+				t.Errorf("%s: %s, want %s", c.what, got, c.want)
+			}
+			if c.focus != 0 {
+				if got := read(view.Send("accessibilityChildren").Send("objectAtIndex:", 0)); got != pieces {
+					t.Errorf("%s, in the group: %s, want %s", c.what, got, pieces)
+				}
+			}
+		}
+		ad.Remove(1)
+		w.Close()
+		pump(app, 100*time.Millisecond)
 	})
 }

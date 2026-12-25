@@ -189,13 +189,13 @@ func (ps *parser) writeTraced(data []byte) int {
 					ps.traceText()
 				}
 				j := i + 1
-				if b < 0x7f && asciiFastPath {
+				if b < 0x7f && fastPath {
 					for most := i + maxTraceRaw - len(t.raw); j < min(len(data), most) && data[j] >= 0x20 && data[j] < 0x7f; {
 						j++
 					}
 				}
 				t.add(data[i:j]...)
-				if b < 0x7f && asciiFastPath {
+				if b < 0x7f && fastPath {
 					ps.h.printASCII(data[i:j])
 				} else {
 					ps.step(b)

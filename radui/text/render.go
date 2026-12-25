@@ -50,10 +50,11 @@ type Renderer struct {
 	// is grey antialiasing. Set it only for a surface shown pixel for
 	// pixel on a screen with that order. Text on pixels that are not
 	// opaque, in a gradient or pattern, rotated or skewed, over 1024
-	// device pixels, or on a canvas other than a *gfx.Surface is grey all
-	// the same. Package widget sets it on Painter.Text for a window's
-	// frame: to draw into a surface that is then scaled or saved, use a
-	// Renderer of your own.
+	// device pixels, or on a canvas that can't show it (a *gfx.Surface can,
+	// and a window.FrameCanvas whose LCDText is true) is grey all the same.
+	// Package widget sets it on Painter.Text for a window's frame: to draw
+	// into a surface that is then scaled or saved, use a Renderer of your
+	// own.
 	Subpixel Subpixel
 	// LCDFilter is how Subpixel text spreads colour over neighbouring
 	// subpixels.
@@ -262,7 +263,10 @@ func knowsLCD(c gfx.Canvas) bool {
 // apart, so a scrolled copy of it no longer matched a repaint (#87).
 // Ties then round up (floor of v+0.5), the same on both sides of zero,
 // so moving text by whole pixels moves its pixels by exactly as much.
-func snapUnit(v float64) float64 { return math.Round(v*256) / 256 }
+// The steps have ties of their own, and fonts have such positions too:
+// y+255/512 in a text at 150 %. So their limit is a little off the middle,
+// where a sum of such fractions doesn't fall (#580).
+func snapUnit(v float64) float64 { return math.Floor(v*256+0.5+1.0/97) / 256 }
 
 // entry returns the cached glyph for k, one of f's, rasterizing it on a miss. A
 // colour glyph too big to cache comes back with col nil.

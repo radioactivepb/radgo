@@ -45,13 +45,10 @@ func (d *Document) Rename(off int, newName string) *Pending[*WorkspaceEdit] {
 
 func (d *Document) decodeWorkspaceEdit(raw json.RawMessage, _ *docsync.Text, _ int32) (*WorkspaceEdit, error) {
 	var w WorkspaceEdit
-	if err := json.Unmarshal(raw, &w); err != nil {
+	if err := w.decode(raw, d.c.opt.MaxItems); err != nil {
 		if errors.Is(err, ErrUnsupported) {
 			return nil, &unsupportedError{"file operations in workspace edits"}
 		}
-		return nil, err
-	}
-	if err := d.tooMany(w.edits()); err != nil {
 		return nil, err
 	}
 	return &w, nil
@@ -84,11 +81,8 @@ func (d *Document) FormatRange(start, end int, fo FormattingOptions) *Pending[[]
 }
 
 func (d *Document) decodeEdits(raw json.RawMessage, _ *docsync.Text, _ int32) ([]TextEdit, error) {
-	var es []TextEdit
-	if err := json.Unmarshal(raw, &es); err != nil {
-		return nil, err
-	}
-	if err := d.tooMany(len(es)); err != nil {
+	es, err := decodeList[TextEdit](raw, d.c.opt.MaxItems)
+	if err != nil {
 		return nil, err
 	}
 	return es, nil
@@ -114,25 +108,21 @@ func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string
 			"range": Range{at(start), at(end)}, "context": ctx}
 	}
 	return request(d, "textDocument/codeAction", params, func(raw json.RawMessage, _ *docsync.Text, v int32) ([]CodeAction, error) {
-		var list []json.RawMessage
-		if err := json.Unmarshal(raw, &list); err != nil {
-			return nil, err
-		}
-		if err := d.tooMany(len(list)); err != nil {
+		list, err := elements(raw, d.c.opt.MaxItems)
+		if err != nil {
 			return nil, err
 		}
 		out := make([]CodeAction, 0, len(list))
-		n := 0
+		left := d.c.opt.MaxItems // edits
 		for _, x := range list {
 			var a CodeAction
-			if json.Unmarshal(x, &a) != nil {
+			if err := a.decode(x, left); errors.Is(err, ErrTooLarge) {
+				return nil, err
+			} else if err != nil {
 				continue // one bad action does not spoil the list
 			}
 			a.version = v
-			n += a.Edit.edits()
-			if err := d.tooMany(n); err != nil {
-				return nil, err
-			}
+			left -= a.Edit.edits()
 			out = append(out, a)
 		}
 		return out, nil
@@ -162,10 +152,7 @@ func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction] {
 	params := func(func(int) Position) any { return json.RawMessage(body) }
 	return request(d, "codeAction/resolve", params, func(raw json.RawMessage, _ *docsync.Text, _ int32) (*CodeAction, error) {
 		var r CodeAction
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, err
-		}
-		if err := d.tooMany(r.Edit.edits()); err != nil {
+		if err := r.decode(raw, d.c.opt.MaxItems); err != nil {
 			return nil, err
 		}
 		return &r, nil

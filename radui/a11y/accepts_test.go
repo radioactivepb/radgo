@@ -99,3 +99,13 @@ func TestAcceptsGate(t *testing.T) {
 		t.Errorf("%s passes no request on", name)
 	}
 }
+
+// A set holds every kind from 1 to 63, so a kind added later can be
+// refused like the others.
+func TestRequestKindsRoom(t *testing.T) {
+	for k := RequestKind(1); k < 64; k++ {
+		if !KindsOf(k).Has(k) {
+			t.Error(k)
+		}
+	}
+}

@@ -57,7 +57,14 @@ type params struct {
 	over  bool // there were more, which are left out
 }
 
-func (p *params) reset() { *p = params{} }
+// reset sets p back to params{}. Only what was used is cleared: every
+// escape sequence comes by here, and most have one or two parameters.
+func (p *params) reset() {
+	for i := range min(p.n+1, maxParams) {
+		p.vals[i], p.colon[i] = 0, false
+	}
+	p.n, p.cur, p.have, p.over = 0, 0, false, false
+}
 
 func (p *params) digit(d int) {
 	if p.cur < 1<<20 {
@@ -118,10 +125,12 @@ type parser struct {
 
 func newParser(h handler) *parser { return &parser{h: h} }
 
-// asciiFastPath hands runs of printable ASCII in the ground state to the
-// handler in one call. Tests turn it off to compare with the byte at a
-// time path.
-var asciiFastPath = true
+// fastPath handles what most output is made of without a step for each
+// byte: runs of printable ASCII go to the handler in one call, and
+// characters, controls and CSI sequences that are whole in the data given
+// to write are read in one go, and REP counts rows instead of printing each
+// (see rep.go). Tests turn it off to compare with a step at a time.
+var fastPath = true
 
 // write takes data apart and returns how much of it, which is less than all
 // only when a handler has set stop.
@@ -129,15 +138,12 @@ func (ps *parser) write(data []byte) int {
 	if ps.tr != nil {
 		return ps.writeTraced(data)
 	}
-	for i := 0; i < len(data); i++ {
-		if b := data[i]; b >= 0x20 && b < 0x7f && ps.state == stGround && ps.utf8len == 0 && asciiFastPath {
-			j := i + 1
-			for j < len(data) && data[j] >= 0x20 && data[j] < 0x7f {
-				j++
+	for i := 0; i < len(data); {
+		if ps.state == stGround && ps.utf8len == 0 && fastPath {
+			if n := ps.fast(data[i:]); n > 0 {
+				i += n
+				continue
 			}
-			ps.h.printASCII(data[i:j])
-			i = j - 1
-			continue
 		}
 		// Image payloads are big: copy runs of plain bytes in one go.
 		if (ps.state == stDCS || ps.state == stAPC) && !ps.strEsc {
@@ -147,17 +153,76 @@ func (ps *parser) write(data []byte) int {
 			}
 			if j > i {
 				ps.addStr(data[i:j])
-				i = j - 1
+				i = j
 				continue
 			}
 		}
 		ps.step(data[i])
+		i++
 		if ps.stop {
 			ps.stop = false
-			return i + 1
+			return i
 		}
 	}
 	return len(data)
+}
+
+// fast handles the start of data, which isn't empty, in the ground state.
+// It returns how many bytes that was, or 0 when step has to look at them.
+func (ps *parser) fast(data []byte) int {
+	switch b := data[0]; {
+	case b >= 0x20 && b < 0x7f:
+		n := 1
+		for n < len(data) && data[n] >= 0x20 && data[n] < 0x7f {
+			n++
+		}
+		ps.h.printASCII(data[:n])
+		return n
+	case b == 0x1b:
+		if len(data) > 2 && data[1] == '[' {
+			return ps.fastCSI(data)
+		}
+	case b == '\n' || b == '\r':
+		ps.h.execute(b)
+		return 1
+	case b >= 0x80:
+		if r, n := utf8.DecodeRune(data); n > 1 {
+			ps.h.print(r)
+			return n
+		}
+	}
+	return 0
+}
+
+// fastCSI handles the CSI sequence that data, longer than its "\x1b[",
+// starts with. It returns 0, having done nothing that enterEscape doesn't
+// undo, for one that goes on in the next write or has anything unusual in
+// it: intermediates, controls, a private marker that isn't the first byte.
+func (ps *parser) fastCSI(data []byte) int {
+	ps.enterEscape()
+	i, private := 2, byte(0)
+	if b := data[2]; b >= '<' && b <= '?' {
+		i, private = 3, b
+	}
+	p := &ps.p
+	for ; i < len(data); i++ {
+		switch b := data[i]; {
+		case b >= '0' && b <= '9':
+			p.digit(int(b - '0'))
+		case b == ';' || b == ':':
+			p.next(b == ':')
+		case b >= 0x40 && b <= 0x7e:
+			p.finish()
+			ps.h.csi(p, ps.inter, private, b)
+			ps.state = stGround
+			return i + 1
+		default:
+			ps.state = stGround
+			return 0
+		}
+	}
+	ps.state = stGround
+	return 0
 }
 
 func (ps *parser) step(b byte) {

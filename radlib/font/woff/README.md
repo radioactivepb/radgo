@@ -62,7 +62,6 @@ true <nil>
 - [func Decode(b []byte, maxSize int) ([]byte, error)](<#Decode>)
 - [func IsWOFF(b []byte) bool](<#IsWOFF>)
 - [type Metadata](<#Metadata>)
-  - [func DecodeMetadata(b []byte, maxSize int) ([]byte, \*Metadata, error)](<#DecodeMetadata>)
   - [func DecodeOptions(b []byte, opt \*Options) ([]byte, \*Metadata, error)](<#DecodeOptions>)
 - [type Options](<#Options>)
 
@@ -88,11 +87,6 @@ var (
     // ErrTooLarge reports a font whose decoded size exceeds the limit
     // (Options.MaxSize).
     ErrTooLarge = errors.New("woff: decoded font too large")
-    // ErrTooBig is the old name of ErrTooLarge; both hold the same value,
-    // so errors.Is matches either.
-    //
-    // Deprecated: use ErrTooLarge.
-    ErrTooBig = ErrTooLarge
 )
 ```
 
@@ -128,17 +122,6 @@ type Metadata struct {
     Private []byte
 }
 ```
-
-<a name="DecodeMetadata"></a>
-### func DecodeMetadata
-
-```go
-func DecodeMetadata(b []byte, maxSize int) ([]byte, *Metadata, error)
-```
-
-DecodeMetadata is Decode that also returns the metadata blocks.
-
-Deprecated: use DecodeOptions.
 
 <a name="DecodeOptions"></a>
 ### func DecodeOptions

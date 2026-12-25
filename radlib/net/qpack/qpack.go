@@ -30,7 +30,7 @@ var (
 )
 
 func init() {
-	for i, f := range StaticTable {
+	for i, f := range staticTable {
 		if _, ok := staticExact[f]; !ok {
 			staticExact[f] = i
 		}
@@ -97,10 +97,10 @@ func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error) {
 			if i, p, err = hpack.ReadInt(p, 6); err != nil {
 				return nil, err
 			}
-			if i >= uint64(len(StaticTable)) {
+			if i >= uint64(len(staticTable)) {
 				return nil, errors.New("qpack: static index out of range")
 			}
-			f = StaticTable[i]
+			f = staticTable[i]
 		case b&0x40 != 0:
 			if b&0x10 == 0 {
 				return nil, ErrDynamicTable
@@ -109,10 +109,10 @@ func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error) {
 			if i, p, err = hpack.ReadInt(p, 4); err != nil {
 				return nil, err
 			}
-			if i >= uint64(len(StaticTable)) {
+			if i >= uint64(len(staticTable)) {
 				return nil, errors.New("qpack: static index out of range")
 			}
-			f.Name = StaticTable[i].Name
+			f.Name = staticTable[i].Name
 			if f.Value, p, err = hpack.ReadString(p, 0x80, 7, maxString); err != nil {
 				return nil, err
 			}

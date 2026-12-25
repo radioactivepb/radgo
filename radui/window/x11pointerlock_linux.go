@@ -79,6 +79,7 @@ func (ww *x11Window) lockPointer() bool {
 			return false
 		}
 	}
+	b.heldGrab = nil          // the lock's grab took its place
 	b.dnd.pressGrabbed = true // a held button's implicit grab is over
 	home := [2]int{int(x), int(y)}
 	b.plock.ww, b.plock.dev, b.plock.home, b.plock.last = ww, dev, home, home

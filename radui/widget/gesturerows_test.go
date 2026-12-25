@@ -40,8 +40,8 @@ func TestListDragStartRowsChanged(t *testing.T) {
 				l.InsertItems(0, "new")
 			}
 		}
-		pointerDown(r, p, ModCommand) // deselects b
-		move(r, q.X, q.Y)             // picks b again
+		pointerDown(r, p, window.ModPrimary) // deselects b
+		move(r, q.X, q.Y)                    // picks b again
 		if got != nil || l.dragging || l.pressRow != -1 || r.Dragging() != nil {
 			t.Errorf("out %v: a drag after the rows changed: OnDragStart %v, dragging %v, pressRow %d", out, got, l.dragging, l.pressRow)
 		}
@@ -133,7 +133,7 @@ func TestGridDragStartTilesChanged(t *testing.T) {
 		mods := window.Mods(0)
 		if !atPress {
 			click(r, p.X, p.Y)
-			mods = ModCommand // the press deselects, the drag picks again
+			mods = window.ModPrimary // the press deselects, the drag picks again
 		}
 		n := 0
 		g.OnSelect = func() {

@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"fmt"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -174,6 +175,15 @@ func BenchmarkWriteUnicode(b *testing.B) {
 	var d []byte
 	for len(d) < 1<<20 {
 		d = append(d, "héllo wörld 世界こんにちは 🎉🚀 ñandú é\r\n"...)
+	}
+	benchWrite(b, d)
+}
+
+// As a full-screen program draws: short coloured pieces all over.
+func BenchmarkWriteMoves(b *testing.B) {
+	var d []byte
+	for i := 0; len(d) < 1<<20; i++ {
+		d = fmt.Appendf(d, "\x1b[%d;%dH\x1b[3%dm%c\x1b[m", i*7%50+1, i*13%150+1, i%8, 'a'+i%26)
 	}
 	benchWrite(b, d)
 }

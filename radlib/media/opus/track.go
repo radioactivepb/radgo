@@ -1,13 +1,17 @@
 package opus
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"math"
+	"slices"
+	"sort"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/internal/oggin"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
@@ -42,6 +46,9 @@ type track struct {
 	timed   int64  // its duration in the container's time, or -1
 	vague   bool   // start is not known, but the packet is one of the first
 	missing int64  // samples that an unreadable packet has
+
+	// gaps limits what is filled in where the times jump.
+	gaps gaplimit.Limit
 
 	// ahead says that next was called already: what it gave is to be given
 	// again.
@@ -159,6 +166,7 @@ func (t *track) next() (linked bool, err error) {
 		case err != nil:
 			return false, fmt.Errorf("opus: %w", err)
 		}
+		t.gaps.Read(p.Pos, len(p.Data))
 		if p.Track != t.link().id {
 			if linked, err = t.other(p.Track); err != nil {
 				return false, err
@@ -232,33 +240,31 @@ func (t *track) other(id int) (linked bool, err error) {
 	if !t.exact {
 		return false, nil
 	}
-	// A stream has a higher number than those before it.
-	for i := len(t.links) - 1; i >= 0 && t.links[i].id >= id; i-- {
-		if t.links[i].id == id {
-			t.enter(i)
-			return true, nil
-		}
-	}
-	tracks := t.dm.Tracks()
-	for i := len(tracks) - 1; i >= t.known && tracks[i].ID >= id; i-- {
-		if tracks[i].ID != id {
-			continue
-		}
-		if !t.chained {
-			return false, errNext
-		}
-		if tracks[i].Codec != media.CodecOpus {
-			return false, nil
-		}
-		h, err := parseHead(tracks[i].CodecPrivate)
-		if err != nil {
-			return false, err
-		}
-		t.known = len(tracks)
-		t.add(&tracks[i], h)
+	// A stream has a higher number than those before it. A chained file can
+	// have very many, so they are not gone through one by one.
+	if i, ok := slices.BinarySearchFunc(t.links, id, func(l link, id int) int { return cmp.Compare(l.id, id) }); ok {
+		t.enter(i)
 		return true, nil
 	}
-	return false, nil
+	tracks := t.dm.Tracks()
+	n := min(t.known, len(tracks))
+	i := n + sort.Search(len(tracks)-n, func(i int) bool { return tracks[n+i].ID >= id })
+	if i == len(tracks) || tracks[i].ID != id {
+		return false, nil
+	}
+	if !t.chained {
+		return false, errNext
+	}
+	if tracks[i].Codec != media.CodecOpus {
+		return false, nil
+	}
+	h, err := parseHead(tracks[i].CodecPrivate)
+	if err != nil {
+		return false, err
+	}
+	t.known = len(tracks)
+	t.add(&tracks[i], h)
+	return true, nil
 }
 
 // gap returns how many samples are missing before the current packet, and
@@ -282,6 +288,13 @@ func (t *track) gap() int64 {
 		l.zero += l.ticks(n)
 	}
 	return 0
+}
+
+// close goes on from the place of the current packet, without filling in the
+// gap before it.
+func (t *track) close() {
+	l := t.link()
+	l.zero += l.ticks(t.start - t.at)
 }
 
 // used returns how many of the size samples of the current packet are to be

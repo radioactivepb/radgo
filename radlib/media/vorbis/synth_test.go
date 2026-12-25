@@ -433,7 +433,7 @@ func (s *synth) stream(t testing.TB, n int) (media.Track, []media.Packet) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, err := parseSetup(h[2], s.channels, limits)
+		x, _, err := parseSetup(h[2], s.channels, limits)
 		if err != nil {
 			t.Fatal(err)
 		}

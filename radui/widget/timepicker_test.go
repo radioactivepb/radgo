@@ -277,3 +277,28 @@ func TestTimePickerStepsAcrossDSTGap(t *testing.T) {
 		}
 	}
 }
+
+// In the hour that comes twice when daylight saving time ends, a change
+// stays on the side the time is on.
+func TestTimePickerRepeatedHour(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip(err)
+	}
+	first := time.Date(2026, 11, 1, 5, 30, 15, 0, time.UTC).In(ny) // 01:30:15 EDT
+	second := first.Add(time.Hour)                                 // 01:30:15 EST
+	for _, start := range []time.Time{first, second} {
+		p := NewTimePicker(start, nil)
+		p.Seconds, p.Locale = true, "en-US"
+		r, _ := newTestRoot(t, 400, 300, Column(p).WithAlign(AlignStart))
+		r.SetFocus(p)
+		for _, want := range []time.Duration{time.Minute, time.Second} {
+			press(r, window.KeyRight, 0) // the minutes, then the seconds
+			was := p.Time()
+			press(r, window.KeyUp, 0)
+			if d := p.Time().Sub(was); d != want {
+				t.Errorf("Up from %v moved by %v, want %v", was, d, want)
+			}
+		}
+	}
+}

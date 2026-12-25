@@ -22,7 +22,7 @@ ws, _ := term.Size(os.Stdout)
 fmt.Printf("%dx%d\r\n", ws.Col, ws.Row) // raw mode: "\r\n" ends a line
 ```
 
-Functions take the terminal as an \*os.File, as sys/pty does, and reach its descriptor through SyscallConn, so they do not switch it to blocking mode as Fd does. On Linux and macOS any descriptor of the terminal will do: input, output or the other side of a pty. The Windows console has an input and one or more outputs with separate modes, so there MakeRaw, MakeCbreak and ReadPassword take the input (os.Stdin) and Size, EnableVT and DetectColor an output (os.Stdout or os.Stderr). The wrong one gives an error wrapping ErrNotTerminal, and DetectColor then goes by the environment alone.
+Functions take the terminal as an \*os.File and reach its descriptor through SyscallConn, so they do not switch it to blocking mode as Fd does. On Linux and macOS any descriptor of the terminal will do: input, output or the other side of a pty (its Pty.File). The Windows console has an input and one or more outputs with separate modes, so there MakeRaw, MakeCbreak and ReadPassword take the input (os.Stdin) and Size, EnableVT and DetectColor an output (os.Stdout or os.Stderr). The wrong one gives an error wrapping ErrNotTerminal, and DetectColor then goes by the environment alone.
 
 Modes are saved and restored whole: Restore puts back exactly what GetState, MakeRaw or MakeCbreak saw, whatever was changed in between. A program that changes the mode restores it on every way out, including signals it handles; one killed by a signal leaves it changed (most shells repair it at their next prompt; "stty sane" does otherwise).
 
@@ -414,7 +414,7 @@ func main() {
 <a name="Winsize"></a>
 ## type Winsize
 
-Winsize is a terminal's size in cells and, where the system knows it, in pixels. It is the type sys/pty uses.
+Winsize is a terminal's size in cells and, where the system knows it, in pixels. It is the type sys/pty uses, and stays as it is although that package is Experimental.
 
 ```go
 type Winsize = pty.Winsize
@@ -452,7 +452,7 @@ func main() {
 	}
 	defer ptm.Close()
 	defer tty.Close()
-	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
+	ptm.SetSize(pty.Winsize{Col: 100, Row: 30})
 
 	fmt.Println(term.IsTerminal(tty))
 	ws, err := term.Size(tty)

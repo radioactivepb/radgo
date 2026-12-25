@@ -8,6 +8,9 @@
 //
 //	go run ./examples/lspedit path/to/file.go
 //
+// It asks before it starts the server for a file, as a language server can
+// run code of the file's project.
+//
 // The servers are the table below; only gopls and clangd have been
 // tested. With no file it edits a small Go program in a temporary folder,
 // which it removes on exit. Primary+S saves.
@@ -147,6 +150,30 @@ func newEditor(r *widget.Root, path, text string) *widget.CodeEditor {
 	return ed
 }
 
+// askFirst returns a ServersOptions.Allow for the file at path. It lets no
+// server start until the user agrees, and then calls open to try again.
+func askFirst(r *widget.Root, path string, open func()) func(command, root string) bool {
+	agreed := false
+	return func(command, root string) bool {
+		if agreed {
+			return true
+		}
+		folder := root
+		if folder == "" {
+			folder = filepath.Dir(path) // outside a project
+		}
+		r.Confirm("Start "+command+"?",
+			"A language server can run code of the project it is for, such as build scripts. Start it only if you trust the files in "+folder+".",
+			"Start", "Don't start", func(ok bool) {
+				if ok {
+					agreed = true
+					open()
+				}
+			})
+		return false
+	}
+}
+
 func main() {
 	path := ""
 	if len(os.Args) > 1 {
@@ -176,7 +203,14 @@ func main() {
 		ed.UseTabs = filepath.Ext(path) == ".go"
 		status := widget.NewStatusBar()
 
+		var b *lspedit.Binding
+		var open func()
+		allow := askFirst(r, path, func() { open() })
+		if len(os.Args) < 2 {
+			allow = nil // the sample is our own
+		}
 		ls = lspedit.NewServers(r, servers, &lspedit.ServersOptions{
+			Allow: allow,
 			OnStatus: func(command, _ string, s lspedit.Status, detail string) {
 				msg := command + ": " + s.String()
 				if detail != "" && s != lspedit.StatusNotInstalled {
@@ -190,26 +224,31 @@ func main() {
 				})
 			},
 		})
-		b, err := ls.Open(ed, path, &lspedit.Options{
-			// Folding and snippets are on by default; these two are not.
-			InlayHints: true,
-			CodeLenses: true,
-			// A command that is the editor's to run, not the server's.
-			OnCommand: func(cmd lsp.Command) {
-				status.SetText(cmd.Title + ": not supported by this editor")
-			},
-			OnOpenLocation: func(loc lsp.Location) {
-				p, _ := loc.URI.Path()
-				status.SetText(fmt.Sprintf("defined in %s, line %d", p, loc.Range.Start.Line+1))
-			},
-		})
-		switch {
-		case errors.Is(err, lspedit.ErrNoServer):
-			status.SetText("no language server for this file")
-		case err != nil:
-			status.SetText(err.Error())
-		default:
-			r.AddActions(b.Actions()...)
+		open = func() {
+			var err error
+			b, err = ls.Open(ed, path, &lspedit.Options{
+				// Folding and snippets are on by default; these two are not.
+				InlayHints: true,
+				CodeLenses: true,
+				// A command that is the editor's to run, not the server's.
+				OnCommand: func(cmd lsp.Command) {
+					status.SetText(cmd.Title + ": not supported by this editor")
+				},
+				OnOpenLocation: func(loc lsp.Location) {
+					p, _ := loc.URI.Path()
+					status.SetText(fmt.Sprintf("defined in %s, line %d", p, loc.Range.Start.Line+1))
+				},
+			})
+			switch {
+			case errors.Is(err, lspedit.ErrNoServer):
+				status.SetText("no language server for this file")
+			case errors.Is(err, lspedit.ErrNotAllowed):
+				status.SetText("language server not started")
+			case err != nil:
+				status.SetText(err.Error())
+			default:
+				r.AddActions(b.Actions()...)
+			}
 		}
 		save := widget.NewAction("file.save", "Save", func() {
 			if err := atomicfile.WriteFile(path, []byte(ed.Text()), nil); err != nil {
@@ -231,6 +270,7 @@ func main() {
 			return true
 		}
 		r.Post(ed.Focus) // once it is in the window
+		r.Post(open)     // after that, as it may ask
 		return widget.Column(widget.Grow(ed, 1), status)
 	})
 	if ls != nil {

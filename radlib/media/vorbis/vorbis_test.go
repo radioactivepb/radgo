@@ -427,7 +427,7 @@ func TestBadHeaders(t *testing.T) {
 		}
 	}
 	for n := range good[2] {
-		if _, err := parseSetup(good[2][:n], 2, limits); !errors.Is(err, ErrFormat) {
+		if _, _, err := parseSetup(good[2][:n], 2, limits); !errors.Is(err, ErrFormat) {
 			t.Fatalf("%d bytes of the setup: %v", n, err)
 		}
 	}

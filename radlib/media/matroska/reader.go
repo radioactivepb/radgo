@@ -137,6 +137,7 @@ type trackInfo struct {
 	err        error // why the track's frames cannot be decoded, or nil
 	lacing     bool
 	samples    func([]byte) int64 // samples in an audio frame, -1 if unknown
+	vorbis     *pktdur.Vorbis     // of the headers, for samples, see restart
 	rate       int64
 	delay      int64 // CodecDelay in ns
 }
@@ -464,7 +465,12 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if ti.defaultDur > 0 && t.Kind == media.KindVideo {
 			t.FrameRate = 1e9 / float64(ti.defaultDur)
 		}
-		ti.samples = frameSamples(t, false)
+		if t.Codec == media.CodecVorbis {
+			ti.vorbis = vorbisDurations(t.CodecPrivate)
+			ti.restart(false)
+		} else {
+			ti.samples = frameSamples(t)
+		}
 		ti.rate = int64(t.SampleRate)
 		if t.Codec == media.CodecOpus {
 			ti.rate = 48000
@@ -553,10 +559,33 @@ func parseAudio(t *media.Track, d []byte) {
 	}
 }
 
+// vorbisDurations reads the headers of a Vorbis track, or returns nil. It is
+// done once per track: a setup header can be large.
+func vorbisDurations(private []byte) *pktdur.Vorbis {
+	h, err := xiphUnlace(private)
+	if err != nil || len(h) != 3 {
+		return nil
+	}
+	return pktdur.NewVorbis(h[0], h[2])
+}
+
+// restart readies samples for reading from a new place. Only Vorbis frames
+// say their length with the help of the one before. inside says that the first
+// frame is not the first one of the track.
+func (ti *trackInfo) restart(inside bool) {
+	if ti.vorbis == nil {
+		return
+	}
+	v := *ti.vorbis
+	if inside {
+		v.Resume()
+	}
+	ti.samples = v.Next
+}
+
 // frameSamples returns a function giving the samples in one frame of
-// an audio codec whose frames say so. inside says that the first frame is
-// not the first one of the track.
-func frameSamples(t media.Track, inside bool) func([]byte) int64 {
+// an audio codec whose frames say so by themselves.
+func frameSamples(t media.Track) func([]byte) int64 {
 	switch t.Codec {
 	case media.CodecOpus:
 		return pktdur.Opus
@@ -574,19 +603,6 @@ func frameSamples(t media.Track, inside bool) func([]byte) int64 {
 		}
 	case media.CodecFLAC:
 		return func(p []byte) int64 { return pktdur.FLAC(p, 0) }
-	case media.CodecVorbis:
-		h, err := xiphUnlace(t.CodecPrivate)
-		if err != nil || len(h) != 3 {
-			return nil
-		}
-		v := pktdur.NewVorbis(h[0], h[2])
-		if v == nil {
-			return nil
-		}
-		if inside {
-			v.Resume()
-		}
-		return v.Next
 	}
 	return nil
 }
@@ -1192,7 +1208,7 @@ func (rd *Reader) seekCluster(clu []int64, track int, target int64) (found, dama
 	}
 	rd.queue = rd.queue[:0]
 	for _, ti := range rd.tinfo {
-		ti.samples = frameSamples(rd.tracks[ti.idx], clu[0] != rd.firstClu)
+		ti.restart(clu[0] != rd.firstClu)
 	}
 	rd.inCluster = false
 	rd.eof = false

@@ -275,7 +275,8 @@ A gap in an API is acceptable; incorrect behaviour is not.
   font/fontconfig), but an experimental type shows only in exported API
   that is itself marked experimental (such as widget's
   DocumentOptions.Recent), and a change to the experimental package must keep what the
-  stable one documents working.
+  stable one documents working. The one exception is pty.Winsize, which
+  sys/term exports as term.Winsize: it stays as it is.
 - No experimental package is inside the compatibility promise (Josh,
   2026-12-11, radlib #33). The rule, as the README states it:
   "Experimental: may change in any release; packages graduate one at a
@@ -311,3 +312,5 @@ breaking release:
   the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.
 - Zero values and nil options keep their meaning forever.
+- The values of `Default…` and `Max…` constants may change; such a
+  change then takes a line in api-breaks.txt.

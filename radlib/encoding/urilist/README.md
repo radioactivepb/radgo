@@ -29,7 +29,9 @@ File URIs follow RFC 8089: an absolute path, percent\-encoded, with an empty hos
 
 ### Status
 
-Experimental: checked against the formats Dolphin and Nautilus write, from their documentation and the icloud\-mount app; the Windows path mapping has not been checked on a real system.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Copy, cut and paste of files were checked both ways against Thunar 4.18, Nautilus 46 and Dolphin 23.08 on X11. Parse was compared with GLib 2.80's g\_uri\_list\_extract\_uris, FilePath with g\_filename\_from\_uri and what FileURI writes is read back by it. The Windows mapping agrees with the cases of Wine's shlwapi tests, which are run on Windows, where both accept a URI, except that a drive letter after a server name stays a folder. It has not been run against Windows itself, and drag and drop with other programs has not been tried.
 
 <details><summary>Example</summary>
 <p>
@@ -122,8 +124,8 @@ var (
     // number of URIs.
     ErrTooLarge = errors.New("urilist: too many URIs")
     // ErrInvalid is returned when a URI cannot be written in a list
-    // (it is empty, starts with '#', has spaces or tabs at either end,
-    // or contains a line break or NUL).
+    // (it is empty, starts with '#', has a space, tab or form feed at either
+    // end, or contains a line break or NUL).
     ErrInvalid = errors.New("urilist: invalid URI")
     // ErrNotFile is returned by FilePath for a URI that is not a file
     // URI naming a local absolute path, and by FileURI for a relative
@@ -139,9 +141,11 @@ var (
 func FilePath(uri string) (string, error)
 ```
 
-FilePath returns the local path a file URI names, unescaped. The scheme is matched without regard to case. It returns an error wrapping ErrNotFile for another scheme, a host other than empty or "localhost", a URI with userinfo ("user@host"), or a path that is not absolute. On Windows a host that can name an SMB server gives a UNC path ("file://server/share/f" is \\\\server\\share\\f); hosts that would make another kind of path, such as "." and "?" (device paths), a port or an IPv6 literal, are refused.
+FilePath returns the local path a file URI names, unescaped. The scheme is matched without regard to case, and a query or fragment is ignored: a '?' or '\#' in a file name has to be escaped. It returns an error wrapping ErrNotFile for another scheme, a host other than empty or "localhost", a URI with userinfo ("user@host"), a path that is not absolute, or an escaped "/" or NUL ("%2F", "%00"), which no file name holds and which would change what the path means. On Windows a host that can name an SMB server gives a UNC path ("file://server/share/f" is \\\\server\\share\\f); hosts that would make another kind of path, such as "." and "?" (device paths), a port or an IPv6 literal, are refused.
 
 Security: on Windows, opening or even stat\-ing a UNC path makes the system connect to that host and offer the user's NTLM credentials. The host comes from whoever supplied the URI, and a drag source is not trusted, so callers handling untrusted URIs should refuse paths that start with \\\\ or use ParseClipboard, which skips non\-local hosts, or FilePathWith with LocalOnly.
+
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
 
 <a name="FilePathWith"></a>
 ## func FilePathWith
@@ -151,6 +155,8 @@ func FilePathWith(uri string, opt *PathOptions) (string, error)
 ```
 
 FilePathWith is FilePath with options. Set LocalOnly for URIs from an untrusted source such as a drag, so the URI's host cannot name a server (see PathOptions.LocalOnly for what that does and does not cover). Errors are as for FilePath.
+
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
 
 <details><summary>Example</summary>
 <p>
@@ -212,7 +218,7 @@ Format writes uris as a text/uri\-list: each URI followed by CRLF, as RFC 2483 a
 func Parse(b []byte, opt *Options) ([]string, error)
 ```
 
-Parse returns the URIs in a text/uri\-list, in order. Lines may end in CRLF, LF or CR; lines starting with '\#' are comments, and blank lines and lines containing NUL are skipped; spaces and tabs around a URI are trimmed. URIs are returned as written, without checking or unescaping them. It returns an error wrapping ErrTooLarge when there are more than the allowed number of URIs. The result does not alias b.
+Parse returns the URIs in a text/uri\-list, in order. Lines may end in CRLF, LF or CR; lines starting with '\#' are comments, and blank lines and lines containing NUL are skipped; spaces, tabs and form feeds around a URI are trimmed, and so are NUL bytes at the end of b, with which some programs end their data. URIs are returned as written, without checking or unescaping them. It returns an error wrapping ErrTooLarge when there are more than the allowed number of URIs. The result does not alias b.
 
 <a name="Files"></a>
 ## type Files
@@ -271,7 +277,7 @@ application/x-kde-cutselection: "1"
 func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error)
 ```
 
-ParseClipboard reads files from whichever clipboard formats another program offered; pass nil for a format that was not offered. Paths come from uriList when it names any local file, and otherwise from gnome. Cut is set when kdeCut is "1" or gnome starts with "cut". URIs that are not local files (web links, and file URIs with a host other than empty or "localhost") are skipped; on Windows this skips UNC paths too, so a paste never reaches a network share on its own. To accept UNC paths, use Parse and FilePath. It returns an error wrapping ErrTooLarge as Parse does.
+ParseClipboard reads files from whichever clipboard formats another program offered; pass nil for a format that was not offered. Paths come from uriList when it names any local file, and otherwise from gnome. Cut is set when kdeCut begins with "1", as KDE reads it, or gnome starts with "cut". URIs that are not local files (web links, and file URIs with a host other than empty or "localhost") are skipped; on Windows this skips UNC paths too, so a paste never reaches a network share on its own. To accept UNC paths, use Parse and FilePath. It returns an error wrapping ErrTooLarge as Parse does.
 
 <a name="Files.GNOME"></a>
 ### func (Files) GNOME
@@ -317,6 +323,8 @@ type Options struct {
 ## type PathOptions
 
 PathOptions configures FilePathWith. A nil \*PathOptions means all defaults, which is what FilePath does.
+
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
 
 ```go
 type PathOptions struct {

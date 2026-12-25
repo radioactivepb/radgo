@@ -75,7 +75,7 @@ type gridState struct {
 	top, bot        int
 	left, right     int
 	cur             cursor
-	tabs, dirty     []bool
+	dirty           []bool
 	shift, scrolled int
 	lastAtEdge      bool
 }
@@ -97,13 +97,13 @@ type savedPos struct {
 
 // grid returns the grid in use.
 func (s *Screen) grid() gridState {
-	return gridState{s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot, s.left, s.right, s.cur, s.tabs, s.dirty, s.shift, s.scrolled, s.lastAtEdge}
+	return gridState{s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot, s.left, s.right, s.cur, s.dirty, s.shift, s.scrolled, s.lastAtEdge}
 }
 
 func (s *Screen) setGrid(g gridState) {
 	s.hist, s.primary.lines, s.cols, s.rows, s.top, s.bot = g.hist, g.lines, g.cols, g.rows, g.top, g.bot
 	s.left, s.right = g.left, g.right
-	s.cur, s.tabs, s.dirty, s.shift, s.scrolled, s.lastAtEdge = g.cur, g.tabs, g.dirty, g.shift, g.scrolled, g.lastAtEdge
+	s.cur, s.dirty, s.shift, s.scrolled, s.lastAtEdge = g.cur, g.dirty, g.shift, g.scrolled, g.lastAtEdge
 }
 
 func (s *Screen) swapGrid() {
@@ -124,6 +124,8 @@ func copyLines(lines [][]Cell) [][]Cell {
 // answered the last size with is on its way (see SetRepaintsOnResize).
 // The front end calls it a moment after TakeResized has reported the
 // size. A cursor address before that is taken for more of the repaint.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) RepaintDone() {
 	if !s.rep.live {
 		s.rep = repaint{}
@@ -207,7 +209,7 @@ func (s *Screen) newGrid(cols, rows int) {
 		g.lines = append(g.lines, blankLine(cols, Style{}))
 	}
 	s.setGrid(g)
-	s.resetTabs()
+	s.growTabs()
 }
 
 func (s *Screen) repaintAtBottom() {
@@ -343,7 +345,7 @@ func (s *Screen) takeRepaint() {
 	s.reflow(r.cols, r.rows, append([]*Pos{&from}, r.pos.track...), &top, more)
 	s.resizeBuffer(s.alt, r.cols, r.rows)
 	s.cols, s.rows = r.cols, r.rows
-	s.resetTabs()
+	s.growTabs()
 	s.dirty = make([]bool, r.rows)
 	s.shellEditing = editing
 	s.primary.lines = live.lines

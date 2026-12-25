@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/droparea"
 	"git.radon.win/radon/radgo/radui/internal/testutil"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
@@ -21,9 +22,12 @@ import (
 const dropTargetEnv = "RADUI_TEST_DROP_TARGET"
 
 // TestDropTargetProcess is the other application of TestCocoaDragOutE2E: a
-// window at 620,120 that takes text and prints each drop.
+// window at 620,120 that takes text and prints each drop. With "half" in
+// the variable only its right half takes it, and the app is slow to say so;
+// with "areas" it also says beforehand where (#273).
 func TestDropTargetProcess(t *testing.T) {
-	if os.Getenv(dropTargetEnv) == "" {
+	mode := os.Getenv(dropTargetEnv)
+	if mode == "" {
 		t.Skip("run by TestCocoaDragOutE2E")
 	}
 	gone := make(chan struct{})
@@ -56,7 +60,18 @@ func TestDropTargetProcess(t *testing.T) {
 				if e, ok := ev.(DropEvent); ok {
 					switch e.Kind {
 					case DropEnter, DropMove:
-						w.AcceptDrop("text/plain;charset=utf-8")
+						mime := "text/plain;charset=utf-8"
+						if mode != "1" {
+							if e.X < 150 {
+								mime = ""
+							} else {
+								time.Sleep(50 * time.Millisecond)
+							}
+						}
+						w.AcceptDrop(mime)
+						if mode == "areas" {
+							droparea.Set(w, []droparea.Area{{Rect: gfx.Rect{X: 150, W: 150, H: 300}, Takes: true}})
+						}
 					case DropDrop:
 						fmt.Printf("TARGET DROP %s\n", e.Data)
 					}
@@ -66,19 +81,16 @@ func TestDropTargetProcess(t *testing.T) {
 	})
 }
 
-// TestCocoaDragOutE2E flicks a drag out of the window, to the menu bar,
-// which takes nothing, and to a window of another application, with the
-// real pointer. AppKit must not wait for a release it missed (#226), and a
-// drop lands where the button went up.
-func TestCocoaDragOutE2E(t *testing.T) {
-	needE2E(t)
-	testutil.NeedMouse(t)
+// startDropTarget runs TestDropTargetProcess until the test ends and
+// returns what is dropped there.
+func startDropTarget(t *testing.T, mode string) (drops <-chan string) {
+	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(exe, "-test.run=^TestDropTargetProcess$", "-test.timeout=5m")
-	cmd.Env = append(os.Environ(), dropTargetEnv+"=1")
+	cmd.Env = append(os.Environ(), dropTargetEnv+"="+mode)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -91,22 +103,22 @@ func TestCocoaDragOutE2E(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	ready, drops, read := make(chan struct{}), make(chan string, 100), make(chan struct{})
+	ready, dropped, read := make(chan struct{}), make(chan string, 100), make(chan struct{})
 	go func() {
 		defer close(read)
 		for sc := bufio.NewScanner(out); sc.Scan(); {
 			if l := sc.Text(); l == "TARGET READY" {
 				close(ready)
 			} else if d, ok := strings.CutPrefix(l, "TARGET DROP "); ok {
-				drops <- d
+				dropped <- d
 			}
 		}
 	}()
-	defer func() {
+	t.Cleanup(func() {
 		in.Close()
 		<-read
 		cmd.Wait()
-	}()
+	})
 	select {
 	case <-ready:
 	case <-read:
@@ -115,6 +127,17 @@ func TestCocoaDragOutE2E(t *testing.T) {
 		cmd.Process.Kill()
 		t.Fatal("the target did not start")
 	}
+	return dropped
+}
+
+// TestCocoaDragOutE2E flicks a drag out of the window, to the menu bar,
+// which takes nothing, and to a window of another application, with the
+// real pointer. AppKit must not wait for a release it missed (#226), and a
+// drop lands where the button went up.
+func TestCocoaDragOutE2E(t *testing.T) {
+	needE2E(t)
+	testutil.NeedMouse(t)
+	drops := startDropTarget(t, "1")
 
 	onMain(func() {
 		a := NewApp()
@@ -273,4 +296,103 @@ func TestCocoaDragOutE2E(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestCocoaDropFromRefusingE2E drags with the real pointer to another
+// application's window, rests on the half of it that takes nothing, and
+// lets go within a frame of reaching the half that does, before that app
+// has said so. Every drop lands when the app has told its window
+// beforehand where it takes drops (#273). How many do without that is
+// logged: that is what AppKit makes of a drop after the answer "none".
+func TestCocoaDropFromRefusingE2E(t *testing.T) {
+	needE2E(t)
+	testutil.NeedMouse(t)
+	for _, mode := range []string{"half", "areas"} {
+		t.Run(mode, func(t *testing.T) {
+			drops := startDropTarget(t, mode)
+			onMain(func() { dropFromRefusing(t, mode == "areas", drops) })
+		})
+	}
+}
+
+func dropFromRefusing(t *testing.T, all bool, drops <-chan string) {
+	a := NewApp()
+	if a.Err() != nil {
+		t.Error(a.Err())
+		return
+	}
+	defer a.Close()
+	w, err := a.NewWindow(Options{Title: "drag out of me", Width: 400, Height: 300, Positioned: true, ScreenX: 60, ScreenY: 120})
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	w.Framebuffer().Clear(gfx.RGBA(200, 220, 255, 255))
+	w.Present()
+	started, pressed := false, false
+	run := func(d time.Duration) {
+		for end := time.Now().Add(d); time.Now().Before(end); {
+			for ev := range a.PollTimeout(10 * time.Millisecond) {
+				switch e := ev.(type) {
+				case ButtonEvent:
+					pressed = e.Pressed
+				case PointerEvent:
+					if e.Kind == PointerMove && !started && pressed {
+						started = w.StartDrag(map[string][]byte{"text/plain": []byte("row")})
+					}
+				}
+			}
+		}
+	}
+	run(500 * time.Millisecond)
+	const n = 12
+	landed := 0
+	for i := range n {
+		started, pressed = false, false
+		rest := []time.Duration{0, 4 * time.Millisecond, 12 * time.Millisecond, 24 * time.Millisecond}[i%4]
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			post := func(typ testutil.MouseType, x, y float64, then time.Duration) {
+				testutil.PostMouse(typ, x, y)
+				time.Sleep(then)
+			}
+			post(testutil.MouseMove, 160, 220, 60*time.Millisecond)
+			post(testutil.MouseDown, 160, 220, 60*time.Millisecond)
+			post(testutil.MouseDrag, 170, 220, 80*time.Millisecond)
+			post(testutil.MouseDrag, 440, 240, 20*time.Millisecond)
+			for x := 640.0; x <= 700; x += 10 { // the half that takes nothing
+				post(testutil.MouseDrag, x, 270, 30*time.Millisecond)
+			}
+			time.Sleep(200 * time.Millisecond)
+			post(testutil.MouseDrag, 850, 270, rest)
+			post(testutil.MouseUp, 850, 270, 700*time.Millisecond)
+		}()
+		for over := false; !over; {
+			run(20 * time.Millisecond)
+			select {
+			case <-done:
+				over = true
+			default:
+			}
+		}
+		if !started {
+			t.Errorf("drag %d did not start", i)
+		}
+		select {
+		case <-drops:
+			landed++
+		default:
+			// Right after the pointer arrives the button may be up
+			// before macOS has asked about the new place, and then the
+			// answer for the old one stands, whatever the areas say.
+			// GitHub's Mac lost such drops after rests of 0 to 2 ms, so
+			// short rests are only counted. Without the areas it loses
+			// the drops after 12 ms too.
+			if all && rest >= 12*time.Millisecond {
+				t.Errorf("drop %d, let go %v after the pointer reached the half that takes it, is lost", i, rest)
+			}
+		}
+	}
+	t.Logf("%d of %d drops landed", landed, n)
 }

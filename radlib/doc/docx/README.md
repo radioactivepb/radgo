@@ -51,7 +51,7 @@ Not supported: writing shapes other than text boxes, linked or grouped text boxe
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -1255,6 +1255,8 @@ TextBox is the content of a text box or shape.
 
 Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks; before 0.6, Read returned it as a run of the paragraph the box is anchored in. Markdown without TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline are new in 0.6 and Experimental.
 
+Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default.
+
 Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. It also keeps the file's margins around the text, which Write writes back; a box made by hand has Word's default ones (7.2 points left and right, 3.6 top and bottom).
 
 Experimental: new in 0.3.
@@ -1266,14 +1268,22 @@ type TextBox struct {
     // the width of the text (the column, table or page); a zero Height
     // makes a floating box grow to fit its text, and gives a box in the
     // line a height estimated from its text.
+    //
+    // Experimental: new in 0.6.
     Width, Height float64
     // Float places the box at a position on the page, with the text
     // wrapping around it; nil puts it in the line, as a large character.
+    //
+    // Experimental: new in 0.6.
     Float *BoxPosition
     // Fill is the background colour as RRGGBB hex, "" for none.
+    //
+    // Experimental: new in 0.6.
     Fill string
     // Outline is the border's colour as RRGGBB hex, "" for black, or
     // "none" for no border.
+    //
+    // Experimental: new in 0.6.
     Outline string
     // contains filtered or unexported fields
 }

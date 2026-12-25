@@ -266,7 +266,7 @@ type Root struct {
 	// inside the window. Dialogs shown from a sheet are sheets on it.
 	// Off by default.
 	//
-	// Experimental: new in 0.6, and not yet tried by hand on a Mac.
+	// Experimental: new in 0.6.
 	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
 	// where the host cannot), whether they can be sheets there, the Roots

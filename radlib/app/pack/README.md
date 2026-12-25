@@ -141,7 +141,7 @@ Universal merges thin Mach\-O executables for different architectures (typically
 <a name="App"></a>
 ## type App
 
-App describes a macOS application bundle.
+App describes a program for every package this library makes.
 
 ```go
 type App struct {
@@ -194,7 +194,8 @@ type App struct {
     // desktop entry.
     GenericName string
     // DesktopKeys are more keys for the desktop entry, such as "TryExec"
-    // or "X-KDE-AuthorizeAction".
+    // or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
+    // too.
     DesktopKeys map[string]string
     // Actions are what a menu or task bar offers besides starting the
     // program ("New Window"), on Linux.

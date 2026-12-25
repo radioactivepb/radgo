@@ -19,8 +19,8 @@ type DiagnosticReport struct {
 	// the document's last pull. Diagnostics then holds that pull's
 	// diagnostics, so a caller need not keep them.
 	Unchanged bool
-	// Diagnostics is the whole set for the document, with Spans in the
-	// text of the Pending's Version.
+	// Diagnostics is the whole set for the document, cut at
+	// Options.MaxItems, with Spans in the text of the Pending's Version.
 	Diagnostics []Diagnostic
 	// Related holds diagnostics of other documents that the server sent
 	// along, such as of a header file. Their Spans are zero. Documents

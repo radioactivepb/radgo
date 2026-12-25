@@ -22,6 +22,7 @@ const obliqueSlant = 0.2
 // slant its outlines, though not its colour glyphs. A GlyphDrawer that
 // draws Sfnt's glyphs itself must slant them by this much, about each
 // glyph's own origin (Glyph.X already allows for the offsets of marks).
+//
 // Experimental: new in 0.6.
 func (f *Font) SyntheticSlant() float64 {
 	if f.upright != nil {

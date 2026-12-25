@@ -40,10 +40,10 @@ func (e TitleBarEvent) Target() *Window { return e.Window }
 // window it takes the title bar's room.
 //
 // It reports whether the platform can do it, which all of them can; false is
-// for a popup and a closed window. A Wayland compositor or a window manager
-// on X11 may ignore the request. On macOS the window keeps its shadow and its
-// round corners, and can still be resized at its edges; Windows 11 may round
-// the corners.
+// for a popup and a closed window. A macOS sheet (Options.Sheet) never has
+// any. A Wayland compositor or a window manager on X11 may ignore the
+// request. On macOS the window keeps its shadow and its round corners, and
+// can still be resized at its edges; Windows 11 may round the corners.
 //
 // Experimental: new in 0.6.
 func (w *Window) SetDecorations(on bool) bool {

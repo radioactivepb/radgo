@@ -29,8 +29,9 @@ Anything not listed may build, but no fixes are promised.
 
 | Version | Support |
 | --- | --- |
-| radgo 1.x (latest minor) | bug fixes and security fixes |
-| radgo 0.x | fixes after 1.0: not decided yet, no promise either way ([upgrade guide](docs/upgrading-from-0.6.md) to 1.0) |
+| radgo 1.x, the newest release | bug fixes and security fixes, each in a new release |
+| radgo 1.x, older releases | none: update to the newest, which keeps the compatibility promise |
+| radgo 0.x | none since 1.0: move to 1.x ([upgrade guide](docs/upgrading-from-0.6.md)) |
 | radlib-go and radui-go (the old repos) | none: everything that uses radlib and radui moves to radgo |
 
 Vulnerabilities: see [SECURITY.md](SECURITY.md).

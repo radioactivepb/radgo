@@ -60,11 +60,13 @@ type Group struct {
 	Isolate bool
 	// ClipPath, Mask and Filters, when set, apply to the group as a
 	// whole, in the order filter, clip, mask.
-	//
-	// Experimental: Filters, as package filtergraph is.
 	ClipPath *ClipPath
 	Mask     *Mask
-	Filters  []*Filter
+	// Filters are applied one after another.
+	//
+	// Experimental: as package filtergraph is.
+	Filters []*Filter
+
 	Children []Node
 	// Text holds, for a group made from a <text> element, its
 	// characters in logical order, after white space handling, for

@@ -3,6 +3,7 @@ package widget
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -29,8 +30,12 @@ type WizardPage struct {
 	// one, for a wizard that branches on the user's answers. Nil means
 	// the page after it in the list. An index outside the pages, or of
 	// a page already on the path back to the first, makes this the last
-	// page: its Next button reads Finish. The step list calls Next to
-	// show the steps ahead, so it must not have side effects.
+	// page: its Next button reads Finish. The button and the step list
+	// follow it as the user answers: the Root calls Next again at each
+	// frame, so it should be cheap and must not have side effects. A
+	// press of the button or Enter that finds the button out of date
+	// updates it and does nothing else, so the wizard never finishes on
+	// a button that reads Next, nor goes on from one that reads Finish.
 	Next func() int
 	// OnEnter, if set, is called each time the user moves forward onto
 	// the page, before it is shown and before its Work starts: fill a
@@ -53,8 +58,11 @@ type WizardPage struct {
 // previous page on the path the user took, as it was left.
 //
 // Keyboard: Enter (when the focused widget does not use it) is Next or
-// Finish, Escape is Cancel, and PageStack's back key (Command+[ on
-// macOS, Alt+Left elsewhere) is Back. Show it full-window as a
+// Finish, once per press however long it is held, Escape is Cancel, and
+// PageStack's back key (Command+[ on macOS, Alt+Left elsewhere) is
+// Back. While a page's Work disables the button that had the focus, the
+// Wizard holds it, so Escape still cancels, and Next gets it when the
+// Work ends. Show it full-window as a
 // Root's content, inside any layout, or in a dialog with
 // Root.ShowWizard. Assistive technologies see the step list as a list
 // with the current step selected, and the page as a group named by its
@@ -97,6 +105,7 @@ type Wizard struct {
 	pending    bool  // the first page's Work waits for a Root
 	dialog     *Dialog
 	finishText bool // next shows Finish
+	holding    bool // the Wizard holds the focus until Next works again
 }
 
 // wizardPad is the space around the page and between the parts, in
@@ -111,7 +120,7 @@ func NewWizard(pages ...WizardPage) *Wizard {
 	str := englishStrings
 	w.back = NewButton(str.Back, func() { w.Back() })
 	w.cancel = NewButton(str.Cancel, func() { w.Cancel() })
-	w.next = NewPrimaryButton(str.Next, func() { w.Next() })
+	w.next = NewPrimaryButton(str.Next, func() { w.advance(true) })
 	w.steps = &wizardSteps{w: w}
 	w.stack = NewPageStack("", nil)
 	w.stack.SetHeaderHidden(true)
@@ -200,7 +209,12 @@ func (w *Wizard) Busy() bool { return w.task != nil }
 // instead. It reports whether it did anything: it does nothing while
 // Work runs, when the page is invalid, when the wizard is disabled, or
 // once it is done (finished or cancelled).
-func (w *Wizard) Next() bool {
+func (w *Wizard) Next() bool { return w.advance(false) }
+
+// advance is Next. With shown, the user asked for it with the button or
+// Enter: where the button does not say what would happen now, it is
+// brought up to date in place of that.
+func (w *Wizard) advance(shown bool) bool {
 	cur := w.Current()
 	if cur < 0 || w.task != nil || w.done || w.Disabled() {
 		return false
@@ -213,6 +227,10 @@ func (w *Wizard) Next() bool {
 		return false
 	}
 	j := w.follow(cur, w.path)
+	if shown && (j < 0) != w.finishText {
+		w.sync()
+		return true
+	}
 	if j < 0 {
 		w.done = true
 		w.sync()
@@ -332,10 +350,69 @@ func (w *Wizard) startWork() {
 	w.sync()
 }
 
-// attachHook starts a Work that waited for a Root.
+// attachHook registers the wizard with its Root, which keeps its button
+// and step list current (refresh), and starts a Work that waited for a
+// Root.
 func (w *Wizard) attachHook() {
+	if r := w.Root(); r != nil && !slices.Contains(r.wizards, w) {
+		r.wizards = append(r.wizards, w)
+	}
 	if w.pending && w.Current() >= 0 && w.pages[w.Current()].Work != nil {
 		w.startWork()
+	}
+}
+
+// syncWizards brings the buttons and step lists of the Root's wizards up
+// to date: the user's answers on a page decide what follows it.
+func (r *Root) syncWizards() {
+	r.wizards = slices.DeleteFunc(r.wizards, func(w *Wizard) bool { return w.Root() != r })
+	for _, w := range r.wizards {
+		w.refresh()
+	}
+}
+
+// refresh syncs the wizard if the pages' Next funcs answer otherwise
+// than at the last sync. Work that runs leaves them until it ends.
+func (w *Wizard) refresh() {
+	cur := w.Current()
+	if cur < 0 || w.done || w.task != nil || w.pending {
+		return
+	}
+	if (w.follow(cur, w.path) < 0) != w.finishText || !slices.Equal(w.Steps(), w.steps.plan) {
+		w.sync()
+	}
+}
+
+// keepKeys moves the focus off a button that sync is about to disable,
+// as Next is while a page's Work runs: the focus would be left on
+// nothing, and the wizard deaf to Enter and Escape. Next takes it if it
+// works, else the Wizard itself (not Cancel, where a second press of
+// Enter would cancel the Work) until Next works again (giveKeys).
+func (w *Wizard) keepKeys(backOff, nextOff bool) {
+	r := w.Root()
+	if r == nil || w.done {
+		return
+	}
+	switch f := r.Focus(); {
+	case f == Widget(w.back) && backOff && !nextOff && canFocus(w.next, r):
+		r.setFocusReveal(w.next, false)
+	case f == Widget(w.back) && backOff, f == Widget(w.next) && nextOff:
+		w.holding = true
+		w.SetFocusable(true)
+		r.setFocusReveal(w, false)
+	}
+}
+
+// giveKeys ends what keepKeys began, once Next works again or the wizard
+// is done.
+func (w *Wizard) giveKeys(nextOff bool) {
+	if !w.holding || nextOff && !w.done {
+		return
+	}
+	w.holding = false
+	w.SetFocusable(false)
+	if r := w.Root(); r != nil && !w.done && r.Focus() == Widget(w) {
+		r.setFocusReveal(w.next, false)
 	}
 }
 
@@ -343,9 +420,13 @@ func (w *Wizard) attachHook() {
 func (w *Wizard) sync() {
 	cur := w.Current()
 	busy := w.task != nil || w.pending
-	w.back.SetDisabled(len(w.path) < 2 || busy || w.done)
-	w.next.SetDisabled(cur < 0 || busy || w.done)
+	backOff := len(w.path) < 2 || busy || w.done
+	nextOff := cur < 0 || busy || w.done
+	w.keepKeys(backOff, nextOff)
+	w.back.SetDisabled(backOff)
+	w.next.SetDisabled(nextOff)
 	w.cancel.SetDisabled(w.done)
+	w.giveKeys(nextOff)
 	str := stringsOf(w)
 	w.finishText = cur >= 0 && w.follow(cur, w.path) < 0
 	switch {
@@ -391,7 +472,10 @@ func (w *Wizard) Event(e Event) bool {
 	}
 	switch k.Key {
 	case window.KeyEnter, window.KeyKPEnter:
-		return w.Next()
+		if k.Repeat {
+			return !w.done // a held key does not walk through the pages
+		}
+		return w.advance(true)
 	case window.KeyEscape:
 		if w.Disabled() || w.done {
 			return false

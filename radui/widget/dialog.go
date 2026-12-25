@@ -205,7 +205,9 @@ func (d *Dialog) Event(e Event) bool {
 			return false
 		}
 		if (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && d.Default != nil {
-			d.Default.Click()
+			if !e.Repeat { // a held key answers one dialog, not the next
+				d.Default.Click()
+			}
 			return true
 		}
 		return d.scrollBody(e)

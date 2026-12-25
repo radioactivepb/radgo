@@ -31,6 +31,8 @@ import (
 // rows and cells, asked for (actionMethods).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
+// So it is with a label that has links, which is shown as its stretches
+// of text and its links (nsaxlinks.go).
 // The window node is the content view itself, which AppKit leaves out of
 // the hierarchy, so the window's elements appear as the NSWindow's
 // children.
@@ -64,11 +66,14 @@ type axRef struct {
 }
 
 type axWindow struct {
-	view  darwin.ID
-	tree  *Tree
-	elems map[uint64]*axElem
-	kids  []darwin.ID
-	focus darwin.ID
+	view darwin.ID
+	// tree is what the elements are made of: src, the tree last given,
+	// with the labels that have links taken apart (nsaxlinks.go).
+	tree, src *Tree
+	pieces    axPieces
+	elems     map[uint64]*axElem
+	kids      []darwin.ID
+	focus     darwin.ID
 	// dialog is whether the NSWindow was last given the AXDialog
 	// subrole, for a modal dialog window's root (dialogWindow).
 	dialog bool
@@ -335,6 +340,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		w = &axWindow{view: view, elems: map[uint64]*axElem{}}
 		a.windows[win] = w
 	}
+	w.src = t
+	t = w.pieces.split(t)
 	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
@@ -351,7 +358,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		post(w.view, "AXLayoutChanged")
 	}
 	for id, e := range w.elems {
-		if !seen[id] {
+		// A node may have an element no longer: a label given a link.
+		if !seen[id] || t.Nodes[id].Role == RoleNone {
 			a.destroy(w, id, e)
 		}
 	}
@@ -652,7 +660,9 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	switch c.Sel {
 	case darwin.Sel(sayDialogSel):
 		if n != nil && n.Role == RoleDialog {
-			announce(dialogText(a.windows[ref.win].tree, n, roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
+			// Of the tree as given, whose labels are whole.
+			src := a.windows[ref.win].src
+			announce(dialogText(src, src.Nodes[ref.id], roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
 		}
 		return true
 	case darwin.Sel(selectSel):

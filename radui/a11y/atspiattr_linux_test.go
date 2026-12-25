@@ -74,7 +74,16 @@ func TestTextAttributesAndLinks(t *testing.T) {
 		}
 	}
 	cl.call(app, field, ifHyper, "GetLink", "i", int32(0))
-	cl.call(app, field, ifHyper, "GetLink", "i", int32(5))
+	// Past the last link, and past a Hyperlink's one anchor, is no object,
+	// under this program's name: libatspi aborts on an empty one.
+	for _, c := range [][]any{
+		cl.call(app, field, ifHyper, "GetLink", "i", int32(1)),
+		cl.call(app, pic, ifLink, "GetObject", "i", int32(1)),
+	} {
+		if v, _ := c[0].([]any); len(v) != 2 || v[0] != app || v[1] != nullPath {
+			t.Errorf("no object is %v, want %s %s", v, app, nullPath)
+		}
+	}
 	if s, e := cl.prop(app, link, ifLink, "StartIndex"), cl.prop(app, link, ifLink, "EndIndex"); s != int32(10) || e != int32(14) {
 		t.Errorf("link range %v to %v", s, e)
 	}

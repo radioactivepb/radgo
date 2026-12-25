@@ -57,6 +57,7 @@ Fixes only: no name of the API is new, changed or gone.
 - sys/netmon: a pulled cable reports offline without NetworkManager, Local and Limited mean what NetworkManager means, and `Connectivity.String` no longer panics for a value out of range.
 - sys/portal, sys/screenshot: missing appearance settings are not errors, requests no longer hang when the portal restarts, and closing GNOME's picker gives `ErrCancelled`.
 - sys/recent: KDE programs and this package no longer lose each other's entries.
+- sys/proc (Windows): `Find` and `List` no longer return a process that has just ended, which Windows can still list for a moment. sys/appctl then said `ErrNoApp` instead of `proc.ErrNotFound`.
 
 ### RadUI
 

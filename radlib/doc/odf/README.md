@@ -32,13 +32,13 @@ err := odf.WriteText(f, d)
 err = ss.Write(f)
 ```
 
-Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and for looks that fill a sheet to its edge (see Sheet.Rows). Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods). (Experimental: comments, headers, footers, cell styles and flat writing are new in 0.6.)
+Both write the parts ReadText and ReadSpreadsheet read. A written file reads back to the same model, except for what WriteText says it leaves out and for looks that fill a sheet to its edge (see Sheet.Rows). Text documents have their comments, headers and footers, and spreadsheet cells their looks (CellStyle), read and written. WriteFlatText and Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).
 
 Not supported: presentations and drawings, encrypted files, and recalculating formulas.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 ## Index
 
@@ -154,8 +154,6 @@ func WriteFlatText(w io.Writer, d *docx.Document) error
 
 WriteFlatText writes d as a flat XML text document (.fodt): what WriteText writes, as one XML file with the pictures inside it. Such files suit version control and XML tools. A picture used several times is held that many times, and at most 512 MiB of pictures are written: past that WriteFlatText returns an error wrapping ErrTooLarge. A flat file is one part to a reader, so ReadText refuses one over Options.MaxPartSize (256 MiB by default, which about 190 MiB of pictures reach, as base64 makes them a third larger) unless given a larger one. WriteText holds each picture once and apart from the text.
 
-Experimental: new in 0.6.
-
 <a name="WriteText"></a>
 ## func WriteText
 
@@ -222,17 +220,13 @@ Plain and **bold**
 <a name="Align"></a>
 ## type Align
 
-Align is a cell's horizontal text alignment: "", "left", "center", "right" or "justify".
-
-Experimental: new in 0.6.
+Align is a cell's horizontal text alignment: "", "left", "center", "right" or "justify". Later versions may add values.
 
 ```go
 type Align string
 ```
 
 <a name="AlignDefault"></a>Horizontal alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -271,8 +265,6 @@ type Cell struct {
     // ReadSpreadsheet gives it on cells with and without content (see
     // Sheet.Rows). Cells that look the same may share one CellStyle:
     // don't change it in place.
-    //
-    // Experimental: new in 0.6.
     Style *CellStyle
 }
 ```
@@ -316,17 +308,19 @@ Time returns a date cell's value, in UTC when no zone is given.
 <a name="CellStyle"></a>
 ## type CellStyle
 
-CellStyle is how a spreadsheet cell looks. The zero value is a plain cell. Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written.
+CellStyle is how a spreadsheet cell looks. The zero value is a plain cell: one that looks as the document's default says. ReadSpreadsheet does not give that default, so a cell can be shown bold or in another size, because every cell of the document is, with neither set here.
 
-Experimental: new in 0.6.
+Reading keeps only a border's colour: a thick, dashed or double line becomes a thin one when written. Colours are read in upper case and sizes to a hundredth of a point.
+
+Writing fails for a colour that is not six hex digits, a Size below 0 or over 1000, a Font with a quotation mark or apostrophe in it, and an Align or VAlign that is not one of the constants.
 
 ```go
 type CellStyle struct {
     Bold, Italic, Underline, Strike bool
     Font                            string  // font family, or "" for the default (names over 256 bytes are not read)
     Size                            float64 // points, or 0 for the default
-    // Color is the text's colour and Fill the background's, as "RRGGBB",
-    // or "" for the default.
+    // Color is the text's colour and Fill the background's, as "RRGGBB"
+    // without a "#", or "" for the default.
     Color, Fill string
     // Align places text across the cell and VAlign from top to bottom;
     // AlignDefault and VAlignDefault place text and numbers as usual.
@@ -470,7 +464,7 @@ func (s *Spreadsheet) Write(w io.Writer) error
 
 Write writes s as an OpenDocument spreadsheet (.ods): the sheets with their names and hidden flags, typed cells (numbers, percentages, currency, dates, times, booleans, strings) with their formulas, and merged ranges and the cells' Style. Runs of empty cells, of cells that only look the same, and of empty rows are written repeated. A look that reaches column 1,024 or row 65,536 on cells without content is written but read back only as far as the rest of the sheet reaches (see Sheet.Rows). A cell's Text is the text shown until the file is recalculated; when it is empty, Write makes it from Value. Dates, times, percentages and currency get number formats so applications show them as such. A spreadsheet with no sheets is written with one empty sheet, "Sheet1".
 
-Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
+Write takes trusted input, but checks it so the file reads back: sheet names must be unique and valid in LibreOffice, numbers and booleans must be valid for their types, dates and times must be given, styles must hold valid values (see CellStyle), and a spreadsheet may hold at most MaxCells cells (counting empty cells before the last one of each row and empty rows before the last row), or Write returns ErrTooLarge.
 
 <details><summary>Example</summary>
 <p>
@@ -523,22 +517,16 @@ func (s *Spreadsheet) WriteFlat(w io.Writer) error
 
 WriteFlat writes s as a flat XML spreadsheet (.fods): what Write writes, as one XML file. A flat file is one part to a reader, so ReadSpreadsheet refuses one over Options.MaxPartSize (256 MiB by default) unless given a larger one.
 
-Experimental: new in 0.6.
-
 <a name="VAlign"></a>
 ## type VAlign
 
-VAlign is a cell's vertical text alignment: "", "top", "middle" or "bottom".
-
-Experimental: new in 0.6.
+VAlign is a cell's vertical text alignment: "", "top", "middle" or "bottom". Later versions may add values.
 
 ```go
 type VAlign string
 ```
 
 <a name="VAlignDefault"></a>Vertical alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (

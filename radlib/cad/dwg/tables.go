@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 )
 
@@ -179,7 +180,7 @@ func (b *builder) writeStyle(s *styleRec) {
 	m.bd(0)      // oblique
 	m.rc(0)      // generation
 	m.bd(2.5)    // last height, as cad/dxf writes
-	m.text(b.str(s.ts.FontFile))
+	m.text(b.str(fontfile.Face(s.ts.FontFile, s.ts.Family, s.ts.Bold, s.ts.Italic)))
 	m.text(nil) // big font
 	o.ownerAndXdict(b.h.styleCtl)
 	o.hs.handle(hardPointer, 0) // external reference block

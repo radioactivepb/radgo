@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -816,7 +817,7 @@ func (w *writer) tables() {
 		w.pair(50, 0.0)
 		w.pair(71, 0)
 		w.pair(42, 2.5)
-		w.pair(3, w.text(s.FontFile))
+		w.pair(3, w.text(fontfile.Face(s.FontFile, s.Family, s.Bold, s.Italic)))
 		w.pair(4, "")
 		if strings.HasSuffix(strings.ToLower(s.FontFile), ".ttf") {
 			// Font family + style flags so AutoCAD picks the right TrueType face.

@@ -45,7 +45,7 @@ func TestPinnedLayers(t *testing.T) {
 	pin("DWG", "b72d5505bdc355ec634ef0d6a87a48900dbefeed0731b78a2053f8c03b02245c", b.Bytes(), err)
 	b.Reset()
 	err = Write(&b, sample(), nil)
-	pin("DWG sample", "97e052263445223815750025c0d79d67599eecffbac5ca907c82fa59f9ef2740", b.Bytes(), err)
+	pin("DWG sample", "a7f4b79b77c261cbe628088028bede06bd2221315f0dbdc05872c927fe53f6e2", b.Bytes(), err)
 	for _, v := range []struct {
 		v    dxf.Version
 		want string

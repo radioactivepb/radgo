@@ -122,6 +122,7 @@ used by the code, where the code uses it, and where it comes from.
 | Layer plot style points to the placeholder | tables.go | §20.4.54 p. 162 ("by default points to PLACEHOLDER") |
 | SHAPEFILE (text style): vertical, shape file bits, BD fixed height, width, oblique, RC generation, BD last height, TV font, TV big font; handles control, xdic, xref | tables.go `writeStyle` | §20.4.56 pp. 163-164; decoded R14 example |
 | TrueType descriptor in the style's EED: string, then a 1071 long with bold 0x02000000, italic 0x01000000 | tables.go `writeStyle` | §20.4.56 p. 163 gives the 1071 flags. The string item differs: p. 163 lists "1001 Font file name", while the code writes a 1000 item holding the family name, as cad/dxf does from the Autodesk DXF Reference (STYLE XDATA); flags value 34 also from cad/dxf. AutoCAD writes the same (see Observed) |
+| Font file of a bold or italic style: the face's own, such as arialbd.ttf | tables.go `writeStyle`, internal/fontfile | Observed for bold Arial in an R2004 drawing (see "R2004 drawings"); the other names are those of Microsoft's Windows 11 font list. Not seen in a file of 2007 or later |
 | LTYPE: TV description, BD pattern length, RC 'A', RC dash count, per dash BD length, BS shape code, RD x/y offset, BD scale, BD rotation, BS shape flag; 256-byte strings area; handles control, xdic, xref, one shape file per dash | tables.go `writeLtype` | §20.4.58 pp. 165-166 |
 | VPORT: fields and order; aspect stored as ratio x view height; view mode bits 0,1,2 then NOT bit 4; UCSICON 2 bits; R2000 UCS fields; handles control, xdic, xref, named UCS, base UCS | tables.go `writeVport` | §20.4.64 pp. 172-175; decoded R14 example (view mode reads 0001) |
 | VPORT values (circle zoom 1000, fast zoom, UCSICON 3, grid and snap 10) | tables.go | As cad/dxf writes the *Active VPORT |
@@ -485,7 +486,8 @@ directory, and TestR2004Observed holds short values.
 works out itself: the extents (of what is drawn, not of the header it was
 given), the start of aligned text and the width factor of fitted text (from the
 font), the index beside the true colour of an entity (205 where the DXF
-file had 193), and the font file of a bold style (arialbd.ttf, not arial.ttf). A
+file had 193), and the font file of a bold style (arialbd.ttf, not arial.ttf), which
+the writers have named the same way since. A
 width factor that a DXF file leaves out reads as 1.
 
 What the spec leaves open or has otherwise:

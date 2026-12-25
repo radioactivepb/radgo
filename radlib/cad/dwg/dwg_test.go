@@ -182,6 +182,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Errorf("linetypes: got %+v want %+v", got.Linetypes, want.Linetypes)
 	}
 	wantStyles := want.TextStyles // Read leaves Standard out, as cad/dxf does
+	wantStyles[0].FontFile = "arialbd.ttf"
 	if !reflect.DeepEqual(got.TextStyles, wantStyles) {
 		t.Errorf("styles: got %+v want %+v", got.TextStyles, wantStyles)
 	}

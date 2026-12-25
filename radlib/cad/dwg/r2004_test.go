@@ -21,7 +21,7 @@ func TestPinnedR2004(t *testing.T) {
 		d    *drawing.Drawing
 		want string
 	}{
-		"sample": {sample(), "d196b5c3cefd337d867b74a7334eccc6384416f97e4d4e6da1f6ac08499bb3b0"},
+		"sample": {sample(), "6c0c27b2e0b57eaa002d3505a5573247d5873548951eb3d6fe15a83b661520a3"},
 		"sheets": {sheetDrawing(drawing.Inches), "fb7b5830db18d15ce721c3bd35a896d8893bc3f89352884884a76aae260e283d"},
 	} {
 		if s := sha256.Sum256(mustWriteAs(t, c.d, R2004)); hex.EncodeToString(s[:]) != c.want {

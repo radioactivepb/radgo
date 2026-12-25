@@ -74,6 +74,18 @@ func TestCocoaFrameClockE2E(t *testing.T) {
 		if n := frames(time.Second); n < want/2*8/10 {
 			t.Errorf("%d frames in a second after a rest", n)
 		}
+		// Also once the blur has moved the view into another one.
+		w.SetTranslucent(true)
+		w.SetBlur(true)
+		frames(500 * time.Millisecond)
+		if cw.fx.effect == 0 {
+			t.Error("no effect view")
+		}
+		ticks = cw.clock.ticks
+		n = frames(time.Second)
+		if ticks = cw.clock.ticks - ticks; n < want/2*8/10 || int(ticks) < want/2*8/10 {
+			t.Errorf("%d frames and %d refreshes in a second in a blurred window", n, ticks)
+		}
 	})
 }
 

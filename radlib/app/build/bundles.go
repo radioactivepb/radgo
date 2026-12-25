@@ -58,6 +58,7 @@ func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step {
 	})
 	s.DependOn(macApp).Key(appKey(o))
 	s.invalid = checkVersion(o.Version)
+	s.claim(out, "give one of them another Version")
 	s.Outputs(out)
 	return s
 }
@@ -215,6 +216,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 	})
 	s.DependOn(manifest).Key(appKey(o))
 	s.invalid = checkVersion(m.version)
+	s.claim(out, "make one bundle of the app")
 	s.Outputs(out)
 	return s
 }

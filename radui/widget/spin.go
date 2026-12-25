@@ -391,6 +391,7 @@ type Spinner struct {
 	running bool
 	phase   float64
 	stop    func()
+	on      *Root // where stop's animation runs
 }
 
 // NewSpinner returns a running spinner.
@@ -411,8 +412,17 @@ func (s *Spinner) Running() bool { return s.running }
 // Attached starts the animation if the spinner is running.
 func (s *Spinner) Attached() { s.animate() }
 
+// unhidden goes on spinning: the animation ends while hidden (#480).
+func (s *Spinner) unhidden() { s.animate() }
+
 func (s *Spinner) animate() {
 	r := s.Root()
+	if s.stop != nil && r != s.on {
+		// Moved, as to a floating window: that Root's animations do
+		// not draw this one (#480).
+		s.stop()
+		s.stop = nil
+	}
 	if !s.running || r == nil || s.stop != nil {
 		if !s.running && s.stop != nil {
 			s.stop()
@@ -421,6 +431,7 @@ func (s *Spinner) animate() {
 		return
 	}
 	var last float64
+	s.on = r
 	s.stop = r.Animate(func(now time.Time) bool {
 		if s.Root() != r || !s.running || s.Hidden() {
 			s.stop = nil

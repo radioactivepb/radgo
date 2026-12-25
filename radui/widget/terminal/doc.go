@@ -9,7 +9,8 @@
 //     pseudo-terminal (package sys/pty) or any stream: keys, text,
 //     input methods, pastes (bracketed when asked) and mouse reports go
 //     to the program, and its queries are answered from the widget's
-//     palette and size.
+//     palette and size. The pointer takes the shape the program asks for
+//     (OSC 22).
 //
 // Both draw the screen's cells on a grid of one monospace font, with
 // truecolor and 256 colours, bold, faint, italic (drawn upright unless the
@@ -25,6 +26,12 @@
 // U+E0B3) are drawn by the widget to the exact cell, so lines join
 // across cells and rows at any scale; Options.FontBoxDrawing uses the
 // font's glyphs instead. Printing and PDF output always use the font's.
+//
+// With Options.TextSizing programs can draw text up to seven times as large
+// or smaller than normal, such as headings and superscripts, with kitty's
+// text sizing protocol (OSC 66). Such text is selected, copied and found
+// like any other, a block of it always whole, and the cursor covers the
+// block it is on. Text too wide for its block is made smaller.
 //
 // Images (kitty graphics, sixel) are not drawn; their cells show as
 // blanks.

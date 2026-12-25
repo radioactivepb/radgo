@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/net/lsp"
@@ -60,6 +61,46 @@ type Options struct {
 	//
 	// Experimental: new in 0.4.
 	SemanticStyle func(typ string, mods []string) widget.TextStyle
+
+	// NoFolding leaves the editor's fold ranges to the program. Otherwise
+	// a server that has folding ranges sets them
+	// (CodeEditor.SetFoldRanges), so that blocks, comments and imports
+	// can be folded away in the gutter.
+	//
+	// Experimental: new in 0.6.
+	NoFolding bool
+	// NoSnippets inserts a snippet completion as plain text, without its
+	// tab stops. Snippets come from a server that was told the program
+	// takes them (lsp.Options.Snippets), as a Workspace and Servers do.
+	//
+	// Experimental: new in 0.6.
+	NoSnippets bool
+	// InlayHints shows the server's inlay hints, such as the names of
+	// arguments and inferred types (CodeEditor.SetInlayHints). Many
+	// servers give none until a setting asks for them
+	// (lsp.Options.Settings); gopls wants "hints".
+	//
+	// Experimental: new in 0.6.
+	InlayHints bool
+	// CodeLenses shows the server's code lenses, the commands above lines
+	// of code, such as "run test" (CodeEditor.SetCodeLenses). A click runs
+	// a command the server can run; its edits come back through
+	// workspace/applyEdit, under the same limits as other edits.
+	//
+	// Experimental: new in 0.6.
+	CodeLenses bool
+	// OnCommand gets the command of a clicked code lens, or of a chosen
+	// completion, that the server does not run itself (it is not in
+	// lsp.ServerCapabilities.ExecuteCommands): one the program is expected
+	// to know. Nil shows such a lens as plain text. It runs on the UI
+	// goroutine.
+	//
+	// The name and the arguments are the server's choice, and can come
+	// from the file that is open: do only commands you know, and check
+	// their arguments, before running a program or changing a file.
+	//
+	// Experimental: new in 0.6.
+	OnCommand func(cmd lsp.Command)
 }
 
 // Binding ties a CodeEditor to an lsp.Document. Its methods must be
@@ -80,16 +121,26 @@ type Binding struct {
 	diags   []lsp.Diagnostic // as the server sent them
 	diagVer int32            // the version their Spans refer to
 
-	compSeq, hoverSeq, sigSeq int
+	compSeq, hoverSeq, sigSeq, fmtSeq int
 	// The requests a newer one replaces, cancelled when it is made, so a
 	// server that never answers cannot pile them up.
-	compCancel, hoverCancel, sigCancel func()
-	incomplete                         bool // the last list asked for more on typing
-	lists                              int  // completion answers shown, for tests
+	compCancel, hoverCancel, sigCancel, fmtCancel func()
+	incomplete                                    bool // the last list asked for more on typing
+	lists                                         int  // completion answers shown, for tests
 
 	sem     semantic            // semantic.go
 	refresh atomic.Bool         // a refresh waits for the UI goroutine
 	plain   [2]*highlight.Theme // semTheme's light and dark themes
+
+	ext extras // refresh.go
+	// The editor has fold ranges, inlay hints or code lenses of ours.
+	foldsSet, hintsSet, lensesSet bool
+	// A refresh of these waits for the UI goroutine.
+	refreshDiag, refreshHints, refreshLens atomic.Bool
+
+	symSeq     int                    // counts uses of Go to Symbol
+	symPalette *widget.CommandPalette // its latest list
+	symCancel  func()                 // cancels its request
 
 	saved   savedHooks
 	actions []*widget.Action
@@ -110,11 +161,17 @@ type savedHooks struct {
 
 // Attach opens uri, whose text is ed's buffer, with the server c, and
 // binds them: diagnostics become ed's "lsp" gutter marks and wavy
-// underlines, semantic tokens its tokens (CodeEditor.SetTokens),
-// completion, hover and signature help work as the user types and points,
-// and Actions offers the commands. Ctrl+click
+// underlines, semantic tokens its tokens (CodeEditor.SetTokens), folding
+// ranges its folds, and, where Options ask for them, inlay hints and code
+// lenses show. Completion, hover and signature help work as the user types
+// and points, and Actions offers the commands. Ctrl+click
 // (Command+click on macOS) goes to a definition. languageID is the LSP
 // language identifier, such as "go".
+//
+// For snippet completions and pulled diagnostics, set
+// lsp.Options.Snippets and lsp.Options.PullDiagnostics when making c (a
+// Workspace and Servers do). Without the latter only the diagnostics the
+// server sends on its own show.
 //
 // Attach must be called on r's UI goroutine; answers from the server
 // come back to it through Root.Post. Detach undoes it.
@@ -146,6 +203,9 @@ func (b *Binding) open(c *lsp.Client) error {
 			b.r.Post(func() { b.setDiagnostics(v, ok, ds) })
 		},
 		OnSemanticTokensRefresh: b.semRefreshed,
+		OnDiagnosticsRefresh:    b.refreshed(&b.refreshDiag, func() *puller { return &b.ext.diag }),
+		OnInlayHintRefresh:      b.refreshed(&b.refreshHints, func() *puller { return &b.ext.hint }),
+		OnCodeLensRefresh:       b.refreshed(&b.refreshLens, func() *puller { return &b.ext.lens }),
 	})
 	if err != nil {
 		return err
@@ -154,6 +214,7 @@ func (b *Binding) open(c *lsp.Client) error {
 	b.ed.AutoComplete = true
 	b.ed.CompleteOn = b.saved.completeOn + strings.Join(c.Capabilities().CompletionTriggers, "")
 	b.semOpen()
+	b.extrasOpen()
 	return nil
 }
 
@@ -185,8 +246,9 @@ func (b *Binding) Document() *lsp.Document { return b.doc }
 // Editor returns the bound editor.
 func (b *Binding) Editor() *widget.CodeEditor { return b.ed }
 
-// Detach closes the document, clears the marks and infos, and puts back
-// the editor's hooks as they were before Attach.
+// Detach closes the document, clears the marks, infos, fold ranges, inlay
+// hints and code lenses the binding set, and puts back the editor's hooks
+// as they were before Attach.
 func (b *Binding) Detach() {
 	if b.closed {
 		return
@@ -195,6 +257,8 @@ func (b *Binding) Detach() {
 	unshareEditor(b)
 	b.cancel()
 	b.semClose()
+	b.extrasClose()
+	b.clearFolds()
 	if b.doc != nil {
 		b.doc.Close()
 	}
@@ -218,6 +282,7 @@ func (b *Binding) Detach() {
 // lost forgets the document after its server stopped (Workspace).
 func (b *Binding) lost() {
 	b.semClose()
+	b.extrasClose()
 	if b.doc != nil {
 		b.doc.Close() // stops following the buffer
 	}
@@ -317,6 +382,15 @@ func (b *Binding) diagnosticsAt(start, end int) []lsp.Diagnostic {
 	return out
 }
 
+// listedItem is the Data of an item in the completion list. The text it
+// is for goes with it, as the editor keeps the list it shows when a newer
+// one does not fit.
+type listedItem struct {
+	it  *lsp.CompletionItem
+	doc *lsp.Document
+	v   int32 // that its edits are for
+}
+
 // complete is the editor's OnComplete: it asks the server and shows the
 // answer later.
 func (b *Binding) complete(off int) []widget.CompletionItem {
@@ -348,11 +422,25 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 		}
 		b.incomplete = l.IsIncomplete
 		items := make([]widget.CompletionItem, 0, len(l.Items))
+		var vars func(string) (string, bool)
+		snippetRoom, snippetTime := maxSnippetText, time.Duration(0)
 		for i := range l.Items {
 			it := &l.Items[i]
-			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: it}
+			w := widget.CompletionItem{Label: it.Label, Detail: rowDetail(it.LabelDetail, it.Detail), Text: it.Text(), Filter: it.FilterText, Data: &listedItem{it, b.doc, p.Version()}}
 			if it.HasSpan && p.Version() == asked {
 				w.HasRange, w.Start, w.End = true, it.Span.Start, it.Span.End
+			}
+			if it.InsertTextFormat == 2 && !b.opt.NoSnippets && snippetRoom > 0 && snippetTime < maxSnippetTime {
+				began := time.Now()
+				if vars == nil {
+					vars = b.snippetVars(off)
+				}
+				if sn, err := it.Snippet(vars); err == nil { // or too large: plain
+					if snippetRoom -= len(sn.Text) + 1; snippetRoom >= 0 {
+						w.Snippet, w.Text = widgetSnippet(sn), sn.Text
+					}
+				}
+				snippetTime += time.Since(began)
 			}
 			items = append(items, w)
 		}
@@ -385,10 +473,10 @@ func rowDetail(labelDetail, detail string) string {
 	return strings.TrimSpace(l + " " + d)
 }
 
-// completed applies a chosen item's additional edits (an import), after
-// resolving it when the server wants that.
+// completed applies a chosen item's additional edits (an import) and
+// runs its command, after resolving it when the server wants that.
 func (b *Binding) completed(w widget.CompletionItem) {
-	it, ok := w.Data.(*lsp.CompletionItem)
+	li, ok := w.Data.(*listedItem)
 	if !ok {
 		if b.saved.onCompleted != nil {
 			b.saved.onCompleted(w) // from the program's own list
@@ -398,23 +486,69 @@ func (b *Binding) completed(w widget.CompletionItem) {
 	if b.doc == nil {
 		return
 	}
-	finish := func(r *lsp.CompletionItem, v int32) {
-		if len(r.AdditionalTextEdits) > 0 {
-			if err := b.doc.Apply(v, r.AdditionalTextEdits); err != nil {
-				b.toast("The completion's other edits were not made: " + errText(err))
-			}
+	it := li.it
+	edit := func(v int32, es []lsp.TextEdit) {
+		if err := b.doc.Apply(v, es); err != nil {
+			b.toast("The completion's other edits were not made: " + errText(err))
 		}
-		if r.Command != nil {
-			b.runCommand(*r.Command)
-		}
+	}
+	// Edits that came with the list are complete, and are for the text the
+	// list was made for: resolving an item may give them again, which
+	// would read as edits to the text with the item in it, or fail.
+	listed := len(it.AdditionalTextEdits) > 0 && li.doc == b.doc
+	if listed {
+		edit(li.v, it.AdditionalTextEdits)
 	}
 	p := b.doc.ResolveCompletion(it)
 	wait(b, p, func(r *lsp.CompletionItem, err error) {
 		if err != nil || r == nil {
-			return
+			r = it // without the rest: the list's command still runs
+		} else if !listed {
+			edit(p.Version(), r.AdditionalTextEdits)
 		}
-		finish(r, p.Version())
+		if r.Command != nil {
+			b.completionCommand(*r.Command)
+		}
+		// After the import, without which the server may not know the
+		// call.
+		if w.Snippet != nil {
+			b.signatureInside()
+		}
 	})
+}
+
+// signatureInside shows signature help when a snippet has put the caret
+// right inside a call, as typing its "(" would have.
+func (b *Binding) signatureInside() {
+	if b.doc == nil {
+		return // Options.OnCommand or an edit's OnChange detached it
+	}
+	caps := b.c.Capabilities()
+	if b.opt.NoSignatureHelp || !caps.SignatureHelp {
+		return
+	}
+	at, _ := b.ed.Selection()
+	if r, n := b.ed.Buffer().Snapshot().RuneBefore(at); n > 0 && slices.Contains(caps.SignatureTriggers, string(r)) {
+		b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureTriggerChar, TriggerCharacter: string(r)})
+	}
+}
+
+// completionCommand runs what a chosen completion asks for: a command of
+// the server's, or one of the editor's that servers name.
+func (b *Binding) completionCommand(cmd lsp.Command) {
+	switch {
+	case cmd.Command == "" || b.doc == nil:
+	case slices.Contains(b.c.Capabilities().ExecuteCommands, cmd.Command):
+		b.runCommand(cmd)
+	case cmd.Command == "editor.action.triggerParameterHints":
+		if !b.opt.NoSignatureHelp && b.c.Capabilities().SignatureHelp {
+			b.signature(lsp.SignatureHelpContext{TriggerKind: lsp.SignatureInvoked})
+		}
+	case cmd.Command == "editor.action.triggerSuggest":
+		b.ed.Complete()
+	case b.opt.OnCommand != nil:
+		b.opt.OnCommand(cmd)
+	}
 }
 
 // typed is the editor's OnTyped: signature help on its trigger
@@ -534,9 +668,22 @@ func (b *Binding) runCommand(cmd lsp.Command) {
 	if c == nil {
 		return
 	}
+	ws := b.ws
+	var x *runningCommand
+	if ws != nil {
+		x = ws.commands.add(c) // for the edits it sends
+	}
 	go func() {
-		if _, err := c.ExecuteCommand(b.ctx, cmd); err != nil && !errors.Is(err, context.Canceled) {
-			b.r.Post(func() { b.toast(cmd.Title + ": " + errText(err)) })
+		_, err := c.ExecuteCommand(b.ctx, cmd)
+		if ws != nil {
+			ws.commands.answered(x)
+		}
+		if err != nil && !errors.Is(err, context.Canceled) {
+			b.r.Post(func() {
+				if !b.closed {
+					b.toast(firstLine(cmd.Title) + ": " + errText(err))
+				}
+			})
 		}
 	}()
 }

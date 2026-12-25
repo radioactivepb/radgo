@@ -141,6 +141,10 @@ func (cw *cocoaWindow) fullOrZoomed() bool {
 }
 
 func (cw *cocoaWindow) setSize(width, height int) error {
+	if cw.asSheet { // never full screen; AppKit may call it zoomed, having no resize border
+		cw.resizeSheet(width, height) // cocoaownedsheet_darwin.go
+		return nil
+	}
 	if cw.parent != nil || cw.fullOrZoomed() {
 		return nil
 	}

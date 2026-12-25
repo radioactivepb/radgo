@@ -532,7 +532,7 @@ jobs:
           case "$RUNNER_OS" in
           Linux) run sudo '^TestE2ELinux(System|Socket)$'; run '^TestE2ELinuxUser$' ;;
           macOS) run sudo '^TestE2EDarwin' ;;
-          Windows) run '^TestE2EWindows$' ;;
+          Windows) run '^TestE2EWindows(Task)?$' ;;
           esac
           rm -f "$bin"
           jq -rj 'select(.Action=="output") | .Output' "$out" | tr -d '\r'

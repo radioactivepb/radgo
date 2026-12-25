@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf16"
+
+	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
 
 // Size is a page size in points (1/72 inch).
@@ -70,15 +72,20 @@ type Writer struct {
 	fonts    []*Font
 	images   []*Image
 	alphas   map[[2]float64]Name
-	outline  *OutlineItem
-	closed   bool
+	// glyphForms are the glyph outlines written so far (wglyphform.go).
+	glyphForms map[glyphKey]glyphForm
+	maxCodes   int // codes of an embedded font before it gets a copy
+	// wholeFiles are the font files of fonts embedded whole, by font.
+	wholeFiles map[*sfnt.Font]Ref
+	outline    *OutlineItem
+	closed     bool
 }
 
 // NewWriter returns a Writer that writes a PDF file to w. Errors writing
 // to w are sticky: after the first, nothing more is written, and Close
 // returns it.
 func NewWriter(w io.Writer, opt *WriterOptions) *Writer {
-	pw := &Writer{w: bufio.NewWriterSize(w, 64<<10), under: w, offsets: []int64{0}, alphas: map[[2]float64]Name{}}
+	pw := &Writer{w: bufio.NewWriterSize(w, 64<<10), under: w, offsets: []int64{0}, alphas: map[[2]float64]Name{}, maxCodes: maxFontCodes}
 	if opt != nil {
 		pw.opt = *opt
 	}

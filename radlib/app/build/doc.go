@@ -82,9 +82,12 @@
 // [Builder.Archive] package an Exe step's binaries ([Step.Binary]) with
 // app/pack and the standard archive formats;
 // [Builder.Checksums], [Builder.Sign] and [Builder.Publish] make a
-// release. [Builder.Group] names a set of steps. Every one returns a
+// release. [Builder.Licenses] collects the license notices of what is
+// linked into the programs, for the packages to ship.
+// [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
-// build.go.
+// build.go. Of two of them that would write one file, the one made later
+// fails when it is to run.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of

@@ -215,7 +215,7 @@ func (f *Face) shapeLine(s string, res *bidi.Result, start, end int) shapedLine 
 			}
 			if g.Font != lastFont {
 				lastFont = g.Font
-				fm := f.fontMetrics(g.Font)
+				fm := f.lineMetrics(g.Font)
 				ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
 			}
 		}

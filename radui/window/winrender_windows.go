@@ -19,6 +19,7 @@ import (
 // winRender is the part of a window that its Renderer draws.
 type winRender struct {
 	windowRender
+	alpha   bool        // its Renderer was told that the window is translucent
 	shown   bool        // the Renderer drew the frame that the window shows
 	shownAt image.Point // that frame's size
 	edge    uint32      // the colour of its bottom right corner, while the user drags an edge
@@ -41,6 +42,7 @@ func (ww *winWindow) troubles() *renderTrouble { return &ww.gpu.renderTrouble }
 
 func (ww *winWindow) newRender() (render.Window, error) {
 	b := ww.b
+	ww.gpu.alpha = ww.gpu.alpha || ww.w.translucent
 	d := b.renderers.get(ww.w.renderer, func(k *render.Renderer) render.Display {
 		if k.Windows == nil {
 			return nil
@@ -50,7 +52,7 @@ func (ww *winWindow) newRender() (render.Window, error) {
 	if d == nil {
 		return nil, errRendererSystem
 	}
-	r, err := d.NewWindow(uintptr(ww.hwnd), render.WindowOptions{})
+	r, err := d.NewWindow(uintptr(ww.hwnd), render.WindowOptions{Translucent: ww.gpu.alpha})
 	if r == nil {
 		return nil, err // not a nil render.WindowsWindow
 	}
@@ -100,10 +102,19 @@ func (ww *winWindow) canRender() bool {
 	return ww.w.renderer != nil && ww.popup == nil && !ww.destroyed
 }
 
+// renderKind drops a Renderer's window that was made for an opaque window if
+// this one is translucent now: it would draw text in colours of the subpixels.
+func (ww *winWindow) renderKind() {
+	if g := &ww.gpu; g.r != nil && ww.w.translucent && !g.alpha {
+		stopRender(ww)
+	}
+}
+
 func (ww *winWindow) beginFrame() FrameCanvas {
 	if !ww.canRender() {
 		return nil
 	}
+	ww.renderKind()
 	c, err := beginRender(ww)
 	if err != nil {
 		ww.b.app.fail(err)
@@ -113,7 +124,11 @@ func (ww *winWindow) beginFrame() FrameCanvas {
 
 // renderPending is pending for a window whose app draws on canvases.
 func (ww *winWindow) renderPending() bool {
-	return ww.canRender() && startRender(ww) && !renderReady(ww)
+	if !ww.canRender() {
+		return false
+	}
+	ww.renderKind()
+	return startRender(ww) && !renderReady(ww)
 }
 
 // pollRender makes the window ready for a frame that waited for the card.
@@ -126,7 +141,13 @@ func (ww *winWindow) pollRender() {
 // presentRender is present for a frame of the Renderer.
 func (ww *winWindow) presentRender(damage []gfx.Rect) {
 	g := &ww.gpu
-	if staleRender(ww) || !endRender(ww, damage, ww.w.scale, nil) {
+	if staleRender(ww) {
+		return
+	}
+	if ww.applyEffects() {
+		damage = nil // as for the CPU's frames
+	}
+	if !endRender(ww, damage, ww.w.scale, nil) {
 		return
 	}
 	g.fresh, g.shown, g.shownAt = false, true, g.size
@@ -224,6 +245,9 @@ func (ww *winWindow) cover() {
 // Renderer drew last, in a window of w x h pixels that dc is for. Reading it
 // waits for the card, so during a drag that is done once.
 func (ww *winWindow) edgeColor(dc win32.HDC, w, h int) (uint32, bool) {
+	if ww.fx.translucent {
+		return seeThrough, true
+	}
 	g := &ww.gpu
 	if !g.hasEdge || !ww.sizeMove {
 		g.edge, g.hasEdge = win32.GetPixel(dc, int32(min(g.shownAt.X, w)-1), int32(min(g.shownAt.Y, h)-1))

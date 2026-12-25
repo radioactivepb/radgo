@@ -185,6 +185,7 @@ func (b *Binding) scrolled(p gfx.Point) {
 	if b.sem.mode == semView {
 		b.semLater(semScrollDelay, false)
 	}
+	b.viewScrolled()
 }
 
 // semAsk asks for tokens, or notes to do so when the last answer has come.

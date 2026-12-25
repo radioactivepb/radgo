@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
@@ -416,6 +417,78 @@ func TestBroadcast(t *testing.T) {
 	}
 }
 
+// TestCutFile has streams that begin before and after the time 0, as after a
+// cut or beside a longer track.
+func TestCutFile(t *testing.T) {
+	tr, ps := packets(t, file(t, "a.opus"))
+	for _, shift := range []int64{-9600, -240, 480, 96000} {
+		r := open(t, write(t, tr, ps, shift, 1))
+		n := r.Length()
+		if got, _ := readAll(t, r); n != 57600 || int64(len(got)/2) != n {
+			t.Errorf("Ogg, %d samples later: Length is %d, and there are %d frames", shift, n, len(got)/2)
+		}
+
+		f, err := os.Create(filepath.Join(t.TempDir(), "a.webm"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		w := matroska.NewWriter(f) // it writes the duration if f can seek
+		id, err := w.AddTrack(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range ps {
+			p.Track = id
+			p.PTS += shift
+			if err := w.WritePacket(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		d, err := matroska.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, err = NewTrackReader(d, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+		n = r.Length()
+		if err := r.SeekFrame(0); err != nil || r.Length() != n {
+			t.Errorf("Matroska, %d samples later: Length is %d, after a seek %d, %v", shift, n, r.Length(), err)
+		}
+		got, _ := readAll(t, r)
+		// The times are in milliseconds there.
+		if off := n - int64(len(got)/2); n < 57500 || off < -96 || off > 96 {
+			t.Errorf("Matroska, %d samples later: Length is %d, and there are %d frames", shift, n, len(got)/2)
+		}
+	}
+}
+
+// TestLateTrack has containers whose duration does not count from 0, so that
+// the first packet comes after the end that it gives.
+func TestLateTrack(t *testing.T) {
+	tr, ps := packets(t, file(t, "a.opus"))
+	tr.Duration = 57600
+	d := &demuxer{tr, ps}
+	r, err := NewTrackReader(d, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ start, want int64 }{{0, 57600}, {9600, 48000}, {-9600, 67200}, {57600, 57600}, {1 << 40, 57600}} {
+		r.t.late, r.t.length, r.t.links[0].started = true, 57600, false
+		r.t.take(&media.Packet{PTS: c.start})
+		if r.t.length != c.want {
+			t.Errorf("start %d: length %d, want %d", c.start, r.t.length, c.want)
+		}
+	}
+}
+
 // TestShortPackets has first packets that are shorter by the samples to be
 // dropped, as GStreamer writes them to MP4 files: the times are those of the
 // sound. The last packet is shorter by the padding.
@@ -552,6 +625,32 @@ func TestEndlessHeader(t *testing.T) {
 	}
 }
 
+// bitPackets returns the packets of a .bit file.
+func bitPackets(raw []byte) (ps [][]byte) {
+	for len(raw) >= 8 {
+		n := binary.BigEndian.Uint32(raw)
+		ps = append(ps, raw[8:8+n])
+		raw = raw[8+n:]
+	}
+	return ps
+}
+
+// TestSoften compares with silk_bwexpander of appendix A.
+func TestSoften(t *testing.T) {
+	a := make([]int32, 16)
+	for i := range a {
+		a[i] = int32(16000 - 937*i)
+		if i%2 == 1 {
+			a[i] = -a[i]
+		}
+	}
+	soften(a)
+	want := []int32{15520, -14173, 12892, -11676, 10521, -9425, 8385, -7399, 6465, -5580, 4742, -3950, 3201, -2493, 1825, -1195}
+	if !slices.Equal(a, want) {
+		t.Errorf("got %v, want %v", a, want)
+	}
+}
+
 // TestLost leaves out packets, or damages them.
 func TestLost(t *testing.T) {
 	b := file(t, "a.opus")
@@ -630,18 +729,80 @@ func TestLost(t *testing.T) {
 		}
 	})
 
+	t.Run("after", func(t *testing.T) {
+		// What follows a lost packet was 3 and 6 times louder than all sound
+		// before it: in the first file by the limit for the gain, in the
+		// second by a sharp filter.
+		for _, f := range []struct {
+			name       string
+			lost, size int
+		}{{"speech.bit", 11, 5760}, {"speech20.bit", 8, 960}} {
+			d, _ := NewDecoder(1)
+			buf := make([]float32, MaxPacketSamples)
+			loud := 0.0
+			for k, p := range bitPackets(file(t, f.name)) {
+				if k == f.lost {
+					d.Conceal(buf[:f.size])
+					continue
+				}
+				if n, err := d.Decode(buf, p); err != nil || n != f.size {
+					t.Fatalf("%s: %d samples and %v", f.name, n, err)
+				}
+				for part := range slices.Chunk(buf[:f.size], 480) {
+					if l := level(part); k < f.lost {
+						loud = max(loud, l)
+					} else if l > 1.5*loud {
+						t.Errorf("%s, packet %d: the level is %.3f, before it was at most %.3f", f.name, k, l, loud)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("again", func(t *testing.T) {
+		// Each loss leaves the energies wrong for a while. In short packets
+		// they are still wrong at the next one, and it was 35 times too loud.
+		var loud [2]float64
+		for i := range loud {
+			d, _ := NewDecoder(1)
+			buf := make([]float32, 120)
+			for k, p := range bitPackets(file(t, "short.bit")) {
+				if i == 1 && k%10 == 7 {
+					d.Conceal(buf)
+				} else if n, err := d.Decode(buf, p); err != nil || n != len(buf) {
+					t.Fatalf("packet %d: %d samples and %v", k, n, err)
+				}
+				loud[i] = max(loud[i], level(buf))
+			}
+		}
+		if loud[1] > 1.5*loud[0] {
+			t.Errorf("the level is up to %.3f with losses and %.3f without", loud[1], loud[0])
+		}
+	})
+
+	t.Run("reset", func(t *testing.T) {
+		// Reset forgets the loss, too.
+		p := bitPackets(file(t, "speech.bit"))[2]
+		d, _ := NewDecoder(1)
+		first, second := make([]float32, MaxPacketSamples), make([]float32, MaxPacketSamples)
+		for _, buf := range [][]float32{first, second} {
+			if _, err := d.Decode(buf, p); err != nil {
+				t.Fatal(err)
+			}
+			d.Conceal(make([]float32, 960))
+			d.Reset()
+		}
+		if !slices.Equal(first, second) {
+			t.Error("a packet gives something else after a loss and Reset")
+		}
+	})
+
 	t.Run("fade", func(t *testing.T) {
 		for _, name := range []string{"mono", "stereo"} {
 			// Each packet is the last one once.
-			raw := file(t, name+".bit")
+			ps := bitPackets(file(t, name+".bit"))
 			d, _ := NewDecoder(2)
 			buf := make([]float32, 2*MaxPacketSamples)
-			var ps [][]byte
-			for len(raw) >= 8 {
-				n := binary.BigEndian.Uint32(raw)
-				ps = append(ps, raw[8:8+n])
-				raw = raw[8+n:]
-			}
 			for last := 3; last < len(ps); last += 3 {
 				d.Reset()
 				loud := 0.0

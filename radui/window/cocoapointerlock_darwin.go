@@ -155,6 +155,7 @@ func (b *cocoaBackend) closePointerLock() {
 		id.Release()
 		delete(b.plock.custom, k)
 	}
+	b.releaseFileCursors()
 }
 
 var (

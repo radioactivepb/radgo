@@ -161,7 +161,11 @@ type exeInfo struct {
 	// winAuto: the Windows resources were filled in by App, so another
 	// resource file in the package skips them instead of failing.
 	winAuto bool
-	signed  bool // its Windows programs are signed
+	// What go build was given that decides which packages are linked,
+	// for [Builder.Licenses].
+	pkg              string
+	tags, flags, env []string
+	signed           bool // its Windows programs are signed
 }
 
 // Exe adds a step named name that builds the main package pkg (an
@@ -230,11 +234,13 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 			return nil
 		})
 	})
-	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat, signed: o.SignWindows != nil}
+	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat, signed: o.SignWindows != nil,
+		pkg: pkg, tags: slices.Clone(o.Tags), flags: slices.Clone(o.Flags), env: slices.Clone(o.Env)}
 	if flat {
 		s.exe.targets = []Target{Host()}
 	}
 	for _, t := range s.exe.targets {
+		s.claim(s.Binary(t), "give one of the programs another name")
 		s.Outputs(s.Binary(t))
 	}
 	return s

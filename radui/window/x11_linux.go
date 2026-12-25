@@ -1308,9 +1308,11 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if b.kbFocus == ww {
 				ww.unlockPointer() // the lock ends with the focus
 				b.imeFocusOut(ww)
+				n := len(b.app.queue)
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.keyLocal(ww, kc, b.state, false, false)
 				}
+				b.app.loseKeys(n)
 				b.keysDown = b.keysDown[:0]
 				b.compose.Reset()
 				b.kbFocus = nil

@@ -10,7 +10,7 @@ import (
 // Random screens with a prompt, a job's output, wide characters and
 // coloured rows are resized, with a shell that draws again or stays
 // silent. In the end all their text is there, in the history or on the
-// screen (#307, #308).
+// screen (#307, #308). From the 600th on the screens have sized text.
 func TestResizesLoseNoText(t *testing.T) {
 	// words is the text of a screen's rows without the blanks, which each
 	// width puts elsewhere.
@@ -18,43 +18,66 @@ func TestResizesLoseNoText(t *testing.T) {
 		var b strings.Builder
 		for n := s.FirstLine(); n <= s.LastLine(); n++ {
 			for _, c := range s.AbsLine(n) {
-				if c.Width != 0 && c.Rune != ' ' && c.Rune != 0 {
+				if c.Width != 0 && c.Rune != ' ' && c.Rune != 0 && !c.Spacer() {
 					b.WriteString(s.CellText(c))
 				}
 			}
 		}
 		return b.String()
 	}
-	for seed := range uint64(600) {
+	for seed := range uint64(1800) {
 		r := rand.New(rand.NewPCG(seed, 307))
 		pick := func(from ...string) string { return from[r.IntN(len(from))] }
 		var in strings.Builder
 		var want []string
+		cols, rows := 6+r.IntN(20), 1+r.IntN(6)
+		below := 0 // the rows that blocks can have below the cursor's
+		// piece returns some text and what to write for it.
+		piece := func() (text, out string) {
+			text = pick("a", "bc", "漢", "字字", "q\u0301", " ", "  ")
+			if seed < 600 || r.IntN(3) > 0 {
+				return text, text
+			}
+			if text = pick("a", "bc", "漢", "q\u0301"); r.IntN(2) == 0 {
+				return text, sizedSeq(fmt.Sprintf("w=%d:n=1:d=2", 2+r.IntN(5)), text)
+			}
+			below = min(rows, 3) - 1
+			return text, sizedSeq(fmt.Sprintf("s=%d", 1+r.IntN(below+1)), text)
+		}
+		// newLine ends a line. It goes below its blocks, as erasing a part of
+		// one removes it.
+		newLine := func() {
+			in.WriteString("\r\n" + strings.Repeat("\n", below))
+			below = 0
+		}
 		line := func() {
-			var text strings.Builder
+			var text, out strings.Builder
 			fmt.Fprintf(&text, "<%d", len(want))
+			out.WriteString(text.String())
 			for range r.IntN(8) {
-				text.WriteString(pick("a", "bc", "漢", "字字", "q\u0301", " ", "  "))
+				t, o := piece()
+				text.WriteString(t)
+				out.WriteString(o)
 			}
 			text.WriteString(">")
+			out.WriteString(">")
 			want = append(want, strings.ReplaceAll(text.String(), " ", ""))
 			switch r.IntN(5) {
 			case 0: // a bar to the right edge
-				in.WriteString("\x1b[44m\x1b[K" + text.String() + "\x1b[m")
+				in.WriteString("\x1b[44m\x1b[K" + out.String() + "\x1b[m")
 			case 1: // coloured or underlined blanks after the text
-				in.WriteString(text.String() + pick("\x1b[41m", "\x1b[4m") + "    \x1b[m")
+				in.WriteString(out.String() + pick("\x1b[41m", "\x1b[4m") + "    \x1b[m")
 			default:
-				in.WriteString(text.String())
+				in.WriteString(out.String())
 			}
 		}
-		cols, rows := 6+r.IntN(20), 1+r.IntN(6)
-		s := NewScreen(cols, rows, &Options{Scrollback: 1000})
+		s := NewScreen(cols, rows, &Options{Scrollback: 1000, TextSizing: true})
 		zsh := r.IntN(2) == 0
 		s.SetEraseStartsPrompt(zsh)
 		s.PtySized(cols)
 		for range r.IntN(5) {
 			line()
-			in.WriteString("\r\n")
+			newLine()
 		}
 		switch {
 		case zsh:
@@ -68,14 +91,14 @@ func TestResizesLoseNoText(t *testing.T) {
 		for n := r.IntN(4); n >= 0; n-- {
 			line()
 			if n > 0 {
-				in.WriteString("\r\n")
+				newLine()
 			}
 		}
 		// A shell draws on the cursor's row: with the job's last line
 		// ended it erases nothing of the job's.
 		answers := r.IntN(2) == 0
 		if answers {
-			in.WriteString("\r\n")
+			newLine()
 		}
 		s.Write([]byte(in.String()))
 		s.SetShellEditing(true)

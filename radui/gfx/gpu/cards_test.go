@@ -200,7 +200,9 @@ func TestDisplaysCrashAlways(t *testing.T) {
 	real := openCard
 	defer func() { openCard = real }()
 	n := 0
+	asked := make(chan struct{})
 	openCard = func(uint64) (device.Device, error) {
+		<-asked // NewWindow has returned
 		n++
 		return nil, fmt.Errorf("%w: killed", errCrash)
 	}
@@ -208,6 +210,7 @@ func TestDisplaysCrashAlways(t *testing.T) {
 		if w, err := a.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
 		}
+		asked <- struct{}{}
 		a.wait()
 		if _, err := a.newWindow(render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) {
 			t.Fatalf("%d: NewWindow: %v", i, err)

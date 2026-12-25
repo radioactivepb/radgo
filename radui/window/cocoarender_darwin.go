@@ -144,12 +144,16 @@ func (cw *cocoaWindow) showContents(s uintptr, again bool) {
 	tx := darwin.Class("CATransaction")
 	tx.Send("begin")
 	tx.Send("setDisableActions:", true) // no cross-fade between frames
+	changed := cw.applyEffects()
 	cw.layer.Send("setContentsScale:", cw.w.scale)
 	cw.layer.Send("setContents:", darwin.ID(s))
 	if again && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
 		cw.layer.Send("setContentsChanged")
 	}
 	tx.Send("commit")
+	if changed {
+		cw.win.Send("invalidateShadow") // it follows the pixels of a window that isn't opaque
+	}
 }
 
 func (cw *cocoaWindow) rendererInfo() RendererInfo {

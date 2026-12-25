@@ -274,7 +274,8 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // echo of input too), so c.Wait does not return while that output sits
 // unread and the controller is open. Closing the controller releases it.
 //
-// With opt.NoCtty, macOS drops unread output within about half a second of the last close of the
+// With opt.NoCtty, macOS drops unread output within about half a second
+// of the last close of the
 // terminal side, or at once if the program made the terminal
 // non-blocking. So on macOS Start keeps its own copy of that side open
 // until a Read finds nothing waiting, or File or Close is called: a

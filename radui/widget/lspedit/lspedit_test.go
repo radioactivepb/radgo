@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -468,13 +469,84 @@ func TestApplyEditFiles(t *testing.T) {
 }
 
 func TestLocalPathRefusesRemote(t *testing.T) {
-	for _, u := range []lsp.URI{"file://host/share/a.go", "file:////host/share/a.go", "file:///%5C%5Chost%5Cshare%5Ca.go", "FILE://host/x"} {
+	uris := []lsp.URI{"file://host/share/a.go", "file:////host/share/a.go", "file:///%5C%5Chost%5Cshare%5Ca.go", "FILE://host/x",
+		"file:////%3F/UNC/host/share/a.go", "file:///%5C%3F%3F%5CUNC%5Chost%5Cshare%5Ca.go"}
+	if runtime.GOOS == "windows" {
+		uris = append(uris, "file:///%3F%3F/UNC/host/share/a.go", "file:///%3F%3F/unc/host/share/a.go",
+			"file:///%3F%3F/C:/a.go", "file:///%5C%5C.%5Cpipe%5Cx", "file:///a.go")
+	}
+	for _, u := range uris {
 		if _, err := localPath(u); err == nil {
 			t.Errorf("%s accepted", u)
 		}
 	}
 	if p, err := localPath(lsp.FileURI(filepath.Join(t.TempDir(), "a.go"))); err != nil || p == "" {
 		t.Errorf("local path refused: %v", err)
+	}
+}
+
+func TestOnThisComputer(t *testing.T) {
+	for _, c := range []struct {
+		path        string
+		windows, ok bool
+	}{
+		{`C:\x\a.go`, true, true},
+		{`z:\a.go`, true, true},
+		{`C:\`, true, true},
+		{`\\host\share\a.go`, true, false},
+		{`\\?\UNC\host\share\a.go`, true, false},
+		{`\\?\C:\a.go`, true, false},
+		{`\\.\pipe\x`, true, false},
+		{`\??\UNC\host\share\a.go`, true, false},
+		{`\??\C:\a.go`, true, false},
+		{`\Device\Mup\host\share`, true, false},
+		{`//host/share`, true, false},
+		{`/??/UNC/host/share`, true, false},
+		{`\a.go`, true, false},
+		{`C:a.go`, true, false},
+		{`C:`, true, false},
+		{`1:\a.go`, true, false},
+		{`[:\a.go`, true, false},
+		{`a.go`, true, false},
+		{``, true, false},
+		{`/home/me/a.go`, false, true},
+		{`//host/share/a.go`, false, false},
+		{`/\host\share\a.go`, false, false},
+		{`\\host\share\a.go`, false, false},
+	} {
+		if got := onThisComputer(c.path, c.windows); got != c.ok {
+			t.Errorf("onThisComputer(%q, windows %v) = %v", c.path, c.windows, got)
+		}
+	}
+}
+
+// A path that leaves a linked folder with ".." names the file that an edit
+// would write, so an edit of a file that an editor holds is refused under
+// that name too.
+func TestEditThroughLinkParent(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "sub", "deep"), filepath.Join(root, "link")); err != nil {
+		t.Skip(err)
+	}
+	held := filepath.Join(root, "sub", "x.go")
+	if err := os.WriteFile(held, []byte("held\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bound := []*Binding{{uri: lsp.FileURI(held)}}
+	for _, u := range []lsp.URI{lsp.FileURI(held), lsp.FileURI(root) + "/link/../x.go", lsp.FileURI(root) + "/link/%2E%2E/x.go"} {
+		we := &lsp.WorkspaceEdit{Changes: map[lsp.URI][]lsp.TextEdit{u: {{NewText: "server "}}}}
+		if err := applyEdit(we, nil, nil, 0, nil, bound, []string{root}); err == nil {
+			t.Errorf("%s: applied", u)
+		}
+		if b, err := os.ReadFile(held); err != nil || string(b) != "held\n" {
+			t.Errorf("%s: the file is now %q, %v", u, b, err)
+		}
 	}
 }
 

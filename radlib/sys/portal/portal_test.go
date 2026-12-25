@@ -158,6 +158,16 @@ func (f *fakePortal) serve(owned chan bool) {
 			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
 			f.bus.ReplyValues(m, "o", handle)
 			f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0), map[string]any{})
+		case "org.freedesktop.portal.Background.RequestBackground":
+			opts := vs[1].(map[string]any)
+			f.mu.Lock()
+			f.calls = append(f.calls, fakeCall{member: m.Member, parent: vs[0].(string), opts: opts})
+			f.mu.Unlock()
+			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
+			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
+			f.bus.ReplyValues(m, "o", handle)
+			f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0),
+				map[string]any{"background": true, "autostart": opts["autostart"]})
 		case "org.freedesktop.portal.Inhibit.Inhibit":
 			opts := vs[2].(map[string]any)
 			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
@@ -194,7 +204,7 @@ func (f *fakePortal) lastCall() fakeCall {
 func TestSettings(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +246,7 @@ func TestSettings(t *testing.T) {
 func TestFileChooser(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,9 +255,9 @@ func TestFileChooser(t *testing.T) {
 	opts := FileOptions{
 		Parent: "wayland:abc", Title: "Open", AcceptLabel: "_Open", Folder: "/home/x",
 		Filters: []Filter{{Name: "Images", Patterns: []string{"*.png"}, MIMEs: []string{"image/jpeg"}}, {Name: "All", Patterns: []string{"*"}}},
-		Filter:  1,
+		Filter:  1, Multiple: true,
 	}
-	r, err := p.OpenFile(ctx, opts, true)
+	r, err := p.OpenFile(ctx, &opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,20 +275,20 @@ func TestFileChooser(t *testing.T) {
 		t.Errorf("call %+v", c)
 	}
 
-	if _, err := p.OpenFolder(ctx, FileOptions{}); err != nil || f.lastCall().opts["directory"] != true {
+	if _, err := p.OpenFolder(ctx, &FileOptions{}); err != nil || f.lastCall().opts["directory"] != true {
 		t.Errorf("folder: %v %+v", err, f.lastCall())
 	}
-	if _, err := p.SaveFile(ctx, FileOptions{}, "new.txt", "/tmp/old.txt"); err != nil ||
+	if _, err := p.SaveFile(ctx, &FileOptions{}, "new.txt", "/tmp/old.txt"); err != nil ||
 		f.lastCall().opts["current_name"] != "new.txt" || !reflect.DeepEqual(f.lastCall().opts["current_file"], []byte("/tmp/old.txt\x00")) {
 		t.Errorf("save: %v %+v", err, f.lastCall())
 	}
-	if _, err := p.OpenFile(ctx, FileOptions{Title: "cancel"}, false); err != ErrCancelled {
+	if _, err := p.OpenFile(ctx, &FileOptions{Title: "cancel"}); err != ErrCancelled {
 		t.Errorf("cancel: %v", err)
 	}
 	// Ending the context closes the dialog.
 	cctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if _, err := p.OpenFile(cctx, FileOptions{Title: "hang"}, false); err != context.DeadlineExceeded {
+	if _, err := p.OpenFile(cctx, &FileOptions{Title: "hang"}); err != context.DeadlineExceeded {
 		t.Errorf("hang: %v", err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -311,7 +321,7 @@ func TestFileChooser(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := p.OpenFile(ctx, FileOptions{}, false); err != nil {
+			if _, err := p.OpenFile(ctx, &FileOptions{}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -324,14 +334,14 @@ func TestFileChooser(t *testing.T) {
 func TestCancelDuringCall(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := p.OpenFile(ctx, FileOptions{Title: "slow"}, false); err != context.DeadlineExceeded {
+	if _, err := p.OpenFile(ctx, &FileOptions{Title: "slow"}); err != context.DeadlineExceeded {
 		t.Fatalf("slow: %v", err)
 	}
 	deadline := time.Now().Add(testutil.Scale(3 * time.Second))
@@ -355,7 +365,7 @@ func TestCancelDuringCall(t *testing.T) {
 func TestInhibitClose(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,15 +415,15 @@ func TestInhibitClose(t *testing.T) {
 func TestBadResponse(t *testing.T) {
 	startBus(t)
 	newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	if r, err := p.OpenFile(context.Background(), FileOptions{Title: "badsig"}, false); err == nil {
+	if r, err := p.OpenFile(context.Background(), &FileOptions{Title: "badsig"}); err == nil {
 		t.Fatalf("bad response accepted: %+v", r)
 	}
-	if r, err := p.OpenFile(context.Background(), FileOptions{Title: "empty"}, false); err == nil {
+	if r, err := p.OpenFile(context.Background(), &FileOptions{Title: "empty"}); err == nil {
 		t.Fatalf("empty reply accepted: %+v", r)
 	}
 }
@@ -433,7 +443,7 @@ func TestFileResultHost(t *testing.T) {
 
 func TestUnavailable(t *testing.T) {
 	startBus(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +463,7 @@ func TestEmptyReplies(t *testing.T) {
 	startBus(t)
 	f := newFakePortal(t)
 	f.empty.Store(true)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +471,7 @@ func TestEmptyReplies(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(5*time.Second, 20*time.Second))
 	defer cancel()
 	for name, call := range map[string]func() error{
-		"OpenFile": func() error { _, err := p.OpenFile(ctx, FileOptions{}, false); return err },
+		"OpenFile": func() error { _, err := p.OpenFile(ctx, &FileOptions{}); return err },
 		"OpenURI":  func() error { return p.OpenURI(ctx, "", "https://example.com/", false) },
 		"Version":  func() error { _, err := p.Version(ctx, ifFileChooser); return err },
 		"Setting":  func() error { _, err := p.ColorScheme(ctx); return err },
@@ -480,5 +490,76 @@ func TestEmptyReplies(t *testing.T) {
 				t.Errorf("%s: no error for an empty reply", name)
 			}
 		}()
+	}
+}
+
+// Every options pointer may be nil, and FileOptions.Multiple reaches
+// the calls that can choose more than one.
+func TestOptionsPointers(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	ctx := context.Background()
+	p, err := Open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	// opts is what the portal got for the last call.
+	opts := func(what string, err error) map[string]any {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		return f.lastCall().opts
+	}
+	open := func(o *FileOptions) map[string]any {
+		t.Helper()
+		_, err := p.OpenFile(ctx, o)
+		return opts("OpenFile", err)
+	}
+	folder := func(o *FileOptions) map[string]any {
+		t.Helper()
+		_, err := p.OpenFolder(ctx, o)
+		return opts("OpenFolder", err)
+	}
+	save := func(o *FileOptions) map[string]any {
+		t.Helper()
+		_, err := p.SaveFile(ctx, o, "", "")
+		return opts("SaveFile", err)
+	}
+	for _, o := range []*FileOptions{nil, {}} {
+		if got := open(o); got["multiple"] != nil || got["directory"] != nil || len(got) != 1 { // handle_token
+			t.Errorf("OpenFile(%+v) sent %v", o, got)
+		}
+		if got := folder(o); got["multiple"] != nil || got["directory"] != true {
+			t.Errorf("OpenFolder(%+v) sent %v", o, got)
+		}
+		if got := save(o); len(got) != 1 {
+			t.Errorf("SaveFile(%+v) sent %v", o, got)
+		}
+	}
+	many := &FileOptions{Multiple: true}
+	if got := open(many); got["multiple"] != true {
+		t.Errorf("OpenFile, Multiple: sent %v", got)
+	}
+	if got := folder(many); got["multiple"] != true || got["directory"] != true {
+		t.Errorf("OpenFolder, Multiple: sent %v", got)
+	}
+	if got := save(many); got["multiple"] != nil {
+		t.Errorf("SaveFile, Multiple: sent %v", got)
+	}
+	if !reflect.DeepEqual(many, &FileOptions{Multiple: true}) {
+		t.Errorf("the caller's options changed: %+v", many)
+	}
+
+	bg, auto, err := p.RequestBackground(ctx, nil)
+	if got := opts("RequestBackground", err); got["autostart"] != false || got["reason"] != nil || !bg || auto {
+		t.Errorf("RequestBackground(nil): sent %v, got %v %v", got, bg, auto)
+	}
+	bg, auto, err = p.RequestBackground(ctx, &BackgroundOptions{Parent: "x11:2", Reason: "sync", Autostart: true})
+	if got := opts("RequestBackground", err); got["autostart"] != true || got["reason"] != "sync" ||
+		f.lastCall().parent != "x11:2" || !bg || !auto {
+		t.Errorf("RequestBackground: sent %v, got %v %v", got, bg, auto)
 	}
 }

@@ -68,13 +68,13 @@ Widgets embed Base, which holds the tree links, the widget's rectangle and its l
 
 Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shift\+Tab move it through the focusable widgets of the top layer that takes the keyboard, in tree order, skipping hidden, disabled and zero\-size ones. A RadioGroup is one Tab stop (its checked radio, or its first when none is checked) and the arrow keys move inside it. A click gives the focus to the nearest focusable widget under the pointer, except on a menu bar, whose menus hand it back. Focus moved with Tab or by SetFocus scrolls the ScrollViews around the widget to show it; a press does not, but typing then scrolls to the caret. Root.Push remembers where the focus was, and a modal layer takes it away from anything below; Root.Pop gives it back if the layer had it (or nobody does and it was not cleared on purpose with SetFocus(nil)) and that widget can still take it; layers closed out of order pass their saved focus up to the layer above. Escape calls Dismiss on the top layer that takes the keyboard, and goes no further down than a modal layer. The Menu key and Shift\+F10 open the context menu (Base.ContextMenu) of the focused widget or its nearest ancestor that has one, at the caret in a text widget. With Num Lock off the keypad's keys are Home, the arrows, Delete and so on to every widget: a press nothing used under its own name (KeyKP7) is sent again as that key (KeyEvent.NavKey, Root.OnKey). Hiding or disabling the focused widget, or a container around it, moves the focus to the nearest ancestor that can take it (a Tabs whose page was hidden), or clears it.
 
-Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it loses the focus or leaves the tree keeps the composed text, as a native control does: it is committed into that field and the input method is reset. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
+Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it or the window loses the focus, or it leaves the tree, keeps the composed text, as a native control does: it is committed into that field and the input method is reset. The same goes for a click in the field, Undo, and a key the input method leaves to it that moves the caret or edits. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
 Nothing in the package is global: two Roots, or two apps, never share state.
 
 ### Right\\\-to\\\-left layout
 
-Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ComboBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar, DatePicker and TimePicker follow the layout direction, not the locale (a TimePicker's fields follow the locale's order and digits). A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
+Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and other right\-to\-left languages; LocaleDirection gives the direction for a locale. The Root never mirrors by itself, so an app that is not translated keeps its layout. Base.SetDirection sets a subtree's direction, which its descendants and the popups it opens inherit: pin a block of numbers or media controls to DirLTR inside a mirrored window. Rows, Forms, Tabs, Stacks and Padding are laid out as the mirror image of their left\-to\-right layout (Margin.Left and Padding.Left act as the start side), labels align to the right, and Left and Right in Tabs, Toolbars and radio groups follow what is on screen. Tab keeps moving focus in tree order, which is reading order. The menu bar's titles start at the right, menus hang from the right edge of their title and submenus open to the left (a Layer's Side is mirrored, see window.PopupSide.Mirror); TabBar, SplitView, Panes, Expander, Checkbox, Radio, Switch, Button icons, Dropdown, MenuButton and SplitButton arrows, SearchField, SpinBox, ComboBox, ProgressBar, Breadcrumb, Chip, Badge, SegmentedControl, Avatar's status dot, NavView's sidebar, PageStack's back arrow and Wizard's steps are mirrored too. Scroll bars are at the left, and a ScrollView that scrolls sideways starts at the content's right edge. TextField and TextArea put their start, caret and placeholder at the right; text with no letters (numbers, an empty field) is laid out right to left there. Their Left and Right keys go by the paragraph, in any layout: where it runs right to left, Left goes on in the text and Right goes back. List rows, Table columns, Tree indents and GridView rows start at the right (Left expands a Tree node), a Slider's Min is at the right (pin a media position to DirLTR; SeekBar and TransportControls pin themselves), and Calendar, DatePicker and TimePicker follow the layout direction, not the locale (a TimePicker's fields follow the locale's order and digits). A ZoomView's picture is not mirrored; its Home and End go to the start and end corners. A SpinBox with LocaleFormat set shows and reads numbers in the locale's digits, separators and sign placement (SpinBox.Locale or the Root's locale), still accepting plain ASCII input. Pictures and icons move with the layout but are never flipped, except the ones that point along the reading direction: DirectionalIcon makes one (package widget/icon's Back, Forward, Undo and Redo), and Painter.Direction tells a PaintRow or an Icon which way the widget it paints runs. Text is not mirrored: the order of characters within a string comes from the Unicode bidirectional algorithm.
 
 ### Forms and validation
 
@@ -1345,6 +1345,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*Slider) SetValue(v float64)](<#Slider.SetValue>)
   - [func (s \*Slider) Value() float64](<#Slider.Value>)
 - [type Snippet](<#Snippet>)
+- [type SnippetRange](<#SnippetRange>)
 - [type SnippetStop](<#SnippetStop>)
 - [type Spacer](<#Spacer>)
   - [func NewSpacer() \*Spacer](<#NewSpacer>)
@@ -3619,8 +3620,8 @@ type AppOptions struct {
     // the ctx given to RunApp, which then returns ctx.Err(); App.Quit
     // makes it return nil instead. Quit in the
     // macOS app menu ends it too, once every window has closed, and
-    // from 0.6 so do Quit in the Dock menu and a log out (see
-    // window.QuitEvent).
+    // from 0.6 so do Quit in the Dock menu and a log out, and from 0.7 a
+    // sign-out or shut down on Windows (see window.QuitEvent).
     LastWindow LastWindowPolicy
     // OnReopen is called on the UI goroutine when the user asks the
     // running app to come forward: on macOS, a click on its Dock icon
@@ -6487,8 +6488,6 @@ func (c *CodeEditor) EndSnippet()
 
 EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
 
-Experimental: see Snippet.
-
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
 
@@ -6673,8 +6672,6 @@ In snippet mode the stops are boxed, and inlay hints inside the snippet are not 
 Inside snippet mode, a snippet with two or more stops starts the mode afresh with its own stops; one with fewer, put inside the current stop, is plain text there and the mode goes on.
 
 start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
-
-Experimental: see Snippet.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -7067,7 +7064,11 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
 
 ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), with the offset OnComplete was given. The editor moves that offset and the item ranges through the edits made since the last ask. A client drops answers to earlier asks, and calls Complete again to replace a list the server marked incomplete.
 
+An answer to an ask is dropped when the editor has lost the keyboard since, and the list does not open over what has it now.
+
 The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, what was typed since is not a word, or the caret is past text that the program has since inserted at it. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. It closes too when the program selects text or moves the caret out of the word (Select, SelectAll, GoToLine), or changes the word or other text that an item would replace (Replace, Undo, an edit on the Buffer and so on); edits elsewhere leave it open. Once any of that has happened no item is inserted: the key that would have taken one goes to the editor. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. While a snippet's stops are being filled in, Tab goes to the next stop instead of taking from a list that opened by itself; after Ctrl\+Space, or once the arrows have moved the highlight, Tab takes the item. Items past the 5000th are dropped.
+
+To screen readers the list's items are named by their labels and described by their details. The arrow keys, and Ctrl\+Space, take a screen reader to the highlighted item while the keyboard stays in the editor, and typing brings it back to the text; a list that opens by itself has its highlighted item announced.
 
 <details><summary>Example</summary>
 <p>
@@ -7141,8 +7142,6 @@ func (c *CodeEditor) SnippetActive() bool
 ```
 
 SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
-
-Experimental: see Snippet.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7758,7 +7757,7 @@ CommandPalette is a searchable list of commands in a popup near the top of the w
 
 Keys, with focus staying in the field: Up and Down move through the results (wrapping at the ends, skipping disabled commands), Page Up and Page Down move by a page, Home and End jump to the first and last result (so they do not move the caret in the search text; Left and Right still do), Enter runs the chosen command and Escape closes the palette. A click on a result runs it; a click outside closes the palette. With no text, every command shows in the order given.
 
-In a right\-to\-left layout (Base.Direction) the title is at the right and the shortcut at the left. To screen readers the palette is a dialog holding a text field and a list whose items are the results.
+In a right\-to\-left layout (Base.Direction) the title is at the right and the shortcut at the left. To screen readers the palette is a dialog holding a text field and a list whose items are the results; the arrow keys take a screen reader to the highlighted result, and typing brings it back to the field.
 
 ```go
 type CommandPalette struct {
@@ -7905,8 +7904,6 @@ type CompletionItem struct {
     // Snippet, if set, is inserted in place of Text and Label, with its
     // tab stops, as InsertSnippet does: a language server's snippet,
     // parsed.
-    //
-    // Experimental: see Snippet.
     Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
@@ -8888,6 +8885,8 @@ String returns "inherit", "ltr" or "rtl".
 
 DocView shows a document of Blocks, styled from the theme: headings, paragraphs with rich text and links, quotes, bulleted, numbered and task lists, code blocks, tables, rules and images. It is the rendering half of a Markdown preview, and fits any markup that converts to Blocks. Put it in a ScrollView for long documents.
 
+Screen readers know a task's checkbox by the task: its name is the text of the item's first paragraph, or Strings.Done for a task with no text.
+
 Set the hooks before SetBlocks (or call Rebuild after changing LoadImage, Highlight or Custom); OnLink and OnTask may change at any time.
 
 Screen readers get a list as a list of items. An item and its first paragraph are one node, read with the marker ("bullet, first item") and saying its place in the list; links, a nested list and further blocks are under it, and a task's checkbox keeps a node of its own.
@@ -8897,7 +8896,9 @@ Make one with NewDocView; the zero DocView is not usable.
 ```go
 type DocView struct {
     Flex
-    // OnLink is called with a link span's target when it is clicked.
+    // OnLink is called with a link span's target when it is clicked. When
+    // the document comes from elsewhere, treat the target as untrusted:
+    // check its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // OnTask is called when the user ticks or unticks a task item's box.
     OnTask func(item *Block, checked bool)
@@ -12267,7 +12268,8 @@ type ImageCacheOptions struct {
     // Open, if set, opens a source for reading: a URL, an archive
     // entry, a key into the app's store. It is called on a background
     // goroutine and should stop when ctx is done. Nil opens a string
-    // source as a file path (os.Open) and refuses others with
+    // source as the path of a regular file (not a named pipe or a
+    // device, which could keep it waiting) and refuses others with
     // ErrImageSource. ImageCache has no HTTP client of its own, to keep
     // net/http out of apps that show only local pictures; an Open that
     // fetches with http.NewRequestWithContext is a few lines.
@@ -12864,8 +12866,15 @@ type Layer struct {
     Modal bool
     // Dismiss, if set, is called when a pointer press lands outside the
     // layer (and outside any layer above it) or Escape is pressed while
-    // it is the topmost layer with a Dismiss. A press outside a Modal
-    // layer dismisses nothing. Dismiss usually pops the layer.
+    // it is the topmost layer with a Dismiss that takes the keyboard
+    // (Escape never calls an Overlay's). A press outside a Modal layer
+    // dismisses nothing. Dismiss usually pops the layer.
+    //
+    // A press that calls Dismiss is used up, also by an Overlay layer and
+    // whether or not Dismiss pops the layer: there is no click-through.
+    // What is under the pointer, such as another button or the text
+    // field the layer belongs to, does not get the press or the focus,
+    // so it takes a second click.
     Dismiss func()
     // Owner, if set, is the widget the layer belongs to, such as the
     // button that opened it: the layer inherits its theme (Base.Theme).
@@ -12879,7 +12888,8 @@ type Layer struct {
     // Overlay layers take pointer input but leave the keyboard where it
     // is: Tab and Escape keep working on the layers below. Toasts and
     // floating tool panels use it. They are drawn inside the window.
-    // Pushing one leaves an open tooltip open.
+    // Pushing one leaves an open tooltip open. A press outside one with
+    // a Dismiss is used up, as for any layer (see Dismiss).
     Overlay bool
     // contains filtered or unexported fields
 }
@@ -15452,9 +15462,13 @@ RichEditor edits styled text: bold, italic, strikethrough and code, links and pi
 
 The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
 
-Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
+A code block holds no pictures: where a paragraph with one becomes or joins code, its alternative text stands in. A heading of level 3 to 6 is one line, as Markdown writes it: its line breaks become spaces.
 
-Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
+Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break (in a heading of level 3 to 6 it splits the paragraph, as Enter does). Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
+
+Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out. Text whose white space the HTML keeps (white\-space: pre or pre\-wrap) keeps its line breaks and indentation, and a block of it in a typewriter font, as code editors copy code, is pasted as code.
+
+A screen reader or automation tool that sets the whole text changes only the words that differ, as one undo step, so that formats, links and pictures stay on the rest.
 
 Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
 
@@ -15472,7 +15486,9 @@ type RichEditor struct {
     OnSelect func(start, end int)
     // OnLink is called with a link's target on Primary+click, on Enter
     // in a read-only editor, and from the "Open Link" menu item. Nil:
-    // links are not followed.
+    // links are not followed. When the text comes from elsewhere, treat
+    // the target as untrusted: check its scheme (http, https, mailto)
+    // before opening it.
     OnLink func(target any)
     // OnSubmit, if set, makes Enter submit, as in a chat composer:
     // Enter calls it, except inside a list item or code block, where
@@ -15568,7 +15584,7 @@ CanUndo reports whether there is a change to undo.
 func (e *RichEditor) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates.
+CaretRect returns the caret in window coordinates. It is empty while the editor is not in a Root.
 
 <a name="RichEditor.Copy"></a>
 ### func (\*RichEditor) Copy
@@ -15640,7 +15656,7 @@ HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it w
 func (e *RichEditor) IndentList()
 ```
 
-IndentList moves the selection's list items a level deeper.
+IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is.
 
 <a name="RichEditor.InsertImage"></a>
 ### func (\*RichEditor) InsertImage
@@ -15989,7 +16005,9 @@ RichText is a wrapped paragraph of spans in several styles: bold, italic, code, 
 type RichText struct {
     Base
     // OnLink is called with a link span's Link when it is clicked, or
-    // activated with Enter while focused and the link is selected.
+    // activated with Enter while focused and the link is selected. When
+    // the text comes from elsewhere, treat the target as untrusted: check
+    // its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // Align aligns the lines.
     Align text.Align
@@ -16814,7 +16832,7 @@ func (r *Root) Handle(ev window.Event)
 
 Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event. A Root without a window (NewDialogRoot) ignores every event that has a window: Step hands those of its dialogs to their Roots.
 
-If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, or a Focus or SetFocus call from a handler), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
+If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, a Focus or SetFocus call from a handler, or the window losing it), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
 
 While a text widget's paste is on its way from another program (Linux), input waits for it, at most 2 seconds: Handle returns at once and the widgets get it after the paste.
 
@@ -19179,8 +19197,6 @@ Value returns the value.
 
 Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
 
-Experimental: new in 0.6. SnippetStop.Ranges may become a slice of structs before snippets are declared stable.
-
 ```go
 type Snippet struct {
     // Text is the text to insert, placeholders and all. Its line breaks
@@ -19193,23 +19209,33 @@ type Snippet struct {
 }
 ```
 
+<a name="SnippetRange"></a>
+## type SnippetRange
+
+SnippetRange is the bytes [Start, End) of a Snippet's Text.
+
+```go
+type SnippetRange struct {
+    Start int // the offset of the first byte
+    End   int // the offset after the last byte
+}
+```
+
 <a name="SnippetStop"></a>
 ## type SnippetStop
 
 SnippetStop is one tab stop of a Snippet.
 
-Experimental: see Snippet.
-
 ```go
 type SnippetStop struct {
-    // Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+    // Ranges are the places of the stop in Snippet.Text; an empty one
     // is a bare caret position. More than one means mirrors: the first
     // is selected, and what is typed in it shows in the others too. They
     // should hold the same text. A range may lie inside another stop's
     // range (a nested placeholder). A range outside Text, one that ends
     // before it starts and one that overlaps an earlier one in any other
     // way than nesting in another stop's are ignored.
-    Ranges [][2]int
+    Ranges []SnippetRange
     // Choices, if set, are offered in the completion list when the stop
     // is reached; the one chosen replaces the stop's text. The last stop
     // offers none: the mode has ended there.
@@ -20192,7 +20218,8 @@ type Strings struct {
     // Swatches is the accessible name of ColorPicker's swatch grid.
     Swatches string // "Swatches"
 
-    // Done is the accessible name of a DocView task list checkbox.
+    // Done is the accessible name of a DocView task list checkbox
+    // whose task has no text; others are named after their task.
     Done string // "Done"
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
@@ -21949,7 +21976,7 @@ AcceptDrop takes dropped text, or files as their paths.
 func (a *TextArea) Access(c *AccessContext)
 ```
 
-Access describes the TextArea to assistive technology (Accessible).
+Access describes the TextArea to assistive technology (Accessible), with the places of the characters of the lines in view.
 
 <a name="TextArea.AccessRequest"></a>
 ### func (\*TextArea) AccessRequest
@@ -22003,7 +22030,7 @@ CanUndo reports whether there is an edit to undo.
 func (a *TextArea) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates. It is empty while the text area is not in a Root.
+CaretRect returns the caret in window coordinates. It is empty while the area is not in a Root.
 
 <a name="TextArea.Copy"></a>
 ### func (\*TextArea) Copy
@@ -22470,7 +22497,7 @@ Wrap reports whether long lines wrap (see SetWrap).
 func (a *TextArea) WrapSelection(before, after, placeholder string)
 ```
 
-WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). It is one undo step and does nothing on a read\-only area.
+WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). A "\*" or "\_" marker is not found in "\*\*" or "\_\_" (bold), so Italic on bold text adds to it. It is one undo step and does nothing on a read\-only area.
 
 <details><summary>Example</summary>
 <p>

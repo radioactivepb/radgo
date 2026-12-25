@@ -99,35 +99,26 @@ const settleWait = 10 * time.Millisecond
 // conPTY is whether a pty is a Windows pseudo console.
 const conPTY = runtime.GOOS == "windows"
 
-// shellKind is a shell known to draw its prompt again the way
-// described above, counting the rows it drew.
-type shellKind uint8
-
-const (
-	notShell shellKind = iota
-	bashShell
-	zshShell
-)
-
 // kindOf tells a known shell by the name of its program: "bash",
 // "-zsh" (a login shell), "bash-5.2", "zsh.exe". Only bash and zsh are
-// known. A line editor can as well count on the terminal having
+// known to draw their prompt again as described above, counting the rows
+// they drew. A line editor can as well count on the terminal having
 // rewrapped its line before it draws, as package lineedit does, and
 // going by the wrong one loses the rows above the prompt; fish draws in
 // a way of its own that is not followed yet. Any other program gets
 // every size at once on a grid that rewraps everything, which is what
 // terminals do.
-func kindOf(name string) shellKind {
+func kindOf(name string) vt.ShellKind {
 	name = strings.TrimPrefix(filepath.Base(name), "-")
 	name = strings.TrimSuffix(name, ".exe")
 	name, _, _ = strings.Cut(name, "-")
 	switch name {
 	case "bash":
-		return bashShell
+		return vt.ShellBash
 	case "zsh":
-		return zshShell
+		return vt.ShellZsh
 	}
-	return notShell
+	return vt.ShellOther
 }
 
 // interactive reports whether a shell started with args (the first is
@@ -173,7 +164,7 @@ func interactive(args []string) bool {
 // size changes, so it may not have seen the outer one.
 func startsShells(pid int) bool {
 	p, err := proc.Find(pid)
-	return err == nil && (kindOf(p.Name) != notShell || strings.TrimPrefix(p.Name, "-") == "fish") && interactive(p.Args)
+	return err == nil && (kindOf(p.Name) != vt.ShellOther || strings.TrimPrefix(p.Name, "-") == "fish") && interactive(p.Args)
 }
 
 // shellEditing looks at which program is in the foreground of the
@@ -182,26 +173,26 @@ func startsShells(pid int) bool {
 // not the one that was started: a shell can run another shell, or
 // replace itself with another program (exec).
 func (v *View) shellEditing() bool {
-	kind, pg, parent := notShell, 0, 0
+	kind, pg, parent := vt.ShellOther, 0, 0
 	if v.ptyF != nil && !v.exitd {
 		var err error
-		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
+		if pg, err = v.ptyF.ForegroundPgrp(); err == nil && pg > 0 {
 			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
 				kind, parent = kindOf(p.Name), p.PPID
 			}
 		}
 	}
-	if kind != notShell {
+	if kind != vt.ShellOther {
 		// And it is at its prompt: its line editor reads the keys
 		// itself. A shell that runs a script, is still starting or
 		// runs a command of its own has left the terminal reading
 		// lines, has nothing to draw again and gives a new size no
 		// answer. Where the system cannot tell, it counts as editing.
-		if canon, err := pty.Canonical(v.ptyF); err == nil && canon {
-			kind = notShell
+		if canon, err := v.ptyF.Canonical(); err == nil && canon {
+			kind = vt.ShellOther
 		}
 	}
-	if kind != notShell && pg != v.sz.shell {
+	if kind != vt.ShellOther && pg != v.sz.shell {
 		// Not for the first one seen, if no other shell started it: it
 		// may be in a function of its own that reads keys, with
 		// bracketed paste off for that.
@@ -210,18 +201,14 @@ func (v *View) shellEditing() bool {
 		}
 		v.sz.shell = pg
 	}
-	on, s := kind != notShell, v.c.scr
+	on, s := kind != vt.ShellOther, v.c.scr
 	if on && !v.sz.editing {
 		v.sz.silent = false // back at its prompt: it may answer now
 	}
 	v.sz.editing = on
 	s.SetShellEditing(on)
 	if on {
-		s.SetEraseStartsPrompt(kind == zshShell)
-		s.SetRedrawSign(vt.RedrawErases)
-		if kind == zshShell {
-			s.SetRedrawSign(vt.RedrawErasesScreen)
-		}
+		s.SetShell(kind)
 	}
 	return on
 }
@@ -289,7 +276,7 @@ func (v *View) holdSize() bool {
 		return false // the program has this size and will not draw again
 	}
 	z.given = ws
-	pty.SetSize(v.ptyF, ws)
+	v.ptyF.SetSize(ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
 	z.awaiting, z.since = true, time.Now()
 	v.sizeTimer(z.wait())
@@ -302,7 +289,7 @@ func (v *View) holdSize() bool {
 func (v *View) sizeTimer(d time.Duration) {
 	z := &v.sz
 	z.gen++
-	gen, r := z.gen, v.Root()
+	gen, r := z.gen, v.c.root()
 	if r == nil {
 		return
 	}
@@ -326,7 +313,7 @@ const drawWait = 300 * time.Millisecond
 func (v *View) settleTimer() {
 	z := &v.sz
 	z.draws++
-	n, r := z.draws, v.Root()
+	n, r := z.draws, v.c.root()
 	if r == nil {
 		z.settled = n
 		v.c.scr.SettleRedraw()
@@ -350,7 +337,7 @@ func (v *View) settleTimer() {
 func (v *View) repaintTimer() {
 	z := &v.sz
 	z.repaints++
-	n, r := z.repaints, v.Root()
+	n, r := z.repaints, v.c.root()
 	if r == nil {
 		return
 	}
@@ -369,7 +356,7 @@ func (v *View) repaintTimer() {
 // again in many small pieces.
 func (v *View) sizeSettles() {
 	z := &v.sz
-	r := v.Root()
+	r := v.c.root()
 	if r == nil {
 		v.sizeNext()
 		return
@@ -448,7 +435,7 @@ func (v *View) givePtySize() {
 	}
 	if ws := v.winsize(); ws != z.given {
 		z.given = ws
-		pty.SetSize(v.ptyF, ws)
+		v.ptyF.SetSize(ws)
 	}
 }
 

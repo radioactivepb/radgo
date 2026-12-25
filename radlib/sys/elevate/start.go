@@ -4,14 +4,14 @@ import "context"
 
 // Start asks for administrator rights through the platform's prompt and
 // starts the helper. It returns once the helper has answered on the
-// channel, or with ErrCanceled (the user said no), ErrDenied (not
+// channel, or with ErrCancelled (the user said no), ErrDenied (not
 // authorized, wrong password, no polkit agent), ErrUnsupported (no
 // pkexec, inside Flatpak or Snap, or a system this build does not
 // support), a *PathError wrapping ErrInsecurePath, or ctx's error. When
 // ctx ends after the helper started, its channel is closed and it exits.
 //
 // On KDE Plasma a prompt that the user cancels gives ErrDenied: its
-// password prompt does not say that it was canceled. So show ErrDenied as
+// password prompt does not say that it was cancelled. So show ErrDenied as
 // "nothing was done", not as a fault.
 //
 // On Linux and macOS the prompt runs inside the platform's tool, so

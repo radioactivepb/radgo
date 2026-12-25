@@ -160,7 +160,9 @@ func Link(s string, target any) Span { return Span{Text: s, Link: target} }
 type RichText struct {
 	Base
 	// OnLink is called with a link span's Link when it is clicked, or
-	// activated with Enter while focused and the link is selected.
+	// activated with Enter while focused and the link is selected. When
+	// the text comes from elsewhere, treat the target as untrusted: check
+	// its scheme (http, https, mailto) before opening it.
 	OnLink func(target any)
 	// Align aligns the lines.
 	Align text.Align
@@ -407,8 +409,8 @@ func fillTextRange(p *Painter, l *text.RichLayout, a, b int, c gfx.Color) {
 type caretCache map[int][]float64
 
 // appendTextRects appends to out the boxes of bytes [a, b) of l's text:
-// a piece per cluster, as right-to-left runs make a range several
-// pieces, with pieces that meet joined. carets may be nil.
+// a line's range is several where it crosses from one direction into the
+// other (lineSpans). carets may be nil.
 func appendTextRects(out []gfx.Rect, l *text.RichLayout, a, b int, carets caretCache) []gfx.Rect {
 	for k := sort.Search(len(l.Lines), func(k int) bool { return l.Lines[k].End > a }); k < len(l.Lines); k++ {
 		ln := &l.Lines[k]
@@ -426,28 +428,14 @@ func appendTextRects(out []gfx.Rect, l *text.RichLayout, a, b int, carets caretC
 				carets[k] = xs
 			}
 		}
-		top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
-		first := len(out)
-		prev := math.NaN()
-		for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
-			x := xs[i-ln.Start]
-			if math.IsNaN(x) {
-				continue
+		for _, s := range lineSpans(ln, lo, hi, func(i int) float64 {
+			if x := xs[i-ln.Start]; !math.IsNaN(x) {
+				return x
 			}
-			if !math.IsNaN(prev) && i > lo {
-				r := gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}
-				// Right-to-left text goes on at the left of the last piece.
-				switch n := len(out); {
-				case n > first && math.Abs(out[n-1].X+out[n-1].W-r.X) < 1.0/64:
-					out[n-1].W = r.X + r.W - out[n-1].X
-				case n > first && math.Abs(r.X+r.W-out[n-1].X) < 1.0/64:
-					out[n-1].W += out[n-1].X - r.X
-					out[n-1].X = r.X
-				default:
-					out = append(out, r)
-				}
-			}
-			prev = x
+			x, _, _ := l.Caret(i)
+			return x
+		}) {
+			out = append(out, gfx.Rect{X: s.lo, Y: ln.Y - ln.Ascent, W: s.hi - s.lo, H: ln.Ascent + ln.Descent})
 		}
 	}
 	return out

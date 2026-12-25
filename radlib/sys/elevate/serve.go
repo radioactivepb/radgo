@@ -18,7 +18,7 @@ type hooks struct {
 	// sets the working folder and umask.
 	prepare func() (Caller, error)
 	// split takes the channel's name from the helper's arguments (the
-	// pipe on Windows, checked before anything opens it: SR0 I3) and
+	// pipe and its owner on Windows, checked before anything opens it: SR0 I3) and
 	// returns the arguments meant for Server.CheckArgs.
 	split func(args []string) (name string, extra []string, err error)
 	// channel opens the channel named by split and points stdout at
@@ -48,9 +48,8 @@ var sys = hooks{
 // the resource limits (Linux and macOS; see the package doc),
 // opens the channel (stdin and stdout on Linux and macOS, then points stdout at
 // stderr, so a stray print cannot corrupt it; on Windows the pipe named
-// after HelperArg, which must have exactly the form Start makes), and
-// answers calls until
-// the caller closes the channel or exits, IdleTimeout passes, or ctx
+// after HelperArg, which must have exactly the form Start makes and belong
+// to the user named with it), and answers calls until the caller closes the channel or exits, IdleTimeout passes, or ctx
 // ends. It returns nil on a clean end.
 //
 // When the caller goes away while a handler runs, Serve cancels the

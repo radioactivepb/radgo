@@ -69,8 +69,8 @@ func TestEncodeRuneMore(t *testing.T) {
 		{'a', true, true, "\x1b\x01"},
 		{'€', false, false, "€"},
 	} {
-		if got := string(EncodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
-			t.Errorf("EncodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
+		if got := string(encodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
+			t.Errorf("encodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}
 }
@@ -92,7 +92,7 @@ func TestEncodeMouseFormats(t *testing.T) {
 		{FormatX10, MouseWheelLeft, 0, 0, true, "\x1b[Mb!!"},
 	}
 	for _, tt := range tests {
-		if got := string(EncodeMouseAs(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
+		if got := string(EncodeMouse(tt.f, tt.code, tt.x, tt.y, tt.press)); got != tt.want {
 			t.Errorf("%d %d at %d,%d press %v: %q, want %q", tt.f, tt.code, tt.x, tt.y, tt.press, got, tt.want)
 		}
 	}

@@ -50,6 +50,9 @@ type Info struct {
 	// DualSource: a shader may give each colour channel an alpha of its
 	// own, which RGB text needs.
 	DualSource bool
+	// NoHelper is why the driver runs in the app and not in a helper
+	// process, where that is meant to be.
+	NoHelper error
 }
 
 // Device is an open graphics card. Its methods can be called from any
@@ -92,6 +95,47 @@ type Ticket interface {
 	// Wait waits until the card has drawn the frame. It reports whether it
 	// did so in time.
 	Wait(timeout time.Duration) bool
+}
+
+// Importer is a [Device] that can draw from memory of the caller's without a
+// copy.
+type Importer interface {
+	// Import has a stream of f hold the first n bytes of mem: whole pages
+	// that stay there and aren't changed until the frame is drawn. The
+	// streams are 0 Instances, 1 Paints, 2 Texels.
+	Import(f *Frame, stream int, mem []byte, n int) error
+	// Forget says that mem will go away. No frame in flight uses it.
+	Forget(mem []byte)
+}
+
+// WindowChain shows what a card draws in a window of Windows. Its methods
+// belong on the window's thread.
+type WindowChain interface {
+	// Resize gives the picture another size, if it has another one. What was
+	// in it is gone, but the window keeps what it shows.
+	Resize(size image.Point) error
+	// Texture returns the picture, to copy a frame to. Resize makes a new
+	// one.
+	Texture() Texture
+	// Show shows the picture once the frame is drawn that t stands for, or
+	// at once if t is nil. Only the parts in dirty have changed, or anything
+	// if that is empty. It may return before the window shows it.
+	Show(t Ticket, dirty []image.Rectangle) error
+	// Missed reports whether Windows left out the last picture, which it
+	// does while nobody could see it: the screen is locked or off.
+	Missed() bool
+	// Finish waits until the card has done everything so far, what was shown
+	// included, or until the time is up.
+	Finish(timeout time.Duration) error
+	// Close ends the chain. The window keeps what it shows.
+	Close()
+	// Gone returns a channel that is closed once the chain is gone after
+	// Close. That takes longer if the driver hangs in another process, and
+	// until then whoever draws on the window waits for the driver too.
+	Gone() <-chan struct{}
+	// Late reports whether the driver, in another process, hasn't answered
+	// for a while. It may hang, and drawing on the window then waits for it.
+	Late() bool
 }
 
 // Shader names a program that draws instances. All of them use the type

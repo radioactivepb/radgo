@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"flag"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -586,4 +587,63 @@ func writePart(t testing.TB, d *Document, name string) string {
 		t.Fatal(err)
 	}
 	return string(p)
+}
+
+// A file's margins and header distances of 0 are not the default ones.
+func TestZeroPageMargins(t *testing.T) {
+	const zero = `<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>`
+	const table = `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+	body := `<w:p><w:pPr><w:sectPr>` + zero + `</w:sectPr></w:pPr></w:p>` + table + `<w:sectPr>` + zero + `</w:sectPr>`
+	d := readBytes(t, wordFiles(t, body, "", "", nil))
+	for range 2 {
+		var b bytes.Buffer
+		if err := d.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		x := writePart(t, d, "word/document.xml")
+		const want = `w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"`
+		if n := strings.Count(x, want); n != 2 {
+			t.Errorf("%d of 2 sections kept their zeros: %s", n, x)
+		}
+		// The table has the whole page.
+		if !strings.Contains(x, `<w:gridCol w:w="12240"/>`) {
+			t.Errorf("table not as wide as the page: %s", x)
+		}
+		d = readBytes(t, b.Bytes())
+	}
+
+	// Setting margins still works, and a page made by hand has the defaults.
+	d.Margins = 36
+	if x := writePart(t, d, "word/document.xml"); !strings.Contains(x, `w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0"`) {
+		t.Errorf("Margins not applied: %s", x)
+	}
+	x := writePart(t, &Document{Section: &Section{}}, "word/document.xml")
+	if !strings.Contains(x, `w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708"`) {
+		t.Errorf("defaults: %s", x)
+	}
+}
+
+// A wide page from the writer's default is marked landscape, and a size
+// that is no number doesn't write one.
+func TestSectionPageDefaultLandscape(t *testing.T) {
+	d := &Document{PageSize: PageSize{Width: 792, Height: 612}, Section: &Section{}, Margins: math.NaN()}
+	d.Add(Para(Text("x")))
+	d.markRead() // as read: PageSize alone does not win over the section
+	var b bytes.Buffer
+	if err := d.Write(&b); err != nil {
+		t.Fatal(err)
+	}
+	back, err := Read(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !back.Section.Page.Landscape {
+		t.Errorf("page %+v is not landscape", back.Section.Page)
+	}
+	if got := twips(math.NaN()); got != 0 {
+		t.Errorf("twips(NaN) = %d", got)
+	}
+	if got := twips(math.Inf(1)); got != maxTwips {
+		t.Errorf("twips(+Inf) = %d", got)
+	}
 }

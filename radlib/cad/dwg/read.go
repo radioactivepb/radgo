@@ -134,7 +134,8 @@ type ReadOptions struct {
 	// what was a block or a dimension.
 	//
 	// Every copy of a block counts, with all in it, against MaxEntities and
-	// MaxVertices. MaxEntities also limits the blocks that are read, with their
+	// MaxVertices; against MaxVertices also the bytes beyond 256 of its
+	// names and text. MaxEntities also limits the blocks that are read, with their
 	// entities, and the work: a file whose copies hold more than four times as
 	// many things to look at is ErrTooLarge even if they give no entity. The
 	// cap on vertices that grows with the file limits what is read from it,
@@ -1814,6 +1815,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		ms = rdBlock{}
 	}
+	// By type number: a name of the file can be long, and there can be
+	// millions of entities.
+	left := map[int]int{}
 	err = f.walk(ms, func(o *rdObj) error {
 		h := o.handle
 		if !o.entity || o.mode != 2 {
@@ -1824,10 +1828,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		}
 		e, err := f.entity(o, t)
 		if f.lim.SkipUnsupported && errors.Is(err, ErrUnsupported) {
-			if skipped == nil {
-				skipped = map[string]int{}
-			}
-			skipped[f.typeName(o.typ)]++
+			left[o.typ]++
 			return nil
 		}
 		if err != nil {
@@ -1845,6 +1846,12 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	}
 	if f.strict && f.ver < R2004 && (ms.first == 0 && ms.last != 0 || ms.first != 0 && len(d.Entities) == 0) {
 		return nil, formatErr("first/last %X/%X", ms.first, ms.last)
+	}
+	for typ, n := range left {
+		if skipped == nil {
+			skipped = map[string]int{}
+		}
+		skipped[f.typeName(typ)] += n
 	}
 	if d.Layouts, err = f.layouts(); err != nil {
 		return nil, err
@@ -2396,7 +2403,8 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		}
 		e = h
 	default:
-		return nil, unsupported("entity type %#x %s", o.typ, f.classes[o.typ].dxf)
+		// The name is the file's, and can be long.
+		return nil, unsupported("entity type %#x %.64s", o.typ, f.classes[o.typ].dxf)
 	}
 	if err := o.done(); err != nil {
 		return nil, err

@@ -725,38 +725,53 @@ func (l *Layout) lineAt(i int) *Line {
 }
 
 // Index returns the byte offset of the caret position nearest to the point
-// (x, y), relative to the layout's top left.
+// (x, y), relative to the layout's top left: the start or the end of the
+// character drawn there, whichever edge of it is nearer, in text of both
+// directions. Past the ends of the line it is where the line starts or ends
+// in reading order: to the right of a left-to-right line, or to the left of
+// a right-to-left one, the end, whatever the direction of the word there.
 func (l *Layout) Index(x, y float64) int {
 	ln := l.lineAtY(y)
 	lineEnd := trimNewline(l.Text, ln.Start, ln.End)
 	// The caret position of every offset on the line, found in one pass
 	// over its glyphs; asking Caret per cluster is quadratic on a long
 	// line.
-	xs := l.carets(ln)
-	best, bestD := ln.Start, -1.0
-	try := func(i int) {
-		cx := xs[i-ln.Start]
-		if math.IsNaN(cx) {
-			return // not a caret position; carets fills every boundary
-		}
-		d := cx - x
-		if d < 0 {
-			d = -d
-		}
-		if bestD < 0 || d < bestD {
-			best, bestD = i, d
-		}
-	}
-	for i := ln.Start; i < lineEnd; {
-		try(i)
-		i += max(1, firstGrapheme(l.Text[i:lineEnd]))
-	}
+	lead, trail := l.boxes(ln)
 	// The end of a line wrapped where it hangs white space is the next
 	// line's start, and Caret draws it there: the nearest place on this
 	// line is before the white space, as the editor's End key puts it
 	// (issue #83 moved endX past that white space).
-	if lineEnd < ln.End || lineEnd == len(l.Text) || trimSpace(l.Text, ln.Start, lineEnd) == lineEnd {
-		try(lineEnd)
+	last := lineEnd
+	if lineEnd == ln.End && lineEnd < len(l.Text) && trimSpace(l.Text, ln.Start, lineEnd) < lineEnd {
+		last = ln.Start
+		for i := ln.Start; i < lineEnd; i += max(1, firstGrapheme(l.Text[i:lineEnd])) {
+			last = i
+		}
+	}
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for i := range lead {
+		if !math.IsNaN(trail[i]) {
+			lo, hi = min(lo, lead[i], trail[i]), max(hi, lead[i], trail[i])
+		}
+	}
+	if x < lo || x >= hi {
+		if (x < lo) == ln.RTL {
+			return last
+		}
+		return ln.Start
+	}
+	if c, ok := l.clusterIn(ln, lead, trail, x); ok {
+		if near := x <= (c.lo+c.hi)/2; near != c.rtl || c.end > last {
+			return c.start
+		}
+		return c.end
+	}
+	// Between the characters.
+	best, bestD := ln.Start, math.Inf(1)
+	for i, cx := range lead[:last-ln.Start+1] {
+		if d := math.Abs(cx - x); d < bestD { // false for NaN, no caret position
+			best, bestD = ln.Start+i, d
+		}
 	}
 	return best
 }
@@ -778,23 +793,52 @@ func (l *Layout) lineAtY(y float64) *Line {
 // the character itself, in text of both directions.
 func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool) {
 	ln := l.lineAtY(y)
-	vis := trimNewline(l.Text, ln.Start, ln.End)
-	trail := make([]float64, vis-ln.Start+1)
+	lead, trail := l.boxes(ln)
+	c, ok := l.clusterIn(ln, lead, trail, x)
+	return c.start, c.end, ok
+}
+
+// boxes returns the two edges of each character of the line: where the
+// caret before it goes, as carets, and the other one, NaN at a byte that
+// starts nothing with a width.
+func (l *Layout) boxes(ln *Line) (lead, trail []float64) {
+	trail = make([]float64, trimNewline(l.Text, ln.Start, ln.End)-ln.Start+1)
 	for i := range trail {
 		trail[i] = math.NaN()
 	}
-	lead := l.edges(ln, trail)
+	return l.edges(ln, trail), trail
+}
+
+// cluster is a character (grapheme cluster) as drawn: its bytes, its left
+// and right edges, and whether it reads right to left.
+type cluster struct {
+	start, end int
+	lo, hi     float64
+	rtl        bool
+}
+
+// clusterIn finds the character drawn at x in ln, whose boxes are lead and
+// trail.
+func (l *Layout) clusterIn(ln *Line, lead, trail []float64, x float64) (cluster, bool) {
+	vis := ln.Start + len(lead) - 1
 	for i := ln.Start; i < vis; {
 		n := max(1, firstGrapheme(l.Text[i:vis]))
+		c := cluster{start: i, end: i + n, lo: math.Inf(1), hi: math.Inf(-1)}
+		in := false
 		// The font may draw one character as several clusters of glyphs, each
 		// with its box at a byte of its own. Comparing with NaN, for a byte
 		// with no box, is false.
 		for j := i - ln.Start; j < i-ln.Start+n; j++ {
-			if a, b := lead[j], trail[j]; a <= x && x < b || b <= x && x < a {
-				return i, i + n, true
+			a, b := lead[j], trail[j]
+			if a < b || b < a {
+				c.lo, c.hi, c.rtl = min(c.lo, a, b), max(c.hi, a, b), b < a
 			}
+			in = in || a <= x && x < b || b <= x && x < a
+		}
+		if in {
+			return c, true
 		}
 		i += n
 	}
-	return 0, 0, false
+	return cluster{}, false
 }

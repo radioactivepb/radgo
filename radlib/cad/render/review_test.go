@@ -323,7 +323,7 @@ func TestNewFonts(t *testing.T) {
 		t.Errorf("x is %v wide, and %v with a mark", x, w)
 	}
 	// Hebrew runs from the right.
-	l, _ := f.layout("אi", &drawing.TextStyle{FontFile: "a.ttf"}, func() bool { return false })
+	l, _ := f.layout("אi", &drawing.TextStyle{FontFile: "a.ttf"}, nil, func() bool { return false })
 	if len(l) != 2 || l[0].x >= l[1].x || l[0].g.advance > l[1].g.advance {
 		t.Errorf("%d letters, the first of advance %v", len(l), l[0].g.advance)
 	}
@@ -331,7 +331,7 @@ func TestNewFonts(t *testing.T) {
 
 func (f *Fonts) width(t *testing.T, s, _ string) float64 {
 	t.Helper()
-	_, w := f.layout(s, &drawing.TextStyle{FontFile: "a.ttf"}, func() bool { return false })
+	_, w := f.layout(s, &drawing.TextStyle{FontFile: "a.ttf"}, nil, func() bool { return false })
 	return w
 }
 
@@ -489,12 +489,12 @@ func TestLongTexts(t *testing.T) {
 	for i := range rune(maxRunes) {
 		none = append(none, 0x40000+i)
 	}
-	SystemFonts().layout("A\u05d0", &drawing.TextStyle{}, func() bool { return false })
+	SystemFonts().layout("A\u05d0", &drawing.TextStyle{}, nil, func() bool { return false })
 	for name, s := range map[string]string{"unassigned": string(none), "marks": "\u0628" + strings.Repeat("\u064e", 16000)} {
 		asked := 0
-		l, _ := SystemFonts().layout(s, &drawing.TextStyle{FontFile: "arial.ttf"}, func() bool {
+		l, _ := SystemFonts().layout(s, &drawing.TextStyle{FontFile: "arial.ttf"}, nil, func() bool {
 			// Another drawing's text gets its turn.
-			SystemFonts().layout("A", &drawing.TextStyle{FontFile: "arial.ttf"}, func() bool { return false })
+			SystemFonts().layout("A", &drawing.TextStyle{FontFile: "arial.ttf"}, nil, func() bool { return false })
 			asked++
 			return asked == 3
 		})
@@ -515,7 +515,7 @@ func TestLongTexts(t *testing.T) {
 // the time grows with the square of their number.
 func TestPiledMarks(t *testing.T) {
 	turns := 0
-	(&Fonts{}).layout("x"+strings.Repeat("\u0301", 16000), &drawing.TextStyle{}, func() bool { turns++; return false })
+	(&Fonts{}).layout("x"+strings.Repeat("\u0301", 16000), &drawing.TextStyle{}, nil, func() bool { turns++; return false })
 	if once := 16001 / turnRunes; turns < once+16001/(4*turnRunes) {
 		t.Errorf("%d turns: all in one piece", turns)
 	}
@@ -525,7 +525,7 @@ func TestPiledMarks(t *testing.T) {
 // the stroke font too.
 func TestMirroredStrokes(t *testing.T) {
 	f := &Fonts{}
-	l, _ := f.layout("(\u05d0[<\u05d1", &drawing.TextStyle{FontFile: "txt.shx"}, func() bool { return false })
+	l, _ := f.layout("(\u05d0[<\u05d1", &drawing.TextStyle{FontFile: "txt.shx"}, nil, func() bool { return false })
 	var want []*glyph
 	for _, r := range []rune{utf8.RuneError, '>', ']', utf8.RuneError, ')'} {
 		want = append(want, f.stroke[r])

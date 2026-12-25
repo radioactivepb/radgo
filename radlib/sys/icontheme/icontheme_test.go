@@ -2,6 +2,7 @@ package icontheme
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -190,6 +191,9 @@ func TestIconthemeNoExactSize(t *testing.T) {
 	files["hicolor/16@3/folder.svg"], files["hicolor/64/folder.svg"] = "", ""
 	// Both large enough: the one of the wanted scale or lower.
 	files["hicolor/16@3/x.svg"], files["hicolor/22/x.svg"] = "", ""
+	// actions in Breeze: 16@2 has 32 pixels, but 24 is nearest to the
+	// drawing made for 22.
+	files["hicolor/16@2/open.svg"], files["hicolor/22/open.svg"] = "", ""
 	// Nothing large enough: the largest.
 	files["hicolor/16/small.svg"], files["hicolor/16@3/small.svg"] = "", ""
 	files["hicolor/index.theme"] = index
@@ -204,6 +208,7 @@ func TestIconthemeNoExactSize(t *testing.T) {
 		{"vlc", 24, 1, "hicolor/32/vlc.png"},
 		{"wallet", 24, 3, "hicolor/128/wallet.png"},
 		{"money", 22, 1, "hicolor/48/money.svg"},
+		{"open", 25, 1, "hicolor/22/open.svg"},
 		{"folder", 24, 2, "hicolor/64/folder.svg"},
 		{"x", 20, 1, "hicolor/22/x.svg"},
 		{"small", 64, 1, "hicolor/16@3/small.svg"},
@@ -346,6 +351,14 @@ func TestIconthemeLoad(t *testing.T) {
 	}
 	if _, _, err := th.Load("large", 48, 1); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("large: %v", err)
+	}
+	small := &Theme{Path: []string{root}, MaxFileSize: 5}
+	if _, _, err := small.Load("x", 32, 1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over MaxFileSize: %v", err)
+	}
+	all := &Theme{Path: []string{root}, MaxFileSize: math.MaxInt64}
+	if data, _, err := all.Load("x", 32, 1); err != nil || string(data) != "<svg/>" {
+		t.Errorf("huge MaxFileSize: %q, %v", data, err)
 	}
 	if _, _, err := th.Load("none", 48, 1); !errors.Is(err, ErrNotFound) {
 		t.Errorf("none: %v", err)

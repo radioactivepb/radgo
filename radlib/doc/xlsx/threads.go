@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -212,11 +213,12 @@ func (s *Sheet) Threads() ([]Thread, error) {
 		return nil, err
 	}
 	for _, part := range parts {
-		if err := rd.read(pkg, part); err != nil {
-			return rd.out, err
+		if err = rd.read(pkg, part); err != nil {
+			break
 		}
 	}
-	return rd.out, nil
+	// Without the replies that joined their first message.
+	return slices.DeleteFunc(rd.out, func(t Thread) bool { return t.Posts == nil }), err
 }
 
 // readPersons returns the names of the persons part by ID.
@@ -261,9 +263,17 @@ func threadID(s string) string {
 type threadReader struct {
 	out    []Thread
 	byID   map[string]int // thread index by its first message's ID
+	early  map[string][]earlyReply
 	names  map[string]string
 	posts  int
 	budget int64
+}
+
+// earlyReply is a reply that stands before the message it replies to. It
+// is a thread of its own until that message comes.
+type earlyReply struct {
+	at int    // its thread in out
+	id string // its own ID, or ""
 }
 
 func (rd *threadReader) read(pkg *opc.Reader, part string) error {
@@ -341,17 +351,39 @@ func (rd *threadReader) read(pkg *opc.Reader, part string) error {
 				if rd.budget -= int64(len(post.Text) + len(post.Author)); rd.budget < 0 {
 					return fmt.Errorf("%w: comment text", ErrTooLarge)
 				}
-				if parent := threadID(attr(se, "parentId")); parent != "" {
-					if i, ok := rd.byID[parent]; ok {
-						rd.out[i].Posts = append(rd.out[i].Posts, post)
-						continue
-					}
-				}
-				if id := threadID(attr(se, "id")); id != "" {
-					rd.byID[id] = len(rd.out)
-				}
-				rd.out = append(rd.out, Thread{Col: place.FromCol, Row: place.FromRow, Posts: []Post{post}, Done: xmlBool(attr(se, "done"))})
+				rd.add(post, place, threadID(attr(se, "id")), threadID(attr(se, "parentId")), xmlBool(attr(se, "done")))
 			}
 		}
 	}
+}
+
+// add puts a message into its thread: a reply after the messages there,
+// a first message before the replies that came ahead of it.
+func (rd *threadReader) add(post Post, place Range, id, parent string, done bool) {
+	if i, ok := rd.byID[parent]; ok && parent != "" {
+		rd.out[i].Posts = append(rd.out[i].Posts, post)
+		return
+	}
+	n := len(rd.out)
+	t := Thread{Col: place.FromCol, Row: place.FromRow, Posts: []Post{post}, Done: done}
+	if id != "" {
+		rd.byID[id] = n
+	}
+	switch {
+	case parent != "":
+		if rd.early == nil {
+			rd.early = map[string][]earlyReply{}
+		}
+		rd.early[parent] = append(rd.early[parent], earlyReply{n, id})
+	case id != "":
+		for _, e := range rd.early[id] {
+			t.Posts = append(t.Posts, rd.out[e.at].Posts...)
+			rd.out[e.at].Posts = nil
+			if e.id != "" && e.id != id {
+				rd.byID[e.id] = n
+			}
+		}
+		delete(rd.early, id)
+	}
+	rd.out = append(rd.out, t)
 }

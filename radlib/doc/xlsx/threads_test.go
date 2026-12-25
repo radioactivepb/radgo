@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -193,4 +194,34 @@ func onePart(t *testing.T, name, content string) *opc.Reader {
 		t.Fatal(err)
 	}
 	return pkg
+}
+
+// Excel writes a thread's first message first; other programs need not.
+func TestReplyBeforeFirstMessage(t *testing.T) {
+	m := func(id, parent, text string) string {
+		return `<threadedComment ref="B2" id="` + id + `" parentId="` + parent + `"><text>` + text + `</text></threadedComment>`
+	}
+	part := `<ThreadedComments>` +
+		m("r1", "root", "reply 1") + m("x", "r1", "to reply 1") + m("lost", "none", "lost") +
+		m("r2", "root", "reply 2") + m("other", "", "other") + m("root", "", "first") +
+		m("r3", "root", "reply 3") + m("y", "r1", "to reply 1 again") +
+		`</ThreadedComments>`
+	s := openBytes(t, excelFiles(t, "", "", `<Relationship Id="t1" Type="`+relThreads+`" Target="../threads.xml"/>`,
+		map[string]string{"xl/threads.xml": part})).Sheets[0]
+	ts, err := s.Threads()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, th := range ts {
+		var posts []string
+		for _, p := range th.Posts {
+			posts = append(posts, p.Text)
+		}
+		got = append(got, strings.Join(posts, ", "))
+	}
+	want := []string{"lost", "other", "first, reply 1, to reply 1, reply 2, reply 3, to reply 1 again"}
+	if !slices.Equal(got, want) {
+		t.Errorf("threads %q", got)
+	}
 }

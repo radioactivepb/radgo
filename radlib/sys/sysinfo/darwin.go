@@ -24,14 +24,20 @@ const (
 	processorCPULoadInfo = 2
 	cpuStateMax          = 4 // user, system, idle, nice
 	netRtIfList2         = 6
+	ctlNet               = 4  // CTL_NET
+	pfLink               = 18 // PF_LINK
+	netlinkGeneric       = 0
+	ifmibIfData          = 2
+	ifDataGeneral        = 1
 	darwinTick           = 10 * time.Millisecond // CLK_TCK is 100
 	kernSuccess          = 0
 )
 
 type machFuncs struct {
-	hostSelf, hostStatistics64, hostProcessorInfo, vmDeallocate, memcpy uintptr
-	taskSelf                                                            uint32
-	host                                                                uintptr
+	hostSelf, hostStatistics64, hostProcessorInfo, hostPageSize uintptr
+	vmDeallocate, memcpy, sysctl                                uintptr
+	taskSelf                                                    uint32
+	host                                                        uintptr
 }
 
 var mach = sync.OnceValues(func() (*machFuncs, error) {
@@ -48,6 +54,8 @@ var mach = sync.OnceValues(func() (*machFuncs, error) {
 		{&f.hostSelf, "mach_host_self"},
 		{&f.hostStatistics64, "host_statistics64"},
 		{&f.hostProcessorInfo, "host_processor_info"},
+		{&f.hostPageSize, "host_page_size"},
+		{&f.sysctl, "sysctl"},
 		{&f.vmDeallocate, "vm_deallocate"},
 		{&f.memcpy, "memcpy"},
 		{&taskSelfVar, "mach_task_self_"},
@@ -125,9 +133,11 @@ func readMemory(ctx context.Context) (Memory, error) {
 	if err != nil {
 		return m, err
 	}
-	page, err := sysctlUint("hw.pagesize")
-	if err != nil || page == 0 {
-		page = uint64(syscall.Getpagesize())
+	// The counts are in the kernel's pages. hw.pagesize is the program's
+	// page size, 4 KiB under Rosetta where the kernel's is 16.
+	var page uintptr
+	if kr := int32(ffi.Call(f.hostPageSize, f.host, uintptr(unsafe.Pointer(&page)))); kr != kernSuccess || page == 0 {
+		return m, fmt.Errorf("sysinfo: host_page_size: %d", kr)
 	}
 	var vm [hostVMInfo64Count]uint32
 	count := uint32(hostVMInfo64Count)
@@ -137,8 +147,8 @@ func readMemory(ctx context.Context) (Memory, error) {
 	// vm_statistics64: free_count, active_count, inactive_count,
 	// wire_count, ..., purgeable_count at word 22, speculative_count 23.
 	free, inactive, purgeable, speculative := uint64(vm[0]), uint64(vm[2]), uint64(vm[22]), uint64(vm[23])
-	m.Free = min((free-min(free, speculative))*page, total)
-	m.Available = min((free+inactive+purgeable)*page, total)
+	m.Free = min((free-min(free, speculative))*uint64(page), total)
+	m.Available = min((free+inactive+purgeable)*uint64(page), total)
 	m.Used = total - m.Available
 	return m, nil
 }
@@ -226,7 +236,25 @@ func readNetIO(ctx context.Context) ([]NetIO, error) {
 			names[i.Index] = i.Name
 		}
 	}
-	return parseIfList2(rib, names), nil
+	var mib func(int) []byte
+	if f, err := mach(); err == nil {
+		mib = f.ifmibData
+	}
+	return parseIfList2(rib, names, mib), nil
+}
+
+// ifmibData returns the struct ifmibdata of the interface with that
+// index (net.link.generic.ifdata), or nil.
+func (f *machFuncs) ifmibData(index int) []byte {
+	mib := [6]int32{ctlNet, pfLink, netlinkGeneric, ifmibIfData, int32(index), ifDataGeneral}
+	buf := make([]byte, sizeofIfmibdata)
+	n := uintptr(len(buf))
+	r := ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), uintptr(len(mib)),
+		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), 0, 0)
+	if int32(r) != 0 || n > uintptr(len(buf)) {
+		return nil
+	}
+	return buf[:n]
 }
 
 func readSensors(context.Context) ([]Sensor, error) { return nil, ErrUnsupported }

@@ -435,7 +435,8 @@ var FlatpakPermissions = []string{
 
 // Flatpak writes a flatpak-builder manifest for the prebuilt executable
 // into dir as ID + ".json", with the files it installs under dir/app,
-// and returns the manifest's path. Build and install it with
+// which is replaced (one that has files but was not written here is
+// refused), and returns the manifest's path. Build and install it with
 //
 //	flatpak-builder --user --install --force-clean build dir/ID.json
 //
@@ -462,10 +463,7 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 		o.Permissions = FlatpakPermissions
 	}
 	files := filepath.Join(dir, "app")
-	if err := os.RemoveAll(files); err != nil {
-		return "", err
-	}
-	if _, err := a.installTree(files, o.Executable); err != nil {
+	if err := a.replaceTree(files, o.Executable); err != nil {
 		return "", err
 	}
 	sdk := strings.TrimSuffix(o.Runtime, ".Platform") + ".Sdk"
@@ -489,6 +487,41 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 	}
 	p := filepath.Join(dir, a.ID+".json")
 	return p, writeFile(p, append(b, '\n'), 0o644)
+}
+
+// replaceTree writes the install tree to files, replacing one written
+// before. It refuses a folder that has files but no metainfo file, which
+// every tree has: Dir may be the project's own folder, with sources in
+// app/. The tree is written beside it first, so a failure leaves the old
+// one.
+func (a *App) replaceTree(files, exe string) error {
+	old, err := os.ReadDir(files)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if len(old) > 0 && !hasMetainfo(files) {
+		return fmt.Errorf("pack: %s has files that no Flatpak build wrote; remove it or use another folder", files)
+	}
+	if err := os.MkdirAll(filepath.Dir(files), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(files), "app.*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp) // no-op after the rename
+	if _, err := a.installTree(tmp, exe); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(files); err != nil {
+		return err
+	}
+	return os.Rename(tmp, files)
+}
+
+func hasMetainfo(prefix string) bool {
+	entries, _ := os.ReadDir(filepath.Join(prefix, "share", "metainfo"))
+	return slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return strings.HasSuffix(e.Name(), ".metainfo.xml") })
 }
 
 // appDirFS is an AppDir written by App.AppDir, as squashfs.Write reads it

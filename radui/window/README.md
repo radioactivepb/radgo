@@ -270,6 +270,7 @@ func main() {
   - [func (e MonitorEvent) Target() \*Window](<#MonitorEvent.Target>)
 - [type MoveEvent](<#MoveEvent>)
   - [func (e MoveEvent) Target() \*Window](<#MoveEvent.Target>)
+- [type OptionAsAlt](<#OptionAsAlt>)
 - [type Options](<#Options>)
 - [type PenEvent](<#PenEvent>)
   - [func (e PenEvent) Target() \*Window](<#PenEvent.Target>)
@@ -373,6 +374,7 @@ func main() {
   - [func (w \*Window) SetMaximized(on bool)](<#Window.SetMaximized>)
   - [func (w \*Window) SetMenu(menus []MenuItem) bool](<#Window.SetMenu>)
   - [func (w \*Window) SetMinSize(width, height int) error](<#Window.SetMinSize>)
+  - [func (w \*Window) SetOptionAsAlt(o OptionAsAlt) bool](<#Window.SetOptionAsAlt>)
   - [func (w \*Window) SetPrimarySelection(text string)](<#Window.SetPrimarySelection>)
   - [func (w \*Window) SetScreenPosition(x, y int) bool](<#Window.SetScreenPosition>)
   - [func (w \*Window) SetShortcutCapture(on bool) bool](<#Window.SetShortcutCapture>)
@@ -2163,6 +2165,35 @@ func (e MoveEvent) Target() *Window
 ```
 
 Target returns the window the event is for (Event).
+
+<a name="OptionAsAlt"></a>
+## type OptionAsAlt
+
+OptionAsAlt says which Option keys of a Mac act as Alt instead of choosing characters (Window.SetOptionAsAlt).
+
+Experimental: new in 0.7.
+
+```go
+type OptionAsAlt uint8
+```
+
+<a name="OptionAsAltNone"></a>OptionAsAlt values. Experimental, as OptionAsAlt is.
+
+```go
+const (
+    // OptionAsAltNone is the default: Option chooses characters, as the
+    // keyboard layout says, and starts its dead keys.
+    OptionAsAltNone  OptionAsAlt = iota
+    OptionAsAltLeft              // the left Option key is Alt
+    OptionAsAltRight             // the right Option key is Alt
+    OptionAsAltBoth              // both Option keys are Alt
+    // OptionAsAltAuto is OptionAsAltBoth while the keyboard layout is a
+    // US one (U.S., ABC or U.S. International), whose Option characters
+    // few programs miss, and OptionAsAltNone on other layouts, where
+    // Option is needed for characters such as @ or brackets.
+    OptionAsAltAuto
+)
+```
 
 <a name="Options"></a>
 ## type Options
@@ -3971,6 +4002,19 @@ func (w *Window) SetMinSize(width, height int) error
 ```
 
 SetMinSize sets the smallest content size the user can resize the window to, in logical units; 0 means no limit in that direction. It replaces Options.MinWidth and MinHeight, and is capped at 16384 as they are. A window smaller than the new limit is not resized by this call on every platform; call SetSize too. Errors are as for SetSize.
+
+<a name="Window.SetOptionAsAlt"></a>
+### func (\*Window) SetOptionAsAlt
+
+```go
+func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool
+```
+
+SetOptionAsAlt makes Option keys act as Alt while the window has the keyboard, for programs such as terminals that send Alt combinations on. A press with such an Option held arrives as a KeyEvent with ModAlt and no TextEvent: the input method does not see it, so Option\+E starts no dead key, and KeyLayout.Typed is the character without Option. Releases and the Option key's own events are as ever.
+
+It reports whether the system has Option keys: macOS only. Elsewhere, and on a closed window, it does nothing and returns false. On a popup it applies to the window the popup belongs to.
+
+Experimental: new in 0.7.
 
 <a name="Window.SetPrimarySelection"></a>
 ### func (\*Window) SetPrimarySelection

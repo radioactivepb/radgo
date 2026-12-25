@@ -930,6 +930,10 @@ func (b *MenuBar) openMenu(i int) {
 	if i < 0 {
 		return
 	}
+	if b.Root() == nil { // Left or Right in the menu of a removed bar
+		b.open = -1
+		return
+	}
 	wr := b.WindowRect()
 	tr := b.titleRect(i)
 	title := gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}

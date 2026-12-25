@@ -326,6 +326,7 @@ func FuzzWrite(f *testing.F) {
 	f.Add("A", "text", 1.0, 2.0, 3.0, uint8(0))
 	f.Add("a<b>\n0", "x\n0\nEOF", math.Inf(1), 1e300, -1.0, uint8(7))
 	f.Add("é😀", "Ω", 1e-300, 0.0, 400.0, uint8(200))
+	f.Add("^", "text", 31.0, -10.0, 21.0, uint8(22))
 	f.Fuzz(func(t *testing.T, name, val string, a, b, c float64, k uint8) {
 		pt := drawing.Point{X: a, Y: b}
 		st := drawing.Style{Layer: name, Linetype: name, ACI: int(k) * 3, Lineweight: int(k) * 7}

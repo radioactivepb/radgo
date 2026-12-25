@@ -636,3 +636,26 @@ func TestTouchJitterTapMovesNothing(t *testing.T) {
 		f.up(1, x+7, y)
 	})
 }
+
+// A tab that can be dragged out of its bar is, by a finger that goes
+// down from it, also when the bar scrolls.
+func TestTouchDragsTabOutOfFullBar(t *testing.T) {
+	tb := NewTabBar()
+	for i := range 8 {
+		tb.Add(fmt.Sprint("Document number ", i))
+	}
+	tb.Reorderable = true
+	out := -1
+	tb.OnDragOut = func(i int) *Drag { out = i; return &Drag{Label: "tab", Source: tb} }
+	r, _ := newTestRoot(t, 300, 300, Column(tb))
+	x, y := pointIn(tb, 0.07, 0.5) // the first tab's title
+	f := &fingers{r: r}
+	f.down_(1, x, y)
+	for i := 1.0; i <= 10; i++ {
+		f.move(1, x+i/2, y+i*10)
+	}
+	f.up(1, x+5, y+100)
+	if out != 0 {
+		t.Errorf("dragged out tab %d, scrolled %v", out, tb.scroll)
+	}
+}

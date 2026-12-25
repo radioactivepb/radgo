@@ -179,6 +179,7 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 		para:    e.para,
 		changed: e.changed,
 		fit:     e.fit,
+		plain:   func(a, b int) string { return e.doc.plainText(e.Text(), a, b) },
 		access:  e.access,
 		follow:  e.accessFollow,
 		state:   func() any { return e.doc.state() },

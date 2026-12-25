@@ -118,6 +118,9 @@ type richHook struct {
 	// made: it returns the end and the text to use. The caret goes where
 	// it would for s.
 	fit func(a, b int, s string) (int, string)
+	// plain returns text[a:b] as other programs get it, for the primary
+	// selection.
+	plain func(a, b int) string
 	// state returns the model's state, kept in undo steps; restore puts
 	// one back, after undo or redo has set the text it belongs to.
 	state   func() any
@@ -911,9 +914,16 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 
 // publishPrimary offers the selection as the primary selection.
 func (ed *editor) publishPrimary() {
-	if ed.hasSelection() && !ed.password && ed.owner.root != nil {
-		ed.owner.root.SetPrimarySelection(ed.selectedText())
+	if !ed.hasSelection() || ed.password || ed.owner.root == nil {
+		return
 	}
+	s := ed.selectedText()
+	if ed.rich != nil && ed.rich.plain != nil {
+		if s = ed.rich.plain(ed.selection()); s == "" {
+			return // a picture without alternative text
+		}
+	}
+	ed.owner.root.SetPrimarySelection(s)
 }
 
 // askPaste pastes the clipboard's text, or the primary selection's, once

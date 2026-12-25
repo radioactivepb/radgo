@@ -301,3 +301,28 @@ func TestNestedReferenceBombs(t *testing.T) {
 		t.Errorf("masked pixel: %d %d %d %d", r>>8, g>>8, b>>8, a>>8)
 	}
 }
+
+// SVG allows bare numbers for the stroke's lengths in style sheets and style
+// attributes, where CSS otherwise wants a unit.
+func TestStrokeNumbersInCSS(t *testing.T) {
+	const want = "{3 [4 5 1.5 4 5 1.5] 2}"
+	for _, src := range []string{
+		`<path style="stroke-width:3;stroke-dasharray:4 5,1.5;stroke-dashoffset:2"`,
+		`<path style="stroke-width:3px;stroke-dasharray:4px 5,1.5px;stroke-dashoffset:2px"`,
+		`<style>.st0{stroke-width:3;stroke-dasharray:4,5 1.5;stroke-dashoffset:2}</style><path class="st0"`,
+		`<path stroke-width="3" stroke-dasharray="4 5 1.5" stroke-dashoffset="2"`,
+	} {
+		d, err := ParseString(`<svg xmlns="http://www.w3.org/2000/svg">`+src+` stroke="red" d="M0 0H9"/></svg>`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := d.Root.Children[0].(*Group).Children[0].(*Path).Stroke.StrokeStyle
+		if got := fmt.Sprint(struct {
+			w    float64
+			dash []float64
+			off  float64
+		}{s.Width, s.Dash, s.DashOffset}); got != want {
+			t.Errorf("%s: %s, want %s", src, got, want)
+		}
+	}
+}

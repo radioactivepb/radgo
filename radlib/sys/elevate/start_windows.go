@@ -30,8 +30,8 @@ const (
 //     keep the handles until hello, so nothing on the path can be
 //     replaced or renamed between the check and the start;
 //  2. run the B1 rule on those handles;
-//  3. create a private pipe with a random name and start waiting for
-//     its one client;
+//  3. create a private pipe with a random name, owned by this user, and
+//     start waiting for its one client;
 //  4. ShellExecuteEx "runas" with the checked path, never a class or an
 //     association, on a COM thread;
 //  5. check the started process's image is that path, its pid is the
@@ -86,7 +86,7 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err // no prompt for a request already given up
 	}
-	params := helperParams(name, o.Args)
+	params := helperParams(channelArg(name, pipes.owner), o.Args)
 	res := startHooks.runas(path, params, o.Window)
 	var sr runasResult
 	select {
@@ -238,10 +238,10 @@ func exited(p syscall.Handle) (uint32, bool) {
 }
 
 // helperParams is ShellExecuteEx's parameter string: HelperArg, the
-// pipe name, then the app's arguments, each quoted with
+// channel argument, then the app's arguments, each quoted with
 // syscall.EscapeArg (no shell is involved).
-func helperParams(pipe string, args []string) string {
-	q := []string{syscall.EscapeArg(HelperArg), syscall.EscapeArg(pipe)}
+func helperParams(channel string, args []string) string {
+	q := []string{syscall.EscapeArg(HelperArg), syscall.EscapeArg(channel)}
 	for _, a := range args {
 		q = append(q, syscall.EscapeArg(a))
 	}
@@ -260,13 +260,11 @@ func newPipeName() (string, error) {
 // createPipe creates the one instance of pipe name: overlapped, byte
 // mode, local clients only, and open to this user and BUILTIN\
 // Administrators only (an administrator's account may run the helper
-// when the user is a standard user).
-func createPipe(name string, mode uint32) (syscall.Handle, error) {
-	sid, err := currentUser()
-	if err != nil {
-		return 0, err
-	}
-	sd, err := win32.SecurityDescriptorFromString("D:P(A;;GA;;;" + sid + ")(A;;GA;;;BA)")
+// when the user is a standard user). sid is this user and the pipe's
+// owner, which the helper checks. It is set because Windows would
+// otherwise take the token's default owner, which can be Administrators.
+func createPipe(name, sid string, mode uint32) (syscall.Handle, error) {
+	sd, err := win32.SecurityDescriptorFromString("O:" + sid + "D:P(A;;GA;;;" + sid + ")(A;;GA;;;BA)")
 	if err != nil {
 		return 0, fmt.Errorf("elevate: pipe security: %w", err)
 	}
@@ -493,8 +491,9 @@ type pipeListener struct {
 // pipeSet is the channel's two one-way pipes: name, which the caller
 // writes and the helper reads, and replyName(name), the other way.
 type pipeSet struct {
-	l   [2]*pipeListener
-	err error
+	l     [2]*pipeListener
+	owner string // this user's SID, which owns both
+	err   error
 }
 
 // replyName is the pipe the helper writes to. The helper derives it
@@ -502,13 +501,20 @@ type pipeSet struct {
 func replyName(name string) string { return name + "-r" }
 
 func listenPipes(name string) (*pipeSet, error) {
-	ps := &pipeSet{}
+	sid, err := currentUser()
+	if err != nil {
+		return nil, err
+	}
+	if !validSID(sid) { // the helper would refuse it, after the prompt
+		return nil, fmt.Errorf("elevate: this user's SID %q has an unknown form", sid)
+	}
+	ps := &pipeSet{owner: sid}
 	for i, n := range []string{name, replyName(name)} {
 		mode := uint32(win32.PIPE_ACCESS_OUTBOUND)
 		if i == 1 {
 			mode = win32.PIPE_ACCESS_INBOUND
 		}
-		h, err := createPipe(n, mode)
+		h, err := createPipe(n, sid, mode)
 		if err != nil {
 			ps.close()
 			return nil, err

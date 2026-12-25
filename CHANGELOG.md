@@ -17,13 +17,24 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.7)
 
 ### RadLib
+- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis and media/opus. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - text/vt/keys (#546, breaking; the package is Experimental): a key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key and codes of their own for the keypad's navigation keys. `EncodeRune` and `USText` take `Mods`.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- app/pack: two `Programs` with one file name are an error; one overwrote the other.
+- app/settings: an empty map entry is kept.
+- media/opus: a seek to before the start is an error.
+- media/ogg: a file that is cut in a page header ends with `io.EOF`.
+- sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
 
 ### RadUI
+- **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the keys that radlib/text/vt/keys encodes.
+- widget: `CaretRect` of a widget outside a `Root` no longer panics.
+- pdfcanvas: text masks made for LCD screens are drawn.
+- gfx/gpu (Windows): opening a window while another App's window with the same `Renderer` draws no longer uses the graphics card from two threads at once, which Direct3D doesn't allow.
+- gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
 
 ## 0.6.2 (2026-12-25)
 

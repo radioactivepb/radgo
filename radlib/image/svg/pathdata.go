@@ -72,9 +72,20 @@ func parsePath(d string, wantSegs bool) (p *gfx.Path, segs []segment, ok bool) {
 		if rel {
 			base = cur
 		}
+		// A comma may follow any number, also the last before the numbers
+		// of the same command again ("c1,1 2,2 3,3,1,1 2,2 3,3"). As in
+		// browsers it may stand before the next command too.
 		num := func() (float64, bool) {
+			s.skipSpace()
+			f, ok := s.number()
 			s.skipSep()
-			return s.number()
+			return f, ok
+		}
+		flag := func() (bool, bool) {
+			s.skipSpace()
+			f, ok := s.flag()
+			s.skipSep()
+			return f, ok
 		}
 		pt := func() (gfx.Point, bool) {
 			x, ok1 := num()
@@ -167,10 +178,8 @@ func parsePath(d string, wantSegs bool) (p *gfx.Path, segs []segment, ok bool) {
 			rx, ok1 := num()
 			ry, ok2 := num()
 			rot, ok3 := num()
-			s.skipSep()
-			large, ok4 := s.flag()
-			s.skipSep()
-			sweep, ok5 := s.flag()
+			large, ok4 := flag()
+			sweep, ok5 := flag()
 			q, ok6 := pt()
 			if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6) {
 				return p, segs, false

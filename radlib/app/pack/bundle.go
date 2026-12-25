@@ -60,7 +60,10 @@ type App struct {
 	// a command-line tool: paths of built files, copied under their own
 	// names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
 	// an AppImage and a Flatpak. Each must be a build for the same
-	// platform as the program.
+	// platform as the program, and no two programs may have the same
+	// file name, the case of letters aside. AppImageOptions and
+	// FlatpakOptions name another main program but no other Programs, so
+	// a build script for several systems sets this for each.
 	//
 	// Experimental: new in 0.6.
 	Programs []string
@@ -127,6 +130,15 @@ func (a *App) check() error {
 		if act.Name == "" {
 			return fmt.Errorf("pack: App.Actions: action %q has no Name", act.ID)
 		}
+	}
+	// They end up side by side in one folder; see checkProgram for case.
+	names := map[string]bool{}
+	for _, src := range a.Programs {
+		name := strings.ToLower(filepath.Base(src))
+		if names[name] {
+			return fmt.Errorf("pack: App.Programs: two programs are named %s", filepath.Base(src))
+		}
+		names[name] = true
 	}
 	return nil
 }

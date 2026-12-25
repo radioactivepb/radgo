@@ -203,13 +203,15 @@ func TestFindJustEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range 20 {
+	for i := range 50 {
 		cmd := exec.Command(exe, "-test.run=^$")
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
 		}
-		if p, err := Find(cmd.Process.Pid); !errors.Is(err, ErrNotFound) {
-			t.Fatalf("round %d: %+v, %v", i, p, err)
+		for range 3 { // it may leave the list between the looks at that and at it
+			if p, err := Find(cmd.Process.Pid); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("round %d: %+v, %v", i, p, err)
+			}
 		}
 	}
 }

@@ -46,6 +46,7 @@ type Server struct {
 	textures map[uint32]device.Texture
 	memories map[uint32]*memory
 	last     device.Ticket
+	freed    bool      // a texture, since the last frame
 	lost     sync.Once // has been said
 
 	mu     sync.Mutex
@@ -110,6 +111,15 @@ func serve(sys System) error {
 		for _, o := range list {
 			if err := s.do(o); err != nil {
 				return err
+			}
+		}
+		if s.freed && s.dev != nil {
+			// The next frame may be long in coming.
+			s.freed = false
+			if d, ok := s.dev.(interface{ Idle() (bool, error) }); ok {
+				if _, err := d.Idle(); err != nil {
+					s.sayLost(err)
+				}
 			}
 		}
 	}
@@ -202,11 +212,13 @@ func (s *Server) do(o order) error {
 		if t := s.textures[id]; t != nil {
 			t.Free()
 			delete(s.textures, id)
+			s.freed = true
 		}
 	case opFrame:
 		t, err := s.frame(r)
 		var b Body
 		if err == nil {
+			s.freed = false
 			s.last = t
 			n, _ := s.look(t)
 			b.U64(n)

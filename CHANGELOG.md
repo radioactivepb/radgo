@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.2 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu: pictures that weren't drawn for 30 seconds give the card's memory back, except for the last ones, and a series of large pictures of one size uses the same memory again.
+
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).

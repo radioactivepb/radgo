@@ -992,6 +992,8 @@ func (s *Screen) CancelResize()
 
 CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.CancelWait"></a>
 ### func (\*Screen) CancelWait
 
@@ -1103,6 +1105,8 @@ func (s *Screen) FinishResize() bool
 ```
 
 FinishResize takes the size given to ResizeAtRedraw now, if the sign of the redraw has come and only its first character has not: a shell with no room to draw its prompt in, one column wide for one, erases and prints nothing. It reports whether the size was taken.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.FirstLine"></a>
 ### func (\*Screen) FirstLine
@@ -1306,6 +1310,8 @@ func (s *Screen) RepaintDone()
 
 RepaintDone says that nothing more of the repaint a pseudo console answered the last size with is on its way (see SetRepaintsOnResize). The front end calls it a moment after TakeResized has reported the size. A cursor address before that is taken for more of the repaint.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.ReportSize"></a>
 ### func (\*Screen) ReportSize
 
@@ -1335,6 +1341,8 @@ func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)
 
 ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size: see pendingSize. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.ResizePending"></a>
 ### func (\*Screen) ResizePending
 
@@ -1343,6 +1351,8 @@ func (s *Screen) ResizePending() bool
 ```
 
 ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.Resume"></a>
 ### func (\*Screen) Resume
@@ -1440,6 +1450,8 @@ func (s *Screen) SetRepaintsOnResize(on bool)
 
 SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when that repaint has come, and the history then ends where it starts. Call RepaintDone a moment after TakeResized has reported the size. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.SetScrollback"></a>
 ### func (\*Screen) SetScrollback
 
@@ -1459,6 +1471,8 @@ func (s *Screen) SetShell(k ShellKind)
 SetShell says which shell is at the prompt. How a shell draws its prompt again after a new size differs from one to the next, and the screen needs to tell its drawing from output (see Resize and ResizeAtRedraw). zsh erases to the end of the screen from where it is about to draw, so its prompt's first row is known without OSC 133 marks too.
 
 Call it when a shell comes to the foreground; while a command of its own runs, the kind stays that of the shell. Saying the same kind again changes nothing. When another shell takes over, ShellChanged is to be called too.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.SetShellEditing"></a>
 ### func (\*Screen) SetShellEditing
@@ -1502,6 +1516,8 @@ func (s *Screen) SettleRedraw()
 
 SettleRedraw ends what a redraw after ResizeAtRedraw left undecided: rows that are probably copies of the prompt are held back until the new drawing shows their text, and go back into the history now if it has not. Call it a moment after TakeResized has reported the size, when the shell has had time to draw.
 
+Experimental: how a shell's redraw is followed may still change.
+
 <a name="Screen.ShellChanged"></a>
 ### func (\*Screen) ShellChanged
 
@@ -1510,6 +1526,8 @@ func (s *Screen) ShellChanged()
 ```
 
 ShellChanged says that another shell edits at the terminal than the one before, as when one was started from the other: call it then besides SetShell, also when both are of the same kind. Whether the last one used bracketed paste says nothing about this one. One that was started from a shell with integration runs as a command there (OSC 133 C), and its prompt is no output all the same.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.Shifted"></a>
 ### func (\*Screen) Shifted
@@ -1593,6 +1611,8 @@ func (s *Screen) TakeResized() bool
 ```
 
 TakeResized reports whether the screen has taken a size given to ResizeAtRedraw since the last call.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.TakeScrolled"></a>
 ### func (\*Screen) TakeScrolled
@@ -1708,6 +1728,8 @@ Write feeds program output into the terminal. It takes all of p and never fails.
 ## type ShellKind
 
 ShellKind is a shell whose way of drawing its prompt the screen knows.
+
+Experimental: how a shell's redraw is followed may still change.
 
 ```go
 type ShellKind uint8

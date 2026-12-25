@@ -90,7 +90,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 
 ### RadLib
-- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`), text/columns, encoding/feed (not `Item.Key` and the `Explicit` fields), encoding/vcard, text/fuzzy, web/html/sanitize, web/pagemeta, net/socks, net/webdav with caldav and carddav, net/ftp, net/download, net/mailsubmit, auth/oauth2, auth/oidc, storage/kv/table and storage/filesync. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
+- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`), text/columns, encoding/feed (not `Item.Key` and the `Explicit` fields), encoding/vcard, text/fuzzy, web/html/sanitize, web/pagemeta, net/socks, net/webdav with carddav, net/ftp, net/download, net/mailsubmit, auth/oauth2 and auth/oidc. Single names in some of them are still marked. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, font/sysfont, image/gfx, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - cad/dxf, font/woff, image/gifanim, image/jpegmeta, sys/assoc (and widget and platform/wayland/staging in RadUI) (breaking): the 13 deprecated names are gone; the upgrade guide has what to write instead.
 - text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes. Without the kitty protocol, Ctrl+Shift with 3, 4, 5, 7, 8, `` ` `` and / sends what xterm sends, other bytes than in 0.6.3.
 - text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `vt.Modes.MouseSGR` is gone, the kitty keyboard flags are a `keys.KittyFlags` and `vt.Modes.KeyFlags` is `vt.Modes.KittyFlags`, and `ColorOverrides.HasCur` is `HasCursor`.
@@ -131,8 +131,8 @@ Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
-- sys/appctl (#411, new, Experimental): `AskQuit` asks another running program to quit, `BringToFront` brings its window to the front.
-- sys/shellenv (#414, Experimental): `SessionEnviron` returns the graphical session's variables to a program started over ssh or by a service.
+- sys/appctl (#411, new, Experimental): `AskQuit` asks another running program to quit (macOS, Windows), `BringToFront` brings its window to the front (macOS, KDE Plasma).
+- sys/shellenv (#414, Experimental): `SessionEnviron` returns the graphical session's variables to a program started over ssh or by a service (Linux).
 - sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
 - text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
@@ -165,7 +165,10 @@ Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 - image/sixel: a picture whose commands have millions of parameters no longer takes gigabytes.
 - image/vectorize (#601, Experimental): a short stroke between two others no longer shrinks to a point, a nick or flat crossing no longer leaves a stroke in bent pieces, and thin lines in a drawing of wider ones, such as dimension lines and hatching, are traced.
 - text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
-- text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
+- net/download: `Options.Integrity` with no known hash, such as a misspelled one, is an error; it accepted any file.
+- net/retry: a negative `MaxRetryAfter` means no limit, as in `MaxAttempts`; it meant the default.
+- sys/notify on macOS (#447): in an .app bundle, `Send` returns an error matching `ErrUnavailable`, and also `fs.ErrPermission` when the user has refused, where it returned nil and nothing showed.
+- text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own have to stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
@@ -192,6 +195,7 @@ Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 
 #### Damaged and hostile files
 Small files made to cost a program minutes or gigabytes no longer do; no file was found that crashes a reader.
+- doc/xlsx, doc/docx, doc/odf: more bounds that a large file can meet. xlsx `ReadAll` stops past 256 MiB of formatted text and `Rows` past 512 MiB of shared formulas, and `Comments`, `Threads` and `Images` return `ErrTooLarge` for further sheets once shared parts pass 64 MiB; odt text boxes are read 8 deep; link targets repeating past 64 MiB are refused (docx `ErrFormat`, odf `ErrTooLarge`); docx Markdown leaves the address of a repeated picture empty past 64 MiB; a validation from a file without showErrorMessage or showInputMessage reads with `NoErrorMessage` or `NoInputMessage` true.
 - doc/docx, doc/xlsx, doc/odf (#583): limits on what a small file can unpack or repeat. Files whose zip entries overlap are refused with `ErrFormat`, a second sheet that names the same worksheet part is left out, repeated spreadsheet cells may hold 128 MiB of text in all, and all images of a document count together against `Options.MaxPartSize`.
 - cad/dxf, cad/dwg, cad/render (#582): long names and texts that many entities share no longer make reading, writing or drawing take hours. After about 8 MiB of long texts in one drawing the rest of them show as grey bars.
 - media/ogg, media/opus, media/vorbis, media/matroska, media/mp4 (#581): chains of very many streams, damaged pages and repeated headers are read in time that grows with the file. A small mp4 whose tables name the same data again and again is refused with `ErrTooLarge`. Sound made up for a long loss in Opus ends in silence after 2 s.
@@ -203,7 +207,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI
-- **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck, and widget/tray but for its badge names and `NotifyEvents`.
+- **Became Stable:** most names marked Experimental in window, widget, a11y, text, widget/spellcheck, gfx and platform/wayland, and widget/tray but for its badge names and `NotifyEvents`. Still Experimental in window: window sessions, `Options.Sheet` (and widget's `Root.DialogSheets`), drops taken as a move, a drop's modifier keys, pointer lock and custom cursors, Option as Alt, `NewAppWithOptions` with `AppOptions`, and `RendererInfo.NoHelper`; in widget also `DocumentOptions.Recent` and `SystemRecent`, `List.SetSelected` and `Tree.SetExpandedNodes`; in a11y `Text.Runs` and `Text.Typed`.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
 - window (breaking): `Mods` is a `uint32`.
 - a11y (breaking): `State` and `RequestKinds` are a `uint64`; `Node.Row` and `Rows` are `Pos` and `SetSize`.

@@ -186,8 +186,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: no app uses it yet, and the default limits and Folder are not
+// settled; they may change when folders on servers are added.
 //
 // Checked with a simulated user against a plain model, with errors, full disks
 // and power cuts at any step, and with a sync in another process that is killed

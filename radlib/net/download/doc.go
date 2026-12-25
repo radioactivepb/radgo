@@ -29,7 +29,9 @@
 //
 // A validator is only as good as the server's: two versions of a file that
 // it gives the same ETag, date and size are joined. nginx makes its ETag
-// from the size and the modification time in whole seconds. Give
+// from the size and the modification time in whole seconds. The same goes for
+// two files of one path that differ only in the query, such as /get?id=1 and
+// /get?id=2, if the server gives them the same validator and size. Give
 // Options.Integrity or Sum where that matters.
 //
 // Network errors and transient statuses (408, 429, 5xx) are retried with

@@ -133,7 +133,7 @@ Other virtual files (attachments and messages from a mail app, files in a zip fo
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock and custom cursors.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock and custom cursors, Option as Alt (Window.SetOptionAsAlt and OptionAsAlt), NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
 
 <details><summary>Example</summary>
 <p>
@@ -1928,7 +1928,7 @@ A character is 0 where the key types none: a navigation or modifier key, a dead 
 type KeyLayout struct {
     // Position is the key that is in this place on a US keyboard, whatever
     // the layout: the key right of P is KeyLeftBracket, also where it
-    // types "ü".
+    // types "ü". It is KeyUnknown for a key that a US keyboard lacks.
     Position Key
     // Plain is the character the key types with no modifier held, and
     // Shifted the one it types with Shift alone. Of the lock keys, Num
@@ -1937,9 +1937,10 @@ type KeyLayout struct {
     // Typed is, for a press, the character the key types with the
     // modifiers held now, leaving out those that make it a shortcut (Ctrl,
     // Alt and Super, unless the layout chooses characters with them, as
-    // AltGr and the Mac's Option do). It is also set when no TextEvent
-    // follows: Alt with the French layout's 0 key gives "à". Dead keys
-    // pressed before play no part. It is 0 for a release.
+    // AltGr and the Mac's Option do; an Option that SetOptionAsAlt has made
+    // Alt chooses none). It is also set when no TextEvent follows: Alt with
+    // the French layout's 0 key gives "à". Dead keys pressed before play no
+    // part. It is 0 for a release.
     Typed rune
     // Consumed is, for a press, the modifiers in Mods that the layout used
     // up for Typed: without one of them the key would type something else.
@@ -2369,10 +2370,11 @@ type Options struct {
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on
-    // Wayland, on macOS and, except for popups, on Windows, for apps that
-    // use package widget or draw their frames with Window.BeginFrame, and
-    // is ignored elsewhere. All windows should share one. A window with an
-    // Owner uses the owner's unless it is given another one or CPURenderer.
+    // Wayland (on 64-bit x86 and Arm), on Macs with Apple silicon and,
+    // except for popups, on Windows, for apps that use package widget or
+    // draw their frames with Window.BeginFrame, and is ignored elsewhere.
+    // All windows should share one. A window with an Owner uses the owner's
+    // unless it is given another one or CPURenderer.
     Renderer Renderer
     // Translucent says that the app wants what is behind the window to
     // show through, where it leaves the background partly transparent. On

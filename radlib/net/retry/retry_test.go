@@ -202,6 +202,18 @@ func TestDoRetryAfter(t *testing.T) {
 		t.Errorf("sleeps %v", s)
 	}
 
+	// Negative: any delay.
+	first := true
+	err = Do(context.Background(), &Options{Clock: newFakeClock(), MaxRetryAfter: -1}, func(context.Context) error {
+		if first {
+			first = false
+			return After(errors.New("busy"), 24*time.Hour)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Errorf("no limit: %v", err)
+	}
 	// Longer than MaxRetryAfter: give up.
 	err = Do(context.Background(), &Options{Clock: newFakeClock(), MaxRetryAfter: time.Minute}, func(context.Context) error {
 		return After(errBoom, time.Hour)

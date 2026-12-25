@@ -128,6 +128,8 @@ func Choose(offered []string, c Credentials, encrypted bool) string
 
 Choose returns the mechanism to use from those the server offers (case\-insensitive), given the credentials, or "" when none fits. encrypted says whether the connection is encrypted (TLS). With a Token it picks OAUTHBEARER, then XOAUTH2; otherwise, with a Username, it picks CRAM\-MD5, PLAIN, then LOGIN. When encrypted is false, only CRAM\-MD5 is considered, as the others send the password or token itself: Choose picks it with a Username and no Token, and returns "" otherwise. The order may change when mechanisms are added.
 
+Experimental: encrypted may move into an options struct, as channel binding will need more than a bool.
+
 <a name="Client"></a>
 ## type Client
 

@@ -419,7 +419,7 @@ func (p *suggestPopup) Paint(pt *Painter) {
 		pad := t.Padding
 		avail := row.W - 2*pad
 		if it.Detail != "" {
-			lay := face.Layout(it.Detail, text.Options{MaxWidth: max(1, avail/2), Truncate: true})
+			lay := face.Layout(it.Detail, text.Options{MaxWidth: max(1, avail/2), Truncate: true, Align: text.AlignLeft})
 			dc := t.TextMuted
 			if i == s.sel {
 				dc = col

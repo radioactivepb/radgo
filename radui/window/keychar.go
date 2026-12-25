@@ -32,3 +32,8 @@ func punctKey(c rune) Key {
 	}
 	return KeyUnknown
 }
+
+// charNames reports whether c, typed by the key at a place a US keyboard
+// gives to place, names that key instead of its place. The 1 key of Czech
+// and Slovak layouts types "+" and is still Key1, its shifted character.
+func charNames(c byte, place Key) bool { return c != '+' || place < Key0 || place > Key9 }

@@ -411,6 +411,17 @@ type Root struct {
 	dialogs map[int]func(window.FileDialogEvent)
 	// clipReads are RequestClipboard's callbacks by ID.
 	clipReads map[int]func(window.ClipboardEvent)
+	// pastes are the widgets' pastes on their way, held the input that
+	// waits for them, and heldDue when that has waited long enough, with
+	// heldWake cancelling the timer for it (pastewait.go).
+	pastes    []*pasteWait
+	held      []heldInput
+	heldDue   time.Time
+	pasteCame time.Time // when a paste that was waited for came
+	heldWake  func()
+	// focusMoves counts the focus moves, less those that held input made
+	// when it was played.
+	focusMoves int
 
 	accessWidgets map[uint32]Widget
 	// The last accessibility tree and its build's bookkeeping.
@@ -1014,6 +1025,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w == r.focus {
 		return
 	}
+	r.focusMoves++
 	// The commit of old's composition runs user code (OnChange), so it
 	// is queued and delivered by release: once the focus has fully
 	// moved, and after the event or tree change this move is part of. A
@@ -1261,6 +1273,7 @@ func (r *Root) forget(w Widget) {
 	if r.focus == w {
 		r.endComposition(w)
 		r.focus = nil
+		r.focusMoves++
 		r.focusLost = true
 	}
 	if r.capture == w {
@@ -1437,6 +1450,7 @@ func (r *Root) drop(e window.DropEvent) {
 			// Its target stays as it is, but no longer scrolls or opens
 			// under it. The host takes no AcceptDrop for it any more.
 			r.late, r.lateTarget = r.over, r.dropTarget
+			r.late.waiting = true
 			if h, ok := r.lateTarget.(dropHolder); ok {
 				d := r.late
 				h.holdDrop(d, r.lateTarget.WidgetBase().ToLocal(p))
@@ -1528,6 +1542,9 @@ func (r *Root) lateDrop(e window.DropEvent, p gfx.Point) {
 func (r *Root) endLate() (free func()) {
 	d, t := r.late, r.lateTarget
 	r.late, r.lateTarget = nil, nil
+	if d != nil {
+		d.waiting = false
+	}
 	free = func() {
 		if h, ok := t.(dropHolder); ok {
 			h.freeDrop(d)
@@ -1884,6 +1901,7 @@ func (r *Root) frameClosed() {
 		rec.ed.stopRecording(false)
 	}
 	r.endDragClosed()
+	r.dropPastes()
 	r.flushCommits()
 	r.runPosted()
 	r.flushCommits() // what a posted function queued
@@ -2140,6 +2158,7 @@ func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
+	r.playHeld()
 	r.syncFocusWithin()
 	r.syncActions()
 	r.syncMenu()
@@ -2559,7 +2578,19 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // from a handler), the composed text is committed into it and its
 // OnChange is called when Handle is about to return, after the
 // handler, not inside it. Outside Handle the commit is immediate.
+//
+// While a text widget's paste is on its way from another program
+// (Linux), input waits for it, at most 2 seconds: Handle returns at once
+// and the widgets get it after the paste.
 func (r *Root) Handle(ev window.Event) {
+	if r.holdsInput(ev) {
+		return
+	}
+	r.handle(ev)
+	r.playHeld()
+}
+
+func (r *Root) handle(ev window.Event) {
 	// A focus move during the event (a click, Tab) queues the old
 	// field's commit; it is delivered when the event has been handled,
 	// so its OnChange can't remove a widget the event is still on its
@@ -3357,7 +3388,10 @@ func (r *Root) scrollEnd(p gfx.Point, e window.ScrollEvent) {
 	r.bubble(w, PointerEvent{Kind: PointerScrollEnd, Pos: p, Precise: true, Time: e.Time, Momentum: e.Momentum})
 }
 
-func (r *Root) key(e *KeyEvent) {
+func (r *Root) key(e *KeyEvent) { r.keyTo(r.focus, e) }
+
+// keyTo handles a key that was pressed with the focus on f.
+func (r *Root) keyTo(f Widget, e *KeyEvent) {
 	if e.Pressed {
 		r.hideTooltip()
 		defer r.showTyping()()
@@ -3373,18 +3407,18 @@ func (r *Root) key(e *KeyEvent) {
 		return
 	}
 	if !e.Pressed {
-		r.sendKey(e)
+		r.sendKey(f, e)
 		// The release of a press that was sent again (below) is too.
 		if k, ok := r.navKeys[e.Key]; ok {
 			delete(r.navKeys, e.Key)
-			r.sendKey(e.asNav(k))
+			r.sendKey(f, e.asNav(k))
 		}
 		return
 	}
 	if !e.Repeat {
 		delete(r.navKeys, e.Key)
 	}
-	if r.sendKey(e) {
+	if r.sendKey(f, e) {
 		return
 	}
 	// A keypad key that navigates and that nothing used comes again as
@@ -3394,7 +3428,7 @@ func (r *Root) key(e *KeyEvent) {
 			r.navKeys = map[window.Key]window.Key{}
 		}
 		r.navKeys[e.Key] = n.Key
-		r.sendKey(n)
+		r.sendKey(f, n)
 		return // none of the keys below is a navigation key
 	}
 	switch {
@@ -3403,6 +3437,10 @@ func (r *Root) key(e *KeyEvent) {
 	case e.Key == window.KeyMenu && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0,
 		e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == window.ModShift:
 		r.keyContextMenu()
+	case e.Key == window.KeyF10 && e.Mods&^(window.ModCapsLock|window.ModNumLock) == 0:
+		if !r.modalOpen() {
+			openMenuBar(r.content)
+		}
 	case e.Key == window.KeyEscape:
 		// The top layer that takes the keyboard; never one below a
 		// modal layer.
@@ -3422,10 +3460,10 @@ func (r *Root) key(e *KeyEvent) {
 	}
 }
 
-// sendKey offers e to the focused widget and its ancestors and, for a
+// sendKey offers e to f, which had the focus, and its ancestors and, for a
 // press, to OnKey and the shortcuts, and reports whether one used it.
-func (r *Root) sendKey(e *KeyEvent) bool {
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+func (r *Root) sendKey(f Widget, e *KeyEvent) bool {
+	for w := f; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {
 			return true
 		}
@@ -3482,10 +3520,12 @@ func (r *Root) keyContextMenu() {
 	}
 }
 
-func (r *Root) textInput(s string) {
+func (r *Root) textInput(s string) { r.textTo(r.focus, s) }
+
+func (r *Root) textTo(f Widget, s string) {
 	defer r.showTyping()()
 	e := &TextEvent{Text: s}
-	for w := r.focus; w != nil; w = w.WidgetBase().parent {
+	for w := f; w != nil; w = w.WidgetBase().parent {
 		if w.Event(e) {
 			return
 		}

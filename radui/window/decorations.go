@@ -21,7 +21,8 @@ type decorationsBackend interface {
 // Experimental: new in 0.6.
 type TitleBarEvent struct {
 	// Window is the window the event concerns; Custom is what its
-	// CustomTitleBar reports now.
+	// CustomTitleBar has changed to. After several changes in one go only
+	// the last event tells how it is now.
 	Window *Window
 	Custom bool
 }

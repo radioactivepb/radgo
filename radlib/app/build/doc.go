@@ -86,7 +86,8 @@
 // linked into the programs, for the packages to ship.
 // [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
-// build.go.
+// build.go. Of two of them that would write one file, the one made later
+// fails when it is to run.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of

@@ -621,7 +621,7 @@ func TestErrors(t *testing.T) {
 	nan := math.NaN()
 	for i, o := range []Options{
 		{Sheet: -1}, {Sheet: 2}, {Sheet: 1}, {Width: -1}, {Height: nan}, {Scale: math.Inf(1)}, {DPI: -5}, {Margin: nan},
-		{MinWidth: -1}, {LinetypeScale: nan}, {Width: 1e9, Height: 1e9}, {View: View{Scale: 1}}, {View: View{Scale: nan, Width: 1, Height: 1}},
+		{MinWidth: -1}, {LinetypeScale: nan}, {View: View{Scale: 1}}, {View: View{Scale: nan, Width: 1, Height: 1}},
 	} {
 		if _, err := Image(bg, d, &o); !errors.Is(err, ErrOption) {
 			t.Errorf("%d: %v", i, err)
@@ -629,6 +629,13 @@ func TestErrors(t *testing.T) {
 	}
 	if _, err := Image(bg, d, &Options{Width: 1e5, Height: 1e5}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("a huge picture: %v", err)
+	}
+	huge := &Options{Width: 1e9, Height: 1e9}
+	if _, err := Image(bg, d, huge); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("a picture too large for a View: %v", err)
+	}
+	if _, err := Fit(bg, d, huge); !errors.Is(err, ErrOption) {
+		t.Errorf("a View too large: %v", err)
 	}
 	ctx, cancel := context.WithCancel(bg)
 	cancel()

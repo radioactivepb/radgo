@@ -290,6 +290,8 @@ type Screen struct {
 	progressSeen bool
 	pointerShape string
 	pointerStack []string
+	otherPointer string // those of the screen not shown
+	otherStack   []string
 	userVars     map[string]string
 
 	cursorDef  cursorLook // configured cursor (SetCursorDefault)
@@ -421,6 +423,7 @@ func (s *Screen) reset() {
 		s.progress, s.progressSeen = Progress{}, true
 	}
 	s.pointerShape, s.pointerStack = "", nil
+	s.otherPointer, s.otherStack = "", nil
 	s.dirty = make([]bool, s.rows)
 	for _, b := range []*buffer{s.primary, s.alt} {
 		b.saved = cursor{}

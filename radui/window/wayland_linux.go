@@ -255,6 +255,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 	// already, by a Roundtrip or by another window's BeginFrame: then
 	// nothing more will come to end the wait.
 	b.pollRender()
+	b.dropsDone() // and so may the wake for it
 	if len(b.app.queue) > 0 || b.app.frameDue() {
 		timeout = 0
 	}
@@ -277,6 +278,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		b.app.takePosted()
 		b.tickRepeat()
 		b.pollRender()
+		b.dropsDone()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || b.app.nothingToWaitFor() {
 			return nil
 		}
@@ -373,7 +375,7 @@ type wlWindow struct {
 	csd                                     bool
 	frame                                   wlFrame // wlframe_linux.go
 	maximized, fullscreen, tiled, activated bool
-	suspended                               bool
+	suspended, resizing                     bool
 	hover, press                            decoPart
 	inContent                               bool
 	grab                                    int          // buttons held that went down over the content
@@ -474,7 +476,7 @@ func (ww *wlWindow) makeToplevel(title string) error {
 	}
 	ww.top.OnConfigure = func(width, height int32, states []uint32) {
 		ww.pendW, ww.pendH = int(width), int(height)
-		ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.suspended = false, false, false, false, false
+		ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.suspended, ww.resizing = false, false, false, false, false, false
 		for _, st := range states {
 			switch st {
 			case wayland.StateMaximized:
@@ -485,6 +487,8 @@ func (ww *wlWindow) makeToplevel(title string) error {
 				ww.activated = true
 			case wayland.StateSuspended:
 				ww.suspended = true
+			case wayland.StateResizing:
+				ww.resizing = true
 			case wayland.StateTiledLeft, wayland.StateTiledRight, wayland.StateTiledTop, wayland.StateTiledBot:
 				ww.tiled = true
 			}
@@ -562,6 +566,8 @@ func (ww *wlWindow) applyConfigure() {
 	ww.applyFrame()
 	if first && ww.ownSessionSize() || ww.frameLeftOther() {
 		nw, nh = ww.ownSize(first)
+	} else if ww.holdSize() {
+		// The title bar has just come or gone.
 	} else if ww.keepSetSize() {
 		// The compositor repeats the size of its last configure while
 		// the window floats; SetSize has replaced it.
@@ -827,6 +833,9 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	}
 	if err := s.Commit(); err != nil {
 		return err
+	}
+	if ww.frame.settle == frameDraws {
+		ww.awaitSettled()
 	}
 	if !ww.mapped {
 		ww.mapped = true

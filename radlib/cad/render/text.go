@@ -88,7 +88,10 @@ func (p *plotter) text(e *drawing.Text) {
 	if !ok {
 		return
 	}
-	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle))
+	letters, width := p.o.Fonts.layout(e.Value, p.st.textStyle(e.TextStyle), p.check)
+	if p.err != nil {
+		return
+	}
 	pl, ok := placeText(e, width)
 	if !ok {
 		return
@@ -104,9 +107,7 @@ func (p *plotter) text(e *drawing.Text) {
 		return r
 	}
 	if p.measure != nil {
-		r := around(0, width, -descent, 1)
-		p.measure.add(r.min)
-		p.measure.add(r.max)
+		p.note(around(0, width, -descent, 1))
 		return
 	}
 	line := brush{color: k.color, width: p.minWidth}

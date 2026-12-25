@@ -278,6 +278,8 @@ type Screen struct {
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
 	textSizing        bool           // Options.TextSizing
+	editorWidth       func(rune) int // Options.LineEditorWidth
+	atEditor          bool           // OSC 133 A has come, and no C since
 	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
 	keepRefs          bool           // ids are not to be reclaimed now
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
@@ -374,7 +376,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	}
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
-		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
+		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing, editorWidth: o.LineEditorWidth}
 	s.wait.onResume = o.OnResume
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes
@@ -420,7 +422,7 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.edit = editRows{}
-	s.outputState, s.cmdEvents = 0, nil
+	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {

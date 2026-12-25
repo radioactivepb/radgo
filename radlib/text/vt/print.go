@@ -37,7 +37,7 @@ func (s *Screen) print(r rune) {
 	// without asking; everything else may belong to the cell before it.
 	if r >= 0x7f || s.gb != segment.GraphemePlain {
 		if r >= 0x7f {
-			w = uw.Rune(r)
+			w = s.width(r)
 		}
 		if s.cluster(r, w) {
 			return
@@ -90,6 +90,16 @@ put:
 		s.cur.x += w
 		s.lastAtEdge = false
 	}
+}
+
+// width is how many cells r takes, as the program that prints it counts.
+func (s *Screen) width(r rune) int {
+	if s.editorWidth != nil && s.atEditor && !s.modes.GraphemeCluster && s.buf == s.primary {
+		if w := s.editorWidth(r); w >= 0 && w <= 2 {
+			return w
+		}
+	}
+	return uw.Rune(r)
 }
 
 // printASCII prints a run of printable ASCII. Cells are written a row at a

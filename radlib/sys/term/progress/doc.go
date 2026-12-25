@@ -30,8 +30,9 @@
 // are cut, and when there are more bars than rows, the rest are
 // counted on one line. It follows resizes: the bars are drawn again
 // once the size has stopped changing for 0.3 seconds, and until then
-// they stand still (Writer output and bars that end do not wait for
-// that). A window made too short, or so narrow that the bars wrap to
+// they stand still. Writer output and bars that end wait for that too,
+// for up to three seconds: written while the size changes, they could
+// erase a line above the bars. A window made too short, or so narrow that the bars wrap to
 // more rows than it has, scrolls the top bars off, where they cannot
 // be drawn again. The bars then stand still for up to three seconds,
 // and are drawn again, all of them once, if the window has room again

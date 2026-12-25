@@ -1282,11 +1282,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*SegmentedControl) Overflows() bool](<#SegmentedControl.Overflows>)
   - [func (s \*SegmentedControl) Paint(p \*Painter)](<#SegmentedControl.Paint>)
   - [func (s \*SegmentedControl) PaintsHover() bool](<#SegmentedControl.PaintsHover>)
-  - [func (s \*SegmentedControl) SegmentDisabled(i int) bool](<#SegmentedControl.SegmentDisabled>)
   - [func (s \*SegmentedControl) SegmentLabel(i int) string](<#SegmentedControl.SegmentLabel>)
   - [func (s \*SegmentedControl) Select(i int)](<#SegmentedControl.Select>)
   - [func (s \*SegmentedControl) Selected() int](<#SegmentedControl.Selected>)
-  - [func (s \*SegmentedControl) SetSegmentDisabled(i int, disabled bool)](<#SegmentedControl.SetSegmentDisabled>)
   - [func (s \*SegmentedControl) SetSegmentIcon(i int, ic Icon)](<#SegmentedControl.SetSegmentIcon>)
   - [func (s \*SegmentedControl) SetSegmentLabel(i int, label string)](<#SegmentedControl.SetSegmentLabel>)
   - [func (s \*SegmentedControl) ThemeChanged()](<#SegmentedControl.ThemeChanged>)
@@ -10610,13 +10608,6 @@ type Flex struct {
     // corners of radius Radius.
     Background gfx.Color
     Radius     float64
-    // BorderColor, if not transparent, outlines the container, with
-    // corners of radius Radius. BorderWidth is the line's width in
-    // logical pixels; 0 means the theme's BorderWidth. The border is
-    // drawn inside the edges and under the children, and takes no room:
-    // keep Padding at least as wide so children do not cover it.
-    BorderColor gfx.Color
-    BorderWidth float64
     // Wrap, when set and the main axis is bounded, starts a new line (a
     // new column, for a vertical Flex) whenever the next child would
     // not fit, CSS flex-wrap style. Lines are Gap apart and stacked
@@ -18320,9 +18311,7 @@ All segments are as wide as the widest, so the control's natural width is that t
 
 Mouse and touch: a press on a segment selects it. Keyboard: the control is one Tab stop; Left and Right (mirrored in a right\-to\-left layout) select the previous and next segment, without wrapping, and Home and End the first and last. Each change made by the user calls OnChange; Select does not. A disabled control does nothing.
 
-SetSegmentDisabled turns single segments off, for a choice that is not there at the moment: the user cannot select one, and the arrow, Home and End keys pass over it.
-
-Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label. A disabled segment's button is there too, marked disabled.
+Assistive technologies see a group (named by Base.Label, which a segmented control should have, such as "Theme") of radio buttons, one per segment, named by the segment's label.
 
 Make one with NewSegmentedControl; a SegmentedControl literal is not focusable and has no segments.
 
@@ -18476,15 +18465,6 @@ func (s *SegmentedControl) PaintsHover() bool
 
 PaintsHover reports that the control paints its hover state.
 
-<a name="SegmentedControl.SegmentDisabled"></a>
-### func (\*SegmentedControl) SegmentDisabled
-
-```go
-func (s *SegmentedControl) SegmentDisabled(i int) bool
-```
-
-SegmentDisabled reports whether SetSegmentDisabled has disabled segment i. It panics if i is out of range.
-
 <a name="SegmentedControl.SegmentLabel"></a>
 ### func (\*SegmentedControl) SegmentLabel
 
@@ -18511,15 +18491,6 @@ func (s *SegmentedControl) Selected() int
 ```
 
 Selected returns the index of the selected segment, or \-1 when there are no segments or Select(\-1) cleared the selection.
-
-<a name="SegmentedControl.SetSegmentDisabled"></a>
-### func (\*SegmentedControl) SetSegmentDisabled
-
-```go
-func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool)
-```
-
-SetSegmentDisabled says whether the user is kept from selecting segment i, which is then drawn muted. Select and a bound value can still select it, and disabling the selected segment leaves it selected. It panics if i is out of range.
 
 <a name="SegmentedControl.SetSegmentIcon"></a>
 ### func (\*SegmentedControl) SetSegmentIcon
@@ -20484,8 +20455,7 @@ type Suggestion struct {
     // folder, an emoji's name, a person's address).
     Detail string
     // Insert is what picking the suggestion puts in the field; empty
-    // means Text. See TextField.OnSuggestion for a field that takes
-    // nothing.
+    // means Text.
     Insert string
     // Start and End are the byte range of the field's text that Insert
     // replaces, such as the word at the caret for a mention or a tag.
@@ -22662,17 +22632,6 @@ type TextField struct {
     // suggestion is its active descendant. It is ignored in a password
     // field. New in 0.3.
     Suggest func(text string, caret int) []Suggestion
-    // OnSuggestion, if set, is called when the user picks a suggestion
-    // of Suggest's list, by a click, Enter or a screen reader, with the
-    // Suggestion as Suggest returned it, after the list has closed and
-    // before the field changes. It reports whether the field takes the
-    // text: true puts it in as without OnSuggestion (OnChange follows),
-    // false leaves the text and caret alone and calls no OnChange, such
-    // as for a search field whose results jump to a place. A field that
-    // leaves its text alone has no use for Suggestion.Insert, which can
-    // then carry a key that tells apart results with the same Text.
-    // Typing and SetText do not call it.
-    OnSuggestion func(s Suggestion) (insert bool)
     // contains filtered or unexported fields
 }
 ```
@@ -23826,7 +23785,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right-to-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

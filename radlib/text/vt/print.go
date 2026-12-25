@@ -23,8 +23,70 @@ func (s *Screen) textBegins(r rune) {
 	}
 }
 
+// aloneWidth returns the width of r if it is in one of the common blocks
+// whose every character is one of its own, whatever ordinary character is
+// before it (it leaves the cluster state at GraphemePlain), and 0 for
+// everything else. It is what the tables say, without looking.
+func aloneWidth(r rune) int {
+	switch {
+	case r >= 0xc0 && r <= 0x2ff, // Latin, IPA
+		r >= 0x400 && r <= 0x482,   // Cyrillic
+		r >= 0x2500 && r <= 0x259f, // box drawing, blocks
+		r >= 0x2800 && r <= 0x28ff, // Braille patterns
+		r >= 0xe0a0 && r <= 0xe0d7: // private use: Powerline
+		return 1
+	case r >= 0x3041 && r <= 0x3096, // Hiragana
+		r >= 0x30a0 && r <= 0x30ff, // Katakana
+		r >= 0x4e00 && r <= 0x9fff: // CJK ideographs
+		return 2
+	}
+	return 0
+}
+
+// printAlone is print for the usual case: a character aloneWidth knows, in
+// a row that has room for it, with no mode on that changes how it goes in.
+// It returns false, with nothing done, for any other.
+func (s *Screen) printAlone(r rune) bool {
+	if s.gb != segment.GraphemePlain || s.insert || s.cur.wrapNext || s.cur.ss != 0 || s.sized.any || s.editorWidth != nil && s.atEditor {
+		return false
+	}
+	w := aloneWidth(r)
+	x, edge := s.cur.x, s.edge()
+	if w == 0 || x+w-1 > edge {
+		return false
+	}
+	line := s.buf.lines[s.cur.y]
+	// Wide characters that lose a half to this one.
+	if line[x].Width == 0 && x > 0 && line[x-1].Width == 2 {
+		line[x-1] = blank(line[x-1].Style)
+	}
+	if e := x + w - 1; line[e].Width == 2 && e+1 < s.cols {
+		line[e+1] = blank(line[e].Style)
+	}
+	c := &line[x]
+	c.Rune, c.Width, c.Wrapped, c.Link, c.Style = r, uint8(w), false, s.cur.link, s.cur.style
+	if w == 2 {
+		c = &line[x+1]
+		c.Rune, c.Width, c.Wrapped, c.Link, c.Style = 0, 0, false, s.cur.link, s.cur.style
+	}
+	s.dirty[s.cur.y] = true
+	s.lastRune, s.lastCell = r, r
+	if x+w > edge {
+		s.cur.x = edge
+		s.cur.wrapNext = s.autowrap
+		s.lastAtEdge = true
+	} else {
+		s.cur.x = x + w
+		s.lastAtEdge = false
+	}
+	return true
+}
+
 func (s *Screen) print(r rune) {
 	s.textBegins(r)
+	if fastPath && s.printAlone(r) {
+		return
+	}
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -37,7 +99,7 @@ func (s *Screen) print(r rune) {
 	// without asking; everything else may belong to the cell before it.
 	if r >= 0x7f || s.gb != segment.GraphemePlain {
 		if r >= 0x7f {
-			w = uw.Rune(r)
+			w = s.width(r)
 		}
 		if s.cluster(r, w) {
 			return
@@ -90,6 +152,16 @@ put:
 		s.cur.x += w
 		s.lastAtEdge = false
 	}
+}
+
+// width is how many cells r takes, as the program that prints it counts.
+func (s *Screen) width(r rune) int {
+	if s.editorWidth != nil && s.atEditor && !s.modes.GraphemeCluster && s.buf == s.primary {
+		if w := s.editorWidth(r); w >= 0 && w <= 2 {
+			return w
+		}
+	}
+	return uw.Rune(r)
 }
 
 // printASCII prints a run of printable ASCII. Cells are written a row at a

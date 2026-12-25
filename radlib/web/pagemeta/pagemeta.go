@@ -27,9 +27,9 @@
 //
 // Pages are hostile input. Parse and Fetch read at most
 // Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the
-// first <body start tag, so a large page costs at most that much; a
-// head cut off by the limit still gives what came before the cut. The
-// HTML is parsed by web/html, which bounds its own work. Every list in
+// first <body start tag outside a <template>, so a large page costs at
+// most that much; a head cut off by the limit still gives what came
+// before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in
 // a Page holds at most MaxItems entries and every icon at most MaxItems
 // sizes; text values are cut to MaxText bytes. Fetch reads a web app
 // manifest only when Options.FollowManifest is set, at most
@@ -55,7 +55,8 @@
 // URLs are resolved as browsers resolve them (the URL Standard, see
 // net/url in this module) against the first <base href>, so they come
 // out in that standard's form ("https://example.com/", not
-// "HTTPS://Example.com:443"). Only http, https and data URLs are kept.
+// "HTTPS://Example.com:443"). Only http and https URLs are kept, and,
+// for icons and images, data URLs.
 //
 // Icons come from <link rel=icon> (including "shortcut icon"),
 // apple-touch-icon and apple-touch-icon-precomposed, in document order,
@@ -341,7 +342,7 @@ func (c *collector) meta(n *html.Node) {
 		setOnce(&p.TwitterCard, val)
 	case "twitter:image", "twitter:image:src":
 		if c.twImage.URL == "" {
-			c.twImage.URL = c.resolve(val)
+			c.twImage.URL = c.resolveImage(val)
 		}
 	case "twitter:image:alt":
 		setOnce(&c.twImage.Alt, val)
@@ -354,11 +355,11 @@ func (c *collector) meta(n *html.Node) {
 	case "twitter:player:height":
 		setInt(&c.twPlayer.Height, val)
 	case "og:image", "og:image:url", "og:video", "og:video:url":
-		list := &p.Images
+		list, resolve := &p.Images, c.resolveImage
 		if strings.HasPrefix(key, "og:video") {
-			list = &p.Videos
+			list, resolve = &p.Videos, c.resolve
 		}
-		u := c.resolve(val)
+		u := resolve(val)
 		s := c.secure(key)
 		// og:image:url repeating og:image names the same image.
 		if c.cur != nil && u != "" && (u == c.cur.URL || u == s.of) && len(*list) > 0 && c.cur == &(*list)[len(*list)-1] {
@@ -471,13 +472,17 @@ func (c *collector) link(n *html.Node) {
 	if !(isIcon || isApple || isCanon || isManifest || feed || oembed) {
 		return // a style sheet or the like: nothing to resolve
 	}
-	u := c.resolve(href)
+	resolve := c.resolve
+	if isIcon || isApple {
+		resolve = c.resolveImage
+	}
+	u := resolve(href)
 	if u == "" {
 		return
 	}
 	switch {
 	case isIcon || isApple:
-		ic := Icon{URL: u, Rel: "icon", Type: typ}
+		ic := Icon{URL: u, Rel: "icon", Type: clean(typ)}
 		if !isIcon {
 			ic.Rel = "apple-touch-icon"
 		}
@@ -502,9 +507,18 @@ func (c *collector) link(n *html.Node) {
 }
 
 // resolve makes ref absolute against the base, as a browser does (the
-// URL Standard), and keeps only http, https and data URLs (and relative
-// ones when there is no base).
+// URL Standard), and keeps only http and https URLs (and relative ones
+// when there is no base).
 func (c *collector) resolve(ref string) string {
+	if u := c.resolveImage(ref); !strings.HasPrefix(u, "data:") {
+		return u
+	}
+	return ""
+}
+
+// resolveImage is resolve for icons and images, which may also be data
+// URLs.
+func (c *collector) resolveImage(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return ""

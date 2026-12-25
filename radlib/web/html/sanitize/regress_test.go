@@ -85,3 +85,30 @@ func TestSanitizeLongBaseIsBounded(t *testing.T) {
 		t.Errorf("the first link was not resolved: %.100s", out)
 	}
 }
+
+// A newline that starts the text of a pre or listing is written twice,
+// as parsing drops one: the output is stable and the newlines stay.
+func TestSanitizeKeepsLeadingNewlinesInPre(t *testing.T) {
+	ugc := UGC()
+	ugc.LinkRel = nil
+	listing := &Policy{Elements: map[string][]string{"listing": nil, "pre": nil}}
+	for _, c := range []struct {
+		p        *Policy
+		in, want string
+	}{
+		{ugc, "<h1>T</h1><p><a href=https://a/>l</a></p><pre>\n\n\n\n\n\ncode</pre>",
+			"<h1>T</h1><p><a href=\"https://a/\">l</a></p><pre>\n\n\n\n\n\ncode</pre>"},
+		{ugc, "<pre>\n\ncode</pre>", "<pre>\n\ncode</pre>"},
+		{ugc, "<pre>\ncode</pre>", "<pre>code</pre>"},
+		{ugc, "<pre>&#10;code</pre>", "<pre>code</pre>"},
+		{ugc, "<pre>&#13;code</pre>", "<pre>\n\ncode</pre>"},
+		{ugc, "<pre><!---->\ncode</pre>", "<pre>\n\ncode</pre>"},
+		{ugc, "<pre><x>\ncode</x></pre>", "<pre>\n\ncode</pre>"},
+		{ugc, "<pre><b>\ncode</b></pre>", "<pre><b>\ncode</b></pre>"},
+		{listing, "<listing>\n\n\n\n\n\n\ncode</listing>", "<listing>\n\n\n\n\n\n\ncode</listing>"},
+	} {
+		if got := sanitizeMust(t, c.p, c.in); got != c.want {
+			t.Errorf("%q -> %q, want %q", c.in, got, c.want)
+		}
+	}
+}

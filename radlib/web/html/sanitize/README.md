@@ -45,7 +45,7 @@ Allowing id or name lets content shadow globals of the page it is shown in (DOM 
 
 ### Mutation XSS
 
-Serialized HTML does not always parse back to the tree it came from: a div inside a p, table content outside a cell, or text that looks like markup inside raw\-text elements. Sanitize therefore re\-parses its own output and sanitizes it again until nothing changes, so the returned string parses, as the contents of a body element, to exactly the tree that was checked. "Parses" means by the HTML Standard. A browser that lags it may nest the same elements differently (Chrome 159 does around \<search\>, which no preset allows), but every element and attribute it builds is one that was checked. Output placed in other contexts (inside a table, a raw\-text element or an attribute) is not covered.
+Serialized HTML does not always parse back to the tree it came from: a div inside a p, table content outside a cell, or text that looks like markup inside raw\-text elements. Sanitize therefore re\-parses its own output and sanitizes it again until nothing changes, so the returned string parses, as the contents of a body element, to exactly the tree that was checked. (The HTML serialization drops a newline that starts a pre or listing; Sanitize writes a second one so that it stays.) "Parses" means by the HTML Standard. A browser that lags it may nest the same elements differently (Chrome 159 does around \<search\>, which no preset allows), but every element and attribute it builds is one that was checked. Output placed in other contexts (inside a table, a raw\-text element or an attribute) is not covered.
 
 ### Plain text
 
@@ -317,7 +317,7 @@ UGC returns a policy for user\-generated documents such as feed content, show no
 func (p *Policy) ParseFragment(s string) ([]*html.Node, error)
 ```
 
-ParseFragment sanitizes s like Sanitize and returns the result as detached nodes, parsed as the children of a body element. Rendering them in order gives exactly the string Sanitize returns.
+ParseFragment sanitizes s like Sanitize and returns the result as detached nodes, parsed as the children of a body element. Rendering them in order gives the string Sanitize returns, with one exception: the HTML serialization does not put back the newline that parsing drops at the start of a pre or listing, so a rendering of text that begins with one loses it. Use Sanitize when a string is wanted.
 
 <a name="Policy.Sanitize"></a>
 ### func (\*Policy) Sanitize
@@ -326,7 +326,9 @@ ParseFragment sanitizes s like Sanitize and returns the result as detached nodes
 func (p *Policy) Sanitize(s string) (string, error)
 ```
 
-Sanitize parses s as an HTML fragment (the contents of a body element, as innerHTML does), removes everything the policy does not allow and returns the serialized result. The result is a fixed point: parsing it as a body fragment and serializing again gives the same string, and sanitizing it again changes nothing. It returns ErrTooLarge when s is over MaxBytes or holds more than MaxNodes nodes.
+Sanitize parses s as an HTML fragment (the contents of a body element, as innerHTML does), removes everything the policy does not allow and returns the serialized result. The result is a fixed point: sanitizing it again changes nothing, and parsing it as a body fragment gives the tree that was checked. It returns ErrTooLarge when s is over MaxBytes or holds more than MaxNodes nodes.
+
+Where the text of a pre or listing element starts with a newline, the result has one more, because parsing drops the first.
 
 <a name="Policy.SanitizeNodes"></a>
 ### func (\*Policy) SanitizeNodes

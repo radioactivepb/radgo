@@ -29,7 +29,7 @@ for _, f := range page.Feeds {
 
 ### Untrusted pages
 
-Pages are hostile input. Parse and Fetch read at most Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the first \<body start tag, so a large page costs at most that much; a head cut off by the limit still gives what came before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in a Page holds at most MaxItems entries and every icon at most MaxItems sizes; text values are cut to MaxText bytes. Fetch reads a web app manifest only when Options.FollowManifest is set, at most DefaultMaxManifestBytes of it. A page with a very long base URL and thousands of links has only the first of them resolved.
+Pages are hostile input. Parse and Fetch read at most Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the first \<body start tag outside a \<template\>, so a large page costs at most that much; a head cut off by the limit still gives what came before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in a Page holds at most MaxItems entries and every icon at most MaxItems sizes; text values are cut to MaxText bytes. Fetch reads a web app manifest only when Options.FollowManifest is set, at most DefaultMaxManifestBytes of it. A page with a very long base URL and thousands of links has only the first of them resolved.
 
 Parse and Fetch stop at the body because metadata belongs in the head. A few sites put some in the body all the same; to read that too, parse the whole page with web/html and call FromDocument.
 
@@ -37,7 +37,7 @@ Parse and Fetch stop at the body because metadata belongs in the head. A few sit
 
 Title is og:title, then twitter:title, then \<title\>. Description is og:description, then twitter:description, then \<meta name=description\>. SiteName is og:site\_name, then \<meta name=application\-name\>. Canonical is \<link rel=canonical\>, then og:url. Of a tag written twice the first wins, as the Open Graph protocol asks. Meta keys are read from the property attribute, then the name attribute, so the common \<meta name="og:title"\> mistake still works; a twitter: tag without content is read from value. og:image:secure\_url replaces the URL of its image, whether the site writes it after the image or before.
 
-URLs are resolved as browsers resolve them (the URL Standard, see net/url in this module) against the first \<base href\>, so they come out in that standard's form ("https://example.com/", not "HTTPS://Example.com:443"). Only http, https and data URLs are kept.
+URLs are resolved as browsers resolve them (the URL Standard, see net/url in this module) against the first \<base href\>, so they come out in that standard's form ("https://example.com/", not "HTTPS://Example.com:443"). Only http and https URLs are kept, and, for icons and images, data URLs.
 
 Icons come from \<link rel=icon\> (including "shortcut icon"), apple\-touch\-icon and apple\-touch\-icon\-precomposed, in document order, then from the manifest when one was read. When the page declares no rel=icon link, /favicon.ico at the page's origin is added last, as browsers do. mask\-icon (Safari's monochrome pinned\-tab icon) is not collected.
 
@@ -172,9 +172,9 @@ Options configures Parse and Fetch. A nil \*Options means the zero value.
 ```go
 type Options struct {
     // MaxBytes caps how much of the page is read, in bytes; reading
-    // also stops at the first <body start tag. Zero means
-    // DefaultMaxBytes; a negative value means no limit. A page cut off
-    // by the limit is not an error.
+    // also stops at the first <body start tag outside a <template>.
+    // Zero means DefaultMaxBytes; a negative value means no limit. A
+    // page cut off by the limit is not an error.
     MaxBytes int64
     // Encoding is the page's character encoding from the transport
     // layer (the Content-Type charset). Parse uses it; Fetch sets it
@@ -313,7 +313,7 @@ FromDocument reads the metadata from a parsed document. pageURL is the page's UR
 func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error)
 ```
 
-Parse reads the head of a page from r and returns its metadata. pageURL resolves relative URLs, as for FromDocument (nil is allowed). It reads at most Options.MaxBytes and stops at the first \<body start tag; only read errors are returned.
+Parse reads the head of a page from r and returns its metadata. pageURL resolves relative URLs, as for FromDocument (nil is allowed). It reads at most Options.MaxBytes and stops at the first \<body start tag outside a \<template\>; only read errors are returned.
 
 <details><summary>Example</summary>
 <p>

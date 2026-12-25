@@ -39,7 +39,8 @@
 // ErrUnavailable. A deadline on the context replaces the bound, longer
 // or shorter.
 //
-// Clicks on the notification's body arrive as the action DefaultAction.
+// Clicks on the notification's body arrive as the action DefaultAction
+// (not on macOS outside an .app bundle).
 // Which features show depends on the notification server: some ignore
 // actions, images, sounds or urgency, and Capabilities lists what the
 // server says it supports.
@@ -73,6 +74,29 @@
 // first 2 seconds after New, Send may wait that long for macOS's reply.
 // A bundled program that macOS refuses does not fall back to
 // AppleScript.
+//
+// In an .app bundle a click on the notification arrives as DefaultAction
+// and one on a button as its action, each followed by a close with
+// ClosedDismissed. A click on the notification brings the program to the
+// front; one on a button does not, so raise the window for it if it
+// should. Where macOS shows the buttons is up to the user's choice of
+// banners or alerts: they may be behind a menu. macOS does not tell when
+// a notification times out, or is dismissed without a click. Clicks need
+// a program whose main thread runs an event loop, as one with a window
+// does. Clicks on notifications of an earlier run, or of a Notifier that
+// is closed, are not reported.
+//
+// macOS shows no banner for the program in front unless the program asks
+// for it. The Notifier does, so notifications show then too, as on the
+// other systems.
+//
+// For all this New sets the delegate of the program's
+// UNUserNotificationCenter, and the last Close takes it away. A program
+// that has set a delegate of its own keeps it: clicks go there, none to
+// Events, and notifications show without buttons.
+//
+// Outside a bundle, with AppleScript, no clicks are reported and no
+// buttons shown.
 //
 // # Windows
 //
@@ -212,8 +236,8 @@ import (
 
 // DefaultAction is the action ID of a click on the notification itself
 // rather than on a button. Include an Action with this ID (its label is
-// usually not shown) to be told about such clicks; macOS and the portal
-// always report them.
+// usually not shown) to be told about such clicks on every system; the
+// portal, Windows and, in an .app bundle, macOS report them without it.
 const DefaultAction = "default"
 
 // Urgency is how important a notification is. Servers may show critical

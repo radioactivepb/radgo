@@ -86,7 +86,7 @@ func runBundleChild(out string) {
 		}
 	default:
 	}
-	ac, err := m.add("direct", &msg)
+	ac, err := m.add("direct", &msg, "")
 	var e *nsError
 	if err == nil {
 		e, err = await(ctx, ac)

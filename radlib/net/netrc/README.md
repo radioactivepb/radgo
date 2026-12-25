@@ -16,7 +16,7 @@ machine ftp.example.org login bob password "two words" account dept
 default login anonymous password guest
 ```
 
-[Find](<#Find>) returns the first "machine" entry whose name equals the host (ASCII case\-insensitively), or else the "default" entry, as curl does. [Lookup](<#Lookup>) does the same on a file, by default \$NETRC or \~/.netrc (and \~/\_netrc on Windows only).
+[Find](<#Find>) reads the file as curl 8.23 does. It returns the first entry that applies to the host and gives a login or a password: a "machine" entry whose name equals the host (ASCII letters in either case), or a "default" entry, which applies to every host. So "default" belongs after the machines: one before them hides them. [Lookup](<#Lookup>) does the same on a file, by default \$NETRC or \~/.netrc (and \~/\_netrc on Windows only).
 
 ```
 e, ok, err := netrc.Lookup("example.com", nil)
@@ -28,15 +28,17 @@ if ok {
 }
 ```
 
-Tokens may be double\-quoted, as curl 7.84 and later read them: inside quotes white space is kept, and a backslash escapes the next byte (\\n, \\r and \\t stand for newline, carriage return and tab). A quoted token ends with its line at the latest. A "\#" at the start of an unquoted token comments out the rest of the line, except in a value (the token after "login", say) on its keyword's line: there it is part of the value. A value may be on a later line than its keyword, but a line that starts with an unquoted "machine", "default" or "macdef" never holds one, so a keyword without a value takes nothing from the next entry. A "macdef name" token starts a macro definition, which runs to the next blank line and is skipped. Unknown tokens are ignored.
+Keywords are read in any case. A keyword or a value may be double\-quoted: inside quotes white space is kept, and a backslash makes the next byte stand for itself (\\n, \\r and \\t stand for newline, carriage return and tab). A quoted token is never a keyword, and one that does not end on its line makes the file broken, as for curl. A "\#" that stands where a keyword may comments out the rest of its line; in a value on its keyword's line it is part of the value. (curl 8.23 reads a comment that follows other tokens on a line as tokens.) A value may be on a later line than its keyword, but a line that starts with an unquoted "machine", "default" or "macdef" never holds one, so a keyword without a value takes nothing from the next entry. A "macdef" token ends the entry and starts a macro definition, which runs to the next empty or blank line and is skipped. Unknown tokens are ignored.
+
+There is no way to ask for the entry of one login among several for a host, as curl does for a URL with a user name.
 
 ### Security
 
-The file holds passwords in clear text. This package does not check the file's owner or permissions (curl does not either); callers that want ftp(1)'s rule should check that the file is not readable by others. [Lookup](<#Lookup>) reads at most [DefaultMaxSize](<#DefaultMaxSize>) bytes by default, and parsing is linear in the input.
+The file holds passwords in clear text. This package does not check the file's owner or permissions (curl does not either); callers that want ftp(1)'s rule should check that the file is not readable by others. A quoted value may hold line breaks: check before writing one into a line\-based protocol. [Lookup](<#Lookup>) reads at most [DefaultMaxSize](<#DefaultMaxSize>) bytes by default, and parsing is linear in the input. The functions are safe for concurrent use.
 
 ### Status
 
-Experimental: contributed from gurl (radon/radlib\-go PR \#216); checked against curl's documented rules, not yet against curl's netrc test cases.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 ## Index
 
@@ -58,10 +60,18 @@ const DefaultMaxSize = 1 << 20
 
 ## Variables
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned by [Lookup](<#Lookup>) for a file larger than the size limit.
+<a name="ErrTooLarge"></a>Errors returned by [Lookup](<#Lookup>).
 
 ```go
-var ErrTooLarge = errors.New("netrc: file too large")
+var (
+    // ErrTooLarge is matched by the error for a file larger than the size
+    // limit.
+    ErrTooLarge = errors.New("netrc: file too large")
+    // ErrSyntax is matched by the error for a quoted token that does not
+    // end, when it comes before an entry for the host is complete. curl
+    // refuses such a file too.
+    ErrSyntax = errors.New("netrc: unterminated quoted token")
+)
 ```
 
 <a name="Entry"></a>
@@ -86,7 +96,7 @@ type Entry struct {
 func Find(data []byte, host string) (e Entry, ok bool)
 ```
 
-Find returns the entry for host in the contents of a .netrc file: the first "machine" entry whose name equals host, ASCII case\-insensitively, or else the "default" entry. An empty host matches no machine entry. ok is false when neither exists. Find never fails; text it does not understand is skipped.
+Find returns the entry for host in the contents of a .netrc file: the first "machine" entry whose name equals host, ASCII letters in either case, or "default" entry, that gives a login or a password. An empty host matches no machine entry. ok is false when no entry applies, and when a quoted token that does not end comes first ([Lookup](<#Lookup>) reports that as [ErrSyntax](<#ErrTooLarge>)). Text Find does not understand is skipped.
 
 <details><summary>Example</summary>
 <p>
@@ -189,7 +199,7 @@ machine ftp.example.org login bob password "two words" account dept
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
 ```
 
-Lookup reads a .netrc file (see [Options.Path]) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist, or a missing home directory, is not an error; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
+Lookup reads a .netrc file (see [Options.Path](<#Options>)) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist, or a missing home directory, is not an error; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
 
 <details><summary>Example</summary>
 <p>

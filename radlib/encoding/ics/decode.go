@@ -116,6 +116,7 @@ type Decoder struct {
 	lim  Options
 	line int   // physical lines read
 	err  error // sticky error (I/O or ErrTooLarge)
+	rerr error // a read error met while looking ahead, not yet returned
 }
 
 // NewDecoder returns a Decoder reading from r with the limits in opt
@@ -254,6 +255,9 @@ func beginEnd(s string) (name, val string, ok bool) {
 
 // physical reads one physical line without its line ending.
 func (d *Decoder) physical() ([]byte, error) {
+	if d.rerr != nil {
+		return nil, d.rerr
+	}
 	var line []byte
 	for {
 		chunk, err := d.r.ReadSlice('\n')
@@ -301,8 +305,13 @@ func (d *Decoder) logical() (string, int, error) {
 		line := first
 		for {
 			next, err := d.r.Peek(1)
+			if err != nil && err != io.EOF {
+				// bufio hands a read error over once: keep it for the
+				// next call, after this line.
+				d.rerr = err
+			}
 			if err != nil || (next[0] != ' ' && next[0] != '\t') {
-				break // a read error shows on the next call
+				break
 			}
 			cont, err := d.physical()
 			if err != nil {

@@ -136,9 +136,9 @@ func ParseRule(s string) (Rule, error) {
 				return bad("unknown FREQ " + quote(val))
 			}
 		case "INTERVAL":
-			r.Interval, err = ruleInt(val, 1, 1<<31-1)
+			r.Interval, err = ruleInt(val, 1, maxInterval)
 		case "COUNT":
-			r.Count, err = ruleInt(val, 1, 1<<31-1)
+			r.Count, err = ruleInt(val, 1, maxInterval)
 		case "UNTIL":
 			if len(val) == 8 {
 				var t time.Time
@@ -256,8 +256,12 @@ func parseWeekdayNum(s string) (WeekdayNum, bool) {
 	return w, true
 }
 
+// maxInterval keeps period arithmetic inside an int64; ParseRule reads
+// no larger INTERVAL.
+const maxInterval = 1<<31 - 1
+
 // Validate reports whether r is a rule RFC 5545 allows: a Freq, values
-// in range, not both Count and Until, ordinals in ByDay only with
+// in range, an Interval of at most 2147483647, not both Count and Until, ordinals in ByDay only with
 // MONTHLY or YEARLY (and not with ByWeekNo), ByMonthDay not with WEEKLY,
 // ByYearDay not with DAILY, WEEKLY or MONTHLY, and ByWeekNo only with
 // YEARLY.
@@ -268,6 +272,9 @@ func (r Rule) Validate() error {
 	}
 	if r.Interval < 0 || r.Count < 0 {
 		return bad("negative INTERVAL or COUNT")
+	}
+	if int64(r.Interval) > maxInterval {
+		return bad("INTERVAL too large")
 	}
 	if r.Count > 0 && !r.Until.IsZero() {
 		return bad("both COUNT and UNTIL")

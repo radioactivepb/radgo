@@ -13,3 +13,4 @@ radlib/sys/objc: ID.Format
 radlib/sys/dirs: Unknown
 radui/widget: SnippetRange
 radlib/doc/docx: SectionBreak, BreakNextPage, BreakContinuous, BreakEvenPage, BreakOddPage, BreakNextColumn
+radlib/net/netrc: -

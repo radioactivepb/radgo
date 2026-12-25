@@ -31,11 +31,13 @@ type LimiterOptions struct {
 type Limiter struct {
 	rate  float64 // tokens per second, may be +Inf
 	burst float64
+	size  int // burst, exact where float64 cannot hold it
 	clock Clock
 
 	mu     sync.Mutex
 	tokens float64 // may be negative while waiters are pending
 	last   time.Time
+	tail   time.Time // when the last waiter in the queue may go on
 }
 
 // NewLimiter returns a Limiter allowing rate events per second on average
@@ -46,7 +48,7 @@ func NewLimiter(rate float64, burst int, opt *LimiterOptions) *Limiter {
 	if !(rate > 0) || burst < 1 {
 		panic(fmt.Sprintf("retry: NewLimiter(%v, %d): rate must be > 0 and burst >= 1", rate, burst))
 	}
-	l := &Limiter{rate: rate, burst: float64(burst), clock: systemClock{}}
+	l := &Limiter{rate: rate, burst: float64(burst), size: burst, clock: systemClock{}}
 	if opt != nil && opt.Clock != nil {
 		l.clock = opt.Clock
 	}
@@ -59,7 +61,7 @@ func NewLimiter(rate float64, burst int, opt *LimiterOptions) *Limiter {
 func (l *Limiter) Rate() float64 { return l.rate }
 
 // Burst returns the limiter's burst size in events.
-func (l *Limiter) Burst() int { return int(l.burst) }
+func (l *Limiter) Burst() int { return l.size }
 
 // refill adds the tokens earned since the last call. l.mu must be held.
 func (l *Limiter) refill(now time.Time) {
@@ -74,7 +76,7 @@ func (l *Limiter) chunk() int {
 	if math.IsInf(l.rate, 1) {
 		return math.MaxInt
 	}
-	return int(l.burst)
+	return l.size
 }
 
 // Allow is AllowN(1).
@@ -101,7 +103,10 @@ func (l *Limiter) Wait(ctx context.Context) error { return l.WaitN(ctx, 1) }
 
 // WaitN waits until n tokens are available and takes them. It returns
 // [ErrExceedsBurst] if n is larger than the burst, or ctx.Err() if ctx is
-// done before the tokens are, in which case the tokens are given back.
+// done before the tokens are. The tokens of a wait that ctx ended are
+// given back when nobody has queued behind it. Otherwise those behind
+// keep their times and the tokens are lost: handing them to a later
+// caller could let more through than rate and burst allow.
 // n <= 0 returns at once (with ctx.Err() if ctx is done).
 func (l *Limiter) WaitN(ctx context.Context, n int) error {
 	if err := ctx.Err(); err != nil {
@@ -110,29 +115,48 @@ func (l *Limiter) WaitN(ctx context.Context, n int) error {
 	if n <= 0 || math.IsInf(l.rate, 1) {
 		return nil
 	}
-	if float64(n) > l.burst {
+	if n > l.size {
 		return ErrExceedsBurst
 	}
 	l.mu.Lock()
-	l.refill(l.clock.Now())
+	now := l.clock.Now()
+	l.refill(now)
 	l.tokens -= float64(n)
 	debt := -l.tokens
-	l.mu.Unlock()
 	if debt <= 0 {
+		l.mu.Unlock()
 		return nil
 	}
-	wait := time.Duration(math.MaxInt64)
-	if w := math.Ceil(debt / l.rate * float64(time.Second)); w < math.MaxInt64 {
-		wait = time.Duration(w)
-	}
+	wait := l.duration(debt)
+	at, ahead := now.Add(wait), l.tail
+	l.tail = at
+	l.mu.Unlock()
 	if err := l.clock.Sleep(ctx, wait); err != nil {
-		l.mu.Lock()
-		l.refill(l.clock.Now())
-		l.tokens = min(l.burst, l.tokens+float64(n))
-		l.mu.Unlock()
+		l.cancel(n, at, ahead)
 		return err
 	}
 	return nil
+}
+
+// duration returns how long it takes to earn tokens.
+func (l *Limiter) duration(tokens float64) time.Duration {
+	if d := math.Ceil(tokens / l.rate * float64(time.Second)); d < math.MaxInt64 {
+		return time.Duration(d)
+	}
+	return math.MaxInt64
+}
+
+// cancel gives back the n tokens of the waiter that was to go on at at,
+// behind the one at ahead, if it is still the last in the queue.
+func (l *Limiter) cancel(n int, at, ahead time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !at.Equal(l.tail) {
+		return
+	}
+	l.refill(l.clock.Now())
+	l.tokens = min(l.burst, l.tokens+float64(n))
+	l.tail = ahead
 }
 
 // NewReader returns a reader that reads from r no faster than l allows,

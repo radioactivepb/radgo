@@ -148,7 +148,7 @@ func TestWrap(t *testing.T) {
 			[]string{red + "red" + reset, red + "text" + reset, "end"}},
 		{link + "a b" + linkEnd, 1, Runes, []string{link + "a" + linkEnd, link + "b" + linkEnd}},
 		{"\x1b[1;38;5;9mab cd", 2, Runes, []string{"\x1b[1;38;5;9mab" + reset, "\x1b[1;38;5;9mcd" + reset}},
-		{red, 5, Runes, []string{red}},
+		{red, 5, Runes, []string{red + reset}},
 		{"日", 1, Runes, []string{"日"}},
 	}
 	for _, tt := range tests {

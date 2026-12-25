@@ -31,6 +31,14 @@ func (c *conv) shapeClip(vs []css.Value, s *cascade.Style, g *Group, bbox gfx.Re
 	default:
 		return nil, false
 	}
+	// A rule may give the same long shape to every element.
+	n := len(shape.Children) / repeatValues
+	for _, a := range shape.Children {
+		n += len(a.Value) / repeatBytes
+	}
+	if !c.spendN(n) {
+		return nil, true
+	}
 	r := c.boxFor(box, bbox, func() gfx.Rect { return c.groupStrokeBounds(g) })
 	b := basicShape{c, s, r}
 	rule := gfx.NonZero

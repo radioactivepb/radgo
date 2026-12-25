@@ -610,13 +610,15 @@ func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, win window) {
 
 // share says how much of a clip path or mask to draw for a layer, and where
 // the layer lies in it. What is used for the second time is drawn in full
-// and kept, so that every layer after that has it for nothing.
+// and kept, so that every layer after that has it for nothing, unless that
+// takes much of what is left of the budget.
 func (r *renderer) share(node any, win window) (effectKey, image.Point) {
 	key := func(a image.Rectangle) effectKey {
 		return effectKey{node, win.m.Then(gfx.Translate(-float64(a.Min.X), -float64(a.Min.Y))), a.Dx(), a.Dy()}
 	}
 	k := key(win.full)
-	if win.area != win.full && !r.used[k] {
+	large := int64(k.w)*int64(k.h) > r.budget/8 && r.masks[k] == nil && r.clips[k] == nil
+	if win.area != win.full && (large || !r.used[k]) {
 		r.used[k] = true
 		return key(win.area), image.Point{}
 	}
@@ -753,7 +755,7 @@ func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 			}
 			cv.Save()
 			cv.Concat(g.Transform)
-			cv.Fill(data.Transform(inv), roundGradient(g, p.Fill.Opacity))
+			cv.Fill(data.Clone().Transform(inv), roundGradient(g, p.Fill.Opacity))
 			cv.Restore()
 			return
 		}
@@ -982,6 +984,9 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	defer cv.Restore()
 	if !im.Clip.Empty() {
 		cv.ClipRect(im.Clip)
+	}
+	if im.SVG != nil {
+		cv.ClipRect(im.View) // nothing outside the picture shows
 	}
 	switch {
 	case im.SVG != nil:

@@ -84,10 +84,22 @@ var svgProperties = sync.OnceValue(func() *property.Registry {
 func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 	c := cascade.New(svgProperties())
 	c.Add(cascade.NewSheet(uaSheet, cascade.UserAgent))
-	fetched := map[string]*cascade.Sheet{}
+	type loaded struct {
+		sheet *cascade.Sheet
+		size  int64
+	}
+	fetched := map[string]loaded{}
+	sheets := 0
 	c.Loader = func(u string) (*cascade.Sheet, error) {
-		if s := fetched[u]; s != nil {
-			c := *s
+		// A sheet used again is worked through again.
+		if sheets++; sheets > maxSheets {
+			return nil, errTooBig
+		}
+		if l, ok := fetched[u]; ok {
+			if !spend(&budget.bytes, l.size) {
+				return nil, errTooBig
+			}
+			c := *l.sheet
 			return &c, nil
 		}
 		data, _, err := opts.fetch(u)
@@ -101,7 +113,7 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 		if !strings.HasPrefix(strings.ToLower(u), "data:") {
 			sheet.URL = u
 		}
-		fetched[u] = sheet
+		fetched[u] = loaded{sheet, int64(len(data))}
 		return sheet, nil
 	}
 	c.MaxImports = maxSheets
@@ -113,9 +125,8 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 		kind = strings.TrimSpace(kind)
 		return kind == "" || strings.EqualFold(kind, "text/css")
 	}
-	links := 0
 	link := func(href, kind, mediaList string) {
-		if links++; href == "" || !isCSS(kind) || links > maxSheets {
+		if href == "" || !isCSS(kind) {
 			return
 		}
 		if sheet, err := c.Loader(opts.resolveURL(strings.TrimSpace(href))); err == nil {
@@ -158,8 +169,7 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 	return &styler{c: c, memo: map[styleKey]*cascade.Style{}}
 }
 
-// maxSheets is the most style sheets a document may link, and the most that
-// one sheet may import.
+// maxSheets is the most style sheets a document may link and import.
 const maxSheets = 64
 
 var errTooBig = errors.New("svg: too much data")

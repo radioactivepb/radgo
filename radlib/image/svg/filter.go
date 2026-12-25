@@ -137,12 +137,13 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(box gfx.Rect)
 	}
 	// one makes a filter of one op whose result stays inside grow(box).
 	one := func(op fg.Op, grow func(box gfx.Rect) gfx.Rect) func(gfx.Rect) *Filter {
+		if grow == nil {
+			grow = func(box gfx.Rect) gfx.Rect { return box }
+		}
 		return func(box gfx.Rect) *Filter {
-			r := box
-			if grow != nil {
-				r = grow(box)
-			}
-			return &Filter{Rect: r, Graph: &fg.Graph{Region: r, Nodes: []fg.Node{{Op: op, In: fg.Input{Kind: fg.SourceGraphic}}}}}
+			f := &Filter{grow: grow, Graph: &fg.Graph{Nodes: []fg.Node{{Op: op, In: fg.Input{Kind: fg.SourceGraphic}}}}}
+			f.moveTo(box)
+			return f
 		}
 	}
 	linear := func(slope, intercept float64) fg.Transfer {

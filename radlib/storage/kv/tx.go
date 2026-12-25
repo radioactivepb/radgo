@@ -77,19 +77,19 @@ func (db *DB) View(fn func(*Tx) error) error {
 }
 
 // Update runs fn in a write transaction and commits it if fn returns nil.
-func (db *DB) Update(fn func(*Tx) error) (err error) {
+// It rolls back if fn returns an error, panics or ends its goroutine (as
+// testing.T.Fatal does).
+func (db *DB) Update(fn func(*Tx) error) error {
 	tx, err := db.Begin(true)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if r := recover(); r != nil {
+		if !tx.done {
 			tx.Rollback()
-			panic(r)
 		}
 	}()
 	if err := fn(tx); err != nil {
-		tx.Rollback()
 		return err
 	}
 	return tx.Commit()

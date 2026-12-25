@@ -154,7 +154,10 @@ type Layer struct {
 	// button that opened it: the layer inherits its theme (Base.Theme).
 	// A layer with a Dismiss is dismissed when an Owner that was shown
 	// at Push has left the tree or been hidden, so a context menu or a
-	// popover does not outlive its row or dialog.
+	// popover does not outlive its dialog or page. It stays when the
+	// Owner is hidden as the pointer or the focus leaves it (a button
+	// that shows on hover), or was in a row that a List or GridView
+	// scrolls away or builds anew.
 	Owner Widget
 	// Place, if set, positions the layer instead of Anchor, Pos and
 	// Center: it gets the layer's measured size and the window's size
@@ -194,6 +197,8 @@ type Layer struct {
 	// ownerShown says Owner was shown in this Root's tree at Push: the
 	// layer is dismissed once it no longer is (closeOrphans).
 	ownerShown bool
+	// heir, if set, stands in for an Owner that is gone (Root.heir).
+	heir Widget
 	// from is the layers that the input that pushed this one went to.
 	from []*Layer
 	// cleared is set when SetFocus(nil) was called while this was the
@@ -336,6 +341,9 @@ type Root struct {
 	layers    []*Layer
 	// actingIn is the layers that the input being handled went to.
 	actingIn []*Layer
+	// leaving is set while the pointer or the focus moves, for
+	// Base.hidByLeave; pointing for the pointer only.
+	leaving, pointing bool
 	// titleBar is the TitleBar that last gave the window its title bar
 	// areas; it adds the layers over it after each layout and Pop.
 	titleBar *TitleBar
@@ -818,7 +826,9 @@ func (r *Root) Invalidate() { r.damage(r.fullRect()) }
 // what the layer covers; Tab then moves into the layer. It closes the
 // menus that are open, which would lie over it or be stuck below it, and
 // dismisses the popovers, except those that the user's input opened it
-// from (a button in a popover that asks "Delete?"). Push
+// from: a button in a popover that asks "Delete?", also once a task
+// (Go) or file dialog that the button started is done, but not from a
+// goroutine's Post. Push
 // does not focus anything in the layer itself: call Focus on one of its
 // widgets, or let the user press Tab.
 func (r *Root) Push(l *Layer) {
@@ -1068,6 +1078,7 @@ func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	// panics, so the text the user saw is not lost.
 	r.hold()
 	defer r.release()
+	defer r.leave(r.pointing)()
 	if old := r.focus; old != nil {
 		r.endComposition(old)
 		r.focus = nil
@@ -1304,6 +1315,15 @@ func (r *Root) focusWithin(w Widget) bool {
 
 // forget drops references to a widget leaving the tree.
 func (r *Root) forget(w Widget) {
+	r.forgetMessage(w)
+	if r.pointing {
+		// The row takes its button away as the pointer goes to the menu.
+		for _, l := range r.layers {
+			if l.Owner == w {
+				l.ownerShown = false
+			}
+		}
+	}
 	if r.focus == w {
 		r.endComposition(w)
 		r.focus = nil
@@ -1911,7 +1931,7 @@ func (r *Root) Deadline() time.Duration {
 // ownDeadline is Deadline for r's own window, without its dialog
 // windows.
 func (r *Root) ownDeadline() time.Duration {
-	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
+	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0 || len(r.heldMsgs) > 0 && r.buttons == 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
@@ -2925,7 +2945,9 @@ func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEv
 	// Register before showing: on macOS the answer is queued before
 	// ShowFileDialog returns.
 	id := h.ShowFileDialog(d)
-	r.dialogs[id] = done
+	var ans window.FileDialogEvent
+	then := r.later(func() { done(ans) })
+	r.dialogs[id] = func(e window.FileDialogEvent) { ans = e; then() }
 }
 
 // Mods returns the modifier keys held at the last input event.
@@ -3030,6 +3052,7 @@ func (r *Root) bubble(w Widget, e PointerEvent) Widget {
 // widgets that were sent an Enter and no Leave yet, and an update that a
 // nested one overtook stops.
 func (r *Root) updateHover() {
+	defer r.leave(true)()
 	r.hoverMoved = false
 	var target Widget
 	if r.inWindow && r.capture == nil {
@@ -3077,6 +3100,16 @@ func (r *Root) updateHover() {
 	}
 }
 
+// leave notes that the pointer (or, for false, the focus) is moving,
+// until the returned function is called.
+func (r *Root) leave(pointer bool) func() {
+	l, p := r.leaving, r.pointing
+	r.leaving, r.pointing = true, pointer
+	return func() { r.leaving, r.pointing = l, p }
+}
+
+func (r *Root) isLeaving() bool { return r != nil && r.leaving }
+
 func invalidateHover(w Widget) {
 	if h, ok := w.(HoverPainter); ok && h.PaintsHover() {
 		w.WidgetBase().Invalidate()
@@ -3110,6 +3143,7 @@ func (r *Root) updateCursor() {
 func (r *Root) CursorChanged() { r.cursor = 255; r.updateCursor() }
 
 func (r *Root) pointerMoved(p gfx.Point, kind window.PointerKind) {
+	defer r.leave(true)()
 	r.pointer = p
 	if d := r.drag; d != nil && !d.out {
 		if kind == window.PointerLeave {

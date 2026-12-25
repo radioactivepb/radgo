@@ -32,12 +32,43 @@ func (r *Root) layersOf(w Widget) []*Layer {
 // actOn notes that the user's input is going to w, until the returned
 // function is called.
 func (r *Root) actOn(w Widget) func() {
-	was := r.actingIn
-	r.actingIn = nil
+	var in []*Layer
 	if len(r.layers) > 0 {
-		r.actingIn = r.layersOf(w)
+		in = r.layersOf(w)
 	}
-	return func() { r.actingIn = was }
+	return r.actIn(in)
+}
+
+// actIn makes in the layers that the user's input is going to, until the
+// returned function is called. Input to a dialog window counts in its
+// owner as input to the layers that the dialog was opened from.
+func (r *Root) actIn(in []*Layer) func() {
+	was := r.actingIn
+	r.actingIn = in
+	var up func()
+	if d := r.dlg; d != nil && d.owner != nil {
+		up = d.owner.actIn(d.from)
+	}
+	return func() {
+		r.actingIn = was
+		if up != nil {
+			up()
+		}
+	}
+}
+
+// later returns fn for work that the input being handled starts and that
+// calls back when it is done: a dialog that fn shows then ("Could not
+// save") comes from the same layers.
+func (r *Root) later(fn func()) func() {
+	in := r.actingIn
+	if len(in) == 0 {
+		return fn
+	}
+	return func() {
+		defer r.actIn(in)()
+		fn()
+	}
 }
 
 // dismissLayer calls l's Dismiss. While it runs, what it shows comes
@@ -79,15 +110,61 @@ func (r *Root) dismissUnderModal() {
 	}
 }
 
+// ownerThere reports whether w is in r's tree and shown, or hidden only
+// because the pointer or the keyboard left it (Base.hidByLeave).
+func (r *Root) ownerThere(w Widget) bool {
+	if w == nil || w.WidgetBase().root != r {
+		return false
+	}
+	for ; w != nil; w = w.WidgetBase().parent {
+		if b := w.WidgetBase(); b.hidden && !b.hidByLeave {
+			return false
+		}
+	}
+	return true
+}
+
+// heir makes to, a list or grid, answer for the layers that belong to
+// something in its row widget w, which it is about to drop because the
+// row was scrolled away or is built anew: the item is still there, and
+// its menu stays open while the user reads it.
+func (r *Root) heir(w, to Widget) {
+	if r == nil || to == nil {
+		return
+	}
+	for _, l := range r.layers {
+		if !l.ownerShown {
+			continue
+		}
+		switch l.Owner.(type) {
+		case *Dropdown, *DatePicker, *ColorButton:
+			continue // a pick goes through the widget, which is dropped
+		}
+		o := l.Owner
+		if l.heir != nil {
+			o = l.heir
+		}
+		for ; o != nil; o = o.WidgetBase().parent {
+			if o == w {
+				l.heir = to
+				break
+			}
+		}
+	}
+}
+
 // closeOrphans dismisses the layers whose owner was shown when they were
 // pushed and has since left the tree or been hidden, such as the context
-// menu of a row that is gone or the calendar of a closed dialog.
+// menu of a row that is gone or the calendar of a closed dialog. A button
+// that shows only while the pointer is on its row keeps its menu
+// (ownerThere), as does a row that a list scrolls away or rebuilds
+// (heir).
 func (r *Root) closeOrphans() {
 	for _, l := range slices.Clone(r.layers) {
 		if !l.ownerShown || l.Dismiss == nil || l.passive || !r.hasLayer(l) {
 			continue
 		}
-		if l.Owner.WidgetBase().root == r && shownInTree(l.Owner) {
+		if r.ownerThere(l.Owner) || r.ownerThere(l.heir) {
 			continue
 		}
 		if p, ok := l.Widget.(*popover); ok && p.content.WidgetBase().outlives {

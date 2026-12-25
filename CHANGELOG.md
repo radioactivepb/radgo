@@ -54,6 +54,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/opus: a seek to before the start is an error.
 - media/ogg: a file that is cut in a page header ends with `io.EOF`.
 - sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
+- image/docscan (579, Experimental): `FindPage` and `Process` no longer end the sheet at a long line drawn on it, such as a border or the rule above a title block, in scans, screenshots and photos that the paper fills.
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
 - doc/docx, doc/xlsx, doc/odf, doc/pdf: the names marked Experimental are now Stable, but for the two new ones of #585 below.
 - doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.

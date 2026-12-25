@@ -1,14 +1,14 @@
 //go:build unix
 
-package download
+package sharedir
 
 import (
 	"io/fs"
 	"syscall"
 )
 
-// ownerAndLinks returns the owner and the number of hard links of fi.
-func ownerAndLinks(fi fs.FileInfo) (uid int, links uint64, ok bool) {
+// OwnerAndLinks returns the owner and the number of hard links of fi.
+func OwnerAndLinks(fi fs.FileInfo) (uid int, links uint64, ok bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return 0, 0, false

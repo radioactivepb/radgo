@@ -1,6 +1,6 @@
 // Package window opens native windows and delivers their input events
-// through one API on every supported platform (Wayland on Linux, macOS,
-// and experimentally Windows). Linux sessions without a Wayland
+// through one API on every supported platform (Wayland on Linux, macOS
+// and Windows). Linux sessions without a Wayland
 // compositor fall back to X11 when DISPLAY is set, where input methods
 // are IBus or Fcitx5 over D-Bus (password fields keep them out; XIM-only
 // frameworks are not supported), drag and drop is XDND, and popups show
@@ -64,7 +64,8 @@
 // only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window
 // manager). On Windows and macOS tests set sizes and read positions, on
 // GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and
-// SetMaxSize have no test on a window there.
+// SetMaxSize have no test of their own there, and did what they say in a
+// check on a Windows 11 PC.
 //
 // # Opening as it was
 //
@@ -115,8 +116,10 @@
 // taking the focus: a highlighted task bar entry, a flashing task bar
 // button, a bouncing dock icon. X11 (_NET_WM_STATE_DEMANDS_ATTENTION) and
 // Wayland (an xdg-activation-v1 token with no input serial) are checked
-// against a fake server and compositor only; the Windows (FlashWindowEx)
-// and macOS (requestUserAttention:) code is built and vetted but untested.
+// against a fake server and compositor only. The Windows code
+// (FlashWindowEx) ran on a Windows 11 PC by test, and nobody has looked at
+// it; the macOS code (requestUserAttention:) is built and vetted but
+// untested.
 //
 // A SuspendEvent, and Window.Suspended, say when nothing of a window can
 // be seen (minimized, covered, on another workspace, screen locked), so
@@ -220,9 +223,9 @@
 // brush outline sized to the brush, for SetCursor or package widget's
 // Cursorer; ReleaseCursor frees it. Both are experimental, as no try on a
 // real desktop is known (the names are marked): they are checked on Wayland against a fake
-// compositor and headless sway and on X11 against Xvfb only, and on
-// Windows and macOS not at all, apart from a test of how Windows' raw
-// mouse input is read.
+// compositor and headless sway and on X11 against Xvfb only. On Windows
+// the lock was checked by script on a Windows 11 PC and custom cursors
+// were not; on macOS neither was.
 //
 // # Custom title bars
 //
@@ -341,10 +344,8 @@
 // drop until macOS clears the temporary folder. PLAN.md phase 4 lists
 // what the macOS backend does and doesn't do yet.
 //
-// The Windows backend is experimental: it is newer than the others, and
-// some of it has no test on real Windows, as said above and below. That is
-// about how it behaves; its API is the one that all systems share. Each
-// App's windows live on an OS thread of their own, which runs only while
+// On Windows some of it has no test on a real PC, as said above and below.
+// Each App's windows live on an OS thread of their own, which runs only while
 // the app's goroutine waits for it, so the app keeps drawing while the
 // user resizes or moves a window. Windows, keyboard and text input, the
 // mouse and wheel, per-monitor DPI, cursors, the clipboard, maximize,
@@ -357,9 +358,8 @@
 // in password fields; this is untested on real Windows. Not yet: a primary
 // selection (it is kept inside the app). Drag and drop uses OLE
 // (dnd_windows.go; tested on GitHub's Windows machines and tried by hand
-// on Windows 11 with 0.3, where dropping a picture from a web browser
-// failed; that is fixed since and tested with stand-in data, not tried by
-// hand again). A drop lists every type the source offers that maps to a
+// on Windows 11 with 0.3, and with 0.4.1 with Edge, Chrome and the new
+// Outlook). A drop lists every type the source offers that maps to a
 // MIME type, through the same table as the clipboard: files and web links
 // as text/uri-list, text as text/plain;charset=utf-8, text/html,
 // image/png, text/rtf ("Rich Text Format") and formats registered under a

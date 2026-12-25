@@ -30,7 +30,7 @@ This package has no JavaScript engine. When the settings name a PAC script or WP
 
 ### Status
 
-Experimental: two of the readers have never run. The Windows one (WinHTTP, compiled for windows/amd64, arm64 and 386) and the macOS one (CFNetwork, compiled for darwin/amd64 and arm64) are tested only as parsers, on made\-up settings. KDE's settings are read from files that kwriteconfig5 writes, but which hosts they send direct has not been compared with KDE's own code. The GNOME side was compared on a headless private bus with GLib 2.80's resolver: the portal path through xdg\-desktop\-portal 1.18, manual settings and PAC scripts, and the dconf reader's choice of proxy and ignore\-hosts. Nothing has been tried on a real desktop session.
+Experimental: the macOS reader (CFNetwork, compiled for darwin/amd64 and arm64) has never run and is tested only as a parser, on made\-up settings. The Windows one (WinHTTP, compiled for windows/amd64, arm64 and 386) has run on a Windows 11 PC with automatic detection only; its manual proxies and PAC scripts are tested only as parsers. KDE's settings are read from files that kwriteconfig5 writes, but which hosts they send direct has not been compared with KDE's own code. The GNOME side was compared on a headless private bus with GLib 2.80's resolver: the portal path through xdg\-desktop\-portal 1.18, manual settings and PAC scripts, and the dconf reader's choice of proxy and ignore\-hosts. Nothing has been tried on a real Linux desktop session.
 
 <details><summary>Example</summary>
 <p>

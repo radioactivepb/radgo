@@ -84,8 +84,8 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Tested on Linux, and by CI
-// on GitHub's Windows and macOS runners.
+// experimental packages"). Tested on Linux, on a
+// Windows 11 PC, and by CI on GitHub's Windows and macOS runners.
 package atomicfile
 
 import (

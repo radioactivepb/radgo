@@ -241,6 +241,9 @@ type Report struct {
 	// UnusedNew lists names of the accepted-names file that matched no
 	// new name.
 	UnusedNew []UnusedAllow `json:"unusedNew,omitempty"`
+	// BlockMarked lists the new names that are outside the promise only
+	// because the line heading their block is marked.
+	BlockMarked []string `json:"blockMarked,omitempty"`
 
 	Failing      int `json:"failing"`
 	Allowed      int `json:"allowed"`
@@ -325,7 +328,19 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry, accept []*ne
 		// The old tree's marks count: they are the released promise. A
 		// name or package marked only now still fails on its breaks; one
 		// that lost its mark does not.
+		var listed *newEntry
+		if c.Compatible {
+			if n := addedMarked(old, new, c); n != nil {
+				listed = listedName(accept, relPackage(mod, c.Package), c.Ident)
+				if n.block && listed == nil {
+					rep.BlockMarked = append(rep.BlockMarked, relPackage(mod, c.Package)+": "+c.Ident)
+				}
+			}
+		}
 		switch {
+		case listed != nil:
+			c.Status, c.marked = StatusNew, true
+			c.Message += fmt.Sprintf("; %s line %d lists it, but it is marked Experimental (by its comment or by the line heading its block), so it would not be promised", newFile, listed.Line)
 		case c.Compatible && isNewName(old, new, c):
 			// "-" stands for the names of a package that had no
 			// promise to add to: a new or an Experimental one.
@@ -416,7 +431,9 @@ func (r *Report) count() {
 func (r *Report) hideCompatible() {
 	kept := r.Changes[:0]
 	for _, c := range r.Changes {
-		if c.Status != StatusCompatible && c.Status != StatusAccepted {
+		// Graduated names stay: they are now promised, maybe by a
+		// mark lost by accident.
+		if c.Kind == KindGraduated || c.Status != StatusCompatible && c.Status != StatusAccepted {
 			kept = append(kept, c)
 		}
 	}
@@ -459,6 +476,12 @@ func (r *Report) writeText(w io.Writer) {
 			fmt.Fprintf(w, "warning: allowlist line %d is an API line but matches no break: %s\n", u.Line, u.Text)
 		}
 	}
+	if len(r.BlockMarked) > 0 {
+		fmt.Fprintln(w)
+		for _, n := range r.BlockMarked {
+			fmt.Fprintf(w, "note: new and Experimental only by the mark heading its block: %s\n", n)
+		}
+	}
 	r.writeNewNames(w)
 	fmt.Fprintf(w, "\nsummary: %d failing, %d allowed, %d experimental (not failing), %d compatible",
 		r.Failing, r.Allowed, r.Experimental, r.Compatible)
@@ -483,7 +506,7 @@ func (r *Report) writeNewNames(w io.Writer) {
 	var pkgs []string
 	names := map[string][]string{}
 	for _, c := range r.Changes {
-		if c.Status != StatusNew {
+		if c.Status != StatusNew || c.marked {
 			continue
 		}
 		p := relPackage(r.Module, c.Package)

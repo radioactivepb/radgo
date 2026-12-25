@@ -26,13 +26,13 @@ const (
 	KindConstValue     = "const-value"     // constant's value changed
 	KindTypeParams     = "type-params"     // number of type parameters changed
 	KindConstraint     = "constraint"      // type parameter constraint tightened or changed
-	KindSealed         = "sealed"          // interface gained an unexported method
+	KindSealed         = "sealed"          // interface became sealed
 	KindDemoted        = "demoted"         // released without a mark, "Experimental:" now
 
 	// Compatible.
 	KindPackageAdded      = "package-added"
 	KindAdded             = "added"               // identifier, method or field added
-	KindSealedMethodAdded = "sealed-method-added" // method added to an interface with unexported methods
+	KindSealedMethodAdded = "sealed-method-added" // method added to a sealed interface
 	KindLoosened          = "constraint-loosened"
 	KindGraduated         = "graduated" // lost its "Experimental:" mark
 )
@@ -62,6 +62,8 @@ type Change struct {
 	// BehaviourLine is a behaviour-only allowlist line naming the
 	// identifier of a break no API line allows.
 	BehaviourLine int `json:"behaviourLine,omitempty"`
+
+	marked bool // a new name that is listed and marked at once
 }
 
 // differ collects the changes found on one platform.
@@ -216,7 +218,7 @@ func (d *differ) diffPkg(o, n *pkgAPI) {
 			}
 			if no.Kind == kIMethod {
 				if n.Objs[no.Parent].Sealed {
-					d.emit(path, k, KindSealedMethodAdded, true, "%s added; %s has unexported methods, so no type outside the package implements it", describe(no, q), no.Parent)
+					d.emit(path, k, KindSealedMethodAdded, true, "%s added; %s is sealed, so no type outside the module implements it", describe(no, q), no.Parent)
 				} else {
 					d.emit(path, k, KindMethodAdded, false, "%s added; types outside the package that implement %s no longer do", describe(no, q), no.Parent)
 				}
@@ -340,7 +342,7 @@ func (d *differ) typeDecl(path, k string, oo, no *apiObj, q types.Qualifier, qui
 		// Compared method by method; an unexported method is not listed,
 		// so check for one appearing here (#307).
 		if !oo.Sealed && no.Sealed {
-			d.emit(path, k, KindSealed, false, "interface gained an unexported method; types outside the package no longer implement it")
+			d.emit(path, k, KindSealed, false, "interface became sealed (an unexported method, or one that names an internal type); types outside the module no longer implement it")
 		}
 	case "constraint interface":
 		quiet[k] = true

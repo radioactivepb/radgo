@@ -87,7 +87,32 @@ func TestMarks(t *testing.T) {
 		"added T.Marked added compatible",
 		"added T.Method added new",
 		"added Func added new",
-		"added MarkedFunc added compatible",
+		"added MarkedFunc added new",
+		"added T.Under added compatible",
+		// A type's mark is not its members' elsewhere.
+		"leak Win.Name field-type break",
+		"leak Win.Close signature break",
+		"leak Client.F field-type break",
+		"leak Client.M signature break",
+		"leak Def.F field-type break",
+		"leak Current type break",
+		"leak W.X added new",
+		"leak W.Go added new",
+		// Implementers break when a method of their interface changes,
+		// whatever its mark; callers of a removed one took the risk.
+		"iface I.B signature break",
+		"iface I.Gone removed experimental",
+		"iface J.B signature experimental",
+		"iface Extra.E signature experimental",
+		"iface P.E signature break",
+		"iface Q.S signature experimental",
+		"iface Sealed.M sealed-method-added new",
+		"iface T.Foo added new",
+		"stray F signature break",
+		"split F signature break",
+		// Methods join a sealed interface, and are new names.
+		"seal Closed.Added sealed-method-added new",
+		"seal Open.Added method-added break",
 		"added Const added new",
 		"added New added accepted",
 		"added Base.Promoted added new",
@@ -101,10 +126,11 @@ func TestMarks(t *testing.T) {
 		"late F added new",
 		"fresh - package-added accepted",
 		"joined New added accepted",
+		"joined - graduated compatible",
 		"newexp - package-added compatible",
 	}
 	diffLines(t, summarize(r), want)
-	if r.NewNames != 8 || r.Accepted != 4 || r.Graduated != 23 {
+	if r.NewNames != 14 || r.Accepted != 4 || r.Graduated != 24 {
 		t.Errorf("counts: %d new, %d accepted, %d graduated", r.NewNames, r.Accepted, r.Graduated)
 	}
 	// "-" does not count for a package that was Stable already.
@@ -115,10 +141,13 @@ func TestMarks(t *testing.T) {
 	if got := strings.Join(unused, "; "); got != "added: -; added: Gone" {
 		t.Errorf("unused: %q", got)
 	}
+	if got := strings.Join(r.BlockMarked, "; "); got != "added: T.Under" {
+		t.Errorf("block marked: %q", got)
+	}
 	var b strings.Builder
 	r.hideCompatible()
 	r.writeText(&b)
-	for _, s := range []string{"NEW, not accepted", "api-new.txt:", "added: ", "late: F\n", "warning: api-new.txt line"} {
+	for _, s := range []string{"NEW, not accepted", "lost its mark", "marked Experimental", "block: added: T.Under", "api-new.txt:", "added: ", "late: F\n", "warning: api-new.txt line"} {
 		if !strings.Contains(b.String(), s) {
 			t.Errorf("report lacks %q:\n%s", s, b.String())
 		}

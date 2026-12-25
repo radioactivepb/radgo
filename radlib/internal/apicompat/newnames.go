@@ -63,6 +63,18 @@ func readNewNames(path string, mustExist bool) ([]*newEntry, error) {
 	return out, sc.Err()
 }
 
+// listedName returns the entry that names ident of package pkg itself, not
+// by "-", and marks it used; or nil.
+func listedName(entries []*newEntry, pkg, ident string) *newEntry {
+	var found *newEntry
+	for _, e := range entries {
+		if e.Package == pkg && e.Name == ident {
+			e.used, found = true, e
+		}
+	}
+	return found
+}
+
 // accepts reports whether an entry accepts the new name ident of package
 // pkg (module relative), and marks every such entry used. whole says that
 // the package is new or was Experimental, so that "-" counts.

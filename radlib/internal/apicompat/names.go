@@ -15,26 +15,41 @@ type treeNames struct {
 type nameKey struct{ pkg, ident string }
 
 type nameInfo struct {
-	marked    bool // on every platform that has the name
-	elsewhere bool // on every platform: listed under another name too
+	marked      bool             // on every platform that has the name
+	block       bool             // on one of them, by the head of its block
+	implemented bool             // a method of an interface others can implement
+	via         map[nameKey]bool // where a promoted or aliased name is listed itself
+	direct      bool             // on one platform it is declared here
 }
 
 func newTreeNames() *treeNames {
 	return &treeNames{stable: map[string]bool{}, experimental: map[string]bool{}, names: map[nameKey]*nameInfo{}}
 }
 
-// add merges one platform's API into t.
+// add merges one platform's API into t. A package is experimental when it
+// is so on every platform that has it: a stray line in one file must not
+// take a package out of the promise.
 func (t *treeNames) add(apis map[string]*pkgAPI) {
 	for path, a := range apis {
 		t.stable[path] = t.stable[path] || a.Stable
-		t.experimental[path] = t.experimental[path] || a.Experimental
+		if exp, seen := t.experimental[path]; !seen || exp {
+			t.experimental[path] = a.Experimental
+		}
 		for ident, o := range a.Objs {
 			k := nameKey{path, ident}
-			if i := t.names[k]; i != nil {
-				i.marked = i.marked && o.Marked
-				i.elsewhere = i.elsewhere && o.Elsewhere
-			} else {
-				t.names[k] = &nameInfo{marked: o.Marked, elsewhere: o.Elsewhere}
+			i := t.names[k]
+			if i == nil {
+				i = &nameInfo{marked: true, via: map[nameKey]bool{}}
+				t.names[k] = i
+			}
+			i.marked = i.marked && o.Marked
+			i.block = i.block || o.Block
+			i.direct = i.direct || o.Direct
+			if p := a.Objs[o.Parent]; o.Kind == kIMethod && p != nil && !p.Sealed {
+				i.implemented = true
+			}
+			for _, v := range o.Via {
+				i.via[v] = true
 			}
 		}
 	}
@@ -56,11 +71,12 @@ func parent(ident string) string {
 
 // markedBefore reports whether the break c is of a name that the old tree
 // had marked, which the promise never covered. An interface that gained a
-// method is judged by the interface's own mark: a marked method still
-// breaks those who implement a promised interface.
+// method, or changed one, is judged by the interface's own mark: a marked
+// method still breaks those who implement a promised interface. Removing a
+// marked method only breaks its callers, who took the risk.
 func markedBefore(old *treeNames, c *Change) bool {
 	ident := c.Ident
-	if c.Kind == KindMethodAdded {
+	if i := old.names[nameKey{c.Package, ident}]; c.Kind == KindMethodAdded || c.Kind != KindRemoved && i != nil && i.implemented {
 		ident = parent(ident)
 	}
 	return old.marked(c.Package, ident)
@@ -78,9 +94,35 @@ func isNewName(old, new *treeNames, c *Change) bool {
 	case KindAdded, KindSealedMethodAdded:
 		k := nameKey{c.Package, c.Ident}
 		n := new.names[k]
-		return old.names[k] == nil && n != nil && !n.marked && !n.elsewhere
+		return old.names[k] == nil && n != nil && !n.marked && !reportedElsewhere(old, new, n)
 	}
 	return false
+}
+
+// reportedElsewhere reports whether the promoted or aliased name n is new
+// together with the declaration it comes from, which is then the one to
+// accept.
+func reportedElsewhere(old, new *treeNames, n *nameInfo) bool {
+	if n.direct {
+		return false
+	}
+	for v := range n.via {
+		if d := new.names[v]; old.names[v] == nil && d != nil && !d.marked {
+			return true
+		}
+	}
+	return false
+}
+
+// addedMarked returns the addition c as the new tree has it when it brings
+// a marked name into a Stable package, or nil.
+func addedMarked(old, new *treeNames, c *Change) *nameInfo {
+	k := nameKey{c.Package, c.Ident}
+	n := new.names[k]
+	if (c.Kind == KindAdded || c.Kind == KindSealedMethodAdded) && new.stable[c.Package] && old.names[k] == nil && n != nil && n.marked {
+		return n
+	}
+	return nil
 }
 
 // statusChanges lists the names and packages whose status differs between
@@ -94,6 +136,11 @@ func statusChanges(old, new *treeNames, plats []string) []Change {
 	for pkg := range old.stable {
 		if old.stable[pkg] && !old.experimental[pkg] && new.experimental[pkg] {
 			emit(pkg, "-", KindDemoted, false, "package became Experimental")
+		}
+	}
+	for pkg, exp := range old.experimental {
+		if exp && new.stable[pkg] && !new.experimental[pkg] {
+			emit(pkg, "-", KindGraduated, true, "package became Stable: all its unmarked names are now inside the promise")
 		}
 	}
 	for k, o := range old.names {

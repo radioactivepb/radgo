@@ -310,6 +310,10 @@ func (d *Device) write() {
 	var b []byte
 	for range d.more {
 		d.outMu.Lock()
+		if len(d.out) == 0 {
+			d.outMu.Unlock()
+			continue
+		}
 		b, d.out = d.out, b[:0]
 		d.writing = true
 		d.outMu.Unlock()
@@ -375,8 +379,11 @@ func (d *Device) hear(op Op, r *Reader) error {
 			return err
 		}
 		d.change()
-		if d.drawn == d.sent && len(d.owed) == 0 && d.watching && d.timer.Stop() {
-			d.watching = false
+		if d.drawn == d.sent && len(d.owed) == 0 {
+			d.quiet = 0
+			if d.watching && d.timer.Stop() {
+				d.watching = false
+			}
 		}
 	case sayLost:
 		err := r.Err()

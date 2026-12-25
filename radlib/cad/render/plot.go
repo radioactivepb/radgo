@@ -504,8 +504,15 @@ func (p *plotter) dashPart(s *seg, tab *lengths, from, t0, t1 float64) {
 	a, b := tab.to(t0), tab.to(t1)
 	atEnd := t1 == 1 && from+long >= p.fit.length-tiny
 	p.fit.each(from+a, from+b, func(x, y float64) bool {
-		p.dashed++
 		x, y = x-from, y-from
+		if p.dashed >= maxDashes { // the rest is solid
+			if x = max(x, a); b-x > tiny {
+				c := s.part(t(x), t1)
+				p.pen.seg(&c)
+			}
+			return false
+		}
+		p.dashed++
 		if y-x < p.minWidth { // a dot; one on the joint of two pieces belongs to the second
 			mid := (x + y) / 2
 			if mid >= a && (mid < b || atEnd) {

@@ -234,6 +234,9 @@ func (p *Pty) Canonical() (bool, error) { return p.canonical() }
 //
 // On macOS with Options.NoCtty, call File only when ready to read: it
 // closes Start's copy of the terminal side (see Start).
+//
+// Experimental: a later version may read the terminal in the background, so
+// that macOS loses no output, and then has no file to give.
 func (p *Pty) File() *os.File { return p.file() }
 
 // Open opens a new pty pair: ptm, the controller side, and tty, the

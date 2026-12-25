@@ -100,6 +100,9 @@ type Options struct {
 	// environment variable when it is set, otherwise .netrc in the user's
 	// home directory; on Windows only, _netrc there when .netrc does not
 	// exist.
+	//
+	// Experimental: a file named here that does not exist may become an error;
+	// now it reads as one without an entry.
 	Path string
 	// MaxSize is the largest file read, in bytes. Zero means
 	// DefaultMaxSize; negative means no limit.

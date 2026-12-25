@@ -71,7 +71,13 @@ func (cw *cocoaWindow) decorationsChanged() {
 	cw.w.wantFrame()
 }
 
-var _ decorationsBackend = (*cocoaWindow)(nil)
+// neverDecorated is true for a sheet: AppKit gives it no title bar.
+func (cw *cocoaWindow) neverDecorated() bool { return cw.asSheet }
+
+var (
+	_ decorationsBackend = (*cocoaWindow)(nil)
+	_ bareBackend        = (*cocoaWindow)(nil)
+)
 
 // syncTitleStyle gives the window the frame it is to have. In fullscreen,
 // where it has none, that waits until it is back.

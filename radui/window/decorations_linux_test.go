@@ -151,8 +151,8 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	const m, tt = decoMargin, decoTitle
 	d := newDecoWl(t, false, 0, Options{Width: 300, Height: 200})
 	d.want("plain", false, 300, 200, m, tt)
-	if !d.w.Decorations() || !d.w.SetDecorations(false) || d.w.Decorations() {
-		t.Error("SetDecorations(false) refused")
+	if !d.w.Decorated() || !d.w.SetDecorated(false) || d.w.Decorated() {
+		t.Error("SetDecorated(false) refused")
 	}
 	if !d.w.NeedsFrame() {
 		t.Error("no new frame")
@@ -168,16 +168,16 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	d.configure(300, 200+tt, wayland.StateActivated) // the size it had, after a click
 	d.want("activated", false, 300, 200+tt, 0, 0)
 	d.w.SetSize(300, 200)
-	d.w.SetDecorations(true)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
+	d.w.SetDecorated(true)
 	d.want("on", false, 300, 200, m, tt)
 	d.configure(800, 600, wayland.StateMaximized)
 	d.want("maximized", false, 800, 600-tt, 0, tt)
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.want("maximized off", false, 800, 600, 0, 0)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
 	d.want("maximized on", false, 800, 600-tt, 0, tt)
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.configure(300, 200+tt) // Mutter gives the size with the old frame
 	d.want("restored", false, 300, 200, 0, 0)
 	d.configure(300, 200+tt, wayland.StateActivated)
@@ -193,12 +193,12 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	d = newDecoWl(t, false, 0, Options{Width: 300, Height: 200, CustomTitleBar: true, PreferSystemTitleBar: true})
 	d.want("custom", true, 300, 200, m, 0)
 	d.w.SetTitleBarAreas(TitleBarArea{gfx.Rect{W: 300, H: 30}, TitleBarDrag})
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	if d.w.titleBarPart(5, 5) != TitleBarClient {
 		t.Error("the areas count without a title bar")
 	}
 	d.want("custom off", false, 300, 200, 0, 0, false)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
 	if d.w.titleBarPart(5, 5) != TitleBarDrag {
 		t.Error("the areas are lost")
 	}
@@ -207,7 +207,7 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	d = newDecoWl(t, false, 0, Options{Width: 300, Height: 200, CustomTitleBar: true, Undecorated: true})
 	d.want("opened without", false, 300, 200, 0, 0)
 	d.w.Hide()
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
 	d.w.Show()
 	d.want("on while hidden", true, 300, 200, m, 0, true)
 }
@@ -218,14 +218,14 @@ func TestWaylandDecorationsTwice(t *testing.T) {
 	const client, server = wayland.DecorationClientSide, wayland.DecorationServerSide
 	d := newDecoWl(t, true, server, Options{Width: 300, Height: 200})
 	for range 3 {
-		d.w.SetDecorations(false)
-		d.w.SetDecorations(true)
+		d.w.SetDecorated(false)
+		d.w.SetDecorated(true)
 		d.configure(304, 227, wayland.StateActivated)
 		d.want("a size alone", false, 300, 200, 0, 0)
 		d.configure(300, 232, wayland.StateActivated)
 		d.want("another one", false, 300, 200, 0, 0)
 	}
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.answer(client, 304, 227)
 	d.want("off", false, 300, 200, 0, 0)
 	d.w.Framebuffer()
@@ -248,9 +248,9 @@ func TestWaylandDecorationsTwice(t *testing.T) {
 	d.want("resized", false, 360, 260, 0, 0)
 
 	// The answers that never came don't keep a later mode from counting.
-	d.w.SetDecorations(true)
-	d.w.SetDecorations(false)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
+	d.w.SetDecorated(false)
+	d.w.SetDecorated(true)
 	d.settle()
 	d.answer(client, 360, 260)
 	d.want("the compositor's own change", false, 360, 260, decoMargin, decoTitle)
@@ -268,7 +268,7 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	d.answer(server, 0, 0)
 	d.want("the desktop's again", false, 300, 200, 0, 0, false)
 
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.want("asked", false, 300, 200, 0, 0)
 	// The frame's room is given to the content, which floats and keeps its
 	// size, also when the compositor repeats that.
@@ -279,7 +279,7 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	d.settle()
 	d.configure(310, 240)
 	d.want("resized", false, 310, 240, 0, 0)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
 	if d.ww.marginW() != 0 {
 		t.Error("RadUI's frame shows until the desktop's is there")
 	}
@@ -290,22 +290,22 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	}
 
 	// Off and on again before it answers.
-	d.w.SetDecorations(false)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(false)
+	d.w.SetDecorated(true)
 	d.answer(client, 310, 270)
 	d.want("the first answer", false, 310, 240, 0, 0)
 	d.answer(server, 310, 240)
 	d.want("the second answer", false, 310, 240, 0, 0)
 
 	d.configure(800, 570, wayland.StateMaximized)
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.answer(client, 800, 600, wayland.StateMaximized)
 	d.want("maximized off", false, 800, 600, 0, 0)
 
 	// A window with the app's bar asks for client-side ones either way.
 	d = newDecoWl(t, true, client, Options{Width: 300, Height: 200, CustomTitleBar: true})
 	d.want("custom", true, 300, 200, m, 0)
-	d.w.SetDecorations(false)
+	d.w.SetDecorated(false)
 	d.want("custom off", false, 300, 200, 0, 0, false)
 	if l := d.modes(); !slices.Equal(l, []uint32{client}) {
 		t.Errorf("modes %v", l)
@@ -314,7 +314,7 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	// A desktop that draws none itself gets RadUI's.
 	d = newDecoWl(t, true, client, Options{Width: 300, Height: 200, Undecorated: true})
 	d.want("opened without", false, 300, 200, 0, 0)
-	d.w.SetDecorations(true)
+	d.w.SetDecorated(true)
 	d.answer(client, 0, 0)
 	d.want("RadUI's", false, 300, 200, m, tt)
 }

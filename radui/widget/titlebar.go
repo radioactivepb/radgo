@@ -39,7 +39,7 @@ import (
 // buttons do; GNOME's own button-layout setting is not read. In a window
 // without a custom title bar, or a Root with no window, the bar is an
 // ordinary row without window buttons. It turns into one, and back, when
-// window.Options.PreferSystemTitleBar or window.Window.SetDecorations change
+// window.Options.PreferSystemTitleBar or window.Window.SetDecorated change
 // who draws the title bar.
 //
 // It is a Flex: Gap, Padding, Background and Justify work, and

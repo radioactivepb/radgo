@@ -141,9 +141,8 @@
 // signed, and Windows SmartScreen warns about unsigned downloads;
 // WindowsInstallerOptions.Sign is the hook for Authenticode signing. The
 // checksum inside the setup program finds a damaged download, not a
-// changed one. Experimental: new in 0.4. On GitHub's Windows machines,
-// which run as administrator, the setup program is built and its refusal
-// is tested; installing with it has not been run on Windows.
+// changed one. Installing, starting and uninstalling with it has been
+// tried on Windows 11 (amd64); the arm64 one has not been run.
 //
 // # Caching
 //
@@ -194,18 +193,21 @@
 // [Builder.Main] or [Builder.Run]. Step functions run on their own
 // goroutines, in parallel with other steps; each gets its own [Run].
 //
+// # Limits
+//
+// There is no watch mode and no CI workflow generator.
+// [Builder.Publish] has been run against a Gitea server, whose API
+// Forgejo shares, but against GitHub only as written from its
+// documentation. GitHub stores a space in a file name as a dot, so there
+// SHA256SUMS and a .zsync file would name files that are not on the
+// release: give an App a Name without spaces for a release on GitHub.
+// Windows resources are checked by reading them back from the object and
+// from programs linked for 386, amd64 and arm64, and against llvm-rc's
+// output (byte for byte for the version information, icon and manifest),
+// but Explorer's icon and Properties have not been looked at.
+//
 // # Status
 //
-// Experimental: new in December 2026, used by radui/build.go (the Notes
-// app). Not yet tried on the systems they are for: the AppImage and
-// Flatpak on a Linux desktop, CodeSign with a Developer ID, and the
-// setup program.
-// [Builder.Publish] is tested against a fake server written from the
-// Gitea and Forgejo API documentation, not against a live server.
-// Watch mode and a CI workflow generator are not implemented.
-// Windows resources (0.3, #495) are checked by reading them back from
-// the object and from programs linked by the go command for 386,
-// amd64 and arm64, and against llvm-rc's output (byte for byte for the
-// version information, icon and manifest), but not yet on Windows
-// itself: Explorer's icon and Properties, the manifest's effect.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package build

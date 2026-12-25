@@ -30,8 +30,6 @@ var distroGoLicenses = []string{
 
 // LicensesOptions configure [Builder.Licenses]. The zero value collects
 // what the programs' modules and Go ship.
-//
-// Experimental: new in 0.6.
 type LicensesOptions struct {
 	// Extra adds files to the folder, for what no Go package brings,
 	// such as the license of a bundled font that sits elsewhere. It maps
@@ -79,8 +77,6 @@ type LicensesOptions struct {
 // LICENSE-Go, because it did not write it. It depends on the exe steps.
 // It panics if there is no exe step, if one was not made by Exe, if name
 // or a name in Extra leaves its folder, and like [Builder.Step].
-//
-// Experimental: new in 0.6.
 func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step {
 	o := LicensesOptions{}
 	if opt != nil {

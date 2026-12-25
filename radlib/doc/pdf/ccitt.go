@@ -42,7 +42,7 @@ func ccittDecode(data []byte, parms Dict, limit int64) ([]byte, error) {
 		return out, nil
 	case errors.Is(err, ccitt.ErrTooLarge):
 		return out, ErrTooLarge
-	case rows > 0 && len(out) >= rows*((p.Columns+7)/8):
+	case rows > 0 && p.Columns > 0 && len(out)/((p.Columns-1)/8+1) >= rows:
 		// Every row that Rows promises is there; what follows is no row,
 		// as when the end-of-block code is missing.
 		return out, nil

@@ -74,6 +74,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
 - doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
 - doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/pdf (558): a fax image whose `Rows` is less than its `Height` is read to its last row. Found and fixed by RadTrace. Errors from broken Flate data say what is wrong with it and wrap the cause (574).
 - doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
 - doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
 - doc/docx: margins and header distances of 0 are kept, and a text box no longer gets an alignment of the other axis. doc/odf: a style can set alignment and colour back to automatic. doc/pdf: errors for damaged Flate data match `ErrMalformed`.

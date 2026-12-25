@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -130,5 +131,18 @@ func TestCCITTHeightOverRows(t *testing.T) {
 	got, err := r.ReadStream(s)
 	if err != nil || len(got) < 38*stride || !bytes.Equal(got[:38*stride], raw[:38*stride]) {
 		t.Errorf("no end-of-block code: err %v, %d rows", err, len(got)/stride)
+	}
+}
+
+// A width that is no width is an error, also when Rows is given.
+func TestCCITTBadColumns(t *testing.T) {
+	data := readVector(t, "g4_small.bin")
+	for _, columns := range []int{0, -20, math.MaxInt32} {
+		for _, rows := range []int{10, math.MaxInt32} {
+			parms := Dict{"K": int64(-1), "Columns": int64(columns), "Rows": int64(rows)}
+			if out, err := ccittDecode(data, parms, 1<<20); err == nil {
+				t.Errorf("Columns %d, Rows %d: no error, %d bytes", columns, rows, len(out))
+			}
+		}
 	}
 }

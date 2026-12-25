@@ -11,6 +11,7 @@ type stream struct {
 
 	mode      int  // of the last frame, 0 at the start
 	redundant bool // it ended with a redundant CELT frame
+	made      int  // samples made up since the last frame with sound
 	bandwidth int
 	stereo    bool
 	final     uint32 // the state of the range decoder at the end of a frame
@@ -32,7 +33,13 @@ func (s *stream) reset() {
 	s.rate = 0
 	s.mode = 0
 	s.redundant = false
+	s.made = 0
 }
+
+// faded is how much is made up for what is lost before it is left silent: 2 s.
+// By then the continuation of the sound has faded by some 150 dB, and a
+// packet of a few bytes can ask for 22 s.
+const faded = 2 * SampleRate
 
 // emit adds sound of the SILK layer to s.out.
 func (s *stream) emit(left, right []int16) {
@@ -60,6 +67,7 @@ func (s *stream) decode(p *packet, data []byte, out []float32) bool {
 		s.conceal(p.size, out) // a pause, or a lost frame
 		return true
 	}
+	s.made = 0
 	var d rangeDecoder
 	d.init(data)
 	const (
@@ -192,11 +200,12 @@ func fade(dst, a, b []float32, channels int) {
 // conceal fills in for size lost samples.
 func (s *stream) conceal(size int, out []float32) {
 	clear(out)
-	for size > 0 {
+	for size > 0 && s.made < faded {
 		n := min(size, 960)
 		s.concealPart(n, out[:n*s.channels])
 		out = out[n*s.channels:]
 		size -= n
+		s.made += n
 	}
 	s.redundant = false
 	s.final = 0

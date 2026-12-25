@@ -3,6 +3,8 @@ package opus
 import (
 	"bytes"
 	"io"
+	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -56,5 +58,51 @@ func TestSeekManyStreams(t *testing.T) {
 	}
 	if d := time.Since(start); d > 8*time.Second {
 		t.Errorf("reading %d streams again took %v", streams, d)
+	}
+}
+
+// TestLongLoss: what is made up for lost sound fades out, and from 2 s on it
+// is not computed any more: a file can ask for 22 s with each packet.
+func TestLongLoss(t *testing.T) {
+	f, err := os.Open("testdata/a.opus")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	in, err := ogg.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewDecoder(2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]float32, 2*MaxPacketSamples)
+	for range 10 {
+		p, err := in.ReadPacket()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Decode(buf, p.Data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lost := make([]float32, 2*5*SampleRate)
+	d.Conceal(lost)
+	sound := func(p []float32) bool { return slices.ContainsFunc(p, func(v float32) bool { return v != 0 }) }
+	if !sound(lost[:2*SampleRate/10]) {
+		t.Error("nothing is made up")
+	}
+	if sound(lost[2*2*SampleRate:]) {
+		t.Error("still made up after 2 s")
+	}
+	// The next packet is heard again.
+	p, err := in.ReadPacket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := d.Decode(buf, p.Data)
+	if err != nil || !sound(buf[:n]) {
+		t.Error("after the loss:", err)
 	}
 }

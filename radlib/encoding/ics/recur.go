@@ -484,7 +484,9 @@ var expandable = []string{"VEVENT", "VTODO", "VJOURNAL"}
 // several name the same instance, the one with the highest SEQUENCE
 // wins (the later one on a tie). Components with one UID and no
 // RECURRENCE-ID, which RFC 5545 doesn't allow, are all expanded. An
-// RDATE period gives its instance its own end. A zero to means no end.
+// RDATE period gives its instance its own end. An override is listed
+// even when an EXDATE names its instance, as some programs write both
+// for a moved one. A zero to means no end.
 //
 // A component without a DTSTART is skipped, except a to-do with a DUE:
 // it is at its DUE, taking no time, and its rules repeat from there.

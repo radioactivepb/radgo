@@ -981,9 +981,13 @@ func (s *Screen) eraseDisplay(mode int) {
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
-			sized := s.prompt.set && s.prompt.sized && s.atPrompt()
+			d := s.prompt
+			sized := d.set && d.sized && s.atPrompt()
 			s.promptStarts(false)
 			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
+			if d.unmarked && d.at == s.prompt.at {
+				s.prompt.marked, s.prompt.unmarked = true, true
+			}
 		}
 		if d, u := &s.prompt, s.up; d.moved && s.cur.x == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) > d.at.Line {
 			stopped := s.cur.y == 0 && u.to == s.hist.total && u.from-int64(u.by) <= d.at.Line
@@ -1030,9 +1034,10 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.clearOutput()
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
+				s.prompt.unmarked = d.marked
 			} else if again {
 				s.promptStarts(d.partial)
-				s.prompt.marked = true
+				s.prompt.marked, s.prompt.unmarked = true, true
 			}
 		}
 	case 3:

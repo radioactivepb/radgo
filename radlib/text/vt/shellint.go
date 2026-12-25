@@ -183,11 +183,13 @@ func (s *Screen) markPrompt(line int64) {
 // promptClears.
 func (s *Screen) markAgain() {
 	p := &s.prompt
-	if !p.set || !p.marked || s.outputState == 1 || p.at.Line < s.FirstLine() || p.at.Line > s.hist.total+int64(s.cur.y) {
+	if !p.set || !p.unmarked || s.outputState == 1 || p.at.Line < s.FirstLine() || p.at.Line > s.hist.total+int64(s.cur.y) {
 		return
 	}
+	p.unmarked = false
 	if n := len(s.marks); n == 0 || s.marks[n-1] < p.at.Line {
 		s.markPrompt(p.at.Line)
+		p.remarked = true
 	}
 }
 
@@ -208,8 +210,11 @@ type promptDraw struct {
 	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
 	// marked: an OSC 133 A said where it starts, and nothing has had to be
-	// guessed since. See markAgain.
-	marked bool
+	// guessed since. unmarked: a clear has taken that mark since. A new size
+	// does not, and at can be a lower row after it: bash draws only the last
+	// row of its prompt again. See markAgain.
+	marked, unmarked bool
+	remarked         bool // the mark is from markAgain
 	// guessed: at is where a shell that says nothing about its prompt
 	// turned bracketed paste on, as bash does. That is a bound for what
 	// it may have drawn, but not what it draws again: readline goes back

@@ -270,9 +270,11 @@ type clearedRows struct {
 	sure bool
 	// marks are the prompts on the rows, outs where the output of older
 	// ones starts on them.
-	marks  []int64
-	info   []promptInfo
-	outs   map[int64]Pos
+	marks []int64
+	info  []promptInfo
+	outs  map[int64]Pos
+	// own: the last of marks is that of the prompt itself.
+	own    bool
 	images []*Placement
 	// The last command's output: see Screen.output.
 	output      [2]Pos
@@ -287,6 +289,10 @@ func (s *Screen) holdCleared(y, old int) {
 		output: s.output, outputState: s.outputState,
 	}
 	end := c.at + int64(y)
+	if n := len(s.marks); n > 0 && s.prompt.marked && !s.prompt.unmarked {
+		m := s.marks[n-1]
+		c.own = m >= max(c.at, s.prompt.at.Line) && m < end
+	}
 	c.rows[y-1][s.cols-1].Wrapped = false // the prompt does not go on from it
 	s.alignMarks()
 	for i, m := range s.marks {
@@ -431,6 +437,15 @@ func (s *Screen) putBackCleared() {
 	}
 	s.marks = slices.Insert(s.marks, i, c.marks...)
 	s.markInfo = slices.Insert(s.markInfo, i, c.info...)
+	if p := &s.prompt; c.own && p.set {
+		// The prompt's first rows are back with its mark: bash draws only
+		// the last one again before a tall line. So B marks nothing there.
+		p.unmarked = false
+		if j, ok := slices.BinarySearch(s.marks, p.at.Line); ok && p.remarked {
+			s.marks, s.markInfo = slices.Delete(s.marks, j, j+1), slices.Delete(s.markInfo, j, j+1)
+			p.remarked = false
+		}
+	}
 	if s.outputState != 1 {
 		s.output, s.outputState = c.output, c.outputState
 	}
@@ -628,9 +643,10 @@ func (s *Screen) redrawResize() {
 	s.shellEditing = editing
 	if editing && !s.repaints {
 		// This is where the shell's drawing starts now.
-		partial, guessed, marked := s.prompt.set && s.prompt.partial, s.prompt.set && s.prompt.guessed, s.prompt.set && s.prompt.marked
-		s.promptStarts(partial)
-		s.prompt.guessed, s.prompt.marked, s.prompt.sized = guessed, marked, true
+		d := s.prompt
+		s.promptStarts(d.set && d.partial)
+		s.prompt.guessed, s.prompt.sized = d.set && d.guessed, true
+		s.prompt.marked, s.prompt.unmarked = d.set && d.marked, d.set && d.unmarked
 		if s.redrawSign == RedrawErasesScreen {
 			s.prompt.own, s.prompt.first = s.promptOwn, true
 		}
@@ -712,9 +728,10 @@ func (s *Screen) drawnAgain() {
 		bound++ // the row is shared with the end of a command's output
 	}
 	s.dropHistoryFrom(max(bound, s.FirstLine()), nil)
-	marked := d.marked
+	marked, unmarked := d.marked, d.unmarked
 	s.promptStarts(false)
-	s.prompt.own, s.prompt.first, s.prompt.sized, s.prompt.marked = s.promptOwn, true, true, marked
+	s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, true
+	s.prompt.marked, s.prompt.unmarked = marked, unmarked
 }
 
 // settleHeld decides about the rows redrawResize took out of the

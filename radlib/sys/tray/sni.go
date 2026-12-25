@@ -170,9 +170,15 @@ func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 	bus.Export(menuPath, menuIface, t.menuInterface())
 
 	t.name = fmt.Sprintf("org.kde.StatusNotifierItem-%d-%d", os.Getpid(), instances.Add(1))
-	if _, err := bus.RequestName(ctx, t.name, dbus.NameFlagDoNotQueue); err != nil {
-		bus.Close()
-		return nil, err
+	// Another program may own the name (Flatpak apps often share a PID),
+	// or the sandbox may refuse it: the watcher takes the connection's
+	// own name as well.
+	if r, err := bus.RequestName(ctx, t.name, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		if cerr := ctx.Err(); cerr != nil {
+			bus.Close()
+			return nil, fmt.Errorf("tray: %w", cerr)
+		}
+		t.name = bus.Name()
 	}
 	// Register again whenever a (new) watcher appears, as when the
 	// panel restarts.
@@ -187,9 +193,9 @@ func New(ctx context.Context, o *Options) (tr *Tray, err error) {
 				t.poke()
 				return
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			t.register(ctx)
+			if seen := t.watchers.Load(); t.tryRegister() != nil {
+				go t.reregister(seen)
+			}
 		}
 	})
 	if err != nil {
@@ -214,6 +220,34 @@ func (t *Tray) register(ctx context.Context) error {
 	_, err := t.bus.Call(ctx, watcherName, watcherPath, watcherIface, "RegisterStatusNotifierItem", "s", t.name)
 	return err
 }
+
+func (t *Tray) tryRegister() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return t.register(ctx)
+}
+
+// reregister tries again after a new watcher refused or did not answer: a
+// panel may take the watcher's name before it serves it. It gives up when
+// another watcher has come, which gets a try of its own, or the tray is
+// closed.
+func (t *Tray) reregister(seen uint32) {
+	delay := hostRetry
+	for range reregisterTries {
+		select {
+		case <-time.After(delay):
+		case <-t.bus.Done():
+			return
+		}
+		delay = min(2*delay, hostRetryMax)
+		if t.watchers.Load() != seen || t.tryRegister() == nil {
+			return
+		}
+	}
+}
+
+// reregisterTries bounds reregister.
+const reregisterTries = 8
 
 // waitRegister registers the item once a watcher with a host is there.
 func (t *Tray) waitRegister(ctx context.Context) error {

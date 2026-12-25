@@ -23,8 +23,9 @@ type Options struct {
 	// screen the size of the image.
 	Env *media.Env
 	// Load fetches the images, fonts and style sheets that the document
-	// refers to (url is resolved against BaseURL). When nil, only data:
-	// URLs load.
+	// refers to, and the sheets that Sheets import, for every document
+	// again (url is resolved against BaseURL). When nil, only data: URLs
+	// load. A document loads at most 64 style sheets.
 	Load func(url string) ([]byte, error)
 	// BaseURL is the document's address.
 	BaseURL string
@@ -390,8 +391,13 @@ func (c *conv) spendRepeat(e *Element) {
 	c.spendN(n / repeatBytes)
 }
 
-// repeatBytes is how much source text read again counts as one node.
-const repeatBytes = 256
+// repeatBytes is how much source text read again counts as one node, and
+// repeatValues how many values of a declaration, which a rule may give to
+// any number of elements.
+const (
+	repeatBytes  = 256
+	repeatValues = 64
+)
 
 // attrBytes is the size of an element's attributes, counting 16 bytes
 // more for each: every lookup scans them.
@@ -596,6 +602,9 @@ func (c *conv) lengthsIn(s *cascade.Style, box gfx.Rect) func(css.Value, axis) (
 // transform attribute: gradientTransform or patternTransform.
 func (c *conv) namedTransform(e *Element, s *cascade.Style, attr string, box gfx.Rect) (gfx.Affine, bool) {
 	if hasDeclared(s, "transform") {
+		if !c.spendN(len(s.Value("transform")) / repeatValues) {
+			return gfx.Identity, true
+		}
 		t, ok := cssTransform(s.Value("transform"), c.lengthsIn(s, box))
 		if !ok {
 			t = gfx.Identity
@@ -720,7 +729,7 @@ func (c *conv) shape(e *Element, s *cascade.Style, out *Group) {
 func (c *conv) shapePath(e *Element, s *cascade.Style) *gfx.Path {
 	switch e.Name {
 	case "path":
-		p, _ := ParsePathData(pathData(e, s))
+		p, _ := ParsePathData(c.pathData(e, s))
 		return p
 	case "rect":
 		x := c.geom(e, s, "x", axisX, 0)

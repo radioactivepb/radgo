@@ -51,6 +51,8 @@ func TestLikeBrowsers(t *testing.T) {
 		// Geometry properties.
 		{"rect from a style sheet", `<style>rect{x:10px;y:20px;width:30px;height:50%;fill:green}</style><rect x="1" width="99" height="99"/>`,
 			[]at{{11, 21, 'g'}, {39, 69, 'g'}, {5, 21, '-'}, {41, 21, '-'}, {11, 71, '-'}}},
+		{"nothing outside an SVG image shows", `<image x="20" y="20" width="40" height="40" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' overflow='visible'%3E%3Crect x='-40' y='-40' width='200' height='200' fill='green'/%3E%3C/svg%3E"/>`,
+			[]at{{21, 21, 'g'}, {59, 59, 'g'}, {19, 40, '-'}, {61, 40, '-'}, {40, 61, '-'}}},
 		{"a number without a unit is no length", `<style>rect{width:50}</style><rect width="20" height="20" fill="green"/>`, []at{{10, 10, 'g'}, {30, 10, '-'}}},
 		{"but it is one in an attribute", `<rect style="width:50;x:10!important;transform:translate(20)" width="20" height="20" fill="green"/>`, []at{{10, 10, 'g'}, {59, 10, 'g'}, {9, 10, '-'}, {61, 10, '-'}}},
 		{"circle from a style", `<circle style="cx:50px;cy:50px;r:20px" r="50" fill="green"/>`, []at{{50, 50, 'g'}, {50, 32, 'g'}, {50, 28, '-'}}},

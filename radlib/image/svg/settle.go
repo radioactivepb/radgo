@@ -143,12 +143,13 @@ func transformPaint(p Paint, m gfx.Affine) Paint {
 // is drawn in the coordinates of the document, in a group that undoes the
 // transforms around it.
 type settler struct {
-	seen map[*Group]bool // roots of masks and patterns, which are shared
+	seen  map[*Group]bool // roots of masks and patterns, which are shared
+	boxes conv            // what finished groups draw on
 }
 
 // group settles a group's content. m maps its coordinates to the
-// document's.
-func (st *settler) group(g *Group, m gfx.Affine) {
+// document's. It reports whether that changed what the group draws on.
+func (st *settler) group(g *Group, m gfx.Affine) (changed bool) {
 	if g.Mask != nil {
 		for mk := g.Mask; mk != nil; mk = mk.Mask {
 			st.shared(mk.Root, m)
@@ -157,7 +158,7 @@ func (st *settler) group(g *Group, m gfx.Affine) {
 	for i, n := range g.Children {
 		switch n := n.(type) {
 		case *Group:
-			st.group(n, n.Transform.Then(m))
+			changed = st.group(n, n.Transform.Then(m)) || changed
 		case *Path:
 			if n.Fill != nil {
 				st.paint(n.Fill.Paint, m)
@@ -169,14 +170,28 @@ func (st *settler) group(g *Group, m gfx.Affine) {
 			if n.Markers != nil {
 				if !scales {
 					st.markers(n.Markers, m)
+					changed = true
 				}
-				st.group(n.Markers, n.Markers.Transform.Then(m))
+				changed = st.group(n.Markers, n.Markers.Transform.Then(m)) || changed
 			}
 			if !scales && n.Stroke != nil {
 				g.Children[i] = fixStroke(n, m)
+				changed = true
 			}
 		}
 	}
+	if !changed || len(g.Filters) == 0 {
+		return changed
+	}
+	// The boxes of filter functions were made for the sizes before.
+	box, ok := st.boxes.visualBounds(g)
+	for _, f := range g.Filters {
+		if f.grow != nil && ok {
+			f.moveTo(box)
+		}
+		box = f.Rect
+	}
+	return true
 }
 
 func (st *settler) shared(g *Group, m gfx.Affine) {

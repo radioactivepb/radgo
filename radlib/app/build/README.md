@@ -1128,7 +1128,8 @@ type FlatpakOptions struct {
     // Target is the build to package. Zero means linux/amd64.
     Target Target
     // Dir is where the manifest and its files go, relative to the
-    // project root. Empty means OutDir/flatpak.
+    // project root. Empty means OutDir/flatpak. The folder app in it is
+    // replaced; Run fails if it has files that no Flatpak step wrote.
     Dir string
     // Runtime, RuntimeVersion and Permissions are passed to
     // pack.FlatpakOptions; empty means pack's defaults.

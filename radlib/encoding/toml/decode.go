@@ -33,6 +33,7 @@ const (
 // changes the returned value itself. The copy unwraps to the original, so
 // errors.Is(err, original) holds, but err == original does not.
 type Unmarshaler interface {
+	// UnmarshalTOML sets the receiver from v.
 	UnmarshalTOML(v any) error
 }
 

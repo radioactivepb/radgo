@@ -74,8 +74,11 @@ import (
 // Label names the change for menus, in the user's language and without
 // the word "Undo": "Typing", "Rename", "Delete Layer".
 type Command interface {
+	// Do applies the change.
 	Do() error
+	// Undo reverses it.
 	Undo() error
+	// Label names the change for menus.
 	Label() string
 }
 
@@ -90,6 +93,7 @@ type Command interface {
 // separate steps. Merge may check the time between the two edits, or
 // whether they touch the same place.
 type Merger interface {
+	// Merge reports whether the receiver has absorbed next.
 	Merge(next Command) bool
 }
 
@@ -98,6 +102,7 @@ type Merger interface {
 // as 0 bytes. The stack asks when it records the command, and again after
 // each merge, Undo and Redo, so the size may change with them.
 type Sizer interface {
+	// Size returns the memory held, in bytes.
 	Size() int64
 }
 

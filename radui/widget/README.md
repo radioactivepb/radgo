@@ -114,7 +114,7 @@ A Table draws plain text cells unless Table.PaintCell draws them: TableCell's Pa
 
 ### Rich text editing
 
-RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
+RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. A click or Primary\+Enter ticks a checklist item (Primary\+Shift\+Enter where Primary\+Enter submits), and screen readers get a check box for each. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. Code and kept source are laid out left to right, as in CodeEditor. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
 
 ### Built\\\-in text
 
@@ -10451,7 +10451,7 @@ Options returns how the query matches.
 func (f *FindBar) Pattern() *regexp.Regexp
 ```
 
-Pattern returns the compiled query, or nil when it is empty or not a valid regular expression.
+Pattern returns the compiled query, or nil when it is empty or not a valid regular expression. With WholeWord its own matching methods see only ASCII word characters (\\b); CodeEditor.Find, ReplaceAll and MatchStyler take it as the bar does.
 
 <a name="FindBar.Previous"></a>
 ### func (\*FindBar) Previous
@@ -10572,9 +10572,11 @@ FindOptions are how a FindBar matches its query.
 type FindOptions struct {
     // MatchCase matches upper and lower case exactly.
     MatchCase bool
-    // WholeWord matches only whole words. Word characters are ASCII
-    // letters, digits and the underscore, as for regexp's \b, so a
-    // query does not match inside "foo_bar" but does next to "é".
+    // WholeWord matches only whole words. Word characters are letters,
+    // digits, combining marks and the underscore, of any script, so a
+    // query does not match inside "foo_bar" or "cafés". Scripts written
+    // without spaces (Chinese, Japanese hiragana, Thai, Lao, Khmer,
+    // Burmese) end a word anywhere.
     WholeWord bool
     // Regexp reads the query as a regular expression (Go's regexp
     // syntax), and the replacement's $1 or ${name} as its groups ($$
@@ -15460,11 +15462,11 @@ Selected returns the selected index, or \-1.
 
 RichEditor edits styled text: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, quotes and code blocks. It reads and writes Markdown, Blocks and HTML. Use it from the UI goroutine. Make one with NewRichEditor; the zero RichEditor is not usable.
 
-The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
+The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. It and code blocks are laid out left to right, in a right\-to\-left layout too, as in CodeEditor. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
 
 A code block holds no pictures: where a paragraph with one becomes or joins code, its alternative text stands in. A heading of level 3 to 6 is one line, as Markdown writes it: its line breaks become spaces.
 
-Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break (in a heading of level 3 to 6 it splits the paragraph, as Enter does). Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
+Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block, and so does a second empty last line of kept source. Shift\+Enter inserts a line break (in a heading of level 3 to 6 it splits the paragraph, as Enter does). Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it, as Primary\+Enter does with the caret in the item (Primary\+Shift\+Enter too, for an editor whose Primary\+Enter submits). Screen readers get a check box for each item, named after it, which they can tick.
 
 Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out. Text whose white space the HTML keeps (white\-space: pre or pre\-wrap) keeps its line breaks and indentation, and a block of it in a typewriter font, as code editors copy code, is pasted as code.
 
@@ -15656,7 +15658,7 @@ HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it w
 func (e *RichEditor) IndentList()
 ```
 
-IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is.
+IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is. Kept source in the selection stays as it is.
 
 <a name="RichEditor.InsertImage"></a>
 ### func (\*RichEditor) InsertImage
@@ -15746,7 +15748,7 @@ Measure returns the size the editor wants (Widget).
 func (e *RichEditor) OutdentList()
 ```
 
-OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph.
+OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph. Kept source in the selection stays as it is.
 
 <a name="RichEditor.Paint"></a>
 ### func (\*RichEditor) Paint
@@ -15872,7 +15874,7 @@ SetBlocks replaces the content with blocks. Span fields with no Markdown form (S
 func (e *RichEditor) SetLink(target any)
 ```
 
-SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. One undo step; nothing in a read\-only editor.
+SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. A link title read from Markdown stays while the destination does. One undo step, none when nothing changes; nothing in a read\-only editor.
 
 <a name="RichEditor.SetMarkdown"></a>
 ### func (\*RichEditor) SetMarkdown
@@ -15926,7 +15928,7 @@ SetStyler sets the styler that marks the text, such as a spellcheck.Checker, or 
 func (e *RichEditor) ShowLinkEditor()
 ```
 
-ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary\+K does. Apply sets the link (and the text, when changed); Remove Link takes it off. Both do nothing when the text changed while the popover was open.
+ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary\+K does. A selection is offered the link it starts in. Apply sets the link (and the text, when changed); Remove Link takes it off. An address left as it was keeps the link's title and an app's own target, and Apply with nothing to change just closes. Both do nothing when the text changed while the popover was open, and give the keyboard to the editor.
 
 <a name="RichEditor.Styler"></a>
 ### func (\*RichEditor) Styler
@@ -20342,6 +20344,14 @@ type Strings struct {
     RichNotItalic        string // "Not italic"
     RichNotStrikethrough string // "Not strikethrough"
     RichNotCode          string // "Not code"
+    // RichEditor: the levels of heading its actions do not set, and a
+    // checklist item ticked or unticked from the keyboard.
+    // Experimental.
+    RichHeading4       string // "Heading 4"
+    RichHeading5       string // "Heading 5"
+    RichHeading6       string // "Heading 6"
+    RichTaskChecked    string // "Checked"
+    RichTaskNotChecked string // "Not checked"
 }
 ```
 

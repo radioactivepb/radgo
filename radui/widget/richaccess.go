@@ -23,6 +23,8 @@ type richAccess struct {
 	// Replace All, autoformat and Undo keep the links they only moved.
 	gone axGone
 	next int // the next key
+	// tasks are the checklist items, in order.
+	tasks []axTask
 
 	// runs and spans are built once for each revision of the text.
 	built bool
@@ -108,6 +110,7 @@ type axSpan struct {
 // shift moves the links for an edit of text[a:b] into n bytes. A link
 // that started in the text replaced is set aside.
 func (ax *richAccess) shift(a, b, n int) {
+	ax.shiftTasks(a, b, n)
 	out := ax.links[:0]
 	var gone []axLink
 	for _, l := range ax.links {
@@ -158,6 +161,7 @@ func (e *RichEditor) buildAccess() {
 		return
 	}
 	ax.built, ax.rev = true, rev
+	e.buildTasks()
 	ax.runs, ax.spans, ax.pics = nil, nil, nil
 	var kept []axLink // the links still there
 	var last any      // the target of the link the text before is in
@@ -319,8 +323,16 @@ func (e *RichEditor) access(c *AccessContext) {
 			picIDs[pic] = v.ID
 		}
 	}
+	task := 0 // the next checklist item, in order with the rest
+	tasks := func(to int) {
+		for ; task < len(ax.tasks) && ax.tasks[task].at < to; task++ {
+			pictures(ax.tasks[task].at + 1)
+			e.accessTask(c, ax.tasks[task])
+		}
+		pictures(to)
+	}
 	for k, s := range ax.spans {
-		pictures(s.start)
+		tasks(s.start)
 		box := boxOf(s.start, s.end)
 		if !box.Empty() {
 			box.X, box.Y = box.X-wr.X, box.Y-wr.Y
@@ -340,7 +352,7 @@ func (e *RichEditor) access(c *AccessContext) {
 		}
 		ids[k] = v.ID
 	}
-	pictures(len(t))
+	tasks(len(t))
 	for i := range runs {
 		if l := runs[i].Link; l != 0 {
 			runs[i].Link = ids[l-1]
@@ -471,8 +483,12 @@ func richAccEdits(old, s string, opt *diff.Options) []richEdit {
 	return out
 }
 
-// accessFollow carries out a request on the link node key.
+// accessFollow carries out a request on the node key: a link's or a
+// checklist item's.
 func (e *RichEditor) accessFollow(key int, r a11y.Request) bool {
+	if done, isTask := e.accessTick(key, r); isTask {
+		return done
+	}
 	if r.Kind != a11y.DoAction || r.Action != a11y.Click || e.OnLink == nil {
 		return false
 	}

@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
+	"git.radon.win/radon/radgo/radui/widget/internal/findword"
 	"git.radon.win/radon/radgo/radui/widget/internal/icons"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -18,9 +19,11 @@ import (
 type FindOptions struct {
 	// MatchCase matches upper and lower case exactly.
 	MatchCase bool
-	// WholeWord matches only whole words. Word characters are ASCII
-	// letters, digits and the underscore, as for regexp's \b, so a
-	// query does not match inside "foo_bar" but does next to "é".
+	// WholeWord matches only whole words. Word characters are letters,
+	// digits, combining marks and the underscore, of any script, so a
+	// query does not match inside "foo_bar" or "cafés". Scripts written
+	// without spaces (Chinese, Japanese hiragana, Thai, Lao, Khmer,
+	// Burmese) end a word anywhere.
 	WholeWord bool
 	// Regexp reads the query as a regular expression (Go's regexp
 	// syntax), and the replacement's $1 or ${name} as its groups ($$
@@ -406,7 +409,9 @@ func (f *FindBar) setOption(i int, on bool) {
 func (f *FindBar) Matches() (current, total int) { return f.current, f.total }
 
 // Pattern returns the compiled query, or nil when it is empty or not a
-// valid regular expression.
+// valid regular expression. With WholeWord its own matching methods see
+// only ASCII word characters (\b); CodeEditor.Find, ReplaceAll and
+// MatchStyler take it as the bar does.
 func (f *FindBar) Pattern() *regexp.Regexp { return f.re }
 
 // Next selects the next match after the target's selection, wrapping
@@ -509,7 +514,7 @@ func (f *FindBar) expandMatch(s, e int) string {
 	tmpl := f.template()
 	var out []byte
 	f.target.lines(s, func(ls int, line []byte) bool {
-		for _, m := range f.re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(f.re, line) {
 			if ls+m[0] == s && ls+m[1] == e {
 				out = f.re.Expand(nil, []byte(tmpl), line, m)
 				break
@@ -541,13 +546,14 @@ func findPattern(query string, opts FindOptions) (*regexp.Regexp, error) {
 	if !opts.Regexp {
 		p = regexp.QuoteMeta(p)
 	}
-	if opts.WholeWord {
-		p = `\b(?:` + p + `)\b`
-	}
+	flags := ""
 	if !opts.MatchCase {
-		p = `(?i)` + p
+		flags = `(?i)`
 	}
-	return regexp.Compile(p)
+	if opts.WholeWord {
+		return regexp.Compile(findword.Pattern(flags, p))
+	}
+	return regexp.Compile(flags + p)
 }
 
 // queryChanged compiles the query and, while open, selects the first
@@ -1064,7 +1070,7 @@ func (t *areaFind) replaceAll(re *regexp.Regexp, repl string) int {
 	tmpl := []byte(repl)
 	src := t.a.ed.text
 	t.lines(0, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if m[0] == m[1] {
 				continue
 			}
@@ -1149,7 +1155,7 @@ func (t *richFind) mark(re *regexp.Regexp, cur [2]int) { t.markAs(re, cur, true)
 func (t *richFind) replaceMatch(re *regexp.Regexp, repl string, s, e int) (end int, ok bool) {
 	var edits []richEdit
 	t.lines(s, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if ls+m[0] == s && ls+m[1] == e {
 				edits = t.e.doc.matchEdits(t.e.Text(), ls, m, templateParts(re, repl))
 				break
@@ -1171,7 +1177,7 @@ func (t *richFind) replaceAll(re *regexp.Regexp, repl string) int {
 	n := 0
 	parts := templateParts(re, repl)
 	t.lines(0, func(ls int, line []byte) bool {
-		for _, m := range re.FindAllSubmatchIndex(line, -1) {
+		for _, m := range findword.AllSubmatch(re, line) {
 			if m[0] < m[1] {
 				edits = append(edits, t.e.doc.matchEdits(t.e.Text(), ls, m, parts)...)
 				n++

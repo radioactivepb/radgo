@@ -401,9 +401,12 @@ func (e *RichEditor) drop(mime string, data []byte, i int) {
 }
 
 // ShowLinkEditor opens a popover with Text and Address fields for the
-// link at the caret, or for the selection, as Primary+K does. Apply
-// sets the link (and the text, when changed); Remove Link takes it off.
-// Both do nothing when the text changed while the popover was open.
+// link at the caret, or for the selection, as Primary+K does. A
+// selection is offered the link it starts in. Apply sets the link (and
+// the text, when changed); Remove Link takes it off. An address left as
+// it was keeps the link's title and an app's own target, and Apply with
+// nothing to change just closes. Both do nothing when the text changed
+// while the popover was open, and give the keyboard to the editor.
 func (e *RichEditor) ShowLinkEditor() {
 	if e.ReadOnly() || e.Root() == nil {
 		return
@@ -412,7 +415,12 @@ func (e *RichEditor) ShowLinkEditor() {
 	target, la, lb, ok := e.LinkAt(a)
 	if a == b && ok {
 		a, b = la, lb
+	} else if a < b && ok && lb <= a {
+		// The link ends where the selection starts.
+		target, ok = nil, false
 	}
+	// Whether nothing of the selection is outside the link.
+	inside := !ok || la <= a && b <= lb
 	if e.inCode(a) {
 		return
 	}
@@ -435,14 +443,31 @@ func (e *RichEditor) ShowLinkEditor() {
 	var close func()
 	// The range holds only while the text is the one it was taken from.
 	stale := func() bool { return e.Text() != t }
+	// What the fields show before the user edits them.
+	label0, addr0 := tf.Text(), af.Text()
 	apply := func() {
 		close()
-		if !stale() {
-			e.applyLink(a, b, label, tf.Text(), af.Text(), fixed)
+		e.Focus() // not the toolbar button that opened the popover
+		same := af.Text() == addr0
+		if stale() || same && inside && tf.Text() == label0 {
+			return
 		}
+		var to any
+		switch s := strings.TrimSpace(af.Text()); {
+		case same:
+			to = target // an app's object stays one
+		case s != "":
+			to = s
+		}
+		text := label
+		if tf.Text() != label0 {
+			text = tf.Text()
+		}
+		e.applyLink(a, b, label, text, to, fixed)
 	}
 	remove := func() {
 		close()
+		e.Focus()
 		if !stale() {
 			e.Select(a, b)
 			e.SetLink(nil)
@@ -462,16 +487,12 @@ func (e *RichEditor) ShowLinkEditor() {
 }
 
 // applyLink is the link editor's Apply: [a, b), which read old, gets
-// text label (unless fixed) linked to addr.
-func (e *RichEditor) applyLink(a, b int, old, label, addr string, fixed bool) {
-	addr = strings.TrimSpace(addr)
-	var target any
-	if addr != "" {
-		target = addr
-	}
+// text label (unless fixed) linked to target.
+func (e *RichEditor) applyLink(a, b int, old, label string, target any, fixed bool) {
 	label = oneLine(cleanInput(label))
 	if label == "" {
-		label = addr
+		label, _ = target.(string)
+		label = oneLine(cleanInput(label))
 	}
 	if !fixed && (label != old || a == b) {
 		if label == "" {
@@ -479,7 +500,7 @@ func (e *RichEditor) applyLink(a, b int, old, label, addr string, fixed bool) {
 		}
 		e.last = e.Text()
 		ins := e.insFormat(a, b)
-		ins.link, ins.title = target, ""
+		ins.link, ins.title = target, e.linkTitle(a, b, target)
 		e.userEdit(a, b, label, &ins, nil)
 		return
 	}

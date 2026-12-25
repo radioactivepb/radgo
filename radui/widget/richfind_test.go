@@ -519,3 +519,35 @@ func TestRichTableTypedBar(t *testing.T) {
 		}
 	}
 }
+
+// Whole word finds words that begin or end with any script's letters,
+// and replaces them.
+func TestFindBarWholeWordAnyScript(t *testing.T) {
+	for _, q := range []string{"été", "привет", "café", "שלום", "Über"} {
+		f, e, _ := richFindBar(t, "a "+q+" b "+q+"x")
+		f.SetOptions(FindOptions{WholeWord: true})
+		f.Open()
+		f.SetQuery(q)
+		if _, n := f.Matches(); n != 1 {
+			t.Errorf("whole word %q: %d matches, want 1", q, n)
+		}
+		st := &MatchStyler{Pattern: f.Pattern()}
+		if got := st.StyleLine(0, e.Text()); len(got) != 1 {
+			t.Errorf("MatchStyler %q: %v", q, got)
+		}
+		f.repl.SetText("z")
+		f.ReplaceAll()
+		if want := "a z b " + q + "x"; e.Text() != want {
+			t.Errorf("Replace All %q: %q, want %q", q, e.Text(), want)
+		}
+	}
+	c := NewCodeEditor()
+	c.SetText("é éé é")
+	re, err := findPattern("é", FindOptions{WholeWord: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := c.ReplaceAll(re, "e"); n != 2 || c.Text() != "e éé e" {
+		t.Errorf("CodeEditor.ReplaceAll: %d, %q", n, c.Text())
+	}
+}

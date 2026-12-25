@@ -274,8 +274,17 @@ func testManyFrames(t *testing.T, open func(testing.TB) device.Device) {
 					up[k] = uint8(i)
 				}
 				p := f.Pass(target, device.Clear, [4]float32{0, 0, 0, 1})
-				for x := range 2000 + i*50 {
-					Fill(f, p, image.Rect(x%200, 0, x%200+1, 100), Whole(target), c, device.Over)
+				// Many draws, but not one for each rectangle: Microsoft's
+				// program for Direct3D 12 takes a third of a millisecond for
+				// a draw.
+				list := make([]device.Instance, 25)
+				for x := range 80 + 2*i {
+					for k := range list {
+						at := int16((x*len(list) + k) % 200)
+						list[k] = device.Instance{X0: at, X1: at + 1, Y1: 100, Paint: color(c)}
+					}
+					first := device.Add(&f.Instances, list...)
+					p.Draws = append(p.Draws, device.Draw{Shader: device.Paint, Blend: device.Over, Clip: Whole(target), First: first, Count: len(list)})
 				}
 				f.Copy(target, image.Pt(10, 10), img, Whole(img))
 				if i%7 == 3 && i != n-1 {

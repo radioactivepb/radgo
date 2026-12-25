@@ -73,6 +73,7 @@ func TestScanCutByRename(t *testing.T) {
 		{"known hard link", link.m, []scan{link}, ""},
 		{"always changing", old, []scan{{m: old, vanished: true}, {m: old, vanished: true}, after}, "RENAME b, CREATE c (from b), REMOVE c"},
 		{"first scan", nil, []scan{link}, "CREATE b, CREATE c, CREATE d"},
+		{"first scan cut", nil, []scan{{m: old, vanished: true}, after}, "CREATE c"},
 	} {
 		n := 0
 		cur, err := wholeScan(tc.old, func() (map[string]entry, bool, error) {

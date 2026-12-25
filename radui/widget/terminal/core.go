@@ -119,6 +119,8 @@ type core struct {
 	oldRow    map[uint64]int // storage for movedRows
 	votes     []int
 
+	pics pictures
+
 	ps    paintState // of the paint under way
 	looks []cellLook // storage for paintRow
 }
@@ -188,6 +190,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 func (c *core) release() {
 	if c.base.Theme() == nil {
 		c.face, c.bold, c.mTheme, c.runs = nil, nil, nil, nil
+		c.dropPictures()
 	}
 }
 

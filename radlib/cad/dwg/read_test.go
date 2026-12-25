@@ -220,10 +220,9 @@ func TestReadFile(t *testing.T) {
 
 // A drawing read from its DWG equals the same drawing read from its DXF,
 // up to what the formats store differently: DWG stores angles in
-// radians and a text width factor of 0 as 1. The writers also differ in two known ways, which
-// are left out here: cad/dwg adds the text styles that entities name
-// but the drawing does not list (cad/dxf writes Standard instead), and it keeps an arc that sweeps nothing (equal
-// angles), which cad/dxf leaves out. DXF strings are shorter, so the
+// radians and a text width factor of 0 as 1. The writers also differ in one
+// known way, which is left out here: cad/dwg keeps an arc that sweeps nothing
+// (equal angles), which cad/dxf leaves out. DXF strings are shorter, so the
 // long text is left out too.
 func TestReadMatchesDXF(t *testing.T) {
 	t.Parallel()
@@ -234,7 +233,7 @@ func TestReadMatchesDXF(t *testing.T) {
 
 func testReadMatchesDXF(t *testing.T, v Version) {
 	for name, d := range writerDrawings() {
-		if name == "many lines" || name == "implicit" || name == "long text" {
+		if name == "many lines" || name == "long text" {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {

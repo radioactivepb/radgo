@@ -15542,6 +15542,8 @@ Keys: Enter splits the paragraph; on an empty list item it outdents, and at the 
 
 Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
 
+A screen reader or automation tool that sets the whole text changes only the words that differ, as one undo step, so that formats, links and pictures stay on the rest.
+
 Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
 
 Experimental: new in 0.3; its API may grow or change before it is declared stable.
@@ -22078,7 +22080,7 @@ AcceptDrop takes dropped text, or files as their paths.
 func (a *TextArea) Access(c *AccessContext)
 ```
 
-Access describes the TextArea to assistive technology (Accessible).
+Access describes the TextArea to assistive technology (Accessible), with the places of the characters of the lines in view.
 
 <a name="TextArea.AccessRequest"></a>
 ### func (\*TextArea) AccessRequest

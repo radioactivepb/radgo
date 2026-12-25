@@ -305,7 +305,11 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 		if v := length(t.attr(nsFO, "font-size")); v > 0 && v <= maxFontSize {
 			look.Size = math.Round(v*100) / 100
 		}
-		if v := t.attr(nsFO, "color"); v != "" {
+		// The window's own colour, the automatic one, sets a parent's
+		// aside, and the style's fo:color with it.
+		if t.attr(nsStyle, "use-window-font-color") == "true" {
+			look.Color = ""
+		} else if v := t.attr(nsFO, "color"); v != "" {
 			look.Color = color(v)
 		}
 	}
@@ -339,8 +343,11 @@ func (cs *cellStyles) apply(l *cellLook, st *style) {
 			}
 		}
 	}
-	// The alignment counts unless the value's type decides.
-	if p := st.para; p != nil && st.cell.attr(nsStyle, "text-align-source") != "value-type" {
+	// The alignment counts unless the value's type decides, which a
+	// style can say to undo its parent's.
+	if st.cell.attr(nsStyle, "text-align-source") == "value-type" {
+		look.Align = AlignDefault
+	} else if p := st.para; p != nil {
 		switch p.attr(nsFO, "text-align") {
 		case "start", "left":
 			look.Align = AlignLeft

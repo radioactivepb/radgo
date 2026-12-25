@@ -156,9 +156,11 @@ func (s *Sheet) Strings() [][]string {
 const MaxCells = 1 << 22
 
 // ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text
-// document whose tables expand to more than MaxCells cells, a flat XML file
-// over Options.MaxPartSize (which matches ErrFormat too), or a flat file
-// with more than 512 MiB of pictures to write.
+// document whose tables expand to more than MaxCells cells, a file that
+// repeats too much text, link targets or images (see ReadText and
+// ReadSpreadsheet), a flat XML file over Options.MaxPartSize (which
+// matches ErrFormat too), or a flat file with more than 512 MiB of
+// pictures to write.
 var ErrTooLarge = errors.New("odf: document too large")
 
 // ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or
@@ -176,7 +178,10 @@ func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
 // ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet:
 // cells with their displayed text, typed value and formula, merged
 // ranges, hidden sheets and the cells' looks. Repeated rows and cells are
-// expanded, and trailing empty ones dropped.
+// expanded, and trailing empty ones dropped. A file that expands to more
+// than MaxCells cells, or whose repeated cells would hold more than 128
+// MiB of text in all, not counting 128 bytes for each, fails with
+// ErrTooLarge.
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
@@ -200,13 +205,13 @@ func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, err
 	}
 	ss := &Spreadsheet{}
 	looks := newCellStyles(newStyles(p))
-	budget := MaxCells
+	budget, copies := MaxCells, maxCopied
 	for _, t := range body.kids {
 		if !t.is(nsTable, "table") {
 			continue
 		}
 		sh := &Sheet{Name: t.attr(nsTable, "name"), Hidden: hidden[t.attr(nsTable, "style-name")]}
-		if err := readRows(t, sh, looks, &budget); err != nil {
+		if err := readRows(t, sh, looks, &budget, &copies); err != nil {
 			return nil, err
 		}
 		ss.Sheets = append(ss.Sheets, sh)
@@ -220,11 +225,26 @@ type tableReader struct {
 	looks   *cellStyles
 	columns columnStyles
 	budget  *int
-	empty   int // empty rows not yet appended
+	// copies is the bytes of text that repeated cells and rows may still
+	// hold besides the first, past freeCopied in each.
+	copies *int
+	empty  int // empty rows not yet appended
 }
 
-func readRows(e *node, sh *Sheet, looks *cellStyles, budget *int) error {
-	tr := &tableReader{sh: sh, looks: looks, budget: budget}
+// copied takes n repeats of size bytes off copies.
+func (tr *tableReader) copied(n, size int) error {
+	if size > 0 && n > *tr.copies/size {
+		return ErrTooLarge
+	}
+	*tr.copies -= n * size
+	return nil
+}
+
+// copySize is what a copy of a cell takes off tableReader.copies.
+func (c *Cell) copySize() int { return max(len(c.Text)+len(c.Value)+len(c.Formula)-freeCopied, 0) }
+
+func readRows(e *node, sh *Sheet, looks *cellStyles, budget, copies *int) error {
+	tr := &tableReader{sh: sh, looks: looks, budget: budget, copies: copies}
 	tr.columns.add(e, looks, 0)
 	if err := tr.rows(e); err != nil {
 		return err
@@ -268,6 +288,15 @@ func (tr *tableReader) rows(e *node) error {
 				return ErrTooLarge
 			}
 			*budget -= rep * len(row)
+			if rep > 1 {
+				size := 0
+				for i := range row {
+					size += row[i].copySize()
+				}
+				if err := tr.copied(rep-1, size); err != nil {
+					return err
+				}
+			}
 			for i := 0; i < rep; i++ {
 				if i == 0 {
 					sh.Rows = append(sh.Rows, row)
@@ -311,6 +340,9 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 			return nil, ErrTooLarge
 		}
 		*budget -= pending + rep
+		if err := tr.copied(rep-1, cell.copySize()); err != nil {
+			return nil, err
+		}
 		for ; pending > 0; pending-- {
 			row = append(row, Cell{})
 		}

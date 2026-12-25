@@ -282,7 +282,11 @@ type Validation struct {
 	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
 	// items in a sheet, are in Formula1 only); when writing, a non-empty
 	// List is used instead of Formula1 and must fit in 255 characters,
-	// without commas or quotes in its items, as Excel requires.
+	// without commas or quotes in its items. A file can hold a list with
+	// commas in its items beside the formula: Read gives those items in
+	// List, and in Formula1 what Excel gives programs that do not know
+	// them, with the items run together. AddValidation refuses such a
+	// List.
 	List []string
 	// AllowBlank accepts empty cells; NoDropdown hides a list's
 	// drop-down arrow.
@@ -377,7 +381,7 @@ func (s *Sheet) scanTail(t *tail) {
 			t.valErr = err
 		}
 	}
-	rc, err := s.wb.pkg.Open(s.part)
+	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
 		fail(err)
 		return
@@ -415,7 +419,9 @@ func (s *Sheet) scanTail(t *tail) {
 		case "sheetData":
 			err = d.Skip()
 		case "conditionalFormatting":
-			if t.cfErr != nil || strings.Contains(se.Name.Space, "schemas.microsoft.com") {
+			// A namespace name is shared by every element in it, so only
+			// a short one is searched.
+			if t.cfErr != nil || len(se.Name.Space) <= 256 && strings.Contains(se.Name.Space, "schemas.microsoft.com") {
 				// x14 conditional formats (icon sets and data bar
 				// extensions) are not read.
 				err = d.Skip()
@@ -642,6 +648,9 @@ func parseRGB(s string) color.Color {
 	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: uint8(v >> 24)}
 }
 
+// nsMC is the namespace of markup compatibility, ECMA-376 Part 3.
+const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
 // readValidation reads a dataValidation element, of the main namespace
 // or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref). cut
 // reports ranges past the limits.
@@ -649,8 +658,8 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 	v = Validation{
 		Type: ValidationType(attr(se, "type")), Operator: Operator(attr(se, "operator")),
 		AllowBlank: xmlBool(attr(se, "allowBlank")), NoDropdown: xmlBool(attr(se, "showDropDown")),
-		PromptTitle: attr(se, "promptTitle"), Prompt: attr(se, "prompt"),
-		ErrorTitle: attr(se, "errorTitle"), Error: attr(se, "error"),
+		PromptTitle: unescapeX(attr(se, "promptTitle")), Prompt: unescapeX(attr(se, "prompt")),
+		ErrorTitle: unescapeX(attr(se, "errorTitle")), Error: unescapeX(attr(se, "error")),
 		ErrorStyle: ErrorStyle(attr(se, "errorStyle")),
 	}
 	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
@@ -664,10 +673,13 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		v.ErrorStyle = ""
 	}
 	// Collect the text of formula1, formula2 and sqref children; their
-	// own children (xm:f) hold it in the x14 form.
+	// own children (xm:f) hold it in the x14 form. Excel writes a list
+	// with a comma in an item as x12ac:list, in an mc:AlternateContent
+	// whose Fallback has a formula1 for programs that do not know it: the
+	// elements of the mc namespace are looked through.
 	var cur *string
 	var text bytes.Buffer
-	var sqref string
+	var sqref, list string
 	depth := 0
 	for {
 		tok, err := d.Token()
@@ -676,10 +688,15 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			depth++
 			if depth == 1 {
 				text.Reset()
 				switch t.Name.Local {
+				case "list":
+					cur = &list
 				case "formula1":
 					cur = &v.Formula1
 				case "formula2":
@@ -695,14 +712,30 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 				text.Write(t)
 			}
 		case xml.EndElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			if depth == 0 {
 				if sqref != "" && len(v.Ranges) == 0 {
 					v.Ranges, cut = parseSqref(sqref, budget)
 				}
 				// Lists are split within a sheet-wide item budget: a list
 				// of commas would otherwise make a string per input byte.
-				if n := strings.Count(v.Formula1, ",") + 1; n <= *items && len(v.Formula1) <= maxInlineList {
-					if v.List = inlineList(v.Type, v.Formula1); v.List != nil {
+				src := v.Formula1
+				if list != "" {
+					src = unescapeX(list)
+					if v.Formula1 == "" {
+						v.Formula1 = `"` + strings.ReplaceAll(src, `"`, "") + `"`
+					}
+				}
+				if n := strings.Count(src, ",") + 1; n <= *items && len(src) <= maxInlineList {
+					switch {
+					case list == "":
+						v.List = inlineList(v.Type, src)
+					case v.Type == "list":
+						v.List = splitList(src)
+					}
+					if v.List != nil {
 						*items -= n
 					}
 				}
@@ -730,6 +763,29 @@ func inlineList(typ ValidationType, f string) []string {
 		return nil
 	}
 	return strings.Split(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",")
+}
+
+// splitList returns the items of an x12ac:list: separated by commas, with
+// those that hold one between quotes, and a quote doubled inside them.
+func splitList(s string) []string {
+	var out []string
+	var item strings.Builder
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' && quoted && i+1 < len(s) && s[i+1] == '"':
+			item.WriteByte('"')
+			i++
+		case c == '"':
+			quoted = !quoted
+		case c == ',' && !quoted:
+			out = append(out, item.String())
+			item.Reset()
+		default:
+			item.WriteByte(c)
+		}
+	}
+	return append(out, item.String())
 }
 
 // xDxf is a differential format as the styles part holds it.
@@ -770,7 +826,7 @@ func (wb *Workbook) readDxfs() []*Style {
 	if wb.stylesPart == "" {
 		return nil
 	}
-	rc, err := wb.pkg.Open(wb.stylesPart)
+	rc, err := wb.pkg.OpenXML(wb.stylesPart)
 	if err != nil {
 		return nil
 	}
@@ -1283,7 +1339,7 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	b.WriteString(` showInputMessage="1" showErrorMessage="1"`)
 	for _, a := range [][2]string{{"errorTitle", v.ErrorTitle}, {"error", v.Error}, {"promptTitle", v.PromptTitle}, {"prompt", v.Prompt}} {
 		if a[1] != "" {
-			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(a[1]))
+			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(escapeXString(a[1])))
 		}
 	}
 	fmt.Fprintf(&b, ` sqref="%s"><formula1>%s</formula1>`, sqref(v.Ranges), opc.Escape(f1))

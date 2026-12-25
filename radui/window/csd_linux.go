@@ -123,6 +123,9 @@ func (ww *wlWindow) contentPos() (float64, float64) {
 
 func (ww *wlWindow) pointerMoved() {
 	b := ww.b
+	if ww.hidden {
+		return // sent before the compositor knew
+	}
 	part, _ := ww.hit(b.ptrX, b.ptrY)
 	x, y := ww.contentPos()
 	if ww.grab > 0 {

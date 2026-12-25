@@ -21,6 +21,8 @@ const randomSettle = 2500 // ms until all is quiet: fullscreen has an animation
 // user's own.
 func randomClipboard() bool { return false }
 
+func randomGrabAll() bool { return false }
+
 func onAppThread(f func()) { onMain(f) }
 
 // macUser uses the real mouse, on the app's windows only. AppKit keeps the

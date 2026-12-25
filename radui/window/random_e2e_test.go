@@ -360,7 +360,7 @@ func (m *monkey) run(secs int) {
 			if par.closed || w.hidden || len(par.children) > 0 {
 				break
 			}
-			grab := m.r.IntN(2) == 0
+			grab := m.r.IntN(2) == 0 || par.parent != nil && randomGrabAll()
 			do(fmt.Sprint("popup grab ", grab), func() {
 				p, err := par.NewPopup(PopupOptions{Anchor: gfx.Rect{X: float64(m.r.IntN(300)), Y: float64(m.r.IntN(300)), W: 40, H: 20},
 					Side: PopupSide(m.r.IntN(6)), Width: 80 + m.r.IntN(200), Height: 40 + m.r.IntN(900), Margin: m.r.IntN(12), Grab: grab, Passive: !grab && m.r.IntN(3) == 0})

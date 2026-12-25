@@ -258,6 +258,7 @@ type Screen struct {
 	writes           uint64         // calls to Write, for editStash
 	editStash        *editStash     // see keep
 	prompt           promptDraw     // where the shell started its prompt
+	backTo           promptBack     // see pasteEnds
 	ptyCols          int            // see PtySized; 0 until it is called
 	ptyRows          int            // the grid's rows at the last PtySized; 0 until then
 	pend             pendingSize    // see ResizeAtRedraw
@@ -422,7 +423,7 @@ func (s *Screen) reset() {
 	s.edit = editRows{}
 	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
-	s.prompt = promptDraw{}
+	s.prompt, s.backTo = promptDraw{}, promptBack{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
 	}

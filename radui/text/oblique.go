@@ -35,11 +35,12 @@ func (f *Font) SyntheticSlant() float64 {
 // f itself where its file says it leans already, else f at the italic end
 // of its ital or slnt axis, else f slanted.
 func (f *Font) italicize() *Font {
-	if st := f.sf.Style(); st.Italic || st.ItalicAngle != 0 {
+	sf := f.data().sf
+	if st := sf.Style(); st.Italic || st.ItalicAngle != 0 {
 		return f
 	}
 	tag, v := "", 0.0
-	for _, a := range f.sf.Axes() {
+	for _, a := range sf.Axes() {
 		switch {
 		case a.Tag == "ital" && a.Max >= 1:
 			tag, v = a.Tag, 1 // the drawn italic, before a mere slant
@@ -65,8 +66,10 @@ func (f *Font) oblique() *Font {
 		return f
 	}
 	f.obliqueOnce.Do(func() {
-		g := newFont(f.sf)
-		g.upright, g.col = f, f.col // one cache of colour bitmaps
+		// It has the upright one's data (see load), and so one cache of
+		// colour bitmaps with it.
+		g := &Font{serial: fontSerial.Add(1), head: f.head, upright: f}
+		g.loaded.Store(f.loaded.Load())
 		g.sized, g.axes = f.sized, f.axes
 		f.slanted = g
 	})

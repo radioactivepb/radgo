@@ -307,7 +307,7 @@ func (r *Renderer) entry(f *Font, k glyphKey, fg gfx.Color) *cacheEntry {
 // adjustments.
 func (r *Renderer) glyphMask(f *Font, k glyphKey) *gfx.Mask {
 	ppem := float64(k.size) / 64
-	scale := ppem / f.upem
+	scale := ppem / f.data().upem
 	var bold float64
 	if k.adj&adjDarken != 0 {
 		bold = darkenAmount(f, ppem) / scale // font units
@@ -360,7 +360,7 @@ func (r *Renderer) buildPath(f *Font, id sfnt.GlyphID, scale, dx, dy float64) {
 func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold float64, hintSize uint32) {
 	r.path.Reset()
 	r.out.Segments = r.out.Segments[:0]
-	if f.sf.LoadGlyph(id, &r.out) != nil {
+	if f.data().sf.LoadGlyph(id, &r.out) != nil {
 		return
 	}
 	hinted := hintSize != 0 && r.hint.hint(f, id, r.out.Segments, hintSize)
@@ -414,7 +414,7 @@ func (r *Renderer) buildPathBold(f *Font, id sfnt.GlyphID, scale, dx, dy, bold f
 // fillGlyph fills a glyph outline in user space through the canvas
 // transform.
 func (r *Renderer) fillGlyph(c gfx.Canvas, g Glyph, size, x, y float64, paint gfx.Paint) {
-	r.buildPath(g.Font, g.ID, size/g.Font.upem, x, y)
+	r.buildPath(g.Font, g.ID, size/g.Font.data().upem, x, y)
 	if !r.path.Empty() {
 		c.Fill(&r.path, paint)
 	}
@@ -425,6 +425,6 @@ func (r *Renderer) fillGlyph(c gfx.Canvas, g Glyph, size, x, y float64, paint gf
 // g's Font is drawn (Font.SyntheticSlant).
 func GlyphPath(g Glyph, size, x, y float64) *gfx.Path {
 	var r Renderer
-	r.buildPath(g.Font, g.ID, size/g.Font.upem, x, y)
+	r.buildPath(g.Font, g.ID, size/g.Font.data().upem, x, y)
 	return &r.path
 }

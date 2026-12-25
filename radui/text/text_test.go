@@ -101,7 +101,7 @@ func TestBidi(t *testing.T) {
 	}
 	// Brackets mirror in right-to-left runs.
 	r := face.Shape("(", true)
-	if r.Glyphs[0].ID != dv.sf.GlyphIndex(')') {
+	if r.Glyphs[0].ID != dv.data().sf.GlyphIndex(')') {
 		t.Error("bracket not mirrored")
 	}
 }

@@ -11,7 +11,11 @@ import (
 // device size.
 
 // IsColor reports whether the font has colour glyphs.
-func (f *Font) IsColor() bool { return f.col != nil }
+func (f *Font) IsColor() bool { return f.mayColor() && f.data().col != nil }
+
+// mayColor is IsColor without reading the file: false says that the font
+// has no colour glyphs.
+func (f *Font) mayColor() bool { return f.head == nil || f.head.color }
 
 // IsColorGlyph reports whether glyph id has a colour description: a
 // COLR version 0 or 1 paint, or an sbix or CBDT bitmap. Such glyphs are
@@ -20,7 +24,7 @@ func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool { return f.isColorGlyph(id) }
 
 // isColorGlyph reports whether glyph id is drawn in colour.
 func (f *Font) isColorGlyph(id sfnt.GlyphID) bool {
-	return f.col != nil && f.col.IsColorGlyph(id)
+	return f.IsColor() && f.data().col.IsColorGlyph(id)
 }
 
 // ColorGlyphBounds returns the box colour glyph id covers when drawn with
@@ -34,10 +38,10 @@ func (f *Font) isColorGlyph(id sfnt.GlyphID) bool {
 // per em), so call it with the device size when the canvas is scaled.
 // It returns false when id has no colour description or no bounds.
 func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) {
-	if f.col == nil {
+	if !f.IsColor() {
 		return gfx.Rect{}, false
 	}
-	return f.col.Bounds(id, size)
+	return f.data().col.Bounds(id, size)
 }
 
 // DrawColorGlyph paints colour glyph id of f onto c with an em size of
@@ -81,7 +85,7 @@ func (f *Font) ColorGlyphBounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool) 
 // f may be used from many goroutines at once; c is for one goroutine at
 // a time.
 func (f *Font) DrawColorGlyph(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color) bool {
-	return f.col != nil && f.col.Draw(c, id, size, x, y, fg, nil)
+	return f.IsColor() && f.data().col.Draw(c, id, size, x, y, fg, nil)
 }
 
 // maxColorGlyph caps the side of a cached colour glyph, in device
@@ -100,7 +104,7 @@ type colorEntry struct {
 // with the pen at k.sub quarter pixels, or returns false if it is too big
 // to cache.
 func colorGlyph(f *Font, k glyphKey, fg gfx.Color) (*colorEntry, bool) {
-	im, err := f.col.Rasterize(k.id, float64(k.size)/64, float64(k.sub)/4, fg, maxColorGlyph, nil)
+	im, err := f.data().col.Rasterize(k.id, float64(k.size)/64, float64(k.sub)/4, fg, maxColorGlyph, nil)
 	switch err {
 	case nil:
 		return &colorEntry{img: im.Surface, x: im.X, y: im.Y}, true

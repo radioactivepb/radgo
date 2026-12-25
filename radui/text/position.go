@@ -60,7 +60,7 @@ func positioned(f *Face, p Position) (*Face, float64) {
 	if f == nil || len(f.Fonts) == 0 || (p != Superscript && p != Subscript) {
 		return f, 0
 	}
-	m := f.Fonts[0].script
+	m := f.Fonts[0].data().script
 	scale, rise := m.supScale, m.supRise
 	if p == Subscript {
 		scale, rise = m.subScale, -m.subDrop

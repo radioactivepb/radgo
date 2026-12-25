@@ -404,15 +404,11 @@ func TestDownloadedPingFangMapped(t *testing.T) {
 	}
 	root := t.TempDir()
 	p := asset(t, root, "com_apple_MobileAsset_Font8", "a.asset", "PingFang.ttc", pingFangTTC(t))
-	first, err := mapFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, err := mapFile(p); err != nil || &again[0] != &first[0] {
-		t.Errorf("mapped twice (%v)", err)
-	}
 	c := macHanCatalog(t)
 	c.addPingFang(root)
+	if n := len(c.all); n == 0 || c.all[n-1].Path != p {
+		t.Fatal("PingFang was not taken")
+	}
 	other := pingFangTTC(t)
 	if err := os.WriteFile(p+".new", append(other, 0, 0, 0, 0), 0o644); err != nil {
 		t.Fatal(err)
@@ -420,17 +416,9 @@ func TestDownloadedPingFangMapped(t *testing.T) {
 	if err := os.Rename(p+".new", p); err != nil {
 		t.Skip(err)
 	}
-	if got, err := mapFile(p); err != nil || len(got) != len(other)+4 {
-		t.Errorf("after a new file: %d bytes, %v", len(got), err)
-	}
 	// Fonts of the old file still draw.
 	if got, _ := hanFace(t, c, 400, "zh-CN"); got != "PingFang SC" {
 		t.Errorf("drawn with %q", got)
-	}
-	for what, path := range map[string]string{"a folder": root, "no file": p + ".none"} {
-		if _, err := mapFile(path); err == nil {
-			t.Errorf("%s is mapped", what)
-		}
 	}
 }
 

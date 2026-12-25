@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"slices"
 	"sync"
 
+	"git.radon.win/radon/radgo/internal/sfntpart"
 	"git.radon.win/radon/radgo/radlib/font/internal/sfnthook"
 )
 
@@ -104,7 +106,53 @@ func init() {
 		}
 		return info, f.otherFamilies(info.Family), n, nil
 	}
+	sfntpart.Read = func(r io.ReaderAt, i int, tags ...string) (any, error) {
+		return readPart(r, i, tags)
+	}
 }
+
+// readPart returns font i of r with the tables of tags, for package
+// sfntpart, which says what it can do.
+func readPart(r io.ReaderAt, i int, tags []string) (*Font, error) {
+	want := maps.Clone(infoTables) // for usable
+	for t := range want {
+		if n := partTables[t]; n < want[t] {
+			want[t] = n
+		}
+	}
+	for _, t := range tags {
+		want[tag(t)] = 1 << 30
+	}
+	h := newHeadReader(r)
+	defer func() {
+		h.r = nil
+		headReaders.Put(h)
+	}()
+	r = h
+	f, _, _, end, err := readDirectory(r, i, want)
+	if err != nil {
+		return nil, err
+	}
+	if end > 0 {
+		if _, err := readAt(r, end-1, 1); err != nil {
+			return nil, fmt.Errorf("%w: table out of range", ErrMalformed)
+		}
+	}
+	if err := f.usable(); err != nil {
+		return nil, err
+	}
+	f.unitsPerEm = int(f.tables[tag("head")].u16(18))
+	f.numGlyphs = int(f.tables[tag("maxp")].u16(4))
+	if c := f.tables[tag("cmap")]; c != nil {
+		f.cmap = parseCmap(c)
+	}
+	f.vf = parseVariations(f)
+	return f, nil
+}
+
+// partTables are the tables usable looks at, with how much of each. Those
+// of infoTables that are not here are only recorded as present.
+var partTables = map[uint32]int64{tag("head"): 54, tag("maxp"): 6, tag("hhea"): 36, tag("CFF2"): 1}
 
 // readInfo is ReadInfo, also returning the font it read the tables into.
 func readInfo(r io.ReaderAt, i int) (*Font, Info, int, error) {

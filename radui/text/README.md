@@ -203,7 +203,9 @@ const (
 <a name="Catalog"></a>
 ## type Catalog
 
-Catalog is one scan of the installed fonts. Loading several styles from one Catalog scans the font directories once and parses each font file once. A Catalog is for one goroutine at a time; the Fonts it returns may be shared. It does not notice fonts installed later: scan again.
+Catalog is one scan of the installed fonts. Loading several styles from one Catalog scans the font directories once. A Catalog is for one goroutine at a time; the Fonts it returns may be shared. It does not notice fonts installed later: scan again.
+
+All Catalogs of a process, and so all of its themes, share the Fonts of a file that has not changed, and a font file is in memory once. The first Font of a list is read when it is loaded, a fallback when text first needs a character of it: that takes a moment for a large one (10 ms for a Chinese font of 20 MB in the disk cache). Files are not kept open, so fonts can be updated and removed while an app runs: a Font that has read its file keeps what it has, and a fallback whose file is gone before it was needed is passed over. Fonts that nothing uses any more are given back to the garbage collector, with their files.
 
 ```go
 type Catalog struct {
@@ -378,7 +380,9 @@ Shape converts s to positioned glyphs with the OpenType shaper (radlib\-go font/
 <a name="Font"></a>
 ## type Font
 
-Font is a parsed font file. It is immutable and safe to share between faces, layouts and goroutines.
+Font is a font of a font file. It is immutable and safe to share between faces, layouts and goroutines.
+
+A fallback font of a Catalog reads its file when it is first asked for something that is in there: a character it has, its Sfnt, its metrics. Has is answered without that for the characters it lacks, so a font that no text needs takes next to no memory. Where the file cannot be read any more, such a Font has no characters. All else is of one version of the file.
 
 ```go
 type Font struct {
@@ -601,7 +605,7 @@ IsColorGlyph reports whether glyph id has a colour description: a COLR version 0
 func (f *Font) Sfnt() *sfnt.Font
 ```
 
-Sfnt returns the underlying font file.
+Sfnt returns the underlying font file. It is never nil: for a Font of a Catalog whose file is gone or damaged since the scan it has no glyphs.
 
 <a name="Font.SyntheticSlant"></a>
 ### func (\*Font) SyntheticSlant

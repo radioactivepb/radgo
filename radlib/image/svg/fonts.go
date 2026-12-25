@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.radon.win/radon/radgo/internal/fontfile"
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
 )
@@ -102,8 +103,8 @@ type openFace struct {
 // openFile is a font file read for the open faces, shared by the faces
 // of a collection so that each file is read once while any is open.
 type openFile struct {
-	coll *sfnt.Collection
-	refs int
+	*fontfile.File // shared with the rest of the process while it is held
+	refs           int
 }
 
 // genericFamilies are the CSS generic family names.
@@ -315,13 +316,13 @@ func (s *FontSet) loadLocked(k fontKey) *sfnt.Font {
 	}
 	file := s.files[k.path]
 	if file == nil {
-		if c := readCollection(k.path); c != nil {
-			file = &openFile{coll: c}
+		if f, err := fontfile.Read(k.path); err == nil {
+			file = &openFile{File: f}
 		}
 	}
 	var face *sfnt.Font
 	if file != nil {
-		if f, err := file.coll.Font(k.index); err == nil && (f.HasOutlines() || f.Table("CBDT") != nil || f.Table("sbix") != nil) {
+		if f, err := file.Fonts.Font(k.index); err == nil && (f.HasOutlines() || f.Table("CBDT") != nil || f.Table("sbix") != nil) {
 			face = f
 		}
 	}
@@ -347,17 +348,4 @@ func (s *FontSet) loadLocked(k fontKey) *sfnt.Font {
 		}
 	}
 	return face
-}
-
-// readCollection reads a font file.
-func readCollection(path string) *sfnt.Collection {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	c, err := sfnt.ParseCollection(b)
-	if err != nil {
-		return nil
-	}
-	return c
 }

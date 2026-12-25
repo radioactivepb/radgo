@@ -164,21 +164,13 @@ func (c *Catalog) addPingFang(root string) {
 		if !ok {
 			continue
 		}
-		// Mapped, not read: the file has 78 MB, and most users never
-		// show a character of it. Kept in c.files for open.
-		b, err := mapFile(path)
-		if err != nil {
+		// Mapped, not read (sharedFont): the file has 78 MB, and most
+		// users never show a character of it. draws maps it.
+		c.pingFang = path
+		if f, err := c.openDefault(path, face.Index); err != nil || !f.draws("Aag0中") {
+			c.pingFang = ""
 			continue
 		}
-		col, err := sfnt.ParseCollection(b)
-		if err != nil {
-			continue
-		}
-		sf, err := col.Font(face.Index)
-		if err != nil || !newFont(sf).draws("Aag0中") {
-			continue
-		}
-		c.files[path], c.pingFang = col, path
 		c.all = append(c.all, faces...)
 		return
 	}

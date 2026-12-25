@@ -49,7 +49,7 @@ func TestScriptMetrics(t *testing.T) {
 	// DejaVu Sans says 1433/2048 for both sizes, 983 up and 286 down.
 	dv, _ := testFonts(t)
 	want := scriptMetrics{1433.0 / 2048, 983.0 / 2048, 1433.0 / 2048, 286.0 / 2048}
-	if g := dv.script; !near(g.supScale, want.supScale) || !near(g.supRise, want.supRise) ||
+	if g := dv.data().script; !near(g.supScale, want.supScale) || !near(g.supRise, want.supRise) ||
 		!near(g.subScale, want.subScale) || !near(g.subDrop, want.subDrop) {
 		t.Errorf("DejaVu: got %+v, want %+v", g, want)
 	}
@@ -61,10 +61,10 @@ func TestRichSuperscript(t *testing.T) {
 	m := body.Metrics()
 	sup, rise := positioned(body, Superscript)
 	sub, drop := positioned(body, Subscript)
-	if !near(sup.Size, 20*dv.script.supScale) || !near(rise, 20*dv.script.supRise) {
+	if !near(sup.Size, 20*dv.data().script.supScale) || !near(rise, 20*dv.data().script.supRise) {
 		t.Fatalf("superscript face %v rise %v", sup.Size, rise)
 	}
-	if !near(sub.Size, 20*dv.script.subScale) || !near(drop, -20*dv.script.subDrop) {
+	if !near(sub.Size, 20*dv.data().script.subScale) || !near(drop, -20*dv.data().script.subDrop) {
 		t.Fatalf("subscript face %v rise %v", sub.Size, drop)
 	}
 	spans := []Span{

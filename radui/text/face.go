@@ -56,9 +56,9 @@ func (f *Face) Metrics() Metrics {
 }
 
 func (f *Face) fontMetrics(fo *Font) Metrics {
-	fo = fo.atSize(f.Size)
-	m := fo.metrics
-	k := f.Size / fo.upem
+	d := fo.atSize(f.Size).data()
+	m := d.metrics
+	k := f.Size / d.upem
 	return Metrics{
 		Ascent:    float64(m.Ascent) * k,
 		Descent:   -float64(m.Descent) * k,
@@ -232,7 +232,7 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 			RemoveDefaultIgnorables: true,
 		}
 		font := it.font.atSize(f.Size)
-		k, track := f.Size/font.upem, font.tracking(f.Size)
+		k, track := f.Size/font.data().upem, font.tracking(f.Size)
 		slant := font.SyntheticSlant()
 		for _, g := range shape.Shape(font.shapeFont(), runes, &opt) {
 			dx := float64(g.XOffset) * k
@@ -297,7 +297,7 @@ func (f *Face) pick(g string) *Font {
 		b := g[0]
 		if b > ' ' && b != 0x7f {
 			for _, fo := range f.Fonts {
-				if fo.ascii[b] != 0 {
+				if fo.glyph(rune(b)) != 0 {
 					return fo
 				}
 			}
@@ -314,7 +314,11 @@ func (f *Face) pick(g string) *Font {
 			if i > 0 && fo.pingFang && !cjkText(base) {
 				continue
 			}
-			if fo.IsColor() == (pres > 0) && fo.hasAll(g) {
+			if pres > 0 && !fo.mayColor() {
+				continue
+			}
+			// hasAll first: a font without g is not read for its colours.
+			if fo.hasAll(g) && fo.IsColor() == (pres > 0) {
 				return fo
 			}
 		}

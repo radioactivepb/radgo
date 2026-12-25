@@ -23,7 +23,7 @@ func hinted(t testing.TB, h *hinter, f *Font, r rune, size float64) (ys []float3
 	if id == 0 {
 		t.Fatalf("no glyph for %q", r)
 	}
-	if err := f.sf.LoadGlyph(id, &o); err != nil {
+	if err := f.data().sf.LoadGlyph(id, &o); err != nil {
 		t.Fatal(err)
 	}
 	if !h.hint(f, id, o.Segments, uint32(size*64)) {
@@ -199,9 +199,9 @@ func TestHintBounds(t *testing.T) {
 	var o sfnt.Outline
 	for _, f := range []*Font{dv, in, vf, vf.Instance(map[string]float64{"wght": 800})} {
 		n := 0
-		for id := range f.sf.NumGlyphs() {
+		for id := range f.data().sf.NumGlyphs() {
 			for _, size := range []uint32{8 * 64, 11*64 + 21, 13 * 64, 16 * 64, 31 * 64, 200 * 64} {
-				if f.sf.LoadGlyph(sfnt.GlyphID(id), &o) != nil || !h.hint(f, sfnt.GlyphID(id), o.Segments, size) {
+				if f.data().sf.LoadGlyph(sfnt.GlyphID(id), &o) != nil || !h.hint(f, sfnt.GlyphID(id), o.Segments, size) {
 					continue
 				}
 				n++
@@ -521,7 +521,7 @@ func TestHintDarkenWidthOnly(t *testing.T) {
 	dv, in := testFonts(t)
 	path := func(f *Font, r rune, bold float64, size uint32) gfx.Rect {
 		rr := NewRenderer()
-		rr.buildPathBold(f, f.glyph(r), 13/f.upem, 0, 0, bold, size)
+		rr.buildPathBold(f, f.glyph(r), 13/f.data().upem, 0, 0, bold, size)
 		return rr.path.Bounds()
 	}
 	for _, f := range []*Font{dv, in} {
@@ -530,7 +530,7 @@ func TestHintDarkenWidthOnly(t *testing.T) {
 			if plain.X != hint.X || plain.W != hint.W {
 				t.Errorf("%s %c: hinting changes x from %v to %v", f.Family(), r, plain, hint)
 			}
-			bold := path(f, r, 0.04*f.upem, 13*64)
+			bold := path(f, r, 0.04*f.data().upem, 13*64)
 			if bold.Y != hint.Y || bold.H != hint.H {
 				t.Errorf("%s %c: darkening changes hinted heights from %v to %v", f.Family(), r, hint, bold)
 			}
@@ -698,7 +698,7 @@ func FuzzHint(f *testing.F) {
 		}
 		size = size%(1024*64) + 1
 		var h hinter
-		for g := range min(fo.sf.NumGlyphs(), 6) {
+		for g := range min(fo.data().sf.NumGlyphs(), 6) {
 			if h.hint(fo, sfnt.GlyphID(g), segs, size) {
 				checkHint(t, &h, segs)
 			}

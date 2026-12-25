@@ -294,15 +294,15 @@ func TestHintFixtureOutlines(t *testing.T) {
 	}
 	for _, ff := range fx.Fonts {
 		f := ftTestFont(t, ff.File)
-		if int(f.upem) != ff.UPEM {
-			t.Fatalf("%s: upem %g, fixture %d", ff.File, f.upem, ff.UPEM)
+		if int(f.data().upem) != ff.UPEM {
+			t.Fatalf("%s: upem %g, fixture %d", ff.File, f.data().upem, ff.UPEM)
 		}
 		var o sfnt.Outline
 		for gi, g := range ff.Glyphs {
 			if id := f.glyph(g.Rune); id != g.ID {
 				t.Fatalf("%s %q: glyph %d, fixture %d", ff.File, g.Rune, id, g.ID)
 			}
-			if err := f.sf.LoadGlyph(g.ID, &o); err != nil {
+			if err := f.data().sf.LoadGlyph(g.ID, &o); err != nil {
 				t.Fatal(err)
 			}
 			refs, err := g.align(o.Segments)
@@ -319,7 +319,7 @@ func TestHintFixtureOutlines(t *testing.T) {
 			}
 			pts := outlinePoints(o.Segments)
 			for si, size := range fx.Sizes {
-				scale := float64(size) / f.upem
+				scale := float64(size) / f.data().upem
 				want := ftValues(refs, ff.At[si][gi].Unhinted)
 				for k, p := range pts {
 					if y := float64(p.Y) * scale; math.Abs(y-want[k]) > 1 {
@@ -370,7 +370,7 @@ func TestHintLikeFreeType(t *testing.T) {
 		var score ftScore
 		glyphs, sameRows := 0, 0
 		for gi, g := range ff.Glyphs {
-			if err := f.sf.LoadGlyph(g.ID, &o); err != nil {
+			if err := f.data().sf.LoadGlyph(g.ID, &o); err != nil {
 				t.Fatal(err)
 			}
 			refs, err := g.align(o.Segments)

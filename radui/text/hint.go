@@ -172,7 +172,8 @@ func (f *Font) hintScripts() []uint8 {
 		return f.def.hintScripts()
 	}
 	f.hintScriptOnce.Do(func() {
-		n := f.sf.NumGlyphs()
+		sf := f.data().sf
+		n := sf.NumGlyphs()
 		t := make([]uint8, n)
 		for _, hr := range hintRanges {
 			for r := hr.lo; r <= hr.hi; r++ {
@@ -191,7 +192,7 @@ func (f *Font) hintScripts() []uint8 {
 			minOther = 16
 		)
 		other := 0
-		for _, cr := range f.sf.Coverage() {
+		for _, cr := range sf.Coverage() {
 			for r := cr.Lo; r <= cr.Hi; r++ {
 				if g := int(f.glyph(r)); g > 0 && g < n && t[g] == 0 {
 					t[g] = reached
@@ -211,7 +212,7 @@ func (f *Font) hintScripts() []uint8 {
 				t[g] = hintLatin
 			}
 		}
-		gdefMarks(f.sf.Table("GDEF"), func(lo, hi int) {
+		gdefMarks(sf.Table("GDEF"), func(lo, hi int) {
 			for g := lo; g <= hi && g < n; g++ {
 				if t[g] != hintNone {
 					t[g] |= hintNoZones
@@ -276,11 +277,12 @@ func (f *Font) hintData() *[hintScripts]hintMetrics {
 
 // measure finds a script's zones and stem thickness from its letters.
 func (h *hinter) measure(f *Font, script uint8, o *sfnt.Outline) hintMetrics {
-	em := int32(f.upem) * 64
+	d := f.data()
+	em := int32(d.upem) * 64
 	m := hintMetrics{std: em / 41, maxH: em}
 	load := func(r rune) bool {
 		id := f.glyph(r)
-		return id != 0 && f.sf.LoadGlyph(id, o) == nil && h.load(o.Segments, int32(f.upem))
+		return id != 0 && d.sf.LoadGlyph(id, o) == nil && h.load(o.Segments, int32(d.upem))
 	}
 	for _, bs := range blueStrings[script] {
 		var flats, rounds []int32
@@ -1162,12 +1164,12 @@ func (h *hinter) fitScale(m *hintMetrics, size uint32) {
 // size 1/64 device pixels per em. It reports false for a glyph that is
 // to be drawn as it is. After true, y gives the hinted heights.
 func (h *hinter) hint(f *Font, id sfnt.GlyphID, segs []sfnt.Segment, size uint32) bool {
-	scripts := f.hintScripts()
-	if int(id) >= len(scripts) || scripts[id] == hintNone || size == 0 || f.upem < 16 || f.upem > 1<<16 {
+	scripts, upem := f.hintScripts(), f.data().upem
+	if int(id) >= len(scripts) || scripts[id] == hintNone || size == 0 || upem < 16 || upem > 1<<16 {
 		return false
 	}
 	m := &f.hintData()[scripts[id]&^hintNoZones]
-	if len(m.zones) == 0 || !h.load(segs, int32(f.upem)) || !h.findSegments() {
+	if len(m.zones) == 0 || !h.load(segs, int32(upem)) || !h.findSegments() {
 		return false
 	}
 	h.fitScale(m, size)

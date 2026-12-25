@@ -31,6 +31,13 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
+          foreach ($a in @(@('-control', '-appfirst'), @('-control'))) {
+            "=================== narrator $a"
+            ./zzuiac.exe -narrator @a | Select-String 'RESULT|scenario|front|Narrator last|client: notification "control' | ForEach-Object { "$_" }
+            Get-Content control.err -ErrorAction SilentlyContinue | Select-Object -First 3
+            Get-Process Narrator, pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+          }
           foreach ($p in @('edge', 'radgo')) {
             "=================== pictures $p"
             ./zzuiac.exe -narrator -pictures $p | Select-String 'RESULT|scenario|front|Narrator' | ForEach-Object { "$_" }

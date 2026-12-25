@@ -52,6 +52,8 @@ From an audit of the whole module. Nearly all of these are in earlier versions t
 - gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
 
 ### RadLib
+- text/vt (#528): a drag no longer costs a line of output when the prompt and the typed line exactly fill their last row in zsh or bash.
+- text/vt (#568): a wrapped line of output is no longer cut in two in the history when bash 5.3 clears the screen for a new size and `OSC 133 ; A` comes before its prompt. Found and fixed by RadTerm.
 - sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
 - sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
 

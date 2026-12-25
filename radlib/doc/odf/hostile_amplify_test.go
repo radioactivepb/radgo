@@ -238,3 +238,23 @@ func TestOverlappingEntries(t *testing.T) {
 		t.Errorf("two entries over one: %v, want ErrFormat", err)
 	}
 }
+
+// A few kilobytes can hold millions of elements: a file has as many nodes
+// in all its parts as its size accounts for.
+func TestNodesBoundedByFileSize(t *testing.T) {
+	b := ampODF(t, "spreadsheet", "", strings.Repeat(`<a/>`, 2<<20), nil)
+	ampCost(t, 700, 5*time.Second, func() {
+		if err := ampSheet(t, b); !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) {
+			t.Errorf("2M elements in %d bytes: %v", len(b), err)
+		}
+	})
+	// The styles must not just go missing.
+	styles := `<office:document-styles ` + ampNS + `>` + strings.Repeat(`<a/>`, 600000) + `</office:document-styles>`
+	b = ampODF(t, "text", "", strings.Repeat(`<a/>`, 600000), map[string]string{"styles.xml": styles})
+	if err := ampText(t, b, nil); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("1,200,000 elements in %d bytes: %v", len(b), err)
+	}
+	if err := ampText(t, b, &Options{MaxPartSize: -1}); err != nil {
+		t.Errorf("no limit: %v", err)
+	}
+}

@@ -51,7 +51,7 @@ func TestTrunBareSamplesBounded(t *testing.T) {
 	}
 	n := 0
 	for _, ts := range rd.ti {
-		n += len(ts.samples)
+		n += ts.count
 	}
 	if n > 2*fileSize {
 		t.Fatalf("%d samples were added before the error", n)
@@ -84,8 +84,8 @@ func TestStscZeroRunsLinear(t *testing.T) {
 	if err := ts.parseStbl(ss, 1<<20, 1<<26); err != nil {
 		t.Fatal(err)
 	}
-	if len(ts.samples) != 3 {
-		t.Fatalf("got %d samples, want 3", len(ts.samples))
+	if ts.count != 3 {
+		t.Fatalf("got %d samples, want 3", ts.count)
 	}
 }
 

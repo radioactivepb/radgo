@@ -35,6 +35,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
 - sys/proc (macOS, #398): `Find` and `List` give the parent, group, user, start time, executable and name of other users' processes and of setuid programs such as top, and mark zombies. `EndTree` and `Group.Stop` on a tree with a process that you may not signal now wait the grace period and return `fs.ErrPermission`.
 - sys/proc: `WaitExit` no longer returns early, and `List` and `EndTree` no longer miss processes, when the program is out of file descriptors; on macOS `WaitExit` waits for a child that nobody has collected.
+- sys/proc (macOS): listing processes, and with it starting and ending a `Group`, no longer takes hundreds of megabytes for a moment.
 - sys/tray: a second Flatpak app's icon shows, the icon comes back after a slow restart of the panel, and on macOS `Passive` at `New` works and a setter after `Close` no longer crashes.
 - sys/pty (macOS): output is no longer lost when a program started with `Options.NoCtty` ends before it is read.
 - app/cli: Tab completes after ":" and "=", inside quotes and on programs typed as ~/name, and PowerShell completes paths in --flag=value. A grouped short flag's value may hold "=" (-Dkey=value).
@@ -87,6 +88,12 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - doc/docx, doc/xlsx, doc/odf (#583): limits on what a small file can unpack or repeat. Files whose zip entries overlap are refused with `ErrFormat`, a second sheet that names the same worksheet part is left out, repeated spreadsheet cells may hold 128 MiB of text in all, and all images of a document count together against `Options.MaxPartSize`.
 - cad/dxf, cad/dwg, cad/render (#582): long names and texts that many entities share no longer make reading, writing or drawing take hours. After about 8 MiB of long texts in one drawing the rest of them show as grey bars.
 - media/ogg, media/opus, media/vorbis, media/matroska, media/mp4 (#581): chains of very many streams, damaged pages and repeated headers are read in time that grows with the file. A small mp4 whose tables name the same data again and again is refused with `ErrTooLarge`. Sound made up for a long loss in Opus ends in silence after 2 s.
+- cad/dxf, cad/dwg: with `Expand` a small file can't stand for hundreds of MB of entities any more; set `MaxEntities` and `MaxVertices` to read one that does.
+- cad/render: a drawing that would take minutes to paint is drawn in part, with an error that wraps `ErrTooLarge`; huge dashed circles and very wide lines are drawn quickly.
+- media/mp4: a file whose tables claim millions of samples, such as PCM audio, no longer takes 56 bytes of memory for each, and opening and seeking it are much faster. The decode time of a track no longer passes the presentation time when only its first sample has a negative offset.
+- media/opus, media/vorbis: a small file whose times jump again and again no longer gives days of silence: past a limit that grows with the size of the file, a read reports `ErrTooLarge` and `audio.ErrDamaged` and goes on behind the jump.
+- doc/docx, doc/odf, doc/xlsx, doc/epub: a small file of millions of XML elements, or of many parts that decompress far past their size, is refused with `ErrTooLarge`. doc/epub: `Text` returns it for a document that it reads only in part. doc/xlsx: a picture shown on many sheets is read once.
+- text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck, and widget/tray but for its badge names and `NotifyEvents`.
@@ -173,7 +180,7 @@ From a bug hunt.
 - RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
 
 #### Widgets
-From a second round of the same hunt: rich editor, lists, tables, trees, popups, dialogs and forms.
+From two more rounds of the same hunt: rich editor, lists, tables, trees, popups, dialogs and forms, then dragging, charts, views, resizing and zoom.
 - RichEditor: a format or link command that changes nothing no longer drops the redo history.
 - RichEditor: Bold, Italic and the like no longer stay pressed after their shortcut in code.
 - RichEditor: the link editor keeps a link's title and target when its address is left as it was.
@@ -222,6 +229,29 @@ From a second round of the same hunt: rich editor, lists, tables, trees, popups,
 - A reorderable Tree no longer offers to move a folder into itself by dragging or Alt+Down.
 - Calendar and DatePicker: with Max years back or Min far ahead, the month arrows, wheel and Page keys now go to the range instead of doing nothing.
 - RichEditor: indenting a list no longer turns a table below it into plain text.
+- A branching Wizard no longer finishes from a button that reads Next: the button and step list follow the choice on the page as it is made.
+- A Wizard keeps the keyboard while a page's Work runs, so Escape cancels and Enter means Next again afterwards.
+- Holding Enter no longer walks a Wizard through its pages or answers the next Dialog.
+- Editors and Markdown views keep your place when the window is resized, zoomed or the font changes.
+- A scrolled TabBar no longer jumps back to the selected tab when something else in the window changes or a background tab is closed.
+- A right click on a TabBar tab opens the context menu.
+- ScrollSync no longer puts the preview one block ahead of Hebrew or Arabic text.
+- Open menus, pickers and completion lists follow a font, size or zoom change.
+- Charts no longer keep closed windows in memory through a shared series.
+- A live BarChart's tooltip shows the bar's new value.
+- A picture that changed while it was loading no longer stays stale after Reload or ImageCache.Remove.
+- Screen readers announce the change a DiffView steps to.
+- Opening a DiffView at a given change scrolls to it.
+- A DiffView keeps your place when the font size changes.
+- A restored zoom below 100% is no longer raised to 100%.
+- The copy key works when dragging between two windows of an app and with files from other programs, so a copy no longer becomes a move.
+- window.DropEvent has Mods and ModsKnown (Experimental), the modifier keys held over the window.
+- Swiping rows that can be dragged on a touch screen no longer leaves a drag that the next tap drops.
+- Ctrl+drag (Command on macOS) of several selected items takes all of them.
+- Reordering a list no longer reports a move to its drag's OnEnd.
+- Tabs and tree folders spring open for every drag.
+- Escape cancels a reorder or rubber band wherever the focus is.
+- Swiping a reorderable list past its end on a touch screen no longer moves the row under the finger.
 
 ## 0.6.3 (2026-12-25)
 

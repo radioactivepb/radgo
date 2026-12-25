@@ -299,3 +299,36 @@ func TestAttributeBoundAllowsRevisionIDs(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A few kilobytes can hold millions of elements: a document has as many
+// nodes in all as its size accounts for.
+func TestNodesBoundedByFileSize(t *testing.T) {
+	b := ampDoc(t, strings.Repeat(`<w:p/>`, 2<<20), "", nil)
+	ampCost(t, 700, 5*time.Second, func() {
+		if _, err := ampRead(b, nil); !errors.Is(err, ErrFormat) {
+			t.Errorf("2M paragraphs in %d bytes: %v", len(b), err)
+		}
+	})
+	// The parts share the budget, and one past it fails the document:
+	// the styles must not just go missing.
+	styles := `<w:styles ` + ampW + `>` + strings.Repeat(`<w:x/>`, 400000) + `</w:styles>`
+	b = ampDoc(t, strings.Repeat(`<w:p/>`, 400000), ampRel("s", "styles", "styles.xml", ""), map[string]string{"word/styles.xml": styles})
+	if _, err := ampRead(b, nil); !errors.Is(err, ErrFormat) {
+		t.Errorf("800,000 elements in %d bytes: %v", len(b), err)
+	}
+	// Trusted files have no such limit.
+	d, err := ampRead(b, &Options{MaxPartSize: -1})
+	if err != nil || len(d.Blocks) != 400000 {
+		t.Fatalf("no limit: %v", err)
+	}
+}
+
+func TestXMLPartsTotal(t *testing.T) {
+	space := strings.Repeat(" ", 900<<10)
+	b := ampDoc(t, `<w:p/>`+space, ampRel("s", "styles", "styles.xml", ""),
+		map[string]string{"word/styles.xml": `<w:styles ` + ampW + `>` + space + `</w:styles>`})
+	if _, err := ampRead(b, &Options{MaxPartSize: 1 << 20}); !errors.Is(err, ErrFormat) {
+		t.Errorf("1.8 MiB from nothing with a limit of 1 MiB: %v", err)
+	}
+	ampMustRead(t, b)
+}

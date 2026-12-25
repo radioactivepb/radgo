@@ -303,6 +303,7 @@ type CodeEditor struct {
 	// viewOK), and a count of changes to them. accCut are the hidden
 	// stretches left out of accText.
 	folds    []codeFold
+	foldWant []int // line starts SetFolded holds for the next ranges
 	nClosed  int
 	vw       codeView
 	viewOK   bool
@@ -810,7 +811,7 @@ func (c *CodeEditor) watch(ch buffer.Change) {
 	c.pending = append(c.pending, ch)
 	c.adjustMarks(ch)
 	c.adjustCompletions(ch)
-	if len(c.folds) > 0 || len(c.hints) > 0 || len(c.lenses) > 0 {
+	if len(c.folds) > 0 || len(c.foldWant) > 0 || len(c.hints) > 0 || len(c.lenses) > 0 {
 		c.moved = append(c.moved, ch)
 	}
 	c.viewOK = false

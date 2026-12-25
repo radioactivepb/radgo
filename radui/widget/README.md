@@ -6610,7 +6610,7 @@ Experimental: new in 0.6.
 func (c *CodeEditor) Folded() []int
 ```
 
-Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded).
+Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded). With no ranges set, it returns the lines SetFolded holds for them.
 
 Experimental: new in 0.6.
 
@@ -7014,7 +7014,9 @@ Experimental: new in 0.6.
 func (c *CodeEditor) SetFolded(lines []int)
 ```
 
-SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. Set the ranges first. A caret in a fold that closes moves to the end of its first line.
+SetFolded closes the folds that start on lines, as Folded returned them, and opens all others. A caret in a fold that closes moves to the end of its first line.
+
+A line that no range starts on yet is remembered until the next SetFoldRanges, which closes a range that starts there, unless the caret is in it by then. So an app can call SetFolded as soon as it has set the text, before a language server has sent the ranges. The lines follow edits; SetText, another SetFolded and Fold, Unfold, ToggleFold, FoldAll and UnfoldAll, the user's included, forget them.
 
 Experimental: new in 0.6.
 

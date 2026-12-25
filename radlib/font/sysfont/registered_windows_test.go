@@ -48,3 +48,13 @@ func TestRegistryFonts(t *testing.T) {
 		t.Errorf("a missing key gave %q", got)
 	}
 }
+
+// Preferred looks at what the last Scan() found, so Windows keeps it.
+func TestScanKeptForPreferred(t *testing.T) {
+	old := installed.Swap(nil)
+	t.Cleanup(func() { installed.Store(old) })
+	Scan()
+	if installed.Load() == nil {
+		t.Error("Scan() kept no index")
+	}
+}

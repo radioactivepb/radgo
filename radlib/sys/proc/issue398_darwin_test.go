@@ -195,7 +195,7 @@ func TestProcDarwinZombie(t *testing.T) {
 // What another user's process gets from kinfo_proc must be what the
 // owner gets from libproc. No test can start another user's process, so
 // compare the two on processes of our own, with names on both sides of
-// the 16 bytes kinfo_proc holds and of the 32 that Find gives.
+// the 16 bytes kinfo_proc holds and of the 31 that Find gives.
 func TestProcDarwinKinfoAsLibproc(t *testing.T) {
 	f, err := libc()
 	if err != nil {

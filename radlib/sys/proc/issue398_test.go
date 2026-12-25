@@ -140,7 +140,7 @@ func TestLongName(t *testing.T) {
 	for _, tc := range []struct{ comm, exe, want string }{
 		{comm, "/usr/libexec/" + comm + "cdef", comm + "cdef"},
 		{comm, "/usr/libexec/" + comm, comm},
-		{comm, "/usr/libexec/" + long, long[:32]},
+		{comm, "/usr/libexec/" + long, long[:31]},
 		{comm, "/usr/libexec/another-program-altogether", comm},
 		{comm, "", comm},
 		// A short name is whole, whatever the path says.

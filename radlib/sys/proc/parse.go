@@ -312,12 +312,13 @@ func parseKinfoProc(b []byte, pid int) (k kinfoFields, ok bool) {
 
 // longName returns the name for a process of which the kernel gave only
 // comm, its first 16 bytes: the executable's file name when comm is full
-// and that name starts with it, cut to the 32 bytes pbi_name holds, so
+// and that name starts with it, cut to the 31 pbi_name holds, so
 // that it is the same Name the owner of the process gets; else comm.
 func longName(comm, exe string) string {
 	base := path.Base(exe)
 	if len(comm) < maxComLen || !strings.HasPrefix(base, comm) {
 		return comm
 	}
-	return base[:min(len(base), maxPName)]
+	// pbi_name's 32 bytes end in a NUL (measured on macOS 27).
+	return base[:min(len(base), maxPName-1)]
 }

@@ -106,6 +106,45 @@ func TestDisplaysLoseCard(t *testing.T) {
 	g.d.Close()
 }
 
+// The displays whose windows are at rest are woken when the card is lost, and
+// only they.
+func TestDisplaysLostAtRest(t *testing.T) {
+	a := newFixture(t, 1)
+	b, gone := a.another(), a.another()
+	x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
+	gone.window(render.WindowOptions{}).Close()
+	gone.d.Close()
+	defer b.d.Close()
+	defer y.Close()
+	defer x.Close()
+	if x.card.Device.(*testCard).Lost() == nil {
+		t.Skip("the driver runs in the app")
+	}
+	for _, f := range []*fixture{a, b, gone} {
+		for len(f.woken) > 0 {
+			<-f.woken
+		}
+	}
+	if err := x.Err(); err != nil {
+		t.Fatal(err)
+	}
+	lose(t, x.card.Device.(*testCard).Device)
+	x.card.Device.(*testCard).gone()
+	for i, f := range []*fixture{a, b} {
+		select {
+		case <-f.woken:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("display %d wasn't woken", i)
+		}
+	}
+	if x.Err() == nil || y.Err() == nil {
+		t.Error("woken without an error")
+	}
+	if len(gone.woken) > 0 {
+		t.Error("a closed display was woken")
+	}
+}
+
 // All that wait learn that the card can't be opened.
 func TestDisplaysNoCard(t *testing.T) {
 	a := newFixture(t, 1)
@@ -180,10 +219,15 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	if n := a.d.opens(); n != 3 {
 		t.Errorf("opened %d times", n)
 	}
+	for a.d.opens() <= reopenings {
+		kill(t, x.card.Device)
+		x.Close()
+		x = a.window(render.WindowOptions{})
+	}
 	kill(t, x.card.Device)
 	x.Close()
 	if w, err := a.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
-		t.Errorf("NewWindow = %v, %v after three losses", w, err)
+		t.Errorf("NewWindow = %v, %v after too many losses", w, err)
 	}
 	b.d.Close()
 }

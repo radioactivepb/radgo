@@ -27,6 +27,8 @@ type Options struct {
 	// Log gets the mistakes that Direct3D's debug layer finds, if that is
 	// installed. It is slow, so it is on only if Log isn't nil.
 	Log func(string)
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with one graphics card. It is a [device.Device].
@@ -90,7 +92,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}
-	d := &Device{blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	err = d.open(o)

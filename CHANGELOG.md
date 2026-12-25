@@ -28,6 +28,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
 - text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
+- text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
+- text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.

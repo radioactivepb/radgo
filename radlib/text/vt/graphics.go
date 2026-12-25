@@ -59,7 +59,11 @@ type Placement struct {
 
 	// The size and offset as placed, with the cell of that time, for
 	// SetCellPixels.
-	was struct{ w, h, x, y, cellW, cellH int }
+	was struct {
+		w, x         int
+		h, y         float64 // no whole numbers once p is cut
+		cellW, cellH int
+	}
 	// The top and bottom of Src before rounding, once a scroll region has
 	// cut it (see cut).
 	srcY [2]float64
@@ -103,6 +107,11 @@ func mulDiv(a, b, c int) int {
 	return int(max(min(v, maxKittyInt), -maxKittyInt))
 }
 
+// scaled is mulDiv for an a that need not be a whole number.
+func scaled(a float64, b, c int) int {
+	return int(max(min(a*float64(b)/float64(c), maxKittyInt), -maxKittyInt))
+}
+
 type graphics struct {
 	images     map[uint32]*Image
 	placements []*Placement
@@ -123,6 +132,8 @@ type graphics struct {
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd
 	pendingBuf []byte
+	marked     bool       // addChunk has marked the ends of parts
+	whole      bool       // and must not
 	file       *itermFile // a file arriving in parts (iterm.go)
 }
 
@@ -131,7 +142,7 @@ type graphics struct {
 type emptyRows struct {
 	known, alt, down bool
 	base             int64 // the line number of the first row
-	top, bot         int
+	rows, top, bot   int
 	left, right      int
 }
 
@@ -165,8 +176,8 @@ func (p *Placement) scale(cellW, cellH int) {
 			nw, dw = nh, dh
 		}
 	}
-	p.X, p.Y = mulDiv(o.x, cellW, o.cellW), mulDiv(o.y, cellH, o.cellH)
-	p.W, p.H = max(mulDiv(o.w, nw, dw), 1), max(mulDiv(o.h, nh, dh), 1)
+	p.X, p.Y = mulDiv(o.x, cellW, o.cellW), scaled(o.y, cellH, o.cellH)
+	p.W, p.H = max(mulDiv(o.w, nw, dw), 1), max(scaled(o.h, nh, dh), 1)
 }
 
 // Images returns the placements visible in a view scrolled back by offset,
@@ -239,7 +250,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 	base := s.hist.total
 	// Programs scroll a region line by line, mostly with the images
 	// elsewhere: they need not be looked at each time.
-	empty := emptyRows{true, alt, n > 0, base, top, bot, s.left, s.right}
+	empty := emptyRows{true, alt, n > 0, base, s.rows, top, bot, s.left, s.right}
 	if s.gfx.empty == empty {
 		return
 	}
@@ -268,14 +279,14 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		if bot < s.rows-1 {
 			rows = min(rows, bot-row+1)
 		}
-		return !p.cut(from, rows, s.cellW, s.cellH)
+		return !p.cut(from, rows, s.cellH)
 	})
 	s.gfx.empty = empty
 }
 
 // cut leaves of p only the rows of cells from the given one up to end. It
 // reports false when they show nothing of the image.
-func (p *Placement) cut(from, end, cellW, cellH int) bool {
+func (p *Placement) cut(from, end, cellH int) bool {
 	if from <= 0 && end >= p.Rows {
 		return true
 	}
@@ -291,15 +302,19 @@ func (p *Placement) cut(from, end, cellW, cellH int) bool {
 	p.srcY = [2]float64{at + float64(top-p.Y)*scale, at + float64(bottom-p.Y)*scale}
 	p.Src.Max.Y = min(int(math.Ceil(p.srcY[1])), p.Src.Max.Y)
 	p.Src.Min.Y = min(int(p.srcY[0]), p.Src.Max.Y-1)
+	// The size to scale from loses as much, in its own cells.
+	part := p.was.h / float64(p.H)
+	p.was.y = max(p.was.y+float64(top-p.Y)*part-float64(from*p.was.cellH), 0)
+	p.was.h = float64(bottom-top) * part
 	p.Y, p.H = top-from*cellH, bottom-top
 	p.Rows, p.line = end-from, p.line+int64(from)
-	p.wasNow(cellW, cellH)
 	return true
 }
 
 // wasNow keeps the size of p for scale.
 func (p *Placement) wasNow(cellW, cellH int) {
-	p.was.w, p.was.h, p.was.x, p.was.y, p.was.cellW, p.was.cellH = p.W, p.H, p.X, p.Y, cellW, cellH
+	p.was.w, p.was.h, p.was.cellW = p.W, float64(p.H), cellW
+	p.was.x, p.was.y, p.was.cellH = p.X, float64(p.Y), cellH
 }
 
 // imageLimit is the most bytes of RGBA pixels one image may take: the
@@ -475,8 +490,23 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	if !stay && !s.chargeWork(s.scrollWork(p.Rows-1)) {
 		return false
 	}
+	if stay {
+		s.show(p, 0)
+		return true
+	}
+	s.show(p, p.Rows-1)
+	s.dirty[s.cur.y] = true
+	s.cur.x = min(s.cur.x+p.Cols, s.edge())
+	s.cur.wrapNext = false
+	return true
+}
+
+// show puts p, which has its size, at the cursor and moves the cursor down
+// that many rows. What the region scrolls up for that takes the image with
+// it, also when that did not fit into the region before: it is cut at the
+// region's top.
+func (s *Screen) show(p *Placement, down int) {
 	s.repaintSettle()
-	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
 	p.wasNow(s.cellW, s.cellH)
@@ -487,18 +517,21 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 		s.deletePlacements(old)
 		p.Image.placed--
 	}
+	y, cut := s.cur.y, 0
+	s.indexN(down)
+	if y >= s.top && y <= s.bot && s.inColumns() && s.moves(p) {
+		y -= down - (s.cur.y - y)
+		cut = s.top - y
+	}
+	p.line = s.hist.total + int64(y)
+	if s.top > 0 && !p.cut(cut, p.Rows, s.cellH) {
+		s.freeUnused(p.Image)
+		return
+	}
 	s.addPlacement(p)
-	for y := s.cur.y; y < min(s.cur.y+p.Rows, s.rows); y++ {
+	for y = max(y, 0); y < min(int(p.line-s.hist.total)+p.Rows, s.rows); y++ {
 		s.dirty[y] = true
 	}
-	if stay {
-		return true
-	}
-	s.indexN(p.Rows - 1)
-	s.dirty[s.cur.y] = true
-	s.cur.x = min(s.cur.x+p.Cols, s.edge())
-	s.cur.wrapNext = false
-	return true
 }
 
 // --- kitty graphics protocol ------------------------------------------------
@@ -522,6 +555,7 @@ type kittyCmd struct {
 	z         int32
 	stay      bool  // C=1
 	virtual   bool  // U=1
+	from, to  int64 // x and y again, for a range of ids
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
 	used      int   // bytes of its data that the image took (see decodeImage)
@@ -535,6 +569,7 @@ func parseKitty(ctrl string) *kittyCmd {
 			continue
 		}
 		n, _ := strconv.ParseInt(v, 10, 64)
+		all := n
 		if k[0] != 'i' && k[0] != 'I' && k[0] != 'p' && k[0] != 'z' && k[0] != 'Y' {
 			n = max(min(n, maxKittyInt), -maxKittyInt)
 		}
@@ -570,9 +605,9 @@ func parseKitty(ctrl string) *kittyCmd {
 		case 'O':
 			c.off = int(n)
 		case 'x':
-			c.x = int(n)
+			c.x, c.from = int(n), all
 		case 'y':
-			c.y = int(n)
+			c.y, c.to = int(n), all
 		case 'w':
 			c.sw = int(n)
 		case 'h':
@@ -672,7 +707,7 @@ func (s *Screen) apc(data []byte) {
 		g.pending, g.pendingBuf = nil, nil
 	} else if c.more && c.sendsImage() && !c.namesFile() {
 		g.pending = c
-		g.pendingBuf = nil
+		g.pendingBuf, g.marked, g.whole = nil, false, false
 		g.addChunk(payload)
 		return
 	}
@@ -714,11 +749,21 @@ func (s *Screen) apc(data []byte) {
 
 // addChunk adds a part of an image's base64. Parts that are each encoded on
 // their own can come without padding: then a "=" marks where one ends, for
-// decodeChunks.
+// decodeChunks. The base64 of a whole image that is cut anywhere has parts
+// that can't be that, and gets no marks.
 func (g *graphics) addChunk(payload []byte) {
 	g.pendingBuf = append(g.pendingBuf, payload...)
-	if n := len(payload); n%4 != 0 && payload[n-1] != '=' {
-		g.pendingBuf = append(g.pendingBuf, '=')
+	n := len(payload)
+	if n%4 == 0 || payload[n-1] == '=' || g.whole {
+		return
+	}
+	if _, err := base64.RawStdEncoding.Strict().DecodeString(string(payload[n-n%4:])); err == nil {
+		g.pendingBuf, g.marked = append(g.pendingBuf, '='), true
+		return
+	}
+	g.whole = true
+	if g.marked {
+		g.pendingBuf = slices.DeleteFunc(g.pendingBuf, func(b byte) bool { return b == '=' })
 	}
 }
 
@@ -1263,7 +1308,7 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 	case 'z':
 		del = func(p *Placement) bool { return onScreen(p) && p.Z == c.z }
 	case 'r': // images by a range of ids
-		in := func(img *Image) bool { return int64(img.ID) >= int64(c.x) && int64(img.ID) <= int64(c.y) }
+		in := func(img *Image) bool { return !img.own && int64(img.ID) >= c.from && int64(img.ID) <= c.to }
 		if free {
 			for im := s.gfx.oldest; im != nil; {
 				next := im.newer

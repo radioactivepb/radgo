@@ -59,13 +59,13 @@ func TestReadBoxFromDrawing(t *testing.T) {
 	}
 
 	box = oneBox(t, boxBody(`<wp:inline><wp:extent cx="1828800" cy="457200"/>`+wps(srgbRed+`<a:ln><a:noFill/></a:ln>`, "")+`</wp:inline>`, vml))
-	if box.Float != nil || box.Fill != "FF0000" || box.Outline != "none" || box.Height != 36 {
+	if box.Float != nil || box.Fill != "FF0000" || !box.NoOutline || box.Outline != "" || box.Height != 36 {
 		t.Errorf("in the line: %+v %+v", box, box.Float)
 	}
 
 	// No fill and no line are not taken from the fallback.
 	box = oneBox(t, boxBody(anchor("0", "<wp:wrapTopAndBottom/>", wps(`<a:noFill/><a:ln><a:noFill/></a:ln>`, "")), vml))
-	if box.Fill != "" || box.Outline != "none" || box.Float.Wrap != "topAndBottom" || box.Float.Behind {
+	if box.Fill != "" || !box.NoOutline || box.Float.Wrap != "topAndBottom" || box.Float.Behind {
 		t.Errorf("no fill: %+v %+v", box, box.Float)
 	}
 
@@ -94,7 +94,7 @@ func TestReadBoxFromDrawing(t *testing.T) {
 func TestReadBoxVML(t *testing.T) {
 	for _, c := range []struct {
 		shape         string
-		fill, outline string
+		fill, outline string // outline "none": NoOutline
 		wrap          Wrap
 		behind        bool
 	}{
@@ -107,7 +107,11 @@ func TestReadBoxVML(t *testing.T) {
 		{`<v:shape filled="f" stroked="f" style="position:absolute;width:3pt;height:4pt">TEXT</v:shape>`, "", "none", "none", false},
 	} {
 		box := oneBox(t, boxBody("", c.shape))
-		if box.Fill != c.fill || box.Outline != c.outline || box.Float == nil || box.Float.Wrap != c.wrap || box.Float.Behind != c.behind {
+		outline := box.Outline
+		if box.NoOutline {
+			outline += "none"
+		}
+		if box.Fill != c.fill || outline != c.outline || box.Float == nil || box.Float.Wrap != c.wrap || box.Float.Behind != c.behind {
 			t.Errorf("%s: %+v %+v", c.shape, box, box.Float)
 		}
 	}

@@ -12,6 +12,7 @@ package documentation (README.md).
 | `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
+| `internal/d3d12` | `device.Device` with Direct3D 12, tried with `RADUI_GPU=d3d12`. |
 | `internal/metal` | `device.Device` with Metal, for Apple silicon. |
 | `internal/remote` | `device.Device` whose driver runs in a helper process, on Windows and macOS: both sides of it. |
 | `internal/helper` | Turns the app's program into that helper. |
@@ -77,6 +78,8 @@ nothing above it knows of the helper.
 - **Any end of the helper is a loss of the card**: the window goes on with
   the CPU renderer and tries again later, as on Linux. A window at rest is
   woken for that, since on Windows its picture may have gone with the helper.
+- A driver that crashed or hung in a helper is not opened inside the app
+  afterwards, also when no other helper can be started: the CPU draws then.
 - `RADUI_GPU_HELPER=off` opens the driver inside the app, to compare.
   `RADUI_GPU_REMOTE=1` makes the tests of `gpu` and `internal/paint` draw
   through a helper, also on Linux, where apps never do.
@@ -133,6 +136,35 @@ that for another process's window.
 - The shaders are HLSL, compiled with Microsoft's compiler by
   `go run ./radui/gfx/gpu/internal/d3d11/compile` on Windows. A test fails if
   a source has changed since. They must stay the same as the GLSL ones.
+
+### Direct3D 12
+`internal/d3d12` draws the same frames with Direct3D 12. It is used only with
+`RADUI_GPU=d3d12`, in 64-bit programs, and Direct3D 11 takes over where it
+can't be opened (`internal/helper/helper_windows.go`).
+
+- **Direct3D 11 shows the pictures** (`shared_windows.go`). A window that has
+  had a frame of Direct3D 12 can never be drawn on by GDI again, as with the
+  flip model. So the two share a texture on the same card: Direct3D 12 draws
+  the window's picture there, and Direct3D 11 copies what has changed to its
+  chain. Two fences that they share keep the order, on the card: the program
+  waits for neither.
+- **The shaders are Direct3D 11's**, byte for byte, but for those that copy.
+- **The words of `Paints` are bound through a descriptor table**, not as a
+  root descriptor. The compiled shader reads some of them before it knows
+  that it needs them, at any index. Only a view in a table has its size
+  checked; the other way drivers crash.
+- **Textures share heaps of 16 MB** (`memory.go`), as a texture of its own
+  needs a system call and at least 64 KB. Larger ones have their own memory.
+  What a frame uses is let go once the card has drawn it, since Direct3D 12
+  keeps nothing alive.
+- **Copies to a target are drawn**, with two small shaders of its own: cards
+  keep a target compressed only while it is drawn on. On a Radeon 780M that
+  takes a sixth off a 4K frame that scrolls.
+- **The app writes a frame's instances and words where the card reads them**,
+  in memory that stays mapped. Texels are copied once more, because each row
+  has to begin at a multiple of 256 bytes.
+- The debug layer (`Options.Log`, and in every test if Windows has the
+  feature "Graphics Tools") finds most mistakes.
 
 ## macOS
 

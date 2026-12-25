@@ -1143,6 +1143,10 @@ func escapeExtraCells(src string, tree *markdown.Node, skip int) string {
 	return sb.String()
 }
 
+// breakFormat is the format of the piece of a hard line break while
+// inlines works, which no run of text has.
+const breakFormat = ^TextFormat(0)
+
 // inlines adds the inline content of text[a:b] to n.
 func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 	type piece struct {
@@ -1163,7 +1167,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 			if k > 0 {
 				ps = append(ps, piece{a: x, b: x + k, r: r})
 			}
-			ps = append(ps, piece{a: x + k, b: x + k + len("\u2028"), r: richRun{f: 0xff}})
+			ps = append(ps, piece{a: x + k, b: x + k + len("\u2028"), r: richRun{f: breakFormat}})
 			x += k + len("\u2028")
 		}
 	}
@@ -1187,7 +1191,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 	)
 	wants := func(r richRun) [wN]bool {
 		var w [wN]bool
-		if r.f == 0xff && !r.raw && r.img == nil {
+		if r.f == breakFormat && !r.raw && r.img == nil {
 			return w // a line break
 		}
 		_, isStr := r.link.(string)
@@ -1197,7 +1201,7 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 		w[wEmph] = r.f&FormatItalic != 0 && r.img == nil
 		return w
 	}
-	isBreak := func(r richRun) bool { return r.f == 0xff && !r.raw && r.img == nil }
+	isBreak := func(r richRun) bool { return r.f == breakFormat && !r.raw && r.img == nil }
 	// A hard break at the start or end of a block has no Markdown form
 	// (a backslash there is text).
 	for len(ps) > 0 && isBreak(ps[0].r) {
@@ -1279,11 +1283,11 @@ func (t *mdOut) inlines(n *markdown.Node, a, b int) {
 				break
 			}
 		}
-		br := richRun{f: 0xff}
+		br := richRun{f: breakFormat}
 		if linkEq(prev.link, next.link) {
 			br.link = prev.link
 		}
-		br.f = 0xff
+		br.f = breakFormat
 		ps[i].r = br
 		ps[i].keepF = prev.f & next.f &^ FormatCode
 		if prev.img != nil || next.img != nil {

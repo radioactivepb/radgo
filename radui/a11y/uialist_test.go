@@ -15,7 +15,7 @@ func TestUIADocumentListItem300(t *testing.T) {
 	tr := testTree()
 	tr.Nodes[1].Children = append(tr.Nodes[1].Children, list)
 	tr.Nodes[list] = &Node{ID: list, Role: RoleList, Children: []uint64{item}}
-	tr.Nodes[item] = &Node{ID: item, Role: RoleListItem, Name: s, Row: 2, Rows: 3, Children: []uint64{link},
+	tr.Nodes[item] = &Node{ID: item, Role: RoleListItem, Name: s, Pos: 2, SetSize: 3, Children: []uint64{link},
 		Text: &Text{Value: s, Runs: []TextRun{{Start: 12, End: 16, Link: link}}}}
 	tr.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "link", Actions: []Action{Click}}
 	r.ad.Update(1, tr)
@@ -65,14 +65,14 @@ func TestUIADocumentListItem300(t *testing.T) {
 
 // A list item that moves in its list says so.
 func TestUIAListPlaceEvents300(t *testing.T) {
-	if pos, size, ok := placeInList(&Node{Role: RoleListItem, Row: 1, Rows: 1}); !ok || pos != 1 || size != 1 {
+	if pos, size, ok := placeInList(&Node{Role: RoleListItem, Pos: 1, SetSize: 1}); !ok || pos != 1 || size != 1 {
 		t.Fatalf("placeInList: %d of %d, %v", pos, size, ok)
 	}
 	for _, n := range []*Node{
 		{Role: RoleListItem},
-		{Role: RoleListItem, Row: 3, Rows: 2},
-		{Role: RoleTreeItem, Row: 1, Rows: 2}, // a tree's rows are not siblings
-		{Role: RoleTableRow, Row: 1, Rows: 2},
+		{Role: RoleListItem, Pos: 3, SetSize: 2},
+		{Role: RoleTreeItem, Pos: 1, SetSize: 2}, // a tree's rows are not siblings
+		{Role: RoleTableRow, Pos: 1, SetSize: 2},
 	} {
 		if _, _, ok := placeInList(n); ok {
 			t.Errorf("%+v has a place", n)
@@ -82,12 +82,12 @@ func TestUIAListPlaceEvents300(t *testing.T) {
 	r := newRig(t)
 	tr := testTree()
 	tr.Nodes[1].Children = append(tr.Nodes[1].Children, 101)
-	tr.Nodes[101] = &Node{ID: 101, Role: RoleListItem, Name: "• a", Row: 1, Rows: 1}
+	tr.Nodes[101] = &Node{ID: 101, Role: RoleListItem, Name: "• a", Pos: 1, SetSize: 1}
 	r.ad.Update(1, tr)
 	r.flush()
 	r.element(r.root(rigHWND), 101) // a client has seen it
 	r.u.events, r.u.structs, r.u.props = nil, nil, nil
-	r.ad.Update(1, change(tr, func(n Node) Node { n.Row, n.Rows = 2, 3; return n }, 101))
+	r.ad.Update(1, change(tr, func(n Node) Node { n.Pos, n.SetSize = 2, 3; return n }, 101))
 	r.flush()
 	want := []string{
 		fmt.Sprint(uiaPositionInSetPropertyID, " ", 2),

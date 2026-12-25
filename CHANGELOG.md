@@ -14,7 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.7)
+## 0.7.0 (2026-12-25)
+
+Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 
 ### RadLib
 - **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`), text/columns, encoding/feed (not `Item.Key` and the `Explicit` fields), encoding/vcard, text/fuzzy, web/html/sanitize, web/pagemeta, net/socks, net/webdav with caldav and carddav, net/ftp, net/download, net/mailsubmit, auth/oauth2, auth/oidc, storage/kv/table and storage/filesync. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
@@ -30,12 +32,17 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/ocr (Experimental, breaking): removed `NewBuiltin`, `Builtin`, `ErrModel` and `Options.MinConfidence` until there is a model.
 - encoding/uuid (breaking): `Nil`, `Max` and the four `Namespace` values are functions; the package is now Stable.
 - sys/ffi (breaking, macOS): `RTLD_DEFAULT` is a `Library`, as on Linux.
-- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error; `Compare` and `Relation` are Stable.
-- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`; `Read` ends with `io.EOF` on every system.
+- sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error, and `Apart`, `Same`, `Inside` and `Holds` each moved up by one, so stored numbers change; `Compare` and `Relation` are Stable.
+- sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`, and `SetSize`, `Size`, `ForegroundPgrp` and `Canonical` are its methods; `Read` ends with `io.EOF` on every system. New: `SetReadDeadline`. On Windows an empty `Write` does nothing (it ended the console and the program), and `SetSize` and `Size` return `os.ErrClosed` after `Close`.
 - auth/oauth2 (breaking): `NewLoopback` and `Config.AuthorizeLoopback` take a `*LoopbackOptions`. `Introspection` has `Expiry`, `IssuedAt`, `NotBefore`, `Subject`, `Audience`, `Issuer` and `ID`; `DeviceAuth.Interval` is a `time.Duration`.
 - auth/oidc (breaking): `IDToken.CheckNonce` is `VerifyNonce`, and `Provider.EndSessionURL` takes a `*EndSessionOptions`.
 - net/webdav (breaking): `Resource.Status` and `Prop.Status` are `StatusCode`, `Resource.Length` is `Size`, and `PropPatch` takes a `*Conditions`.
 - net/download (breaking): `DefaultMaxDispositionLength` is `MaxDispositionLength`.
+- auth/sasl (breaking): `Client` is a struct and `NewClient` returns a `*Client`. `Choose` takes `encrypted`, and without it picks only CRAM-MD5.
+- sys/assoc (breaking): `RegisterContext` and `UnregisterContext` are `Register` and `Unregister`.
+- net/ssh (breaking): `DefaultHostKeyAlgorithms` is a function. net/hpack, net/qpack (breaking): the static and Huffman tables are no longer exported.
+- app/crash: the JSON of a `Report` has no `uptime`; it is `time` minus `start`.
+- doc/docx: `TextBox.NoOutline` replaces `Outline: "none"`, which now draws a black border.
 - text/fuzzy (breaking): `WithinDistance` and `DefaultMaxDistanceCells`, which were never implemented, are gone.
 - encoding/ics (Experimental, breaking): `Time` has a `Time` field in place of an embedded `time.Time`, and `Rule.WeekStart` is a `WeekStart` whose zero is Monday.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
@@ -50,6 +57,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/netrc: files are read as curl 8.23 reads them: a `default` that stands first wins over the machines after it, entries without a login and password are skipped, and keywords count in any case. A quoted value without its end quote gives the new `ErrSyntax`. Host names are compared as ASCII, so a look-alike Unicode name no longer gets another host's password.
 - encoding/ics: a time in a daylight saving gap or repeat is read as RFC 5545 says (02:30 on a spring-forward night is 03:30, not 01:30), and written so that it reads back the same; `Occurrences` adds a duration's days as calendar days; an empty RDATE or EXDATE no longer hides an event; a huge `Interval` is an error, not a panic; a read error between calendars is no longer lost; calendars with very many time zones expand much faster (one of 4 MB in 2 s instead of 36 s).
 - net/retry: a `Limiter` wait that was cancelled no longer lets later callers exceed the rate, and a burst of `math.MaxInt` no longer panics. auth/sasl: OAUTHBEARER refuses a NUL in a name. text/ansi: BEL ends only an OSC sequence, and `Wrap` closes a line that holds only escape sequences. text/columns: huge `Padding`, `MinWidth` or `MaxWidth` no longer panic.
+- image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
@@ -81,6 +89,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - web/html/sanitize: much faster on input with many removed elements; `javascript:` and `vbscript:` URLs never pass; relative URLs resolve against `BaseURL` as browsers resolve them; newlines at the start of `pre` are kept.
 - web/pagemeta: URLs resolve and are written as browsers do it, several og:image tags are no longer merged, manifests are read as leniently as browsers read them, `data:` URLs are kept only for icons and images, and a page with a huge base URL no longer takes minutes. web/html: white space after ignored text in a template's column group is kept.
 - sys/term/lineedit, sys/term/progress: Ctrl+Z draws the line again after fg; kill, yank, history edits, undo and Ctrl+R behave as in GNU readline; typed-ahead input is drawn once. Huge totals no longer panic.
+- sys/atomicfile: with `Options.Backup`, a link that another user puts in the file's place in a shared folder is no longer followed. On Windows `RenameNoReplace` gives up after 10 seconds when its context has no deadline.
+- sys/assoc (Windows): `Open` refuses more forms of `file:` URLs for which Windows would start a program beside the file. text/vt (Windows): `/??/UNC/...` is no working directory, like other network shares.
+- sys/shellenv: `SessionEnviron` no longer names the Wayland display of an earlier session in an X11 one.
+- image/sixel: a picture whose commands have millions of parameters no longer takes gigabytes.
+- image/vectorize (#601, Experimental): a short stroke between two others no longer shrinks to a point, a nick or flat crossing no longer leaves a stroke in bent pieces, and thin lines in a drawing of wider ones, such as dimension lines and hatching, are traced.
 - text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
 - text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
@@ -100,7 +113,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
 - doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
 - doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
-- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them. `Sheet.Strings` ends each row at its last cell with content, as before.
 - doc/pdf (558): a fax image whose `Rows` is less than its `Height` is read to its last row. Found and fixed by RadTrace. Errors from broken Flate data say what is wrong with it and wrap the cause (574).
 - doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
 - doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
@@ -122,6 +135,9 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck, and widget/tray but for its badge names and `NotifyEvents`.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- window (breaking): `Mods` is a `uint32`.
+- a11y (breaking): `State` and `RequestKinds` are a `uint64`; `Node.Row` and `Rows` are `Pos` and `SetSize`.
+- widget (breaking): `TextFormat` is a `uint32`; `TextRenderingHost.TextRendering` returns a `TextRendering` struct; `ToolWindowOptions.X` and `Y` are `ScreenX` and `ScreenY`.
 - widget/print (Experimental, breaking): `Setup` has typed fields (`Printer`, `Copies`, `Paper` and so on) instead of the portal's two maps; the portal's other settings are in `Setup.Portal`. A `Setup` that an older version saved as JSON reads as empty. Windows keeps the chosen page ranges.
 - widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
@@ -134,10 +150,11 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - pdfcanvas: text masks made for LCD screens are drawn.
-- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so.
+- gfx/gpu (#509): on Windows and macOS the graphics driver runs in a process of its own, as on Linux, so an app survives a driver that crashes or hangs. `RendererInfo.NoHelper` says why it doesn't, if so. A driver that has failed in it is never run inside the app afterwards; `RADUI_GPU_HELPER=off` turns the process off.
 - window, gfx/gpu (#509, #512): a lost graphics card is tried again after 5, 10, 20 and 40 seconds. One that fails on the last frame before an app goes idle is noticed, and on Windows a frame under way when the computer went to sleep no longer counts as hung.
 - image/gfx, gfx/gpu (#522, Experimental): `Surface.Freeze` promises that the pixels of a picture no longer change, so that a window drawn by the graphics card does not read them in every frame: about 1 ms less for a background picture in a 4K window.
 - text (#580): after scrolling at a scale such as 150%, a line of text no longer sits a pixel higher than after a repaint.
+- a11y (macOS, #467): VoiceOver finds the links in paragraphs and list items of a MarkdownView, and lists them without extra stops.
 - window (#507, Windows): a window opened with `Options.Translucent` is see-through from the start, not white until its first frame.
 - window (Windows, #432): signing out, restarting or shutting down, and an installer that asks the program to close, send a `QuitEvent` and a `CloseEvent` per window. A window that stays open holds up the sign-out until the user decides; a program that shows none has 4 seconds to end.
 - window (Windows, #566): a key's text comes right behind its key press, also when the app was busy; `KeyEvent` and `TextEvent` promise that order on every system.
@@ -148,9 +165,11 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
 - platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
 - window (Windows, #592): an app goes on when a drag begins and the mouse is held still; it stood still until the mouse moved or the button went up.
-- window (#572): on Windows, `Minimize`, `SetMaximized` and `SetFullscreen` leave a hidden window hidden until `Show`, as on Linux; on macOS `Minimize` does. On both, hiding or minimizing a window with a mouse button held gives the release and a leave.
+- window (Windows, macOS, #572): `Minimize`, `SetMaximized` and `SetFullscreen` leave a hidden window hidden until `Show`, as on Linux, and on macOS one hidden during the full screen animation stays hidden. Hiding or minimizing a window with a mouse button held gives the release and a leave.
+- window (macOS, #599): a window at its largest size is no longer reported as maximized, and `SetSize` can make it smaller again.
 - window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
 - window (X11, #591): a window that is uncovered while it draws is no longer sent twice, and leaves nothing in memory.
+- gfx/gpu (Windows, macOS): fixed a data race when a window opens while the graphics helper is asked whether it is still needed.
 - a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
 - a11y (Linux, #436): selecting across a picture in a text no longer crashes Orca.

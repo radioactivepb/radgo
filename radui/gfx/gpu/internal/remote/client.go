@@ -29,6 +29,12 @@ type Options struct {
 	Had bool
 }
 
+// failed is what Failed reports.
+var failed atomic.Bool
+
+// Failed reports whether a helper has crashed or hung since the app started.
+func Failed() bool { return failed.Load() }
+
 // had is Options.Had.
 var had atomic.Bool
 
@@ -295,7 +301,7 @@ func (d *Device) write() {
 func (d *Device) read() {
 	in := bufio.NewReaderSize(d.proc.out, 4<<10)
 	for {
-		op, body, err := readMessage(in)
+		op, body, err := readMessage(in, maxSaid)
 		if err != nil {
 			d.proc.kill()
 			d.lose(d.proc.why(err))
@@ -379,6 +385,9 @@ func (d *Device) lose(err error) {
 		return
 	}
 	d.err = err
+	if errors.Is(err, ErrEnded) && !d.proc.dismissed.Load() {
+		failed.Store(true)
+	}
 	close(d.lost)
 	owed, wakers := d.owed, d.wakers
 	d.owed, d.wakers = nil, map[waker]func(){}
@@ -429,12 +438,13 @@ func (d *Device) look() {
 	d.heard, d.drew = false, false
 	quiet, still := d.quiet, d.still
 	hung := len(d.owed) > 0 && quiet >= d.lim.quiet
+	idle := still >= d.lim.drawing
 	d.mu.Unlock()
 	switch {
 	case hung:
 		d.fail(fmt.Errorf("remote: %w: it hadn't answered for %v", ErrEnded, quiet.Round(100*time.Millisecond)))
 		return
-	case still >= d.lim.drawing:
+	case idle:
 		d.fail(fmt.Errorf("remote: %w: the card hadn't drawn anything for %v", ErrEnded, still.Round(100*time.Millisecond)))
 		return
 	}

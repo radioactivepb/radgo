@@ -31,6 +31,8 @@ import (
 // rows and cells, asked for (actionMethods).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
+// So it is with a label that has links, which is shown as its stretches
+// of text and its links (nsaxlinks.go).
 // The window node is the content view itself, which AppKit leaves out of
 // the hierarchy, so the window's elements appear as the NSWindow's
 // children.
@@ -48,6 +50,8 @@ type Adapter struct {
 	unhook  func()
 	replies focusReplies  // what each window's view answers for its focused element
 	done    chan struct{} // closed by Close
+	watch   axWatch       // hears VoiceOver start and stop (nsaxactive_darwin.go)
+	running func() bool   // whether one runs; tests change it
 	// speech is what the focused terminal printed and is not said yet,
 	// and hushed that terminal's element while it has not told that its
 	// text changed (hush). clock is the object that sayOutputSel is sent
@@ -64,11 +68,14 @@ type axRef struct {
 }
 
 type axWindow struct {
-	view  darwin.ID
-	tree  *Tree
-	elems map[uint64]*axElem
-	kids  []darwin.ID
-	focus darwin.ID
+	view darwin.ID
+	// tree is what the elements are made of: src, the tree last given,
+	// with the labels that have links taken apart (nsaxlinks.go).
+	tree, src *Tree
+	pieces    axPieces
+	elems     map[uint64]*axElem
+	kids      []darwin.ID
+	focus     darwin.ID
 	// dialog is whether the NSWindow was last given the AXDialog
 	// subrole, for a modal dialog window's root (dialogWindow).
 	dialog bool
@@ -268,7 +275,8 @@ const (
 // the runtime loader's error when the Objective-C runtime cannot be
 // loaded. *opt is copied, and its zero fields mean the defaults listed
 // in Options. The callbacks in opt run on the main thread, while the
-// window package polls.
+// window package polls; OnActive can be called from the first poll on,
+// so when Open runs on another goroutine, even before it returns.
 func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if ctx.Err() != nil {
 		return nil, cancelled(ctx)
@@ -280,7 +288,8 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if err := darwin.Load(); err != nil {
 		return nil, fmt.Errorf("a11y: %w", err)
 	}
-	return &Adapter{
+	a := &Adapter{
+		running: running,
 		done:    make(chan struct{}),
 		o:       o,
 		force:   forcedActive(),
@@ -290,24 +299,22 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		views:   map[darwin.ID]bool{},
 		replies: focusReplies{set: setFocusReply},
 		speech:  termSpeech{quiet: outputQuiet, most: outputMost, latest: true},
-	}, nil
+	}
+	a.watchActive()
+	return a, nil
 }
 
 // Active reports whether an assistive technology is running: VoiceOver
 // or Switch Control, or RADUI_A11Y is set to a true value. OnActive is
-// called when this changes. Call it on the main thread.
+// called when this changes, from here or from the window package's poll.
+// Call it on the main thread.
 func (a *Adapter) Active() bool {
 	if a.closed {
 		return false
 	}
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	on := a.force
-	if !on {
-		ws := darwin.Class("NSWorkspace").Send("sharedWorkspace")
-		on = ws.SendBool("isVoiceOverEnabled") ||
-			(ws.SendBool("respondsToSelector:", darwin.Sel("isSwitchControlEnabled")) && ws.SendBool("isSwitchControlEnabled"))
-	}
+	on := a.force || a.running()
 	if on != a.on {
 		a.on = on
 		if a.o.OnActive != nil {
@@ -335,6 +342,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		w = &axWindow{view: view, elems: map[uint64]*axElem{}}
 		a.windows[win] = w
 	}
+	w.src = t
+	t = w.pieces.split(t)
 	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
@@ -351,7 +360,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		post(w.view, "AXLayoutChanged")
 	}
 	for id, e := range w.elems {
-		if !seen[id] {
+		// A node may have an element no longer: a label given a link.
+		if !seen[id] || t.Nodes[id].Role == RoleNone {
 			a.destroy(w, id, e)
 		}
 	}
@@ -398,10 +408,18 @@ func (a *Adapter) setClock() {
 
 // sayOutput announces what the focused terminal printed, if that is due,
 // at high priority: VoiceOver may be saying what the Return key did.
+//
+// The value and caret that hush kept back are then not told of at all.
+// VoiceOver reads the caret's new row at that, over the announcement, and
+// a finished line of output was never heard (radgo #544, macOS 27). The
+// next change tells of both.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
-		announce(strings.Join(a.speech.say(), "\n"), axPriorityHigh)
+		if text := strings.Join(a.speech.say(), "\n"); text != "" {
+			a.hushed = 0
+			announce(text, axPriorityHigh)
+		}
 	}
 	a.setClock()
 }
@@ -496,6 +514,7 @@ func (a *Adapter) Close() {
 	if a.unhook != nil {
 		a.unhook()
 	}
+	a.unwatch()
 	for win, w := range a.windows {
 		a.release(win, w)
 	}
@@ -652,7 +671,9 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	switch c.Sel {
 	case darwin.Sel(sayDialogSel):
 		if n != nil && n.Role == RoleDialog {
-			announce(dialogText(a.windows[ref.win].tree, n, roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
+			// Of the tree as given, whose labels are whole.
+			src := a.windows[ref.win].src
+			announce(dialogText(src, src.Nodes[ref.id], roleDescription("AXWindow", "AXDialog")), axPriorityMedium)
 		}
 		return true
 	case darwin.Sel(selectSel):
@@ -940,14 +961,14 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		case RoleColumnHeader:
 			heads = append(heads, k)
 		case RoleTreeItem, RoleTableRow, RoleListItem, RoleHeading:
-			if n.Row == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
+			if n.Pos == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
 				continue // not among the rows (tableRow)
 			}
 			place := len(rows)
-			if n.Row > 0 {
-				place = n.Row - 1
+			if n.Pos > 0 {
+				place = n.Pos - 1
 			}
-			count = max(count, n.Rows, place+1)
+			count = max(count, n.SetSize, place+1)
 			level := n.Level
 			if n.Role == RoleHeading {
 				level = 0 // a heading's level is not a depth in the tree

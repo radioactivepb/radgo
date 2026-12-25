@@ -99,7 +99,7 @@ func (rd *reader) textBoxes(e *elem, ctx *paraCtx, base Run, fallback *elem) {
 				shape.Fill = vml.Fill
 			}
 			if th.line {
-				shape.Outline = vml.Outline
+				shape.Outline, shape.NoOutline = vml.Outline, vml.NoOutline
 			}
 		}
 	}

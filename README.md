@@ -12,7 +12,7 @@ They used to be two repos, radlib-go and radui-go. Since Dec 20, 2026 they are o
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what is not yet proven there is named in [radui/README.md](radui/README.md). Windows support is still marked experimental.
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what is not yet proven there is named in [radui/README.md](radui/README.md). What on Windows is Experimental or untried is listed under [Windows](radui/README.md#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **No dependencies.** Every package uses only the Go standard library and other packages of this module (RadUI uses only the standard library and RadLib); `go.mod` has no `require` lines. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -27,7 +27,7 @@ The repository is private. Tell the Go tool not to use the public proxy for it, 
 
 ```
 go env -w GOPRIVATE=git.radon.win
-go get git.radon.win/radon/radgo@v0.6.3
+go get git.radon.win/radon/radgo@v0.7.0
 ```
 
 Then import the packages you need:

@@ -12,17 +12,19 @@ The toolkit describes each window as a Tree of Nodes and hands a new tree to the
 
 On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
 
-On Windows the adapter is a UI Automation provider, written in Go without cgo. It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input. On a Windows 11 PC Narrator was heard reading a document and following typing in text fields; the rest of NARRATOR\_CHECKLIST.md, NVDA and Accessibility Insights have not been tried (issue \#51).
+On Windows the adapter is a UI Automation provider, written in Go without cgo. It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input. On a Windows 11 PC Narrator was heard reading a document and following typing in text fields, and a script checked what it says for plain controls and, in part, a terminal; menus, tables, the rest of NARRATOR\_CHECKLIST.md, NVDA and Accessibility Insights have not been tried (issue \#51).
 
 ### Formatted text
 
 Text.Runs, which is Experimental, says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. With a screen reader only part of this has been checked: on Windows 11 Narrator reported a document's heading with its level and a link in a paragraph (saying "link" once too often); Orca 51 said "link" for a link in a Markdown list item in object navigation only, and VoiceOver did not say that one. The text attributes have not been checked with a screen reader. Package widget's RichEditor gives its text this way.
 
+VoiceOver does not look into static text, so the macOS adapter shows a label (RoleLabel) that has links as its stretches of plain text and its links, one after another. Those stretches take no SetSelection request. A label that also has the keyboard focus, or takes it, or has a Description, is a group named by the whole text around them.
+
 Experimental, new in 0.7: a run also says where a picture is in the text (TextRun.Image), and each such picture is a child node (RoleImage) of the text's node, tied to its place as a link is. Linux gives the place as the picture's Hyperlink, Windows gives it as a child of the ranges that hold it and as their enclosing element when they hold nothing else, and macOS puts it in attributed strings as the attachment of its characters. No screen reader check of this has run yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1 and 51.0, from its source) says "link" after every entry there; Orca says a picture's name when its node is reached, not when it reads the line.
 
 ### Lists
 
-A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
+A RoleListItem's Pos and SetSize are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
 
 On Linux a link's words stay in the text they are in, as in GTK. So that Orca reads them once in flat review, the link node is related to that text as its label (AT\-SPI's label\-for), unless the text is a RoleLabel with a name, which Orca does not look inside, or has the link as a picture (U\+FFFC). A link's click action is named "jump" and every link in a text has it, also one that can't be followed, as Orca says a link without it as static text. A check box followed by a RoleLabel with the same name, or in a RoleListItem whose text is that name, is labelled by it, so that the name is not read twice; a link in such a list item is the label for the box. Orca releases before these rules (46, for one) still repeat the words in flat review.
 
@@ -32,7 +34,7 @@ Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a 
 
 Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems it has them for the rows in view, named by that text, else by what the row's widgets say.
 
-The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
+The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.SetSize, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
 
 ### Opening and the context
 
@@ -61,7 +63,7 @@ The adapter works out what a terminal (RoleTerminal) printed from one tree to th
 - what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
 - what is at the caret again after the size or the scroll position changed.
 
-On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. What is said is tested, on Windows against the package's fake UI Automation; neither has been heard yet with Narrator, NVDA or VoiceOver.
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput) once the output has paused for 450 ms (or gone on for a second), as Narrator drops one that comes while it reads the caret's row, and on macOS an announcement once it has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -348,13 +350,13 @@ type Node struct {
     Value    *Value // sliders and progress bars
     Text     *Text  // text to go through (never set for RolePassword's content)
     Level    int    // heading level, or tree item depth from 1
-    // Row is which row of a list, tree or table the node is, from 1, and
-    // Rows how many there are, also counting those with no node because
-    // they are out of view; 0 when not known. The macOS adapter uses them
-    // for trees, tables and lists (see "Scrolling and tables"), and the
-    // Windows and Linux adapters give a list item's as its position in the
-    // list.
-    Row, Rows int
+    // Pos is the node's place in its list, tree or table, from 1, and
+    // SetSize how many there are, also counting those with no node
+    // because they are out of view; 0 when not known. The macOS adapter
+    // uses them for trees, tables and lists (see "Scrolling and tables"),
+    // and the Windows and Linux adapters give a list item's as its
+    // position in the list.
+    Pos, SetSize int
 
     // Refuses are the requests this node can't carry out although its
     // role, states and content suggest them. A client that asks is told
@@ -421,10 +423,12 @@ type Options struct {
     // stop listening. On Linux it runs on one of the adapter's
     // goroutines, which may not be the one OnRequest runs on, and may
     // run at the same time as OnRequest; on macOS it runs on the main
-    // thread, from inside Active; on Windows on the goroutine OnRequest
-    // runs on, once, when a client first asks for a window. The rule for OnRequest applies: do
-    // not call Close or Remove from it, and do not block waiting for
-    // the goroutine that calls them.
+    // thread, from inside Active or while the window package polls, also
+    // when the app waits for events: Poll returns only for an event, so
+    // post one (window.App.Post) to be woken. On Windows it runs on the
+    // goroutine OnRequest runs on, once, when a client first asks for a
+    // window. The rule for OnRequest applies: do not call Close or Remove
+    // from it, and do not block waiting for the goroutine that calls them.
     OnActive func(active bool)
     // Native returns the platform's handle for window win, as
     // window.Window.Native does, or 0 if there is none. macOS and
@@ -591,7 +595,7 @@ const (
 RequestKinds is a set of RequestKind values. The zero value is the empty set.
 
 ```go
-type RequestKinds uint16
+type RequestKinds uint64
 ```
 
 <a name="KindsOf"></a>
@@ -710,7 +714,7 @@ type Scroll struct {
 State is a set of state flags.
 
 ```go
-type State uint32
+type State uint64
 ```
 
 <a name="Focusable"></a>State values.

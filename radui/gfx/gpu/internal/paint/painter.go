@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 
+	"git.radon.win/radon/radgo/internal/frozen"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
@@ -319,8 +320,8 @@ func (p *Painter) Close() {
 func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (device.Texture, image.Point, error) {
 	k := pictureKey{w: s.W, h: s.H}
 	var tiles []uint64
-	large, frozen := s.W*s.H >= largePicture, s.Frozen()
-	if large || frozen != 0 {
+	large, promise := s.W*s.H >= largePicture, frozen.Of(s)
+	if large || promise != 0 {
 		if x := p.placed(c, s, part); x != nil {
 			return x.texture, x.at, nil
 		}
@@ -368,11 +369,11 @@ func (p *Painter) picture(c *Canvas, s *gfx.Surface, part image.Rectangle) (devi
 	if x.used = p.clock; x.page != nil {
 		x.page.used = p.clock
 	}
-	if large || frozen != 0 {
+	if large || promise != 0 {
 		if len(p.places) >= mostPlaces {
 			clear(p.places)
 		}
-		p.places[placeOf(s)] = placed{x, frozen}
+		p.places[placeOf(s)] = placed{x, promise}
 		x.placed = true
 	}
 	return x.texture, x.at, nil

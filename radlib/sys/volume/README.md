@@ -38,7 +38,7 @@ What is not supported: Mount, Unmount and Eject return ErrUnsupported on macOS a
 
 ### Status
 
-Experimental: the Linux list, free space and change notifications are tested against the running kernel, including a tmpfs mounted in a private user and mount namespace where the kernel allows that; Mount, Unmount and Eject are tested only against a fake UDisks2 on a private bus, not the real service. The list, free space and change notifications ran on a Mac (Apple silicon, macOS 27) with disk images, before 0.7.0. The Windows code compiles but has never run on Windows. Other systems return ErrUnsupported.
+Experimental: the Linux list, free space and change notifications are tested against the running kernel, including a tmpfs mounted in a private user and mount namespace where the kernel allows that; Mount, Unmount and Eject are tested only against a fake UDisks2 on a private bus, not the real service. The Windows code has listed volumes and read free space on a Windows 11 PC; no change was seen by Watch there. On a Mac (Apple silicon, macOS 27) the list, free space and change notifications ran with disk images, before 0.7.0. Other systems return ErrUnsupported.
 
 ## Index
 

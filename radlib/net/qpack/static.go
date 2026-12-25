@@ -4,8 +4,8 @@ package qpack
 
 import "git.radon.win/radon/radgo/radlib/net/hpack"
 
-// StaticTable is the QPACK static table, indexed from 0.
-var StaticTable = [...]hpack.HeaderField{
+// staticTable is the QPACK static table, indexed from 0.
+var staticTable = [...]hpack.HeaderField{
 	{Name: ":authority"},
 	{Name: ":path", Value: "/"},
 	{Name: "age", Value: "0"},

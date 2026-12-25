@@ -12,7 +12,10 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"git.radon.win/radon/radgo/internal/restart"
 )
 
 // variable is the environment variable that makes the program a helper. It
@@ -76,6 +79,8 @@ type process struct {
 	text  *errorText
 	ended chan struct{}
 	inEnd sync.Once
+
+	dismissed atomic.Bool // the app has ended it to start itself anew
 }
 
 // start starts a helper and waits until it says that it is there.
@@ -116,7 +121,7 @@ func start(limit time.Duration) (*process, error) {
 	p.in, p.out = in, out
 	if p.link, err = prepare(p.cmd); err == nil {
 		p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
-		if err = p.cmd.Start(); err != nil {
+		if err = restart.Start(p.cmd.Start, p.dismiss, p.ended); err != nil {
 			p.link.close()
 		}
 	}
@@ -144,7 +149,7 @@ func (p *process) hello(limit time.Duration) error {
 	until := time.Now().Add(limit)
 	said := make(chan error, 1)
 	go func() {
-		op, body, err := readMessage(p.out)
+		op, body, err := readMessage(p.out, maxSaid)
 		r := &Reader{b: body}
 		if err != nil {
 			err = fmt.Errorf("it ended at once: %s", p.how(err))
@@ -173,6 +178,12 @@ func (p *process) stop() { p.inEnd.Do(func() { p.in.Close() }) }
 func (p *process) kill() {
 	_ = p.cmd.Process.Kill() // it may have ended
 	p.stop()
+}
+
+// dismiss ends the helper through no fault of the driver's.
+func (p *process) dismiss() {
+	p.dismissed.Store(true)
+	p.kill()
 }
 
 // wait waits until the helper has ended. It may never if a driver hangs in

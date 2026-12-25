@@ -66,9 +66,19 @@ radlib/cad/dxf: Options: removed; use WriteOptions — v0.7.0 — deprecated nam
 radlib/font/woff: ErrTooBig and DecodeMetadata: removed; use ErrTooLarge and DecodeOptions — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
 radlib/image/gifanim: ErrTooBig: removed; use ErrTooLarge — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
 radlib/image/jpegmeta: DecodeMax: removed; use Decoder.Decode — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
-radlib/sys/assoc: Register and Unregister: removed; use RegisterContext and UnregisterContext — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/sys/assoc: Register and Unregister: signature changed, they take a context first; the deprecated forms without one are gone — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/sys/assoc: RegisterContext and UnregisterContext: renamed to Register and Unregister — v0.7.0 — the suffix had nothing left to tell apart, and no other call of the package has it
 radui/widget: ModCommand and PlatformShortcut: removed; use window.ModPrimary and "Primary+" in MenuItem.Shortcut — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
 radui/platform/wayland/staging: Activation and ActivationToken and WmDialog and Dialog: removed; use the types of package wayland — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/auth/sasl: Client and NewClient: became a struct, which NewClient returns as *Client, instead of an interface — v0.7.0 — an interface others can implement can never get a method, which SCRAM will need
+radlib/auth/sasl: Choose: signature changed, it takes encrypted, and without it picks only CRAM-MD5 — v0.7.0 — PLAIN, LOGIN and the OAuth mechanisms send the secret itself
+radlib/net/ssh: DefaultHostKeyAlgorithms: became a function that returns a new slice — v0.7.0 — a variable can be overwritten by any package of the program, which would change what every connection accepts
+radlib/net/hpack: StaticTable and HuffmanCodes and HuffmanCodeLen: unexported — v0.7.0 — the codec reads them on every call, so no other package may change them
+radlib/net/qpack: StaticTable: unexported — v0.7.0 — the codec reads it on every call, so no other package may change it
+radui/window: Mods: became a uint32 instead of a uint8 — v0.7.0 — two bits were left, and no other release can widen it; code that keeps a Mods in a uint8 needs a conversion
+radui/a11y: State: became a uint64 instead of a uint32 — v0.7.0 — eight bits were left, and no other release can widen it; code that keeps a State in a uint32 needs a conversion
 
 # radgo 0.7: changes of behaviour in Stable packages.
 radlib/doc/odf: Sheet.Rows: each row now goes on to its last cell with content or a look (Cell.Style), not only content, so rows can be longer and there can be more of them; a look that reaches column 1,024 or row 65,536 is given only as far as the rest of the sheet reaches — v0.7.0 — coloured empty cells were lost when a spreadsheet was read and written again (#503)
+radlib/app/crash: Report.Uptime: a Report's JSON has no "uptime" any more, and reading JSON leaves Uptime 0; it is Time minus Start, which are both there — v0.7.0 — it was a number of nanoseconds that neither name nor doc said
+radlib/doc/docx: TextBox.Outline: "none" no longer means no border: it is not a colour, so Write draws black, and Read sets NoOutline and leaves Outline "" — v0.7.0 — a colour field with a word in it

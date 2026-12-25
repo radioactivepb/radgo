@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/ocr"
 
 Package ocr reads printed text from images.
 
-EXPERIMENTAL, WORK IN PROGRESS: the only engine is the one built into Windows, which has not been run on Windows. See Status below.
+EXPERIMENTAL, WORK IN PROGRESS: the only engine is the one built into Windows, which has so far only been tried on drawn text. See Status below.
 
 Engine is the interface to a text recognizer. NewWindows gives the one that implements it here: the Windows.Media.Ocr engine built into Windows 10 and 11, called through WinRT without cgo. It needs an installed OCR language (Settings, Time and language, Language). On other systems NewWindows returns ErrUnsupported. There is no engine in pure Go yet, because no character model has been trained.
 
@@ -45,14 +45,14 @@ Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the comparisons b
 
 ### Status
 
-Experimental: EXPERIMENTAL, WORK IN PROGRESS. Windows has not been run on Windows yet. FindText has been tested on synthetic drawings only.
+Experimental: EXPERIMENTAL, WORK IN PROGRESS. The Windows engine has run on a Windows 11 PC on two drawn lines of large text, which it read correctly. FindText has been tested on synthetic drawings only.
 
 The package holds the unfinished parts of a pure\-Go engine (line reading, character splitting and a small convolutional network), meant for sans\-serif and single\-stroke CAD lettering. No model has been trained, so it is not part of the API. The tests run it with an all\-zero stand\-in network, so they check that it runs safely, not what it reads.
 
 ### Known issues
 
 - FindText cannot tell which way vertical text reads (up or down). A shape that fits a horizontal and a vertical line goes with the line whose shapes are taller across it (median), so text set in characters as wide as they are tall or wider (a column of W, M or wide symbols) can come out in the wrong direction.
-- The Windows engine has never been run on Windows.
+- The Windows engine has not been tried on scans or photographs.
 - The licences of the fonts used for training are an open question to settle before any model is merged.
 
 The Python scripts in tools/train generate training samples and train the model (they need numpy, scipy, Pillow and PyTorch, and font files given on the command line). They are training aids only; the Go code does not use them.

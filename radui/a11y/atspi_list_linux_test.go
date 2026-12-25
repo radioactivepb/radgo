@@ -35,7 +35,7 @@ func TestAtspiDocumentList300(t *testing.T) {
 	a.Update(7, &Tree{Root: 1, Nodes: map[uint64]*Node{
 		1: {ID: 1, Role: RoleWindow, Children: []uint64{2, 4, 6, 8}},
 		2: {ID: 2, Role: RoleList, Children: []uint64{3}}, // a document's
-		3: {ID: 3, Role: RoleListItem, Name: s, Row: 2, Rows: 5, Text: &Text{Value: s, Runs: []TextRun{}}},
+		3: {ID: 3, Role: RoleListItem, Name: s, Pos: 2, SetSize: 5, Text: &Text{Value: s, Runs: []TextRun{}}},
 		4: {ID: 4, Role: RoleList, States: Focusable, Children: []uint64{5}}, // a list box
 		5: {ID: 5, Role: RoleListItem, Name: "a", States: Selectable},
 		6: {ID: 6, Role: RoleList, Children: []uint64{7}}, // choices with no focus of their own

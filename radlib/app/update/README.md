@@ -234,7 +234,7 @@ PreviousPath returns where the previous version is kept next to target: a hidden
 func Restart() error
 ```
 
-Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open). From an AppImage it starts the AppImage file again, as Target names it.
+Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open). From an AppImage it starts the AppImage file again, as Target names it. If windows draw with the graphics card, its helper process is ended first, and after a failure they start another one.
 
 <a name="SignManifest"></a>
 ## func SignManifest

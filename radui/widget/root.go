@@ -405,6 +405,8 @@ type Root struct {
 	timers  []*timer
 	timerID int
 	anims   []*animator
+	unseen  uint64    // changes that needed no paint, for accessStamp
+	animAt  time.Time // when Deadline asks for them; zero: once the host is ready
 	// clock gives the time for timers, animations and Deadline; nil
 	// means time.Now. Tests set it to step frames at a fixed rate, so
 	// what they count does not depend on how fast the machine runs.
@@ -791,9 +793,24 @@ func (r *Root) damage(rect gfx.Rect) {
 		// Behind a blurred scrim, a change spreads as far as the blur.
 		rect = rect.Inset(-math.Ceil(3*r.theme.ScrimBlur + 2))
 	}
+	if !r.shows(rect) {
+		return
+	}
 	r.damaged = r.damaged.add(rect)
 	r.dirty = true
 	r.backdropOK, r.backdropKept = false, false
+}
+
+// shows reports whether a change in rect needs a frame: not when it is
+// outside the window. When something scrolled since the last frame, what is
+// outside now may have been in view in that frame, whose pixels are copied:
+// shiftDamage must hear of it.
+func (r *Root) shows(rect gfx.Rect) bool {
+	if len(r.shifts) > 0 || !rect.Intersect(r.fullRect()).Empty() {
+		return true
+	}
+	r.unseen++
+	return false
 }
 
 // damageAll repaints the whole window.
@@ -810,8 +827,10 @@ func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
 	if m := r.blurModal(); m >= 0 {
 		for _, l := range r.layers[m:] {
 			if l.Widget == top {
-				r.damaged = r.damaged.add(rect)
-				r.dirty = true
+				if r.shows(rect) {
+					r.damaged = r.damaged.add(rect)
+					r.dirty = true
+				}
 				return
 			}
 		}
@@ -1920,6 +1939,10 @@ type timer struct {
 	dead bool
 }
 
+// animPause is the time to the next call of the animations after one that
+// changed nothing on the screen, so that no frame sets their pace.
+const animPause = 16 * time.Millisecond
+
 type animator struct {
 	fn   func(now time.Time) bool
 	dead bool
@@ -1943,6 +1966,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	a := &animator{fn: fn}
 	r.anims = append(r.anims, a) // Deadline asks for a frame
+	r.animAt = time.Time{}
 	return func() { a.dead = true }
 }
 
@@ -1968,14 +1992,28 @@ func (r *Root) Deadline() time.Duration {
 	return d
 }
 
+// animating reports whether animations run in the Root or a window of its.
+func (r *Root) animating() bool {
+	if len(r.anims) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(r.dialogRoots, (*Root).animating) || slices.ContainsFunc(r.toolRoots, (*Root).animating)
+}
+
 // ownDeadline is Deadline for r's own window, without its dialog
 // windows.
 func (r *Root) ownDeadline() time.Duration {
-	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0 || len(r.heldMsgs) > 0 && r.buttons == 0) && !r.host.FramePending() || r.popupWork() {
+	ready := !r.host.FramePending()
+	if (r.dirty || r.needLayout || len(r.commits) > 0 || len(r.heldMsgs) > 0 && r.buttons == 0) && ready || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
 	now := r.now()
+	if len(r.anims) > 0 && ready {
+		if d = r.animAt.Sub(now); d <= 0 {
+			return 0
+		}
+	}
 	for _, t := range r.timers {
 		if t.dead {
 			continue
@@ -2285,6 +2323,8 @@ func (r *Root) Frame() error {
 	pending := r.host.FramePending()
 	if !pending {
 		r.runAnims(now)
+		// Nothing else says when to go on if this frame changes nothing.
+		r.animAt = now.Add(animPause)
 	}
 	r.syncWizards() // after what the app ran, before the layout
 	// Window.Hide closes the popups of a window. Without a layout, their
@@ -2404,6 +2444,7 @@ func (r *Root) Frame() error {
 	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
 	r.damaged = nil
+	r.animAt = time.Time{} // when the host is ready for another frame
 	var err error
 	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
 		// In the host's pixels; changed itself stays in hist.
@@ -3319,8 +3360,12 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		r.buttons |= bit
 		lc := &r.lastClick
 		now := r.now()
+		near := 5.0
+		if r.touch.emu || r.touch.tapping {
+			near = touchClickSlop // two taps of a finger land further apart
+		}
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
-			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+			absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 			lc.count++
 		} else {
 			lc.count = 1
@@ -3403,7 +3448,11 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 // when that menu was opened by the press and the pointer has moved.
 func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 	lc := r.lastClick
-	if absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+	near := 5.0
+	if r.touch.upPos == p {
+		near = touchSlop // a finger's tap jitters more
+	}
+	if absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 		return false // a click: the menu stays open
 	}
 	target := r.hitTest(p)
@@ -3419,8 +3468,14 @@ func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 			}
 			if cp := r.capture; cp != nil {
 				r.capture = nil
+				// It does not get the release: tell it, so that it does not
+				// think itself pressed for good.
+				cp.Event(&PointerEvent{Kind: PointerCancel})
 				cp.WidgetBase().pressed = false
 				cp.WidgetBase().Invalidate()
+				if m.root != r {
+					return true // its handler closed the menu
+				}
 			}
 			defer r.actOn(m)()
 			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})
@@ -3795,7 +3850,7 @@ type scroller interface {
 
 // accessStamp changes whenever the accessibility tree may have.
 func (r *Root) accessStamp() uint64 {
-	s := r.paints << 1
+	s := (r.paints + r.unseen) << 1
 	if r.winFocus {
 		s |= 1
 	}

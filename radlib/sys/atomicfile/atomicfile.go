@@ -84,8 +84,8 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Tested on Linux, and by CI
-// on GitHub's Windows and macOS runners.
+// experimental packages"). Tested on Linux, on a
+// Windows 11 PC, and by CI on GitHub's Windows and macOS runners.
 package atomicfile
 
 import (
@@ -99,6 +99,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	"git.radon.win/radon/radgo/radlib/internal/sharedir"
 )
 
@@ -483,13 +484,17 @@ func makeBackup(target string, old fs.FileInfo) error {
 	var rnd [8]byte
 	rand.Read(rnd[:])
 	tmp := filepath.Join(dir, "."+base+"~.tmp-"+hex.EncodeToString(rnd[:]))
-	if err := os.Link(target, tmp); err != nil {
-		if err := copyFile(target, tmp, old.Mode().Perm()); err != nil {
-			os.Remove(tmp)
-			return err
-		}
+	err := os.Link(target, tmp)
+	if err == nil {
+		err = sameRegular(target, tmp)
+	} else {
+		err = copyFile(target, tmp, old.Mode().Perm())
 	}
-	err := replace(tmp, target+"~")
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	err = replace(tmp, target+"~")
 	// When target+"~" is already a hard link to target, rename(2) does
 	// nothing and leaves tmp in place; remove it in every case (after a
 	// real rename it is gone and this fails harmlessly).
@@ -497,12 +502,39 @@ func makeBackup(target string, old fs.FileInfo) error {
 	return err
 }
 
+// sameRegular fails unless a is a regular file itself, not a link, and b is
+// the same file. Another user of a shared folder may have put a link at the
+// target since it was looked at, and os.Link and os.Open can follow it.
+func sameRegular(a, b string) error {
+	fa, err := os.Lstat(a)
+	if err != nil {
+		return err
+	}
+	fb, err := os.Lstat(b)
+	if err != nil {
+		return err
+	}
+	if !fa.Mode().IsRegular() || !os.SameFile(fa, fb) {
+		return fmt.Errorf("%w: %s", ErrNotRegular, a)
+	}
+	return nil
+}
+
 func copyFile(src, dst string, perm fs.FileMode) error {
-	in, err := os.Open(src)
+	in, err := regfile.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	fi, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if li, err := os.Lstat(src); err != nil {
+		return err
+	} else if !os.SameFile(li, fi) { // a link's own Lstat is another file
+		return fmt.Errorf("%w: %s", ErrNotRegular, src)
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err

@@ -8,7 +8,11 @@ import "git.radon.win/radon/radgo/radlib/sys/hotkey"
 
 Package hotkey registers global keyboard shortcuts: keys that reach the program even while another program has the keyboard focus, such as a push\-to\-talk key or a "show the quick\-entry window" key.
 
-On Linux it uses the XDG desktop portal's GlobalShortcuts interface (KDE Plasma 5.27\+, GNOME 48\+, Hyprland and others). There the user is in charge: the desktop may ask them to confirm or change each key, and the key a program asks for is only a suggestion. On macOS it uses Carbon's RegisterEventHotKey. On Windows it uses RegisterHotKey on a hidden window with its own thread: Windows reports only the press, so the key is polled every 15 ms while held to report the release (push to talk works; the release can come late while an elevated program or the secure desktop has the keyboard). Holding the keys gives one press, not repeats. A combination another program or Windows itself holds (many Win\+ keys, and F12 while a debugger is attached) gives ErrInUse. Configure and HandleEvent do nothing there.
+On Linux it uses the XDG desktop portal's GlobalShortcuts interface (KDE Plasma 5.27\+, GNOME 48\+, Hyprland and others). There the user is in charge: the desktop may ask them to confirm or change each key, and the key a program asks for is only a suggestion.
+
+On macOS it uses Carbon's RegisterEventHotKey. The presses reach a program that uses radui's windows with nothing more to do, while its event loop runs; one that comes while a file dialog or a menu is open may be lost. A program with an AppKit loop of its own passes its events to Manager.HandleEvent.
+
+On Windows it uses RegisterHotKey on a hidden window with its own thread: Windows reports only the press, so the key is polled every 15 ms while held to report the release (push to talk works; the release can come late while an elevated program or the secure desktop has the keyboard). Holding the keys gives one press, not repeats. A combination another program or Windows itself holds (many Win\+ keys, and F12 while a debugger is attached) gives ErrInUse. Configure and HandleEvent do nothing there.
 
 ```
 hk, err := hotkey.Register(ctx, &hotkey.Options{AppID: "org.example.App"},
@@ -23,7 +27,7 @@ Keys are written as modifiers and a key joined by "\+": modifiers are Ctrl, Alt 
 
 ### Status
 
-Experimental: the GlobalShortcuts portal path has been tested against a fake portal on a private bus, not against xdg\-desktop\-portal or a real compositor. The macOS Carbon path compiles but has never run on a Mac. The Windows backend is new in 0.3; one hotkey was tried by hand on Windows 11 (press and release).
+Experimental: the GlobalShortcuts portal path has been tested against a fake portal on a private bus, not against xdg\-desktop\-portal or a real compositor. On a Mac (Apple silicon, macOS 27) made\-up key presses set off registered hotkeys in a radui app, in front and behind, before 0.7.0; nobody has pressed one on a keyboard there. The Windows backend is new in 0.3; one hotkey was tried by hand on Windows 11 (press and release).
 
 <details><summary>Example</summary>
 <p>
@@ -99,7 +103,8 @@ var (
     ErrBadKeys     = errors.New("hotkey: cannot parse keys")
     // ErrInUse means another program (or Windows itself, for many Win+
     // keys) already holds the key combination. Register returns it
-    // wrapped with the keys, on Windows (ERROR_HOTKEY_ALREADY_REGISTERED).
+    // wrapped with the keys, on Windows (ERROR_HOTKEY_ALREADY_REGISTERED),
+    // and on macOS for keys the program has registered already.
     ErrInUse = errors.New("hotkey: key combination already in use")
 )
 ```

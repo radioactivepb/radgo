@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/d3d11"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/helper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
@@ -18,11 +19,7 @@ import (
 // as well.
 var openCard = func(uint64) (device.Device, error) {
 	d, err := openHelped(remote.Options{}, func(why error) (device.Device, error) {
-		d, err := d3d11.Open(d3d11.Options{NoHelper: why})
-		if err != nil {
-			return nil, err // not a nil *d3d11.Device
-		}
-		return d, nil
+		return helper.Open(remote.Options{}, why)
 	})
 	if err == nil {
 		d3d11.HadCard() // the next one may be opened in the app

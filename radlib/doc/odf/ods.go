@@ -139,19 +139,33 @@ func parseDuration(s string) (time.Duration, bool) {
 	return time.Duration(d * float64(time.Second)), true
 }
 
-// Strings returns the sheet as displayed text, one slice per row.
+// Strings returns the sheet as displayed text, one slice per row. Cells
+// that only have a look don't count: each row ends at its last cell with
+// content, and the rows end at the last one with any.
 func (s *Sheet) Strings() [][]string {
 	out := make([][]string, len(s.Rows))
+	last := 0
 	for i, r := range s.Rows {
-		if len(r) == 0 {
+		n := len(r)
+		for n > 0 && r[n-1].onlyLook() {
+			n--
+		}
+		if n == 0 {
 			continue
 		}
-		out[i] = make([]string, len(r))
-		for j, c := range r {
+		last = i + 1
+		out[i] = make([]string, n)
+		for j, c := range r[:n] {
 			out[i][j] = c.Text
 		}
 	}
-	return out
+	return out[:last]
+}
+
+// onlyLook reports whether the cell has no content, whatever its look.
+func (c Cell) onlyLook() bool {
+	c.Style = nil
+	return c == Cell{}
 }
 
 // MaxCells is the most cells ReadSpreadsheet expands a file into (and

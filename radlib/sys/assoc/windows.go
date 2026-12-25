@@ -20,7 +20,7 @@ const (
 	winUserChoiceExt = `Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\%s\UserChoice`
 )
 
-// RegisterContext registers the program for the types, for the current
+// Register registers the program for the types, for the current
 // user only (HKEY_CURRENT_USER\Software\Classes; no administrator rights
 // needed). A URL scheme gets a key of its own with "URL Protocol" and an
 // open command; a file type gets a ProgID named <App.ID><extension>
@@ -48,10 +48,10 @@ const (
 // arrive as several arguments: see App.Exec.
 //
 // Windows does not let a program make itself the default: the user's
-// choice (UserChoice) wins over what RegisterContext writes. Check with
+// choice (UserChoice) wins over what Register writes. Check with
 // IsDefault and send the user to ShowDefaultAppsSettings when it is
 // false. ctx is checked before each registry change.
-func RegisterContext(ctx context.Context, app App, t Types) error {
+func Register(ctx context.Context, app App, t Types) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
 	}
@@ -69,12 +69,12 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 	return winRun(ctx, ops)
 }
 
-// UnregisterContext removes what RegisterContext wrote for the app: its
+// Unregister removes what Register wrote for the app: its
 // ProgIDs, the OpenWithProgids entries, extension defaults that still
 // name its ProgIDs, and URL scheme keys it still owns. An extension's
-// key goes too when nothing else is left in it. Only keys of the forms RegisterContext writes are removed,
+// key goes too when nothing else is left in it. Only keys of the forms Register writes are removed,
 // whatever its record in the registry says. ctx is checked before each registry change.
-func UnregisterContext(ctx context.Context, app App) error {
+func Unregister(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
 	}
@@ -205,7 +205,7 @@ func Default(m string) (string, error) {
 }
 
 // IsDefault reports whether app handles every type: each scheme's key
-// is the one RegisterContext wrote for app and no choice of the user
+// is the one Register wrote for app and no choice of the user
 // overrides it, and each file extension opens with app's ProgID.
 func IsDefault(app App, t Types) (bool, error) {
 	if err := checkID(app.ID); err != nil {

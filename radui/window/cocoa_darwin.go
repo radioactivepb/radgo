@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/nsevent"
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/mainloop"
@@ -177,23 +178,24 @@ func (b *cocoaBackend) close() {
 // --- the loop ---
 
 const (
-	evLeftDown     = 1
-	evLeftUp       = 2
-	evRightDown    = 3
-	evRightUp      = 4
-	evMouseMoved   = 5
-	evLeftDragged  = 6
-	evRightDragged = 7
-	evMouseEntered = 8
-	evMouseExited  = 9
-	evKeyDown      = 10
-	evKeyUp        = 11
-	evFlagsChanged = 12
-	evScrollWheel  = 22
-	evOtherDown    = 25
-	evOtherUp      = 26
-	evOtherDragged = 27
-	evAppDefined   = 15 // posted by wake
+	evLeftDown      = 1
+	evLeftUp        = 2
+	evRightDown     = 3
+	evRightUp       = 4
+	evMouseMoved    = 5
+	evLeftDragged   = 6
+	evRightDragged  = 7
+	evMouseEntered  = 8
+	evMouseExited   = 9
+	evKeyDown       = 10
+	evKeyUp         = 11
+	evFlagsChanged  = 12
+	evScrollWheel   = 22
+	evOtherDown     = 25
+	evOtherUp       = 26
+	evOtherDragged  = 27
+	evSystemDefined = 14 // among them global shortcuts
+	evAppDefined    = 15 // posted by wake
 )
 
 // drain handles the events in the queue, waiting until date for the
@@ -428,9 +430,15 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	if typ == evAppDefined {
 		return // only there to end the wait
 	}
+	if typ == evSystemDefined {
+		nsevent.Pass(uintptr(ev)) // a global shortcut's, maybe (#596)
+	}
 	cw := b.windowFor(ev.Send("window"))
 	if cw == nil && b.nativeKeys(ev, typ) {
 		return
+	}
+	if cw != nil && cw.w.hidden {
+		cw = nil // AppKit still had an event for it
 	}
 	if cw != nil && typ == evKeyDown {
 		b.menus.setNative(false) // pollState may not have seen it close yet
@@ -911,6 +919,7 @@ type cocoaWindow struct {
 	restyled  bool         // title has changed since then
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
+	later     laterStates  // asked for while it is hidden (cocoashowhide_darwin.go)
 	keepAbove bool         // SetKeepAbove(true)
 	fx        cocoaEffects // see-through and blurred (cocoaeffects_darwin.go)
 	grab      bool
@@ -1017,6 +1026,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.stayHidden() // cocoashowhide_darwin.go
 	cw.syncFloating()
 	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
@@ -1038,7 +1048,7 @@ func (cw *cocoaWindow) sync() {
 	}
 	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
 	w.setState(WindowState{
-		Maximized:  !full && !cw.asSheet && cw.win.SendBool("isZoomed"),
+		Maximized:  !full && !cw.asSheet && cw.zoomed(),
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
@@ -1051,13 +1061,23 @@ func (cw *cocoaWindow) sync() {
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
-	if !cw.asSheet && cw.win.SendBool("isZoomed") != on {
+	if cw.w.hidden && !cw.asSheet {
+		cw.later.max = laterState(on)
+		return
+	}
+	// Both have to differ: zooming a window that AppKit already calls
+	// zoomed would send it back to an older size.
+	if !cw.asSheet && cw.zoomed() != on && cw.win.SendBool("isZoomed") != on {
 		cw.zoom()
 	}
 	cw.sync()
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
+	if cw.w.hidden && !cw.asSheet { // it would come on the screen
+		cw.later.full = laterState(on)
+		return
+	}
 	if !cw.asSheet && (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
 		cw.win.Send("toggleFullScreen:", darwin.ID(0))
 	}
@@ -1205,7 +1225,7 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
 		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet ||
-			!w.win.SendBool("isVisible") { // hidden, minimized, or a sheet that waits its turn
+			w.w.hidden || !w.win.SendBool("isVisible") { // hidden, minimized, or a sheet that waits its turn
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {

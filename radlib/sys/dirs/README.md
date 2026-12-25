@@ -32,8 +32,9 @@ Compare tells whether two paths name one folder, or one lies inside the other, a
 
 ```
 r, err := dirs.Compare(chosen, app.DataDir())
-if err == nil && r != dirs.Apart {
-	// The user picked the data folder, a folder in it or one holding it.
+if r != dirs.Apart {
+	// The data folder, one in it or one holding it; or, with err set,
+	// it cannot be told.
 }
 ```
 
@@ -128,7 +129,7 @@ func main() {
 
 ## Variables
 
-<a name="Folders"></a>Folders lists the well\-known folders.
+<a name="Folders"></a>Folders lists the well\-known folders. Do not modify it; copy it.
 
 ```go
 var Folders = []Folder{Desktop, Documents, Downloads, Music, Pictures, Videos, Templates, Public}

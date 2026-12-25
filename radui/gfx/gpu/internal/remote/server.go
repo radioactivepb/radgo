@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +26,15 @@ type System struct {
 	Order func(s *Server, op Op, r *Reader, answer *Body) error
 }
 
-// Wanted reports whether this process is to be a helper.
-func Wanted() bool { return os.Getenv(variable) != "" }
+// Wanted reports whether this process is to be a helper. A value that inherit
+// doesn't give is ignored: somebody may have meant RADUI_GPU_HELPER, and would
+// have an app that doesn't start.
+func Wanted() bool {
+	in, out, _ := strings.Cut(os.Getenv(variable), ",")
+	_, err := strconv.ParseUint(in, 10, 64)
+	_, err2 := strconv.ParseUint(out, 10, 64)
+	return err == nil && err2 == nil
+}
 
 // Server is the helper's side.
 type Server struct {
@@ -78,7 +87,7 @@ func serve(sys System) error {
 			exit(0)
 		}()
 		for {
-			op, body, err := readMessage(in)
+			op, body, err := readMessage(in, maxOrder)
 			if err != nil {
 				return
 			}
@@ -236,7 +245,7 @@ func (s *Server) open(r *Reader) {
 	if r.Bool() {
 		o.Log = func(line string) {
 			var b Body
-			b.Text(line)
+			b.Text(cut(line))
 			s.say(sayLog, b)
 		}
 	}
@@ -247,7 +256,7 @@ func (s *Server) open(r *Reader) {
 	if err == nil {
 		s.dev = d
 		i := d.Info()
-		b.Text(i.Name)
+		b.Text(cut(i.Name))
 		b.Bool(i.Software)
 		b.Int(i.MaxTexture)
 		b.Bool(i.DualSource)

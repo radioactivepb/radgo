@@ -12,7 +12,7 @@ Use it to pull text, metadata, page geometry or raw page content out of existing
 
 - render pages to pixels: there is no rasterizer yet; run an external renderer such as pdftoppm.
 - get vector geometry (paths, colours) out of pages: there is no public interpreter. Decode the page with Page.Contents, split it with ParseContent and interpret the operators yourself.
-- decode JPEG 2000 or JBIG2 images: Reader.DecodeImage decodes the other embedded images, but for these take Reader.RawStream and another decoder.
+- decode JPEG 2000 images: Reader.DecodeImage decodes the other embedded images, but for these take Reader.RawStream and another decoder.
 - edit or append to an existing file: Writer only writes new documents.
 
 ### Quick start
@@ -59,7 +59,7 @@ PDF objects are plain Go values: nil, bool, int64, float64, Name, String, Array,
 - Cross\-reference tables and streams, object streams, hybrid files and incremental updates. Files with broken or missing cross\-reference data are repaired by scanning for objects, as other viewers do (Reader.Repaired).
 - Encryption with the standard security handler: RC4 40 to 128 bit, AES\-128 and AES\-256 (revisions 2 to 6), with the user or owner password. Public\-key security is not supported.
 - Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors, and CCITTFaxDecode (Group 3 and Group 4 fax, every parameter; data in uncompressed mode gives \*UnsupportedFilterError). A CCITTFaxDecode stream decodes to packed 1\-bit rows, as the filter defines them; the stream's Height is used without a Rows parameter, and when Rows is less but an end\-of\-block code ends the data. DCT (JPEG), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
-- Images: DecodeImage turns an image into an image.Image: 1 to 16 bits per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, ICCBased and Indexed colours, Decode arrays, stencil and soft masks and colour keys, from any filter above or DCT (JPEG).
+- Images: DecodeImage turns an image into an image.Image: 1 to 16 bits per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, ICCBased and Indexed colours, Decode arrays, stencil and soft masks and colour keys, from any filter above, DCT (JPEG) or JBIG2.
 - Page trees with inherited attributes (Resources, MediaBox, CropBox and Rotate), page boxes, rotation and UserUnit; annotation appearances (for Page.Chars and Page.Text).
 - Fonts for text: simple fonts with standard, built\-in or custom encodings and the Adobe Glyph List, Type 0 fonts with Identity and embedded CMaps, the predefined CJK CMaps (decoded through their byte encodings), ToUnicode CMaps and /ActualText.
 
@@ -327,7 +327,7 @@ var ErrClosed = errors.New("pdf: writer closed")
 var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLarge)
 ```
 
-<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather than samples. Reader.DecodeImage decodes the DCTDecode ones to pixels; Reader.RawStream returns the data as stored, for another image decoder.
+<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather than samples. Reader.DecodeImage decodes the DCTDecode and JBIG2Decode ones to pixels; Reader.RawStream returns the data as stored, for another image decoder.
 
 ```go
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
@@ -1514,11 +1514,13 @@ Colours: CalGray and CalRGB are converted to sRGB. An ICC profile is not applied
 
 Row 0 is the top of the image as it is drawn with an upright matrix. Interpolate is ignored. A JPEG's own size is used when the dictionary says another; one that is cut short in the middle of its coded data is an error. In the other formats, pixels that are missing at the end of the data have all bits set, which is white in grey and RGB and "not painted" in a stencil mask, as in poppler.
 
-JPXDecode and JBIG2Decode are not supported (\*UnsupportedFilterError). Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and arithmetic\-coded, lossless or 12\-bit JPEGs (ErrUnsupportedImage). The other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come from the file's reader.
+A damaged JBIG2 image is an error, too, and one that image/jbig2 does not decode is ErrUnsupportedImage.
+
+JPXDecode is not supported (\*UnsupportedFilterError). Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and arithmetic\-coded, lossless or 12\-bit JPEGs (ErrUnsupportedImage). The other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come from the file's reader.
 
 image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. DecodeImage first rewrites such a JPEG, without loss, as a single scan without restart markers. Its samples count twice against Options.MaxDecodeTotal. A JPEG whose sampling factors add up to more than 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 
-The size of the unpacked samples counts against Options.MaxStreamSize and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
+The size of the unpacked samples counts against Options.MaxStreamSize and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total, one of a JBIG2 image as a byte more. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
 
 <details><summary>Example</summary>
 <p>
@@ -1550,7 +1552,7 @@ func main() {
 		}
 		m, err := r.DecodeImage(s, nil)
 		if errors.Is(err, errors.ErrUnsupported) {
-			continue // JPEG 2000 or JBIG2, for example
+			continue // JPEG 2000, for example
 		}
 		if err != nil {
 			log.Fatal(err)

@@ -115,6 +115,9 @@ type fieldMsg struct {
 	text string // err's text on one line; "" shows no line
 	warn bool   // err is a FieldWarning
 	seen string // a TextField's text when it took the focus
+	// held keeps the room at heldH until the buttons are up (blurCheck).
+	held  bool
+	heldH float64
 }
 
 // valid reports whether the field is free of an error (a warning is
@@ -150,8 +153,12 @@ func (m *fieldMsg) set(err error) bool {
 func (m *fieldMsg) face(t *Theme) *text.Face { return t.Font(TypeSmall) }
 
 // height returns the room the message takes under the box, in logical
-// pixels: 0 without a message (or a theme).
+// pixels: 0 without a message (or a theme), or what it was before while
+// a press is held.
 func (m *fieldMsg) height(t *Theme) float64 {
+	if m.held {
+		return m.heldH
+	}
 	if m.text == "" || t == nil {
 		return 0
 	}
@@ -243,6 +250,49 @@ type boxHitter interface{ hitBox(p gfx.Point) bool }
 
 func (f *TextField) hitBox(p gfx.Point) bool { return p.Y < f.boxH() }
 func (d *Dropdown) hitBox(p gfx.Point) bool  { return p.Y < d.boxH() }
+
+// heldMsg is a field whose message gets its room when the press that
+// took the focus from it ends.
+type heldMsg struct {
+	w Widget
+	m *fieldMsg
+}
+
+// blurCheck runs check, which validates the field w (showing m) as it
+// loses the focus. With a button down, the field keeps its height until
+// the release: growing at once would move what is under the pointer,
+// such as the button being clicked, and the click would be lost.
+func blurCheck(w Widget, m *fieldMsg, check func()) {
+	if b := w.WidgetBase(); b.root != nil && b.root.buttons != 0 && !m.held {
+		m.heldH, m.held = m.height(b.Theme()), true
+		b.root.heldMsgs = append(b.root.heldMsgs, heldMsg{w, m})
+	}
+	check()
+}
+
+// releaseMessages gives the held messages their room once no button is
+// down.
+func (r *Root) releaseMessages() {
+	if r.buttons != 0 {
+		return
+	}
+	for _, h := range r.heldMsgs {
+		h.m.held = false
+		h.w.WidgetBase().Relayout()
+	}
+	r.heldMsgs = nil
+}
+
+// forgetMessage releases the message of w, which leaves the tree: r
+// might not see the end of the press, or w be in another Root by then.
+func (r *Root) forgetMessage(w Widget) {
+	r.heldMsgs = slices.DeleteFunc(r.heldMsgs, func(h heldMsg) bool {
+		if h.w == w {
+			h.m.held = false
+		}
+		return h.w == w
+	})
+}
 
 // measuredUnder is the room w kept for a message at its last Measure.
 func measuredUnder(w Widget) float64 {

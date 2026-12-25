@@ -138,6 +138,9 @@ type DiffView struct {
 	changes []diffRange // runs of changed rows
 	cur     int         // current change, or -1
 	maxCols int         // widest shown line, in columns
+	// revealDue is one more than a change to scroll to once there is a
+	// layout to do it in, or 0.
+	revealDue int
 
 	sel    map[diffKey]bool
 	anchor diffKey
@@ -316,7 +319,7 @@ func (d *DiffView) set(fp *diff.FilePatch, oldText, newText string, patch bool) 
 	d.btnPress = [2]int{-1, -1}
 	d.cache = nil
 	d.buildRows()
-	d.cur = -1
+	d.cur, d.revealDue = -1, 0
 	d.s.off, d.s.target = gfx.Point{}, gfx.Point{}
 	d.accessChanged()
 	d.Relayout()
@@ -598,7 +601,7 @@ func (d *DiffView) CurrentChange() int { return d.cur }
 func (d *DiffView) SetCurrentChange(i int) {
 	d.menuHunk = -1 // the menu follows the new current change
 	if i < 0 || i >= len(d.changes) {
-		d.cur = -1
+		d.cur, d.revealDue = -1, 0
 		d.Invalidate()
 		return
 	}
@@ -721,9 +724,12 @@ func (d *DiffView) changeShown(i int) bool {
 // view already, a third of the way down, or at the top when it is too
 // tall for that.
 func (d *DiffView) revealChange(i int) {
-	if d.Theme() == nil {
+	if d.Theme() == nil || d.rect.Empty() {
+		d.revealDue = i + 1 // at the first layout
 		return
 	}
+	d.revealDue = 0
+	d.scrollRange() // the texts may be new since the last layout
 	c := d.changes[i]
 	lh := d.lineH()
 	top := d.pad() + float64(c.first)*lh
@@ -944,7 +950,12 @@ func (d *DiffView) Measure(c Constraints) Size {
 }
 
 // Arrange updates the scroll range (Widget).
-func (d *DiffView) Arrange() { d.scrollRange() }
+func (d *DiffView) Arrange() {
+	d.scrollRange()
+	if i := d.revealDue - 1; i >= 0 && i < len(d.changes) && !d.rect.Empty() {
+		d.revealChange(i)
+	}
+}
 
 func (d *DiffView) scrollRange() {
 	if d.Theme() == nil {

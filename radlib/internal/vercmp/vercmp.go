@@ -3,6 +3,7 @@
 package vercmp
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 )
@@ -13,8 +14,75 @@ import (
 // release ("1.0.0-rc.1" < "1.0.0"), and build metadata after "+" is
 // ignored. Strings that are not semantic versions are compared
 // component by component, numbers numerically, so "2024.10" > "2024.9".
+//
+// The suffix git describe adds between tags is the one exception to
+// Semantic Versioning: "1.2.0-3-g1a2b3c4", "1.2.0-dirty" and both
+// together come after 1.2.0, not before it, ordered by the number of
+// commits.
 func Compare(a, b string) int {
-	a, b = Trim(a), Trim(b)
+	x, y := split(Trim(a)), split(Trim(b))
+	if c := precedence(x.tag, y.tag); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(x.commits, y.commits); c != 0 {
+		return c
+	}
+	if c := strings.Compare(x.hash, y.hash); c != 0 {
+		return c
+	}
+	switch {
+	case x.dirty == y.dirty:
+		return 0
+	case x.dirty:
+		return 1
+	}
+	return -1
+}
+
+// Release returns the version v was built from, trimmed and without the
+// suffix git describe adds between tags, and whether v had one.
+func Release(v string) (tag string, between bool) {
+	d := split(Trim(v))
+	return d.tag, d.commits > 0 || d.dirty
+}
+
+// described is a version taken apart into the tag it names and what git
+// describe wrote after it.
+type described struct {
+	tag     string
+	commits uint64 // commits since the tag
+	hash    string // of the commit built, when commits > 0
+	dirty   bool   // built with uncommitted changes
+}
+
+func split(v string) described {
+	d := described{}
+	d.tag, d.dirty = strings.CutSuffix(v, "-dirty")
+	i := strings.LastIndex(d.tag, "-g")
+	if i < 0 {
+		return d
+	}
+	hash := d.tag[i+2:]
+	if len(hash) < 4 || strings.Trim(hash, "0123456789abcdef") != "" {
+		return d
+	}
+	j := strings.LastIndexByte(d.tag[:i], '-')
+	if j < 0 {
+		return d
+	}
+	n, err := strconv.ParseUint(d.tag[j+1:i], 10, 64)
+	if err != nil {
+		return d
+	}
+	d.tag = d.tag[:j]
+	if n > 0 { // git describe --long on the tag itself writes 0
+		d.commits, d.hash = n, hash
+	}
+	return d
+}
+
+// precedence is Semantic Versioning's order of two trimmed versions.
+func precedence(a, b string) int {
 	ac, apre, _ := strings.Cut(a, "-")
 	bc, bpre, _ := strings.Cut(b, "-")
 	if c := compareDotted(ac, bc, true); c != 0 {

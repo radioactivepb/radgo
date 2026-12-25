@@ -245,13 +245,52 @@ func TestRepeatImages(t *testing.T) {
 // 4 KB of REP took up to 2.6 s (issue 555).
 func TestRepeatTime(t *testing.T) {
 	for _, c := range repCases {
-		s := NewScreen(c.cols, 50, &Options{Scrollback: 10000})
+		s := NewScreen(c.cols, 50, &Options{Scrollback: 10000, TextSizing: true})
 		s.Write([]byte(c.pre))
 		b := []byte(strings.Repeat(c.rep, 4096/len(c.rep)))
 		start := time.Now()
 		s.Write(b)
 		if d := time.Since(start); d > Slowly(500*time.Millisecond) {
 			t.Errorf("%s: took %v", c.name, d)
+		}
+	}
+}
+
+// Between margins every row that scrolls copies the region: a large one with
+// old rows in it, or a screen that changes with each REP, took seconds too.
+func TestRepeatTimeWideMargins(t *testing.T) {
+	s := NewScreen(500, 150, nil)
+	s.Write([]byte("\x1b[?69h\x1b[1;499sx"))
+	b := []byte(strings.Repeat("\x1b[7m\x1b[65535b\x1b[m\x1b[65535b", 200))
+	start := time.Now()
+	s.Write(b)
+	if d := time.Since(start); d > Slowly(1500*time.Millisecond) {
+		t.Errorf("took %v", d)
+	}
+}
+
+// Rows of different text between margins, with blocks of another size
+// outside of them, across them and inside.
+func TestRepeatMarginsOldRows(t *testing.T) {
+	for _, block := range []string{"", "\x1b[%d;9H\x1b]66;w=2;d\x07", "\x1b[%d;9H\x1b]66;s=2;d\x07", "\x1b[%d;6H\x1b]66;s=2:w=2;d\x07", "\x1b[%d;4H\x1b]66;s=2;d\x07"} {
+		for _, region := range []string{"", "\x1b[2;7r", "\x1b[1;6r"} {
+			for _, mode := range []string{"", "\x1b[4h"} {
+				for _, ch := range []string{"x", "漢"} {
+					for n := 1; n < 60; n++ {
+						p := newRepPair(12, 8, 20)
+						for y := 1; y <= 8; y++ {
+							p.write(fmt.Sprintf("\x1b[%d;1Hrow %d 漢字ab", y, y))
+						}
+						if block != "" {
+							p.write(fmt.Sprintf(block, 3) + fmt.Sprintf(block, 6))
+						}
+						p.write(region + "\x1b[?69h\x1b[3;7s" + mode + "\x1b[6;4H" + ch)
+						p.both("ClearDirty", (*Screen).ClearDirty)
+						p.write("\x1b[" + strconv.Itoa(n) + "b")
+						p.check(t)
+					}
+				}
+			}
 		}
 	}
 }
@@ -267,6 +306,7 @@ var repCases = []struct {
 	{"insert wide", 200, "\x1b[4h漢", "\x1b[65535b"},
 	{"two columns", 2, "漢", "\x1b[65535b"},
 	{"margins", 200, "\x1b[?69h\x1b[2;3s\x1b[2;3Ha", "\x1b[65535b"},
+	{"margins beside sized text", 200, "\x1b[50;9H\x1b]66;w=2;d\x07\x1b[?69h\x1b[2;3s\x1b[50;2Ha", "\x1b[65535b"},
 	{"alternate screen", 200, "\x1b[?1049hx", "\x1b[65535b"},
 	{"no autowrap", 200, "\x1b[?7lx", "\x1b[65535b"},
 	{"flags", 200, "\x1b[?2027h\U0001F1E9", "\x1b[65535b"},
@@ -280,7 +320,7 @@ var repCases = []struct {
 func BenchmarkRepeat(b *testing.B) {
 	for _, c := range repCases {
 		b.Run(c.name, func(b *testing.B) {
-			s := NewScreen(c.cols, 50, &Options{Scrollback: 10000})
+			s := NewScreen(c.cols, 50, &Options{Scrollback: 10000, TextSizing: true})
 			s.Write([]byte(c.pre))
 			d := []byte(strings.Repeat(c.rep, 4096/len(c.rep)))
 			b.SetBytes(int64(len(d)))
@@ -320,4 +360,28 @@ func TestRepeatOddWidths(t *testing.T) {
 	p := newRepPair(9, 4, 30)
 	p.write("\x1b[?2027he\u0301\u0302 \U0001F1E9\x1b[500b")
 	p.check(t)
+}
+
+// Characters that find the table of clusters full join again once enough of
+// them have asked for room (see refill), also when REP prints them.
+func TestRepeatFullTable(t *testing.T) {
+	defer func(old int) { maxClusters = old }(maxClusters)
+	maxClusters = 160
+	for _, ch := range []string{"\u0d4e", "\U0001F1E9"} {
+		for _, n := range []int{10, 50, 300, 5000} {
+			p := newRepPair(20, 10, 0)
+			fill := "\x1b[?2027h"
+			for i := range maxClusters {
+				fill += string(rune('a'+i%26)) + string(rune(0x316+i/26)) + "\u0338"
+			}
+			p.write(fill + ch + ch + ch + "\x1b[2J\x1b[H" + ch)
+			for range 3 {
+				p.write("\x1b[" + strconv.Itoa(n) + "b")
+				p.check(t)
+				if a, b := p.quick.clusters.wait, p.plain.clusters.wait; a != b {
+					t.Fatalf("%q, %d times: %d misses to wait for, printing gives %d", ch, n, a, b)
+				}
+			}
+		}
+	}
 }

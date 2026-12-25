@@ -35,7 +35,8 @@ const (
 	// the data until it is complete.
 	PartSuffix = ".part"
 	// MetaSuffix is added to the target's name for the file that keeps the
-	// validator (ETag or Last-Modified) the ".part" file was fetched with.
+	// validator (ETag or Last-Modified) the ".part" file was fetched with,
+	// and a hash of the URL it came from.
 	MetaSuffix = ".part.meta"
 )
 
@@ -150,11 +151,14 @@ type Result struct {
 }
 
 // File downloads rawURL to the file name, replacing it if it exists. The
-// data goes to name+PartSuffix first, which a later call resumes if this
-// one fails or is cancelled; see the package documentation. A ".part"
-// file that is a symbolic link or not a regular file is refused with
-// atomicfile.ErrNotRegular, and a symbolic link at the ".part.meta" name
-// is removed.
+// data goes to name+PartSuffix first, which a later call for the same URL
+// resumes if this one fails or is cancelled; see the package
+// documentation. A ".part" file that is a symbolic link or not a regular
+// file is refused with atomicfile.ErrNotRegular, one that is a hard link
+// is replaced by a new file, and a symbolic link at the ".part.meta" name
+// is removed. In a shared folder a file or link of another user at any of
+// these names is refused; see "Shared folders" in the package
+// documentation.
 //
 // File returns a *StatusError for a status that is not worth retrying,
 // an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error
@@ -164,6 +168,9 @@ type Result struct {
 // resume, except after ErrTooLarge and ErrMismatch, and an empty one is
 // removed.
 func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error) {
+	if err := checkTarget(name); err != nil {
+		return nil, prefix(err)
+	}
 	if fi, err := os.Stat(name); err == nil && !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular)
 	}
@@ -179,12 +186,15 @@ func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, erro
 // response: the Content-Disposition filename (ParseDisposition), else the
 // last segment of the final URL's path, else "download", made safe with
 // SafeName. When dir already has a file of that name, " (1)", " (2)" and
-// so on are added before the extension; a ".part" file left by an earlier
-// call for the same name and the same remote file is resumed, and a name
-// whose ".part" file belongs to another download (one running now, or
-// one holding data of another file or with no validator) is skipped like
-// a taken name. Result.Name
-// is the path chosen. Errors are those of File.
+// so on are added before the extension, also when the name is taken only
+// while the download runs: ToDir never replaces a file or follows a link.
+// A ".part" file left by an earlier call for the same name, URL and remote
+// file is resumed, and a name whose ".part" file belongs to another
+// download (one running now, or one holding data of another file or with
+// no validator) or another user is skipped like a taken name. A name from
+// the server that ends in PartSuffix or MetaSuffix gets "_" for the last
+// dot, so that it is not taken for one of the package's own files.
+// Result.Name is the path chosen. Errors are those of File.
 func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error) {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -206,6 +216,8 @@ type job struct {
 	opt    Options
 	url    string
 	dir    string // ToDir's folder; "" for File
+	base   string // ToDir's name before numbering
+	num    int    // the number in name, see toDirName
 	name   string // the target, "" until ToDir chose it
 	part   *os.File
 	val    validator // of the bytes in part
@@ -324,7 +336,17 @@ func (j *job) feed(p []byte) {
 // openPart opens and locks the ".part" file of j.name and takes over the
 // bytes in it when the stored validator allows a resume.
 func (j *job) openPart() error {
+	if err := checkTarget(j.name + MetaSuffix); err != nil {
+		return err
+	}
 	f, err := lockPart(j.name + PartSuffix)
+	if errors.Is(err, errLinked) {
+		// Drop this name of the file and leave the others alone.
+		if err := os.Remove(j.name + PartSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return retry.Permanent(fmt.Errorf("download: %w", err))
+		}
+		f, err = lockPart(j.name + PartSuffix)
+	}
 	if err != nil {
 		return err
 	}
@@ -336,12 +358,24 @@ func (j *job) openPart() error {
 // anything but a regular file, so that a symbolic link planted at name
 // cannot make a later truncate or write reach another file, and checks
 // after locking that name is still the file locked: another download
-// may have renamed it into place in between.
+// may have renamed it into place in between. A file that was there before
+// is refused with errForeign if it is another user's in a shared folder,
+// and with errLinked if it is a hard link.
 func lockPart(name string) (*os.File, error) {
 	if fi, err := os.Lstat(name); err == nil && !fi.Mode().IsRegular() {
 		return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
 	}
-	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|oNoFollow, 0o666)
+	if err := checkTarget(name); err != nil {
+		return nil, err
+	}
+	// A file that this call makes needs no check of its owner, which a
+	// network file system may map to another user.
+	created := true
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, fs.ErrExist) {
+		created = false
+		f, err = os.OpenFile(name, os.O_RDWR|os.O_CREATE|oNoFollow, 0o666)
+	}
 	if err != nil {
 		if fi, lerr := os.Lstat(name); lerr == nil && !fi.Mode().IsRegular() {
 			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, atomicfile.ErrNotRegular))
@@ -371,6 +405,16 @@ func lockPart(name string) (*os.File, error) {
 		}
 		return nil, retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
 	}
+	if !created {
+		if foreign(filepath.Dir(name), fi) {
+			f.Close()
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errForeign))
+		}
+		if _, links, ok := ownerAndLinks(fi); ok && links > 1 {
+			f.Close()
+			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errLinked))
+		}
+	}
 	return f, nil
 }
 
@@ -381,7 +425,7 @@ func (j *job) takeOver() error {
 	if err != nil {
 		return retry.Permanent(fmt.Errorf("download: %w", err))
 	}
-	v, ok := readMeta(j.name + MetaSuffix)
+	v, ok := readMeta(j.name+MetaSuffix, sourceOf(j.url))
 	if fi.Size() == 0 || !ok || (v.length >= 0 && fi.Size() > v.length) {
 		return j.truncate()
 	}
@@ -545,6 +589,7 @@ func (j *job) discard() {
 
 func (j *job) saveValidator(resp *http.Response) error {
 	j.val = validatorOf(resp)
+	j.val.source = sourceOf(j.url)
 	if !j.val.ok() {
 		err := os.Remove(j.name + MetaSuffix)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -646,20 +691,84 @@ func (j *job) finish() error {
 		j.discard()
 		return err
 	}
+	// On disk before publish claims the name, so that the claim's empty
+	// file is there for an instant only.
+	if err := j.part.Sync(); err != nil {
+		return err
+	}
 	// Rename while still holding the lock, so that no other download can
 	// take the ".part" file in between; Windows cannot rename an open
 	// file, and its lock is released by closing.
 	if runtime.GOOS == "windows" {
 		j.closePart()
 	}
-	err = atomicfile.Rename(j.name+PartSuffix, j.name, nil)
+	name, err := j.publish()
 	j.closePart()
 	if err != nil {
 		return err
 	}
 	os.Remove(j.name + MetaSuffix)
+	j.name = name
 	j.progress(true)
 	return nil
+}
+
+// publish renames the ".part" file to the target and returns its path,
+// which for ToDir has another number than j.name if that was taken since.
+//
+// atomicfile.Rename follows a link at the target. File wants that for the
+// user's own link, but not for one that another user of a shared folder
+// put there, and ToDir's target must be new. So the name is claimed first
+// where that matters: once it holds a file of this user, nobody else can
+// change what is there.
+func (j *job) publish() (string, error) {
+	part := j.name + PartSuffix
+	if j.dir == "" {
+		if err := checkTarget(j.name); err != nil {
+			return "", err
+		}
+		if !inShared(j.name) {
+			return j.name, atomicfile.Rename(part, j.name, nil)
+		}
+		c, err := claim(j.name)
+		if errors.Is(err, fs.ErrExist) {
+			// The user's own, or it came after the first check.
+			if err := checkTarget(j.name); err != nil {
+				return "", err
+			}
+			return j.name, atomicfile.Rename(part, j.name, nil)
+		}
+		if err != nil {
+			return "", err
+		}
+		return j.name, renameClaimed(part, j.name, c)
+	}
+	for i := j.num; i < maxNumbered; i++ {
+		p := j.toDirName(i)
+		if i != j.num {
+			if _, err := os.Lstat(p + PartSuffix); err == nil {
+				continue // another download's
+			}
+		}
+		c, err := claim(p)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return p, renameClaimed(part, p, c)
+	}
+	return "", j.noFreeName()
+}
+
+// renameClaimed renames part over the file that claim made at name.
+func renameClaimed(part, name string, c fs.FileInfo) error {
+	err := atomicfile.Rename(part, name, nil)
+	if err != nil {
+		unclaim(name, c)
+	}
+	return err
 }
 
 // progress calls OnProgress when the interval has passed, or always when
@@ -708,18 +817,20 @@ func (j *job) pickName(resp *http.Response) error {
 	if base == "" {
 		base = "download"
 	}
+	j.base = base
 	for i := range maxNumbered {
-		p := filepath.Join(j.dir, numberedMax(base, i, maxToDirBytes))
-		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+		p := j.toDirName(i)
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) || checkTarget(p+MetaSuffix) != nil {
 			continue
 		}
 		// Skip a name whose ".part" file belongs to another download: one
-		// running now (locked), one that is not a regular file, or one
-		// holding data that is not this file's, which that download may
-		// still resume.
+		// running now (locked), one that is not a regular file or not
+		// only ours, or one holding data that is not this file's, which
+		// that download may still resume.
 		f, err := lockPart(p + PartSuffix)
 		if err != nil {
-			if errors.Is(err, ErrBusy) || errors.Is(err, atomicfile.ErrNotRegular) {
+			if errors.Is(err, ErrBusy) || errors.Is(err, atomicfile.ErrNotRegular) ||
+				errors.Is(err, errForeign) || errors.Is(err, errLinked) {
 				continue
 			}
 			return err
@@ -730,15 +841,37 @@ func (j *job) pickName(resp *http.Response) error {
 			return retry.Permanent(fmt.Errorf("download: %w", err))
 		}
 		if fi.Size() > 0 {
-			if v, ok := readMeta(p + MetaSuffix); !ok || !v.matches(resp) {
+			if v, ok := readMeta(p+MetaSuffix, sourceOf(j.url)); !ok || !v.matches(resp) {
 				f.Close()
 				continue
 			}
 		}
-		j.name, j.part = p, f
+		j.name, j.num, j.part = p, i, f
 		return j.takeOver()
 	}
-	return retry.Permanent(fmt.Errorf("download: no free name for %q in %s", base, j.dir))
+	return j.noFreeName()
+}
+
+func (j *job) noFreeName() error {
+	return retry.Permanent(fmt.Errorf("download: no free name for %q in %s", j.base, j.dir))
+}
+
+// toDirName returns the path of ToDir's i'th choice of a name.
+func (j *job) toDirName(i int) string {
+	return filepath.Join(j.dir, notOwnName(numberedMax(j.base, i, maxToDirBytes)))
+}
+
+// notOwnName returns name with "_" for the last dot if it ends like the
+// files the package keeps next to a target, so that a server cannot name
+// its file as the ".part" or ".part.meta" file of another download.
+func notOwnName(name string) string {
+	for _, suffix := range []string{PartSuffix, MetaSuffix} {
+		if i := len(name) - len(suffix); i >= 0 && strings.EqualFold(name[i:], suffix) {
+			dot := strings.LastIndexByte(name, '.')
+			return name[:dot] + "_" + name[dot+1:]
+		}
+	}
+	return name
 }
 
 // maxNumbered bounds the " (n)" names ToDir tries.

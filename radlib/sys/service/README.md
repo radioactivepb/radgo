@@ -105,7 +105,9 @@ Nothing is written at run time, macOS names the app in Login Items, and the serv
 
 ### Status
 
-Experimental: end\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. Those of Windows User services and of sockets on macOS, both new in 0.6, have also passed on a real Windows 11 PC and Mac. A bundled service has not been registered from a signed app yet.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for bundled services, whose names are marked Experimental.
+
+End\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. Those of Windows User services and of sockets on macOS, both new in 0.6, have also passed on a real Windows 11 PC and Mac. A bundled service has not been registered from a signed app yet.
 
 <details><summary>Example (Install)</summary>
 <p>
@@ -328,13 +330,9 @@ var (
     ErrNeedsElevation = fmt.Errorf("service: needs root or administrator rights: %w", fs.ErrPermission)
     // ErrNoReload is returned by Reload for a service that does not take
     // reload requests.
-    //
-    // Experimental: new in 0.4.
     ErrNoReload = errors.New("service: does not take reload requests")
     // ErrNotRunning is returned by Reload for a service that is not
     // running, or is stopping. It reads its settings at the next start.
-    //
-    // Experimental: new in 0.4.
     ErrNotRunning = errors.New("service: not running")
     // ErrUnsafeExec is returned by Install for a System service whose
     // program could be changed by users other than root or administrators.
@@ -436,8 +434,6 @@ On systemd it waits until the reload is finished or failed, or ctx ends; see Con
 A service that is still starting may have read its settings already, so on systemd (with Config.Notify) and Windows Reload waits until it is ready, then asks. launchd does not know when a program is ready: on macOS (and on Linux without Config.Notify) a request that arrives before the program has called Run ends it, so do not call Reload right after Start there. After an Install that turns Config.Reload on, restart the service before the first Reload, since the program that still runs may not handle the signal.
 
 It returns ErrNotInstalled when there is no such service, ErrNotRunning when the service does not run, and ErrNoReload when it does not take reload requests: it was installed without Config.Reload (Linux, macOS), or the running program did not set OnReload (Windows).
-
-Experimental: new in 0.4.
 
 <details><summary>Example</summary>
 <p>
@@ -657,12 +653,10 @@ type Config struct {
     // the plist, and Reload sends the signal. Windows has no such
     // setting: a program that calls Run with OnReload tells the SCM that
     // it takes the request.
-    //
-    // Experimental: new in 0.4.
     Reload bool
     // Listen asks the manager to open sockets and start the service on the
     // first connection: a systemd .socket unit, or the Sockets of a
-    // launchd job (experimental on macOS, new in 0.6). Install returns
+    // launchd job. Install returns
     // ErrUnsupported on Windows when it is set. The service reads the
     // sockets with InheritedSockets. On macOS abstract ("@name") sockets
     // do not exist, a socket path is at most 103 bytes, and launchd starts
@@ -936,8 +930,8 @@ const (
     // User runs the service as the current user while they are logged in:
     // a systemd user unit (~/.config/systemd/user) or a launchd agent
     // (~/Library/LaunchAgents). On Windows it is a task of the Task
-    // Scheduler that starts at logon (experimental, new in 0.6; see the
-    // package documentation for what a task cannot do). The zero value.
+    // Scheduler that starts at logon (see the package documentation for
+    // what a task cannot do). The zero value.
     User Scope = iota
     // System runs the service from boot for the whole machine: a systemd
     // system unit (/etc/systemd/system), a launchd daemon

@@ -189,12 +189,17 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (macOS in 0.4). On macOS a person has approved
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// A security audit read the package in 0.7. On macOS a person has approved
 // and cancelled the real dialog. On Windows 11 a person has approved the
 // real prompt, and in 0.4 answered No to it, which was reported as
-// canceled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with
+// cancelled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with
 // 0.5: with the right password the helper ran as root, and Cancel arrived
 // as ErrDenied, not ErrCancelled, because KDE's agent does not tell polkit
-// that the user canceled. Wrong passwords, a session without a polkit
-// agent and GNOME's prompt have not been tried.
+// that the user cancelled. Wrong passwords, a session without a polkit
+// agent and GNOME's prompt have not been tried. That the Windows helper checks
+// who owns the pipes, new in 0.7, has run in tests only, not yet behind a
+// prompt that a person approved.
 package elevate

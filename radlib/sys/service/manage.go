@@ -84,8 +84,6 @@ func Stop(ctx context.Context, scope Scope, name string) error {
 // when the service does not run, and ErrNoReload when it does not take
 // reload requests: it was installed without Config.Reload (Linux, macOS),
 // or the running program did not set OnReload (Windows).
-//
-// Experimental: new in 0.4.
 func Reload(ctx context.Context, scope Scope, name string) error {
 	if err := checkArgs(scope, name); err != nil {
 		return err

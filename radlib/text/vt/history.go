@@ -658,9 +658,10 @@ func (s *Screen) ViewLine(y, offset int) []Cell {
 }
 
 // Pos is a position in the combined history+screen buffer. Line numbers are
-// stable while new output arrives: the first screen row is line
-// History.total, the newest history line is total-1, and so on. A change of
-// width renumbers them; see Resize.
+// stable while new output arrives: the bottom screen row is
+// [Screen.LastLine], the row above it one less, and so on up into the history,
+// whose oldest line is [Screen.FirstLine]. A change of width renumbers them;
+// see [Screen.Resize].
 type Pos struct {
 	Line int64
 	Col  int

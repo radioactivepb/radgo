@@ -17,8 +17,8 @@ const (
 	// User runs the service as the current user while they are logged in:
 	// a systemd user unit (~/.config/systemd/user) or a launchd agent
 	// (~/Library/LaunchAgents). On Windows it is a task of the Task
-	// Scheduler that starts at logon (experimental, new in 0.6; see the
-	// package documentation for what a task cannot do). The zero value.
+	// Scheduler that starts at logon (see the package documentation for
+	// what a task cannot do). The zero value.
 	User Scope = iota
 	// System runs the service from boot for the whole machine: a systemd
 	// system unit (/etc/systemd/system), a launchd daemon
@@ -161,12 +161,10 @@ type Config struct {
 	// the plist, and Reload sends the signal. Windows has no such
 	// setting: a program that calls Run with OnReload tells the SCM that
 	// it takes the request.
-	//
-	// Experimental: new in 0.4.
 	Reload bool
 	// Listen asks the manager to open sockets and start the service on the
 	// first connection: a systemd .socket unit, or the Sockets of a
-	// launchd job (experimental on macOS, new in 0.6). Install returns
+	// launchd job. Install returns
 	// ErrUnsupported on Windows when it is set. The service reads the
 	// sockets with InheritedSockets. On macOS abstract ("@name") sockets
 	// do not exist, a socket path is at most 103 bytes, and launchd starts
@@ -288,13 +286,9 @@ var (
 	ErrNeedsElevation = fmt.Errorf("service: needs root or administrator rights: %w", fs.ErrPermission)
 	// ErrNoReload is returned by Reload for a service that does not take
 	// reload requests.
-	//
-	// Experimental: new in 0.4.
 	ErrNoReload = errors.New("service: does not take reload requests")
 	// ErrNotRunning is returned by Reload for a service that is not
 	// running, or is stopping. It reads its settings at the next start.
-	//
-	// Experimental: new in 0.4.
 	ErrNotRunning = errors.New("service: not running")
 	// ErrUnsafeExec is returned by Install for a System service whose
 	// program could be changed by users other than root or administrators.

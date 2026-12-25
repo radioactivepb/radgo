@@ -1,10 +1,13 @@
 package tray
 
 import (
+	"context"
 	"errors"
 	"image"
 	"reflect"
+	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -581,5 +584,137 @@ func TestShellOneMenuAtATime(t *testing.T) {
 	log.check(t, "open", "closed")
 	if len(f.menus) != 1 {
 		t.Errorf("%d menus", len(f.menus))
+	}
+}
+
+// shellRetries sets the pause between tries for a test; an hour means
+// that only TaskbarCreated can end the wait.
+func shellRetries(t *testing.T, d time.Duration) {
+	a, b := shellRetry, shellRetryMax
+	shellRetry, shellRetryMax = d, d
+	t.Cleanup(func() { shellRetry, shellRetryMax = a, b })
+}
+
+// refusedTray is a tray whose shell refused the icon, and call, which
+// stands in for the window's thread.
+func refusedTray(t *testing.T) (*shellTray, *fakeShell, func(func() error) error) {
+	t.Helper()
+	f := newFakeShell()
+	f.fail = errors.New("no taskbar")
+	st := &shellTray{api: f, hwnd: 7, taskbarMsg: 0xC123, restarted: make(chan struct{}, 1)}
+	var mu sync.Mutex
+	call := func(fn func() error) error {
+		mu.Lock()
+		defer mu.Unlock()
+		return fn()
+	}
+	if call(st.add) == nil {
+		t.Fatal("add succeeded")
+	}
+	return st, f, call
+}
+
+func TestShellWaitRetries(t *testing.T) {
+	shellRetries(t, time.Millisecond)
+	st, f, call := refusedTray(t)
+	tries := 0
+	err := st.waitAdded(context.Background(), func(fn func() error) error {
+		if tries++; tries == 3 {
+			f.fail = nil
+		}
+		return call(fn)
+	})
+	if err != nil || tries != 3 || !st.added {
+		t.Fatalf("%v after %d tries", err, tries)
+	}
+	if want := []uint32{win32.NIM_DELETE, win32.NIM_ADD, win32.NIM_SETVERSION}; !reflect.DeepEqual(f.calls, want) {
+		t.Errorf("calls %v, want %v", f.calls, want)
+	}
+	if len(f.live) != 1 {
+		t.Errorf("icons %v", f.live)
+	}
+}
+
+func TestShellWaitTaskbarCreated(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		shellRetries(t, time.Hour)
+		st, f, call := refusedTray(t)
+		taskbar := func() {
+			_ = call(func() error {
+				f.fail = nil
+				st.handle(0xC123, 0, 0)
+				return nil
+			})
+		}
+		done := make(chan error, 1)
+		if early { // between the first try and the wait
+			taskbar()
+		}
+		go func() { done <- st.waitAdded(context.Background(), call) }()
+		if !early {
+			taskbar()
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("still waiting (early %v)", early)
+		}
+		if want := []uint32{win32.NIM_ADD, win32.NIM_SETVERSION}; !reflect.DeepEqual(f.calls, want) {
+			t.Errorf("early %v: calls %v, want %v", early, f.calls, want)
+		}
+	}
+}
+
+func TestShellWaitEnds(t *testing.T) {
+	shellRetries(t, time.Millisecond)
+	st, _, call := refusedTray(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := st.waitAdded(ctx, call); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	gone := func(func() error) error { return errWindowGone }
+	if err := st.waitAdded(context.Background(), gone); err != errWindowGone {
+		t.Errorf("got %v", err)
+	}
+}
+
+// busyShell takes the first NIM_ADD and reports that it failed, and then
+// refuses to add the icon twice.
+type busyShell struct {
+	*fakeShell
+	there bool
+}
+
+func (b *busyShell) notifyIcon(msg uint32, nid *win32.NotifyIconData) error {
+	switch {
+	case msg == win32.NIM_DELETE:
+		b.there = false
+	case msg == win32.NIM_ADD && b.there:
+		return errors.New("there already")
+	case msg == win32.NIM_ADD:
+		b.there = true
+		if len(b.calls) == 0 {
+			b.calls = append(b.calls, msg)
+			return errors.New("timed out")
+		}
+	}
+	return b.fakeShell.notifyIcon(msg, nid)
+}
+
+func TestShellWaitIconAlreadyThere(t *testing.T) {
+	shellRetries(t, time.Millisecond)
+	b := &busyShell{fakeShell: newFakeShell()}
+	st := &shellTray{api: b}
+	if st.add() == nil {
+		t.Fatal("add succeeded")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := st.waitAdded(ctx, func(f func() error) error { return f() }); err != nil {
+		t.Fatal(err)
 	}
 }

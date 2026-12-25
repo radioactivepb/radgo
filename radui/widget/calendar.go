@@ -129,8 +129,6 @@ func (c *Calendar) SetSelected(day time.Time) {
 // NewValueFunc(day, time.Time.Equal), since == on time.Time also
 // compares the location. Binding again (or BindSelected(nil)) ends the
 // previous binding. See Bind.
-//
-// Experimental: see Value.
 func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func()) {
 	return c.bound.bind(v, func(day time.Time) {
 		if !day.Equal(c.sel) {

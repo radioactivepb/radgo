@@ -45,3 +45,14 @@ func TestMacKeyLayout(t *testing.T) {
 		t.Skip("not the US layout, or none")
 	}
 }
+
+// A "+" key, as on a German layout, is KeyEqual (#496); the Czech 1 key,
+// which types "+" too, stays Key1.
+func TestMacKeyPlus(t *testing.T) {
+	if k := macKey(0x1E, "+"); k != KeyEqual {
+		t.Errorf("the German + key is %v", k)
+	}
+	if k := macKey(0x12, "+"); k != Key1 {
+		t.Errorf("the Czech 1 key is %v", k)
+	}
+}

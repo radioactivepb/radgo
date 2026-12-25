@@ -19,6 +19,8 @@ const intRegs = 8
 // Only linux/arm64 has it. On amd64 the address is instead the first
 // integer argument (add it first with Ptr), and on 386 too (the callee
 // pops it).
+//
+// Experimental: part of the Linux backend, which is not finished.
 func (f *Frame) IndirectResult(p unsafe.Pointer) *Frame {
 	escapes(p)
 	if f.nkeep < len(f.keep) {

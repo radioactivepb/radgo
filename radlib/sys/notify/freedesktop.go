@@ -7,14 +7,15 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 const (
@@ -65,6 +66,11 @@ type freedesktop struct {
 	server map[string]uint32 // our ID -> server ID
 	ours   map[uint32]string // server ID -> our ID
 	tokens map[uint32]string // activation tokens waiting for their action
+	// sending is how many Notify calls run, and early what was closed
+	// meanwhile that is not in ours: it may be theirs, as a server that
+	// shows nothing now (do not disturb) closes at once.
+	sending int
+	early   map[uint32]CloseReason
 }
 
 func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend, Backend, error) {
@@ -72,7 +78,7 @@ func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend,
 	if err != nil {
 		return nil, "", ErrUnavailable
 	}
-	f := &freedesktop{bus: bus, o: o, emit: emit, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
+	f := &freedesktop{bus: bus, o: o, emit: emit, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}, early: map[uint32]CloseReason{}}
 	// The server is usually started on demand; GetCapabilities starts it
 	// and tells us it works.
 	cctx, cancel := bound(ctx, o.CallTimeout)
@@ -96,7 +102,39 @@ func openFreedesktop(ctx context.Context, o Options, emit func(Event)) (backend,
 		}
 		f.stop = append(f.stop, stop)
 	}
+	sctx, cancel := bound(ctx, o.CallTimeout)
+	stop, err := bus.Subscribe(sctx, dbus.Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: fdName}, f.onOwner)
+	cancel()
+	if err != nil {
+		bus.Close()
+		return nil, "", err
+	}
+	f.stop = append(f.stop, stop)
 	return f, Freedesktop, nil
+}
+
+// onOwner hears that the server went away, as when the desktop's panel
+// restarts, or that another took its place. Its notifications are gone, and
+// the next server gives their numbers to others, also of other programs:
+// one must not be replaced or withdrawn by a number of the old server.
+func (f *freedesktop) onOwner(m *dbus.Message) {
+	vs, err := m.Values()
+	if err != nil || len(vs) != 3 {
+		return
+	}
+	if old, _ := vs[1].(string); old == "" {
+		return // nothing was shown before
+	}
+	f.mu.Lock()
+	ids := slices.Sorted(maps.Values(f.ours))
+	clear(f.server)
+	clear(f.ours)
+	clear(f.tokens)
+	clear(f.early)
+	f.mu.Unlock()
+	for _, id := range ids {
+		f.emit(Event{ID: id, Closed: true, Reason: ClosedUnknown})
+	}
 }
 
 func (f *freedesktop) onAction(m *dbus.Message) {
@@ -145,6 +183,8 @@ func (f *freedesktop) onClosed(m *dbus.Message) {
 		if f.server[id] == sid {
 			delete(f.server, id)
 		}
+	} else if f.sending > 0 {
+		f.early[sid] = CloseReason(reason)
 	}
 	f.mu.Unlock()
 	if ok {
@@ -204,7 +244,15 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	}
 	f.mu.Lock()
 	replaces := f.server[id]
+	f.sending++
 	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		if f.sending--; f.sending == 0 {
+			clear(f.early)
+		}
+		f.mu.Unlock()
+	}()
 	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "Notify", "susssasa{sv}i",
 		f.o.AppName, replaces, icon, n.Title, body, actions, hints, timeout)
 	if err != nil {
@@ -217,10 +265,20 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	f.mu.Lock()
 	if replaces != 0 && replaces != sid {
 		delete(f.ours, replaces)
+		delete(f.tokens, replaces)
 	}
-	f.server[id] = sid
-	f.ours[sid] = id
+	reason, closed := f.early[sid]
+	if closed {
+		delete(f.early, sid)
+		delete(f.server, id)
+	} else {
+		f.server[id] = sid
+		f.ours[sid] = id
+	}
 	f.mu.Unlock()
+	if closed {
+		f.emit(Event{ID: id, Closed: true, Reason: reason})
+	}
 	return nil
 }
 

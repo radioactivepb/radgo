@@ -23,7 +23,18 @@
 //
 // A Screen is not safe for concurrent use: feed it and read it from one
 // goroutine, or under one lock. Callbacks (OnReply, the clipboard
-// handler, PointerShapeKnown) run inside Write.
+// handler, PointerShapeKnown) run inside Write or [Screen.Resume]; only
+// OnResume comes from another goroutine.
+//
+// Decoding a large image takes long: a PNG of 4K a third of a second. With
+// [Options.OnResume] Write does not wait for it. The screen then keeps the
+// output that comes after the image until the front end calls
+// [Screen.Resume]:
+//
+//	OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
+//
+// [Screen.SetTracer] shows what a program sends, piece by piece, and which
+// sequences the Screen does not know.
 //
 // Grapheme clusters and character widths come from unicode/segment and
 // unicode/width, and sixel decoding from image/sixel.
@@ -93,6 +104,12 @@
 //     command gets EBUSY and a sixel or iTerm2 image is not drawn. Data
 //     in shared memory or a temporary file that is removed after
 //     reading counts as written.
+//   - A file is waited for for a second, as it can be on a network mount
+//     whose server is gone. While two such files are still without an answer
+//     others are refused.
+//   - With [Options.OnResume], one image is decoded at a time, and at most
+//     8 MiB of output, and one Write, are kept meanwhile. Past that Write
+//     waits for the image.
 //   - Titles, notifications, user variables, colour, title and pointer
 //     stacks, prompt marks and command events are each bounded; history is
 //     [Options.Scrollback] lines.

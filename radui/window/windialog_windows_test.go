@@ -111,7 +111,8 @@ func TestWinFileDialogAppGoesOnE2E(t *testing.T) {
 		var blocked atomic.Bool
 		release := sync.OnceFunc(func() { close(stop) })
 		t.Cleanup(release) // also when the test ends early
-		go func() {        // answers it even if the app is blocked
+		// Answers it even if the app is blocked.
+		go func() {
 			select {
 			case <-returned:
 				<-stop

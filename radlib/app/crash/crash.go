@@ -70,8 +70,9 @@
 // Tested on Linux (crashes in a child process:
 // panics in goroutines, a fatal error, crash.Go). The same tests, the
 // Windows file claim (CreateFile without sharing) among them, run on
-// GitHub's Windows and macOS machines; neither has been tried on a real
-// one. On AIX, Solaris (illumos has flock) and systems that are neither
+// GitHub's Windows and macOS machines. They have also passed on a real
+// Mac (Apple silicon, macOS 27); the Windows side has not been tried on
+// a real PC. On AIX, Solaris (illumos has flock) and systems that are neither
 // Unix nor Windows, Pending cannot tell a running copy's file from a
 // finished one.
 package crash

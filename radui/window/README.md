@@ -37,7 +37,7 @@ SetSize asks for a new content size and SetMinSize and SetMaxSize change the lim
 
 At a scale such as 125% many sizes are no whole number of device pixels. KDE Plasma and GNOME still show each pixel of the framebuffer as one pixel of the screen, wherever the window is. sway draws such a window a pixel larger or smaller in some places, and then all of it is a little soft, whichever toolkit made it. Sizes that come out whole don't have this: at 125%, multiples of 4. Screenshots that KDE Plasma takes of a single window can be stretched by a pixel too, while the screen is sharp; to compare pixels, take the whole screen.
 
-SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager). On Windows and macOS tests set sizes and read positions, on GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and SetMaxSize have no test of their own there, and did what they say in a check on a Windows 11 PC.
+SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are checked on Wayland against a fake compositor and on X11 against Xvfb only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window manager). On Windows and macOS tests set sizes and read positions, on GitHub's runners and on a real Windows 11 PC and Mac, and on macOS a test sizes a window up to its SetMaxSize and back. SetIcon and SetMaxSize did what they say in a check on a Windows 11 PC, and SetIcon and the monitor calls in one on a Mac.
 
 ### Opening as it was
 

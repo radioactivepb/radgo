@@ -29,11 +29,11 @@
 // # Status
 //
 // Experimental: the Linux backend is tested against fixture trees and
-// the live /proc and /sys of a Linux machine. The Windows backend has run
-// on a Windows 11 PC, where its values were not compared with another tool
-// (load and sensors are unsupported there). The macOS backend builds and
-// vets but has never run on a Mac; its struct layouts are taken from the
-// SDK headers and are unverified.
+// the live /proc and /sys of a Linux machine. The Windows backend has
+// run on a Windows 11 PC, where its values were not compared with
+// another tool (load and sensors are unsupported there). The macOS
+// backend's host, memory, CPU, load and network readings were checked
+// once on an Apple silicon Mac (macOS 27), before 0.7.0.
 package sysinfo
 
 import (

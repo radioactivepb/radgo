@@ -63,9 +63,10 @@
 // files and mimeapps.list in temporary folders, stand-in programs, and a
 // fake file manager on a private D-Bus; Reveal's portal step is tested
 // only when no portal answers, and no real file manager has been driven.
-// The macOS (Launch Services, open -b, NSWorkspace) and Windows
+// On macOS, Handlers, HandlersForFile and Default ran on a Mac (macOS
+// 27) before 0.7.0; OpenWith and Reveal have not. The Windows code
 // (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems)
-// code has only been compiled and vetted, not run.
+// has only been compiled and vetted, not run.
 package assoc
 
 import (

@@ -61,11 +61,12 @@
 //
 // SetSize, SetMinSize, SetMaxSize, SetIcon and the monitor calls are
 // checked on Wayland against a fake compositor and on X11 against Xvfb
-// only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window
-// manager). On Windows and macOS tests set sizes and read positions, on
-// GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and
-// SetMaxSize have no test of their own there, and did what they say in a
-// check on a Windows 11 PC.
+// only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a
+// window manager). On Windows and macOS tests set sizes and read
+// positions, on GitHub's runners and on a real Windows 11 PC and Mac,
+// and on macOS a test sizes a window up to its SetMaxSize and back.
+// SetIcon and SetMaxSize did what they say in a check on a Windows 11
+// PC, and SetIcon and the monitor calls in one on a Mac.
 //
 // # Opening as it was
 //

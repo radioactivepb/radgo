@@ -173,5 +173,6 @@ Run on linux/amd64 (fake cgo, real cgo, -race with real cgo) and on
 linux/arm64 under qemu-aarch64 user-mode emulation (fake cgo; not an
 arm64 machine). darwin (callback_darwin_test.go, ExampleNewCallback;
 TestLiveCallbackKeepsErrno checks the errno save around the pthread
-wait) is built, linked and vetted only (go tool nm shows no __ulock
-import); the real-machine list is on issue #346.
+wait) runs on GitHub's Macs and has passed on a real Mac (Apple silicon,
+macOS 27); Intel Macs are compiled and vetted only. go tool nm shows no
+__ulock import. The real-machine list is on issue #346.

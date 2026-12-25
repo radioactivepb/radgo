@@ -69,7 +69,7 @@ func (c TableCell) PaintBadge(p *Painter, kind BadgeKind) {
 	th := p.Theme
 	face, fg := badgeColors(th, kind)
 	r := c.Rect
-	l := th.Face(Bold, th.TypeSize(TypeSmall)).Layout(c.Text, text.Options{MaxWidth: max(1, r.W-8), Truncate: true})
+	l := th.Face(Bold, th.TypeSize(TypeSmall)).Layout(c.Text, text.Options{MaxWidth: max(1, r.W-8), Truncate: true, Align: text.AlignLeft})
 	h := min(l.Height+4, r.H)
 	w := min(r.W, max(h, l.Width+h*0.7))
 	pill := gfx.Rect{X: tableCellX(r, w, c.Align), Y: r.Y + (r.H-h)/2, W: w, H: h}

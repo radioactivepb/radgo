@@ -73,12 +73,12 @@ func writeFile(path string, b []byte) error {
 }
 
 func viaPortal(ctx context.Context, a App, on bool) error {
-	p, err := portal.Open()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		return err
 	}
 	defer p.Close()
-	o := portal.BackgroundOptions{Reason: a.Reason, Autostart: on}
+	o := &portal.BackgroundOptions{Reason: a.Reason, Autostart: on}
 	if len(a.Exec) > 0 || len(a.Args) > 0 {
 		cmd := a.Exec
 		if len(cmd) == 0 {

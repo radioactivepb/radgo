@@ -18,7 +18,7 @@ func openPortal(ctx context.Context, target string) error {
 	if err != nil {
 		return err
 	}
-	p, err := portal.Open()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		return err
 	}

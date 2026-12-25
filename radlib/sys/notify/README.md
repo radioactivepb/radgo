@@ -38,11 +38,11 @@ Experimental: the freedesktop.org and portal backends are tested against a fake 
 
 From an .app bundle, Send waits for macOS's answer. It returns an error matching ErrUnavailable when macOS does not let the program notify, and that error also matches fs.ErrPermission when macOS has said no: the user turned the program's notifications off, or macOS refused it without asking, as it can do for an ad hoc signed program. New succeeds all the same, so that a later Send works once notifications are turned on in System Settings. New asks for permission and does not wait for the reply. While the user has not answered, Send returns an error matching ErrUnavailable and shows nothing; send again later. In the first 2 seconds after New, Send may wait that long for macOS's reply. A bundled program that macOS refuses does not fall back to AppleScript.
 
-In an .app bundle a click on the notification arrives as DefaultAction and one on a button as its action, each followed by a close with ClosedDismissed. A click on the notification brings the program to the front; one on a button does not, so raise the window for it if it should. Where macOS shows the buttons is up to the user's choice of banners or alerts: they may be behind a menu. macOS does not tell when a notification times out, or is dismissed without a click. Clicks need a program whose main thread runs an event loop, as one with a window does. Clicks on notifications of an earlier run, or of a Notifier that is closed, are not reported.
+In an .app bundle a click on the notification arrives as DefaultAction and one on a button as its action, each followed by a close with ClosedDismissed. A click on the notification brings the program to the front; one on a button does not, so raise the window for it if it should. Where macOS shows the buttons is up to the user's choice of banners or alerts: they may be behind a menu. macOS does not tell when a notification times out, and tells of one that the user removes without a click only if it has buttons (ClosedDismissed). Clicks need a program whose main thread runs an event loop, as one with a window does. Clicks on notifications of an earlier run, or of a Notifier that is closed, are not reported.
 
-macOS shows no banner for the program in front unless the program asks for it. The Notifier does, so notifications show then too, as on the other systems.
+Notifications also show while the program is in front, as on the other systems.
 
-For all this New sets the delegate of the program's UNUserNotificationCenter, and the last Close takes it away. A program that has set a delegate of its own keeps it: clicks go there, none to Events, and notifications show without buttons.
+For all this New sets the delegate of the program's UNUserNotificationCenter, and the last Close takes it away. A program that has set a delegate of its own keeps it: clicks go there, none to Events, and notifications show without buttons. A program with notification categories of its own sets them before the first Send with Actions, which adds its buttons to them.
 
 Outside a bundle, with AppleScript, no clicks are reported and no buttons shown.
 
@@ -466,7 +466,7 @@ Backend reports which backend New chose.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
 ```
 
-Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends report a fixed list. "body\-markup" is about the server only: Notification.Body is plain text all the same, as Send escapes it there.
+Capabilities lists the optional features the server supports, using the freedesktop names: "actions", "body", "body\-markup", "icon\-static", "persistence", "sound" and others. The portal, macOS and the Windows backends don't ask the system: they list what they can do ("actions" on macOS only where clicks are reported). "body\-markup" is about the server only: Notification.Body is plain text all the same, as Send escapes it there.
 
 <a name="Notifier.Close"></a>
 ### func (\*Notifier) Close

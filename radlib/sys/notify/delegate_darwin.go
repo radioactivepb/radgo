@@ -16,12 +16,18 @@ import (
 // of the Notifier that sent it. The program may have a delegate of its
 // own: that one stays, and then no clicks are reported here.
 
-// macDelegate is the delegate object and who listens. Its mutex is never
-// held while waiting for the main thread.
+// macDelegate is the delegate object. Its mutex is held while the center
+// is asked for its delegate or given one, so the delegate's methods, for
+// which macOS waits, don't take it.
 var macDelegate struct {
 	sync.Mutex
 	made bool    // tried to make obj
 	obj  objc.ID // 0 if it could not be made
+}
+
+// macSinks is who listens, by token. No message is sent under its mutex.
+var macSinks struct {
+	sync.Mutex
 	open map[string]func(Event)
 }
 
@@ -39,12 +45,16 @@ func (m *macUN) listen(emit func(Event)) {
 		if cls := macDelegateClass(); cls != 0 {
 			d.obj = cls.Send("new") // the center does not retain it
 		}
-		d.open = map[string]func(Event){}
 	}
 	if d.obj == 0 {
 		return
 	}
-	d.open[m.token] = emit
+	macSinks.Lock()
+	if macSinks.open == nil {
+		macSinks.open = map[string]func(Event){}
+	}
+	macSinks.open[m.token] = emit
+	macSinks.Unlock()
 	if m.center.Send("delegate") == 0 {
 		m.center.Send("setDelegate:", d.obj)
 	}
@@ -67,8 +77,11 @@ func (m *macUN) stopListening() {
 	d := &macDelegate
 	d.Lock()
 	defer d.Unlock()
-	delete(d.open, m.token)
-	if len(d.open) == 0 && d.obj != 0 && m.center.Send("delegate") == d.obj {
+	macSinks.Lock()
+	delete(macSinks.open, m.token)
+	last := len(macSinks.open) == 0
+	macSinks.Unlock()
+	if last && d.obj != 0 && m.center.Send("delegate") == d.obj {
 		m.center.Send("setDelegate:", objc.ID(0))
 	}
 }
@@ -76,9 +89,9 @@ func (m *macUN) stopListening() {
 // macSink is where the clicks of the Notifier with that token go, nil if
 // it is not open: the notification is another run's, or not from here.
 func macSink(token string) func(Event) {
-	macDelegate.Lock()
-	defer macDelegate.Unlock()
-	return macDelegate.open[token]
+	macSinks.Lock()
+	defer macSinks.Unlock()
+	return macSinks.open[token]
 }
 
 // register makes sure that macOS knows the set of buttons. Sets stay with
@@ -114,7 +127,7 @@ func (m *macUN) register(ctx context.Context, b macButtons) error {
 			objc.String(a.ID), objc.String(a.Label), uintptr(0)))
 	}
 	all.Send("addObject:", objc.Class("UNNotificationCategory").Send("categoryWithIdentifier:actions:intentIdentifiers:options:",
-		objc.String(b.category), actions, objc.Class("NSArray").Send("array"), uintptr(0)))
+		objc.String(b.category), actions, objc.Class("NSArray").Send("array"), uintptr(1))) // 1: tell when it is dismissed
 	m.center.Send("setNotificationCategories:", all)
 	// It says nothing when it is done, and a notification that is quicker
 	// shows no buttons. The answer to another question comes after it.
@@ -139,29 +152,25 @@ func (m *macUN) categories(ctx context.Context) (objc.ID, error) {
 //
 // macOS calls the methods on the main thread, which waits while they run
 // on another goroutine: they must not wait for it.
-func macDelegateClass() objc.ID {
+var macDelegateClass = sync.OnceValue(func() objc.ID {
 	return makeClass(macDelegateName, "UNUserNotificationCenterDelegate", []classMethod{
 		{"userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:", "v@:@@@?", func(a *ffi.CallbackArgs) {
 			defer runOnMain(a.Int(4))
 			macResponse(objc.ID(a.Int(3)))
 		}},
 		{"userNotificationCenter:willPresentNotification:withCompletionHandler:", "v@:@@@?", func(a *ffi.CallbackArgs) {
-			// Asked only while the program is in front. Without an answer
-			// macOS shows nothing then, unlike the other systems.
-			var show uintptr
-			defer func() {
-				if b := (*completionBlock)(a.Ptr(4)); b != nil {
-					ffi.Call(b.invoke, a.Int(4), show)
-				}
-			}()
+			// Asked only while the program is in front. Now that there is a
+			// delegate, macOS shows nothing then without this answer, also
+			// not what the program sends without a Notifier.
+			const badge, sound, list, banner = 1 << 0, 1 << 1, 1 << 3, 1 << 4
 			pool := objc.PoolPush()
 			defer objc.PoolPop(pool)
-			if macSink(macToken(objc.ID(a.Int(3)).Send("request"))) != nil {
-				show = 1<<1 | 1<<3 | 1<<4 // sound, list and banner
+			if b := (*completionBlock)(a.Ptr(4)); b != nil {
+				ffi.Call(b.invoke, a.Int(4), badge|sound|list|banner)
 			}
 		}},
 	})
-}
+})
 
 // macResponse reports what the user did, a UNNotificationResponse.
 func macResponse(r objc.ID) {

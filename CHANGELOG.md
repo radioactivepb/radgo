@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.6.3)
+
+### RadLib
+- image/vectorize: a short stroke between two others, such as the top of a small loop in lettering, no longer shrinks to a point and is lost, and no line turns up at the image's edge in its place.
+
 ## 0.6.2 (2026-12-25)
 
 Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).

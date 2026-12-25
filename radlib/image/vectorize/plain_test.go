@@ -105,13 +105,14 @@ func plainMergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape 
 	return out
 }
 
-func plainCloseJoints(lines []Shape, reach float64) []Shape {
+func plainCloseJoints(lines []Shape, sw, reach float64) []Shape {
+	stub := math.Max(sw, 2.5)
 	for i := range lines {
 		for end := 0; end < 2; end++ {
 			l := &lines[i]
-			e := l.P0
+			e, far := l.P0, l.P1
 			if end == 1 {
-				e = l.P1
+				e, far = far, e
 			}
 			best, bestD := Point{}, math.Inf(1)
 			for j := range lines {
@@ -130,6 +131,9 @@ func plainCloseJoints(lines []Shape, reach float64) []Shape {
 				// the intersection must be near the end, and on m or
 				// just past its end
 				if d > reach || segDist(p, m.P0, m.P1) > reach {
+					continue
+				}
+				if dist(p, far) < d && dist(e, far) > stub {
 					continue
 				}
 				if d < bestD {
@@ -281,7 +285,7 @@ func TestCleanupIsPlain(t *testing.T) {
 			short++
 		}
 		reach := 1.5*sw + tol
-		if want, got = plainCloseJoints(slices.Clone(lines), reach), closeJoints(slices.Clone(lines), reach); !slices.Equal(got, want) {
+		if want, got = plainCloseJoints(slices.Clone(lines), sw, reach), closeJoints(slices.Clone(lines), sw, reach); !slices.Equal(got, want) {
 			t.Fatalf("%d: %d lines: closeJoints differs", k, n)
 		}
 	}

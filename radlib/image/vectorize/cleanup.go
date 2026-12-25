@@ -95,7 +95,9 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 	lines = removeSpurs(lines, other, sw)
 	lines = mergeCollinear(lines, sw, tol, &budget)
 	snap()
-	lines = closeJoints(lines, reach)
+	lines = closeJoints(lines, sw, reach)
+	// A line that shrank to a point has no direction to merge by.
+	lines = slices.DeleteFunc(lines, func(l Shape) bool { return l.Length() < 0.01 })
 	lines = mergeCollinear(lines, sw, tol, &budget)
 	// Drop small free-standing pieces.
 	all := append(lines, other...)
@@ -445,18 +447,21 @@ func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 }
 
 // closeJoints moves each line end that stops near another line onto the
-// intersection with it, closing corners and T-junctions exactly.
+// intersection with it, closing corners and T-junctions exactly. Only a stub,
+// no longer than the stroke is wide or than what thinning leaves between two
+// close junctions, may shrink to a point that way.
 //
 // An end moves along its line by reach at most, so an index of the lines as
 // they are at first finds what is near it.
-func closeJoints(lines []Shape, reach float64) []Shape {
+func closeJoints(lines []Shape, sw, reach float64) []Shape {
 	ix := newTouchIndex(lines, 2*reach+1)
+	stub := math.Max(sw, 2.5)
 	for i := range lines {
 		for end := 0; end < 2; end++ {
 			l := &lines[i]
-			e := l.P0
+			e, far := l.P0, l.P1
 			if end == 1 {
-				e = l.P1
+				e, far = far, e
 			}
 			best, bestD, bestJ := Point{}, math.Inf(1), -1
 			try := func(j int) {
@@ -475,6 +480,11 @@ func closeJoints(lines []Shape, reach float64) []Shape {
 				// the intersection must be near the end, and on m or
 				// just past its end
 				if d > reach || segDist(p, m.P0, m.P1) > reach {
+					return
+				}
+				// nor nearer the other end, whose joint it is: the line
+				// would shrink to that point
+				if dist(p, far) < d && dist(e, far) > stub {
 					return
 				}
 				// the first of the lines that are as near

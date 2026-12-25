@@ -108,6 +108,16 @@ type PageReader struct {
 	Strict bool
 	// Skipped counts bytes skipped while resynchronising.
 	Skipped int64
+
+	// Damaged input can look like the start of a page of up to 65 KB every
+	// 27 bytes. Adding up the checksum of each on its own would take
+	// minutes for a few MB, so pages that begin before badEnd, the end of
+	// the last one with a wrong checksum, share one running checksum: sums
+	// holds it at each position from sumFrom to sumTo, as a ring. So no
+	// byte is added up more than twice.
+	badEnd         int64
+	sums           []uint32
+	sumFrom, sumTo int64
 }
 
 // NewPageReader returns a PageReader that reads from r.
@@ -115,10 +125,71 @@ func NewPageReader(r io.Reader) *PageReader {
 	return &PageReader{r: bufio.NewReaderSize(r, 64<<10), buf: make([]byte, MaxPageSize)}
 }
 
+// sumRing is the size of PageReader.sums, a power of 2 over MaxPageSize.
+const sumRing = 1 << 16
+
+// shifts[k] is x to the power of 8<<k in the field of the checksum: times it,
+// a checksum is that of the same bytes followed by 1<<k zero bytes.
+var shifts = func() (t [16]uint32) {
+	t[0] = 1 << 8
+	for k := 1; k < len(t); k++ {
+		t[k] = crcMul(t[k-1], t[k-1])
+	}
+	return
+}()
+
+// crcMul multiplies two polynomials modulo that of the checksum.
+func crcMul(a, b uint32) (p uint32) {
+	for i := 31; i >= 0; i-- {
+		p = p<<1 ^ 0x04c11db7&-(p>>31)
+		p ^= a & -(b >> i & 1)
+	}
+	return p
+}
+
+// crcShift returns the checksum c after n zero bytes, n below sumRing.
+func crcShift(c uint32, n int) uint32 {
+	for k := 0; n > 0; k, n = k+1, n>>1 {
+		if n&1 != 0 {
+			c = crcMul(c, shifts[k])
+		}
+	}
+	return c
+}
+
+// checksum returns the checksum of the page at pr.pos, which is all of page,
+// with its checksum field taken as zero.
+func (pr *PageReader) checksum(page []byte) uint32 {
+	if pr.pos >= pr.badEnd {
+		c := crcUpdate(0, page[:22])
+		c = crcUpdate(c, []byte{0, 0, 0, 0})
+		return crcUpdate(c, page[26:])
+	}
+	if pr.sums == nil {
+		pr.sums, pr.sumTo = make([]uint32, sumRing), -1
+	}
+	from, to := pr.pos, pr.pos+int64(len(page))
+	if from < pr.sumFrom || from > pr.sumTo {
+		pr.sumFrom, pr.sumTo = from, from
+		pr.sums[from%sumRing] = 0
+	}
+	for c := pr.sums[pr.sumTo%sumRing]; pr.sumTo < to; {
+		v := page[pr.sumTo-from]
+		c = c<<8 ^ crcTable[byte(c>>24)^v]
+		pr.sumTo++
+		pr.sums[pr.sumTo%sumRing] = c
+	}
+	// The checksum is linear, so that of the page is what it adds to the
+	// running one, and the field is taken out in the same way.
+	c := pr.sums[to%sumRing] ^ crcShift(pr.sums[from%sumRing], len(page))
+	return c ^ crcShift(crcUpdate(0, page[22:26]), len(page)-26)
+}
+
 // Reset makes the reader read from r, counting positions from pos.
 func (pr *PageReader) Reset(r io.Reader, pos int64) {
 	pr.r.Reset(r)
 	pr.pos = pos
+	pr.badEnd, pr.sumTo = 0, -1
 }
 
 // ReadPage returns the next page. The returned Data and Segments are
@@ -178,11 +249,8 @@ func (pr *PageReader) ReadPage() (*Page, error) {
 			}
 			return nil, err
 		}
-		want := binary.LittleEndian.Uint32(full[22:])
-		c := crcUpdate(0, full[:22])
-		c = crcUpdate(c, []byte{0, 0, 0, 0})
-		c = crcUpdate(c, full[26:])
-		if c != want {
+		if pr.checksum(full) != binary.LittleEndian.Uint32(full[22:]) {
+			pr.badEnd = max(pr.badEnd, pr.pos+int64(n))
 			if pr.Strict {
 				return nil, ErrCRC
 			}

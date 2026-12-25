@@ -46,13 +46,13 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | none | 0.6.x | `v0.6.3` | none any more |
 | none | 0.7.x | `v0.7.0` | `main` |
 
-- **`main` = the 0.7.x line: bug fixes only, and what 1.0 needs.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
-- The integration branches `v0.3` to `v0.7` ended with their releases. Work for 1.0 goes on short-lived branches off `main`, merged back with `--no-ff`.
-- No other long-lived branches. Delete every short-lived branch on the server as soon as it is merged; storage is low.
+- **`main` = the 0.7.x line, in effect the prerelease of 1.0 until Josh says so (Dec 25, 2026): fixes only, no API changes.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
+- The integration branches `v0.3` to `v0.7` ended with their releases. **`v1.0` is where 1.0 comes together:** each API change is made and tested on a branch of its own off `v1.0`, and merged with `--no-ff` once its CI is green. `main` is merged into `v1.0` after each 0.7.x release. There is no date for 1.0; Josh says when.
+- No long-lived branches but these two. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
 - A cleaned copy of radgo is pushed to the public GitHub repo radioactivepb/radgo by `.forgejo/workflows/mirror.yml` (every push, and hourly; by hand with `scripts/mirror-github.sh` when the Forgejo queue is long). Private details and one author address are replaced in the whole history, so hashes there differ; `scripts/ci-status.sh` matches runs by the `Mirrored-from:` line. Never turn Forgejo's own push mirror on again: it sends the original history. `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. The account is on the Free plan (20 jobs at once, 5 macOS), so pushes to work branches skip linux-arm64 and linux-386; `main` and `v0.5` run everything. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
-- Tags and releases only on Josh's explicit yes. 1.x is over, with no support.
+- Tags and releases only on Josh's explicit yes. The old libraries' 1.x is over, with no support.
 - Milestones map the same way: v2.0.1 = v0.2.1, v2.1.0 = v0.3.0, v2.2.0 = v0.4.0. radgo issue numbers are new; old references such as "radlib #570" or "radui #334" mean the old repos.
 - The README promise text stays as written (Josh, Dec 20); radgo 1.0 will carry the same promise.
 

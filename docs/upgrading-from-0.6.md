@@ -2,6 +2,8 @@
 
 For an app that requires radgo 0.6.x. From an older release, read [upgrading-from-0.2.1.md](upgrading-from-0.2.1.md) first; coming from radlib-go or radui-go, start with [MIGRATING.md](../MIGRATING.md).
 
+The 0.7 releases are the way to try 1.0 before it is out. They get fixes and no API changes; what 1.0 changes after them is [listed below](#what-10-changes-after-07). If something in the API is in your way, say so before 1.0: afterwards a Stable name can't change until 2.0.
+
 ## Steps
 
 Import paths and the Go version that `go.mod` asks for do not change.

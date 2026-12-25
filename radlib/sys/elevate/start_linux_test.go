@@ -38,6 +38,10 @@ func TestMain(m *testing.M) {
 		os.Stdout.Write(raw(`{"kind":"hello","version":9,"pid":1}`))
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(1)
+	case "laterhello":
+		fmt.Fprintf(os.Stdout, "%s", raw(fmt.Sprintf(`{"kind":"hello","version":1,"pid":%d,"euid":0,"features":["x"]}`, os.Getpid())))
+		io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	case "hang", "nohello":
 		time.Sleep(time.Minute)
 		os.Exit(0)
@@ -348,11 +352,24 @@ func TestStartUnseen(t *testing.T) {
 	}
 }
 
-// TestStartBadHello: a first frame with another protocol version is a
-// protocol error, not mistaken for pkexec's exit status.
+// TestStartLaterHelper: a helper that says more about itself than this
+// version knows starts.
+func TestStartLaterHelper(t *testing.T) {
+	exe := fakePkexec(t, "laterhello")
+	h, err := Start(context.Background(), &Options{Path: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// TestStartBadHello: a first frame with another protocol version is
+// ErrVersion, not mistaken for pkexec's exit status.
 func TestStartBadHello(t *testing.T) {
 	exe := fakePkexec(t, "badhello")
-	if _, err := Start(context.Background(), &Options{Path: exe}); !errors.Is(err, errProtocol) {
+	if _, err := Start(context.Background(), &Options{Path: exe}); !errors.Is(err, ErrVersion) {
 		t.Errorf("Start: %v", err)
 	}
 }

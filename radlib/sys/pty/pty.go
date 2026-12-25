@@ -266,13 +266,15 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // controller.
 //
 // Keep reading the controller while c runs, and do not leave the reads
-// until c.Wait returns: on macOS a session leader's exit waits until
-// the output it left in the terminal (an echo of input, say) has been
-// read, so c.Wait does not return while that output sits unread and the
-// controller is open. Closing the controller releases it.
+// until c.Wait returns. On macOS output that is still unread when the
+// program exits can be lost: the system waits about 0.6 seconds for the
+// reader and then drops it, so a reader that is busy elsewhere that long
+// misses the end. A program that has opened its terminal by name, as a
+// shell does, is held in its exit instead until the output is read (an
+// echo of input too), so c.Wait does not return while that output sits
+// unread and the controller is open. Closing the controller releases it.
 //
-// With opt.NoCtty there is no session leader to hold the output that way,
-// and macOS drops it within about half a second of the last close of the
+// With opt.NoCtty, macOS drops unread output within about half a second of the last close of the
 // terminal side, or at once if the program made the terminal
 // non-blocking. So on macOS Start keeps its own copy of that side open
 // until a Read finds nothing waiting, or File or Close is called: a

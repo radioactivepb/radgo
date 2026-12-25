@@ -250,6 +250,14 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 	}
 	c.anchor.Set(a)
 	c.caret.Set(b)
+	if c.nClosed > 0 {
+		// A closed fold that the snippet's lines went into shows them.
+		var lines []int
+		for ln, last := c.buf.LineOf(sn.start), c.buf.LineOf(sn.end); ln <= last; ln++ {
+			lines = append(lines, ln)
+		}
+		c.openFoldsAt(lines)
+	}
 	if len(sn.stops) > 1 {
 		c.snip = sn
 		c.saveSnippet(sn)

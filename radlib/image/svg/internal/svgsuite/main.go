@@ -22,7 +22,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -303,17 +302,8 @@ func ours(name string, src svg.FontSource) (err error) {
 		return err
 	}
 	w, h, _ := size(e)
-	set := func(name, value string) {
-		for i := range e.Attr {
-			if e.Attr[i].Name.Space == "" && e.Attr[i].Name.Local == name {
-				e.Attr[i].Value = value
-				return
-			}
-		}
-		e.Attr = append(e.Attr, xml.Attr{Name: xml.Name{Local: name}, Value: value})
-	}
-	set("width", w)
-	set("height", h)
+	e.SetAttrib("", "width", w)
+	e.SetAttrib("", "height", h)
 	d, err := svg.Build(e, &svg.Options{BaseURL: base + name, Load: load, Fonts: src})
 	if err != nil {
 		return err

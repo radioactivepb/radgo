@@ -226,7 +226,7 @@ func TestDOM(t *testing.T) {
 	if _, ok := root.Attrib("", "nope"); ok {
 		t.Error("missing attribute found")
 	}
-	a, b, c := root.Children[0], root.Children[1], root.Children[2]
+	a, b, c := kid(root, 0), kid(root, 1), kid(root, 2)
 	if a.ParentElement() != root || root.ParentElement() != nil {
 		t.Error("ParentElement")
 	}

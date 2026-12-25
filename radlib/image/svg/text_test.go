@@ -1,7 +1,6 @@
 package svg
 
 import (
-	"encoding/xml"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -499,7 +498,7 @@ func TestTextWholeReviewFixes(t *testing.T) {
 	el := func(rot string, start, end int) textEl {
 		e := &Element{Name: "tspan"}
 		if rot != "" {
-			e.Attr = []xml.Attr{{Name: xml.Name{Local: "rotate"}, Value: rot}}
+			e.SetAttrib("", "rotate", rot)
 		}
 		return textEl{e: e, start: start, end: end}
 	}

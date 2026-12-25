@@ -69,11 +69,14 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/power`, only on systems other than Linux, macOS and Windows: `Read` returns `ErrUnsupported` with a status without a battery (`Percent` -1), where the error was nil.
 - `radlib/sys/volume`: `Eject` returns `ErrBusy` for a drive with swap, LVM or RAID in use on it, and for one that says it is busy, where it returned nil.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
+- `radlib/image/svg` (Experimental), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
+- `radlib/image/svg`: `Render` and `RenderNode` no longer use the canvas's opacity and blend mode, which only some content followed; to fade a drawing, call them between `SaveLayer` and `Restore`. A document of more than 256 MB gives `ErrTooLarge` and isn't cut off any more.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 - `radlib/image/exif`: `Orient` keeps an `*image.Gray` or `*image.Gray16` as it is where it returned an `*image.NRGBA`. An app that asserts the result to `*image.NRGBA` draws it into one with `image/draw`.
 
 ## New
 
+- `radlib/image/svg`: with `Options.Parent`, an SVG inside a web page inherits from the page (`currentColor`, fonts, language), and the page's rules see what is around it.
 - `radui/widget/terminal/keymap` (Experimental) turns `window`'s key events into the keys of `text/vt/keys`.
 - `app/pack`: `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - `cad` (Experimental): mirrored text.

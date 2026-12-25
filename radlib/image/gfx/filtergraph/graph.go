@@ -165,7 +165,11 @@ type DropShadow struct {
 // Image draws content: Draw is called with a canvas in user units
 // (Options.Transform applied), clipped to nothing; the result is in
 // sRGB.
-type Image struct{ Draw func(cv gfx.Canvas) }
+type Image struct {
+	Draw func(cv gfx.Canvas)
+	// Content is for the caller's own use, such as to know the node again.
+	Content any
+}
 
 // Tile repeats its input's subregion across the node's subregion.
 type Tile struct{}

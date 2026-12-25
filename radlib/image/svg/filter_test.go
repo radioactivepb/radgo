@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
 )
 
 func TestFilterReferences(t *testing.T) {
@@ -274,7 +275,7 @@ func TestFilterSecurityReviewFixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	gs := filteredGroups(doc.Root)
-	if len(gs) != 1 || len(gs[0].Filters[0].images) != 1 {
+	if len(gs) != 1 || gs[0].Filters[0].Graph.Nodes[0].Op.(filtergraph.Image).Content == nil {
 		t.Fatalf("filtered groups %+v", gs)
 	}
 	if c := doc.Rasterize(20, 20).Pixel(10, 10); c != gfx.RGB(0, 128, 0) {
@@ -347,7 +348,7 @@ func TestConvIsAncestor(t *testing.T) {
 	var walk func(e *Element)
 	walk = func(e *Element) {
 		all = append(all, e)
-		for _, ch := range e.Children {
+		for ch := range e.kids() {
 			walk(ch)
 		}
 	}

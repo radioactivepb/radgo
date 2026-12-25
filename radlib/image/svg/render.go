@@ -3,6 +3,7 @@ package svg
 import (
 	"image"
 	"math"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	fg "git.radon.win/radon/radgo/radlib/image/gfx/filtergraph"
@@ -20,10 +21,17 @@ func (d *Document) Rasterize(w, h int) *gfx.Surface {
 }
 
 // Render draws the document onto a canvas, in the canvas's current
-// transform, with the document's Width by Height px at the origin.
-// Clip paths, masks and filters need offscreen pixels; on a canvas that
-// is not a *gfx.Surface they are rendered into a surface of the
-// canvas's size and drawn as an image.
+// transform and clip, with the document's Width by Height px at the origin.
+// The canvas's opacity and blend mode aren't used: to fade the whole drawing
+// or to blend it, call Render between SaveLayer and Restore.
+//
+// Clip paths, masks, patterns and filters need offscreen pixels; they are
+// rendered into surfaces, larger than the canvas where a filter brings in
+// what is around it (see Limits in the package documentation), and drawn as
+// images.
+// The surfaces are used again, so a canvas that records what is drawn must
+// copy them. A shape without anti-aliasing (Path.Aliased) is drawn so on a
+// canvas that has the method SetAntialias(bool), as *gfx.Surface does.
 func (d *Document) Render(cv gfx.Canvas) {
 	d.render(cv)
 }
@@ -33,15 +41,25 @@ func (d *Document) Render(cv gfx.Canvas) {
 func (d *Document) render(cv gfx.Canvas) *renderer {
 	w, h := cv.Size()
 	r := newRenderer(w, h)
-	r.renderGroup(cv, d.Root)
+	r.start(cv, d.Root)
 	return r
 }
 
 // RenderNode draws one node of a tree, in the canvas's current
-// transform (which stands for the node's parent coordinates).
+// transform (which stands for the node's parent coordinates), as
+// [Document.Render] does.
 func RenderNode(cv gfx.Canvas, n Node) {
 	w, h := cv.Size()
-	newRenderer(w, h).renderNode(cv, n)
+	newRenderer(w, h).start(cv, n)
+}
+
+// start draws n with the opacity and blend mode that a new canvas has.
+func (r *renderer) start(cv gfx.Canvas, n Node) {
+	cv.Save()
+	defer cv.Restore()
+	cv.SetAlpha(1)
+	cv.SetBlendMode(gfx.SrcOver)
+	r.renderNode(cv, n)
 }
 
 // renderBudget is how many offscreen pixels one rendering may use, as a
@@ -375,6 +393,9 @@ func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 }
 
 func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
+	if g == nil {
+		return
+	}
 	r.nodes++
 	g = collapse(g)
 	if r.offscreen > 0 && !r.spend(workNode) {
@@ -553,11 +574,11 @@ func simpleClip(cp *ClipPath) bool {
 	if cp == nil {
 		return true
 	}
-	if cp.ClipPath != nil || len(cp.Root.Children) != 1 || cp.Root.Transform != gfx.Identity {
+	if cp.ClipPath != nil || cp.Root == nil || len(cp.Root.Children) != 1 || cp.Root.Transform != gfx.Identity {
 		return false
 	}
 	p, ok := cp.Root.Children[0].(*Path)
-	return ok && p.Fill != nil && !p.Aliased
+	return ok && p.Data != nil && p.Fill != nil && !p.Aliased
 }
 
 // coverage renders a group into an alpha mask of the canvas size.
@@ -705,6 +726,9 @@ func multiplyAlpha(dst, mask *gfx.Surface, at image.Point) {
 
 // renderPath fills and strokes a path.
 func (r *renderer) renderPath(cv gfx.Canvas, p *Path) {
+	if p.Data == nil {
+		return
+	}
 	r.nodes++
 	if r.offscreen > 0 && !r.spend(workNode) {
 		return
@@ -997,8 +1021,8 @@ func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 		r.renderGroup(cv, im.SVG.Root)
 	case im.Raster != nil:
 		var key any = im
-		if im.src != nil {
-			key = im.src
+		if im.src != nil && im.Raster == im.src.raster {
+			key = im.src // several images can show it
 		}
 		src, ok := r.images[key]
 		if !ok {
@@ -1100,13 +1124,19 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		}
 		gr := *f.Graph
 		gr.Region = gr.Region.Intersect(visUser)
-		if len(f.images) > 0 {
+		copied := false
+		for i, n := range gr.Nodes {
+			im, _ := n.Op.(fg.Image)
+			content, ok := im.Content.(imageNode)
+			if !ok {
+				continue
+			}
+			if !copied {
+				copied, gr.Nodes = true, slices.Clone(gr.Nodes)
+			}
 			// feImage content renders with this renderer, sharing its
 			// budgets.
-			gr.Nodes = append([]fg.Node(nil), gr.Nodes...)
-			for i, content := range f.images {
-				gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content) }}
-			}
+			gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content.Node) }}
 		}
 		// Work and live buffers are counted across nested feImage
 		// renderings too, so their limits bound them all together.

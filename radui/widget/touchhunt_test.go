@@ -845,3 +845,87 @@ func TestTouchRestInsideTabsAndRows(t *testing.T) {
 		}
 	})
 }
+
+// A list that a flick took to its end is still: the next tap picks. The
+// glide used to go on there for a second or more, and took the tap.
+func TestTouchTapAfterFlickToEnd(t *testing.T) {
+	var items []string
+	for i := range 30 {
+		items = append(items, fmt.Sprint("item ", i))
+	}
+	flick := func(r *Root, x, y, dx, dy float64) *fingers {
+		now := time.Now()
+		r.clock = func() time.Time { return now }
+		f := &fingers{r: r}
+		f.down_(1, x, y)
+		for i := 1.0; i <= 10; i++ {
+			now = now.Add(8 * time.Millisecond)
+			f.move(1, x+dx*i/10, y+dy*i/10)
+		}
+		f.up(1, x+dx, y+dy)
+		if r.touch.glide == nil {
+			t.Error("no glide")
+		}
+		for range 40 {
+			now = now.Add(16 * time.Millisecond)
+			r.runAnims(now)
+		}
+		if r.touch.glide != nil {
+			t.Error("still gliding at the end")
+		}
+		return f
+	}
+	t.Run("drop-down", func(t *testing.T) {
+		picked := -1
+		d := NewDropdown(items, 0, func(i int) { picked = i })
+		r, _ := newTestRoot(t, 300, 300, Column(d))
+		d.open()
+		r.Layout()
+		m := r.layers[0].Widget.(*menu)
+		x, y := pointIn(m, 0.5, 0.9)
+		f := flick(r, x, y, 0, -200)
+		if m.scroll != m.maxScroll() {
+			t.Fatalf("scrolled to %v of %v", m.scroll, m.maxScroll())
+		}
+		tapTouch(f, 2, x, y-100)
+		if picked < 0 {
+			t.Error("the tap picked nothing")
+		}
+	})
+	t.Run("suggestions", func(t *testing.T) {
+		e := NewTextField("")
+		e.Suggest = func(string, int) []Suggestion {
+			var s []Suggestion
+			for _, i := range items[:15] {
+				s = append(s, Suggestion{Text: i})
+			}
+			return s
+		}
+		r, _ := newTestRoot(t, 300, 400, Column(e))
+		e.Focus()
+		r.Handle(window.TextEvent{Text: "i"})
+		r.Layout()
+		p := r.layers[0].Widget.(*suggestPopup)
+		x, y := pointIn(p, 0.3, 0.9)
+		f := flick(r, x, y, 0, -180)
+		tapTouch(f, 2, x, y-100)
+		if e.Text() == "i" {
+			t.Error("the tap picked nothing")
+		}
+	})
+	t.Run("tab bar", func(t *testing.T) {
+		tb := NewTabBar()
+		for i := range 5 {
+			tb.Add(fmt.Sprint("Document number ", i))
+		}
+		picked := 0
+		tb.OnSelect = func(int) { picked++ }
+		r, _ := newTestRoot(t, 300, 100, Column(tb))
+		x, y := pointIn(tb, 0.9, 0.5)
+		f := flick(r, x, y, -200, 0)
+		tapTouch(f, 2, x-150, y)
+		if picked != 1 {
+			t.Errorf("the tap picked %d times", picked)
+		}
+	})
+}

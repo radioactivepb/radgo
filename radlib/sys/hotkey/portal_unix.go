@@ -30,8 +30,12 @@ type Binding struct {
 
 // Register asks for the hotkeys. On Linux the desktop may show a dialog
 // first, so this can take until the user answers; Bindings then lists
-// what was bound.
-func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error) {
+// what was bound. o may be nil.
+func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error) {
+	var parent string
+	if o != nil {
+		parent = o.Parent
+	}
 	list := make([]portal.Shortcut, 0, len(keys))
 	for _, k := range keys {
 		s := portal.Shortcut{ID: k.ID, Description: k.Description}
@@ -56,7 +60,7 @@ func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error) 
 		}
 		return nil, err
 	}
-	bound, err := gs.Bind(ctx, o.Parent, list)
+	bound, err := gs.Bind(ctx, parent, list)
 	if err != nil {
 		gs.Close()
 		p.Close()

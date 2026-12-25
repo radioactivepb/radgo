@@ -56,8 +56,9 @@ const (
 	controlKey = 0x1000
 )
 
-// Register registers the hotkeys with Carbon.
-func Register(ctx context.Context, o Options, keys ...Hotkey) (*Manager, error) {
+// Register registers the hotkeys with Carbon, which uses nothing of o; o
+// may be nil.
+func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error) {
 	if err := objc.Framework("Carbon"); err != nil {
 		return nil, ErrUnavailable
 	}

@@ -33,20 +33,19 @@ jobs:
           $n = 0
           function unused($file) { Get-Content $file | Where-Object { $_ -match ' call | WM_GETOBJECT ' } | ForEach-Object { $_ -replace '^\S+ pid \d+ ', '' } | Sort-Object -Unique }
           function stopAll { Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
-          function trimmed($lines) { $lines | ForEach-Object { $_ -replace ' pid \d+', '' -replace ' notification .*', ' notification' -replace '(props \[60001).*(role)', '$1..] $2' } }
           $env:ZZ_V = "advise"
-          "=================== appfirst: what Narrator asks around the drop"
-          $env:RADUI_UIA_LOG = "$PWD\drop.log"
-          ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|Narrator running|app started|subscribed' | ForEach-Object { "$_" }
-          stopAll
-          $lines = @(Get-Content $env:RADUI_UIA_LOG)
-          $add = 0; while ($add -lt $lines.Count -and $lines[$add] -notmatch 'advise added event 20024') { $add++ }
-          $end = $add; while ($end -lt $lines.Count -and $lines[$end] -notmatch 'advise removed event 20004 props \[30010') { $end++ }
-          "drop: $add to $end of $($lines.Count)"
-          trimmed $lines[([Math]::Max(0, $add - 250))..([Math]::Min($lines.Count - 1, $end + 120))]
-          "=================== spoken order, then to another toolkit's window and back"
-          $env:RADUI_UIA_LOG = "$PWD\via.log"
-          ./zzuiac.exe -narrator -viawpf | Select-String 'RESULT|scenario|typing|front' | ForEach-Object { "$_" }
-          trimmed @(Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise .* event (20035|20024|20015|20005) | notification ' })
-          stopAll
+          foreach ($a in @(@('-control'), @('-control', '-viawpf'), @('-control', '-appfirst'))) {
+            "=================== another toolkit's window, away and back: $a"
+            ./zzuiac.exe -narrator @a | Select-String 'RESULT|scenario|front|Narrator last' | ForEach-Object { "$_" }
+            Get-Process zzsr, Narrator, pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+          }
+          foreach ($a in @(@('-viawpf'), @())) {
+            "=================== radui, away and back, every call: $a"
+            $env:RADUI_UIA_LOG = "$PWD\all$($a.Count).log"
+            ./zzuiac.exe -narrator @a | Select-String 'RESULT|scenario|typing|front' | ForEach-Object { "$_" }
+            "--- calls"
+            Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -notmatch 'GetAttributeValue| text |get_ProviderOptions|get_HostRawElementProvider' } | ForEach-Object { $_ -replace ' pid ', ' ' -replace ' notification .*', ' notification' -replace '(props \[60001).*(role)', '$1..] $2' }
+            stopAll
+          }
           exit 0

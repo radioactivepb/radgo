@@ -259,6 +259,23 @@ func run(appFirst, narrator bool) error {
 	}
 	if control {
 		listen("control", hwnd)
+		exe, mode := `.\zzsr.exe`, "controls"
+		if viaWPF {
+			exe, mode = `control.ps1`, "quiet"
+		}
+		other, stop, err := start(exe, mode)
+		if err != nil {
+			return err
+		}
+		say("other window in front: %v", front(other))
+		time.Sleep(3 * time.Second)
+		say("back to the app, front %v", front(hwnd))
+		time.Sleep(3 * time.Second)
+		if narrator {
+			where("control after switch")
+		}
+		listen("control after switch", hwnd)
+		stop()
 		return nil
 	}
 	if newwin {

@@ -605,6 +605,12 @@ func TestOpen(t *testing.T) {
 	if _, err := Open(Options{Software: true, Name: "no such card"}); err == nil || !strings.Contains(err.Error(), "no such card") {
 		t.Errorf("Open = %v", err)
 	}
+	if d, err := Open(Options{Software: true}); err == nil {
+		d.Close()
+		if !hadCard.Load() {
+			t.Error("a card that opened isn't noted")
+		}
+	}
 	// What an error of Open means before and after a card has opened.
 	had := hadCard.Load()
 	defer hadCard.Store(had)

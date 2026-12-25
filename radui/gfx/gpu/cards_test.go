@@ -197,6 +197,7 @@ func TestDisplaysCardAway(t *testing.T) {
 	x := a.window(render.WindowOptions{})
 	kill(t, x.card.Device)
 	x.Close()
+	opened := a.slot().opened
 
 	real := openCard
 	defer func() { openCard = real }()
@@ -229,8 +230,8 @@ func TestDisplaysCardAway(t *testing.T) {
 		}
 		rested(a)
 	}
-	if n := a.d.opens(); n != 1 {
-		t.Errorf("counts as opened %d times", n)
+	if s := a.slot(); s.opens != 1 || s.opened != opened {
+		t.Errorf("counts as opened %d times, %v later", s.opens, s.opened.Sub(opened))
 	}
 	openCard = real
 	x = a.window(render.WindowOptions{}) // the card is back

@@ -3,14 +3,20 @@
 package remote_test
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
@@ -133,10 +139,27 @@ func (p *picture) check(t *testing.T, c byte) {
 	}
 }
 
-// The helper draws on the app's IOSurfaces, of all sizes.
+// ports returns how many Mach ports this process knows.
+func ports(t *testing.T) int {
+	t.Helper()
+	var names, types uintptr
+	var n, m uint32
+	self := uintptr(uint32(ffi.Deref(objc.Func("mach_task_self_"))))
+	if r := ffi.Call(objc.Func("mach_port_names"), self, uintptr(unsafe.Pointer(&names)), uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&types)), uintptr(unsafe.Pointer(&m))); uint32(r) != 0 {
+		t.Fatalf("mach_port_names: %#x", uint32(r))
+	}
+	return int(n)
+}
+
+// The helper draws on the app's IOSurfaces, of all sizes, and nothing of
+// them is left.
 func TestPictures(t *testing.T) {
 	d := open(t, "")
+	before := 0
 	for i := range 200 {
+		if i == 50 {
+			before = ports(t)
+		}
 		p, err := newPicture(d, 100+i, 300-i)
 		if err != nil {
 			t.Fatal(err)
@@ -152,6 +175,9 @@ func TestPictures(t *testing.T) {
 			p.check(t, byte(i)+c)
 		}
 		p.free()
+	}
+	if n := ports(t); n > before+20 {
+		t.Errorf("%d Mach ports after 200 pictures, %d after 50", n, before)
 	}
 	if _, err := d.NewShared(0, 10, 10); err == nil {
 		t.Error("NewShared without a surface")
@@ -213,6 +239,9 @@ func TestDriverFails(t *testing.T) {
 					time.Sleep(10 * time.Millisecond)
 				}
 				err, took, limit = d.Err(), time.Since(begin), 7*time.Second
+			} else if errors.Is(err, device.ErrBusy) { // a slow machine
+				<-d.Lost()
+				err, limit = d.Err(), 10*time.Second
 			}
 			if !errors.Is(err, remote.ErrEnded) || took > limit {
 				t.Errorf("after %v: %v", took, err)
@@ -241,6 +270,58 @@ func TestDriverFails(t *testing.T) {
 	time.Sleep(time.Second)
 	if n := reports(t) - before; n > 0 {
 		t.Errorf("macOS wrote %d crash reports", n)
+	}
+}
+
+// No helper is left when the app is killed, not even one with a driver that
+// hangs.
+func TestAppKilled(t *testing.T) {
+	const variable = "RADGO_TEST_KILLED_APP"
+	if how := os.Getenv(variable); how != "" { // this is the app
+		d := open(t, strings.TrimSuffix(how, "-"))
+		p, err := newPicture(d, 100, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range byte(3) {
+			if _, err := p.fill(d, i); err != nil && !errors.Is(err, device.ErrBusy) {
+				t.Fatal(err)
+			}
+		}
+		fmt.Println("ready")
+		time.Sleep(time.Hour)
+	}
+	open(t, "").Close() // or there is nothing to test
+	for _, how := range []string{"-", "hang"} {
+		app := exec.Command(os.Args[0], "-test.run=^TestAppKilled$")
+		app.Env = append(os.Environ(), variable+"="+how)
+		out, err := app.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Start(); err != nil {
+			t.Fatal(err)
+		}
+		line, err := bufio.NewReader(out).ReadString('\n')
+		children, _ := exec.Command("pgrep", "-P", strconv.Itoa(app.Process.Pid)).Output()
+		_ = app.Process.Kill()
+		begin := time.Now()
+		_ = app.Wait()
+		if line != "ready\n" {
+			t.Fatalf("%s: the app says %q, %v", how, line, err)
+		}
+		helper, err := strconv.Atoi(strings.TrimSpace(string(children)))
+		if err != nil {
+			t.Fatalf("%s: the app's children: %q", how, children)
+		}
+		for syscall.Kill(helper, 0) == nil {
+			if time.Since(begin) > 5*time.Second {
+				_ = syscall.Kill(helper, syscall.SIGKILL)
+				t.Fatalf("%s: the helper is left", how)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Logf("%s: the helper ended %v after the app", how, time.Since(begin).Round(time.Millisecond))
 	}
 }
 

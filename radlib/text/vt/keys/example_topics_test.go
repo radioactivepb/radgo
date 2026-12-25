@@ -29,7 +29,7 @@ func ExampleEncodeMouse() {
 
 // The kitty keyboard protocol, with the disambiguate flag.
 func ExampleEncodeKitty() {
-	k := keys.KittyKey(keys.KeyEsc, keys.Mods{})
+	k := keys.KittyKey(keys.KeyEscape, keys.Mods{})
 	out, ok := keys.EncodeKitty(k, keys.KittyDisambiguate)
 	fmt.Printf("%q %v\n", out, ok)
 	// Output:

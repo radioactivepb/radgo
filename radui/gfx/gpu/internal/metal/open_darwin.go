@@ -18,6 +18,8 @@ import (
 type Options struct {
 	// Name, if not empty, must be part of the card's name.
 	Name string
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with the Mac's graphics card. It is a [device.Device].
@@ -93,6 +95,7 @@ func (d *Device) open(o Options) error {
 		Name: d.card.Send("name").GoString(),
 		// As all cards of Apple silicon have it.
 		MaxTexture: 16384, DualSource: true,
+		NoHelper: o.NoHelper,
 	}
 	if !strings.Contains(d.info.Name, o.Name) {
 		return fmt.Errorf("%s is not the card %q", d.info.Name, o.Name)

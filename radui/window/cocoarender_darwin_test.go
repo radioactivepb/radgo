@@ -108,11 +108,11 @@ type cocoaFakeDisplay struct {
 	closes  int
 }
 
-func (d *cocoaFakeDisplay) Card() string {
+func (d *cocoaFakeDisplay) Card() render.Card {
 	if d.r.opening {
-		return ""
+		return render.Card{}
 	}
-	return "fake card"
+	return render.Card{Name: "fake card"}
 }
 
 func (d *cocoaFakeDisplay) Close() {

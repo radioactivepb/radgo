@@ -219,10 +219,15 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	if n := a.d.opens(); n != 3 {
 		t.Errorf("opened %d times", n)
 	}
+	for a.d.opens() <= reopenings {
+		kill(t, x.card.Device)
+		x.Close()
+		x = a.window(render.WindowOptions{})
+	}
 	kill(t, x.card.Device)
 	x.Close()
 	if w, err := a.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
-		t.Errorf("NewWindow = %v, %v after three losses", w, err)
+		t.Errorf("NewWindow = %v, %v after too many losses", w, err)
 	}
 	b.d.Close()
 }

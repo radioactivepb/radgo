@@ -79,6 +79,35 @@ func TestShrink(t *testing.T) {
 	}
 }
 
+// Several large frames under way at once and then one at a time: all of them
+// give their memory back, not only the one that is used again.
+func TestShrinkResting(t *testing.T) {
+	d := open(t)
+	var large []*device.Frame
+	for range 3 {
+		f := devicetest.Frame(t, d)
+		f.Texels.Append(9 << 20)
+		large = append(large, f)
+	}
+	for _, f := range large {
+		devicetest.Submit(t, d, f)
+	}
+	for range 200 {
+		if !devicetest.Submit(t, d, devicetest.Frame(t, d)).Wait(10 * time.Second) {
+			t.Fatal("a frame takes too long")
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := 0
+	for _, f := range d.free {
+		held += f.held()
+	}
+	if held > 4<<20 {
+		t.Errorf("%d MB are still held after 200 small frames", held>>20)
+	}
+}
+
 // Memory of textures goes back when the card is done with them, and is used
 // for the next ones, whose pixels are what the frame draws all the same.
 func TestTextureMemory(t *testing.T) {

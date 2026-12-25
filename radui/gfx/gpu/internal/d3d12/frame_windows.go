@@ -199,7 +199,7 @@ func (f *frame) recycle() {
 	}
 	const large, often = 4 << 20, 100
 	need := f.f.Instances.Len() + f.f.Paints.Len() + f.f.Texels.Len()
-	have := f.f.Instances.Cap() + f.f.Paints.Cap() + f.f.Texels.Cap() + len(f.texels.mem)
+	have := f.held()
 	if need > have/16 {
 		f.small = 0
 	} else {
@@ -214,7 +214,20 @@ func (f *frame) recycle() {
 		f.old[i].release()
 	}
 	f.old = f.old[:0]
+	// The frame that came back last is used first, so those below it may rest
+	// for good. This use counts for them too.
+	for _, r := range f.d.free {
+		if r.small++; r.small > often && r.held() > large {
+			r.small = 0
+			r.empty()
+		}
+	}
 	f.d.free = append(f.d.free, f)
+}
+
+// held returns the bytes of memory that the frame keeps for its next use.
+func (f *frame) held() int {
+	return f.f.Instances.Cap() + f.f.Paints.Cap() + f.f.Texels.Cap() + len(f.texels.mem)
 }
 
 // empty gives the memory of the streams back.

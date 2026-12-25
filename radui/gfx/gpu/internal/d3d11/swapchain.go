@@ -31,6 +31,7 @@ type Chain struct {
 	missed bool // the window doesn't have what the buffer has
 	dirty  []rect
 	params presentParameters
+	gone   chan struct{} // closed by Close
 }
 
 // NewChain makes what shows frames in a window, which may be another
@@ -46,6 +47,10 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, _ func()) (device.Wind
 func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	d.life.RLock()
 	defer d.life.RUnlock()
+	// Other windows' frames use the immediate context meanwhile, and most of
+	// DXGI may not be used beside it.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
@@ -62,7 +67,7 @@ func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 		Width: uint32(size.X), Height: uint32(size.Y), Format: formatBGRA8, Samples: 1,
 		Usage: usageBackBuffer, Buffers: 1, Effect: swapEffectSequential,
 	}
-	c := &Chain{d: d, size: size}
+	c := &Chain{d: d, size: size, gone: make(chan struct{})}
 	err := factory.try("CreateSwapChainForHwnd", factoryCreateSwapChainForHwnd, uintptr(d.dev), uintptr(hwnd),
 		uintptr(unsafe.Pointer(&desc)), 0, 0, uintptr(unsafe.Pointer(&c.chain)))
 	if err != nil {
@@ -73,7 +78,7 @@ func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	// this fails there.
 	_ = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
 	if err = c.buffer(); err != nil {
-		c.Close()
+		c.chain.release() // Close would take d.mu again
 		return nil, d.lost(err)
 	}
 	return c, nil
@@ -216,4 +221,8 @@ func (c *Chain) Close() {
 	}
 	c.chain.release()
 	c.chain = 0
+	close(c.gone)
 }
+
+// Gone is closed by Close.
+func (c *Chain) Gone() <-chan struct{} { return c.gone }

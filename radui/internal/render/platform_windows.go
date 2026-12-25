@@ -16,8 +16,8 @@ type Display interface {
 	// while the graphics card is being opened, which goes on in the
 	// background.
 	NewWindow(hwnd uintptr, o WindowOptions) (WindowsWindow, error)
-	// Card returns the graphics card's name once it is known.
-	Card() string
+	// Card tells of the graphics card once it is known.
+	Card() Card
 	Close()
 }
 
@@ -32,4 +32,9 @@ type WindowsWindow interface {
 	Missed() bool
 	// Finish waits until the last frame has come to the window.
 	Finish(timeout time.Duration) error
+	// Gone returns a channel that is closed after Close, once the driver has
+	// let go of the window. The display's wake function is called if that
+	// comes later than Close. Until then GDI would wait for the driver, which
+	// may hang.
+	Gone() <-chan struct{}
 }

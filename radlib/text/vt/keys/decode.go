@@ -12,8 +12,8 @@ import (
 // Ctrl or Alt), Paste or Truncated is set (bracketed paste), or Reply is
 // set (an answer to a query).
 type Input struct {
-	// Key is a Key... evdev constant, or 0.
-	Key uint32
+	// Key is one of the Key... constants, or 0.
+	Key Code
 	// Rune is the character typed, or for Ctrl and Alt combinations the
 	// character held with them: Ctrl+A is Rune 'a' with Mods.Ctrl.
 	Rune rune
@@ -147,7 +147,7 @@ func (d *Decoder) Feed(p []byte, emit func(Input)) {
 }
 
 // Flush decodes what is pending as if no more bytes will follow it: an
-// ESC alone becomes KeyEsc, ESC and one character become Alt with that
+// ESC alone becomes KeyEscape, ESC and one character become Alt with that
 // character, and an incomplete sequence or character is dropped or
 // replaced with U+FFFD. A paste in progress stays pending.
 func (d *Decoder) Flush(emit func(Input)) {
@@ -163,7 +163,7 @@ func (d *Decoder) Flush(emit func(Input)) {
 			return
 		}
 		d.discardS, d.heldESC, d.buf = false, false, nil
-		emit(Input{Key: KeyEsc})
+		emit(Input{Key: KeyEscape})
 		return
 	}
 	p := d.buf
@@ -277,7 +277,7 @@ func control(c byte) Input {
 func (d *Decoder) escape(p []byte, emit func(Input), final bool) int {
 	if len(p) == 1 {
 		if final {
-			emit(Input{Key: KeyEsc})
+			emit(Input{Key: KeyEscape})
 			return 1
 		}
 		return 0
@@ -323,7 +323,7 @@ func (d *Decoder) escape(p []byte, emit func(Input), final bool) int {
 		}
 		return 0
 	case 0x1b:
-		emit(Input{Key: KeyEsc})
+		emit(Input{Key: KeyEscape})
 		return 1
 	}
 	// Alt with a character or control.
@@ -348,12 +348,12 @@ func (d *Decoder) escape(p []byte, emit func(Input), final bool) int {
 	return 1 + n
 }
 
-var ss3Keys = map[byte]uint32{
+var ss3Keys = map[byte]Code{
 	'A': KeyUp, 'B': KeyDown, 'C': KeyRight, 'D': KeyLeft, 'H': KeyHome, 'F': KeyEnd,
 	'P': KeyF1, 'Q': KeyF1 + 1, 'R': KeyF1 + 2, 'S': KeyF1 + 3, 'M': KeyKPEnter,
 }
 
-var tildeKeys = map[int]uint32{
+var tildeKeys = map[int]Code{
 	1: KeyHome, 2: KeyInsert, 3: KeyDelete, 4: KeyEnd, 5: KeyPageUp, 6: KeyPageDown, 7: KeyHome, 8: KeyEnd,
 	15: KeyF1 + 4, 17: KeyF1 + 5, 18: KeyF1 + 6, 19: KeyF1 + 7, 20: KeyF1 + 8, 21: KeyF10,
 	23: KeyF11, 24: KeyF12,
@@ -460,7 +460,7 @@ func codeKey(c int, m Mods, emit func(Input)) {
 	case 9:
 		emit(Input{Key: KeyTab, Mods: m})
 	case 27:
-		emit(Input{Key: KeyEsc, Mods: m})
+		emit(Input{Key: KeyEscape, Mods: m})
 	case 127:
 		emit(Input{Key: KeyBackspace, Mods: m})
 	default:

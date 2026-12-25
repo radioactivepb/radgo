@@ -315,7 +315,8 @@ type ArcOptions struct {
 	// means 4.
 	MinSegments int
 	// Tolerance is the distance at which two points are the same, in
-	// drawing units; a run that closes within it becomes a full circle.
+	// drawing units; a run that goes round and closes within it becomes a
+	// full circle.
 	// Zero or negative means 0.01.
 	Tolerance float64
 	// AbsDeviation, when positive, is a deviation in drawing units that
@@ -346,8 +347,8 @@ const DefaultMaxArcSegments = 128
 //
 // The pieces run in order from pts[0] to the last point, each starting
 // where the previous one ends: P0 of an arc is its first vertex and P1
-// its last, and a run that closes within opt.Tolerance becomes one full
-// circle. Zero-length segments are dropped, so fewer than two distinct
+// its last, and a run that goes round and closes within opt.Tolerance
+// becomes one full circle. Zero-length segments are dropped, so fewer than two distinct
 // points give no pieces. The result is a new slice; pts is neither
 // modified nor kept.
 func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []Piece {
@@ -397,6 +398,7 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 			ok := true
 			var sgn float64
 			var tmin, tmax float64 = math.Inf(1), 0
+			round := 0.0 // how far the run has turned, up to its last vertex
 			checked := i + 1
 			for j := i + minSegs; j < n && j-i <= o.MaxArcSegments; j++ {
 				for k := checked; ok && k < j; k++ {
@@ -412,6 +414,7 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 						ok = false
 						break
 					}
+					round += math.Abs(t)
 					tmin = math.Min(tmin, math.Abs(t))
 					tmax = math.Max(tmax, math.Abs(t))
 				}
@@ -448,7 +451,10 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 				}
 				best = j
 				bestArc = arcFromPoints(pts[i], mid, pts[j], c, r, st)
-				if pts[j].Dist(pts[i]) < tol && j-i >= minSegs { // closed circle
+				// Closed: the ends meet after going round, which turns by more
+				// than a half even with three sides. A run that is no longer
+				// than tol is a piece of an arc.
+				if pts[j].Dist(pts[i]) < tol && round > math.Pi {
 					bestArc.P1 = bestArc.P0
 					if bestArc.Sweep > 0 {
 						bestArc.Sweep = 2 * math.Pi

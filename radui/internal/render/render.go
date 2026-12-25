@@ -40,6 +40,12 @@ var ErrUnsupported = errors.New("the renderer can't draw this window")
 // later will do.
 var ErrBusy = errors.New("the graphics card is busy")
 
+// Card is what a display knows of its graphics card.
+type Card struct {
+	Name     string
+	NoHelper error // why the driver runs in the app and not in a helper
+}
+
 // WindowOptions say how a window is shown.
 type WindowOptions struct {
 	Translucent bool // the content may be see-through

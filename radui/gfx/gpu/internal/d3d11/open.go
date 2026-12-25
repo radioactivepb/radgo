@@ -30,6 +30,8 @@ type Options struct {
 	// Adapter, if not zero, is the IDXGIAdapter of the card to open. The
 	// other options but Log have no meaning then.
 	Adapter uintptr
+	// NoHelper is for [device.Info].
+	NoHelper error
 }
 
 // Device draws with one graphics card. It is a [device.Device].
@@ -93,7 +95,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}
-	d := &Device{blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	err = d.open(o)

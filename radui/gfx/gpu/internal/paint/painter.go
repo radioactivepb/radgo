@@ -3,6 +3,7 @@ package paint
 import (
 	"cmp"
 	"encoding/binary"
+	"errors"
 	"hash/maphash"
 	"image"
 	"maps"
@@ -231,7 +232,7 @@ func (p *Painter) evict(shadows bool, size int) {
 // no open frame uses.
 func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
 	t, err := p.dev.NewTexture(f, w, h, target)
-	if err == nil || p.dev.Err() != nil {
+	if err == nil || errors.Is(err, device.ErrBusy) || p.dev.Err() != nil {
 		return t, err
 	}
 	p.freeSpares(p.clock + 1)

@@ -604,6 +604,20 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 	}
 	l.Select(sel)
 	cp.moved, l.accPointed = false, false // typing goes on in the text
+	c.sizeCompletions()
+	l.Invalidate()
+	return true
+}
+
+// sizeCompletions sizes the list's rows and the list for the items it
+// shows and the font they are drawn in.
+func (c *CodeEditor) sizeCompletions() {
+	cp := c.comp
+	if cp == nil || c.Theme() == nil {
+		return
+	}
+	l := cp.list
+	l.RowHeight = c.lineH() + 6
 	h := float64(min(len(cp.hits), codeCompRows)) * l.RowHeight
 	cols := 16
 	for _, i := range cp.hits[:min(len(cp.hits), codeCompWidthN)] {
@@ -618,9 +632,10 @@ func (c *CodeEditor) refilterCompletions(force bool) bool {
 	if l.MinW != w || l.MinH != h {
 		l.MinW, l.MaxW, l.MinH, l.MaxH = w, w, h, h
 		l.Relayout()
+		// The highlighted row stays in the view the list is getting.
+		l.s.view, l.s.content = Size{w, h}, Size{w, float64(len(cp.hits)) * l.RowHeight}
+		l.ScrollToRow(l.SelectedIndex())
 	}
-	l.Invalidate()
-	return true
 }
 
 // placeCompletions puts the list under the start of the word.

@@ -651,6 +651,7 @@ func (c *CodeEditor) ThemeChanged() {
 	c.rows, c.pool, c.rowFace, c.chunks, c.laidOut = nil, nil, nil, nil, nil
 	c.digits = [10]*text.Layout{}
 	c.ellipsis = nil
+	c.sizeCompletions() // an open list's rows are as tall as the lines
 }
 
 // --- text helpers ---

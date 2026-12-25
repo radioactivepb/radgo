@@ -30,29 +30,32 @@ func Pattern(flags, query string) string { return flags + head + query + tail }
 
 // matcher is a marked regexp without its \b.
 type matcher struct {
-	src           string
 	first         *regexp.Regexp // leftmost-first, as the pattern
 	longest       *regexp.Regexp
 	startAnchored bool // ^ or \A: a match is only looked for from the start
 }
 
-// last is the matcher made last: a search asks for the same one for
-// every line.
+// cache holds the matchers in use, by pattern: a search asks for the
+// same one for every line. It is emptied when full, as each letter typed
+// into a find field makes a pattern.
 var (
-	mu   sync.Mutex
-	last *matcher
+	mu    sync.Mutex
+	cache = map[string]*matcher{}
 )
 
-// matcherFor returns re's matcher, or nil when re is not marked.
-func matcherFor(re *regexp.Regexp) *matcher {
+const cacheSize = 16
+
+// wide returns re's matcher for a line it must search itself: nil when
+// re is not marked, or for an ASCII line, where \b is right.
+func wide(re *regexp.Regexp, line []byte) *matcher {
 	src := re.String()
-	if !strings.HasSuffix(src, tail) {
+	if !strings.HasSuffix(src, tail) || ascii(line) {
 		return nil
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if last != nil && last.src == src {
-		return last
+	if m := cache[src]; m != nil {
+		return m
 	}
 	flags, query, ok := strings.Cut(strings.TrimSuffix(src, tail), head)
 	if !ok {
@@ -65,11 +68,14 @@ func matcherFor(re *regexp.Regexp) *matcher {
 	}
 	longest := regexp.MustCompile(bare)
 	longest.Longest()
-	m := &matcher{src: src, first: first, longest: longest}
+	m := &matcher{first: first, longest: longest}
 	if tree, err := syntax.Parse(bare, syntax.Perl); err == nil {
 		m.startAnchored = anchored(tree)
 	}
-	last = m
+	if len(cache) >= cacheSize {
+		clear(cache)
+	}
+	cache[src] = m
 	return m
 }
 
@@ -97,7 +103,7 @@ func ascii(line []byte) bool {
 // Match reports whether re may match in line, for skipping lines without
 // a match quickly.
 func Match(re *regexp.Regexp, line []byte) bool {
-	if m := matcherFor(re); m != nil && !ascii(line) {
+	if m := wide(re, line); m != nil {
 		re = m.first
 	}
 	if lit, whole := re.LiteralPrefix(); whole {
@@ -109,7 +115,7 @@ func Match(re *regexp.Regexp, line []byte) bool {
 // All is re.FindAllIndex(line, n) with whole words in any script for a
 // marked re.
 func All(re *regexp.Regexp, line []byte, n int) [][]int {
-	if m := matcherFor(re); m != nil && !ascii(line) {
+	if m := wide(re, line); m != nil {
 		out := m.all(line, n)
 		for i := range out {
 			out[i] = out[i][:2]
@@ -122,7 +128,7 @@ func All(re *regexp.Regexp, line []byte, n int) [][]int {
 // AllSubmatch is re.FindAllSubmatchIndex(line, -1) likewise. re.Expand
 // takes the matches.
 func AllSubmatch(re *regexp.Regexp, line []byte) [][]int {
-	if m := matcherFor(re); m != nil && !ascii(line) {
+	if m := wide(re, line); m != nil {
 		return m.all(line, -1)
 	}
 	return re.FindAllSubmatchIndex(line, -1)

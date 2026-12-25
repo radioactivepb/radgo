@@ -31,9 +31,28 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
+          function stopAll { Get-Process zzsr, zz436, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
+          function calls($file) { Get-Content $file | Where-Object { $_ -match ' call | WM_GETOBJECT ' } | ForEach-Object { $_ -replace '^\S+ pid \d+ ', '' } | Sort-Object -Unique }
+          $env:ZZ_V = "calls"
+          foreach ($o in @('-appfirst', '-appfirst=false')) {
+            "=================== calls $o"
+            $env:RADUI_UIA_LOG = "$PWD\calls$o.log"
+            ./zzuiac.exe -narrator $o | Select-String 'RESULT|scenario' | ForEach-Object { "$_" }
+            stopAll
+          }
+          "=================== only in one order (<= silent order, => spoken order)"
+          Compare-Object (calls "$PWD\calls-appfirst.log") (calls "$PWD\calls-appfirst=false.log") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+          "=================== both"
+          (calls "$PWD\calls-appfirst.log").Count
+          $env:ZZ_V = "base"
+          "=================== scoped"
+          $env:RADUI_UIA_LOG = "$PWD\scoped.log"
+          ./zzuiac.exe -narrator -appfirst -scoped | Select-String 'RESULT|scenario|ElementFromHandle|scoped' | ForEach-Object { "$_" }
+          stopAll
           $env:ZZ_V = "text"
           $env:RADUI_UIA_LOG = "$PWD\uia-text.log"
-          ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT|scenario|front|Narrator last' | ForEach-Object { "$_" }
+          "=================== pictures"
+          ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT|scenario|front' | ForEach-Object { "$_" }
           "--- calls"
-          Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' text ' } | Select-Object -Last 1500
+          Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' text ' -and $_ -notmatch 'GetAttributeValue|GetBoundingRectangles' } | Select-Object -Last 2500
           exit 0

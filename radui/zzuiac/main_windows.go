@@ -127,7 +127,7 @@ func subscribe() error {
 			ready <- fmt.Errorf("GetRootElement: %#x", hr)
 			return
 		}
-		notify := newHandler(iidNotification, func(_, sender, kind, processing, text, activity uintptr) uintptr {
+		notify = newHandler(iidNotification, func(_, sender, kind, processing, text, activity uintptr) uintptr {
 			d := describe(sender)
 			say("client: notification %q from %s", bstr(text), d)
 			mu.Lock()
@@ -135,9 +135,11 @@ func subscribe() error {
 			mu.Unlock()
 			return 0
 		})
-		if hr := call(auto, 68, root, 7, 0, notify); hr != 0 {
-			ready <- fmt.Errorf("AddNotificationEventHandler: %#x", hr)
-			return
+		if !scoped {
+			if hr := call(auto, 68, root, 7, 0, notify); hr != 0 {
+				ready <- fmt.Errorf("AddNotificationEventHandler: %#x", hr)
+				return
+			}
 		}
 		focus := newHandler(iidFocusChanged, func(_, sender uintptr) uintptr {
 			say("client: focus event %s", describe(sender))
@@ -259,6 +261,9 @@ func run(appFirst, narrator bool) error {
 		listen("control", hwnd)
 		return nil
 	}
+	if scoped {
+		scope(hwnd)
+	}
 	if reshow {
 		const swHide, swShow = 0, 5
 		showWindow.Call(hwnd, swHide)
@@ -291,7 +296,25 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
-var control, reshow bool
+var control, reshow, scoped bool
+
+var notify uintptr
+
+// scope subscribes to notifications under the window's own element.
+func scope(hwnd uintptr) {
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		coInitializeEx.Call(0, 0)
+		var el uintptr
+		hr := call(auto, 6, hwnd, uintptr(unsafe.Pointer(&el)))
+		say("ElementFromHandle: %#x %s", hr, describe(el))
+		say("scoped AddNotificationEventHandler: %#x", call(auto, 68, el, 7, 0, notify))
+		close(done)
+		select {}
+	}()
+	<-done
+}
 
 var pictures string
 
@@ -365,6 +388,7 @@ func main() {
 	flag.BoolVar(&control, "control", false, "watch control.ps1, a WPF window, instead")
 	flag.StringVar(&pictures, "pictures", "", "walk two pictures in edge or radgo instead")
 	flag.BoolVar(&reshow, "reshow", false, "hide and show the window once the client is there")
+	flag.BoolVar(&scoped, "scoped", false, "listen under the window's element only, once it is there")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

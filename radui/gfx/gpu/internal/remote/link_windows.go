@@ -26,8 +26,11 @@ type link struct {
 }
 
 func prepare(c *exec.Cmd) (*link, error) {
-	const noWindow = 0x08000000 // an app without a console would get one
-	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: noWindow}
+	// If the app is a program for the console, so is the helper, but it shall
+	// neither show a console nor use the app's. CREATE_NO_WINDOW would give it
+	// a hidden one, which is a process more.
+	const detached = 0x8
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detached}
 	return &link{}, nil
 }
 

@@ -19,7 +19,7 @@ type richAccess struct {
 	// gone are the links whose start an edit replaced: a link to the
 	// same target that turns up again takes its node back, so that
 	// Replace All, autoformat and Undo keep the links they only moved.
-	gone []axLink
+	gone axGone
 	next int // the next key
 
 	// runs and spans are built once for each revision of the text.
@@ -51,6 +51,52 @@ type axImage = weak.Pointer[InlineImage]
 // maxGone bounds the links remembered after an edit took them away.
 const maxGone = 1 << 16
 
+// axGone is the keys of links taken away, by target. A target that
+// cannot be compared cannot be found again and is not kept.
+type axGone struct {
+	keys map[any][]int // the last one goes back first
+	n    int
+}
+
+// add keeps links, in order; past maxGone the older ones are forgotten.
+func (g *axGone) add(links []axLink) {
+	links = links[:min(len(links), maxGone)]
+	if g.keys == nil || g.n+len(links) > maxGone {
+		g.keys, g.n = map[any][]int{}, 0
+	}
+	// Backwards, so that links to one target go back in order.
+	for i := len(links) - 1; i >= 0; i-- {
+		g.put(links[i])
+	}
+}
+
+func (g *axGone) put(l axLink) {
+	defer func() { _ = recover() }() // an uncomparable target
+	g.keys[l.target] = append(g.keys[l.target], l.key)
+	g.n++
+}
+
+// take returns the key of a link to target that was taken away.
+func (g *axGone) take(target any) (key int, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	s := g.keys[target]
+	if len(s) == 0 {
+		return 0, false
+	}
+	key = s[len(s)-1]
+	if len(s) == 1 {
+		delete(g.keys, target)
+	} else {
+		g.keys[target] = s[:len(s)-1]
+	}
+	g.n--
+	return key, true
+}
+
 // axSpan is one link: its text, its node's key and its target.
 type axSpan struct {
 	start, end, key int
@@ -74,7 +120,7 @@ func (ax *richAccess) shift(a, b, n int) {
 	}
 	ax.links = out
 	if len(gone) > 0 {
-		ax.gone = append(gone, ax.gone[:min(len(ax.gone), max(0, maxGone-len(gone)))]...)
+		ax.gone.add(gone)
 	}
 }
 
@@ -89,13 +135,12 @@ func (ax *richAccess) key(at int, target any) int {
 			ax.links[i].target = target
 			return ax.links[i].key
 		}
-		ax.gone = slices.Insert(ax.gone[:min(len(ax.gone), maxGone-1)], 0, ax.links[i])
+		ax.gone.add(ax.links[i : i+1])
 		ax.links = slices.Delete(ax.links, i, i+1)
 	}
 	l := axLink{at, ax.next, target}
-	if k := slices.IndexFunc(ax.gone, func(g axLink) bool { return linkEq(g.target, target) }); k >= 0 {
-		l.key = ax.gone[k].key
-		ax.gone = slices.Delete(ax.gone, k, k+1)
+	if key, ok := ax.gone.take(target); ok {
+		l.key = key
 	} else {
 		ax.next++
 	}

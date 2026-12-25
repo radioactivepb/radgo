@@ -44,8 +44,6 @@ var groupNames = sync.OnceValue(func() map[string][]string {
 // uses de, zh-TW uses zh-Hant, nb uses no. English locales give g.Name()
 // and true. The "Component" group has no other names. NameIn is safe for
 // concurrent use.
-//
-// Experimental: new in 0.4.
 func (g *Group) NameIn(tag string) (name string, ok bool) {
 	names := groupNames()
 	loc := emojiloc.Resolve(tag, func(loc string) bool {

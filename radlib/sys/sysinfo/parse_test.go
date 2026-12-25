@@ -101,6 +101,39 @@ func TestSysinfoCPUInfo(t *testing.T) {
 	}
 }
 
+// TestSysinfoCPUTopology: POWER's cpuinfo has no core numbers and
+// s390x's no lines this parser counts.
+func TestSysinfoCPUTopology(t *testing.T) {
+	// Two cores of four threads each.
+	fsys := fstest.MapFS{"sys/devices/system/cpu/cpufreq/x": sysinfoFile(""), "sys/devices/system/cpu/cpuidle/x": sysinfoFile("")}
+	stat := "cpu  1 1 1 1\n"
+	ppc := ""
+	for i := range 8 {
+		n := string(rune('0' + i))
+		fsys["sys/devices/system/cpu/cpu"+n+"/topology/thread_siblings_list"] = sysinfoFile([]string{"0-3\n", "4-7\n"}[i/4])
+		ppc += "processor\t: " + n + "\ncpu\t\t: POWER9\n\n"
+		stat += "cpu" + n + " 1 1 1 1\n"
+	}
+	want := CPU{Cores: 2, Threads: 8}
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("ppc64le: %+v", c)
+	}
+	s390 := "vendor_id       : IBM/S390\n# processors    : 8\nprocessor 0: version = FF\nprocessor 1: version = FF\n"
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(s390)), []byte(stat)); c != want {
+		t.Errorf("s390x: %+v", c)
+	}
+	// No sysfs, or one that does not describe every processor: cpuinfo's
+	// answer stands.
+	want = CPU{Cores: 8, Threads: 8}
+	if c := linuxCPU(fstest.MapFS{}, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("no sysfs: %+v", c)
+	}
+	delete(fsys, "sys/devices/system/cpu/cpu7/topology/thread_siblings_list")
+	if c := linuxCPU(fsys, parseCPUInfo([]byte(ppc)), []byte(stat)); c != want {
+		t.Errorf("partial sysfs: %+v", c)
+	}
+}
+
 func TestSysinfoStat(t *testing.T) {
 	total, per, err := parseStat([]byte(`cpu  100 10 50 800 20 5 5 10 0 0
 cpu0 50 5 25 400 10 3 2 5 0 0

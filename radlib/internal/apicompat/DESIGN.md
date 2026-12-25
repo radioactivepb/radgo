@@ -36,11 +36,16 @@ gaps. This file records the choices behind it (2026-12-09).
   instantiated members resolve to their own declaration. The mark pattern is
   looser than the "line starts with" rule of new marks because released
   tags, which are the old tree, cannot be edited. For the same reason a mark
-  heading a run of lines covers the run: radui/window's cursor constants,
-  widget.PointerEvent.Momentum and window.DragEndEvent.ScreenKnown are
-  released that way, and explicit marks added later would read as demotions.
-  Demotion is a failing break, so a run that swallows a promised neighbour
-  in a new tree is caught.
+  heading a run of lines covers the run: released names are written that way
+  (radui/window's cursor constants and DragEndEvent.ScreenKnown,
+  widget.PointerEvent.Momentum, and groups in cad/dwg, the LSP server and
+  MPRIS), and explicit marks added later would read as demotions. Demotion
+  is a failing break, so a run that swallows a released neighbour in a new
+  tree is caught; a new neighbour is printed as a note.
+- A type's mark is applied where the member is listed under that type, never
+  by the position of the member's declaration: aliases and embedding share
+  declarations, and a mark on an unexported type would take promised names
+  with it.
 - New names fail until listed, in a file (api-new.txt) rather than a flag or
   a comment in the source: adding to the promise shows up in a diff, and the
   file is merged by union, so branches that both add lines do not collide.

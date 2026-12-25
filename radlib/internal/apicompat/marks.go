@@ -30,7 +30,8 @@ func hasMark(groups ...*ast.CommentGroup) bool {
 }
 
 // collectMarks records in m the positions of the names that files (the
-// files of one package) mark. A position is that of the declaring
+// files of one package) mark, and in block those of them that are marked
+// only by the line heading their block. A position is that of the declaring
 // identifier, which types.Object.Pos returns, so a promoted or
 // instantiated member is found by its own declaration.
 //
@@ -39,11 +40,18 @@ func hasMark(groups ...*ast.CommentGroup) bool {
 // method, heads a run: it covers that line and the lines below it that have
 // no doc comment and no blank line in between (the cursor constants of
 // radui/window are written so). A trailing comment covers its line only.
-// The mark of a type covers its fields, interface methods and methods.
-// Constants of a marked type are handled where types are known
-// (extractAPI). Functions are not covered by any type's mark.
-func collectMarks(fset *token.FileSet, m map[token.Pos]bool, files []*ast.File) {
-	types := map[string]bool{} // marked type names
+//
+// What the mark of a type covers is not recorded here: a member's position
+// is shared by every type that has the member (an alias, a promotion), and
+// only the listing under the marked type itself is outside the promise
+// (extractAPI).
+func collectMarks(fset *token.FileSet, m, block map[token.Pos]bool, files []*ast.File) {
+	mark := func(n *ast.Ident, own, byHead bool) {
+		if own || byHead {
+			m[n.Pos()] = true
+			block[n.Pos()] = !own
+		}
+	}
 	for _, f := range files {
 		for _, d := range f.Decls {
 			switch d := d.(type) {
@@ -53,34 +61,18 @@ func collectMarks(fset *token.FileSet, m map[token.Pos]bool, files []*ast.File) 
 				for _, s := range d.Specs {
 					switch s := s.(type) {
 					case *ast.ValueSpec:
-						if values.covers(s, s.Doc) || group || hasMark(s.Comment) {
-							for _, n := range s.Names {
-								m[n.Pos()] = true
-							}
+						run, byHead := values.covers(s, s.Doc)
+						own := group || hasMark(s.Comment) || run && !byHead
+						for _, n := range s.Names {
+							mark(n, own, byHead)
 						}
 					case *ast.TypeSpec:
-						marked := group || hasMark(s.Doc, s.Comment)
-						if marked {
-							m[s.Name.Pos()] = true
-							types[s.Name.Name] = true
-						}
-						markMembers(fset, m, s.Type, marked)
+						mark(s.Name, group || hasMark(s.Doc, s.Comment), false)
+						markMembers(fset, mark, s.Type)
 					}
 				}
 			case *ast.FuncDecl:
-				if hasMark(d.Doc) {
-					m[d.Name.Pos()] = true
-				}
-			}
-		}
-	}
-	// Methods of a marked type, in whichever file they are.
-	for _, f := range files {
-		for _, d := range f.Decls {
-			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv != nil && len(fd.Recv.List) == 1 {
-				if types[baseName(fd.Recv.List[0].Type)] {
-					m[fd.Name.Pos()] = true
-				}
+				mark(d.Name, hasMark(d.Doc), false)
 			}
 		}
 	}
@@ -95,8 +87,9 @@ type markRun struct {
 }
 
 // covers reports whether n, the next entry, with doc comment doc, is
-// marked by that comment or by the head of its run.
-func (r *markRun) covers(n ast.Node, doc *ast.CommentGroup) bool {
+// marked by that comment or by the head of its run, and in byHead whether
+// it was the head.
+func (r *markRun) covers(n ast.Node, doc *ast.CommentGroup) (marked, byHead bool) {
 	switch {
 	case doc != nil:
 		r.marked = hasMark(doc)
@@ -104,13 +97,12 @@ func (r *markRun) covers(n ast.Node, doc *ast.CommentGroup) bool {
 		r.marked = false
 	}
 	r.end = r.fset.Position(n.End()).Line
-	return r.marked
+	return r.marked, r.marked && doc == nil
 }
 
-// markMembers records the fields of a struct type expression and the
-// methods of an interface type expression: all of them when the type is
-// marked, else those marked themselves.
-func markMembers(fset *token.FileSet, m map[token.Pos]bool, typ ast.Expr, all bool) {
+// markMembers records the marked fields of a struct type expression and
+// methods of an interface type expression.
+func markMembers(fset *token.FileSet, mark func(n *ast.Ident, own, byHead bool), typ ast.Expr) {
 	var list *ast.FieldList
 	switch t := typ.(type) {
 	case *ast.StructType:
@@ -123,15 +115,14 @@ func markMembers(fset *token.FileSet, m map[token.Pos]bool, typ ast.Expr, all bo
 	}
 	fields := markRun{fset: fset}
 	for _, f := range list.List {
-		if !fields.covers(f, f.Doc) && !all && !hasMark(f.Comment) {
-			continue
-		}
+		run, byHead := fields.covers(f, f.Doc)
+		own := hasMark(f.Comment) || run && !byHead
 		for _, n := range f.Names {
-			m[n.Pos()] = true
+			mark(n, own, byHead)
 		}
 		if len(f.Names) == 0 { // embedded: the field is named by the type
 			if id := typeIdent(f.Type); id != nil {
-				m[id.Pos()] = true
+				mark(id, own, byHead)
 			}
 		}
 	}
@@ -153,12 +144,4 @@ func typeIdent(e ast.Expr) *ast.Ident {
 		return typeIdent(t.X)
 	}
 	return nil
-}
-
-// baseName is the name of a method receiver's type, or "".
-func baseName(e ast.Expr) string {
-	if id := typeIdent(e); id != nil {
-		return id.Name
-	}
-	return ""
 }

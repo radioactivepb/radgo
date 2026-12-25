@@ -110,13 +110,17 @@
 // that is no longer comparable (comparable); a constant's changed type
 // (const-type) or value (const-value); a changed number of type parameters
 // (type-params); a constraint that is tightened, or changed so that neither
-// side contains the other (constraint); an interface that gained an
-// unexported method, so no type outside the package implements it (sealed).
+// side contains the other (constraint); an interface that became sealed
+// (sealed).
+//
+// An interface is sealed when no type outside the module can implement it:
+// it has an unexported method, or an exported method whose signature names a
+// type of an internal package that no public alias gives away (short of
+// generics tricks).
 //
 // Compatible changes are listed for information: added packages,
 // identifiers, methods and fields (package-added, added), a method added
-// to an interface that has an unexported method, so only its own package
-// implements it (sealed-method-added), and a loosened constraint
+// to a sealed interface (sealed-method-added), and a loosened constraint
 // (constraint-loosened).
 //
 // Constraints are compared by type set: methods, type terms (with ~) and
@@ -138,27 +142,34 @@
 //
 // # Marked names
 //
-// A name of a Stable package is outside the promise while its own doc
-// comment says so, with a line or a sentence that starts "Experimental:"
-// ("Experimental." and, at the start of a sentence or paragraph, no other
-// form count). The mark of a const or var group covers the group. A mark in
-// the doc comment of one line of a group, of one field or of one interface
-// method covers that line and the lines below it that have no doc comment
-// and no blank line in between; a trailing comment covers its line only. A
-// marked type covers its fields, interface methods, methods (in any file)
-// and the constants and variables of that type, but not functions that
-// return it. A member promoted through a marked embedded field is marked.
-// A mark counts when every platform that has the name carries it.
+// A name of a Stable package is outside the promise while its doc comment
+// says so: with a line that starts "Experimental:", or with a sentence or
+// paragraph that starts "Experimental:" or "Experimental.". The word in the
+// middle of a sentence ("F and G are Experimental") does not count.
+//
+// The mark of a const or var group covers the group. A mark in the doc
+// comment of one line of a group, of one field or of one interface method
+// covers that line and the lines below it that have no doc comment and no
+// blank line in between; a trailing comment covers its line only. A marked
+// type covers what is listed under its own name (its fields, interface
+// methods and methods, in any file) and its constants, but not its
+// variables, the functions that return it, or the same members listed under
+// an alias or a type that embeds them. A member promoted through a marked
+// embedded field is marked. A mark counts when every platform that has the
+// name carries it, and a package is experimental when every platform that
+// has it says so.
 //
 // As with packages, the OLD tree decides: a break of a marked name is
-// "experimental (not failing)". A method added to an interface is judged by
-// the interface's mark, because it is the interface that breaks. Adding a
-// mark to a name that was released without one takes it out of the promise,
-// which is a break of its own (demoted), also when nothing else changes;
-// the same holds for a package that becomes Experimental. An api-breaks.txt
-// line "PACKAGE: NAME: became Experimental — ..." allows it (NAME "-" for a
-// package). Removing a mark joins the name to the promise and is reported
-// for information (graduated).
+// "experimental (not failing)". A method added to or changed in an interface
+// that others can implement is judged by the interface's mark, because it is
+// the interface that breaks. Adding a mark to a name that was released
+// without one takes it out of the promise, which is a break of its own
+// (demoted), also when nothing else changes; the same holds for a package
+// that becomes Experimental. An api-breaks.txt line "PACKAGE: NAME: became
+// Experimental — ..." allows it (NAME "-" for a package). Removing a mark,
+// or a package's Experimental line, joins the name to the promise; it does
+// not fail and is always listed (graduated), so read the list: a blank line
+// put into a marked block does that too.
 //
 // # New names
 //
@@ -173,8 +184,11 @@
 // type; a new type's name covers its members. "-" accepts every new name of
 // a package that is new or was Experimental in the old tree, and nothing
 // else. The report ends with the lines to paste. A line that accepts
-// nothing is printed as a warning. The lines are deleted at the release
-// that ships the names, when the old tree has them.
+// nothing is printed as a warning, but one that names a marked name fails:
+// it would not be promised. A new name that only the head of its block marks
+// is printed as a note. A promoted or aliased name is left to its own
+// listing when that is new and unmarked too. The lines are deleted at the
+// release that ships the names, when the old tree has them.
 //
 // # Package status
 //

@@ -71,6 +71,7 @@ type world struct {
 	pkgs map[string]*loaded // by directory
 	// marks are the positions of the module packages' marked names.
 	marks map[token.Pos]bool
+	block map[token.Pos]bool // marked by the head of a block only
 }
 
 // loaded is one type-checked package.
@@ -96,6 +97,7 @@ func newWorld(p platform) *world {
 		goroot: filepath.Join(ctx.GOROOT, "src"),
 		pkgs:   map[string]*loaded{},
 		marks:  map[token.Pos]bool{},
+		block:  map[token.Pos]bool{},
 	}
 }
 
@@ -222,7 +224,7 @@ func (w *world) load(im importer, path, dir, goVersion string, module bool) *loa
 		}
 	}
 	if module {
-		collectMarks(w.fset, w.marks, files)
+		collectMarks(w.fset, w.marks, w.block, files)
 	}
 	var hard error
 	conf := types.Config{
@@ -296,10 +298,12 @@ func loadAPI(w *world, t *tree) (map[string]*pkgAPI, error) {
 		if l.err != nil {
 			return nil, l.err
 		}
-		api := extractAPI(l.pkg, isExperimental(l.doc), w.marks)
-		api.Stable = docStatus(l.doc) == statusStable
+		status := docStatus(l.doc)
+		api := extractAPI(l.pkg, status == statusExperimental, w.marks, w.block)
+		api.Stable = status == statusStable || status == statusBoth
 		apis[path] = api
 	}
+	sealByInternal(apis)
 	markElsewhere(apis)
 	return apis, nil
 }
@@ -343,19 +347,6 @@ func packageDirs(root string) ([]string, error) {
 func isInternal(path string) bool {
 	for _, e := range strings.Split(path, "/") {
 		if e == "internal" {
-			return true
-		}
-	}
-	return false
-}
-
-// isExperimental reports whether a package doc comment marks the package
-// experimental: some line of it, after leading spaces, starts with
-// "Experimental:". API.md ("Stability and experimental packages") puts it
-// under a "# Status" heading; the heading is not required here.
-func isExperimental(doc string) bool {
-	for _, line := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "Experimental:") {
 			return true
 		}
 	}

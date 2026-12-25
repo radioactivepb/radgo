@@ -4,6 +4,7 @@ type T struct {
 	Field int
 	// Experimental: new in 0.7.
 	Marked int
+	Under  int
 }
 
 func (T) Method() {}

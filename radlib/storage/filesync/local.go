@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/dirs"
 )
 
 // DirOptions configure Dir. A nil *DirOptions means all defaults.
@@ -30,7 +32,6 @@ type DirOptions struct {
 type localFolder struct {
 	path string
 	name string
-	info fs.FileInfo
 }
 
 // Dir returns the local folder at path, which must exist. If path is a
@@ -50,7 +51,7 @@ func Dir(path string, opt *DirOptions) (Folder, error) {
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("filesync: %s is not a folder", path)
 	}
-	f := &localFolder{path: abs, name: "path:" + abs, info: fi}
+	f := &localFolder{path: abs, name: "path:" + abs}
 	if opt != nil && opt.ID != "" {
 		f.name = "id:" + opt.ID
 	}
@@ -64,48 +65,21 @@ func (f *localFolder) overlaps(o Folder) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	in, err := f.holds(g.path)
-	if in || err != nil {
-		return in, err
+	r, err := dirs.Compare(f.path, g.path)
+	if err != nil {
+		return false, fmt.Errorf("filesync: %w", err)
 	}
-	return g.holds(f.path)
+	return r != dirs.Apart, nil
 }
 
 // contains reports whether the file at path is or would be in f, however
 // it is reached.
 func (f *localFolder) contains(path string) (bool, error) {
-	abs, err := filepath.Abs(path)
+	r, err := dirs.Compare(path, f.path)
 	if err != nil {
 		return false, fmt.Errorf("filesync: %w", err)
 	}
-	// The file itself may be a link, or not exist yet.
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = real
-	}
-	dir, err := filepath.EvalSymlinks(filepath.Dir(abs))
-	if err != nil {
-		return false, fmt.Errorf("filesync: %w", err)
-	}
-	return f.holds(dir)
-}
-
-// holds reports whether the folder dir, a path without links, is f or
-// inside it.
-func (f *localFolder) holds(dir string) (bool, error) {
-	for {
-		fi, err := os.Stat(dir)
-		if err != nil {
-			return false, fmt.Errorf("filesync: %w", err)
-		}
-		if os.SameFile(fi, f.info) {
-			return true, nil
-		}
-		up := filepath.Dir(dir)
-		if up == dir {
-			return false, nil
-		}
-		dir = up
-	}
+	return r == dirs.Inside, nil
 }
 
 func (f *localFolder) open() (tree, error) {

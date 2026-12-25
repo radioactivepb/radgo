@@ -104,7 +104,8 @@ func (h *InlayHint) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// MarshalJSON sends the hint as it was received, for resolve.
+// MarshalJSON sends the hint as it was received, for resolve. Changes made
+// to its fields are not in it.
 //
 // Experimental: new in 0.6.
 func (h InlayHint) MarshalJSON() ([]byte, error) {

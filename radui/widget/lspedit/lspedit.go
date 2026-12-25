@@ -66,7 +66,8 @@ type Options struct {
 	// NoFolding leaves the editor's fold ranges to the program. Otherwise
 	// a server that has folding ranges sets them
 	// (CodeEditor.SetFoldRanges), so that blocks, comments and imports
-	// can be folded away in the gutter.
+	// can be folded away in the gutter. The server's replace any the
+	// program has set, and Detach removes them without putting those back.
 	//
 	// Experimental: new in 0.6.
 	NoFolding bool

@@ -3,6 +3,7 @@ package build
 import (
 	"archive/tar"
 	"archive/zip"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -21,8 +22,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/internal/flatpakrt"
 )
 
 // DefaultAppImageRuntimeURL is where [Builder.AppImage] downloads the
@@ -30,7 +34,9 @@ import (
 // architecture name (x86_64, aarch64, i686, armhf). It names one dated
 // release, whose runtimes are checked against SHA-256 sums built into
 // this package. A later version of this package may name a newer one.
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+func DefaultAppImageRuntimeURL() string {
+	return "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+}
 
 // runtimeRelease is the type2-runtime release that
 // DefaultAppImageRuntimeURL names, and runtimeSHA256 its files' sums.
@@ -76,11 +82,68 @@ func appKey(v ...any) string {
 	return string(b)
 }
 
+// versioned names a file of name at version.
 func versioned(name, version string) string {
+	name = fileName(name)
 	if version == "" {
 		return name
 	}
 	return name + "-" + version
+}
+
+// fileName is name as it appears in the name of an output file: release
+// servers change other characters (GitHub stores a space as a dot), and
+// SHA256SUMS and .zsync files would then name files that are not there.
+// ASCII letters, digits, '.', '_', '+' and '-' stay, accented Latin
+// letters lose the accent, and every run of anything else is one '-',
+// with none at the start or end of the name.
+func fileName(name string) string {
+	var sb strings.Builder
+	other := false
+	for _, r := range name {
+		var keep string
+		switch {
+		case r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._+-", r)):
+			keep = string(r)
+		case unicode.Is(unicode.Mn, r): // an accent written after its letter
+			continue
+		default:
+			keep = unaccented(r)
+		}
+		if keep == "" {
+			other = true
+			continue
+		}
+		if other {
+			sb.WriteByte('-')
+			other = false
+		}
+		sb.WriteString(keep)
+	}
+	return strings.Trim(sb.String(), "-.")
+}
+
+// unaccented is the ASCII spelling of an accented Latin letter, or "".
+func unaccented(r rune) string {
+	for _, l := range [...][2]string{
+		{"ÀÁÂÃÄÅ", "A"}, {"àáâãäå", "a"}, {"Ç", "C"}, {"ç", "c"}, {"ÈÉÊË", "E"}, {"èéêë", "e"},
+		{"ÌÍÎÏ", "I"}, {"ìíîï", "i"}, {"Ñ", "N"}, {"ñ", "n"}, {"ÒÓÔÕÖØ", "O"}, {"òóôõöø", "o"},
+		{"ÙÚÛÜ", "U"}, {"ùúûü", "u"}, {"Ý", "Y"}, {"ýÿ", "y"}, {"Æ", "AE"}, {"æ", "ae"},
+		{"Œ", "OE"}, {"œ", "oe"}, {"ß", "ss"},
+	} {
+		if strings.ContainsRune(l[0], r) {
+			return l[1]
+		}
+	}
+	return ""
+}
+
+// checkFileName fails for a name that leaves nothing for file names.
+func checkFileName(name string) error {
+	if fileName(name) == "" {
+		return fmt.Errorf("name %q is not usable in file names: it needs a letter from A to Z or a digit", name)
+	}
+	return nil
 }
 
 // appCopy returns a copy of app with icons (if not nil) and the
@@ -235,8 +298,8 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 			return writeZsync(out[t]+".zsync", out[t], b.SourceDate())
 		})
 	})
-	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o), DefaultAppImageRuntimeURL)
-	s.invalid = checkVersion(a.Version)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o), DefaultAppImageRuntimeURL())
+	s.invalid = cmp.Or(checkVersion(a.Version), checkFileName(a.Name))
 	s.Inputs(a.Icons...).Inputs(extraInputs(&a)...)
 	if o.RuntimeDir != "" {
 		s.Inputs(o.RuntimeDir)
@@ -254,6 +317,12 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 // appImageRuntime returns the runtime's path for arch, downloading it
 // into the cache when needed.
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
+	if o.RuntimeURL == DefaultAppImageRuntimeURL() {
+		// Naming the default is the default: its sums are checked.
+		c := *o
+		c.RuntimeURL = ""
+		o = &c
+	}
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
 	cache := filepath.Join(b.cacheDir, "appimage")
@@ -294,7 +363,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	}
 	pattern := o.RuntimeURL
 	if pattern == "" {
-		pattern = DefaultAppImageRuntimeURL
+		pattern = DefaultAppImageRuntimeURL()
 	}
 	url := fmt.Sprintf(pattern, arch)
 	if err := secureURL(url); err != nil {
@@ -409,7 +478,8 @@ func writeAtomic(p string, data []byte, perm os.FileMode) error {
 }
 
 // FlatpakOptions configure [Builder.Flatpak]. The zero value packages
-// the linux/amd64 build with pack's default runtime and permissions.
+// the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's
+// default permissions.
 type FlatpakOptions struct {
 	// Icons replace App.Icons; nil keeps them.
 	Icons []string
@@ -419,8 +489,10 @@ type FlatpakOptions struct {
 	// project root. Empty means OutDir/flatpak. The folder app in it is
 	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
-	// Runtime, RuntimeVersion and Permissions are passed to
-	// pack.FlatpakOptions; empty means pack's defaults.
+	// Runtime and RuntimeVersion name the Flatpak runtime. Empty means
+	// org.freedesktop.Platform and DefaultFlatpakRuntimeVersion; another
+	// Runtime needs its RuntimeVersion. Permissions: nil means
+	// pack.FlatpakPermissions.
 	Runtime, RuntimeVersion string
 	Permissions             []string
 	// Programs are further Exe steps whose programs ship beside the main
@@ -432,7 +504,7 @@ type FlatpakOptions struct {
 // [Builder.Flatpak] uses when FlatpakOptions names no runtime. A later
 // version of this package may name a newer one; set RuntimeVersion to
 // stay on one.
-const DefaultFlatpakRuntimeVersion = "26.08"
+func DefaultFlatpakRuntimeVersion() string { return flatpakrt.Version }
 
 // Flatpak adds a step that writes a flatpak-builder manifest for one
 // Linux build of exe, as Dir/ID.json with the files it installs under
@@ -452,8 +524,11 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
-	if o.Runtime == "" && o.RuntimeVersion == "" {
-		o.RuntimeVersion = DefaultFlatpakRuntimeVersion
+	if o.RuntimeVersion == "" {
+		if o.Runtime != "" && o.Runtime != flatpakrt.Platform {
+			panic(fmt.Sprintf("build: Flatpak: Runtime %s needs a RuntimeVersion", o.Runtime))
+		}
+		o.RuntimeVersion = DefaultFlatpakRuntimeVersion()
 	}
 	o.Programs = programSteps(o.Programs)
 	checkPrograms("Flatpak", exe, o.Programs)
@@ -660,7 +735,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 		})
 	})
 	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(o)).Inputs(o.Files...)
-	s.invalid = checkVersion(o.Version)
+	s.invalid = cmp.Or(checkVersion(o.Version), checkFileName(info.name))
 	for _, t := range info.targets {
 		s.claim(path(t), "give one of them another Version or program name")
 		s.Outputs(path(t))

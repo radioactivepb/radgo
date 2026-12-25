@@ -39,7 +39,8 @@ const maxWriteDepth = 32
 //
 // The page, headers and footers are those of the last section
 // (Document.Section); earlier sections are not written. Left out, as
-// ReadText does not read them: table styles. Comments that no run
+// ReadText does not read them: table styles, columns and page borders
+// (docx.Section). Comments that no run
 // marks are left out, but for replies, which go with their thread's
 // first comment when a run marks that one. A reply (docx.Comment.Parent) and a resolved comment
 // (Done) are written as LibreOffice writes them, in its extension

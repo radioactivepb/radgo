@@ -101,7 +101,8 @@ func (r *codeRun) move(off int, lines bool) (y int, gone bool) {
 		if lines && ch.RemovedLines > 0 && y >= ch.Off && y < end {
 			return y, true
 		}
-		y = codeAdjust(y, ch, true)
+		// What replaces the line that starts there is still that line.
+		y = codeAdjust(y, ch, ch.Removed == 0 || y > ch.Off)
 	}
 	return y, false
 }

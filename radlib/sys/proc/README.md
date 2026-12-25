@@ -35,6 +35,15 @@ Graceful means SIGTERM on Linux and macOS. On Windows, which has no such signal,
 
 A process that leaves the group (setsid, setpgid, or a Windows job breakaway) is still found through its parent links while its parent lives; one whose parent has already exited and that also left the group is out of reach. Zombies (ended but not yet reaped) count as gone.
 
+### Starting apart
+
+StartDetached is the opposite of Start: the program belongs to nobody and keeps running when the caller ends. The call waits a moment, so that a program that fails at once is reported.
+
+```
+cmd := exec.Command(path, "--profile", dir)
+err := proc.StartDetached(ctx, cmd, 3*time.Second)
+```
+
 ### Systems
 
 - Linux: /proc, and pidfd\_send\_signal (Linux 5.3 and later, else kill) so that a signal never reaches a recycled PID. Tested.
@@ -54,6 +63,7 @@ Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machi
 - [Variables](<#variables>)
 - [func Cwd(pid int) (string, error)](<#Cwd>)
 - [func EndTree(ctx context.Context, pid int, grace time.Duration) error](<#EndTree>)
+- [func StartDetached(ctx context.Context, cmd \*exec.Cmd, wait time.Duration) error](<#StartDetached>)
 - [func WaitExit(ctx context.Context, pid int) error](<#WaitExit>)
 - [type Group](<#Group>)
   - [func Start(cmd \*exec.Cmd) (\*Group, error)](<#Start>)
@@ -113,6 +123,23 @@ func EndTree(ctx context.Context, pid int, grace time.Duration) error
 EndTree ends the process with the given PID and its descendants: it signals them gracefully (see the package doc), waits up to grace for them to end, then forces whatever is left, including descendants started in the meantime, and waits until all are gone. A grace of zero forces at once. It returns nil when every process has ended, or an error wrapping ctx.Err() if ctx ends first (the processes may then still be running). A process that has already ended is not an error. A PID of zero or less names no process: EndTree returns nil without signalling anything (on Unix, kill(0) and kill(\-n) would address whole process groups).
 
 EndTree checks each process's start time before it signals, so a PID that has been recycled is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
+
+<a name="StartDetached"></a>
+## func StartDetached
+
+```go
+func StartDetached(ctx context.Context, cmd *exec.Cmd, wait time.Duration) error
+```
+
+StartDetached starts cmd so that it outlives this program, and watches it for up to wait: the way to start another application and still tell the user when it failed at once.
+
+If the program ends within wait with a failure (a status other than 0, or on Unix a signal), the error wraps an \*exec.ExitError. If it ends with status 0 (as a program does that hands its work to a running copy of itself), or is still running after wait, the result is nil. A wait of zero or less does not watch at all. If ctx ends first, the error wraps ctx.Err() and the program is left running.
+
+The program gets a session of its own on Linux and macOS (SysProcAttr.Setsid, with Setpgid cleared), so closing the terminal or ending this program's process group does not reach it. On Windows it gets its own process group and no console window (SysProcAttr may ask for CREATE\_NEW\_CONSOLE or DETACHED\_PROCESS instead), and it leaves this program's job object if the job allows that. What a session or a group does not cover still ends it: a Windows job that forbids leaving (such as a Group of Start), a systemd unit that stops all its processes, or EndTree on this program while it runs.
+
+cmd must be made with exec.Command, not exec.CommandContext, and its Stdin, Stdout and Stderr must be nil (the null device) or an \*os.File: a pipe would tie the program to this one. Point Stderr at a file to keep what it says about a failure. cmd.Process names the started program; StartDetached collects its exit status itself, so do not call cmd.Wait, and read cmd.ProcessState only after an \*exec.ExitError.
+
+Experimental: new in 0.6.
 
 <a name="WaitExit"></a>
 ## func WaitExit

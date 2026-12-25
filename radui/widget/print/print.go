@@ -81,7 +81,7 @@
 // (new in 0.4) and Windows (Widget only) are implemented. On macOS the
 // panel and printing are tested with real windows, but only to a file:
 // no page has come out of a printer yet. The preview in the panel is
-// new and has not run on a Mac yet. The portal path
+// new; it has run on a Mac, checked by tests and pictures. The portal path
 // is tested against a fake portal on a private bus, including the PDF
 // reaching it through the passed file; it has not run against a real
 // xdg-desktop-portal or printer, so which settings a backend returns

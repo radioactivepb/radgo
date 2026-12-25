@@ -48,8 +48,9 @@ func sheetWanted(o Options) bool {
 func (cw *cocoaWindow) sheetSetup() {
 	cw.asSheet = true
 	cw.win.Send("setIdentifier:", darwin.String(sheetIdentifier))
-	// Else AppKit refuses terminate: (the Dock's Quit, logging out)
-	// while the sheet shows, which it does not for a dialog window.
+	// Else AppKit refuses terminate: while the sheet shows, which it does
+	// not for a dialog window. The Dock's Quit and a log out come as
+	// events (cocoaquit_darwin.go), but an app may call terminate: itself.
 	cw.win.Send("setPreventsApplicationTerminationWhenModal:", false)
 }
 

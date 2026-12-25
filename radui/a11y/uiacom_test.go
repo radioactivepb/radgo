@@ -153,7 +153,7 @@ func TestUIADeadIdentity(t *testing.T) {
 		if dead {
 			o.markDead()
 		}
-		if opts, hr := clientOptions(o.ptr(uiSimple)); hr != sOK || opts != providerOptionsServerSide {
+		if opts, hr := clientOptions(o.ptr(uiSimple)); hr != sOK || opts != providerOptionsServerSide|providerOptionsUseComThreading {
 			t.Errorf("dead %v: options %#x %#x", dead, opts, hr)
 		}
 		if rid, hr := clientRuntimeID(o.ptr(uiToggle)); hr != sOK || !slices.Equal(rid, wantRID) {
@@ -671,7 +671,7 @@ func TestUIARefFromZero(t *testing.T) {
 	if lookup(o2.ptr(uiInvoke), uiInvoke) != o2 {
 		t.Fatal("the stale free removed the block's new owner from live")
 	}
-	if opts, hr := clientOptions(o2.ptr(uiSimple)); hr != sOK || opts != providerOptionsServerSide {
+	if opts, hr := clientOptions(o2.ptr(uiSimple)); hr != sOK || opts != providerOptionsServerSide|providerOptionsUseComThreading {
 		t.Errorf("new owner's vtable damaged: %#x %#x", opts, hr)
 	}
 	o2.release()

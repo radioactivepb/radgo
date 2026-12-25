@@ -21,7 +21,7 @@ import (
 // Experimental: new in 0.3.
 type RuleType string
 
-// Rule types Write supports.
+// Rule types AddConditionalFormat supports.
 //
 // Experimental: new in 0.3.
 const (
@@ -31,7 +31,7 @@ const (
 	RuleDataBar    RuleType = "dataBar"    // a bar from Bar
 )
 
-// The other rule types Write supports.
+// The other rule types AddConditionalFormat supports.
 //
 // Experimental: new in 0.6.
 const (
@@ -80,8 +80,8 @@ const (
 // Experimental: new in 0.6.
 type IconSetType string
 
-// Icon sets Write supports. Sets added in Excel 2010 (stars, triangles,
-// boxes) are not among them.
+// Icon sets AddConditionalFormat supports. Sets added in Excel 2010
+// (stars, triangles, boxes) are not among them.
 //
 // Experimental: new in 0.6.
 const (
@@ -108,8 +108,8 @@ const (
 //
 // Experimental: new in 0.6.
 type IconSet struct {
-	// Set names the icons; "" means Icons3TrafficLights1. Write refuses
-	// a name that has no constant.
+	// Set names the icons; "" means Icons3TrafficLights1.
+	// AddConditionalFormat refuses a name that has no constant.
 	Set IconSetType
 	// Thresholds are where each icon starts, lowest first, one per icon:
 	// a value gets the icon of the last threshold it reaches. The first
@@ -182,7 +182,8 @@ type Rule struct {
 	// StopIfTrue stops rules of lower priority when this one holds.
 	StopIfTrue bool
 	// Priority orders rules across the sheet, 1 first. Read fills it;
-	// Write numbers rules in the order they are added and ignores it.
+	// AddConditionalFormat numbers rules in the order they are added and
+	// ignores it.
 	Priority int
 	// Scale has the 2 or 3 stops of a RuleColorScale.
 	Scale []ColorStop
@@ -196,26 +197,31 @@ type Rule struct {
 	// Text is what a RuleContainsText, RuleNotContainsText,
 	// RuleBeginsWith or RuleEndsWith rule looks for, without regard to
 	// case, at most 255 characters; in the two contains rules each ?, *
-	// and ~ counts twice, as the formula must escape it. Write builds the
-	// rule's formula from Text; when Text is "" (Excel rules that look for
-	// another cell's text), Formulas[0] is written as the formula.
+	// and ~ counts twice, as the formula must escape it.
+	// AddConditionalFormat builds the rule's formula from Text; when Text
+	// is "" (Excel rules that look for another cell's text), Formulas[0]
+	// is written as the formula.
 	//
 	// Experimental: new in 0.6.
 	Text string
 	// Rank is how many cells a RuleTop10 rule picks, 1 to 1000 (0 means
 	// 10); with Percent set it is a percentage of the cells, 1 to 100.
-	// Bottom picks the lowest values instead of the highest.
 	//
 	// Experimental: new in 0.6.
 	Rank int
+	// Percent makes Rank a percentage of the cells; Bottom picks the
+	// lowest values instead of the highest (RuleTop10).
+	//
 	// Experimental: new in 0.6.
 	Percent, Bottom bool
-	// A RuleAboveAverage rule picks values above the average; with Below
-	// set, below it. EqualAverage includes the average itself. StdDev, 1
-	// to 3, asks for that many standard deviations from the average.
+	// Below picks values below the average instead of above it;
+	// EqualAverage includes the average itself (RuleAboveAverage).
 	//
 	// Experimental: new in 0.6.
 	Below, EqualAverage bool
+	// StdDev, 1 to 3, asks for that many standard deviations from the
+	// average (RuleAboveAverage); 0 means the average itself.
+	//
 	// Experimental: new in 0.6.
 	StdDev int
 	// Period is when the dates of a RuleTimePeriod rule are.
@@ -224,7 +230,7 @@ type Rule struct {
 	Period TimePeriod
 }
 
-// Threshold is a point of a colour scale or data bar, with Value the
+// Threshold is a point of a colour scale, data bar or icon set, with Value the
 // number or formula for every Type but "min" and "max".
 //
 // Experimental: new in 0.3.
@@ -868,7 +874,7 @@ var thresholdTypes = map[ThresholdType]bool{"min": true, "max": true, "num": tru
 
 // AddConditionalFormat adds conditional formatting to the sheet. Rules
 // get priorities in the order they are added to the sheet. It reports
-// an error for a rule Write does not support or that is incomplete.
+// an error for a rule it does not support or that is incomplete.
 //
 // Experimental: new in 0.3.
 func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error {

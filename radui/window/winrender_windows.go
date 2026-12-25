@@ -124,8 +124,8 @@ func (ww *winWindow) beginFrame() FrameCanvas {
 
 // renderPending is pending for a window whose app draws on canvases.
 func (ww *winWindow) renderPending() bool {
-	if !ww.canRender() {
-		return false
+	if !ww.canRender() || ww.gpu.canvas != nil {
+		return false // a frame that was begun is left alone
 	}
 	ww.renderKind()
 	return startRender(ww) && !renderReady(ww)

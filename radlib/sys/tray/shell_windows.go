@@ -6,6 +6,9 @@ import (
 	"context"
 	"image"
 	"strings"
+	"sync"
+	"syscall"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -21,7 +24,8 @@ type Tray struct {
 // New adds an icon to the notification area. A nil o means all
 // defaults; New keeps a copy of *o. The icon lives on a hidden window
 // with a message loop on an OS thread of its own; callbacks run there,
-// and the setters hand their change to it and return at once.
+// and the setters hand their change to it and return at once. The menu
+// opens only when OnMenu(true) has returned.
 //
 // It returns ErrUnavailable when the shell refuses the icon, as when no
 // taskbar runs (a service, or Explorer replaced or not started yet).
@@ -103,15 +107,27 @@ func (t *Tray) SetStatus(s Status) {
 }
 
 // SetMenu replaces the menu. The items are copied now.
+//
+// While the menu is open, a menu of the same shape changes it where it
+// is; the open menu keeps its width, whatever the new labels need.
+// Another one shows the next time (see "An open menu" in the package
+// doc).
 func (t *Tray) SetMenu(items []*MenuItem) {
-	c := copyMenu(items)
-	t.w.Post(func() { t.t.setMenu(c) })
+	t.t.pending.put(copyMenu(items))
+	t.w.Post(t.t.applyPending)
 }
+
+// CloseMenu closes the menu if it is open, and else does nothing. It
+// may be called from any goroutine and returns at once.
+//
+// Experimental: new in 0.6.
+func (t *Tray) CloseMenu() { t.w.Post(t.t.closeMenu) }
 
 // winAPI is shellAPI on Windows.
 type winAPI struct {
 	hwnd   win32.HWND
 	shared map[win32.HICON]bool // icons that must not be destroyed
+	menu   win32.HMENU          // the root menu while popup runs
 }
 
 func (*winAPI) notifyIcon(msg uint32, nid *win32.NotifyIconData) error {
@@ -143,6 +159,8 @@ func (a *winAPI) popup(menu []shellEntry, x, y int32) uint32 {
 		return 0
 	}
 	defer win32.DestroyMenu(m)
+	a.menu = m
+	defer func() { a.menu = 0 }()
 	flags := uint32(win32.TPM_RIGHTBUTTON | win32.TPM_RETURNCMD | win32.TPM_NONOTIFY)
 	if win32.GetSystemMetrics(win32.SM_MENUDROPALIGNMENT) != 0 {
 		flags |= win32.TPM_RIGHTALIGN
@@ -158,6 +176,101 @@ func (a *winAPI) popup(menu []shellEntry, x, y int32) uint32 {
 	id, _ := win32.TrackPopupMenuEx(m, flags, x, y, a.hwnd)
 	_ = win32.PostMessage(a.hwnd, win32.WM_NULL, 0, 0)
 	return id
+}
+
+var (
+	menuUser32            = win32.NewDLL("user32.dll")
+	procGetSubMenu        = menuUser32.Proc("GetSubMenu")
+	procSetMenuItemInfo   = menuUser32.Proc("SetMenuItemInfoW")
+	procCheckMenuItem     = menuUser32.Proc("CheckMenuItem")
+	procEnableMenuItem    = menuUser32.Proc("EnableMenuItem")
+	procEndMenu           = menuUser32.Proc("EndMenu")
+	procEnumThreadWindows = menuUser32.Proc("EnumThreadWindows")
+	procGetClassName      = menuUser32.Proc("GetClassNameW")
+
+	// repaintProc is EnumThreadWindows' callback. A callback is never
+	// freed, so there is one for the process.
+	repaintProc = sync.OnceValue(func() uintptr { return syscall.NewCallback(repaintMenu) })
+)
+
+const (
+	miimID     = 0x0002
+	miimString = 0x0040
+	miimFType  = 0x0100
+
+	mftRadioCheck = 0x0200
+
+	menuClass = "#32768" // the class of a window that shows a menu
+)
+
+// menuItemInfo is MENUITEMINFOW.
+type menuItemInfo struct {
+	size, mask, ftype, state, id uint32
+	subMenu, checked, unchecked  win32.HMENU // the last two are bitmaps
+	itemData                     uintptr
+	typeData                     *uint16
+	cch                          uint32
+	bitmap                       uintptr
+}
+
+func (a *winAPI) refresh(menu []shellEntry, repaint bool) {
+	if a.menu == 0 {
+		return
+	}
+	setWinMenu(a.menu, menu)
+	if repaint {
+		// The menu's windows are this thread's; nothing repaints them by
+		// itself. They keep their size.
+		procEnumThreadWindows.Call(uintptr(win32.GetCurrentThreadId()), repaintProc(), 0)
+	}
+}
+
+func (*winAPI) endMenu() { procEndMenu.Call() }
+
+func repaintMenu(h, _ uintptr) uintptr {
+	var name [len(menuClass) + 2]uint16
+	n, _, _ := procGetClassName.Call(h, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+	if n != 0 && syscall.UTF16ToString(name[:]) == menuClass {
+		_ = win32.InvalidateRect(win32.HWND(h), nil, true)
+		_ = win32.UpdateWindow(win32.HWND(h))
+	}
+	return 1 // the next window
+}
+
+// setWinMenu changes the items of m to entries of the same shape, by
+// position. It sets no MIIM_STATE, which would drop the highlight.
+func setWinMenu(m win32.HMENU, entries []shellEntry) {
+	for i, e := range entries {
+		if e.flags&win32.MF_SEPARATOR != 0 {
+			continue
+		}
+		pos := uintptr(i)
+		label, err := syscall.UTF16PtrFromString(strings.ReplaceAll(e.label, "\x00", ""))
+		if err != nil {
+			continue
+		}
+		info := menuItemInfo{mask: miimFType | miimString, typeData: label}
+		info.size = uint32(unsafe.Sizeof(info))
+		if e.radio {
+			info.ftype = mftRadioCheck
+		}
+		if e.flags&win32.MF_POPUP == 0 {
+			info.mask |= miimID
+			info.id = e.id
+		}
+		procSetMenuItemInfo.Call(uintptr(m), pos, 1, uintptr(unsafe.Pointer(&info))) // 1: by position
+		check := uintptr(win32.MF_BYPOSITION)
+		if e.radio || e.flags&win32.MF_CHECKED != 0 {
+			check |= win32.MF_CHECKED
+		}
+		procCheckMenuItem.Call(uintptr(m), pos, check)
+		procEnableMenuItem.Call(uintptr(m), pos, uintptr(win32.MF_BYPOSITION|e.flags&win32.MF_GRAYED))
+		if e.flags&win32.MF_POPUP != 0 {
+			if sub, _, _ := procGetSubMenu.Call(uintptr(m), pos); sub != 0 {
+				setWinMenu(win32.HMENU(sub), e.sub)
+			}
+		}
+	}
 }
 
 func buildWinMenu(entries []shellEntry) (win32.HMENU, error) {

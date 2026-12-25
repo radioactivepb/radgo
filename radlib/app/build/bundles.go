@@ -2,6 +2,7 @@ package build
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,7 @@ func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step {
 		return zipBundle(out, m.bundle, mtime)
 	})
 	s.DependOn(macApp).Key(appKey(o))
-	s.invalid = checkVersion(o.Version)
+	s.invalid = cmp.Or(checkVersion(o.Version), checkFileName(m.name))
 	s.claim(out, "give one of them another Version")
 	s.Outputs(out)
 	return s
@@ -127,8 +128,9 @@ func zipBundle(out, bundle string, mtime time.Time) error {
 }
 
 // DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for
-// getting its runtime.
-const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+// getting its runtime: Flathub's. A later version of this package may
+// name another.
+func DefaultFlatpakRuntimeRepo() string { return "https://dl.flathub.org/repo/flathub.flatpakrepo" }
 
 // flatpakArch is Flatpak's name for a GOARCH.
 func flatpakArch(goarch string) string {
@@ -179,7 +181,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		o.Branch = "stable"
 	}
 	if o.RuntimeRepo == "" {
-		o.RuntimeRepo = DefaultFlatpakRuntimeRepo
+		o.RuntimeRepo = DefaultFlatpakRuntimeRepo()
 	}
 	m := *manifest.flatpak
 	out := filepath.Join(b.outDir, versioned(m.name, m.version)+"-"+m.arch+".flatpak")
@@ -215,7 +217,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 			"--runtime-repo="+o.RuntimeRepo, repo, out, m.id, o.Branch)
 	})
 	s.DependOn(manifest).Key(appKey(o))
-	s.invalid = checkVersion(m.version)
+	s.invalid = cmp.Or(checkVersion(m.version), checkFileName(m.name))
 	s.claim(out, "make one bundle of the app")
 	s.Outputs(out)
 	return s

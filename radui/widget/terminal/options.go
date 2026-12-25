@@ -48,6 +48,12 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	TextSizing bool
+	// Pictures says whether to draw the pictures that programs show with
+	// kitty's graphics protocol, sixel or iTerm2's inline images. Where
+	// they are not drawn their place is blank.
+	//
+	// Experimental: new in 0.7.
+	Pictures PictureMode
 	// Palette is the colours to draw with. Nil means DarkPalette or
 	// LightPalette, following the theme's Scheme.
 	Palette *Palette

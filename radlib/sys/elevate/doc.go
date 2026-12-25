@@ -189,8 +189,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: no program uses it yet, and the channel between app and
+// helper may still change.
 //
 // A security audit read the package in 0.7. On macOS a person has approved
 // and cancelled the real dialog. On Windows 11 a person has approved the

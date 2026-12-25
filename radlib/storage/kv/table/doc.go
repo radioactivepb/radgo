@@ -97,7 +97,9 @@
 //
 // # Status
 //
-// Experimental: the file layout has no version yet, so it may still change.
+// Experimental: no app uses it yet; what New does with indexes it does not
+// know, and the form of migrations, may change. The file layout may change
+// too, but later versions read what this one writes.
 //
 // Checked with random operations against a Go map, and with a writer process
 // that is killed again and again, also while it builds indexes and migrates
@@ -106,6 +108,6 @@
 // them.
 //
 // The bucket layout is: 'r'+key for records, 'i'+id+value for index
-// entries and 'm'... for the schema's own records; it is documented here
-// for tools, not as a promise.
+// entries and 'm'... for the schema's own records. Later versions read what this
+// one writes; tools should not build on more than that.
 package table

@@ -44,8 +44,10 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Tried against Radicale 3.1.8 and 3.9.4,
+// Experimental: how to ask for a vCard version, and the options of Sync,
+// are not settled.
+//
+// Tried against Radicale 3.1.8 and 3.9.4,
 // Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no
 // sync-collection, and fails a whole multiget with 404 when one of its
 // paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not

@@ -505,8 +505,16 @@ func (b *Base) SetHidden(h bool) {
 		if h && b.root != nil {
 			b.root.hiddenChanged(b.self)
 		}
+		if u, ok := b.self.(unhider); ok && !h {
+			u.unhidden()
+		}
 	}
 }
+
+// unhider is a widget that starts something again when its own
+// SetHidden shows it, such as an animation that ended while it was
+// hidden.
+type unhider interface{ unhidden() }
 
 // Disabled reports whether the widget or an ancestor is disabled.
 func (b *Base) Disabled() bool {

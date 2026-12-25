@@ -49,6 +49,12 @@
 // Links, enclosure and image URLs are resolved: against xml:base in
 // Atom, then Options.BaseURL, then the feed's own self link.
 //
+// Resolving a URL does not check it. Feed.Link, Item.Link, an OPML
+// Outline.XMLURL and the other URL fields can have any scheme, such as
+// javascript:, data: or file:. Before one is opened, fetched or made a
+// link in a page, parse it and allow only the schemes you expect, usually
+// http and https.
+//
 // # Encodings
 //
 // An XML feed's encoding comes from, in order: a byte order mark (UTF-8
@@ -77,7 +83,9 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). The promise is about the API: which feeds and
-// dates are read may grow, and a field that was empty may be filled.
+// dates are read may grow, and a field that was empty may be filled. Item.Key,
+// Podcast.Explicit and Episode.Explicit are marked Experimental and are
+// outside it.
 //
 // Compared with Python's feedparser 6.0.14 over its own test documents
 // (about 1,100) and about 90 feeds saved by the gofeed and feed-rs

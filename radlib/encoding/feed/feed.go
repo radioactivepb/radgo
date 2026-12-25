@@ -41,20 +41,22 @@ type Feed struct {
 	ID          string
 	Title       string // plain text
 	Description string // plain text: RSS description, Atom subtitle
-	Link        string // the web site the feed belongs to
-	FeedURL     string // the feed's own URL, as the feed gives it (rel="self", feed_url)
-	NextURL     string // the next page of a paged feed (rel="next", next_url)
-	Language    string // as given, e.g. "en-us"
-	Copyright   string // plain text
-	Generator   string
-	Image       *Image // itunes:image, else RSS image, Atom logo or JSON icon
-	Icon        string // Atom icon or JSON favicon: a small square image URL
-	Published   time.Time
-	Updated     time.Time // lastBuildDate, Atom updated
-	Authors     []Person
-	Categories  []string
-	Podcast     *Podcast // nil when the feed has no iTunes or Podcasting 2.0 tags
-	Items       []*Item
+	// Link is the web site the feed belongs to. It may have any scheme,
+	// javascript: included: check it before use.
+	Link       string
+	FeedURL    string // the feed's own URL, as the feed gives it (rel="self", feed_url)
+	NextURL    string // the next page of a paged feed (rel="next", next_url)
+	Language   string // as given, e.g. "en-us"
+	Copyright  string // plain text
+	Generator  string
+	Image      *Image // itunes:image, else RSS image, Atom logo or JSON icon
+	Icon       string // Atom icon or JSON favicon: a small square image URL
+	Published  time.Time
+	Updated    time.Time // lastBuildDate, Atom updated
+	Authors    []Person
+	Categories []string
+	Podcast    *Podcast // nil when the feed has no iTunes or Podcasting 2.0 tags
+	Items      []*Item
 }
 
 // Item is one entry of a feed: an article, post or podcast episode.
@@ -63,7 +65,10 @@ type Item struct {
 	// none. Key gives a fallback.
 	ID    string
 	Title string // plain text
-	Link  string // the item's web page
+	// Link is the item's web page. It comes from the feed and may have any
+	// scheme, javascript: included: check it before opening it or putting
+	// it in a page.
+	Link string
 	// Summary is a short HTML description: RSS description (else
 	// dc:description), Atom summary, JSON summary (escaped), or a Media
 	// RSS or iTunes description.
@@ -93,9 +98,12 @@ type Item struct {
 // Key returns a string that identifies the item within its feed, to tell
 // new items from ones already seen: ID if set; else Link; else the URL of
 // the first enclosure; else Title, a zero byte and Published in UTC as
-// RFC 3339. Feeds without IDs may give two items the same Key. Programs
-// may store keys: this rule does not change, though a release that reads
-// more of a feed can fill a field that the rule uses.
+// RFC 3339. Feeds without IDs may give two items the same Key.
+//
+// Experimental: the rule may change, and a release that reads more of a
+// feed can fill a field that it uses, so a stored key may differ in a
+// later release and show an old item as new. The last form holds a zero
+// byte, which some databases refuse in text.
 func (it *Item) Key() string {
 	if it.ID != "" {
 		return it.ID
@@ -139,16 +147,21 @@ type Podcast struct {
 	Author     string     // itunes:author
 	Owner      Person     // itunes:owner
 	Categories []Category // itunes:category
-	Explicit   bool       // itunes:explicit is "true", "yes" or "explicit"
-	Type       string     // itunes:type: "episodic" or "serial"; "" if not given
-	Block      bool       // itunes:block is "yes": hide from directories
-	Complete   bool       // itunes:complete is "yes": no more episodes
-	NewFeedURL string     // itunes:new-feed-url: the podcast has moved
-	GUID       string     // podcast:guid
-	Locked     bool       // podcast:locked is "yes"
-	LockOwner  string     // podcast:locked owner attribute
-	Medium     string     // podcast:medium, e.g. "podcast", "music"
-	Funding    []Funding  // podcast:funding
+	// Explicit reports that itunes:explicit is "true", "yes" or
+	// "explicit".
+	//
+	// Experimental: false also means that the feed does not say, and a
+	// later release may tell the two apart.
+	Explicit   bool
+	Type       string    // itunes:type: "episodic" or "serial"; "" if not given
+	Block      bool      // itunes:block is "yes": hide from directories
+	Complete   bool      // itunes:complete is "yes": no more episodes
+	NewFeedURL string    // itunes:new-feed-url: the podcast has moved
+	GUID       string    // podcast:guid
+	Locked     bool      // podcast:locked is "yes"
+	LockOwner  string    // podcast:locked owner attribute
+	Medium     string    // podcast:medium, e.g. "podcast", "music"
+	Funding    []Funding // podcast:funding
 }
 
 // Category is an iTunes category with its subcategories, e.g. "Arts"
@@ -167,10 +180,15 @@ type Funding struct {
 
 // Episode holds an item's iTunes and Podcasting 2.0 tags.
 type Episode struct {
-	Title       string // itunes:title: the episode title without number or show name
-	Season      int    // itunes:season or podcast:season; 0 if not given
-	Number      int    // itunes:episode or podcast:episode (whole part); 0 if not given
-	Type        string // itunes:episodeType: "full", "trailer" or "bonus"; "" if not given
+	Title  string // itunes:title: the episode title without number or show name
+	Season int    // itunes:season or podcast:season; 0 if not given
+	Number int    // itunes:episode or podcast:episode (whole part); 0 if not given
+	Type   string // itunes:episodeType: "full", "trailer" or "bonus"; "" if not given
+	// Explicit is the item's own itunes:explicit, read as
+	// Podcast.Explicit is.
+	//
+	// Experimental: false also means that the item does not say, and a
+	// later release may tell the two apart.
 	Explicit    bool
 	Block       bool
 	Chapters    []Chapters   // podcast:chapters

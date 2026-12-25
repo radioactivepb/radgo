@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/encoding/vcard"
 
 Package vcard reads and writes vCard contact files: versions 2.1 (the Internet Mail Consortium's vCard 2.1, still what phones send over Bluetooth PBAP), 3.0 (RFC 2425 and RFC 2426) and 4.0 (RFC 6350).
 
-A Card keeps its properties in file order with their groups and parameters, so reading a card and writing it back keeps what the package does not interpret. Property has helpers for the common value shapes (Text, Components, Values, Data) and for TYPE parameters, including vCard 2.1's bare ones such as TEL;CELL.
+A Card keeps its properties in file order with their groups and parameters, so reading a card and writing it back keeps what the package does not interpret. One value can come back changed: in a 2.1 card, a backslash and n that look like an escape, as in C:\\new, are written as a line break (see Card.WriteTo). Property has helpers for the common value shapes (Text, Components, Values, Data) and for TYPE parameters, including vCard 2.1's bare ones such as TEL;CELL.
 
 ```
 dec := vcard.NewDecoder(r, nil)
@@ -317,7 +317,9 @@ func (c *Card) WriteTo(w io.Writer) (int64, error)
 
 WriteTo writes the card to w as BEGIN:VCARD, its properties in order, and END:VCARD, with CRLF line endings. It implements io.WriterTo.
 
-The card's VERSION property decides the dialect. For "2.1", which has no \\n escape, a value with line breaks (real ones or \\n) is written quoted\-printable with =0D=0A, non\-ASCII values get CHARSET=UTF\-8, and only binary values are folded, each followed by the blank line 2.1 ends them with. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed (with RFC 6868 escapes for "4.0"), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values (ENCODING=B or BASE64) are written without their CR and LF characters, which base64 decoders skip, in every version.
+The card's VERSION property decides the dialect. For "2.1", which has no \\n escape, a value with line breaks (real ones or \\n) is written quoted\-printable with =0D=0A, non\-ASCII values get CHARSET=UTF\-8, and only binary values are folded, each followed by the blank line 2.1 ends them with. 2.1 writes backslashes as they are, so a value with a backslash that starts no escape, such as C:\\new\\dir, is taken as such text and its \\n is not a line break. One whose backslashes all look like escapes, such as C:\\new, cannot be told apart: its \\n is written as a line break. For other versions, line breaks in Value are written as \\n, parameter values are quoted where needed (with RFC 6868 escapes for "4.0"), and lines are folded at 75 octets without splitting a UTF\-8 sequence. Binary values (ENCODING=B or BASE64) are written without their CR and LF characters, which base64 decoders skip, in every version.
+
+The bytes written are UTF\-8. A CHARSET parameter that would read them as something else is written as CHARSET=UTF\-8 in 2.1 and left out of other versions. The card itself is not changed.
 
 WriteTo returns an error, and writes nothing, if a property name or group is not made of letters, digits, '\-' and '\_', or a parameter value contains a double quote or line break in a version that cannot express it.
 

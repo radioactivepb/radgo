@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/text/textenc"
 )
 
 // maxLineOctets is where lines are folded, as RFC 6350 section 3.2
@@ -18,12 +20,20 @@ const maxLineOctets = 75
 // no \n escape, a value with line breaks (real ones or \n) is written
 // quoted-printable with =0D=0A, non-ASCII values get CHARSET=UTF-8, and
 // only binary values are folded, each followed by the blank line 2.1
-// ends them with. For other versions, line breaks in Value are written
+// ends them with. 2.1 writes backslashes as they are, so a value with a
+// backslash that starts no escape, such as C:\new\dir, is taken as such
+// text and its \n is not a line break. One whose backslashes all look
+// like escapes, such as C:\new, cannot be told apart: its \n is written
+// as a line break. For other versions, line breaks in Value are written
 // as \n, parameter values
 // are quoted where needed (with RFC 6868 escapes for "4.0"), and lines
 // are folded at 75 octets without splitting a UTF-8 sequence. Binary
 // values (ENCODING=B or BASE64) are written without their CR and LF
 // characters, which base64 decoders skip, in every version.
+//
+// The bytes written are UTF-8. A CHARSET parameter that would read them
+// as something else is written as CHARSET=UTF-8 in 2.1 and left out of
+// other versions. The card itself is not changed.
 //
 // WriteTo returns an error, and writes nothing, if a property name or
 // group is not made of letters, digits, '-' and '_', or a parameter
@@ -67,6 +77,18 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 		// and let the rest of the value pass as a new property.
 		val = strings.NewReplacer("\r", "", "\n", "").Replace(val)
 	}
+	// The bytes written are UTF-8, whatever a CHARSET parameter says.
+	cs := textenc.Lookup(params.Get("CHARSET"))
+	misread := !binary && cs != nil && cs.DecodeString([]byte(p.Value)) != p.Value
+	if misread && !v21 {
+		others := Params{}
+		for k, vs := range params {
+			if k != "CHARSET" {
+				others[k] = vs
+			}
+		}
+		params = others
+	}
 	if v21 && !binary {
 		extra := Params{}
 		val = v21Breaks(val)
@@ -74,7 +96,7 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 			extra["ENCODING"] = []string{"QUOTED-PRINTABLE"}
 			val = encodeQP(val)
 		}
-		if !isASCII(p.Value) && params.Get("CHARSET") == "" {
+		if misread || !isASCII(p.Value) && params.Get("CHARSET") == "" {
 			extra["CHARSET"] = []string{"UTF-8"}
 		}
 		if len(extra) > 0 {
@@ -147,15 +169,18 @@ func bareTypes(b *strings.Builder, v string) bool {
 }
 
 // v21Breaks turns every line break of a value, real or written as \n,
-// into CRLF, which vCard 2.1 carries in quoted-printable.
+// into CRLF, which vCard 2.1 carries in quoted-printable. A value with a
+// backslash that starts no escape was not escaped, as 2.1 allows: its
+// backslashes, those before an n included, stay as they are.
 func v21Breaks(s string) string {
 	if !strings.ContainsAny(s, "\\\r\n") {
 		return s
 	}
+	escaped := onlyEscapes(s)
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
-		case c == '\\' && i+1 < len(s):
+		case c == '\\' && escaped:
 			i++
 			if s[i] == 'n' || s[i] == 'N' {
 				b.WriteString("\r\n")
@@ -173,6 +198,21 @@ func v21Breaks(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// onlyEscapes reports whether every backslash in s starts an escape that
+// Text removes.
+func onlyEscapes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			continue
+		}
+		i++
+		if i == len(s) || strings.IndexByte(`nN\,;:`, s[i]) < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func paramValue(v string, v4, list bool) (string, error) {

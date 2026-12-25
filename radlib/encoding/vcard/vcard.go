@@ -4,7 +4,9 @@
 //
 // A Card keeps its properties in file order with their groups and
 // parameters, so reading a card and writing it back keeps what the
-// package does not interpret. Property has helpers for the common value
+// package does not interpret. One value can come back changed: in a 2.1
+// card, a backslash and n that look like an escape, as in C:\new, are
+// written as a line break (see Card.WriteTo). Property has helpers for the common value
 // shapes (Text, Components, Values, Data) and for TYPE parameters,
 // including vCard 2.1's bare ones such as TEL;CELL.
 //

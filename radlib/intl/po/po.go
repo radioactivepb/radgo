@@ -34,8 +34,10 @@ var (
 	// plural categories (see Messages).
 	ErrPluralMismatch = errors.New("po: plural forms do not fit the locale's plural rules")
 	// ErrUnsupported is returned, wrapped, for a file in a charset other
-	// than UTF-8 (or its subset ASCII). It matches errors.ErrUnsupported.
-	ErrUnsupported = errs.Unsupported("po: unsupported charset")
+	// than UTF-8 (or its subset ASCII), and by WriteMO for a message that
+	// needs an MO system-dependent string. It matches
+	// errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("po: unsupported")
 	// ErrDuplicate is returned, wrapped, by WriteMO when two entries have
 	// the same context and msgid.
 	ErrDuplicate = errors.New("po: duplicate message")
@@ -172,11 +174,12 @@ func (f *File) HeaderField(name string) string {
 	return ""
 }
 
-// PluralForms parses the header's Plural-Forms field. A file without one
-// gets gettext's default, "nplurals=2; plural=(n != 1);".
+// PluralForms parses the header's Plural-Forms field. A file without one,
+// or whose field names neither nplurals nor plural (such as "2"), gets
+// gettext's default, "nplurals=2; plural=(n != 1);".
 func (f *File) PluralForms() (*PluralForms, error) {
 	s := f.HeaderField("Plural-Forms")
-	if s == "" {
+	if !strings.Contains(s, "nplurals=") && !strings.Contains(s, "plural=") {
 		s = germanic
 	}
 	return ParsePluralForms(s)
@@ -196,5 +199,5 @@ func (f *File) checkCharset() error {
 	case "", "utf-8", "utf8", "charset", "ascii", "us-ascii":
 		return nil
 	}
-	return fmt.Errorf("%w %q", ErrUnsupported, strings.TrimSpace(cs))
+	return fmt.Errorf("%w charset %q", ErrUnsupported, strings.TrimSpace(cs))
 }

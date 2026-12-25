@@ -308,26 +308,31 @@ func TestDragQuiet(t *testing.T) {
 		n = 500
 	}
 	for _, opt := range simOpts {
-		tight, edge := 0, 0
-		for seed := range n {
-			r := drag(seed, opt, false)
-			if r.raced {
-				t.Fatalf("seed %d: a quiet drag raced", seed)
+		// Each kind of terminal on a processor of its own: the drags
+		// share nothing.
+		t.Run(fmt.Sprintf("%+v", opt), func(t *testing.T) {
+			t.Parallel()
+			tight, edge := 0, 0
+			for seed := range n {
+				r := drag(seed, opt, false)
+				if r.raced {
+					t.Fatalf("seed %d: a quiet drag raced", seed)
+				}
+				if r.tight {
+					tight++
+				}
+				if r.edge {
+					edge++
+				}
+				if r.lostOut || !r.tight && !r.edge && (r.marks != 0 || r.stale != 0 || r.blank > 0) {
+					t.Fatalf("seed %d: %d stale prompts, %d stale cells, output erased: %v, %d blank rows\n%s", seed, r.marks/2, r.stale, r.lostOut, r.blank, r.log)
+				}
 			}
-			if r.tight {
-				tight++
+			t.Logf("%d drags; not checked for copies: %d that made the window shorter than the region, %d with the cursor at the edge", n, tight, edge)
+			if tight+edge > int(n)/4 {
+				t.Error("too few drags were checked")
 			}
-			if r.edge {
-				edge++
-			}
-			if r.lostOut || !r.tight && !r.edge && (r.marks != 0 || r.stale != 0 || r.blank > 0) {
-				t.Fatalf("%d stale prompts, %d stale cells, output erased: %v, %d blank rows\n%s", r.marks/2, r.stale, r.lostOut, r.blank, r.log)
-			}
-		}
-		t.Logf("%v: %d drags; not checked for copies: %d that made the window shorter than the region, %d with the cursor at the edge", opt, n, tight, edge)
-		if tight+edge > int(n)/4 {
-			t.Errorf("%v: too few drags were checked", opt)
-		}
+		})
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/internal/winshell"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -372,8 +373,9 @@ var enumCallback = sync.OnceValue(func() uintptr {
 	})
 })
 
-// closeWindows posts WM_CLOSE to pid's visible top-level windows.
-func closeWindows(pid int) {
+// closeWindows posts WM_CLOSE to pid's visible top-level windows, to that
+// of a console only if consoles is set.
+func closeWindows(pid int, consoles bool) {
 	cb := enumCallback()
 	windows.Lock()
 	windows.pid, windows.found = uint32(pid), nil
@@ -382,14 +384,18 @@ func closeWindows(pid int) {
 	windows.found = nil
 	windows.Unlock()
 	for _, w := range found {
+		if !consoles && winshell.IsConsole(win32.HWND(w)) {
+			continue
+		}
 		procPostMessageW.Call(w, wmClose, 0, 0)
 	}
 }
 
 // sendSignal is endSignal for EndTree and Group, which look at what is
 // left afterwards: a process that is exiting answers "access is denied".
+// They end what a console program started too, so they close its console.
 func sendSignal(p Process, force bool) error {
-	err := endSignal(p, force)
+	err := signalOne(p, force, true)
 	if errors.Is(err, syscall.ERROR_ACCESS_DENIED) && force {
 		var opening *openError
 		if !errors.As(err, &opening) {
@@ -405,10 +411,14 @@ type openError struct{ err error }
 func (e *openError) Error() string { return e.err.Error() }
 func (e *openError) Unwrap() error { return e.err }
 
-// endSignal closes p's windows, or terminates it, if it is still the
-// process that started at p.Start. The open handle keeps the PID from
-// being reused between the check and the action.
-func endSignal(p Process, force bool) error {
+// endSignal is what End signals with. It leaves a console's window alone:
+// closing it would end everything in the console, not only p.
+func endSignal(p Process, force bool) error { return signalOne(p, force, false) }
+
+// signalOne closes p's windows (see closeWindows), or terminates it, if it
+// is still the process that started at p.Start. The open handle keeps the
+// PID from being reused between the check and the action.
+func signalOne(p Process, force, consoles bool) error {
 	if p.PID <= 0 { // the System Idle Process, or no process
 		return nil
 	}
@@ -428,7 +438,7 @@ func endSignal(p Process, force bool) error {
 		}
 	}
 	if !force {
-		closeWindows(p.PID)
+		closeWindows(p.PID, consoles)
 		return nil
 	}
 	if err := syscall.TerminateProcess(h, 1); err != nil {

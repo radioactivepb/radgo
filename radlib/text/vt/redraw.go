@@ -1005,7 +1005,9 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	}
 	s.gfx.empty = emptyRows{}
 	for _, pl := range s.gfx.placements {
-		move(&pl.line)
+		if !pl.alt || s.modes.AltScreen {
+			move(&pl.line)
+		}
 	}
 	move(&s.output[0].Line)
 	move(&s.output[1].Line)

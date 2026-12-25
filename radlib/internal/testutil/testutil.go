@@ -141,18 +141,29 @@ func CheckRatio(tb testing.TB, maxRatio float64, ref, f func()) {
 // closest to the true cost, and ok judges only the fastest of at least
 // minRounds runs of each: a single run of a slowed down by load cannot
 // make it accept (an early version returned on the first accepted pair,
-// and quadratic code passed CheckGrowth 5 times in 40 under load). If ok
-// rejects them, more rounds are run, still keeping the fastest of all,
-// up to maxRounds or until maxRetryTime has passed. Each sample starts
-// with a garbage collection, so that neither pays for the other's
-// garbage.
+// and quadratic code passed CheckGrowth 5 times in 40 under load).
+//
+// On a loaded machine the shorter of the two often fits between two
+// preemptions while the longer never does, and the fastest runs then
+// compare a whole processor with a share of one. So if ok rejects them,
+// further samples of both last as long as one run of the slower, and
+// the earlier ones are dropped. That goes on up to maxRounds or until
+// maxRetryTime has passed. Each sample starts with a garbage
+// collection, so that neither pays for the other's garbage.
 func measure(a, b func(), ok func(da, db time.Duration) bool) (da, db time.Duration, passed bool) {
 	begin := time.Now()
 	da, db = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	var last [2]time.Duration // what one run took in the last sample of each
+	even, judge := false, minRounds
 	for round := 1; round <= maxRounds; round++ {
-		da = min(da, sample(a))
-		db = min(db, sample(b))
-		if round < minRounds {
+		least := time.Duration(minSample)
+		if even {
+			least = max(least, last[0], last[1])
+		}
+		last[0] = sample(a, least)
+		last[1] = sample(b, least)
+		da, db = min(da, last[0]), min(db, last[1])
+		if round < judge {
 			continue
 		}
 		if ok(da, db) {
@@ -161,20 +172,24 @@ func measure(a, b func(), ok func(da, db time.Duration) bool) (da, db time.Durat
 		if time.Since(begin) > maxRetryTime {
 			break
 		}
+		if !even && round+minRounds <= maxRounds {
+			even, judge = true, round+minRounds
+			da, db = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+		}
 	}
 	return da, db, false
 }
 
 // sample returns the time of one run of f, averaged over enough runs to
-// last minSample.
-func sample(f func()) time.Duration {
+// last least.
+func sample(f func(), least time.Duration) time.Duration {
 	runtime.GC()
 	start := time.Now()
 	n := 0
 	for {
 		f()
 		n++
-		if d := time.Since(start); d >= minSample {
+		if d := time.Since(start); d >= least {
 			return d / time.Duration(n)
 		}
 	}

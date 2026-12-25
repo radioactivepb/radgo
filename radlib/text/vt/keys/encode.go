@@ -21,8 +21,12 @@ type Key struct {
 	// Plain is the character the key types alone, Shifted with Shift, and
 	// Typed with all the modifiers held, except those that make it a shortcut
 	// (Ctrl, Alt, Super). All are 0 when the layout is not known, and for a key
-	// that types none; for a dead key Typed is.
+	// that types none. If only Typed is 0, the key counts as typing Plain, or
+	// Shifted with Shift, unless it is Dead.
 	Plain, Shifted, Typed rune
+	// Dead says that with the modifiers held the key types no character of its
+	// own: a dead key, such as Option+E on a Mac. Typed is 0 then.
+	Dead bool
 
 	// Text is what the key has typed: empty for a dead key and for one that
 	// types nothing, such as Enter. It can be several characters. With Ctrl or
@@ -97,15 +101,14 @@ func Encode(k Key, m Modes) []byte {
 		return b
 	}
 	if types && !shortcut {
-		return []byte(text)
+		return bytesOrNil(text)
 	}
 
 	r := k.Typed
-	if k.Used.Alt && k.Mods.Alt && mods.Ctrl && k.Plain != 0 {
-		// Ctrl and a Mac's Option: Ctrl with the character without Option.
-		if r = k.Plain; mods.Shift {
-			r = k.Shifted
-		}
+	if r == 0 && !k.Dead || k.Used.Alt && k.Mods.Alt && mods.Ctrl && k.Plain != 0 {
+		// Typed is not known, or it is Ctrl and a Mac's Option: that is Ctrl
+		// with the character without Option.
+		r = k.plain()
 	}
 	if !char {
 		switch k.Code {
@@ -123,7 +126,7 @@ func Encode(k Key, m Modes) []byte {
 			}
 		}
 	} else if r == 0 {
-		return []byte(text) // a dead key
+		return bytesOrNil(text) // a dead key
 	}
 	if b := encodeModifyOther(r, mods, m.ModifyOtherKeys); b != nil {
 		return b
@@ -145,6 +148,26 @@ func Encode(k Key, m Modes) []byte {
 		}
 	}
 	return encodeRune(r, Mods{Alt: mods.Alt})
+}
+
+func bytesOrNil(text string) []byte {
+	if text == "" {
+		return nil
+	}
+	return []byte(text)
+}
+
+// plain returns the character of k with Shift and Caps Lock as they are and no
+// other modifier.
+func (k Key) plain() rune {
+	up := k.Mods.Shift
+	if k.Mods.Caps && unicode.IsLetter(k.Plain) {
+		up = !up
+	}
+	if up && k.Shifted != 0 {
+		return k.Shifted
+	}
+	return k.Plain
 }
 
 // kitty returns k for the kitty keyboard protocol. char says that its

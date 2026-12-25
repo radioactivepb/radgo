@@ -100,6 +100,29 @@ func TestCheckGrowthLoadBurst(t *testing.T) {
 	}
 }
 
+// A processor shared all along: every 50 ms of work waits 80 ms more. The
+// small size mostly fits between two waits and the large one never does,
+// which must not make linear work look like more than it is.
+func TestCheckGrowthShared(t *testing.T) {
+	const unit = 100 * time.Microsecond
+	done := 0
+	r := &recorder{T: t}
+	CheckGrowth(r, 210, 8*210, 1.2, func(n int) func() {
+		return func() {
+			for range n {
+				for start := time.Now(); time.Since(start) < unit; {
+				}
+				if done++; done%500 == 0 {
+					time.Sleep(80 * time.Millisecond)
+				}
+			}
+		}
+	})
+	if r.failed {
+		t.Error("linear work rejected on a shared processor")
+	}
+}
+
 func TestScaleMax(t *testing.T) {
 	if got := ScaleMax(time.Nanosecond, time.Hour); got != Scale(time.Nanosecond) {
 		t.Errorf("ScaleMax below limit = %v, want %v", got, Scale(time.Nanosecond))

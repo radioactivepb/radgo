@@ -36,8 +36,25 @@ var program os.FileInfo
 // Remember notes which file that is. It is for the start of the app.
 func Remember() {
 	if exe, err := os.Executable(); err == nil {
-		program, _ = os.Stat(exe)
+		program = identify(exe)
 	}
+}
+
+// identify describes the file that is at path now, or returns nil.
+func identify(path string) os.FileInfo {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	// On Windows, os.Stat notes only the path, and the first os.SameFile
+	// looks which file is there. By then it may be another one.
+	os.SameFile(fi, fi)
+	return fi
+}
+
+// sameProgram reports whether now is the unchanged file that was describes.
+func sameProgram(was, now os.FileInfo) bool {
+	return os.SameFile(was, now) && was.Size() == now.Size() && was.ModTime().Equal(now.ModTime())
 }
 
 // version is what the app and the helper have to have in common. The
@@ -74,7 +91,7 @@ func start(limit time.Duration) (*process, error) {
 	// up as a second app.
 	if now, err := os.Stat(exe); err != nil {
 		return nil, err
-	} else if program != nil && (!os.SameFile(program, now) || program.Size() != now.Size() || !program.ModTime().Equal(now.ModTime())) {
+	} else if program != nil && !sameProgram(program, now) {
 		return nil, errChanged
 	}
 	p := &process{text: &errorText{}, ended: make(chan struct{})}

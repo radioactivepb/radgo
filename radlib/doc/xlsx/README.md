@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too; from Open, Rows and ReadAll such an error also matches ErrFormat.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too, as does a file that costs far more to read than its size (see Open); from Open, Rows and ReadAll such an error also matches ErrFormat.
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
@@ -658,8 +658,8 @@ Image is a picture on a sheet.
 type Image struct {
     Anchor Anchor
     // Data is the image file. It is nil with Options.NoImages. Images
-    // that use the same part share one Data slice: copy it before
-    // changing it.
+    // that use the same part share one Data slice, on one sheet or on
+    // several: copy it before changing it.
     Data []byte
     // ContentType is the MIME type, such as "image/png". AddImage takes ""
     // as "look at the data" and refuses a type that does not match it.
@@ -710,9 +710,11 @@ Options configure reading.
 ```go
 type Options struct {
     // MaxPartSize limits the decompressed size of each part of the file
-    // (sheets, shared strings), in bytes; 0 means 512 MiB. A negative
-    // value means no limit, for trusted files only: a zip entry of a few
-    // KiB can then decompress to more bytes than memory holds.
+    // (sheets, shared strings), in bytes; 0 means 512 MiB. Parts together
+    // have the same limit on what they decompress to far past their
+    // compressed sizes: see Open and Sheet.Images. A negative value means
+    // no limit, for trusted files only: a zip entry of a few KiB can then
+    // decompress to more bytes than memory holds.
     MaxPartSize int64
     // NoImages makes Sheet.Images and Sheet.CellImages skip loading image
     // data (Image.Data and CellImage.Data stay nil).
@@ -991,7 +993,7 @@ type Sheet struct {
 func (s *Sheet) CellImages() ([]CellImage, error)
 ```
 
-CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data: copy it before changing it.
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data, on one sheet or on several: copy it before changing it.
 
 <a name="Sheet.Comments"></a>
 ### func (\*Sheet) Comments
@@ -1020,7 +1022,7 @@ ConditionalFormats returns the sheet's conditional formatting, in file order. Ru
 func (s *Sheet) Images() ([]Image, error)
 ```
 
-Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. One call reads at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing parts are read on each call; an image part that several sheets show is read at most twice, and the workbook then keeps it. One call returns at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default). The workbook's image parts together have the same limit, for which only what a part has beyond 32 times its compressed size counts, once for each part. Past a limit, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
 
 <a name="Sheet.ReadAll"></a>
 ### func (\*Sheet) ReadAll
@@ -1554,6 +1556,8 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error)
 ```
 
 Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for. A sheet listed with the same part as one before it is left out.
+
+Unless Options.MaxPartSize is negative, the XML parts read (sheets, shared strings, comments and so on) may together decompress to MaxPartSize beyond 256 times their compressed sizes; a part is counted once, however often it is read, and one past the total gives an error wrapping ErrTooLarge. So does a part read whole (the workbook, styles and relationships) with more than 2,097,152 tags, or more than 524,288 plus 32 for each byte of the file. Workbooks are far below both.
 
 <a name="OpenFile"></a>
 ### func OpenFile

@@ -96,11 +96,18 @@ type ImageCache struct {
 	maxPixels int64
 	cache     *lru.Cache[imageKey, *gfx.Surface]
 	decoding  chan struct{} // a slot per picture being read or decoded
+
+	mu      sync.Mutex
+	loading map[imageKey]int // the Load calls under way
+	gen     map[any]uint64   // sources removed while they were loading
 }
 
 // imageKey is a cache entry: a source at a size (0, 0 for full size).
+// gen sets apart the loads started after a Remove from those still
+// running, which a new caller must not join.
 type imageKey struct {
 	src  any
+	gen  uint64
 	w, h int
 }
 
@@ -188,7 +195,48 @@ func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface,
 	}
 	k := imageKey{src: src}
 	k.w, k.h = cacheImageSize(w, h)
+	c.mu.Lock()
+	k.gen = c.gen[src]
+	if c.loading == nil {
+		c.loading = map[imageKey]int{}
+	}
+	c.loading[k]++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		if c.loading[k]--; c.loading[k] == 0 {
+			delete(c.loading, k)
+		}
+		removed := c.gen[src] != k.gen
+		c.mu.Unlock()
+		if removed {
+			c.cache.Remove(k) // in case the load had not begun at the Remove
+		}
+	}()
 	return c.cache.GetOrLoad(ctx, k, c.load)
+}
+
+// outdate has the loads running for src, or for every source when all
+// is set, finish without being joined or kept, and returns their keys.
+func (c *ImageCache) outdate(src any, all bool) []imageKey {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var keys []imageKey
+	bumped := map[any]bool{}
+	for k := range c.loading {
+		if !all && k.src != src {
+			continue
+		}
+		keys = append(keys, k)
+		if !bumped[k.src] {
+			if c.gen == nil {
+				c.gen = map[any]uint64{}
+			}
+			c.gen[k.src]++
+			bumped[k.src] = true
+		}
+	}
+	return keys
 }
 
 // cached returns the picture Load would give for src at w×h if the
@@ -199,6 +247,9 @@ func (c *ImageCache) cached(src any, w, h int) *gfx.Surface {
 	}
 	k := imageKey{src: src}
 	k.w, k.h = cacheImageSize(w, h)
+	c.mu.Lock()
+	k.gen = c.gen[src]
+	c.mu.Unlock()
 	s, _ := c.cache.Get(k)
 	return s
 }
@@ -221,11 +272,14 @@ func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Ima
 }
 
 // Remove drops every size of src from the cache, for a file that
-// changed. A load running for it still finishes, but its picture is
-// not kept.
+// changed. A load running for it still finishes for those waiting on
+// it, but its picture is not kept, and a later Load starts anew.
 func (c *ImageCache) Remove(src any) {
 	if src == nil || !reflect.ValueOf(src).Comparable() {
 		return
+	}
+	for _, k := range c.outdate(src, false) {
+		c.cache.Remove(k)
 	}
 	for _, k := range c.cache.Keys() {
 		if k.src == src {
@@ -234,8 +288,11 @@ func (c *ImageCache) Remove(src any) {
 	}
 }
 
-// Purge empties the cache.
-func (c *ImageCache) Purge() { c.cache.Purge() }
+// Purge empties the cache. Loads running finish as after a Remove.
+func (c *ImageCache) Purge() {
+	c.outdate(nil, true)
+	c.cache.Purge()
+}
 
 // Len returns how many pictures the cache holds (one per source and
 // size).

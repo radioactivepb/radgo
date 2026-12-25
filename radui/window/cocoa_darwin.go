@@ -1042,6 +1042,9 @@ func (cw *cocoaWindow) sync() {
 		Fullscreen: full,
 		Minimized:  cw.win.SendBool("isMiniaturized"),
 	})
+	if w.state.Minimized {
+		cw.offScreen()
+	}
 	cw.followMinimize(w.state.Minimized) // cocoaowned_darwin.go
 	cw.syncSuspended()
 	cw.checkScreen()
@@ -1061,7 +1064,7 @@ func (cw *cocoaWindow) setFullscreen(on bool) {
 }
 
 func (cw *cocoaWindow) minimize() {
-	if !cw.asSheet {
+	if !cw.asSheet && !cw.w.hidden { // a hidden one would show in the Dock
 		cw.win.Send("miniaturize:", darwin.ID(0))
 	}
 }
@@ -1202,7 +1205,7 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
 		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet ||
-			w.asSheet && !w.win.SendBool("isVisible") { // waits its turn
+			!w.win.SendBool("isVisible") { // hidden, minimized, or a sheet that waits its turn
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {

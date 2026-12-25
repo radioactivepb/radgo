@@ -458,6 +458,22 @@ const (
 	ShellZsh
 )
 
+// SetLineEditorWidth sets how many cells the line editor of the shell at the
+// prompt counts for a character. width is asked for the characters after ASCII
+// that are printed at a prompt, from OSC 133 ; A to C on the main screen, while
+// mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2 are taken as they are;
+// anything else means the usual width. A shell that counts otherwise than the
+// terminal puts the cursor in the wrong place: zsh on macOS, for one, takes 2
+// cells for each of a flag's two letters, where wcwidth has 1. Programs that the
+// shell runs, one on another machine among them, are not asked about. Nil, as in
+// a new Screen, is the usual width for all.
+//
+// Set it when another shell comes to the prompt, as with SetShell. What is on
+// the screen already stays as it is.
+//
+// Experimental: new in 0.7.
+func (s *Screen) SetLineEditorWidth(width func(r rune) int) { s.editorWidth = width }
+
 // SetShell says which shell is at the prompt. How a shell draws its prompt
 // again after a new size differs from one to the next, and the screen needs
 // to tell its drawing from output (see Resize and ResizeAtRedraw). zsh

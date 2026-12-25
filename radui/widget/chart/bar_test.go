@@ -251,3 +251,21 @@ func BenchmarkBarChartPaint(b *testing.B) {
 		h.Frame()
 	}
 }
+
+// The tooltip of the bar under the pointer follows SetValue.
+func TestBarTooltipFollowsSetValue(t *testing.T) {
+	b := NewBarChart([]string{"A", "B"}, BarSeries{Name: "CPU", Values: []float64{10, 80}})
+	h := harness(t, b, 400, 240, widget.Light, 1)
+	r := b.rects[0][1]
+	h.Move(r.X+r.W/2, r.Y+r.H-5)
+	b.SetValue(0, 1, 30)
+	h.Frame()
+	if got := b.tip.text(); got != "B\nCPU: 30" || !tipShown(b) {
+		t.Errorf("tooltip after SetValue: %q, shown %v", got, tipShown(b))
+	}
+	b.SetValue(0, 1, math.NaN())
+	h.Frame()
+	if tipShown(b) {
+		t.Error("tooltip of a bar with no value is still shown")
+	}
+}

@@ -313,21 +313,20 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		paras = append(paras, tail)
 	}
 	n := len(paras)
-	// A paragraph that stays a heading of one line takes the breaks
-	// pasted into it as spaces.
-	if a > pa && oneLineHeading(e.doc.paras[ka]) && plainPara(paras[0]) {
+	// The first paragraph's own format goes when the paste starts it
+	// and it was empty or wholly replaced, or the paste brings one.
+	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
+	// What goes into a paragraph that keeps its format has to fit that.
+	if !first {
 		end := strings.IndexByte(s, '\n')
 		if end < 0 {
 			end = len(s)
 		}
-		s, runs = flattenBreaks(s, runs, 0, end)
+		s, runs = fitPart(s, runs, 0, end, e.doc.paras[ka])
 	}
-	if b < pb && oneLineHeading(tail) && plainPara(paras[n-1]) {
-		s, runs = flattenBreaks(s, runs, strings.LastIndexByte(s, '\n')+1, len(s))
+	if n > 1 && b < pb && plainPara(paras[n-1]) {
+		s, runs = fitPart(s, runs, strings.LastIndexByte(s, '\n')+1, len(s), tail)
 	}
-	// The first paragraph's own format goes when the paste starts it
-	// and it was empty or wholly replaced, or the paste brings one.
-	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
 	if !e.area.ed.fitsStrict(a, b, s) {
 		// Cut at the max length, the text goes in plain, with the
 		// pictures' text for the pictures.
@@ -335,8 +334,9 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		e.userEdit(a, b, alt.altText(s, 0, len(s)), &richRun{}, nil)
 		return
 	}
-	// Offsets into s must hold.
-	e.exact = strings.Contains(s, hardBreak)
+	// The text after the paste goes into the paragraph pasted into only
+	// here; otherwise it keeps its own format.
+	e.exact = first || n > 1
 	defer func() { e.exact = false }()
 	e.userEdit(a, b, s, &richRun{}, func(t string, at int, _ string) {
 		for _, r := range runs {

@@ -668,7 +668,7 @@ func (c *CodeEditor) completionKey(e *KeyEvent) bool {
 	}
 	c.checkCompletions() // the program may have moved the caret or edited
 	cp := c.comp
-	if cp == nil || m != 0 {
+	if cp == nil || m != 0 || c.preedit != "" { // an item would go in beside what is being composed
 		return false
 	}
 	l := cp.list

@@ -1217,8 +1217,11 @@ func (c *CodeEditor) backspace(word bool) {
 
 // --- movement ---
 
+// move moves the caret, and the anchor with it unless extend is set. Up
+// and Down go on from the column it gets there (vertical keeps the old one).
 func (c *CodeEditor) move(to int, extend bool) {
 	to = c.clampOff(to)
+	c.hasPrefer = false
 	c.buf.Seal()
 	if c.after != 0 {
 		c.after = 0
@@ -2129,6 +2132,9 @@ func (c *CodeEditor) event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if endsPreedit(e) && c.finishPreedit() {
+			return true
+		}
 		if c.completionKey(e) || c.snippetKey(e) {
 			return true
 		}
@@ -2173,9 +2179,6 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 	shift := m.Has(window.ModShift)
 	m &^= window.ModShift
 	word := m == ModWord
-	if endsPreedit(e) && c.finishPreedit() {
-		return true
-	}
 	esc := c.tabEsc
 	c.tabEsc = e.Key == window.KeyEscape
 	p := c.caret.Offset()

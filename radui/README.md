@@ -865,7 +865,7 @@ that is untried may work, and nobody has seen it work.
 | Clipboard | Supported. The rich clipboard was tried by hand only in part |
 | Drag and drop | Supported: tried with Edge, Chrome and the new Outlook; zip folders and a picture attached to a mail are untried. A drop is always a copy (files: a link where the source allows no copy) |
 | Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
-| Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
+| Graphics card drawing (`gfx/gpu`) | Supported, and off unless the app asks for it. Popups are drawn by the CPU. Direct3D 12 (`RADUI_GPU=d3d12`) is for trying out only |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
 | Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
 | Printing (`widget/print`) | Experimental, and untried on a PC |

@@ -273,8 +273,8 @@ func (e *RichEditor) buildAccess() {
 	ax.links = kept
 }
 
-// access adds the text's runs and a node for each link, named picture
-// and checklist item to the editing area's node (richHook).
+// access adds the text's runs and a node for each link and named
+// picture to the editing area's node (richHook).
 func (e *RichEditor) access(c *AccessContext) {
 	n := c.Node
 	if n.Text == nil || e.area.ed.password {

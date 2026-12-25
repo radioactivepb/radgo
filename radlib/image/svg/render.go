@@ -26,7 +26,9 @@ func (d *Document) Rasterize(w, h int) *gfx.Surface {
 // or to blend it, call Render between SaveLayer and Restore.
 //
 // Clip paths, masks, patterns and filters need offscreen pixels; they are
-// rendered into surfaces, at most of the canvas's size, and drawn as images.
+// rendered into surfaces, larger than the canvas where a filter brings in
+// what is around it (see Limits in the package documentation), and drawn as
+// images.
 // The surfaces are used again, so a canvas that records what is drawn must
 // copy them. A shape without anti-aliasing (Path.Aliased) is drawn so on a
 // canvas that has the method SetAntialias(bool), as *gfx.Surface does.
@@ -1125,7 +1127,7 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 		copied := false
 		for i, n := range gr.Nodes {
 			im, _ := n.Op.(fg.Image)
-			content, ok := im.Content.(Node)
+			content, ok := im.Content.(imageNode)
 			if !ok {
 				continue
 			}
@@ -1134,7 +1136,7 @@ func (r *renderer) renderFiltered(cv gfx.Canvas, g *Group) {
 			}
 			// feImage content renders with this renderer, sharing its
 			// budgets.
-			gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content) }}
+			gr.Nodes[i].Op = fg.Image{Draw: func(cv gfx.Canvas) { r.drawFeImage(cv, content.Node) }}
 		}
 		// Work and live buffers are counted across nested feImage
 		// renderings too, so their limits bound them all together.

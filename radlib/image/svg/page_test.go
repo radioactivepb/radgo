@@ -7,6 +7,8 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
+	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
@@ -34,6 +36,20 @@ func TestInlineInPage(t *testing.T) {
 		"in a symbol":        {`div { color: #0f0 }`, `<div>`, `<svg><symbol id=s><rect width=10 height=10 fill="currentColor"></symbol><use href="#s">`, green, black},
 		"own rule wins":      {`rect { fill: red }`, `<div>`, `<svg><style>rect { fill: #0f0 }</style><rect width=10 height=10>`, green, green},
 		"language":           {`:lang(de) { fill: #0f0 }`, `<div lang="de-AT">`, `<svg><rect width=10 height=10>`, green, black},
+		"font-size by var":   {`body { font-size: .3125em } div { font-size: var(--no) } b { font-size: 2em }`, `<div><b>`, `<svg><rect width="1em" height="1em" fill="#0f0">`, green, green},
+		"font by var":        {`body { font-size: 5px; --f: 10px x } div { font: var(--f) }`, `<div><b>`, `<svg><rect width="1em" height="1em" fill="#0f0">`, green, green},
+		"rem font size":      {`html { font-size: 62.5% }`, `<div>`, `<svg><g font-size="1rem"><rect width="1em" height="1em" fill="#0f0"/><rect y="11" width="1em" height="5"/>`, green, green},
+		"rem is not 16px":    {`html { font-size: 5px }`, `<div>`, `<svg><g font-size="1rem"><rect width="1em" height="1em" fill="#0f0">`, color.RGBA{}, green},
+		"vw":                 {`body { font-size: 1vw }`, `<div>`, `<svg><rect width="1em" height="1vh" fill="#0f0">`, green, color.RGBA{}},
+		"window":             {`@media (max-width: 600px) { rect { fill: red } }`, `<div>`, `<svg><rect width=10 height=10 fill="#0f0">`, green, red},
+		"color-mix":          {`body { color: #0f0 } div { color: color-mix(in srgb, currentcolor 50%, #0f0) }`, `<div>`, `<svg><rect fill="currentColor" width=10 height=10>`, green, black},
+		"case":               {`DIV[TITLE] > svg rect { fill: #0f0 }`, `<div title=x>`, `<svg><rect width=10 height=10>`, green, black},
+		"quirks":             {`.ICON rect { fill: #0f0 }`, `<div class=icon>`, `<svg><rect width=10 height=10>`, green, black},
+		"hover":              {`div:hover rect { fill: #0f0 }`, `<div class=hover>`, `<svg><rect width=10 height=10>`, green, black},
+		"hover inside":       {`rect:hover { fill: #0f0 }`, `<div>`, `<svg><rect class=hover width=10 height=10>`, green, black},
+		"has a next":         {`svg:has(+ p) rect { fill: #0f0 }`, `<div>`, `<svg><rect width=10 height=10></rect></svg><p>`, green, black},
+		"the next of":        {`div:has(rect):has(> svg + p) rect { fill: #0f0 }`, `<div>`, `<svg><rect width=10 height=10></rect></svg><p>`, green, black},
+		"last child":         {`svg:last-child rect { fill: red }`, `<div>`, `<svg><rect width=10 height=10 fill="#0f0"></rect></svg><p>`, green, red},
 	} {
 		doc, err := html.Parse(strings.NewReader(`<style>` + c.css + `</style><body>` + c.before + strings.Replace(c.svg, "<svg", `<svg width=10 height=10`, 1)))
 		if err != nil {
@@ -41,6 +57,11 @@ func TestInlineInPage(t *testing.T) {
 		}
 		n := doc.Find(func(n *html.Node) bool { return n.Data == "svg" })
 		page := cascade.New(nil)
+		page.SetEnv(media.Screen(1000, 1000))
+		page.Context.PseudoClass = func(e selector.Element, s *selector.Simple) (match, known bool) {
+			class, _ := e.(selector.HTMLElement).Node.Attrib("class")
+			return class == "hover", s.Name == "hover"
+		}
 		sheets := cascade.DocumentSheets(doc, "", nil)
 		page.Add(cascade.UserAgentSheets(false)...)
 		page.Add(sheets...)
@@ -57,6 +78,21 @@ func TestInlineInPage(t *testing.T) {
 		if got := draw(&Options{Sheets: sheets}); got != c.alone {
 			t.Errorf("%s, without Parent: %v, want %v", name, got, c.alone)
 		}
+	}
+}
+
+// An inherited length is that of the element that declares it.
+func TestInheritedEm(t *testing.T) {
+	width := func(s string) float64 {
+		doc, err := ParseString(textHead+s+`</svg>`, &Options{Fonts: testFonts(t)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return groupBounds(doc.Root).W
+	}
+	got := width(`<g font-size="5" letter-spacing="2em"><text font-size="20">ab</text></g>`)
+	if want := width(`<text font-size="20" letter-spacing="10">ab</text>`); got != want {
+		t.Errorf("%v wide, want %v", got, want)
 	}
 }
 

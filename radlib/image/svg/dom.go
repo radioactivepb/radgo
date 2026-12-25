@@ -406,11 +406,14 @@ func cleanAttrs(as []xml.Attr) []attribute {
 }
 
 // fromHTML converts an svg element of a parsed HTML document (and its
-// subtree) into elements.
-func fromHTML(n *html.Node) *Element {
+// subtree) into elements, and notes their nodes unless nodes is nil.
+func fromHTML(n *html.Node, nodes map[*Element]*html.Node) *Element {
 	var conv func(n *html.Node) *Element
 	conv = func(n *html.Node) *Element {
 		e := &Element{Space: n.Namespace, Name: n.Data}
+		if nodes != nil {
+			nodes[e] = n
+		}
 		for _, a := range n.Attr {
 			e.attrs = append(e.attrs, attribute{a.Namespace, a.Key, a.Val})
 		}

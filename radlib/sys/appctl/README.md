@@ -10,14 +10,14 @@ Package appctl asks another running program to do something with itself, as the 
 
 ```
 // Ask the old copy to go before it is replaced.
-err := appctl.AskQuit(ctx, pid)
+err := appctl.AskQuit(ctx, old) // a proc.Process, from proc.List
 switch {
 case errors.Is(err, appctl.ErrRefused):
 	return errors.New("close the program first")
 case err != nil:
 	return err
 }
-err = proc.WaitExit(ctx, pid)
+err = proc.WaitExit(ctx, old.PID)
 ```
 
 Neither function forces anything. To end a program that does not listen, with everything it started, use sys/proc.EndTree.
@@ -51,8 +51,8 @@ Experimental: new in 0.7.
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func AskQuit(ctx context.Context, pid int) error](<#AskQuit>)
-- [func BringToFront(ctx context.Context, pid int) error](<#BringToFront>)
+- [func AskQuit(ctx context.Context, p proc.Process) error](<#AskQuit>)
+- [func BringToFront(ctx context.Context, p proc.Process) error](<#BringToFront>)
 
 
 ## Constants
@@ -81,12 +81,12 @@ var (
 ## func AskQuit
 
 ```go
-func AskQuit(ctx context.Context, pid int) error
+func AskQuit(ctx context.Context, p proc.Process) error
 ```
 
-AskQuit asks the process pid to quit, as its own Quit command would. It never forces, and does not wait for the process to end (use proc.WaitExit).
+AskQuit asks the process p, as proc.List or proc.Find saw it, to quit, as its own Quit command would. It never forces, and does not wait for the process to end (use proc.WaitExit).
 
-It returns an error matching proc.ErrNotFound when there is no such process, ErrNoApp when the process has nothing to ask, ErrRefused when it says no (where the system lets that be seen), errors.ErrUnsupported on Linux and the BSDs, fs.ErrPermission for a program on Windows with more rights, and the context's error when it ends before the program has answered.
+It returns an error matching proc.ErrNotFound when p has ended, or its PID now belongs to a process with another start time, fs.ErrInvalid when p has a zero Start and so cannot be told from another process, ErrNoApp when the process has nothing to ask, ErrRefused when it says no (where the system lets that be seen), errors.ErrUnsupported on Linux and the BSDs, fs.ErrPermission for a program on Windows with more rights, and the context's error when it ends before the program has answered.
 
 <details><summary>Example</summary>
 <p>
@@ -107,15 +107,18 @@ import (
 
 func main() {
 	ctx := context.Background()
-	pid := 1234 // the old copy of the program, found with proc.List
-	switch err := appctl.AskQuit(ctx, pid); {
+	old, err := proc.Find(1234) // the old copy of the program; or from proc.List
+	if err != nil {
+		return
+	}
+	switch err := appctl.AskQuit(ctx, old); {
 	case errors.Is(err, appctl.ErrRefused):
 		fmt.Println("close the program first")
 	case errors.Is(err, errors.ErrUnsupported):
 		// Linux: nothing asks short of the signal that ends it.
-		proc.EndTree(ctx, pid, 0)
+		proc.EndTree(ctx, old.PID, 0)
 	case err == nil:
-		proc.WaitExit(ctx, pid)
+		proc.WaitExit(ctx, old.PID)
 	}
 }
 ```
@@ -127,12 +130,12 @@ func main() {
 ## func BringToFront
 
 ```go
-func BringToFront(ctx context.Context, pid int) error
+func BringToFront(ctx context.Context, p proc.Process) error
 ```
 
-BringToFront asks the system to show the windows of the process pid in front of the others.
+BringToFront asks the system to show the windows of the process p, as proc.List or proc.Find saw it, in front of the others.
 
-It returns an error matching proc.ErrNotFound when there is no such process, ErrNoApp when the process has no window or application, ErrRefused when macOS declines (since macOS 14 activation is only a request), errors.ErrUnsupported on Windows and on a Linux desktop without KWin, and the context's error when it ends first. On Linux it takes 1.5 seconds.
+It returns an error matching proc.ErrNotFound when p has ended or its PID belongs to another process, and fs.ErrInvalid when p has a zero Start, as AskQuit does; ErrNoApp when the process has no window or application, ErrRefused when macOS declines (since macOS 14 activation is only a request), errors.ErrUnsupported on Windows and on a Linux desktop without KWin, and the context's error when it ends first. On Linux it takes 1.5 seconds.
 
 <details><summary>Example</summary>
 <p>
@@ -148,11 +151,16 @@ import (
 	"os"
 
 	"git.radon.win/radon/radgo/radlib/sys/appctl"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 func main() {
 	// A second start hands over to the first instead.
-	if err := appctl.BringToFront(context.Background(), os.Getppid()); err != nil {
+	first, err := proc.Find(os.Getppid())
+	if err == nil {
+		err = appctl.BringToFront(context.Background(), first)
+	}
+	if err != nil {
 		fmt.Println(err)
 	}
 }

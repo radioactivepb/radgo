@@ -22,11 +22,12 @@ func FuzzLoadNet(f *testing.F) {
 	})
 }
 
-// FuzzRecognize runs the whole Builtin pipeline (line finding,
+// FuzzRecognize runs the whole builtin engine (line finding,
 // splitting, normalising, the network) with a stand-in network on
 // small images.
 func FuzzRecognize(f *testing.F) {
-	e := standInEngine(f, Options{MaxPixels: 1 << 15, MinConfidence: 0.01})
+	e := standInEngine(f, Options{MaxPixels: 1 << 15})
+	e.minConf = 0.01
 	// The real network is slow under coverage instrumentation; a cheap
 	// stand-in that depends on the input keeps the fuzzer on the image
 	// code (TestRecognizeSubImage runs the real network).
@@ -47,7 +48,7 @@ func FuzzRecognize(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) { recognizeOne(t, e, data) })
 }
 
-func recognizeOne(t *testing.T, e *Builtin, data []byte) {
+func recognizeOne(t *testing.T, e *builtin, data []byte) {
 	if len(data) < 3 {
 		return
 	}

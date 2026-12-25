@@ -68,7 +68,7 @@
 //     and name, but no command line, CPU time or memory (ps is setuid
 //     root and shows those). The system keeps only 16 bytes of the name
 //     for them; when the executable's file name starts with those, Name
-//     is that file name, up to the 32 bytes it has for the caller's own
+//     is that file name, up to the 31 bytes it has for the caller's own
 //     processes, and else the 16 bytes (as for a zombie).
 //   - Windows: Toolhelp snapshots, NtQueryInformationProcess for the
 //     command line (Windows 8.1 and later), the process environment block

@@ -480,6 +480,7 @@ func (c *CodeEditor) Select(anchor, caret int) {
 func (c *CodeEditor) SelectAll() {
 	c.anchor.Set(0)
 	c.caret.Set(c.buf.Len())
+	c.hasPrefer = false
 	c.checkCompletions()
 	c.publishPrimary()
 	c.Invalidate()
@@ -2552,6 +2553,8 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool {
 		c.anchor.Set(clampB(r.Start))
 		c.caret.Set(clampB(r.End))
 		c.unsplitCRLF()
+		c.hasPrefer = false // Up and Down go from here
+		c.buf.Seal()
 		c.checkCompletions()
 		c.sync(true)
 		return true

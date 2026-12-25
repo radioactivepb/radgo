@@ -965,6 +965,7 @@ func (a *TextArea) Paste() {
 // SelectAll selects the whole text.
 func (a *TextArea) SelectAll() {
 	a.ed.anchor, a.ed.caret = 0, len(a.ed.text)
+	a.ed.hasPrefer = false
 	a.ed.publishPrimary()
 	a.Invalidate()
 	a.selMoved()
@@ -995,6 +996,7 @@ func (a *TextArea) MaxLength() int { return a.ed.maxLen }
 // Select sets the selection (anchor, caret), as byte offsets.
 func (a *TextArea) Select(anchor, caret int) {
 	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
+	a.ed.hasPrefer = false // Up and Down go from here
 	a.sync(true)
 	a.selMoved()
 }

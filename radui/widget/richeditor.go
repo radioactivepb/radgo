@@ -59,6 +59,10 @@ type RichEditorOptions struct {
 // and numbers, checklists and tables; comments and hidden text are left
 // out.
 //
+// A screen reader or automation tool that sets the whole text changes
+// only the words that differ, as one undo step, so that formats, links
+// and pictures stay on the rest.
+//
 // Markdown typed in the text becomes formats (Autoformat). SetStyler
 // takes a spellcheck.Checker to underline misspelled words, and its
 // MenuFor gives the suggestions for ContextMenu.
@@ -170,6 +174,7 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 		changed: e.changed,
 		access:  e.access,
 		follow:  e.accessFollow,
+		setText: e.accSetText,
 		state:   func() any { return e.doc.state() },
 		restore: func(s any) { e.doc.restore(s); e.autoLast = nil },
 		size:    func(s any) int { return e.doc.stateSize(s) },

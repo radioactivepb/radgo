@@ -124,6 +124,10 @@ type richHook struct {
 	// accessibility node, and follow carries out a request on a link.
 	access func(c *AccessContext)
 	follow func(key int, r a11y.Request) bool
+	// setText, if set, makes the text s as a screen reader or automation
+	// tool asks, keeping the model of what stays; it reports whether the
+	// text changed.
+	setText func(s string) bool
 	// typed, if set, is told that the user typed s, which went in before
 	// the caret: not a paste or a drop, and not while an input method is
 	// composing.

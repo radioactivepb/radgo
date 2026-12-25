@@ -193,9 +193,9 @@ true
 func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 ```
 
-DialContext connects to addr (host:port) through the proxy and returns the tunnelled connection. network must be "tcp", "tcp4" or "tcp6"; with local resolution "tcp4" and "tcp6" pick the target's address family. It has the signature of net/http.Transport's DialContext.
+DialContext connects to addr (host:port) through the proxy and returns the tunnelled connection. network must be "tcp", "tcp4" or "tcp6"; with local resolution "tcp4" and "tcp6" pick the target's address family. An address literal of the other family is refused with a \*[net.AddrError](<https://pkg.go.dev/net/#AddrError>), as net.Dialer does (an IPv4\-mapped IPv6 address counts as IPv4). It has the signature of net/http.Transport's DialContext.
 
-ctx bounds the whole setup (name lookup, proxy connection and handshake); once DialContext returns, ctx no longer affects the connection. Errors from the SOCKS exchange match [ErrHandshake](<#ErrUnsupportedScheme>); a request the proxy refuses with a reply is a \*[ReplyError](<#ReplyError>) and a refused login matches [ErrAuth](<#ErrUnsupportedScheme>). When ctx ends first the error wraps ctx.Err().
+ctx bounds the whole setup (name lookup, proxy connection and handshake); once DialContext returns, ctx no longer affects the connection. Errors from the SOCKS exchange match [ErrHandshake](<#ErrUnsupportedScheme>); a request the proxy refuses with a reply is a \*[ReplyError](<#ReplyError>) and a refused login matches [ErrAuth](<#ErrUnsupportedScheme>). When ctx ends first the error wraps ctx.Err(). The end of ctx unblocks a handshake by setting a past deadline on the proxy connection, or by closing it if it cannot set deadlines.
 
 <details><summary>Example</summary>
 <p>
@@ -251,6 +251,9 @@ Options are the optional settings of a [Dialer](<#Dialer>). Nil or the zero valu
 type Options struct {
     // Dial connects to the proxy itself. Nil means a zero net.Dialer's
     // DialContext. Set it to chain proxies or to bind a local address.
+    // The connection needs no deadline support (see
+    // [Dialer.DialContext]), but its Close must unblock Read and Write,
+    // as net.Conn requires.
     Dial func(ctx context.Context, network, addr string) (net.Conn, error)
     // LookupIP resolves target host names for socks4 and socks5, which
     // resolve locally. It has the signature of (*net.Resolver).LookupIP;

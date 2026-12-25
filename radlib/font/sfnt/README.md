@@ -549,8 +549,6 @@ SubsetInstance is SubsetRenumbered for the instance f of a variable font (see In
 
 It returns an error wrapping ErrUnsupported for a font without TrueType outlines. It returns one wrapping ErrMalformed, as SubsetRenumbered does, when order is empty, has more than 65,535 glyphs or names a glyph the font does not have (that error also wraps ErrNoGlyph), when the head or hhea table is missing or short, and when the outlines would take more than 128 MiB.
 
-Experimental: new in 0.5.
-
 <a name="Font.SubsetRenumbered"></a>
 ### func (\*Font) SubsetRenumbered
 
@@ -610,18 +608,12 @@ type Info struct {
     // A font whose other characters are twice as wide, such as a CJK
     // "Mono" font, is monospaced. A font that lacks one of those
     // characters, as emoji and symbol fonts do, is not.
-    //
-    // Experimental: new in 0.6.
     Monospaced bool
     // Color reports a font with a table of colour glyphs: COLR, CBDT
     // with CBLC, sbix or SVG. Plain bitmaps (EBDT) do not count. Package
     // font/color draws all of them but SVG.
-    //
-    // Experimental: new in 0.6.
     Color bool
     // Variable reports a variable font: one whose Font.Axes is not nil.
-    //
-    // Experimental: new in 0.6.
     Variable bool
     // MinWeight and MaxWeight are the range of a variable font's weight
     // (wght) axis, rounded, in the units of Style.Weight; Style.Weight is
@@ -631,8 +623,6 @@ type Info struct {
     // Style.Weight or goes outside 1 to 1000 (Skia on macOS has 0.48 to
     // 3.2), or a font with neither a gvar nor a CFF2 table to change its
     // outlines.
-    //
-    // Experimental: new in 0.6.
     MinWeight, MaxWeight int
 }
 ```

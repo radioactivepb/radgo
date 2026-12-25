@@ -66,7 +66,7 @@ Files of another kind are refused: a WAVE file unless it says that it holds MPEG
 
 ### Status
 
-Experimental: new in 0.4. It meets the accuracy limits of the ISO conformance streams for Layer III and agrees with FFmpeg on files from LAME and on random streams that use every feature. Two things that no known encoder writes could not be checked, since other decoders do not support them or disagree: mixed blocks at 8 kHz, and mixed blocks with intensity stereo in MPEG\-2. The interfaces of media/audio may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). It meets the accuracy limits of the ISO conformance streams for Layer III and agrees with FFmpeg on files from LAME and on random streams that use every feature. Two things that no known encoder writes could not be checked, since other decoders do not support them or disagree: mixed blocks at 8 kHz, and mixed blocks with intensity stereo in MPEG\-2.
 
 <details><summary>Example</summary>
 <p>
@@ -402,7 +402,7 @@ ReadFloat32 implements audio.Source. A read gives samples of one MP3 frame at mo
 func (d *Reader) SeekFrame(frame int64) error
 ```
 
-SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
+SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A negative position is an error and changes nothing either.
 
 The next samples are bit for bit those that reading up to there would give. MP3 has no table that is exact enough for that, so the headers of all frames up to the position are read once; it takes about as long as reading that part of the file. Later calls use an index. In a track of a container the times of its packets tell the position.
 

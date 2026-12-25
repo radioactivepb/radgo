@@ -17,9 +17,10 @@ const (
 	opClose
 )
 
-// newSize is how long the first picture of a new size may keep the app
-// waiting. The window has that size already.
-const newSize = 100 * time.Millisecond
+// inStep is how long the app waits at most for what it wants to see done
+// before it goes on: the first picture of a new size, which the window has
+// already, and the end of a chain.
+const inStep = 100 * time.Millisecond
 
 // chain is a [device.WindowChain] in the helper.
 type chain struct {
@@ -94,7 +95,7 @@ func (c *chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	n := c.shows
 	c.d.ask(opShow, b, c.wasShown)
 	if c.resized {
-		c.d.await(func() bool { return c.shown >= n }, newSize)
+		c.d.await(func() bool { return c.shown >= n }, inStep)
 	}
 	c.resized = false
 	return c.d.err
@@ -148,14 +149,25 @@ func (c *chain) Finish(timeout time.Duration) error {
 	return failed
 }
 
-// Close waits until the chain is gone: the app may draw on the window next.
+// Close waits until the chain is gone, since the app may draw on the window
+// next, but not for long: the user may be closing the window because it hangs.
 func (c *chain) Close() {
 	c.d.mu.Lock()
 	defer c.d.mu.Unlock()
+	if c.d.err != nil {
+		return // the helper has ended, and the chain with it
+	}
 	c.texture.freed = true
 	var b Body
 	b.U32(c.id)
-	_, _ = c.d.callLocked(opClose, b, 0) // a helper that has ended has no chain either
+	closed := false
+	c.d.ask(opClose, b, func(*Reader, error) {
+		c.d.mu.Lock()
+		defer c.d.mu.Unlock()
+		closed = true
+		c.d.change()
+	})
+	c.d.await(func() bool { return closed }, inStep)
 	c.d.forget(c.texture)
 }
 

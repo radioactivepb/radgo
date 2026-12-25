@@ -8,6 +8,7 @@ import (
 	"image"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -323,6 +324,34 @@ func TestShrink(t *testing.T) {
 			t.Fatalf("%d bytes after %d small frames", n, i)
 		}
 		submit(t, d, f).Wait(10 * time.Second)
+	}
+}
+
+// Several large frames under way at once, as of a window that plays a large
+// film, and then one at a time: all of them give their memory back, not only
+// the one that is used again.
+func TestShrinkResting(t *testing.T) {
+	d := open(t)
+	var large []*device.Frame
+	for range 3 {
+		f := newFrame(t, d)
+		f.Texels.Append(33 << 20)
+		large = append(large, f)
+	}
+	for _, f := range large {
+		submit(t, d, f)
+	}
+	for range 200 {
+		submit(t, d, newFrame(t, d)).Wait(10 * time.Second)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := 0
+	for _, f := range slices.Concat(d.free, d.flying) {
+		held += f.held()
+	}
+	if held > 4<<20 {
+		t.Errorf("%d MB are still held after 200 small frames", held>>20)
 	}
 }
 

@@ -3,6 +3,7 @@ package vt
 import (
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -141,6 +142,16 @@ type Modes struct {
 	// Newline (LNM, ANSI mode 20): line feed also returns the carriage,
 	// and Enter sends CR LF.
 	Newline bool
+}
+
+// Keys returns the modes that change what keys send, for keys.Encode.
+//
+// Experimental: new in 0.7.
+func (m Modes) Keys() keys.Modes {
+	return keys.Modes{
+		AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline,
+		KittyFlags: m.KeyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
+	}
 }
 
 // MouseEncoding is a mouse report format.

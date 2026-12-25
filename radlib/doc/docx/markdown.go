@@ -20,13 +20,11 @@ import (
 // shown more than once is repeated as a data: URI for at most 64 MiB of
 // picture data in all; past that its later places have an empty address.
 func (d *Document) Markdown(imageURL func(*Image) string) string {
-	return d.MarkdownWith(imageURL, TextOptions{})
+	return d.MarkdownWith(imageURL, nil)
 }
 
 // TextOptions choose what TextWith and MarkdownWith add to the output of
-// Text and Markdown.
-//
-// Experimental: new in 0.3.
+// Text and Markdown. The zero value adds nothing.
 type TextOptions struct {
 	// TextBoxes adds the text of text boxes and shapes (Run.TextBox)
 	// after the paragraph that anchors them, as blocks of their own (in a
@@ -36,11 +34,13 @@ type TextOptions struct {
 	TextBoxes bool
 }
 
-// MarkdownWith is Markdown with options; MarkdownWith(imageURL,
-// TextOptions{}) is Markdown(imageURL).
-//
-// Experimental: new in 0.3.
-func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string {
+// MarkdownWith is Markdown with options; nil means the defaults, which is
+// Markdown(imageURL).
+func (d *Document) MarkdownWith(imageURL func(*Image) string, o *TextOptions) string {
+	var opt TextOptions
+	if o != nil {
+		opt = *o
+	}
 	pad := maxPaddedCells
 	inline := &inlined{seen: map[dataKey]bool{}, left: maxRepeatedData}
 	m := &mdWriter{doc: d, imageURL: imageURL, pad: &pad, inline: inline, opt: opt}

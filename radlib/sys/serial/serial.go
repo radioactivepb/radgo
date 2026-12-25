@@ -129,6 +129,9 @@ var (
 	// hardware flow control and CTS held off, or a driver that never
 	// reports the queue empty. The bytes may still go out later; Drain
 	// can be called again.
+	//
+	// Experimental: Drain has no context, gives up after a second on Windows and
+	// never on Linux and macOS, where it also holds up Close.
 	ErrDrainStalled = errors.New("serial: drain stalled")
 )
 
@@ -290,6 +293,9 @@ func (p *Port) Write(b []byte) (int, error) {
 // end it early: Drain retries the call when it is interrupted (EINTR).
 // After the device goes away the error matches ErrPortLost, as Write's
 // does.
+//
+// Experimental: Drain has no context, gives up after a second on Windows and
+// never on Linux and macOS, where it also holds up Close.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
 // ResetInputBuffer discards bytes received but not yet read. After the

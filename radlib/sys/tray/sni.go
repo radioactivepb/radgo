@@ -493,6 +493,9 @@ func (t *Tray) SetImage(img image.Image, template bool) {
 
 // SetAttention changes the icon shown in the NeedsAttention state: a
 // theme name, or an image if img is not nil.
+//
+// Experimental: not seen on a real desktop, and there is no way to say
+// whether the picture is a macOS template.
 func (t *Tray) SetAttention(name string, img image.Image) {
 	t.mu.Lock()
 	t.o.AttentionIcon, t.o.AttentionImage, t.attnPix = name, img, pixmapOf(img)
@@ -509,6 +512,9 @@ func (t *Tray) SetTooltip(text string) {
 }
 
 // SetStatus changes how prominently the item shows.
+//
+// Experimental: not seen on a real desktop, and Passive hides the icon
+// altogether on Windows and macOS.
 func (t *Tray) SetStatus(s Status) {
 	t.mu.Lock()
 	t.o.Status = s

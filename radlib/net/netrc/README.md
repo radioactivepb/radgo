@@ -199,7 +199,7 @@ machine ftp.example.org login bob password "two words" account dept
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
 ```
 
-Lookup reads a .netrc file (see [Options.Path](<#Options>)) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist, or a missing home directory, is not an error; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
+Lookup reads a .netrc file (see [Options.Path]) and returns the entry for host, as [Find](<#Find>) does. ok is false when no entry applies. A file that does not exist, or a missing home directory, is not an error; any other read failure is. A file over the size limit returns an error matching [ErrTooLarge](<#ErrTooLarge>).
 
 <details><summary>Example</summary>
 <p>

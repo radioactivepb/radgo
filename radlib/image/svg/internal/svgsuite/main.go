@@ -467,7 +467,11 @@ func compare(files []file) error {
 	w := bufio.NewWriter(f)
 	fmt.Fprintf(w, "%8s %8s %8s %8s %8s\n", "chrome", "rsvg", "chr-rsvg", "ref", "chr-ref")
 	same, limit := 0, window().Dx()*window().Dy()/1000
+	compared := 0
 	for _, x := range rows {
+		if !strings.HasSuffix(x.name, ".html") { // some references are web pages
+			compared++
+		}
 		for _, n := range x.n {
 			if n < 0 {
 				fmt.Fprintf(w, "%8s ", "-")
@@ -480,7 +484,7 @@ func compare(files []file) error {
 			same++
 		}
 	}
-	fmt.Printf("%d files, %d like Chrome's (0.1 %% of the pixels)\n", len(rows), same)
+	fmt.Printf("%d files, %d like Chrome's (0.1 %% of the pixels)\n", compared, same)
 	return w.Flush()
 }
 

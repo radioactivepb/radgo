@@ -11,8 +11,7 @@ import (
 type ancQuery uint8
 
 const (
-	ancSpace    ancQuery = iota // xml:space
-	ancLang                     // xml:lang or lang
+	ancLang     ancQuery = iota // xml:lang or lang
 	ancDominant                 // dominant-baseline, "inherit" skipped
 )
 
@@ -35,10 +34,6 @@ func (q ancQuery) own(e *Element) (string, bool) {
 			if v != "inherit" {
 				return v, true
 			}
-		}
-	case ancSpace:
-		if v, ok := e.Attrib(XMLNS, "space"); ok {
-			return strings.TrimSpace(v), true
 		}
 	case ancLang:
 		if v, ok := e.Attrib(XMLNS, "lang"); ok {
@@ -77,17 +72,17 @@ func (c *conv) inherited(e *Element, q ancQuery) (string, bool) {
 	return res.v, res.ok
 }
 
-// decorations returns a bit per decoNames entry that s or one of its
-// ancestors sets, kept per style like inherited.
-func (c *conv) decorations(s *cascade.Style) uint8 {
+// decorations returns, for each of decoNames, the style of the closest of s
+// and its ancestors that sets it, or nil, kept per style like inherited.
+func (c *conv) decorations(s *cascade.Style) [3]*cascade.Style {
 	if c.decoMemo == nil {
-		c.decoMemo = map[*cascade.Style]uint8{}
+		c.decoMemo = map[*cascade.Style][3]*cascade.Style{}
 	}
 	var path []*cascade.Style
-	var bits uint8
+	var deco [3]*cascade.Style
 	for p := s; p != nil; p = p.Parent() {
-		if b, ok := c.decoMemo[p]; ok {
-			bits = b
+		if d, ok := c.decoMemo[p]; ok {
+			deco = d
 			break
 		}
 		path = append(path, p)
@@ -95,10 +90,10 @@ func (c *conv) decorations(s *cascade.Style) uint8 {
 	for i := len(path) - 1; i >= 0; i-- {
 		for k, name := range decoNames {
 			if hasDecoration(path[i], name) {
-				bits |= 1 << k
+				deco[k] = path[i]
 			}
 		}
-		c.decoMemo[path[i]] = bits
+		c.decoMemo[path[i]] = deco
 	}
-	return bits
+	return deco
 }

@@ -162,7 +162,7 @@ func TestInstanceAsksAxesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 1000
-	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
+	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
 	d := c.collectText(root.Children[1], c.st.style(root.Children[1], c.st.style(root, nil)))
 	c.positions(d)
 	c.inherit(d)
@@ -189,7 +189,7 @@ func TestFontValuesReadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 1000
-	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), textChars: &n, budget: &n, img: &imageBudget{bytes: maxImageBytes}}
+	c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, budget: &n, img: &imageBudget{bytes: maxImageBytes}}
 	d := c.collectText(root.Children[0], c.st.style(root.Children[0], c.st.style(root, nil)))
 	c.positions(d)
 	c.inherit(d)

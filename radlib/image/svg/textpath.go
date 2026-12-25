@@ -38,8 +38,9 @@ type flowSeg struct {
 
 // flowKey identifies a shape's text path geometry.
 type flowKey struct {
-	e  *Element
-	vp gfx.Rect
+	e     *Element
+	vp    gfx.Rect
+	right bool // side="right": backwards
 }
 
 // maxFlowSegs bounds the polyline segments of a document's text paths.
@@ -165,20 +166,87 @@ func (c *conv) flowGeom(p *gfx.Path) *flowGeom {
 	return g
 }
 
+// reversePath is a path drawn backwards from its last point.
+func reversePath(p *gfx.Path) *gfx.Path {
+	type step struct {
+		op  gfx.PathOp
+		pts [4]gfx.Point // from the start to the end
+		n   int
+	}
+	var subs [][]step
+	var cur, start gfx.Point
+	add := func(op gfx.PathOp, pts ...gfx.Point) {
+		s := step{op: op, n: len(pts) + 1}
+		s.pts[0] = cur
+		copy(s.pts[1:], pts)
+		if len(subs) == 0 {
+			subs = append(subs, nil)
+		}
+		subs[len(subs)-1] = append(subs[len(subs)-1], s)
+		cur = pts[len(pts)-1]
+	}
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo:
+			cur, start = pts[0], pts[0]
+			subs = append(subs, nil)
+		case gfx.PathClose:
+			if cur != start {
+				add(gfx.PathLineTo, start)
+			}
+		default:
+			add(op, pts...)
+		}
+	})
+	r := gfx.NewPath()
+	for i := len(subs) - 1; i >= 0; i-- {
+		sub := subs[i]
+		for j := len(sub) - 1; j >= 0; j-- {
+			s := sub[j]
+			if j == len(sub)-1 {
+				r.MoveTo(s.pts[s.n-1].X, s.pts[s.n-1].Y)
+			}
+			switch q := s.pts; s.op {
+			case gfx.PathLineTo:
+				r.LineTo(q[0].X, q[0].Y)
+			case gfx.PathQuadTo:
+				r.QuadTo(q[1].X, q[1].Y, q[0].X, q[0].Y)
+			case gfx.PathCubicTo:
+				r.CubicTo(q[2].X, q[2].Y, q[1].X, q[1].Y, q[0].X, q[0].Y)
+			}
+		}
+	}
+	return r
+}
+
 // textPathFlow resolves a <textPath>'s path: the SVG 2 path attribute,
-// else the shape that href names, with that shape's transform. It
+// else the shape that href names, with that shape's transform. With
+// side="right" the path runs backwards, which puts the text on its other
+// side. It
 // reports false for a textPath with no usable path, whose characters
 // are then not drawn.
 func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
 	tc := c.textCache()
 	var geom *flowGeom
 	author := math.NaN()
+	side, _ := el.e.attr("side")
+	right := strings.TrimSpace(side) == "right"
+	flow := func(p *gfx.Path) *flowGeom {
+		if right {
+			p = reversePath(p)
+		}
+		return c.flowGeom(p)
+	}
 	if v, ok := el.e.attr("path"); ok {
-		if g, ok := tc.flowByData[v]; ok {
+		k := v
+		if right {
+			k = "right " + v
+		}
+		if g, ok := tc.flowByData[k]; ok {
 			geom = g
 		} else if q, _ := ParsePathData(v); q != nil && !q.Empty() {
-			geom = c.flowGeom(q)
-			tc.flowByData[v] = geom
+			geom = flow(q)
+			tc.flowByData[k] = geom
 		}
 	}
 	if geom == nil {
@@ -196,15 +264,15 @@ func (c *conv) textPathFlow(el textEl) (*flowPath, bool) {
 			return nil, false
 		}
 		// Percentages in the shape depend on the viewport.
-		fk := flowKey{ref, c.viewport()}
+		fk := flowKey{ref, c.viewport(), right}
 		g, ok := tc.flowByElem[fk]
 		if !ok {
 			rs := c.docStyle(ref)
 			if p := c.shapePath(ref, rs); p != nil && !p.Empty() {
-				if m, ok := c.rawTransform(ref, rs); ok && m != gfx.Identity {
+				if m := c.transform(ref, rs); m != gfx.Identity {
 					p = p.Clone().Transform(m)
 				}
-				g = c.flowGeom(p)
+				g = flow(p)
 			}
 			tc.flowByElem[fk] = g
 		}

@@ -88,7 +88,7 @@ func (s *Sheet) Images() ([]Image, error) {
 	seen := map[string]bool{}
 	var out []Image
 	for _, rel := range rels {
-		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] {
+		if rel.External || !rel.HasType("/drawing") || !pkg.Has(rel.Target) || seen[partKey(rel.Target)] || !s.owns(rel.Target) {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
@@ -163,7 +163,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			targets[r.ID] = r.Target
 		}
 	}
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return out, partErr("part", err)
 	}

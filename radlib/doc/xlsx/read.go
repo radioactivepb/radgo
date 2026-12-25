@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,6 +55,7 @@ type Workbook struct {
 	metadataPart, valueRelPart, richValuePart, structurePart string
 
 	tails    *tailCache
+	shared   *sharedParts
 	noImages bool
 	maxPart  int64 // MaxPartSize with defaults applied
 }
@@ -97,7 +99,8 @@ func (wb *Workbook) Close() error {
 }
 
 // Open reads a workbook's sheet list, shared strings and styles. Sheet
-// data is read when asked for.
+// data is read when asked for. A sheet listed with the same part as one
+// before it is left out.
 func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	var o Options
 	if opt != nil {
@@ -118,7 +121,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	case wb.maxPart < 0:
 		wb.maxPart = math.MaxInt64
 	}
-	b, err := pkg.Read(main)
+	b, err := pkg.ReadXML(main)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -178,6 +181,9 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		}
 		return ok
 	})
+	// Each sheet has a part of its own. A file naming one part many times
+	// would have it read as often by a program that reads every sheet.
+	used := map[string]bool{}
 	for _, s := range doc.Sheets {
 		var id string
 		for _, a := range s.Attrs {
@@ -189,8 +195,13 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		if !ok || rel.External || !rel.HasType("/worksheet") {
 			continue // chart sheets, dialog sheets, broken references
 		}
+		if used[partKey(rel.Target)] {
+			continue
+		}
+		used[partKey(rel.Target)] = true
 		wb.Sheets = append(wb.Sheets, &Sheet{Name: s.Name, Hidden: s.State == "hidden" || s.State == "veryHidden", wb: wb, part: rel.Target})
 	}
+	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets)}
 	return wb, nil
 }
 
@@ -214,7 +225,7 @@ func xmlBool(s string) bool { return s == "1" || s == "true" }
 // readSharedStrings reads the shared string table: plain and rich text,
 // without phonetic runs.
 func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -245,8 +256,12 @@ func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
 		case xml.EndElement:
 			switch t.Name.Local {
 			case "si":
-				inSI = false
-				out = append(out, unescapeX(cur.String()))
+				// Once for each item: one nested in another would give
+				// its text again at every level.
+				if inSI {
+					inSI = false
+					out = append(out, unescapeX(cur.String()))
+				}
 			case "rPh":
 				skip--
 			case "t":
@@ -289,7 +304,7 @@ const maxFormatCode = 1024
 // readStyles returns the number format code of each cell style (cellXfs);
 // ok reports whether part could be read.
 func readStyles(pkg *opc.Reader, part string) (formats []string, ok bool) {
-	b, err := pkg.Read(part)
+	b, err := pkg.ReadXML(part)
 	if err != nil {
 		return nil, false
 	}
@@ -516,6 +531,7 @@ type Rows struct {
 	next   int // index of the next row when rows omit r
 	shared map[string]sharedFormula
 	fbytes int // bytes of over-long formulas produced so far
+	sbytes int // bytes past freeFormulaBytes of shared formulas
 	merged []Range
 	done   bool
 }
@@ -525,9 +541,12 @@ type sharedFormula struct {
 	text     string
 }
 
-// Rows starts reading the sheet's rows.
+// Rows starts reading the sheet's rows. Reading stops with ErrTooLarge
+// on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB,
+// or whose shared formulas add up to more than 128 MiB, counting only
+// what each cell's formula has past 512 bytes.
 func (s *Sheet) Rows() (*Rows, error) {
-	rc, err := s.wb.pkg.Open(s.part)
+	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -689,7 +708,7 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 		case xml.EndElement:
 			if depth == 0 {
 				c = finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text.String(), f.typ, f.si)
-				if r.fbytes > maxFormulaBytes {
+				if r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes {
 					return c, ErrTooLarge
 				}
 				return c, nil
@@ -748,6 +767,7 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 				c.Formula = ftext
 			} else if m, ok := r.shared[si]; ok {
 				c.Formula = shiftFormula(m.text, c.Col-m.col, c.Row-m.row)
+				r.sbytes += max(len(c.Formula)-freeFormulaBytes, 0)
 			}
 		default:
 			c.Formula = ftext
@@ -764,6 +784,14 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 // formula is copied into every cell that refers to it.
 const maxFormulaBytes = 64 << 20
 
+// A shared formula is stored once and made anew for every cell that uses
+// it. A Rows reader counts what each one has past freeFormulaBytes, and
+// gives up at maxSharedBytes of that.
+const (
+	freeFormulaBytes = 512
+	maxSharedBytes   = 1 << 27
+)
+
 // MaxReadAllCells is the most cells ReadAll returns, counting the empty
 // ones that pad rows to their last cell and each empty row as one. A
 // small file can describe a vast sparse grid (one cell in column XFD on
@@ -774,12 +802,15 @@ const MaxReadAllCells = 1 << 24
 
 // ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll
 // returns it for a grid too big to hold; Sheet.Rows reads such sheets.
+// Both return it for a sheet whose formulas expand too far (see
+// Sheet.Rows).
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per
 // row from the first row, each as long as its last non-empty cell, with
 // empty rows as nil. It gives ErrTooLarge for sheets whose padded grid
-// would exceed MaxReadAllCells.
+// would exceed MaxReadAllCells, or whose number formats would make more
+// than 256 MiB of text.
 func (s *Sheet) ReadAll() ([][]string, error) {
 	rows, err := s.Rows()
 	if err != nil {
@@ -828,6 +859,7 @@ func shiftFormula(f string, dc, dr int) string {
 		return f
 	}
 	var b strings.Builder
+	b.Grow(len(f) + len(f)/4)
 	for i := 0; i < len(f); {
 		c := f[i]
 		if c == '"' { // string literal

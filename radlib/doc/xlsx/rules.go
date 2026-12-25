@@ -377,7 +377,7 @@ func (s *Sheet) scanTail(t *tail) {
 			t.valErr = err
 		}
 	}
-	rc, err := s.wb.pkg.Open(s.part)
+	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
 		fail(err)
 		return
@@ -415,7 +415,9 @@ func (s *Sheet) scanTail(t *tail) {
 		case "sheetData":
 			err = d.Skip()
 		case "conditionalFormatting":
-			if t.cfErr != nil || strings.Contains(se.Name.Space, "schemas.microsoft.com") {
+			// A namespace name is shared by every element in it, so only
+			// a short one is searched.
+			if t.cfErr != nil || len(se.Name.Space) <= 256 && strings.Contains(se.Name.Space, "schemas.microsoft.com") {
 				// x14 conditional formats (icon sets and data bar
 				// extensions) are not read.
 				err = d.Skip()
@@ -770,7 +772,7 @@ func (wb *Workbook) readDxfs() []*Style {
 	if wb.stylesPart == "" {
 		return nil
 	}
-	rc, err := wb.pkg.Open(wb.stylesPart)
+	rc, err := wb.pkg.OpenXML(wb.stylesPart)
 	if err != nil {
 		return nil
 	}

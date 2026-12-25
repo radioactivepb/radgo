@@ -477,6 +477,25 @@ func TestRecentDesktop(t *testing.T) {
 	}
 }
 
+// Without the desktop's type database a text file with a known extension has
+// that extension's type.
+func TestRecentGuessWithoutDatabase(t *testing.T) {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		t.Skip("these systems have no such database")
+	}
+	none := filepath.Join(t.TempDir(), "none")
+	t.Setenv("XDG_DATA_HOME", none)
+	t.Setenv("XDG_DATA_DIRS", none)
+	dir := t.TempDir()
+	for name, want := range map[string]string{
+		"page.html": "text/html", "doc.pdf": "application/pdf", "notes": "text/plain",
+	} {
+		if got := guessMIME(recentFile(t, dir, name)); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+}
+
 func FuzzRecentXBEL(f *testing.F) {
 	f.Add([]byte(recentGLibSample))
 	f.Add([]byte(`<xbel><bookmark href="a"><title>t</title><info><metadata owner="http://freedesktop.org"/></info></bookmark></xbel>`))

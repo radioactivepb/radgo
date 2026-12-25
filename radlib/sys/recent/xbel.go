@@ -624,14 +624,17 @@ func defaultAppName() string {
 // GTK and KDE record and what a file dialog's type filter compares.
 func guessMIME(abs string) string {
 	t, err := mimeinfo.TypeOfFile(abs)
-	if err != nil || t == "" || t == unknownType {
-		// Unreadable, or unknown to the desktop's database.
+	if err != nil || t == "" {
+		t = unknownType
+	}
+	// The desktop's database may not know the name, or be missing. "Some
+	// text" says less than an extension then.
+	if t == unknownType || t == plainType && mimeinfo.TypeOf(filepath.Base(abs), nil) == unknownType {
 		if e := mime.TypeByExtension(filepath.Ext(abs)); e != "" {
 			if mt, _, err := mime.ParseMediaType(e); err == nil {
 				return mt
 			}
 		}
-		return unknownType
 	}
 	return t
 }
@@ -640,4 +643,5 @@ func guessMIME(abs string) string {
 const (
 	unknownType = "application/octet-stream"
 	emptyType   = "application/x-zerosize"
+	plainType   = "text/plain" // little only as a guess from the content
 )

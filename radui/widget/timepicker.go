@@ -35,7 +35,9 @@ import (
 // (NewTimePicker, SetTime); only the hour, minute and second change.
 // On a day when the clock jumps (a daylight saving change), a time that
 // does not exist is moved as time.Date moves it; stepping skips the
-// missing hour, so a step always changes the time shown.
+// missing hour, so a step always changes the time shown. In an hour
+// that comes twice, a change keeps the time's zone offset, so a step of
+// the minutes moves by a minute in either of the two.
 //
 // In a right-to-left layout (Base.Direction) the time is laid out right
 // to left, Left and Right still follow the screen, and the arrows are
@@ -308,7 +310,7 @@ func (p *TimePicker) setField(kind, v int) {
 	case segPeriod:
 		h = h%12 + 12*v
 	}
-	nt := time.Date(t.Year(), t.Month(), t.Day(), h, m, s, t.Nanosecond(), t.Location())
+	nt := wallTime(t, h, m, s)
 	if nt.Equal(p.t) && nt.Location() == p.t.Location() {
 		return
 	}
@@ -320,6 +322,20 @@ func (p *TimePicker) setField(kind, v int) {
 			p.OnChange(t)
 		}
 	})
+}
+
+// wallTime returns t with its clock set to h:m:s. In an hour that the
+// clock shows twice (the end of daylight saving time), it stays on the
+// side t is on: t's zone offset is kept where that gives this clock
+// time, and time.Date decides where it does not.
+func wallTime(t time.Time, h, m, s int) time.Time {
+	y, mo, d := t.Date()
+	_, off := t.Zone()
+	same := time.Date(y, mo, d, h, m, s, t.Nanosecond(), time.UTC).Add(-time.Duration(off) * time.Second).In(t.Location())
+	if sy, smo, sd := same.Date(); sy == y && smo == mo && sd == d && same.Hour() == h && same.Minute() == m && same.Second() == s {
+		return same
+	}
+	return time.Date(y, mo, d, h, m, s, t.Nanosecond(), t.Location())
 }
 
 // stepField moves the chosen field by d, wrapping.

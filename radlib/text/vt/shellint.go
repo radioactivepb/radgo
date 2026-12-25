@@ -59,7 +59,7 @@ func (s *Screen) setWorkingDir(host, path string) {
 // it is "", for no directory known.
 func reportedDir(path string, windows bool) string {
 	rest := strings.TrimLeft(path, "/")
-	if windows && (len(path)-len(rest) > 1 || strings.HasPrefix(rest, `\`)) {
+	if windows && (len(path)-len(rest) > 1 || strings.HasPrefix(rest, `\`) || strings.HasPrefix(rest, "??")) {
 		return ""
 	}
 	return "/" + rest

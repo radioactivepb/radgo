@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +26,15 @@ type System struct {
 	Order func(s *Server, op Op, r *Reader, answer *Body) error
 }
 
-// Wanted reports whether this process is to be a helper.
-func Wanted() bool { return os.Getenv(variable) != "" }
+// Wanted reports whether this process is to be a helper. A value that inherit
+// doesn't give is ignored: somebody may have meant RADUI_GPU_HELPER, and would
+// have an app that doesn't start.
+func Wanted() bool {
+	in, out, _ := strings.Cut(os.Getenv(variable), ",")
+	_, err := strconv.ParseUint(in, 10, 64)
+	_, err2 := strconv.ParseUint(out, 10, 64)
+	return err == nil && err2 == nil
+}
 
 // Server is the helper's side.
 type Server struct {

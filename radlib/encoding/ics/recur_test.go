@@ -26,7 +26,7 @@ func recurDate(y int, m time.Month, d, h, min int, loc *time.Location) time.Time
 // Daily at 09:00 in New York keeps 09:00 local across both changes.
 func TestRecurrenceDST(t *testing.T) {
 	ny := rruleNY(t)
-	rec := &Recurrence{Start: Time{Time: recurDate(2026, 3, 6, 9, 0, ny)}, Rules: []Rule{{Freq: Daily, Count: 4, WeekStart: time.Monday}}}
+	rec := &Recurrence{Start: Time{Time: recurDate(2026, 3, 6, 9, 0, ny)}, Rules: []Rule{{Freq: Daily, Count: 4}}}
 	got := recurCollect(t, rec, time.Time{}, time.Time{}, nil)
 	wantUTC := []string{"2026-03-06T14:00:00Z", "2026-03-07T14:00:00Z", "2026-03-08T13:00:00Z", "2026-03-09T13:00:00Z"}
 	for i, g := range got {
@@ -44,7 +44,7 @@ func TestRecurrenceDST(t *testing.T) {
 // the first.
 func TestRecurrenceGapAndOverlap(t *testing.T) {
 	ny := rruleNY(t)
-	gap := &Recurrence{Start: Time{Time: recurDate(2026, 3, 7, 2, 30, ny)}, Rules: []Rule{{Freq: Daily, Count: 3, WeekStart: time.Monday}}}
+	gap := &Recurrence{Start: Time{Time: recurDate(2026, 3, 7, 2, 30, ny)}, Rules: []Rule{{Freq: Daily, Count: 3}}}
 	got := recurCollect(t, gap, time.Time{}, time.Time{}, nil)
 	want := []string{"2026-03-07T02:30:00-05:00", "2026-03-09T02:30:00-04:00", "2026-03-10T02:30:00-04:00"}
 	if len(got) != 3 {
@@ -55,7 +55,7 @@ func TestRecurrenceGapAndOverlap(t *testing.T) {
 			t.Errorf("gap %d = %v, want %v", i, got[i].Format(time.RFC3339), want[i])
 		}
 	}
-	over := &Recurrence{Start: Time{Time: recurDate(2026, 10, 31, 1, 30, ny)}, Rules: []Rule{{Freq: Daily, Count: 3, WeekStart: time.Monday}}}
+	over := &Recurrence{Start: Time{Time: recurDate(2026, 10, 31, 1, 30, ny)}, Rules: []Rule{{Freq: Daily, Count: 3}}}
 	got = recurCollect(t, over, time.Time{}, time.Time{}, nil)
 	want = []string{"2026-10-31T01:30:00-04:00", "2026-11-01T01:30:00-04:00", "2026-11-02T01:30:00-05:00"}
 	for i := range want {
@@ -64,7 +64,7 @@ func TestRecurrenceGapAndOverlap(t *testing.T) {
 		}
 	}
 	// Hourly across the autumn change: strictly increasing, no repeats.
-	hourly := &Recurrence{Start: Time{Time: recurDate(2026, 10, 31, 23, 0, ny)}, Rules: []Rule{{Freq: Hourly, Count: 6, WeekStart: time.Monday}}}
+	hourly := &Recurrence{Start: Time{Time: recurDate(2026, 10, 31, 23, 0, ny)}, Rules: []Rule{{Freq: Hourly, Count: 6}}}
 	got = recurCollect(t, hourly, time.Time{}, time.Time{}, nil)
 	for i := 1; i < len(got); i++ {
 		if !got[i].After(got[i-1]) {
@@ -97,7 +97,6 @@ func TestRecurrenceSubDailyGap(t *testing.T) {
 		{recurDate(2026, 3, 8, 1, 0, ny), Rule{Freq: Minutely, Interval: 30, Until: Time{Time: recurDate(2026, 3, 8, 3, 30, ny).UTC()}},
 			"03-08T01:00-05 03-08T01:30-05 03-08T03:00-04 03-08T03:30-04"},
 	} {
-		c.rule.WeekStart = time.Monday
 		rec := &Recurrence{Start: Time{Time: c.start}, Rules: []Rule{c.rule}}
 		if got := nyWall(recurCollect(t, rec, time.Time{}, time.Time{}, nil), ny); got != c.want {
 			t.Errorf("%v:\n got %s\nwant %s", c.rule, got, c.want)
@@ -192,7 +191,7 @@ func TestOccurrencesGapStartCount(t *testing.T) {
 func TestRecurrenceDateUntil(t *testing.T) {
 	ny := rruleNY(t)
 	until := Time{Time: time.Date(2026, 1, 7, 0, 0, 0, 0, time.UTC), Date: true}
-	rec := &Recurrence{Start: Time{Time: recurDate(2026, 1, 5, 23, 0, ny)}, Rules: []Rule{{Freq: Daily, Until: until, WeekStart: time.Monday}}}
+	rec := &Recurrence{Start: Time{Time: recurDate(2026, 1, 5, 23, 0, ny)}, Rules: []Rule{{Freq: Daily, Until: until}}}
 	if got := nyWall(recurCollect(t, rec, time.Time{}, time.Time{}, nil), ny); got != "01-05T23:00-05 01-06T23:00-05 01-07T23:00-05" {
 		t.Errorf("got %s", got)
 	}
@@ -205,7 +204,7 @@ func TestRecurrenceSet(t *testing.T) {
 	start := recurDate(2026, 1, 5, 10, 0, ny) // a Monday
 	rec := &Recurrence{
 		Start: Time{Time: start},
-		Rules: []Rule{{Freq: Weekly, Count: 4, WeekStart: time.Monday}},
+		Rules: []Rule{{Freq: Weekly, Count: 4}},
 		Dates: []Time{
 			{Time: time.Date(2026, 1, 7, 20, 0, 0, 0, time.UTC)},            // 15:00 New York
 			{Time: time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC), Date: true}, // at Start's 10:00
@@ -220,7 +219,7 @@ func TestRecurrenceSet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, tm.In(ny).Format("Jan 2 15:04"))
+		got = append(got, tm.Time.In(ny).Format("Jan 2 15:04"))
 	}
 	want := "Jan 5 10:00,Jan 7 15:00,Jan 8 10:00,Jan 12 10:00,Jan 26 10:00"
 	if strings.Join(got, ",") != want {
@@ -232,7 +231,7 @@ func TestRecurrenceSet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, tm.In(ny).Format("Jan 2 15:04"))
+		got = append(got, tm.Time.In(ny).Format("Jan 2 15:04"))
 	}
 	if strings.Join(got, ",") != "Jan 8 10:00,Jan 12 10:00" {
 		t.Errorf("window got %v", got)
@@ -268,7 +267,7 @@ func TestRecurrenceSeek(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !tm.Before(from) {
+			if !tm.Time.Before(from) {
 				slow = append(slow, tm.Time)
 			}
 		}

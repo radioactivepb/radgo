@@ -311,3 +311,5 @@ breaking release:
   the release notes. Defaults that look different (a colour, a size) change only
   when the change is the point, and are noted.
 - Zero values and nil options keep their meaning forever.
+- The values of `Default…` and `Max…` constants may change; such a
+  change then takes a line in api-breaks.txt.

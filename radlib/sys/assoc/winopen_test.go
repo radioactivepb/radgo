@@ -42,11 +42,20 @@ func TestWinCheckSibling(t *testing.T) {
 		`C:\d\app`: true, `C:\d\app.exe`: false,
 		`C:\d\lib`: true, `C:\d\lib.com`: true,
 		`C:\d\tool.exe`: false,
+		`C:\50%\report`: false, `C:\50%\report.exe`: false,
 	}
 	stat := func(p string) (exists, dir bool) { dir, exists = files[p]; return exists, dir }
 	for _, c := range []struct{ in, want string }{ // want "" is a refusal
 		{`C:\d\report`, ""},
 		{`file:///C:/d/report`, ""},
+		{`C:\50%\report`, ""},
+		{`file:///C:/50%25/report`, ""},
+		{`file:///C:/50%/report`, ""},
+		{`file://C:/50%/report`, ""},
+		{`file://C:\50%\report`, ""},
+		{`file:C:\50%\report`, ""},
+		{`file:///C|/50%25/report`, ""},
+		{`file:\\\C:\50%\report`, ""},
 		{`C:\d\a.pdf `, ""},
 		{`C:\d\v1.2 notes`, ""},
 		{`C:\d\plain`, `C:\d\plain`},

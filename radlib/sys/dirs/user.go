@@ -20,7 +20,7 @@ const (
 	Public    Folder = "PUBLICSHARE"
 )
 
-// Folders lists the well-known folders.
+// Folders lists the well-known folders. Do not modify it; copy it.
 var Folders = []Folder{Desktop, Documents, Downloads, Music, Pictures, Videos, Templates, Public}
 
 // User returns the path of one of the user's folders. On Linux it reads

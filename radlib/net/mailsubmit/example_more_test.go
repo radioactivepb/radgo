@@ -15,7 +15,7 @@ import (
 
 // Send through Gmail with XOAUTH2. The token source refreshes the access
 // token; a refresh token comes from a first sign-in with the device or
-// loopback flow of auth/oauth2. (Not yet tested against a real server.)
+// loopback flow of auth/oauth2. (Not tried against Gmail.)
 func ExampleOptions_xoauth2() {
 	ctx := context.Background()
 	cfg := &oauth2.Config{

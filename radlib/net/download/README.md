@@ -17,9 +17,13 @@ res, err := download.File(ctx, "https://example.org/big.iso", "/home/me/Download
 })
 ```
 
-The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target and URL picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server without a validator gets no resume: the download starts over. It also starts over when the ".part" file came from another URL, since two servers can use the same validator for different files; the query does not count, so a signed link that is new each time still resumes.
+The data is written to the target's name plus ".part" and moved into place with sys/atomicfile's Rename once it is complete and verified, so the target is either missing (or its old contents) or the whole verified file. A failed or cancelled download keeps its ".part" file; the next call for the same target and URL picks it up and asks the server for the rest with a Range request (RFC 9110, section 14). The response's validator, a strong ETag or else Last\-Modified, is kept next to it in a small ".part.meta" file and sent as If\-Range, so a file that changed on the server is downloaded again from the start instead of being spliced onto old bytes. A server that ignores If\-Range is caught by the size, ETag or date of its answer. A Last\-Modified date counts only when it lies before the response's Date, since a file may be written again within the same second (section 8.8.2.2). Without a validator there is no resume: the download starts over, and a failed one leaves no ".part" file. It also starts over when the ".part" file came from another URL, since two servers can use the same validator for different files; the query does not count, so a signed link that is new each time still resumes.
 
-Network errors and transient statuses (408, 429, 5xx) are retried with net/retry, honouring Retry\-After; each retry resumes from the bytes already written, and the backoff starts over whenever an attempt made progress. Options.Limiter caps the bandwidth (a net/retry Limiter, so one limiter can be shared by several downloads), and Options.OnProgress reports bytes, rate and estimated time left.
+A validator is only as good as the server's: two versions of a file that it gives the same ETag, date and size are joined. nginx makes its ETag from the size and the modification time in whole seconds. Give Options.Integrity or Sum where that matters.
+
+Network errors and transient statuses (408, 429, 5xx) are retried with net/retry, honouring Retry\-After; each retry resumes from the bytes already written, and the backoff starts over whenever an attempt got further than any before it. Options.Limiter caps the bandwidth (a net/retry Limiter, so one limiter can be shared by several downloads), and Options.OnProgress reports bytes, rate and estimated time left.
+
+There is no timeout of its own: a server that stops sending without closing is waited for until ctx ends (for a Reader, until Close). Bound it with ctx.
 
 Verification is by Subresource Integrity metadata (web/sri, such as "sha384\-..."), by any hash.Hash and expected sum, or both. The hashes are fed as the data arrives (and from the ".part" file on resume), so there is no second read of the file. A file that fails verification is deleted with its ".part" file.
 
@@ -39,11 +43,11 @@ NewReader opens a remote file for reading without downloading it: the Reader it 
 
 ### Limits
 
-A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most DefaultMaxDispositionLength bytes. A Reader holds at most CacheBlocks blocks plus the ones being fetched; BlockSize is at most MaxBlockSize (64 MiB) and the cache at most MaxCacheBytes (1 GiB). SafeName keeps names to 255 bytes; ToDir keeps them to 245, so that the ".part.meta" file next to the target fits in 255 as well.
+A file larger than Options.MaxSize (DefaultMaxSize, 64 GiB) is refused, from its Content\-Length when the server sends one and otherwise when the data passes the limit. The ".part.meta" file is read only up to 4 KiB. ParseDisposition works on at most MaxDispositionLength bytes. A Reader holds at most CacheBlocks blocks plus the ones being fetched; BlockSize is at most MaxBlockSize (64 MiB) and the cache at most MaxCacheBytes (1 GiB). SafeName keeps names to 255 bytes; ToDir keeps them to 245, so that the ".part.meta" file next to the target fits in 255 as well.
 
 ### Status
 
-Experimental: new in 0.3 (radlib \#478). Tested on Linux against in\-process net/http servers (httptest on loopback), including dropped connections, changed files, servers that ignore Range and Retry\-After; not yet run against real servers, CDNs or proxies. The same tests, file locking and rename among them, run on GitHub's Windows and macOS machines. The Reader (radlib \#541) is tested the same way, on loopback only. Segmented (parallel) downloads are a later slice.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried on Linux against nginx 1.24.0 (HTTP/1.1, and HTTP/2 over TLS) and Apache 2.4.58 (HTTP/1.1) on loopback: cut and resumed downloads, files changed between attempts, redirects, Basic authentication, compression, chunked answers and a Reader over a ZIP archive. The unit tests, file locking and rename among them, also run on GitHub's Windows and macOS machines. Not tried: CDNs, object stores, HTTP proxies, HTTP/3 and real networks. There is no download in parallel segments.
 
 ## Index
 
@@ -113,10 +117,10 @@ const (
 )
 ```
 
-<a name="DefaultMaxDispositionLength"></a>DefaultMaxDispositionLength is the longest Content\-Disposition value ParseDisposition reads, in bytes; a longer value gives no result.
+<a name="MaxDispositionLength"></a>MaxDispositionLength is the longest Content\-Disposition value ParseDisposition reads, in bytes; a longer value gives no result.
 
 ```go
-const DefaultMaxDispositionLength = 16 << 10
+const MaxDispositionLength = 16 << 10
 ```
 
 ## Variables
@@ -161,7 +165,7 @@ func ParseDisposition(v string) (typ, filename string)
 
 ParseDisposition parses a Content\-Disposition header value (RFC 6266) and returns its type in lower case ("attachment", "inline") and its file name. The RFC 8187 form filename\*=UTF\-8”... (or ISO\-8859\-1) is preferred over filename=; a plain filename is also decoded when it is an RFC 2047 encoded word or not valid UTF\-8 (then read as ISO\-8859\-1), as browsers do. Both are "" when absent.
 
-The parser is lenient, like browsers and unlike mime.ParseMediaType: unquoted spaces, duplicate or unknown parameters and a missing type do not lose the file name. The name is not safe to use as a path: pass it through SafeName. Values longer than DefaultMaxDispositionLength give "", "".
+The parser is lenient, like browsers and unlike mime.ParseMediaType: unquoted spaces, duplicate or unknown parameters and a missing type do not lose the file name. The name is not safe to use as a path: pass it through SafeName. Values longer than MaxDispositionLength give "", "".
 
 <a name="SafeName"></a>
 ## func SafeName
@@ -220,12 +224,16 @@ type Options struct {
 
     // Header holds extra request header fields, such as Authorization or
     // User-Agent, sent with every request. Range, If-Range and
-    // Accept-Encoding are set by the package and override these.
+    // Accept-Encoding are set by the package and override these. On a
+    // redirect to a host that is neither the first one nor a subdomain of
+    // it, net/http drops Authorization and Cookie but not other fields: for
+    // a token in a field of its own, set Client.CheckRedirect.
     Header http.Header
 
     // Retry is the retry policy for network errors and transient
     // statuses; nil means net/retry's defaults (10 attempts). The attempt
-    // count and elapsed time start over whenever an attempt wrote data.
+    // count and elapsed time start over whenever an attempt got further
+    // than any before it.
     // MaxAttempts 1 turns retrying off.
     Retry *retry.Options
 
@@ -455,7 +463,11 @@ type ReaderOptions struct {
 
     // Header holds extra request header fields, such as Authorization
     // or User-Agent, sent with every request. Range, If-Range and
-    // Accept-Encoding are set by the package and override these.
+    // Accept-Encoding are set by the package and override these. On a
+    // redirect to a host that is neither the first one nor a subdomain
+    // of it, net/http drops Authorization and Cookie but not other
+    // fields: for a token in a field of its own, set
+    // Client.CheckRedirect.
     Header http.Header
 
     // Retry is the retry policy for network errors and transient
@@ -506,7 +518,7 @@ func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, erro
 
 File downloads rawURL to the file name, replacing it if it exists. The data goes to name\+PartSuffix first, which a later call for the same URL resumes if this one fails or is cancelled; see the package documentation. A ".part" file that is a symbolic link or not a regular file is refused with atomicfile.ErrNotRegular, one that is a hard link is replaced by a new file, and a symbolic link at the ".part.meta" name is removed. In a shared folder a file or link of another user at any of these names is refused; see "Shared folders" in the package documentation.
 
-File returns a \*StatusError for a status that is not worth retrying, an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error wrapping retry.ErrExhausted and the last failure when the retries ran out, or one wrapping ctx.Err() when ctx ended. On error the target is unchanged; a ".part" file holding data is kept for the next call to resume, except after ErrTooLarge and ErrMismatch, and an empty one is removed.
+File returns a \*StatusError for a status that is not worth retrying, an error wrapping ErrTooLarge, ErrMismatch or ErrBusy, an error wrapping retry.ErrExhausted and the last failure when the retries ran out, or one wrapping ctx.Err() when ctx ended. On error the target is unchanged. A ".part" file is kept for the next call to resume when it holds data and the server gave a validator to resume it with, and removed otherwise, also after ErrTooLarge and ErrMismatch.
 
 <details><summary>Example</summary>
 <p>

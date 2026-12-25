@@ -35,3 +35,22 @@ func TestNoHelper(t *testing.T) {
 		t.Errorf("the card says %v", got)
 	}
 }
+
+// A driver that has failed in a helper isn't run in the app when the next
+// helper can't be started.
+func TestFailedDriverStaysOut(t *testing.T) {
+	t.Setenv("RADUI_GPU_HELPER", "")
+	defer func(open func(remote.Options) (*remote.Device, error), f func() bool) { openRemote, driverFailed = open, f }(openRemote, driverFailed)
+	openRemote = func(remote.Options) (*remote.Device, error) { return nil, remote.ErrStart }
+	for _, failed := range []bool{false, true} {
+		driverFailed = func() bool { return failed }
+		opened := false
+		_, err := openHelped(remote.Options{}, func(error) (device.Device, error) {
+			opened = true
+			return nil, errors.New("no card here")
+		})
+		if opened == failed || err == nil {
+			t.Errorf("failed before: %v, opened in the app: %v, %v", failed, opened, err)
+		}
+	}
+}

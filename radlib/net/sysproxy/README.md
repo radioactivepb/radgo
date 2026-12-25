@@ -16,7 +16,7 @@ client := &http.Client{Transport: &http.Transport{Proxy: r.Proxy}}
 
 Where the settings come from:
 
-- Linux and the BSDs: on a KDE Plasma session (XDG\_CURRENT\_DESKTOP names KDE) a manual or environment\-variable proxy from KDE's own settings (kioslaverc). Otherwise the XDG desktop portal's ProxyResolver (org.freedesktop.portal.ProxyResolver), which follows GNOME's settings and evaluates PAC scripts where the desktop can. On a GNOME\-family session (GNOME, Unity, Cinnamon, Budgie, Pantheon) without the portal, GNOME's own settings (org.gnome.system.proxy), read from the dconf databases of the user's dconf profile, system databases' locks included. No program is run and no D\-Bus call is made for them.
+- Linux and the BSDs: on a KDE Plasma session (XDG\_CURRENT\_DESKTOP names KDE) a manual or environment\-variable proxy from KDE's own settings (kioslaverc). Otherwise the XDG desktop portal's ProxyResolver (org.freedesktop.portal.ProxyResolver), which follows GNOME's settings and evaluates PAC scripts where the desktop can. On a GNOME\-family session (GNOME, Unity, Cinnamon, Budgie, Pantheon) without the portal, GNOME's own settings (org.gnome.system.proxy), read from the dconf databases of the user's dconf profile, system databases' locks included, and applied as GNOME's own resolver applies them (ignore\-hosts has no wildcards, only domains and their subdomains, addresses and networks). No program is run and no D\-Bus call is made for them.
 - Windows: the current user's settings (WinHTTP's view of the Internet Options); a PAC script or WPAD is evaluated by Windows itself (WinHttpGetProxyForUrl). Windows' bypass list is matched as Windows does: "example.com" is that host only, not its subdomains as with KDE and NO\_PROXY.
 - macOS: the current network's settings (CFNetworkCopySystemProxySettings): the web, secure web and SOCKS proxies, the bypass list (matched like Windows': "example.com" is that host only) and "exclude simple hostnames". A PAC script or WPAD is reported, not evaluated: CFNetwork evaluates it only through a callback.
 
@@ -24,13 +24,13 @@ When the desktop names no proxy for a request, it falls back to [net/http.ProxyF
 
 Settings are read again as they change: KDE's file and GNOME's dconf databases when their time stamp or size changes, Windows' and macOS' settings and the portal on every request. There is no change notification.
 
-The URL a PAC script sees (through the portal or WinHTTP) is cut down as browsers do since 2016 (CVE\-2016\-5134): for https and wss requests only "scheme://host[:port]/", so the path and query that TLS protects never reach a script fetched from the network; for other schemes the URL without user info and fragment, as PAC scripts expect.
+The URL a PAC script sees (through the portal or WinHTTP) is cut down as browsers do since 2016 (CVE\-2016\-5134): for https and wss requests only "scheme://host[:port]/", so the path and query that TLS protects never reach a script fetched from the network; for other schemes the URL without user info and fragment, as PAC scripts expect. (GNOME's PAC runner answers direct for a script's "HTTPS host:port".)
 
 This package has no JavaScript engine. When the settings name a PAC script or WPAD that nothing here can evaluate (a KDE or GNOME session without the portal, or macOS), requests go out as if no proxy were set and [Resolver.Status](<#Resolver.Status>) reports it, so the app can tell the user.
 
 ### Status
 
-Experimental: tested are the KDE file reader, the GNOME dconf reader (against a database written by dconf itself, GLib 2.80, and made\-up ones for profiles and locks), the Windows proxy and bypass list parsers, the macOS settings logic, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, a GNOME session without the portal, a manual proxy or PAC script on a Windows PC (the reader has run there with automatic detection only) and the whole macOS reader (the CFNetwork calls compile for darwin/amd64 and arm64 but have not run).
+Experimental: the macOS reader (CFNetwork, compiled for darwin/amd64 and arm64) has never run and is tested only as a parser, on made\-up settings. The Windows one (WinHTTP, compiled for windows/amd64, arm64 and 386) has run on a Windows 11 PC with automatic detection only; its manual proxies and PAC scripts are tested only as parsers. KDE's settings are read from files that kwriteconfig5 writes, but which hosts they send direct has not been compared with KDE's own code. The GNOME side was compared on a headless private bus with GLib 2.80's resolver: the portal path through xdg-desktop-portal 1.18, manual settings and PAC scripts, and the dconf reader's choice of proxy and ignore-hosts. Nothing has been tried on a real desktop session.
 
 <details><summary>Example</summary>
 <p>

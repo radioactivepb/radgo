@@ -63,11 +63,12 @@ func (h *widgetHost) pixels() image.Point {
 	return image.Pt(int(float64(h.w)*h.scale+0.5), int(float64(h.h)*h.scale+0.5))
 }
 
-func (h *widgetHost) TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter) {
+func (h *widgetHost) TextRendering() widget.TextRendering {
+	r := widget.TextRendering{Hinting: text.HintingSlight, LCDFilter: text.LCDFilterLight}
 	if h.lcd {
-		return text.HintingSlight, text.SubpixelRGB, text.LCDFilterLight
+		r.Subpixel = text.SubpixelRGB
 	}
-	return text.HintingSlight, text.SubpixelNone, text.LCDFilterLight
+	return r
 }
 
 func (h *widgetHost) Framebuffer() *gfx.Surface {

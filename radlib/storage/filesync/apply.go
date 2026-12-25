@@ -982,8 +982,13 @@ func (x *executor) rename(st *step) error {
 		// steps.
 		a, aerr := t.lstat(st.Path)
 		b, berr := t.lstat(st.NewPath)
-		if aerr != nil || berr != nil || !t.same(a, b) {
+		if aerr != nil || berr != nil {
 			return ErrChanged
+		}
+		if !t.same(a, b) {
+			if ok, err := x.respells(st.Side, dirOf(st.Path), a, b); err != nil || !ok {
+				return ErrChanged
+			}
 		}
 		held := x.held[st].held
 		if err = t.move(st.Path, held); err != nil {
@@ -1331,21 +1336,26 @@ func (x *executor) delete(st *step) error {
 // verify returns ErrChanged unless a file that was moved aside has the
 // content of the last sync. It returns the file as it was when read.
 func (x *executor) verify(side Side, held string, want digest) (node, error) {
-	n, err := x.trees[side].lstat(held)
-	if err != nil {
+	for again := false; ; again = true {
+		n, err := x.trees[side].lstat(held)
+		if err != nil {
+			return n, err
+		}
+		if n.kind != kindFile {
+			return n, ErrChanged
+		}
+		h, err := x.readHash(side, held, n)
+		if errors.Is(err, ErrChanged) && !again {
+			// On FUSE, a file that was just moved can have its old change time
+			// until it is opened. A file that really changes does so again, or
+			// has another content.
+			continue
+		}
+		if err == nil && h != want {
+			err = ErrChanged
+		}
 		return n, err
 	}
-	if n.kind != kindFile {
-		return n, ErrChanged
-	}
-	h, err := x.readHash(side, held, n)
-	if err != nil {
-		return n, err
-	}
-	if h != want {
-		return n, ErrChanged
-	}
-	return n, nil
 }
 
 // putBack undoes a move aside. If the name was taken in the meantime, the

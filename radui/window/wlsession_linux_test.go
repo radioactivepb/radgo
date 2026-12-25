@@ -352,6 +352,7 @@ func TestWaylandSessionOwnSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionWlSize(t, b, "restored maximized", 900, 700-decoTitle, true)
+	b.be.(*wlWindow).frame.other = true // its title bar came or went meanwhile
 	// KWin has no floating size for such a window and configures the one it
 	// had: the app's own goes before that, once.
 	f.configure(f.wlFake, 900, 700, wayland.StateActivated)

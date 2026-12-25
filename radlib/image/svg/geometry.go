@@ -192,6 +192,9 @@ func (c *conv) boxFor(name string, bbox gfx.Rect, stroke func() gfx.Rect) gfx.Re
 
 // groupStrokeBounds is groupBounds with the strokes.
 func (c *conv) groupStrokeBounds(g *Group) gfx.Rect {
+	if b, ok := c.strokeBoxes[g]; ok {
+		return b
+	}
 	var r gfx.Rect
 	first := true
 	add := func(b gfx.Rect) {
@@ -221,6 +224,10 @@ func (c *conv) groupStrokeBounds(g *Group) gfx.Rect {
 			add(n.Box)
 		}
 	}
+	if c.strokeBoxes == nil {
+		c.strokeBoxes = map[*Group]gfx.Rect{}
+	}
+	c.strokeBoxes[g] = r
 	return r
 }
 

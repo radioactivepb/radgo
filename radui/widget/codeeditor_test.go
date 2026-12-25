@@ -106,11 +106,11 @@ func TestCodeEditorTabs(t *testing.T) {
 	if s, e := c.Selection(); c.Text()[s:e] != "    one\n\n    two" {
 		t.Errorf("selection after indent: %q", c.Text()[s:e])
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if got := c.Text(); got != "one\n\ntwo\nthree" {
 		t.Errorf("indent is one undo step: %q", got)
 	}
-	press(r, window.KeyZ, ModCommand|window.ModShift)
+	press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 	c.Select(0, 18)
 	press(r, window.KeyTab, window.ModShift)
 	press(r, window.KeyTab, window.ModShift)
@@ -179,7 +179,7 @@ func TestCodeEditorNavigation(t *testing.T) {
 	if got := c.SelectedText(); got != "ine here" {
 		t.Errorf("shift+end: %q", got)
 	}
-	press(r, window.KeyHome, ModCommand)
+	press(r, window.KeyHome, window.ModPrimary)
 	if s, e := c.Selection(); s != 0 || e != 0 {
 		t.Errorf("ctrl+home: %d %d", s, e)
 	}
@@ -198,48 +198,48 @@ func TestCodeEditorUndoClipboard(t *testing.T) {
 	press(r, window.KeyLeft, 0) // a caret move ends the typing run
 	press(r, window.KeyRight, 0)
 	typeText(r, "!")
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if c.Text() != "hey" {
 		t.Fatalf("undo: %q", c.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if c.Text() != "" {
 		t.Fatalf("typing is one undo step: %q", c.Text())
 	}
 	// Primary+Shift+Z redoes on every platform; Ctrl+Y is the extra
 	// redo shortcut off macOS only (Cmd+Y is not redo on a Mac).
-	press(r, window.KeyZ, ModCommand|window.ModShift)
+	press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 	if c.Text() != "hey" {
 		t.Fatalf("redo (shift+z): %q", c.Text())
 	}
 	if macKeys {
-		press(r, window.KeyY, ModCommand)
+		press(r, window.KeyY, window.ModPrimary)
 		if c.Text() != "hey" {
 			t.Fatalf("Cmd+Y redid on macOS: %q", c.Text())
 		}
-		press(r, window.KeyZ, ModCommand|window.ModShift)
+		press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 	} else {
-		press(r, window.KeyY, ModCommand)
+		press(r, window.KeyY, window.ModPrimary)
 	}
 	if c.Text() != "hey!" || !c.CanUndo() || c.CanRedo() {
 		t.Fatalf("redo: %q", c.Text())
 	}
 	c.SelectAll()
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	if got := r.Clipboard(); got != "hey!" {
 		t.Errorf("copy: %q", got)
 	}
-	press(r, window.KeyEnd, ModCommand)
-	press(r, window.KeyV, ModCommand)
+	press(r, window.KeyEnd, window.ModPrimary)
+	press(r, window.KeyV, window.ModPrimary)
 	if c.Text() != "hey!hey!" {
 		t.Errorf("paste: %q", c.Text())
 	}
 	c.Select(0, 4)
-	press(r, window.KeyX, ModCommand)
+	press(r, window.KeyX, window.ModPrimary)
 	if c.Text() != "hey!" || r.Clipboard() != "hey!" {
 		t.Errorf("cut: %q", c.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if c.Text() != "hey!hey!" {
 		t.Errorf("undo cut: %q", c.Text())
 	}
@@ -297,9 +297,9 @@ func TestCodeEditorStylerFollowsEdits(t *testing.T) {
 		case 2:
 			press(r, keys[rng.Intn(4)], window.ModShift)
 		case 3:
-			press(r, window.KeyZ, ModCommand)
+			press(r, window.KeyZ, window.ModPrimary)
 		case 4:
-			press(r, window.KeyZ, ModCommand|window.ModShift)
+			press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 		case 5:
 			n := c.Buffer().Len()
 			a := rng.Intn(n + 1)
@@ -397,7 +397,7 @@ func TestCodeEditorLargeFile(t *testing.T) {
 	// Jump to the end: the lines there show plain, and are styled
 	// between frames, never all at once in one frame.
 	st.calls, st.lines = 0, map[int]bool{}
-	press(r, window.KeyEnd, ModCommand)
+	press(r, window.KeyEnd, window.ModPrimary)
 	frame()
 	if st.calls > view {
 		t.Errorf("jump to end styled %d lines in one frame, want at most %d", st.calls, view)
@@ -561,7 +561,7 @@ func TestCodeEditorCRLF(t *testing.T) {
 		t.Errorf("IME commit: %q", got)
 	}
 	r.SetClipboard("3\r4\n5")
-	press(r, window.KeyV, ModCommand)
+	press(r, window.KeyV, window.ModPrimary)
 	if got := c.Text(); got != "ax\r\nyp\r\nq3\r\n4\r\n5\r\nb\r\n" {
 		t.Errorf("paste: %q", got)
 	}
@@ -584,7 +584,7 @@ func TestCodeEditorUndoSelectionDelete(t *testing.T) {
 	if got := c.Text(); got != "aef" {
 		t.Fatalf("backspace: %q", got)
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if got := c.Text(); got != "abef" {
 		t.Errorf("one undo: %q", got)
 	}

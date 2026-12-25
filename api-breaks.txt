@@ -62,3 +62,10 @@ radlib/sys/dirs: Apart, Same, Inside and Holds: constant value changed, each is 
 radui/widget: SnippetStop.Ranges: became []SnippetRange (Start and End) instead of [][2]int — v0.7.0 — named fields say what the two numbers are, and the slice of pairs could not have been changed once snippets are Stable
 radlib/sys/pty: Open and Start and SetSize and Size and ForegroundPgrp and Canonical: Open and Start return a *Pty instead of an *os.File, and the four others were removed as functions and became methods of Pty — v0.7.0 — on Windows SetSize knew only the very *os.File from Start, the output ended with EIO on Linux and io.EOF on Windows, and after Fd a Close left a waiting Read stuck and the program running; the package is Experimental
 radlib/encoding/uuid: NamespaceDNS and NamespaceURL and NamespaceOID and NamespaceX500: became functions that return the UUID — v0.7.0 — a variable can be overwritten by any package of the program, which would change every NewV5 result
+radlib/cad/dxf: Options: removed; use WriteOptions — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/font/woff: ErrTooBig and DecodeMetadata: removed; use ErrTooLarge and DecodeOptions — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/image/gifanim: ErrTooBig: removed; use ErrTooLarge — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/image/jpegmeta: DecodeMax: removed; use Decoder.Decode — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radlib/sys/assoc: Register and Unregister: removed; use RegisterContext and UnregisterContext — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radui/widget: ModCommand and PlatformShortcut: removed; use window.ModPrimary and "Primary+" in MenuItem.Shortcut — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radui/platform/wayland/staging: Activation and ActivationToken and WmDialog and Dialog: removed; use the types of package wayland — v0.7.0 — deprecated name, removed with the last breaking release before 1.0

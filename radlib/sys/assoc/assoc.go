@@ -69,7 +69,6 @@
 package assoc
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -86,7 +85,7 @@ type App struct {
 	// ID is the app ID ("org.example.App"): the desktop file's name on
 	// Linux, the bundle identifier on macOS.
 	ID string
-	// Name is shown in "Open with" lists (Linux, when Register writes the
+	// Name is shown in "Open with" lists (Linux, when RegisterContext writes the
 	// desktop file) and names the URL schemes on Windows.
 	Name string
 	// Exec is the command to run (Linux, Windows). Empty means this
@@ -188,8 +187,8 @@ func fileURLPath(u *url.URL, goos string) (string, bool) {
 
 func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 
-// checkID reports an App.ID that cannot be a file name: Register and
-// Unregister put it in paths (<ID>.desktop, <ID>.xml) and in
+// checkID reports an App.ID that cannot be a file name: RegisterContext and
+// UnregisterContext put it in paths (<ID>.desktop, <ID>.xml) and in
 // mimeapps.list.
 func checkID(id string) error {
 	if id == "" {
@@ -270,19 +269,4 @@ func (a App) exec() ([]string, error) {
 		return nil, fmt.Errorf("assoc: App.Exec is empty: %w", err)
 	}
 	return []string{exe}, nil
-}
-
-// Register is RegisterContext with context.Background(): on Linux each
-// cache-refresh tool is bounded only by its own 20 second cap.
-//
-// Deprecated: use RegisterContext.
-func Register(app App, t Types) error {
-	return RegisterContext(context.Background(), app, t)
-}
-
-// Unregister is UnregisterContext with context.Background().
-//
-// Deprecated: use UnregisterContext.
-func Unregister(app App) error {
-	return UnregisterContext(context.Background(), app)
 }

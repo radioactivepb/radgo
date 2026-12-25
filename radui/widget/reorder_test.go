@@ -77,8 +77,8 @@ func TestListReorder(t *testing.T) {
 	}
 	// Select rows 1 and 3, drag row 3 to the top: both move.
 	click(r, x, rowY(1))
-	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: rowY(3), Mods: ModCommand})
-	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: rowY(3), Mods: ModCommand})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: rowY(3), Mods: window.ModPrimary})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: rowY(3), Mods: window.ModPrimary})
 	if got := l.Selected(); !slices.Equal(got, []int{1, 3}) {
 		t.Fatalf("selection before the block drag: %v", got)
 	}

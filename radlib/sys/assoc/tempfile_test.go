@@ -3,6 +3,7 @@
 package assoc
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,7 +30,7 @@ func TestRegisterIgnoresPlantedLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := Register(app, types); err != nil {
+	if err := RegisterContext(context.Background(), app, types); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "dear" {

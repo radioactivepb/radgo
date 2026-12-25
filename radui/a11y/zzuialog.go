@@ -48,3 +48,11 @@ func zzRun() {
 		}
 	}
 }
+
+var zzAsked atomic.Bool
+
+func dropEvs(evs []uiaEv) {
+	for _, e := range evs {
+		e.o.release()
+	}
+}

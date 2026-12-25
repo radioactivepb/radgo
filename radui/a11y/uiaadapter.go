@@ -175,6 +175,14 @@ func (ad *uiaAdapter) Active() bool {
 
 // listening is UiaClientsAreListening, through callOut.
 func listening() bool {
+	switch zzV {
+	case "nolisten":
+		return true
+	case "lazy":
+		if !zzAsked.Load() {
+			return false
+		}
+	}
 	return callOut("UiaClientsAreListening", func(s uiaOS) bool { return s.clientsAreListening() })
 }
 
@@ -512,6 +520,11 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	}
 	if listen {
 		evs = ad.events(rec, old, snap, first)
+		if zzV == "quiet" {
+			// No events at all, only the notifications.
+			dropEvs(evs)
+			evs = nil
+		}
 		act := activeWindow(t)
 		if act && !rec.zzActive && !first {
 			if fid := t.Focus; zzV == "focus" && fid != 0 && fid != t.Root && snap.node(fid) != nil {
@@ -823,6 +836,7 @@ func hookRoot(hwnd uintptr) *comObject {
 
 // hookAsked is hookFuncs.asked: every open adapter becomes active.
 func hookAsked(uintptr) {
+	zzAsked.Store(true)
 	rootsMu.Lock()
 	ads := slices.Clone(openAdapters)
 	rootsMu.Unlock()

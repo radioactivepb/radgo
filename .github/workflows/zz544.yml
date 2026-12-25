@@ -31,28 +31,13 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
-          function stopAll { Get-Process zzsr, zz436, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
           function unused($file) { Get-Content $file | Where-Object { $_ -match ' call | WM_GETOBJECT ' } | ForEach-Object { $_ -replace '^\S+ pid \d+ ', '' } | Sort-Object -Unique }
-          function after($file) {
-            $lines = Get-Content $file
-            $k = 0
-            while ($k -lt $lines.Count -and $lines[$k] -notmatch ' notification ') { $k++ }
-            $from = [Math]::Max(0, $k - 40)
-            $lines[$from..([Math]::Min($lines.Count - 1, $k + 700))] | ForEach-Object { $_ -replace ' pid \d+', '' }
-          }
-          $env:ZZ_V = "calls"
-          foreach ($o in @('-appfirst', '-appfirst=false')) {
-            "=================== calls $o"
-            $env:RADUI_UIA_LOG = "$PWD\calls$o.log"
-            ./zzuiac.exe -narrator $o | Select-String 'RESULT|scenario|typing' | ForEach-Object { "$_" }
-            "--- around the first notification"
-            after $env:RADUI_UIA_LOG
+          function stopAll { Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
+          foreach ($v in @('lazy', 'nolisten', 'quiet')) {
+            $env:ZZ_V = $v
+            "=================== appfirst $v"
+            $env:RADUI_UIA_LOG = "$PWD\uia-$v.log"
+            ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT|scenario|front|Narrator last' | ForEach-Object { "$_" }
             stopAll
           }
-          $env:ZZ_V = "text"
-          $env:RADUI_UIA_LOG = "$PWD\uia-text.log"
-          "=================== pictures"
-          ./zzuiac.exe -narrator -pictures radgo | Select-String 'RESULT|scenario|front' | ForEach-Object { "$_" }
-          "--- calls"
-          Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' text ' -and $_ -notmatch 'GetAttributeValue|GetBoundingRectangles' } | Select-Object -First 9000
           exit 0

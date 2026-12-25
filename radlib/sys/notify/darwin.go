@@ -26,33 +26,37 @@ func open(_ context.Context, o Options, emit func(Event)) (backend, Backend, err
 	}
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
-	bundled := objc.Class("NSBundle").Send("mainBundle").Send("bundleIdentifier") != 0
+	bundle := objc.Class("NSBundle").Send("mainBundle")
+	bundled := bundle.Send("bundleIdentifier") != 0
 	if bundled && objc.Framework("UserNotifications") == nil {
 		center := objc.Class("UNUserNotificationCenter").Send("currentNotificationCenter")
 		if center != 0 {
 			// alert | sound | badge. New does not wait for the reply:
 			// macOS may be asking the user, and Send looks at it.
-			perm := newPermission()
+			perm := newPermission(bundle.Send("bundlePath").GoString())
 			block, err := newBlock(func(a *ffi.CallbackArgs) {
 				perm.answer(uint8(a.Int(1)) != 0, readNSError(objc.ID(a.Int(2))))
 			})
 			if err != nil {
 				return nil, "", fmt.Errorf("%w: %w", ErrUnavailable, err)
 			}
+			m := &macUN{center: center.Retain(), perm: perm, token: newMacToken()}
+			// Before the request: macOS may have a click ready.
+			m.listen(emit)
 			center.Send("requestAuthorizationWithOptions:completionHandler:", uintptr(7), block)
-			return &macUN{center: center.Retain(), perm: perm}, MacOS, nil
+			return m, MacOS, nil
 		}
 	}
 	return &macScript{}, MacOS, nil
 }
 
 // macUN uses the UserNotifications framework, which needs an .app
-// bundle with a bundle identifier. Clicks are not reported: they would
-// need a delegate, which sys/ffi can't provide; macOS brings the program
-// to the front instead.
+// bundle with a bundle identifier. Clicks come through the center's
+// delegate (delegate_darwin.go).
 type macUN struct {
 	center objc.ID
 	perm   *permission
+	token  string // marks this Notifier's notifications
 	mu     sync.Mutex
 	files  map[string]string // attachment temp files by notification ID
 }
@@ -60,7 +64,16 @@ type macUN struct {
 func (m *macUN) send(ctx context.Context, id string, n *Notification) error {
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
-	err := m.perm.send(ctx, m.status, func() (<-chan *nsError, error) { return m.add(id, n) })
+	err := m.perm.send(ctx, m.status, func() (<-chan *nsError, error) {
+		var buttons macButtons
+		if m.listening() {
+			buttons = macButtonsOf(n.Actions)
+			if err := m.register(ctx, buttons); err != nil {
+				return nil, err
+			}
+		}
+		return m.add(id, n, buttons.category)
+	})
 	if err != nil && ctx.Err() == nil { // after a timeout macOS may still show it
 		m.removeFile(id)
 	}
@@ -81,8 +94,9 @@ func (m *macUN) status() (<-chan int, error) {
 }
 
 // add hands the notification to macOS, which answers with nil or why
-// not. The caller holds an autorelease pool.
-func (m *macUN) add(id string, n *Notification) (<-chan *nsError, error) {
+// not. category names the registered set of buttons to show, if any. The
+// caller holds an autorelease pool.
+func (m *macUN) add(id string, n *Notification, category string) (<-chan *nsError, error) {
 	content := objc.New("UNMutableNotificationContent")
 	defer content.Release()
 	content.Send("setTitle:", objc.String(n.Title))
@@ -94,6 +108,11 @@ func (m *macUN) add(id string, n *Notification) (<-chan *nsError, error) {
 	}
 	if n.Category != "" {
 		content.Send("setThreadIdentifier:", objc.String(n.Category))
+	}
+	content.Send("setUserInfo:", objc.Class("NSDictionary").Send("dictionaryWithObject:forKey:",
+		objc.String(m.token), objc.String(macTokenKey)))
+	if category != "" {
+		content.Send("setCategoryIdentifier:", objc.String(category))
 	}
 	if n.Urgency == Critical && content.RespondsTo("setInterruptionLevel:") {
 		content.Send("setInterruptionLevel:", uintptr(2)) // time-sensitive
@@ -163,10 +182,15 @@ func (m *macUN) removeFile(id string) {
 }
 
 func (m *macUN) capabilities(context.Context) ([]string, error) {
-	return []string{"body", "icon-static", "sound", "persistence"}, nil
+	c := []string{"body", "icon-static", "sound", "persistence"}
+	if m.listening() {
+		c = append(c, "actions")
+	}
+	return c, nil
 }
 
 func (m *macUN) close() error {
+	m.stopListening()
 	m.center.Release()
 	return nil
 }

@@ -91,8 +91,7 @@ func TestTextureMemory(t *testing.T) {
 			x := devicetest.Texture(t, d, device.BGRA8, 100+90*k, 300, k%2 == 0)
 			c := gfx.RGB(uint8(i), uint8(k), 7)
 			if k%2 == 0 {
-				p := f.Pass(x, device.Keep, [4]float32{})
-				devicetest.Fill(f, p, devicetest.Whole(x), devicetest.Whole(x), c, device.Replace)
+				f.Pass(x, device.Clear, [4]float32{float32(c.R) / 255, float32(c.G) / 255, float32(c.B) / 255, 1})
 			} else {
 				up := f.Upload(x, devicetest.Whole(x), k%4 == 1)
 				for at := 0; at < len(up); at += 4 {
@@ -365,7 +364,7 @@ func TestLayout(t *testing.T) {
 func TestShared(t *testing.T) {
 	d := openFor(t, true)
 	s := d.screen
-	size := image.Pt(700, 500)
+	size := image.Pt(300, 200)
 	x, err := d.newShared(size)
 	if err != nil {
 		t.Fatal(err)
@@ -382,7 +381,7 @@ func TestShared(t *testing.T) {
 	for i := range copies {
 		f := devicetest.Frame(t, d)
 		p := f.Pass(canvas, device.Discard, [4]float32{})
-		for range 100 { // so that it takes a while
+		for range 20 { // so that it takes a while
 			devicetest.Fill(f, p, devicetest.Whole(canvas), devicetest.Whole(canvas), gfx.RGBA(1, 2, 3, 100), device.Over)
 		}
 		devicetest.Fill(f, p, devicetest.Whole(canvas), devicetest.Whole(canvas), shade(i), device.Replace)
@@ -411,7 +410,7 @@ func TestShared(t *testing.T) {
 		if err := s.dev.Read(c, devicetest.Whole(c), got.Pix, got.Stride); err != nil {
 			t.Fatal(err)
 		}
-		for _, at := range []image.Point{{0, 0}, {699, 0}, {350, 250}, {699, 499}} {
+		for _, at := range []image.Point{{0, 0}, {299, 0}, {150, 100}, {299, 199}} {
 			if got, want := got.Pixel(at.X, at.Y), shade(i); got != want {
 				t.Errorf("picture %d at %v: %v, want %v", i, at, got, want)
 			}

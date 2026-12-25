@@ -94,8 +94,9 @@ type limits struct {
 var (
 	// Windows takes a card away that doesn't answer for two seconds. One
 	// that is busy with a game may take a while all the same.
-	cardLimits     = limits{slot: 2 * time.Second, frame: 10 * time.Second}
-	softwareLimits = limits{slot: 10 * time.Second, frame: 30 * time.Second}
+	cardLimits = limits{slot: 2 * time.Second, frame: 10 * time.Second}
+	// Microsoft's program takes seconds for a large frame.
+	softwareLimits = limits{slot: 30 * time.Second, frame: 2 * time.Minute}
 )
 
 // NewFrame returns an empty frame. If the card is behind it waits for a

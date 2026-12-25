@@ -11,7 +11,8 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | v2.0.1 | v0.2.1 | `main` |
 | v2.1.0 | v0.3.0 | `main` |
 | v2.2.0 | v0.4.0 | none any more |
-| none | v0.5.3 | `main` |
+| none | v0.5.3 | none any more |
+| none | v0.6.0 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -50,14 +51,13 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 - **v0.5.0** has the GPU renderer for Linux and all of milestone v0.5.0. Features: [CHANGELOG.md](CHANGELOG.md). Bug fixes only from here, on `fix/...` branches off `main`; 0.4.x ended with it.
 - Not tried on real machines: see the end of the [release notes](release/v0.5.0-notes.md).
 
-## 0.6 (milestone v0.6.0, not started)
+## 0.6.x
 
-- **GPU renderer on macOS and Windows** (#263), with the terminal's cost on a graphics card (#344).
-- **RadTerm's wishes**, all new API: #277 to #280, #282, #283, #334.
-- **AutoCAD 2004 drawings** (#11, pull request 330), if they did not make 0.5.0.
-- **Left over from 0.5:** #344 (small points of the release review), #352, #353 (third bug hunt), and what #151 lists for the terminal while it is resized.
+- **v0.6.0** has the graphics card on Windows and macOS, the window features RadTerm needed, the language server features of the code editor, Vorbis and Opus, newer DWG files, cad/render, and app/build as a Stable package: [release/v0.6.0-notes.md](release/v0.6.0-notes.md). Bug fixes only from here, on `fix/...` branches off `main`.
 
-Waiting: #47 (needs Windows on arm64), #160 (safe to retry only if the shell is proved idle). In the backlog: #87 cubic intersection; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21).
+## 0.7 (branch `v0.7`)
+
+- What goes in is the milestone's list. In the backlog: #47 (needs Windows on arm64), #160 (safe to retry only if the shell is proved idle), #344; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21).
 
 **How each L feature runs (from the plan):** an Opus-high designer writes a short design note (API sketch, platforms, slices, risks) that the lead approves and posts on the issue; Opus-medium builders take one slice each, with Sonnet juniors for tests and docs; each slice gets an Opus-medium review and merges on its own; the whole feature then gets an Opus-high review (plus the security review where it applies). Anything that needs a real machine goes on the release's smoke list. Each phase ends with a bug hunt by 4 Opus-medium hunters, and the next phase starts after its findings are triaged.
 

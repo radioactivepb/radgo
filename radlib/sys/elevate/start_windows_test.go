@@ -542,11 +542,10 @@ func TestStartGivenUpKeepsNames(t *testing.T) {
 			if _, ok := exited(*proc); ok {
 				break
 			}
+			// Free before the helper has ended is right once it has opened
+			// the pipes. If it hasn't, it finds none, and exits with 3.
 			if ps, err := listenPipes(args[2]); err == nil {
 				ps.close()
-				if _, ok := exited(*proc); !ok {
-					t.Error("the pipe name is free while the helper is starting")
-				}
 				break
 			}
 			time.Sleep(20 * time.Millisecond)

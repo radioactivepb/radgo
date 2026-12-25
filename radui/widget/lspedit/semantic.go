@@ -182,6 +182,21 @@ func (b *Binding) scrolled(p gfx.Point) {
 	if b.saved.onScroll != nil {
 		b.saved.onScroll(p)
 	}
+	b.follow()
+}
+
+// viewChanged is called when other lines have come into view, by a scroll
+// or anything else, such as a taller editor. It can be called during
+// layout.
+func (b *Binding) viewChanged() {
+	if b.onView != nil {
+		b.onView()
+	}
+	b.follow()
+}
+
+// follow asks, a moment later, about the lines that have come into view.
+func (b *Binding) follow() {
 	if b.sem.mode == semView {
 		b.semLater(semScrollDelay, false)
 	}

@@ -445,7 +445,13 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 			row.Name = strings.Join(accNames(t, row, nil), ", ")
 		}
 		if row.Name == "" && (!r.accMore || len(row.Children) == 0) {
-			row.Name = strconv.Itoa(row.Row) // its widget has nothing to say
+			// Its widget has nothing to say: the row's number, which is
+			// its key in a GridView, whose items have no Row on macOS.
+			n := row.Row
+			if n == 0 {
+				n = int(uint32(row.ID))
+			}
+			row.Name = strconv.Itoa(n)
 		}
 	}
 	if n.Role != a11y.RoleNone {

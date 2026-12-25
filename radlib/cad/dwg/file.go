@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 )
 
 // Sentinels (ODA spec, 16 bytes each).
@@ -130,13 +131,15 @@ func (b *builder) strLimit(s string) ([]byte, error) {
 }
 
 // key is the table lookup key of a name: names are compared as they are
-// stored (after escaping, see str) and case-insensitively, so two names
-// that would be stored alike share one table record.
-func key(name string) string { return strings.ToUpper(string(escape(name))) }
+// stored (cleaned by isheet.CleanName and escaped, see str) and
+// case-insensitively, so two names that would be stored alike share one
+// table record.
+func key(name string) string { return strings.ToUpper(string(escape(isheet.CleanName(name)))) }
 
 // layerFor returns the layer handle for name, adding the layer (white,
 // ACI 7) if the drawing does not list it.
 func (b *builder) layerFor(name string) uint64 {
+	name = isheet.CleanName(name)
 	if name == "" {
 		name = "0"
 	}
@@ -219,7 +222,11 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		if l.Name == "" {
 			return nil, fmt.Errorf("%w: layer with empty name", ErrInvalid)
 		}
-		if l.Name == "0" || key(l.Name) == "0" {
+		k := key(l.Name)
+		if k == "" { // nothing is left of it
+			continue
+		}
+		if k == "0" {
 			// The first entry gives the settings. Its colour counts if it
 			// has an index or a true colour, otherwise the last entry's
 			// Color does, as before there were settings.
@@ -236,7 +243,7 @@ func build(d *drawing.Drawing) ([]byte, error) {
 			zero.aci = layerACI(&zero.set)
 			continue
 		}
-		if _, ok := b.layers[key(l.Name)]; ok {
+		if _, ok := b.layers[k]; ok {
 			continue
 		}
 		b.layerFor(l.Name)
@@ -257,41 +264,35 @@ func build(d *drawing.Drawing) ([]byte, error) {
 		if s.Name == "" {
 			return nil, fmt.Errorf("%w: text style with empty name", ErrInvalid)
 		}
-		if _, ok := b.styles[key(s.Name)]; ok {
+		k := key(s.Name)
+		if _, ok := b.styles[k]; ok || k == "" {
 			continue
 		}
 		hs := b.alloc()
-		b.styles[key(s.Name)] = hs
+		b.styles[k] = hs
+		s.Name = isheet.CleanName(s.Name)
 		b.addStyle(&styleRec{handle: hs, ts: s})
 	}
 	for _, lt := range d.Linetypes {
-		switch key(lt.Name) {
-		case "":
+		if lt.Name == "" {
 			return nil, fmt.Errorf("%w: linetype with empty name", ErrInvalid)
-		case "BYLAYER", "BYBLOCK", "CONTINUOUS":
+		}
+		k := key(lt.Name)
+		switch k {
+		case "", "BYLAYER", "BYBLOCK", "CONTINUOUS":
 			continue
 		}
-		if _, ok := b.ltypes[key(lt.Name)]; ok {
+		if _, ok := b.ltypes[k]; ok {
 			continue
 		}
 		hl := b.alloc()
-		b.ltypes[key(lt.Name)] = hl
-		b.ltypeL = append(b.ltypeL, ltypeRec{hl, lt.Name, lt.Description, lt.Pattern})
+		b.ltypes[k] = hl
+		b.ltypeL = append(b.ltypeL, ltypeRec{hl, isheet.CleanName(lt.Name), lt.Description, lt.Pattern})
 	}
 	// A layer uses only listed linetypes, as in cad/dxf. ByLayer, ByBlock
 	// and Continuous are never in the map.
-	// Spaces around a name do not count, as in cad/dxf.
-	trimmed := map[string]uint64{}
-	for _, lt := range b.ltypeL {
-		if k := key(strings.TrimSpace(lt.name)); trimmed[k] == 0 {
-			trimmed[k] = lt.handle
-		}
-	}
-	for _, k := range []string{"", "BYLAYER", "BYBLOCK", "CONTINUOUS"} {
-		delete(trimmed, k)
-	}
 	for _, l := range b.layerL {
-		l.ltype = trimmed[key(strings.TrimSpace(l.set.Linetype))]
+		l.ltype = b.ltypes[key(l.set.Linetype)]
 	}
 
 	b.prepareSheets()

@@ -891,7 +891,7 @@ Layout is a sheet (a paper space layout tab): a page of the given paper size tha
 ```go
 type Layout struct {
     // Name is the text on the tab. The writers replace the characters
-    // AutoCAD does not allow in a name (<>/\":;?*|=`) with underscores, cut
+    // AutoCAD does not allow in a name (<>/\":;?*|,=`) with underscores, cut
     // it to 255 bytes as stored, and put a number after a name that is
     // taken, without regard to case: "Page (2)".
     Name string

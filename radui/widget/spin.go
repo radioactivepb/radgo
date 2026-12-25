@@ -111,8 +111,6 @@ func (s *SpinBox) SetValue(v float64) {
 // as SetValue does; v keeps what was set), and the user's changes set v
 // before OnChange is called. Binding again (or BindValue(nil)) ends the
 // previous binding. See Bind.
-//
-// Experimental: see Value.
 func (s *SpinBox) BindValue(v *Value[float64]) (unbind func()) {
 	return s.bound.bind(v, s.SetValue)
 }

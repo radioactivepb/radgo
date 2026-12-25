@@ -42,10 +42,9 @@
 // The App that RunApp runs (Root.App) opens more windows in the same
 // loop, with the same theme, locale and accessibility connection
 // (App.OpenWindow), lists them (App.Roots, App.Active) and quits
-// (App.Quit); RunApp returns when the last window has closed. Opening
-// more than one window is experimental: Root.App and App are new in 0.3,
-// tested on X11 (Xvfb) and Wayland (sway headless), not on Windows or
-// macOS. RunApp with its one window is not experimental.
+// (App.Quit); RunApp returns when the last window has closed. More than
+// one window was tested on X11 (Xvfb) and Wayland (sway headless), not on
+// Windows or macOS.
 //
 // For an app's navigation shell, NavView is a sidebar of destinations
 // (icons, labels, badges, sections) that shows each one's page and
@@ -91,7 +90,7 @@
 // them to the defaults, and Keymap.State and Restore keep the user's
 // changes as a SavedKeymap, plain data for the app's settings (see
 // ExampleKeymap). Recorded shortcuts use Primary for Command on macOS
-// and Control elsewhere. Status: experimental, new in 0.3, tested
+// and Control elsewhere. Status: tested
 // headless; recording has not been tried on a real desktop (an input
 // method or the macOS menu bar may take some key presses first).
 //
@@ -229,8 +228,10 @@
 // carries nothing else is refused. Root.BeginDrag and DragTarget let
 // widgets of your own take part. TextField and TextArea take a drag's
 // Text or Files, from this app or another, through DropTarget, the
-// lower-level interface. This is
-// new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+// lower-level interface. Tabs
+// dragged between windows (package widget/dock) were tried by hand on
+// Windows 11, macOS and Fedora KDE Plasma; other drags were tested
+// mostly offscreen.
 //
 // # Zoom
 //
@@ -276,8 +277,8 @@
 // owner's theme, Strings, locale, UI scale and direction each frame.
 // Escape and the window's close button run the dialog's OnCancel;
 // closing the owner closes its dialog windows without it. Screen readers
-// are told it is a dialog. Experimental: checked with fake hosts and
-// window tests, and tried by hand on Windows 11 and macOS (0.3), which
+// are told it is a dialog. This was checked with fake hosts and window
+// tests, and tried by hand on Windows 11 and macOS (0.3), which
 // found faults; Cmd+Q and keyboard return on macOS are fixed since
 // (#111). Real Linux desktops are untested (see window's "Owned and modal
 // windows").
@@ -292,7 +293,7 @@
 // Root with NewDialogRoot, and one run by RunApp asks App.DialogRoot.
 // Such a Root has no window: its Alert, Confirm, Prompt and ShowDialog
 // each open a dialog window with no owner, not modal, and bring it to
-// the front. Experimental: new in 0.6.
+// the front. That was tried on Windows 11 and macOS.
 //
 // # Tool windows
 //
@@ -305,9 +306,9 @@
 // Actions. TabBar.OnDragOut starts a Drag when a tab is dragged out of
 // its bar, and Drag.DroppedOutside and DropPoint tell, from OnEnd,
 // whether it ended outside every window of the app and where. Package
-// widget/dock builds its floating panels on these. Experimental: new in
-// 0.3; dock's floating panels were tried by hand on Windows 11, macOS and
-// Fedora KDE Plasma (Wayland) (0.3); other Linux desktops are untested.
+// widget/dock builds its floating panels on these; they
+// were tried by hand on Windows 11, macOS and Fedora KDE Plasma
+// (Wayland). Other Linux desktops are untested.
 //
 // # Remembering window and layout state
 //
@@ -330,7 +331,7 @@
 // badge. Table.OnCellClick reports clicks on Clickable columns (and
 // Space), and columns can be hidden by the app (TableColumn.Hidden,
 // Table.ShowColumn) or by the user from a header menu
-// (Table.ColumnMenu). Status: Experimental, tested in this package
+// (Table.ColumnMenu). Status: tested in this package
 // only, not yet in a real app or on a real desktop.
 //
 // # Rich text editing
@@ -345,8 +346,10 @@
 // (OnPasteImage), then plain text. Markdown typed in it is formatted as it
 // is typed (Autoformat), and package spellcheck marks its misspelled words.
 // Markdown it cannot show as formats, such
-// as a table or raw HTML, is kept as source and written back unchanged. This
-// is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+// as a table or raw HTML, is kept as source and written back unchanged. It
+// was tried by hand on macOS and Windows 11, with pasting from a browser;
+// pasting from Word and Google Docs was tested with copies of what they
+// put on the clipboard.
 //
 // # Built-in text
 //
@@ -411,7 +414,7 @@
 //
 // # Data binding
 //
-// Experimental, new in 0.3: a Value is an observable value (Get, Set,
+// A Value is an observable value (Get, Set,
 // Subscribe), and binding keeps widgets and Values in step both ways,
 // so one settings struct of Values can drive a form and the rest of
 // the app:
@@ -477,7 +480,7 @@
 // or the app sets Root.ReduceMotion, Root.ReducedMotion reports it:
 // Tween and the transitions jump to their end, scroll views jump
 // instead of gliding, and animated Images hold their frame; apps check
-// it for their own Animate calls. Experimental (0.3): tested offscreen
+// it for their own Animate calls. Status: tested offscreen
 // only, not yet on a real desktop.
 //
 // # Zero values

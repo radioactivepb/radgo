@@ -33,7 +33,7 @@ cf.Paint(glyph, painter, nil) // painter implements color.Painter
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -545,7 +545,8 @@ type PaintOptions struct {
     // A caller that paints many glyphs of an untrusted font can bound its
     // total work with it.
     //
-    // Experimental: new in 0.4.
+    // Experimental: a counter that Paint writes to, for image/svg and
+    // image/gfx/colorglyph; it may become another kind of limit.
     Walked *int64
 }
 ```
@@ -564,6 +565,7 @@ type Painter interface {
     //	| xx xy dx |
     //	| yx yy dy |
     PushTransform(xx, yx, xy, yy, dx, dy float32)
+    // PopTransform undoes the last PushTransform.
     PopTransform()
 
     // ColorGlyph offers to draw colour glyph g itself (from a cache, say)
@@ -574,6 +576,7 @@ type Painter interface {
     PushClipGlyph(g sfnt.GlyphID)
     // PushClipRect clips to a rectangle.
     PushClipRect(xmin, ymin, xmax, ymax float32)
+    // PopClip undoes the last PushClipGlyph or PushClipRect.
     PopClip()
 
     // Color paints the clip with a solid colour. foreground is true when
@@ -599,6 +602,7 @@ type Painter interface {
     // PushGroup starts an offscreen group that PopGroup composites onto
     // what lies below with mode. Push and pop receive the same mode.
     PushGroup(mode CompositeMode)
+    // PopGroup ends the last group and composites it with mode.
     PopGroup(mode CompositeMode)
 }
 ```

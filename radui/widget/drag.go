@@ -110,8 +110,6 @@ type Drag struct {
 // platform gives no end point (Wayland), a drop counts as on one of
 // them when the drag was over one at the end, or left one within a
 // moment of it.
-//
-// Experimental: new in 0.3.
 func (d *Drag) DroppedOutside() bool {
 	return d.out && !d.dropped && !d.endOwn && d.endKind == window.DragEndDropped && d.done == window.DragNone
 }
@@ -120,8 +118,6 @@ func (d *Drag) DroppedOutside() bool {
 // its window ended, in the coordinates of window.Window.ScreenPosition;
 // ok is false for a drag that ended inside its window and where the
 // platform does not say (Wayland).
-//
-// Experimental: new in 0.3.
 func (d *Drag) DropPoint() (x, y int, ok bool) {
 	return d.endX, d.endY, d.endOK
 }

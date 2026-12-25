@@ -298,7 +298,8 @@ func (d *Reader) gap(p *media.Packet, down bool) int64 {
 
 // SeekFrame moves to a position in samples per channel, counted from 0.
 // A position past the end is the end. It returns an error that matches
-// audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
+// audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A
+// negative position is an error and changes nothing either.
 //
 // In an Ogg file it is exact: the samples are the same as in a decode from
 // the start. Matroska rounds times, mostly to a millisecond. The position is

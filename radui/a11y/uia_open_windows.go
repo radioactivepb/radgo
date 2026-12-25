@@ -91,8 +91,6 @@ func (a *Adapter) Remove(win uint32) { a.u.Remove(win) }
 // Close closes it (the Linux adapter also does when its accessibility
 // bus goes away). Each call returns the same channel. Any goroutine may
 // call it.
-//
-// Experimental: new in 0.6.
 func (a *Adapter) Done() <-chan struct{} { return a.u.Done() }
 
 // Close stops the adapter. It does not wait for UI Automation; the

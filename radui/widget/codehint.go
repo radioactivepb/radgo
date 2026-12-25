@@ -32,8 +32,6 @@ const (
 // type of a variable or the name of a parameter
 // (CodeEditor.SetInlayHints). It is not part of the text: the caret steps
 // over it, and copying, searching and column numbers leave it out.
-//
-// Experimental: new in 0.6.
 type InlayHint struct {
 	// Offset is the byte offset in the text where the hint shows.
 	Offset int
@@ -113,8 +111,6 @@ func codeHintText(s string) string {
 // Offsets are clamped to the text. Hints with no Text are dropped, as
 // are those past the 100 000th, and a line shows its first 64. Lines
 // longer than a few kilobytes, which are laid out in pieces, show none.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) SetInlayHints(hints []InlayHint) {
 	c.flush()
 	c.hints, c.hintCols = nil, 0
@@ -147,8 +143,6 @@ func (c *CodeEditor) SetInlayHints(hints []InlayHint) {
 
 // InlayHints returns the hints where they are now, moved by the edits
 // since SetInlayHints, in order.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) InlayHints() []InlayHint {
 	c.flush()
 	var out []InlayHint

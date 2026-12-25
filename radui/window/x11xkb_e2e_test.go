@@ -3,7 +3,6 @@
 package window
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -18,8 +17,8 @@ import (
 //
 //	Xvfb :99 -noreset & RADUI_E2E=1 DISPLAY=:99 go test -run X11XKB ./window
 func TestX11XKBE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	if _, err := exec.LookPath("setxkbmap"); err != nil {
 		t.Skip("no setxkbmap")
@@ -199,8 +198,31 @@ func TestX11XKBE2E(t *testing.T) {
 		}
 		numLock(false)
 	}
+	// Since xkeyboard-config 2.48 only Num Lock makes a keypad key type;
+	// before, Shift turned that round. The server has what is installed.
+	numOnly := func() bool {
+		t.Helper()
+		m, err := xb.c.GetXKBMap()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ty := m.Types[m.Keys[kcKP7].Types[0]]
+		const both = 1<<0 | 1<<4 // Shift and Mod2, Num Lock
+		for _, e := range ty.Entries {
+			if e.Mods == ty.Mods&both {
+				return e.Level == 1
+			}
+		}
+		return false
+	}
+	newTypes := numOnly()
+	t.Logf("only Num Lock makes the keypad type: %v", newTypes)
 	// XKB's type KEYPAD: Num Lock types, Shift turns that off.
 	plainKeypad := func(sep string) map[uint8][4]string {
+		if newTypes {
+			return map[uint8][4]string{
+				kcKP7: {"", "", "7", "7"}, kcKP1: {"", "", "1", "1"}, kcKPDecimal: {"", "", sep, sep}}
+		}
 		return map[uint8][4]string{
 			kcKP7: {"", "", "7", ""}, kcKP1: {"", "", "1", ""}, kcKPDecimal: {"", "", sep, ""}}
 	}
@@ -219,7 +241,8 @@ func TestX11XKBE2E(t *testing.T) {
 	typed("de AltGr+q", "@", kcQ, kcAltGr)
 	keypad("de", plainKeypad(","))
 
-	// FOUR_LEVEL_MIXED_KEYPAD: Num Lock or Shift types the digit (#353).
+	// FOUR_LEVEL_MIXED_KEYPAD: Num Lock or Shift types the digit (#353),
+	// before xkeyboard-config 2.48.
 	layout(kcQ, 'a', "fr", "oss")
 	ev := typed("fr oss a", "a", kcQ)
 	if ev.Key != KeyA || ev.Layout.Position != KeyQ {
@@ -231,12 +254,15 @@ func TestX11XKBE2E(t *testing.T) {
 	if want := (KeyLayout{Position: KeyQ, Plain: 'a', Shifted: 'A', Typed: 'æ'}); ev.Layout != want {
 		t.Errorf("fr oss AltGr+a: %+v, want %+v", ev.Layout, want)
 	}
-	mixed := [4]string{"", "7", "7", ""}
-	keypad("fr oss", map[uint8][4]string{
-		kcKP7: mixed, kcKP1: {"", "1", "1", ""}, kcKPDecimal: {"", ".", ".", ""}})
-	ev = typed("fr oss Shift+KP7", "7", kcKP7, kcShift)
-	if want := (KeyLayout{Position: KeyKP7, Shifted: '7', Typed: '7', Consumed: ModShift}); ev.Layout != want {
-		t.Errorf("fr oss Shift+KP7: %+v, want %+v", ev.Layout, want)
+	if newTypes = numOnly(); newTypes {
+		keypad("fr oss", plainKeypad("."))
+	} else {
+		keypad("fr oss", map[uint8][4]string{
+			kcKP7: {"", "7", "7", ""}, kcKP1: {"", "1", "1", ""}, kcKPDecimal: {"", ".", ".", ""}})
+		ev = typed("fr oss Shift+KP7", "7", kcKP7, kcShift)
+		if want := (KeyLayout{Position: KeyKP7, Shifted: '7', Typed: '7', Consumed: ModShift}); ev.Layout != want {
+			t.Errorf("fr oss Shift+KP7: %+v, want %+v", ev.Layout, want)
+		}
 	}
 
 	// Two groups; right Ctrl changes between them.

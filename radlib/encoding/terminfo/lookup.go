@@ -25,7 +25,8 @@ var systemDirs = []string{"/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo
 // directories), then the system directories /etc/terminfo, /lib/terminfo,
 // /usr/share/terminfo and /usr/lib/terminfo. In each it tries the
 // letter subdirectory (x/xterm) and the hexadecimal one macOS uses
-// (78/xterm). ncurses' hashed databases (terminfo.db) are not read.
+// (78/xterm). ncurses' hashed databases (terminfo.db) are not read, nor
+// is an entry written into $TERMINFO itself ("hex:..." or "b64:...").
 //
 // Files that cannot be opened (missing, or in a directory the caller may
 // not read) are skipped, as ncurses skips them, and so is anything that

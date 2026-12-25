@@ -80,6 +80,7 @@ type ByteString string
 // keeps. A nil pointer that implements Marshaler encodes as nil without
 // a call. Marshal returns the method's error wrapped with the Go type.
 type Marshaler interface {
+	// MarshalMsgpack returns the encoding, exactly one item.
 	MarshalMsgpack() ([]byte, error)
 }
 
@@ -89,6 +90,7 @@ type Marshaler interface {
 // method's error wrapped with the field path. A nil item is passed to the
 // method like any other.
 type Unmarshaler interface {
+	// UnmarshalMsgpack sets the receiver from the one item in data.
 	UnmarshalMsgpack(data []byte) error
 }
 
@@ -99,6 +101,7 @@ type Unmarshaler interface {
 // takes precedence when a type implements both. A nil pointer encodes as
 // nil without a call.
 type ExtMarshaler interface {
+	// MarshalMsgpackExt returns the extension's type and payload.
 	MarshalMsgpackExt() (typ int8, data []byte, err error)
 }
 
@@ -109,6 +112,8 @@ type ExtMarshaler interface {
 // implements [Unmarshaler]. To decode an extension into an interface{},
 // register the type in [DecOptions.ExtTypes].
 type ExtUnmarshaler interface {
+	// UnmarshalMsgpackExt sets the receiver from an extension's type and
+	// payload, and should return an error for a type it does not know.
 	UnmarshalMsgpackExt(typ int8, data []byte) error
 }
 

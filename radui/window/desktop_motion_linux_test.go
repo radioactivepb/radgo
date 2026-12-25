@@ -79,7 +79,7 @@ func motionNextLook(t *testing.T, a *App, woke chan struct{}, ok func(Appearance
 	select {
 	case l := <-got:
 		return l
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute): // a slow machine, not a measure of speed
 		t.Fatal("no matching AppearanceEvent")
 		return AppearanceEvent{}
 	}

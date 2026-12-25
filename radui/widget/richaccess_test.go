@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // richNode returns the accessibility node of e's editing area.
@@ -154,5 +156,114 @@ func TestRichEditorAccessLinkIDsReplaced(t *testing.T) {
 	e.InsertText("")
 	if got := links(); !slices.Equal(got, ids[1:]) {
 		t.Errorf("after delete: %v, want %v", got, ids[1:])
+	}
+}
+
+// Links that were replaced are found again by target, not by going
+// through them all for each new one, which took many seconds here.
+func TestRichAccessManyReplacedLinks(t *testing.T) {
+	var ax richAccess
+	for i := range maxGone {
+		ax.key(i, i)
+	}
+	ax.shift(0, maxGone, 0)
+	start := time.Now()
+	for i := range maxGone {
+		ax.key(i, -1-i)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%d new links after %d replaced ones took %v", maxGone, maxGone, d)
+	}
+	// Two links to one target take their keys back in order.
+	ax = richAccess{}
+	a, b := ax.key(0, "u"), ax.key(2, "u")
+	ax.shift(0, 4, 4)
+	if x, y := ax.key(0, "u"), ax.key(2, "u"); x != a || y != b {
+		t.Errorf("keys %d, %d after the links came back, want %d, %d", x, y, a, b)
+	}
+}
+
+// taskNodes returns the check box nodes of the text area, as "name" or
+// "name [x]".
+func taskNodes(t *testing.T, r *Root) (out []string, ids []uint64) {
+	tree, n := richNode(t, r)
+	for _, id := range n.Children {
+		if c := tree.Nodes[id]; c.Role == a11y.RoleCheckBox {
+			s := c.Name
+			if c.States&a11y.Checked != 0 {
+				s += " [x]"
+			}
+			out, ids = append(out, s), append(ids, id)
+		}
+	}
+	return out, ids
+}
+
+// Each checklist item has a check box node that says whether it is
+// ticked, keeps its ID as the text around it changes and can be clicked.
+func TestRichEditorAccessTasks(t *testing.T) {
+	e, r := richEditorRoot(t, "- [ ] [milk](u)\n- [x] eggs\n- bread\n")
+	got, ids := taskNodes(t, r)
+	if want := []string{"milk", "eggs [x]"}; !slices.Equal(got, want) {
+		t.Fatalf("check boxes %q, want %q", got, want)
+	}
+	e.Select(0, 0)
+	typeText(r, "oat ")
+	press(r, window.KeyHome, window.ModPrimary)
+	press(r, window.KeyEnter, 0) // an item above
+	got, after := taskNodes(t, r)
+	if want := []string{"Done", "oat milk", "eggs [x]"}; !slices.Equal(got, want) {
+		t.Fatalf("after edits: %q, want %q", got, want)
+	}
+	if after[2] != ids[1] {
+		t.Errorf("the item under the edits changed its node: %d, was %d", after[2], ids[1])
+	}
+	e.area.AccessRequest(int(uint32(after[2]))-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Click})
+	if got, _ := taskNodes(t, r); got[2] != "eggs" {
+		t.Errorf("after Click: %q", got)
+	}
+	e.Undo()
+	if got, _ := taskNodes(t, r); got[2] != "eggs [x]" {
+		t.Errorf("after Undo: %q", got)
+	}
+	e.SetReadOnly(true)
+	_, ids = taskNodes(t, r)
+	e.area.AccessRequest(int(uint32(ids[2]))-1, a11y.Request{Kind: a11y.DoAction, Action: a11y.Click})
+	tree, _ := richNode(t, r)
+	if n := tree.Nodes[ids[2]]; len(n.Actions) != 0 || n.States&a11y.Checked == 0 {
+		t.Errorf("read-only: actions %v, states %v", n.Actions, n.States)
+	}
+}
+
+// Primary+Enter ticks the caret's checklist item and says so; where
+// Primary+Enter submits, Primary+Shift+Enter does.
+func TestRichEditorTickTaskByKeyboard(t *testing.T) {
+	ad := &announceFake{fakeAdapter: &fakeAdapter{active: true}}
+	r := announceRoot(t, ad)
+	e := NewRichEditor(nil)
+	r.SetContent(e)
+	r.Layout()
+	e.SetMarkdown("- [ ] milk\n")
+	e.Focus()
+	r.Step(nil)
+	ad.take()
+	press(r, window.KeyEnter, window.ModPrimary)
+	r.Step(nil)
+	if got := e.Markdown(); got != "- [x] milk\n" {
+		t.Errorf("Primary+Enter: %q", got)
+	}
+	if got := strings.Join(ad.take(), "|"); !strings.Contains(got, ":Checked:") {
+		t.Errorf("announced %q", got)
+	}
+	sent := 0
+	e.OnSubmit = func() { sent++ }
+	press(r, window.KeyEnter, window.ModPrimary)
+	press(r, window.KeyEnter, window.ModPrimary|window.ModShift)
+	r.Step(nil)
+	if got := e.Markdown(); sent != 1 || got != "- [ ] milk\n" {
+		t.Errorf("with OnSubmit: sent %d, %q", sent, got)
+	}
+	if got := strings.Join(ad.take(), "|"); !strings.Contains(got, ":Not checked:") {
+		t.Errorf("announced %q", got)
 	}
 }

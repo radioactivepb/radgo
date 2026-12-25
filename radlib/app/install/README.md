@@ -321,6 +321,12 @@ type Options struct {
     // ~/.config, ...) or a folder that holds one. On Windows it, and the
     // default folder, must be on a local drive: where the default is on a
     // share, set Dir.
+    //
+    // Only the user should be able to write to it and to the folders above
+    // it, as whoever else can may replace the program or put a DLL beside
+    // it. Install does not check this. On Windows other users can usually
+    // write to a new folder at the top of a drive (C:\App, D:\Apps\App):
+    // when the user picks the folder, offer one in their profile.
     Dir string
     // Files are extra files copied into Dir beside the program (an
     // embed.FS, or os.DirFS of an unpacked tarball). Nil means none.

@@ -23,6 +23,7 @@ type heldPortal struct {
 	held     []*dbus.Message // Settings reads not answered yet
 	heldAtFC int             // len(held) when the first FileChooser call came
 	free     bool            // answer Settings reads at once from now on
+	lastOpts map[string]any  // options of the last FileChooser call
 }
 
 func newHeldPortal(t *testing.T) *heldPortal {
@@ -70,6 +71,9 @@ func (h *heldPortal) serve() {
 			}
 			h.mu.Unlock()
 			opts := vs[2].(map[string]any)
+			h.mu.Lock()
+			h.lastOpts = opts
+			h.mu.Unlock()
 			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
 			handle := "/org/freedesktop/portal/desktop/request/" + sender + "/" + opts["handle_token"].(string)
 			h.bus.ReplyValues(m, "o", handle)
@@ -182,6 +186,42 @@ func TestFileDialogDoesNotWaitForSettings(t *testing.T) {
 		look := nextPosted(a, be.woke, func(e Event) bool { _, ok := e.(AppearanceEvent); return ok }).(AppearanceEvent)
 		if look.Scheme == PreferDark {
 			break
+		}
+	}
+}
+
+// Only OpenFiles asks the portal for more than one file.
+func TestFileDialogModesAtPortal(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	h := newHeldPortal(t)
+	h.release() // answer Settings reads at once
+
+	be := &wakeBackend{woke: make(chan struct{}, 1)}
+	a := &App{be: be}
+	d := newDesktop(a).(*portalDesktop)
+	defer d.close()
+
+	w := &Window{app: a, be: handleWindow{}}
+	for i, c := range []struct {
+		mode                FileDialogMode
+		multiple, directory any
+	}{
+		{OpenFile, nil, nil},
+		{OpenFiles, true, nil},
+		{OpenFolder, nil, true},
+		{SaveFile, nil, nil},
+	} {
+		d.fileDialog(w, i, FileDialog{Mode: c.mode, Title: "Choose"})
+		<-h.opened
+		h.mu.Lock()
+		opts := h.lastOpts
+		h.mu.Unlock()
+		if opts["multiple"] != c.multiple || opts["directory"] != c.directory {
+			t.Errorf("mode %v sent %v", c.mode, opts)
+		}
+		ev := nextPosted(a, be.woke, func(e Event) bool { _, ok := e.(FileDialogEvent); return ok }).(FileDialogEvent)
+		if ev.ID != i || ev.Err != nil {
+			t.Errorf("mode %v: event %+v", c.mode, ev)
 		}
 	}
 }

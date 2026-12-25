@@ -149,10 +149,13 @@ func (t *tokens) text(max int) (string, error) {
 	}
 }
 
-// firstChild returns the name of the first child element of the element
-// whose start was just read, and reads to its end.
-func (t *tokens) firstChild() (xml.Name, error) {
+// condition reads the DAV:error element whose start was just read to its
+// end and returns the name of the child that says what failed: the first
+// in the DAV, CalDAV or CardDAV namespace, else the first child. SabreDAV
+// puts elements of its own before the DAV condition.
+func (t *tokens) condition() (xml.Name, error) {
 	var name xml.Name
+	std := false
 	for n := 1; n > 0; {
 		tok, err := t.next()
 		if err != nil {
@@ -160,8 +163,15 @@ func (t *tokens) firstChild() (xml.Name, error) {
 		}
 		switch v := tok.(type) {
 		case xml.StartElement:
-			if n == 1 && name.Local == "" {
-				name = v.Name
+			if n == 1 && !std {
+				switch v.Name.Space {
+				case davxml.NSDAV, davxml.NSCalDAV, davxml.NSCardDAV:
+					name, std = v.Name, true
+				default:
+					if name.Local == "" {
+						name = v.Name
+					}
+				}
 			}
 			n++
 		case xml.EndElement:
@@ -354,7 +364,7 @@ func readResponse(t *tokens, lim *limits, n *msCount) (msResponse, error) {
 					r.pdesc = append(r.pdesc, desc)
 				}
 			case isDAV(v.Name, "error"):
-				if r.cond, err = t.firstChild(); err != nil {
+				if r.cond, err = t.condition(); err != nil {
 					return r, err
 				}
 			case isDAV(v.Name, "responsedescription"):
@@ -415,7 +425,7 @@ func readPropstat(t *tokens, lim *limits, n *msCount) (props []Prop, cond xml.Na
 				}
 				status = parseStatusLine(s)
 			case isDAV(v.Name, "error"):
-				if cond, err = t.firstChild(); err != nil {
+				if cond, err = t.condition(); err != nil {
 					return nil, cond, desc, err
 				}
 			case isDAV(v.Name, "responsedescription"):
@@ -429,7 +439,7 @@ func readPropstat(t *tokens, lim *limits, n *msCount) (props []Prop, cond xml.Na
 			}
 		case xml.EndElement:
 			for i := range props {
-				props[i].Status = status
+				props[i].StatusCode = status
 			}
 			return props, cond, strings.TrimSpace(desc), nil
 		}
@@ -450,14 +460,14 @@ func parseStatusLine(s string) int {
 	return n
 }
 
-// parseErrorBody returns the first child of a DAV:error root, or zero.
+// parseErrorBody returns the condition of a DAV:error root, or zero.
 func parseErrorBody(b []byte) xml.Name {
 	t := newTokens(bytes.NewReader(b), &limits{body: -1, responses: -1, prop: -1, depth: DefaultMaxDepth})
 	root, err := t.root()
 	if err != nil || !isDAV(root.Name, "error") {
 		return xml.Name{}
 	}
-	n, _ := t.firstChild()
+	n, _ := t.condition()
 	return n
 }
 

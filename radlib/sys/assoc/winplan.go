@@ -16,8 +16,8 @@ import (
 // winClasses is the per-user class root (HKEY_CURRENT_USER).
 const winClasses = `Software\Classes\`
 
-// winManifestKey records what RegisterContext wrote for an app, so that
-// UnregisterContext can remove it (HKEY_CURRENT_USER).
+// winManifestKey records what Register wrote for an app, so that
+// Unregister can remove it (HKEY_CURRENT_USER).
 const winManifestKey = `Software\radlib\assoc\`
 
 // winOwner names the value that marks a URL scheme key as written for
@@ -45,12 +45,12 @@ type winOp struct {
 }
 
 // winFile is a registered extension: its ProgID, and the MIME type set
-// as its Content Type ("" when RegisterContext left that alone).
+// as its Content Type ("" when Register left that alone).
 type winFile struct {
 	ext, progID, mime string
 }
 
-// winManifest is what RegisterContext wrote for an app.
+// winManifest is what Register wrote for an app.
 type winManifest struct {
 	schemes []string
 	files   []winFile
@@ -102,7 +102,7 @@ func winCheckScheme(s string) error {
 	return nil
 }
 
-// winOwnProgID reports whether pid is a ProgID RegisterContext makes for
+// winOwnProgID reports whether pid is a ProgID Register makes for
 // app (<App.ID>.<ext>, one key): what a manifest names is deleted only
 // then, so an edited manifest cannot reach other keys. The part after
 // App.ID holds no ".", as no extension winExt accepts does, so the
@@ -215,7 +215,7 @@ func winIcon(exe string, icons ...string) string {
 	return exe + ",0"
 }
 
-// CheckWindows reports what RegisterContext would refuse in t on Windows,
+// CheckWindows reports what Register would refuse in t on Windows,
 // on any system: for a build that makes a Windows package. Whether
 // Windows knows an extension for a file type without Patterns cannot be
 // told elsewhere, so that is not reported.
@@ -227,13 +227,13 @@ func CheckWindows(t Types) error {
 
 // winRegisterPlan returns the registry changes that register t for app,
 // with cmd as the command, and the manifest to record, merged with prev
-// (what an earlier RegisterContext wrote).
+// (what an earlier Register wrote).
 //
 // The plan first removes what the new manifest no longer covers (an
 // extension whose ProgID changed: the old OpenWithProgids entry, and the
 // old ProgID when no extension names it any more), then writes the
 // manifest, then the keys. A registration that stops part way leaves
-// nothing that no manifest records, so UnregisterContext can remove it.
+// nothing that no manifest records, so Unregister can remove it.
 //
 // A URL scheme gets HKCU\Software\Classes\<scheme> with "URL Protocol",
 // DefaultIcon and shell\open\command. A file type gets a ProgID
@@ -333,9 +333,9 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 // winUnregisterPlan returns the registry changes that undo what the
 // manifest m records for app. A scheme key is deleted only while it
 // still names app as its owner, and an extension's default and Content
-// Type only while they still hold what RegisterContext set; the
+// Type only while they still hold what Register set; the
 // extension's keys go when nothing else is left in them. Entries no
-// RegisterContext could have written (an extension or a ProgID of
+// Register could have written (an extension or a ProgID of
 // another form, a key path) are skipped.
 func winUnregisterPlan(app App, m winManifest) []winOp {
 	var ops []winOp

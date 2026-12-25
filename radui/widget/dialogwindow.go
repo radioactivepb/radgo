@@ -65,6 +65,8 @@ type dialogRoot struct {
 	d      *Dialog
 	locale *locale.Tag
 	minH   int
+	// from is the owner's layers that the dialog was opened from.
+	from []*Layer
 }
 
 // Window returns the dialog's own window while it shows in one
@@ -132,13 +134,14 @@ func (r *Root) ShowDialogWindow(d *Dialog) error {
 	}
 	// As Push for a modal layer.
 	r.closeMenus(func(*Layer) bool { return true })
+	r.dismissUnderModal()
 	// The dialog's Root is made first, on a host that draws nothing, so
 	// the dialog is measured where it will live and the window opens at
 	// its size. Work that attaching would start (a wizard page's) waits
 	// for the window (sizing, startPending).
 	c := NewRoot(sizingHost{}, r.theme)
 	c.FollowSystem, c.following = false, false // the owner's theme rules
-	c.dlg = &dialogRoot{owner: r, d: d}
+	c.dlg = &dialogRoot{owner: r, d: d, from: r.actingIn}
 	c.NativePopups, c.DialogWindows, c.newDialogHost = r.NativePopups, r.DialogWindows, r.newDialogHost
 	c.DialogSheets, c.canSheet = r.DialogSheets, r.canSheet
 	c.newToolHost = r.newToolHost

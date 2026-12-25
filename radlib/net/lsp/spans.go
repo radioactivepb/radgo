@@ -17,6 +17,15 @@ type spanJob struct {
 // does, but in time of the jobs and the text also when a long answer is
 // all on one long line.
 func fillSpans(t *docsync.Text, jobs []spanJob) {
+	fillOffsets(t, jobs)
+	for _, j := range jobs {
+		j.out.End = max(j.out.Start, j.out.End)
+	}
+}
+
+// fillOffsets is fillSpans that converts each end by itself: a range
+// that ends before it starts stays so.
+func fillOffsets(t *docsync.Text, jobs []spanJob) {
 	type end struct {
 		p   Position
 		out *int
@@ -35,9 +44,6 @@ func fillSpans(t *docsync.Text, jobs []spanJob) {
 		} else {
 			*e.out = t.Snapshot().Len()
 		}
-	}
-	for _, j := range jobs {
-		j.out.End = max(j.out.Start, j.out.End)
 	}
 }
 

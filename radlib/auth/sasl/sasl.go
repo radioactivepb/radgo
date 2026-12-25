@@ -7,7 +7,8 @@
 // "AUTHENTICATE" with "+" continuations, XMPP, LDAP) stays with the caller,
 // and so does the base64 encoding those protocols put on the wire.
 //
-//	mech := sasl.Choose(serverMechs, creds) // e.g. from SMTP's EHLO "AUTH" line
+//	// serverMechs is, e.g., from SMTP's EHLO "AUTH" line.
+//	mech := sasl.Choose(serverMechs, creds, true) // true: over TLS
 //	c, err := sasl.NewClient(mech, creds)
 //	if err != nil {
 //		return err
@@ -34,9 +35,8 @@
 //
 // # Status
 //
-// Experimental: contributed from gurl (radon/radlib-go PR #217); checked
-// against the RFC examples (RFC 2195 CRAM-MD5, RFC 4616 PLAIN, RFC 7628
-// OAUTHBEARER) only, not against real servers.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package sasl
 
 import (
@@ -64,9 +64,9 @@ var (
 	// does not implement. It matches errors.ErrUnsupported too.
 	ErrUnsupported error = unsupportedError{}
 	// ErrInvalidCredentials is returned by NewClient when a credential
-	// cannot be encoded in the mechanism (a NUL byte in a PLAIN field, a
-	// 0x01 byte in an OAuth field, a Port outside 0-65535) or the token of an
-	// OAuth mechanism is missing. PLAIN, LOGIN and CRAM-MD5 accept an empty
+	// cannot be encoded in the mechanism (a NUL byte in a PLAIN field or
+	// an OAUTHBEARER name, a 0x01 byte in an OAuth field, a Port outside
+	// 0-65535) or the token of an OAuth mechanism is missing. PLAIN, LOGIN and CRAM-MD5 accept an empty
 	// Username or Password; the server decides.
 	ErrInvalidCredentials = errors.New("sasl: invalid credentials for the mechanism")
 	// ErrUnexpectedChallenge is returned by Next when the server sends a
@@ -99,25 +99,42 @@ type Credentials struct {
 	Port int
 }
 
-// Client is the client side of one authentication exchange. A Client is
-// used once, from one goroutine.
-type Client interface {
-	// Start returns the mechanism name and the initial response, nil
-	// when the mechanism has none. Send the initial response with the
-	// command when the protocol allows it; otherwise the server answers
-	// with an empty challenge, and Next returns it then.
-	Start() (mech string, ir []byte, err error)
-	// Next returns the response to a server challenge (decoded from the
-	// protocol's base64). It returns ErrUnexpectedChallenge when the
-	// mechanism has no response left.
-	Next(challenge []byte) (response []byte, err error)
+// Client is the client side of one authentication exchange. Get one from
+// [NewClient]; the zero value cannot be used. A Client is used once, from
+// one goroutine.
+type Client struct{ m mechanism }
+
+// Start returns the mechanism name and the initial response, nil when the
+// mechanism has none. Send the initial response with the command when the
+// protocol allows it; otherwise the server answers with an empty
+// challenge, and Next returns it then.
+func (c *Client) Start() (mech string, ir []byte, err error) { return c.m.Start() }
+
+// Next returns the response to a server challenge (decoded from the
+// protocol's base64). It returns [ErrUnexpectedChallenge] when the
+// mechanism has no response left.
+func (c *Client) Next(challenge []byte) (response []byte, err error) { return c.m.Next(challenge) }
+
+// mechanism is one mechanism's side of the exchange, behind Client.
+type mechanism interface {
+	Start() (string, []byte, error)
+	Next(challenge []byte) ([]byte, error)
 }
 
 // NewClient returns a Client for the mechanism mech (case-insensitive) with
 // credentials c. It returns an error matching [ErrUnsupported] for a
 // mechanism this package does not implement and [ErrInvalidCredentials]
 // for credentials the mechanism cannot use.
-func NewClient(mech string, c Credentials) (Client, error) {
+func NewClient(mech string, c Credentials) (*Client, error) {
+	m, err := newMechanism(mech, c)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{m: m}, nil
+}
+
+// newMechanism is NewClient without the wrapper.
+func newMechanism(mech string, c Credentials) (mechanism, error) {
 	switch strings.ToUpper(mech) {
 	case Plain:
 		if strings.ContainsRune(c.Authzid+c.Username+c.Password, 0) {
@@ -137,6 +154,9 @@ func NewClient(mech string, c Credentials) (Client, error) {
 	case OAuthBearer:
 		if c.Token == "" || strings.ContainsRune(c.Authzid+c.Username+c.Host+c.Token, 1) {
 			return nil, fmt.Errorf("%w: OAUTHBEARER needs a token and no 0x01 bytes", ErrInvalidCredentials)
+		}
+		if strings.ContainsRune(c.Authzid+c.Username, 0) {
+			return nil, fmt.Errorf("%w: NUL in an OAUTHBEARER name", ErrInvalidCredentials)
 		}
 		if c.Port < 0 || c.Port > 65535 {
 			return nil, fmt.Errorf("%w: OAUTHBEARER port %d out of range", ErrInvalidCredentials, c.Port)
@@ -168,12 +188,14 @@ func saslname(s string) string {
 }
 
 // Choose returns the mechanism to use from those the server offers
-// (case-insensitive), given the credentials, or "" when none fits. With a
-// Token it picks OAUTHBEARER, then XOAUTH2; otherwise, with a Username, it
-// picks CRAM-MD5, PLAIN, then LOGIN. Callers that
-// know the connection is not encrypted may prefer to refuse PLAIN and
-// LOGIN instead.
-func Choose(offered []string, c Credentials) string {
+// (case-insensitive), given the credentials, or "" when none fits.
+// encrypted says whether the connection is encrypted (TLS). With a Token
+// it picks OAUTHBEARER, then XOAUTH2; otherwise, with a Username, it picks
+// CRAM-MD5, PLAIN, then LOGIN. When encrypted is false, only CRAM-MD5 is
+// considered, as the others send the password or token itself: Choose
+// picks it with a Username and no Token, and returns "" otherwise. The
+// order may change when mechanisms are added.
+func Choose(offered []string, c Credentials, encrypted bool) string {
 	has := map[string]bool{}
 	for _, m := range offered {
 		has[strings.ToUpper(m)] = true
@@ -181,9 +203,14 @@ func Choose(offered []string, c Credentials) string {
 	var prefs []string
 	switch {
 	case c.Token != "":
-		prefs = []string{OAuthBearer, XOAuth2}
+		if encrypted {
+			prefs = []string{OAuthBearer, XOAuth2}
+		}
 	case c.Username != "":
-		prefs = []string{CRAMMD5, Plain, Login}
+		prefs = []string{CRAMMD5}
+		if encrypted {
+			prefs = append(prefs, Plain, Login)
+		}
 	}
 	for _, m := range prefs {
 		if has[m] {

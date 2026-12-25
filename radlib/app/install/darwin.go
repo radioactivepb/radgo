@@ -48,7 +48,7 @@ var macSys = macHost{
 }
 
 // The bundle is registered by the App.ID that Install checked against its
-// Info.plist. assoc.RegisterContext would ask the running program's own
+// Info.plist. assoc.Register would ask the running program's own
 // bundle, which has no identifier once its files have moved (#106).
 func init() { assocSys.register = setDefaults }
 

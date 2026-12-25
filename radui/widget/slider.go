@@ -24,6 +24,7 @@ type Slider struct {
 	// until it is next set.
 	Min, Max float64
 	// Step rounds values to multiples of Step from Min; 0 is continuous.
+	// Max can be picked even when it is no such multiple.
 	// Right, Up and Page Up move the value toward Max, also when Max is
 	// below Min.
 	Step  float64
@@ -32,6 +33,7 @@ type Slider struct {
 	// click, keys, assistive technology). SetValue does not call it.
 	OnChange func(v float64)
 	dragOff  float64
+	wheel    scrollSteps
 	bound    bindSlot[float64] // BindValue
 }
 
@@ -68,7 +70,9 @@ func (s *Slider) clampValue(v float64) float64 {
 	if math.IsNaN(v) {
 		v = s.Min
 	}
-	if s.Step > 0 {
+	// Not rounded at or past Max, which End, a drag to the end and a
+	// last step reach even when it is off the grid.
+	if past := v >= s.Max && s.Max >= s.Min || v <= s.Max && s.Max < s.Min; s.Step > 0 && !past {
 		v = s.Min + math.Round((v-s.Min)/s.Step)*s.Step
 	}
 	return clamp(v, min(s.Min, s.Max), max(s.Min, s.Max))
@@ -177,7 +181,20 @@ func (s *Slider) Event(e Event) bool {
 			return true
 		case PointerScroll:
 			if s.focused {
-				s.change(s.value - e.Scroll.Y*s.keyStep())
+				y := e.Scroll.Y
+				if s.Step > 0 {
+					// Less than a step would be rounded away: a
+					// touchpad's small deltas add up to whole steps, and
+					// a part of a wheel notch is a step.
+					if e.Precise {
+						y = float64(s.wheel.take(e))
+					} else if y != 0 && math.Abs(y) < 1 {
+						y = math.Copysign(1, y)
+					}
+				}
+				if y != 0 {
+					s.nudge(-y)
+				}
 				return true
 			}
 		}
@@ -185,16 +202,15 @@ func (s *Slider) Event(e Event) bool {
 		if !e.Pressed || commandMods(e) {
 			return false
 		}
-		st := s.keyStep()
 		switch s.visualKey(e.Key) {
 		case window.KeyRight, window.KeyUp:
-			s.change(s.value + st)
+			s.nudge(1)
 		case window.KeyLeft, window.KeyDown:
-			s.change(s.value - st)
+			s.nudge(-1)
 		case window.KeyPageUp:
-			s.change(s.value + 10*st)
+			s.nudge(10)
 		case window.KeyPageDown:
-			s.change(s.value - 10*st)
+			s.nudge(-10)
 		case window.KeyHome:
 			s.change(s.Min)
 		case window.KeyEnd:
@@ -205,6 +221,17 @@ func (s *Slider) Event(e Event) bool {
 		return true
 	}
 	return false
+}
+
+// nudge moves the value by n key steps, toward Max for a positive n.
+func (s *Slider) nudge(n float64) {
+	v, st := s.value, s.keyStep()
+	if n < 0 && s.Step > 0 && v == s.Max {
+		// A Max off the grid counts as the grid point past it, so a
+		// step down reaches the last one before Max.
+		v = s.Min + math.Ceil((s.Max-s.Min)/st-1e-9)*st
+	}
+	s.change(v + n*st)
 }
 
 func (s *Slider) keyStep() float64 {

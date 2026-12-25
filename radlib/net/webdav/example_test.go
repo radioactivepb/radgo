@@ -57,7 +57,7 @@ func Example() {
 		return
 	}
 	for _, r := range list {
-		fmt.Println(r.Path, r.Length, r.ETag)
+		fmt.Println(r.Path, r.Size, r.ETag)
 	}
 
 	// Write only if nobody changed the file since it was listed.

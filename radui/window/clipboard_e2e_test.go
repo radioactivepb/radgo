@@ -23,7 +23,7 @@ func TestClipboardE2E(t *testing.T) {
 		t.Fatal(a.Err())
 	}
 	defer a.Close()
-	w, err := a.NewWindow(Options{Title: "clip"})
+	w, err := a.NewWindow(Options{Title: "clip", Maximized: true}) // under the pointer on any screen
 	if err != nil {
 		t.Fatal(err)
 	}

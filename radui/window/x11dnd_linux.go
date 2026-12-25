@@ -111,6 +111,9 @@ type x11DropIn struct {
 	move     bool   // accepted with AcceptDropMove
 	action   uint32 // the action the source asked for last
 	x, y     float64
+	// mods are the modifiers held at the last position, when modsKnown.
+	mods      Mods
+	modsKnown bool
 
 	statusDue  bool // a position has had no XdndStatus yet
 	sent       bool // a status was sent for this drag
@@ -329,12 +332,23 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 	in.action = m.Action
 	in.statusDue = true
 	in.goneAt = time.Time{} // the source is alive
+	in.mods, in.modsKnown = b.pointerMods()
+	ev := DropEvent{Window: ww.w, Kind: DropMove, X: in.x, Y: in.y, Mods: in.mods, ModsKnown: in.modsKnown}
 	if !in.entered {
 		in.entered = true
-		b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: in.x, Y: in.y, Mimes: slices.Clone(in.mimes)})
-	} else {
-		b.app.push(DropEvent{Window: ww.w, Kind: DropMove, X: in.x, Y: in.y})
+		ev.Kind, ev.Mimes = DropEnter, slices.Clone(in.mimes)
 	}
+	b.app.push(ev)
+}
+
+// pointerMods asks the server which modifiers are held: a drag's source
+// does not say, and the window under it has no keyboard.
+func (b *x11Backend) pointerMods() (Mods, bool) {
+	_, _, state, err := b.c.QueryPointer(b.scr.Root)
+	if err != nil {
+		return 0, false
+	}
+	return b.keys.mods(state), true
 }
 
 // dropPointer notes a pointer event that reached one of the app's
@@ -437,6 +451,12 @@ func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 		finish(false, 0)
 		return
 	}
+	// A key held at the last position, or still held, was held at the
+	// release: a source need not send a position when only the keys
+	// change, and a copy taken for a move loses the original. Asked
+	// before the wait below.
+	mods, known := b.pointerMods()
+	mods, known = mods|in.mods, known || in.modsKnown
 	// This waits on the UI thread like reading the clipboard, under one
 	// clock: Timeout (2 s) after the source's last answer, Limit (10 s)
 	// in all. Meanwhile x11.Selections serves selection requests (the
@@ -449,7 +469,7 @@ func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 		finish(false, 0)
 		return
 	}
-	ev := DropEvent{Window: ww.w, Kind: DropDrop, X: in.x, Y: in.y, Mime: in.accepted, Data: data, Action: DragCopy}
+	ev := DropEvent{Window: ww.w, Kind: DropDrop, X: in.x, Y: in.y, Mime: in.accepted, Data: data, Action: DragCopy, Mods: mods, ModsKnown: known}
 	action := b.dropAction(&in)
 	if action == b.dnd.atoms.ActionMove {
 		ev.Action = DragMove
@@ -681,6 +701,7 @@ func (b *x11Backend) dragReleased(ie x11.InputEvent) {
 	d.released, d.relTime = true, ie.Time
 	d.relX, d.relY = ie.RootX, ie.RootY
 	ww := d.win
+	b.endHeldGrab(ww)
 	if !d.inside || b.windows[ww.id] != ww {
 		return
 	}

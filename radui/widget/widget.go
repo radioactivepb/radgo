@@ -118,6 +118,20 @@ type Base struct {
 	// another package (fonthook).
 	release func()
 
+	// parked, onPark and moving are package treehook's (treehook.go):
+	// where a widget out of the tree is held, what to tell of that, and
+	// whether it is being moved within the tree.
+	parked *parkState
+	onPark func()
+	moving bool
+	// outlives keeps a popover showing this widget open when the widget
+	// it belongs to is gone (treehook.Outlive).
+	outlives bool
+	// hidByLeave says that the widget was hidden as the pointer or the
+	// focus moved, such as a button that shows while its row is hovered:
+	// its menu stays open (Root.closeOrphans).
+	hidByLeave bool
+
 	// measure cache
 	mcOK bool
 	mcC  Constraints
@@ -402,18 +416,27 @@ func (b *Base) attachChild(c Widget) {
 	if b.self != nil {
 		cb.parent = b.self
 	}
+	cb.parked = nil // it is part of this widget now
 	if b.root != nil {
 		attach(c, b.root)
+	} else if workRoot(b) != nil {
+		tellParked(c)
 	}
 }
 
 func (b *Base) detachChild(c Widget) {
 	cb := c.WidgetBase()
+	parked := b.root == nil && workRoot(b) != nil
 	if b.root != nil {
 		cb.invalidateTree() // it may have drawn outside b
-		detach(c, b.root)
+		if !cb.moving {
+			detach(c, b.root)
+		}
 	}
 	cb.parent = nil
+	if parked {
+		tellParked(c)
+	}
 }
 
 // Attacher is implemented by widgets that act when they join a Root's
@@ -429,6 +452,13 @@ type Attacher interface {
 // before the tree had a root.
 func attach(w Widget, r *Root) {
 	b := w.WidgetBase()
+	b.parked = nil
+	if b.moving && b.root != nil {
+		if b.root == r {
+			return // moved within the tree: it never left
+		}
+		dropMoved(w, b.root)
+	}
 	b.self = w
 	b.root = r
 	b.mcOK = false
@@ -505,8 +535,13 @@ func (b *Base) Hidden() bool { return b.hidden }
 // it, moves the focus to the nearest ancestor that can take it, or
 // clears it; a pointer press held on it is cancelled (PointerCancel).
 func (b *Base) SetHidden(h bool) {
+	if h && b.hidden && b.hidByLeave && !b.root.isLeaving() {
+		b.hidByLeave = false // now for good
+		b.Relayout()
+	}
 	if b.hidden != h {
 		b.hidden = h
+		b.hidByLeave = h && b.root.isLeaving()
 		b.invalidateTree()
 		b.Relayout()
 		if h && b.root != nil {

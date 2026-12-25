@@ -1,8 +1,6 @@
 package widget
 
 import (
-	"strings"
-
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -104,31 +102,4 @@ func menuShortcut(w Widget, e *KeyEvent) bool {
 		}
 	}
 	return false
-}
-
-// PlatformShortcut turns a shortcut label written for Linux and Windows,
-// such as "Ctrl+S" or "Ctrl+Shift+Z", into the platform's own: on macOS
-// Ctrl becomes Command ("⌘S", "⌘Shift+Z"), except before Tab, Page Up
-// and Page Down, which keep Control as Mac apps do. Elsewhere it returns
-// s unchanged.
-//
-// Deprecated: write "Primary+" in MenuItem.Shortcut instead ("Primary+S"),
-// which the menu binds and shows the platform's way.
-func PlatformShortcut(s string) string {
-	if !macKeys {
-		return s
-	}
-	return platformShortcutMac(s)
-}
-
-func platformShortcutMac(s string) string {
-	if !strings.HasPrefix(s, "Ctrl+") {
-		return s
-	}
-	rest := s[len("Ctrl+"):]
-	key := strings.TrimPrefix(rest, "Shift+")
-	if key == "Tab" || strings.HasPrefix(key, "Page") {
-		return s
-	}
-	return "⌘" + rest
 }

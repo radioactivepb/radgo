@@ -158,6 +158,9 @@ type winBackend struct {
 	primary string
 	desk    *winDesktop
 
+	sessionWin win32.HWND // hidden, for the end of the session (winsession_windows.go)
+	end        endSession
+
 	refreshes frameClock
 
 	clock msClock // of scroll events
@@ -306,6 +309,9 @@ func (b *winBackend) close() {
 	if b.dialog == nil { // else its timer still has to close the dialog (runDialog)
 		win32.DestroyWindow(b.msgWin)
 	}
+	if !b.end.busy { // else it goes when the message is answered
+		b.closeSession()
+	}
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
 	// there) OLE is still in use; pump uninitialises it, then COM, when it returns
 	// on quit, back at the top level (oleDone).
@@ -318,6 +324,9 @@ func (b *winBackend) close() {
 // DispatchMessage may answer the wait and take a newer one (modalTick);
 // pump then goes on for that one.
 func (b *winBackend) pump() error {
+	if b.sessionWin == 0 && !b.closed {
+		b.openSession()
+	}
 	var m win32.Msg
 	for {
 		if b.drag != nil && !b.ui.quit {
@@ -406,6 +415,7 @@ type winWindow struct {
 	client    image.Point // the size of the window's content, at most a pixel less than the framebuffer's
 	fbW, fbH  int
 	presented bool
+	drawn     bool // a frame has been shown, by either path
 
 	gpu  winRender // winrender_windows.go
 	pace framePace
@@ -427,6 +437,10 @@ type winWindow struct {
 	lastX      float64
 	lastY      float64
 
+	// showMax is what SetMaximized asked of a hidden window, for show: 1 to
+	// maximize it, -1 to restore it. ShowWindow does neither without
+	// showing the window.
+	showMax    int8
 	fullscreen bool
 	savedStyle uint32
 	savedPlace win32.WindowPlacement
@@ -449,6 +463,9 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
+	if b.sessionWin == 0 {
+		b.openSession()
+	}
 	ww := &winWindow{b: b, w: w, opts: o, custom: w.customTitle, bare: w.undecorated, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, pace: framePace{interval: time.Second / 60}}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)
@@ -497,6 +514,10 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	if o.Maximized {
 		show = win32.SW_SHOWMAXIMIZED // CreateWindowEx's rectangle is what it goes back to
 	}
+	// Before the window shows: until then Windows shows it opaque, and
+	// with its first frame only if that is when it is told (#507).
+	w.translucent = o.Translucent
+	ww.applyEffects()
 	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()
@@ -537,6 +558,7 @@ func (ww *winWindow) sync() {
 	}
 	rc, err := win32.GetClientRect(ww.hwnd)
 	if err != nil || win32.IsIconic(ww.hwnd) {
+		ww.offScreen()
 		ww.syncState()
 		return
 	}
@@ -592,6 +614,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
 		return 0, true
+	case wmQueryEndSession, wmEndSession:
+		return b.endSessionMessage(msg, wp, lp), true
 	case win32.WM_CREATE:
 		// Every window of the backend, top-level or popup, is a drop
 		// target from its creation on (dnd_windows.go); registering
@@ -643,6 +667,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case win32.WM_TIMER:
 		if wp == modalTimer || wp == dragTimer {
+			if wp == dragTimer && b.running != nil {
+				b.running.nudge.ticked.Store(true)
+			}
 			b.modalTick()
 			return 0, true
 		}
@@ -700,6 +727,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			return 1, true
 		}
 	case win32.WM_MOUSEMOVE:
+		if b.running != nil && b.running.nudge.is(msg, wp, lp) {
+			return 0, true // not the mouse
+		}
 		x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
 		ww.lastX, ww.lastY = x, y
 		kind := PointerMove
@@ -717,10 +747,10 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		if ww.hoverStays(h, trackClient) {
 			return 0, true
 		}
-		ww.inContent = false
-		if len(ww.held) == 0 {
+		if ww.inContent && len(ww.held) == 0 {
 			b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
 		}
+		ww.inContent = false
 		return 0, true
 	case win32.WM_LBUTTONDOWN, win32.WM_LBUTTONDBLCLK:
 		ww.button(ButtonLeft, true, lp)
@@ -786,8 +816,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			return 0, false // Alt+F4 and the system menu
 		}
 		return 0, true
-	case win32.WM_CHAR:
-		b.char(ww, uint16(wp))
+	case win32.WM_CHAR: // of no key: takeChars has those
+		b.pushText(ww, b.char(uint16(wp)))
 		return 0, true
 	case win32.WM_SYSCHAR:
 		return 0, true // Alt+letter is a shortcut, not text, and must not beep
@@ -814,7 +844,27 @@ func (ww *winWindow) endSizeMove() {
 // size yet), the rest is filled with the colour of the frame's bottom
 // right pixel rather than left black.
 func (ww *winWindow) paint(dc win32.HDC) {
+	if !ww.drawn && ww.fx.translucent {
+		// Windows starts a window's picture white; a translucent one is
+		// to show what is behind until its first frame (#507).
+		// Not while the card's driver hangs, as for every draw here:
+		// GDI would wait for it.
+		r, ok := ww.gpu.r.(render.WindowsWindow)
+		if ww.free() && !(ok && r.Late()) {
+			if rc, err := win32.GetClientRect(ww.hwnd); err == nil {
+				fillRects(dc, [][4]int{{0, 0, int(rc.Width()), int(rc.Height())}}, seeThrough)
+			}
+		}
+		return
+	}
 	if !ww.presented || ww.memDC == 0 || ww.surf == nil {
+		return
+	}
+	if !ww.free() {
+		if ww.gpu.r == nil { // else its frame comes next, and mustn't be overtaken
+			ww.gpu.aside = true
+			ww.keep()
+		}
 		return
 	}
 	win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
@@ -914,6 +964,12 @@ func (ww *winWindow) setMaximized(on bool) {
 	if ww.fullscreen {
 		ww.setFullscreen(false)
 	}
+	if ww.w.hidden {
+		if ww.showMax = -1; on {
+			ww.showMax = 1
+		}
+		return
+	}
 	if on {
 		win32.ShowWindow(ww.hwnd, win32.SW_MAXIMIZE)
 	} else {
@@ -939,19 +995,37 @@ func (ww *winWindow) setFullscreen(on bool) {
 		ww.fullscreen = true
 		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle&^win32.WS_OVERLAPPEDWINDOW|win32.WS_POPUP))
 		m := mi.Monitor
-		win32.SetWindowPos(h, win32.HWND_TOP, m.Left, m.Top, m.Width(), m.Height(),
-			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED|win32.SWP_SHOWWINDOW)
+		flags := uint32(win32.SWP_NOOWNERZORDER | win32.SWP_FRAMECHANGED | win32.SWP_SHOWWINDOW)
+		if ww.w.hidden {
+			flags ^= win32.SWP_SHOWWINDOW | win32.SWP_NOACTIVATE // for show
+		}
+		win32.SetWindowPos(h, win32.HWND_TOP, m.Left, m.Top, m.Width(), m.Height(), flags)
 	} else {
 		ww.fullscreen = false
-		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle))
+		// Whether it shows may have changed since.
+		shows := uint32(win32.GetWindowLongPtr(h, win32.GWL_STYLE)) & win32.WS_VISIBLE
+		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle&^win32.WS_VISIBLE|shows))
+		if ww.w.hidden {
+			if ww.savedPlace.ShowCmd == win32.SW_SHOWMAXIMIZED {
+				ww.showMax = 1
+			}
+			ww.savedPlace.ShowCmd = win32.SW_HIDE
+		}
 		win32.SetWindowPlacement(h, &ww.savedPlace)
-		win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|
-			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED)
+		flags := uint32(win32.SWP_NOMOVE | win32.SWP_NOSIZE | win32.SWP_NOZORDER | win32.SWP_NOOWNERZORDER | win32.SWP_FRAMECHANGED)
+		if ww.w.hidden {
+			flags |= win32.SWP_NOACTIVATE
+		}
+		win32.SetWindowPos(h, 0, 0, 0, 0, 0, flags)
 	}
 	ww.sync()
 }
 
-func (ww *winWindow) minimize() { win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE) }
+func (ww *winWindow) minimize() {
+	if !ww.w.hidden { // it would show in the task bar
+		win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE)
+	}
+}
 
 func (ww *winWindow) cursorHandle() win32.HCURSOR {
 	b := ww.b
@@ -1004,11 +1078,7 @@ func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
 		}
 		ww.memDC = dc
 	}
-	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
-		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(fw), Height: -int32(fh),
-		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
-	}}
-	dib, bits, err := win32.CreateDIBSection(ww.memDC, &bi, win32.DIB_RGB_COLORS)
+	dib, bits, err := newDIB(ww.memDC, fw, fh)
 	if err != nil {
 		return nil, fmt.Errorf("window: CreateDIBSection %dx%d: %w", fw, fh, err)
 	}
@@ -1018,6 +1088,15 @@ func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
 	ww.fbW, ww.fbH = fw, fh
 	ww.presented = false
 	return ww.surf, nil
+}
+
+// newDIB makes a bitmap with the first row at the top.
+func newDIB(dc win32.HDC, w, h int) (win32.HBITMAP, []byte, error) {
+	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
+		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(w), Height: -int32(h),
+		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
+	}}
+	return win32.CreateDIBSection(dc, &bi, win32.DIB_RGB_COLORS)
 }
 
 func (ww *winWindow) freeDIB() {
@@ -1062,6 +1141,18 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		return err
 	}
 	win32.GdiFlush()
+	if !ww.free() {
+		ww.gpu.aside, ww.presented = true, true
+		ww.keep()
+	} else if err := ww.copyOut(damage); err != nil {
+		return err
+	}
+	ww.pace.wait(&ww.b.refreshes)
+	return nil
+}
+
+// copyOut copies the framebuffer to the window.
+func (ww *winWindow) copyOut(damage []gfx.Rect) error {
 	if ww.applyEffects() {
 		damage = nil
 	}
@@ -1084,8 +1175,8 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		}
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
-	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
-	ww.pace.wait(&ww.b.refreshes)
+	ww.presented, ww.drawn, ww.gpu.fresh, ww.gpu.shown = true, true, false, false
+	ww.gpu.kept, ww.gpu.aside = false, false
 	return nil
 }
 
@@ -1215,10 +1306,18 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 			b.keysDown = append(b.keysDown, keyDown{code, key, layout})
 		}
 	}
-	if !pressed {
+	text := ""
+	if pressed {
+		focus := win32.GetFocus()
+		text = b.takeChars(ww)
+		if win32.GetFocus() != focus {
+			return // releaseKeys has let go of the key
+		}
+	} else {
 		layout.Typed, layout.Consumed = 0, 0
 	}
 	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: mods, Layout: layout})
+	b.pushText(ww, text)
 	// Both Shift keys up at once only report one release; check the other.
 	if !pressed && vk == win32.VK_SHIFT {
 		for _, k := range b.keysDown {
@@ -1265,16 +1364,36 @@ func (b *winBackend) releaseKeys(ww *winWindow) {
 	b.surr = 0
 }
 
+// takeChars returns the text of the key press that is being handled.
+// TranslateMessage has put it into the queue as WM_CHARs, but other messages
+// may be ahead of them there: posted ones, and those that other programs and
+// Windows send, such as for a new size. KeyEvent promises that its text comes
+// right behind it. PeekMessage handles sent messages first, so that their
+// events come before the KeyEvent.
+func (b *winBackend) takeChars(ww *winWindow) (text string) {
+	var m win32.Msg
+	for win32.PeekMessage(&m, ww.hwnd, win32.WM_CHAR, win32.WM_CHAR, win32.PM_REMOVE) {
+		text += b.char(uint16(m.WParam))
+	}
+	return text
+}
+
+func (b *winBackend) pushText(ww *winWindow, text string) {
+	if text != "" {
+		b.app.push(TextEvent{ww.w, text})
+	}
+}
+
 // char turns WM_CHAR's UTF-16 units into text, pairing surrogates.
-func (b *winBackend) char(ww *winWindow, u uint16) {
+func (b *winBackend) char(u uint16) string {
 	var r rune
 	switch {
 	case utf16.IsSurrogate(rune(u)) && u < 0xDC00:
 		b.surr = u
-		return
+		return ""
 	case utf16.IsSurrogate(rune(u)):
 		if b.surr == 0 {
-			return
+			return ""
 		}
 		r = utf16.DecodeRune(rune(b.surr), rune(u))
 		b.surr = 0
@@ -1283,13 +1402,13 @@ func (b *winBackend) char(ww *winWindow, u uint16) {
 		b.surr = 0
 	}
 	if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
-		return // Enter, Tab, Backspace and Ctrl+letter come as KeyEvents
+		return "" // Enter, Tab, Backspace and Ctrl+letter come as KeyEvents
 	}
 	// Ctrl+key alone is a shortcut; Ctrl+Alt (AltGr) types characters.
 	if m := b.mods(); m.Has(ModCtrl) && !m.Has(ModAlt) {
-		return
+		return ""
 	}
-	b.app.push(TextEvent{ww.w, string(r)})
+	return string(r)
 }
 
 // --- clipboard ---

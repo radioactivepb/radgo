@@ -5,8 +5,10 @@ package lru
 // I-IV and the subroutine REPLACE. Extensions for a cache API, which the
 // paper does not define (DESIGN.md section 3): REPLACE runs only when
 // T1 and T2 together hold c entries, since Remove and expiry can leave
-// room while ghosts remain; deltas use integer division; Resize evicts by
-// REPLACE, clamps p and trims B1, then B2.
+// room while ghosts remain; Resize evicts by REPLACE, clamps p and trims
+// B1, then B2. The deltas are the paper's real-valued ratios, so p is a
+// real number: cutting them to integers moves p less than ARC does and
+// changes what is evicted.
 
 // arcInsert makes key resident on behalf of Add; g is its ghost entry, if
 // any. It returns the entry, already on T1 or T2.
@@ -16,15 +18,15 @@ func (c *Unlocked[K, V]) arcInsert(key K, g *entry[K, V]) *entry[K, V] {
 	if g != nil {
 		inB2 := g.where == listB2
 		if !inB2 { // case II
-			d := 1
+			d := 1.0
 			if b1.n < b2.n {
-				d = b2.n / b1.n
+				d = float64(b2.n) / float64(b1.n)
 			}
-			c.p = min(c.p+d, c.cap)
+			c.p = min(c.p+d, float64(c.cap))
 		} else { // case III
-			d := 1
+			d := 1.0
 			if b2.n < b1.n {
-				d = b1.n / b2.n
+				d = float64(b1.n) / float64(b2.n)
 			}
 			c.p = max(c.p-d, 0)
 		}
@@ -62,7 +64,7 @@ func (c *Unlocked[K, V]) arcInsert(key K, g *entry[K, V]) *entry[K, V] {
 // arcReplace is REPLACE(x, p); inB2 says whether x is in B2.
 func (c *Unlocked[K, V]) arcReplace(inB2 bool) {
 	t1, t2 := &c.lists[listT1], &c.lists[listT2]
-	if t1.n >= 1 && (t1.n > c.p || inB2 && t1.n == c.p) || t2.n == 0 {
+	if t1.n >= 1 && (float64(t1.n) > c.p || inB2 && float64(t1.n) == c.p) || t2.n == 0 {
 		c.evictEntry(t1.front, listB1)
 	} else {
 		c.evictEntry(t2.front, listB2)
@@ -76,7 +78,7 @@ func (c *Unlocked[K, V]) arcResize() int {
 		c.arcReplace(false)
 		n++
 	}
-	c.p = min(c.p, c.cap)
+	c.p = min(c.p, float64(c.cap))
 	for t1.n+b1.n > c.cap && b1.n > 0 {
 		c.drop(b1.front)
 	}

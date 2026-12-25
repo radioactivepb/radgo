@@ -31,12 +31,20 @@ func TestWindowsBalloon(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := n.Withdraw(ctx, id); err != nil {
+	// A busy shell may hide the balloon before it can be withdrawn. Then
+	// the id is gone, and the close event says that the shell did it.
+	want := ClosedWithdrawn
+	switch err := n.Withdraw(ctx, id); err {
+	case nil:
+	case ErrUnknownID:
+		t.Log("the shell hid the balloon first")
+		want = ClosedUnknown
+	default:
 		t.Fatal(err)
 	}
 	select {
 	case ev := <-n.Events():
-		if ev.ID != id || !ev.Closed || ev.Reason != ClosedWithdrawn {
+		if ev.ID != id || !ev.Closed || ev.Reason != want {
 			t.Fatalf("%+v", ev)
 		}
 	case <-ctx.Done():

@@ -197,8 +197,9 @@ func decodeMessage(b []byte) (*Message, error) {
 // Options configure Lock.
 type Options struct {
 	// Dir holds the lock and socket. Empty means the user's runtime
-	// directory (XDG_RUNTIME_DIR, or a private directory in the
-	// temporary directory), and on Windows a folder in the user's
+	// directory (XDG_RUNTIME_DIR when it belongs to this user and nobody
+	// else can write to it, or a private directory in the temporary
+	// directory), and on Windows a folder in the user's
 	// LocalAppData folder, or under Program Files for a copy that runs as
 	// administrator. Whoever can write to Dir can talk to the
 	// instance and read what later launches send it, so a directory you
@@ -318,7 +319,7 @@ func Lock(id string, o *Options) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE|lockFlags, 0o600)
 	if err != nil {
 		return nil, err
 	}

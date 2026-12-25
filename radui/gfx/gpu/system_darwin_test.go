@@ -6,15 +6,19 @@ import (
 	"errors"
 	"image"
 	"math/rand/v2"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/metal"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
@@ -23,9 +27,19 @@ import (
 // of its errors count as a loss.
 var errCrash, errAway = error(nil), metal.ErrMemory
 
+// remotely has the tests draw through a helper, as windows do.
+var remotely = os.Getenv("RADUI_GPU_REMOTE") != ""
+
 // openTest opens the Mac's card, as there is no software driver. What
 // Metal's own checks find ends the test program (see package metal).
 func openTest(name string, _ func(string)) (device.Device, error) {
+	if remotely {
+		d, err := remote.Open(remote.Options{Name: name})
+		if err != nil {
+			return nil, err // not a nil *remote.Device
+		}
+		return d, nil
+	}
 	d, err := metal.Open(metal.Options{Name: name})
 	if err != nil {
 		return nil, err // not a nil *metal.Device
@@ -35,7 +49,32 @@ func openTest(name string, _ func(string)) (device.Device, error) {
 
 func left(*testing.T) int { return 0 }
 
-func lose(_ *testing.T, d device.Device) { d.(*metal.Device).Lose(errors.New("a test took it away")) }
+// held counts files and the rights to Mach ports, which shared memory and
+// pictures are.
+func held(t *testing.T) int {
+	l, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := objc.Load(); err != nil {
+		t.Fatal(err)
+	}
+	self := ffi.Call(objc.Func("mach_task_self"))
+	var names, types uintptr
+	var n, m uint32
+	if r := ffi.Call(objc.Func("mach_port_names"), self, uintptr(unsafe.Pointer(&names)), uintptr(unsafe.Pointer(&n)),
+		uintptr(unsafe.Pointer(&types)), uintptr(unsafe.Pointer(&m))); uint32(r) != 0 {
+		t.Fatalf("mach_port_names: %#x", uint32(r))
+	}
+	for _, p := range []uintptr{names, types} {
+		ffi.Call(objc.Func("vm_deallocate"), self, p, uintptr(n)*4)
+	}
+	return len(l) + int(n)
+}
+
+func lose(_ *testing.T, d device.Device) {
+	d.(interface{ Lose(error) }).Lose(errors.New("a test took it away"))
+}
 
 func TestDisplayOff(t *testing.T) {
 	for _, s := range []string{"off", "OFF", "0", "false", "no"} {
@@ -69,7 +108,7 @@ func newCocoaWindow(t *testing.T) *cocoaWindow {
 	w := &cocoaWindow{fixture: f}
 	s, err := f.d.newWindow(render.WindowOptions{}, func(card device.Device) (chain, error) {
 		w.chain = &cocoaChain{
-			card: card.(*testCard).Device.(*metal.Device), wake: f.d.wake, later: &later{wake: f.d.wake},
+			card: card.(*testCard).Device.(cocoaCard), wake: f.d.wake, later: &later{wake: f.d.wake},
 			show: func(s uintptr) { w.shown = append(w.shown, s) },
 		}
 		return w.chain, nil
@@ -258,6 +297,7 @@ func asks(t *testing.T, card *metal.Device, windows int) int {
 		case <-woken:
 			n++
 			for _, c := range cs {
+				c.full = time.Now() // or a slow machine gets to tooLong, and a new picture
 				if p, err := c.Next(size); p != nil || err != nil {
 					t.Fatal(p, err)
 				}

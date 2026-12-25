@@ -72,6 +72,9 @@ var ErrNoCard = errors.New("there is no graphics card")
 // hadCard says that this process has opened a card.
 var hadCard atomic.Bool
 
+// HadCard has [Away] know that the app has had a card in another process.
+func HadCard() { hadCard.Store(true) }
+
 // Passing reports whether err, from [Open], may be gone the next time: the
 // card was lost meanwhile or away, or there was no memory. What else fails
 // will fail again.

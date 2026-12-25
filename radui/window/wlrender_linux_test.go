@@ -145,6 +145,7 @@ type fakeRenderer struct {
 	newErr  error
 	// What its windows do from now on.
 	readyErr, beginErr, endErr error
+	lost                       error // Err
 	notReady                   atomic.Bool
 
 	displays []*fakeDisplay
@@ -196,11 +197,13 @@ type fakeDisplay struct {
 	ids map[uint32]bool // of all the renderer's buffers
 }
 
-func (d *fakeDisplay) Card() string {
+var errFakeHelper = errors.New("no helper here")
+
+func (d *fakeDisplay) Card() render.Card {
 	if d.r.opening {
-		return ""
+		return render.Card{}
 	}
-	return "fake card"
+	return render.Card{Name: "fake card", NoHelper: errFakeHelper}
 }
 
 func (d *fakeDisplay) Close() { d.closes++ }
@@ -274,6 +277,12 @@ func (w *fakeRWindow) use(what string) {
 	if w.closes > 0 || w.failed {
 		w.d.r.t.Errorf("%s after Close or an error", what)
 	}
+}
+
+func (w *fakeRWindow) Err() error {
+	w.use("Err")
+	w.failed = w.d.r.lost != nil
+	return w.d.r.lost
 }
 
 func (w *fakeRWindow) Ready(size image.Point) (bool, error) {
@@ -605,7 +614,7 @@ func TestRenderOpeningThenRenderer(t *testing.T) {
 	}
 	f.events()
 	f.info(true, "")
-	if i := f.w.RendererInfo(); i.Card != "fake card" {
+	if i := f.w.RendererInfo(); i.Card != "fake card" || i.NoHelper != errFakeHelper {
 		t.Errorf("card %q", i.Card)
 	}
 	if age := f.w.FramebufferAge(); age != 0 {
@@ -1253,6 +1262,30 @@ func TestRenderErrorInFramePending(t *testing.T) {
 		t.Errorf("no ResizeEvent; %#v", evs)
 	}
 	f.info(false, "lost")
+}
+
+// A window at rest is drawn again when the card is lost, by the CPU: its last
+// frame may be lost too.
+func TestRenderLostAtRest(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	f.events()
+	f.r.lost = errors.New("crashed")
+	f.r.displays[0].wake()
+	var evs []Event
+	for e := range f.a.PollTimeout(10 * time.Second) {
+		if evs = append(evs, e); resized(evs, f.w) {
+			break
+		}
+	}
+	if !resized(evs, f.w) {
+		t.Errorf("no ResizeEvent; %#v", evs)
+	}
+	f.info(false, "crashed")
+	if n := f.r.window().closes; n != 1 {
+		t.Errorf("the Renderer's window was closed %d times", n)
+	}
+	f.cpu()
 }
 
 // Framebuffer gives the surface back to the CPU renderer, which starts

@@ -78,7 +78,8 @@
 //   - Anything bright with four straight sides can be taken for the sheet:
 //     a window pane, a table top. On a light desk a long line of the
 //     drawing can be taken for a side, when a threshold already gives four
-//     sides that way.
+//     sides that way. An outline that reaches the photo's edge, as most
+//     wrong ones of a scan do, is checked for that.
 //   - Something as bright as the paper that touches the sheet can become
 //     part of the outline, and two sheets pushed together with hardly a
 //     gap can be taken for one.

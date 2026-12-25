@@ -11,13 +11,17 @@ Package terminal shows a terminal screen (package text/vt) in a radui window. It
 - Output, a read\-only view of ANSI\-coloured output, such as a build log or a command run without a pseudo\-terminal. It follows new output while scrolled to the end, and stops following while the user reads the history.
 - View, an interactive terminal connected to a program on a pseudo\-terminal (package sys/pty) or any stream: keys, text, input methods, pastes (bracketed when asked) and mouse reports go to the program, and its queries are answered from the widget's palette and size. The pointer takes the shape the program asks for (OSC 22).
 
-Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
+Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, with Primary for all output of a command, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
 
 Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\+2800 to U\+28FF) and the Powerline separators (U\+E0B0 to U\+E0B3) are drawn by the widget to the exact cell, so lines join across cells and rows at any scale; Options.FontBoxDrawing uses the font's glyphs instead. Printing and PDF output always use the font's.
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-Images (kitty graphics, sixel, iTerm2) are not drawn; their cells show as blanks. A large one is decoded on another goroutine, and what the program prints after it shows once that is done; the window goes on meanwhile.
+With Options.Pictures set to PicturesShown the widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. Otherwise their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+
+### Shell integration
+
+A shell that marks its prompts (OSC 133) lets the user go from prompt to prompt (View.ScrollToPrompt), select the output of one command (View.SelectOutput) and, with Options.PromptMarks, see in the scroll bar where the prompts are and which commands failed.
 
 ### Repainting
 
@@ -25,7 +29,7 @@ After a change the widgets repaint only the rows that look different, and rows t
 
 ### Security
 
-Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
+Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 16 screenfuls, are not drawn. The copies made of pictures take up to 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size takes meanwhile, at most two at a time; pictures for which there is no room are not drawn. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
 
 ### Platforms
 
@@ -62,6 +66,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
   - [func (o \*Output) WriteString(s string) (int, error)](<#Output.WriteString>)
   - [func (o \*Output) Writer() io.WriteCloser](<#Output.Writer>)
 - [type Palette](<#Palette>)
+- [type PictureMode](<#PictureMode>)
 - [type View](<#View>)
   - [func NewView(opt \*Options) \*View](<#NewView>)
   - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
@@ -74,11 +79,15 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
   - [func (v \*View) Cursor() window.Cursor](<#View.Cursor>)
   - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
   - [func (v \*View) IME(e window.IMEEvent)](<#View.IME>)
+  - [func (v \*View) LineAt(y float64) int64](<#View.LineAt>)
   - [func (v \*View) Measure(c widget.Constraints) widget.Size](<#View.Measure>)
   - [func (v \*View) Paint(p \*widget.Painter)](<#View.Paint>)
   - [func (v \*View) Paste(s string)](<#View.Paste>)
   - [func (v \*View) PixelSize() (width, height int)](<#View.PixelSize>)
   - [func (v \*View) Screen() \*vt.Screen](<#View.Screen>)
+  - [func (v \*View) ScrollToPrompt(dir int) bool](<#View.ScrollToPrompt>)
+  - [func (v \*View) SelectLastOutput() bool](<#View.SelectLastOutput>)
+  - [func (v \*View) SelectOutput(line int64) bool](<#View.SelectOutput>)
   - [func (v \*View) SelectedText() string](<#View.SelectedText>)
   - [func (v \*View) Send(p []byte)](<#View.Send>)
   - [func (v \*View) Size() (cols, rows int)](<#View.Size>)
@@ -169,6 +178,18 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
+    // Pictures says whether to draw the pictures that programs show with
+    // kitty's graphics protocol, sixel or iTerm2's inline images. Where
+    // they are not drawn their place is blank.
+    //
+    // Experimental: new in 0.7.
+    Pictures PictureMode
+    // PromptMarks puts a mark in the scroll bar for each prompt in the
+    // history, a red one if its command failed, when the shell has
+    // integration (OSC 133).
+    //
+    // Experimental: new in 0.7.
+    PromptMarks bool
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette
@@ -259,7 +280,7 @@ func main() {
 func (o *Output) Access(ac *widget.AccessContext)
 ```
 
-Access describes the Output as a read\-only terminal: its visible rows, one line per row.
+Access describes the Output as a read\-only terminal: its visible rows, one line per row. It has no cursor, so screen readers read it when asked, not as it grows.
 
 <a name="Output.AccessRequest"></a>
 ### func (\*Output) AccessRequest
@@ -421,7 +442,7 @@ WriteString is Write for a string.
 func (o *Output) Writer() io.WriteCloser
 ```
 
-Writer returns a writer for any goroutine but the UI goroutine, such as a command's Stdout and Stderr. Writes are copied and shown over the next frames. Together the Output's writers queue at most Options.MaxPending bytes (DefaultMaxPending); past that, Write blocks until the view has taken some, so a fast producer cannot grow memory without bound. Never write to it on the UI goroutine: it would wait on itself. Close ends the writer; Write then returns ErrClosed, and a Write blocked on the queue returns at once. Output from writers is taken only while the Output is in a window: while it is not (removed from the tree, or its window closed), writes block once the queue is full, until it is shown again or the writer is closed.
+Writer returns a writer for any goroutine but the UI goroutine, such as a command's Stdout and Stderr. Writes are copied and shown over the next frames. Together the Output's writers queue at most Options.MaxPending bytes (DefaultMaxPending); past that, Write blocks until the view has taken some, so a fast producer cannot grow memory without bound. Never write to it on the UI goroutine: it would wait on itself. Close ends the writer; Write then returns ErrClosed, and a Write blocked on the queue returns at once. Output from writers is taken only while the Output is in a window: while it is not (removed from the tree, or its window closed), writes block once the queue is full, until it is shown again or the writer is closed. In a background or auto\-hidden tab of a dock.Dock it is still in the window, and takes output.
 
 <a name="Palette"></a>
 ## type Palette
@@ -442,12 +463,33 @@ type Palette struct {
 }
 ```
 
+<a name="PictureMode"></a>
+## type PictureMode
+
+PictureMode says whether pictures are drawn: see Options.Pictures.
+
+Experimental: new in 0.7.
+
+```go
+type PictureMode uint8
+```
+
+<a name="PicturesDefault"></a>
+
+```go
+const (
+    PicturesDefault PictureMode = iota // as the package has it: hidden for now
+    PicturesShown
+    PicturesHidden
+)
+```
+
 <a name="View"></a>
 ## type View
 
 View is an interactive terminal: it draws a program's screen, sends it the keys, text, pastes and mouse input it receives, and answers its queries. Connect it to a program with Start (a new pseudo\-terminal) or Attach (any stream).
 
-Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V copy and paste (Command\+C and Command\+V on macOS), Shift\+Page Up and Shift\+Page Down scroll the history, Primary\+Shift\+F is left for a widget.FindBar around the View, and on macOS other Command shortcuts are left to the app. While the program takes the mouse, Shift\+drag still selects. The middle button pastes the primary selection where there is one. On macOS, Option types characters (as Terminal.app's default does); there is no "Option as Alt" setting.
+Every key goes to the program except these: Ctrl\+Shift\+C and Ctrl\+Shift\+V copy and paste (Command\+C and Command\+V on macOS), Shift\+Page Up and Shift\+Page Down scroll the history, Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down (Command\+Up and Command\+Down on macOS) go from prompt to prompt if the shell has integration (OSC 133), Primary\+Shift\+F is left for a widget.FindBar around the View, and on macOS other Command shortcuts are left to the app. While the program takes the mouse, Shift\+drag still selects. The middle button pastes the primary selection where there is one. On macOS, Option types characters (as Terminal.app's default does); there is no "Option as Alt" setting.
 
 Keys are encoded through package vt/keys from the logical key: a layout whose letters are not Latin may send nothing for Ctrl\+letter on macOS and Windows. Kitty's "report alternate keys" is not sent.
 
@@ -457,7 +499,7 @@ A program may also give the pointer a shape over the View (OSC 22), by its CSS n
 
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
-Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block.
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken and its queries are answered.
 
 ```go
 type View struct {
@@ -518,7 +560,7 @@ NewView returns a View with no program. opt may be nil.
 func (v *View) Access(ac *widget.AccessContext)
 ```
 
-Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor.
+Access describes the View as an editable terminal: its visible rows, one line per row, with the caret at the cursor. While the View has the keyboard, screen readers say what the program prints (package a11y, "Terminals").
 
 <a name="View.AccessRequest"></a>
 ### func (\*View) AccessRequest
@@ -601,6 +643,17 @@ func (v *View) IME(e window.IMEEvent)
 
 IME shows the input method's preedit at the cursor and sends what it commits.
 
+<a name="View.LineAt"></a>
+### func (\*View) LineAt
+
+```go
+func (v *View) LineAt(y float64) int64
+```
+
+LineAt returns the line of the screen or its history that shows at y, in the View's coordinates, or the nearest one: for a menu about the command under the pointer.
+
+Experimental: new in 0.7.
+
 <a name="View.Measure"></a>
 ### func (\*View) Measure
 
@@ -647,6 +700,39 @@ func (v *View) Screen() *vt.Screen
 ```
 
 Screen returns the screen model, for what the View does not wrap (prompt marks, user variables, the working directory). Use it on the UI goroutine only, and do not call its Write, Resize or ClearDirty: the View repaints the rows that Dirty reports.
+
+<a name="View.ScrollToPrompt"></a>
+### func (\*View) ScrollToPrompt
+
+```go
+func (v *View) ScrollToPrompt(dir int) bool
+```
+
+ScrollToPrompt scrolls to the nearest prompt above the first row in view (dir \< 0) or below it, so that the prompt is on the first row. Below the last prompt, or where the end is nearer, it goes to the end and follows new output again. It reports false when there is nowhere to go: no prompt that way, a shell without integration (OSC 133), or a full\-screen program.
+
+Experimental: new in 0.7.
+
+<a name="View.SelectLastOutput"></a>
+### func (\*View) SelectLastOutput
+
+```go
+func (v *View) SelectLastOutput() bool
+```
+
+SelectLastOutput is SelectOutput for the last command that has finished.
+
+Experimental: new in 0.7.
+
+<a name="View.SelectOutput"></a>
+### func (\*View) SelectOutput
+
+```go
+func (v *View) SelectOutput(line int64) bool
+```
+
+SelectOutput selects the output of the command whose prompt or output holds line, one of Screen's stable line numbers (see LineAt), and scrolls to its start if nothing of it is in view. It reports false, and changes nothing, when there is none. Primary with a triple\-click does the same.
+
+Experimental: new in 0.7.
 
 <a name="View.SelectedText"></a>
 ### func (\*View) SelectedText

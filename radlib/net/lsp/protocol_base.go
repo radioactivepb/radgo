@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"math"
 )
 
 // Position is a place in a document as LSP counts it: a zero-based line
@@ -75,30 +76,44 @@ func (fileOpError) Error() string { return "lsp: the edit creates, renames or de
 func (fileOpError) Is(target error) bool { return target == ErrUnsupported }
 
 // UnmarshalJSON decodes both the changes and the documentChanges form.
-func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
+func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error { return w.decode(b, math.MaxInt) }
+
+// decode is UnmarshalJSON for at most limit edits in all; for more it
+// fails with ErrTooLarge, without decoding the others.
+func (w *WorkspaceEdit) decode(b []byte, limit int) error {
 	var raw struct {
-		Changes         map[URI][]TextEdit `json:"changes"`
-		DocumentChanges []json.RawMessage  `json:"documentChanges"`
+		Changes         map[URI]json.RawMessage `json:"changes"`
+		DocumentChanges json.RawMessage         `json:"documentChanges"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
 	*w = WorkspaceEdit{Changes: map[URI][]TextEdit{}}
-	if raw.DocumentChanges == nil {
+	if isNull(raw.DocumentChanges) {
 		// documentChanges, when present, replaces changes (the client
 		// supports it).
-		for u, es := range raw.Changes {
-			w.Changes[u] = append(w.Changes[u], es...)
+		for u, r := range raw.Changes {
+			es, err := decodeList[TextEdit](r, limit)
+			if err != nil {
+				return err
+			}
+			limit -= len(es)
+			w.Changes[u] = es
 		}
+		return nil
 	}
-	for _, dc := range raw.DocumentChanges {
+	docs, err := elements(raw.DocumentChanges, limit)
+	if err != nil {
+		return err
+	}
+	for _, dc := range docs {
 		var d struct {
 			Kind         string `json:"kind"`
 			TextDocument struct {
 				URI     URI    `json:"uri"`
 				Version *int32 `json:"version"`
 			} `json:"textDocument"`
-			Edits []TextEdit `json:"edits"`
+			Edits json.RawMessage `json:"edits"`
 		}
 		if err := json.Unmarshal(dc, &d); err != nil {
 			return err
@@ -112,7 +127,12 @@ func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error {
 			// one list of edits cannot say.
 			return errors.New("lsp: a workspace edit names one document twice")
 		}
-		w.Changes[u] = append([]TextEdit{}, d.Edits...)
+		es, err := decodeList[TextEdit](d.Edits, limit)
+		if err != nil {
+			return err
+		}
+		limit -= len(es)
+		w.Changes[u] = es
 		if d.TextDocument.Version != nil {
 			if w.Versions == nil {
 				w.Versions = map[URI]int32{}

@@ -83,7 +83,7 @@ func TestHostileRoundTrip(t *testing.T) {
 	for name, d := range hostile() {
 		for _, v := range []Version{R2000, R2007, R2018} {
 			var buf bytes.Buffer
-			if err := Write(&buf, d, &Options{Version: v}); err != nil {
+			if err := Write(&buf, d, &WriteOptions{Version: v}); err != nil {
 				t.Errorf("%s %s: %v", name, v, err)
 				continue
 			}
@@ -107,7 +107,7 @@ func TestEzdxfHostile(t *testing.T) {
 	for name, d := range hostile() {
 		for _, v := range []Version{R2000, R2007, R2018} {
 			p := filepath.Join(dir, name+"-"+string(v)+".dxf")
-			if err := WriteFile(p, d, &Options{Version: v}); err != nil {
+			if err := WriteFile(p, d, &WriteOptions{Version: v}); err != nil {
 				t.Fatal(name, v, err)
 			}
 		}

@@ -18,15 +18,14 @@ import (
 )
 
 // Image is a picture on a sheet.
-//
-// Experimental: new in 0.3.
 type Image struct {
 	Anchor Anchor
 	// Data is the image file. It is nil with Options.NoImages. Images
-	// that use the same part share one Data slice: copy it before
-	// changing it.
+	// that use the same part share one Data slice, on one sheet or on
+	// several: copy it before changing it.
 	Data []byte
-	// ContentType is the MIME type, such as "image/png".
+	// ContentType is the MIME type, such as "image/png". AddImage takes ""
+	// as "look at the data" and refuses a type that does not match it.
 	ContentType string
 	// Name is the picture's name in Excel's selection pane; AltText is
 	// its description for screen readers.
@@ -39,8 +38,6 @@ type Image struct {
 // points. An absolute anchor has Absolute set, its position in From.DX
 // and From.DY (From.Col and From.Row are 0) and its size in Width and
 // Height.
-//
-// Experimental: new in 0.3.
 type Anchor struct {
 	From          Marker
 	To            *Marker
@@ -50,8 +47,6 @@ type Anchor struct {
 
 // Marker is a point on a sheet: a cell (0-based) and an offset inside it
 // in points.
-//
-// Experimental: new in 0.3.
 type Marker struct {
 	Col, Row int
 	DX, DY   float64
@@ -68,14 +63,15 @@ const (
 
 // Images returns the sheet's pictures, in drawing order. Only pictures
 // placed directly in a drawing anchor are read: charts, shapes and
-// pictures inside groups are left out. The drawing and image parts are
-// read on each call. One call reads at most 65,536 pictures and
-// Options.MaxPartSize bytes of image data in all (512 MiB by default);
-// past that, Images returns the images read so far and an error wrapping
-// ErrTooLarge. On any error, the images read before it are returned
-// with it.
-//
-// Experimental: new in 0.3.
+// pictures inside groups are left out. The drawing parts are read on each
+// call; an image part that several sheets show is read at most twice, and
+// the workbook then keeps it. One call returns at most 65,536 pictures and
+// Options.MaxPartSize bytes of image data in all (512 MiB by default).
+// The workbook's image parts together have the same limit, for which only
+// what a part has beyond 32 times its compressed size counts, once for
+// each part. Past a limit, Images returns the images read so far and an
+// error wrapping ErrTooLarge. On any error, the images read before it are
+// returned with it.
 func (s *Sheet) Images() ([]Image, error) {
 	pkg := s.wb.pkg
 	rels, err := pkg.Rels(s.part)
@@ -84,7 +80,7 @@ func (s *Sheet) Images() ([]Image, error) {
 	}
 	// A sheet has one drawing part; others are read too, once each,
 	// sharing the limits.
-	rd := &drawingReader{data: map[string][]byte{}, budget: s.wb.maxPart}
+	rd := &drawingReader{sheet: s, data: map[string][]byte{}, budget: s.wb.maxPart}
 	seen := map[string]bool{}
 	var out []Image
 	for _, rel := range rels {
@@ -92,6 +88,9 @@ func (s *Sheet) Images() ([]Image, error) {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
+		if err := s.sharedPart(rel.Target); err != nil {
+			return out, err
+		}
 		var err error
 		if out, err = s.readDrawing(rel.Target, rd, out); err != nil {
 			return out, err
@@ -100,9 +99,10 @@ func (s *Sheet) Images() ([]Image, error) {
 	return out, nil
 }
 
-// drawingReader holds the image data read by one Images call, and the
-// bytes it may still read.
+// drawingReader holds the image data read by one Images or CellImages
+// call, and the bytes it may still return.
 type drawingReader struct {
+	sheet  *Sheet
 	data   map[string][]byte
 	budget int64
 }
@@ -163,7 +163,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			targets[r.ID] = r.Target
 		}
 	}
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return out, partErr("part", err)
 	}
@@ -219,9 +219,6 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 				b, ok := rd.data[partKey(target)]
 				if !ok {
 					if b, err = rd.read(pkg, target); err != nil {
-						if errors.Is(err, ErrTooLarge) {
-							err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-						}
 						return out, err
 					}
 					rd.data[partKey(target)] = b
@@ -249,8 +246,57 @@ func partErr(what string, err error) error {
 // without regard to case.
 func partKey(name string) string { return strings.ToLower(opc.Clean(name)) }
 
-// read reads an image part, within the budget.
+// read returns an image part's data, within the call's budget. A part that
+// another sheet has read is kept from then on, so that many sheets showing
+// one picture do not read it each, and each part counts once against what
+// the workbook's pictures may decompress to together.
 func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
+	c, key := rd.sheet.wb.shared, partKey(name)
+	overBudget := fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, rd.sheet.wb.maxPart)
+	c.imageMu.Lock()
+	img := c.images[key]
+	if img == nil {
+		n := pkg.Inflation(name)
+		if n > c.imageLeft {
+			c.imageMu.Unlock()
+			return nil, fmt.Errorf("%w: the workbook's pictures decompress past %d bytes", ErrTooLarge, rd.sheet.wb.maxPart)
+		}
+		c.imageLeft -= n
+		if c.images == nil {
+			c.images = map[string]*sharedImage{}
+		}
+		img = &sharedImage{first: rd.sheet}
+		c.images[key] = img
+	}
+	kept := img.data
+	c.imageMu.Unlock()
+	if kept != nil {
+		if int64(len(kept)) > rd.budget {
+			return nil, overBudget
+		}
+		rd.budget -= int64(len(kept))
+		return kept, nil
+	}
+	b, err := rd.readPart(pkg, name)
+	if err != nil {
+		if errors.Is(err, ErrTooLarge) {
+			err = overBudget
+		}
+		return nil, err
+	}
+	if img.first != rd.sheet {
+		c.imageMu.Lock()
+		if img.data == nil {
+			img.data = b
+		}
+		b = img.data
+		c.imageMu.Unlock()
+	}
+	return b, nil
+}
+
+// readPart reads an image part, within the budget.
+func (rd *drawingReader) readPart(pkg *opc.Reader, name string) ([]byte, error) {
 	rc, err := pkg.Open(name)
 	if err != nil {
 		return nil, partErr("part", err)
@@ -368,11 +414,11 @@ type mediaPart struct {
 // AddImage places a PNG or JPEG picture on the sheet. ContentType may be
 // left empty: it is taken from the data. A one-cell or absolute anchor
 // with Width and Height 0 shows the image at its pixel size at 96 dpi;
-// if only one of them is 0, it follows the image's aspect ratio. Name
+// if only one of them is 0, it follows the image's aspect ratio. A picture
+// with a two-cell anchor moves with its cells and keeps its size when they
+// are resized. Name
 // defaults to "Picture N". The data is copied; pictures with the same
 // data share one part of the file.
-//
-// Experimental: new in 0.3.
 func (s *SheetWriter) AddImage(img Image) error {
 	if s.w.closed {
 		return ErrClosed
@@ -382,7 +428,7 @@ func (s *SheetWriter) AddImage(img Image) error {
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
 	if err != nil {
-		return fmt.Errorf("xlsx: image: %v", err)
+		return fmt.Errorf("xlsx: image: %w", err)
 	}
 	ct := "image/" + format
 	if format != "png" && format != "jpeg" {

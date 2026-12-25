@@ -205,12 +205,19 @@ type List struct {
 	stopAuto  func()
 
 	byNode bool // a Tree's rows: a move reaches them through Refresh
+	// parentHook returns the row of the node that row i is in (Tree), or
+	// -1. Nil where rows hold no rows.
+	parentHook func(i int) int
 
 	// clickRow is the row of the press being handled, or -1: OnSelect
 	// may move or remove it before the press clicks or activates it.
 	clickRow int
 	// clickLost is how many rows SetCount took away on balance since.
 	clickLost int
+	// accPointed says that the arrow keys of the widget that keeps the
+	// keyboard from the list moved its highlight: a screen reader's focus
+	// is on that row then (accListKeyer).
+	accPointed bool
 }
 
 // NewList returns a list of n rows labeled by label.
@@ -358,6 +365,9 @@ func (l *List) Refresh() {
 			l.focusRow = i
 		}
 		delete(l.rows, i)
+		if i < l.count {
+			l.root.heir(w, l.self)
+		}
 		l.spare = append(l.spare, w)
 	}
 	l.Relayout()
@@ -416,11 +426,13 @@ func (l *List) Selected() []int {
 
 // SelectedIndex returns the first selected row, or -1.
 func (l *List) SelectedIndex() int {
-	s := l.Selected()
-	if len(s) == 0 {
-		return -1
+	first := -1
+	for i := range l.selected {
+		if first < 0 || i < first {
+			first = i
+		}
 	}
-	return s[0]
+	return first
 }
 
 // IsSelected reports whether row i is selected.
@@ -439,10 +451,42 @@ func (l *List) Select(i int) {
 	l.Invalidate()
 }
 
+// SetSelected selects the rows in rows and no others, without calling
+// OnSelect: Select for several rows, to put a selection back after the
+// app sorted or reloaded them, say. The cursor and the anchor of a Shift
+// range go to the first one selected, which is scrolled into view, so
+// give the row the cursor belongs on first. Rows outside the list and
+// section headers are passed over, and a list without Multi takes only
+// the first. No rows clears the selection.
+//
+// Experimental: new in 0.7.
+func (l *List) SetSelected(rows []int) {
+	clear(l.selected)
+	first := -1
+	for _, i := range rows {
+		if i < 0 || i >= l.count || l.IsSectionHeader(i) {
+			continue
+		}
+		l.selected[i] = true
+		if first < 0 {
+			first = i
+		}
+		if !l.Multi {
+			break
+		}
+	}
+	if first >= 0 {
+		l.cursor, l.anchor = first, first
+		l.ScrollToRow(first)
+	}
+	l.Invalidate()
+}
+
 // ScrollToRow scrolls the least distance that shows row i completely, and stops any
 // scroll animation in progress. It does not select the row. A row
 // taller than the list shows its top. The offset is clamped to the
-// content.
+// content. In a list with section headers the row is shown clear of the
+// header pinned at the top.
 //
 // In a variable-height list the row is measured on the way, so it
 // lands where asked even when its height was only estimated.
@@ -452,7 +496,8 @@ func (l *List) ScrollToRow(i int) {
 		return
 	}
 	h := l.rowH()
-	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
+	above := l.pinnedAbove(i)
+	l.s.reveal(gfx.Rect{Y: float64(i)*h - above, W: 1, H: h + above})
 	l.syncRows()
 }
 
@@ -551,6 +596,7 @@ func (l *List) syncRows() {
 				focusRow = i
 			}
 			delete(l.rows, i)
+			r.heir(w, l.self)
 			l.spare = append(l.spare, w)
 		}
 	}
@@ -711,7 +757,11 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 func (l *List) PaintOver(p *Painter) {
 	l.paintSticky(p)
 	l.paintDrop(p)
-	if l.dragging {
+	// No line where the drop would do nothing: inside a moved folder.
+	if l.dragging && !l.intoItself(l.dragGap, func(i int) bool {
+		// The rows that move (moved), without listing them.
+		return i == l.pressRow || l.selected[l.pressRow] && l.selected[i]
+	}) {
 		t := p.Theme
 		y := l.rowTop(l.dragGap) - l.s.off.Y
 		y = clamp(y, 1, l.rect.H-1)
@@ -815,13 +865,15 @@ func (l *List) Event(e Event) bool {
 				l.pressRow, l.dnd.pressX = i, e.Pos.X
 			}
 			// A press on a row of a multiple selection may start a drag
-			// of all of them, so it picks only on release.
-			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+			// of all of them, so it picks only on release, also with Ctrl
+			// (Command on macOS), which would take the row out.
+			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && !e.Mods.Has(window.ModShift)
+			l.dnd.deferred = deferPick && e.Button == window.ButtonLeft
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
 				l.clickRow, l.clickLost = i, 0
-				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
+				l.pick(i, e.Mods, e.Mods.Has(window.ModPrimary))
 				// OnSelect may have moved or removed the row (#324).
 				i, l.clickRow = l.clickRow, -1
 				if i < 0 || i >= l.count || l.clickLost > 0 {
@@ -853,8 +905,8 @@ func (l *List) Event(e Event) bool {
 		case PointerUp:
 			if l.dragging {
 				l.finishDrag(true)
-			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|ModCommand) == 0 {
-				l.pick(l.pressRow, 0, false)
+			} else if l.pressRow >= 0 && l.dnd.deferred && l.selected[l.pressRow] {
+				l.pick(l.pressRow, l.pressMods, l.pressMods.Has(window.ModPrimary))
 			}
 			l.pressRow = -1
 			return true
@@ -869,6 +921,7 @@ func (l *List) Event(e Event) bool {
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 		if l.dragging && e.Key == window.KeyEscape {
 			l.finishDrag(false)
+			l.pressRow = -1 // further motion with the button down must not restart the drag
 			return true
 		}
 		if l.Reorderable && m == window.ModAlt && (e.Key == window.KeyUp || e.Key == window.KeyDown) {
@@ -893,13 +946,13 @@ func (l *List) Event(e Event) bool {
 		case window.KeyEnd:
 			next = l.count - 1
 		case window.KeySpace:
-			if l.Multi && m.Has(ModCommand) {
+			if l.Multi && m.Has(window.ModPrimary) {
 				l.pick(l.cursor, 0, true)
 				return true
 			}
 			return false
 		case window.KeyA:
-			if l.Multi && m == ModCommand {
+			if l.Multi && m == window.ModPrimary {
 				for k := 0; k < l.count; k++ {
 					if !l.IsSectionHeader(k) {
 						l.selected[k] = true
@@ -936,7 +989,7 @@ func (l *List) Event(e Event) bool {
 				return true // nothing but headers
 			}
 		}
-		if m.Has(ModCommand) && l.Multi {
+		if m.Has(window.ModPrimary) && l.Multi {
 			l.cursor = next // move the cursor without selecting
 			l.ScrollToRow(next)
 			l.Invalidate()
@@ -962,7 +1015,7 @@ func (l *List) moved(i int) []int {
 // dragTo follows the pointer during a reorder drag.
 func (l *List) dragTo(pos gfx.Point) {
 	if !l.dragging {
-		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < 5 {
+		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < l.Root().slop() {
 			return
 		}
 		l.dragging = true
@@ -1037,12 +1090,38 @@ func (l *List) moveSelection(down bool) {
 	}
 	to := rows[0] - 1
 	if down {
-		to = rows[len(rows)-1] + 2
+		end := rows[len(rows)-1] + 1
+		for end < l.count && l.intoItself(end, movingRows(rows)) {
+			end++ // past what is in an open folder, which moves along
+		}
+		to = end + 1
 	}
 	if to < 0 || to > l.count {
 		return
 	}
 	l.move(rows, to)
+}
+
+// intoItself reports whether the gap before row at, or row at itself, is
+// inside a Tree's node that is being moved: under a row moving reports.
+func (l *List) intoItself(at int, moving func(int) bool) bool {
+	if l.parentHook == nil || at >= l.count {
+		return false
+	}
+	for p := l.parentHook(at); p >= 0; p = l.parentHook(p) {
+		if moving(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// movingRows is intoItself's moving for rows, which are sorted.
+func movingRows(rows []int) func(int) bool {
+	return func(i int) bool {
+		_, ok := slices.BinarySearch(rows, i)
+		return ok
+	}
 }
 
 // activate calls the activate hook and OnActivate for row i and
@@ -1067,6 +1146,9 @@ func (l *List) activate(i int) bool {
 func (l *List) move(rows []int, to int) {
 	if len(rows) == 0 {
 		return
+	}
+	if l.intoItself(to, movingRows(rows)) {
+		return // a folder does not go into itself
 	}
 	// A gap inside or at the edges of a contiguous block moves nothing.
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {

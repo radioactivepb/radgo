@@ -112,6 +112,8 @@ func FuzzReadSpreadsheet(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(styled.Bytes())
+	f.Add(flatStyled(xmlColumns(3, "red"),
+		xmlRows(1, textCell, blanks("blue", maxSheetCols))+xmlRows(9, blanks("", 5))+xmlRows(maxSheetRows, blanks("green", 2))))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ss, err := ReadSpreadsheet(bytes.NewReader(data), int64(len(data)), &Options{MaxPartSize: 1 << 20})
 		if err != nil {

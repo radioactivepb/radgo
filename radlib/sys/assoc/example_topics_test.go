@@ -44,7 +44,7 @@ func ExampleReceiver() {
 // Undo Register when the program is uninstalled.
 func ExampleUnregister() {
 	app := assoc.App{ID: "org.example.App", Name: "Example"}
-	if err := assoc.Unregister(app); err != nil {
+	if err := assoc.Unregister(context.Background(), app); err != nil {
 		log.Print(err)
 	}
 }

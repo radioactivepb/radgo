@@ -182,6 +182,7 @@ func (l *List) remapRows(shift func(int) int, gone func(int) bool) {
 		j := shift(i)
 		if j != i && l.Row != nil {
 			if nw := l.Row(j, w); nw != w {
+				l.root.heir(w, l.self)
 				l.spare = append(l.spare, w)
 				w = nw
 			}
@@ -258,6 +259,7 @@ func (l *List) RefreshRow(i int) {
 	}
 	if w, ok := l.rows[i]; ok && l.Row != nil {
 		if nw := l.Row(i, w); nw != w {
+			l.root.heir(w, l.self)
 			l.rows[i] = nw
 			l.spare = append(l.spare, w)
 		}
@@ -599,6 +601,7 @@ func (l *List) placeVarRows() {
 				focusRow = i
 			}
 			delete(l.rows, i)
+			r.heir(w, l.self)
 			l.spare = append(l.spare, w)
 		}
 	}
@@ -640,11 +643,12 @@ func (l *List) scrollToVar(i int) {
 		est := l.estH()
 		top, h := v.top(i, est), v.height(i, est)
 		y := l.s.off.Y
+		above := l.pinnedAbove(i) // kept clear for the pinned header
 		switch {
-		case top < y:
-			y = top
+		case top-above < y:
+			y = top - above
 		case top+h > y+l.s.view.H:
-			y = min(top, top+h-l.s.view.H)
+			y = min(top-above, top+h-l.s.view.H)
 		case k > 0:
 			return // shown
 		}

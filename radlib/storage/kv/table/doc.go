@@ -61,9 +61,13 @@
 // transaction, so a commit stores the record and its entries together, a
 // rollback or crash drops both, and kv's commit makes this hold across power
 // loss. The entries of a record are always computed from the record as the
-// codec decodes it, so a codec that does not round-trip a field exactly
-// (CBOR times, JSON floats) cannot leave a stale entry behind. Index
+// codec decodes it, so a codec that does not round-trip a field exactly (the
+// name of a time's zone, say) cannot leave a stale entry behind. Index
 // functions must be pure. Check verifies a collection.
+//
+// An index function sees a time.Time as the codec returns it, with CBOR in
+// the offset from UTC that it was put with. One whose result depends on the
+// zone, such as the day of a time, should choose it: t.UTC() or t.In(loc).
 //
 // # Schema changes
 //
@@ -77,10 +81,32 @@
 // violate leaves the file as it was. A file written by a schema with more
 // migrations fails with ErrNewerSchema.
 //
+// # Records that no longer decode
+//
+// A record that the codec cannot read, say after the type of a field was
+// changed without a migration, makes the reads that reach it fail, and Put
+// over it and Delete of it too, as its index entries are not known. New fails
+// when it has to build an index or run a migration. The way out is one more
+// Migration, which converts the record, or returns nil to drop it, and
+// returns every other record as it is. All indexes are built anew then. Like
+// every migration it has to stay in the list.
+//
+// Open each collection once for a DB. A second New with other indexes changes
+// the file, and a Collection from before then writes and reads indexes that are
+// not there any more.
+//
 // # Status
 //
-// Experimental: new in 0.3.0; the API may change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked with random operations against a Go map, and with a writer process
+// that is killed again and again, also while it builds indexes and migrates
+// records, and on a small disk that gets full (TestTableKill): on Linux, with
+// tmpfs, ext4 and XFS. A real power cut was not tried; kv's own tests simulate
+// them.
+//
 // The bucket layout is: 'r'+key for records, 'i'+id+value for index
-// entries and 'm'... for the schema's own records; it is documented here
-// for tools, not as a promise.
+// entries and 'm'... for the schema's own records. Later versions read what this
+// one writes; tools should not build on more than that.
 package table

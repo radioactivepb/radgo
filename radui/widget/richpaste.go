@@ -6,6 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/radlib/doc/markdown"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
@@ -16,7 +17,7 @@ import (
 // what came in: pasteMarkdown checks addresses and raw HTML afterwards.
 
 // cleanPaste returns HTML a word processor put on the clipboard as plain
-// elements: b, i, del, code, a, lists and checkboxes. Other HTML is
+// elements: b, i, del, code, pre, a, lists and checkboxes. Other HTML is
 // returned as it is.
 func cleanPaste(doc *html.Node) *html.Node {
 	if doc.Find(pasteStyled) == nil {
@@ -71,6 +72,9 @@ type pasteStyle struct {
 	mono    bool       // in a typewriter font
 	filler  bool       // blanks here only fill space
 	heading bool       // in a heading, bold without saying so
+	// keepSpace and keepLines are CSS's white-space: spaces and line
+	// breaks in the text show as they are.
+	keepSpace, keepLines bool
 }
 
 // pasteLeaf is a piece of inline content: text, a line break, a picture
@@ -211,6 +215,7 @@ type pasteOwn struct {
 	drop      bool   // hidden, or a comment on the text
 	pageBreak bool   // a page break
 	list      string // Word's mso-list
+	code      bool   // code: see pasteFlow.code
 }
 
 // styled returns the format inside n, an element where st holds outside.
@@ -220,7 +225,7 @@ func (st pasteStyle) styled(n *html.Node) (pasteStyle, pasteOwn) {
 		st.mono = false
 	}
 	var own pasteOwn
-	strike := false
+	strike, monoBlock := false, false
 	switch n.Data {
 	case "b", "strong":
 		st.f |= FormatBold
@@ -278,6 +283,19 @@ func (st pasteStyle) styled(n *html.Node) (pasteStyle, pasteOwn) {
 				case "font-family":
 					if !block {
 						st.mono = isMono(val)
+					} else {
+						// Editors end their list of fonts with the generic one.
+						last := val[strings.LastIndexByte(val, ',')+1:]
+						monoBlock = isMono(val) || strings.EqualFold(strings.Trim(last, ` "'`), "monospace")
+					}
+				case "white-space", "white-space-collapse":
+					switch v, _, _ := strings.Cut(low, " "); v {
+					case "pre", "pre-wrap", "break-spaces", "preserve":
+						st.keepSpace, st.keepLines = true, true
+					case "pre-line", "preserve-breaks":
+						st.keepSpace, st.keepLines = false, true
+					case "normal", "nowrap", "collapse":
+						st.keepSpace, st.keepLines = false, false
 					}
 				case "display":
 					own.drop = own.drop || low == "none"
@@ -299,6 +317,7 @@ func (st pasteStyle) styled(n *html.Node) (pasteStyle, pasteOwn) {
 	if strike {
 		st.f |= FormatStrikethrough
 	}
+	own.code = monoBlock && st.keepSpace && (n.Data == "div" || n.Data == "p")
 	return st, own
 }
 
@@ -319,9 +338,22 @@ func (fl *pasteFlow) text(s string, st pasteStyle) {
 // node adds n, whose parent has the format st, to fl.
 func (fl *pasteFlow) node(n *html.Node, st pasteStyle) {
 	if n.Type == html.TextNode {
-		if st.filler && pasteBlank(n.Data) {
+		switch {
+		case st.filler && pasteBlank(n.Data):
 			fl.text(" ", st)
-		} else {
+		case st.keepLines && strings.Contains(n.Data, "\n"):
+			br := st
+			br.f &^= FormatCode
+			br.mono = false
+			for i, line := range strings.Split(n.Data, "\n") {
+				if i > 0 {
+					fl.add(pasteElement("br"), br)
+				}
+				if line != "" {
+					fl.text(line, st)
+				}
+			}
+		default:
 			fl.text(n.Data, st)
 		}
 		return
@@ -385,6 +417,10 @@ func (fl *pasteFlow) node(n *html.Node, st pasteStyle) {
 // block adds the block element n, whose content has the format st.
 func (fl *pasteFlow) block(n *html.Node, st pasteStyle, own pasteOwn) {
 	fl.flush()
+	if own.code {
+		fl.code(n)
+		return
+	}
 	switch n.Data {
 	case "pre", "listing", "xmp", "plaintext", "hr":
 		fl.lists = nil
@@ -452,6 +488,55 @@ func (fl *pasteFlow) block(n *html.Node, st pasteStyle, own pasteOwn) {
 		fl.children(n, st)
 		fl.flush()
 	}
+}
+
+// code adds n, a block in a typewriter font that keeps its white space,
+// as code editors copy code: a code block, or code in the line when it is
+// one line.
+func (fl *pasteFlow) code(n *html.Node) {
+	pre := pasteElement("pre")
+	for n.FirstChild != nil {
+		ch := n.FirstChild
+		n.RemoveChild(ch)
+		pre.AppendChild(ch)
+	}
+	// Visual Studio Code writes the spaces as no-break ones on Windows,
+	// which no compiler reads.
+	for d := pre.FirstChild; d != nil; {
+		if d.Type == html.TextNode {
+			d.Data = strings.ReplaceAll(d.Data, "\u00a0", " ")
+		}
+		if d.FirstChild != nil {
+			d = d.FirstChild
+			continue
+		}
+		for d != pre && d.NextSibling == nil {
+			d = d.Parent
+		}
+		if d == pre {
+			break
+		}
+		d = d.NextSibling
+	}
+	// Its lines, read the way the whole paste will be.
+	md, err := markdown.FromHTMLNode(pre, nil)
+	if err != nil {
+		return
+	}
+	doc, _, _ := parseNotes(string(md), &markdown.GFM)
+	c := doc.FirstChild
+	if c == nil || c.Kind != markdown.CodeBlock {
+		return
+	}
+	if line := strings.TrimRight(c.Literal, "\n"); !strings.Contains(line, "\n") {
+		fl.text(line, pasteStyle{f: FormatCode})
+		if !fl.inline {
+			fl.flush()
+		}
+		return
+	}
+	fl.lists = nil
+	fl.dst.AppendChild(pre)
 }
 
 // into fills shell with n's content and puts it at parent's end, unless
@@ -815,12 +900,37 @@ func (fl *pasteFlow) flush() {
 		}
 		i--
 	}
+	keepIndents(ls)
 	dst := fl.dst
 	if !fl.inline && dst.LastChild != nil {
 		dst = pasteElement("div") // apart from what stands before it
 		fl.dst.AppendChild(dst)
 	}
 	fl.doc.group(dst, ls, 0)
+}
+
+// keepIndents writes the spaces that start a line, where white space is
+// kept, as no-break spaces: the only ones Markdown keeps there. Code
+// keeps its own.
+func keepIndents(ls []pasteLeaf) {
+	start := true
+	for i := range ls {
+		l := &ls[i]
+		switch {
+		case l.n.IsHTML("br"):
+			start = true
+		case !start:
+		case l.n.Type != html.TextNode || l.st.f&FormatCode != 0:
+			start = false
+		case l.st.keepSpace:
+			rest := strings.TrimLeft(l.n.Data, " \t")
+			indent := l.n.Data[:len(l.n.Data)-len(rest)]
+			indent = strings.ReplaceAll(strings.ReplaceAll(indent, "\t", "    "), " ", "\u00a0")
+			l.n.Data, start = indent+rest, rest == ""
+		default:
+			start = pasteBlank(l.n.Data)
+		}
+	}
 }
 
 // The elements group makes; a link and code have their own.

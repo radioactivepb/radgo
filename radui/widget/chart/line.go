@@ -70,6 +70,7 @@ type LineChart struct {
 
 	series  []*Series
 	cancels []func() // series watchers, while attached
+	unhook  func()   // drops the unwatching at the window's close
 	xAxis   Axis
 	yAxis   Axis
 	area    bool
@@ -217,6 +218,16 @@ func (c *LineChart) Attached() {
 	for _, s := range c.series {
 		c.cancels = append(c.cancels, c.watch(s))
 	}
+	c.unhookClose()
+	// A closed window's widgets are not detached.
+	c.unhook = c.Root().AfterClose(c.unwatch)
+}
+
+func (c *LineChart) unhookClose() {
+	if c.unhook != nil {
+		c.unhook()
+		c.unhook = nil
+	}
 }
 
 // Detached stops watching the series, so a series that outlives the
@@ -224,6 +235,7 @@ func (c *LineChart) Attached() {
 //
 // Experimental: new in 0.3.
 func (c *LineChart) Detached() {
+	c.unhookClose()
 	c.unwatch()
 	c.dropHover()
 }

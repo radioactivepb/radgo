@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/intl/po"
 
 Package po reads and writes GNU gettext catalogs: PO files, the text format translators and platforms such as Weblate work in, and the compiled MO files, and loads them into intl/message catalogs.
 
-ReadPO keeps everything a PO file holds: translator, extracted and reference comments, flags (fuzzy, c\-format, ...), the previous msgid of fuzzy entries, contexts (msgctxt), plural forms and obsolete ("\#\~") entries, so WritePO can write it back. ReadMO and WriteMO read and write the binary form (WriteMO leaves out fuzzy and untranslated entries, as msgfmt does). Both readers take untrusted input: sizes and item counts are bounded by Options, MO table offsets are checked, and Plural\-Forms expressions by MaxPluralExprLength and a nesting limit.
+ReadPO keeps everything a PO file holds: translator, extracted and reference comments, flags (fuzzy, c\-format, ...), the previous msgid of fuzzy entries, contexts (msgctxt), plural forms and obsolete ("\#\~") entries, so WritePO can write it back. ReadMO and WriteMO read and write the binary form (WriteMO leaves out fuzzy and untranslated entries and the header's creation date, as msgfmt does). Both readers take untrusted input: sizes and item counts are bounded by Options, MO table offsets are checked, and Plural\-Forms expressions by MaxPluralExprLength and a nesting limit.
 
 ```
 f, err := po.ReadPO(r, nil)
@@ -25,7 +25,9 @@ Only UTF\-8 files are read (most PO files today); a file whose header names anot
 
 ### Status
 
-Experimental: MO files written here were read back with Python's gettext module, MO files from an independent packer (testdata/mkmo.py, with and without a hash table, both byte orders) are read, and Plural\-Forms evaluation matches Python's gettext.c2py on 19 expressions (testdata/ref.py: the rules in the gettext manual and a few unusual ones) for 308 counts. Files have not been checked against GNU msgfmt, msgmerge or Weblate output yet.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+Checked against GNU gettext 0.21 on the 1,801 PO and POT files of the gettext, GLib and GTK sources. ReadPO reads every one msgfmt accepts. WriteMO gives the bytes of msgfmt \-\-no\-hash for the 1,788 without system\-dependent strings that msgfmt compiles to a file, and glibc's gettext finds every message and plural form in the files it writes. WritePO rewrites msgcat's layout byte for byte for 1,736 of them; in the others a few long lines wrap elsewhere, or a control character is escaped that msgcat writes raw. Files that Weblate or other tools wrote have not been compared.
 
 <details><summary>Example</summary>
 <p>
@@ -176,8 +178,10 @@ var (
     // plural categories (see Messages).
     ErrPluralMismatch = errors.New("po: plural forms do not fit the locale's plural rules")
     // ErrUnsupported is returned, wrapped, for a file in a charset other
-    // than UTF-8 (or its subset ASCII). It matches errors.ErrUnsupported.
-    ErrUnsupported = errs.Unsupported("po: unsupported charset")
+    // than UTF-8 (or its subset ASCII), and by WriteMO for a message that
+    // needs an MO system-dependent string. It matches
+    // errors.ErrUnsupported.
+    ErrUnsupported = errs.Unsupported("po: unsupported")
     // ErrDuplicate is returned, wrapped, by WriteMO when two entries have
     // the same context and msgid.
     ErrDuplicate = errors.New("po: duplicate message")
@@ -276,7 +280,11 @@ type File struct {
 func ReadMO(r io.Reader, o *Options) (*File, error)
 ```
 
-ReadMO reads a GNU MO file, little\- or big\-endian, revision 0 or 1 (the system\-dependent strings of revision 1 are not read). Entries come in the file's order (sorted by key); the entry with an empty key is the Header. MO files carry no comments, flags or untranslated entries. Every table offset and length is checked against the input; strings may be shared between entries, but their lengths together are bounded by Options.MaxSize. Errors wrap ErrFormat, ErrTooLarge or ErrUnsupported, or come from r.
+ReadMO reads a GNU MO file, little\- or big\-endian, major revision 0 or 1. Entries come in the file's order (sorted by key); the entry with an empty key is the Header. MO files carry no comments, flags or untranslated entries.
+
+The system\-dependent strings of minor revision 1, which msgfmt writes for c\-format messages that use the \<inttypes.h\> macros or glibc's "I" flag, follow the others. They are read as msgunfmt reads them: in the PO file's own form ("%\<PRIu64\>", "%Id"), with the flag "c\-format".
+
+Every table offset and length is checked against the input; strings may be shared between entries, but their lengths together are bounded by Options.MaxSize. Errors wrap ErrFormat, ErrTooLarge or ErrUnsupported, or come from r.
 
 <a name="ReadPO"></a>
 ### func ReadPO
@@ -285,7 +293,7 @@ ReadMO reads a GNU MO file, little\- or big\-endian, revision 0 or 1 (the system
 func ReadPO(r io.Reader, o *Options) (*File, error)
 ```
 
-ReadPO reads a PO file. It must be UTF\-8 (a header naming another charset is an error wrapping ErrUnsupported); a byte order mark and CRLF line ends are accepted. Each string must be on its own line: two strings on one line (msgid "a" "b"), which GNU gettext accepts, are a syntax error. Errors are a \*SyntaxError, or wrap ErrTooLarge or ErrUnsupported, or come from r.
+ReadPO reads a PO file. It must be UTF\-8 (a header naming another charset is an error wrapping ErrUnsupported); a byte order mark and CRLF line ends are accepted. As in GNU gettext, a string may be given in several pieces, on one line or on several, and may start on the line after its keyword. Each keyword must start a line, and the "domain" directive is not read. Duplicate entries are kept (WriteMO refuses them), and nothing is checked against format flags, as msgfmt \-c would. Errors are a \*SyntaxError, or wrap ErrTooLarge or ErrUnsupported, or come from r.
 
 <a name="File.AddTo"></a>
 ### func (\*File) AddTo
@@ -327,7 +335,7 @@ A plural entry becomes \{count, plural, ...\} with one case per CLDR category of
 func (f *File) PluralForms() (*PluralForms, error)
 ```
 
-PluralForms parses the header's Plural\-Forms field. A file without one gets gettext's default, "nplurals=2; plural=(n \!= 1);".
+PluralForms parses the header's Plural\-Forms field. A file without one, or whose field names neither nplurals nor plural (such as "2"), gets gettext's default, "nplurals=2; plural=(n \!= 1);".
 
 <a name="File.WriteMO"></a>
 ### func (\*File) WriteMO
@@ -336,7 +344,11 @@ PluralForms parses the header's Plural\-Forms field. A file without one gets get
 func (f *File) WriteMO(w io.Writer) error
 ```
 
-WriteMO writes f as a little\-endian GNU MO file (revision 0, no hash table), as msgfmt does by default: the header and every translated entry, leaving out fuzzy, obsolete and untranslated ones (an entry is untranslated when Translated reports false). Two entries with the same context and msgid are an error wrapping ErrDuplicate; so is a string that cannot be stored (a msgid with NUL, or a file over 4 GiB).
+WriteMO writes f as a little\-endian GNU MO file (revision 0, no hash table), the bytes msgfmt \-\-no\-hash writes for the same catalog: the header without its POT\-Creation\-Date field, so that the file does not change with the date it was made, and every translated entry, leaving out fuzzy, obsolete and untranslated ones (an entry is untranslated when Translated reports false).
+
+System\-dependent strings are not written. A c\-format entry that uses an \<inttypes.h\> macro ("%\<PRIu64\>") is an error wrapping ErrUnsupported, since a program would not find it; msgfmt compiles such a file. glibc's "I" flag ("%Id") is stored as written, which glibc reads and other C libraries may not.
+
+Two entries with the same context and msgid are an error wrapping ErrDuplicate. A msgid with a NUL, a context with a NUL or "\\x04" and a file over 4 GiB (wrapping ErrTooLarge) are errors too.
 
 <details><summary>Example</summary>
 <p>
@@ -404,7 +416,7 @@ in the mo file: 1 Quit de
 func (f *File) WritePO(w io.Writer) error
 ```
 
-WritePO writes f as a PO file: the header (when it is not zero), then each entry, separated by blank lines. Long strings and strings with inner newlines are split over several lines as GNU gettext's tools do, at 79 columns and after each "\\n". An entry with IDPlural (or more than one Str) is written with msgid\_plural and msgstr[N]; one without Str gets an empty msgstr.
+WritePO writes f as a PO file: the header (when it is not zero), then each entry, separated by blank lines. Long strings and strings with inner newlines are split over several lines as GNU gettext's tools split them: after each "\\n", and, unless the entry is flagged "no\-wrap", at UAX \#14 break opportunities to stay within 79 columns, East Asian wide characters counting two. Where gettext 0.21 departs from today's UAX \#14, WritePO follows gettext: it also breaks between ".", ",", ":" or ";" and a letter, and not between a quotation mark and an opening bracket. An entry with IDPlural (or more than one Str) is written with msgid\_plural and msgstr[N]; one without Str gets an empty msgstr.
 
 <a name="LoadOptions"></a>
 ## type LoadOptions
@@ -471,7 +483,7 @@ type PluralForms struct {
 func ParsePluralForms(s string) (*PluralForms, error)
 ```
 
-ParsePluralForms parses a Plural\-Forms header value such as "nplurals=3; plural=(n%10==1 && n%100\!=11 ? 0 : n \!= 0 ? 1 : 2);". The expression is GNU gettext's C subset: the variable n, decimal constants, parentheses, \! (unary), \* / %, \+ \-, \< \> \<= \>=, == \!=, &&, || and ?:, with C precedence. An invalid header returns an error wrapping ErrPluralForms.
+ParsePluralForms parses a Plural\-Forms header value such as "nplurals=3; plural=(n%10==1 && n%100\!=11 ? 0 : n \!= 0 ? 1 : 2);". The expression is GNU gettext's C subset: the variable n, decimal constants, parentheses, \! (unary), \* / %, \+ \-, \< \> \<= \>=, == \!=, &&, || and ?:, with C precedence. What follows once both nplurals and plural have been read is ignored, as gettext ignores it (real headers end in a stray "\\n" written out as two characters). An invalid header returns an error wrapping ErrPluralForms.
 
 <details><summary>Example</summary>
 <p>

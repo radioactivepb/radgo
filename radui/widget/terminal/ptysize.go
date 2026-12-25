@@ -50,7 +50,6 @@ import (
 type ptySizer struct {
 	given    pty.Winsize // what the pty was last given
 	awaiting bool        // the grid takes given when the program draws again
-	since    time.Time   // when given was given
 	gen      uint64      // numbers the waits, for their timers
 	silent   bool        // the program let the last wait time out
 	editing  bool        // the shell was editing when last looked at
@@ -243,16 +242,8 @@ func (v *View) holdSize() bool {
 		z.silent = false
 	}
 	if z.awaiting {
-		if time.Since(z.since) < z.wait() {
-			return true // the newest size is given when this one is taken
-		}
-		// Its timer was lost with the window it ran in.
-		if v.sizeDrawnEmpty() {
-			return v.c.want != [2]int{v.c.cols, v.c.rows} && v.holdSize()
-		}
-		z.silent = true
+		return true // the newest size is given when this one is taken, or at the end of the wait
 	}
-	z.awaiting = false
 	// The screen forgets a size still waiting only when no other one is
 	// given: ResizeAtRedraw follows the edited line from the last to the
 	// next, and a line editor may be in the middle of drawing it.
@@ -278,22 +269,52 @@ func (v *View) holdSize() bool {
 	z.given = ws
 	v.ptyF.SetSize(ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
-	z.awaiting, z.since = true, time.Now()
-	v.sizeTimer(z.wait())
+	z.awaiting = true
+	v.sizeTimer()
 	hold = true
 	return true
 }
 
-// sizeTimer ends the wait after d if the program has not drawn again
-// by then: the grid takes the size anyway.
-func (v *View) sizeTimer(d time.Duration) {
+// afterRunning calls f in a goroutine of its own after d, as time.AfterFunc
+// does, but without the time in which this program itself stood still: on a
+// machine that is overloaded, or was suspended, or while it was stopped. What a
+// shell has answered in that time is still to be read then, and a plain timer
+// would be faster. It counts steps, and one that ends late does not count. Of
+// those there are at most as many as there are others, so f is called also on
+// a machine where every one is late.
+func afterRunning(d time.Duration, f func()) {
+	const step = 50 * time.Millisecond
+	left := int((d + step - 1) / step)
+	late := left
+	var next func()
+	next = func() {
+		start := time.Now()
+		time.AfterFunc(step, func() {
+			if time.Since(start) > 2*step && late > 0 {
+				late--
+			} else {
+				left--
+			}
+			if left <= 0 {
+				f()
+				return
+			}
+			next()
+		})
+	}
+	next()
+}
+
+// sizeTimer ends the wait for the program if it has not drawn again by then:
+// the grid takes the size anyway.
+func (v *View) sizeTimer() {
 	z := &v.sz
 	z.gen++
 	gen, r := z.gen, v.c.root()
 	if r == nil {
 		return
 	}
-	time.AfterFunc(d, func() {
+	afterRunning(z.wait(), func() {
 		r.Post(func() {
 			if z.awaiting && z.gen == gen {
 				v.sizeUnanswered()
@@ -319,7 +340,7 @@ func (v *View) settleTimer() {
 		v.c.scr.SettleRedraw()
 		return
 	}
-	time.AfterFunc(drawWait, func() {
+	afterRunning(drawWait, func() {
 		r.Post(func() {
 			if z.draws == n {
 				z.settled = n
@@ -411,8 +432,8 @@ func (v *View) sizeDrawnEmpty() bool {
 }
 
 // sizeAttached is called when the View is put in a window: a wait begun
-// in another window (a docked View made a floating one, or back) is
-// timed in this one, because the first window may no longer run what
+// in another window (a docked View made a floating one, or back) starts
+// again in this one, because the first window may no longer run what
 // was posted to it.
 func (v *View) sizeAttached() {
 	v.c.scr.RepaintDone() // its timer may have been lost too
@@ -422,8 +443,8 @@ func (v *View) sizeAttached() {
 	if v.sz.settling {
 		v.sizeSettles()
 	}
-	if z := &v.sz; z.awaiting {
-		v.sizeTimer(max(z.wait()-time.Since(z.since), 0))
+	if v.sz.awaiting {
+		v.sizeTimer()
 	}
 }
 

@@ -91,6 +91,7 @@ func (cw *cocoaWindow) place(o PopupOptions) {
 }
 
 func (cw *cocoaWindow) reposition(o PopupOptions) bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.parent == nil {
 		return false
 	}

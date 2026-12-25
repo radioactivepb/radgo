@@ -29,8 +29,8 @@ import (
 //     acts as the pointer goes down, so there the press waits until the
 //     finger is known not to scroll: until it lifts (a tap) or drags.
 //     Widgets that act only on the release (releaseActs) get it at once
-//     and show it; those radui does not know to act on the press
-//     (pressActs) get it once the finger rests for touchPressDelay.
+//     and show it; those not known to act on the press (pressActs), an
+//     app's own too, get it once the finger rests for touchPressDelay.
 
 const (
 	touchSlop     = 10                     // logical pixels a finger moves before it pans
@@ -234,7 +234,6 @@ func (*Chip) actsOnRelease()           {}
 func (*Breadcrumb) actsOnRelease()     {}
 func (*Calendar) actsOnRelease()       {}
 func (*expanderHeader) actsOnRelease() {}
-func (*navRow) actsOnRelease()         {}
 
 // holdsPress reports whether a finger's press on w is held back: it is
 // on or in something that scrolls, and on nothing that waits for the
@@ -254,13 +253,12 @@ func holdsPress(w Widget) bool {
 // pressActs is implemented by radui's widgets that select or change
 // something as the press arrives: a finger resting on one before it
 // swipes must not.
-type pressActs interface{ actsOnPress() }
+type pressActs interface{ actsOnPress() } // and Tabs: see actsAtOnce
 
 func (*List) actsOnPress()             {}
 func (*GridView) actsOnPress()         {}
 func (*Table) actsOnPress()            {}
 func (*TabBar) actsOnPress()           {}
-func (*Tabs) actsOnPress()             {}
 func (*SegmentedControl) actsOnPress() {}
 func (*Slider) actsOnPress()           {}
 func (*SeekBar) actsOnPress()          {}
@@ -272,11 +270,19 @@ func (*TextField) actsOnPress()        {}
 func (*RichText) actsOnPress()         {}
 func (*ComboBox) actsOnPress()         {}
 func (*menu) actsOnPress()             {}
+func (*navRow) actsOnPress()           {}
+func (*TimePicker) actsOnPress()       {}
 func (*suggestPopup) actsOnPress()     {}
 
 // actsAtOnce reports whether w, or what scrolls around it, is pressActs.
 func actsAtOnce(w Widget) bool {
+	if _, ok := w.(*Tabs); ok {
+		return true // on the headers; what is on a page is not theirs
+	}
 	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(*SpinBox); ok {
+			return false // an arrow, which repeats while held, on a list's row too
+		}
 		if _, ok := w.(pressActs); ok {
 			return true
 		}

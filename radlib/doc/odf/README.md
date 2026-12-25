@@ -82,7 +82,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), a flat XML file over Options.MaxPartSize (which matches ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -99,7 +99,7 @@ ReadText reads an OpenDocument text document into the docx package's document mo
 
 Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them, with Parent and Done for replies and resolved comments. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.6.)
 
-Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, nested tables included, fails with ErrTooLarge. An image file that several draw:image elements refer to is likewise read once and shared.
+Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, rows, spanned columns and nested tables included, or whose copies would hold more than 128 MiB of text and formatting, fails with ErrTooLarge. So does one whose link targets over 256 bytes add up to more than 64 MiB, or whose images add up to more than Options.MaxPartSize. An image file that several draw:image elements refer to is likewise read once and shared. Text boxes are read at most 8 deep.
 
 <a name="ReadTextFile"></a>
 ## func ReadTextFile
@@ -352,7 +352,8 @@ Options configure reading.
 ```go
 type Options struct {
     // MaxPartSize limits the decompressed size of each part (content,
-    // styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
+    // styles, images), of all the images together and of a flat XML
+    // file, in bytes; 0 means 256 MiB.
     // A negative value or math.MaxInt64 means no limit, for trusted files
     // only: a zip entry of a few KiB can then decompress to more bytes
     // than memory holds.
@@ -404,7 +405,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing empty ones dropped. A file that expands to more than MaxCells cells, or whose repeated cells would hold more than 128 MiB of text in all, fails with ErrTooLarge.
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile

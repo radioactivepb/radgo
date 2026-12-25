@@ -46,7 +46,7 @@ func TestNothingStays(t *testing.T) {
 	// What is there now. Things may take a moment to end, and handles that
 	// nobody uses wait for the garbage collector.
 	count := func(goroutines, open int) (int, int) {
-		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for end := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			runtime.GC()
 			g, o := runtime.NumGoroutine(), held(t)
 			if g <= goroutines && o <= open || time.Now().After(end) {
@@ -54,12 +54,13 @@ func TestNothingStays(t *testing.T) {
 			}
 		}
 	}
-	// Libraries keep a few things for later, so only what grows by one or more
-	// each cycle, in every round, stays.
+	// Drivers keep things for later, more of them when other programs use the
+	// card too, and that takes some rounds to settle. So only what grows by one
+	// or more each cycle, in every round, stays.
 	round()
 	time.Sleep(500 * time.Millisecond)
 	g, o := count(math.MaxInt, math.MaxInt)
-	for range 3 {
+	for range 8 {
 		round()
 		g2, o2 := count(g+cycles/2, o+cycles/2)
 		if g2 <= g+cycles/2 && o2 <= o+cycles/2 {

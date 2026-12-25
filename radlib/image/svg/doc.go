@@ -24,9 +24,13 @@
 //
 // # Status
 //
-// Experimental: the API may still change. Structure, shapes, paths,
-// gradients, patterns, clipping, masks, markers, images, filters and
-// text are in; what is missing is listed under "Not supported".
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), except for what a symbol's documentation
+// marks experimental: [Filter], Group.Filters and [Glyph]. How a document
+// is drawn can still change where it comes closer to the browsers'.
+// Structure, shapes, paths, gradients, patterns, clipping, masks, markers,
+// images, filters and text are in; what is missing is listed under "Not
+// supported".
 //
 // # Conformance
 //

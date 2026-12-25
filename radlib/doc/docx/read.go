@@ -56,8 +56,12 @@ func ReadFile(name string, opt *Options) (*Document, error) {
 //
 // A file made to cost far more than its size is refused with an error
 // wrapping ErrFormat: images that decompress past the total of
-// Options.MaxPartSize, or link
-// targets over 256 bytes that add up to more than 64 MiB.
+// Options.MaxPartSize, or link targets over 256 bytes that add up to more
+// than 64 MiB. Unless MaxPartSize is negative, so is one with more XML
+// nodes in all than 524,288 plus 32 for each byte of the file, or whose XML
+// parts together decompress to more than MaxPartSize beyond 256 times
+// their compressed sizes, or with relationships of over 2,097,152 tags.
+// Documents are far below all three.
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	var o Options
 	if opt != nil {
@@ -183,6 +187,9 @@ type reader struct {
 	spanLeft  int
 	// tooLarge is why the document is refused, or "".
 	tooLarge string
+	// nodes is the XML nodes of the parts read, all of which come out of
+	// one budget (see opc.NodeBudget).
+	nodes int
 
 	// inBody is set while the main body is read, tableDepth counts the
 	// tables open around the paragraph being read: only body paragraphs
@@ -309,30 +316,61 @@ func (rd *reader) treeBudget(part string, budget *int) (*elem, error) {
 	if *budget <= 0 {
 		return nil, fmt.Errorf("%w: %s: node budget used up", ErrFormat, part)
 	}
-	rc, err := rd.pkg.OpenXML(part)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
-	}
-	defer rc.Close()
-	t, n, err := parseTreeCount(rc, *budget)
+	t, n, err := rd.parse(part, *budget)
 	*budget -= n + 1 // the document itself counts
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
-	}
-	return t, nil
+	return t, err
 }
 
+// maxPartNodes is the XML nodes one part may hold.
+const maxPartNodes = 4 << 20
+
 func (rd *reader) tree(part string) (*elem, error) {
+	t, _, err := rd.parse(part, maxPartNodes)
+	return t, err
+}
+
+// parse reads a part into a tree of at most max nodes, which also come out
+// of what all the parts may hold. It returns how many it made.
+//
+// A part refused because of what the file may cost as a whole fails the
+// document (see rd.tooLarge), also an optional one such as the styles:
+// content must not go missing without an error.
+func (rd *reader) parse(part string, max int) (*elem, int, error) {
 	rc, err := rd.pkg.OpenXML(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		rd.refused(err)
+		return nil, 0, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
 	defer rc.Close()
-	t, err := parseTree(rc, 4<<20)
+	limit := min(max, rd.pkg.NodeBudget()-rd.nodes)
+	t, n, err := parseTreeCount(rc, limit)
+	rd.nodes += min(n, limit)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
+		if errors.Is(err, errTooMany) && limit < max {
+			rd.tooLarge = "XML has more nodes than a file of its size may"
+		}
+		return nil, n, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
 	}
-	return t, nil
+	return t, n, nil
+}
+
+// refused records an error of the package for XML that costs more than the
+// file's size allows.
+func (rd *reader) refused(err error) {
+	if errors.Is(err, opc.ErrBudget) {
+		rd.tooLarge = err.Error()
+	}
+}
+
+// partRels returns a part's relationships, none for a broken part.
+func (rd *reader) partRels(part string) map[string]opc.Rel {
+	rels, err := rd.pkg.Rels(part)
+	rd.refused(err)
+	m := make(map[string]opc.Rel, len(rels))
+	for _, r := range rels {
+		m[r.ID] = r
+	}
+	return m
 }
 
 // readStyles reads the styles in part and reports whether it is a styles
@@ -454,11 +492,7 @@ func (rd *reader) readNotes(part, kind string) (notes map[int][]Block, ok bool) 
 		return nil, false
 	}
 	out := map[int][]Block{}
-	rels, _ := rd.pkg.Rels(part)
-	relMap := map[string]opc.Rel{}
-	for _, r := range rels {
-		relMap[r.ID] = r
-	}
+	relMap := rd.partRels(part)
 	list := root.child(kind + "s")
 	if list == nil {
 		return out, false

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 )
@@ -106,5 +107,96 @@ func TestGuardXML(t *testing.T) {
 		if c.ok && err != nil || !c.ok && !errors.Is(err, ErrTooLarge) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestNodeBudget(t *testing.T) {
+	for _, c := range []struct {
+		size int64
+		want int
+	}{{-1, 1 << 19}, {0, 1 << 19}, {16 << 10, 1<<19 + 32<<14}, {math.MaxInt64, math.MaxInt}} {
+		if got := NodeBudget(c.size); got != c.want {
+			t.Errorf("NodeBudget(%d) = %d, want %d", c.size, got, c.want)
+		}
+	}
+}
+
+// deflated builds a zip with the parts given.
+func deflated(t *testing.T, parts map[string]string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for name, data := range parts {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// XML parts have one limit together on what they decompress to far past
+// their compressed sizes.
+func TestXMLPartsTotal(t *testing.T) {
+	big := "<a>" + strings.Repeat(" ", 900<<10) + "</a>"
+	data := deflated(t, map[string]string{"a.xml": big, "b.xml": big, "c.xml": "<c/>"})
+	r, err := NewReader(bytes.NewReader(data), int64(len(data)), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 { // a part counts once
+		if _, err := r.ReadXML("a.xml"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.OpenXML("b.xml"); !errors.Is(err, ErrBudget) || !errors.Is(err, ErrTooLarge) {
+		t.Errorf("1.8 MiB from nothing with a limit of 1 MiB: %v", err)
+	}
+	for _, name := range []string{"a.xml", "c.xml"} {
+		if _, err := r.ReadXML(name); err != nil {
+			t.Error(name, err)
+		}
+	}
+	if _, err := r.Read("b.xml"); err != nil {
+		t.Error("a part not read as XML:", err)
+	}
+	// No limit, no total.
+	if r, err = NewReader(bytes.NewReader(data), int64(len(data)), -1); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.xml", "b.xml"} {
+		if _, err := r.ReadXML(name); err != nil {
+			t.Error(name, err)
+		}
+	}
+}
+
+// A part read into values is refused for more tags than any package has.
+func TestWholePartTags(t *testing.T) {
+	data := deflated(t, map[string]string{
+		"_rels/.rels": "<Relationships>" + strings.Repeat("<a/>", maxWholeTags) + "</Relationships>",
+		"few.xml":     "<r>" + strings.Repeat("<a/>", 1000) + "</r>",
+	})
+	r, err := NewReader(bytes.NewReader(data), int64(len(data)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Rels(""); !errors.Is(err, ErrBudget) {
+		t.Errorf("%d tags: %v", maxWholeTags+2, err)
+	}
+	if _, err := r.ReadXML("few.xml"); err != nil {
+		t.Error(err)
+	}
+	if r, err = NewReader(bytes.NewReader(data), int64(len(data)), -1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Rels(""); err != nil {
+		t.Error("no limit:", err)
 	}
 }

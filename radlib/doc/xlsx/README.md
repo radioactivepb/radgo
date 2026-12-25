@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too; from Open, Rows and ReadAll such an error also matches ErrFormat.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too, as does a file that costs far more to read than its size (see Open); from Open, Rows and ReadAll such an error also matches ErrFormat.
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
@@ -733,9 +733,11 @@ Options configure reading.
 ```go
 type Options struct {
     // MaxPartSize limits the decompressed size of each part of the file
-    // (sheets, shared strings), in bytes; 0 means 512 MiB. A negative
-    // value means no limit, for trusted files only: a zip entry of a few
-    // KiB can then decompress to more bytes than memory holds.
+    // (sheets, shared strings), in bytes; 0 means 512 MiB. Parts together
+    // have the same limit on what they decompress to far past their
+    // compressed sizes: see Open. A negative value means
+    // no limit, for trusted files only: a zip entry of a few KiB can then
+    // decompress to more bytes than memory holds.
     MaxPartSize int64
     // NoImages makes Sheet.Images skip loading image data (Image.Data
     // stays nil).
@@ -1623,6 +1625,8 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error)
 ```
 
 Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for. A sheet listed with the same part as one before it is left out.
+
+Unless Options.MaxPartSize is negative, the XML parts read (sheets, shared strings, comments and so on) may together decompress to MaxPartSize beyond 256 times their compressed sizes; a part is counted once, however often it is read, and one past the total gives an error wrapping ErrTooLarge. So does a part read whole (the workbook, styles and relationships) with more than 2,097,152 tags, or more than 524,288 plus 32 for each byte of the file. Workbooks are far below both.
 
 <a name="OpenFile"></a>
 ### func OpenFile

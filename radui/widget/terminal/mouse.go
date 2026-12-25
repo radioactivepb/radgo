@@ -7,6 +7,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -25,57 +26,38 @@ func (v *View) mouseCell(p widget.PointerEvent) (int, int) {
 	return max(0, min(col, c.cols-1)), max(0, min(row, c.rows-1))
 }
 
-// mouseMods are the modifier bits of a report.
-func mouseMods(m window.Mods) int {
-	b := 0
-	if m.Has(window.ModShift) {
-		b |= keys.MouseShift
-	}
-	if m.Has(window.ModAlt) {
-		b |= keys.MouseAlt
-	}
-	if m.Has(window.ModCtrl) {
-		b |= keys.MouseCtrl
-	}
-	return b
-}
-
-// report sends one mouse report for the cell under e.
-func (v *View) report(e *widget.PointerEvent, code int, press bool) {
+// report sends the mouse report r, for the cell under e and the modifiers
+// held.
+func (v *View) report(e *widget.PointerEvent, r keys.Mouse) {
 	m := v.c.scr.Modes()
 	if m.Mouse == vt.MouseOff {
 		return // the program stopped taking the mouse meanwhile
 	}
-	if m.Mouse == vt.MousePress {
-		if !press || code&keys.MouseMotion != 0 {
-			return // X10 mode: presses only, without modifiers
-		}
-		code &^= keys.MouseShift | keys.MouseAlt | keys.MouseCtrl
+	if m.Mouse != vt.MousePress {
+		r.Mods = keymap.Mods(e.Mods)
+	} else if r.Release || r.Motion {
+		return // X10 mode: presses only, without modifiers
 	}
-	col, row := v.mouseCell(*e)
-	f := m.MouseEncoding
-	x, y := col, row
-	if f == keys.FormatSGRPixels {
-		s := v.c.mScale
-		x = int(math.Max(0, e.Pos.X-pad) * s)
-		y = int(math.Max(0, e.Pos.Y-pad) * s)
-	}
-	if b := keys.EncodeMouse(f, code, x, y, press); b != nil {
+	r.X, r.Y = v.mouseCell(*e)
+	v.lastCell = [2]int{r.X, r.Y}
+	s := v.c.mScale
+	r.PixelX = int(math.Max(0, e.Pos.X-pad) * s)
+	r.PixelY = int(math.Max(0, e.Pos.Y-pad) * s)
+	if b := keys.EncodeMouse(r, m.MouseEncoding); b != nil {
 		v.Send(b)
 	}
-	v.lastCell = [2]int{col, row}
 }
 
-func mouseButton(b window.Button) int {
+func mouseButton(b window.Button) (_ keys.MouseButton, ok bool) {
 	switch b {
 	case window.ButtonLeft:
-		return keys.MouseLeft
+		return keys.MouseLeft, true
 	case window.ButtonMiddle:
-		return keys.MouseMiddle
+		return keys.MouseMiddle, true
 	case window.ButtonRight:
-		return keys.MouseRight
+		return keys.MouseRight, true
 	}
-	return -1
+	return 0, false
 }
 
 // pointer handles the mouse: reports to a program that asked for them,
@@ -83,24 +65,24 @@ func mouseButton(b window.Button) int {
 // and otherwise scrolling, selection and links.
 func (v *View) pointer(e *widget.PointerEvent) bool {
 	m := v.c.scr.Modes()
-	if v.mouseBtn >= 0 || (v.reportsMouse(e.Mods) && !v.c.drag) {
+	if v.mouseHeld || (v.reportsMouse(e.Mods) && !v.c.drag) {
 		switch e.Kind {
 		case widget.PointerDown:
-			b := mouseButton(e.Button)
-			if b < 0 {
+			b, ok := mouseButton(e.Button)
+			if !ok {
 				return false
 			}
 			v.Focus()
 			v.input()
-			v.mouseBtn = b
-			v.report(e, b|mouseMods(e.Mods), true)
+			v.mouseHeld, v.mouseBtn = true, b
+			v.report(e, keys.Mouse{Button: b})
 			return true
 		case widget.PointerUp, widget.PointerCancel:
-			if v.mouseBtn < 0 {
+			if !v.mouseHeld {
 				return false
 			}
-			v.report(e, v.mouseBtn|mouseMods(e.Mods), false)
-			v.mouseBtn = -1
+			v.report(e, keys.Mouse{Button: v.mouseBtn, Release: true})
+			v.mouseHeld = false
 			return true
 		case widget.PointerMove:
 			col, row := v.mouseCell(*e)
@@ -108,21 +90,21 @@ func (v *View) pointer(e *widget.PointerEvent) bool {
 				return true
 			}
 			switch {
-			case v.mouseBtn >= 0 && (m.Mouse == vt.MouseDrag || m.Mouse == vt.MouseMotion):
-				v.report(e, v.mouseBtn|keys.MouseMotion|mouseMods(e.Mods), true)
-			case v.mouseBtn < 0 && m.Mouse == vt.MouseMotion:
-				v.report(e, keys.MouseNone|keys.MouseMotion|mouseMods(e.Mods), true)
+			case v.mouseHeld && (m.Mouse == vt.MouseDrag || m.Mouse == vt.MouseMotion):
+				v.report(e, keys.Mouse{Button: v.mouseBtn, Motion: true})
+			case !v.mouseHeld && m.Mouse == vt.MouseMotion:
+				v.report(e, keys.Mouse{Button: keys.MouseNone, Motion: true})
 			}
 			return true
 		case widget.PointerScroll:
 			n := v.wheelLines(e)
-			code := keys.MouseWheelDown
+			b := keys.MouseWheelDown
 			if n < 0 {
-				code, n = keys.MouseWheelUp, -n
+				b, n = keys.MouseWheelUp, -n
 			}
 			v.input()
 			for range n {
-				v.report(e, code|mouseMods(e.Mods), true)
+				v.report(e, keys.Mouse{Button: b})
 			}
 			return true
 		}

@@ -35,8 +35,8 @@ type Modes struct {
 	Newline   bool // LNM: Enter sends CR LF
 
 	// KittyFlags are the enhancements of the kitty keyboard protocol that the
-	// program has turned on (KittyDisambiguate and so on).
-	KittyFlags uint8
+	// program has turned on.
+	KittyFlags KittyFlags
 	// ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2: keys
 	// with modifiers that have no sequence of their own are sent as
 	// CSI 27 ; modifiers ; character ~.

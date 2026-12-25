@@ -12,7 +12,8 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | v2.1.0 | v0.3.0 | `main` |
 | v2.2.0 | v0.4.0 | none any more |
 | none | v0.5.3 | none any more |
-| none | v0.6.3 | `main` |
+| none | v0.6.3 | none any more |
+| none | v0.7.0 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -55,8 +56,9 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 - **v0.6.1** has fixes only: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
 - **v0.6.2** has fixes only: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 - **v0.6.3** has the security audit's fixes and others: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
+- **v0.7.0** settles the API for 1.0: the last breaking changes, about 560 names Stable: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 
-## 0.7 (branch `v0.7`)
+## 0.7 (released as v0.7.0)
 
 - What goes in is the milestone's list. In the backlog: #47 (needs Windows on arm64), #160 (safe to retry only if the shell is proved idle), #344; #76 and #77, because a setup program in Downloads breaks the rule that nothing in a user-writable folder may be run as administrator (#21).
 

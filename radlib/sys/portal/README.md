@@ -676,7 +676,9 @@ Print prints the document doc, an open file the portal reads (a PDF is what desk
 
 The portal reads doc from its current offset, which it shares with the caller (the descriptor itself is passed): seek doc to the start before printing a file just written, or one printed before. Print does not close doc. It needs a bus that can pass file descriptors, as a Unix\-socket session bus can.
 
-Neither KDE's nor GTK's (GNOME's) backend applies the dialog's page ranges: write only the chosen pages into doc. KDE's backend (as of Plasma 5.27, and in its source to 6.7) also answers a job CUPS took as a failure: ErrCancelled on Plasma 5, ErrFailed on Plasma 6.
+Neither KDE's nor GTK's (GNOME's) backend applies the dialog's page ranges: write only the chosen pages into doc.
+
+KDE's backend (as of Plasma 5.27, and in its source to 6.7) returns lp's exit status where the portal expects a response code, and counts status 0 as a failure. Up to Plasma 6.3 a job CUPS took, like any failure of the backend's, is then ErrCancelled. From 6.4 it is ErrFailed, as are some real failures (no lp, no printer), and ErrCancelled means lp failed. No error here says for sure that nothing was printed. widget/print in radui sorts these out by the Plasma version.
 
 <details><summary>Example</summary>
 <p>

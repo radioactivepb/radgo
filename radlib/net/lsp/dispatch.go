@@ -3,6 +3,7 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 )
@@ -37,20 +38,23 @@ func (c *Client) handle(ctx context.Context, req *jsonrpc.Request) (any, error) 
 		}
 	case "workspace/configuration":
 		var p struct {
-			Items []struct {
-				ScopeURI URI    `json:"scopeUri"`
-				Section  string `json:"section"`
-			} `json:"items"`
+			Items json.RawMessage `json:"items"`
 		}
-		if err := json.Unmarshal(req.Params, &p); err != nil {
+		type item struct {
+			ScopeURI URI    `json:"scopeUri"`
+			Section  string `json:"section"`
+		}
+		var items []item
+		err := json.Unmarshal(req.Params, &p)
+		if err == nil {
+			items, err = decodeList[item](p.Items, c.opt.MaxItems)
+		}
+		if err != nil {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: err.Error()}
 		}
-		if len(p.Items) > c.opt.MaxItems {
-			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "too many items"}
-		}
-		out := make([]any, len(p.Items))
+		out := make([]any, len(items))
 		if c.opt.Settings != nil {
-			for i, it := range p.Items {
+			for i, it := range items {
 				out[i] = c.opt.Settings(it.ScopeURI, it.Section)
 			}
 		}
@@ -96,47 +100,67 @@ func (c *Client) applyEdit(ctx context.Context, params json.RawMessage) applyRes
 		return applyResult{FailureReason: "the client does not apply edits"}
 	}
 	var p struct {
-		Label string        `json:"label"`
-		Edit  WorkspaceEdit `json:"edit"`
+		Label string          `json:"label"`
+		Edit  json.RawMessage `json:"edit"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
 		return applyResult{FailureReason: "lsp: " + err.Error()}
 	}
-	n := 0
-	for _, es := range p.Edit.Changes {
-		n += len(es)
+	var e WorkspaceEdit
+	if !isNull(p.Edit) {
+		switch err := e.decode(p.Edit, c.opt.MaxItems); {
+		case errors.Is(err, ErrTooLarge):
+			return applyResult{FailureReason: "lsp: too many edits"}
+		case err != nil:
+			return applyResult{FailureReason: "lsp: " + err.Error()}
+		}
 	}
-	if n > c.opt.MaxItems {
-		return applyResult{FailureReason: "lsp: too many edits"}
-	}
-	if err := c.opt.OnApplyEdit(ctx, p.Label, &p.Edit); err != nil {
+	if err := c.opt.OnApplyEdit(ctx, p.Label, &e); err != nil {
 		return applyResult{FailureReason: err.Error()}
 	}
 	return applyResult{Applied: true}
+}
+
+// decodeList decodes the JSON array raw. Of one with more than limit
+// elements it returns the first limit and ErrTooLarge, without decoding
+// the others.
+func decodeList[T any](raw json.RawMessage, limit int) ([]T, error) {
+	items, err := elements(raw, limit)
+	if err != nil && !errors.Is(err, ErrTooLarge) {
+		return nil, err
+	}
+	out := make([]T, len(items))
+	for i, x := range items {
+		if err := json.Unmarshal(x, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, err
 }
 
 // publishDiagnostics hands diagnostics to the open document they are for,
 // or else to Options.OnDiagnostics.
 func (c *Client) publishDiagnostics(params json.RawMessage) {
 	var p struct {
-		URI         URI          `json:"uri"`
-		Version     *int32       `json:"version"`
-		Diagnostics []Diagnostic `json:"diagnostics"`
+		URI         URI             `json:"uri"`
+		Version     *int32          `json:"version"`
+		Diagnostics json.RawMessage `json:"diagnostics"`
 	}
 	if json.Unmarshal(params, &p) != nil {
 		return
 	}
-	if len(p.Diagnostics) > c.opt.MaxItems {
-		p.Diagnostics = p.Diagnostics[:c.opt.MaxItems]
+	diags, err := decodeList[Diagnostic](p.Diagnostics, c.opt.MaxItems)
+	if err != nil && !errors.Is(err, ErrTooLarge) { // too many are cut
+		return
 	}
 	var v int32
 	if p.Version != nil {
 		v = *p.Version
 	}
-	if c.docDiagnostics(p.URI, v, p.Version != nil, p.Diagnostics) {
+	if c.docDiagnostics(p.URI, v, p.Version != nil, diags) {
 		return
 	}
 	if c.opt.OnDiagnostics != nil {
-		c.opt.OnDiagnostics(p.URI, v, p.Version != nil, p.Diagnostics)
+		c.opt.OnDiagnostics(p.URI, v, p.Version != nil, diags)
 	}
 }

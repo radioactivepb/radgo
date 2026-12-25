@@ -2,7 +2,11 @@
 
 package window
 
-import "git.radon.win/radon/radgo/radui/platform/darwin"
+import (
+	"time"
+
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
 
 // The application delegate. AppKit asks NSApp's delegate before it
 // handles a reopen (a click on the Dock icon, or opening the running
@@ -11,11 +15,11 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // stub (platform/darwin DefineClass), so AppKit's call is recorded, not
 // run in Go, and drainStub's Dispatch hands it to appDelegate.take,
 // which queues a ReopenEvent. The class implements no other delegate
-// method, so AppKit keeps its defaults for the rest (terminate: still
-// ends the process; the app does not quit when its last window closes).
-// The object also observes the notifications of an appearance change, of
-// changes to the app's windows, and of a window's occlusion
-// (cocoasuspend_darwin.go).
+// method, so AppKit keeps its defaults for the rest (the app does not
+// quit when its last window closes). The object also takes the quit
+// Apple event (cocoaquit_darwin.go), and observes the notifications of
+// an appearance change, of changes to the app's windows, and of a
+// window's occlusion (cocoasuspend_darwin.go).
 
 const (
 	appDelegateClass = "RaduiAppDelegate"
@@ -30,13 +34,15 @@ var appDelegateMethods = []darwin.Method{
 	{Sel: selOcclusion, Types: "v@:@"},
 	{Sel: selWindow, Types: "v@:@"},  // void (NSNotification *)
 	{Sel: selRefresh, Types: "v@:@"}, // void (CADisplayLink *)
+	{Sel: selQuit, Types: "v@:@@"},   // void (NSAppleEventDescriptor *event, *reply)
 }
 
 // appDelegate is NSApp's delegate while the backend runs. NSApp is one
 // per process but the delegate is per App (per backend): a second App
 // in the same process would replace the first's delegate, and closing
 // either takes the delegate down, so only the last App opened gets
-// ReopenEvents. RunApp, and apps in general, make one App.
+// ReopenEvents and the QuitEvents of the quit Apple event. RunApp, and
+// apps in general, make one App.
 type appDelegate struct {
 	obj     darwin.ID // retained: NSApp holds its delegate weakly
 	reopen  darwin.SEL
@@ -44,6 +50,10 @@ type appDelegate struct {
 	window  darwin.SEL
 	refresh darwin.SEL // of the windows' display links (cocoaclock_darwin.go)
 	remove  func()     // unregisters take
+
+	quitSel   darwin.SEL // set while our quit handler is installed
+	quit      quitWait
+	quitTimer *time.Timer // wakes the poll when quit's grace time is over
 }
 
 // setAppDelegate makes and installs the delegate. It must run before
@@ -154,6 +164,8 @@ func (b *cocoaBackend) takeAppCall(c darwin.Call) bool {
 	case c.Sel == d.reopen:
 		// Ints: self, _cmd, the NSApplication, hasVisibleWindows.
 		b.app.push(reopenFromCall(c.Ints))
+	case c.Sel == d.quitSel:
+		b.takeQuit() // cocoaquit_darwin.go
 	case c.Sel == d.look && b.desk != nil:
 		b.desk.refresh()
 	case c.Sel == d.refresh:
@@ -180,6 +192,7 @@ func (b *cocoaBackend) closeAppDelegate() {
 	if d.remove != nil {
 		d.remove()
 	}
+	b.closeQuitHandler()
 	for _, c := range lookCenters() {
 		c.Send("removeObserver:", d.obj)
 	}

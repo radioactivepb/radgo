@@ -39,7 +39,7 @@ func TestLzNumbers(t *testing.T) {
 // field is one less than the distance.
 func TestLzOpcodes(t *testing.T) {
 	t.Parallel()
-	far := make([]byte, 0x4000)
+	far := make([]byte, 0x8000)
 	for i := range far {
 		far[i] = byte(i ^ i>>8)
 	}
@@ -60,8 +60,10 @@ func TestLzOpcodes(t *testing.T) {
 		{"0x40, then literals", []byte{1, 'a', 'b', 'c', 'd', 0x4C, 0, 1, 'w', 'x', 'y', 'z', 0x11}, []byte("abcdabcwxyz")},
 		{"0x21, overlapping", []byte{1, 'a', 'b', 'c', 'd', 0x26, 1 << 2, 0, 0x11}, []byte("abcdcdcdcdcd")},
 		{"0x20", []byte{1, 'a', 'b', 'c', 'd', 0x20, 1, 0, 0, 0x11}, append([]byte("abcd"), bytes.Repeat([]byte{'d'}, 0x22)...)},
-		{"0x12, far", append(bytes.Clone(head), 0x13, 0, 0, 0x11), append(bytes.Clone(far), far[:5]...)},
-		{"0x10, far", append(bytes.Clone(head), 0x10, 2, 0, 0, 0x11), append(bytes.Clone(far), far[:11]...)},
+		{"0x12, far", append(bytes.Clone(head), 0x13, 0, 0, 0x11), append(bytes.Clone(far), far[0x4000:0x4005]...)},
+		{"0x10, far", append(bytes.Clone(head), 0x10, 2, 0, 0, 0x11), append(bytes.Clone(far), far[0x4000:0x400B]...)},
+		{"0x1C, farther", append(bytes.Clone(head), 0x1C, 0, 0, 0x11), append(bytes.Clone(far), far[:6]...)},
+		{"0x18, farther", append(bytes.Clone(head), 0x18, 2, 0, 0, 0x11), append(bytes.Clone(far), far[:11]...)},
 	} {
 		got, err := lzDecompress([]byte("before"), c.src, len(c.want))
 		if err != nil || !bytes.Equal(got, append([]byte("before"), c.want...)) {

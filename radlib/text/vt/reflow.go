@@ -655,7 +655,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	topAt := oldTotal
 	var stash *editStash
 	redo := 0 // lay the kept rows out at this width first
-	if onPrimary && s.shellEditing && s.outputState != 1 {
+	if onPrimary && s.shellEditing && !s.commandRuns() {
 		a, z := curPos.Line, curPos.Line
 		for a > first && s.lineWrapped(a-1) {
 			a--

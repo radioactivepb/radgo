@@ -384,7 +384,9 @@ func (c Cell) Time() (time.Time, bool) {
 }
 
 // String returns the cell's value as Excel shows it: numbers and dates
-// through their format, booleans as TRUE or FALSE, text as is.
+// through their format, booleans as TRUE or FALSE, text as is or through
+// its format's text section. A format that shows the text several times
+// leaves it as it is when the result would pass 64 KiB.
 func (c Cell) String() string {
 	if c.Type != Number {
 		if c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@" {
@@ -441,18 +443,56 @@ type Row struct {
 
 // Strings returns the row's cells as displayed (Cell.String), with empty
 // strings for columns without a cell, from column A to the last column
-// that has one.
+// that has one. Once number formats have made 64 MiB of text for the
+// row, cells with text show their value as it is.
 func (r Row) Strings() []string {
+	left := maxRowText
+	return r.strings(&left)
+}
+
+// Bounds on the text that number formats make: a file holds a code and a
+// shared string once, and every cell that uses them gets a result of its
+// own. maxReadAllText is ReadAll's for a sheet, maxRowText is Strings'
+// for a row.
+const (
+	maxReadAllText = 1 << 28
+	maxRowText     = 1 << 26
+)
+
+// strings is Strings, taking the bytes of the formatted text off *left.
+// Once it is used up, cells with text show their value as it is.
+func (r Row) strings(left *int) []string {
 	if len(r.Cells) == 0 {
 		return nil
 	}
-	n := 0
+	n, ordered := 0, true
 	for _, c := range r.Cells {
+		ordered = ordered && c.Col >= n
 		n = max(n, c.Col+1)
 	}
 	out := make([]string, n)
-	for _, c := range r.Cells {
+	// A file can repeat a cell; the last one is shown, and only it is
+	// formatted.
+	var last []int
+	if !ordered {
+		last = make([]int, n)
+		for i, c := range r.Cells {
+			last[c.Col] = i
+		}
+	}
+	for i, c := range r.Cells {
+		if last != nil && last[c.Col] != i {
+			continue
+		}
+		formatted := c.Type == Number || c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@"
+		if c.Type == String && *left < 0 {
+			out[c.Col] = c.Value
+			continue
+		}
 		out[c.Col] = c.String()
+		if formatted {
+			*left -= len(out[c.Col])
+		}
 	}
 	return out
 }
@@ -747,7 +787,7 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 	}
 	defer rows.Close()
 	var out [][]string
-	budget := MaxReadAllCells
+	budget, text := MaxReadAllCells, maxReadAllText
 	for rows.Next() {
 		r := rows.Row()
 		if len(r.Cells) == 0 {
@@ -768,11 +808,15 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 		for len(out) < r.Index {
 			out = append(out, nil)
 		}
+		row := r.strings(&text)
+		if text < 0 {
+			return nil, ErrTooLarge
+		}
 		if r.Index < len(out) {
-			out[r.Index] = r.Strings() // out of order or repeated: the later row wins
+			out[r.Index] = row // out of order or repeated: the later row wins
 			continue
 		}
-		out = append(out, r.Strings())
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }

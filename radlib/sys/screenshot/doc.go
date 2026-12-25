@@ -73,7 +73,8 @@
 //
 // Area takes points; the image is in pixels (Shot.Scale is 2 on a Retina
 // display), and an area across monitors of different scales comes back
-// at the larger one. Pick runs screencapture(1) -i. Where
+// at the larger one. Pick runs screencapture(1) -i, whose pictures are
+// converted from the display's colours to sRGB as well. Where
 // CGWindowListCreateImage is gone or returns nothing (it is marked
 // obsolete since macOS 15), Screen, Area and Window run screencapture(1)
 // too. Pick and screencapture(1) need the permission even for this

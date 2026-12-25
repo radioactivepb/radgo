@@ -420,5 +420,41 @@ func screencapture(ctx context.Context, o *Options, args ...string) (*image.RGBA
 		}
 		return nil, ErrPermission
 	}
-	return decodeFile(ctx, out, o.maxPixels())
+	data, err := readImage(ctx, out)
+	if err != nil {
+		return nil, err
+	}
+	return decodeSRGB(data, o.maxPixels())
+}
+
+// decodeSRGB decodes a PNG screencapture(1) wrote. Its pixels are in the
+// display's colour space (Display P3 on recent Macs), which a profile in
+// the file names and image/png ignores, so ImageIO reads it and it is
+// drawn into sRGB, as CoreGraphics' own captures are.
+func decodeSRGB(data []byte, maxPx int) (*image.RGBA, error) {
+	if _, err := checkFile(data, maxPx); err != nil {
+		return nil, err
+	}
+	if err := loadCG(); err != nil {
+		return nil, err
+	}
+	if err := objc.Framework("ImageIO"); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	cfData := cfunc("CFDataCreate", uintptr(0), unsafe.Pointer(&data[0]), len(data))
+	if cfData == 0 {
+		return nil, errors.New("screenshot: CFDataCreate failed")
+	}
+	defer cfunc("CFRelease", cfData)
+	src := cfunc("CGImageSourceCreateWithData", cfData, uintptr(0))
+	if src == 0 {
+		return nil, errors.New("screenshot: image file: ImageIO cannot read it")
+	}
+	defer cfunc("CFRelease", src)
+	cg := cfunc("CGImageSourceCreateImageAtIndex", src, uintptr(0), uintptr(0))
+	if cg == 0 {
+		return nil, errors.New("screenshot: image file: ImageIO cannot read it")
+	}
+	defer cfunc("CGImageRelease", cg)
+	return drawRGBA(cg, maxPx)
 }

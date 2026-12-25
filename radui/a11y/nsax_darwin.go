@@ -406,10 +406,18 @@ func (a *Adapter) setClock() {
 
 // sayOutput announces what the focused terminal printed, if that is due,
 // at high priority: VoiceOver may be saying what the Return key did.
+//
+// The value and caret that hush kept back are then not told of at all.
+// VoiceOver reads the caret's new row at that, over the announcement, and
+// a finished line of output was never heard (radgo #544, macOS 27). The
+// next change tells of both.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
-		announce(strings.Join(a.speech.say(), "\n"), axPriorityHigh)
+		if text := strings.Join(a.speech.say(), "\n"); text != "" {
+			a.hushed = 0
+			announce(text, axPriorityHigh)
+		}
 	}
 	a.setClock()
 }

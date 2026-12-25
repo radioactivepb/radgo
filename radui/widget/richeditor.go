@@ -1107,21 +1107,22 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	e.announce(e.kindNow)
 }
 
-// IndentList moves the selection's list items a level deeper.
+// IndentList moves the selection's list items a level deeper. Kept source
+// in the selection stays as it is.
 func (e *RichEditor) IndentList() {
 	e.setParas(func(f *ParagraphFormat) {
-		if f.Kind == BlockItem || f.Continue {
+		if !f.Source && (f.Kind == BlockItem || f.Continue) {
 			f.Indent = min(f.Indent+1, MaxRichIndent-1)
 		}
 	})
 }
 
 // OutdentList moves the selection's list items a level out; a top-level
-// item becomes a paragraph.
+// item becomes a paragraph. Kept source in the selection stays as it is.
 func (e *RichEditor) OutdentList() {
 	e.setParas(func(f *ParagraphFormat) {
 		switch {
-		case f.Kind != BlockItem && !f.Continue:
+		case f.Source, f.Kind != BlockItem && !f.Continue:
 		case f.Indent > 0:
 			f.Indent--
 		case f.Kind == BlockItem:

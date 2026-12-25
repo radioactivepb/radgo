@@ -805,3 +805,28 @@ func TestRichEditorEditNoteDefinedTwice(t *testing.T) {
 		t.Errorf("Markdown %q", md)
 	}
 }
+
+// Tab, Shift+Tab, IndentList and OutdentList over a list and the table
+// after it change the items and leave the table kept as source.
+func TestRichEditorListCommandsKeepTable(t *testing.T) {
+	const table = "\n| a | b |\n| --- | --- |\n| 1 | 2 |"
+	src := "- one\n- two\n" + table + "\n"
+	for _, c := range []struct {
+		name string
+		do   func(e *RichEditor, r *Root)
+		want string
+	}{
+		{"Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, 0) }, "- one\n  - two\n" + table},
+		{"Shift+Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, window.ModShift) }, "- one\n\ntwo\n" + table},
+		{"IndentList", func(e *RichEditor, r *Root) { e.IndentList() }, "- one\n  - two\n" + table},
+		{"OutdentList", func(e *RichEditor, r *Root) { e.OutdentList() }, "- one\n\ntwo\n" + table},
+	} {
+		e, r := richEditorRoot(t, src)
+		e.Select(len(e.Text()), strings.Index(e.Text(), "two")) // caret on the item
+		c.do(e, r)
+		if got := e.Markdown(); got != c.want+"\n" {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want+"\n")
+		}
+		richCheck(t, e)
+	}
+}

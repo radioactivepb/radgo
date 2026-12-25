@@ -251,7 +251,7 @@ const (
 // loaded. *opt is copied, and its zero fields mean the defaults listed
 // in Options. The callbacks in opt run on the main thread, while the
 // window package polls; OnActive can be called from the first poll on,
-// also when Open ran on another goroutine and has only just returned.
+// so when Open runs on another goroutine, even before it returns.
 func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	if ctx.Err() != nil {
 		return nil, cancelled(ctx)

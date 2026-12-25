@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"git.radon.win/radon/radgo/radlib/internal/dbusreply"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 
@@ -68,7 +69,6 @@ type Portal struct {
 	mu       sync.Mutex
 	requests map[string]*pendingRequest // by request object path
 	lost     map[string]bool            // unique names the portal had and gave up
-	losses   int                        // how many times the portal left
 	watchers map[int]func(namespace, key string, value any)
 	calls    callbacks // runs watchers and the Watch functions
 	nextW    int
@@ -77,10 +77,8 @@ type Portal struct {
 // pendingRequest is a request waiting for its Response. ch gets the
 // signal, or nil when the portal that was to send it is gone.
 type pendingRequest struct {
-	ch     chan *dbus.Message
-	owner  string // the portal's unique name, once it has answered the call
-	losses int    // Portal.losses when the request was made
-	orphan bool   // the portal had no owner by then; fail on the next loss
+	ch    chan *dbus.Message
+	owner string // the portal's unique name, once it has answered the call
 }
 
 // Open connects to the session bus and subscribes to the portal's
@@ -172,9 +170,8 @@ func (p *Portal) ownerChanged(m *dbus.Message) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.lost[old] = true
-	p.losses++
 	for h, r := range p.requests {
-		if r.owner == old || r.orphan {
+		if r.owner == old {
 			delete(p.requests, h)
 			r.ch <- nil
 		}
@@ -187,27 +184,19 @@ func errGone() error {
 	return fmt.Errorf("%w: the portal left the bus before answering", ErrUnavailable)
 }
 
-// watchOwner records which connection took the request at handle, so
-// that ownerChanged can fail it when that one goes. It reports an error
-// when it has gone already. Errors asking the bus are left alone: the
-// request then waits as if it had not asked.
-func (p *Portal) watchOwner(ctx context.Context, handle string) error {
-	v, err := p.call1(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", busName)
-	var e *Error
-	noOwner := errors.As(err, &e) && e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner"
-	if err != nil && !noOwner {
-		return nil
-	}
-	owner, _ := v.(string)
+// watchOwner records that owner, the connection that answered the call,
+// has the request at handle, so that ownerChanged can fail it when that
+// one goes. It reports an error when it has gone already. The bus is not
+// asked who owns the portal's name: by then it may be a new portal, which
+// knows nothing of the request.
+func (p *Portal) watchOwner(handle, owner string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	r := p.requests[handle]
 	switch {
 	case r == nil: // answered already
-	case noOwner && p.losses != r.losses, p.lost[owner]:
+	case p.lost[owner]:
 		return errGone()
-	case noOwner:
-		r.orphan = true // ownerChanged is still to come
 	default:
 		r.owner = owner
 	}
@@ -304,7 +293,6 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 	ch := make(chan *dbus.Message, 1)
 	pending := &pendingRequest{ch: ch}
 	p.mu.Lock()
-	pending.losses = p.losses
 	p.requests[handle] = pending
 	p.mu.Unlock()
 	forget := func() {
@@ -312,7 +300,8 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		delete(p.requests, handle)
 		p.mu.Unlock()
 	}
-	v, err := p.call1(ctx, busName, objPath, iface, member, sig, append(args, opts)...)
+	var owner string
+	v, err := p.call1(dbusreply.WithSender(ctx, &owner), busName, objPath, iface, member, sig, append(args, opts)...)
 	if err != nil {
 		forget()
 		if ctx.Err() != nil {
@@ -338,7 +327,7 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		forget()
 		p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")
 	}
-	if err := p.watchOwner(ctx, handle); err != nil {
+	if err := p.watchOwner(handle, owner); err != nil {
 		abandon()
 		return nil, err
 	}

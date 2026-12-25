@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"git.radon.win/radon/radgo/radlib/internal/dbusreply"
 )
 
 // SystemBusAddress returns where the system bus listens.
@@ -189,6 +191,8 @@ type pending struct {
 	// owner is the unique owner of dest when the call was sent, if dest
 	// is a followed well-known name whose owner was known.
 	owner string
+	// sender, if not nil, gets the reply's sender (dbusreply).
+	sender *string
 }
 
 // from reports whether a reply from sender may answer p; c.mu is held.
@@ -357,6 +361,9 @@ func (c *Client) takeReply(m *Message) *pending {
 		return nil
 	}
 	delete(c.replies, m.ReplySerial)
+	if p.sender != nil {
+		*p.sender = m.Sender // before the send on p.ch, which publishes it
+	}
 	return p
 }
 
@@ -612,7 +619,7 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		if c.err != nil {
 			return c.err
 		}
-		c.replies[serial] = &pending{ch: ch, dest: dest, owner: c.owners[dest]}
+		c.replies[serial] = &pending{ch: ch, dest: dest, owner: c.owners[dest], sender: dbusreply.Sender(ctx)}
 		return nil
 	})
 	if err != nil {

@@ -571,8 +571,8 @@ type MacAppOptions struct {
 
 // MacApp adds a step that writes OutDir/Name.app from exe's darwin
 // builds: one build is used as is, several (amd64 and arm64) are merged
-// into a universal binary first (pack.Universal). The bundle is ad-hoc
-// signed by the Go linker, which runs locally; Developer ID signing and
+// into a universal binary first (pack.Universal). With app.AdHocSign the
+// bundle is signed ad hoc, on any system; Developer ID signing and
 // notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is
 // copied and completed as for [Builder.AppImage] when the step is made;
 // the step depends on exe and is

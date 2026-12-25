@@ -46,10 +46,13 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). Tried against Radicale 3.1.8 and 3.9.4,
-// Xandikos 0.4.11 and Cyrus IMAP 3.8.2. Xandikos 0.2.10, as Ubuntu 24.04
-// ships it, is not good enough: it applies query filters wrongly and
-// answers 500 to a bad sync token. Not tried against Nextcloud, Baikal or
-// other SabreDAV servers, iCloud, Fastmail or Google.
+// Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no
+// sync-collection, and fails a whole multiget with 404 when one of its
+// paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not
+// good enough: it applies query filters wrongly and answers 500 to a bad
+// sync token. Not tried against Nextcloud, Baikal, current SabreDAV
+// (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is
+// untested.
 package carddav
 
 import (
@@ -471,16 +474,16 @@ type SyncResult struct {
 	Removed []string
 }
 
-// Sync returns the changes to address book book since token ("" for
-// all cards): sync-collection for the changed hrefs, repeated while the
+// Sync returns the changes to address book book since token ("" for all
+// cards): sync-collection for the changed hrefs, repeated while the
 // server truncates, then addressbook-multiget for their data. Each Path
 // appears once, in Changed or Removed, in its final state. A server that
-// truncates more than 1000 times in a row, or reports more than a
-// million changes, gets an error wrapping webdav.ErrTooLarge. A changed
-// card that the multiget answers 404 Not Found for is in Removed; one it
-// does not return at all, or returns without card data, is in Changed
-// with Err wrapping ErrNoData. See the package doc for the other errors
-// to expect.
+// truncates more than 1000 times in a row, or reports more than a million
+// changes, gets an error wrapping webdav.ErrTooLarge. A changed card that
+// the multiget answers 404 Not Found for is in Removed; one it does not
+// return, or returns with another error status or without card data, is
+// in Changed with Err wrapping ErrNoData. See the package doc for the
+// other errors to expect.
 func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error) {
 	changed, removed, tok, err := davsync.Collect(ctx, c.dav, book, token)
 	if err != nil {

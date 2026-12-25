@@ -3,6 +3,7 @@ package webdav
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -330,9 +331,11 @@ func (fl *file) open(off, n int64) (io.ReadCloser, context.CancelFunc, error) {
 	var err error
 	if off > 0 || n > 0 {
 		var got string
-		rc, got, err = fl.fs.c.getRange(ctx, fl.ref, off, n, fl.version())
+		rc, got, err = fl.fs.c.getRange(ctx, fl.ref, off, n, fl.version(), false)
 		if err == nil {
-			fl.saw(got)
+			if err = fl.saw(got); err != nil {
+				rc.Close()
+			}
 		}
 		if errors.Is(err, ErrNoRange) {
 			rc, err = fl.getWhole(ctx)
@@ -371,13 +374,19 @@ func (fl *file) version() string {
 	return fl.etag
 }
 
-// saw takes the first answer's ETag when the listing had none.
-func (fl *file) saw(etag string) {
+// saw takes the first answer's ETag when the listing had none. Another
+// answer may have set one since the request for this one went out without
+// If-Match, so a different ETag is ErrPreconditionFailed.
+func (fl *file) saw(etag string) error {
 	fl.etagMu.Lock()
 	defer fl.etagMu.Unlock()
-	if fl.etag == "" {
+	switch {
+	case fl.etag == "":
 		fl.etag = etag
+	case etag != "" && opaqueETag(etag) != opaqueETag(fl.etag):
+		return fmt.Errorf("webdav: GET %s: %w: ETag %s, not %s", fl.ref, ErrPreconditionFailed, printable(etag), printable(fl.etag))
 	}
+	return nil
 }
 
 func (fl *file) getWhole(ctx context.Context) (io.ReadCloser, error) {
@@ -395,10 +404,13 @@ func (fl *file) getWhole(ctx context.Context) (io.ReadCloser, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, statusError(resp, http.MethodGet, fl.ref)
 	}
-	if err := changed(resp, fl.ref, etag); err != nil {
+	if err := changed(resp, fl.ref, etag, false); err != nil {
 		return nil, err
 	}
-	fl.saw(resp.Header.Get("ETag"))
+	if err := fl.saw(resp.Header.Get("ETag")); err != nil {
+		drain(resp)
+		return nil, err
+	}
 	return resp.Body, nil
 }
 

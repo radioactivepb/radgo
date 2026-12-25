@@ -19,7 +19,7 @@ import (
 // Depth is the Depth header of PROPFIND, REPORT, COPY and LOCK.
 type Depth int
 
-// Depth values. PROPFIND and REPORT accept only Depth0 and Depth1.
+// Depth values. PropFind accepts only Depth0 and Depth1; Report sends any.
 const (
 	Depth0        Depth = 0
 	Depth1        Depth = 1
@@ -564,12 +564,15 @@ func (c *Client) Mkcol(ctx context.Context, p string, opt *MkcolOptions) error {
 
 // Get starts downloading p. The Resource holds what the response headers
 // say: Path, ETag, Size (-1 when unknown), Modified and ContentType.
-// The caller closes the body; ctx bounds the whole download.
+// The caller closes the body; ctx bounds the whole download. The resource
+// is asked for as stored (Accept-Encoding: identity): a compressed answer
+// has another ETag (Apache appends "-gzip") that If-Match would refuse.
 func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, error) {
 	req, err := c.request(ctx, http.MethodGet, p, nil)
 	if err != nil {
 		return nil, nil, err
 	}
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := c.send(ctx, req)
 	if err != nil {
 		return nil, nil, err
@@ -606,7 +609,7 @@ func (c *Client) headerResource(resp *http.Response) *Resource {
 // a *StatusError with status 416 when off is at or past the end. The
 // caller closes the body.
 func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, error) {
-	rc, _, err := c.getRange(ctx, p, off, n, etag)
+	rc, _, err := c.getRange(ctx, p, off, n, etag, weakETag(etag))
 	return rc, err
 }
 
@@ -626,19 +629,21 @@ func ifMatch(h http.Header, etag string) {
 }
 
 // changed returns an error matching ErrPreconditionFailed when the answer
-// to a GET of p is of another version than etag. A weak etag is only
-// compared here, so an answer without one is refused.
-func changed(resp *http.Response, p, etag string) error {
+// to a GET of p is of another version than etag. An answer without an
+// ETag is refused only if need is true: GetRange needs one for a weak
+// etag, which it can only compare.
+func changed(resp *http.Response, p, etag string, need bool) error {
 	got := resp.Header.Get("ETag")
-	if etag == "" || got == "" && !weakETag(etag) || got != "" && opaqueETag(got) == opaqueETag(etag) {
+	if etag == "" || got == "" && !need || got != "" && opaqueETag(got) == opaqueETag(etag) {
 		return nil
 	}
 	drain(resp)
 	return fmt.Errorf("webdav: GET %s: %w: ETag %s, not %s", p, ErrPreconditionFailed, printable(got), printable(etag))
 }
 
-// getRange is GetRange that also returns the answer's ETag.
-func (c *Client) getRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, string, error) {
+// getRange is GetRange that also returns the answer's ETag, with need as
+// changed takes it.
+func (c *Client) getRange(ctx context.Context, p string, off, n int64, etag string, need bool) (io.ReadCloser, string, error) {
 	if off < 0 {
 		return nil, "", errors.New("webdav: GetRange: negative offset")
 	}
@@ -660,7 +665,7 @@ func (c *Client) getRange(ctx context.Context, p string, off, n int64, etag stri
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return nil, "", statusError(resp, http.MethodGet, p)
 	}
-	if err := changed(resp, p, etag); err != nil {
+	if err := changed(resp, p, etag, need); err != nil {
 		return nil, "", err
 	}
 	if resp.StatusCode == http.StatusOK {

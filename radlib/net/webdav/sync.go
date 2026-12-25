@@ -25,7 +25,10 @@ type SyncResult struct {
 	// Token is the new sync token: keep it and pass it to the next Sync.
 	Token string
 	// Changed are the members created or changed since the old token,
-	// with the asked properties.
+	// with the asked properties. A member the server reported with a
+	// status other than 2xx or 404 (403, say) is here too, with that
+	// StatusCode and without properties: the token is past it, so it is
+	// not reported again unless it changes again.
 	Changed []*Resource
 	// Removed are the Paths of members removed since the old token.
 	Removed []string
@@ -99,7 +102,7 @@ func (c *Client) Sync(ctx context.Context, p, token string, opt *SyncOptions) (*
 			}
 		case r.StatusCode == 404:
 			res.Removed = append(res.Removed, r.Path)
-		case r.StatusCode == 0 || r.StatusCode/100 == 2:
+		default:
 			res.Changed = append(res.Changed, r)
 		}
 	}

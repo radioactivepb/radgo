@@ -290,7 +290,7 @@ func (d *Donut) layout() {
 	lines := make([]*text.Layout, len(d.shown))
 	lw := 0.0
 	for i, s := range d.shown {
-		lines[i] = f.Layout(s.Label+"  "+d.valueText(i), text.Options{MaxWidth: max(1, sz.W/2), Truncate: true})
+		lines[i] = f.Layout(s.Label+"  "+d.valueText(i), text.Options{MaxWidth: max(1, sz.W/2), Truncate: true, Align: text.AlignLeft})
 		lw = max(lw, lines[i].Width)
 	}
 	legendW := legendSw + 4 + lw

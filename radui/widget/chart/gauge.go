@@ -325,10 +325,10 @@ func (g *Gauge) Paint(p *widget.Painter) {
 	if d < 80 {
 		face = th.Font(widget.TypeBody)
 	}
-	vl := face.Layout(g.text(), text.Options{MaxWidth: max(1, inner), Truncate: true})
+	vl := face.Layout(g.text(), text.Options{MaxWidth: max(1, inner), Truncate: true, Align: text.AlignLeft})
 	var wl *text.Layout
 	if hasT && t.Label != "" {
-		wl = th.Font(widget.TypeSmall).Layout(t.Label, text.Options{MaxWidth: max(1, inner), Truncate: true})
+		wl = th.Font(widget.TypeSmall).Layout(t.Label, text.Options{MaxWidth: max(1, inner), Truncate: true, Align: text.AlignLeft})
 	}
 	h := vl.Height
 	if wl != nil {

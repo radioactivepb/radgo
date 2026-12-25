@@ -25,9 +25,25 @@ func (t *tooltip) Measure(c Constraints) Size {
 		s := t.content.Measure(Constraints{MaxW: max(0, min(360, c.MaxW-12)), MaxH: max(0, c.MaxH-10)})
 		return c.Clamp(Size{s.W + 16, s.H + 10})
 	}
-	th := t.Theme()
-	t.lay = th.Font(TypeSmall).Layout(t.text, text.Options{MaxWidth: min(360, c.MaxW-12)})
+	f := t.Theme().Font(TypeSmall)
+	o := text.Options{MaxWidth: min(360, c.MaxW-12)}
+	t.lay = f.Layout(t.text, o)
+	if w := widestLine(t.lay); w < t.lay.Width {
+		o.MaxWidth = w // a right-to-left text aligns in no more than it needs
+		t.lay = f.Layout(t.text, o)
+	}
 	return c.Clamp(Size{t.lay.Width + 16, t.lay.Height + 10})
+}
+
+// widestLine is the width of lay's widest line: its natural width.
+// Layout.Width is the whole MaxWidth where a right-to-left paragraph is
+// aligned in it.
+func widestLine(lay *text.Layout) float64 {
+	w := 0.0
+	for _, l := range lay.Lines {
+		w = max(w, l.Width)
+	}
+	return w
 }
 
 // Arrange places the content, if any, inside the padding.

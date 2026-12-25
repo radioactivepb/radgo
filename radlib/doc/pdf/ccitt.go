@@ -39,7 +39,7 @@ func ccittDecode(data []byte, parms Dict, limit int64, stage *FilterStage) ([]by
 	if p.DamagedRowsBeforeError < 0 {
 		p.DamagedRowsBeforeError = 0
 	}
-	out, damaged, err := ccitt.DecodeDamage(data, p, limit)
+	out, cut, replaced, err := ccitt.DecodeDamage(data, p, limit)
 	if stage != nil {
 		// The rows promised: Rows, or the image's Height where that is
 		// less or there is no Rows.
@@ -47,8 +47,17 @@ func ccittDecode(data []byte, parms Dict, limit int64, stage *FilterStage) ([]by
 		if h := intParm(parms, "Height", 0); h > 0 && (want == 0 || h < want) {
 			want = h
 		}
-		short := err == nil && p.Columns > 0 && len(out)/((p.Columns-1)/8+1) < want
-		stage.Damaged = damaged || short
+		// Where all those are whole, a cut row after them is none: it is
+		// padding, as when the end-of-block code is missing.
+		short := false
+		if err == nil {
+			whole := len(out) / ((p.Columns-1)/8 + 1)
+			if cut {
+				whole--
+			}
+			short = whole < want || cut && want == 0
+		}
+		stage.Damaged = replaced || short
 	}
 	switch {
 	case err == nil:

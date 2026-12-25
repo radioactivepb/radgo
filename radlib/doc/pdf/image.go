@@ -128,9 +128,9 @@ func (o *ImageOptions) maxPixels() int64 {
 // 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
-// (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the data has them all or not, and a
-// pixel counts as at least half a byte against the total, one of a JBIG2
-// image as a byte more. The masks and
+// (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the
+// data has them all or not, and a pixel counts as at least half a byte
+// against the total, one of a JBIG2 image as a byte more. The masks and
 // colour tables of an image (and the profile, in ImageICC) are counted
 // again for each image that uses them. A book of many hundred scanned colour pages can need a larger
 // MaxDecodeTotal.

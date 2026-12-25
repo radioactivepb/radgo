@@ -354,7 +354,7 @@ var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 var ErrPassword = errors.New("pdf: wrong password")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize, when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize (ImageOptions.MaxStreamSize for an image that has one), when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
 
 ```go
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
@@ -885,13 +885,19 @@ type FilterStage struct {
     // one byte past that limit. A FlateDecode that finds nothing it can use
     // counts as 0.
     Out int64
-    // Damaged is set when the filter's data breaks off or is wrong, so
-    // that its output may lack a part, hold a wrong one, or be missing
-    // altogether.
+    // Damaged is set when the filter's data breaks off, lacks the end mark
+    // its format has, or is wrong, or when its parameters cannot be right,
+    // so that the output may lack a part, hold a wrong one, or be missing
+    // altogether. For a fax it is also set when rows are missing: fewer
+    // than Rows, or than the image's Height where that is less or there is
+    // no Rows. FlateDecode data that lacks only its checksum, or only its
+    // last, empty block after a flush, is not damaged. Not all damage can
+    // be told from the data, and how much of it is found may change: false
+    // is no proof that the data is whole.
     Damaged bool
     // BadChecksum is set when FlateDecode data was decoded to its end but
     // does not match its checksum. Some bytes may be wrong; some writers
-    // also get the checksum wrong.
+    // also get the checksum wrong. It is not set when there is none.
     BadChecksum bool
 }
 ```
@@ -1998,6 +2004,8 @@ type StreamInfo struct {
     // the stream's Filter. A filter that failed is the last one. A Crypt
     // filter and a closing image filter are not run and have none; a
     // stream without filters has none either, and its data is as stored.
+    // There are none when the stored data could not be read or was past
+    // the limit.
     Stages []FilterStage
 }
 ```

@@ -12,9 +12,10 @@ import (
 )
 
 // ErrTooLarge is wrapped by the error returned when a decoded stream
-// would exceed Options.MaxStreamSize, when a page's content, forms and
-// glyph procedures together would, and when a page passes one of the
-// interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
+// would exceed Options.MaxStreamSize (ImageOptions.MaxStreamSize for an
+// image that has one), when a page's content, forms and glyph procedures
+// together would, and when a page passes one of the interpreter's own caps
+// (see Page.Chars). ErrDecodeBudget wraps it.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
 
 // ErrDecodeBudget is returned for any stream once a pass over the
@@ -198,6 +199,8 @@ type StreamInfo struct {
 	// the stream's Filter. A filter that failed is the last one. A Crypt
 	// filter and a closing image filter are not run and have none; a
 	// stream without filters has none either, and its data is as stored.
+	// There are none when the stored data could not be read or was past
+	// the limit.
 	Stages []FilterStage
 }
 
@@ -215,13 +218,19 @@ type FilterStage struct {
 	// one byte past that limit. A FlateDecode that finds nothing it can use
 	// counts as 0.
 	Out int64
-	// Damaged is set when the filter's data breaks off or is wrong, so
-	// that its output may lack a part, hold a wrong one, or be missing
-	// altogether.
+	// Damaged is set when the filter's data breaks off, lacks the end mark
+	// its format has, or is wrong, or when its parameters cannot be right,
+	// so that the output may lack a part, hold a wrong one, or be missing
+	// altogether. For a fax it is also set when rows are missing: fewer
+	// than Rows, or than the image's Height where that is less or there is
+	// no Rows. FlateDecode data that lacks only its checksum, or only its
+	// last, empty block after a flush, is not damaged. Not all damage can
+	// be told from the data, and how much of it is found may change: false
+	// is no proof that the data is whole.
 	Damaged bool
 	// BadChecksum is set when FlateDecode data was decoded to its end but
 	// does not match its checksum. Some bytes may be wrong; some writers
-	// also get the checksum wrong.
+	// also get the checksum wrong. It is not set when there is none.
 	BadChecksum bool
 }
 
@@ -387,6 +396,9 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass, info *Stream
 		if isImageFilter(st.name) {
 			if i == len(p.steps)-1 {
 				return data, &p.steps[i], nil
+			}
+			if info != nil {
+				info.Stages = append(info.Stages, FilterStage{Filter: st.name, In: int64(len(data))})
 			}
 			return nil, nil, &UnsupportedFilterError{st.name}
 		}
@@ -716,6 +728,9 @@ func ascii85Decode(data []byte) (out []byte, damaged bool) {
 end:
 	if n > 1 {
 		for i := n; i < 5; i++ {
+			if i == 4 && v > (math.MaxUint32-84)/85 {
+				damaged = true
+			}
 			v = v*85 + 84
 		}
 		b := []byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}

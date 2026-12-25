@@ -23,6 +23,7 @@ Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 - app/build (#536): a .flatpak made with NoSandbox has the software catalogue (version and release notes) where appstreamcli and its compose plugin are installed.
 - app/build: `Licenses` finds Go's license with a Go from Homebrew, MacPorts, Debian or Ubuntu; it failed with "no Go LICENSE in GOROOT".
 - app/pack (#537): AppImages are a few percent smaller, and take longer to write.
+- text/vt (#495): a picture that a program names on a network mount whose server is gone no longer hangs the terminal. `Write` waits for a file for one second at most.
 - font/sysfont (#534): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
 - cad/dwg, cad/dxf (531): a comma in the name of a layer, linetype, text style or sheet becomes an underscore, as AutoCAD does not allow it there. `Write` of cad/dwg now does the same with the other characters that are not allowed (`<>/\":;?*|=` and the backquote) and drops spaces around a name, as cad/dxf did already.
 - cad/cleanup (539): `ArcsFromSegments` makes a full circle only of a run that goes round. A corner rounded in steps so small that its ends are nearer than `Tolerance` became a circle; it is a short arc now.

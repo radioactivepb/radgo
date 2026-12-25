@@ -93,9 +93,7 @@ func IsModifier(key Code) bool {
 // layout. The keypad's digits type too: ask Code.Nav for the key they are
 // with Num Lock off.
 func legacy(key Code, m Mods, modes Modes) []byte {
-	if c, ok := keypadMain[key]; ok {
-		key = c
-	}
+	key = key.Main()
 	if p, ok := printable[key]; ok {
 		return encodePrintable(p, m)
 	}

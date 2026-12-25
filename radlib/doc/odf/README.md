@@ -99,7 +99,7 @@ ReadText reads an OpenDocument text document into the docx package's document mo
 
 Comments (annotations) are Document.Comments, marked in the text by runs with CommentStart and CommentEnd, as docx.Read gives them, with Parent and Done for replies and resolved comments. A document with headers or footers has a Document.Section with its page, header and footer, from the master page the document starts with; their page numbers and page counts are runs with Run.Field set. (Comments, headers and footers are new in 0.6.)
 
-Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, rows, spanned columns and nested tables included, or whose copies would hold more than 128 MiB of text and formatting (not counting 128 bytes for each), fails with ErrTooLarge. So does one whose link targets over 256 bytes add up to more than 64 MiB, or whose images decompress past the total of Options.MaxPartSize. An image file that several draw:image elements refer to is likewise read once and shared. Text boxes are read at most 8 deep.
+Repeat counts let a tiny file describe vast tables, so a table cell that is repeated, or sits in a repeated row, is read once and the copies share its content (do not modify it); a document whose tables expand to more than MaxCells cells, rows, spanned columns and nested tables included, fails with ErrTooLarge, as does one whose images decompress past the total of Options.MaxPartSize. Unless MaxPartSize is negative, so does one whose copies would hold more than 128 MiB of text and formatting (not counting 128 bytes for each), or whose link targets over 256 bytes add up to more than 64 MiB. An image file that several draw:image elements refer to is likewise read once and shared. Text boxes are read at most 8 deep.
 
 <a name="ReadTextFile"></a>
 ## func ReadTextFile
@@ -411,7 +411,7 @@ type Spreadsheet struct {
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
 ```
 
-ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing ones with neither content nor a look dropped (see Sheet.Rows). A file that expands to more than MaxCells cells, or whose repeated cells would hold more than 128 MiB of text in all, not counting 128 bytes for each, fails with ErrTooLarge.
+ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet: cells with their displayed text, typed value and formula, merged ranges, hidden sheets and the cells' looks. Repeated rows and cells are expanded, and trailing ones with neither content nor a look dropped (see Sheet.Rows). A file that expands to more than MaxCells cells fails with ErrTooLarge, and so, unless Options.MaxPartSize is negative, does one whose repeated cells would hold more than 128 MiB of text in all, not counting 128 bytes for each.
 
 <a name="ReadSpreadsheetFile"></a>
 ### func ReadSpreadsheetFile

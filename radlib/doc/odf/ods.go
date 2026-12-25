@@ -202,9 +202,10 @@ func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
 // cells with their displayed text, typed value and formula, merged
 // ranges, hidden sheets and the cells' looks. Repeated rows and cells are
 // expanded, and trailing ones with neither content nor a look dropped
-// (see Sheet.Rows). A file that expands to more than MaxCells cells, or
-// whose repeated cells would hold more than 128 MiB of text in all, not
-// counting 128 bytes for each, fails with ErrTooLarge.
+// (see Sheet.Rows). A file that expands to more than MaxCells cells fails
+// with ErrTooLarge, and so, unless Options.MaxPartSize is negative, does
+// one whose repeated cells would hold more than 128 MiB of text in all,
+// not counting 128 bytes for each.
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
 	return readSpreadsheet(r, size, opt, MaxCells)
 }

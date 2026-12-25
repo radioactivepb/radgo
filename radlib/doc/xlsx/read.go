@@ -39,8 +39,8 @@ type Options struct {
 	// compressed sizes: see Open and Sheet.Images. A negative value means
 	// no limit, for trusted files only: a zip entry of a few KiB can then
 	// decompress to more bytes than memory holds. It also lifts the
-	// totals on what shared formulas (Sheet.Rows) and formatted text
-	// (ReadAll) may make.
+	// totals on long and shared formulas (Sheet.Rows), on formatted text
+	// (ReadAll) and on comments and drawings that sheets share.
 	MaxPartSize int64
 	// NoImages makes Sheet.Images and Sheet.CellImages skip loading image
 	// data (Image.Data and CellImage.Data stay nil).
@@ -579,10 +579,11 @@ type sharedFormula struct {
 	text     string
 }
 
-// Rows starts reading the sheet's rows. Reading stops with ErrTooLarge
-// on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB,
-// or whose shared formulas add up to more than 512 MiB, counting only
-// what each cell's formula has past 512 bytes.
+// Rows starts reading the sheet's rows. Unless Options.MaxPartSize is
+// negative, reading stops with ErrTooLarge on a sheet whose formulas over
+// 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up
+// to more than 512 MiB, counting only what each cell's formula has past
+// 512 bytes.
 func (s *Sheet) Rows() (*Rows, error) {
 	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
@@ -746,7 +747,7 @@ func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
 		case xml.EndElement:
 			if depth == 0 {
 				c = finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text.String(), f.typ, f.si)
-				if r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes && r.s.wb.maxPart != math.MaxInt64 {
+				if r.s.wb.maxPart != math.MaxInt64 && (r.fbytes > maxFormulaBytes || r.sbytes > maxSharedBytes) {
 					return c, ErrTooLarge
 				}
 				return c, nil
@@ -848,8 +849,9 @@ var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per
 // row from the first row, each as long as its last non-empty cell, with
 // empty rows as nil. It gives ErrTooLarge for sheets whose padded grid
-// would exceed MaxReadAllCells, or whose number formats would make more
-// than 256 MiB of text, not counting 64 bytes for each cell.
+// would exceed MaxReadAllCells, or, unless Options.MaxPartSize is
+// negative, whose number formats would make more than 256 MiB of text,
+// not counting 64 bytes for each cell.
 func (s *Sheet) ReadAll() ([][]string, error) {
 	rows, err := s.Rows()
 	if err != nil {

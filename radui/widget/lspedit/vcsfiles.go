@@ -41,15 +41,22 @@ func underVersionControl(u lsp.URI) bool {
 // inGitDirectory reports whether path, or a folder above it, holds what git
 // takes for a repository's own folder: objects and refs beside HEAD. A
 // bare repository, and the folder a .git file points at, can have any name.
+// The search ends at the top of a working tree, a folder with a .git in it:
+// a worktree may well lie inside its bare repository, and its files are no
+// part of that.
 func inGitDirectory(path string) bool {
 	isDir := func(name string) bool {
 		fi, err := os.Stat(name)
 		return err == nil && fi.IsDir()
 	}
 	for dir := filepath.Clean(path); ; {
-		if fi, err := os.Stat(filepath.Join(dir, "HEAD")); err == nil && !fi.IsDir() &&
+		// Lstat: git takes a HEAD that is a link to a ref not yet made.
+		if fi, err := os.Lstat(filepath.Join(dir, "HEAD")); err == nil && !fi.IsDir() &&
 			isDir(filepath.Join(dir, "objects")) && isDir(filepath.Join(dir, "refs")) {
 			return true
+		}
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+			return false
 		}
 		up := filepath.Dir(dir)
 		if up == dir {

@@ -220,19 +220,13 @@ func (b *builder) ltypeFor(name string) (int, uint64) {
 	return 0, 0
 }
 
-// styleFor returns the text style handle for name, adding a style with
-// the Standard font if the drawing does not list it.
+// styleFor returns the text style handle for name: Standard if the drawing
+// does not list it.
 func (b *builder) styleFor(name string) uint64 {
-	if name == "" {
-		name = "Standard"
-	}
 	if h, ok := b.styles[key(name)]; ok {
 		return h
 	}
-	s := &styleRec{handle: b.alloc(), ts: drawing.TextStyle{Name: name, FontFile: "arial.ttf"}}
-	b.styles[key(name)] = s.handle
-	b.addStyle(s)
-	return s.handle
+	return b.stdText
 }
 
 func (b *builder) addStyle(s *styleRec) {

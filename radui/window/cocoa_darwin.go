@@ -511,6 +511,12 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			if !appKey && b.menus.bar.SendBool("performKeyEquivalent:", ev) {
 				return
 			}
+			// AppKit goes to the next window itself, in -sendEvent:,
+			// where key events otherwise don't go (#600).
+			if !appKey && isCycleKey(uint16(ev.SendUint("keyCode")), ev.Send("charactersIgnoringModifiers").GoString(), b.flags) && b.canCycle() {
+				b.nsapp.Send("sendEvent:", ev)
+				return
+			}
 		}
 		if cw = b.kbFocus; cw == nil {
 			return

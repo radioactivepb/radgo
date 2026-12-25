@@ -345,6 +345,13 @@
 // drop until macOS clears the temporary folder. PLAN.md phase 4 lists
 // what the macOS backend does and doesn't do yet.
 //
+// Command-` and Command-Shift-` go to the app's next and previous window
+// there, as in every Mac app, and the app does not get those presses. It
+// gets them while it has one window only, while a shortcut is being
+// recorded, and when an item of its menu bar (SetMenu) has that shortcut.
+// The keys are the ones macOS has by default, not ones the user put in
+// their place in System Settings.
+//
 // On Windows some of it has no test on a real PC, as said above and below.
 // Each App's windows live on an OS thread of their own, which runs only while
 // the app's goroutine waits for it, so the app keeps drawing while the

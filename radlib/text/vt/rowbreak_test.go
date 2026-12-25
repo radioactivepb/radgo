@@ -33,7 +33,7 @@ func rowTexts(s *vt.Screen, n int) []string {
 // columns of a prompt with invisible characters. It still counts all five
 // rows.
 func TestBashRowBreakInWrappedPrompt(t *testing.T) {
-	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	const prompt = "\x1b[32malice@alpha\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
 	const up4 = "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r"
 	for _, c := range []struct{ name, brk string }{{"readline's break", "\r\n\r"}, {"terminal's wrap", ""}} {
 		for _, late := range []bool{false, true} {
@@ -63,7 +63,7 @@ func TestBashRowBreakInWrappedPrompt(t *testing.T) {
 						resize(127)
 						s.Write([]byte(up4 + wide))
 					}
-					want := []string{"out1", "out2", "out3", "out4", "radon@radon ~/some/long/directory/name/for/wrapping (git-branch-name) $ echo unfinished input line that is typed and not sent", ""}
+					want := []string{"out1", "out2", "out3", "out4", "alice@alpha ~/some/long/directory/name/for/wrapping (git-branch-name) $ echo unfinished input line that is typed and not sent", ""}
 					if got := rowTexts(s, 6); strings.Join(got, "\n") != strings.Join(want, "\n") {
 						t.Errorf("got\n%s", strings.Join(got, "\n"))
 					}
@@ -76,7 +76,7 @@ func TestBashRowBreakInWrappedPrompt(t *testing.T) {
 // What bash 5.3.15 wrote in the same way, in cases where more than one of the
 // line's logical lines, or its start in the history, has to be known.
 func TestBashRowsOfTheLine(t *testing.T) {
-	const prompt = "\x1b[32mradon@radon\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
+	const prompt = "\x1b[32malice@alpha\x1b[0m \x1b[34m~/some/long/directory/name/for/wrapping\x1b[0m (git-branch-name) $ "
 	const line = "echo unfinished input line that is typed and not sent"
 	up := func(n int) string { return "\r\x1b[K\r" + strings.Repeat("\x1b[A\x1b[K\r", n) }
 	for _, c := range []struct {

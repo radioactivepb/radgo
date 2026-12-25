@@ -5,24 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/text/vt"
 )
-
-// slowly is how much longer than d a test may take: the race detector
-// makes touching large buffers many times slower, and GitHub's Intel Macs
-// read files more than 20 times slower than other machines.
-func slowly(d time.Duration) time.Duration {
-	if testutil.RaceEnabled || runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
-		return 10 * d
-	}
-	return d
-}
 
 // Output that asks for a lot of image work with few bytes. Write runs in
 // the window's loop, so none of it may keep Write busy. Only exported API.
@@ -59,8 +47,8 @@ func TestImageStreamsDontStall(t *testing.T) {
 			select {
 			case <-done:
 				t.Logf("%d bytes: %v", len(c.in), time.Since(start))
-			case <-time.After(slowly(10 * time.Second)):
-				t.Errorf("%d bytes: still busy after %v", len(c.in), slowly(10*time.Second))
+			case <-time.After(vt.Slowly(10 * time.Second)):
+				t.Errorf("%d bytes: still busy after %v", len(c.in), vt.Slowly(10*time.Second))
 			}
 		})
 	}
@@ -125,7 +113,7 @@ func TestImageStreamsWithManyImages(t *testing.T) {
 			}
 			start := time.Now()
 			s.Write([]byte(c.in))
-			if d := time.Since(start); d > slowly(5*time.Second) {
+			if d := time.Since(start); d > vt.Slowly(5*time.Second) {
 				t.Errorf("%d bytes took %v", len(c.in), d)
 			}
 		})
@@ -143,7 +131,7 @@ func TestImagesSortedByZ(t *testing.T) {
 	for range 100 {
 		s.Images(0)
 	}
-	if d := time.Since(start); d > slowly(time.Second) {
+	if d := time.Since(start); d > vt.Slowly(time.Second) {
 		t.Errorf("100 calls took %v", d)
 	}
 	v := s.Images(0)

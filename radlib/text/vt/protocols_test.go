@@ -1,6 +1,10 @@
 package vt
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestProgress(t *testing.T) {
 	s := NewScreen(20, 4, nil)
@@ -41,7 +45,7 @@ func TestPointerShape(t *testing.T) {
 	if got := s.PointerShape(); got != "pointer" {
 		t.Errorf("got %q", got)
 	}
-	s.Write([]byte("\x1b]22;>crosshair,cell\x07"))
+	s.Write([]byte("\x1b]22;>crosshair\x07"))
 	if got := s.PointerShape(); got != "crosshair" {
 		t.Errorf("pushed %q", got)
 	}
@@ -52,6 +56,36 @@ func TestPointerShape(t *testing.T) {
 	s.Write([]byte("\x1b]22;\x07"))
 	if got := s.PointerShape(); got != "" {
 		t.Errorf("reset %q", got)
+	}
+}
+
+// The main and the alternate screen each have a shape and a stack of their
+// own, a push takes every name, and a full stack loses its oldest entry.
+func TestPointerShapeScreens(t *testing.T) {
+	const alt, main = "\x1b[?1049h", "\x1b[?1049l"
+	full := ""
+	for i := range 17 { // the shape under the first push is lost
+		full += fmt.Sprintf("\x1b]22;>s%d\x07", i)
+	}
+	for _, c := range []struct{ in, want string }{
+		{alt + "\x1b]22;wait\x07" + main, ""},
+		{alt + "\x1b]22;>none\x07" + main, ""},
+		{"\x1b]22;help\x07" + alt, ""},
+		{"\x1b]22;help\x07" + alt + "\x1b]22;wait\x07" + main, "help"},
+		{"\x1b]22;>help\x07" + alt + "\x1b]22;<\x07" + main, "help"},
+		{alt + "\x1b]22;wait\x07" + main + alt, "wait"},
+		{alt + "\x1b]22;wait\x07\x1bc" + alt, ""},
+		{"\x1b]22;wait\x07" + alt + "\x1bc", ""},
+		{"\x1b]22;>wait,crosshair\x07", "crosshair"},
+		{"\x1b]22;>wait,crosshair\x07\x1b]22;<\x07", "wait"},
+		{"\x1b]22;help\x07" + full, "s16"},
+		{"\x1b]22;help\x07" + full + strings.Repeat("\x1b]22;<\x07", 16), "s0"},
+	} {
+		s := NewScreen(10, 4, nil)
+		s.Write([]byte(c.in))
+		if got := s.PointerShape(); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
 	}
 }
 

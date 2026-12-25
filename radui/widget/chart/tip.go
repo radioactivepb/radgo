@@ -7,6 +7,7 @@ import (
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/charthook"
+	"git.radon.win/radon/radgo/radui/widget/internal/fonthook"
 )
 
 // tipRow is one line of a chart tooltip: text, after a colour swatch
@@ -25,9 +26,13 @@ const maxTipRows = 8
 // colour swatches. It takes no input.
 type tipContent struct {
 	widget.Base
-	rows []tipRow
-	lays []*text.Layout
+	rows   []tipRow
+	lays   []*text.Layout
+	hooked bool // release is known to the widget
 }
+
+// release drops the laid-out rows; Measure lays them out again.
+func (t *tipContent) release() { t.lays = nil }
 
 const (
 	tipSwatch = 8 // swatch size, logical pixels
@@ -77,6 +82,10 @@ func (t *tipContent) text() string {
 
 // Measure lays the rows out, each wrapped at the width allowed.
 func (t *tipContent) Measure(c widget.Constraints) widget.Size {
+	if !t.hooked {
+		t.hooked = true
+		fonthook.OnRelease(t, t.release)
+	}
 	f := t.Theme().Font(widget.TypeSmall)
 	t.lays = t.lays[:0]
 	var w, h float64

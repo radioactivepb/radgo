@@ -16,7 +16,8 @@ import (
 
 // Actions returns the binding's commands, made once: Go to Definition
 // (F12), Find References (Shift+F12), Rename Symbol (F2), Format
-// Document (Shift+Alt+F) and Quick Fix (Primary+.). Add them to a menu
+// Document (Shift+Alt+F), Quick Fix (Primary+.) and Go to Symbol in File
+// (Primary+Shift+O, a list of the file's symbols to search). Add them to a menu
 // or the Root's actions; they act at the editor's caret.
 func (b *Binding) Actions() []*widget.Action {
 	if b.actions != nil {
@@ -38,6 +39,7 @@ func (b *Binding) Actions() []*widget.Action {
 		mk("lsp.rename", "Rename Symbol", "F2", func() { b.rename(caret()) }),
 		mk("lsp.format", "Format Document", "Shift+Alt+F", b.format),
 		mk("lsp.quickfix", "Quick Fix", "Primary+.", b.quickFix),
+		mk("lsp.symbols", "Go to Symbol in File", "Primary+Shift+O", b.showSymbols),
 	}
 	return b.actions
 }
@@ -131,26 +133,35 @@ func (b *Binding) rename(off int) {
 			if !ok {
 				return
 			}
+			asked := versions(b.c)
 			pr := b.doc.Rename(at, text)
 			wait(b, pr, func(we *lsp.WorkspaceEdit, err error) {
 				if err != nil {
 					b.toast("Rename: " + errText(err))
 					return
 				}
-				b.applyWorkspaceEdit(we, pr.Version(), "Rename")
+				b.applyWorkspaceEdit(we, pr.Version(), settle(asked), "Rename")
 			})
 		})
 	})
 }
 
-// format formats the document.
+// format formats the document. Only the latest ask's answer is applied:
+// two of them would each make the same insertions.
 func (b *Binding) format() {
 	fo := lsp.FormattingOptions{TabSize: b.ed.TabWidth, InsertSpaces: !b.ed.UseTabs}
 	if fo.TabSize <= 0 {
 		fo.TabSize = widget.DefaultCodeTabWidth
 	}
+	b.fmtSeq++
+	seq := b.fmtSeq
 	p := b.doc.Format(fo)
+	replace(&b.fmtCancel, p.Cancel)
 	wait(b, p, func(es []lsp.TextEdit, err error) {
+		if seq != b.fmtSeq {
+			return // a later ask replaced this one
+		}
+		b.fmtCancel = nil
 		if err == nil {
 			err = b.doc.Apply(p.Version(), es)
 		}
@@ -167,12 +178,14 @@ func (b *Binding) quickFix() {
 	s, e = min(s, e), max(s, e)
 	_, caret := b.ed.Selection()
 	doc := b.doc
+	asked := versions(b.c)
 	p := doc.CodeActions(s, e, b.diagnosticsAt(s, e), nil)
 	wait(b, p, func(as []lsp.CodeAction, err error) {
 		if err != nil {
 			b.toast("Quick Fix: " + errText(err))
 			return
 		}
+		settle(asked) // the actions' edits are made
 		var items []*widget.MenuItem
 		for i := range as {
 			a := &as[i]
@@ -182,7 +195,7 @@ func (b *Binding) quickFix() {
 			}
 			items = append(items, &widget.MenuItem{Label: label, Disabled: a.Disabled != "", Action: func() {
 				if !b.closed && b.doc == doc {
-					b.runAction(a, p.Version())
+					b.runAction(a, p.Version(), asked)
 				}
 			}})
 		}
@@ -196,9 +209,15 @@ func (b *Binding) quickFix() {
 
 // runAction resolves a code action if needed, applies its edit, then
 // runs its command.
-func (b *Binding) runAction(a *lsp.CodeAction, v int32) {
-	do := func(a *lsp.CodeAction, v int32) {
-		if a.Edit != nil && !b.applyWorkspaceEdit(a.Edit, v, a.Title) {
+func (b *Binding) runAction(a *lsp.CodeAction, v int32, asked map[*lsp.Document]int32) {
+	do := func(a *lsp.CodeAction, v int32, asked map[*lsp.Document]int32) {
+		// Resolving can disable it (net/lsp does when its edit creates,
+		// renames or deletes files); then its command is not run either.
+		if a.Disabled != "" {
+			b.toast(a.Title + ": " + a.Disabled)
+			return
+		}
+		if a.Edit != nil && !b.applyWorkspaceEdit(a.Edit, v, asked, a.Title) {
 			return
 		}
 		if a.Command != nil {
@@ -206,9 +225,10 @@ func (b *Binding) runAction(a *lsp.CodeAction, v int32) {
 		}
 	}
 	if a.Edit != nil || a.Command != nil {
-		do(a, v)
+		do(a, v, asked)
 		return
 	}
+	asked = versions(b.c) // the edit is made now, not with the list
 	p := b.doc.ResolveCodeAction(a)
 	wait(b, p, func(r *lsp.CodeAction, err error) {
 		if err != nil {
@@ -219,14 +239,15 @@ func (b *Binding) runAction(a *lsp.CodeAction, v int32) {
 			b.toast(a.Title + ": the server made no change.")
 			return
 		}
-		do(r, p.Version())
+		do(r, p.Version(), settle(asked))
 	})
 }
 
 // applyWorkspaceEdit applies a workspace edit for this binding, with a
 // toast when it fails, and reports whether it was all applied. Edits for
-// this document without a version refer to version v.
-func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, what string) bool {
+// this document without a version refer to version v, and for the others
+// asked says what is known (asked.go).
+func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, asked map[*lsp.Document]int32, what string) bool {
 	if we == nil {
 		b.toast(what + ": the server made no change.")
 		return false
@@ -236,7 +257,7 @@ func (b *Binding) applyWorkspaceEdit(we *lsp.WorkspaceEdit, v int32, what string
 	if b.ws != nil {
 		folders, others = b.ws.opt.EditFolders, b.ws.bindings
 	}
-	err := applyEdit(we, b.c, b, v, nil, others, folders)
+	err := applyEdit(we, b.c, b, v, asked, others, folders)
 	if err != nil {
 		b.toast(what + ": " + errText(err))
 	}
@@ -282,14 +303,22 @@ func localPath(u lsp.URI) (string, error) {
 
 // applyEdit applies a workspace edit: to the documents open with c
 // (own's edits without a version refer to version v; other documents'
-// to sent's version, else the version last sent now), and to files
-// inside folders. Every edit is
-// checked before any is made: a file outside folders, a file that an
-// editor holds while its server is not running, a file named twice, or
-// edits that no longer fit an open document refuse the whole edit.
-// Files are written before documents change; a failure while writing
-// files can still leave some of them changed.
-func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent map[*lsp.Document]int32, bound []*Binding, folders []string) error {
+// to asked's, nil for what the server has now), and to files inside
+// folders. Every edit is checked before any is made: a file outside
+// folders, a file that an editor holds while its server is not running,
+// a file named twice, a document closed since the server was asked, or
+// opened since unless the edit names its version, one whose text for the
+// edit is unknown, or edits that no longer fit an open document refuse
+// the whole edit. Files are written before documents change; a failure
+// while writing files can still leave some of them changed.
+func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, asked map[*lsp.Document]int32, bound []*Binding, folders []string) error {
+	if asked == nil {
+		asked = serverVersions(c)
+	}
+	wasOpen := map[string]bool{}
+	for d := range asked {
+		wasOpen[fileKey(d.URI())] = true
+	}
 	type target struct {
 		key  string
 		uri  lsp.URI
@@ -331,15 +360,22 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 			return fmt.Errorf("not applied, because %s is open twice", u)
 		}
 		if d := docs[key]; d != nil {
+			// The server may have read nothing of a document opened
+			// since. One it names a version of it has read, but versions
+			// start again when a document is opened anew.
+			av, then := asked[d]
 			fv, ok := we.Versions[u]
+			if !then && (!ok || wasOpen[key]) {
+				return fmt.Errorf("not applied, because %s was opened after the server was asked", u)
+			}
 			switch {
 			case ok:
 			case key == ownKey:
 				fv = v
+			case av == unknown:
+				return fmt.Errorf("not applied, because %s changed while the server worked; try again", u)
 			default:
-				if fv, ok = sent[d]; !ok {
-					fv = d.ServerVersion()
-				}
+				fv = av
 			}
 			if err := d.CanApply(fv, es); err != nil {
 				return fmt.Errorf("not applied to %s: %w", u, err)
@@ -352,6 +388,11 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, sent
 		}
 		if anyHeld[key] {
 			return fmt.Errorf("not applied, because %s is open in an editor of another language server", u)
+		}
+		if wasOpen[key] {
+			// Its edits are for the editor's text, which need not be
+			// what is on the disk.
+			return fmt.Errorf("not applied, because %s was closed after the server was asked", u)
 		}
 		path, err := localPath(u)
 		if err == nil {

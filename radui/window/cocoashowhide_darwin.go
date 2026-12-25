@@ -9,22 +9,29 @@ import "git.radon.win/radon/radgo/radui/platform/darwin"
 // Mac; the others are untested.
 
 func (cw *cocoaWindow) hide() {
+	pool := darwin.PoolPush() // as in close
+	defer darwin.PoolPop(pool)
 	wasKey := cw.win.SendBool("isKeyWindow")
 	cw.detachFromOwner() // a child window would come back with its owner
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.seenVisible = false // not on screen again yet after Show
 	if wasKey {
-		cw.keyToOwner()
+		cw.passKey()
 	}
 }
 
 func (cw *cocoaWindow) show() {
-	cw.win.Send("orderFront:", darwin.ID(0))
+	if !cw.asSheet { // a sheet is put up by attachToOwner's queue
+		cw.win.Send("orderFront:", darwin.ID(0))
+	}
 	cw.attachToOwner()
 	cw.sync()
 }
 
 func (cw *cocoaWindow) activate(string) bool {
+	if cw.asSheet {
+		return cw.activateSheet()
+	}
 	if cw.win.SendBool("isMiniaturized") {
 		cw.win.Send("deminiaturize:", darwin.ID(0))
 	}
@@ -43,6 +50,9 @@ func (cw *cocoaWindow) requestAttention() bool {
 }
 
 func (cw *cocoaWindow) setKeepAbove(on bool) bool {
+	if cw.asSheet {
+		return false // it is where its owner is
+	}
 	cw.keepAbove = on
 	cw.win.Send("setLevel:", int64(cw.level())) // a tool window floats anyway
 	cw.relevelTools()                           // they may follow this one's level

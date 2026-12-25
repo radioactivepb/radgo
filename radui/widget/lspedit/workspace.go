@@ -95,6 +95,7 @@ type Workspace struct {
 	closed   bool
 	closing  chan struct{} // closed by Close, before it waits for the server
 	timer    func()
+	commands commands // that run now
 
 	state  Status
 	detail string
@@ -111,9 +112,11 @@ type Workspace struct {
 }
 
 // NewWorkspace starts a server with start, off the UI goroutine. start
-// gets the Options the workspace needs (OnApplyEdit), fills in its own
+// gets the Options the workspace needs (OnApplyEdit) with Snippets and
+// PullDiagnostics set, as the bindings handle both, fills in its own
 // fields, such as RootURI and ClientName, and returns lsp.Start (or
-// lsp.NewClient) with them. It is called again for each restart.
+// lsp.NewClient) with them. It may clear those two to turn them off. It is
+// called again for each restart.
 func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace {
 	w := newWorkspace(r, start, opt)
 	w.launch()
@@ -210,9 +213,10 @@ func (w *Workspace) launch() {
 		return // OnStatus closed or restarted
 	}
 	cur := new(atomic.Pointer[lsp.Client]) // this start's client, once start returns
-	opt := &lsp.Options{OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
-		return w.applyEdit(ctx, gen, cur.Load(), e)
-	}}
+	opt := &lsp.Options{Snippets: true, PullDiagnostics: true,
+		OnApplyEdit: func(ctx context.Context, label string, e *lsp.WorkspaceEdit) error {
+			return w.applyEdit(ctx, gen, cur.Load(), e)
+		}}
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.startCancel, w.startedC = cancel, cur
 	w.wg.Add(1)
@@ -346,14 +350,12 @@ func (w *Workspace) remove(b *Binding) {
 // applyEdit answers workspace/applyEdit from the server of start gen:
 // it applies the edit on the UI goroutine and waits for that.
 func (w *Workspace) applyEdit(ctx context.Context, gen int, c *lsp.Client, e *lsp.WorkspaceEdit) error {
-	// The versions the server has as its request arrives: the edit is
-	// for those texts, not for changes sent while it waits for the UI.
-	var sent map[*lsp.Document]int32
+	// Taken as the request arrives: the edit is not for changes made
+	// while it waits for the UI. A server that has not been handed over
+	// yet has read no document.
+	asked := map[*lsp.Document]int32{}
 	if c != nil {
-		sent = map[*lsp.Document]int32{}
-		for _, d := range c.Documents() {
-			sent[d] = d.ServerVersion()
-		}
+		asked = w.commands.askedBy(c)
 	}
 	done := make(chan error, 1)
 	var run func()
@@ -368,7 +370,12 @@ func (w *Workspace) applyEdit(ctx context.Context, gen int, c *lsp.Client, e *ls
 			// keeping the UI busy.
 			w.r.After(50*time.Millisecond, run)
 		default:
-			done <- applyEdit(e, w.c, nil, 0, sent, w.bindings, w.opt.EditFolders)
+			before := versions(w.c)
+			err := applyEdit(e, w.c, nil, 0, asked, w.bindings, w.opt.EditFolders)
+			if err == nil {
+				w.commands.applied(before)
+			}
+			done <- err
 		}
 	}
 	w.r.Post(run)

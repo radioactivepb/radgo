@@ -71,7 +71,9 @@ type canvasBackend interface {
 // FramebufferSize, if the window's Renderer draws it, and nil otherwise:
 // then draw on Framebuffer. Which one it is can change from frame to frame,
 // so ask before each. Present or PresentDamage shows the frame, and the
-// canvas isn't valid after that. Package widget does all this by itself.
+// canvas isn't valid after that. Calling Framebuffer in between gives the
+// canvas up, with all that was drawn on it: the CPU then draws the frame.
+// Package widget does all this by itself.
 //
 // Only an app that calls BeginFrame has its frames drawn by the Renderer.
 //
@@ -102,4 +104,7 @@ func (w *Window) RendererInfo() RendererInfo {
 // Experimental: new in 0.5.
 var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
 
-var errNoRenderer = errors.New("window: only windows on Wayland can have a Renderer")
+var (
+	errNoRenderer    = errors.New("window: only windows on Wayland and Windows can have a Renderer")
+	errRendererPopup = errors.New("window: the CPU draws popups on this system")
+)

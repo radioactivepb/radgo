@@ -64,22 +64,34 @@ func (b *wlBackend) startClipboardRead(q ClipboardRequest) (string, []byte, erro
 	}
 	// The request goes out here, while the offer is there: a new
 	// selection destroys the offer, but not a transfer that has begun.
-	var p [2]int
-	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
+	f, err := receivePipe(func(fd int) error { return receive(mime, fd) })
+	if err != nil {
 		return "", nil, err, nil
 	}
-	err := receive(mime, p[1])
+	return "", nil, nil, func(ctx context.Context) (string, []byte, error) {
+		data, err := readStalling(ctx, f, maxReceive, q.Stall)
+		if err == nil && typ == MimeText {
+			data = []byte(textFrom(mime, data))
+		}
+		return typ, data, err
+	}
+}
+
+// receivePipe makes a pipe, has send hand the compositor its write end,
+// and returns the read end, for readStalling.
+func receivePipe(send func(fd int) error) (*os.File, error) {
+	var p [2]int
+	if err := syscall.Pipe2(p[:], syscall.O_CLOEXEC); err != nil {
+		return nil, err
+	}
+	err := send(p[1])
 	syscall.Close(p[1])
 	if err != nil {
 		syscall.Close(p[0])
-		return "", nil, err, nil
+		return nil, err
 	}
 	syscall.SetNonblock(p[0], true)
-	f := os.NewFile(uintptr(p[0]), "clipboard")
-	return "", nil, nil, func(ctx context.Context) (string, []byte, error) {
-		data, err := readStalling(ctx, f, maxReceive, q.Stall)
-		return typ, data, err
-	}
+	return os.NewFile(uintptr(p[0]), "clipboard"), nil
 }
 
 // readStalling reads f to the end and closes it. It fails when nothing
@@ -159,6 +171,18 @@ func x11ReadClipboard(ctx context.Context, q ClipboardRequest) (typ string, data
 	if q.Stall < 0 {
 		sel.Timeout = forever
 	}
+	// Some owners (xclip) answer any target with the text they have, so
+	// other types are read only if they are offered.
+	var offered []uint32
+	if !q.Primary && slices.ContainsFunc(q.Types, func(m string) bool { return m != MimeText }) {
+		offered, err = sel.Targets(false)
+		switch {
+		case errors.Is(err, x11.ErrTimeout):
+			return "", nil, ErrClipboardStalled
+		case err != nil && !errors.Is(err, x11.ErrNoSelection):
+			return "", nil, err
+		}
+	}
 	for _, m := range q.Types {
 		if m == MimeText {
 			var s string
@@ -168,8 +192,8 @@ func x11ReadClipboard(ctx context.Context, q ClipboardRequest) (typ string, data
 			continue
 		} else {
 			var a uint32
-			if a, err = c.InternAtom(m, true); err == nil && a == 0 {
-				continue // no client ever named the type
+			if a, err = c.InternAtom(m, true); err == nil && !slices.Contains(offered, a) {
+				continue // a is 0 if no client ever named the type
 			}
 			if err == nil {
 				data, err = sel.Read(false, a)

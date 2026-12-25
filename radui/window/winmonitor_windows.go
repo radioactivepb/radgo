@@ -209,6 +209,7 @@ func (ww *winWindow) checkMonitor() {
 		first := ww.hmon == 0
 		ww.hmon = m
 		ww.updateSubpixel()
+		ww.refreshRate()
 		if !first {
 			ww.b.app.push(MonitorEvent{ww.w})
 		}

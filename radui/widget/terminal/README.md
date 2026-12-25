@@ -9,11 +9,13 @@ import "git.radon.win/radon/radgo/radui/widget/terminal"
 Package terminal shows a terminal screen (package text/vt) in a radui window. It has two widgets:
 
 - Output, a read\-only view of ANSI\-coloured output, such as a build log or a command run without a pseudo\-terminal. It follows new output while scrolled to the end, and stops following while the user reads the history.
-- View, an interactive terminal connected to a program on a pseudo\-terminal (package sys/pty) or any stream: keys, text, input methods, pastes (bracketed when asked) and mouse reports go to the program, and its queries are answered from the widget's palette and size.
+- View, an interactive terminal connected to a program on a pseudo\-terminal (package sys/pty) or any stream: keys, text, input methods, pastes (bracketed when asked) and mouse reports go to the program, and its queries are answered from the widget's palette and size. The pointer takes the shape the program asks for (OSC 22).
 
 Both draw the screen's cells on a grid of one monospace font, with truecolor and 256 colours, bold, faint, italic (drawn upright unless the font list has an italic), the underline styles and colours, strikethrough, overline, inverse and hidden text, wide characters and grapheme clusters. Both have a scroll bar over the history, selection with the mouse (double\-click for a word, triple\-click for a line, Alt and drag for a block), copy, OSC 8 links opened by Primary\+click through Options.OnLink, and search with a widget.FindBar.
 
 Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\+2800 to U\+28FF) and the Powerline separators (U\+E0B0 to U\+E0B3) are drawn by the widget to the exact cell, so lines join across cells and rows at any scale; Options.FontBoxDrawing uses the font's glyphs instead. Printing and PDF output always use the font's.
+
+With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
 Images (kitty graphics, sixel) are not drawn; their cells show as blanks.
 
@@ -161,6 +163,12 @@ type Options struct {
     //
     // Experimental: new in 0.4.
     FontBoxDrawing bool
+    // TextSizing lets programs draw text at other sizes, larger or
+    // smaller, with kitty's text sizing protocol (OSC 66): see
+    // vt.Options.TextSizing. Without it such text has the normal size.
+    //
+    // Experimental: new in 0.6.
+    TextSizing bool
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette
@@ -445,6 +453,8 @@ Keys are encoded through package vt/keys from the logical key: a layout whose le
 
 The cursor has the shape the program asks for (DECSCUSR), and blinks when it asks for that and the View has the focus.
 
+A program may also give the pointer a shape over the View (OSC 22), by its CSS name (window.CursorByName); an empty or unknown name means the View's own shape. The View's own shape also stays on the scroll bar, on a link with Primary held, while the mouse selects and once the program has ended.
+
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
 Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block.
@@ -571,7 +581,7 @@ Copy puts the selected text on the clipboard.
 func (v *View) Cursor() window.Cursor
 ```
 
-Cursor is an I\-beam over text, a hand over a link with Primary held, and the arrow while the program takes the mouse.
+Cursor is the pointer shape the program asked for (see View). Without one it is an I\-beam over text, a hand over a link with Primary held, and the arrow on the scroll bar and while the program takes the mouse.
 
 <a name="View.Event"></a>
 ### func (\*View) Event

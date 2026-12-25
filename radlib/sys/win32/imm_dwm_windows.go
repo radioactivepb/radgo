@@ -3,6 +3,7 @@
 package win32
 
 import (
+	"errors"
 	"syscall"
 	"unsafe"
 )
@@ -19,6 +20,10 @@ var (
 	procDwmSetWindowAttribute   = dwmapi.Proc("DwmSetWindowAttribute")
 	procDwmGetColorizationColor = dwmapi.Proc("DwmGetColorizationColor")
 	procDwmFlush                = dwmapi.Proc("DwmFlush")
+
+	procDwmExtendFrameIntoClientArea = dwmapi.Proc("DwmExtendFrameIntoClientArea")
+	procDwmEnableBlurBehindWindow    = dwmapi.Proc("DwmEnableBlurBehindWindow")
+	procCreateRectRgn                = gdi32.Proc("CreateRectRgn")
 )
 
 // ImmGetContext returns the window's input method context; release it
@@ -86,6 +91,48 @@ const (
 // (DWMWA_USE_IMMERSIVE_DARK_MODE: 1 for a dark title bar).
 func DwmSetWindowAttribute(h HWND, attr uint32, value uint32) error {
 	return hresultCall(procDwmSetWindowAttribute, uintptr(h), uintptr(attr), uintptr(unsafe.Pointer(&value)), 4)
+}
+
+// Margins is MARGINS: how far a window's frame reaches into its client area.
+type Margins struct{ Left, Right, Top, Bottom int32 }
+
+// DwmExtendFrameIntoClientArea draws the window's frame, with its backdrop,
+// behind the client area too; a margin of -1 means all of it. It shows where
+// the client area's pixels are not opaque.
+func DwmExtendFrameIntoClientArea(h HWND, m Margins) error {
+	return hresultCall(procDwmExtendFrameIntoClientArea, uintptr(h), uintptr(unsafe.Pointer(&m)))
+}
+
+// blurBehind is DWM_BLURBEHIND. The header packs it to single bytes, which
+// moves no field and only leaves out the padding at the end.
+type blurBehind struct {
+	flags, enable         uint32
+	region                uintptr
+	transitionOnMaximized uint32
+}
+
+// DwmSetClientAlpha has the desktop take the alpha of the client area's
+// pixels, which it ignores otherwise, for premultiplied alpha (on), or not
+// (off). It is DwmEnableBlurBehindWindow with a region that holds no pixel:
+// outside the region the window's alpha counts, and since Windows 8 that
+// function blurs nothing. BitBlt copies the alpha of 32-bit bitmaps; most
+// other GDI functions write 0.
+func DwmSetClientAlpha(h HWND, on bool) error {
+	const dwmBBEnable, dwmBBBlurRegion = 1, 2
+	bb := blurBehind{flags: dwmBBEnable}
+	if on {
+		if err := procCreateRectRgn.Find(); err != nil {
+			return err
+		}
+		m := ^uintptr(0) // -1
+		rgn, _, _ := procCreateRectRgn.Call(m, m, 0, 0)
+		if rgn == 0 {
+			return errors.New("win32: CreateRectRgn failed")
+		}
+		defer DeleteObject(HGDIOBJ(rgn))
+		bb.flags, bb.enable, bb.region = dwmBBEnable|dwmBBBlurRegion, 1, rgn
+	}
+	return hresultCall(procDwmEnableBlurBehindWindow, uintptr(h), uintptr(unsafe.Pointer(&bb)))
 }
 
 // DwmGetColorizationColor returns the window frame colour as 0xAARRGGBB.

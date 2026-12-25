@@ -42,7 +42,9 @@ func (b *Builder) ownAll(ts []*Step) []*Step {
 // Checksums adds a step that writes OutDir/SHA256SUMS, in the format
 // sha256sum -c reads, for the regular files the steps in from output
 // (directories are skipped), named relative to OutDir. It depends on
-// from and is cacheable. It panics like [Builder.Step].
+// from and is cacheable. There can be one: as a second would overwrite the
+// file, [Builder.Run] fails when it is to run. It panics like
+// [Builder.Step].
 func (b *Builder) Checksums(name string, from ...*Step) *Step {
 	deps := b.ownAll(from)
 	out := filepath.Join(b.outDir, "SHA256SUMS")
@@ -65,6 +67,7 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 		return writeAtomic(out, []byte(sb.String()), 0o644)
 	})
 	s.DependOn(from...).Key().Outputs(out)
+	s.claim(out, "give one step the files of both")
 	return s
 }
 
@@ -161,12 +164,13 @@ func signFile(key *minisign.PrivateKey, path, comment string) ([]byte, error) {
 	return minisign.SignReader(key, f, comment)
 }
 
-// ForgejoRelease describes a release on a Forgejo or Gitea server for
+// Release describes a release on a Forgejo, Gitea or GitHub server for
 // [Builder.Publish].
-type ForgejoRelease struct {
+type Release struct {
 	// Server is the server's base URL, such as "https://codeberg.org".
-	// It must be https, because the token is sent with every request
-	// (http is allowed for localhost only).
+	// "https://github.com" publishes to GitHub; any other server is
+	// taken to be Forgejo or Gitea. It must be https, because the token
+	// is sent with every request (http is allowed for localhost only).
 	Server string
 	// Repo is "owner/name".
 	Repo string
@@ -185,6 +189,9 @@ type ForgejoRelease struct {
 	// Token is an access token with write access to the repository.
 	// Read it from the environment in build.go; never commit it.
 	Token string
+	// KeepExisting leaves a file that the release already has, by name,
+	// instead of replacing it.
+	KeepExisting bool
 	// Client makes the requests. Nil means http.DefaultClient. Redirects
 	// to plain http (except to localhost) are refused.
 	Client *http.Client
@@ -194,24 +201,41 @@ type ForgejoRelease struct {
 // output (including the .minisig files of a [Builder.Sign] step) to a
 // release, creating the release if its tag has none. An existing
 // release keeps its title and notes; an asset with the same name as an
-// upload is replaced. It depends on from and is never cached. It fails
+// upload is replaced, unless Release.KeepExisting is set. A release lists
+// files by name alone, so the step fails before any request if two of its
+// files have the same name; SHA256SUMS, signatures and .zsync files are
+// uploaded last. When rel.Tag
+// holds [Builder.Version] and that is not a tagged, unmodified commit
+// (and no -Dversion was given), the step fails, so that a stray run
+// cannot create a tag on the server. It depends on from and is never cached. It fails
 // with an error naming the HTTP status when the server refuses a
-// request, and when Token is empty. It panics if rel, rel.Server,
-// rel.Repo or rel.Tag is empty, and like [Builder.Step].
-func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step {
+// request, and when Token is empty. On GitHub, which turns spaces in
+// file names into dots, an asset is matched by that name. It panics if
+// rel, rel.Server, rel.Repo or rel.Tag is empty, and like
+// [Builder.Step].
+func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 	if rel == nil || rel.Server == "" || rel.Repo == "" || rel.Tag == "" {
 		panic("build: Publish needs Server, Repo and Tag")
 	}
 	r := *rel
 	deps := b.ownAll(from)
 	return b.newStep(name, func(ctx context.Context, run *Run) error {
+		if _, given := b.defines["version"]; !given {
+			if v := b.Version(); !taggedVersion(v) && tagEmbeds(r.Tag, v) {
+				return fmt.Errorf("publish: version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set a Tag without the version", v)
+			}
+		}
 		if r.Token == "" {
 			return errors.New("publish: no token")
 		}
 		if err := secureURL(r.Server); err != nil {
 			return fmt.Errorf("publish: server %w", err)
 		}
-		c := &forgejo{rel: &r, client: r.Client}
+		c := &forge{rel: &r, client: r.Client, github: isGitHub(r.Server)}
+		uploads, err := releaseFiles(files(deps), c.github)
+		if err != nil {
+			return err
+		}
 		if c.client == nil {
 			c.client = http.DefaultClient
 		}
@@ -224,15 +248,24 @@ func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step
 		for _, a := range info.Assets {
 			have[a.Name] = a.ID
 		}
-		for _, p := range files(deps) {
+		for _, p := range uploads {
 			n := filepath.Base(p)
-			if id, ok := have[n]; ok {
-				if err := c.do(ctx, http.MethodDelete, fmt.Sprintf("releases/%d/assets/%d", info.ID, id), nil, "", nil); err != nil {
+			asset := assetName(n, c.github)
+			if id, ok := have[asset]; ok {
+				if r.KeepExisting {
+					run.Logf("%s is already on the release", n)
+					continue
+				}
+				del := fmt.Sprintf("releases/%d/assets/%d", info.ID, id)
+				if c.github {
+					del = fmt.Sprintf("releases/assets/%d", id)
+				}
+				if err := c.do(ctx, http.MethodDelete, del, nil, "", nil); err != nil {
 					return err
 				}
 			}
 			run.Logf("uploading %s", n)
-			if err := c.upload(ctx, info.ID, p); err != nil {
+			if err := c.upload(ctx, info, p); err != nil {
 				return err
 			}
 		}
@@ -240,35 +273,94 @@ func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step
 	}).DependOn(from...)
 }
 
-type forgejo struct {
-	rel    *ForgejoRelease
+// assetName is the name a file called name has on a release.
+func assetName(name string, github bool) string {
+	if github {
+		return strings.ReplaceAll(name, " ", ".")
+	}
+	return name
+}
+
+// releaseFiles returns paths in the order to upload them. A release holds
+// its files by name alone, so two of one name are an error. Checksums,
+// signatures and .zsync files go last: after a failed upload the release
+// then lacks them, and does not name files it does not have.
+func releaseFiles(paths []string, github bool) ([]string, error) {
+	seen := map[string]string{}
+	var first, last []string
+	for _, p := range paths {
+		n := filepath.Base(p)
+		asset := assetName(n, github)
+		if q, ok := seen[asset]; ok {
+			if q == p {
+				continue
+			}
+			return nil, fmt.Errorf("publish: %s and %s would both be %s on the release", q, p, asset)
+		}
+		seen[asset] = p
+		if n == "SHA256SUMS" || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
+			last = append(last, p)
+		} else {
+			first = append(first, p)
+		}
+	}
+	return append(first, last...), nil
+}
+
+// isGitHub reports whether server is github.com.
+func isGitHub(server string) bool {
+	u, err := url.Parse(server)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	return h == "github.com" || h == "api.github.com" || h == "www.github.com"
+}
+
+// forge talks to the release API of Forgejo and Gitea, or of GitHub,
+// which differ in their base path and in how assets are handled.
+type forge struct {
+	rel    *Release
 	client *http.Client
+	github bool
 }
 
 type releaseInfo struct {
-	ID     int64 `json:"id"`
-	Assets []struct {
+	ID        int64  `json:"id"`
+	TagName   string `json:"tag_name"`
+	Draft     bool   `json:"draft"`
+	UploadURL string `json:"upload_url"` // GitHub only
+	Assets    []struct {
 		ID   int64  `json:"id"`
 		Name string `json:"name"`
 	} `json:"assets"`
 }
 
-func (c *forgejo) url(path string) string {
+func (c *forge) url(path string) string {
+	if c.github {
+		return "https://api.github.com/repos/" + c.rel.Repo + "/" + path
+	}
 	return strings.TrimSuffix(c.rel.Server, "/") + "/api/v1/repos/" + c.rel.Repo + "/" + path
 }
 
 // do sends a request and decodes a JSON answer into out (if not nil).
 // A 404 is returned as errNotFound.
-func (c *forgejo) do(ctx context.Context, method, path string, body io.Reader, contentType string, out any) error {
+func (c *forge) do(ctx context.Context, method, path string, body io.Reader, contentType string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, c.url(path), body)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "token "+c.rel.Token)
-	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	return c.send(req, path, out)
+}
+
+// send adds the token to req, sends it and decodes a JSON answer into
+// out (if not nil). what names the request in errors.
+func (c *forge) send(req *http.Request, what string, out any) error {
+	req.Header.Set("Authorization", "token "+c.rel.Token)
+	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return err
@@ -286,11 +378,11 @@ func (c *forgejo) do(ctx context.Context, method, path string, body io.Reader, c
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return fmt.Errorf("publish: %s %s: %s: %s", method, path, resp.Status, msg)
+		return fmt.Errorf("publish: %s %s: %s: %s", req.Method, what, resp.Status, msg)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("publish: %s %s: %w", method, path, err)
+			return fmt.Errorf("publish: %s %s: %w", req.Method, what, err)
 		}
 	}
 	return nil
@@ -299,7 +391,7 @@ func (c *forgejo) do(ctx context.Context, method, path string, body io.Reader, c
 var errNotFound = errors.New("publish: not found")
 
 // release returns the release for the tag, creating it if needed.
-func (c *forgejo) release(ctx context.Context) (*releaseInfo, error) {
+func (c *forge) release(ctx context.Context) (*releaseInfo, error) {
 	var info releaseInfo
 	err := c.do(ctx, http.MethodGet, "releases/tags/"+url.PathEscape(c.rel.Tag), nil, "", &info)
 	if err == nil {
@@ -308,14 +400,31 @@ func (c *forgejo) release(ctx context.Context) (*releaseInfo, error) {
 	if !errors.Is(err, errNotFound) {
 		return nil, err
 	}
+	// GitHub does not find a draft by its tag: look through the newest
+	// releases, or every run would make another draft.
+	if c.github && c.rel.Draft {
+		var list []releaseInfo
+		if err := c.do(ctx, http.MethodGet, "releases?per_page=100", nil, "", &list); err != nil && !errors.Is(err, errNotFound) {
+			return nil, err
+		}
+		for _, r := range list {
+			if r.Draft && r.TagName == c.rel.Tag {
+				return &r, nil
+			}
+		}
+	}
 	title := c.rel.Title
 	if title == "" {
 		title = c.rel.Tag
 	}
-	body, _ := json.Marshal(map[string]any{
-		"tag_name": c.rel.Tag, "target_commitish": c.rel.Target, "name": title,
+	fields := map[string]any{
+		"tag_name": c.rel.Tag, "name": title,
 		"body": c.rel.Notes, "draft": c.rel.Draft, "prerelease": c.rel.Prerelease,
-	})
+	}
+	if c.rel.Target != "" {
+		fields["target_commitish"] = c.rel.Target
+	}
+	body, _ := json.Marshal(fields)
 	if err := c.do(ctx, http.MethodPost, "releases", bytes.NewReader(body), "application/json", &info); err != nil {
 		if errors.Is(err, errNotFound) {
 			return nil, fmt.Errorf("publish: repository %s not found (or no access)", c.rel.Repo)
@@ -326,12 +435,16 @@ func (c *forgejo) release(ctx context.Context) (*releaseInfo, error) {
 }
 
 // upload streams one file as a release attachment.
-func (c *forgejo) upload(ctx context.Context, id int64, path string) error {
+func (c *forge) upload(ctx context.Context, info *releaseInfo, path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if c.github {
+		return c.uploadGitHub(ctx, info, f)
+	}
+	id := info.ID
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
 	go func() {
@@ -348,4 +461,27 @@ func (c *forgejo) upload(ctx context.Context, id int64, path string) error {
 	err = c.do(ctx, http.MethodPost, fmt.Sprintf("releases/%d/assets?%s", id, q.Encode()), pr, mw.FormDataContentType(), nil)
 	pr.CloseWithError(errors.New("publish: request ended")) // unblock the writer if the request stopped early
 	return err
+}
+
+// uploadGitHub sends f as the body of a request to the release's upload
+// address, which is on another host than the API.
+func (c *forge) uploadGitHub(ctx context.Context, info *releaseInfo, f *os.File) error {
+	base, _, _ := strings.Cut(info.UploadURL, "{")
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Host != "uploads.github.com" {
+		// The token goes with the request.
+		return fmt.Errorf("publish: unexpected upload address %q", info.UploadURL)
+	}
+	u.RawQuery = url.Values{"name": {filepath.Base(f.Name())}}.Encode()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), io.NopCloser(f))
+	if err != nil {
+		return err
+	}
+	req.ContentLength = fi.Size()
+	req.Header.Set("Content-Type", "application/octet-stream")
+	return c.send(req, "release asset", nil)
 }

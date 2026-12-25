@@ -534,7 +534,6 @@ func TestBindingDropdowns(t *testing.T) {
 		w.Focus()
 		press(r, window.KeySpace, 0)
 		press(r, window.KeyDown, 0)
-		press(r, window.KeyDown, 0)
 		press(r, window.KeyEnter, 0)
 	}
 	if idx.Get() != 1 || val.Get() != "b" {

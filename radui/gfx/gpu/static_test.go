@@ -13,6 +13,9 @@ import (
 // The package needs no other module and no cgo: a program that uses it is
 // one static file.
 func TestStatic(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip(err)
+	}
 	mod, err := os.ReadFile(filepath.Join("..", "..", "..", "go.mod"))
 	if err != nil {
 		t.Fatal(err)

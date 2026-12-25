@@ -353,7 +353,7 @@ func (r *Root) retire() {
 	r.retired = true
 	n := len(r.posted)
 	r.postMu.Unlock()
-	if n > 0 {
+	if n > 0 || len(r.closeHooks) > 0 {
 		r.frameClosed()
 	}
 	r.backdrop, r.backdropOK, r.backdropKept = nil, false, false // the closed window's pixels

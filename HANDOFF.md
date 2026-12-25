@@ -42,7 +42,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
-| none | 0.5.x | `v0.5.0` | `main` |
+| none | 0.5.x | `v0.5.1` | `main` |
 
 - **`main` = the 0.5.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.6` = the 0.6.0 integration line, cut from `main` right after v0.5.0 (Dec 24, 2026).** Work branches are `v0.6-<issue>-<slug>`, cut from `v0.6`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3`, `v0.4` and `v0.5` ended with their releases.
@@ -83,6 +83,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 ### 0.5.x (`main`)
 
+- **v0.5.1 released Dec 24, 2026** with Josh's yes (9:41 AM CT: "Yes, release it when it's green"). Notes: [release/v0.5.1-notes.md](release/v0.5.1-notes.md). Fixes for 0.5.2 go to `main`.
 - **v0.5.0 released Dec 24, 2026** with Josh's yes (Dec 23, 11:34 PM CT; Dec 24, 8:12 AM CT: "prioritize 0.5 release asap"). Notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand.
 - The GPU renderer is on Linux only and an app turns it on. Josh saw the samples with it on his desktop: no difference. How it works: `radui/gfx/gpu/DESIGN.md`.
 - The release review found nothing that blocks; its small leftovers are #344.
@@ -138,7 +139,7 @@ Run from the repo root; everything is one module.
 - **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`.
 - After a change to `radlib/image/gfx`, run `go generate ./radui/gfx/`: a stale `radui/gfx/alias.go` fails CI. There is no re-pin step any more: RadUI always builds against the RadLib in the same tree.
 - Test the combined merge before pushing.
-- **CI has two sides.** Forgejo (`.forgejo/workflows/`, runs as root without CAP_SYS_ADMIN) runs the quick Linux gates on every push: gofmt, build, vet, 386 `-short`, ffi-live, desktop builds, X11, apicompat, govulncheck. Its `-race` jobs run only on a manual dispatch. `mirror.yml` pushes a cleaned copy of radgo to the public `github.com/radioactivepb/radgo`, where `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (`-race`) and 386, macOS arm64/Intel, Windows amd64/386/arm64, with the interop tools from `scripts/ci-install-tools.sh`. Read both with `scripts/ci-status.sh <commit>` (needs `RADON_GIT_TOKEN`, and `RADON_GH_TOKEN` or a signed-in `gh`). Never push to GitHub by hand; fix on Forgejo.
+- **CI has two sides.** Forgejo (`.forgejo/workflows/`, runs as root without CAP_SYS_ADMIN) runs the quick Linux gates on every push: gofmt, build, vet, 386 `-short`, ffi-live, desktop builds, X11, apicompat, govulncheck. Its `-race` jobs run only on a manual dispatch. `mirror.yml` pushes a cleaned copy of radgo to the public `github.com/radioactivepb/radgo`, where `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (`-race`) and 386, macOS arm64 (Intel Macs are only compiled, by Forgejo), Windows amd64/386/arm64, with the interop tools from `scripts/ci-install-tools.sh`. Read both with `scripts/ci-status.sh <commit>` (needs `RADON_GIT_TOKEN`, and `RADON_GH_TOKEN` or a signed-in `gh`). Never push to GitHub by hand; fix on Forgejo.
 - **Every real bug the GitHub CI finds gets a Forgejo issue** (Josh, Dec 20), on a milestone like any other bug. A runner-only test problem gets a test fix or a clearly explained skip.
 - **Worker hygiene:** each worker gets its own `git worktree` and its own GOTMPDIR. **Never `git stash`** (a shared stash once broke a branch). Never force-push or rewrite history; push a new branch name instead. Never use a broad `pkill`. Watch disk space.
 

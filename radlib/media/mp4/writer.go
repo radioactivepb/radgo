@@ -12,7 +12,9 @@ import (
 // Writer multiplexes tracks into an MP4 file.
 //
 // Packet timestamps are in each track's Timescale (Track.Timescale; 0
-// means the sample rate for audio and 90000 for video). Packets of one
+// means the sample rate for audio and 90000 for video). An audio track is
+// written with its sample rate as the timescale, whatever its Timescale,
+// and its timestamps are rounded to it. Packets of one
 // track must arrive in decode order. If a video track's packets carry
 // only presentation times (DTS equal to PTS, as Matroska gives them)
 // with reordering, decode times are rebuilt from the sorted presentation
@@ -44,7 +46,8 @@ type Writer struct {
 type wtrack struct {
 	t       media.Track
 	id      uint32
-	scale   int64
+	in      int64 // the timescale of the packets (Track.Timescale)
+	scale   int64 // the timescale in the file
 	samples []wsample
 	// fragmented: samples of the current fragment
 	frag     []wsample
@@ -113,11 +116,18 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 			scale = int64(t.SampleRate)
 		}
 	}
+	in := scale
+	if t.Kind == media.KindAudio && t.SampleRate > 0 {
+		// Players count the priming samples that an edit list hides in
+		// ticks of the timescale: ffmpeg skips all of a short file with
+		// nanosecond ticks, as Matroska can have (#441).
+		scale = int64(t.SampleRate)
+	}
 	var probe buf
 	if err := writeStsd(&probe, t); err != nil {
 		return 0, err
 	}
-	w.tracks = append(w.tracks, &wtrack{t: t, id: uint32(len(w.tracks) + 1), scale: scale})
+	w.tracks = append(w.tracks, &wtrack{t: t, id: uint32(len(w.tracks) + 1), in: in, scale: scale})
 	return len(w.tracks), nil
 }
 
@@ -178,6 +188,20 @@ func (w *Writer) start() error {
 	return w.write([]byte{0, 0, 0, 1, 'm', 'd', 'a', 't', 0, 0, 0, 0, 0, 0, 0, 16})
 }
 
+// ticks converts v from the packets' timescale to the file's, rounded to
+// the nearest tick.
+func (t *wtrack) ticks(v int64) int64 {
+	if t.in == t.scale {
+		return v
+	}
+	// In two parts, so that days in nanoseconds do not overflow.
+	q, r := v/t.in, v%t.in
+	if r < 0 {
+		q, r = q-1, r+t.in
+	}
+	return q*t.scale + (r*t.scale+t.in/2)/t.in
+}
+
 // WritePacket adds a sample.
 func (w *Writer) WritePacket(p media.Packet) error {
 	if w.closed {
@@ -195,9 +219,10 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	if len(p.Data) > 1<<30 {
 		return errors.New("mp4: sample too large")
 	}
-	s := wsample{size: uint32(len(p.Data)), pts: p.PTS, dts: p.DTS, dur: p.Duration, key: p.Key || t.t.Kind != media.KindVideo}
+	s := wsample{size: uint32(len(p.Data)), pts: t.ticks(p.PTS), dts: t.ticks(p.DTS), key: p.Key || t.t.Kind != media.KindVideo}
+	s.dur = t.ticks(p.DTS+p.Duration) - s.dts
 	if w.Fragmented {
-		now := media.ToDuration(p.PTS, t.scale)
+		now := media.ToDuration(p.PTS, t.in)
 		if !w.fragHas {
 			w.fragT0, w.fragHas = now, true
 		}

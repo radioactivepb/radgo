@@ -102,6 +102,7 @@ func main() {
   - [func (a \*App) InfoPlist() map[string]any](<#App.InfoPlist>)
   - [func (a \*App) Metainfo(exe string) []byte](<#App.Metainfo>)
 - [type AppImageOptions](<#AppImageOptions>)
+- [type DesktopAction](<#DesktopAction>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 
 
@@ -170,8 +171,34 @@ type App struct {
     // knows it even if no other app defines it.
     Types assoc.Types
     // Resources are extra files copied into Contents/Resources, keyed by
-    // their path there.
+    // their path there. A value may be a folder: every file in it is
+    // copied under the key, at the same path below it (not .git, nor
+    // links to folders).
     Resources map[string]string
+    // LinuxFiles are extra files for the AppImage and the Flatpak, keyed
+    // by their slash path under /usr in an AppImage and /app in a
+    // Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
+    // be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
+    // itself (share/applications/ID.desktop) replaces it.
+    LinuxFiles map[string]string
+    // Programs are further programs shipped beside the main one, such as
+    // a command-line tool: paths of built files, copied under their own
+    // names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
+    // an AppImage and a Flatpak. Each must be a build for the same
+    // platform as the program.
+    Programs []string
+    // SVGIcon is an SVG drawing of the icon, installed beside the PNG
+    // Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
+    SVGIcon string
+    // GenericName says what kind of program it is ("Terminal"), for the
+    // desktop entry.
+    GenericName string
+    // DesktopKeys are more keys for the desktop entry, such as "TryExec"
+    // or "X-KDE-AuthorizeAction".
+    DesktopKeys map[string]string
+    // Actions are what a menu or task bar offers besides starting the
+    // program ("New Window"), on Linux.
+    Actions []DesktopAction
     // Linux and AppStream details (Freedesktop desktop entry and
     // metainfo, used by AppImage and Flatpak).
     Summary     string   // one line: desktop Comment and AppStream summary
@@ -278,7 +305,7 @@ DesktopEntry returns the app's desktop entry, named ID \+ ".desktop" when instal
 func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error)
 ```
 
-Flatpak writes a flatpak\-builder manifest for the prebuilt executable into dir as ID \+ ".json", with the files it installs under dir/app, and returns the manifest's path. Build and install it with
+Flatpak writes a flatpak\-builder manifest for the prebuilt executable into dir as ID \+ ".json", with the files it installs under dir/app, which is replaced (one that has files but was not written here is refused), and returns the manifest's path. Build and install it with
 
 ```
 flatpak-builder --user --install --force-clean build dir/ID.json
@@ -327,6 +354,19 @@ type AppImageOptions struct {
     Compression squashfs.Compression
     // ModTime fixes every timestamp, for reproducible builds.
     ModTime time.Time
+}
+```
+
+<a name="DesktopAction"></a>
+## type DesktopAction
+
+DesktopAction is one entry of App.Actions.
+
+```go
+type DesktopAction struct {
+    ID   string   // letters, digits and "-" ("new-window")
+    Name string   // shown to people ("New Window")
+    Args []string // arguments the program is started with
 }
 ```
 

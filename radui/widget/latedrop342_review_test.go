@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
@@ -189,5 +190,62 @@ func TestLateDropAskedAgain342(t *testing.T) {
 	free()
 	if !slices.Equal(tabs, []string{"b"}) || tb.dnd.over >= 0 {
 		t.Errorf("tabs: dropped on %v, over %d", tabs, tb.dnd.over)
+	}
+}
+
+// #392: on Wayland a drag of ours comes back late too, once it was let go
+// on a window of ours. It moves its rows where they were let go, not where
+// that place is by then, and only once. The next drag, which a busy app may
+// be given before the data, does not end it.
+func TestLateDropOwnDrag392(t *testing.T) {
+	for _, comes := range []bool{true, false} {
+		a, b := dnd235Lists(10)
+		now := time.Unix(1000, 0)
+		var ended []window.DragAction
+		a.OnDragStart = func([]int) *Drag {
+			return &Drag{OnEnd: func(act window.DragAction) { ended = append(ended, act) }}
+		}
+		var got []DropAt
+		b.OnDragOver = func(d *Drag, _ DropAt) window.DragAction { return window.DragMove }
+		b.OnDrop = func(_ *Drag, at DropAt, _ window.DragAction) { got = append(got, at) }
+		ra, host := dnd235Root(t, 300, 300, a)
+		rb, _ := dnd235Root(t, 300, 300, b)
+		ra.clock = func() time.Time { return now }
+		from, to := dnd235Row(a, 3, 0.5), dnd235Row(b, 2, 0.5)
+		dnd235Drag(ra, from, gfx.Point{X: 600, Y: from.Y}, 0, false)
+		if len(host.started) != 1 {
+			t.Fatal("the drag was not handed to the desktop")
+		}
+		ev := window.DropEvent{Kind: window.DropEnter, X: to.X, Y: to.Y, Mimes: []string{ownDragMime}}
+		rb.Handle(ev)
+		ev.Kind, ev.Released = window.DropMove, true
+		rb.Handle(ev)
+
+		now = now.Add(5 * time.Second)
+		dnd235Drag(ra, from, gfx.Point{X: 600, Y: from.Y}, 0, false)
+		if len(host.started) != 1 || len(ended) != 0 {
+			t.Fatalf("the next drag ended the one that waits: OnEnd %v", ended)
+		}
+		b.InsertRows(0, 1)
+		rb.Handle(window.PointerEvent{Kind: window.PointerMove, X: 5, Y: 5})
+
+		ev.Kind, ev.Released = window.DropLeave, false
+		var want []DropAt
+		act := window.DragNone
+		if comes {
+			ev.Kind, ev.Mime, ev.Data = window.DropDrop, ownDragMime, host.started[0][ownDragMime]
+			want, act = []DropAt{{Index: 3, On: true}}, window.DragMove
+		}
+		rb.Handle(ev)
+		if !slices.Equal(got, want) {
+			t.Errorf("comes %v: dropped %v, want %v", comes, got, want)
+		}
+		if rb.pointer != (gfx.Point{X: 5, Y: 5}) {
+			t.Errorf("comes %v: the pointer went to %v", comes, rb.pointer)
+		}
+		ra.Handle(window.DragEndEvent{Action: act})
+		if !slices.Equal(ended, []window.DragAction{act}) {
+			t.Errorf("comes %v: OnEnd %v, want %v", comes, ended, act)
+		}
 	}
 }

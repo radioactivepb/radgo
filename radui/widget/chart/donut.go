@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/fonthook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -81,6 +82,7 @@ type Donut struct {
 	hover       int
 	kb          bool
 	painted     bool
+	hooked      bool // release is known to the widget
 }
 
 // NewDonut returns a donut of slices, copied.
@@ -269,8 +271,16 @@ func (d *Donut) Measure(c widget.Constraints) widget.Size {
 	return c.Clamp(widget.Size{W: 280, H: 160})
 }
 
+// release drops the laid-out legend. The next Paint places it again, or
+// a hit test that comes before it (ready).
+func (d *Donut) release() { d.legend, d.painted = nil, false }
+
 // layout places the ring and the legend.
 func (d *Donut) layout() {
+	if !d.hooked {
+		d.hooked = true
+		fonthook.OnRelease(d, d.release)
+	}
 	th := d.Theme()
 	f := th.Font(widget.TypeSmall)
 	sz := d.Size()

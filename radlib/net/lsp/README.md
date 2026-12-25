@@ -25,7 +25,7 @@ defer c.Shutdown(context.Background())
 
 ### Goroutines
 
-Client methods are safe for concurrent use. Every message to the server goes through one queue, in the order the calls were made, so a request never overtakes the document change made before it. Messages from the server are handled one at a time, in arrival order, on the client's dispatch goroutine: the Options callbacks run there and must not block for long. Only Options.OnApplyEdit may wait (for the UI to apply an edit); nothing in the client waits for the UI otherwise.
+Client methods are safe for concurrent use. Every message to the server goes through one queue, in the order the calls were made, so a request never overtakes the document change made before it. Messages from the server are handled one at a time, in arrival order, on the client's dispatch goroutine: the Options callbacks run there and must not block for long. Only Options.OnApplyEdit may wait (for the UI to apply an edit); nothing in the client waits for the UI otherwise. The one exception to the dispatch goroutine is pulled diagnostics with Options.PullDiagnostics.
 
 ### Edits
 
@@ -35,13 +35,25 @@ Answers that change text (Rename, Format, FormatRange, code actions and the serv
 
 Document.SemanticTokens asks what each name in the text is (a type, a parameter, a constant), for colours over those of a syntax highlighter. After the first answer, SemanticTokensDelta gets only what changed from servers that can (Capabilities().SemanticTokensDelta). SemanticTokensRange asks for a part of the text, for the lines in view of a large file. Answers hold byte offsets in the text of the Pending's Version; Document.MapOffset moves them to the current text. Some servers want a setting before they give tokens: older versions of gopls need Options.InitializationOptions with "semanticTokens": true.
 
+### Outline, hints, folds and lenses
+
+Document.Symbols lists what a document declares, for an outline, and Client.WorkspaceSymbols finds a name in the whole workspace. Document.InlayHints gives the parameter names and types a server would show inside lines, Document.FoldingRanges what can be folded, and Document.CodeLenses the commands to show above declarations (run one with Client.ExecuteCommand). Servers say which they have (Client.Capabilities), and some give nothing until a setting asks (Options.Settings, Options.InitializationOptions): gopls wants "hints" for inlay hints.
+
+### Pull diagnostics
+
+Servers send diagnostics on their own (the OnDiagnostics callbacks). Some can also, or only, be asked: Document.PullDiagnostics. A program that asks sets Options.PullDiagnostics, and OnDiagnostics then receives both kinds together. gopls answers pulls only with the setting "pullDiagnostics": true in Options.InitializationOptions.
+
+### Snippets
+
+With Options.Snippets a server may answer completion with snippets: text with tab stops and placeholders. CompletionItem.Snippet and ParseSnippet turn one into the text and the places to visit.
+
 ### Limits
 
-The server is untrusted, but what it runs is not held back: a language server may run code that the project chooses (build scripts, plugins), so ask the user before ServerConfig.Start for a folder from a stranger. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
+The server is untrusted, but what it runs is not held back: a language server may run code that the project chooses (build scripts, plugins), so ask the user before ServerConfig.Start for a folder from a stranger. Incoming messages are bounded (Options.MaxMessageSize), as are the items of one answer (Options.MaxItems, Options.MaxSemanticTokens) and the kept standard error (Options.MaxStderrBytes). A tree of symbols is at most 64 deep, and ParseSnippet bounds what a snippet can expand to. Positions out of range are clamped to the text, as the protocol says. A server cannot write files unless the program answers workspace/applyEdit (Options.OnApplyEdit), and window/showDocument is refused.
 
 Positions are UTF\-16 only: the client offers no other encoding, and every server supports it.
 
-Not supported: pull diagnostics, inlay hints, code lens, folding ranges, document links and symbols, call and type hierarchy, workspace symbols, on\-type formatting, notebooks, watching files (FilesChanged tells the server of the program's own changes), dynamic registration (requests for it are accepted and ignored), snippets in completions, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
+Not supported: diagnostics of the whole workspace (workspace/diagnostic), resolving workspace symbols, document links and highlights, call and type hierarchy, on\-type formatting, notebooks, watching files (FilesChanged tells the server of the program's own changes), dynamic registration (requests for it are accepted and ignored), snippet variable transforms, and resource operations in workspace edits (create, rename and delete files). Client.Call and Client.Notify send any request with the program's own types. A server run through "flatpak\-spawn \-\-host" works, but stopping it cannot reach what it starts on the host.
 
 ### Status
 
@@ -66,22 +78,29 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (c \*Client) FilesChanged(uris ...URI) error](<#Client.FilesChanged>)
   - [func (c \*Client) Notify(ctx context.Context, method string, params any) error](<#Client.Notify>)
   - [func (c \*Client) Open(uri URI, languageID string, b \*buffer.Buffer, opt \*DocumentOptions) (\*Document, error)](<#Client.Open>)
+  - [func (c \*Client) PullsDiagnostics() bool](<#Client.PullsDiagnostics>)
   - [func (c \*Client) Server() ServerInfo](<#Client.Server>)
   - [func (c \*Client) SetSettings(ctx context.Context, settings any) error](<#Client.SetSettings>)
   - [func (c \*Client) Shutdown(ctx context.Context) error](<#Client.Shutdown>)
   - [func (c \*Client) Stderr() []byte](<#Client.Stderr>)
+  - [func (c \*Client) WorkspaceSymbols(ctx context.Context, query string) ([]WorkspaceSymbol, error)](<#Client.WorkspaceSymbols>)
 - [type CodeAction](<#CodeAction>)
   - [func (a CodeAction) MarshalJSON() ([]byte, error)](<#CodeAction.MarshalJSON>)
   - [func (a \*CodeAction) UnmarshalJSON(b []byte) error](<#CodeAction.UnmarshalJSON>)
+- [type CodeLens](<#CodeLens>)
+  - [func (l CodeLens) MarshalJSON() ([]byte, error)](<#CodeLens.MarshalJSON>)
+  - [func (l \*CodeLens) UnmarshalJSON(b []byte) error](<#CodeLens.UnmarshalJSON>)
 - [type Command](<#Command>)
 - [type CompletionContext](<#CompletionContext>)
 - [type CompletionItem](<#CompletionItem>)
   - [func (it CompletionItem) MarshalJSON() ([]byte, error)](<#CompletionItem.MarshalJSON>)
+  - [func (it \*CompletionItem) Snippet(vars func(name string) (value string, ok bool)) (Snippet, error)](<#CompletionItem.Snippet>)
   - [func (it \*CompletionItem) Text() string](<#CompletionItem.Text>)
   - [func (it \*CompletionItem) UnmarshalJSON(b []byte) error](<#CompletionItem.UnmarshalJSON>)
 - [type CompletionList](<#CompletionList>)
 - [type CompletionTriggerKind](<#CompletionTriggerKind>)
 - [type Diagnostic](<#Diagnostic>)
+- [type DiagnosticReport](<#DiagnosticReport>)
 - [type DiagnosticSeverity](<#DiagnosticSeverity>)
 - [type DiagnosticTag](<#DiagnosticTag>)
 - [type Document](<#Document>)
@@ -89,36 +108,51 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (d \*Document) CanApply(from int32, edits []TextEdit) error](<#Document.CanApply>)
   - [func (d \*Document) Close() error](<#Document.Close>)
   - [func (d \*Document) CodeActions(start, end int, diags []Diagnostic, only []string) \*Pending[[]CodeAction]](<#Document.CodeActions>)
+  - [func (d \*Document) CodeLenses() \*Pending[[]CodeLens]](<#Document.CodeLenses>)
   - [func (d \*Document) Completion(off int, cc CompletionContext) \*Pending[\*CompletionList]](<#Document.Completion>)
   - [func (d \*Document) Declaration(off int) \*Pending[[]Location]](<#Document.Declaration>)
   - [func (d \*Document) Definition(off int) \*Pending[[]Location]](<#Document.Definition>)
+  - [func (d \*Document) FoldingRanges() \*Pending[[]FoldingRange]](<#Document.FoldingRanges>)
   - [func (d \*Document) Format(fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.Format>)
   - [func (d \*Document) FormatRange(start, end int, fo FormattingOptions) \*Pending[[]TextEdit]](<#Document.FormatRange>)
   - [func (d \*Document) Hover(off int) \*Pending[\*Hover]](<#Document.Hover>)
   - [func (d \*Document) Implementation(off int) \*Pending[[]Location]](<#Document.Implementation>)
+  - [func (d \*Document) InlayHints(start, end int) \*Pending[[]InlayHint]](<#Document.InlayHints>)
   - [func (d \*Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)](<#Document.MapOffset>)
   - [func (d \*Document) PrepareRename(off int) \*Pending[\*PrepareRename]](<#Document.PrepareRename>)
+  - [func (d \*Document) PullDiagnostics() \*Pending[\*DiagnosticReport]](<#Document.PullDiagnostics>)
   - [func (d \*Document) References(off int, withDecl bool) \*Pending[[]Location]](<#Document.References>)
   - [func (d \*Document) Rename(off int, newName string) \*Pending[\*WorkspaceEdit]](<#Document.Rename>)
   - [func (d \*Document) ResolveCodeAction(a \*CodeAction) \*Pending[\*CodeAction]](<#Document.ResolveCodeAction>)
+  - [func (d \*Document) ResolveCodeLens(l \*CodeLens) \*Pending[\*CodeLens]](<#Document.ResolveCodeLens>)
   - [func (d \*Document) ResolveCompletion(it \*CompletionItem) \*Pending[\*CompletionItem]](<#Document.ResolveCompletion>)
+  - [func (d \*Document) ResolveInlayHint(h \*InlayHint) \*Pending[\*InlayHint]](<#Document.ResolveInlayHint>)
   - [func (d \*Document) Saved(includeText bool)](<#Document.Saved>)
   - [func (d \*Document) SemanticTokens() \*Pending[\*SemanticTokens]](<#Document.SemanticTokens>)
   - [func (d \*Document) SemanticTokensDelta(prev \*SemanticTokens) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensDelta>)
   - [func (d \*Document) SemanticTokensRange(start, end int) \*Pending[\*SemanticTokens]](<#Document.SemanticTokensRange>)
   - [func (d \*Document) ServerVersion() int32](<#Document.ServerVersion>)
   - [func (d \*Document) SignatureHelp(off int, sc SignatureHelpContext) \*Pending[\*SignatureHelp]](<#Document.SignatureHelp>)
+  - [func (d \*Document) Symbols() \*Pending[[]DocumentSymbol]](<#Document.Symbols>)
   - [func (d \*Document) TypeDefinition(off int) \*Pending[[]Location]](<#Document.TypeDefinition>)
   - [func (d \*Document) URI() URI](<#Document.URI>)
   - [func (d \*Document) Version() int32](<#Document.Version>)
 - [type DocumentOptions](<#DocumentOptions>)
+- [type DocumentSymbol](<#DocumentSymbol>)
 - [type ExitError](<#ExitError>)
   - [func (e \*ExitError) Error() string](<#ExitError.Error>)
+- [type FoldingRange](<#FoldingRange>)
 - [type FormattingOptions](<#FormattingOptions>)
 - [type Hover](<#Hover>)
 - [type InitError](<#InitError>)
   - [func (e \*InitError) Error() string](<#InitError.Error>)
   - [func (e \*InitError) Unwrap() error](<#InitError.Unwrap>)
+- [type InlayHint](<#InlayHint>)
+  - [func (h InlayHint) MarshalJSON() ([]byte, error)](<#InlayHint.MarshalJSON>)
+  - [func (h \*InlayHint) Text() string](<#InlayHint.Text>)
+  - [func (h \*InlayHint) UnmarshalJSON(b []byte) error](<#InlayHint.UnmarshalJSON>)
+- [type InlayHintKind](<#InlayHintKind>)
+- [type InlayHintPart](<#InlayHintPart>)
 - [type Location](<#Location>)
 - [type MarkupContent](<#MarkupContent>)
   - [func (m \*MarkupContent) UnmarshalJSON(b []byte) error](<#MarkupContent.UnmarshalJSON>)
@@ -151,7 +185,11 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
 - [type SignatureHelpTriggerKind](<#SignatureHelpTriggerKind>)
 - [type SignatureInformation](<#SignatureInformation>)
   - [func (s \*SignatureInformation) UnmarshalJSON(b []byte) error](<#SignatureInformation.UnmarshalJSON>)
+- [type Snippet](<#Snippet>)
+  - [func ParseSnippet(s string, vars func(name string) (value string, ok bool)) (Snippet, error)](<#ParseSnippet>)
 - [type Span](<#Span>)
+- [type SymbolKind](<#SymbolKind>)
+- [type TabStop](<#TabStop>)
 - [type TextDocumentSyncKind](<#TextDocumentSyncKind>)
 - [type TextEdit](<#TextEdit>)
 - [type URI](<#URI>)
@@ -162,6 +200,7 @@ Experimental: checked against an in\-process fake server only; gopls and clangd 
   - [func (w WorkspaceEdit) MarshalJSON() ([]byte, error)](<#WorkspaceEdit.MarshalJSON>)
   - [func (w \*WorkspaceEdit) UnmarshalJSON(b []byte) error](<#WorkspaceEdit.UnmarshalJSON>)
 - [type WorkspaceFolder](<#WorkspaceFolder>)
+- [type WorkspaceSymbol](<#WorkspaceSymbol>)
 
 
 ## Constants
@@ -180,6 +219,18 @@ const (
     //
     // Experimental: new in 0.4.
     DefaultMaxSemanticTokens = 100_000
+)
+```
+
+<a name="FoldComment"></a>Folding range kinds. A range may have none, or one of the server's own.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    FoldComment = "comment"
+    FoldImports = "imports"
+    FoldRegion  = "region"
 )
 ```
 
@@ -411,6 +462,17 @@ func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *Documen
 
 Open opens the document uri, whose text is b, with the server: it sends didOpen and from then on didChange for every edit of b, until Close. languageID is the LSP language identifier, such as "go" or "cpp". A URI can be open once at a time.
 
+<a name="Client.PullsDiagnostics"></a>
+### func (\*Client) PullsDiagnostics
+
+```go
+func (c *Client) PullsDiagnostics() bool
+```
+
+PullsDiagnostics reports whether pulled diagnostics reach DocumentOptions.OnDiagnostics: Options.PullDiagnostics is set and the server answers Document.PullDiagnostics. Code that was handed a Client, and did not make its Options, asks here whether it should pull.
+
+Experimental: new in 0.6.
+
 <a name="Client.Server"></a>
 ### func (\*Client) Server
 
@@ -446,6 +508,17 @@ func (c *Client) Stderr() []byte
 ```
 
 Stderr returns a copy of the kept tail of the server's standard error (nil for NewClient).
+
+<a name="Client.WorkspaceSymbols"></a>
+### func (\*Client) WorkspaceSymbols
+
+```go
+func (c *Client) WorkspaceSymbols(ctx context.Context, query string) ([]WorkspaceSymbol, error)
+```
+
+WorkspaceSymbols asks for the symbols in the workspace that match query (workspace/symbol); how they match, and what an empty query gives, is the server's choice. It waits for the answer, after the messages sent before it. More than Options.MaxItems fail with ErrTooLarge.
+
+Experimental: new in 0.6.
 
 <a name="CodeAction"></a>
 ## type CodeAction
@@ -486,6 +559,51 @@ func (a *CodeAction) UnmarshalJSON(b []byte) error
 ```
 
 UnmarshalJSON accepts a CodeAction or a bare Command. An action whose edit creates, renames or deletes files comes with Disabled set.
+
+<a name="CodeLens"></a>
+## type CodeLens
+
+CodeLens is a command a server suggests showing above a piece of code, such as "run test" or "3 references".
+
+To run it, pass Command to Client.ExecuteCommand; a command that changes files does so through Options.OnApplyEdit. A command that is not in Capabilities().ExecuteCommands is one the server expects the program to do itself, and one with an empty Command.Command is only text.
+
+Experimental: new in 0.6.
+
+```go
+type CodeLens struct {
+    // Range is what the lens is about, and Span is it as byte offsets in
+    // the text of the Pending's Version.
+    Range Range
+    Span  Span
+    // Command is nil until the lens is resolved
+    // (Document.ResolveCodeLens).
+    Command *Command
+    Data    json.RawMessage
+    // contains filtered or unexported fields
+}
+```
+
+<a name="CodeLens.MarshalJSON"></a>
+### func (CodeLens) MarshalJSON
+
+```go
+func (l CodeLens) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON sends the lens as it was received, for resolve.
+
+Experimental: new in 0.6.
+
+<a name="CodeLens.UnmarshalJSON"></a>
+### func (\*CodeLens) UnmarshalJSON
+
+```go
+func (l *CodeLens) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON decodes a lens and keeps its JSON for resolving it.
+
+Experimental: new in 0.6.
 
 <a name="Command"></a>
 ## type Command
@@ -531,8 +649,9 @@ type CompletionItem struct {
     SortText                      string `json:"sortText,omitempty"`
     FilterText                    string `json:"filterText,omitempty"`
     InsertText                    string `json:"insertText,omitempty"`
-    // InsertTextFormat is 2 for a snippet, which the client did not ask
-    // for but some servers send anyway: Text removes the placeholders.
+    // InsertTextFormat is 2 for a snippet, which servers send when
+    // Options.Snippets asks for them (and some always): Text removes the
+    // placeholders, Snippet keeps them as tab stops.
     InsertTextFormat int `json:"insertTextFormat,omitempty"`
     // TextEdit replaces a range with its NewText; the client takes the
     // insert range of an InsertReplaceEdit.
@@ -557,6 +676,17 @@ func (it CompletionItem) MarshalJSON() ([]byte, error)
 ```
 
 MarshalJSON sends the item as it was received, for resolve.
+
+<a name="CompletionItem.Snippet"></a>
+### func (\*CompletionItem) Snippet
+
+```go
+func (it *CompletionItem) Snippet(vars func(name string) (value string, ok bool)) (Snippet, error)
+```
+
+Snippet parses what accepting the item inserts, as ParseSnippet does with vars; for an item that is not a snippet it is the text of Text, taken as it is, with the cursor at its end.
+
+Experimental: new in 0.6.
 
 <a name="CompletionItem.Text"></a>
 ### func (\*CompletionItem) Text
@@ -631,6 +761,29 @@ type Diagnostic struct {
     // Span is Range as byte offsets in the text of the version the
     // diagnostics were given for; zero for documents not open.
     Span Span `json:"-"`
+}
+```
+
+<a name="DiagnosticReport"></a>
+## type DiagnosticReport
+
+DiagnosticReport is the answer to Document.PullDiagnostics.
+
+Experimental: new in 0.6.
+
+```go
+type DiagnosticReport struct {
+    // Unchanged says the server answered that nothing has changed since
+    // the document's last pull. Diagnostics then holds that pull's
+    // diagnostics, so a caller need not keep them.
+    Unchanged bool
+    // Diagnostics is the whole set for the document, with Spans in the
+    // text of the Pending's Version.
+    Diagnostics []Diagnostic
+    // Related holds diagnostics of other documents that the server sent
+    // along, such as of a header file. Their Spans are zero. Documents
+    // about which it said "unchanged" are not listed.
+    Related map[URI][]Diagnostic
 }
 ```
 
@@ -721,6 +874,17 @@ func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string
 
 CodeActions asks for the fixes and refactorings for the text from byte offset start to end (textDocument/codeAction). diags are the diagnostics there, as OnDiagnostics gave them; only, if not empty, limits the kinds (such as "quickfix"). Edits in the answer for this document without a version refer to the text of the Pending's Version.
 
+<a name="Document.CodeLenses"></a>
+### func (\*Document) CodeLenses
+
+```go
+func (d *Document) CodeLenses() *Pending[[]CodeLens]
+```
+
+CodeLenses asks for the document's code lenses (textDocument/codeLens), in the order the server gave them. A lens without a Command needs ResolveCodeLens before it can be shown; resolve those in view.
+
+Experimental: new in 0.6.
+
 <a name="Document.Completion"></a>
 ### func (\*Document) Completion
 
@@ -747,6 +911,17 @@ func (d *Document) Definition(off int) *Pending[[]Location]
 ```
 
 Definition asks where the symbol at byte offset off is defined (textDocument/definition). Declaration, TypeDefinition and Implementation ask the matching questions.
+
+<a name="Document.FoldingRanges"></a>
+### func (\*Document) FoldingRanges
+
+```go
+func (d *Document) FoldingRanges() *Pending[[]FoldingRange]
+```
+
+FoldingRanges asks for the parts of the document that can be folded (textDocument/foldingRange), ordered by where they start, the outer before the inner.
+
+Experimental: new in 0.6.
 
 <a name="Document.Format"></a>
 ### func (\*Document) Format
@@ -784,6 +959,17 @@ func (d *Document) Implementation(off int) *Pending[[]Location]
 
 Implementation asks where the interface or method at off is implemented.
 
+<a name="Document.InlayHints"></a>
+### func (\*Document) InlayHints
+
+```go
+func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint]
+```
+
+InlayHints asks for the inlay hints from byte offset start to end (textDocument/inlayHint), such as the lines in view, in the order the server gave them. Many servers give none until a setting asks for them (Options.Settings).
+
+Experimental: new in 0.6.
+
 <a name="Document.MapOffset"></a>
 ### func (\*Document) MapOffset
 
@@ -801,6 +987,21 @@ func (d *Document) PrepareRename(off int) *Pending[*PrepareRename]
 ```
 
 PrepareRename asks whether the symbol at byte offset off can be renamed (textDocument/prepareRename). A nil answer with a nil error means it cannot. When the server does not support it, the answer is a PrepareRename with DefaultBehavior set, so the caller can go on.
+
+<a name="Document.PullDiagnostics"></a>
+### func (\*Document) PullDiagnostics
+
+```go
+func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport]
+```
+
+PullDiagnostics asks for the document's diagnostics (textDocument/diagnostic). The client remembers the server's result ID and sends it with the next pull, so that the server can answer that nothing changed (DiagnosticReport.Unchanged); the report holds the diagnostics either way. More than Options.MaxItems diagnostics are cut. A nil report with a nil error means the server sent nothing.
+
+Ask after opening, after changes (when typing pauses), and when DocumentOptions.OnDiagnosticsRefresh runs. With Options.PullDiagnostics set, the diagnostics also arrive at DocumentOptions.OnDiagnostics, so a program that has that callback can ignore the answer.
+
+A server that has too much to do may refuse with an error that matches ErrCancelled; ask again later.
+
+Experimental: new in 0.6.
 
 <a name="Document.References"></a>
 ### func (\*Document) References
@@ -829,6 +1030,17 @@ func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction]
 
 ResolveCodeAction asks for the rest of an action (codeAction/resolve), usually its Edit, whose edits then refer to the text of the Pending's Version. An action that has an Edit already, or a server that does not resolve actions, gives a copy of a back, and the Pending's Version is that of the code action request. a is not used after the call returns.
 
+<a name="Document.ResolveCodeLens"></a>
+### func (\*Document) ResolveCodeLens
+
+```go
+func (d *Document) ResolveCodeLens(l *CodeLens) *Pending[*CodeLens]
+```
+
+ResolveCodeLens asks for a lens's Command (codeLens/resolve). The answer keeps the original's Range and Span, which refer to the text of the CodeLenses request, also when the Pending's Version is newer: map them from the Version of the CodeLenses request, not from this one. A lens that has a Command already, or a server that does not resolve lenses, gives a copy of l back, and the Pending's Version is that of the CodeLenses request. l is not used after the call returns.
+
+Experimental: new in 0.6.
+
 <a name="Document.ResolveCompletion"></a>
 ### func (\*Document) ResolveCompletion
 
@@ -837,6 +1049,17 @@ func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionIte
 ```
 
 ResolveCompletion asks for the rest of an item (completionItem/resolve), such as its documentation and additionalTextEdits (an import). The answer is a new item made from the server's answer, except that it keeps the original's TextEdit, InsertText, InsertTextFormat and Span, which refer to the text of the completion request. Its AdditionalTextEdits' ranges refer to the text of the Pending's Version. When the server does not resolve items, a copy of the item comes back, and the Pending's Version is that of the completion request. it is not used after the call returns.
+
+<a name="Document.ResolveInlayHint"></a>
+### func (\*Document) ResolveInlayHint
+
+```go
+func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint]
+```
+
+ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such as its tooltip or text edits. The answer keeps the original's Position and Offset, which refer to the text of the InlayHints request; its TextEdits refer to the text of the Pending's Version. Those that h had already are moved to that text, and left out when a change since has touched their place. When the server does not resolve hints, a copy of h comes back, and the Pending's Version is that of the InlayHints request. h is not used after the call returns.
+
+Experimental: new in 0.6.
 
 <a name="Document.Saved"></a>
 ### func (\*Document) Saved
@@ -898,6 +1121,17 @@ func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*Sig
 
 SignatureHelp asks for the signature of the call around byte offset off (textDocument/signatureHelp). A nil answer means none.
 
+<a name="Document.Symbols"></a>
+### func (\*Document) Symbols
+
+```go
+func (d *Document) Symbols() *Pending[[]DocumentSymbol]
+```
+
+Symbols asks for the symbols of the document (textDocument/documentSymbol), in the order the server gave them. Most servers give a tree; some give a flat list (see DocumentSymbol.ContainerName). More than Options.MaxItems symbols in all, or a tree deeper than 64, fail with ErrTooLarge.
+
+Experimental: new in 0.6.
+
 <a name="Document.TypeDefinition"></a>
 ### func (\*Document) TypeDefinition
 
@@ -933,7 +1167,8 @@ DocumentOptions configures a Document. The zero value (or nil) is valid.
 ```go
 type DocumentOptions struct {
     // OnDiagnostics receives the server's diagnostics for the document,
-    // on the client's dispatch goroutine. Each Diagnostic's Span holds
+    // on the client's dispatch goroutine; with Options.PullDiagnostics it
+    // receives the pulled ones too. Each Diagnostic's Span holds
     // byte offsets in the text of version: the version the server named,
     // or else the version last sent to it. ok is false, and the Spans
     // zero, when that text is no longer kept (Options.MaxHistory); use
@@ -948,6 +1183,43 @@ type DocumentOptions struct {
     //
     // Experimental: new in 0.4.
     OnSemanticTokensRefresh func()
+    // OnDiagnosticsRefresh, OnInlayHintRefresh and OnCodeLensRefresh run
+    // on the client's dispatch goroutine when the server says that
+    // diagnostics pulled, inlay hints or code lenses it gave may be out
+    // of date (workspace/diagnostic/refresh, workspace/inlayHint/refresh
+    // and workspace/codeLens/refresh), as OnSemanticTokensRefresh does
+    // for tokens. Ask again.
+    //
+    // Experimental: new in 0.6.
+    OnDiagnosticsRefresh, OnInlayHintRefresh, OnCodeLensRefresh func()
+}
+```
+
+<a name="DocumentSymbol"></a>
+## type DocumentSymbol
+
+DocumentSymbol is a symbol of a document, for an outline: a type, a function, a field.
+
+Experimental: new in 0.6.
+
+```go
+type DocumentSymbol struct {
+    Name string
+    // Detail says more, such as a signature. It may be empty.
+    Detail     string
+    Kind       SymbolKind
+    Deprecated bool
+    // Range is the whole symbol with its body, SelectionRange the part to
+    // select when the symbol is picked, usually its name. Span and
+    // SelectionSpan are the same in byte offsets of the Pending's Version.
+    Range, SelectionRange Range
+    Span, SelectionSpan   Span
+    // Children are the symbols inside this one.
+    Children []DocumentSymbol
+    // ContainerName is set by servers that answer with a flat list
+    // instead of a tree: the name of what holds the symbol. Such symbols
+    // have no Children, and SelectionRange is Range.
+    ContainerName string
 }
 ```
 
@@ -974,6 +1246,34 @@ func (e *ExitError) Error() string
 ```
 
 
+
+<a name="FoldingRange"></a>
+## type FoldingRange
+
+FoldingRange is a part of a document that can be folded away.
+
+Experimental: new in 0.6.
+
+```go
+type FoldingRange struct {
+    // StartLine and EndLine are the first and last line of the fold,
+    // counted from 0 as the buffer counts them (buffer.Snapshot.LineOf).
+    // The usual way to fold keeps StartLine in view and hides the lines
+    // after it up to EndLine. EndLine can hold text to keep, such as
+    // "} else {" (the client does not ask for whole-line folds); a
+    // program may then fold only up to the line before it.
+    StartLine, EndLine int
+    // Span is the same in byte offsets of the Pending's Version, to the
+    // character where the server says one; without, from the end of
+    // StartLine to the end of EndLine.
+    Span Span
+    // Kind is FoldComment, FoldImports, FoldRegion, another word, or
+    // empty.
+    Kind string
+    // CollapsedText, if not empty, is what to show in place of the fold.
+    CollapsedText string
+}
+```
 
 <a name="FormattingOptions"></a>
 ## type FormattingOptions
@@ -1037,6 +1337,108 @@ func (e *InitError) Unwrap() error
 ```
 
 Unwrap returns Err.
+
+<a name="InlayHint"></a>
+## type InlayHint
+
+InlayHint is text a server suggests showing inside a line of code, such as a parameter's name or an inferred type. It is not part of the document.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHint struct {
+    // Position is where the hint goes, and Offset is it as a byte offset
+    // in the text of the Pending's Version.
+    Position Position
+    Offset   int
+    // Label is the hint in parts; a hint with plain text has one. Text
+    // joins them.
+    Label []InlayHintPart
+    Kind  InlayHintKind
+    // Tooltip, if not nil, says more, for when the pointer is on the hint.
+    Tooltip *MarkupContent
+    // TextEdits, if any, write the hint into the document (pass them to
+    // Document.Apply with the Pending's Version).
+    TextEdits []TextEdit
+    // PaddingLeft and PaddingRight ask for space before and after.
+    PaddingLeft, PaddingRight bool
+    Data                      json.RawMessage
+    // contains filtered or unexported fields
+}
+```
+
+<a name="InlayHint.MarshalJSON"></a>
+### func (InlayHint) MarshalJSON
+
+```go
+func (h InlayHint) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON sends the hint as it was received, for resolve.
+
+Experimental: new in 0.6.
+
+<a name="InlayHint.Text"></a>
+### func (\*InlayHint) Text
+
+```go
+func (h *InlayHint) Text() string
+```
+
+Text returns the hint's whole text.
+
+Experimental: new in 0.6.
+
+<a name="InlayHint.UnmarshalJSON"></a>
+### func (\*InlayHint) UnmarshalJSON
+
+```go
+func (h *InlayHint) UnmarshalJSON(b []byte) error
+```
+
+UnmarshalJSON decodes a hint and keeps its JSON for resolving it.
+
+Experimental: new in 0.6.
+
+<a name="InlayHintKind"></a>
+## type InlayHintKind
+
+InlayHintKind says what an inlay hint shows.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHintKind int
+```
+
+<a name="InlayType"></a>Inlay hint kinds. Zero means the server gave none.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    InlayType      InlayHintKind = 1 // a type that was not written
+    InlayParameter InlayHintKind = 2 // the name of an argument's parameter
+)
+```
+
+<a name="InlayHintPart"></a>
+## type InlayHintPart
+
+InlayHintPart is one piece of an inlay hint's text.
+
+Experimental: new in 0.6.
+
+```go
+type InlayHintPart struct {
+    Value   string         `json:"value"`
+    Tooltip *MarkupContent `json:"tooltip,omitempty"`
+    // Location, if not nil, is what the part names, such as a type's
+    // definition.
+    Location *Location `json:"location,omitempty"`
+    Command  *Command  `json:"command,omitempty"`
+}
+```
 
 <a name="Location"></a>
 ## type Location
@@ -1131,6 +1533,27 @@ type Options struct {
     // Locale is a BCP 47 tag such as "en-US"; empty sends none.
     Locale string
 
+    // Snippets tells the server that completion may answer with snippets
+    // (CompletionItem.InsertTextFormat 2), for a program that handles them
+    // with CompletionItem.Snippet or ParseSnippet. CompletionItem.Text
+    // removes the placeholders.
+    //
+    // Experimental: new in 0.6.
+    Snippets bool
+    // PullDiagnostics tells the server that the program asks for
+    // diagnostics (Document.PullDiagnostics). Some servers then stop
+    // sending them on their own, so set it only in a program that pulls.
+    // DocumentOptions.OnDiagnostics then receives both kinds: each call
+    // has what the server sent last and what was pulled last together,
+    // without doubles. Options.OnDiagnostics, for documents not open,
+    // also gets those a pull's answer names as related, not joined with
+    // what was sent. Calls for pulled ones come from another goroutine
+    // than the dispatch goroutine, but no callback runs while another
+    // does.
+    //
+    // Experimental: new in 0.6.
+    PullDiagnostics bool
+
     // Settings answers workspace/configuration for one item: the
     // settings of section (empty for all) for the document or folder
     // scope (empty for none). Nil answers null for every item. It runs
@@ -1166,8 +1589,9 @@ type Options struct {
     // jsonrpc.DefaultMaxMessageSize; unlike in jsonrpc, the limit cannot
     // be turned off.
     MaxMessageSize int
-    // MaxItems bounds the completion items, locations, diagnostics and
-    // edits of one answer; past it the answer fails with ErrTooLarge
+    // MaxItems bounds the completion items, locations, diagnostics,
+    // edits, inlay hints, folding ranges, code lenses and symbols of one
+    // answer; past it the answer fails with ErrTooLarge
     // (diagnostics are cut instead). Zero or negative means
     // DefaultMaxItems.
     MaxItems int
@@ -1427,6 +1851,25 @@ type ServerCapabilities struct {
     // Experimental: new in 0.4.
     SemanticTokenTypes, SemanticTokenModifiers []string
 
+    // PullDiagnostics says the server answers Document.PullDiagnostics.
+    // InterFileDiagnostics says that a change in one document may change
+    // the diagnostics of others, so pull those again too.
+    // DiagnosticIdentifier is the name the server gives its diagnostics.
+    //
+    // Experimental: new in 0.6.
+    PullDiagnostics, InterFileDiagnostics bool
+    DiagnosticIdentifier                  string
+    // InlayHints, FoldingRanges, CodeLens, DocumentSymbols and
+    // WorkspaceSymbols say the server answers the requests of those
+    // names; InlayHintResolve and CodeLensResolve that it resolves single
+    // hints and lenses.
+    //
+    // Experimental: new in 0.6.
+    InlayHints, InlayHintResolve      bool
+    FoldingRanges                     bool
+    CodeLens, CodeLensResolve         bool
+    DocumentSymbols, WorkspaceSymbols bool
+
     Raw json.RawMessage
 }
 ```
@@ -1574,6 +2017,40 @@ func (s *SignatureInformation) UnmarshalJSON(b []byte) error
 
 UnmarshalJSON fills ActiveParameter (\-1 when absent) and the parameters' byte offsets into Label.
 
+<a name="Snippet"></a>
+## type Snippet
+
+Snippet is a parsed snippet: the text to insert and the places in it to visit.
+
+Experimental: new in 0.6.
+
+```go
+type Snippet struct {
+    // Text is the text to insert, with the placeholders' defaults and the
+    // variables' values in place.
+    Text string
+    // Stops are the tab stops in the order to visit them: by number, with
+    // 0, where the cursor ends, last. There is always a stop 0: at the end
+    // of Text when the snippet names none.
+    Stops []TabStop
+}
+```
+
+<a name="ParseSnippet"></a>
+### func ParseSnippet
+
+```go
+func ParseSnippet(s string, vars func(name string) (value string, ok bool)) (Snippet, error)
+```
+
+ParseSnippet parses the snippet syntax of LSP, as completion items with InsertTextFormat 2 have it: tab stops (\$1, \$\{1\}), placeholders (\$\{1:name\}, which may hold more), choices (\$\{1|a,b|\}), variables (\$TM\_FILENAME, \$\{name:default\}) and the escapes \\\$, \\\} and \\\\ (in choices also \\, and \\|).
+
+vars gives a variable's value. ok false means it does not know the name: the variable's default is used, and without one the name itself, as a tab stop. A known variable with an empty value gives its default, or nothing. With vars nil every variable is known and empty. Variable and placeholder transforms (\$\{name/regex/format/\}) are not applied: the value or default stands as it is.
+
+Text that is not valid snippet syntax is taken as it is. The only error is one that matches ErrTooLarge, for a snippet over 64 KiB, one that would make more than 1 MiB of text, or one with too many or too deeply nested parts.
+
+Experimental: new in 0.6.
+
 <a name="Span"></a>
 ## type Span
 
@@ -1582,6 +2059,75 @@ Span is a range of an open document as byte offsets [Start, End) in the text of 
 ```go
 type Span struct {
     Start, End int
+}
+```
+
+<a name="SymbolKind"></a>
+## type SymbolKind
+
+SymbolKind says what a symbol is.
+
+Experimental: new in 0.6.
+
+```go
+type SymbolKind int
+```
+
+<a name="SymbolFile"></a>Symbol kinds.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    SymbolFile          SymbolKind = 1
+    SymbolModule        SymbolKind = 2
+    SymbolNamespace     SymbolKind = 3
+    SymbolPackage       SymbolKind = 4
+    SymbolClass         SymbolKind = 5
+    SymbolMethod        SymbolKind = 6
+    SymbolProperty      SymbolKind = 7
+    SymbolField         SymbolKind = 8
+    SymbolConstructor   SymbolKind = 9
+    SymbolEnum          SymbolKind = 10
+    SymbolInterface     SymbolKind = 11
+    SymbolFunction      SymbolKind = 12
+    SymbolVariable      SymbolKind = 13
+    SymbolConstant      SymbolKind = 14
+    SymbolString        SymbolKind = 15
+    SymbolNumber        SymbolKind = 16
+    SymbolBoolean       SymbolKind = 17
+    SymbolArray         SymbolKind = 18
+    SymbolObject        SymbolKind = 19
+    SymbolKey           SymbolKind = 20
+    SymbolNull          SymbolKind = 21
+    SymbolEnumMember    SymbolKind = 22
+    SymbolStruct        SymbolKind = 23
+    SymbolEvent         SymbolKind = 24
+    SymbolOperator      SymbolKind = 25
+    SymbolTypeParameter SymbolKind = 26
+)
+```
+
+<a name="TabStop"></a>
+## type TabStop
+
+TabStop is one place to visit in a snippet, or several that are edited together (mirrors).
+
+Experimental: new in 0.6.
+
+```go
+type TabStop struct {
+    // Number is the stop's number in the snippet. Stops made from unknown
+    // variables are numbered after the highest one.
+    Number int
+    // Ranges are the stop's places, as byte offsets in Snippet.Text, in
+    // text order. Typing at a stop with several changes all of them. A
+    // stop with a default has it selected (Start < End). The ranges of
+    // nested stops lie inside those of the stops around them.
+    Ranges []Span
+    // Choices, if not empty, are the values to offer; the first is in
+    // Text.
+    Choices []string
 }
 ```
 
@@ -1693,6 +2239,29 @@ WorkspaceFolder is one root folder of the workspace.
 type WorkspaceFolder struct {
     URI  URI    `json:"uri"`
     Name string `json:"name"`
+}
+```
+
+<a name="WorkspaceSymbol"></a>
+## type WorkspaceSymbol
+
+WorkspaceSymbol is a symbol found anywhere in the workspace.
+
+Experimental: new in 0.6.
+
+```go
+type WorkspaceSymbol struct {
+    Name       string
+    Kind       SymbolKind
+    Deprecated bool
+    // ContainerName is what holds the symbol, such as its package or
+    // class, for showing beside the name. It may be empty.
+    ContainerName string
+    // Location is where the symbol is. Its HasSpan is false also for an
+    // open document: its Range refers to the text the server has. The
+    // Range is zero when the server named the file only.
+    Location Location
+    Data     json.RawMessage
 }
 ```
 

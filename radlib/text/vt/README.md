@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, left and right margins, kitty graphics, sixel and iTerm2 inline images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -23,13 +23,21 @@ for y := range 24 {
 }
 ```
 
-A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write.
+A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write or [Screen.Resume](<#Screen.Resume>); only OnResume comes from another goroutine.
+
+Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume](<#Options>) Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
+
+```
+OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
+```
+
+[Screen.SetTracer](<#Screen.SetTracer>) shows what a program sends, piece by piece, and which sequences the Screen does not know.
 
 Grapheme clusters and character widths come from unicode/segment and unicode/width, and sixel decoding from image/sixel.
 
 ### Text of other sizes
 
-With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+With [Options.TextSizing](<#Options>) programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
 
 Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
 
@@ -41,11 +49,13 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
+- A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
+- With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
 
-Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
@@ -122,6 +132,7 @@ func main() {
 - [type Matcher](<#Matcher>)
   - [func NewMatcher(q Query) (\*Matcher, error)](<#NewMatcher>)
 - [type Modes](<#Modes>)
+  - [func (m Modes) Keys() keys.Modes](<#Modes.Keys>)
 - [type MouseEncoding](<#MouseEncoding>)
 - [type MouseMode](<#MouseMode>)
 - [type Notification](<#Notification>)
@@ -142,6 +153,7 @@ func main() {
   - [func (s \*Screen) Base(r rune) rune](<#Screen.Base>)
   - [func (s \*Screen) CachedHistory() int](<#Screen.CachedHistory>)
   - [func (s \*Screen) CancelResize()](<#Screen.CancelResize>)
+  - [func (s \*Screen) CancelWait()](<#Screen.CancelWait>)
   - [func (s \*Screen) Cell(x, y int) Cell](<#Screen.Cell>)
   - [func (s \*Screen) CellText(c Cell) string](<#Screen.CellText>)
   - [func (s \*Screen) ClearDirty()](<#Screen.ClearDirty>)
@@ -163,6 +175,7 @@ func main() {
   - [func (s \*Screen) LastOutput() (a, b Pos, ok bool)](<#Screen.LastOutput>)
   - [func (s \*Screen) Line(y int) []Cell](<#Screen.Line>)
   - [func (s \*Screen) LinkURI(id uint16) string](<#Screen.LinkURI>)
+  - [func (s \*Screen) MainText(rows int) string](<#Screen.MainText>)
   - [func (s \*Screen) Modes() Modes](<#Screen.Modes>)
   - [func (s \*Screen) OutputAt(n int64) (a, b Pos, ok bool)](<#Screen.OutputAt>)
   - [func (s \*Screen) Placeholders(line []Cell) []PlaceholderView](<#Screen.Placeholders>)
@@ -178,6 +191,7 @@ func main() {
   - [func (s \*Screen) Resize(cols, rows int, track ...\*Pos)](<#Screen.Resize>)
   - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
   - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
+  - [func (s \*Screen) Resume()](<#Screen.Resume>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -190,6 +204,7 @@ func main() {
   - [func (s \*Screen) SetRepaintsOnResize(on bool)](<#Screen.SetRepaintsOnResize>)
   - [func (s \*Screen) SetScrollback(lines int)](<#Screen.SetScrollback>)
   - [func (s \*Screen) SetShellEditing(on bool)](<#Screen.SetShellEditing>)
+  - [func (s \*Screen) SetTracer(f func(Trace))](<#Screen.SetTracer>)
   - [func (s \*Screen) SetWordSeparators(sep string)](<#Screen.SetWordSeparators>)
   - [func (s \*Screen) SettleRedraw()](<#Screen.SettleRedraw>)
   - [func (s \*Screen) ShellChanged()](<#Screen.ShellChanged>)
@@ -210,12 +225,16 @@ func main() {
   - [func (s \*Screen) UserVars() map[string]string](<#Screen.UserVars>)
   - [func (s \*Screen) ViewLine(y, offset int) []Cell](<#Screen.ViewLine>)
   - [func (s \*Screen) ViewToPos(x, y, offset int) Pos](<#Screen.ViewToPos>)
+  - [func (s \*Screen) Waiting() bool](<#Screen.Waiting>)
   - [func (s \*Screen) WordAt(p Pos) (Pos, Pos)](<#Screen.WordAt>)
   - [func (s \*Screen) WorkingDir() (host, path string, ok bool)](<#Screen.WorkingDir>)
   - [func (s \*Screen) Write(p []byte) (int, error)](<#Screen.Write>)
 - [type SizeAlign](<#SizeAlign>)
 - [type SizedText](<#SizedText>)
 - [type Style](<#Style>)
+- [type Trace](<#Trace>)
+- [type TraceKind](<#TraceKind>)
+  - [func (k TraceKind) String() string](<#TraceKind.String>)
 - [type UnderlineStyle](<#UnderlineStyle>)
 
 
@@ -617,6 +636,17 @@ type Modes struct {
 }
 ```
 
+<a name="Modes.Keys"></a>
+### func (Modes) Keys
+
+```go
+func (m Modes) Keys() keys.Modes
+```
+
+Keys returns the modes that change what keys send, for keys.Encode.
+
+Experimental: new in 0.7.
+
 <a name="MouseEncoding"></a>
 ## type MouseEncoding
 
@@ -688,6 +718,20 @@ type Options struct {
     // renders output.
     OnReply func(reply []byte)
 
+    // OnResume lets Write leave a picture that takes long to decode, a PNG
+    // of 4K for example, to another goroutine, so that the front end can take
+    // keys and draw meanwhile. Write then returns, and the screen keeps what
+    // is written to it until the front end calls Screen.Resume. OnResume is
+    // called on the other goroutine when it is time for that: have the
+    // goroutine that owns the Screen call Resume then. It can come before the
+    // Write that found the picture has returned, and once more after the
+    // Screen is no longer used. It must not call the Screen itself.
+    //
+    // Nil, the default, has Write decode every picture before it returns.
+    //
+    // Experimental: new in 0.7.
+    OnResume func()
+
     // Scrollback is how many lines of history the primary screen keeps.
     // Zero means none; SetScrollback changes it later.
     Scrollback int
@@ -727,6 +771,20 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
+
+    // LineEditorWidth, if set, is how many cells the shell's line editor
+    // counts for a character. It is asked for the characters after ASCII
+    // that are printed at a prompt, from OSC 133 ; A to C on the main
+    // screen, while mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2
+    // are taken as they are; anything else means the usual width. A shell
+    // that counts otherwise than the terminal puts the cursor in the wrong
+    // place: zsh on macOS, for one, takes 2 cells for each of a flag's two
+    // letters, where wcwidth has 1. Programs that the shell runs, one on
+    // another machine among them, are not asked about. Nil is the usual
+    // width for all.
+    //
+    // Experimental: new in 0.7.
+    LineEditorWidth func(r rune) int
 
     // Version is the answer to XTVERSION (CSI > q), conventionally a name
     // and a version such as "myterm 1.2". Empty means "vt".
@@ -985,6 +1043,17 @@ func (s *Screen) CancelResize()
 
 CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
 
+<a name="Screen.CancelWait"></a>
+### func (\*Screen) CancelWait
+
+```go
+func (s *Screen) CancelWait()
+```
+
+CancelWait gives up the picture that the screen waits for, as if it had been refused, and goes on with the output that came after it. Other pictures in that output are refused too, so the screen does not wait afterwards. It is for a user who does not want to wait, as when they reset the terminal.
+
+Experimental: new in 0.7.
+
 <a name="Screen.Cell"></a>
 ### func (\*Screen) Cell
 
@@ -1178,6 +1247,17 @@ func (s *Screen) LinkURI(id uint16) string
 
 LinkURI returns the URI of link id (a Cell.Link of s), or "" for none.
 
+<a name="Screen.MainText"></a>
+### func (\*Screen) MainText
+
+```go
+func (s *Screen) MainText(rows int) string
+```
+
+MainText returns the text of the last rows rows of the main screen and its history, also while a program shows the alternate screen: to save a session, for example, or to show the output before a full\-screen program. The blank rows at the end are left out and do not count. 0 or less means all rows. The text is as from Text: lines that were soft\-wrapped come whole and trailing blanks are dropped. It starts in the middle of a line when the first of the rows does.
+
+Experimental: new in 0.7.
+
 <a name="Screen.Modes"></a>
 ### func (\*Screen) Modes
 
@@ -1315,6 +1395,17 @@ func (s *Screen) ResizePending() bool
 
 ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
 
+<a name="Screen.Resume"></a>
+### func (\*Screen) Resume
+
+```go
+func (s *Screen) Resume()
+```
+
+Resume shows the picture the screen has waited for and goes on with the output that came after it. Call it after OnResume, on the goroutine that owns the Screen, and then look at all that is looked at after a Write: notifications, events, the bell and so on. The output can hold another picture that takes long: then the screen waits again (Waiting) and OnResume comes once more. Resume does nothing while the picture is not ready, and when the screen does not wait.
+
+Experimental: new in 0.7.
+
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels
 
@@ -1422,6 +1513,21 @@ func (s *Screen) SetShellEditing(on bool)
 ```
 
 SetShellEditing says whether the shell is in the foreground, editing its command line, so that it will redraw that line when told of a new size. The line is then not rewrapped by Resize: see reflower.
+
+<a name="Screen.SetTracer"></a>
+### func (\*Screen) SetTracer
+
+```go
+func (s *Screen) SetTracer(f func(Trace))
+```
+
+SetTracer has f called with each piece of the output once the screen has carried it out, in order: for a view that shows what a program sends and what of it the terminal does not know. nil turns it off, and then it costs nothing.
+
+Text comes in runs, which can end anywhere between two characters. A sequence that is cut by the end of a Write comes once it is whole; one that has begun before SetTracer does not come. A control character inside a sequence takes effect at once, so it comes before the sequence and is not in its Raw. A picture that the screen waits for (Options.OnResume) comes when it is shown.
+
+f runs inside Write or Resume. It may read the Screen, but must not call what changes it.
+
+Experimental: new in 0.7.
 
 <a name="Screen.SetWordSeparators"></a>
 ### func (\*Screen) SetWordSeparators
@@ -1605,6 +1711,17 @@ func (s *Screen) ViewToPos(x, y, offset int) Pos
 
 ViewToPos converts a screen cell under a scrolled view into a Pos.
 
+<a name="Screen.Waiting"></a>
+### func (\*Screen) Waiting
+
+```go
+func (s *Screen) Waiting() bool
+```
+
+Waiting reports whether the screen waits for a picture that is being decoded (Options.OnResume). It keeps what is written meanwhile, for Resume. A front end can as well leave the output in the pty, or in a buffer of its own: more than 8 MiB is not kept, and Write then waits for the picture.
+
+Experimental: new in 0.7.
+
 <a name="Screen.WordAt"></a>
 ### func (\*Screen) WordAt
 
@@ -1630,7 +1747,7 @@ WorkingDir is the directory the shell last reported with OSC 7, and the host it 
 func (s *Screen) Write(p []byte) (int, error)
 ```
 
-Write feeds program output into the terminal.
+Write feeds program output into the terminal. It takes all of p and never fails. With Options.OnResume it can return before all of it is shown: see Waiting.
 
 <a name="SizeAlign"></a>
 ## type SizeAlign
@@ -1687,6 +1804,68 @@ type Style struct {
     UL  uint16
 }
 ```
+
+<a name="Trace"></a>
+## type Trace
+
+Trace is one piece of a program's output: a run of characters, a control character or a whole sequence. See Screen.SetTracer.
+
+Experimental: new in 0.7.
+
+```go
+type Trace struct {
+    Kind TraceKind
+    // Raw is the piece as it came, with what starts and ends it. Of a
+    // sequence longer than 512 bytes it has the first 512; text comes in
+    // pieces that are short enough. It is valid during the call only.
+    Raw []byte
+    // Size is how many bytes there were.
+    Size int
+    // Handled is false if the screen does not know the sequence or has
+    // dropped it: for its length, because another sequence or CAN came
+    // before its end, or as its arguments make no sense. A sequence that
+    // changes nothing at the moment is handled, and so is one that the
+    // screen has answered with an error. One with several codes (modes,
+    // colours and styles) is handled if the screen knows any of them, unless
+    // there are more than 32 of them.
+    Handled bool
+}
+```
+
+<a name="TraceKind"></a>
+## type TraceKind
+
+TraceKind is what a Trace is about.
+
+Experimental: new in 0.7.
+
+```go
+type TraceKind uint8
+```
+
+<a name="TraceText"></a>
+
+```go
+const (
+    TraceText    TraceKind = iota // characters
+    TraceControl                  // one control character, such as LF or BEL
+    TraceESC                      // an escape sequence that is none of those below
+    TraceCSI                      // ESC [
+    TraceOSC                      // ESC ]
+    TraceDCS                      // ESC P
+    TraceAPC                      // ESC _
+    TraceString                   // ESC X (SOS) or ESC ^ (PM), which mean nothing here
+)
+```
+
+<a name="TraceKind.String"></a>
+### func (TraceKind) String
+
+```go
+func (k TraceKind) String() string
+```
+
+String returns the kind's usual name: "text", "control", "ESC", "CSI" and so on.
 
 <a name="UnderlineStyle"></a>
 ## type UnderlineStyle

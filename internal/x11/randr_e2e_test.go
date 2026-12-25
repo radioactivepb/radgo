@@ -2,7 +2,6 @@ package x11
 
 import (
 	"math"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -15,8 +14,8 @@ import (
 // holds LockE2E throughout, so it can run in parallel with window's
 // TestX11MonitorE2E on one server.
 func TestRandRE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	// Held to the end: window's TestX11MonitorE2E changes the same CRTC.
 	release, err := LockE2E(time.Minute)
@@ -111,8 +110,8 @@ func TestRandRE2E(t *testing.T) {
 // LockE2E gives up with an error after its timeout, leaves the server
 // ungrabbed, and the lock can be taken again once released (twice).
 func TestLockE2EHeld(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	release, err := LockE2E(time.Minute)
 	if err != nil {

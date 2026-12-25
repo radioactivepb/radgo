@@ -170,6 +170,7 @@ func (r *Request) Conn() *Conn { return r.conn }
 // req.Conn(). ctx is cancelled when the connection ends, or when the peer
 // cancels the request through Options.CancelMethod.
 type Handler interface {
+	// Handle answers req, a request or a notification.
 	Handle(ctx context.Context, req *Request) (result any, err error)
 }
 

@@ -51,7 +51,7 @@ type WindowState struct {
 	Maximized  bool
 	Fullscreen bool
 	Tiled      bool // docked against screen edges by a tiling layout
-	Minimized  bool // macOS only: Wayland does not report it
+	Minimized  bool // macOS and Windows only: Wayland and X11 do not report it
 }
 
 // StateEvent reports that the window's state changed, by the user or
@@ -85,8 +85,6 @@ type KeyEvent struct {
 	Mods    Mods // the modifiers held, Caps Lock and Num Lock included
 	// Layout is what the key means on the active layout beyond Key, for
 	// programs such as terminals. A made-up event may leave it zero.
-	//
-	// Experimental: new in 0.6.
 	Layout KeyLayout
 
 	lost bool // a release the window made up (App.loseKeys)
@@ -178,8 +176,6 @@ type ScrollEvent struct {
 	// Time is when it happened, on the window system's own event clock,
 	// whose start is unspecified: only the difference of two
 	// ScrollEvents' times means something. Zero where unknown.
-	//
-	// Experimental: new in 0.6.
 	Time time.Duration
 	// End says that the fingers left the touchpad. DX and DY are usually
 	// 0 then. A wheel has no End.
@@ -191,8 +187,6 @@ type ScrollEvent struct {
 	// it is not heard of when the pointer is over another program by
 	// then. On macOS it is the end of the gesture. Windows does not say
 	// when the fingers leave: End never comes there.
-	//
-	// Experimental: new in 0.6.
 	End bool
 	// Momentum says that the system itself scrolls on after the fingers
 	// left, as macOS does: it is set on the events the system makes then,
@@ -206,8 +200,6 @@ type ScrollEvent struct {
 	// when the user puts fingers back on the touchpad. An app that must
 	// know, to settle on a row say, waits until none has come for a
 	// moment.
-	//
-	// Experimental: new in 0.6.
 	Momentum bool
 }
 
@@ -259,7 +251,8 @@ type DropEvent struct {
 	// keep. A move comes only after AcceptDropMove; and on Windows, for
 	// anything but files, from a source that offers nothing else.
 	//
-	// Experimental: new in 0.5.
+	// Experimental: package widget can't take a move yet, and Windows and
+	// macOS have none; see AcceptDropMove.
 	Action DragAction
 
 	late *moveDrop // a move whose source is still to be told
@@ -267,8 +260,6 @@ type DropEvent struct {
 	// its DropDrop or DropLeave will follow. AcceptDrop does nothing
 	// after it. On Wayland every drop that the app accepted has it; on
 	// Windows only one that the source has yet to fetch; elsewhere none.
-	//
-	// Experimental: new in 0.4.1.
 	Released bool
 }
 
@@ -292,23 +283,19 @@ type DragEndEvent struct {
 	Window *Window
 	Action DragAction
 	// Kind says whether the user dropped the drag or cancelled it;
-	// DragEndUnknown (zero) where the platform cannot tell.
-	//
-	// Experimental: new in 0.3.
+	// DragEndUnknown (zero) where the platform cannot tell. macOS does
+	// not say: there it is worked out from the last button release and
+	// key press.
 	Kind DragEndKind
 	// ScreenX and ScreenY are where the pointer was when the drag ended,
 	// in the coordinates of Window.ScreenPosition. ScreenKnown is false
 	// where the platform does not say (Wayland).
-	//
-	// Experimental: new in 0.3.
 	ScreenX, ScreenY int
 	ScreenKnown      bool
 }
 
 // DragEndKind says how a drag the app started ended, where the platform
 // tells.
-//
-// Experimental: new in 0.3.
 type DragEndKind uint8
 
 const (
@@ -366,8 +353,6 @@ type TextInputSpec struct {
 	// and prediction are in the way and an on-screen keyboard is best with
 	// keys such as Tab and Ctrl. Only Wayland passes it on. Password wins
 	// over it.
-	//
-	// Experimental: new in 0.5.
 	Terminal bool
 }
 
@@ -448,8 +433,6 @@ const (
 	// The rest of the CSS cursor shapes. Where the platform has no such
 	// shape, a near one is shown: see "Pointer shapes" in the package
 	// documentation.
-	//
-	// Experimental: new in 0.6.
 	CursorHelp         // help on what is under the pointer: a question mark
 	CursorContextMenu  // a context menu can be opened here
 	CursorProgress     // busy, but the app still takes input (CursorWait: it does not)

@@ -7,6 +7,7 @@ import (
 	"math/bits"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -78,8 +79,14 @@ type Conn struct {
 	seq      uint64 // last request sent
 	maxUnits uint32
 	big      bool
-	nextID   uint32
-	syncing  bool // syncMark is syncing
+	// idNext is the next of idsLeft free resource ids (NewID); idsAsked is
+	// set once the first range, all of them, is there. idsGiven are the
+	// latest ones given out, idGiven how many there were.
+	idNext, idsLeft uint32
+	idsAsked        bool
+	idsGiven        [16]uint32
+	idGiven         int
+	syncing         bool // syncMark is syncing
 
 	pkts    chan []byte
 	readErr error // set by the reader before it closes pkts
@@ -374,16 +381,67 @@ func (c *Conn) read() {
 	}
 }
 
-// NewID allocates a resource id.
+// NewID allocates a resource id. The ids of a connection are few enough
+// (2 million) for a program that runs for weeks to use up, with some for
+// each menu, tooltip and resize: from then on the server says which ones
+// are free again (XC-MISC), as it does for Xlib and xcb.
 func (c *Conn) NewID() (uint32, error) {
 	m := c.Setup.ResourceMask
-	shift := bits.TrailingZeros32(m)
-	c.nextID++
-	v := c.nextID << shift
-	if v&^m != 0 || c.nextID<<shift>>shift != c.nextID {
-		return 0, errors.New("x11: out of resource ids")
+	step := m & -m
+	if !c.idsAsked && c.idsLeft == 0 {
+		c.idsAsked = true
+		c.idNext, c.idsLeft = c.Setup.ResourceIDBase|step, m>>bits.TrailingZeros32(m)
 	}
-	return c.Setup.ResourceIDBase | v, nil
+	for asked := false; ; {
+		if c.idsLeft == 0 {
+			if asked { // the server has only the ids in idsGiven
+				return 0, errOutOfIDs
+			}
+			asked = true
+			if err := c.freeIDs(); err != nil {
+				return 0, err
+			}
+		}
+		id := c.idNext
+		c.idNext += step
+		c.idsLeft--
+		if slices.Contains(c.idsGiven[:], id) {
+			continue
+		}
+		c.idsGiven[c.idGiven%len(c.idsGiven)] = id
+		c.idGiven++
+		return id, nil
+	}
+}
+
+var errOutOfIDs = errors.New("x11: out of resource ids")
+
+// freeIDs asks the server for a range of ids that are not in use. The
+// server does not know of ids that NewID gave out and nothing was made
+// with yet: idsGiven holds the latest ones, which NewID passes over.
+func (c *Conn) freeIDs() error {
+	x, err := c.QueryExtension("XC-MISC")
+	if err != nil {
+		return err
+	}
+	if !x.Present {
+		return errOutOfIDs
+	}
+	ck, err := c.sendReply(x.MajorOpcode, 1, nil) // XCMiscGetXIDRange
+	if err != nil {
+		return err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return err
+	}
+	start, n := le.Uint32(r[8:]), le.Uint32(r[12:])
+	// With none left the server answers with one id, 0.
+	if n == 0 || start&^c.Setup.ResourceMask != c.Setup.ResourceIDBase || start == c.Setup.ResourceIDBase {
+		return errOutOfIDs
+	}
+	c.idNext, c.idsLeft = start, n
+	return nil
 }
 
 // Err returns the error that ended the connection, if any.

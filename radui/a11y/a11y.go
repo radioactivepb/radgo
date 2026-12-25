@@ -41,8 +41,7 @@
 // columns, and only the rows in view.
 //
 // On Windows the adapter is a UI Automation provider, written in Go
-// without cgo, and is Experimental until its checks with Narrator and
-// Accessibility Insights on a Windows PC pass (issue #51). It serves
+// without cgo. It serves
 // windows made by package window: Options.Native must give each
 // window's HWND (window.Window.Native), and Open fails with an error
 // wrapping ErrUnsupported without it. UI Automation calls the adapter
@@ -67,23 +66,28 @@
 // is tested against the package's fake UI Automation, and with a real
 // UI Automation client (TestWinUIAPopupE2E and the other RADUI_E2E=1
 // tests) on the GitHub Windows runners (amd64, 386 and arm64) on every
-// push. Those runners have no screen reader and no real user input:
-// NARRATOR_CHECKLIST.md, the check with Narrator and NVDA, has not run
-// yet.
+// push. Those runners have no screen reader and no real user input. On a
+// Windows 11 PC Narrator was heard reading a document and following
+// typing in text fields; the rest of NARRATOR_CHECKLIST.md, NVDA and
+// Accessibility Insights have not been tried (issue #51).
 //
 // # Formatted text
 //
-// Experimental, new in 0.4: Text.Runs says how a text is formatted and
-// where its links are, and each link is also a child node (RoleLink) of
-// the text's node. Linux serves bold, italic, strikethrough, code and
-// spelling errors as AT-SPI text attributes, and the links through
-// Hypertext; it says nothing about headings, lists or quotes, for which
-// AT-SPI has no attribute. Windows serves the same attributes, headings,
-// lists and quotes as styles, and the links. macOS serves bold, italic,
-// code, strikethrough, spelling errors and links in attributed strings,
-// and nothing about headings, lists or quotes. None of this has been
-// heard with Orca, Narrator or VoiceOver yet. Package widget's
-// RichEditor gives its text this way.
+// Text.Runs, which is Experimental, says how a text is formatted and where
+// its links are, and each link is also a child node (RoleLink) of the
+// text's node. Linux serves bold, italic, strikethrough, code and spelling
+// errors as AT-SPI text attributes, and the links through Hypertext; it
+// says nothing about headings, lists or quotes, for which AT-SPI has no
+// attribute. Windows serves the same attributes, headings, lists and
+// quotes as styles, and the links. macOS serves bold, italic, code,
+// strikethrough, spelling errors and links in attributed strings, and
+// nothing about headings, lists or quotes. With a screen reader only part
+// of this has been checked: on Windows 11 Narrator reported a document's heading
+// with its level and a link in a paragraph (saying "link" once too often);
+// Orca 51 said "link" for a link in a Markdown list item in object
+// navigation only, and VoiceOver did not say that one. The text attributes
+// have not been checked with a screen reader. Package widget's RichEditor
+// gives its text this way.
 //
 // # Lists
 //
@@ -99,7 +103,7 @@
 //
 // # Scrolling and tables
 //
-// Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how
+// Node.Scroll, Node.Grid and Node.Cell say how
 // far a node is scrolled and where a cell is in its table, and the
 // ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The
 // Windows adapter serves them all. The macOS adapter counts rows and
@@ -141,7 +145,7 @@
 //
 // # When the service goes away
 //
-// Experimental, new in 0.6: Adapter.Done returns a channel that is
+// Adapter.Done returns a channel that is
 // closed when the adapter no longer serves. Close closes it on every
 // platform. On Linux it is also closed when the accessibility bus goes
 // away (at-spi's bus daemon crashes or is restarted). The adapter does
@@ -439,13 +443,13 @@ type Text struct {
 	// text that has no formatting at all; an empty slice that is not nil
 	// says the text can have it and has none now.
 	//
-	// Experimental: new in 0.4.
+	// Experimental: how it tells of pictures in the text may change (#436).
 	Runs []TextRun
 }
 
 // TextAttr is the set of attributes of a TextRun.
 //
-// Experimental: new in 0.4.
+// Experimental: see Text.Runs.
 type TextAttr uint16
 
 // TextAttr values.
@@ -459,7 +463,7 @@ const (
 
 // TextBlock is the kind of block a TextRun is part of.
 //
-// Experimental: new in 0.4.
+// Experimental: see Text.Runs.
 type TextBlock uint8
 
 // TextBlock values.
@@ -474,7 +478,7 @@ const (
 // TextRun is a stretch of a Text's Value with the same attributes. Start
 // and End are byte offsets.
 //
-// Experimental: new in 0.4.
+// Experimental: see Text.Runs.
 type TextRun struct {
 	Start, End int
 	Attrs      TextAttr
@@ -511,8 +515,6 @@ type TextLine struct {
 //
 // Only the Windows adapter serves it; the Linux and macOS adapters
 // ignore it for now.
-//
-// Experimental: new in 0.4.
 type Scroll struct {
 	// X and Y are how far the content is scrolled, from its left and top
 	// edge, also when RightToLeft is set.
@@ -532,8 +534,6 @@ type Scroll struct {
 //
 // The Windows and macOS adapters serve it; the Linux adapter ignores it
 // for now.
-//
-// Experimental: new in 0.4.
 type Grid struct{ Rows, Cols int }
 
 // Cell places a table cell or column header in its Grid. Row and Col
@@ -541,8 +541,6 @@ type Grid struct{ Rows, Cols int }
 //
 // The Windows adapter serves it, and the macOS adapter for the cells of a
 // row; the Linux adapter ignores it for now.
-//
-// Experimental: new in 0.4.
 type Cell struct{ Row, Col, RowSpan, ColSpan int }
 
 // Node is one element of the interface.
@@ -565,7 +563,7 @@ type Node struct {
 	// they are out of view; 0 when not known. The macOS adapter uses them
 	// for trees, tables and lists (see "Scrolling and tables"), and the
 	// Windows and Linux adapters give a list item's as its position in the
-	// list. Experimental: new in 0.5.
+	// list.
 	Row, Rows int
 
 	// Refuses are the requests this node can't carry out although its
@@ -585,11 +583,8 @@ type Node struct {
 	//
 	// It has no say in DoAction: leave an action out of Actions, or the
 	// Focusable state out of States, instead.
-	//
-	// Experimental: new in 0.5.
 	Refuses RequestKinds
-	// Scroll, Grid and Cell are Experimental, new in 0.4; see their
-	// types for the adapters that serve them.
+	// Not every adapter serves Scroll, Grid and Cell: see their types.
 	Scroll *Scroll // set on a node that scrolls
 	Grid   *Grid   // set on a table
 	Cell   *Cell   // set on a table's cells and column headers
@@ -635,15 +630,15 @@ const (
 	SetSelection                        // select Start to End (a caret when equal)
 	// ScrollTo scrolls a node that has Scroll to the offsets X and Y,
 	// which the receiver clamps. NaN leaves that axis where it is.
-	// Experimental: new in 0.4; only the Windows adapter sends it.
+	// Only the Windows adapter sends it.
 	ScrollTo
 	// ScrollBy scrolls a node that has Scroll by X to the right and Y
 	// down (negative: to the left and up) from where it is when the
-	// request arrives; the receiver clamps. Experimental: new in 0.4;
-	// only the Windows adapter sends it.
+	// request arrives; the receiver clamps.
+	// Only the Windows adapter sends it.
 	ScrollBy
 	// ScrollIntoView scrolls whatever holds the node until it shows,
-	// without moving focus or selection. Experimental: new in 0.4; the
+	// without moving focus or selection. The
 	// Windows adapter sends it, and the macOS one for the rows and cells
 	// it has.
 	ScrollIntoView
@@ -665,7 +660,7 @@ type Request struct {
 	Str        string
 	Start, End int
 	// X and Y are the new scroll offsets for ScrollTo and the distances
-	// for ScrollBy, in logical pixels. Experimental: new in 0.4.
+	// for ScrollBy, in logical pixels.
 	X, Y float64
 }
 

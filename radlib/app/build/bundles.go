@@ -9,8 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -157,7 +159,11 @@ type FlatpakBundleOptions struct {
 	// "flatpak build-init", "build-finish" and "build-export
 	// --disable-sandbox", for containers in which bubblewrap cannot run
 	// (no user namespaces). The runtime and SDK must be installed, and
-	// Args are not used.
+	// Args are not used. The software catalogue that flatpak-builder
+	// writes, which "flatpak info" and software centres take the version
+	// and release notes from, is made with appstreamcli where it and its
+	// compose plugin are installed (the package appstream-compose);
+	// without them the step says so and the bundle has none.
 	NoSandbox bool
 }
 
@@ -216,7 +222,8 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		return r.Exec(ctx, "flatpak", "build-bundle", "--arch="+m.arch,
 			"--runtime-repo="+o.RuntimeRepo, repo, out, m.id, o.Branch)
 	})
-	s.DependOn(manifest).Key(appKey(o))
+	_, noCompose := exec.LookPath("appstreamcli")
+	s.DependOn(manifest).Key(appKey(o), strconv.FormatBool(noCompose == nil))
 	s.invalid = cmp.Or(checkVersion(m.version), checkFileName(m.name))
 	s.claim(out, "make one bundle of the app")
 	s.Outputs(out)
@@ -250,9 +257,34 @@ func flatpakByHand(ctx context.Context, r *Run, m flatpakInfo, branch, build, re
 	if err := os.CopyFS(filepath.Join(build, "files"), os.DirFS(filepath.Join(filepath.Dir(m.manifest), "app"))); err != nil {
 		return err
 	}
+	if err := flatpakCatalog(ctx, r, filepath.Join(build, "files"), m.id); err != nil {
+		return err
+	}
 	args := append([]string{"build-finish", "--command=" + man.Command}, man.FinishArgs...)
 	if err := r.Exec(ctx, "flatpak", append(args, build)...); err != nil {
 		return err
 	}
 	return r.Exec(ctx, "flatpak", "build-export", "--arch="+m.arch, "--disable-sandbox", repo, build, branch)
+}
+
+// flatpakCatalog writes the software catalogue, share/app-info, into
+// files, as flatpak-builder does from the metainfo file. A bundle without
+// it still installs and runs, so a machine that cannot make it only gets
+// a line saying so. One that the project brought itself stays.
+func flatpakCatalog(ctx context.Context, r *Run, files, id string) error {
+	if _, err := os.Stat(filepath.Join(files, "share", "metainfo", id+".metainfo.xml")); err != nil {
+		return nil
+	}
+	info := filepath.Join(files, "share", "app-info")
+	if _, err := os.Stat(info); err == nil {
+		return nil
+	}
+	err := r.Exec(ctx, "appstreamcli", "compose", "--no-net", "--prefix=/", "--origin="+id,
+		"--result-root="+files, "--data-dir="+filepath.Join(info, "xmls"),
+		"--icons-dir="+filepath.Join(info, "icons", "flatpak"), "--components="+id, files)
+	if err == nil || ctx.Err() != nil {
+		return ctx.Err()
+	}
+	r.Printf("flatpak: the bundle has no software catalogue: it needs appstreamcli with its compose plugin, and an icon of 64 pixels or more (%v)", err)
+	return os.RemoveAll(info)
 }

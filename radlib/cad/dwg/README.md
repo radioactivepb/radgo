@@ -297,6 +297,8 @@ A polyline's Style.LineWidth is stored as its constant width. Arcs are stored as
 
 An entity whose linetype the drawing does not list is written as ByLayer, as [drawing.Style] says, and a TEXT whose style it does not list has the Standard style.
 
+The characters that AutoCAD does not allow in the name of a layer, linetype or text style (\<\>/\\":;?\*|,=\`\) become underscores, and spaces around it are dropped, as in cad/dxf. Of names that are the same after that, the first is kept.
+
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
@@ -456,8 +458,7 @@ type ReadOptions struct {
     // TEXT in a tilted plane, circles, arcs and ellipses seen edge on, an
     // extrusion of zero, and a projection too large for a float64. A thickness
     // is dropped; so are the pattern or gradient of a HATCH, its link to the
-    // objects it fills, and the backwards or upside down flag of a TEXT, which
-    // then read as a solid hatch and a plain text. A polyline whose width
+    // objects it fills, which then reads as a solid hatch. A polyline whose width
     // changes reads with a LineWidth of 0.
     //
     // Still left out are hatches bounded by edges instead of polylines, as in

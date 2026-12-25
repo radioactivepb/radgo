@@ -29,7 +29,7 @@
 name: bench
 on:
   push:
-    branches: [main, "v0.6"] # not v0.6-<topic>: they fill the queue
+    branches: [main, "v0.7"] # not v0.7-<topic>: they fill the queue
     paths-ignore:
       - "*.md"
       - LICENSE

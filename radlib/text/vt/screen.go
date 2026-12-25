@@ -3,6 +3,7 @@ package vt
 import (
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -143,6 +144,16 @@ type Modes struct {
 	Newline bool
 }
 
+// Keys returns the modes that change what keys send, for keys.Encode.
+//
+// Experimental: new in 0.7.
+func (m Modes) Keys() keys.Modes {
+	return keys.Modes{
+		AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline,
+		KittyFlags: m.KeyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
+	}
+}
+
 // MouseEncoding is a mouse report format.
 type MouseEncoding uint8
 
@@ -217,6 +228,7 @@ func (s *Screen) decscusr(ps int) {
 	case ps >= 1 && ps <= 6:
 		s.look = cursorLook{shape: CursorShape((ps - 1) / 2), set: true, blink: int8(1 - 2*((ps-1)%2))}
 	default:
+		s.unknown()
 		return
 	}
 	s.applyCursorLook()
@@ -277,6 +289,8 @@ type Screen struct {
 	eraseStartsPrompt bool           // see SetEraseStartsPrompt
 	ul                ulTable        // true underline colours (style.go)
 	textSizing        bool           // Options.TextSizing
+	editorWidth       func(rune) int // Options.LineEditorWidth
+	atEditor          bool           // OSC 133 A has come, and no C since
 	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
 	keepRefs          bool           // ids are not to be reclaimed now
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
@@ -348,6 +362,7 @@ type Screen struct {
 	savedModes  map[int]bool      // XTSAVE
 	syncStart   time.Time         // when mode 2026 was last set
 	keys        [2]keyFlags       // kitty keyboard flags: main screen, alternate screen
+	wait        pictureWait       // see picturewait.go
 	// noFileMedia refuses kitty graphics that name a file or shm object.
 	noFileMedia   bool
 	maxImageBytes int
@@ -372,7 +387,8 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	}
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
-		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
+		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing, editorWidth: o.LineEditorWidth}
+	s.wait.onResume = o.OnResume
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes
 	}
@@ -417,7 +433,7 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.edit = editRows{}
-	s.outputState, s.cmdEvents = 0, nil
+	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
 	s.prompt = promptDraw{}
 	if s.progress != (Progress{}) {
@@ -464,20 +480,45 @@ func (s *Screen) resetTabs() {
 	}
 }
 
-// Write feeds program output into the terminal.
+// Write feeds program output into the terminal. It takes all of p and never
+// fails. With Options.OnResume it can return before all of it is shown: see
+// Waiting.
 func (s *Screen) Write(p []byte) (int, error) {
-	s.writes++
+	if s.wait.job != nil && s.keep(p) {
+		return len(p), nil
+	}
+	s.wait.quick = quickWait
 	s.payWorkTime()
-	s.payWork(int64(len(p)))
+	s.write(keptOutput{b: p}, nil)
+	return len(p), nil
+}
+
+// write parses k, after first has run if that is not nil. What comes after a
+// picture that is waited for is kept.
+func (s *Screen) write(k keptOutput, first func()) {
+	p := k.b
+	s.writes++
+	if !k.paid {
+		s.payWork(int64(len(p)))
+	}
 	if s.rep.live {
 		s.swapGrid()
 	}
-	s.parser.write(p)
+	if first != nil {
+		first()
+	}
+	if n := s.parser.write(p); n < len(p) {
+		s.keepRest(p[n:])
+		p = p[:n]
+	}
 	if s.rep.in {
 		s.repaintWrite()
 	}
 	if s.above.set && !s.rep.live {
 		s.drawnWhole()
+	}
+	if len(p) == 0 && first != nil {
+		return // no output came, so it says nothing of the shell's drawing
 	}
 	if len(s.prompt.held) > 0 {
 		s.settleHeld(false)
@@ -488,7 +529,6 @@ func (s *Screen) Write(p []byte) (int, error) {
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
 	}
-	return len(p), nil
 }
 
 // Size returns columns and rows.

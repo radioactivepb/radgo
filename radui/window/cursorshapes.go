@@ -73,8 +73,6 @@ func resolveCursor(c Cursor, has func(Cursor) bool) Cursor {
 // Basic User Interface 4, in lower case. "auto" is CursorDefault and
 // "none" CursorHidden. For any other string, the X11 names such as
 // "left_ptr" included, ok is false and c is CursorDefault.
-//
-// Experimental: new in 0.6.
 func CursorByName(css string) (c Cursor, ok bool) {
 	if css == "auto" {
 		return CursorDefault, true

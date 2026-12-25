@@ -25,11 +25,13 @@ app := &pack.App{
 bundle, err := app.Bundle("dist") // dist/Notes.app
 ```
 
-Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first. The Go linker ad\-hoc signs darwin binaries, which is enough to run them locally; distributing outside the App Store also needs a Developer ID signature and notarization (codesign and notarytool, on a Mac), done after Bundle.
+Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them with Universal first.
+
+Signing. A bundle must be signed before macOS treats it as an app: the signature the Go linker puts in an arm64 program covers neither Info.plist nor the resources, and macOS refuses, for one, the notifications of such a bundle. App.AdHocSign signs it ad hoc on any system, which is enough to run it. Distributing outside the App Store also needs a Developer ID signature and notarization (codesign and notarytool, on a Mac), done after Bundle.
 
 The URL schemes and document types written here are what sys/assoc reads at run time on macOS.
 
-Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime (downloaded once from https://github.com/AppImage/type2-runtime/releases) followed by a SquashFS image (archive/squashfs) of an AppDir with the program, desktop entry, icons, metainfo and MIME types:
+Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime (downloaded once from https://github.com/AppImage/type2-runtime/releases) followed by a SquashFS image (archive/squashfs) of an AppDir with the program, desktop entry, icons, metainfo and MIME types. Its AppRun is a /bin/sh script, so that the program runs under its own name:
 
 ```
 err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
@@ -178,39 +180,31 @@ type App struct {
     // LinuxFiles are extra files for the AppImage and the Flatpak, keyed
     // by their slash path under /usr in an AppImage and /app in a
     // Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
-    // be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
-    // itself (share/applications/ID.desktop) replaces it.
-    //
-    // Experimental: new in 0.6.
+    // be a folder, as in Resources. A file under bin/ is executable. One
+    // with the path of a file the package writes itself
+    // (share/applications/ID.desktop) replaces it.
     LinuxFiles map[string]string
     // Programs are further programs shipped beside the main one, such as
     // a command-line tool: paths of built files, copied under their own
     // names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
     // an AppImage and a Flatpak. Each must be a build for the same
-    // platform as the program.
-    //
-    // Experimental: new in 0.6.
+    // platform as the program, and no two programs may have the same
+    // file name, the case of letters aside. AppImageOptions and
+    // FlatpakOptions name another main program but no other Programs, so
+    // a build script for several systems sets this for each.
     Programs []string
     // SVGIcon is an SVG drawing of the icon, installed beside the PNG
     // Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
-    //
-    // Experimental: new in 0.6.
     SVGIcon string
     // GenericName says what kind of program it is ("Terminal"), for the
     // desktop entry.
-    //
-    // Experimental: new in 0.6.
     GenericName string
     // DesktopKeys are more keys for the desktop entry, such as "TryExec"
     // or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
     // too.
-    //
-    // Experimental: new in 0.6.
     DesktopKeys map[string]string
     // Actions are what a menu or task bar offers besides starting the
     // program ("New Window"), on Linux.
-    //
-    // Experimental: new in 0.6.
     Actions []DesktopAction
     // Linux and AppStream details (Freedesktop desktop entry and
     // metainfo, used by AppImage and Flatpak).
@@ -226,6 +220,22 @@ type App struct {
     ReleaseDate time.Time
     Terminal    bool // a command-line program
 
+    // AdHocSign makes Bundle seal the .app and sign it ad hoc, on any
+    // system, as "codesign --sign -" does. macOS treats such a bundle as
+    // an app with an identity of its own, which it wants before it shows
+    // the app's notifications; without it only the program carries a
+    // signature, and only when the Go linker gave it one (arm64). The
+    // signature names no signer, so Gatekeeper treats a downloaded app as
+    // it would without. Each architecture of a universal Executable is
+    // signed. To sign such a bundle again with a Developer ID, give
+    // codesign --force, as app/build's CodeSign does.
+    //
+    // It covers a program and files in Contents/Resources only. Bundle
+    // returns an error for Programs, for .lproj folders in Resources and
+    // for resource names that hold '<', '>', '&' or control characters.
+    //
+    // Experimental: new in 0.7.
+    AdHocSign bool
     // Plist holds extra Info.plist keys; they override the generated ones
     // (for example NSMicrophoneUsageDescription).
     Plist map[string]any
@@ -239,7 +249,7 @@ type App struct {
 func (a *App) AppDir(dir, exe string) (string, error)
 ```
 
-AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr.
+AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr. AppRun is a /bin/sh script that starts usr/bin/NAME, so that the process has the program's name (os.Args[0] is that path inside the AppDir; \$ARGV0 is what was typed to start an AppImage).
 
 <a name="App.AppImage"></a>
 ### func (\*App) AppImage
@@ -248,7 +258,7 @@ AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executa
 func (a *App) AppImage(out string, opt *AppImageOptions) error
 ```
 
-AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack (a CGO\_ENABLED=0 Go build needs none). Modes inside the image are fixed (0755 for the program and directories, 0644 for the rest) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
+AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack (a CGO\_ENABLED=0 Go build needs none); AppRun needs /bin/sh. Modes inside the image are fixed (0755 for the program, AppRun and directories, 0644 for the rest) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
 
 <details><summary>Example</summary>
 <p>
@@ -363,7 +373,7 @@ type AppImageOptions struct {
     // AppImageUpdate, such as
     // "gh-releases-zsync|owner|repo|latest|Notes-*x86_64.AppImage.zsync".
     UpdateInfo string
-    // Compression of the image; zero means Zstd.
+    // Compression of the image; zero means Zstd, at level 19.
     Compression squashfs.Compression
     // ModTime fixes every timestamp, for reproducible builds.
     ModTime time.Time
@@ -374,8 +384,6 @@ type AppImageOptions struct {
 ## type DesktopAction
 
 DesktopAction is one entry of App.Actions. Each needs a Name and an ID of its own.
-
-Experimental: new in 0.6.
 
 ```go
 type DesktopAction struct {

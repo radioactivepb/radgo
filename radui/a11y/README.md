@@ -12,11 +12,11 @@ The toolkit describes each window as a Tree of Nodes and hands a new tree to the
 
 On macOS the adapter works with AppKit objects, so Update, Remove, Active and Close must run on the main thread (the goroutine that called window.NewApp), and Options.Native must give each window's NSView (window.Window.Native). AppKit asks the elements the adapter makes for what they show without calling into Go, except for a part of a text field's text and what can be set on an element, which a goroutine answers from the latest tree while AppKit waits; requests come back as calls recorded while the window package polls, and OnRequest runs there, on the main thread. Open itself may run on any goroutine. VoiceOver and Switch Control make Active true, as does the environment variable RADUI\_A11Y set to a true value (for Accessibility Inspector). RADUI\_A11Y is read when Open runs, on Linux, macOS and Windows, with strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f, F, false, FALSE, False, an empty value and anything else leave it off. Known gaps on macOS: hit testing reaches only the top level of a window (VoiceOver's cursor and keyboard navigation reach everything), and assistive technologies can set the keyboard focus and a text field's selection and text but not values; they press, increment and decrement. A password field gives none of its text, not even its length. A terminal (RoleTerminal) takes no selection, so VoiceOver may not read the letter its cursor moves to. A dialog's title and message are announced when it opens. Expand and Collapse have no NSAccessibility action of their own: a tree item that offers them takes VoiceOver's disclosure command (VO\-\\), which sets the row's disclosed attribute, and an expander's header is a disclosure triangle, which VoiceOver presses. Other nodes' Expand and Collapse are not offered on macOS. VoiceOver reads a row of a tree or table as one cell, whatever its columns, and only the rows in view.
 
-On Windows the adapter is a UI Automation provider, written in Go without cgo, and is Experimental until its checks with Narrator and Accessibility Insights on a Windows PC pass (issue \#51). It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input: NARRATOR\_CHECKLIST.md, the check with Narrator and NVDA, has not run yet.
+On Windows the adapter is a UI Automation provider, written in Go without cgo. It serves windows made by package window: Options.Native must give each window's HWND (window.Window.Native), and Open fails with an error wrapping ErrUnsupported without it. UI Automation calls the adapter mostly on the window's UI thread, so a program that stops polling leaves a screen reader waiting; answers come from the latest tree, and requests come back through OnRequest on a goroutine of the adapter's. Active is true once a UI Automation client asked for a window or listens for events, or when RADUI\_A11Y forces it. Served: names, control types, states, bounds, hit testing and focus; Invoke, Toggle, Value, RangeValue, ExpandCollapse, Selection and SelectionItem; Scroll and ScrollItem; Grid, GridItem, Table and TableItem on tables; a Text pattern (document and selection ranges, reading by character, word, format, line and paragraph, and the attributes and links of Text.Runs); focus, property, structure, selection, text and alert events. Not served: row headers, and a cell of a row that is scrolled out of view (GetItem gives none; scroll to it first). A password field's value is never read. A menu, dropdown list or tooltip that package widget shows in a native popup window is served from that window, as a fragment root of its own whose element is the menu or list: pointing at an open menu finds its items, and its bounds follow the popup's monitor and scale. This is tested against the package's fake UI Automation, and with a real UI Automation client (TestWinUIAPopupE2E and the other RADUI\_E2E=1 tests) on the GitHub Windows runners (amd64, 386 and arm64) on every push. Those runners have no screen reader and no real user input. On a Windows 11 PC Narrator was heard reading a document and following typing in text fields; the rest of NARRATOR\_CHECKLIST.md, NVDA and Accessibility Insights have not been tried (issue \#51).
 
 ### Formatted text
 
-Experimental, new in 0.4: Text.Runs says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. None of this has been heard with Orca, Narrator or VoiceOver yet. Package widget's RichEditor gives its text this way.
+Text.Runs, which is Experimental, says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. With a screen reader only part of this has been checked: on Windows 11 Narrator reported a document's heading with its level and a link in a paragraph (saying "link" once too often); Orca 51 said "link" for a link in a Markdown list item in object navigation only, and VoiceOver did not say that one. The text attributes have not been checked with a screen reader. Package widget's RichEditor gives its text this way.
 
 ### Lists
 
@@ -24,7 +24,7 @@ A RoleListItem's Row and Rows are its place in its list, from 1, and the list's 
 
 ### Scrolling and tables
 
-Experimental, new in 0.4: Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
+Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a cell is in its table, and the ScrollTo, ScrollBy and ScrollIntoView requests ask for a scroll. The Windows adapter serves them all. The macOS adapter counts rows and columns by them, says which column a cell of a row is in, and makes ScrollIntoView requests for the rows and cells it has. The Linux adapter ignores them and never makes those requests.
 
 Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems its rows are the widgets alone.
 
@@ -36,7 +36,7 @@ Open(ctx, opt) bounds only the opening with ctx, not the Adapter's life. On Linu
 
 ### When the service goes away
 
-Experimental, new in 0.6: Adapter.Done returns a channel that is closed when the adapter no longer serves. Close closes it on every platform. On Linux it is also closed when the accessibility bus goes away (at\-spi's bus daemon crashes or is restarted). The adapter does not reconnect: a program that wants screen readers to find it again calls Close, waits for the service to be back and calls Open:
+Adapter.Done returns a channel that is closed when the adapter no longer serves. Close closes it on every platform. On Linux it is also closed when the accessibility bus goes away (at\-spi's bus daemon crashes or is restarted). The adapter does not reconnect: a program that wants screen readers to find it again calls Close, waits for the service to be back and calls Open:
 
 ```
 go func() {
@@ -267,8 +267,6 @@ When the bus goes away the adapter stays safe to use: Active is false from then 
 
 Only the accessibility bus counts. Losing the session bus leaves the adapter serving, but it no longer hears when the desktop turns assistive technologies on or off (org.a11y.Status). A registry (at\-spi2\-registryd) that restarts on a bus that stays up is not noticed.
 
-Experimental: new in 0.6.
-
 <a name="Adapter.Remove"></a>
 ### func (\*Adapter) Remove
 
@@ -294,8 +292,6 @@ Cell places a table cell or column header in its Grid. Row and Col count from 0;
 
 The Windows adapter serves it, and the macOS adapter for the cells of a row; the Linux adapter ignores it for now.
 
-Experimental: new in 0.4.
-
 ```go
 type Cell struct{ Row, Col, RowSpan, ColSpan int }
 ```
@@ -306,8 +302,6 @@ type Cell struct{ Row, Col, RowSpan, ColSpan int }
 Grid makes a node with rows and columns known by number. Rows counts every row, also those with no node because they are out of view.
 
 The Windows and macOS adapters serve it; the Linux adapter ignores it for now.
-
-Experimental: new in 0.4.
 
 ```go
 type Grid struct{ Rows, Cols int }
@@ -338,7 +332,7 @@ type Node struct {
     // they are out of view; 0 when not known. The macOS adapter uses them
     // for trees, tables and lists (see "Scrolling and tables"), and the
     // Windows and Linux adapters give a list item's as its position in the
-    // list. Experimental: new in 0.5.
+    // list.
     Row, Rows int
 
     // Refuses are the requests this node can't carry out although its
@@ -358,11 +352,8 @@ type Node struct {
     //
     // It has no say in DoAction: leave an action out of Actions, or the
     // Focusable state out of States, instead.
-    //
-    // Experimental: new in 0.5.
     Refuses RequestKinds
-    // Scroll, Grid and Cell are Experimental, new in 0.4; see their
-    // types for the adapters that serve them.
+    // Not every adapter serves Scroll, Grid and Cell: see their types.
     Scroll *Scroll // set on a node that scrolls
     Grid   *Grid   // set on a table
     Cell   *Cell   // set on a table's cells and column headers
@@ -529,7 +520,7 @@ type Request struct {
     Str        string
     Start, End int
     // X and Y are the new scroll offsets for ScrollTo and the distances
-    // for ScrollBy, in logical pixels. Experimental: new in 0.4.
+    // for ScrollBy, in logical pixels.
     X, Y float64
 }
 ```
@@ -555,15 +546,15 @@ const (
     SetSelection                        // select Start to End (a caret when equal)
     // ScrollTo scrolls a node that has Scroll to the offsets X and Y,
     // which the receiver clamps. NaN leaves that axis where it is.
-    // Experimental: new in 0.4; only the Windows adapter sends it.
+    // Only the Windows adapter sends it.
     ScrollTo
     // ScrollBy scrolls a node that has Scroll by X to the right and Y
     // down (negative: to the left and up) from where it is when the
-    // request arrives; the receiver clamps. Experimental: new in 0.4;
-    // only the Windows adapter sends it.
+    // request arrives; the receiver clamps.
+    // Only the Windows adapter sends it.
     ScrollBy
     // ScrollIntoView scrolls whatever holds the node until it shows,
-    // without moving focus or selection. Experimental: new in 0.4; the
+    // without moving focus or selection. The
     // Windows adapter sends it, and the macOS one for the rows and cells
     // it has.
     ScrollIntoView
@@ -574,8 +565,6 @@ const (
 ## type RequestKinds
 
 RequestKinds is a set of RequestKind values. The zero value is the empty set.
-
-Experimental: new in 0.5.
 
 ```go
 type RequestKinds uint16
@@ -590,8 +579,6 @@ func KindsOf(kinds ...RequestKind) RequestKinds
 
 KindsOf returns the set of kinds.
 
-Experimental: new in 0.5.
-
 <a name="RequestKinds.Has"></a>
 ### func (RequestKinds) Has
 
@@ -600,8 +587,6 @@ func (s RequestKinds) Has(k RequestKind) bool
 ```
 
 Has reports whether k is in s.
-
-Experimental: new in 0.5.
 
 <a name="Role"></a>
 ## type Role
@@ -676,8 +661,6 @@ const (
 Scroll is the scroll state of a node whose content can be larger than what shows. All in logical pixels. An axis scrolls only when the content is larger than the view on it.
 
 Only the Windows adapter serves it; the Linux and macOS adapters ignore it for now.
-
-Experimental: new in 0.4.
 
 ```go
 type Scroll struct {
@@ -760,7 +743,7 @@ type Text struct {
     // text that has no formatting at all; an empty slice that is not nil
     // says the text can have it and has none now.
     //
-    // Experimental: new in 0.4.
+    // Experimental: how it tells of pictures in the text may change (#436).
     Runs []TextRun
 }
 ```
@@ -770,7 +753,7 @@ type Text struct {
 
 TextAttr is the set of attributes of a TextRun.
 
-Experimental: new in 0.4.
+Experimental: see Text.Runs.
 
 ```go
 type TextAttr uint16
@@ -793,7 +776,7 @@ const (
 
 TextBlock is the kind of block a TextRun is part of.
 
-Experimental: new in 0.4.
+Experimental: see Text.Runs.
 
 ```go
 type TextBlock uint8
@@ -841,7 +824,7 @@ type TextLine struct {
 
 TextRun is a stretch of a Text's Value with the same attributes. Start and End are byte offsets.
 
-Experimental: new in 0.4.
+Experimental: see Text.Runs.
 
 ```go
 type TextRun struct {

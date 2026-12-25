@@ -17,6 +17,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -98,15 +99,15 @@ func feed(t *testing.T, h *widgettest.Harness, p *pipeRW, v *View, s string) {
 
 // TestKeyTable checks the logical-key table against vt/keys: every
 // letter, digit and punctuation key types its US character, and the
-// named keys have their evdev codes.
+// named keys have their codes.
 func TestKeyTable(t *testing.T) {
 	for k := window.KeyA; k <= window.KeyZ; k++ {
-		if r := keys.USRune(evdevOf(k)); r != rune('a'+(k-window.KeyA)) {
+		if r := keys.USRune(keymap.Code(k)); r != rune('a'+(k-window.KeyA)) {
 			t.Errorf("%v types %q", k, r)
 		}
 	}
 	for k := window.Key0; k <= window.Key9; k++ {
-		if r := keys.USRune(evdevOf(k)); r != rune('0'+(k-window.Key0)) {
+		if r := keys.USRune(keymap.Code(k)); r != rune('0'+(k-window.Key0)) {
 			t.Errorf("%v types %q", k, r)
 		}
 	}
@@ -116,12 +117,12 @@ func TestKeyTable(t *testing.T) {
 		window.KeyLeftBracket: '[', window.KeyBackslash: '\\', window.KeyRightBracket: ']', window.KeyGrave: '`',
 	}
 	for k, want := range punct {
-		if r := keys.USRune(evdevOf(k)); r != want {
+		if r := keys.USRune(keymap.Code(k)); r != want {
 			t.Errorf("%v types %q, want %q", k, r, want)
 		}
 	}
-	named := map[window.Key]uint32{
-		window.KeyEscape: keys.KeyEsc, window.KeyBackspace: keys.KeyBackspace, window.KeyTab: keys.KeyTab,
+	named := map[window.Key]keys.Code{
+		window.KeyEscape: keys.KeyEscape, window.KeyBackspace: keys.KeyBackspace, window.KeyTab: keys.KeyTab,
 		window.KeyEnter: keys.KeyEnter, window.KeyF1: keys.KeyF1, window.KeyF10: keys.KeyF10,
 		window.KeyF11: keys.KeyF11, window.KeyF12: keys.KeyF12, window.KeyHome: keys.KeyHome,
 		window.KeyUp: keys.KeyUp, window.KeyPageUp: keys.KeyPageUp, window.KeyLeft: keys.KeyLeft,
@@ -131,57 +132,12 @@ func TestKeyTable(t *testing.T) {
 		window.KeyLeftCtrl: keys.KeyLeftCtrl, window.KeyRightCtrl: keys.KeyRightCtrl,
 		window.KeyLeftShift: keys.KeyLeftShift, window.KeyRightShift: keys.KeyRightShift,
 		window.KeyLeftAlt: keys.KeyLeftAlt, window.KeyRightAlt: keys.KeyRightAlt,
-		window.KeyLeftSuper: keys.KeyLeftMeta, window.KeyRightSuper: keys.KeyRightMeta,
+		window.KeyLeftSuper: keys.KeyLeftSuper, window.KeyRightSuper: keys.KeyRightSuper,
 	}
 	for k, want := range named {
-		if got := evdevOf(k); got != want {
+		if got := keymap.Code(k); got != want {
 			t.Errorf("%v = %d, want %d", k, got, want)
 		}
-	}
-}
-
-// TestEncodeKey checks what key presses send in the usual modes.
-func TestEncodeKey(t *testing.T) {
-	old := isMac
-	t.Cleanup(func() { isMac = old })
-	isMac = false // a Mac's keypad always types
-	cases := []struct {
-		key   window.Key
-		mods  window.Mods
-		modes vt.Modes
-		want  string
-		drop  bool
-	}{
-		{window.KeyUp, 0, vt.Modes{}, "\x1b[A", false},
-		{window.KeyUp, 0, vt.Modes{AppCursor: true}, "\x1bOA", false},
-		{window.KeyUp, window.ModCtrl, vt.Modes{}, "\x1b[1;5A", false},
-		{window.KeyEnter, 0, vt.Modes{}, "\r", false},
-		{window.KeyBackspace, 0, vt.Modes{}, "\x7f", false},
-		{window.KeyTab, window.ModShift, vt.Modes{}, "\x1b[Z", false},
-		{window.KeyF5, 0, vt.Modes{}, "\x1b[15~", false},
-		{window.KeyDelete, 0, vt.Modes{}, "\x1b[3~", false},
-		{window.KeyC, window.ModCtrl, vt.Modes{}, "\x03", true},
-		{window.KeyX, window.ModAlt, vt.Modes{}, "\x1bx", true},
-		{window.KeyA, 0, vt.Modes{}, "", false},
-		{window.KeyA, window.ModShift, vt.Modes{}, "", false},
-		{window.KeyEscape, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[27u", false},
-		{window.KeyA, window.ModCtrl | window.ModShift, vt.Modes{ModifyOtherKeys: 2}, "\x1b[27;6;65~", true},
-		{window.KeyKPAdd, 0, vt.Modes{AppKeypad: true}, "\x1bOk", true},
-		{window.KeyKPEnter, 0, vt.Modes{AppKeypad: true}, "\x1bOM", true},
-		{window.KeyKPAdd, window.ModNumLock, vt.Modes{AppKeypad: true}, "", false},
-		{window.KeyKPEnter, window.ModNumLock, vt.Modes{AppKeypad: true}, "\r", false},
-		{window.KeyA, 0, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "", false},
-		{window.KeyA, window.ModCtrl, vt.Modes{KeyFlags: vt.KeyDisambiguate}, "\x1b[97;5u", true},
-	}
-	for _, c := range cases {
-		out, drop := encodeKey(&widget.KeyEvent{Key: c.key, Mods: c.mods, Pressed: true}, c.modes, false)
-		if string(out) != c.want || (c.want != "" && drop != c.drop) {
-			t.Errorf("%v %v %+v: %q drop %v, want %q drop %v", c.key, c.mods, c.modes, out, drop, c.want, c.drop)
-		}
-	}
-	// macOS Option types characters: the TextEvent carries them.
-	if out, _ := encodeKey(&widget.KeyEvent{Key: window.KeyE, Mods: window.ModAlt, Pressed: true}, vt.Modes{}, true); out != nil {
-		t.Errorf("Option+E sent %q", out)
 	}
 }
 
@@ -278,6 +234,7 @@ func TestViewKeypadModes(t *testing.T) {
 		{"", "", window.KeyKP7, shift, "7", "7"},
 		{"\x1b[>3u", "\x1b[<u", window.KeyKP7, 0, "7", "7\x1b[57406;1:3u"},
 		{"\x1b[>24u", "\x1b[<u", window.KeyKP7, 0, "7", "\x1b[57406;;55u"},
+		{"", "", window.KeyKP7, window.ModAlt, "7", "\x1b7"},
 	} {
 		if c.mode != "" {
 			feed(t, h, p, v, c.mode)
@@ -395,6 +352,56 @@ func TestViewKeyLayout(t *testing.T) {
 		}
 		if c.reset != "" {
 			feed(t, h, p, v, c.reset)
+		}
+	}
+}
+
+// What a press sends does not wait for a text that cannot matter, and a text
+// that comes with it is not sent again.
+func TestViewKeyWait(t *testing.T) {
+	old := isMac
+	t.Cleanup(func() { isMac = old })
+	isMac = false
+	v, h, p := newViewH(t)
+	const ctrl, alt, super = window.ModCtrl, window.ModAlt, window.ModSuper
+	for _, c := range []struct {
+		name, mode string
+		mac        bool
+		key        window.Key
+		mods       window.Mods
+		text       string
+		now, all   string // sent at the press, and in the end
+	}{
+		{"Ctrl+C", "", false, window.KeyC, ctrl, "c", "\x03", "\x03"},
+		{"Alt+X", "", false, window.KeyX, alt, "x", "\x1bx", "\x1bx"},
+		{"Up", "", false, window.KeyUp, 0, "", "\x1b[A", "\x1b[A"},
+		{"a", "", false, window.KeyA, 0, "a", "", "a"},
+		{"a dead key", "", false, window.KeyA, 0, "", "", ""},
+		{"Super+A", "", false, window.KeyA, super, "a", "", "a"},
+		{"Super+A, kitty", "\x1b[>1u", false, window.KeyA, super, "a", "\x1b[97;9u", "\x1b[97;9u"},
+		{"a, all keys", "\x1b[>8u", false, window.KeyA, 0, "a", "", "\x1b[97u"},
+		{"Option+E on a Mac", "", true, window.KeyE, alt, "é", "", "é"},
+		{"Ctrl+Option+E on a Mac", "", true, window.KeyE, ctrl | alt, "", "\x05", "\x05"},
+		{"Menu", "", false, window.KeyMenu, 0, "", "", ""},
+	} {
+		isMac = c.mac
+		if c.mode != "" {
+			feed(t, h, p, v, c.mode)
+		}
+		h.Root().Handle(window.KeyEvent{Key: c.key, Pressed: true, Mods: c.mods})
+		if got := p.take(t, len(c.now)); got != c.now {
+			t.Errorf("%s: the press sent %q, want %q", c.name, got, c.now)
+		}
+		if c.text != "" {
+			h.Root().Handle(window.TextEvent{Text: c.text})
+		}
+		h.Root().Handle(window.KeyEvent{Key: c.key, Mods: c.mods})
+		h.Send(window.TextEvent{Text: "|"})
+		if got, want := p.take(t, len(c.all)-len(c.now)+1), c.all[len(c.now):]+"|"; got != want {
+			t.Errorf("%s: then %q, want %q", c.name, got, want)
+		}
+		if c.mode != "" {
+			feed(t, h, p, v, "\x1b[<u")
 		}
 	}
 }

@@ -141,6 +141,11 @@ func (pr *PageReader) ReadPage() (*Page, error) {
 			}
 		}
 		if len(hdr) < 27 {
+			if err == io.EOF && !pr.Strict {
+				// Truncated final page: skip what is there.
+				pr.Skipped += int64(len(hdr))
+				return nil, io.EOF
+			}
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}
@@ -156,6 +161,10 @@ func (pr *PageReader) ReadPage() (*Page, error) {
 		nseg := int(hdr[26])
 		full, err := pr.r.Peek(27 + nseg)
 		if len(full) < 27+nseg {
+			if err == io.EOF && !pr.Strict {
+				pr.discard(1) // the same
+				continue
+			}
 			if err == io.EOF {
 				err = io.ErrUnexpectedEOF
 			}

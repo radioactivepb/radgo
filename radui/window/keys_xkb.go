@@ -76,6 +76,7 @@ var keysymKeys = map[uint32]Key{
 	' ': KeySpace, '\'': KeyApostrophe, ',': KeyComma, '-': KeyMinus, '.': KeyPeriod,
 	'/': KeySlash, ';': KeySemicolon, '=': KeyEqual, '[': KeyLeftBracket, '\\': KeyBackslash,
 	']': KeyRightBracket, '`': KeyGrave,
+	'+':    KeyEqual, // its own key on German and Nordic layouts, among others
 	0xff1b: KeyEscape, 0xff0d: KeyEnter, 0xff09: KeyTab, 0xfe20: KeyTab, 0xff08: KeyBackspace,
 	0xff63: KeyInsert, 0xffff: KeyDelete, 0xff53: KeyRight, 0xff51: KeyLeft, 0xff54: KeyDown,
 	0xff52: KeyUp, 0xff55: KeyPageUp, 0xff56: KeyPageDown, 0xff50: KeyHome, 0xff57: KeyEnd,

@@ -1,5 +1,5 @@
 # Release gates for radgo (one Go module, git.radon.win/radon/radgo, with
-# two trees: radlib/ and radui/), on every push to main, v0.6 and cutover/**
+# two trees: radlib/ and radui/), on every push to main, v0.7 and cutover/**
 # and every pull request: gofmt, CGO_ENABLED=0 build, cross-platform vet,
 # 386 tests, the API compatibility check and govulncheck. RadLib adds the
 # live sys/ffi tests; RadUI adds the eight-target desktop build (radui-go
@@ -55,8 +55,8 @@ on:
   # files under testdata/ and gfx/alias.go; radui/apps/notes/README.md and
   # radui/apps/notes/docs/ are packaged by build.go, where a change to
   # them breaks nothing).
-  # Deliberately not ignored: api-breaks.txt at the root (read by
-  # apicompat) and every file under a testdata directory (golden
+  # Deliberately not ignored: api-breaks.txt and api-new.txt at the root
+  # (read by apicompat) and every file under a testdata directory (golden
   # files such as radlib/doc/docx/testdata/*.md; radui's
   # platform/wayland/xkb fuzz test reads all of its testdata/), which is why
   # there is no plain "**.md". Do not add a "!pattern": in paths-ignore,
@@ -71,7 +71,7 @@ on:
   # the root (not radlib/archive, a Go package) holds old reviews, notes
   # and logs that nothing builds or reads.
   push:
-    branches: [main, "v0.6", "cutover/**"] # not v0.6-<topic>
+    branches: [main, "v0.7", "cutover/**"] # not v0.7-<topic>
     paths-ignore:
       - "*.md"
       - LICENSE
@@ -469,7 +469,8 @@ jobs:
   # Baseline: the latest vX.Y.Z tag reachable from HEAD (legacy/... tags are
   # ignored). Before radgo's first tag (v0.2.1) exists, it compares against
   # the old v2.0.0 releases through the legacy/ tags with -oldsub (see
-  # radlib/internal/apicompat/doc.go). Allowlist: api-breaks.txt at the root.
+  # radlib/internal/apicompat/doc.go). Allowlist: api-breaks.txt at the root;
+  # accepted new names: api-new.txt.
   apicompat:
     needs: changes
     if: github.event_name != 'schedule' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')

@@ -788,7 +788,7 @@ Licenses adds a step that fills the folder OutDir/name with the license notices 
 
 The packages are those go list reports for every target of every exe, with that step's tags, flags and environment, so a dependency used on one platform only is included.
 
-Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go.
+Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go, taken from the GOROOT that builds the first exe or from where Homebrew, MacPorts or a Linux distribution puts it.
 
 The program's own module, the one its main package is in, is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra. Other modules of a go.work are treated like any dependency, but need no license file. In a vendored project the files are read from the module cache, as go mod vendor leaves some out (run go mod download).
 
@@ -801,7 +801,7 @@ The step fails if a module outside the program's module and its go.work has no l
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
 ```
 
-MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
+MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). With app.AdHocSign the bundle is signed ad hoc, on any system; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.MacZip"></a>
 ### func (\*Builder) MacZip
@@ -1142,7 +1142,11 @@ type FlatpakBundleOptions struct {
     // "flatpak build-init", "build-finish" and "build-export
     // --disable-sandbox", for containers in which bubblewrap cannot run
     // (no user namespaces). The runtime and SDK must be installed, and
-    // Args are not used.
+    // Args are not used. The software catalogue that flatpak-builder
+    // writes, which "flatpak info" and software centres take the version
+    // and release notes from, is made with appstreamcli where it and its
+    // compose plugin are installed (the package appstream-compose);
+    // without them the step says so and the bundle has none.
     NoSandbox bool
 }
 ```

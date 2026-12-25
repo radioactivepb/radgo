@@ -3,7 +3,6 @@ package text
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -131,8 +130,6 @@ func (f *Font) draws(letters string) bool {
 // one, the first Font is a synthetic italic of an upright one
 // (Font.SyntheticSlant). It returns an error when the family is not
 // installed or cannot be parsed.
-//
-// Experimental: new in 0.5.
 func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) {
 	f, ok := sysfont.Match(c.all, []string{name}, weight, italic)
 	if !ok {
@@ -210,7 +207,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	if sf == nil {
 		col := c.files[path]
 		if col == nil {
-			b, err := os.ReadFile(path)
+			b, err := fontFile(path)
 			if err != nil {
 				return nil, err
 			}

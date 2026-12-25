@@ -142,6 +142,15 @@ func (f *frame) streams() [3]*device.Stream {
 	return [3]*device.Stream{&f.f.Instances, &f.f.Paints, &f.f.Texels}
 }
 
+// held returns the bytes of memory that the frame keeps for its next use.
+func (f *frame) held() int {
+	n := f.staging.size + f.b.Held()
+	for _, s := range f.streams() {
+		n += s.Cap()
+	}
+	return n
+}
+
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
 	if f.d.Err() != nil {
@@ -149,10 +158,9 @@ func (f *frame) recycle() {
 		return
 	}
 	const large, often = 4 << 20, 100
-	need, have := 0, f.staging.size+f.b.Held()
+	need, have := 0, f.held()
 	for _, s := range f.streams() {
 		need += s.Len()
-		have += s.Cap()
 	}
 	if need > have/16 {
 		f.small = 0
@@ -172,6 +180,13 @@ func (f *frame) recycle() {
 		f.shrink()
 	}
 	f.err, f.ticket, f.state = nil, nil, resting
+	// The frame that came back last is used first, so those below it may
+	// rest for good. This use counts for them too.
+	for _, r := range f.d.free {
+		if r.small++; r.small > often && r.held() > large {
+			r.shrink()
+		}
+	}
 	f.d.free = append(f.d.free, f)
 }
 

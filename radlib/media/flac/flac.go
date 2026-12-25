@@ -60,9 +60,9 @@
 //
 // # Status
 //
-// Experimental: new in 0.4. Checked against the flac 1.4.3 tool, ffmpeg
-// and the decoder testbench of the IETF; the interfaces in media/audio
-// may still change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against the flac 1.4.3 tool, ffmpeg
+// and the decoder testbench of the IETF.
 package flac
 
 import (

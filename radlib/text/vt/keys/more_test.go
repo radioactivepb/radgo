@@ -3,12 +3,12 @@ package keys
 import "testing"
 
 func TestIsModifier(t *testing.T) {
-	for _, k := range []uint32{KeyLeftCtrl, KeyRightCtrl, KeyLeftShift, KeyRightShift, KeyLeftAlt, KeyRightAlt, KeyLeftMeta, KeyRightMeta, KeyCapsLock} {
+	for _, k := range []Code{KeyLeftCtrl, KeyRightCtrl, KeyLeftShift, KeyRightShift, KeyLeftAlt, KeyRightAlt, KeyLeftSuper, KeyRightSuper, KeyCapsLock} {
 		if !IsModifier(k) {
 			t.Errorf("%d is a modifier", k)
 		}
 	}
-	for _, k := range []uint32{30, KeyEnter, KeyEsc, KeyF1} {
+	for _, k := range []Code{KeyA, KeyEnter, KeyEscape, KeyF1} {
 		if IsModifier(k) {
 			t.Errorf("%d is not a modifier", k)
 		}
@@ -32,14 +32,14 @@ func TestCtrlBytes(t *testing.T) {
 }
 
 func TestKeyForRune(t *testing.T) {
-	for r, want := range map[rune]uint32{'a': 30, 'A': 30, '1': 2, '!': 2, '/': 53, ' ': KeySpace, '*': 9, 'é': 0} {
+	for r, want := range map[rune]Code{'a': 30, 'A': 30, '1': 2, '!': 2, '/': 53, ' ': KeySpace, '*': 9, 'é': 0} {
 		if got := KeyForRune(r); got != want {
 			t.Errorf("KeyForRune(%q) = %d, want %d", r, got, want)
 		}
 	}
 	for _, c := range []struct {
 		r       rune
-		key     uint32
+		key     Code
 		shifted bool
 	}{
 		{'a', 30, false}, {'A', 30, true}, {'!', 2, true}, {'1', 2, false}, {'+', 13, true}, {' ', KeySpace, false}, {'é', 0, false},
@@ -69,8 +69,8 @@ func TestEncodeRuneMore(t *testing.T) {
 		{'a', true, true, "\x1b\x01"},
 		{'€', false, false, "€"},
 	} {
-		if got := string(EncodeRune(c.r, c.ctrl, c.alt)); got != c.want {
-			t.Errorf("EncodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
+		if got := string(encodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
+			t.Errorf("encodeRune(%q, %v, %v) = %q, want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}
 }

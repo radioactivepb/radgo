@@ -14,6 +14,20 @@ type Options struct {
 	// renders output.
 	OnReply func(reply []byte)
 
+	// OnResume lets Write leave a picture that takes long to decode, a PNG
+	// of 4K for example, to another goroutine, so that the front end can take
+	// keys and draw meanwhile. Write then returns, and the screen keeps what
+	// is written to it until the front end calls Screen.Resume. OnResume is
+	// called on the other goroutine when it is time for that: have the
+	// goroutine that owns the Screen call Resume then. It can come before the
+	// Write that found the picture has returned, and once more after the
+	// Screen is no longer used. It must not call the Screen itself.
+	//
+	// Nil, the default, has Write decode every picture before it returns.
+	//
+	// Experimental: new in 0.7.
+	OnResume func()
+
 	// Scrollback is how many lines of history the primary screen keeps.
 	// Zero means none; SetScrollback changes it later.
 	Scrollback int
@@ -53,6 +67,20 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	TextSizing bool
+
+	// LineEditorWidth, if set, is how many cells the shell's line editor
+	// counts for a character. It is asked for the characters after ASCII
+	// that are printed at a prompt, from OSC 133 ; A to C on the main
+	// screen, while mode 2027 is off (Modes.GraphemeCluster). 0, 1 and 2
+	// are taken as they are; anything else means the usual width. A shell
+	// that counts otherwise than the terminal puts the cursor in the wrong
+	// place: zsh on macOS, for one, takes 2 cells for each of a flag's two
+	// letters, where wcwidth has 1. Programs that the shell runs, one on
+	// another machine among them, are not asked about. Nil is the usual
+	// width for all.
+	//
+	// Experimental: new in 0.7.
+	LineEditorWidth func(r rune) int
 
 	// Version is the answer to XTVERSION (CSI > q), conventionally a name
 	// and a version such as "myterm 1.2". Empty means "vt".

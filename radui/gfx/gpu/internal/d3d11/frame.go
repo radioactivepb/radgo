@@ -87,14 +87,33 @@ func (d *Device) Drop(df *device.Frame) {
 	}
 }
 
+func (f *frame) streams() [3]*device.Stream {
+	return [...]*device.Stream{&f.f.Instances, &f.f.Paints, &f.f.Texels}
+}
+
+// held returns the bytes of memory that the frame keeps for its next use.
+func (f *frame) held() int {
+	n := 0
+	for _, s := range f.streams() {
+		n += s.Cap()
+	}
+	return n
+}
+
+// shrink gives back the memory of a frame that isn't in use.
+func (f *frame) shrink() {
+	f.small = 0
+	for _, s := range f.streams() {
+		s.Release()
+	}
+}
+
 // recycle puts the frame back for the next use.
 func (f *frame) recycle() {
 	const large, often = 4 << 20, 100
-	need, have := 0, 0
-	streams := [...]*device.Stream{&f.f.Instances, &f.f.Paints, &f.f.Texels}
-	for _, s := range streams {
+	need, have := 0, f.held()
+	for _, s := range f.streams() {
 		need += s.Len()
-		have += s.Cap()
 	}
 	if need > have/16 {
 		f.small = 0
@@ -103,13 +122,17 @@ func (f *frame) recycle() {
 	}
 	f.f.Reset()
 	if have > large && f.small > often {
-		f.small = 0
-		for _, s := range streams {
-			s.Release()
-		}
+		f.shrink()
 	}
 	f.taken = false
 	if !f.d.released {
+		// The frame that came back last is used first, so those below it may
+		// rest for good. This use counts for them too.
+		for _, r := range f.d.free {
+			if r.small++; r.small > often && r.held() > large {
+				r.shrink()
+			}
+		}
 		f.d.free = append(f.d.free, f)
 	}
 }

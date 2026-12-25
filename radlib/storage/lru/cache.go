@@ -45,6 +45,7 @@ type PanicError struct {
 	Stack []byte
 }
 
+// Error returns the panic value and the load goroutine's stack.
 func (e *PanicError) Error() string {
 	return fmt.Sprintf("lru: load panicked: %v\n\n%s", e.Value, e.Stack)
 }

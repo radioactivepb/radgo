@@ -49,6 +49,9 @@ type expansion struct {
 	asked   map[uint64]bool          // the blocks that were in todo
 	todo    []uint64
 	stored  int // entities kept until all are read
+	// ids are the numbers in leftOut of the types left out, so that a long
+	// name of a class is looked at once.
+	ids map[int]int
 }
 
 // blockKey is the name of the block record h in expand.Insert: names need
@@ -56,7 +59,7 @@ type expansion struct {
 func blockKey(h uint64) string { return strings.ToUpper(strconv.FormatUint(h, 16)) }
 
 func newExpansion(f *rdFile, t *tables) *expansion {
-	return &expansion{f: f, t: t, blocks: map[string]*expand.Block{}, asked: map[uint64]bool{}}
+	return &expansion{f: f, t: t, blocks: map[string]*expand.Block{}, asked: map[uint64]bool{}, ids: map[int]int{}}
 }
 
 // expand returns the entities of model space with everything they insert, in
@@ -165,7 +168,12 @@ func (x *expansion) read(b *expand.Block, br rdBlock, h uint64) error {
 		}
 		kind := x.kind(o)
 		if len(items) == 0 {
-			b.LeftOut.Add(x.leftOut.ID(kind))
+			id, ok := x.ids[o.typ]
+			if !ok {
+				id = x.leftOut.ID(kind)
+				x.ids[o.typ] = id
+			}
+			b.LeftOut.Add(id)
 			return nil
 		}
 		for i := range items {

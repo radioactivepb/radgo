@@ -111,8 +111,8 @@ func (p *axPieces) split(t *Tree) *Tree {
 // not: only a label, or a document's list item with nothing but links in
 // it, named by nothing but its text, whose links have nodes among its
 // children.
-func pieceLinks(t *Tree, n *Node) []textLink {
-	if n == nil || !(n.Role == RoleLabel || n.Role == RoleListItem && onlyTextLinks(n)) ||
+func pieceLinks(t *Tree, n *Node) []textPart {
+	if n == nil || !(n.Role == RoleLabel || n.Role == RoleListItem && onlyTextParts(n)) ||
 		!hasAXText(n) || n.Value != nil || n.Name != "" && n.Name != n.Text.Value {
 		return nil
 	}
@@ -126,7 +126,7 @@ func pieceLinks(t *Tree, n *Node) []textLink {
 			kids[id] = true
 		}
 	}
-	var out []textLink
+	var out []textPart
 	for _, l := range links {
 		if kids[l.id] {
 			out = append(out, l)

@@ -215,14 +215,16 @@ func (h *Harness) Settle(maxFrames int) bool {
 		maxFrames = 600
 	}
 	for range maxFrames {
-		if h.root.Deadline() != 0 {
+		if h.idle() {
 			return true
 		}
 		h.now = h.now.Add(h.frame)
 		h.Frame()
 	}
-	return h.root.Deadline() != 0
+	return h.idle()
 }
+
+func (h *Harness) idle() bool { return h.root.Deadline() != 0 && !testhook.Animating(h.root) }
 
 // --- input ---
 

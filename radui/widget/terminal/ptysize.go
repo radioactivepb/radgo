@@ -302,7 +302,7 @@ func (v *View) holdSize() bool {
 func (v *View) sizeTimer(d time.Duration) {
 	z := &v.sz
 	z.gen++
-	gen, r := z.gen, v.Root()
+	gen, r := z.gen, v.c.root()
 	if r == nil {
 		return
 	}
@@ -326,7 +326,7 @@ const drawWait = 300 * time.Millisecond
 func (v *View) settleTimer() {
 	z := &v.sz
 	z.draws++
-	n, r := z.draws, v.Root()
+	n, r := z.draws, v.c.root()
 	if r == nil {
 		z.settled = n
 		v.c.scr.SettleRedraw()
@@ -350,7 +350,7 @@ func (v *View) settleTimer() {
 func (v *View) repaintTimer() {
 	z := &v.sz
 	z.repaints++
-	n, r := z.repaints, v.Root()
+	n, r := z.repaints, v.c.root()
 	if r == nil {
 		return
 	}
@@ -369,7 +369,7 @@ func (v *View) repaintTimer() {
 // again in many small pieces.
 func (v *View) sizeSettles() {
 	z := &v.sz
-	r := v.Root()
+	r := v.c.root()
 	if r == nil {
 		v.sizeNext()
 		return

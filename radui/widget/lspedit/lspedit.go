@@ -16,6 +16,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/highlight"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/internal/viewhook"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -179,7 +180,9 @@ type savedHooks struct {
 // server sends on its own show.
 //
 // Attach must be called on r's UI goroutine; answers from the server
-// come back to it through Root.Post. Detach undoes it.
+// come back to it through Root.Post. Detach undoes it. Menus, dialogs
+// and messages open in the window the editor is in (a dock's floating
+// panel has its own), and in r's while it is in none.
 func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error) {
 	b := newBinding(r, ed, uri, languageID, opt)
 	if err := b.open(c); err != nil {
@@ -360,7 +363,7 @@ func (b *Binding) setDiagnostics(v int32, ok bool, ds []lsp.Diagnostic) {
 		ds = nil // their text is gone; a newer set follows
 	}
 	b.diags, b.diagVer = ds, v
-	th := b.r.Theme()
+	th := b.ui().Theme()
 	snap := b.ed.Buffer().Snapshot()
 	var marks []widget.GutterMark
 	var decos []widget.CodeDecoration
@@ -706,9 +709,20 @@ func replace(slot *func(), cancel func()) {
 	*slot = cancel
 }
 
+// ui is the Root of the window the editor is in, where its menus,
+// dialogs and messages belong: a dock's floating panel has a window of
+// its own, also while another tab there is in front. It is the Root
+// Attach was given while the editor is in none.
+func (b *Binding) ui() *widget.Root {
+	if r, _ := treehook.WorkRoot(b.ed).(*widget.Root); r != nil {
+		return r
+	}
+	return b.r
+}
+
 // toast shows a short message.
 func (b *Binding) toast(text string) {
-	b.r.ShowToast(widget.Toast{Text: text})
+	b.ui().ShowToast(widget.Toast{Text: text})
 }
 
 // runCommand runs a server command off the UI goroutine.

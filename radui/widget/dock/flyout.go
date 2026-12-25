@@ -324,6 +324,7 @@ func (d *Dock) reveal(id string) {
 		d.Relayout()
 		d.startSlide(r)
 		d.invalidateStrips()
+		d.park() // the flyout there was before
 	}
 	d.fly.focusIn()
 }
@@ -369,6 +370,7 @@ func (d *Dock) conceal(toTab bool) {
 	}
 	id := d.fly.id
 	d.dropFlyout()
+	d.park()
 	d.invalidateStrips()
 	if toTab {
 		d.focusStripTab(d.Root(), id)

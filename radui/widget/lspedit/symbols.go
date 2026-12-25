@@ -163,6 +163,6 @@ func (b *Binding) showSymbols() {
 		}
 		b.symPalette = p
 		p.OnClose = func() { b.symPalette = nil }
-		b.r.ShowCommandPalette(p)
+		b.ui().ShowCommandPalette(p)
 	}))
 }

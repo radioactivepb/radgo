@@ -278,6 +278,10 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 	cp.list.accPointed, c.compPoint = c.compPoint, false
 	if cp.layer == nil {
 		cp.layer = &Layer{Widget: cp.list, Side: window.PopupBelow, Owner: c}
+		// The editor may move with the list open, as a dock's panel
+		// does when another opens above it.
+		l := cp.layer
+		l.follow = func() gfx.Rect { c.placeCompletions(); return l.Anchor }
 		c.placeCompletions()
 		r.Push(cp.layer)
 		if !cp.list.accPointed {

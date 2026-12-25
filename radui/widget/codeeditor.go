@@ -254,13 +254,17 @@ type CodeEditor struct {
 	// Line layouts: rows holds the lines that are current (no edit or
 	// restyle since they were laid out); pool holds the rest by content,
 	// so a line that only moved (lines inserted above it) is reused.
-	rows     map[int]*codeRow
-	pool     map[string]*codeRow
-	rowFace  *text.Face
-	rowTab   int
-	digits   [10]*text.Layout
-	maxCols  int // widest line seen, in columns (grows until SetText)
-	idleStop func()
+	rows    map[int]*codeRow
+	pool    map[string]*codeRow
+	rowFace *text.Face
+	rowTab  int
+	digits  [10]*text.Layout
+	maxCols int // widest line seen, in columns (grows until SetText)
+	// revealDue is a scroll to the caret asked for before there was a
+	// layout to do it in.
+	revealDue bool
+	idleStop  func()
+	idleOn    *Root // whose timer idleStop stops
 	// chunks holds the laid-out chunks of long lines by content (see
 	// codelong.go). chunkLays, longLays, chunksDrawn and marksPlaced
 	// count chunk layouts, whole long-line layouts, chunk draws and the
@@ -619,6 +623,7 @@ func (c *CodeEditor) Offset() gfx.Point { return c.s.off }
 // (clamped to the text and rounded to the nearest device pixel).
 func (c *CodeEditor) ScrollTo(p gfx.Point) {
 	c.sync(false)
+	c.revealDue = false // the later scroll wins
 	c.s.target = p
 	c.s.setOffset(p)
 }
@@ -1426,9 +1431,11 @@ func (c *CodeEditor) sync(reveal bool) {
 	c.flush()
 	c.showCaret()
 	if c.Theme() == nil || c.rect.Empty() {
+		c.revealDue = c.revealDue || reveal // at the first layout
 		c.selMoved()
 		return
 	}
+	reveal, c.revealDue = reveal || c.revealDue, false
 	lh, pad := c.lineH(), c.pad()
 	var ln int
 	var x float64
@@ -1970,9 +1977,10 @@ func (c *CodeEditor) trimRows(first, last int) {
 // styled, for a LazyStyler.
 func (c *CodeEditor) styleLater() {
 	r := c.root
-	if c.idleStop != nil || r == nil {
-		return
+	if r == nil || c.idleStop != nil && c.idleOn == r {
+		return // a step on a window since closed never runs
 	}
+	c.idleOn = r
 	var step func()
 	step = func() {
 		c.idleStop = nil

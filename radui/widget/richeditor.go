@@ -813,7 +813,8 @@ func (e *RichEditor) SetMaxLength(n int) { e.area.SetMaxLength(n) }
 // MaxLength returns the limit SetMaxLength set.
 func (e *RichEditor) MaxLength() int { return e.area.MaxLength() }
 
-// CaretRect returns the caret in window coordinates.
+// CaretRect returns the caret in window coordinates. It is empty while
+// the editor is not in a Root.
 func (e *RichEditor) CaretRect() gfx.Rect { return e.area.CaretRect() }
 
 // TextRect returns the caret rectangle before byte offset i, in the

@@ -1085,6 +1085,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnModifiers = func(_, dep, lat, loc, group uint32) {
 		b.xmods, b.xgroup = (dep|lat|loc)&0xff, group
+		old := b.mods
 		b.mods = 0
 		for bit, m := range map[uint32]Mods{
 			xkb.ModShift: ModShift, xkb.ModControl: ModCtrl, xkb.ModMod1: ModAlt,
@@ -1093,6 +1094,9 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 			if b.xmods&bit != 0 {
 				b.mods |= m
 			}
+		}
+		if d := &b.clip.dnd; b.mods != old && d.win != nil && d.entered {
+			b.pushDropMove() // the drag rests: only the keys changed
 		}
 	}
 	k.OnRepeatInfo = func(rate, delay int32) { b.repeatRate, b.repeatDelay = rate, delay }

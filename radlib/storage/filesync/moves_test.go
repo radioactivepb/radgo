@@ -9,6 +9,7 @@ import (
 	"math/rand"
 	"path"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -748,8 +749,8 @@ func TestRowOfMoves(t *testing.T) {
 // TestMovesKeepContent moves files around on A while operations fail, without
 // old versions. What A still has never goes from B.
 func TestMovesKeepContent(t *testing.T) {
-	checked, rings := 0, 0
-	eachWorld(t, 300, func(t *testing.T, seed int64) {
+	var checked, rings atomic.Int32
+	eachWorldAtOnce(t, 300, func(t *testing.T, seed int64) {
 		w := newWorld(t, seed)
 		w.syncer().opt.KeepOld = -1
 		w.names = []string{"a", "b", "c", "d", "e"}
@@ -834,10 +835,10 @@ func TestMovesKeepContent(t *testing.T) {
 				w.sync()
 				w.hook = nil
 				if ring {
-					rings++
+					rings.Add(1)
 					continue
 				}
-				checked++
+				checked.Add(1)
 				on := map[string]bool{}
 				for _, c := range w.mem[B].files(true) {
 					on[c] = true
@@ -852,8 +853,8 @@ func TestMovesKeepContent(t *testing.T) {
 			w.check()
 		}
 	})
-	if *seedFlag == 0 && (checked == 0 || rings == 0) {
-		t.Errorf("%d checked, %d rings", checked, rings)
+	if *seedFlag == 0 && (checked.Load() == 0 || rings.Load() == 0) {
+		t.Errorf("%d checked, %d rings", checked.Load(), rings.Load())
 	}
 }
 

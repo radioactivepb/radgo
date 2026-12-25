@@ -85,12 +85,13 @@ func list(ctx context.Context) ([]Process, error) {
 		n = len(pids)
 	}
 	users := userNames{}
+	var args []byte
 	out := make([]Process, 0, n)
 	for _, pid := range pids[:n] {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("proc: list: %w", err)
 		}
-		if p, err := read(f, int(pid), users); err == nil {
+		if p, err := read(f, int(pid), users, &args); err == nil {
 			out = append(out, p)
 		}
 	}
@@ -102,7 +103,7 @@ func find(pid int) (Process, error) {
 	if err != nil {
 		return Process{}, err
 	}
-	return read(f, pid, userNames{})
+	return read(f, pid, userNames{}, new([]byte))
 }
 
 // read reads one process. proc_pidinfo for another user's task info
@@ -110,8 +111,8 @@ func find(pid int) (Process, error) {
 // too unless the effective user matches (a setuid program the caller
 // started does not), and it does not find zombies: those are read with
 // sysctl KERN_PROC_PID, and only a process that refuses even that is
-// returned with its PID alone.
-func read(f *libcFuncs, pid int, users userNames) (Process, error) {
+// returned with its PID alone. args is the buffer of procArgs.
+func read(f *libcFuncs, pid int, users userNames, args *[]byte) (Process, error) {
 	var buf [sizeofTaskAllInfo]byte
 	r := int32(ffi.Call(f.pidInfo, uintptr(pid), procPidTaskAllInfo, 0, uintptr(unsafe.Pointer(&buf[0])), sizeofTaskAllInfo))
 	haveTask := r == sizeofTaskAllInfo
@@ -154,7 +155,7 @@ func read(f *libcFuncs, pid int, users userNames) (Process, error) {
 		p.CPU = time.Duration(abs/f.denom*f.numer + abs%f.denom*f.numer/f.denom)
 	}
 	p.Exe = pidPath(f, pid)
-	p.Args, p.ArgsTruncated = procArgs(f, pid)
+	p.Args, p.ArgsTruncated = procArgs(f, pid, args)
 	return p, nil
 }
 
@@ -216,20 +217,23 @@ func cstr(b []byte) string {
 	return string(b)
 }
 
-// procArgs reads a process's arguments with sysctl KERN_PROCARGS2.
-func procArgs(f *libcFuncs, pid int) ([]string, bool) {
-	argMax := int32(0)
-	mib := [3]int32{ctlKern, kernArgMax}
-	size := uintptr(4)
-	if ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), 2, uintptr(unsafe.Pointer(&argMax)), uintptr(unsafe.Pointer(&size)), 0, 0) != 0 || argMax <= 0 {
-		return nil, false
+// procArgs reads a process's arguments with sysctl KERN_PROCARGS2. That
+// wants a buffer of ARG_MAX, 1 MiB, so *keep has it for the next process:
+// one for each of several hundred was garbage of several hundred MiB every
+// time a Group was started or ended.
+func procArgs(f *libcFuncs, pid int, keep *[]byte) ([]string, bool) {
+	if *keep == nil {
+		argMax := int32(0)
+		mib := [2]int32{ctlKern, kernArgMax}
+		size := uintptr(4)
+		if ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), 2, uintptr(unsafe.Pointer(&argMax)), uintptr(unsafe.Pointer(&size)), 0, 0) != 0 || argMax <= 0 {
+			return nil, false
+		}
+		*keep = make([]byte, min(argMax, 4<<20))
 	}
-	if argMax > 4<<20 {
-		argMax = 4 << 20
-	}
-	buf := make([]byte, argMax)
-	mib = [3]int32{ctlKern, kernProcArgs2, int32(pid)}
-	size = uintptr(len(buf))
+	buf := *keep
+	mib := [3]int32{ctlKern, kernProcArgs2, int32(pid)}
+	size := uintptr(len(buf))
 	if int32(ffi.Call(f.sysctl, uintptr(unsafe.Pointer(&mib[0])), 3, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, 0)) != 0 {
 		return nil, false
 	}

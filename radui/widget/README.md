@@ -6132,6 +6132,8 @@ Lines can be folded away over ranges the program gives (SetFoldRanges): the gutt
 
 Inlay hints (SetInlayHints) show types and parameter names inside lines; they are not part of the text. Code lenses (SetCodeLenses) are small lines of text above a line, which can be clicked.
 
+When a font change makes the lines taller or shorter, the line at the top of the view stays there, and the caret stays in view if it was.
+
 Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
@@ -8388,7 +8390,7 @@ Give it two texts with SetTexts (radlib\-go's text/diff compares them) or a patc
 
 SetStylers colours the two versions, usually with two widget/syntax Highlighters, as a CodeEditor's styler does: the old version's styler styles removed lines, the new one's the rest.
 
-NextChange and PrevChange (Alt\+Down and Alt\+Up, or F7 and Shift\+F7) step through the changes, a change being a run of removed and added lines, and scroll each into view.
+NextChange and PrevChange (Alt\+Down and Alt\+Up, or F7 and Shift\+F7) step through the changes, a change being a run of removed and added lines, and scroll each into view. A screen reader is told the step's number and the lines of the change.
 
 Apps act on the diff through HunkActions, shown as buttons on each hunk's header row and in the context menu, and LineActions, in the context menu, for the lines the user selected: a click selects a changed line (in side\-by\-side view the side clicked), Shift\+click extends the selection and Ctrl\+click (Command on macOS) adds or removes a line. A git client stages a hunk or the selected lines; a merge view takes the left or the right side. With no line selected, line actions get the lines of the current change (NextChange), so they can be run from the keyboard with the Menu key.
 
@@ -9330,7 +9332,7 @@ type DocumentOptions struct {
 
 Drag is a drag and drop of items between widgets: rows of a List, Table or Tree, tiles of a GridView, or a widget of your own that calls Root.BeginDrag. While the pointer stays in the window the drag runs inside the app: the items travel as Go values (Items), a drag image follows the pointer, and targets (DragTarget) show where the items would go. When the pointer leaves the window the drag is handed to the desktop, carrying Files, Text and Data for other applications, and Items again if it comes back to a window of this process.
 
-A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
+A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver). Over another window the copy key is known as far as the system tells it (window.DropEvent.ModsKnown).
 
 A drag that comes from another application is a Drag too, with no Source and no Items, also when that application uses this package: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
 
@@ -9365,7 +9367,10 @@ type Drag struct {
     // target did: window.DragNone (cancelled or refused), DragCopy or
     // DragMove. A drag handed to the desktop ends when the desktop says
     // so; another application may report a move where the user did not
-    // ask for one (see window.DragEndEvent). A drag whose source window
+    // ask for one (see window.DragEndEvent). A drag that reorders the
+    // items of a Reorderable view within it (OnMove) ends with DragNone:
+    // they moved already, and the source must not delete them. A drag
+    // whose source window
     // closes first ends then, with what a drop in this process did, or
     // DragNone. One that was dropped on a program that never answers ends
     // with DragNone when the window begins another (Root.BeginDrag).
@@ -9442,7 +9447,7 @@ func main() {
 func (d *Drag) CopyKey() bool
 ```
 
-CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy.
+CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy. For a drag through the desktop it is what window.DropEvent.Mods says, where it says.
 
 <a name="Drag.DropPoint"></a>
 ### func (\*Drag) DropPoint
@@ -12217,7 +12222,7 @@ view.LoadImageAsync = cache.LoadAsync
 func (c *ImageCache) Purge()
 ```
 
-Purge empties the cache.
+Purge empties the cache. Loads running finish as after a Remove.
 
 <a name="ImageCache.Remove"></a>
 ### func (\*ImageCache) Remove
@@ -12226,7 +12231,7 @@ Purge empties the cache.
 func (c *ImageCache) Remove(src any)
 ```
 
-Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes, but its picture is not kept.
+Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
 
 <a name="ImageCacheOptions"></a>
 ## type ImageCacheOptions
@@ -16586,7 +16591,7 @@ App returns the App that RunApp runs the Root in, or nil for a Root made with Ne
 func (r *Root) BeginDrag(d *Drag) bool
 ```
 
-BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running.
+BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running. A drag a finger started ends with DragNone when a second finger or a long press takes the touch, or the finger turns out to pan; the views start none before the finger has moved as far as it does to pan.
 
 A drag that left the window and was let go is over when a later one begins, even if the program it was dropped on has not said what it did with it (Wayland sets no time limit for that): its OnEnd gets DragNone, so a source that moves keeps its data. While its end may still be on its way, BeginDrag returns false instead.
 
@@ -17916,6 +17921,8 @@ PreviewScrolled scrolls the editor to match the preview.
 ScrollView shows part of a larger child and scrolls it.
 
 In a right\-to\-left layout (Base.Direction) the vertical scroll bar is at the left edge, and a view that scrolls sideways starts at the content's right edge: Offset().X then counts from the right.
+
+A document (a DocView or MarkdownView) in the view keeps its reader's place when a resize, the UI scale or a font change wraps it anew: the block at the top stays at the top. Other content keeps its offset.
 
 Make one with NewScrollView; the zero ScrollView is not usable.
 
@@ -20509,6 +20516,8 @@ SetOn sets the state without calling OnChange.
 
 TabBar is a row of document tabs, as editors and browsers have: each tab has a title, an optional icon and a close button, and shows a dot while its document has unsaved changes. Unlike Tabs it holds no pages: the application shows what the selected tab stands for, which lets many tabs share one editor. Tabs shrink, then scroll, when they do not fit. Clicking the close button or middle\-clicking a tab calls OnClose; the application removes the tab (or asks first).
 
+A full bar scrolls with the wheel and stays where the user left it: the selected tab is scrolled into view when the selection or the bar's width changes, and kept in view while other changes move it. The left and middle buttons are the bar's; a right click goes on to the ContextMenu of the bar or of a widget around it, on a tab too.
+
 With Reorderable set, tabs can be dragged to another place (a press that moves less than 5 pixels is still a click), scrolling the bar near its edges, with Escape cancelling the drag, or moved with Ctrl\+Shift\+Page Up and Ctrl\+Shift\+Page Down. The bar reorders its tabs itself, keeps the selection on the same tab and then calls OnReorder so the application can reorder what the tabs stand for.
 
 A Drag (see List.OnDragStart) that rests on a tab selects it, and OnDragOver and OnDrop let items be dropped onto a tab.
@@ -21892,6 +21901,8 @@ Tasks returns the tasks shown, finished ones included until all have finished. T
 TextArea is a multi\-line, wrapping text editor with a vertical scroll bar. Make one with NewTextArea; the zero TextArea is not usable.
 
 In a right\-to\-left layout (Base.Direction) the scroll bar is at the left, each wrapped paragraph aligns to the side its own text starts on (as it does left to right), and paragraphs with no letters to take a direction from (empty lines, numbers) are laid out right to left, so the caret on an empty line and the placeholder are at the right. Such a paragraph shows space\-separated groups in right\-to\-left order: "12 34" reads "34 12", as in Qt's QTextEdit and an HTML textarea with dir=rtl. Unlike TextField, which keeps them left to right. Without wrapping (SetWrap(false)) lines still start at the left and scroll from there, as code does, clear of the scroll bar.
+
+When a resize, the UI scale or a font change wraps the text anew, the area keeps the reader's place: the line at the top of the view, and the caret if it was in view. A RichEditor does the same.
 
 ```go
 type TextArea struct {
@@ -25358,7 +25369,7 @@ Inspect describes w for a debugging tool such as widget/inspect. Its accessibili
 
 Wizard leads the user through a series of pages (an installer, first\-run setup, an import): a step list at the top, the current page on a PageStack, and Back, Cancel and Next buttons at the bottom; Next reads Finish on the last page. Each page's Validate gates Next, its Next func may branch, its Work may run in the background with progress, and its OnEnter may fill a summary. Back returns to the previous page on the path the user took, as it was left.
 
-Keyboard: Enter (when the focused widget does not use it) is Next or Finish, Escape is Cancel, and PageStack's back key (Command\+[ on macOS, Alt\+Left elsewhere) is Back. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
+Keyboard: Enter (when the focused widget does not use it) is Next or Finish, once per press however long it is held, Escape is Cancel, and PageStack's back key (Command\+[ on macOS, Alt\+Left elsewhere) is Back. While a page's Work disables the button that had the focus, the Wizard holds it, so Escape still cancels, and Next gets it when the Work ends. Show it full\-window as a Root's content, inside any layout, or in a dialog with Root.ShowWizard. Assistive technologies see the step list as a list with the current step selected, and the page as a group named by its title.
 
 Make one with NewWizard; the zero Wizard has no pages. Use it on the UI goroutine.
 
@@ -25567,8 +25578,12 @@ type WizardPage struct {
     // one, for a wizard that branches on the user's answers. Nil means
     // the page after it in the list. An index outside the pages, or of
     // a page already on the path back to the first, makes this the last
-    // page: its Next button reads Finish. The step list calls Next to
-    // show the steps ahead, so it must not have side effects.
+    // page: its Next button reads Finish. The button and the step list
+    // follow it as the user answers: the Root calls Next again at each
+    // frame, so it should be cheap and must not have side effects. A
+    // press of the button or Enter that finds the button out of date
+    // updates it and does nothing else, so the wizard never finishes on
+    // a button that reads Next, nor goes on from one that reads Finish.
     Next func() int
     // OnEnter, if set, is called each time the user moves forward onto
     // the page, before it is shown and before its Work starts: fill a

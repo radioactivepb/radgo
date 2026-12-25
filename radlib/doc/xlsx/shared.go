@@ -25,6 +25,19 @@ type sharedParts struct {
 	personsOnce sync.Once
 	persons     map[string]string
 	personsErr  error
+
+	// The image parts read, by partKey, and what further ones may still
+	// decompress to beyond their compressed sizes (see image).
+	imageMu   sync.Mutex
+	images    map[string]*sharedImage
+	imageLeft int64
+}
+
+// sharedImage is an image part that has been read for a sheet. data is kept
+// once a second sheet asks for it.
+type sharedImage struct {
+	first *Sheet
+	data  []byte
 }
 
 // maxRepeatedParts bounds what reading parts again for each further sheet

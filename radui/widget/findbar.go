@@ -551,6 +551,10 @@ func findPattern(query string, opts FindOptions) (*regexp.Regexp, error) {
 		flags = `(?i)`
 	}
 	if opts.WholeWord {
+		// By itself first: "a)|(b" is valid only inside the brackets.
+		if re, err := regexp.Compile(flags + p); err != nil {
+			return re, err
+		}
 		return regexp.Compile(findword.Pattern(flags, p))
 	}
 	return regexp.Compile(flags + p)

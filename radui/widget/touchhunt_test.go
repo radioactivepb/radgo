@@ -138,8 +138,8 @@ func TestTouchSwipeChangesNoControl(t *testing.T) {
 	}
 }
 
-// A finger that rests on a row before it scrolls, or lifts, is still a
-// press; one that is taken over, or whose row is gone, is not.
+// A held press is delivered by a lift, and not by a finger that is taken
+// over or whose row is gone.
 func TestTouchHeldPress(t *testing.T) {
 	setup := func(t *testing.T) (*Root, *List, *int, *time.Time) {
 		sel := 0
@@ -150,17 +150,30 @@ func TestTouchHeldPress(t *testing.T) {
 		r.clock = func() time.Time { return now }
 		return r, l, &sel, &now
 	}
-	t.Run("rest", func(t *testing.T) {
+	// A finger may rest on a row before it swipes: nothing is selected
+	// until it lifts.
+	t.Run("rest then swipe", func(t *testing.T) {
+		r, l, sel, now := setup(t)
+		f := &fingers{r: r}
+		f.down_(1, 50, 200)
+		*now = now.Add(300 * time.Millisecond)
+		r.runTimers(*now)
+		for y := 190.0; y >= 50; y -= 10 {
+			f.move(1, 50, y)
+		}
+		f.up(1, 50, 50)
+		if *sel != 0 || l.s.off.Y < 100 {
+			t.Errorf("%d selects, scrolled to %v", *sel, l.s.off.Y)
+		}
+	})
+	t.Run("rest then lift", func(t *testing.T) {
 		r, _, sel, now := setup(t)
 		f := &fingers{r: r}
 		f.down_(1, 50, 100)
-		if *sel != 0 {
-			t.Error("selected as the finger went down")
-		}
-		*now = now.Add(200 * time.Millisecond)
+		*now = now.Add(300 * time.Millisecond)
 		r.runTimers(*now)
-		if *sel != 1 {
-			t.Errorf("a resting finger selected %d times", *sel)
+		if *sel != 0 {
+			t.Error("selected while the finger rests")
 		}
 		f.up(1, 50, 100)
 		if *sel != 1 || r.buttons != 0 || r.capture != nil {

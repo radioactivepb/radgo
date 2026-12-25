@@ -282,7 +282,11 @@ type Validation struct {
 	// a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
 	// items in a sheet, are in Formula1 only); when writing, a non-empty
 	// List is used instead of Formula1 and must fit in 255 characters,
-	// without commas or quotes in its items, as Excel requires.
+	// without commas or quotes in its items. A file can hold a list with
+	// commas in its items beside the formula: Read gives those items in
+	// List, and in Formula1 what Excel gives programs that do not know
+	// them, with the items run together. AddValidation refuses such a
+	// List.
 	List []string
 	// AllowBlank accepts empty cells; NoDropdown hides a list's
 	// drop-down arrow.
@@ -644,6 +648,9 @@ func parseRGB(s string) color.Color {
 	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: uint8(v >> 24)}
 }
 
+// nsMC is the namespace of markup compatibility, ECMA-376 Part 3.
+const nsMC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
 // readValidation reads a dataValidation element, of the main namespace
 // or Excel's x14 extension (formulas in xm:f, ranges in xm:sqref). cut
 // reports ranges past the limits.
@@ -666,10 +673,13 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		v.ErrorStyle = ""
 	}
 	// Collect the text of formula1, formula2 and sqref children; their
-	// own children (xm:f) hold it in the x14 form.
+	// own children (xm:f) hold it in the x14 form. Excel writes a list
+	// with a comma in an item as x12ac:list, in an mc:AlternateContent
+	// whose Fallback has a formula1 for programs that do not know it: the
+	// elements of the mc namespace are looked through.
 	var cur *string
 	var text bytes.Buffer
-	var sqref string
+	var sqref, list string
 	depth := 0
 	for {
 		tok, err := d.Token()
@@ -678,10 +688,15 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			depth++
 			if depth == 1 {
 				text.Reset()
 				switch t.Name.Local {
+				case "list":
+					cur = &list
 				case "formula1":
 					cur = &v.Formula1
 				case "formula2":
@@ -697,14 +712,30 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 				text.Write(t)
 			}
 		case xml.EndElement:
+			if depth == 0 && t.Name.Space == nsMC {
+				continue
+			}
 			if depth == 0 {
 				if sqref != "" && len(v.Ranges) == 0 {
 					v.Ranges, cut = parseSqref(sqref, budget)
 				}
 				// Lists are split within a sheet-wide item budget: a list
 				// of commas would otherwise make a string per input byte.
-				if n := strings.Count(v.Formula1, ",") + 1; n <= *items && len(v.Formula1) <= maxInlineList {
-					if v.List = inlineList(v.Type, v.Formula1); v.List != nil {
+				src := v.Formula1
+				if list != "" {
+					src = unescapeX(list)
+					if v.Formula1 == "" {
+						v.Formula1 = `"` + strings.ReplaceAll(src, `"`, "") + `"`
+					}
+				}
+				if n := strings.Count(src, ",") + 1; n <= *items && len(src) <= maxInlineList {
+					switch {
+					case list == "":
+						v.List = inlineList(v.Type, src)
+					case v.Type == "list":
+						v.List = splitList(src)
+					}
+					if v.List != nil {
 						*items -= n
 					}
 				}
@@ -732,6 +763,29 @@ func inlineList(typ ValidationType, f string) []string {
 		return nil
 	}
 	return strings.Split(strings.ReplaceAll(f[1:len(f)-1], `""`, `"`), ",")
+}
+
+// splitList returns the items of an x12ac:list: separated by commas, with
+// those that hold one between quotes, and a quote doubled inside them.
+func splitList(s string) []string {
+	var out []string
+	var item strings.Builder
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' && quoted && i+1 < len(s) && s[i+1] == '"':
+			item.WriteByte('"')
+			i++
+		case c == '"':
+			quoted = !quoted
+		case c == ',' && !quoted:
+			out = append(out, item.String())
+			item.Reset()
+		default:
+			item.WriteByte(c)
+		}
+	}
+	return append(out, item.String())
 }
 
 // xDxf is a differential format as the styles part holds it.

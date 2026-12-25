@@ -138,11 +138,27 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 and not yet reviewed. Each policy is checked
-// against a deliberately naive model written from its paper (LRU; ARC as
-// the FAST 2003 pseudocode with the extensions DESIGN.md lists; S3-FIFO
-// as Algorithm 1 of the SOSP 2023 paper) on random and fuzzed operation
-// sequences; the planned comparisons with recorded traces of
-// hashicorp/golang-lru's ARC and of libCacheSim's S3-FIFO are not done
-// yet.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked against other implementations by replaying request traces (a
+// CloudPhysics block trace, the LIRS glimpse trace, two slices of
+// Twitter's cache cluster 52 and the generated trace of
+// reference_test.go) and counting hits:
+//
+//   - PolicyLRU agrees with libCacheSim 0.3.5 at every size tried, and
+//     with hashicorp/golang-lru 2.0.7 request by request.
+//   - PolicyARC agrees with libCacheSim's ARC at every size tried.
+//     golang-lru's ARC handles the paper's case IV differently and
+//     scores differently.
+//   - PolicyS3FIFO agrees with libCacheSim's S3FIFOv0 on the generated
+//     trace and differs from it by under 0.01 of a percentage point on
+//     the others: as Algorithm 1 says, it evicts from the main queue as
+//     soon as a move from the small one overfills it, and S3FIFOv0 waits
+//     for the next eviction. At capacities under 20 S3FIFOv0 admits
+//     nothing, so there was nothing to compare.
+//
+// Each policy is also checked on random and fuzzed operation sequences
+// against a deliberately naive model written from its paper, with the
+// extensions DESIGN.md lists for what the papers do not define.
 package lru

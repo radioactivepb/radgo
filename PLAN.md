@@ -41,8 +41,6 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 **Small items noted, not filed (Dec 19):** debouncer reports a temp-file save to a new path as Write (documented); #569 turns a swap via a temp name into two Creates; Unity backend: two Entries with one DesktopID; Windows launcher has no TaskbarButtonCreated re-send; Windows print: printer names of 32+ characters go into DEVMODE empty; media/tags: saio/iloc and Ogg Skeleton offsets are not updated when data moves, and the writer budget is separate from the read pass; sys/proc on Windows: CTRL_BREAK to a possibly reused head PID while cmd.Wait copies output (pre-existing).
 
-**Before storage/lru leaves Experimental:** compare hit ratios with hashicorp/golang-lru's ARC and libCacheSim's S3-FIFO on recorded traces (REVIEW-1 nit, 2026-12-17; from the old radlib PLAN.md "Toolkit roadmap").
-
 ## 0.5.x
 
 - **v0.5.1** has fixes only: [release/v0.5.1-notes.md](release/v0.5.1-notes.md).

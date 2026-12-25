@@ -365,6 +365,7 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 	}
 	p.Compression = Compression(comp)
 	p.Photometric = Photometric(get(tagPhotometric, 0))
+	p.noPhotometric = tags[tagPhotometric].count == 0
 	p.fillOrder2 = get(tagFillOrder, 1) == 2
 	if p.Compression == CompressionCCITTGroup3 {
 		p.t4Options = get(tagT4Options, 0)
@@ -397,8 +398,10 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 			}
 		}
 	}
+	extra := 0
 	if e, ok := tags[tagExtra]; ok {
 		if v, err := f.uints(e, 16); err == nil && len(v) > 0 {
+			extra = len(v)
 			switch v[0] {
 			case 1:
 				p.Alpha = AlphaAssociated
@@ -407,15 +410,41 @@ func (f *File) page(tags map[uint16]entry) (Page, error) {
 			}
 		}
 	}
+	if p.noPhotometric {
+		// Required, but left out by some writers: take what libtiff
+		// takes.
+		switch {
+		case p.SamplesPerPixel-extra == 3:
+			p.Photometric = PhotometricRGB
+		case p.isCCITT():
+			p.Photometric = PhotometricWhiteIsZero
+		default:
+			p.Photometric = PhotometricBlackIsZero
+		}
+	}
 	p.XResolution = f.rational(tags, tagXRes)
 	p.YResolution = f.rational(tags, tagYRes)
 	p.icc = blobEntry(tags, tagICC)
 	p.xmp = blobEntry(tags, tagXMP)
 	p.jpegTables = blobEntry(tags, tagJPEGTables)
 
-	if to, ok := tags[tagTileOffsets]; ok {
+	// A tile width makes the page tiled, as in libtiff, which also takes
+	// the strip tags for the tile ones: old SGI writers listed their
+	// tiles under StripOffsets and StripByteCounts.
+	either := func(tag, other uint16) entry {
+		if e, ok := tags[tag]; ok {
+			return e
+		}
+		return tags[other]
+	}
+	_, hasWidth := tags[tagTileWidth]
+	if _, hasOffsets := tags[tagTileOffsets]; hasWidth || hasOffsets {
 		p.Tiled = true
-		p.offsets, p.counts = to, tags[tagTileCounts]
+		p.offsets = either(tagTileOffsets, tagStripOffsets)
+		p.counts = either(tagTileCounts, tagStripCounts)
+		if p.offsets.typ == 0 {
+			return p, formatErr("no strip or tile offsets")
+		}
 		p.TileWidth = get(tagTileWidth, 0)
 		p.TileHeight = get(tagTileHeight, 0)
 		if err != nil {

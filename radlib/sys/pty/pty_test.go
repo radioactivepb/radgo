@@ -32,6 +32,11 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperEnv) {
 	case "":
 		os.Exit(m.Run())
+	case "quiet":
+		os.Exit(0)
+	case "bye":
+		os.Stdout.WriteString("bye")
+		os.Exit(0)
 	case "ctty":
 		// Whether standard output is a terminal, and whether the
 		// process has a controlling terminal (/dev/tty opens only
@@ -190,8 +195,10 @@ func TestOpen(t *testing.T) {
 // stays so.
 func TestReadEOF(t *testing.T) {
 	ptm, tty := openOrSkip(t)
-	// Not waited for before the read: on macOS the last close of the
-	// terminal side waits until its output has been read.
+	// Blocking, as the terminal side a program gets is (os/exec calls Fd):
+	// macOS drops what is unread when a non-blocking one is closed. The
+	// blocking close waits for the reader, so it runs beside it.
+	tty.Fd()
 	go func() {
 		tty.WriteString("bye")
 		tty.Close()
@@ -204,6 +211,108 @@ func TestReadEOF(t *testing.T) {
 	for range 2 {
 		if n, err := ptm.Read(make([]byte, 8)); n != 0 || err != io.EOF {
 			t.Errorf("Read at the end = %d, %v; want 0, io.EOF", n, err)
+		}
+	}
+}
+
+// What a short program wrote is all there, even when the reading starts
+// after it has nothing left to do but exit.
+func TestStartReadLate(t *testing.T) {
+	ptm, err := Start(helper(t, "bye"), nil)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+	defer watchdog.Stop()
+	time.Sleep(time.Second)
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
+	}
+}
+
+// With NoCtty a program's exit does not wait for its output to be read,
+// and macOS would drop it. It is there however late the reading starts,
+// and the end still comes. Start keeps the terminal side for this on
+// macOS; the test turns that on everywhere, to run it on Linux too.
+func TestStartNoCttyReadLate(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	for _, tc := range []struct {
+		mode, want string
+		viaFile    bool
+	}{{"bye", "bye", false}, {"bye", "bye", true}, {"quiet", "", false}, {"quiet", "", true}} {
+		c := helper(t, tc.mode)
+		ptm, err := Start(c, &Options{NoCtty: true})
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			t.Skip("no ptys here:", err)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wait(t, c, ptm); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+		var r io.Reader = ptm
+		if tc.viaFile {
+			r = ptm.File()
+		}
+		got, err := io.ReadAll(r)
+		if tc.viaFile && errors.Is(err, syscall.EIO) {
+			err = nil // the system's own end, on Linux
+		}
+		if string(got) != tc.want || err != nil {
+			t.Errorf("%s, File %v: ReadAll = %q, %v; want %q and no error", tc.mode, tc.viaFile, got, err, tc.want)
+		}
+		watchdog.Stop()
+		ptm.Close()
+	}
+}
+
+// Two reads at once both see the end, whichever of them gets the output,
+// while Start still keeps the terminal side.
+func TestStartNoCttyTwoReaders(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	c := helper(t, "bye")
+	ptm, err := Start(c, &Options{NoCtty: true})
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	if err := wait(t, c, ptm); err != nil {
+		t.Fatal(err)
+	}
+	ends := make(chan error, 2)
+	for range 2 {
+		go func() {
+			b := make([]byte, 8)
+			for {
+				if _, err := ptm.Read(b); err != nil {
+					ends <- err
+					return
+				}
+			}
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-ends:
+			if err != io.EOF {
+				t.Errorf("Read = %v, want io.EOF", err)
+			}
+		case <-time.After(deadline):
+			t.Fatal("a Read did not end")
 		}
 	}
 }

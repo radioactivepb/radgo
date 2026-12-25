@@ -235,10 +235,14 @@ func TestSetSizeLateConfigure(t *testing.T) {
 	th := int32(f.ww.titleH())
 	f.w.SetSize(300, 150)
 	f.draw(f.w, true)
+	f.events() // the answer to this frame, or it takes an entry set below away
 	f.w.SetSize(320, 160)
 	configure := func(w, h int32, states ...uint32) {
-		f.s.send(f.s.top, 0, w, h, states)
-		f.s.send(f.s.xsurf, 0, uint32(9))
+		f.s.mu.Lock()
+		top, xs := f.s.top, f.s.xsurf
+		f.s.mu.Unlock()
+		f.s.send(top, 0, w, h, states)
+		f.s.send(xs, 0, uint32(9))
 		f.ww.b.conn.Roundtrip()
 		for range f.a.PollTimeout(0) {
 		}

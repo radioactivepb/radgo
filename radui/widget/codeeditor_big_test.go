@@ -159,7 +159,7 @@ func BenchmarkCodeEditorBig(b *testing.B) {
 				benchFrame(b, r, h)
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
-					press(r, window.KeyA, ModCommand)
+					press(r, window.KeyA, window.ModPrimary)
 					press(r, window.KeyDelete, 0)
 					benchFrame(b, r, h)
 					b.StopTimer()
@@ -265,7 +265,7 @@ func TestCodeEditorLongLinePatch(t *testing.T) {
 				typeText(r, s)
 				press(r, window.KeyBackspace, 0)
 				if k%8 == 3 {
-					press(r, window.KeyZ, ModCommand)
+					press(r, window.KeyZ, window.ModPrimary)
 				}
 			}
 			if strings.Contains(c.lineText(ln), "\t") {
@@ -306,7 +306,7 @@ func TestCodeEditorLongLineWorkEnds(t *testing.T) {
 			press(r, window.KeyBackspace, 0)
 			benchFrame(nil, r, h)
 		}
-		press(r, window.KeyZ, ModCommand)
+		press(r, window.KeyZ, window.ModPrimary)
 		benchFrame(nil, r, h)
 		if c.longLays != lays {
 			t.Errorf("caret at %d: the line was laid out whole %d times", p, c.longLays-lays)

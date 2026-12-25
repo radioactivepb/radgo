@@ -128,7 +128,7 @@ func main() {
 
 ## Variables
 
-<a name="Folders"></a>Folders lists the well\-known folders.
+<a name="Folders"></a>Folders lists the well\-known folders. Do not modify it; copy it.
 
 ```go
 var Folders = []Folder{Desktop, Documents, Downloads, Music, Pictures, Videos, Templates, Public}

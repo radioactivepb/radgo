@@ -4,11 +4,11 @@ package assoc
 
 import "context"
 
-// RegisterContext is not supported on this system.
-func RegisterContext(context.Context, App, Types) error { return ErrUnsupported }
+// Register is not supported on this system.
+func Register(context.Context, App, Types) error { return ErrUnsupported }
 
-// UnregisterContext is not supported on this system.
-func UnregisterContext(context.Context, App) error { return ErrUnsupported }
+// Unregister is not supported on this system.
+func Unregister(context.Context, App) error { return ErrUnsupported }
 
 // Default is not supported on this system.
 func Default(string) (string, error) { return "", ErrUnsupported }

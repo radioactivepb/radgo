@@ -30,7 +30,7 @@ func TestRegisterIgnoresPlantedLinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := RegisterContext(context.Background(), app, types); err != nil {
+	if err := Register(context.Background(), app, types); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "dear" {

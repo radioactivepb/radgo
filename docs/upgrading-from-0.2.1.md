@@ -151,16 +151,23 @@ What breaks:
   | `PageSetup["Width"]`, `"Height"`, `"Name"`, `"DisplayName"`, `"PPDName"` | `Paper.Width`, `Height`, `Name`, `DisplayName`, `PPDName` |
   | `PageSetup["MarginTop"]`, `"MarginBottom"`, `"MarginLeft"`, `"MarginRight"` | `Margins.Top`, `Bottom`, `Left`, `Right` (`Margins` can be nil) |
   | any other key | `Portal.Settings[key]`, `Portal.PageSetup[key]` (`Portal` can be nil) |
+- **sys/assoc**: `RegisterContext` and `UnregisterContext` are `Register` and `Unregister`. `assoc.RegisterContext(ctx, app, types)` is `assoc.Register(ctx, app, types)`, and `assoc.UnregisterContext(ctx, app)` is `assoc.Unregister(ctx, app)`. A call of the old `Register(app, types)` or `Unregister(app)` adds a context as its first argument.
+- **auth/sasl** (Experimental before 0.7): `sasl.Client` is a struct, and `NewClient` returns a `*sasl.Client`. `c, err := sasl.NewClient(mech, creds)` and the calls of `c.Start` and `c.Next` stay as they are. A variable, field or parameter of type `sasl.Client` is a `*sasl.Client`; code with its own type behind `sasl.Client` needs an interface of its own with `Start` and `Next`.
+- **auth/sasl**: `Choose(offered, creds)` is `Choose(offered, creds, encrypted)`. Pass `true` over TLS, and the choice is as before. With `false`, only `CRAM-MD5` is picked (with a `Username` and no `Token`), else "".
+- **net/ssh**: `DefaultHostKeyAlgorithms` is a function: write `ssh.DefaultHostKeyAlgorithms()`. The slice is yours to change; to use another list, set `Config.HostKeyAlgorithms`.
+- **net/hpack, net/qpack**: `hpack.StaticTable`, `HuffmanCodes`, `HuffmanCodeLen` and `qpack.StaticTable` are not exported any more. Encode and decode with the packages' functions; a program that needs a table itself copies it from RFC 7541 or RFC 9204.
 - **Deprecated names are gone** (13 of them):
   - `dxf.Options` is `dxf.WriteOptions` (the new name exists since 0.5).
   - `woff.ErrTooBig` and `gifanim.ErrTooBig` are `ErrTooLarge`. `woff.DecodeMetadata(b, n)` is `woff.DecodeOptions(b, &woff.Options{MaxSize: n})`.
   - `jpegmeta.DecodeMax(r, n)` is `(&jpegmeta.Decoder{MaxPixels: n}).Decode(r)`; a negative `MaxPixels` means no limit, where `DecodeMax` took it as the default.
-  - `assoc.Register` and `Unregister` are `RegisterContext` and `UnregisterContext` with a context.
+  - `assoc.Register` and `Unregister` without a context are gone; the names are now those of `RegisterContext` and `UnregisterContext` (next point).
   - `widget.ModCommand` is `window.ModPrimary`. For `widget.PlatformShortcut("Ctrl+S")` write `"Primary+S"` in `MenuItem.Shortcut`.
   - `staging.Activation`, `ActivationToken`, `WmDialog` and `Dialog` are the types of the same names in package `wayland`.
 
 What compiles and behaves differently:
 
+- **app/crash** (Experimental before 0.7): the JSON of a `Report` has no `uptime` (it was in nanoseconds). Before, read `uptime`; now take `time` minus `start`, when `start` is there. `Report.Uptime` in Go is unchanged, but it is 0 in a `Report` read from JSON.
+- **doc/docx** (`Outline` was Experimental): no border is `TextBox{NoOutline: true}`, not `TextBox{Outline: "none"}`. The old line still compiles and now draws a black border. `Read` sets `NoOutline` and leaves `Outline` "", so test `box.NoOutline` where you compared with "none".
 - **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
 - **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
 - **net/netrc**: files are read as curl 8.23 reads them. A `default` entry that stands first hides the machines after it, and a file with a quoted value that never ends gives nothing (`Lookup` returns `ErrSyntax`). Entries with no login and no password are passed over, keywords count in any case, and only ASCII letters of a host name match in either case.

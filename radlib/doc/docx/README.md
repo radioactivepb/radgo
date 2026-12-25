@@ -41,7 +41,7 @@ A document is divided into sections, each with its own page setup (size, orienta
 
 Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done).
 
-The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes.
+The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill, Outline and NoOutline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes.
 
 ### Columns and page borders
 
@@ -1190,7 +1190,7 @@ TextBox is the content of a text box or shape.
 
 Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks. Markdown without TextOptions.TextBoxes shows it in the paragraph the box is anchored in.
 
-Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default.
+Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default. Read sets NoOutline for a box with no border, and then leaves Outline "".
 
 Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. It also keeps the file's margins around the text, which Write writes back; a box made by hand has Word's default ones (7.2 points left and right, 3.6 top and bottom).
 
@@ -1207,9 +1207,10 @@ type TextBox struct {
     Float *FloatPosition
     // Fill is the background colour as RRGGBB hex, "" for none.
     Fill string
-    // Outline is the border's colour as RRGGBB hex, "" for black, or
-    // "none" for no border.
+    // Outline is the border's colour as RRGGBB hex, "" for black.
     Outline string
+    // NoOutline draws no border; Outline is then not used.
+    NoOutline bool
     // contains filtered or unexported fields
 }
 ```

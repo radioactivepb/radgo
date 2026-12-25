@@ -310,7 +310,7 @@ func boxDoc(t testing.TB) *Document {
 				SimpleTable([][]string{{"c1", "c2"}}, false),
 			},
 		}}),
-		Para(Run{TextBox: &TextBox{Width: 200, Outline: "none", Float: &FloatPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
+		Para(Run{TextBox: &TextBox{Width: 200, NoOutline: true, Float: &FloatPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
 			Blocks: []Block{Para(Link("A link in a box", "https://example.com/"), Run{Image: &Image{Data: testPNG(t), ContentType: "image/png", Width: 20, Height: 20}})}}}),
 	)
 	d.Section = &Section{Header: HeaderFooter{Default: []Block{Para(Text("Head "), Run{TextBox: &TextBox{Width: 100, Float: &FloatPosition{X: 380}, Blocks: []Block{Para(Text("Header box"))}}})}}}
@@ -355,7 +355,7 @@ func TestWriteTextBoxes(t *testing.T) {
 				t.Errorf("box %d: estimated height %v", i, h)
 			}
 		}
-		if g.Width != w.Width || g.Height != h || g.Fill != w.Fill || g.Outline != w.Outline || !reflect.DeepEqual(g.Float, w.Float) {
+		if g.Width != w.Width || g.Height != h || g.Fill != w.Fill || g.Outline != w.Outline || g.NoOutline != w.NoOutline || !reflect.DeepEqual(g.Float, w.Float) {
 			t.Errorf("box %d: %+v %+v, want %+v %+v", i, g, g.Float, w, w.Float)
 		}
 	}

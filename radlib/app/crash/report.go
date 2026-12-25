@@ -41,11 +41,12 @@ type Report struct {
 	Build string `json:"build,omitempty"`
 
 	// Start is when the run called Init; Time is when the crash output
-	// was last written. Uptime is Time - Start. Start is zero when the
-	// file's header was lost.
+	// was last written. Uptime is Time - Start; it is not in the JSON,
+	// which has both times. Start is zero when the file's header was lost,
+	// and Uptime is then 0.
 	Start  time.Time     `json:"start,omitzero"`
 	Time   time.Time     `json:"time"`
-	Uptime time.Duration `json:"uptime,omitempty"`
+	Uptime time.Duration `json:"-"`
 
 	// Panic is the panic value as %+v formats it, when the panic came
 	// through Go; "" otherwise.

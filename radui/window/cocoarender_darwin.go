@@ -101,6 +101,7 @@ func (cw *cocoaWindow) startRender() bool {
 }
 
 func (cw *cocoaWindow) beginFrame() FrameCanvas {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if !cw.startRender() {
 		cw.gpu.wanted, cw.gpu.asked = true, true
 		return nil

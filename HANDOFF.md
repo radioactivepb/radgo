@@ -44,7 +44,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
 | none | 0.6.x | `v0.6.3` | none any more |
-| none | 0.7.x | `v0.7.1` | `main` |
+| none | 0.7.x | `v0.7.2` | `main` |
 
 - **`main` = the 0.7.x line, in effect the prerelease of 1.0 until Josh says so (Dec 25, 2026): fixes only, no API changes.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - The integration branches `v0.3` to `v0.7` ended with their releases. **`v1.0` is where 1.0 comes together:** each API change is made and tested on a branch of its own off `v1.0`, and merged with `--no-ff` once its CI is green. `main` is merged into `v1.0` after each 0.7.x release. There is no date for 1.0; Josh says when.

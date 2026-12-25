@@ -13,7 +13,7 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | v2.2.0 | v0.4.0 | none any more |
 | none | v0.5.3 | none any more |
 | none | v0.6.3 | none any more |
-| none | v0.7.1 | `main` |
+| none | v0.7.2 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 

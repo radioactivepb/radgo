@@ -210,8 +210,9 @@ Page is the metadata of one page. Fields the page does not provide are empty. UR
 
 ```go
 type Page struct {
-    // URL is the page URL the relative URLs were resolved against
-    // (after redirects, for Fetch), before any <base href>.
+    // URL is the page URL the relative URLs were resolved against (after
+    // redirects, for Fetch), before any <base href>, without a user name
+    // and password.
     URL string
 
     Title       string
@@ -250,7 +251,7 @@ type Page struct {
 func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error)
 ```
 
-Fetch gets rawURL with an HTTP GET and returns its metadata, as Parse does for the response body. Relative URLs resolve against the URL after redirects. A non\-2xx status gives a \*StatusError; a response that is not HTML gives ErrNotHTML.
+Fetch gets rawURL with an HTTP GET and returns its metadata, as Parse does for the response body. Relative URLs resolve against the URL after redirects. A user name and password in rawURL are sent to the page's server, for the page and a manifest there, and are not in the Page. A non\-2xx status gives a \*StatusError; a response that is not HTML gives ErrNotHTML.
 
 <details><summary>Example</summary>
 <p>
@@ -306,7 +307,7 @@ fallback /favicon.ico
 func FromDocument(doc *html.Node, pageURL *url.URL) *Page
 ```
 
-FromDocument reads the metadata from a parsed document. pageURL is the page's URL, used to resolve relative URLs and for the /favicon.ico fallback; with nil, relative URLs are kept as written and no fallback is added. Use it when the document is already parsed; it does not stop at \<body\>.
+FromDocument reads the metadata from a parsed document. pageURL is the page's URL, used to resolve relative URLs and for the /favicon.ico fallback; with nil, relative URLs are kept as written and no fallback is added. A user name and password in pageURL are left out of Page.URL and of the links resolved against it. Use it when the document is already parsed; it does not stop at \<body\>.
 
 <a name="Parse"></a>
 ### func Parse
@@ -448,8 +449,7 @@ StatusError is returned by Fetch for a response status outside 2xx.
 
 ```go
 type StatusError struct {
-    // URL is the URL asked for, with any password it held; Error hides
-    // the password.
+    // URL is the URL asked for, with "xxxxx" for a password in it.
     URL        string
     StatusCode int
 }

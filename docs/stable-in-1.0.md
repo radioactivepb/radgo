@@ -183,6 +183,8 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`text/semver`](../radlib/text/semver)
 - [`text/spell`](../radlib/text/spell)
 - [`text/textenc`](../radlib/text/textenc)
+- [`text/vt`](../radlib/text/vt)
+- [`text/vt/keys`](../radlib/text/vt/keys)
 - [`unicode/bidi`](../radlib/unicode/bidi)
 - [`unicode/emoji`](../radlib/unicode/emoji)
 - [`unicode/emoji/annotations`](../radlib/unicode/emoji/annotations)

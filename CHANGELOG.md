@@ -21,11 +21,29 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Changed
 
 - image/gfx (#522, Experimental, breaking): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller. `Surface.Frozen` is gone, only the renderer needed it.
-- sys/pty, sys/elevate and sys/service are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
+- auth/oauth2 (breaking): a token, device, revocation or introspection endpoint over plain http on another host is refused with `ErrInsecureAuth` before anything is sent, unless `Config.AllowInsecureAuth` is set. Loopback hosts stay allowed.
+- auth/oauth2 (behaviour): `Config.RequireIssuer` and `LoopbackOptions.RequireIssuer` refuse a redirect without `iss` (RFC 9207). `ServerMetadata.Config` sets it when the server's metadata promises one.
+- net/ftp (breaking): `Dial` with a `User` over plain FTP to another machine, or through `Options.Dial`, fails with `ErrInsecureAuth` unless `Options.AllowInsecureAuth` is set. Anonymous logins and loopback addresses stay as they were.
+- net/ftp (behaviour): after a call that made the `Conn` unusable, later calls match `ErrClosed`, and no longer the earlier call's `context.Canceled`. A deadline that ends a call always matches `context.DeadlineExceeded`; at times it was a plain network timeout.
+- storage/kv/table (Experimental, behaviour): `New` returns `ErrNewerSchema` for a layout or a kind of index that it does not know, and for a unique index that the schema does not declare as unique, which it dropped before.
+- storage/kv/table (Experimental, behaviour): a `Query.After` from another index, or from before the index was built again, gives the new `ErrAfter`; it gave page 1 or nothing. An empty `After` is the first page.
+- sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
+- sys/serial (breaking): on Linux and macOS `Read` at a lost port returns an error that matches both `ErrPortLost` and `io.EOF`, where it was `io.EOF` itself. `io.ReadAll` and `io.Copy` now report the lost port.
+- sys/pty (but for `Pty.File`), text/vt and text/vt/keys are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
+- **Experimental again** (no code changes): net/webdav/carddav, net/mailsubmit, sys/ffi and sys/objc, which 0.7.0 called Stable.
+- storage/lru: `Cache.AddTTL` and `Unlocked.AddTTL` are Experimental again: what a ttl of zero or less means may change.
+- auth/oauth2: `Config.PasswordCredentials` and `ParseRedirect` are Experimental again.
+- net/netrc: `Options.Path` is Experimental again: a file named there that does not exist may become an error.
+- sys/tray: `Options.OnScroll`, `Status` with its constants, `Options.Status`, `Tray.SetStatus`, `Options.AttentionIcon`, `Options.AttentionImage` and `Tray.SetAttention` are Experimental again: not tried on a real desktop.
+- net/webdav: `DiscoverService`, `MkcolOptions.Calendar` and `ErrTruncated` are Experimental again.
+- net/ftp: `Options.ListHidden` is Experimental again.
+- sys/serial: `Port.Drain` and `ErrDrainStalled` are Experimental again.
+- media/opus: `Decoder`, `NewDecoder` and `DecoderOptions` are Experimental again.
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
 - sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
 - widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
+- text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.
 - text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
 - text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
@@ -42,6 +60,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
+- sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
+- storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
+- sys/tray: on Linux `SetImage` shows the picture also when the item has an `Icon`; panels went on showing the icon.
+- web/pagemeta (behaviour): a user name and password in the page's URL are no longer in the `Page`'s URL and links, nor the password in `StatusError.URL`. A manifest on the same origin is still fetched with them.
+- app/crash: on Windows a home folder path with doubled backslashes, as in a quoted log line, is replaced by `~` in a Report too.
 - image/svg (#607): line widths, dashes and dash offsets without a unit in style sheets and style attributes work, as Illustrator, matplotlib and others write them.
 - image/svg (#609): a path with a comma between the sets of numbers of a command is no longer cut off there; about half of the OpenMoji drawings lost parts of their outlines.
 - doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
@@ -66,6 +90,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - Windows and macOS (Apple silicon) are supported platforms of RadUI; [radui/README.md](radui/README.md) lists the parts that are Experimental or untried there.
 - gfx/gpu is Stable.
+- widget/tray is Experimental again; 0.7.0 called it Stable.
 - widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
 
 #### Added

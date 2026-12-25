@@ -461,13 +461,15 @@ func TestTerminalE2E(t *testing.T) {
 		const out = "$ mak\nbuild failed\n$ "
 		show("$ mak\nbuild failed\n", 19)
 		show(out, len(out))
-		if got, want := names(time.Second), []string{"AXAnnouncementRequested build failed\n$", "AXValueChanged", "AXSelectedTextChanged"}; !slices.Equal(got, want) {
+		// Nothing else follows: VoiceOver would read the caret's row over
+		// the announcement.
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested build failed\n$"}; !slices.Equal(got, want) {
 			t.Errorf("output: %q, want %q", got, want)
 		}
-		// What Tab completed is said before the row tells of itself.
+		// What Tab completed is said alone, too.
 		typed.Tab()
 		show(out+"Documents/", len(out)+10)
-		if got, want := names(time.Second), []string{"AXAnnouncementRequested Documents/", "AXValueChanged", "AXSelectedTextChanged"}; !slices.Equal(got, want) {
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested Documents/"}; !slices.Equal(got, want) {
 			t.Errorf("completed: %q, want %q", got, want)
 		}
 		typed = a11y.TypedKeys{}

@@ -485,7 +485,8 @@ type ReadOptions struct {
     // what was a block or a dimension.
     //
     // Every copy of a block counts, with all in it, against MaxEntities and
-    // MaxVertices. MaxEntities also limits the blocks that are read, with their
+    // MaxVertices; against MaxVertices also the bytes beyond 256 of its
+    // names and text. MaxEntities also limits the blocks that are read, with their
     // entities, and the work: a file whose copies hold more than four times as
     // many things to look at is ErrTooLarge even if they give no entity. The
     // cap on vertices that grows with the file limits what is read from it,

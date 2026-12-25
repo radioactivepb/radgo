@@ -381,8 +381,8 @@ func TestFit(t *testing.T) {
 		w, h, scle float64
 	}{
 		{Options{}, 1024, 1024.0 / 49 * 25, 1024.0 / 49 * 24 / 100},
-		{Options{Margin: -1, Width: 400}, 400, 200, 2},
-		{Options{Margin: -1, Height: 400}, 800, 400, 4},
+		{Options{NoMargin: true, Width: 400}, 400, 200, 2},
+		{Options{NoMargin: true, Margin: 50, Height: 400}, 800, 400, 4},
 		{Options{Margin: 10, Width: 420, Height: 1000}, 420, 1000, 2},
 		{Options{Margin: 10, Scale: 3}, 620, 320, 3},
 		{Options{Margin: 10, Scale: 3, Width: 50, Height: 60}, 50, 60, 3},
@@ -620,7 +620,7 @@ func TestErrors(t *testing.T) {
 	d.Layouts = []drawing.Layout{{Width: 1, Height: 1}}
 	nan := math.NaN()
 	for i, o := range []Options{
-		{Sheet: -1}, {Sheet: 2}, {Sheet: 1}, {Width: -1}, {Height: nan}, {Scale: math.Inf(1)}, {DPI: -5}, {Margin: nan},
+		{Sheet: -1}, {Sheet: 2}, {Sheet: 1}, {Width: -1}, {Height: nan}, {Scale: math.Inf(1)}, {DPI: -5}, {Margin: nan}, {Margin: -1},
 		{MinWidth: -1}, {LinetypeScale: nan}, {View: View{Scale: 1}}, {View: View{Scale: nan, Width: 1, Height: 1}},
 	} {
 		if _, err := Image(bg, d, &o); !errors.Is(err, ErrOption) {

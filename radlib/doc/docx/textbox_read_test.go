@@ -53,7 +53,7 @@ func TestReadBoxFromDrawing(t *testing.T) {
 	const vml = `<v:shape fillcolor="red" style="position:absolute;margin-left:1pt;margin-top:2pt;width:3pt;height:4pt;mso-position-vertical:top">TEXT<v:stroke color="#3465a4"/><w10:wrap type="square"/></v:shape>`
 
 	box := oneBox(t, boxBody(anchor("1", "<wp:wrapNone/>", wps(srgbRed+srgbLine, "")), vml))
-	want := BoxPosition{X: 72, Y: 10, HFrom: "page", VFrom: "page", Wrap: "none", Behind: true}
+	want := FloatPosition{X: 72, Y: 10, HFrom: "page", VFrom: "page", Wrap: "none", Behind: true}
 	if box.Fill != "FF0000" || box.Outline != "3465A4" || box.Width != 144 || box.Height != 72 || box.Float == nil || *box.Float != want {
 		t.Errorf("floating: %+v %+v", box, box.Float)
 	}
@@ -95,7 +95,7 @@ func TestReadBoxVML(t *testing.T) {
 	for _, c := range []struct {
 		shape         string
 		fill, outline string
-		wrap          BoxWrap
+		wrap          Wrap
 		behind        bool
 	}{
 		{`<v:shape fillcolor="red" style="position:absolute;width:3pt;height:4pt">TEXT<w10:wrap type="none"/></v:shape>`, "FF0000", "", "none", false},
@@ -282,7 +282,7 @@ func TestBoxLookLibreOffice(t *testing.T) {
 	d := &Document{}
 	d.Add(
 		Para(Text("Red"), Run{TextBox: &TextBox{Width: 144, Height: 72, Fill: "FF0000", Outline: "3465A4",
-			Float: &BoxPosition{X: 216, Y: 144, HFrom: "page", VFrom: "page", Wrap: "none"}, Blocks: []Block{Para(Text("red box"))}}}),
+			Float: &FloatPosition{X: 216, Y: 144, HFrom: "page", VFrom: "page", Wrap: "none"}, Blocks: []Block{Para(Text("red box"))}}}),
 		Para(Text("Inline "), Run{TextBox: &TextBox{Width: 144, Height: 36, Fill: "FFFF00",
 			Blocks: []Block{Para(Text("inline box"))}}}, Text(" after.")),
 	)
@@ -319,7 +319,7 @@ func TestReadBoxFromMarginArea(t *testing.T) {
 	d = strings.Replace(d, `positionH relativeFrom="page"`, `positionH relativeFrom="leftMargin"`, 1)
 	d = strings.Replace(d, `positionV relativeFrom="page"`, `positionV relativeFrom="topMargin"`, 1)
 	box := oneBox(t, boxBody(d, `<v:shape>TEXT</v:shape>`))
-	if want := (BoxPosition{X: 72, Y: 10, HFrom: "page", VFrom: "page", Wrap: "none"}); box.Float == nil || *box.Float != want {
+	if want := (FloatPosition{X: 72, Y: 10, HFrom: "page", VFrom: "page", Wrap: "none"}); box.Float == nil || *box.Float != want {
 		t.Errorf("%+v", box.Float)
 	}
 }

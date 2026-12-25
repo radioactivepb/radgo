@@ -121,11 +121,6 @@ Sales rose **12%** this quarter.
 - [type Border](<#Border>)
 - [type BorderPages](<#BorderPages>)
 - [type BorderStyle](<#BorderStyle>)
-- [type BoxHAlign](<#BoxHAlign>)
-- [type BoxOrigin](<#BoxOrigin>)
-- [type BoxPosition](<#BoxPosition>)
-- [type BoxVAlign](<#BoxVAlign>)
-- [type BoxWrap](<#BoxWrap>)
 - [type Column](<#Column>)
 - [type Columns](<#Columns>)
 - [type Comment](<#Comment>)
@@ -139,10 +134,13 @@ Sales rose **12%** this quarter.
   - [func (d \*Document) Text() string](<#Document.Text>)
   - [func (d \*Document) TextWith(opt TextOptions) string](<#Document.TextWith>)
   - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
+- [type FloatPosition](<#FloatPosition>)
+- [type HAlign](<#HAlign>)
 - [type HeaderFooter](<#HeaderFooter>)
 - [type Image](<#Image>)
 - [type List](<#List>)
 - [type Options](<#Options>)
+- [type Origin](<#Origin>)
 - [type PageBorders](<#PageBorders>)
 - [type PageMargins](<#PageMargins>)
 - [type PageSetup](<#PageSetup>)
@@ -167,6 +165,8 @@ Sales rose **12%** this quarter.
 - [type TableRow](<#TableRow>)
 - [type TextBox](<#TextBox>)
 - [type TextOptions](<#TextOptions>)
+- [type VAlign](<#VAlign>)
+- [type Wrap](<#Wrap>)
 
 
 ## Variables
@@ -300,128 +300,6 @@ const (
 )
 ```
 
-<a name="BoxHAlign"></a>
-## type BoxHAlign
-
-BoxHAlign is a floating text box's horizontal alignment: "" (placed by X), "left", "center" or "right".
-
-Experimental: new in 0.6.
-
-```go
-type BoxHAlign string
-```
-
-<a name="HAlignNone"></a>Horizontal alignments of a box.
-
-Experimental: new in 0.6.
-
-```go
-const (
-    HAlignNone   BoxHAlign = ""       // placed by X
-    HAlignLeft   BoxHAlign = "left"   // at the left
-    HAlignCenter BoxHAlign = "center" // in the middle
-    HAlignRight  BoxHAlign = "right"  // at the right
-)
-```
-
-<a name="BoxOrigin"></a>
-## type BoxOrigin
-
-BoxOrigin is what a floating text box's position is measured from: "" (the column or the anchoring paragraph), "margin" or "page".
-
-Experimental: new in 0.6.
-
-```go
-type BoxOrigin string
-```
-
-<a name="OriginDefault"></a>Origins of a box's position.
-
-Experimental: new in 0.6.
-
-```go
-const (
-    OriginDefault BoxOrigin = ""       // the column for X, the anchoring paragraph for Y
-    OriginMargin  BoxOrigin = "margin" // the page's margin
-    OriginPage    BoxOrigin = "page"   // the page's edge
-)
-```
-
-<a name="BoxPosition"></a>
-## type BoxPosition
-
-BoxPosition places a floating text box.
-
-Experimental: new in 0.6.
-
-```go
-type BoxPosition struct {
-    // X and Y are the box's top-left corner, in points from the origin
-    // that HFrom and VFrom name.
-    X, Y float64
-    // HFrom is what X is measured from: OriginDefault is the column.
-    // VFrom is what Y is measured from: OriginDefault is the anchoring
-    // paragraph.
-    HFrom, VFrom BoxOrigin
-    // HAlign and VAlign align the box within HFrom and VFrom; when set,
-    // X or Y is not used. Word aligns vertically only within the margin
-    // or page, so VAlign with VFrom OriginDefault means OriginMargin.
-    HAlign BoxHAlign
-    VAlign BoxVAlign
-    // Wrap is how text goes around the box.
-    Wrap BoxWrap
-    // Behind puts the box behind the text rather than in front of it.
-    Behind bool
-}
-```
-
-<a name="BoxVAlign"></a>
-## type BoxVAlign
-
-BoxVAlign is a floating text box's vertical alignment: "" (placed by Y), "top", "center" or "bottom".
-
-Experimental: new in 0.6.
-
-```go
-type BoxVAlign string
-```
-
-<a name="VAlignNone"></a>Vertical alignments of a box.
-
-Experimental: new in 0.6.
-
-```go
-const (
-    VAlignNone   BoxVAlign = ""       // placed by Y
-    VAlignTop    BoxVAlign = "top"    // at the top
-    VAlignCenter BoxVAlign = "center" // in the middle
-    VAlignBottom BoxVAlign = "bottom" // at the bottom
-)
-```
-
-<a name="BoxWrap"></a>
-## type BoxWrap
-
-BoxWrap is how text goes around a floating text box: "" on both sides, "topAndBottom" or "none".
-
-Experimental: new in 0.6.
-
-```go
-type BoxWrap string
-```
-
-<a name="WrapBothSides"></a>Ways text goes around a box.
-
-Experimental: new in 0.6.
-
-```go
-const (
-    WrapBothSides    BoxWrap = ""             // on both sides of the box
-    WrapTopAndBottom BoxWrap = "topAndBottom" // above and below only
-    WrapNone         BoxWrap = "none"         // the box lies in front of the text, or behind it with Behind
-)
-```
-
 <a name="Column"></a>
 ## type Column
 
@@ -448,9 +326,11 @@ type Columns struct {
     // Count is the number of equal columns, at most 45; 0 and 1 mean one.
     // It is not used when Widths is set.
     Count int
-    // Spacing is the gap between equal columns in points; 0 means 36
-    // (Word's default) and a negative value no gap.
-    Spacing float64
+    // Space is the gap between equal columns in points; 0 means 36
+    // (Word's default). It is not used when NoSpace is set.
+    Space float64
+    // NoSpace puts equal columns against each other, with no gap.
+    NoSpace bool
     // Line draws a line between the columns.
     Line bool
     // Widths, when it holds two columns or more, gives unequal columns
@@ -734,6 +614,58 @@ func (d *Document) Write(w io.Writer) error
 
 Write writes the document as a DOCX file. Paragraph styles the document uses from this package's set (Title, Heading1\-9, Quote, SourceCode, ListParagraph) are defined in the file; other style IDs fall back to Normal in Word. Headings get bookmarks named after their GitHub\-style slugs, so links to "\#slug" work.
 
+<a name="FloatPosition"></a>
+## type FloatPosition
+
+FloatPosition places a floating object, today a text box, on the page.
+
+Experimental: new in 0.6.
+
+```go
+type FloatPosition struct {
+    // X and Y are the box's top-left corner, in points from the origin
+    // that HFrom and VFrom name.
+    X, Y float64
+    // HFrom is what X is measured from: OriginDefault is the column.
+    // VFrom is what Y is measured from: OriginDefault is the anchoring
+    // paragraph.
+    HFrom, VFrom Origin
+    // HAlign and VAlign align the box within HFrom and VFrom; when set,
+    // X or Y is not used. Word aligns vertically only within the margin
+    // or page, so VAlign with VFrom OriginDefault means OriginMargin.
+    HAlign HAlign
+    VAlign VAlign
+    // Wrap is how text goes around the box.
+    Wrap Wrap
+    // Behind puts the box behind the text rather than in front of it.
+    Behind bool
+}
+```
+
+<a name="HAlign"></a>
+## type HAlign
+
+HAlign is the horizontal alignment of a floating object: "" (placed by X), "left", "center" or "right". The text of a paragraph has Align.
+
+Experimental: new in 0.6.
+
+```go
+type HAlign string
+```
+
+<a name="HAlignNone"></a>Horizontal alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    HAlignNone   HAlign = ""       // placed by X
+    HAlignLeft   HAlign = "left"   // at the left
+    HAlignCenter HAlign = "center" // in the middle
+    HAlignRight  HAlign = "right"  // at the right
+)
+```
+
 <a name="HeaderFooter"></a>
 ## type HeaderFooter
 
@@ -807,6 +739,29 @@ type Options struct {
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool
 }
+```
+
+<a name="Origin"></a>
+## type Origin
+
+Origin is what a floating object's position is measured from: "" (the column or the anchoring paragraph), "margin" or "page".
+
+Experimental: new in 0.6.
+
+```go
+type Origin string
+```
+
+<a name="OriginDefault"></a>Origins of a position.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    OriginDefault Origin = ""       // the column for X, the anchoring paragraph for Y
+    OriginMargin  Origin = "margin" // the page's margin
+    OriginPage    Origin = "page"   // the page's edge
+)
 ```
 
 <a name="PageBorders"></a>
@@ -1275,7 +1230,7 @@ type TextBox struct {
     // wrapping around it; nil puts it in the line, as a large character.
     //
     // Experimental: new in 0.6.
-    Float *BoxPosition
+    Float *FloatPosition
     // Fill is the background colour as RRGGBB hex, "" for none.
     //
     // Experimental: new in 0.6.
@@ -1305,6 +1260,53 @@ type TextOptions struct {
     // place.
     TextBoxes bool
 }
+```
+
+<a name="VAlign"></a>
+## type VAlign
+
+VAlign is the vertical alignment of a floating object: "" (placed by Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
+
+Experimental: new in 0.6.
+
+```go
+type VAlign string
+```
+
+<a name="VAlignNone"></a>Vertical alignments.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    VAlignNone   VAlign = ""       // placed by Y
+    VAlignTop    VAlign = "top"    // at the top
+    VAlignMiddle VAlign = "center" // in the middle
+    VAlignBottom VAlign = "bottom" // at the bottom
+)
+```
+
+<a name="Wrap"></a>
+## type Wrap
+
+Wrap is how text goes around a floating object: "" on both sides, "topAndBottom" or "none".
+
+Experimental: new in 0.6.
+
+```go
+type Wrap string
+```
+
+<a name="WrapBothSides"></a>Ways text goes around an object.
+
+Experimental: new in 0.6.
+
+```go
+const (
+    WrapBothSides    Wrap = ""             // on both sides of the box
+    WrapTopAndBottom Wrap = "topAndBottom" // above and below only
+    WrapNone         Wrap = "none"         // the box lies in front of the text, or behind it with Behind
+)
 ```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

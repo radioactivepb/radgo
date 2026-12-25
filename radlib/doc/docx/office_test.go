@@ -208,7 +208,7 @@ func TestCommentRepliesLibreOffice(t *testing.T) {
 
 func layoutDoc() *Document {
 	two := &Section{
-		Columns: Columns{Count: 2, Spacing: 24, Line: true},
+		Columns: Columns{Count: 2, Space: 24, Line: true},
 		Borders: PageBorders{
 			Top:      Border{Style: "double", Width: 1.5, Color: "C00000", Space: 24},
 			Left:     Border{Style: "single", Width: 0.5, Space: 24},
@@ -259,7 +259,7 @@ func TestColumnsAndBorders(t *testing.T) {
 func TestColumnsAndBordersBounded(t *testing.T) {
 	nan := math.NaN()
 	d := &Document{Section: &Section{
-		Columns: Columns{Count: 1 << 30, Spacing: nan},
+		Columns: Columns{Count: 1 << 30, Space: nan},
 		Borders: PageBorders{
 			Top:    Border{Style: `single"/><bad`, Width: 3},
 			Bottom: Border{Style: "single", Width: 1e30, Space: 1e30, Color: `"><x/>`},
@@ -303,17 +303,17 @@ func boxDoc(t testing.TB) *Document {
 		Para(Text("Inline box: "), Run{TextBox: &TextBox{Width: 144, Fill: "FFF2CC", Blocks: []Block{Para(Text("Inside the inline box."))}}}, Text(" after.")),
 		Para(Text("A floating box is anchored here. "+strings.Repeat("Words go around it. ", 40)), Run{TextBox: &TextBox{
 			Width: 150, Height: 90, Outline: "4472C4",
-			Float: &BoxPosition{X: 300, Y: 40},
+			Float: &FloatPosition{X: 300, Y: 40},
 			Blocks: []Block{
 				Heading(2, "Box heading"),
 				ListItem(0, false, Text("first item")),
 				SimpleTable([][]string{{"c1", "c2"}}, false),
 			},
 		}}),
-		Para(Run{TextBox: &TextBox{Width: 200, Outline: "none", Float: &BoxPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
+		Para(Run{TextBox: &TextBox{Width: 200, Outline: "none", Float: &FloatPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
 			Blocks: []Block{Para(Link("A link in a box", "https://example.com/"), Run{Image: &Image{Data: testPNG(t), ContentType: "image/png", Width: 20, Height: 20}})}}}),
 	)
-	d.Section = &Section{Header: HeaderFooter{Default: []Block{Para(Text("Head "), Run{TextBox: &TextBox{Width: 100, Float: &BoxPosition{X: 380}, Blocks: []Block{Para(Text("Header box"))}}})}}}
+	d.Section = &Section{Header: HeaderFooter{Default: []Block{Para(Text("Head "), Run{TextBox: &TextBox{Width: 100, Float: &FloatPosition{X: 380}, Blocks: []Block{Para(Text("Header box"))}}})}}}
 	return d
 }
 
@@ -395,7 +395,7 @@ func TestTextBoxBounded(t *testing.T) {
 	nan := math.NaN()
 	d := &Document{}
 	d.Add(Para(Run{TextBox: &TextBox{Width: 1e300, Height: nan, Fill: `"><x/>`, Outline: `"><y/>`,
-		Float: &BoxPosition{X: nan, Y: -1e300, HFrom: `"><z/>`, VFrom: "nowhere", HAlign: "<a>", Wrap: "<w>"}}}))
+		Float: &FloatPosition{X: nan, Y: -1e300, HFrom: `"><z/>`, VFrom: "nowhere", HAlign: "<a>", Wrap: "<w>"}}}))
 	doc := partOf(t, writeDoc(t, d), "word/document.xml")
 	for _, bad := range []string{"<x/>", "<y/>", "<z/>", "<a>", "<w>", "NaN", "nowhere"} {
 		if strings.Contains(doc, bad) {
@@ -441,6 +441,30 @@ func TestReadCommentCycle(t *testing.T) {
 	for id, want := range map[int]int{1: 0, 2: 0, 3: 0, 4: 0, 5: 4} {
 		if c := d.Comments[id]; c.Parent != want || !c.Done {
 			t.Errorf("comment %d: parent %d, done %v", id, c.Parent, c.Done)
+		}
+	}
+}
+
+// The gap between equal columns: Word's default, none, or a given one.
+func TestColumnSpace(t *testing.T) {
+	for _, c := range []struct{ write, read Columns }{
+		{Columns{Count: 2}, Columns{Count: 2, Space: 36}},
+		{Columns{Count: 2, Space: 12}, Columns{Count: 2, Space: 12}},
+		{Columns{Count: 2, NoSpace: true}, Columns{Count: 2, NoSpace: true}},
+		{Columns{Count: 2, Space: 12, NoSpace: true}, Columns{Count: 2, NoSpace: true}},
+	} {
+		d := &Document{Section: &Section{Columns: c.write}}
+		d.Add(Para(Text("x")))
+		var b bytes.Buffer
+		if err := d.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		back, err := Read(bytes.NewReader(b.Bytes()), int64(b.Len()), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back.Section == nil || !reflect.DeepEqual(back.Section.Columns, c.read) {
+			t.Errorf("%+v read back as %+v, want %+v", c.write, back.Section, c.read)
 		}
 	}
 }

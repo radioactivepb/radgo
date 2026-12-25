@@ -94,8 +94,8 @@ func moreRules() []Rule {
 		{Type: RuleIconSet, Icons: &IconSet{}},
 		{Type: RuleIconSet, Icons: &IconSet{Set: Icons5Arrows, Reverse: true, HideValue: true}},
 		{Type: RuleIconSet, Icons: &IconSet{Set: Icons4Rating,
-			Thresholds: []Threshold{{"num", "0"}, {"num", "5"}, {"formula", "$A$1+10"}, {"percentile", "90"}},
-			Strict:     []bool{false, true, false, false}}},
+			Stops: []IconStop{{At: Threshold{"num", "0"}}, {At: Threshold{"num", "5"}, Strict: true},
+				{At: Threshold{"formula", "$A$1+10"}}, {At: Threshold{"percentile", "90"}}}}},
 	}
 }
 
@@ -167,11 +167,11 @@ func checkMoreRules(t *testing.T, data []byte) {
 		if set == "" {
 			set = "3TrafficLights1"
 		}
-		if ic.Set != set || ic.Reverse != w.Icons.Reverse || ic.HideValue != w.Icons.HideValue || len(ic.Thresholds) != int(set[0]-'0') {
+		if ic.Set != set || ic.Reverse != w.Icons.Reverse || ic.HideValue != w.Icons.HideValue || len(ic.Stops) != int(set[0]-'0') {
 			t.Errorf("rule %d: icons %+v", i, ic)
 		}
-		if w.Icons.Thresholds != nil && (!reflect.DeepEqual(ic.Thresholds, w.Icons.Thresholds) || !reflect.DeepEqual(ic.Strict, w.Icons.Strict)) {
-			t.Errorf("rule %d: thresholds %+v %v", i, ic.Thresholds, ic.Strict)
+		if w.Icons.Stops != nil && !reflect.DeepEqual(ic.Stops, w.Icons.Stops) {
+			t.Errorf("rule %d: stops %+v", i, ic.Stops)
 		}
 	}
 }
@@ -204,7 +204,7 @@ func TestWriteMoreRules(t *testing.T) {
 func TestWriteMoreRulesErrors(t *testing.T) {
 	w := NewWriter(io.Discard, nil)
 	s, _ := w.NewSheet("S")
-	num := Threshold{"num", "1"}
+	num := IconStop{At: Threshold{"num", "1"}}
 	for _, r := range []Rule{
 		{Type: RuleContainsText},
 		{Type: RuleBeginsWith, Text: strings.Repeat("x", 256)},
@@ -220,8 +220,8 @@ func TestWriteMoreRulesErrors(t *testing.T) {
 		{Type: RuleIconSet},
 		{Type: RuleIconSet, Icons: &IconSet{Set: `3Arrows"/>`}},
 		{Type: RuleIconSet, Icons: &IconSet{Set: "3Stars"}},
-		{Type: RuleIconSet, Icons: &IconSet{Thresholds: []Threshold{num}}},
-		{Type: RuleIconSet, Icons: &IconSet{Thresholds: []Threshold{{"min", ""}, num, num}}},
+		{Type: RuleIconSet, Icons: &IconSet{Stops: []IconStop{num}}},
+		{Type: RuleIconSet, Icons: &IconSet{Stops: []IconStop{{At: Threshold{"min", ""}}, num, num}}},
 	} {
 		if err := s.AddConditionalFormat(ConditionalFormat{Ranges: []Range{{0, 0, 0, 0}}, Rules: []Rule{r}}); err == nil {
 			t.Errorf("accepted %+v", r)

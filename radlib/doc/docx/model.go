@@ -203,7 +203,7 @@ type TextBox struct {
 	// wrapping around it; nil puts it in the line, as a large character.
 	//
 	// Experimental: new in 0.6.
-	Float *BoxPosition
+	Float *FloatPosition
 	// Fill is the background colour as RRGGBB hex, "" for none.
 	//
 	// Experimental: new in 0.6.
@@ -218,88 +218,88 @@ type TextBox struct {
 	insets *[4]int64
 }
 
-// BoxPosition places a floating text box.
+// FloatPosition places a floating object, today a text box, on the page.
 //
 // Experimental: new in 0.6.
-type BoxPosition struct {
+type FloatPosition struct {
 	// X and Y are the box's top-left corner, in points from the origin
 	// that HFrom and VFrom name.
 	X, Y float64
 	// HFrom is what X is measured from: OriginDefault is the column.
 	// VFrom is what Y is measured from: OriginDefault is the anchoring
 	// paragraph.
-	HFrom, VFrom BoxOrigin
+	HFrom, VFrom Origin
 	// HAlign and VAlign align the box within HFrom and VFrom; when set,
 	// X or Y is not used. Word aligns vertically only within the margin
 	// or page, so VAlign with VFrom OriginDefault means OriginMargin.
-	HAlign BoxHAlign
-	VAlign BoxVAlign
+	HAlign HAlign
+	VAlign VAlign
 	// Wrap is how text goes around the box.
-	Wrap BoxWrap
+	Wrap Wrap
 	// Behind puts the box behind the text rather than in front of it.
 	Behind bool
 }
 
-// BoxOrigin is what a floating text box's position is measured from: ""
-// (the column or the anchoring paragraph), "margin" or "page".
+// Origin is what a floating object's position is measured from: "" (the
+// column or the anchoring paragraph), "margin" or "page".
 //
 // Experimental: new in 0.6.
-type BoxOrigin string
+type Origin string
 
-// Origins of a box's position.
-//
-// Experimental: new in 0.6.
-const (
-	OriginDefault BoxOrigin = ""       // the column for X, the anchoring paragraph for Y
-	OriginMargin  BoxOrigin = "margin" // the page's margin
-	OriginPage    BoxOrigin = "page"   // the page's edge
-)
-
-// BoxHAlign is a floating text box's horizontal alignment: "" (placed by
-// X), "left", "center" or "right".
-//
-// Experimental: new in 0.6.
-type BoxHAlign string
-
-// Horizontal alignments of a box.
+// Origins of a position.
 //
 // Experimental: new in 0.6.
 const (
-	HAlignNone   BoxHAlign = ""       // placed by X
-	HAlignLeft   BoxHAlign = "left"   // at the left
-	HAlignCenter BoxHAlign = "center" // in the middle
-	HAlignRight  BoxHAlign = "right"  // at the right
+	OriginDefault Origin = ""       // the column for X, the anchoring paragraph for Y
+	OriginMargin  Origin = "margin" // the page's margin
+	OriginPage    Origin = "page"   // the page's edge
 )
 
-// BoxVAlign is a floating text box's vertical alignment: "" (placed by
-// Y), "top", "center" or "bottom".
+// HAlign is the horizontal alignment of a floating object: "" (placed by
+// X), "left", "center" or "right". The text of a paragraph has Align.
 //
 // Experimental: new in 0.6.
-type BoxVAlign string
+type HAlign string
 
-// Vertical alignments of a box.
+// Horizontal alignments.
 //
 // Experimental: new in 0.6.
 const (
-	VAlignNone   BoxVAlign = ""       // placed by Y
-	VAlignTop    BoxVAlign = "top"    // at the top
-	VAlignCenter BoxVAlign = "center" // in the middle
-	VAlignBottom BoxVAlign = "bottom" // at the bottom
+	HAlignNone   HAlign = ""       // placed by X
+	HAlignLeft   HAlign = "left"   // at the left
+	HAlignCenter HAlign = "center" // in the middle
+	HAlignRight  HAlign = "right"  // at the right
 )
 
-// BoxWrap is how text goes around a floating text box: "" on both sides,
+// VAlign is the vertical alignment of a floating object: "" (placed by
+// Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
+//
+// Experimental: new in 0.6.
+type VAlign string
+
+// Vertical alignments.
+//
+// Experimental: new in 0.6.
+const (
+	VAlignNone   VAlign = ""       // placed by Y
+	VAlignTop    VAlign = "top"    // at the top
+	VAlignMiddle VAlign = "center" // in the middle
+	VAlignBottom VAlign = "bottom" // at the bottom
+)
+
+// Wrap is how text goes around a floating object: "" on both sides,
 // "topAndBottom" or "none".
 //
 // Experimental: new in 0.6.
-type BoxWrap string
+type Wrap string
 
-// Ways text goes around a box.
+// Ways text goes around an object.
 //
 // Experimental: new in 0.6.
 const (
-	WrapBothSides    BoxWrap = ""             // on both sides of the box
-	WrapTopAndBottom BoxWrap = "topAndBottom" // above and below only
-	WrapNone         BoxWrap = "none"         // the box lies in front of the text, or behind it with Behind
+	WrapBothSides    Wrap = ""             // on both sides of the box
+	WrapTopAndBottom Wrap = "topAndBottom" // above and below only
+	WrapNone         Wrap = "none"         // the box lies in front of the text, or behind it with Behind
 )
 
 // Comment is a reviewer comment.

@@ -93,7 +93,7 @@ func ExampleNewTrackReader() {
 
 // Decode packets from a network, some of which are lost.
 func ExampleDecoder() {
-	d, err := opus.NewDecoder(2)
+	d, err := opus.NewDecoder(2, nil)
 	if err != nil {
 		fmt.Println(err)
 		return

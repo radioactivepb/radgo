@@ -208,3 +208,52 @@ func TestIgnoresCase(t *testing.T) {
 		check(t, filepath.Join(dir, "New"), filepath.Join(dir, "newer"), Apart)
 	}
 }
+
+// An entry that is deleted while it is asked for says nothing about case.
+func TestIgnoresCaseEntryGone(t *testing.T) {
+	d := t.TempDir()
+	touch(t, filepath.Join(d, "entry"))
+	if foldsCase(t, d) {
+		t.Skip("this file system ignores case")
+	}
+	defer func() { lstatName = os.Lstat }()
+	lstatName = func(p string) (fs.FileInfo, error) {
+		os.Remove(filepath.Join(d, "entry"))
+		return os.Lstat(p)
+	}
+	if folds, ok := probeFolder(d); ok {
+		t.Errorf("probeFolder = %v, true; want no answer", folds)
+	}
+}
+
+func TestIsVolume(t *testing.T) {
+	for target, want := range map[string]bool{
+		`\\?\Volume{01234567-0000-0000-0000-100000000000}\`:       true,
+		`\\?\Volume{01234567-0000-0000-0000-100000000000}`:        true,
+		`\\?\Volume{01234567-0000-0000-0000-100000000000}\folder`: false,
+		`C:\folder`: false,
+		``:          false,
+	} {
+		if got := isVolume(target); got != want {
+			t.Errorf("isVolume(%q) = %v", target, got)
+		}
+	}
+}
+
+// A junction on a network share names a path of the server, which here is
+// missing or another folder.
+func TestLeadsTo(t *testing.T) {
+	d := t.TempDir()
+	real, other, gone := mkdir(t, filepath.Join(d, "real")), mkdir(t, filepath.Join(d, "other")), filepath.Join(d, "gone")
+	link, dangling := filepath.Join(d, "link"), filepath.Join(d, "dangling")
+	symlink(t, real, link)
+	symlink(t, gone, dangling)
+	for _, c := range []struct {
+		link, target string
+		want         bool
+	}{{link, real, true}, {link, other, false}, {link, gone, false}, {dangling, gone, true}} {
+		if got := leadsTo(c.link, c.target); got != c.want {
+			t.Errorf("leadsTo(%q, %q) = %v", c.link, c.target, got)
+		}
+	}
+}

@@ -51,7 +51,7 @@ Branch `v0.6`.
 - media/opus (#100): the sound after a lost packet, or after an empty frame inside a packet, could be several times too loud for up to a quarter of a second. `Length` is right for Ogg files that were cut at the start and for Matroska tracks that begin later than the file.
 - media/mp4 (#441): sound is written with its sample rate as the timescale. A file copied from a Matroska file with nanosecond timestamps played as silence in ffmpeg.
 - app/build (#421): two `Checksums` steps, or two `Archive` steps that write the same file, are refused. One overwrote the other without a word. With `App`, list extra files in `AppSpec.Artifacts`.
-- app/build (#404, Experimental): `Builder.Licenses` collects the licence notices of everything linked into the programs, and Go's, into one folder.
+- app/build (#404): `Builder.Licenses`, new, collects the licence notices of everything linked into the programs, and Go's, into one folder.
 - media/opus (#100): music in packets of 2.5 or 5 ms no longer gets far too loud when several packets are lost shortly after each other.
 - app/build, app/pack (#404): a folder can be listed in `AppSpec.Files`, `ArchiveOptions.Files`, `App.LinuxFiles` and `App.Resources`. **Behaviour change**: `Archive` refuses two different files with one name.
 - text/vt (#380): `ESC c` and kitty's delete commands end a half-sent image.

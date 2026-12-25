@@ -46,3 +46,5 @@ radui/window: Window.UnlockPointer: became Experimental — v0.7.0 — the packa
 radui/window: Window.PointerLocked: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
+
+radlib/sys/pty: Open and Start and SetSize and Size and ForegroundPgrp and Canonical: Open and Start return a *Pty instead of an *os.File, and the four others were removed as functions and became methods of Pty — v0.7.0 — on Windows SetSize knew only the very *os.File from Start, the output ended with EIO on Linux and io.EOF on Windows, and after Fd a Close left a waiting Read stuck and the program running; the package is Experimental

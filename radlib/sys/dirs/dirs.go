@@ -29,14 +29,26 @@
 // Default asks the shell for the user folders (SHGetKnownFolderPath); a
 // Dirs made with New takes them to be under the home directory.
 //
-// Nothing here touches the disk except reading user-dirs.dirs; directories
-// are not created. Use Ensure (permissions 0700, as the specification asks)
+// Apart from Compare, nothing here touches the disk except reading
+// user-dirs.dirs; directories are not created. Use Ensure (permissions 0700, as the specification asks)
 // when an application needs one to exist.
+//
+// # Comparing paths
+//
+// Compare tells whether two paths name one folder, or one lies inside the
+// other, as the file system sees them: links followed, letter case judged
+// by the disk, and also for paths that do not exist yet.
+//
+//	r, err := dirs.Compare(chosen, app.DataDir())
+//	if err == nil && r != dirs.Apart {
+//		// The user picked the data folder, a folder in it or one holding it.
+//	}
 //
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except Compare and Relation, which are
+// experimental.
 package dirs
 
 import (

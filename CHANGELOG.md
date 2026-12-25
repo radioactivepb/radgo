@@ -70,6 +70,7 @@ Branch `v0.6`.
 - app/build (#486): the files that the packaging steps write have only ASCII letters, digits and . _ + - in their names ("My Pad" gives My-Pad-1.0.0-…), because release servers change other characters and checksum and update files then named files that were not there. Change download links and zsync patterns to match: an installed AppImage goes on looking for the old name.
 - app/build (#421): `Checksums` takes a `*ChecksumsOptions` before the steps (pass nil for the same as before). `File` names the file, so that a build can have several.
 - app/build (#486): `Publish` refuses a checksum file that lists a name with a folder in it (on GitHub, also a space), and fails when the server stores an upload under another name.
+- sys/dirs: `Compare` tells whether two paths name one folder, or one lies inside the other: links are followed, letter case is judged by the disk, and it works for paths that do not exist yet. Experimental (#408).
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tried on KDE Plasma, macOS 27 and Windows 11.

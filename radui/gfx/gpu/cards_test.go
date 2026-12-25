@@ -78,11 +78,10 @@ func TestDisplaysShareCard(t *testing.T) {
 }
 
 // A lost card is opened once for all displays, and too many losses count
-// for all.
+// for all. Those that were refused then get it back later.
 func TestDisplaysLoseCard(t *testing.T) {
 	a := newFixture(t, 1)
 	b := a.another()
-	defer b.d.Close()
 	for i := range reopenings + 1 {
 		x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
 		if x.card != y.card || a.d.opens() != i+1 {
@@ -92,8 +91,9 @@ func TestDisplaysLoseCard(t *testing.T) {
 		x.Close()
 		y.Close()
 	}
-	for _, f := range []*fixture{a, b, a.another()} {
-		if _, err := f.newWindow(render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
+	c := a.another()
+	for _, f := range []*fixture{a, b, c} {
+		if _, err := f.newWindow(render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
 			t.Errorf("NewWindow: %v", err)
 		}
 	}
@@ -101,9 +101,10 @@ func TestDisplaysLoseCard(t *testing.T) {
 	a.d.cards.mu.Lock()
 	a.d.cards.slots[1].opened = time.Now().Add(-2 * goodWhile)
 	a.d.cards.mu.Unlock()
-	g := a.another()
-	g.window(render.WindowOptions{}).Close()
-	g.d.Close()
+	for _, f := range []*fixture{a, b, c, a.another()} {
+		f.window(render.WindowOptions{}).Close()
+		f.d.Close()
+	}
 }
 
 // The displays whose windows are at rest are woken when the card is lost, and
@@ -263,7 +264,7 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	}
 	kill(t, x.card.Device)
 	x.Close()
-	if w, err := a.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
+	if w, err := a.newWindow(render.WindowOptions{}); w != nil || err == nil || errors.Is(err, render.ErrUnsupported) {
 		t.Errorf("NewWindow = %v, %v after too many losses", w, err)
 	}
 	b.d.Close()
@@ -340,7 +341,7 @@ func rested(f *fixture) {
 	}
 }
 
-// A driver that crashes each time is given up.
+// A driver that crashes each time is left alone for a while.
 func TestDisplaysCrashAlways(t *testing.T) {
 	if errCrash == nil {
 		t.Skip("a driver that fails ends the app here")
@@ -366,7 +367,7 @@ func TestDisplaysCrashAlways(t *testing.T) {
 		}
 		rested(a)
 	}
-	if _, err := a.newWindow(render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
+	if _, err := a.newWindow(render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
 		t.Errorf("NewWindow: %v after %d crashes", err, n)
 	}
 }

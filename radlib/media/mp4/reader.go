@@ -31,7 +31,9 @@ const (
 // per byte of the file (2^22 for input of unknown size, per fragment),
 // whatever the options. The samples that a table does list are also
 // capped over all tracks together, at MaxSamples or DefaultMaxSamples,
-// whichever is more.
+// whichever is more. Samples can share bytes of the file, but all of them
+// together may not be larger than 256 MiB plus 16 times the file,
+// whatever the options: a small file could otherwise be read for hours.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
@@ -53,6 +55,14 @@ func limit[T int | int64](v, def T) T {
 	}
 	return v
 }
+
+// overlapFree and overlapTimes bound what the samples of a seekable file may
+// be together: overlapFree bytes plus overlapTimes as many as the file has.
+// Without samples that share bytes they are no larger than the file.
+const (
+	overlapFree  = 256 << 20
+	overlapTimes = 16
+)
 
 // Reader demultiplexes an MP4 file.
 type Reader struct {
@@ -220,6 +230,9 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		// Look for fragments after the moov.
 		rd.scanPos = 0
 		if err := rd.loadAllFragments(); err != nil {
+			return nil, err
+		}
+		if err := rd.checkOverlap(); err != nil {
 			return nil, err
 		}
 	}
@@ -927,6 +940,27 @@ func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error
 			}
 		}
 		prevEnd = dataOff
+	}
+	return nil
+}
+
+// checkOverlap refuses a file whose samples share so many bytes that reading
+// them would take far longer than the file says (see overlapTimes). Samples
+// that ReadPacket does not read, past the end or over MaxPacket, do not count.
+func (rd *Reader) checkOverlap() error {
+	if rd.size < 0 {
+		return nil
+	}
+	var total int64
+	for _, ts := range rd.ti {
+		for _, s := range ts.samples {
+			if n := int64(s.size); n <= rd.maxSample && s.off >= 0 && s.off <= rd.size-n {
+				total += n
+			}
+		}
+	}
+	if total > overlapFree && (total-overlapFree)/overlapTimes > rd.size {
+		return fmt.Errorf("%w: samples of %d bytes in a file of %d", ErrTooLarge, total, rd.size)
 	}
 	return nil
 }

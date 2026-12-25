@@ -524,7 +524,8 @@ func (s *Screen) show(p *Placement, down int) {
 		cut = s.top - y
 	}
 	p.line = s.hist.total + int64(y)
-	if s.top > 0 && !p.cut(cut, p.Rows, s.cellH) {
+	gone := y+p.Rows <= 0 && (s.buf != s.primary || s.margined()) // and not into the history
+	if gone || s.top > 0 && !p.cut(cut, p.Rows, s.cellH) {
 		s.freeUnused(p.Image)
 		return
 	}
@@ -754,10 +755,10 @@ func (s *Screen) apc(data []byte) {
 func (g *graphics) addChunk(payload []byte) {
 	g.pendingBuf = append(g.pendingBuf, payload...)
 	n := len(payload)
-	if n%4 == 0 || payload[n-1] == '=' || g.whole {
+	if n%4 == 0 || g.whole {
 		return
 	}
-	if _, err := base64.RawStdEncoding.Strict().DecodeString(string(payload[n-n%4:])); err == nil {
+	if _, err := base64.RawStdEncoding.Strict().DecodeString(string(payload[n-n%4:])); err == nil { // so it isn't when it ends with "="
 		g.pendingBuf, g.marked = append(g.pendingBuf, '='), true
 		return
 	}
@@ -906,6 +907,14 @@ func (l *kittyLoader) decode(payload []byte) (*Image, error) {
 	consume := func(int) bool { return false }
 	switch c.medium {
 	case 'd':
+		// What looked like the ends of parts can be in the base64 of the
+		// whole image by chance (see addChunk). The size tells.
+		if n, ok := c.rawSize(l.limit); ok && int64(len(raw)) < n {
+			whole := bytes.ReplaceAll(payload, []byte("="), nil)
+			if again, err := decodeChunks(whole); err == nil && int64(len(again)) == n {
+				raw = again
+			}
+		}
 	case 'f', 't', 's':
 		if !l.files {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")

@@ -73,7 +73,7 @@ b.Main()
 
 ### Steps
 
-A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go.
+A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go. Of two of them that would write one file, the one made later fails when it is to run.
 
 [Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
 
@@ -774,9 +774,9 @@ The packages are those go list reports for every target of every exe, with that 
 
 Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go.
 
-The program's own module is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra.
+The program's own module, the one its main package is in, is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra. Other modules of a go.work are treated like any dependency, but need no license file. In a vendored project the files are read from the module cache, as go mod vendor leaves some out (run go mod download).
 
-The step fails if a module other than the program's own has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
+The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
 
 Experimental: new in 0.6.
 
@@ -823,7 +823,7 @@ OutDir returns the absolute output directory.
 func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
 ```
 
-Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
+Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. A release lists files by name alone, so the step fails before any request if two of its files have the same name; SHA256SUMS, signatures and .zsync files are uploaded last. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
 
 <details><summary>Example</summary>
 <p>
@@ -1128,7 +1128,8 @@ type FlatpakOptions struct {
     // Target is the build to package. Zero means linux/amd64.
     Target Target
     // Dir is where the manifest and its files go, relative to the
-    // project root. Empty means OutDir/flatpak.
+    // project root. Empty means OutDir/flatpak. The folder app in it is
+    // replaced; Run fails if it has files that no Flatpak step wrote.
     Dir string
     // Runtime, RuntimeVersion and Permissions are passed to
     // pack.FlatpakOptions; empty means pack's defaults.

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // elem is a node of a small XML tree: Word parts are read whole and
@@ -18,10 +20,19 @@ type elem struct {
 
 var errTooComplex = errors.New("docx: XML nested too deeply or too large")
 
-// parseTree reads an XML document into a tree, bounded in depth and node
-// count.
+// parseTree reads an XML document into a tree, bounded in depth, node
+// count and attributes: three times the nodes (a plain paragraph with
+// Word's revision IDs has eight in three elements), and a little for a small
+// budget's namespace declarations.
 func parseTree(r io.Reader, maxNodes int) (*elem, error) {
-	d := xml.NewDecoder(r)
+	t, _, err := parseTreeCount(r, maxNodes)
+	return t, err
+}
+
+// parseTreeCount is parseTree also returning how many nodes it made, when
+// it fails too.
+func parseTreeCount(r io.Reader, maxNodes int) (_ *elem, nodes int, _ error) {
+	d := xml.NewDecoder(opc.GuardXML(r))
 	d.Strict = false
 	root := &elem{}
 	// Each open element keeps its own text buffer, set as elem.text once
@@ -33,7 +44,7 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 		text []byte
 	}
 	stack := []frame{{e: root}}
-	nodes := 0
+	attrs := 0
 	pop := func() {
 		f := &stack[len(stack)-1]
 		if len(f.text) > 0 {
@@ -50,13 +61,14 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return nil, nodes, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
 			nodes++
-			if len(stack) > 256 || nodes > maxNodes {
-				return nil, errTooComplex
+			attrs += len(t.Attr)
+			if len(stack) > 256 || nodes > maxNodes || attrs > 3*maxNodes+1024 {
+				return nil, nodes, errTooComplex
 			}
 			e := &elem{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}
 			top := stack[len(stack)-1].e
@@ -73,7 +85,7 @@ func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 			}
 		}
 	}
-	return root, nil
+	return root, nodes, nil
 }
 
 const (

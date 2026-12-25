@@ -1,9 +1,11 @@
 package xlsx
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/csv"
 	"image/color"
+	"io"
 	"math"
 	"os"
 	"reflect"
@@ -145,4 +147,60 @@ func TestWriteLibreOffice(t *testing.T) {
 	check(6, 1, "2026-12-08 14:30:15")
 	check(6, 2, "25.6%")
 	check(7, 0, "radlib")
+}
+
+// Validation prompts, comment authors and person names are ST_Xstring:
+// the file holds characters XML cannot as _xHHHH_.
+func TestEscapedTexts(t *testing.T) {
+	const text, author = "a_x0041_\x01\nb", "Bo _x000a_\x02"
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, err := w.NewSheet("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := []Range{{0, 0, 0, 0}}
+	v := Validation{Ranges: r, Type: "custom", Formula1: "1", PromptTitle: text, Prompt: text, ErrorTitle: text, Error: text}
+	for _, err := range []error{
+		s.AddValidation(v),
+		s.AddComment(Comment{Col: 1, Author: author, Text: "n"}),
+		s.AddThread(Thread{Col: 2, Posts: []Post{{Author: author, Text: "t"}}}),
+		w.Close(),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sheet := openBytes(t, b.Bytes()).Sheets[0]
+	vals, err := sheet.Validations()
+	if err != nil || len(vals) != 1 || !reflect.DeepEqual(vals[0], v) {
+		t.Errorf("validations %+v, %v", vals, err)
+	}
+	cs, err := sheet.Comments()
+	if err != nil || len(cs) != 2 || cs[0].Author != author {
+		t.Errorf("comments %q, %v", cs, err)
+	}
+	ts, err := sheet.Threads()
+	if err != nil || len(ts) != 1 || ts[0].Posts[0].Author != author {
+		t.Errorf("threads %+v, %v", ts, err)
+	}
+	// What the file holds, for programs that read it.
+	z, err := zip.NewReader(bytes.NewReader(b.Bytes()), int64(b.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for part, want := range map[string]string{
+		"xl/worksheets/sheet1.xml": `prompt="a_x005F_x0041__x0001_&#10;b"`,
+		"xl/comments1.xml":         "<author>Bo _x005F_x000a__x0002_</author>",
+		"xl/persons/person.xml":    `displayName="Bo _x005F_x000a__x0002_"`,
+	} {
+		f, err := z.Open(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, err := io.ReadAll(f)
+		if err != nil || !strings.Contains(string(x), want) {
+			t.Errorf("%s: no %s (%v)", part, want, err)
+		}
+	}
 }

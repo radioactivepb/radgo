@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+
+	"git.radon.win/radon/radgo/radlib/doc/docx"
 )
 
 func styledSheet() *Spreadsheet {
@@ -140,4 +142,59 @@ func TestCellStylesLibreOffice(t *testing.T) {
 	re := soffice.Convert(t, "styled.ods", writeODS(t, styledSheet()), "ods")
 	keep(t, "styled-lo.ods", re)
 	wantStyles(t, readODS(t, re))
+}
+
+// A style can set back what its parent says: the alignment to the value's
+// type and the colour to the window's, as LibreOffice writes them.
+func TestStyleBackToAutomatic(t *testing.T) {
+	styles := func(family, parent string) string {
+		st := func(name, parent, props string) string {
+			return `<style:style style:name="` + name + `" style:family="` + family + `" style:parent-style-name="` + parent + `">` + props + `</style:style>`
+		}
+		return st(parent, "", `<style:table-cell-properties style:text-align-source="fix"/><style:paragraph-properties fo:text-align="end"/><style:text-properties fo:color="#ff0000"/>`) +
+			st("align", parent, `<style:table-cell-properties style:text-align-source="value-type"/>`) +
+			st("colour", parent, `<style:text-properties style:use-window-font-color="true"/>`) +
+			st("both", parent, `<style:text-properties style:use-window-font-color="true" fo:color="#00ff00"/>`) +
+			st("own", "colour", `<style:text-properties fo:color="#0000ff"/>`) +
+			st("kept", parent, `<style:text-properties style:use-window-font-color="false"/>`)
+	}
+	names := []string{"align", "colour", "both", "own", "kept"}
+
+	var cells strings.Builder
+	for _, n := range names {
+		cells.WriteString(`<table:table-cell table:style-name="` + n + `" office:value-type="string"><text:p>x</text:p></table:table-cell>`)
+	}
+	src := `<office:document ` + xmlns + ` office:mimetype="application/vnd.oasis.opendocument.spreadsheet"><office:automatic-styles>` + styles("table-cell", "Base") +
+		`</office:automatic-styles><office:body><office:spreadsheet><table:table table:name="S"><table:table-row>` + cells.String() +
+		`</table:table-row></table:table></office:spreadsheet></office:body></office:document>`
+	row := readODS(t, []byte(src)).Sheets[0].Rows[0]
+	for i, want := range []*CellStyle{
+		{Color: "FF0000"},
+		{Align: AlignRight},
+		{Align: AlignRight},
+		{Align: AlignRight, Color: "0000FF"},
+		{Align: AlignRight, Color: "FF0000"},
+	} {
+		if got := row[i].Style; !reflect.DeepEqual(got, want) {
+			t.Errorf("cell %s: %+v, want %+v", names[i], got, want)
+		}
+	}
+
+	var spans strings.Builder
+	for _, n := range names[1:] {
+		spans.WriteString(`<text:span text:style-name="` + n + `">` + n + `</text:span>`)
+	}
+	d, err := mfRead(t, flatODT(styles("text", "Base"), `<text:p>`+spans.String()+`</text:p>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range d.Blocks[0].(*docx.Paragraph).Runs {
+		got[r.Text] = r.Color
+	}
+	// Runs of the same look are one run.
+	want := map[string]string{"colourboth": "", "own": "0000FF", "kept": "FF0000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("text colours %q, want %q", got, want)
+	}
 }

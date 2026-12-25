@@ -70,7 +70,7 @@ func (f *Font) atSize(size float64) *Font {
 // opticalRange returns the ends of f's opsz axis, 0 and 0 if it has none.
 func (f *Font) opticalRange() (lo, hi float64) {
 	f.opszOnce.Do(func() {
-		for _, a := range f.sf.Axes() {
+		for _, a := range f.data().sf.Axes() {
 			if a.Tag == "opsz" {
 				f.opszLo, f.opszHi = a.Min, a.Max
 			}
@@ -85,7 +85,7 @@ func (f *Font) tracking(size float64) float64 {
 	if !f.sized {
 		return 0
 	}
-	f.trakOnce.Do(func() { f.trak = parseTrak(f.sf.Table("trak")) })
+	f.trakOnce.Do(func() { f.trak = parseTrak(f.data().sf.Table("trak")) })
 	t := f.trak
 	if len(t) == 0 {
 		return 0

@@ -162,7 +162,9 @@ const (
 // NewTheme loads the system UI fonts (regular, bold and monospace) and
 // returns a theme with the given colors. Loading scans the font
 // directories, so make one theme and share it between Roots; switch
-// schemes with WithScheme, which keeps the fonts. s is the theme's
+// schemes with WithScheme, which keeps the fonts. All themes of a program
+// share the fonts in memory, and the large ones, such as those for Chinese
+// and emoji, are read when text first needs them (see text.Catalog). s is the theme's
 // scheme; a Root following the desktop (Root.FollowSystem, on by
 // default) replaces it whenever the desktop states a preference.
 //

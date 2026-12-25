@@ -28,7 +28,7 @@ func TestShapeOpenType(t *testing.T) {
 		t.Fatal(err)
 	}
 	face := NewFace(20, fo)
-	k := fo.upem / face.Size
+	k := fo.data().upem / face.Size
 	for s, gs := range want {
 		rtl := strings.IndexFunc(s, func(r rune) bool { return r >= 0x590 && r < 0x700 }) >= 0
 		run := face.Shape(s, rtl)

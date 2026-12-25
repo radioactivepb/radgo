@@ -94,8 +94,7 @@ func TestRealItalicIsNotSlanted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{},
-		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	c := &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{}}
 	it, err := c.Family("Inter", 400, true)
 	if err != nil {
 		t.Fatal(err)
@@ -161,8 +160,8 @@ func TestSyntheticItalicOutline(t *testing.T) {
 				for _, hintSize := range []uint32{0, size * 64} {
 					var a, b Renderer
 					a.hint.fullStems, b.hint.fullStems = full, full
-					a.buildPathBold(up, up.glyph(ch), size/up.upem, 0, y0, bold, hintSize)
-					b.buildPathBold(it, it.glyph(ch), size/it.upem, 0, y0, bold, hintSize)
+					a.buildPathBold(up, up.glyph(ch), size/up.data().upem, 0, y0, bold, hintSize)
+					b.buildPathBold(it, it.glyph(ch), size/it.data().upem, 0, y0, bold, hintSize)
 					check("hinted", pathPoints(&a.path), pathPoints(&b.path))
 				}
 			}
@@ -247,7 +246,7 @@ func TestSyntheticItalicColorGlyphs(t *testing.T) {
 		it := f.oblique()
 		var id sfnt.GlyphID
 		var ch rune
-		for _, cr := range f.sf.Coverage() {
+		for _, cr := range f.data().sf.Coverage() {
 			for r := cr.Lo; r <= cr.Hi && ch == 0; r++ {
 				if g := f.glyph(r); f.isColorGlyph(g) {
 					id, ch = g, r
@@ -361,8 +360,7 @@ func TestItalicAxisIsUsed(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "f.ttf"), axis(c.tag, c.lo, c.def, c.hi), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		cat := &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{},
-			parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+		cat := &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{}}
 		fam := cat.all[0].Family
 		for _, weight := range []int{400, 700} {
 			up, err := cat.Family(fam, weight, false)

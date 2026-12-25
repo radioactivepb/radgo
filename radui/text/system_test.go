@@ -27,8 +27,7 @@ func testCatalog(t *testing.T, files ...string) *Catalog {
 			t.Fatal(err)
 		}
 	}
-	return &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{},
-		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	return &Catalog{all: sysfont.Scan(dir), opened: map[string]*Font{}}
 }
 
 // stem returns the right edge of the first box of U+65E5 in the test
@@ -110,11 +109,12 @@ func TestCJKVariableFallback(t *testing.T) {
 	if again[0] != bold[0] {
 		t.Error("DejaVu Sans opened once per weight")
 	}
-	if kr, err := c.open(filepath.Join(filepath.Dir(c.all[0].Path), "cjk-vf.ttc"), 1, 400); err != nil || kr.Family() != "Noto Sans CJK KR" {
-		t.Errorf("KR: %v, %v", kr, err)
+	kr, err := c.open(filepath.Join(filepath.Dir(c.all[0].Path), "cjk-vf.ttc"), 1, 400)
+	if err != nil || kr.Family() != "Noto Sans CJK KR" {
+		t.Fatalf("KR: %v, %v", kr, err)
 	}
-	if len(c.files) != 2 {
-		t.Errorf("%d files read, want 2", len(c.files))
+	if kr.def.data().file != regular.def.data().file {
+		t.Error("the fonts of a collection do not share the file")
 	}
 }
 
@@ -191,7 +191,7 @@ func TestWindowsFallbackFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	c := &Catalog{opened: map[string]*Font{}, parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	c := &Catalog{opened: map[string]*Font{}}
 	// In the order Windows' directory listing gives, not the wanted one.
 	installed := []string{"Khmer UI", "Lao UI", "Leelawadee UI", "Malgun Gothic", "Microsoft JhengHei UI", "Microsoft YaHei UI",
 		"Myanmar Text", "Nirmala UI", "Segoe UI", "Segoe UI Historic", "Segoe UI Symbol", "Yu Gothic UI"}

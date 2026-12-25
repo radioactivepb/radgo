@@ -70,7 +70,7 @@ func (m *measurer) more() bool {
 	k := 0.0
 	if m.last != nil && len(gs) > 0 && m.last.Font == gs[0].Font {
 		if kk := gs[0].Font.kern(m.last.r, gs[0].r, m.last.ID, gs[0].ID); kk != 0 {
-			k = float64(kk) * m.f.Size / gs[0].Font.upem
+			k = float64(kk) * m.f.Size / gs[0].Font.data().upem
 		}
 	}
 	base := m.x + k
@@ -89,7 +89,7 @@ func (m *measurer) more() bool {
 			if gi > 0 && gs[gi-1].Font == gs[gi].Font {
 				p := &gs[gi-1]
 				if kk := p.Font.kern(p.r, gs[gi].r, p.ID, gs[gi].ID); kk != 0 {
-					xe -= float64(kk) * m.f.Size / p.Font.upem
+					xe -= float64(kk) * m.f.Size / p.Font.data().upem
 				}
 			}
 		} else {

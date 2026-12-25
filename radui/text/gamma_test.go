@@ -120,8 +120,8 @@ func TestStemDarkening(t *testing.T) {
 	if w := dv.stemWidth(); math.Abs(w-184) > 2 {
 		t.Errorf("DejaVu stem %v units, want 184", w)
 	}
-	if w := inter.stemWidth(); w < 0.05*inter.upem || w > 0.12*inter.upem {
-		t.Errorf("Inter stem %v of %v units", w, inter.upem)
+	if w := inter.stemWidth(); w < 0.05*inter.data().upem || w > 0.12*inter.data().upem {
+		t.Errorf("Inter stem %v of %v units", w, inter.data().upem)
 	}
 	// The curve, at stems of 0.5, 1.2 and 3 px (DejaVu: ppem = w*2048/184).
 	for _, tc := range []struct{ px, want float64 }{{0.4, 0.4}, {0.75, 0.3375}, {1.2, 0.275}, {3, 0}} {

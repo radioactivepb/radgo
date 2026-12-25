@@ -75,7 +75,7 @@ func darkenAmount(f *Font, ppem float64) float64 {
 	if ppem >= darkenNone || ppem <= 0 {
 		return 0
 	}
-	w := f.stemWidth() / f.upem * ppem
+	w := f.stemWidth() / f.data().upem * ppem
 	c := darkenCurve
 	var d float64
 	switch {
@@ -107,22 +107,23 @@ func (f *Font) stemWidth() float64 {
 		return f.upright.stemWidth()
 	}
 	f.stemOnce.Do(func() {
-		f.stem = 0.08 * f.upem
-		y := float64(f.metrics.XHeight) / 2
+		d := f.data()
+		f.stem = 0.08 * d.upem
+		y := float64(d.metrics.XHeight) / 2
 		if y <= 0 {
-			y = float64(f.metrics.CapHeight) / 2
+			y = float64(d.metrics.CapHeight) / 2
 		}
 		if y <= 0 {
-			y = f.upem / 4
+			y = d.upem / 4
 		}
 		var o sfnt.Outline
 		for _, r := range []rune{'l', 'I'} {
 			id := f.glyph(r)
-			if id == 0 || f.sf.LoadGlyph(id, &o) != nil {
+			if id == 0 || d.sf.LoadGlyph(id, &o) != nil {
 				continue
 			}
 			if w, ok := crossingWidth(o.Segments, y); ok {
-				f.stem = min(max(w, 0.02*f.upem), 0.3*f.upem)
+				f.stem = min(max(w, 0.02*d.upem), 0.3*d.upem)
 				break
 			}
 		}

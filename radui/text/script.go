@@ -217,8 +217,7 @@ func (c *Catalog) hanFamily(kind string, weight int) string {
 		if !ok || strings.EqualFold(f.Family, lastFamily) {
 			return "", false
 		}
-		// Only the character map is read to pass over a font without the
-		// letters; opening it reads the whole file.
+		// A font without the letters is not opened.
 		if _, ok = sysfont.NewIndex([]sysfont.Font{f}, nil).MatchText(sc.letters, nil, weight, false); !ok {
 			return "", false
 		}
@@ -271,7 +270,7 @@ func madeFor(family string, families []string) bool {
 func hasScript(fonts []*Font, letters string) bool {
 	return slices.ContainsFunc(fonts, func(f *Font) bool {
 		for _, r := range letters {
-			if !f.Has(r) {
+			if !f.covers(r) {
 				return false
 			}
 		}
@@ -279,13 +278,32 @@ func hasScript(fonts []*Font, letters string) bool {
 	})
 }
 
+// covers is Has without reading the file.
+func (f *Font) covers(r rune) bool {
+	if f.loaded.Load() == nil {
+		return f.head.has(r)
+	}
+	return f.Has(r)
+}
+
 // tellsApart reports whether f has a glyph of its own for each of
 // letters. A last resort font, such as macOS's, has every character and
 // draws those of one script as the same box.
 func (f *Font) tellsApart(letters string) bool {
+	if f.loaded.Load() == nil && f.head != nil {
+		// Without reading the file, for the letters of a script.
+		i := slices.IndexFunc(fallbackScripts, func(s script) bool { return s.letters == letters })
+		if i >= 0 && i < 64 {
+			return f.head.apart&(1<<i) != 0
+		}
+	}
+	return tellsApart(f.Sfnt(), letters)
+}
+
+func tellsApart(sf *sfnt.Font, letters string) bool {
 	var seen []sfnt.GlyphID
 	for _, r := range letters {
-		g := f.Sfnt().GlyphIndex(r)
+		g := sf.GlyphIndex(r)
 		if g == 0 || slices.Contains(seen, g) {
 			return false
 		}

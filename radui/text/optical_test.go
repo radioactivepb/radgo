@@ -135,7 +135,7 @@ func TestSystemFontBySize(t *testing.T) {
 	for size, track := range map[float64]float64{4: 100, 6: 100, 9: 50, 12: 0, 12.5: -5, 13: -10, 40: -10} {
 		g := shape(size, fonts[0])
 		adv, _ := g.Font.Sfnt().GlyphAdvance(g.ID)
-		if want := (float64(adv) + track) * size / g.Font.upem; math.Abs(g.Advance-want) > 1e-9 {
+		if want := (float64(adv) + track) * size / g.Font.data().upem; math.Abs(g.Advance-want) > 1e-9 {
 			t.Errorf("size %v: advance %v, want %v", size, g.Advance, want)
 		}
 	}

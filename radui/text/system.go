@@ -3,7 +3,6 @@ package text
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -31,15 +30,22 @@ func SystemFonts(weight int) ([]*Font, error) {
 }
 
 // Catalog is one scan of the installed fonts. Loading several styles
-// from one Catalog scans the font directories once and parses each font
-// file once. A Catalog is for one goroutine at a time; the Fonts it
-// returns may be shared. It does not notice fonts installed later: scan
-// again.
+// from one Catalog scans the font directories once. A Catalog is for one
+// goroutine at a time; the Fonts it returns may be shared. It does not
+// notice fonts installed later: scan again.
+//
+// All Catalogs of a process, and so all of its themes, share the Fonts of
+// a file that has not changed, and a font file is in memory once. The first
+// Font of a list is read when it is loaded, a fallback when text first needs
+// a character of it: that takes a moment for a large one (10 ms for a
+// Chinese font of 20 MB in the disk cache). Files are not kept open, so fonts can be updated
+// and removed while an app runs: a Font that has read its file keeps what it
+// has, and a fallback whose file is gone before it was needed is passed
+// over. Fonts that nothing uses any more are given back to the garbage
+// collector, with their files.
 type Catalog struct {
 	all    []sysfont.Font
-	opened map[string]*Font            // by path#index; weights are its Instances
-	parsed map[string]*sfnt.Font       // by path#index
-	files  map[string]*sfnt.Collection // one read per file, shared by its fonts
+	opened map[string]*Font // by path#index; weights are its Instances
 
 	pingFang string // the file addPingFang took, "" for none
 
@@ -61,8 +67,7 @@ type Catalog struct {
 // below the baseline. Loaded with Family as the first font, it keeps its own
 // lines. No other font macOS downloaded is taken.
 func ScanFonts() *Catalog {
-	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{},
-		parsed: map[string]*sfnt.Font{}, files: map[string]*sfnt.Collection{}}
+	c := &Catalog{all: sysfont.Scan(), opened: map[string]*Font{}}
 	c.addPingFang(macAssetsDir)
 	return c
 }
@@ -99,7 +104,7 @@ func (c *Catalog) ui(weight int, italic bool) ([]*Font, error) {
 			}
 			// Its companions for other scripts, before the Georgian of
 			// Helvetica Neue. They are fallbacks, so never slanted.
-			rest, err := c.loadStyle([]string{".SF Georgian"}, weight, false,
+			rest, err := c.loadFonts([]string{".SF Georgian"}, weight, false, false,
 				".SF Armenian", ".SF Hebrew", ".SF Arabic", "Helvetica Neue")
 			if err != nil {
 				return []*Font{sf}, nil
@@ -118,7 +123,7 @@ func (f *Font) fits() bool { return f.draws("Aag0") }
 func (f *Font) draws(letters string) bool {
 	var o sfnt.Outline
 	for _, r := range letters {
-		if g := f.glyph(r); g == 0 || f.sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
+		if g := f.glyph(r); g == 0 || f.data().sf.LoadGlyph(g, &o) != nil || len(o.Segments) == 0 {
 			return false
 		}
 	}
@@ -138,7 +143,7 @@ func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error) 
 	if !ok {
 		return nil, fmt.Errorf("text: no font family %q", name)
 	}
-	if _, err := c.open(f.Path, f.Index, weight); err != nil {
+	if _, err := c.openNow(f.Path, f.Index, weight); err != nil {
 		return nil, fmt.Errorf("text: %w", err)
 	}
 	return c.loadStyle([]string{name}, weight, italic)
@@ -189,7 +194,7 @@ func (c *Catalog) monospace(fams []string, chosen string, weight int) ([]*Font, 
 	// The chosen font may be further down the list, where it lacks the
 	// locale's letters. It comes first, fixed-width or not.
 	// One that cannot be opened is as if none were chosen.
-	if _, err := c.open(own.Path, own.Index, weight); hasOwn && err == nil {
+	if _, err := c.openNow(own.Path, own.Index, weight); hasOwn && err == nil {
 		return c.loadStyle([]string{chosen}, weight, false, def.Family)
 	}
 	for _, fam := range fams {
@@ -200,36 +205,46 @@ func (c *Catalog) monospace(fams []string, chosen string, weight int) ([]*Font, 
 	return c.load(fams, weight)
 }
 
+// openDefault returns font i of the file at path, the default instance of
+// a variable one.
+func (c *Catalog) openDefault(path string, i int) (*Font, error) {
+	base := path + "#" + strconv.Itoa(i)
+	f := c.opened[base]
+	if f == nil {
+		var err error
+		if f, err = sharedFont(fontKey{path, i, systemSized(path), path == c.pingFang}); err != nil {
+			return nil, err
+		}
+		c.opened[base] = f
+	}
+	if d := f.loaded.Load(); d != nil && d.err != nil {
+		return nil, d.err
+	}
+	return f, nil
+}
+
+// openNow is open for a font that is not a mere fallback: it reads the
+// file, and returns its error if there is one.
+func (c *Catalog) openNow(path string, i, weight int) (*Font, error) {
+	f, err := c.open(path, i, weight)
+	if err == nil {
+		err = f.data().err
+	}
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
 // open returns font i of the file at path, at weight when it is a
 // variable font with a weight axis. Fonts of one collection share the
 // file's bytes (a CJK collection is tens of megabytes), and a font is
-// opened once per weight it is drawn at.
+// opened once per weight it is drawn at. The file may not have been read
+// (see shared.go).
 func (c *Catalog) open(path string, i, weight int) (*Font, error) {
-	base := path + "#" + strconv.Itoa(i)
-	sf := c.parsed[base]
-	if sf == nil {
-		col := c.files[path]
-		if col == nil {
-			b, err := os.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			if col, err = sfnt.ParseCollection(b); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
-			}
-			c.files[path] = col
-		}
-		var err error
-		if sf, err = col.Font(i); err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
-		}
-		c.parsed[base] = sf
-	}
-	f := c.opened[base]
-	if f == nil {
-		f = newFont(sf)
-		f.sized, f.pingFang = systemSized(path), path == c.pingFang
-		c.opened[base] = f
+	f, err := c.openDefault(path, i)
+	if err != nil {
+		return nil, err
 	}
 	// Every variable font with a wght axis is drawn at weight: radlib's
 	// Instance varies CFF2 and TrueType (gvar, HVAR, MVAR) alike
@@ -252,6 +267,13 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 // a font for each of fallbackScripts that none of these has, and
 // lastFamily.
 func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...string) ([]*Font, error) {
+	return c.loadFonts(primary, weight, italic, true, first...)
+}
+
+// loadFonts is loadStyle. read says to read the file of the first font, so
+// that one that cannot be drawn with is passed over; without it the fonts
+// are all fallbacks.
+func (c *Catalog) loadFonts(primary []string, weight int, italic, read bool, first ...string) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
 		return nil, errors.New("text: no fonts installed")
@@ -268,7 +290,11 @@ func (c *Catalog) loadStyle(primary []string, weight int, italic bool, first ...
 				return
 			}
 		}
-		fo, err := c.open(f.Path, f.Index, weight)
+		open := c.open
+		if read && len(out) == 0 {
+			open = c.openNow
+		}
+		fo, err := open(f.Path, f.Index, weight)
 		if err != nil || slices.Contains(out, fo) {
 			return
 		}

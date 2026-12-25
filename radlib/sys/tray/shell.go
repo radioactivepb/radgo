@@ -8,6 +8,7 @@ package tray
 import (
 	"image"
 	"strings"
+	"sync"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -30,8 +31,14 @@ type shellAPI interface {
 	namedIcon(name string) win32.HICON
 	destroyIcon(win32.HICON)
 	// popup shows the menu at the screen point x, y and returns the
-	// chosen entry's ID, 0 when dismissed.
+	// chosen entry's ID, 0 when dismissed. refresh and endMenu are only
+	// called while it runs, from its message loop.
 	popup(menu []shellEntry, x, y int32) uint32
+	// refresh changes the shown menu to these entries, which have its
+	// shape. Without repaint only IDs differ.
+	refresh(menu []shellEntry, repaint bool)
+	// endMenu closes the shown menu.
+	endMenu()
 }
 
 // shellEntry is one Win32 menu item to show.
@@ -43,8 +50,30 @@ type shellEntry struct {
 	sub   []shellEntry
 }
 
-// shellTray is the Windows backend's state. All of it is used on the
-// window's thread only.
+// menuBox holds the newest menu given to SetMenu until the window's
+// thread takes it.
+type menuBox struct {
+	mu   sync.Mutex
+	menu []*MenuItem
+	full bool
+}
+
+func (b *menuBox) put(menu []*MenuItem) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.menu, b.full = menu, true
+}
+
+func (b *menuBox) take() ([]*MenuItem, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	menu, full := b.menu, b.full
+	b.menu, b.full = nil, false
+	return menu, full
+}
+
+// shellTray is the Windows backend's state. All of it but pending is
+// used on the window's thread only.
 type shellTray struct {
 	api        shellAPI
 	hwnd       win32.HWND
@@ -61,6 +90,16 @@ type shellTray struct {
 	// nextID keeps counting across SetMenu, so an ID never names two
 	// items (#339).
 	nextID uint32
+
+	pending menuBox // any goroutine
+
+	// opening is true from OnMenu(true) until the popup returns, and up
+	// while the popup runs. shown, shownItems and shownParents are then
+	// the menu the user sees, which SetMenu may have left behind.
+	opening, up  bool
+	shown        []shellEntry
+	shownItems   map[uint32]*MenuItem
+	shownParents map[uint32][]*MenuItem
 }
 
 func (t *shellTray) tip() string {
@@ -149,6 +188,9 @@ func (t *shellTray) remove() {
 		return
 	}
 	t.closed = true
+	if t.up {
+		t.api.endMenu()
+	}
 	if t.added {
 		_ = t.api.notifyIcon(win32.NIM_DELETE, t.nid(0))
 		t.added = false
@@ -167,6 +209,58 @@ func (t *shellTray) setMenu(items []*MenuItem) {
 	t.parents = map[uint32][]*MenuItem{}
 	t.ids = map[*MenuItem]uint32{}
 	t.o.Menu = t.number(items)
+	if !t.up || t.closed {
+		return
+	}
+	// The menu shows. One of the same shape changes it where it is;
+	// another one waits, and a click stays with what the user sees (#390).
+	m := t.entries(t.o.Menu)
+	if !sameShape(t.shown, m) {
+		return
+	}
+	t.api.refresh(m, !sameLooks(t.shown, m))
+	t.shown, t.shownItems, t.shownParents = m, t.items, t.parents
+}
+
+// applyPending takes the menu SetMenu left, if there is one.
+func (t *shellTray) applyPending() {
+	if items, ok := t.pending.take(); ok {
+		t.setMenu(items)
+	}
+}
+
+// closeMenu closes the menu if it shows.
+func (t *shellTray) closeMenu() {
+	if t.up {
+		t.api.endMenu()
+	}
+}
+
+// sameShape reports whether a shown menu of the entries a can be changed
+// into b: the same number of entries at every level, each at its
+// position the same kind (separator, submenu or plain item).
+func sameShape(a, b []shellEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	const kind = win32.MF_SEPARATOR | win32.MF_POPUP
+	for i := range a {
+		if a[i].flags&kind != b[i].flags&kind || !sameShape(a[i].sub, b[i].sub) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameLooks reports whether two menus of the same shape look alike:
+// only their IDs may differ.
+func sameLooks(a, b []shellEntry) bool {
+	for i := range a {
+		if a[i].label != b[i].label || a[i].flags != b[i].flags || a[i].radio != b[i].radio || !sameLooks(a[i].sub, b[i].sub) {
+			return false
+		}
+	}
+	return true
 }
 
 // number gives every item of the copied tree a new ID.
@@ -301,16 +395,41 @@ func (t *shellTray) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 }
 
 func (t *shellTray) showMenu(x, y int32) {
-	m := t.entries(t.o.Menu)
-	if len(m) == 0 {
+	// One menu at a time: the icon can be clicked again while the menu
+	// shows, or while OnMenu runs a message loop of its own.
+	if t.opening || len(t.entries(t.o.Menu)) == 0 {
 		return
 	}
-	// SetMenu can run while the menu shows, in the popup's message loop.
-	// It makes new maps, and the choice is one of these.
-	items, parents := t.items, t.parents
-	id := t.api.popup(m, x, y)
+	t.opening = true
+	t.onMenu(true)
+	// A SetMenu made in OnMenu(true) is in the menu that opens.
+	t.applyPending()
+	var id uint32
+	var items map[uint32]*MenuItem
+	var parents map[uint32][]*MenuItem
+	if m := t.entries(t.o.Menu); len(m) > 0 && !t.closed {
+		t.shown, t.shownItems, t.shownParents = m, t.items, t.parents
+		t.up = true
+		id = t.api.popup(m, x, y)
+		t.up = false
+		// SetMenu can run while the menu shows, in the popup's message
+		// loop. It makes new maps, and the choice is one of those shown.
+		items, parents = t.shownItems, t.shownParents
+		t.shown, t.shownItems, t.shownParents = nil, nil, nil
+	}
+	t.opening = false
+	if t.closed {
+		return
+	}
+	t.onMenu(false)
 	if id != 0 && !t.closed {
 		click(items[id], parents[id])
+	}
+}
+
+func (t *shellTray) onMenu(open bool) {
+	if t.o.OnMenu != nil {
+		t.o.OnMenu(open)
 	}
 }
 

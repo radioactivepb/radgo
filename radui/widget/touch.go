@@ -534,20 +534,7 @@ func (t *TabBar) touchDrags(p gfx.Point) (x, y bool) {
 // a scroll bar.
 func touchDrags(w Widget, p gfx.Point) (x, y bool) {
 	for ; w != nil; w = w.WidgetBase().parent {
-		var s *scrollState
-		switch v := w.(type) {
-		case *ScrollView:
-			s = &v.s
-		case *List:
-			s = &v.s
-		case *GridView:
-			s = &v.s
-		case *TextArea:
-			s = &v.s
-		case *CodeEditor:
-			s = &v.s
-		}
-		if s != nil && s.onThumb(w.WidgetBase().ToLocal(p)) {
+		if onThumb(w, p) {
 			return true, true
 		}
 		if d, ok := w.(touchDragger); ok && !w.WidgetBase().Disabled() {
@@ -556,6 +543,25 @@ func touchDrags(w Widget, p gfx.Point) (x, y bool) {
 		}
 	}
 	return x, y
+}
+
+// onThumb reports whether p (window coordinates) is on the thumb of a
+// scroll bar of w.
+func onThumb(w Widget, p gfx.Point) bool {
+	var s *scrollState
+	switch v := w.(type) {
+	case *ScrollView:
+		s = &v.s
+	case *List:
+		s = &v.s
+	case *GridView:
+		s = &v.s
+	case *TextArea:
+		s = &v.s
+	case *CodeEditor:
+		s = &v.s
+	}
+	return s != nil && s.onThumb(w.WidgetBase().ToLocal(p))
 }
 
 func (s *scrollState) onThumb(p gfx.Point) bool {
@@ -657,11 +663,46 @@ func (r *Root) longPress(id int) {
 	if i < 0 || len(t.pts) != 1 || t.panning || t.claimed || !t.emu || t.primary != id {
 		return
 	}
+	if stillHolds(t.target, t.pts[i].start) {
+		return // it stays a press: a drag, or a repeat, may follow
+	}
 	r.claimTouch()
 	t.held = true
 	p := t.pts[i].pos
 	r.button(p, window.ButtonRight, true)
 	r.button(p, window.ButtonRight, false)
+}
+
+// stillHolder is implemented by the widgets a finger rests on before it
+// drags, or to repeat: holding still there is no right click.
+type stillHolder interface{ holdsStill(p gfx.Point) bool }
+
+func (*Slider) holdsStill(gfx.Point) bool      { return true }
+func (*colorSlider) holdsStill(gfx.Point) bool { return true }
+func (*colorPlane) holdsStill(gfx.Point) bool  { return true }
+func (*splitHandle) holdsStill(gfx.Point) bool { return true }
+func (*paneHandle) holdsStill(gfx.Point) bool  { return true }
+
+func (s *SeekBar) holdsStill(p gfx.Point) bool { x, _ := s.touchDrags(p); return x }
+func (s *SpinBox) holdsStill(p gfx.Point) bool { return s.arrowAt(p) != 0 }
+
+// stillHolds reports whether a finger held still at p (window
+// coordinates), on w, is left to be a press: on a scroll bar's thumb, or
+// on such a control with no context menu of the application's.
+func stillHolds(w Widget, p gfx.Point) bool {
+	holds := false
+	for ; w != nil; w = w.WidgetBase().parent {
+		if onThumb(w, p) {
+			return true
+		}
+		if h, ok := w.(stillHolder); ok && !w.WidgetBase().Disabled() {
+			holds = holds || h.holdsStill(w.WidgetBase().ToLocal(p))
+		}
+		if w.WidgetBase().ContextMenu != nil {
+			return false
+		}
+	}
+	return holds
 }
 
 // touchForget drops references to w, which is leaving the tree.

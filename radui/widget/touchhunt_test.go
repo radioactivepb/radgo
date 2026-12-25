@@ -306,3 +306,83 @@ func TestTouchDragKeptByControl(t *testing.T) {
 		}
 	})
 }
+
+// A finger may rest on a slider, a divider or a scroll bar before it
+// drags, and on a spin arrow to repeat: that is no long press. A context
+// menu of the control's own still opens.
+func TestTouchRestOnControl(t *testing.T) {
+	rest := func(t *testing.T, w Widget) (*Root, *fingers, func(d time.Duration)) {
+		r, _ := newTestRoot(t, 300, 300, w)
+		now := time.Now()
+		r.clock = func() time.Time { return now }
+		return r, &fingers{r: r}, func(d time.Duration) {
+			now = now.Add(d)
+			r.runTimers(now)
+		}
+	}
+	t.Run("slider", func(t *testing.T) {
+		s := NewSlider(0, 100, 0, nil)
+		_, f, wait := rest(t, Column(s))
+		x, y := pointIn(s, 0.03, 0.5)
+		f.down_(1, x, y)
+		wait(time.Second)
+		f.move(1, x+150, y)
+		f.up(1, x+150, y)
+		if s.Value() < 40 {
+			t.Errorf("value %v after resting and dragging", s.Value())
+		}
+	})
+	t.Run("divider", func(t *testing.T) {
+		s := NewSplitView(Horizontal, NewLabel("a"), NewLabel("b"))
+		r, f, wait := rest(t, s)
+		x, y := pointIn(s.handle, 0.5, 0.5)
+		was := s.handle.WindowRect().X
+		f.down_(1, x, y)
+		wait(time.Second)
+		f.move(1, x+60, y)
+		f.up(1, x+60, y)
+		r.Layout()
+		if now := s.handle.WindowRect().X; now < was+40 {
+			t.Errorf("divider %v to %v after resting and dragging", was, now)
+		}
+	})
+	t.Run("scroll thumb", func(t *testing.T) {
+		l := NewList(100, func(i int) string { return fmt.Sprint("row ", i) })
+		l.ContextMenu = func() []*MenuItem { return []*MenuItem{{Label: "Copy"}} }
+		r, f, wait := rest(t, l)
+		_, th, _ := l.s.thumb(1)
+		x, y := th.X+th.W/2, th.Y+th.H/2
+		f.down_(1, x, y)
+		wait(time.Second)
+		f.move(1, x, y+80)
+		f.up(1, x, y+80)
+		if len(r.layers) != 0 || l.s.off.Y < 500 {
+			t.Errorf("%d menus, scrolled to %v", len(r.layers), l.s.off.Y)
+		}
+	})
+	t.Run("spin arrow", func(t *testing.T) {
+		s := NewSpinBox(0, 100, 0, 1, nil)
+		_, f, wait := rest(t, Column(s))
+		x, y := s.WindowRect().X+s.WindowRect().W-10, s.WindowRect().Y+6
+		f.down_(1, x, y)
+		for range 20 {
+			wait(100 * time.Millisecond)
+		}
+		f.up(1, x, y)
+		if s.Value() < 5 {
+			t.Errorf("held 2 s on the arrow: value %v", s.Value())
+		}
+	})
+	t.Run("slider with a menu", func(t *testing.T) {
+		s := NewSlider(0, 100, 0, nil)
+		s.ContextMenu = func() []*MenuItem { return []*MenuItem{{Label: "Reset"}} }
+		r, f, wait := rest(t, Column(s))
+		x, y := pointIn(s, 0.5, 0.5)
+		f.down_(1, x, y)
+		wait(time.Second)
+		f.up(1, x, y)
+		if len(r.layers) != 1 {
+			t.Errorf("%d menus after a long press", len(r.layers))
+		}
+	})
+}

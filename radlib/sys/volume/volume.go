@@ -47,12 +47,20 @@
 //
 // # Status
 //
-// Experimental: the Linux list, free space and change notifications are
-// tested against the running kernel, including a tmpfs mounted in a
-// private user and mount namespace where the kernel allows that; Mount,
-// Unmount and Eject are tested only against a fake UDisks2 on a private
-// bus, not the real service. The macOS and Windows code compiles but has
-// never run on those systems. Other systems return ErrUnsupported.
+// Experimental. On Linux (kernel 6.18, in a virtual machine) the list,
+// free space and Containing were compared with findmnt and df, and Watch
+// was run over mounts, remounts and unmounts of tmpfs, ramfs, ext4 and
+// bind mounts in a private namespace. Mount, Unmount and Eject were run
+// against UDisks2 2.10.1 and polkit 124 on a private bus, on ext4 loop
+// devices: mounted and not mounted, busy and forced, several partitions
+// on one drive, a user who is not allowed. Without udevd there, UDisks2
+// was told about the devices by hand and took about 20 seconds for each
+// change. No physical drive was used, so ejecting a medium and powering
+// a drive off have only met a fake, as have encrypted volumes. Labels
+// were checked with links named as udev names them, the removable flag by
+// setting it on a loop device. The macOS and Windows code compiles but
+// has never run on those systems, which is what keeps the package
+// Experimental. Other systems return ErrUnsupported.
 package volume
 
 import (
@@ -86,7 +94,8 @@ type Volume struct {
 	// ReadOnly is true when the file system is mounted read-only.
 	ReadOnly bool
 	// Removable is true for media and drives the user can take away:
-	// USB drives, memory cards in a removable reader, optical discs.
+	// USB drives, memory cards in a removable reader, optical discs, and
+	// what is built on them (an unlocked encrypted partition).
 	Removable bool
 	// Network is true for file systems on another machine (NFS, SMB,
 	// SSHFS and the like).
@@ -275,9 +284,9 @@ func under(p, mp string, fold bool) bool {
 }
 
 // Mount mounts the file system on device (a block device such as
-// "/dev/sdb1", as Volume.Device or the system's device list names it)
-// the way the desktop mounts removable media, and returns its mount
-// point (on most systems under /run/media/<user>). A file system that is
+// "/dev/sdb1", as Volume.Device or the system's device list names it,
+// or a link to one) the way the desktop mounts removable media, and returns its mount
+// point (under /run/media/<user> or /media/<user>). A file system that is
 // already mounted is not mounted again: its mount point is returned.
 // opt may be nil. Mount returns ErrNotFound, ErrNotAuthorized, or
 // ErrUnsupported on systems other than Linux or without UDisks2.

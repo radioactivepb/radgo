@@ -350,3 +350,35 @@ func TestForgeRedirectErrorText(t *testing.T) {
 		s.Close()
 	}
 }
+
+// A tag with a suffix is a pre-release to Compare. It is offered, as with
+// an Updater, to a running version that has a suffix itself.
+func TestForgeSuffixedTags(t *testing.T) {
+	for _, c := range []struct {
+		running, tag string
+		offered      bool
+	}{
+		{"3.0.17-radon.1", "v3.0.17-radon.2", true},
+		{"3.0.17-radon.1", "v3.0.18-radon.1", true},
+		{"3.0.17-radon.1", "v3.0.18", true},
+		{"3.0.17-radon.2", "v3.0.17-radon.2", false},
+		{"3.0.17-radon.2", "v3.0.17-radon.1", false},
+		{"0.4.0-2", "v0.4.0-10", true},
+		{"0.4.0", "v0.4.0-2", false}, // before 0.4.0
+		{"0.4.0", "v0.5.0-1", false}, // a pre-release of 0.5.0
+		{"1.2.0-7-g1a2b3c4", "v1.3.0-rc.1", false},
+	} {
+		f := forgeServer(t, 0, release(c.tag))
+		f.Version = c.running
+		rel, err := f.Check(context.Background())
+		if err != nil || (rel != nil) != c.offered {
+			t.Errorf("running %s, tag %s: got %v, %v; offered should be %v", c.running, c.tag, rel, err, c.offered)
+		}
+	}
+	// The server's own mark still counts.
+	f := forgeServer(t, 0, with(release("v3.0.17-radon.2"), "prerelease", true))
+	f.Version = "3.0.17-radon.1"
+	if rel, err := f.Check(context.Background()); rel != nil || err != nil {
+		t.Errorf("marked pre-release: %v, %v", rel, err)
+	}
+}

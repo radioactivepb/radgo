@@ -265,7 +265,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if Compare(m.Version, u.Version) <= 0 {
 		return nil, nil
 	}
-	if !u.Prerelease && u.heldBack(m.Version) {
+	if !u.Prerelease && heldBack(u.Version, m.Version) {
 		return nil, nil
 	}
 	goos, goarch := u.OS, u.Arch
@@ -296,9 +296,10 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 }
 
 // heldBack reports whether version is a pre-release that the running
-// version does not ask for.
-func (u *Updater) heldBack(version string) bool {
-	running, between := vercmp.Release(u.Version)
+// version, current, does not ask for. An Updater without Prerelease and a
+// Forge share the rule.
+func heldBack(current, version string) bool {
+	running, between := vercmp.Release(current)
 	if !strings.Contains(vercmp.Trim(version), "-") || strings.Contains(running, "-") {
 		return false
 	}

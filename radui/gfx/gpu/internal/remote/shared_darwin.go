@@ -50,7 +50,7 @@ func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
 	b.U32(t.id)
 	b.U64(token)
 	b.Int(w, h)
-	if _, err := d.callLocked(opShared, b); err != nil {
+	if err := d.callTexture(opShared, b, t); err != nil {
 		return nil, err
 	}
 	return t, nil

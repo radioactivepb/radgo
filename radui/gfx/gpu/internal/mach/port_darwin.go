@@ -244,6 +244,11 @@ func (p *Port) Send(r Right) (number uint64, err error) {
 		number: [2]uint32{uint32(n), uint32(n >> 32)},
 	}
 	if err := m.send(uint32(p.to), rightSize); err != nil {
+		if errors.Is(err, ErrTime) {
+			// The message came back, with rights of its own.
+			Right(m.remote).Drop()
+			Right(m.name).Drop()
+		}
 		return 0, err
 	}
 	p.last = n

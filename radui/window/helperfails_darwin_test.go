@@ -20,8 +20,8 @@ import (
 )
 
 // The process with the graphics driver is killed while the window rests, and
-// stands still while it draws (#509). The window goes on each time, and the
-// card comes back. It needs RADUI_E2E=1 and about 20 seconds.
+// stands still while it draws and is resized (#509). The window goes on each time, and the
+// card comes back. It needs RADUI_E2E=1 and about 30 seconds.
 func TestHelperFailsE2E(t *testing.T) {
 	needE2E(t)
 	if TestedRenderer == nil {
@@ -76,9 +76,15 @@ func helperFails(t *testing.T) {
 	var color [4]byte
 	// run handles events until the condition holds, and reports whether it
 	// did in time.
+	resize := false
 	run := func(limit time.Duration, animate bool, until func() bool) bool {
 		last, gap = time.Now(), 0
 		for end := time.Now().Add(limit); time.Now().Before(end); {
+			if resize { // each frame needs new pictures
+				if err := w.SetSize(400+frames%50, 300+frames%40); err != nil {
+					t.Error(err)
+				}
+			}
 			for range a.PollTimeout(4 * time.Millisecond) {
 			}
 			if (animate || w.NeedsFrame()) && !w.FramePending() {
@@ -140,25 +146,36 @@ func helperFails(t *testing.T) {
 	t.Logf("killed at rest: drawn anew after %v: %v", time.Since(begin).Round(time.Millisecond), w.RendererInfo().Err)
 	check("killed at rest")
 
-	if pid = back("after the kill"); pid == 0 {
-		return
+	after := "after the kill"
+	for _, when := range []string{"standing still", "standing still while resized"} {
+		if pid = back(after); pid == 0 {
+			return
+		}
+		after = "after " + when
+		if resize = when != "standing still"; resize {
+			run(300*time.Millisecond, true, never)
+		}
+		begin = time.Now()
+		_ = syscall.Kill(pid, syscall.SIGSTOP)
+		if !run(4*time.Second, true, cpu) {
+			t.Errorf("%s: the card still draws", when)
+		}
+		known := gap
+		run(2*time.Second, true, never)
+		resize = false
+		known = max(known, gap)
+		t.Logf("%s: the window stood for %v, then the CPU drew: %v", when, known.Round(time.Millisecond), w.RendererInfo().Err)
+		if known > 1500*time.Millisecond {
+			t.Errorf("%s: the window stood for %v", when, known)
+		}
+		run(300*time.Millisecond, true, never)
+		run(300*time.Millisecond, false, never)
+		check(when)
+		if !run(10*time.Second-time.Since(begin), true, func() bool { return !slices.Contains(helpers(t), pid) }) {
+			t.Errorf("%s: the helper is still there", when)
+		}
 	}
-	begin = time.Now()
-	_ = syscall.Kill(pid, syscall.SIGSTOP)
-	if !run(4*time.Second, true, cpu) {
-		t.Error("standing still: the card still draws")
-	}
-	known := gap
-	run(2*time.Second, true, never)
-	t.Logf("standing still: the window stood for %v, then the CPU drew: %v", max(known, gap).Round(time.Millisecond), w.RendererInfo().Err)
-	if known = max(known, gap); known > 1500*time.Millisecond {
-		t.Errorf("standing still: the window stood for %v", known)
-	}
-	check("standing still")
-	if !run(10*time.Second-time.Since(begin), true, func() bool { return !slices.Contains(helpers(t), pid) }) {
-		t.Error("standing still: the helper is still there")
-	}
-	back("after standing still")
+	back(after)
 	a.Close()
 	for end := time.Now().Add(5 * time.Second); len(helpers(t)) > 0; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {

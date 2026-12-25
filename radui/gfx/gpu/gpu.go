@@ -18,7 +18,8 @@
 // card on Linux and macOS; on Windows the CPU draws them.
 // [window.Window.RendererInfo] says which one draws and why. Setting the
 // environment variable RADUI_GPU to off, no, false or 0 turns the package
-// off.
+// off. On 64-bit Windows, RADUI_GPU=d3d12 draws with Direct3D 12, if the
+// card's driver has it. That is for trying it out: the pictures are the same.
 //
 // Two things that an app draws itself can differ. Text on a canvas that the
 // app declared opaque (window.Options without Translucent, and never made

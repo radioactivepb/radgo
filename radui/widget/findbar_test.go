@@ -342,7 +342,11 @@ func TestFindBarAreaFind(t *testing.T) {
 		for _, pat := range pats {
 			re := regexp.MustCompile(pat)
 			ms := refMatches(re, text)
-			for from := 0; from <= len(text); from += 1 + len(text)/60 {
+			step := 1 + len(text)/60
+			if smallRuns() {
+				step = 1 + len(text)/15
+			}
+			for from := 0; from <= len(text); from += step {
 				var want [2]int
 				ok := false
 				for _, m := range ms {

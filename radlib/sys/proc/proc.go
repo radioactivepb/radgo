@@ -47,7 +47,12 @@
 // Graceful means SIGTERM on Linux and macOS. On Windows, which has no
 // such signal, it means WM_CLOSE to each process's visible top-level
 // windows and, for a Group, CTRL_BREAK_EVENT to its console process
-// group; console programs started some other way only end when forced.
+// group. A console program that has a console window of its own (one in
+// the classic console host, not in Windows Terminal) gets WM_CLOSE on
+// that window from Stop and EndTree, which closes the console: Windows
+// then ends every program in it, also one that is not a descendant, such
+// as a program that attached itself to that console. End leaves console
+// windows alone. Console programs without a window only end when forced.
 // Forced means SIGKILL, or TerminateProcess and TerminateJobObject with
 // exit code 1.
 //
@@ -292,7 +297,10 @@ func WaitExit(ctx context.Context, pid int) error {
 //
 // On Windows only visible windows are asked, so a program that has none
 // showing, such as one in the notification area, is forced after grace;
-// ask it with sys/appctl.AskQuit first, which also lets it refuse.
+// ask it with sys/appctl.AskQuit first, which also lets it refuse. A
+// console program's own console window is such a window: closing it ends
+// every program in that console, also one outside the tree (see the
+// package doc).
 //
 // EndTree takes the process that has pid when it is called. A PID that
 // was noted earlier may be another program's by then: where that
@@ -599,6 +607,10 @@ func (g *Group) Wait(ctx context.Context) error {
 // unrelated group that later gets the same group ID is left alone. A
 // member's child started after the head exited is missed if its parent
 // has ended before Stop or Kill looks.
+//
+// On Windows a member's own console window is closed too, which ends
+// every program in that console, also one that is not a member (see the
+// package doc).
 func (g *Group) Stop(ctx context.Context, grace time.Duration) error {
 	if err := g.check(); err != nil {
 		return err

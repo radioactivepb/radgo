@@ -94,7 +94,6 @@ func TestLongFormatCodeCost(t *testing.T) {
 		{"commas", "0" + strings.Repeat(",", 1000), 1, 20000},
 		{"fraction digits of a second", "ss." + strings.Repeat("0", 1000), 1.5, 1000},
 		{"exponent digits", "0E+" + strings.Repeat("0", 1000), 1, 1000},
-		{"fraction", "# ?????/?????", 0.1234567, 200000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ampCost(t, 600, 3*time.Second, func() {
@@ -104,6 +103,22 @@ func TestLongFormatCodeCost(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A format of many digits asks for denominators up to 9999, which costs
+// about what 999 does. Trying each one would cost ten times as much. The
+// two are timed against each other, so a slow machine slows both.
+func TestLongFractionCost(t *testing.T) {
+	format := func(code string) func() {
+		return func() {
+			for range 2000 {
+				FormatNumber(0.1234567, code, false)
+			}
+		}
+	}
+	testutil.CheckRatio(t, 4, format("# ???/???"), format("# ?????/?????"))
+	// Two thousand cells stay within a few kilobytes each.
+	ampCost(t, 6, time.Minute, format("# ?????/?????"))
 }
 
 // Fractions are the closest ones with the digits of the format.

@@ -623,6 +623,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		s.input.Line = min(s.input.Line, oldLast)
 		pts = append(pts, &s.input)
 	}
+	if s.backTo.set {
+		s.backTo.at.Line = min(s.backTo.at.Line, oldLast)
+		pts = append(pts, &s.backTo.at)
+	}
 	if s.prompt.set {
 		s.prompt.at.Line = min(s.prompt.at.Line, oldLast)
 		pts = append(pts, &s.prompt.at)

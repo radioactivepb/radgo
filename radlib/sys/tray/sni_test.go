@@ -7,6 +7,9 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"reflect"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -344,4 +347,209 @@ func TestActivateWithoutActionFails(t *testing.T) {
 	if v, err := host.GetProperty(ctx, svc, itemPath, itemIface, "ItemIsMenu"); err != nil || v != true {
 		t.Errorf("ItemIsMenu = %v, %v", v, err)
 	}
+}
+
+// menuHost is a panel's side of a tray with a menu: the calls it makes
+// about the menu and what OnMenu was given.
+type menuHost struct {
+	t     *testing.T
+	tr    *Tray
+	bus   *dbus.Client
+	svc   string
+	calls chan bool
+}
+
+// newMenuHost starts a tray whose OnMenu reports to calls and then runs
+// onMenu, if set. An AboutToShow without "opened" counts as closed after
+// wait.
+func newMenuHost(t *testing.T, wait time.Duration, onMenu func(*Tray, bool)) *menuHost {
+	t.Helper()
+	old := openWait
+	openWait = testutil.Scale(wait)
+	t.Cleanup(func() { openWait = old })
+	startBus(t)
+	bus, reg := startWatcher(t)
+	h := &menuHost{t: t, bus: bus, calls: make(chan bool, 16)}
+	ready := make(chan *Tray, 1)
+	var err error
+	h.tr, err = New(context.Background(), &Options{ID: "x",
+		Menu: []*MenuItem{{Label: "Item"}, {Label: "Sub", Submenu: []*MenuItem{{Label: "Deep"}}}},
+		OnMenu: func(open bool) {
+			h.calls <- open
+			if onMenu != nil {
+				tr := <-ready
+				ready <- tr
+				onMenu(tr, open)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready <- h.tr
+	t.Cleanup(func() { h.tr.Close() })
+	h.svc = recv(t, reg)
+	return h
+}
+
+func (h *menuHost) call(method, sig string, args ...any) []any {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(5*time.Second))
+	defer cancel()
+	vs, err := h.bus.Call(ctx, h.svc, menuPath, menuIface, method, sig, args...)
+	if err != nil {
+		h.t.Fatal(method, ": ", err)
+	}
+	return vs
+}
+
+func (h *menuHost) aboutToShow(id int32) bool { return h.call("AboutToShow", "i", id)[0].(bool) }
+
+func (h *menuHost) event(id int32, what string) {
+	h.call("Event", "isvu", id, what, int32(0), uint32(0))
+}
+
+// ran checks the OnMenu calls made before the last call was answered.
+func (h *menuHost) ran(want ...bool) {
+	h.t.Helper()
+	var got []bool
+	for len(h.calls) > 0 {
+		got = append(got, <-h.calls)
+	}
+	if !slices.Equal(got, want) {
+		h.t.Errorf("OnMenu ran %v, want %v", got, want)
+	}
+}
+
+// quiet checks that OnMenu does not run for longer than the wait for
+// "opened".
+func (h *menuHost) quiet() {
+	h.t.Helper()
+	select {
+	case v := <-h.calls:
+		h.t.Errorf("OnMenu(%v) ran unasked", v)
+	case <-time.After(openWait * 3 / 2):
+	}
+}
+
+// KDE Plasma calls AboutToShow as the menu opens and sends "opened" right
+// after.
+func TestOnMenuPlasma(t *testing.T) {
+	h := newMenuHost(t, 200*time.Millisecond, nil)
+	for range 2 {
+		if h.aboutToShow(0) {
+			t.Error("AboutToShow: true for an unchanged menu")
+		}
+		h.ran(true) // before the answer
+		h.event(0, "opened")
+		h.quiet()
+		h.event(0, "closed")
+		h.ran(false)
+		h.event(0, "closed")
+		h.ran()
+	}
+}
+
+// GNOME sends "opened" and then calls AboutToShow.
+func TestOnMenuGNOME(t *testing.T) {
+	h := newMenuHost(t, 200*time.Millisecond, nil)
+	h.event(0, "opened")
+	h.ran(true)
+	h.aboutToShow(0)
+	h.ran()
+	h.quiet()
+	h.event(0, "closed")
+	h.ran(false)
+}
+
+// GNOME also calls AboutToShow as it loads the menu, with nothing opened.
+func TestOnMenuAboutToShowAlone(t *testing.T) {
+	h := newMenuHost(t, 50*time.Millisecond, nil)
+	for range 2 {
+		h.aboutToShow(0)
+		h.ran(true)
+		if recv(t, h.calls) {
+			t.Fatal("OnMenu(true) twice")
+		}
+		h.quiet()
+	}
+}
+
+// The answer to AboutToShow says whether OnMenu changed the menu.
+func TestOnMenuChanges(t *testing.T) {
+	var n atomic.Int32
+	h := newMenuHost(t, 5*time.Second, func(tr *Tray, open bool) {
+		if open && n.Add(1) != 3 {
+			tr.SetMenu([]*MenuItem{{Label: "Fresh"}})
+		}
+	})
+	if !h.aboutToShow(0) {
+		t.Error("AboutToShow: false after SetMenu in OnMenu")
+	}
+	layout := h.call("GetLayout", "iias", int32(0), int32(-1), []string{})[1].([]any)
+	if got := layout[2].([]any)[0].([]any)[1].(map[string]any)["label"]; got != "Fresh" {
+		t.Errorf("label %v", got)
+	}
+	if h.aboutToShow(0) {
+		t.Error("AboutToShow: true with the menu open already")
+	}
+	h.call("EventGroup", "a(isvu)", []any{[]any{int32(0), "closed", dbus.Variant{Sig: "i", Value: int32(0)}, uint32(0)}})
+	h.ran(true, false)
+
+	vs := h.call("AboutToShowGroup", "ai", []any{int32(2), int32(0)})
+	if !reflect.DeepEqual(vs[0], []any{int32(0)}) || len(vs[1].([]any)) != 0 {
+		t.Errorf("AboutToShowGroup after a change: %v", vs)
+	}
+	h.event(0, "closed")
+	h.ran(true, false)
+
+	vs = h.call("AboutToShowGroup", "ai", []any{int32(0)})
+	if len(vs[0].([]any)) != 0 {
+		t.Errorf("AboutToShowGroup without a change: %v", vs)
+	}
+	h.call("EventGroup", "a(isvu)", []any{
+		[]any{int32(0), "closed", dbus.Variant{Sig: "i", Value: int32(0)}, uint32(0)},
+		[]any{int32(0), "opened", dbus.Variant{Sig: "i", Value: int32(0)}, uint32(0)},
+	})
+	h.ran(true, false, true)
+}
+
+// Submenus open and close without OnMenu.
+func TestOnMenuSubmenus(t *testing.T) {
+	h := newMenuHost(t, 50*time.Millisecond, nil)
+	h.aboutToShow(2)
+	h.event(2, "opened")
+	h.event(2, "closed")
+	h.call("AboutToShowGroup", "ai", []any{int32(2)})
+	h.ran()
+	h.event(0, "opened")
+	h.event(2, "closed")
+	h.ran(true)
+	h.quiet()
+}
+
+// Close ends the wait for "opened", also from OnMenu itself.
+func TestOnMenuClose(t *testing.T) {
+	h := newMenuHost(t, 200*time.Millisecond, nil)
+	h.aboutToShow(0)
+	h.ran(true)
+	h.tr.Close()
+	h.quiet()
+
+	closed := make(chan struct{}, 2)
+	h = newMenuHost(t, 200*time.Millisecond, func(tr *Tray, open bool) {
+		tr.Close()
+		closed <- struct{}{}
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(5*time.Second))
+	defer cancel()
+	// The answer is lost with the connection.
+	h.bus.CallNoReply(h.svc, menuPath, menuIface, "AboutToShow", "i", int32(0))
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("Close in OnMenu hangs")
+	}
+	h.ran(true)
+	h.quiet()
 }

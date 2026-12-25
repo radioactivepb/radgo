@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,6 +32,10 @@ const (
 // watcher when its context has no deadline.
 const defaultSetupTimeout = 5 * time.Second
 
+// openWait is how long after an AboutToShow the "opened" event may take
+// before the menu counts as never opened. Tests shorten it.
+var openWait = time.Second
+
 var instances atomic.Uint32
 
 // Tray is an item in the system tray. Its methods may be called from any
@@ -49,6 +54,16 @@ type Tray struct {
 	nextID   int32 // last menu item id given out; never reset, see buildMenu
 	root     *node
 	old      replaced[int32, *node] // the items of earlier menus, for click
+	closed   bool
+	// menuWait runs from an AboutToShow until "opened" comes, and
+	// menuWaits numbers these waits.
+	menuWait  *time.Timer
+	menuWaits uint64
+
+	// menuMu is held while OnMenu runs, so that its calls take turns.
+	// It is not mu: OnMenu calls SetMenu.
+	menuMu   sync.Mutex
+	menuOpen bool // what OnMenu was last given
 }
 
 // node is the tray's copy of a menu item.
@@ -132,6 +147,10 @@ func (t *Tray) register(ctx context.Context) error {
 
 // Close removes the item from the tray.
 func (t *Tray) Close() error {
+	t.mu.Lock()
+	t.closed = true
+	t.stopMenuWait()
+	t.mu.Unlock()
 	if t.stopObs != nil {
 		t.stopObs()
 	}
@@ -305,7 +324,8 @@ func (t *Tray) SetStatus(s Status) {
 	t.emit("NewStatus", st)
 }
 
-// SetMenu replaces the menu.
+// SetMenu replaces the menu. KDE Plasma and GNOME show the new menu
+// even while it is open (see "An open menu" in the package doc).
 func (t *Tray) SetMenu(items []*MenuItem) {
 	t.mu.Lock()
 	t.o.Menu = items
@@ -313,6 +333,87 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 	rev := t.revision
 	t.mu.Unlock()
 	t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
+}
+
+// CloseMenu does nothing on Linux and the BSDs: a program cannot ask a
+// panel to close a menu.
+//
+// Experimental: new in 0.6.
+func (*Tray) CloseMenu() {}
+
+// menuEvent takes what the host says about the root menu: "AboutToShow",
+// or the events "opened" and "closed". It runs OnMenu when that opens or
+// closes the menu, and reports whether the menu changed while it ran.
+//
+// KDE Plasma calls AboutToShow as the menu opens and sends "opened" right
+// after. GNOME's AppIndicator extension sends "opened" first, and also
+// calls AboutToShow once as it loads the menu, with nothing opened: so an
+// AboutToShow that no "opened" follows counts as closed after openWait.
+func (t *Tray) menuEvent(what string) (changed bool) {
+	if t.o.OnMenu == nil {
+		return false
+	}
+	t.menuMu.Lock()
+	defer t.menuMu.Unlock()
+	t.mu.Lock()
+	rev := t.revision
+	if what != "AboutToShow" {
+		t.stopMenuWait()
+	}
+	t.mu.Unlock()
+	open := what != "closed"
+	if !t.setMenuOpen(open) {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if what == "AboutToShow" && !t.closed {
+		// The wait starts once OnMenu has returned: an "opened" that is
+		// already on its way is read after this call's answer.
+		t.menuWaits++
+		n := t.menuWaits
+		t.menuWait = time.AfterFunc(openWait, func() { t.menuNotOpened(n) })
+	}
+	return t.revision != rev
+}
+
+// menuNotOpened ends an opening that no "opened" followed, when wait n
+// is over.
+func (t *Tray) menuNotOpened(n uint64) {
+	t.menuMu.Lock()
+	defer t.menuMu.Unlock()
+	t.mu.Lock()
+	// Else "opened" or "closed" came, or Close.
+	current := t.menuWait != nil && t.menuWaits == n
+	if current {
+		t.menuWait = nil
+	}
+	t.mu.Unlock()
+	if current {
+		t.setMenuOpen(false)
+	}
+}
+
+// setMenuOpen runs OnMenu if open is news and the Tray is not closed,
+// and reports whether it did. menuMu is held, mu is not.
+func (t *Tray) setMenuOpen(open bool) bool {
+	t.mu.Lock()
+	closed := t.closed
+	t.mu.Unlock()
+	if closed || t.menuOpen == open {
+		return false
+	}
+	t.menuOpen = open
+	t.o.OnMenu(open)
+	return true
+}
+
+// stopMenuWait ends the wait for "opened"; mu is held.
+func (t *Tray) stopMenuWait() {
+	if t.menuWait != nil {
+		t.menuWait.Stop()
+		t.menuWait = nil
+	}
 }
 
 // buildMenu copies items into nodes; t.mu is held (or t is new). Ids
@@ -490,6 +591,10 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				if ev == "clicked" {
 					return nil, t.click(id)
 				}
+				// Other ids are submenus, which OnMenu does not tell of.
+				if id == 0 && (ev == "opened" || ev == "closed") {
+					t.menuEvent(ev)
+				}
 				return nil, nil
 			}},
 			"EventGroup": {In: "a(isvu)", Out: "ai", Call: func(_ *dbus.Message, a []any) ([]any, error) {
@@ -497,19 +602,28 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				for _, e := range a[0].([]any) {
 					f := e.([]any)
 					id, ev := f[0].(int32), f[1].(string)
-					if ev == "clicked" {
+					switch {
+					case ev == "clicked":
 						if t.click(id) != nil {
 							bad = append(bad, id)
 						}
+					case id == 0 && (ev == "opened" || ev == "closed"):
+						t.menuEvent(ev)
 					}
 				}
 				return []any{bad}, nil
 			}},
-			"AboutToShow": {In: "i", Out: "b", Call: func(*dbus.Message, []any) ([]any, error) {
-				return []any{false}, nil
+			// The answer is true when the host must fetch the layout again:
+			// OnMenu changed the menu as it opened.
+			"AboutToShow": {In: "i", Out: "b", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				return []any{a[0].(int32) == 0 && t.menuEvent("AboutToShow")}, nil
 			}},
-			"AboutToShowGroup": {In: "ai", Out: "aiai", Call: func(*dbus.Message, []any) ([]any, error) {
-				return []any{[]any{}, []any{}}, nil
+			"AboutToShowGroup": {In: "ai", Out: "aiai", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				updated := []any{}
+				if slices.Contains(a[0].([]any), any(int32(0))) && t.menuEvent("AboutToShow") {
+					updated = append(updated, int32(0))
+				}
+				return []any{updated, []any{}}, nil
 			}},
 		},
 		Signals: map[string]string{

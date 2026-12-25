@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -34,13 +35,15 @@ type ServerMetadata struct {
 	Raw map[string]json.RawMessage `json:"-"`
 }
 
-// Config returns a client Config for this server.
+// Config returns a client Config for this server, with RequireIssuer set
+// when AuthorizationResponseIssParameterSupported is.
 func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config {
 	return &Config{
 		ClientID: clientID, ClientSecret: clientSecret, RedirectURL: redirectURL, Scopes: scopes,
 		Issuer: m.Issuer, AuthURL: m.AuthorizationEndpoint, TokenURL: m.TokenEndpoint,
 		DeviceAuthURL: m.DeviceAuthorizationEndpoint, RevokeURL: m.RevocationEndpoint,
 		IntrospectURL: m.IntrospectionEndpoint,
+		RequireIssuer: m.AuthorizationResponseIssParameterSupported,
 	}
 }
 
@@ -128,6 +131,9 @@ func fetchMetadata(ctx context.Context, client *http.Client, u string) (*ServerM
 	return m, nil
 }
 
+// isLoopbackHost reports whether h is "localhost" or a loopback IP address:
+// the hosts net/http never sends through a proxy.
 func isLoopbackHost(h string) bool {
-	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	ip := net.ParseIP(h)
+	return strings.EqualFold(h, "localhost") || ip != nil && ip.IsLoopback()
 }

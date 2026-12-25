@@ -641,16 +641,32 @@ func TestTableSchemaChanges(t *testing.T) {
 		t.Fatalf("rebuilt unique index: %v", err)
 	}
 
-	// Dropping indexes removes their entries.
+	// A unique index does not go without a migration: this may be an older
+	// version of the program.
 	s4 := tableUserSchema()
 	s4.Indexes = nil
+	before = tableDump(t, db)
+	for _, old := range []table.Schema[tableUser]{s, s2, s4} {
+		if _, err := table.New(db, old); !errors.Is(err, table.ErrNewerSchema) {
+			t.Fatalf("schema without the unique index: %v", err)
+		}
+	}
+	if tableDump(t, db) != before {
+		t.Fatal("the refused schemas changed the bucket")
+	}
+
+	// Dropping indexes removes their entries.
+	same := []table.Migration{func(data []byte) ([]byte, error) { return data, nil }}
+	s4.Migrations = same
 	c4 := tableNew(t, db, s4)
 	tableMustCheck(t, db, c4)
 	if got := tableDump(t, db); strings.Contains(got, `"i`) {
 		t.Fatalf("dropped index entries remain:\n%s", got)
 	}
 	// And all come back.
-	c5 := tableNew(t, db, tableUserSchema())
+	s5 := tableUserSchema()
+	s5.Migrations = same
+	c5 := tableNew(t, db, s5)
 	tableMustCheck(t, db, c5)
 	if got := strings.Join(tableIDs(t, db, c5, table.Query{Index: "tag"}), " "); got != "0 1" {
 		t.Fatalf("tag index after re-adding: %q", got)
@@ -659,16 +675,18 @@ func TestTableSchemaChanges(t *testing.T) {
 	// Read-only: an up-to-date collection opens, a stale one does not.
 	db.Close()
 	ro := tableOpenDB(t, path, &kv.Options{ReadOnly: true})
-	cr := tableNew(t, ro, tableUserSchema())
+	cr := tableNew(t, ro, s5)
 	if got := strings.Join(tableIDs(t, ro, cr, table.Query{Index: "email"}), " "); got != "0 1 2" {
 		t.Fatalf("read-only query: %q", got)
 	}
 	// A schema that lacks some stored indexes reads fine; one with a new
 	// index needs a write.
+	s.Migrations = same
 	if _, err := table.New(ro, s); err != nil {
 		t.Fatalf("subset schema on a read-only DB: %v", err)
 	}
 	s6 := tableUserSchema()
+	s6.Migrations = same
 	s6.Indexes = append(s6.Indexes, table.Index[tableUser]{Name: "new", Key: s6.Key})
 	if _, err := table.New(ro, s6); !errors.Is(err, kv.ErrReadOnly) {
 		t.Fatalf("stale schema on a read-only DB: %v", err)

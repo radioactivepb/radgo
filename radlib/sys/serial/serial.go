@@ -3,7 +3,6 @@ package serial
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"time"
@@ -113,8 +112,7 @@ var (
 	// every method of an open Port that talks to the system, once the
 	// device has gone, as when a USB adapter is unplugged. The port is not
 	// usable again, even if the device comes back: Close it and Open it
-	// anew. The one exception is Read on Linux and macOS, where a lost
-	// port is the end of the stream, io.EOF; see Read.
+	// anew. Read's error matches io.EOF as well on Linux and macOS.
 	//
 	// Open does not return it. An operation ended by Close gives
 	// os.ErrClosed instead, and a Write cut short by ResetOutputBuffer
@@ -129,6 +127,9 @@ var (
 	// hardware flow control and CTS held off, or a driver that never
 	// reports the queue empty. The bytes may still go out later; Drain
 	// can be called again.
+	//
+	// Experimental: Drain has no context, gives up after a second on Windows and
+	// never on Linux and macOS, where it also holds up Close.
 	ErrDrainStalled = errors.New("serial: drain stalled")
 )
 
@@ -243,12 +244,12 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 // the read timeout, returning 0 and ErrTimeout if none came, and returns
 // an error matching os.ErrClosed after Close.
 //
-// When the device goes away (a USB adapter unplugged), the platforms
-// differ. On Linux and macOS Read returns 0 and a bare io.EOF, not
-// wrapped, as io.Reader asks, so err == io.EOF holds; on macOS this has
-// been run on pseudo-terminals only, not with an adapter. On
-// Windows there is no end of file: the driver fails the pending read, and
-// Read returns an error matching ErrPortLost. Either way, Close the port
+// When the device goes away (a USB adapter unplugged), Read returns 0 and an
+// error matching ErrPortLost. It is never a bare io.EOF: a serial line has
+// no end, and io.ReadAll or io.Copy would take a cable pulled out for a
+// complete transfer. On Linux and macOS, where the system reports it as an
+// end of file, the error matches io.EOF too, with errors.Is; on macOS this
+// has been run on pseudo-terminals only, not with an adapter. Close the port
 // and Open it again.
 func (p *Port) Read(b []byte) (int, error) {
 	if len(b) == 0 {
@@ -260,7 +261,7 @@ func (p *Port) Read(b []byte) (int, error) {
 	p.rmu.Lock()
 	defer p.rmu.Unlock()
 	n, err := p.sys.read(b, d)
-	if err != nil && err != ErrTimeout && err != io.EOF {
+	if err != nil && err != ErrTimeout {
 		err = p.wrap(err)
 	}
 	return n, err
@@ -290,6 +291,9 @@ func (p *Port) Write(b []byte) (int, error) {
 // end it early: Drain retries the call when it is interrupted (EINTR).
 // After the device goes away the error matches ErrPortLost, as Write's
 // does.
+//
+// Experimental: Drain has no context, gives up after a second on Windows and
+// never on Linux and macOS, where it also holds up Close.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
 // ResetInputBuffer discards bytes received but not yet read. After the
@@ -335,7 +339,7 @@ func (p *Port) Close() error { return p.wrap(p.sys.close()) }
 
 // wrap adds the port's name to an error of the open port, and ErrPortLost
 // if the device has gone. Every method's error comes through here; only
-// Read's ErrTimeout and io.EOF do not.
+// Read's ErrTimeout does not.
 func (p *Port) wrap(err error) error {
 	if err == nil {
 		return nil

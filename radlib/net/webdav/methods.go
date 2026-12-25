@@ -511,6 +511,8 @@ type MkcolOptions struct {
 	Props []Prop
 	// Calendar sends MKCALENDAR (RFC 4791 section 5.3.1) instead of MKCOL,
 	// with Props in its body; leave DAV:resourcetype out.
+	//
+	// Experimental: it is there for net/webdav/caldav, which is Experimental.
 	Calendar bool
 	// Cond are preconditions, such as the token of a locked parent
 	// collection with its LockPath.

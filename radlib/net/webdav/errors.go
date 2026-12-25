@@ -58,6 +58,9 @@ var (
 	// ErrTruncated: the server marked a query or multiget of caldav or
 	// carddav as cut short (507 for the collection), so what came with the
 	// error is not everything.
+	//
+	// Experimental: only net/webdav/caldav and carddav return it, and they are
+	// Experimental.
 	ErrTruncated = errors.New("webdav: server returned only part of the result")
 	// ErrBadResponse: the server's answer could not be read: malformed
 	// XML, a missing or foreign href, a wrong Content-Range.

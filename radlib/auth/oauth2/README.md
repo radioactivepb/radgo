@@ -124,6 +124,8 @@ func ParseRedirect(u *url.URL, state, issuer string) (string, error)
 
 ParseRedirect checks an authorization redirect (the request to the redirect URI) and returns the code. It checks state, which must not be empty, reports an error response as \*Error, and, when issuer is not empty, checks the RFC 9207 "iss" parameter against it (a mix\-up attack defence). A redirect without "iss" is accepted, since many servers send none.
 
+Experimental: its arguments may move into an options struct, so that a missing "iss" can be refused (RFC 9207 section 2.4).
+
 <a name="S256Challenge"></a>
 ## func S256Challenge
 
@@ -409,6 +411,8 @@ func (c *Config) PasswordCredentials(ctx context.Context, username, password str
 ```
 
 PasswordCredentials uses the resource owner password grant. It is deprecated by OAuth 2.1 and only here for legacy servers.
+
+Experimental: it may be removed, as RFC 9700 section 2.4 says that this grant must not be used.
 
 <a name="Config.Refresh"></a>
 ### func (\*Config) Refresh

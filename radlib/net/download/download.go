@@ -443,7 +443,7 @@ func (j *job) takeOver() error {
 	if err != nil {
 		return retry.Permanent(fmt.Errorf("download: %w", err))
 	}
-	v, ok := readMeta(j.name+MetaSuffix, sourceOf(j.url))
+	v, ok := readMeta(j.name+MetaSuffix, j.url)
 	if fi.Size() == 0 || !ok || (v.length >= 0 && fi.Size() > v.length) {
 		return j.truncate()
 	}
@@ -636,6 +636,9 @@ func (j *job) saveValidator(resp *http.Response) error {
 		j.val.lastModified = ""
 	}
 	j.val.source = sourceOf(j.url)
+	if j.val.etag == "" {
+		j.val.query = queryOf(j.url)
+	}
 	if !j.val.ok() {
 		err := os.Remove(j.name + MetaSuffix)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -887,7 +890,7 @@ func (j *job) pickName(resp *http.Response) error {
 			return retry.Permanent(fmt.Errorf("download: %w", err))
 		}
 		if fi.Size() > 0 {
-			if v, ok := readMeta(p+MetaSuffix, sourceOf(j.url)); !ok || !v.matches(resp) {
+			if v, ok := readMeta(p+MetaSuffix, j.url); !ok || !v.matches(resp) {
 				f.Close()
 				continue
 			}

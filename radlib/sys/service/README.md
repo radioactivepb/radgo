@@ -105,7 +105,7 @@ Nothing is written at run time, macOS names the app in Login Items, and the serv
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for bundled services, whose names are marked Experimental.
+Experimental: no program uses it yet; how a reload reports a failure, how long a stop may take and what a unit can say may still change.
 
 End\-to\-end tests run against the real service manager on GitHub's Linux, macOS and Windows machines. Those of Windows User services and of sockets on macOS, both new in 0.6, have also passed on a real Windows 11 PC and Mac. A bundled service has not been registered from a signed app yet.
 

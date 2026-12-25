@@ -43,8 +43,8 @@
 // org.freedesktop.portal.Trash portal over the session bus instead,
 // passing the item opened by file descriptor. Anything but success from
 // the portal (no session bus, no portal, a refusal) gives ErrNoTrash. If
-// ctx ends during the portal call the error also satisfies errors.Is
-// with ctx.Err(), and the item may or may not have been moved. The
+// ctx ends first, the error matches ctx.Err() and not ErrNoTrash, and the
+// item may or may not have been moved. The
 // portal resolves the descriptor to the file it names, so it cannot trash
 // a symbolic link itself: Move returns ErrNoTrash for a link in a
 // sandbox. A Snap app (which may not pass O_PATH descriptors) can trash
@@ -106,12 +106,14 @@ var (
 // Move moves the file, folder or symbolic link at path to the system's
 // trash. A relative path is taken relative to the working directory. Move
 // never deletes: on any failure the item stays where it was and the error
-// says why. An item that does not exist gives an error matching
+// says why; only when ctx ends during the portal call of a sandbox may it
+// have been moved all the same. An item that does not exist gives an error matching
 // fs.ErrNotExist; a drive without a trash gives ErrNoTrash.
 //
 // ctx bounds the wait for another process: the portal call in a Flatpak
 // or Snap sandbox, which may start the portal service and so take a
-// while. Without a deadline in ctx that call gets a 2-minute limit. If
+// while. Without a deadline in ctx that call gets a 2-minute limit, after
+// which the error matches context.DeadlineExceeded. If
 // ctx is already done, Move returns its error and does nothing. The
 // local rename on Linux and the BSDs and the shell calls on Windows and
 // macOS cannot be interrupted once started, so ctx is checked before

@@ -182,15 +182,18 @@
 // and one result. A frame that breaks the rules (too large, empty, not a
 // JSON object, an unknown, repeated or differently spelled field, an
 // unknown kind, an unknown command, a second call
-// before the result, a call ID that does not increase) ends the session.
+// before the result, a call ID that does not increase) ends the session. Only
+// the helper's first frame may have fields that the caller does not know, as
+// a helper built with a later version of this package may send; one with
+// another protocol version makes Start fail with ErrVersion.
 // The helper exits when the channel closes, when the caller exits, after
 // Server.IdleTimeout without a call, and takes no new call after
 // Server.MaxLifetime. Nothing stays running and nothing is installed.
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: no program uses it yet, and the channel between app and
+// helper may still change.
 //
 // A security audit read the package in 0.7. On macOS a person has approved
 // and cancelled the real dialog. On Windows 11 a person has approved the

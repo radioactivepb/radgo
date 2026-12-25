@@ -85,6 +85,9 @@ func (c *Unlocked[K, V]) Add(key K, value V) bool {
 
 // AddTTL is like Add but the entry expires ttl after now; a ttl of zero or
 // less means it does not expire.
+//
+// Experimental: what a ttl of zero or less means may change, so that an
+// entry that has already expired is not kept for ever.
 func (c *Unlocked[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 	ok := c.add(key, value, max(ttl, 0))
 	c.flush()

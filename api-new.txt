@@ -9,7 +9,6 @@
 # its fields and methods.
 #
 # The lines are deleted at the release that ships the names.
-radlib/sys/objc: ID.Format
 radlib/sys/dirs: Unknown
 radui/widget: SnippetRange
 radlib/doc/docx: SectionBreak, BreakNextPage, BreakContinuous, BreakEvenPage, BreakOddPage, BreakNextColumn, TextBox.NoOutline
@@ -26,6 +25,7 @@ radlib/auth/oidc: -
 radlib/text/vt: -
 radlib/text/vt/keys: -
 radlib/sys/pty: -
-radlib/sys/elevate: -
 radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFooter
 radlib/sys/icontheme: -
+radlib/auth/oauth2: Config.AllowInsecureAuth, Config.RequireIssuer, ErrInsecureAuth, LoopbackOptions.RequireIssuer
+radlib/net/ftp: ErrInsecureAuth, Options.AllowInsecureAuth

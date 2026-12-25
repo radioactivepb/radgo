@@ -46,7 +46,7 @@ func TestFindPackage(t *testing.T) {
 		t.Error("a path was taken as a family name")
 	}
 
-	// Every folder of aliases belongs to an installed package.
+	// An installed package's aliases are those of its folder.
 	dirs, err := filepath.Glob(filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WindowsApps", "*_*"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,12 @@ func TestFindPackage(t *testing.T) {
 		}
 		family := filepath.Base(dir)
 		p, found, err := msix.FindPackage(family)
-		if err != nil || !found || p.Family != family || len(p.Aliases) != len(exes) {
+		// A folder can stay behind after its package was removed.
+		if err == nil && !found {
+			t.Logf("%s: not installed", family)
+			continue
+		}
+		if err != nil || p.Family != family || len(p.Aliases) != len(exes) {
 			t.Errorf("%s: %+v, %v, %v", family, p, found, err)
 		}
 		return

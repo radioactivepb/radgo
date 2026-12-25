@@ -29,12 +29,8 @@ func TestDecodeOptions(t *testing.T) {
 			}
 		}
 		_, md, err := DecodeOptions(w, &Options{MaxSize: 1000})
-		if !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrTooBig) || md != nil {
+		if !errors.Is(err, ErrTooLarge) || md != nil {
 			t.Errorf("%s over MaxSize: %v, %v", name, md, err)
-		}
-		// The deprecated form is the same call.
-		if got, _, err := DecodeMetadata(w, 0); err != nil || !bytes.Equal(got, want) {
-			t.Errorf("%s DecodeMetadata: %v", name, err)
 		}
 	}
 	if _, _, err := DecodeOptions([]byte("OTTO...."), nil); err != ErrFormat {

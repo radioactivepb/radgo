@@ -55,12 +55,6 @@ var ErrFormat = errors.New("gifanim: invalid GIF")
 // over the total budget of DecodeAll.
 var ErrTooLarge = errors.New("gifanim: image too large")
 
-// ErrTooBig is the old name of ErrTooLarge; both hold the same value, so
-// errors.Is matches either.
-//
-// Deprecated: use ErrTooLarge, the name the other image packages use.
-var ErrTooBig = ErrTooLarge
-
 // DefaultMaxPixels bounds the canvas and every frame. It applies when
 // Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as
 // NRGBA.

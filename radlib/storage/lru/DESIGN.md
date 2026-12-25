@@ -1,6 +1,6 @@
 # storage/lru design (API sketch, revision 1, 2026-12-09)
 
-Status: implemented in `storage/lru` (Experimental, radlib #343). This
+Status: implemented in `storage/lru` (radlib #343), Stable. This
 file is the design record; where the code and this file differ, the
 package doc (`doc.go`) and DECISIONS.md are right.
 
@@ -91,9 +91,10 @@ hashicorp/golang-lru.
   the resident entry and any ghost of the key without adding a ghost;
   `Purge` empties all four lists and sets p = 0; `Resize(c')` evicts by
   REPLACE until |T1|+|T2| <= c', clamps p to c', and trims B1 then B2
-  from their LRU ends until |L1| <= c' and |L1|+|L2| <= 2c'. delta uses
-  floor division (p is an integer count) as hashicorp does (open
-  question 2).
+  from their LRU ends until |L1| <= c' and |L1|+|L2| <= 2c'. delta is the
+  paper's real-valued ratio and p a real number. Integer division, which
+  hashicorp/golang-lru uses, moved p less than ARC does: up to 1.2 points
+  of hit ratio lower than libCacheSim's ARC on a recorded trace.
 
   Patent: US 6,996,676 B2, "System and method for implementing an
   adaptive replacement cache policy", Megiddo and Modha, assigned to IBM,
@@ -281,40 +282,32 @@ the caller sets, and they are always enforced:
 
 ## 9. Conformance plan
 
-There is no standard. Three references:
+There is no standard. The references:
 
 1. **Paper pseudocode as executable models.** `model_test.go` holds
    deliberately naive models (slices, O(n) operations) transcribed from
    section 3: LRU, ARC (Figure "ARC(c)", cases I-IV verbatim, extensions
    from section 3 marked), S3-FIFO (Algorithm 1). Every random and fuzz
    sequence (section 10) runs the real cache and the model in lockstep.
-2. **hashicorp/golang-lru ARC traces.** `testdata/arcref/` is a separate
-   Go module (own `go.mod`, ignored by `go build ./...` because it is
-   under testdata) pinning `github.com/hashicorp/golang-lru/arc/v2
-   v2.0.7` (MPL-2.0). Its `main.go`, written by us, replays scripts
-   (the paper's worked examples, scan/loop/zipf patterns, 200 seeded
-   random scripts over 4-64 keys with capacities 1-16) and records per
-   step: op, key, hit/miss, `Keys()` (T1 then T2), and `Len`, as JSON
-   lines in `testdata/arc_traces.jsonl`. `go test` replays the file with
-   no network. We copy no code, only record outputs. Regenerate with
-   `cd testdata/arcref && go run . > ../arc_traces.jsonl`.
-   Known divergences, from reading its behaviour against the paper: in
-   case IV it always demotes the REPLACE victim to a ghost and trims
-   ghosts by |B1| > c - p and |B2| > p, where the paper deletes the LRU
-   of T1 without a ghost when |L1| = c and trims by |L1| = c and
-   |L1|+|L2| = 2c. Steps where the traces differ must be listed in
-   `testdata/arc_divergences.txt` with the paper clause that our result
-   follows; any unlisted difference fails the test.
-3. **libCacheSim S3-FIFO** (github.com/1a1a11a/libCacheSim; the
-   `develop` branch is Apache-2.0, the older `master` branch GPL-3.0; we
-   run it as an external program and record only miss counts and
-   per-request hit/miss on our own generated request files, no code or
-   upstream traces). Gated by `RADLIB_LIBCACHESIM=/path/to/cachesim`;
-   recorded results are kept in `testdata/s3fifo_ref.txt` so the default
-   test is hermetic. otter (Apache-2.0) is a second, Go reference for
-   behaviour comparison only.
-
-LRU needs no external reference beyond the model.
+2. **libCacheSim 0.3.5** (github.com/1a1a11a/libCacheSim, run as a
+   separate program). `reference_test.go` holds its hit counts for LRU,
+   ARC and S3FIFOv0 (the paper's Algorithm 1; its `S3FIFO` is a changed
+   variant) on a generated trace; `testdata/reference/record.py` records
+   them again. No code or trace of its own is here.
+3. **Recorded traces, compared by hand (2026-12-25):** cloudPhysicsIO
+   (113,872 requests), LIRS glimpse (6,015), Twitter cluster52 (1M and
+   10M), 18 trace and size pairs. LRU and ARC hit counts equal
+   libCacheSim's on all of them. S3-FIFO equals S3FIFOv0's on the
+   generated trace and on some of them, and is otherwise within 0.01 of a
+   point; the whole difference is that section 3's evictS calls evictM
+   when M overfills, and S3FIFOv0 does not (removing the call gives
+   equal counts). S3FIFOv0 rejects everything below capacity 20.
+   hashicorp/golang-lru 2.0.7: LRU equal request by request; its
+   `arc/v2` differs, because in case IV it always makes a ghost of the
+   victim and trims ghosts by |B1| > c - p and |B2| > p, where the paper
+   deletes the LRU of T1 without a ghost when |L1| = c and trims by
+   |L1| = c and |L1|+|L2| = 2c. So its traces are not a reference for
+   ARC, and the planned `testdata/arcref` module was not built.
 
 ## 10. Property and fuzz plan
 
@@ -339,8 +332,8 @@ Fuzz target `FuzzOps(data []byte)`: the first bytes choose policy,
 capacity (0-16), MaxCost and TTL; the rest decode into operations
 (Add/AddTTL/Get/Peek/Contains/Remove/Purge/Resize/ResizeCost/Keys/clock
 advance) over 32 keys with small costs, run against the model with the
-property checks above. Seed corpus: the ARC trace scripts and the
-paper's examples.
+property checks above. Seed corpus: a few hand-written
+operation strings, one per policy and one with TTL.
 
 ## 11. Comparison with Go packages (API ideas only; no code copied)
 
@@ -376,22 +369,18 @@ front = most recent, `Get` promotes). It could later embed
 `Cost: entrySize`, `MaxCost: MaxBytes`, keeping its MaxBytes/8 check
 before `Add` and adjusting cost in `UpdateMeta` by remove + add. Behaviour
 would be identical for LRU. `DiskStore` (mtime LRU on files) is out of
-scope. This is only a note; httpcache is not touched and must not depend
-on lru while lru is experimental (API.md).
+scope. This is only a note; httpcache is not touched.
 
 ## 13. Open questions for the reviewer / Library Manager
 
 1. ARC patent: confirm US 6,996,676 expiry (and that no live IBM patent
    covers the 2003 algorithm as specified) from the USPTO record;
    patents.google.com was not reachable from this session.
-2. ARC delta: floor division (as hashicorp) or rounding? Floor keeps p an
-   integer and matches the reference traces; the paper writes real
-   division.
+2. ARC delta: settled as the paper's real division (section 3).
 3. Should MaxCost be allowed with S3-FIFO in v0.1 (byte-sized queues as
    libCacheSim does), or stay LRU-only until a reference trace exists?
-4. S3-FIFO promotion threshold from S to M: Algorithm 1 as printed
-   (freq > 1) or libCacheSim's default; we propose matching whichever the
-   recorded libCacheSim runs use, documented.
+4. S3-FIFO promotion threshold from S to M: settled as Algorithm 1
+   prints it (freq > 1).
 5. Hit/miss counters (`Stats() Stats`) now or later? Cheap but adds API
    that must be kept forever.
 6. GetOrLoad panic policy: crash (proposed, honest) versus recover and

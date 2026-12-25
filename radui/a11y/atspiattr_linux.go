@@ -76,7 +76,9 @@ func (a *Adapter) relations(t target) []any {
 		if id, ok := captionOf(t); ok {
 			add(relLabelledBy, id)
 		}
-	case RoleLabel, RoleListItem:
+	case RoleLabel:
+		// A list item is not related to its box: Say All skips the text
+		// of a label, and flat review drops the item for its box's name.
 		if id, ok := captioned(t); ok {
 			add(relLabelFor, id)
 		}

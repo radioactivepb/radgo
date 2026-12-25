@@ -47,7 +47,7 @@ func TestComposedTextStaysInView(t *testing.T) {
 	r.Frame()
 	a.Focus()
 	r.Frame()
-	press(r, window.KeyEnd, ModCommand)
+	press(r, window.KeyEnd, window.ModPrimary)
 	pre = strings.Repeat("にほんご", 30) // wraps
 	compose(r, pre, len(pre))
 	_, top, bot := a.ed.cursorIn(a.ed.current())
@@ -103,7 +103,7 @@ func TestCompositionStaysWhereComposed(t *testing.T) {
 		{"Home", func(r *Root, _ *TextField) { press(r, window.KeyHome, 0) }, "Xhello world " + pre},
 		{"Left", func(r *Root, _ *TextField) { press(r, window.KeyLeft, 0) }, "hello world にほXん"},
 		{"Backspace", func(r *Root, _ *TextField) { press(r, window.KeyBackspace, 0) }, "hello world にほX"},
-		{"Undo", func(r *Root, _ *TextField) { press(r, window.KeyZ, ModCommand) }, "hello world X"},
+		{"Undo", func(r *Root, _ *TextField) { press(r, window.KeyZ, window.ModPrimary) }, "hello world X"},
 	} {
 		r, host, f := fieldWith(t, "hello world ")
 		compose(r, pre, len(pre))
@@ -137,7 +137,7 @@ func TestCompositionStaysWhereComposed(t *testing.T) {
 	r.Frame()
 	c.Select(0, 0)
 	compose(r, pre, len(pre))
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if c.Text() != "ab\ncd"+pre {
 		t.Errorf("CodeEditor, Undo: %q", c.Text())
 	}
@@ -167,7 +167,7 @@ func TestUndoInputMethodCorrection(t *testing.T) {
 	if f.Text() != "I saw the" || changes != 1 {
 		t.Errorf("TextField: %q after %d changes, want one", f.Text(), changes)
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if f.Text() != "I saw teh" {
 		t.Errorf("TextField, Undo: %q", f.Text())
 	}
@@ -184,7 +184,7 @@ func TestUndoInputMethodCorrection(t *testing.T) {
 	if c.Text() != "I saw the" {
 		t.Errorf("CodeEditor: %q", c.Text())
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if c.Text() != "I saw teh" {
 		t.Errorf("CodeEditor, Undo: %q", c.Text())
 	}

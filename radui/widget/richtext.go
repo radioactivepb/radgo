@@ -563,7 +563,7 @@ func (t *RichText) Event(e Event) bool {
 		if !e.Pressed || !t.Selectable {
 			return false
 		}
-		if e.Mods.Has(ModCommand) {
+		if e.Mods.Has(window.ModPrimary) {
 			switch e.Key {
 			case window.KeyA:
 				t.Select(0, len(t.Text()))

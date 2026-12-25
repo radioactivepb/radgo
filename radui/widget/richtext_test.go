@@ -50,11 +50,11 @@ func TestRichText(t *testing.T) {
 	if got := rt.SelectedText(); got != "press" {
 		t.Errorf("double click selected %q", got)
 	}
-	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyC, window.ModPrimary)
 	if r.Clipboard() != "press" {
 		t.Errorf("clipboard %q", r.Clipboard())
 	}
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	if rt.SelectedText() != rt.Text() {
 		t.Error("Ctrl+A did not select everything")
 	}

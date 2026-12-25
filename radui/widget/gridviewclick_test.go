@@ -66,7 +66,7 @@ func TestGridViewDoubleClickOpens(t *testing.T) {
 		p := tilePoint(g, 1)
 		click(r, p.X, p.Y)
 		if multi {
-			press(r, window.KeyA, ModCommand) // the press picks on release
+			press(r, window.KeyA, window.ModPrimary) // the press picks on release
 		}
 		pointerDown(r, p, 0)
 		if !multi {

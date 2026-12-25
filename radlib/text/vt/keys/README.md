@@ -59,6 +59,7 @@ func main() {
 - [type Code](<#Code>)
   - [func KeyForRune(r rune) Code](<#KeyForRune>)
   - [func KeyForRuneShifted(r rune) (Code, bool)](<#KeyForRuneShifted>)
+  - [func (c Code) Main() Code](<#Code.Main>)
   - [func (c Code) Nav() Code](<#Code.Nav>)
 - [type Decoder](<#Decoder>)
   - [func (d \*Decoder) EndPaste(emit func(Input))](<#Decoder.EndPaste>)
@@ -104,9 +105,11 @@ Encode returns what a terminal in modes m sends for the key event k, or nil if t
 
 A key that types sends its Text. If it has none, and neither Ctrl nor Alt is held, it sends nothing: a dead key does not, nor one whose character an input method has taken. So a front end that gets the text after the key waits for it before it calls Encode, until the next key at most.
 
-With Ctrl or Alt it sends what xterm does: a control character, ESC before the character, or a sequence with the modifiers in it. Ctrl with a letter of another script counts as the Latin letter of the same key, so that Ctrl\+C works on a Russian keyboard.
+With Ctrl or Alt it sends what xterm does: a control character, ESC before the character, or a sequence with the modifiers in it. Ctrl with a letter of another script counts as the Latin letter of the same key, so that Ctrl\+C works on a Russian keyboard. The keypad has no control characters: Ctrl with a key of it that types sends what the key types, as in xterm.
 
-The kitty keyboard protocol (Modes.KittyFlags) comes first where it is on, then the application keypad (ESC O p for the 0; not with Num Lock, as then the keypad types numbers, also in programs such as vim that turn the mode on), then the text, then xterm's modifyOtherKeys.
+The kitty keyboard protocol (Modes.KittyFlags) comes first where it is on, then the application keypad, then the text, then xterm's modifyOtherKeys.
+
+The application keypad (Modes.AppKeypad) is only used without Num Lock, as with it the keypad types numbers, also in programs such as vim that turn the mode on. The \+ sends ESC O k then, and so on. The 0 sends ESC O p, but only as KeyKP0: from a keyboard without Num Lock it is KeyKPInsert (see Code.Nav), which sends what Insert does in this mode too.
 
 <details><summary>Example</summary>
 <p>
@@ -405,6 +408,17 @@ func KeyForRuneShifted(r rune) (Code, bool)
 ```
 
 KeyForRuneShifted is like KeyForRune and also reports whether Shift is needed to type r.
+
+<a name="Code.Main"></a>
+### func (Code) Main
+
+```go
+func (c Code) Main() Code
+```
+
+Main returns the key of the main block that does the same as a key of the keypad that navigates: KeyHome for KeyKPHome, KeyLeft for KeyKPLeft. Any other key is returned as it is, also KeyKPBegin, which has none, and keys that type. It is for shortcuts, which are to work with either.
+
+Experimental: new in 1.0.
 
 <a name="Code.Nav"></a>
 ### func (Code) Nav

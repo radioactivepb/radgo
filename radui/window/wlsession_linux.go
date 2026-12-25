@@ -198,6 +198,7 @@ func (ww *wlWindow) firstFloat(first bool) bool {
 		return false
 	}
 	p.openedFixed = false
+	ww.frame.other = false // frameLeftOther would answer for the next time
 	if p.floatW == 0 {
 		return false
 	}

@@ -85,6 +85,20 @@ type Config struct {
 	// AuthStyleAuto.
 	AuthStyle AuthStyle
 
+	// RequireIssuer makes AuthorizeLoopback refuse a redirect without an
+	// "iss" parameter, which then must equal Issuer (RFC 9207 section
+	// 2.4). ServerMetadata.Config sets it when the server says that it
+	// sends one. An app that receives the redirect itself and calls
+	// ParseRedirect has to check that "iss" is there.
+	RequireIssuer bool
+
+	// AllowInsecureAuth allows requests to the token, device
+	// authorization, revocation and introspection endpoints over plain
+	// http to a host other than loopback. False refuses them with
+	// ErrInsecureAuth, since they carry the client secret, tokens and
+	// codes.
+	AllowInsecureAuth bool
+
 	// HTTPClient sends the requests; nil means http.DefaultClient. A
 	// client stored in the context under HTTPClientKey takes precedence.
 	HTTPClient *http.Client
@@ -103,6 +117,27 @@ type ctxKey struct{}
 // metadata and (in auth/oidc) discovery requests should use (handy in
 // tests and behind proxies).
 var HTTPClientKey ctxKey
+
+// ErrInsecureAuth is matched by the error for an endpoint that is neither
+// https nor http on "localhost" or a loopback IP address, when
+// Config.AllowInsecureAuth is false. Nothing has been sent then.
+var ErrInsecureAuth = errors.New("oauth2: refusing to send credentials without TLS")
+
+// checkSecure returns an error matching ErrInsecureAuth unless c allows
+// secrets to be sent to endpoint.
+func (c *Config) checkSecure(endpoint string) error {
+	if c.AllowInsecureAuth {
+		return nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return fmt.Errorf("oauth2: %w", err)
+	}
+	if u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrInsecureAuth, u.Scheme+"://"+u.Host)
+}
 
 func (c *Config) httpClient(ctx context.Context) *http.Client {
 	if hc, ok := ctx.Value(HTTPClientKey).(*http.Client); ok && hc != nil {
@@ -343,6 +378,9 @@ func (c *Config) tokenRequest(ctx context.Context, v url.Values) (*Token, error)
 // the body of a 2xx response that reports no error. It follows no
 // redirect.
 func (c *Config) post(ctx context.Context, endpoint string, v url.Values) ([]byte, error) {
+	if err := c.checkSecure(endpoint); err != nil {
+		return nil, err
+	}
 	// A 307 would send the secret and the token on to whatever origin it
 	// names, and a 302 would turn the POST into a GET that can succeed
 	// having done nothing, such as revoked nothing.
@@ -906,6 +944,12 @@ var ErrStateMismatch = errors.New("oauth2: state mismatch in redirect")
 // Experimental: its arguments may move into an options struct, so that a
 // missing "iss" can be refused (RFC 9207 section 2.4).
 func ParseRedirect(u *url.URL, state, issuer string) (string, error) {
+	return parseRedirect(u, state, issuer, false)
+}
+
+// parseRedirect is ParseRedirect, but with requireIssuer it refuses a
+// redirect without "iss".
+func parseRedirect(u *url.URL, state, issuer string, requireIssuer bool) (string, error) {
 	q := u.Query()
 	if state == "" {
 		// As from a lost session: any redirect without one would pass.
@@ -914,10 +958,13 @@ func ParseRedirect(u *url.URL, state, issuer string) (string, error) {
 	if q.Get("state") != state {
 		return "", ErrStateMismatch
 	}
-	if issuer != "" {
-		if iss := q.Get("iss"); iss != "" && iss != issuer {
-			return "", errors.New("oauth2: issuer mismatch in redirect")
-		}
+	// Before the error response, which another server may have sent too.
+	iss := q.Get("iss")
+	if iss == "" && requireIssuer {
+		return "", errors.New("oauth2: redirect without the issuer")
+	}
+	if issuer != "" && iss != "" && iss != issuer {
+		return "", errors.New("oauth2: issuer mismatch in redirect")
 	}
 	if e := q.Get("error"); e != "" {
 		return "", &Error{Code: e, Description: q.Get("error_description"), URI: q.Get("error_uri")}

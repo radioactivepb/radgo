@@ -25,3 +25,5 @@ radlib/auth/oidc: -
 radlib/sys/pty: -
 radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFooter
 radlib/sys/icontheme: -
+radlib/auth/oauth2: Config.AllowInsecureAuth, Config.RequireIssuer, ErrInsecureAuth, LoopbackOptions.RequireIssuer
+radlib/net/ftp: ErrInsecureAuth, Options.AllowInsecureAuth

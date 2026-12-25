@@ -208,10 +208,11 @@ type Options struct {
 	// and macOS shows it in the menu bar when there is no Image.
 	Title string
 	// Icon is an icon theme name (Linux) or a program icon resource name
-	// (Windows); Image, if set, is used instead and is the only icon
-	// macOS shows. Small images (22 to 64 pixels)
-	// work best. On macOS a black-and-alpha Image set as Template adapts
-	// to light and dark menu bars.
+	// (Windows). Image is a picture, the only icon macOS shows. If both
+	// are set, Linux panels show Icon where the theme has it, and Windows
+	// Image. SetIcon and SetImage replace whichever is shown. Small
+	// images (22 to 64 pixels) work best. On macOS a black-and-alpha Image
+	// set as Template adapts to light and dark menu bars.
 	Icon     string
 	Image    image.Image
 	Template bool

@@ -67,7 +67,10 @@
 //
 // # Status
 //
-// Experimental: the freedesktop.org implementation is tested on Linux
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// The freedesktop.org implementation is tested on Linux
 // (home trash, $topdir trash rules, collisions, encoding); the sandbox
 // route is tested against a fake portal only, not in a real Flatpak or
 // Snap. No test of this package runs the Windows or macOS implementation.

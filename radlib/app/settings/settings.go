@@ -39,7 +39,8 @@
 // value. Since a layer cannot remove a map key that a lower one set, keep
 // open-ended lists in slices. For the same reason a pointer or a map set
 // by a lower layer cannot be cleared (made nil) by a higher one: TOML has
-// no null, and a missing key means "not set here".
+// no null, and a missing key means "not set here". Nor can a field with
+// omitempty go back to its zero value over another one below.
 //
 // Only the user's file is ever written, and only with what the program
 // changed: Update records the keys whose value moved, and a save writes
@@ -104,8 +105,10 @@
 //
 // # Status
 //
-// Experimental: see API.md, "Stability and experimental packages". Tested on
-// Linux, including two stores on one file and reloads through fswatch.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Tested on Linux, including two stores on one file and reloads through fswatch.
 // The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and
 // FSEvents/kqueue through sys/flock and sys/fswatch) are tested on GitHub's
 // machines, not on a real one.
@@ -172,9 +175,11 @@ type CorruptError struct {
 	// Backup is where the damaged user file was moved, or "" if it was
 	// left in place.
 	Backup string
-	Err    error
+	// Err is what was wrong with it.
+	Err error
 }
 
+// Error names the file, the problem and where the file was moved.
 func (e *CorruptError) Error() string {
 	s := "settings: cannot use " + e.Path + ": " + e.Err.Error()
 	if e.Backup != "" {
@@ -205,7 +210,8 @@ type Options struct {
 	// the variable for the key font-size in table window with prefix
 	// "NOTES" is NOTES_WINDOW_FONT_SIZE (upper case, every character
 	// other than a letter or digit made "_"). Only keys present in the
-	// defaults are looked up. A variable for a string is taken as it is;
+	// defaults are looked up, and an empty variable counts as not set. A
+	// variable for a string is taken as it is;
 	// any other is read as a TOML value ("12", "true", "[1, 2]").
 	EnvPrefix string
 
